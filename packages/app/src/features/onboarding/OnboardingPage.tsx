@@ -2,19 +2,27 @@ import { useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { useI18n } from "@spherse/i18n/react";
 import { toast } from "sonner";
+import { SettingsIcon } from "lucide-react";
 import { useAppStore } from "../../stores/app-store";
+import { useAppUiStore } from "../../stores/app-ui-store";
 import { useHostBridge } from "../../context/host-bridge-context";
 import { useGlobalApiClient } from "../../lib/use-connection";
 import { useFeature } from "../../lib/use-feature";
 import { ProjectMarketDialog } from "../project-market/ProjectMarketDialog";
 import { BrowserCreateProjectDialog } from "./BrowserCreateProjectDialog";
+import { ProjectSwitcher } from "../project-panel/ProjectSwitcher";
+import { DebugTools } from "../debug-tools";
+import { Button } from "../../components/ui/button";
 
 export function OnboardingPage() {
   const { t } = useI18n();
   const navigate = useNavigate();
   const bridge = useHostBridge();
+  const projects = useAppStore((state) => state.projects);
   const openProject = useAppStore((state) => state.openProject);
+  const openSettings = useAppUiStore((s) => s.openSettings);
   const globalClient = useGlobalApiClient();
+  const settingsEnabled = useFeature("settings");
   const marketEnabled = useFeature("project-marketplace");
   const [marketOpen, setMarketOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -43,6 +51,20 @@ export function OnboardingPage() {
 
   return (
     <div className="flex h-full flex-1 flex-col items-center justify-center overflow-auto bg-background px-6 pb-16 pt-10 text-foreground">
+      <div className="fixed end-4 top-4 z-10 flex items-center gap-1">
+        {projects.size > 0 && <ProjectSwitcher className="flex-none" align="end" />}
+        <DebugTools />
+        {settingsEnabled && (
+          <Button
+            variant="ghost"
+            size="icon-lg"
+            onClick={() => openSettings()}
+            title={t("project-panel.settingsTooltip")}
+          >
+            <SettingsIcon />
+          </Button>
+        )}
+      </div>
       <header className="mb-8 text-center">
         <h1 className="mb-2 text-3xl font-semibold">{t("onboarding.title")}</h1>
         <p className="text-sm text-muted-foreground">{t("onboarding.subtitle")}</p>

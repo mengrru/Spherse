@@ -90,16 +90,18 @@ test("marketplace download installs and opens the project", async () => {
 
     await expect(page.getByText("搭建属于你自己的世界")).toBeVisible({ timeout: 30_000 });
 
-    await page.locator("div[data-activity-bar] button[title='添加项目']").click();
-    await page.getByRole("menuitem", { name: "市场" }).click();
+    await page.getByRole("button", { name: /逛逛项目市场/ }).click();
     await expect(page.getByRole("heading", { name: "项目市场" })).toBeVisible({ timeout: 15_000 });
 
     const card = page.locator("[data-market-project='e2e-world']");
     await expect(card).toBeVisible({ timeout: 15_000 });
     await card.getByRole("button", { name: "下载" }).click();
 
-    await expect(page.locator("[data-project-avatar]")).toHaveCount(1, { timeout: 30_000 });
     await expect.poll(() => page.url()).toContain("/project/");
+    const switcher = page.locator("[data-project-switcher]").first();
+    await expect(switcher).toBeVisible({ timeout: 30_000 });
+    await switcher.click();
+    await expect(page.locator("[data-project-avatar]")).toHaveCount(1, { timeout: 30_000 });
 
     const projectRoot = path.join(destDir, "e2e-world");
     const content = await readFile(path.join(projectRoot, "notes.md"), "utf-8");

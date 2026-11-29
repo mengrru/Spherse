@@ -2,7 +2,6 @@ import { useEffect, useRef } from "react";
 import { useLocation } from "react-router";
 import { useSidePanel } from "../../hooks/use-side-panel";
 import { useIsMobile } from "../../hooks/use-mobile";
-import { ActivityBar } from "../activity-bar";
 import { ProjectPanel } from "../project-panel";
 import { Button } from "../../components/ui/button";
 import { ChevronRightIcon } from "lucide-react";
@@ -59,7 +58,6 @@ export function SidePanel() {
           }`}
           inert={!mobileOpen}
         >
-          <ActivityBar />
           <ProjectPanel />
         </div>
       </>
@@ -89,8 +87,7 @@ export function SidePanel() {
           onMouseLeave: hide,
         })}
       >
-        <ActivityBar pinToggle={{ pinned, onToggle: togglePin }} />
-        <ProjectPanel />
+        <ProjectPanel pinToggle={{ pinned, onToggle: togglePin }} />
       </div>
     </>
   );

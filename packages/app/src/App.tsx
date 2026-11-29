@@ -1,7 +1,6 @@
 import { useEffect } from "react";
-import { Outlet, useMatch, useNavigate } from "react-router";
-import { ActivityBar } from "./features/activity-bar";
-import { buildProjectRoute } from "./features/activity-bar/use-project-actions";
+import { Outlet, useNavigate } from "react-router";
+import { buildProjectRoute } from "./features/project-panel/use-project-actions";
 import { SettingsModal } from "./features/settings";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { Toaster } from "./components/ui/sonner";
@@ -29,7 +28,6 @@ export function App() {
   const setSettingsModalOpen = useAppUiStore((state) => state.setSettingsModalOpen);
   const locale = useSettingsStore((state) => state.locale);
   const loadPrefs = useSettingsStore((state) => state.loadPrefs);
-  const inProject = useMatch("/project/:projectId/*") !== null;
 
   // Connection-recovered compensation: re-read the project list (may have
   // changed on the server while this client was disconnected).
@@ -122,7 +120,6 @@ export function App() {
       <TooltipProvider>
         <div data-app-root className="relative flex h-dvh overflow-hidden bg-background text-foreground">
           <>
-            {!inProject && bridge.kind !== "web" && <ActivityBar />}
             <Outlet />
             {settingsModalOpen && settingsEnabled && (
               <SettingsModal onClose={() => setSettingsModalOpen(false)} />

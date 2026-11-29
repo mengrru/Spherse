@@ -6,11 +6,10 @@ import { describe, expect, it } from "vitest";
 const currentDir = dirname(fileURLToPath(import.meta.url));
 
 describe("SidePanel structure", () => {
-  it("physically combines ActivityBar and ProjectPanel as one sliding unit (desktop)", () => {
+  it("renders ProjectPanel as the single sliding unit (desktop) and injects the pin toggle", () => {
     const source = readFileSync(join(currentDir, "index.tsx"), "utf8");
 
     expect(source).toContain("useSidePanel");
-    expect(source).toContain("<ActivityBar");
     expect(source).toContain("<ProjectPanel");
     expect(source).toContain('pinToggle={{ pinned, onToggle: togglePin }}');
   });
@@ -23,7 +22,7 @@ describe("SidePanel structure", () => {
     expect(source).not.toContain("left-[52px]");
   });
 
-  it("does not forward project data or callbacks to ActivityBar", () => {
+  it("does not forward project data or callbacks to ProjectPanel", () => {
     const source = readFileSync(join(currentDir, "index.tsx"), "utf8");
 
     expect(source).not.toContain("projects=");

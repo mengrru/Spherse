@@ -51,10 +51,10 @@ async function goOnboarding(page: Page): Promise<void> {
   });
 }
 
-async function closeProjectViaActivityBar(page: Page): Promise<void> {
-  const avatar = page.locator("[data-project-avatar]").first();
-  await expect(avatar).toBeVisible();
-  await avatar.click({ button: "right" });
+async function closeProjectViaProjectSwitcher(page: Page): Promise<void> {
+  const switcher = page.locator("[data-project-switcher]").first();
+  await expect(switcher).toBeVisible();
+  await switcher.click();
   await page.getByRole("menuitem", { name: "关闭项目", exact: true }).click();
 }
 
@@ -79,10 +79,10 @@ test("closing a streaming project disconnects its chat runtime", async () => {
     await page.waitForSelector("[data-chat-composer] button svg.lucide-square", { timeout: 5000 });
 
     await goOnboarding(page);
-    await closeProjectViaActivityBar(page);
+    await closeProjectViaProjectSwitcher(page);
 
     await expect(page.getByText("搭建属于你自己的世界")).toBeVisible({ timeout: 10_000 });
-    await expect(page.locator("[data-project-avatar]")).toHaveCount(0);
+    await expect(page.locator("[data-project-switcher]")).toHaveCount(0);
 
     await expect.poll(() => sockets.closed, { timeout: 5000 }).toBeGreaterThanOrEqual(1);
     await page.waitForTimeout(2000);
@@ -102,13 +102,13 @@ test("reopening a closed project after restart starts clean", async () => {
     await page.waitForSelector("[data-chat-composer]");
 
     await goOnboarding(page);
-    await closeProjectViaActivityBar(page);
+    await closeProjectViaProjectSwitcher(page);
     await expect(page.getByText("搭建属于你自己的世界")).toBeVisible({ timeout: 10_000 });
 
     await page.reload();
     await page.waitForLoadState("domcontentloaded");
     await page.waitForSelector("text=搭建属于你自己的世界", { timeout: 30_000 });
-    await expect(page.locator("[data-project-avatar]")).toHaveCount(0);
+    await expect(page.locator("[data-project-switcher]")).toHaveCount(0);
 
     const lastRoute = await page.evaluate(
       (id: string) => localStorage.getItem(`spherse:last-route:${id}`),

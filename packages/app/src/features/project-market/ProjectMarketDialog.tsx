@@ -17,7 +17,7 @@ import {
   invalidateMarketplaceProjectQueries,
   useMarketplaceProjects,
 } from "../../queries/marketplace-projects";
-import { buildProjectRoute } from "../activity-bar/use-project-actions";
+import { buildProjectRoute } from "../project-panel/use-project-actions";
 import { deriveCategories, filterByCategory } from "../../lib/categories";
 
 type CardStatus = "idle" | "downloading" | "error";

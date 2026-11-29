@@ -14,4 +14,11 @@ describe("ProjectPanel structure", () => {
     expect(source).not.toContain("absolute");
     expect(source).toContain("data-project-panel");
   });
+
+  it("composes the bottom footer bar and stays out of the scrollable content area", () => {
+    const source = readFileSync(join(currentDir, "index.tsx"), "utf8");
+
+    expect(source).toContain("ProjectPanelFooter");
+    expect(source).toContain("flex min-h-0 flex-1");
+  });
 });

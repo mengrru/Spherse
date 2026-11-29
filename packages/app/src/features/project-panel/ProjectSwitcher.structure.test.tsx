@@ -5,17 +5,16 @@ import { describe, expect, it } from "vitest";
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
 
-describe("ActivityBar structure", () => {
-  it("is a fully autonomous feature root — reads stores and hooks internally", () => {
-    const source = readFileSync(join(currentDir, "index.tsx"), "utf8");
+describe("ProjectSwitcher structure", () => {
+  it("is a fully autonomous feature part — reads stores and hooks internally", () => {
+    const source = readFileSync(join(currentDir, "ProjectSwitcher.tsx"), "utf8");
 
     expect(source).toContain("useAppStore");
     expect(source).toContain("useProjectActions");
-    expect(source).toContain("useAppUiStore");
   });
 
   it("does not receive project data or callbacks via props", () => {
-    const source = readFileSync(join(currentDir, "index.tsx"), "utf8");
+    const source = readFileSync(join(currentDir, "ProjectSwitcher.tsx"), "utf8");
 
     expect(source).not.toContain("projects:");
     expect(source).not.toContain("activeProjectId:");
@@ -26,22 +25,15 @@ describe("ActivityBar structure", () => {
     expect(source).not.toContain("onSettings");
   });
 
-  it("renders the pin toggle only when pinToggle prop is provided", () => {
-    const source = readFileSync(join(currentDir, "index.tsx"), "utf8");
-
-    expect(source).toContain("pinToggle?: PinToggle");
-    expect(source).toContain("pinToggle && (");
-  });
-
   it("gates the open-project-folder menu item behind its feature flag", () => {
-    const source = readFileSync(join(currentDir, "index.tsx"), "utf8");
+    const source = readFileSync(join(currentDir, "ProjectSwitcher.tsx"), "utf8");
 
     expect(source).toContain('useFeature("open-project-folder")');
     expect(source).toContain("openProjectFolderEnabled && (");
   });
 
   it("does not own side-panel sliding logic", () => {
-    const source = readFileSync(join(currentDir, "index.tsx"), "utf8");
+    const source = readFileSync(join(currentDir, "ProjectSwitcher.tsx"), "utf8");
 
     expect(source).not.toContain("useSidePanel");
     expect(source).not.toContain("useSidePanelStore");

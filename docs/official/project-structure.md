@@ -300,7 +300,6 @@ spherse/
 │   │       │       ├── upload-file.ts    # uploadFile：卡片 Blob 落盘项目目录（扩展名白名单、.spherse 拒绝、全部宿主可用）
 │   │       │       └── api.ts            # api.call 只读 HTTP bridge（op 白名单转发 ApiClient，agents/sessions/content/fileTree）
 │   │       ├── features/
-│   │       │   ├── activity-bar/         # 自治型 Activity Bar（项目头像轨、设置按钮、添加项目下拉菜单「市场/本地」，内部读 app-store/app-ui-store 与 useProjectActions，挂 ProjectMarketDialog；pin 按钮通过 pinToggle prop 可选注入）
 │   │       │   ├── agent-trigger/        # Agent 触发器弹窗、表单、列表与运行日志，含 running 运行态 feature store 与 TriggerEventBridge（trigger 域唯一事件接线：查询失效 + 运行态 + 通知）
 │   │       │   ├── agent-memory/         # Agent 记忆弹窗（开关 + 核心记忆编辑 + 长期条目搜索/编辑/删除，右键菜单入口）
 │   │       │   ├── agent-session-list/   # Agent/session 分组列表，含 SearchFileField 与折叠状态 feature store
@@ -311,12 +310,12 @@ spherse/
 │   │       │   ├── floating-chat/         # 浮动聊天窗口（Portal overlay、主题隔离），复用 components/floating-frame；含 useFloatingSessionId
 │   │       │   ├── floating-content-browser/ # 浮窗内容浏览器（多窗口、复用 ContentView 只读渲染 + components/floating-frame），含 useFloatedFilePaths；从文件树右键「浮窗」触发
 │   │       │   ├── global-search/     # 项目内全局搜索弹窗（command palette 风格 Dialog，聊天/文件两组结果；Cmd/Ctrl+P 与 project panel 空白处右键唤出；聊天命中跳转 chat 路由 ?messageId= 定位）
-│   │       │   ├── onboarding/           # 新用户引导页（无项目时 `/` 路由）：打开或创建项目 / 打开项目市场（复用 project-market Dialog）
-│   │       │   ├── project-panel/         # 项目侧栏内容（AgentSessionList/UserFilePanel/SkillPanel 薄组合层），作为 SidePanel 的静态 flex child；激活自定义侧边面板时整体替换为 CustomSidePanel（iframe）；空白处右键唤出全局搜索
+│   │       │   ├── onboarding/           # 新用户引导页（无项目时 `/` 路由）：打开或创建项目 / 打开项目市场（复用 project-market Dialog）；右上角工具条（有已打开项目时 ProjectSwitcher + 设置 + DebugTools）保留切换/关闭项目与非项目内设置入口
+│   │       │   ├── project-panel/         # 项目侧栏（AgentSessionList/UserFilePanel/SkillPanel 薄组合层 + 底部 ProjectPanelFooter 工具条：ProjectSwitcher 项目切换下拉（项目列表/当前项目操作/添加项目「市场/本地」，自治读 app-store 与 useProjectActions，挂各设置与市场 Dialog）+ DebugTools/WebDisconnectButton/pin/设置按钮，pin 经 pinToggle prop 可选注入；use-project-actions/ProjectAvatar 同目录），作为 SidePanel 的静态 flex child；激活自定义侧边面板时内容区整体替换为 CustomSidePanel（iframe），footer 始终可见；空白处右键唤出全局搜索
 │   │       │   ├── project-market/       # 项目市场 Dialog（顶部分类 chips「全部」+ 动态归并 + 卡片网格；下载 = selectDirectory → 全局 install API → openProjectAtPath → 导航打开），分类归并/过滤复用 lib/categories
-│   │       │   ├── side-panel/           # 项目工作区左侧滑动单元：桌面端物理合并 ActivityBar + ProjectPanel 为同一 transform 容器（pinned/hover 滑入滑出）；移动端（useIsMobile 768px 断点）改为左下角浮动按钮 + 常驻 CSS 滑动面板（translate-x + backdrop，关闭态 inert），由解耦的 mobileOpen 状态控制
+│   │       │   ├── side-panel/           # 项目工作区左侧滑动单元：桌面端渲染 ProjectPanel（含底部工具条）为同一 transform 容器（pinned/hover 滑入滑出，pin 状态经 pinToggle prop 传入）；移动端（useIsMobile 768px 断点）改为左下角浮动按钮 + 常驻 CSS 滑动面板（translate-x + backdrop，关闭态 inert），由解耦的 mobileOpen 状态控制
 │   │       │   ├── user-file-panel/      # Files section（SidebarGroup + AI 读取限制 dialog），复用 base components/file-tree
-│   │       │   ├── web-disconnect/       # web 断开连接按钮（icon/panel 两种形态 + AlertDialog 确认；内部按 bridge.kind==="web" 自 gating，断开 = clearConnection + reload；ActivityBar 底部与 web 壳连接页经 `@spherse/app/web-disconnect` 复用）
+│   │       │   ├── web-disconnect/       # web 断开连接按钮（icon/panel 两种形态 + AlertDialog 确认；内部按 bridge.kind==="web" 自 gating，断开 = clearConnection + reload；项目面板底部工具条与 web 壳连接页经 `@spherse/app/web-disconnect` 复用）
 │   │       │   ├── split-pane/           # 内容区分窗：target.ts（复用 TabTarget，声明可支持的 kind，当前仅 file）、store.ts（每项目 { target, ratio }，localStorage spherse:content-split）、SplitLayout（左栏恒在 + 分隔条 + 右栏）、SplitPaneView（按 kind 分发，file → ReadOnlyContentBrowser）、SplitRouteBridge（「移动」/「回到主窗口」导航到达后提交）、useOpenSplit / useReturnSplit 等命令 hook
 │   │       │   ├── tabs/                 # 内容区标签栏：store.ts（每项目 tab 列表，localStorage spherse:tabs）、TabBar（欢迎页固定首 tab、拖拽排序移动端禁用）、TabContextMenu（右键菜单「关闭其他标签页」，含欢迎页）、TabRouteBridge（路由派生 upsert / 关闭 / 替换）、useCloseActiveTab / useCloseDeletedFileTabs / closeOtherTabs（feature 内部）
 │   │       │   ├── skill-panel/          # Skills section（三点菜单：技能市场/创建/安装技能 + CreateSkillDialog + MarketplaceDialog + marketplace-state 卡片状态推导），复用 base components/file-tree（rootPath=".spherse/skills"）
