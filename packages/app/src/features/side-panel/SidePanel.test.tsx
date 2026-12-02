@@ -10,11 +10,15 @@ vi.mock("../../hooks/use-mobile", () => ({
   useIsMobile: vi.fn(),
 }));
 
-vi.mock("../activity-bar", () => ({
-  ActivityBar: () => <nav data-testid="activity-bar" />,
+const projectPanelState = vi.hoisted(() => ({
+  lastProps: {} as { pinToggle?: { pinned: boolean; onToggle: () => void } },
 }));
+
 vi.mock("../project-panel", () => ({
-  ProjectPanel: () => <aside data-testid="project-panel" />,
+  ProjectPanel: (props: { pinToggle?: { pinned: boolean; onToggle: () => void } }) => {
+    projectPanelState.lastProps = props;
+    return <aside data-testid="project-panel" />;
+  },
 }));
 
 import { useIsMobile } from "../../hooks/use-mobile";
@@ -56,7 +60,8 @@ describe("SidePanel mobile branch", () => {
     await user.click(tab);
     expect(tab).toHaveAttribute("aria-expanded", "true");
     expect(useSidePanelStore.getState().mobileOpen).toBe(true);
-    expect(screen.getByTestId("activity-bar")).toBeInTheDocument();
+    expect(screen.getByTestId("project-panel")).toBeInTheDocument();
+    expect(projectPanelState.lastProps.pinToggle).toBeUndefined();
   });
 
   it("keeps the closed drawer off the a11y tree via inert", () => {
@@ -126,6 +131,15 @@ describe("SidePanel desktop branch", () => {
     renderWithProviders(<SidePanel />);
 
     expect(desktopPanel().hasAttribute("inert")).toBe(false);
-    expect(screen.queryByTestId("activity-bar")).toBeInTheDocument();
+    expect(screen.getByTestId("project-panel")).toBeInTheDocument();
+    expect(projectPanelState.lastProps.pinToggle?.pinned).toBe(true);
+  });
+
+  it("passes the unpinned toggle state down to the panel footer", () => {
+    setMobile(false);
+    renderWithProviders(<SidePanel />);
+
+    expect(projectPanelState.lastProps.pinToggle?.pinned).toBe(false);
+    expect(typeof projectPanelState.lastProps.pinToggle?.onToggle).toBe("function");
   });
 });

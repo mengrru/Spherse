@@ -134,6 +134,34 @@ describe("OnboardingPage project market", () => {
   });
 });
 
+describe("OnboardingPage project switcher", () => {
+  beforeEach(() => {
+    useAppStore.setState({
+      projects: new Map([
+        ["p1", { id: "p1", path: "/tmp/p1", name: "My World", lastOpened: "2026-01-01T00:00:00.000Z" }],
+      ]),
+      activeProjectId: "p1",
+    } as never);
+  });
+
+  afterEach(() => {
+    useAppStore.setState({ projects: new Map(), activeProjectId: null } as never);
+  });
+
+  it("renders the corner project switcher when a project is already open", () => {
+    renderOnboarding();
+
+    expect(screen.getByRole("button", { name: /My World/ })).toBeInTheDocument();
+  });
+
+  it("omits the corner project switcher when no project is open", () => {
+    useAppStore.setState({ projects: new Map(), activeProjectId: null } as never);
+    renderOnboarding();
+
+    expect(document.querySelector("[data-project-switcher]")).toBeNull();
+  });
+});
+
 describe("OnboardingPage browser host", () => {
   it("does not render the market card on the browser host", () => {
     renderBrowserOnboarding();

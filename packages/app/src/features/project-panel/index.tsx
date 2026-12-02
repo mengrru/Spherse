@@ -12,6 +12,7 @@ import { AgentSessionList } from "../agent-session-list";
 import { SkillPanel } from "../skill-panel";
 import { UserFilePanel } from "../user-file-panel";
 import { CustomSidePanel } from "../custom-side-panel";
+import { ProjectPanelFooter, type PinToggle } from "./ProjectPanelFooter";
 
 function isMacPlatform(): boolean {
   const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
@@ -19,7 +20,7 @@ function isMacPlatform(): boolean {
   return /mac/i.test(platform);
 }
 
-export function ProjectPanel() {
+export function ProjectPanel({ pinToggle }: { pinToggle?: PinToggle }) {
   const { t } = useI18n();
   const openGlobalSearch = useAppUiStore((state) => state.setGlobalSearchOpen);
 
@@ -33,19 +34,22 @@ export function ProjectPanel() {
           />
         }
       >
-        <CustomSidePanel>
-          <div className="h-full overflow-y-auto overflow-x-hidden">
-            <SidebarProvider className="min-h-0 w-full">
-              <div className="flex min-w-0 flex-1 flex-col">
-                <div className="border-b border-sidebar-border p-2">
-                  <AgentSessionList />
+        <div className="flex min-h-0 flex-1 flex-col">
+          <CustomSidePanel>
+            <div className="h-full overflow-y-auto overflow-x-hidden">
+              <SidebarProvider className="min-h-0 w-full">
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <div className="border-b border-sidebar-border p-2">
+                    <AgentSessionList />
+                  </div>
+                  <UserFilePanel />
+                  <SkillPanel />
                 </div>
-                <UserFilePanel />
-                <SkillPanel />
-              </div>
-            </SidebarProvider>
-          </div>
-        </CustomSidePanel>
+              </SidebarProvider>
+            </div>
+          </CustomSidePanel>
+        </div>
+        <ProjectPanelFooter pinToggle={pinToggle} />
       </ContextMenuTrigger>
       <ContextMenuContent>
         <ContextMenuItem

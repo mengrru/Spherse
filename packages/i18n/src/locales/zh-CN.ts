@@ -335,37 +335,39 @@ export const zhCN = {
   // 通用「清除输入框内容」按钮的无障碍标签（输入框尾部叉号）
   "common.clear": "清除",
 
-  // --- Activity Bar ---
-  // 左侧活动栏设置图标悬停提示
-  "activity-bar.settingsTooltip": "设置",
-  // 左侧活动栏添加项目按钮悬停提示
-  "activity-bar.addProjectTooltip": "添加项目",
-  // 活动栏"添加项目"失败（如所选目录的 .spherse/project.yaml 损坏、无法读取）时弹出的错误 toast
-  "activity-bar.openProjectFailed": "打开项目失败，请检查项目文件是否损坏",
-  // 项目右键菜单：关闭项目
-  "activity-bar.closeProject": "关闭项目",
-  // 项目右键菜单：在系统文件管理器中打开项目文件夹
-  "activity-bar.openProjectFolder": "打开项目文件夹",
-  // 项目右键菜单：设置（二级菜单容器，hover 展开子菜单）
-  "activity-bar.settings": "设置",
-  // 项目右键菜单 → 设置 → 欢迎页（二级菜单项，打开欢迎页设置弹窗）
-  "activity-bar.settings.welcomePage": "欢迎页",
-  // 项目右键菜单 → 设置 → 主题（二级菜单项，打开主题 CSS 编辑弹窗）
-  "activity-bar.settings.theme": "主题",
-  // 项目右键菜单 → 设置 → 侧边面板（二级菜单项，打开侧边面板设置弹窗）
-  "activity-bar.settings.sidePanel": "侧边面板",
-  // 项目右键菜单：显示自定义侧边面板（未配置路径时置灰）
-  "activity-bar.showCustomSidePanel": "显示自定义侧边面板",
-  // 项目右键菜单：切回默认项目面板
-  "activity-bar.showDefaultSidePanel": "显示默认侧边面板",
-  // 左侧活动栏固定图标悬停提示：点击后将项目面板切换为鼠标移出后自动收起
-  "activity-bar.autoCollapseSidePanelTooltip": "自动收起项目面板",
-  // 左侧活动栏收起图标悬停提示：点击后将项目面板固定显示
-  "activity-bar.pinSidePanelTooltip": "固定项目面板",
+  // --- 项目面板（ProjectPanel 底部工具条） ---
+  // 项目面板底部设置图标悬停提示
+  "project-panel.settingsTooltip": "设置",
+  // 项目切换下拉菜单的项目列表分组标题；无项目时也作为切换按钮的兜底文案
+  "project-panel.projects": "项目",
+  // 项目切换下拉菜单的「添加项目」分组标题
+  "project-panel.addProject": "添加项目",
+  // 添加项目失败（如所选目录的 .spherse/project.yaml 损坏、无法读取）时弹出的错误 toast
+  "project-panel.openProjectFailed": "打开项目失败，请检查项目文件是否损坏",
+  // 项目切换下拉菜单：关闭当前项目
+  "project-panel.closeProject": "关闭项目",
+  // 项目切换下拉菜单：在系统文件管理器中打开当前项目文件夹
+  "project-panel.openProjectFolder": "打开项目文件夹",
+  // 项目切换下拉菜单：设置（二级菜单容器，hover 展开子菜单）
+  "project-panel.settings": "设置",
+  // 项目切换下拉菜单 → 设置 → 欢迎页（二级菜单项，打开欢迎页设置弹窗）
+  "project-panel.settings.welcomePage": "欢迎页",
+  // 项目切换下拉菜单 → 设置 → 主题（二级菜单项，打开主题 CSS 编辑弹窗）
+  "project-panel.settings.theme": "主题",
+  // 项目切换下拉菜单 → 设置 → 侧边面板（二级菜单项，打开侧边面板设置弹窗）
+  "project-panel.settings.sidePanel": "侧边面板",
+  // 项目切换下拉菜单：显示自定义侧边面板（未配置路径时置灰）
+  "project-panel.showCustomSidePanel": "显示自定义侧边面板",
+  // 项目切换下拉菜单：切回默认项目面板
+  "project-panel.showDefaultSidePanel": "显示默认侧边面板",
+  // 项目面板底部固定图标悬停提示：点击后将项目面板切换为鼠标移出后自动收起
+  "project-panel.autoCollapseSidePanelTooltip": "自动收起项目面板",
+  // 项目面板底部收起图标悬停提示：点击后将项目面板固定显示
+  "project-panel.pinSidePanelTooltip": "固定项目面板",
   // 添加项目菜单：市场（打开项目市场弹窗）
-  "activity-bar.openProjectMenu.market": "市场",
+  "project-panel.openProjectMenu.market": "市场",
   // 添加项目菜单：本地（弹出系统文件管理器选择本地项目目录）
-  "activity-bar.openProjectMenu.local": "本地",
+  "project-panel.openProjectMenu.local": "本地",
   // 移动端（窄屏）左下角浮动按钮的悬停提示与无障碍标签：点击后项目面板从左侧滑出
   "side-panel.openTooltip": "打开项目面板",
 
@@ -1487,7 +1489,7 @@ export const zhCN = {
   "mobile-connect.connecting": "正在连接…",
   // 移动端连接页「识别二维码图片」按钮（拍照或从相册选图后解码，摄像头不可用时的兜底）
   "mobile-connect.decodeFromImage": "识别二维码图片",
-  // web 端侧边栏 ActivityBar 底部「断开连接」按钮（清除已存连接并回到连接页）
+  // web 端项目面板底部「断开连接」按钮（清除已存连接并回到连接页）
   "mobile-connect.disconnect": "断开连接",
   // web 端断开连接确认弹窗标题
   "mobile-connect.disconnectTitle": "断开连接？",

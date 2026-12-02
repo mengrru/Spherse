@@ -98,6 +98,9 @@ test("confirming the unsafe location opens the project", async () => {
     }, { id: result!.projectId, root: projectRoot });
 
     await page.goto(`file://${rendererEntry}?e2e=${Date.now()}#/`);
+    const switcher = page.locator("[data-project-switcher]").first();
+    await expect(switcher).toBeVisible({ timeout: 30_000 });
+    await switcher.click();
     await expect(page.locator("[data-project-avatar]")).toHaveCount(1, { timeout: 30_000 });
     const dialogs = await recordedDialogs(app);
     expect(dialogs).toHaveLength(2);
@@ -135,6 +138,9 @@ test("startup warns about restored projects inside the unsafe zone", async () =>
     await page.setViewportSize({ width: 1200, height: 800 });
     await page.waitForLoadState("domcontentloaded");
 
+    const restoredSwitcher = page.locator("[data-project-switcher]").first();
+    await expect(restoredSwitcher).toBeVisible({ timeout: 30_000 });
+    await restoredSwitcher.click();
     await expect(page.locator("[data-project-avatar]")).toHaveCount(1, { timeout: 30_000 });
     await expect.poll(async () => (await recordedDialogs(app)).length).toBe(1);
     const dialogs = await recordedDialogs(app);

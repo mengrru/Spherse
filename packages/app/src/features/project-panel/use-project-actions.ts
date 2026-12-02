@@ -31,8 +31,8 @@ export function useProjectActions(options: { onCreateProjectOpenChange: (open: b
         navigate(buildProjectRoute(projectId, project?.lastRoute));
       }
     } catch (err) {
-      console.error("[activity-bar] failed to open project:", err);
-      toast.error(t("activity-bar.openProjectFailed"));
+      console.error("[project-panel] failed to open project:", err);
+      toast.error(t("project-panel.openProjectFailed"));
     }
   };
 

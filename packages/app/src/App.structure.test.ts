@@ -13,7 +13,7 @@ describe("App structure", () => {
     expect(source).not.toContain("useRef");
   });
 
-  it("does not forward project data or callbacks to ActivityBar", () => {
+  it("does not own project switching actions", () => {
     const source = readFileSync(join(currentDir, "App.tsx"), "utf8");
 
     expect(source).not.toContain("handleAddProject");
@@ -21,5 +21,6 @@ describe("App structure", () => {
     expect(source).not.toContain("handleCloseProject");
     expect(source).not.toContain("handleOpenProjectFolder");
     expect(source).not.toContain("useProjectActions");
+    expect(source).not.toContain("<ProjectSwitcher");
   });
 });
