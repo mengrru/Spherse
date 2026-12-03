@@ -87,6 +87,11 @@ function getSessionRow(page: Page, sessionId: string) {
   return page.locator(`[data-session-id="${sessionId}"]`);
 }
 
+async function switchToProject(page: Page, projectName: string): Promise<void> {
+  await page.locator("[data-project-switcher]:visible").first().click();
+  await page.getByRole("menuitem", { name: projectName }).click();
+}
+
 test("right-click float shows floating chat overlay", async () => {
   const project = await createFloatingChatProject();
   const { app, page } = await launchApp(project);
@@ -421,12 +426,12 @@ test("switching project clears floating chat", async () => {
     await expect(page.locator("[data-chat-float-root]")).toBeVisible({ timeout: 5000 });
 
     const projectBName = projectBRoot.split("/").pop()!;
-    await page.getByTitle(projectBName).click();
+    await switchToProject(page, projectBName);
     await page.waitForTimeout(1000);
     await expect(page.locator("[data-chat-float-root]")).toHaveCount(0, { timeout: 5000 });
 
     const projectAName = projectA.root.split("/").pop()!;
-    await page.getByTitle(projectAName).click();
+    await switchToProject(page, projectAName);
     await page.waitForTimeout(1000);
     await expect(page.locator("[data-chat-float-root]")).toBeVisible({ timeout: 5000 });
   } finally {

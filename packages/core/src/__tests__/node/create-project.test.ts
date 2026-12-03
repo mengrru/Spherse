@@ -13,6 +13,7 @@ import { FileWriteMutex } from "../../utils/file-write-mutex.js";
 import { ConflictError, ValidationError } from "../../errors.js";
 import { createRecordingLogger, type LogEntry } from "../helpers.js";
 import { assistantMessage, stubModels, toolCallMessage } from "../host/sessions-helpers.js";
+import { setRawEntryName } from "../zip-helpers.js";
 
 const PROFILE = `---
 name: Writer
@@ -417,7 +418,7 @@ describe("installSkillZip (node)", () => {
     expect(fs.existsSync(path.join(projectRoot, ".spherse", "skills", "zipped", "SKILL.md"))).toBe(true);
   });
 
-  it("rejects a zip-slip entry without extracting anything", async () => {
+  it("rejects a `..` entry name that adm-zip normalizes into a loose top-level file", async () => {
     projectRoot = fs.mkdtempSync(path.join(os.tmpdir(), "wb-skill-zip-"));
     const zip = new AdmZip();
     zip.addFile("evil/", Buffer.alloc(0));
@@ -427,8 +428,31 @@ describe("installSkillZip (node)", () => {
     zip.writeZip(zipPath);
 
     await expect(installSkillZip(zipPath, projectRoot, ".spherse/skills", new FileWriteMutex())).rejects.toThrow(
-      ValidationError,
+      "skill package must contain a single top-level directory",
     );
+    expect(fs.existsSync(path.join(projectRoot, "escape.txt"))).toBe(false);
+    expect(fs.existsSync(path.join(projectRoot, ".spherse", "skills", "evil"))).toBe(false);
+  });
+
+  it("rejects an entry that escapes the extraction directory before extracting anything", async () => {
+    projectRoot = fs.mkdtempSync(path.join(os.tmpdir(), "wb-skill-zip-"));
+    const zip = new AdmZip();
+    zip.addFile("evil/", Buffer.alloc(0));
+    zip.addFile("evil/SKILL.md", Buffer.from("---\nname: evil\ndescription: Evil\n---\nBody."));
+    zip.addFile("evil/notes.txt", Buffer.from("evil"));
+    setRawEntryName(zip, "evil/notes.txt", "evil/../../escape.txt");
+    const zipPath = path.join(projectRoot, "evil.zip");
+    zip.writeZip(zipPath);
+    expect(new AdmZip(zipPath).getEntries().map((entry) => entry.entryName)).toContain("evil/../../escape.txt");
+
+    const failure = await installSkillZip(zipPath, projectRoot, ".spherse/skills", new FileWriteMutex()).then(
+      () => "resolved",
+      (err: unknown) => err,
+    );
+
+    expect(failure).toBeInstanceOf(ValidationError);
+    expect(failure).toHaveProperty("message", "zip entry escapes extraction directory: evil/../../escape.txt");
+    expect(fs.existsSync(path.join(os.tmpdir(), "escape.txt"))).toBe(false);
     expect(fs.existsSync(path.join(projectRoot, "escape.txt"))).toBe(false);
     expect(fs.existsSync(path.join(projectRoot, ".spherse", "skills", "evil"))).toBe(false);
   });

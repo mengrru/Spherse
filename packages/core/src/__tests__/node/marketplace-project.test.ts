@@ -6,9 +6,11 @@ import { nanoid } from "nanoid";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConflictError, ValidationError } from "../../errors.js";
 import { installMarketplaceProjectZip } from "../../node/marketplace-project.js";
+import { setRawEntryName } from "../zip-helpers.js";
 
 interface ZipEntrySpec {
   entryName: string;
+  rawEntryName?: string;
   content?: string;
 }
 
@@ -20,6 +22,7 @@ function buildZip(specs: ZipEntrySpec[]): string {
     } else {
       zip.addFile(spec.entryName, Buffer.from(spec.content ?? "", "utf-8"));
     }
+    if (spec.rawEntryName !== undefined) setRawEntryName(zip, spec.entryName, spec.rawEntryName);
   }
   const zipPath = path.join(os.tmpdir(), `marketplace-project-test-${nanoid()}.zip`);
   zip.writeZip(zipPath);
@@ -156,14 +159,37 @@ describe("installMarketplaceProjectZip", () => {
     expect(await listDir(destDir)).toEqual([]);
   });
 
-  it("rejects zip entries that escape the extraction directory", async () => {
+  it("rejects a `..` entry name that adm-zip normalizes into a loose top-level file", async () => {
     const zipPath = buildZip([
       { entryName: "my-world/readme.md", content: "x" },
       { entryName: "my-world/../evil.txt", content: "x" },
     ]);
     cleanup.push(zipPath);
 
-    await expect(installMarketplaceProjectZip(zipPath, destDir)).rejects.toBeInstanceOf(ValidationError);
+    await expect(installMarketplaceProjectZip(zipPath, destDir)).rejects.toThrow(
+      "marketplace project package must contain a single top-level directory",
+    );
+    await expect(pathExists(path.join(destDir, "evil.txt"))).resolves.toBe(false);
+    await expect(pathExists(path.join(os.tmpdir(), "evil.txt"))).resolves.toBe(false);
+    expect(await listDir(destDir)).toEqual([]);
+  });
+
+  it("rejects an entry that escapes the extraction directory before extracting anything", async () => {
+    const zipPath = buildZip([
+      { entryName: "my-world/" },
+      { entryName: "my-world/readme.md", content: "x" },
+      { entryName: "my-world/payload.txt", content: "x", rawEntryName: "my-world/../../evil.txt" },
+    ]);
+    cleanup.push(zipPath);
+    expect(new AdmZip(zipPath).getEntries().map((entry) => entry.entryName)).toContain("my-world/../../evil.txt");
+
+    const failure = await installMarketplaceProjectZip(zipPath, destDir).then(
+      () => "resolved",
+      (err: unknown) => err,
+    );
+
+    expect(failure).toBeInstanceOf(ValidationError);
+    expect(failure).toHaveProperty("message", "zip entry escapes extraction directory: my-world/../../evil.txt");
     await expect(pathExists(path.join(destDir, "evil.txt"))).resolves.toBe(false);
     await expect(pathExists(path.join(os.tmpdir(), "evil.txt"))).resolves.toBe(false);
     expect(await listDir(destDir)).toEqual([]);
