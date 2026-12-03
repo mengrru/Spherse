@@ -9,6 +9,7 @@
     "packages/i18n",
     "packages/presets",
     "packages/sdk",
+    "packages/new-core",
     "packages/core",
     "packages/contracts",
     "packages/rpc",

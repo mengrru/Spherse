@@ -5,6 +5,32 @@ import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
 import globals from "globals";
 
+const ncCall = "CallExpression[callee.type='MemberExpression'][callee.property.name=";
+const ncCommon = [
+  {
+    selector: `${ncCall}'plugin']`,
+    message: "ctx.plugin 已 deprecated，统一使用 ctx.use（design §5）",
+  },
+];
+const ncNoDispatch = [
+  {
+    selector: `${ncCall}/^(emit|parallel|serial|bail|waterfall)$/]`,
+    message:
+      "事件只由发起它的 service 派发，插件只订阅（design D-NC5、作者规则 6）",
+  },
+];
+const ncNoGet = [
+  {
+    selector: `${ncCall}'get']:matches([callee.object.name=/ctx$/i], [callee.object.name=home], [callee.object.property.name=home])`,
+    message:
+      "业务代码禁用 ctx.get 绕过 inject；可选依赖按 design §4.8 处理（D-NC7）",
+  },
+  {
+    selector: `${ncCall}'get'][callee.object.type='MemberExpression'][callee.object.property.name='reflect']`,
+    message: "业务代码禁用 ctx.reflect.get 绕过 inject（D-NC7）",
+  },
+];
+
 const tsFiles = [
   "packages/*/src/**/*.{ts,tsx}",
   "packages/*/electron/**/*.ts",
@@ -181,6 +207,106 @@ export default [
             "tools/index.ts must not re-export from individual tool files. Use createToolsForProject as the sole entry point.",
         },
       ],
+    },
+  },
+  {
+    files: ["packages/new-core/src/**/*.ts"],
+    ignores: [
+      "packages/new-core/src/node/**",
+      "packages/new-core/src/__tests__/**",
+      "packages/new-core/src/cordis.ts",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["node:*"],
+              message:
+                "new-core 共享层必须 browser-safe（SharedWorker 直接打包）；Node 专属实现放 src/node/（design D-NC12）",
+            },
+            {
+              group: ["cordis", "cordis/*"],
+              message:
+                "cordis 只能经 src/cordis.ts 接入并再导出（design D-NC1）",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: [
+      "packages/new-core/src/node/**/*.ts",
+      "packages/new-core/src/__tests__/**/*.ts",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["cordis", "cordis/*"],
+              message:
+                "cordis 只能经 src/cordis.ts 接入并再导出（design D-NC1）",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["packages/new-core/src/cordis.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["node:*"],
+              message:
+                "src/cordis.ts 必须保持 browser-safe，不得引入 Node 内建模块（design D-NC12）",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: [
+      "packages/new-core/src/services/**/*.ts",
+      "packages/new-core/src/bridge/**/*.ts",
+      "packages/new-core/src/host/**/*.ts",
+    ],
+    rules: {
+      "no-restricted-syntax": ["error", ...ncCommon, ...ncNoGet],
+    },
+  },
+  {
+    files: ["packages/new-core/src/plugins/**/*.ts"],
+    rules: {
+      "no-restricted-syntax": ["error", ...ncCommon, ...ncNoDispatch, ...ncNoGet],
+    },
+  },
+  {
+    files: ["packages/new-core/src/node/**/*.ts", "packages/new-core/src/compat/**/*.ts"],
+    rules: {
+      "no-restricted-syntax": ["error", ...ncCommon, ...ncNoDispatch],
+    },
+  },
+  {
+    files: ["packages/new-core/src/**/*.ts"],
+    ignores: [
+      "packages/new-core/src/plugins/**",
+      "packages/new-core/src/node/**",
+      "packages/new-core/src/compat/**",
+      "packages/new-core/src/services/**",
+      "packages/new-core/src/bridge/**",
+      "packages/new-core/src/host/**",
+    ],
+    rules: {
+      "no-restricted-syntax": ["error", ...ncCommon],
     },
   },
 ];
