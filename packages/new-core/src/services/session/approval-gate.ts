@@ -3,6 +3,16 @@ import type { ApprovalDecision, ApprovalGate, ApprovalRequest } from "./gates.js
 
 const APPROVAL_TIMEOUT_MS = 5 * 60 * 1000;
 
+const APPROVED: ApprovalDecision = Object.freeze({ approved: true });
+
+export function autoApprovalGate(): ApprovalGate {
+  return {
+    request(): Promise<ApprovalDecision> {
+      return Promise.resolve(APPROVED);
+    },
+  };
+}
+
 export function createApprovalGate(bus: SessionControlBus): ApprovalGate {
   return {
     request(req: ApprovalRequest): Promise<ApprovalDecision> {

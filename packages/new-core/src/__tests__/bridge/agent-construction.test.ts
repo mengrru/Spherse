@@ -1,259 +1,74 @@
-import path from "node:path";
-import os from "node:os";
-import fs from "node:fs";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import {
-  buildAgentProfile,
-  buildAgentPrompt,
-  buildPreloadedContext,
-  buildProjectInstructions,
-  buildSessionContext,
-  constructAgent,
-  serializeBlocks,
-} from "../../bridge/agent-construction.js";
-import { EMPTY_CONTRIBUTIONS, selectTools } from "../../services/session/contributions.js";
-import { llmAccessPolicy } from "../../services/access/access-policy.js";
-import type { AccessService } from "../../services/access/access-service.js";
-import type { ProjectService } from "../../services/project/project-service.js";
+import { describe, expect, it, vi } from "vitest";
+import { Agent } from "@earendil-works/pi-agent-core";
+import type { AgentMessage, AgentTool, StreamFn } from "@earendil-works/pi-agent-core";
+import { constructAgent, wireToolHooks, type ToolHooks } from "../../bridge/agent-construction.js";
 import type { ModelsService } from "../../services/models/models-service.js";
 import type { AgentProfile } from "../../types.js";
-import { NodeFsPort } from "../../node/node-fs-port.js";
-import { cleanupDir, writeFile } from "../helpers.js";
+import { createSilentLogger, type Logger } from "../../logger.js";
 
-describe("serializeBlocks", () => {
-  describe("individual blocks", () => {
-    it("serializes project-instructions", () => {
-      const out = serializeBlocks([buildProjectInstructions("do good")]);
-      expect(out).toBe("<project-instructions>\ndo good\n</project-instructions>");
-    });
+const profile: AgentProfile = {
+  id: "agent-1",
+  name: "Prompt Agent",
+  slug: "prompt-agent",
+  systemPrompt: "You are a prompt probe.",
+  tools: ["read_file"],
+  filePath: ".spherse/agents/prompt-agent/profile.md",
+};
 
-    it("returns null block for empty project instructions", () => {
-      expect(buildProjectInstructions("   ")).toBeNull();
-    });
+const modelsOf = () => {
+  const getChatStreamFn = vi.fn(() => vi.fn());
+  const resolveModelById = vi.fn((modelId: string) => ({ id: modelId, provider: "p", contextWindow: 1000 }));
+  return { models: { getChatStreamFn, resolveModelById } as unknown as ModelsService, getChatStreamFn };
+};
 
-    it("serializes agent-profile", () => {
-      const out = serializeBlocks([buildAgentProfile("You are a test")]);
-      expect(out).toBe("<agent-profile>\nYou are a test\n</agent-profile>");
-    });
-
-    it("returns null block for empty agent profile", () => {
-      expect(buildAgentProfile("")).toBeNull();
-    });
-
-    it("serializes session-context with name, slug and session id", () => {
-      const out = serializeBlocks([
-        buildSessionContext({ name: "Helper", slug: "helper", sessionId: "s1" }),
-      ]);
-      expect(out).toBe(
-        "<session-context>\nagent-name: Helper\nagent-slug: helper\nsession-id: s1\n</session-context>",
-      );
-    });
-
-    it("includes alias when present; time perception is not part of session-context", () => {
-      const out = serializeBlocks([
-        buildSessionContext({
-          name: "Helper",
-          alias: "小明",
-          slug: "helper",
-          sessionId: "s1",
-        }),
-      ]);
-      expect(out).toContain("agent-alias: 小明");
-      expect(out).not.toContain("time-perception");
-    });
-
-    it("serializes preloaded-context files", () => {
-      const out = serializeBlocks([
-        buildPreloadedContext([
-          { path: "docs/guide.md", content: "# Guide" },
-          { path: "notes.txt", content: "plain" },
-        ]),
-      ]);
-      expect(out).toContain('<context-file path="docs/guide.md">\n# Guide\n</context-file>');
-      expect(out).toContain('<context-file path="notes.txt">\nplain\n</context-file>');
-    });
-
-    it("escapes attribute-breaking characters in context file paths", () => {
-      const out = serializeBlocks([buildPreloadedContext([{ path: 'a"b<c>.md', content: "x" }])]);
-      expect(out).toContain('<context-file path="a&quot;b&lt;c&gt;.md">');
-    });
-
-    it("returns null block for no files", () => {
-      expect(buildPreloadedContext([])).toBeNull();
-    });
-
-    it("returns empty string when no block renders", () => {
-      expect(serializeBlocks([null, null])).toBe("");
-    });
-
-    it("drops blocks that render to whitespace only", () => {
-      const blank = { kind: "blank", render: () => "  \n " };
-      expect(serializeBlocks([blank, buildAgentProfile("PROFILE")])).toBe("<agent-profile>\nPROFILE\n</agent-profile>");
-    });
-  });
-
-  it("combines all blocks with blank lines between sections", () => {
-    const out = serializeBlocks([
-      buildProjectInstructions("AGENTS"),
-      buildAgentProfile("PROFILE"),
-      buildSessionContext({ name: "N", slug: "n", sessionId: "s" }),
-      buildPreloadedContext([{ path: "f.md", content: "x" }]),
-    ]);
-    const sections = out.split("\n\n");
-    expect(sections).toHaveLength(4);
-    expect(out).toContain("<project-instructions>\nAGENTS\n</project-instructions>");
-    expect(out).toContain("<agent-profile>\nPROFILE\n</agent-profile>");
-    expect(out).toContain("<session-context>");
-    expect(out).toContain("<preloaded-context>");
-  });
-});
-
-describe("selectTools", () => {
-  const tool = (name: string) => ({ name, label: name }) as never;
-
-  it("keeps only whitelisted tools and orders them like the whitelist", () => {
-    const selected = selectTools([tool("b"), tool("a"), tool("c")], ["c", "missing", "a"]);
-    expect(selected.map((t) => t.name)).toEqual(["c", "a"]);
-  });
-
-  it("returns an empty list when nothing is contributed", () => {
-    expect(selectTools([], ["read_file"])).toEqual([]);
-  });
-});
-
-describe("buildAgentPrompt / constructAgent", () => {
-  let projectRoot: string;
-  const profile: AgentProfile = {
-    id: "agent-1",
-    name: "Prompt Agent",
-    slug: "prompt-agent",
-    systemPrompt: "You are a prompt probe.",
-    tools: ["read_file"],
-    filePath: ".spherse/agents/prompt-agent/profile.md",
-  };
-  const modelsOf = () => {
-    const getChatStreamFn = vi.fn(() => vi.fn());
-    const resolveModelById = vi.fn((modelId: string) => ({ id: modelId, provider: "p", contextWindow: 1000 }));
-    return { models: { getChatStreamFn, resolveModelById } as unknown as ModelsService, getChatStreamFn };
-  };
-
-  beforeEach(async () => {
-    projectRoot = fs.mkdtempSync(path.join(os.tmpdir(), "wb-agent-construction-"));
-    await fs.promises.writeFile(path.join(projectRoot, "AGENTS.md"), "# Custom Project\n\nCustom instructions here.");
-    await writeFile(projectRoot, "world/magic.md", "Magic system content");
-    await writeFile(projectRoot, "secrets/key.md", "secret context");
-  });
-
-  afterEach(async () => {
-    await cleanupDir(projectRoot);
-  });
-
-  const services = (context?: string[], deniedPaths: string[] = []) => {
-    const project = {
-      rootPath: projectRoot,
-      fsPort: new NodeFsPort(projectRoot),
-      readIndex: async () => fs.readFileSync(path.join(projectRoot, "AGENTS.md"), "utf-8"),
-    } as unknown as ProjectService;
-    const access = { forAgent: () => llmAccessPolicy(projectRoot, deniedPaths) } as unknown as AccessService;
-    return { project, access, profile: context ? { ...profile, context } : profile };
-  };
-
-  it("builds the prompt from project instructions, profile, session context and preloaded context", async () => {
-    const input = services(["world/magic.md"]);
-
-    const { systemPrompt, tools } = await buildAgentPrompt({
-      ...input,
-      sessionId: "s-1",
-      contributions: EMPTY_CONTRIBUTIONS,
-    });
-
-    expect(systemPrompt).toBe(
-      [
-        "<project-instructions>\n# Custom Project\n\nCustom instructions here.\n</project-instructions>",
-        "<agent-profile>\nYou are a prompt probe.\n</agent-profile>",
-        "<session-context>\nagent-name: Prompt Agent\nagent-slug: prompt-agent\nsession-id: s-1\n</session-context>",
-        '<preloaded-context>\n<context-file path="world/magic.md">\nMagic system content\n</context-file>\n</preloaded-context>',
-      ].join("\n\n"),
-    );
-    expect(tools).toEqual([]);
-  });
-
-  it("omits empty blocks and skips context files denied by the agent policy", async () => {
-    const input = services(["world/magic.md", "secrets/key.md"], ["secrets"]);
-
-    const { systemPrompt } = await buildAgentPrompt({
-      ...input,
-      profile: { ...input.profile, systemPrompt: "  " },
-      sessionId: "s-2",
-      contributions: EMPTY_CONTRIBUTIONS,
-    });
-
-    expect(systemPrompt).toBe(
-      [
-        "<project-instructions>\n# Custom Project\n\nCustom instructions here.\n</project-instructions>",
-        "<session-context>\nagent-name: Prompt Agent\nagent-slug: prompt-agent\nsession-id: s-2\n</session-context>",
-        '<preloaded-context>\n<context-file path="world/magic.md">\nMagic system content\n</context-file>\n</preloaded-context>',
-      ].join("\n\n"),
-    );
-  });
-
-  it("appends contributed blocks after the built-in ones and filters tools through the profile whitelist", async () => {
-    const input = services();
-    const read_file = { name: "read_file", label: "read" } as never;
-    const write_file = { name: "write_file", label: "write" } as never;
-    const feature = { name: "manage_agent", label: "manage" } as never;
-
-    const { systemPrompt, tools } = await buildAgentPrompt({
-      ...input,
-      sessionId: "s-3",
-      contributions: {
-        ...EMPTY_CONTRIBUTIONS,
-        tools: [write_file, read_file],
-        featureTools: [feature],
-        blocks: [{ kind: "skill-catalog", render: () => "<skill-catalog />" }],
-      },
-    });
-
-    expect(systemPrompt.endsWith("<skill-catalog />")).toBe(true);
-    expect(systemPrompt.indexOf("</session-context>")).toBeLessThan(systemPrompt.indexOf("<skill-catalog />"));
-    expect(systemPrompt).not.toContain("write_file");
-    expect(tools.map((t) => t.name)).toEqual(["read_file", "manage_agent"]);
-  });
+describe("constructAgent", () => {
+  const streamFn = vi.fn() as unknown as StreamFn;
 
   it("constructs an Agent whose initial state carries the prompt, tools, model and thinking level", async () => {
-    const input = services();
     const stubs = modelsOf();
+    const read_file = {
+      name: "read_file",
+      label: "read",
+      parameters: { type: "object", properties: {} },
+    } as unknown as AgentTool;
 
     const agent = await constructAgent({
-      ...input,
+      profile,
       sessionId: "s-4",
-      contributions: EMPTY_CONTRIBUTIONS,
+      systemPrompt: "<agent-profile>\nYou are a prompt probe.\n</agent-profile>",
+      tools: [read_file],
+      contextProjectors: [],
+      streamFn,
       models: stubs.models,
       runConfig: { current: () => ({ defaultModel: "m-1", thinkingLevel: "low", sampling: { temperature: 0.2 } }) },
-      logger: { warn: vi.fn() } as never,
+      logger: createSilentLogger(),
     });
 
-    expect(stubs.getChatStreamFn).toHaveBeenCalledWith({ temperature: 0.2 });
+    expect(stubs.getChatStreamFn).not.toHaveBeenCalled();
+    expect(agent.streamFunction).toBe(streamFn);
     expect(agent.sessionId).toBe("s-4");
     expect(agent.state.systemPrompt).toContain("You are a prompt probe.");
     expect(agent.state.model.id).toBe("m-1");
     expect(agent.state.thinkingLevel).toBe("low");
-    expect(agent.state.tools).toEqual([]);
+    expect(agent.state.tools).toEqual([read_file]);
     expect(agent.transformContext).toBeUndefined();
+    expect(agent.beforeToolCall).toBeUndefined();
+    expect(agent.afterToolCall).toBeUndefined();
   });
 
   it("leaves the model unset for the caller to configure when none resolves and warns once", async () => {
-    const input = services();
     const warn = vi.fn();
     const resolveModelById = vi.fn(() => {
       throw new Error("unknown model");
     });
 
     const agent = await constructAgent({
-      ...input,
+      profile,
       sessionId: "s-5",
-      contributions: EMPTY_CONTRIBUTIONS,
+      systemPrompt: "",
+      tools: [],
+      contextProjectors: [],
+      streamFn,
       models: { getChatStreamFn: vi.fn(), resolveModelById } as never,
       runConfig: { current: () => ({ defaultModel: "p/missing", thinkingLevel: "high" }) },
       logger: { warn } as never,
@@ -265,17 +80,18 @@ describe("buildAgentPrompt / constructAgent", () => {
   });
 
   it("prefers the profile model and thinking level over the run config", async () => {
-    const input = services();
     const stubs = modelsOf();
 
     const agent = await constructAgent({
-      ...input,
-      profile: { ...input.profile, model: "p/agent-own", thinkingLevel: "off" },
+      profile: { ...profile, model: "p/agent-own", thinkingLevel: "off" },
       sessionId: "s-6",
-      contributions: EMPTY_CONTRIBUTIONS,
+      systemPrompt: "",
+      tools: [],
+      contextProjectors: [],
+      streamFn,
       models: stubs.models,
       runConfig: { current: () => ({ defaultModel: "p/global", thinkingLevel: "high" }) },
-      logger: { warn: vi.fn() } as never,
+      logger: createSilentLogger(),
     });
 
     expect(agent.state.model.id).toBe("p/agent-own");
@@ -283,27 +99,26 @@ describe("buildAgentPrompt / constructAgent", () => {
   });
 
   it("convertToLlm applies context projectors in order and then keeps only LLM roles", async () => {
-    const input = services();
     const seen: string[] = [];
     const agent = await constructAgent({
-      ...input,
+      profile,
       sessionId: "s-7",
-      contributions: {
-        ...EMPTY_CONTRIBUTIONS,
-        contextProjectors: [
-          (messages) => {
-            seen.push(`first:${messages.length}`);
-            return [...messages, { role: "user", content: "injected", timestamp: 0 }];
-          },
-          (messages) => {
-            seen.push(`second:${messages.length}`);
-            return messages.map((m) => (m.role === "user" ? { ...m, content: "projected" } : m));
-          },
-        ],
-      },
+      systemPrompt: "",
+      tools: [],
+      contextProjectors: [
+        (messages) => {
+          seen.push(`first:${messages.length}`);
+          return [...messages, { role: "user", content: "injected", timestamp: 0 }];
+        },
+        (messages) => {
+          seen.push(`second:${messages.length}`);
+          return messages.map((m) => (m.role === "user" ? { ...m, content: "projected" } : m));
+        },
+      ],
+      streamFn,
       models: modelsOf().models,
       runConfig: { current: () => ({}) },
-      logger: { warn: vi.fn() } as never,
+      logger: createSilentLogger(),
     });
 
     const out = await agent.convertToLlm([
@@ -326,14 +141,124 @@ describe("buildAgentPrompt / constructAgent", () => {
     const resolveModelById = vi.fn();
 
     await constructAgent({
-      ...services(),
+      profile,
       sessionId: "s-8",
-      contributions: EMPTY_CONTRIBUTIONS,
+      systemPrompt: "",
+      tools: [],
+      contextProjectors: [],
+      streamFn,
       models: { getChatStreamFn: vi.fn(), resolveModelById } as never,
       runConfig: { current: () => ({}) },
-      logger: { warn: vi.fn() } as never,
+      logger: createSilentLogger(),
     });
 
     expect(resolveModelById).not.toHaveBeenCalled();
+  });
+});
+
+describe("wireToolHooks", () => {
+  const makeAgent = () =>
+    new Agent({
+      initialState: { systemPrompt: "", model: { id: "m", provider: "p" } as never },
+      streamFn: vi.fn() as unknown as StreamFn,
+    });
+
+  const beforeContext = (args: unknown) =>
+    ({
+      assistantMessage: { role: "assistant", content: [] },
+      toolCall: { type: "toolCall", id: "tc-1", name: "read_file", arguments: args },
+      args,
+      context: { messages: [] },
+    }) as never;
+
+  const afterContext = (result: unknown, isError: boolean) =>
+    ({
+      assistantMessage: { role: "assistant", content: [] },
+      toolCall: { type: "toolCall", id: "tc-1", name: "read_file", arguments: { path: "a" } },
+      args: { path: "a" },
+      result,
+      isError,
+      context: { messages: [] },
+    }) as never;
+
+  it("maps a veto from the hook to pi's block result and passes a narrow call view", async () => {
+    const agent = makeAgent();
+    const hooks: ToolHooks = {
+      beforeToolCall: vi.fn(async () => ({ block: true, reason: "not allowed" })),
+      afterToolCall: vi.fn(),
+    };
+    wireToolHooks(agent, hooks, createSilentLogger());
+
+    const result = await agent.beforeToolCall!(beforeContext({ path: "secret" }));
+
+    expect(result).toEqual({ block: true, reason: "not allowed" });
+    expect(hooks.beforeToolCall).toHaveBeenCalledWith({
+      toolCallId: "tc-1",
+      toolName: "read_file",
+      args: { path: "secret" },
+    });
+  });
+
+  it("returns undefined so pi proceeds when the hook raises no veto", async () => {
+    const agent = makeAgent();
+    wireToolHooks(
+      agent,
+      { beforeToolCall: async () => undefined, afterToolCall: () => void 0 },
+      createSilentLogger(),
+    );
+
+    expect(await agent.beforeToolCall!(beforeContext({}))).toBeUndefined();
+  });
+
+  it("lets a rejecting before-hook propagate so pi fails the call", async () => {
+    const agent = makeAgent();
+    wireToolHooks(
+      agent,
+      {
+        beforeToolCall: async () => {
+          throw new Error("policy check failed");
+        },
+        afterToolCall: () => void 0,
+      },
+      createSilentLogger(),
+    );
+
+    await expect(agent.beforeToolCall!(beforeContext({}))).rejects.toThrow("policy check failed");
+  });
+
+  it("observes the executed result and never overrides it", async () => {
+    const agent = makeAgent();
+    const result = { content: [{ type: "text" as const, text: "ok" }], details: { ok: true } };
+    const hooks: ToolHooks = { beforeToolCall: async () => undefined, afterToolCall: vi.fn() };
+    wireToolHooks(agent, hooks, createSilentLogger());
+
+    const override = await agent.afterToolCall!(afterContext(result, false));
+
+    expect(override).toBeUndefined();
+    expect(hooks.afterToolCall).toHaveBeenCalledWith({
+      toolCallId: "tc-1",
+      toolName: "read_file",
+      args: { path: "a" },
+      result,
+      isError: false,
+    });
+  });
+
+  it("keeps the tool result when the observer throws and reports the failure", async () => {
+    const agent = makeAgent();
+    const logger: Logger = { ...createSilentLogger(), error: vi.fn() };
+    wireToolHooks(
+      agent,
+      {
+        beforeToolCall: async () => undefined,
+        afterToolCall: () => {
+          throw new Error("observer boom");
+        },
+      },
+      logger,
+    );
+
+    expect(await agent.afterToolCall!(afterContext({ content: [], details: {} }, true))).toBeUndefined();
+    expect(logger.error).toHaveBeenCalledTimes(1);
   });
 });

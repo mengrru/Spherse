@@ -166,11 +166,77 @@ export function gatedStream(): GatedStream {
   return { fn, started: () => started, calls: () => calls };
 }
 
+export interface HangingStream {
+  fn: StreamFn;
+  started(): number;
+  calls(): StreamCall[];
+}
+
+export function hangingStream(): HangingStream {
+  const calls: StreamCall[] = [];
+  let started = 0;
+  const fn = ((model: unknown, context: { messages?: unknown[] }, options?: { reasoning?: string }) => {
+    recordCall(calls, model, context, options);
+    return {
+      [Symbol.asyncIterator]: () => {
+        started += 1;
+        return { next: () => new Promise<IteratorResult<never>>(() => {}) };
+      },
+      result: () => new Promise<AssistantMessage>(() => {}),
+    };
+  }) as unknown as StreamFn;
+  return { fn, started: () => started, calls: () => calls };
+}
+
+export interface RecordingStream {
+  fn: StreamFn;
+  calls(): Array<{ model: unknown; messages: unknown[]; options: unknown }>;
+}
+
+export function recordingStream(responses: readonly AssistantMessage[]): RecordingStream {
+  const calls: Array<{ model: unknown; messages: unknown[]; options: unknown }> = [];
+  const fn = ((model: unknown, context: { messages?: unknown[] }, options?: unknown) => {
+    const response = responses[Math.min(calls.length, responses.length - 1)];
+    calls.push({
+      model,
+      messages: structuredClone(context.messages ?? []),
+      options: JSON.parse(JSON.stringify(options ?? null, (_key, value: unknown) => (typeof value === "function" ? undefined : value))),
+    });
+    return {
+      async *[Symbol.asyncIterator]() {},
+      result: async () => response,
+    };
+  }) as unknown as StreamFn;
+  return { fn, calls: () => calls };
+}
+
+export function toolCallMessage(calls: ReadonlyArray<{ id: string; name: string; arguments?: unknown }>): AssistantMessage {
+  return {
+    role: "assistant",
+    content: calls.map((call) => ({ type: "toolCall", id: call.id, name: call.name, arguments: call.arguments ?? {} })),
+    api: "openai-completions",
+    provider: "openai",
+    model: "stub",
+    usage: {
+      input: 10,
+      output: 5,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 15,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+    stopReason: "toolUse",
+    timestamp: Date.now(),
+  } as AssistantMessage;
+}
+
 export interface ModelStubs {
   readonly stream: Mock<(sampling?: unknown) => StreamFn>;
   readonly resolve: Mock<(modelId: string) => unknown>;
   scripted(responses: readonly AssistantMessage[]): ScriptedStream;
   gated(): GatedStream;
+  hanging(): HangingStream;
+  recording(responses: readonly AssistantMessage[]): RecordingStream;
   streamFn(fn: StreamFn): void;
   resolved(): string[];
   unresolve(modelId: string): void;
@@ -203,6 +269,16 @@ export function stubModels(opened: OpenedProject): ModelStubs {
       const gate = gatedStream();
       current = gate.fn;
       return gate;
+    },
+    hanging: () => {
+      const hanging = hangingStream();
+      current = hanging.fn;
+      return hanging;
+    },
+    recording: (responses) => {
+      const recording = recordingStream(responses);
+      current = recording.fn;
+      return recording;
     },
     streamFn: (fn) => {
       current = fn;

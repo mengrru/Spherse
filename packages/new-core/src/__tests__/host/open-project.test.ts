@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Context, FIBER_STATE_CODE, symbols, type Component, type Context as Ctx, type Fiber } from "../../cordis.js";
 import { createAgentHost, type AgentHost } from "../../host/create-agent-host.js";
 import { PROJECT_SERVICES, openProject, type OpenProjectHandle } from "../../host/open-project.js";
+import { TOOL_PLUGINS } from "../../plugins/group-tools.js";
+import { SERVICE_PLUGINS } from "../../plugins/group-services.js";
 import { PLATFORM_SERVICES } from "../../host/platform-storage.js";
 import { AccessService } from "../../services/access/access-service.js";
 import { AgentsService } from "../../services/agents/agents-service.js";
@@ -69,7 +71,16 @@ describe("openProject — assembly", () => {
     openProject(source.host.ctx, { projectRoot: source.root, storage: makeStorage(source.root) });
 
   it("lists the services a project scope isolates", () => {
-    expect([...PROJECT_SERVICES]).toEqual([...PLATFORM_SERVICES, "project", "access", "agents", "sessions"]);
+    expect([...PROJECT_SERVICES]).toEqual([
+      ...PLATFORM_SERVICES,
+      "project",
+      "access",
+      "agents",
+      "sessions",
+      "mcp",
+      "triggers",
+      "data",
+    ]);
   });
 
   it("opens an existing project and hands back its service handles", async () => {
@@ -187,7 +198,7 @@ describe("openProject — assembly", () => {
       },
     });
 
-    expect(builtins).toEqual([[]]);
+    expect(builtins).toEqual([[...TOOL_PLUGINS, ...SERVICE_PLUGINS]]);
     expect(registeredNames(opened.host.ctx)).toContain("extra");
   });
 

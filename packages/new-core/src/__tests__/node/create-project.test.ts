@@ -36,6 +36,26 @@ describe("createProject", () => {
     return handle;
   };
 
+  it("assembles the builtin plugins by default, so a whitelisted session gets builtin tools including run_command", async () => {
+    projectRoot = fs.mkdtempSync(path.join(os.tmpdir(), "wb-create-project-"));
+    host = await createAgentHost();
+
+    const handle = await create({ projectRoot, projectName: "Defaults" });
+    const profile = await handle.agents.create(
+      "worker",
+      "---\nname: Worker\ntools:\n  - read_file\n  - run_command\n  - manage_trigger\n  - memory_recall\n---\n\nYou work.",
+    );
+    const sessionId = await handle.sessions.createSession(profile.id);
+
+    expect(handle.fiber.state).toBe(FIBER_STATE_CODE.ACTIVE);
+    expect(handle.sessions.getTurnContext(sessionId).tools.map((tool) => tool.name).sort()).toEqual([
+      "manage_trigger",
+      "read_file",
+      "run_command",
+    ]);
+    expect(handle.sessions.getTurnContext(sessionId).systemPrompt).toContain("<skill-catalog>");
+  });
+
   it("exports createProject through the node entry", async () => {
     const entry = await import("../../node/index.js");
     expect(entry.createProject).toBe(createProject);

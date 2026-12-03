@@ -9,6 +9,7 @@ export interface McpServerConfigBase {
   id: string;
   name: string;
   enabled: boolean;
+  trusted?: boolean;
 }
 
 export interface McpStdioServerConfig extends McpServerConfigBase {
@@ -87,6 +88,7 @@ export function normalizeMcpServer(raw: unknown): McpServerConfig | null {
   const enabled = raw.enabled !== false;
 
   const base: McpServerConfigBase = { id, name, enabled };
+  if (raw.trusted === true) base.trusted = true;
 
   if (transport === "stdio") {
     const command = typeof raw.command === "string" ? raw.command.trim() : "";

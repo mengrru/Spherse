@@ -62,14 +62,14 @@
 
 ## 步骤 6（NC2）：能力组件化与贡献事件
 
-- [ ] `services/session/events.ts`：7 个贡献事件与 turn 钩子事件的声明；`SessionRunner.assemble()` 派发 + §4.5 合并规则（同名 `ConflictError`、白名单、priority 排序）
-- [ ] `services/session/`：`TurnStart` / `TurnEnd` 载荷（命名空间工具集、上下文区、`TurnEventAppender`、`summarize()`、token 用量）
-- [ ] `bridge/`：`beforeToolCall` → `agent/tool/before`（`waterfall`），`afterToolCall` → `agent/tool/after`（观察类，包 try/catch）；`transformContext` 不桥接（D-NC19）
-- [ ] `plugins/` 15 个组件：fs、skill、changelog、render、agent-mgmt、interaction（core 与 run-command 分属 `plugins/` 与 `src/node/`）、project-config、data、web-search、mcp、trigger、memory、compaction、time-perception、attachments；各自 = `index.ts`（`name` / `inject` / `apply`）+ tools + 私有 store
-- [ ] 内置 priority 分段（§4.5）；MCP 工具包 `withApproval`、`trusted` 免审批（§7 / D-NC17）；compaction 走 `TurnEnd.summarize`（§7）
-- [ ] `trigger/validation` 保留子路径导出；`tools/with-approval` 迁为 `services/session/` 内的工具级包装
-- [ ] 测试：各插件单测平移；重写类（assembly / p2-behaviors / 动态装载）以顺序无关契约测试、生效时机契约测试、装配探针替代；断言「同名覆盖」的用例改为断言报错（§9）
-- [ ] 验证：new-core test / lint / typecheck 全绿
+- [x] `services/session/events.ts`：7 个贡献事件与 turn 钩子事件的声明；`SessionRunner.assemble()` 派发 + §4.5 合并规则（同名 `ConflictError`、白名单、priority 排序）
+- [x] `services/session/`：`TurnStart` / `TurnEnd` 载荷（命名空间工具集、上下文区、`TurnEventAppender`、`summarize()`、token 用量）
+- [x] `bridge/`：`beforeToolCall` → `agent/tool/before`（`waterfall`），`afterToolCall` → `agent/tool/after`（观察类，包 try/catch）；`transformContext` 不桥接（D-NC19）
+- [x] `plugins/` 15 个组件：fs、skill、changelog、render、agent-mgmt、interaction（core 与 run-command 分属 `plugins/` 与 `src/node/`）、project-config、data、web-search、mcp、trigger、memory、compaction、time-perception、attachments；各自 = `index.ts`（`name` / `inject` / `apply`）+ tools + 私有 store
+- [x] 内置 priority 分段（§4.5）；MCP 工具包 `withApproval`、`trusted` 免审批（§7 / D-NC17）；compaction 走 `TurnEnd.summarize`（§7）
+- [x] `trigger/validation` 保留子路径导出；`tools/with-approval` 迁为 `services/session/` 内的工具级包装
+- [x] 测试：各插件单测平移；重写类（assembly / p2-behaviors / 动态装载）以顺序无关契约测试、生效时机契约测试、装配探针替代；断言「同名覆盖」的用例改为断言报错（§9）
+- [x] 验证：new-core test / lint / typecheck 全绿
 
 ## 步骤 7（NC3）：兼容门面与消费方切换
 
@@ -121,3 +121,12 @@
 19. **步骤 5B 的结构调整**：`init` / `initForRestore` 合并为 `SessionRunner.open`（`repairLog` 总是执行，空日志即无操作）；`SessionRunner.dispose()` = abort → 等待 settle → `session/closed` → 释放，关闭开始后拒绝新 turn；`SessionEventLog` 新增 `onCommit`（落库后、通知订阅者前）接 `session/event`；`SessionComponent` 的配置多一个必填 `observer`（`sessions` 私有构造的派发入口），避免把派发暴露成公开方法；sanitizer 由 middleware 改为 `transform(event)`，delta 管线固定为 `dispatchDelta`；删除 `agentRef`、`closeAll`、`sessionExists`；`destroySession` 返回 Promise、`evictAgent` 等待排空、`releaseSession` 同步返回后台排空；runner 在 `await` 之后检查 `fiber.uid === null`，fiber 已开始卸载时直接释放 runner。
 20. **`isMissingFileError`**（步骤 5B 发现的浏览器缺陷，已修）：共享层经 FsPort 读文件时，Node 抛 `code === "ENOENT"`、OPFS 抛 `DOMException`（`NotFoundError`）；原先只认前者，浏览器里缺 `AGENTS.md` 会导致会话创建失败。`store/fs-port.ts` 新增 `isMissingFileError`，`ProjectService.readIndex` / `renamePath` 与 `McpConfigStore` 改用它；浏览器冒烟覆盖缺 `AGENTS.md` 的场景。
 21. **留到后续步骤的缺口**：① 会话排空没有超时，工具或 stream 不响应 abort 时 project 关闭会一直等待（步骤 6 加上限，超时强制释放并记 error）；② `agent/config-changed` 目前只派发 `mcp`；③ `session-runner.ts`（573 行）与 `sessions-service.ts`（519 行）超过 350 行关注线，步骤 6 拆出装配与 turn 编排；④ `services/models` 值 import pi-ai（provider 侧），「bridge 是唯一值 import pi 的层」应理解为「bridge 是唯一接触 agent loop 的层」；⑤ IDB store 异步打开而 `SessionStoreFactory` 同步，宿主需预热（与 dev 的 lazy store 做法一致）。
+22. **步骤 6 的结构**：会话层拆为 `session-runner.ts`（357 行）、`turn-runner.ts`（turn 编排）、`turn-events.ts`、`turn.ts`、`dispatch.ts`、`assembly.ts`（派发与合并规则）、`prompt-blocks.ts`（内置 block）、`agent-config.ts`、`with-approval.ts`、`events.ts`；pi bridge 增加 `summarize.ts` 与 `wireToolHooks`。`mcp-client.ts`（541 行）与 `data/data-store.ts`（452 行）为原样迁入，超过 350 行关注线。
+23. **步骤 6 接线**：`BUILTIN_PROJECT_PLUGINS = [...TOOL_PLUGINS, ...SERVICE_PLUGINS]`（11 个工具类插件 + mcp / trigger / data / compaction）；`PROJECT_SERVICES` 追加 `mcp`、`triggers`、`data`（不追加时同一 host 开第二个 project 会报 service 重复注册）；`run_command` 是 Node 专属插件（`src/node/run-command-plugin.ts`），由 `createProject` 默认加入，browser 形态不加载。
+24. **`TurnEnd.context` 增加 `maxOutputTokens`**（`number | null`）：compaction 据此恢复「摘要上限不超过模型输出上限」的收窄。
+25. **`agent/deleted` 改为在删除数据之前广播**：处理器（trigger 的 `deleteAllForAgent`、mcp 的 `invalidate`）需要 agent 的配置与存储仍在，才能做级联清理；排空会话仍在最前。design §4.6 同步。
+26. **memory 两个 block 的 priority**：guide 110、core 100，保持原提示词里 guide 在 core 之前的顺序；两者同为 100 时会按 kind 字典序把 core 排到前面。
+27. **`triggers.on()` 经调用方 ctx 登记 effect**：订阅方插件卸载时监听自动摘除，`off(type, handler)` 仍然可用（与作者规则 4 的「替调用方登记」同一种做法）。
+28. **步骤 6 的行为变化**（除 design 已记的 6A 各条）：fs 写工具与 data store 的互斥锁 key 改为项目内相对路径；`search_content` 的结果路径改为相对路径；`generate_image` 与 `web_search` 的配置源从环境变量改为 `models.configure(...)`（图片：`image: { defaultModel, providerKeys }`），**不再回退 env**；`<mcp-context>` 不再带哨兵注释，改为上下文区；MCP 合并成功后才记录 revision memo，命名空间冲突抛 `ConflictError`（钩子 warn，本 turn 不挂 MCP 工具，下一 turn 重试）；trigger 的「会话是否存在」改为按持久化记录的 `status === "active"` 判断（重启后 `existing_session` 仍可复用）；`generate_image` 写文件仍直接走 fsPort、不经互斥锁（与旧版一致）。
+29. **留到步骤 7 的缺口**：① server 的 `applyModelSettingsToEnv` 要改为 `host.models.configure({ providerKeys, customProviders, image })`，否则切换后 `generate_image` 恒为未配置、`web_search` 恒隐藏；② `src/index.ts` 需再导出 app 在用的卡片详情类型（`RenderCardDetails` 等）、data 错误类、`TriggerService` 类型与 mcp 配置类型；③ `web_search` 插件仍拿到原始 DeepSeek key（请求头与错误脱敏需要），D2 的收窄需要给 `models` 加带鉴权的调用面；④ 非 yolo agent 的每次 MCP 工具调用都会弹审批，需要给可信 server 配 `trusted: true`。
+30. **测试基线**：browser project 加了 `optimizeDeps.include`（typebox、cron-parser、mcp client），避免冷缓存时 vite 重载测试；若干早期测试把「内置插件为空」写进了断言，接线后改为显式 `plugins: []`。

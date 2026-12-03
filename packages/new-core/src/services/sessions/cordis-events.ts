@@ -1,15 +1,10 @@
 import type { SessionsService } from "./sessions-service.js";
 import type { SessionEvent } from "./events.js";
-
-export interface SessionScope {
-  readonly agentId: string;
-  readonly sessionId: string;
-}
+import type { SessionScope } from "../session/events.js";
 
 export interface SessionObserver {
-  readonly scope: SessionScope;
-  event(event: SessionEvent): void;
-  closed(): void;
+  event(scope: SessionScope, event: SessionEvent): void;
+  closed(scope: SessionScope): void;
 }
 
 declare module "cordis" {

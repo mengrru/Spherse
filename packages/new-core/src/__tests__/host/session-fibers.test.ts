@@ -108,7 +108,7 @@ describe("session fibers", () => {
 
   it("dispatches session/closed exactly once per session and with its scope", async () => {
     const closed: Array<{ agentId: string; sessionId: string }> = [];
-    opened.handle.ctx.on("session/closed", (scope) => closed.push({ ...scope }));
+    opened.handle.ctx.on("session/closed", (scope) => closed.push({ agentId: scope.agentId, sessionId: scope.sessionId }));
     const sessionId = await sessions().createSession(agentId);
 
     await sessions().destroySession(sessionId);

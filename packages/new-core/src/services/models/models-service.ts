@@ -1,12 +1,35 @@
-import type { Models } from "@earendil-works/pi-ai";
+import type { AssistantImages, ImagesContext, Models } from "@earendil-works/pi-ai";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { Service, type Context } from "../../cordis.js";
 import type { CustomProviderDef, ProviderCatalog, SamplingParams } from "../../types.js";
 import { ModelCatalog } from "./catalog.js";
 
+export interface ModelsImageSettings {
+  defaultModel: string;
+  providerKeys: Record<string, string>;
+}
+
 export interface ModelsConfigureInput {
   providerKeys: Record<string, string>;
   customProviders: CustomProviderDef[];
+  image?: ModelsImageSettings;
+}
+
+export interface ImageGenerationOptions {
+  readonly size?: string;
+  readonly quality?: string;
+  readonly signal?: AbortSignal;
+}
+
+interface ImageModelRef {
+  provider: string;
+  modelId: string;
+}
+
+function splitImageModel(modelId: string): ImageModelRef | undefined {
+  const slashIdx = modelId.indexOf("/");
+  if (slashIdx <= 0) return undefined;
+  return { provider: modelId.slice(0, slashIdx), modelId: modelId.slice(slashIdx + 1) };
 }
 
 export interface ModelsHandle {
@@ -19,6 +42,8 @@ export interface ModelsHandle {
 
 export class ModelsService extends Service implements ModelsHandle {
   private readonly catalog: ModelCatalog;
+  private readonly imageProviderKeys = new Map<string, string>();
+  private imageModel: string | undefined;
 
   constructor(ctx: Context) {
     super(ctx, "models");
@@ -40,6 +65,39 @@ export class ModelsService extends Service implements ModelsHandle {
   configure(input: ModelsConfigureInput): void {
     this.catalog.setProviderApiKeys(input.providerKeys);
     this.catalog.syncCustomProviders(input.customProviders, input.providerKeys);
+    if (input.image !== undefined) this.configureImage(input.image);
+  }
+
+  configureImage(settings: ModelsImageSettings): void {
+    this.imageProviderKeys.clear();
+    for (const [providerId, apiKey] of Object.entries(settings.providerKeys)) {
+      const trimmed = apiKey?.trim();
+      if (trimmed) this.imageProviderKeys.set(providerId, trimmed);
+    }
+    const model = settings.defaultModel?.trim();
+    this.imageModel = model ? model : undefined;
+  }
+
+  getImageModel(): string | undefined {
+    const model = this.imageModel;
+    const target = model ? splitImageModel(model) : undefined;
+    return model && target && this.imageProviderKeys.has(target.provider) ? model : undefined;
+  }
+
+  async generateImage(
+    modelId: string,
+    context: ImagesContext,
+    options?: ImageGenerationOptions,
+  ): Promise<AssistantImages | null> {
+    const target = splitImageModel(modelId);
+    if (!target) return null;
+    const models = this.catalog.getChatModels();
+    const model = models.getModelOfType("image", target.provider, target.modelId);
+    if (!model) return null;
+    return models.generateImages(model, context, {
+      ...options,
+      apiKey: this.imageProviderKeys.get(target.provider),
+    });
   }
 
   getSupportedProviders(): ProviderCatalog {

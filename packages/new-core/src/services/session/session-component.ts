@@ -21,6 +21,7 @@ export const SessionComponent = {
       agentId,
       sessionId,
       observer,
+      sessions: ctx.sessions,
       agents: ctx.agents,
       project: ctx.project,
       access: ctx.access,

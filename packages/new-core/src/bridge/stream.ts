@@ -1,15 +1,18 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { SamplingParams } from "../types.js";
-import type { StreamDecorator } from "../services/session/contributions.js";
+import type { StreamDecorator } from "../services/session/events.js";
 
-export function composeStreamFn(
+export function createBaseStreamFn(
   models: { getChatStreamFn(sampling?: SamplingParams): StreamFn },
   sampling: SamplingParams | undefined,
-  decorators: ReadonlyArray<StreamDecorator> = [],
 ): StreamFn {
   const base = models.getChatStreamFn(sampling);
-  let fn: StreamFn = (model, context, options) =>
+  return (model, context, options) =>
     base(model, context, { ...options, maxRetries: options?.maxRetries ?? 1 });
+}
+
+export function decorateStreamFn(base: StreamFn, decorators: ReadonlyArray<StreamDecorator> = []): StreamFn {
+  let fn: StreamFn = base;
   for (const decorate of decorators) {
     fn = decorate(fn);
   }

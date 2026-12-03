@@ -6,6 +6,9 @@ import {
   updateLeadingSystemContent,
   withoutLeadingSystem,
 } from "../../../services/session/system-message.js";
+import { TurnRunner } from "../../../services/session/turn-runner.js";
+import { subscribeAgentEvents } from "../../../services/session/turn-events.js";
+import { estimateTokens } from "../../../utils/token-estimate.js";
 
 function makeAgent(messages: AgentMessage[]): Agent {
   return new Agent({
@@ -88,9 +91,8 @@ describe("updateLeadingSystemContent", () => {
   });
 });
 
-describe("SessionRunner system message handling", () => {
-  it("agent_end events dispatched through the runner filter system messages", async () => {
-    const { SessionRunner } = await import("../../../services/session/session-runner.js");
+describe("TurnRunner system message handling", () => {
+  it("agent_end events dispatched through the runner filter system messages", () => {
     const seen: AgentMessage[][] = [];
     let sink: ((event: unknown) => void) | undefined;
     const fakeAgent = {
@@ -99,14 +101,11 @@ describe("SessionRunner system message handling", () => {
         return () => {};
       },
     };
-    const runner = SessionRunner.prototype as unknown as {
-      subscribeAgentEvents: (this: { agent: typeof fakeAgent }, dispatch: (event: never) => void) => () => void;
-    };
     const inner = (event: unknown) => {
       const e = event as { type: string; messages?: AgentMessage[] };
       if (e.type === "agent_end" && e.messages) seen.push(e.messages);
     };
-    const unsub = runner.subscribeAgentEvents.call({ agent: fakeAgent }, inner as never);
+    const unsub = subscribeAgentEvents(fakeAgent as never, inner as never);
     expect(typeof unsub).toBe("function");
     expect(sink).toBeTypeOf("function");
 
@@ -127,16 +126,17 @@ describe("SessionRunner system message handling", () => {
     expect(seen[0]).toEqual([user("q")]);
   });
 
-  it("getStatus counts the prompt once on the no-usage fallback path", async () => {
-    const { SessionRunner } = await import("../../../services/session/session-runner.js");
-    const { estimateTokens } = await import("../../../utils/token-estimate.js");
+  it("getStatus counts the prompt once on the no-usage fallback path", () => {
     const prompt = "You are a worldbuilding assistant with a fairly long prompt.";
     const agent = makeAgent([system(prompt), user("hello world")]);
     const status = (
-      SessionRunner.prototype as unknown as {
-        getStatus: (this: { agent: Agent }) => { currentTokens: number; contextWindowLimit: number | null };
+      TurnRunner.prototype as unknown as {
+        getStatus: (this: { input: { agent: Agent }; contextWindow: () => null }) => {
+          currentTokens: number;
+          contextWindowLimit: number | null;
+        };
       }
-    ).getStatus.call({ agent });
+    ).getStatus.call({ input: { agent }, contextWindow: () => null });
     const expected =
       estimateTokens(prompt) + estimateTokens([user("hello world")] as never);
     expect(status.currentTokens).toBe(expected);

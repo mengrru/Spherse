@@ -210,7 +210,12 @@ interface TurnStart {
 }
 interface TurnEnd {
   readonly log: TurnEventAppender
-  readonly context: { currentTokens: number; contextWindow: number; systemPromptTokens: number }
+  readonly context: {
+    currentTokens: number;
+    contextWindow: number | null;
+    systemPromptTokens: number;
+    maxOutputTokens: number | null;
+  }
   summarize(input: { messages: Message[]; maxTokens: number; signal?: AbortSignal }): Promise<SummarizeOutcome | null>
 }
 interface Prioritized<T> {
@@ -293,7 +298,7 @@ export function apply(ctx: Context) {
 | `agent/preview-transforms` | 按 decorator 的逆序重放（最外层先生效），与线上一致 |
 | `agent/attachment-processors` | 顺序无关，逐个尝试 |
 
-- priority 分段：project-instructions 1000、agent-profile 900、session-context 800、preloaded-context 700；内置插件显式声明——block：skill 300、time-perception 200、memory 100；decorator：time-perception 100（最外层）、web-search 50（内层），与现状的包裹层次一致。第三方默认 100。需要确定先后就声明不同的 priority。
+- priority 分段：project-instructions 1000、agent-profile 900、session-context 800、preloaded-context 700；内置插件显式声明——block：skill 300、time-perception 200、memory-guide 110、memory-core 100（同优先级会按 kind 字典序把 core 排到前面）；decorator：time-perception 100（最外层）、web-search 50（内层），与现状的包裹层次一致。第三方默认 100。需要确定先后就声明不同的 priority。
 - `SessionScope` 是工具工厂可见的全部会话级环境；项目级依赖（`project` / `access` / `agents`）由插件经自己的 ctx 取，`ToolHost.projectStore` 这类聚合根不再下放。`toolNames()` 在 `agent/tools` 收集完成后解析，返回全部 `agent/tools` 贡献的名字（白名单之前），不含 feature 工具与 turn 时合并的命名空间工具——与现状 `toolCatalog` 口径一致，供 `manage_agent` 在调用时读取。
 - 监听器可以 await（memory 读 core 是异步）；作者规则要求先构造完再一次性 push，失败时不留半成品。
 - 同名工具冲突在会话装配时暴露（创建 / 恢复 / reload），不在项目打开时；错误只报工具名，不报插件名。
@@ -326,7 +331,7 @@ const SessionComponent = {
 - `runner.dispose()` = abort 在跑的 turn → 等待 settle（设上限，超时强制释放并记 error；首期实现未加上限，见 plan 偏差记录 21）→ 派发 `session/closed` → 释放（backlog「abort-and-drain」的 core 部分）。关闭顺序由 inject 链保证：会话排空 → sessions 清理 → `project` disposer 关 store（实测 #14）。
 - `SessionRunner` 是唯一读写 pi `Agent` 状态的地方。turn 钩子经 `TurnStart` / `TurnEnd` 拿到窄面：`TurnStart.tools` 是命名空间工具集（`replaceNamespace(namespace, tools)`），`setContextRegion` 写 system message 的命名区域，`TurnEnd.log` 是现有 `TurnEventAppender`，`TurnEnd.summarize` 用不带 streamDecorator 的基础 streamFn、按当前请求前缀发起摘要（修复 §7 的 compaction 问题），`TurnEnd.context` 给出 token 用量。
 - 贡献事件的派发与 §4.5 的合并规则都在 `SessionRunner.assemble()` 内，不对外导出；插件只经事件参与装配。
-- 删除 agent 的顺序：排空该 agent 的会话 fiber → 删除 agent 数据 → 广播 `agent/deleted`。
+- 删除 agent 的顺序：排空该 agent 的会话 fiber → 广播 `agent/deleted` → 删除 agent 数据。广播放在删除之前，处理器才能读到 agent 的配置与存储做级联清理。
 
 ### 4.7 pi bridge（`new-core/bridge/`）
 
@@ -386,6 +391,8 @@ pi 的 agent loop 只在 bridge 内出现（D2）。bridge 是唯一接触 agent
 5. 日志统一用 `ctx.logger`（printf 风格）；宿主 `Logger`（pino 风格）只在 exporter 桥接与 compat 类型出现。
 6. 事件只由发起它的 service 派发，业务代码不直接 `ctx.emit` / `ctx.parallel`；可选依赖按 §4.8 三情形处理，业务代码不用 `ctx.get`。
 7. 贡献事件的监听器先构造完再一次性 push；工具名全局唯一；需要确定先后就声明不同的 priority。
+8. `agent/tool/before` 的监听器必须 `return next()`，否则等于静默放行并跳过后面的监听器（cordis `waterfall` 语义）；要否决就返回 `{ block: true, reason }`。
+9. 不持有 `TurnStart` 及其 `tools` 的引用：`TurnStart.tools` 是会话级的长生命周期对象，插件只能在 turn 钩子内通过它替换自己的命名空间。
 
 ## 5. 包形态与目录
 
@@ -596,5 +603,7 @@ review 之后与 owner 讨论收集类贡献的形态与 kernel 的去留，三�
 - **新增行为变化清单**（§4.5）：同名工具与同名 feature 工具从静默处理改为报错；block / decorator 顺序改由 priority 决定。
 - **外部插件新增失败面**：与内置工具同名会导致会话装配报错（§4.9）。现 loader 的冲突预检查的是插件 id，不是工具名。
 - **测试**：新增顺序无关契约测试，断言「同名覆盖」的既有用例改为断言报错（§9）。
+- **实施步骤 6A 的补充**：turn 时命名空间工具与已挂载工具同名改为抛 `ConflictError`（原 MCP 静默改名为 `name__2`）；`toolNames()` 按字母序返回；同类型的两个附件处理器抛 `ConflictError`；`render()` 抛错的 block 被丢弃并 warn；`TurnEnd.context.contextWindow` 在模型未解析时为 `null`（草稿写的是 `number`）；作者规则 8、9 为新增。
+- **实施步骤 6B / 6C 的补充**：`agent/deleted` 在删除数据之前广播；`TurnEnd.context` 增加 `maxOutputTokens`（compaction 据此收窄摘要上限）；memory 两个 block 的 priority 为 guide 110、core 100；`run_command` 是 Node 专属插件，由 `createProject` 默认加入；MCP 命名空间冲突抛 `ConflictError`；`triggers.on()` 经调用方 ctx 登记，随订阅方卸载摘除。步骤 7 待办见 plan 偏差记录 29（server 的模型设置改走 `models.configure`、根入口补导出、`web_search` 的 key 调用面）。
 - **D-NC12 补充**（实施步骤 3 中发现）：共享层用 POSIX `join` 拼 OS 绝对路径在 Windows 上得到混合分隔符，`createSkill` 与 `installSkillZip` 的互斥锁 key 会不一致。补充为：互斥锁 key 与 `filePath` 字段统一改用项目内相对的 POSIX 路径，共享层不构造绝对路径。`filePath` 的语义变化在 NC3 核对消费方。
 - **待确认项清零**：O-NC1–O-NC3 按讨论结论定为 D-NC18–D-NC20（app ctx 由 new-core 创建并并入 server 的 `appHost`；`transformContext` 首期不桥接；NC4 归 rpc 线）。

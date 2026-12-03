@@ -1,49 +1,51 @@
-import type { Agent, AgentEvent, AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
+import type { Agent } from "@earendil-works/pi-agent-core";
 import type { Context } from "../../cordis.js";
 import type { AgentProfile, SamplingParams, ThinkingLevel } from "../../types.js";
-import { NotFoundError, ValidationError } from "../../errors.js";
+import { NotFoundError } from "../../errors.js";
 import { loggerOf, type Logger } from "../../logger.js";
-import { readCurrentTokens } from "../../utils/token-estimate.js";
-import { logAgentEvent } from "../../bridge/agent-events.js";
-import { buildAgentPrompt, constructAgent } from "../../bridge/agent-construction.js";
-import { dispatchDelta, type DeltaStages } from "../../bridge/delta-pipeline.js";
-import { composeStreamFn } from "../../bridge/stream.js";
+import { estimateTokens, readCurrentTokens } from "../../utils/token-estimate.js";
+import { settleWithin } from "../../utils/settle-within.js";
+import { constructAgent, wireToolHooks } from "../../bridge/agent-construction.js";
+import { createSummarizer, type Summarizer } from "../../bridge/summarize.js";
 import type { AccessService } from "../access/access-service.js";
 import type { AgentsService } from "../agents/agents-service.js";
 import type { ModelsService } from "../models/models-service.js";
 import type { ProjectService } from "../project/project-service.js";
 import type { SessionObserver } from "../sessions/cordis-events.js";
 import { SessionEventLog } from "../sessions/event-log.js";
-import type { SessionEvent, SendMessageMeta } from "../sessions/events.js";
-import { collectAbandonedSeqs, deriveMessages, repairLog } from "../sessions/fold.js";
+import type { SessionEvent } from "../sessions/events.js";
+import { repairLog } from "../sessions/fold.js";
 import type { RunConfigSource } from "../sessions/run-config.js";
-import type { SessionControlEvent, TurnContextSnapshot } from "../sessions/types.js";
-import { createAskGate } from "./ask-gate.js";
-import { createApprovalGate } from "./approval-gate.js";
-import { prepareAttachmentUserMessage, stripUserAttachments, type Attachment } from "./attachments/index.js";
-import { createAttachmentSanitizer, type AttachmentSanitizer } from "./attachments/sanitizer.js";
+import type { SessionsService } from "../sessions/sessions-service.js";
+import type { TurnContextSnapshot } from "../sessions/types.js";
+import { AgentConfig } from "./agent-config.js";
 import {
-  collectContributions,
-  EMPTY_TURN_HOOKS,
-  type Contributions,
-  type SessionAssemblyScope,
-  type TurnHooks,
-} from "./contributions.js";
+  assembleSession,
+  composeSessionStream,
+  createSessionScope,
+  type AssemblyInput,
+  type ScopedSession,
+  type SessionStream,
+} from "./assembly.js";
+import type { Attachment } from "./attachments/index.js";
+import type { Contributions } from "./contributions.js";
 import { SessionControlBus } from "./control-bus.js";
-import { createModelResolver, type ModelResolver } from "./model-resolver.js";
-import { computeTurnStats, type SessionStatus } from "./status.js";
-import {
-  retainLeadingSystem,
-  updateLeadingSystemContent,
-  withoutLeadingSystem,
-} from "./system-message.js";
+import { SessionEvents } from "./dispatch.js";
+import type { SessionScope, TurnEnd, TurnStart } from "./events.js";
+import type { SessionStatus } from "./status.js";
+import { updateLeadingSystemContent, withoutLeadingSystem } from "./system-message.js";
+import { ContextRegions, ToolNamespaces } from "./turn.js";
+import { TurnRunner, type RunnerEventHandler, type SendMessageMeta } from "./turn-runner.js";
 
-export type RunnerEventHandler = (event: AgentEvent | SessionControlEvent) => void;
+export type { RunnerEventHandler } from "./turn-runner.js";
+
+export const SESSION_DRAIN_TIMEOUT_MS = 10_000;
 
 export interface SessionRunnerDeps {
   readonly ctx: Context;
   readonly agentId: string;
   readonly sessionId: string;
+  readonly sessions: SessionsService;
   readonly agents: AgentsService;
   readonly project: ProjectService;
   readonly access: AccessService;
@@ -52,43 +54,37 @@ export interface SessionRunnerDeps {
   readonly observer: SessionObserver;
 }
 
+interface ScopeSlot {
+  scope: SessionScope;
+}
+
 interface RunnerParts {
   readonly agent: Agent;
   readonly eventLog: SessionEventLog;
   readonly controlBus: SessionControlBus;
+  readonly live: ScopeSlot;
   readonly contributions: Contributions;
+  readonly systemPrompt: string;
+  readonly stream: SessionStream;
   readonly eventLogger: Logger;
-  readonly log: Context["logger"];
-}
-
-function assemblyScopeOf(
-  deps: SessionRunnerDeps,
-  profile: AgentProfile,
-  controlBus: SessionControlBus,
-): SessionAssemblyScope {
-  return {
-    agentId: deps.agentId,
-    sessionId: deps.sessionId,
-    profile,
-    approval: profile.yolo ? undefined : createApprovalGate(controlBus),
-    ask: createAskGate(controlBus),
-  };
 }
 
 export class SessionRunner {
   private readonly deps: SessionRunnerDeps;
   private readonly agent: Agent;
+  private readonly turns: TurnRunner;
   private readonly eventLog: SessionEventLog;
   private readonly controlBus: SessionControlBus;
-  private readonly eventLogger: Logger;
   private readonly log: Context["logger"];
-  private readonly modelResolver: ModelResolver;
+  private readonly config: AgentConfig;
+  private readonly namespaces: ToolNamespaces;
+  private readonly regions = new ContextRegions();
+  private readonly summarizer: Summarizer;
+  private readonly events: SessionEvents;
   private contributions: Contributions;
-  private turnHooks: TurnHooks = EMPTY_TURN_HOOKS;
-  private inFlight = false;
-  private turnDone: Promise<void> = Promise.resolve();
+  private live: ScopeSlot;
+  private systemPrompt: string;
   private pendingReload = false;
-  private closing = false;
   private disposeTask: Promise<void> | null = null;
 
   private constructor(deps: SessionRunnerDeps, parts: RunnerParts) {
@@ -96,37 +92,93 @@ export class SessionRunner {
     this.agent = parts.agent;
     this.eventLog = parts.eventLog;
     this.controlBus = parts.controlBus;
-    this.eventLogger = parts.eventLogger;
-    this.log = parts.log;
+    this.log = deps.ctx.logger;
     this.contributions = parts.contributions;
-    this.modelResolver = createModelResolver(deps.models);
+    this.live = parts.live;
+    this.systemPrompt = parts.systemPrompt;
+    this.config = new AgentConfig(this.agent, {
+      agentId: deps.agentId,
+      agents: deps.agents,
+      models: deps.models,
+      runConfig: deps.runConfig,
+    });
+    this.config.adoptStream(parts.stream);
+    this.events = new SessionEvents(deps.ctx, deps.sessions, this.log);
+    this.namespaces = new ToolNamespaces((tools) => {
+      this.agent.state.tools = tools;
+    });
+    this.namespaces.reset(parts.contributions.tools);
+    this.turns = new TurnRunner({
+      agent: this.agent,
+      eventLog: parts.eventLog,
+      controlBus: parts.controlBus,
+      project: deps.project,
+      sessionId: deps.sessionId,
+      lifecycle: {
+        resolvePendingReload: () => this.resolvePendingReload(),
+        prepareTurn: () => this.prepareTurn(),
+        finishTurn: () => this.finishTurn(),
+      },
+      contributions: () => this.contributions,
+      log: this.log,
+      eventLogger: parts.eventLogger,
+    });
+    wireToolHooks(
+      this.agent,
+      {
+        beforeToolCall: (call) => this.events.toolBefore(this.live.scope, call),
+        afterToolCall: (result) => this.events.toolAfter(this.live.scope, result),
+      },
+      parts.eventLogger,
+    );
+    this.summarizer = createSummarizer({
+      agent: this.agent,
+      model: () => this.agent.state.model,
+      baseStreamFn: () => this.config.baseStream,
+      sessionId: deps.sessionId,
+      log: this.log,
+    });
   }
 
   static async open(deps: SessionRunnerDeps): Promise<SessionRunner> {
     const store = deps.agents.get(deps.agentId);
     if (!store) throw new NotFoundError(`Agent profile "${deps.agentId}" not found`);
-    const eventLogger = loggerOf(deps.ctx);
-    const log = deps.ctx.logger;
-    const eventLog = SessionEventLog.open(store.sessions, deps.sessionId, { onCommit: deps.observer.event });
+    const profile = store.getProfile();
+    const controlBus = new SessionControlBus();
+    const scoped = createSessionScope({ agentId: deps.agentId, sessionId: deps.sessionId, profile, controlBus });
+    const live: ScopeSlot = { scope: scoped.scope };
+    const eventLog = SessionEventLog.open(store.sessions, deps.sessionId, {
+      onCommit: (event) => deps.observer.event(live.scope, event),
+    });
     const repairs = repairLog(eventLog.events);
     eventLog.appendBatch(repairs.map((repair) => ({ type: repair.type, data: repair.data })));
 
-    const profile = store.getProfile();
-    const controlBus = new SessionControlBus();
-    const contributions = await collectContributions(assemblyScopeOf(deps, profile, controlBus));
+    const assembled = await assembleSession(assemblyInput(deps, scoped, profile, deps.ctx.logger));
+    const stream = composeSessionStream(deps.models, deps.runConfig.current().sampling, assembled.contributions);
+    const eventLogger = loggerOf(deps.ctx);
     const agent = await constructAgent({
       profile,
       sessionId: deps.sessionId,
-      contributions,
-      project: deps.project,
-      access: deps.access,
+      systemPrompt: assembled.systemPrompt,
+      tools: assembled.tools,
+      contextProjectors: assembled.contributions.contextProjectors,
+      streamFn: stream.decorated,
       models: deps.models,
       runConfig: deps.runConfig,
       logger: eventLogger,
     });
-    const runner = new SessionRunner(deps, { agent, eventLog, controlBus, contributions, eventLogger, log });
+    const runner = new SessionRunner(deps, {
+      agent,
+      eventLog,
+      controlBus,
+      live,
+      contributions: assembled.contributions,
+      systemPrompt: assembled.systemPrompt,
+      stream,
+      eventLogger,
+    });
     if (eventLog.events.length > 0) {
-      runner.syncBufferFromLog();
+      runner.turns.syncBufferFromLog();
     }
     return runner;
   }
@@ -147,203 +199,25 @@ export class SessionRunner {
     this.pendingReload = true;
   }
 
-  private subscribeAgentEvents(dispatch: (event: AgentEvent) => void): () => void {
-    return this.agent.subscribe((event) => {
-      if (
-        (event.type === "message_start" || event.type === "message_update" || event.type === "message_end") &&
-        (event.message as { role?: string } | undefined)?.role === "system"
-      ) {
-        return;
-      }
-      if (event.type === "agent_end" && event.messages.some((m) => m.role === "system")) {
-        dispatch({
-          ...event,
-          messages: event.messages.filter((m) => m.role !== "system"),
-        });
-        return;
-      }
-      dispatch(event);
-    });
-  }
-
-  async sendMessage(
+  sendMessage(
     message: string,
     attachments: ReadonlyArray<Attachment>,
     onEvent: RunnerEventHandler,
     meta?: SendMessageMeta,
   ): Promise<void> {
-    const finish = this.beginTurn();
-    let sanitizer: AttachmentSanitizer | null = null;
-    let unsubscribe: (() => void) | undefined;
-    let restoreSink: (() => void) | undefined;
-    try {
-      if (this.pendingReload) {
-        this.pendingReload = false;
-        await this.applyReload();
-      }
-      this.ensureModel();
-      await this.turnHooks.beforeTurn?.(this.agent);
-
-      sanitizer = createAttachmentSanitizer(attachments);
-      const userMessage = await prepareAttachmentUserMessage(
-        message,
-        attachments,
-        this.deps.project.rootPath,
-        this.deps.project.fsPort,
-        this.contributions.attachmentProcessors,
-      );
-      const sanitizedUserMessage = sanitizer ? stripUserAttachments(userMessage, attachments) : userMessage;
-      this.ensureNotClosing();
-
-      this.eventLog.appendBatch([
-        {
-          type: "user/message",
-          data: {
-            message: sanitizedUserMessage as never,
-            ...(meta?.source !== undefined ? { source: meta.source } : {}),
-            ...(meta?.triggerName !== undefined ? { triggerName: meta.triggerName } : {}),
-          },
-        },
-        { type: "turn/start", data: {} },
-      ]);
-
-      const dispatch = this.createDispatch(sanitizer, onEvent);
-
-      const previousSink = this.controlBus.swapEventSink(this.persistingControlSink(onEvent));
-      restoreSink = () => this.controlBus.swapEventSink(previousSink);
-      unsubscribe = this.subscribeAgentEvents(dispatch);
-
-      await this.agent.prompt(userMessage);
-      await this.applyAfterTurnHooks();
-    } finally {
-      this.settleTurn(finish, sanitizer, unsubscribe, restoreSink);
-    }
+    return this.turns.sendMessage(message, attachments, onEvent, meta);
   }
 
-  async retryLastTurn(onEvent: RunnerEventHandler): Promise<void> {
-    const finish = this.beginTurn();
-    let unsubscribe: (() => void) | undefined;
-    let restoreSink: (() => void) | undefined;
-    try {
-      if (this.pendingReload) {
-        this.pendingReload = false;
-        await this.applyReload();
-      }
-      const lastEvent = [...this.eventLog.events]
-        .reverse()
-        .find((event) => event.type === "assistant/message");
-      const lastBuffered = this.agent.state.messages[this.agent.state.messages.length - 1];
-      if (
-        !lastEvent ||
-        lastEvent.type !== "assistant/message" ||
-        !lastBuffered ||
-        lastBuffered.role !== "assistant" ||
-        (lastBuffered as { stopReason?: string }).stopReason !== "error"
-      ) {
-        throw new ValidationError(
-          `Session "${this.deps.sessionId}" has no failed assistant turn to retry`,
-        );
-      }
-
-      this.ensureModel();
-      await this.turnHooks.beforeTurn?.(this.agent);
-      this.ensureNotClosing();
-      this.eventLog.appendBatch([
-        { type: "turn/retried", data: { abandonedSeqs: [lastEvent.seq] } },
-        { type: "turn/start", data: {} },
-      ]);
-      this.syncBufferFromLog();
-
-      const dispatch = this.createDispatch(null, onEvent);
-
-      const previousSink = this.controlBus.swapEventSink(this.persistingControlSink(onEvent));
-      restoreSink = () => this.controlBus.swapEventSink(previousSink);
-      unsubscribe = this.subscribeAgentEvents(dispatch);
-
-      await this.agent.continue();
-      await this.applyAfterTurnHooks();
-    } finally {
-      this.settleTurn(finish, null, unsubscribe, restoreSink);
-    }
+  retryLastTurn(onEvent: RunnerEventHandler): Promise<void> {
+    return this.turns.retryLastTurn(onEvent);
   }
 
-  async withdrawLastTurn(): Promise<number> {
-    this.ensureNotBusy();
-    const events = this.eventLog.events;
-    const lastUserEvent = [...events]
-      .reverse()
-      .find((event) => event.type === "user/message");
-    if (!lastUserEvent || collectAbandonedSeqs(events).has(lastUserEvent.seq)) {
-      throw new ValidationError(
-        `Session "${this.deps.sessionId}" has no user message to withdraw`,
-      );
-    }
-    const lastCompaction = [...events]
-      .reverse()
-      .find((event) => event.type === "compaction/applied");
-    if (lastCompaction && lastUserEvent.seq <= lastCompaction.data.anchorSeq) {
-      throw new ValidationError(
-        `Session "${this.deps.sessionId}" last turn is already compacted into a digest and cannot be withdrawn`,
-      );
-    }
-    this.eventLog.append("turn/withdrawn", { seq: lastUserEvent.seq });
-    this.syncBufferFromLog();
-    return lastUserEvent.seq;
-  }
-
-  private beginTurn(): () => void {
-    this.ensureNotBusy();
-    let finish!: () => void;
-    this.inFlight = true;
-    this.turnDone = new Promise<void>((resolve) => {
-      finish = resolve;
-    });
-    return finish;
-  }
-
-  private settleTurn(
-    finish: () => void,
-    sanitizer: AttachmentSanitizer | null,
-    unsubscribe: (() => void) | undefined,
-    restoreSink: (() => void) | undefined,
-  ): void {
-    try {
-      if (sanitizer) {
-        const result = sanitizer.finalize(this.agent.state.messages);
-        this.agent.state.messages = result.messages;
-      }
-      unsubscribe?.();
-      restoreSink?.();
-    } finally {
-      this.inFlight = false;
-      finish();
-    }
-  }
-
-  private ensureNotBusy(): void {
-    if (this.closing) {
-      throw new NotFoundError(`Session "${this.deps.sessionId}" is not available`);
-    }
-    if (this.inFlight) {
-      throw new ValidationError(
-        `Session "${this.deps.sessionId}" already has a turn in progress`,
-      );
-    }
-  }
-
-  private ensureNotClosing(): void {
-    if (this.closing) {
-      throw new NotFoundError(`Session "${this.deps.sessionId}" is not available`);
-    }
+  withdrawLastTurn(): Promise<number> {
+    return this.turns.withdrawLastTurn();
   }
 
   abort(): void {
-    try {
-      this.controlBus.rejectAll("session aborted");
-    } catch (err) {
-      this.log.warn(err, "control bus cleanup during abort failed; agent abort still proceeds");
-    }
-    this.agent.abort();
+    this.turns.abort();
   }
 
   dispose(): Promise<void> {
@@ -352,10 +226,18 @@ export class SessionRunner {
   }
 
   private async runDispose(): Promise<void> {
-    this.closing = true;
-    this.abort();
-    await this.turnDone;
-    this.deps.observer.closed();
+    this.turns.beginClosing();
+    this.turns.abort();
+    await settleWithin(this.turns.settled, SESSION_DRAIN_TIMEOUT_MS, (outcome) => {
+      if (outcome === "timeout") {
+        this.log.error(
+          "session %s did not settle within %dms after abort; releasing anyway",
+          this.deps.sessionId,
+          SESSION_DRAIN_TIMEOUT_MS,
+        );
+      }
+    });
+    this.deps.observer.closed(this.live.scope);
     this.controlBus.setEventSink(null);
   }
 
@@ -364,76 +246,28 @@ export class SessionRunner {
   }
 
   getTurnContext(): TurnContextSnapshot {
-    const raw = structuredClone(this.agent.state.messages);
-    const converted = this.agent.convertToLlm(raw);
-    let llmMessages: AgentMessage[];
-    if (Array.isArray(converted)) {
-      llmMessages = converted as AgentMessage[];
-    } else {
-      this.log.warn("convertToLlm returned a promise; turn context falls back to raw buffer");
-      llmMessages = raw;
-    }
-    for (const transform of this.contributions.previewTransforms) {
-      llmMessages = transform(llmMessages);
-    }
-    return {
-      sessionId: this.deps.sessionId,
-      capturedAt: new Date().toISOString(),
-      systemPrompt: this.agent.state.systemPrompt,
-      messages: llmMessages,
-      tools: this.agent.state.tools.map((tool: AgentTool) => ({
-        name: tool.name,
-        description: tool.description ?? "",
-        parameters: structuredClone(tool.parameters),
-      })),
-    };
+    return this.turns.getTurnContext();
   }
 
   isBusy(): boolean {
-    return this.inFlight;
+    return this.turns.isBusy();
   }
 
   getStatus(): SessionStatus {
-    const messages = withoutLeadingSystem(this.agent.state.messages);
-    return {
-      currentTokens: readCurrentTokens(messages, this.agent.state.systemPrompt),
-      contextWindowLimit:
-        (this.agent.state.model as { contextWindow?: number } | undefined)?.contextWindow ?? null,
-      ...computeTurnStats(messages),
-    };
+    return this.turns.getStatus();
   }
 
   applyDefaultModel(globalDefaultModel: string | undefined): void {
-    const profile = this.profileOf();
-    if (!profile) return;
-    const resolved = this.modelResolver.resolveFor(profile, globalDefaultModel);
-    if (!resolved) return;
-    const current = this.agent.state.model;
-    if (current?.id !== resolved.id || current?.provider !== resolved.provider) {
-      this.agent.state.model = resolved;
-    }
+    this.config.applyDefaultModel(globalDefaultModel);
   }
 
   applySampling(sampling: SamplingParams | undefined): void {
-    const profile = this.profileOf();
-    if (!profile) return;
-    this.agent.streamFunction = composeStreamFn(
-      this.deps.models,
-      sampling,
-      this.contributions.streamDecorators,
-    );
+    if (!this.config.profile()) return;
+    this.config.recomposeStream(sampling, this.contributions);
   }
 
   applyThinkingLevel(thinkingLevel: ThinkingLevel | undefined): void {
-    const profile = this.profileOf();
-    const next = profile?.thinkingLevel ?? thinkingLevel ?? "medium";
-    if (this.agent.state.thinkingLevel !== next) {
-      this.agent.state.thinkingLevel = next;
-    }
-  }
-
-  private profileOf(): AgentProfile | null {
-    return this.deps.agents.get(this.deps.agentId)?.getProfile() ?? null;
+    this.config.applyThinkingLevel(thinkingLevel);
   }
 
   async applyReload(): Promise<void> {
@@ -441,133 +275,84 @@ export class SessionRunner {
     if (!store) return;
     try {
       const profile = store.getProfile();
-      const contributions = await collectContributions(assemblyScopeOf(this.deps, profile, this.controlBus));
-      const { systemPrompt, tools } = await buildAgentPrompt({
-        profile,
+      const scoped = createSessionScope({
+        agentId: this.deps.agentId,
         sessionId: this.deps.sessionId,
-        contributions,
-        project: this.deps.project,
-        access: this.deps.access,
+        profile,
+        controlBus: this.controlBus,
       });
-      this.contributions = contributions;
-      updateLeadingSystemContent(this.agent, () => systemPrompt);
-      this.agent.state.tools = tools;
+      const assembled = await assembleSession(assemblyInput(this.deps, scoped, profile, this.log));
+      this.contributions = assembled.contributions;
+      this.live.scope = scoped.scope;
+      this.systemPrompt = assembled.systemPrompt;
+      this.regions.clear();
+      this.applySystemMessage();
+      this.namespaces.reset(assembled.tools);
       this.applyDefaultModel(this.deps.runConfig.current().defaultModel);
       this.applyThinkingLevel(this.deps.runConfig.current().thinkingLevel);
-      this.agent.streamFunction = composeStreamFn(
-        this.deps.models,
-        this.deps.runConfig.current().sampling,
-        contributions.streamDecorators,
-      );
-      this.turnHooks.onReload?.();
+      this.config.recomposeStream(this.deps.runConfig.current().sampling, this.contributions);
+      this.events.reload(this.live.scope);
       this.log.info("agent config reloaded for live session: %s", this.deps.sessionId);
     } catch (err) {
       this.log.warn(err, "agent config reload failed, keeping previous config");
     }
   }
 
-  private async applyAfterTurnHooks(): Promise<void> {
-    if (!this.turnHooks.afterTurn) return;
-    const eventsBefore = this.eventLog.events.length;
-    await this.turnHooks.afterTurn(this.agent, this.eventLog);
-    if (this.eventLog.events.length !== eventsBefore) {
-      this.syncBufferFromLog();
-    }
+  private async resolvePendingReload(): Promise<void> {
+    if (!this.pendingReload) return;
+    this.pendingReload = false;
+    await this.applyReload();
   }
 
-  private createDispatch(
-    sanitizer: AttachmentSanitizer | null,
-    onEvent: RunnerEventHandler,
-  ): (event: AgentEvent) => void {
-    const stages: DeltaStages = {
-      log: (event) => logAgentEvent(this.eventLogger, event),
-      sanitize: sanitizer ? sanitizer.transform : (event) => event,
-      persist: (event) => this.persistAgentEvent(event),
+  private async prepareTurn(): Promise<void> {
+    this.config.ensureModel();
+    const turn: TurnStart = {
+      tools: this.namespaces,
+      setContextRegion: (kind, text) => {
+        this.regions.set(kind, text);
+        this.applySystemMessage();
+      },
     };
-    return (event) => dispatchDelta(event, stages, onEvent);
+    await this.events.turnStart(this.live.scope, turn);
   }
 
-  private persistingControlSink(onEvent: RunnerEventHandler): RunnerEventHandler {
-    const notify = (event: AgentEvent | SessionControlEvent): void => {
-      try {
-        onEvent(event);
-      } catch (err) {
-        this.log.warn(err, "control event notification failed after commit: %s", event.type);
-      }
+  private async finishTurn(): Promise<void> {
+    const turn: TurnEnd = {
+      log: this.eventLog,
+      context: {
+        currentTokens: readCurrentTokens(
+          withoutLeadingSystem(this.agent.state.messages),
+          this.agent.state.systemPrompt,
+        ),
+        contextWindow: this.turns.contextWindow(),
+        systemPromptTokens: estimateTokens(this.agent.state.systemPrompt),
+        maxOutputTokens: this.turns.maxOutputTokens(),
+      },
+      summarize: this.summarizer,
     };
-    return (event) => {
-      if (event.type !== "control_request" && event.type !== "control_resolved") {
-        notify(event);
-        return;
-      }
-      if (event.type === "control_request") {
-        const persisted = this.eventLog.append("control/requested", {
-          requestId: event.requestId,
-          kind: event.kind,
-          toolCallId: event.toolCallId,
-          toolName: event.toolName,
-          args: event.args,
-        });
-        notify({ ...event, seq: persisted.seq });
-        return;
-      }
-      const persisted = this.eventLog.append("control/resolved", {
-        requestId: event.requestId,
-        kind: event.kind,
-        ...(event.kind === "approval"
-          ? { approved: event.approved, ...(event.reason !== undefined ? { reason: event.reason } : {}) }
-          : {}),
-        ...(event.kind === "question"
-          ? { ...(event.answer !== undefined ? { answer: event.answer } : {}), timedOut: event.timedOut }
-          : {}),
-        ...(event.aborted !== undefined ? { aborted: event.aborted } : {}),
-      });
-      notify({ ...event, seq: persisted.seq });
-    };
+    await this.events.turnEnd(this.live.scope, turn);
   }
 
-  private persistAgentEvent(event: AgentEvent): void {
-    if (event.type === "message_end") {
-      this.appendMessageEvent(event.message);
-    } else if (event.type === "agent_end") {
-      const lastMessage = [...event.messages]
-        .reverse()
-        .find((message) => message.role === "assistant") as
-        | { stopReason?: string }
-        | undefined;
-      this.eventLog.append("turn/end", {
-        reason:
-          lastMessage?.stopReason === "error"
-            ? "error"
-            : lastMessage?.stopReason === "aborted"
-              ? "aborted"
-              : "completed",
-      });
-    }
+  private applySystemMessage(): void {
+    const rendered = this.regions.render(this.systemPrompt);
+    updateLeadingSystemContent(this.agent, () => rendered);
   }
+}
 
-  private appendMessageEvent(message: unknown): void {
-    const role = (message as { role?: string }).role;
-    if (role === "assistant") {
-      this.eventLog.append("assistant/message", { message: message as never });
-    } else if (role === "toolResult") {
-      this.eventLog.append("tool/result", { message: message as never });
-    }
-  }
-
-  private syncBufferFromLog(): void {
-    this.agent.state.messages = retainLeadingSystem(
-      this.agent.state.messages,
-      deriveMessages(this.eventLog.events),
-    );
-  }
-
-  private ensureModel(): void {
-    const profile = this.profileOf();
-    if (!profile) throw new NotFoundError(`Agent "${this.deps.agentId}" not found`);
-    this.agent.state.model = this.modelResolver.resolveOrThrow(
-      profile,
-      this.deps.runConfig.current().defaultModel,
-    );
-  }
+function assemblyInput(
+  deps: SessionRunnerDeps,
+  scoped: ScopedSession,
+  profile: AgentProfile,
+  log: Context["logger"],
+): AssemblyInput {
+  return {
+    ctx: deps.ctx,
+    sessions: deps.sessions,
+    scoped,
+    profile,
+    sessionId: deps.sessionId,
+    project: deps.project,
+    access: deps.access,
+    log,
+  };
 }

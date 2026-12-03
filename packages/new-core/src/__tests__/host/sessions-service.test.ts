@@ -635,7 +635,7 @@ describe("SessionsService — event facade and status", () => {
       });
     });
     const scopes: unknown[] = [];
-    opened.handle.ctx.on("session/event", (scope) => scopes.push(scope));
+    opened.handle.ctx.on("session/event", (scope) => scopes.push({ agentId: scope.agentId, sessionId: scope.sessionId }));
 
     await service.sendMessage(sessionId, "hi", [], () => {});
 
@@ -701,7 +701,7 @@ describe("SessionsService — event facade and status", () => {
   it("dispatches session/closed once when an idle session is released", async () => {
     const sessionId = await sessions().createSession(agentId);
     const closed: unknown[] = [];
-    opened.handle.ctx.on("session/closed", (scope) => closed.push(scope));
+    opened.handle.ctx.on("session/closed", (scope) => closed.push({ agentId: scope.agentId, sessionId: scope.sessionId }));
 
     expect(sessions().releaseSession(sessionId)).toBe(true);
 

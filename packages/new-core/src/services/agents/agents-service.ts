@@ -221,11 +221,11 @@ export class AgentsService extends Service {
     const store = this.stores.get(agentId);
     if (!store) return;
 
+    await this.broadcast("agent/deleted", agentId);
     store.close();
     await this.fsPort.rm(store.getRelAgentDir(), { recursive: true });
     this.stores.delete(agentId);
     this.home.logger.info("agent deleted: %s", agentId);
-    await this.broadcast("agent/deleted", agentId);
   }
 
   async getRawContent(agentId: string): Promise<string | null> {

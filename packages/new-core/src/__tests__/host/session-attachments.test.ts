@@ -1,21 +1,20 @@
 import path from "node:path";
 import fs from "node:fs";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
+import type { Component, Context as Ctx } from "../../cordis.js";
+import { createImageAttachmentProcessor } from "../../services/session/attachments/image-processor.js";
 import { closeProject, openTempProject, type OpenedProject } from "../helpers.js";
 import { createTestAgent, stubModels, type ModelStubs, type ScriptedStream } from "./sessions-helpers.js";
 
-vi.mock("../../services/session/contributions.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../services/session/contributions.js")>();
-  const { createImageAttachmentProcessor } = await import("../../services/session/attachments/image-processor.js");
-  return {
-    ...actual,
-    collectContributions: async () => ({
-      ...actual.EMPTY_CONTRIBUTIONS,
-      attachmentProcessors: [createImageAttachmentProcessor()],
-    }),
-  };
-});
+const attachmentsPlugin: Component = {
+  name: "test-attachments",
+  apply(ctx: Ctx) {
+    ctx.on("agent/attachment-processors", (_scope, list) => {
+      list.push(createImageAttachmentProcessor());
+    });
+  },
+};
 
 const PNG_BYTES = Buffer.from([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
@@ -37,7 +36,11 @@ describe("SessionRunner attachment handling", () => {
   let agentId: string;
 
   beforeEach(async () => {
-    opened = await openTempProject({ existing: true, runConfig: { defaultModel: "openai/gpt-4o" } });
+    opened = await openTempProject({
+      existing: true,
+      runConfig: { defaultModel: "openai/gpt-4o" },
+      plugins: [attachmentsPlugin],
+    });
     stubs = stubModels(opened);
     agentId = (await createTestAgent(opened)).id;
     fs.mkdirSync(path.join(opened.root, ".spherse", "attachments"), { recursive: true });

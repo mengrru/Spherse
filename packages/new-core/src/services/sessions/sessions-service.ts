@@ -5,10 +5,11 @@ import type { AgentStore } from "../../store/agent-store.js";
 import type { AgentsService } from "../agents/agents-service.js";
 import type { ModelsService } from "../models/models-service.js";
 import type { Attachment } from "../session/attachments/index.js";
+import type { SessionScope } from "../session/events.js";
 import { SessionComponent } from "../session/session-component.js";
 import type { RunnerEventHandler, SessionRunner } from "../session/session-runner.js";
 import { computeSessionStatus, type SessionStatus } from "../session/status.js";
-import type { SessionObserver, SessionScope } from "./cordis-events.js";
+import type { SessionObserver } from "./cordis-events.js";
 import type { SessionEvent, SendMessageMeta } from "./events.js";
 import { deriveHistoryEntries, deriveMessages, type DerivedMessageEntry } from "./fold.js";
 import { migrateLegacySession } from "./legacy-migrate.js";
@@ -85,12 +86,10 @@ export class SessionsService extends Service {
     return this.runConfigView;
   }
 
-  private observerOf(agentId: string, sessionId: string): SessionObserver {
-    const scope: SessionScope = Object.freeze({ agentId, sessionId });
+  private observerOf(): SessionObserver {
     return {
-      scope,
-      event: (event) => this.observeEvent(scope, event),
-      closed: () => this.observeClosed(scope),
+      event: (scope, event) => this.observeEvent(scope, event),
+      closed: (scope) => this.observeClosed(scope),
     };
   }
 
@@ -161,7 +160,7 @@ export class SessionsService extends Service {
     try {
       fiber = this.home
         .isolate("session")
-        .use(SessionComponent, { agentId, sessionId, observer: this.observerOf(agentId, sessionId) });
+        .use(SessionComponent, { agentId, sessionId, observer: this.observerOf() });
     } catch (err) {
       if (this.home.fiber.uid === null) {
         throw new NotFoundError(`Session "${sessionId}" is not available`);

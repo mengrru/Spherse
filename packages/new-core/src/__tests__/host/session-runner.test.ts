@@ -43,7 +43,11 @@ describe("SessionRunner — context engineering", () => {
   });
 
   beforeEach(async () => {
-    opened = await openTempProject({ existing: true, runConfig: { defaultModel: "openai/gpt-4o" } });
+    opened = await openTempProject({
+      existing: true,
+      runConfig: { defaultModel: "openai/gpt-4o" },
+      plugins: [],
+    });
     stubs = stubModels(opened);
     stubs.scripted([assistantMessage("ok")]);
     agentId = (await createTestAgent(opened)).id;
@@ -300,7 +304,11 @@ describe("SessionRunner — retry, withdraw and reload", () => {
   ];
 
   beforeEach(async () => {
-    opened = await openTempProject({ existing: true, runConfig: { defaultModel: "openai/gpt-4o" } });
+    opened = await openTempProject({
+      existing: true,
+      runConfig: { defaultModel: "openai/gpt-4o" },
+      plugins: [],
+    });
     stubs = stubModels(opened);
     agentId = (await createTestAgent(opened)).id;
   });

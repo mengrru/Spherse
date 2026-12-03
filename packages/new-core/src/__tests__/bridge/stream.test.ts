@@ -1,15 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
-import { composeStreamFn } from "../../bridge/stream.js";
+import { createBaseStreamFn, decorateStreamFn } from "../../bridge/stream.js";
 import { dispatchDelta } from "../../bridge/delta-pipeline.js";
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
 
-describe("composeStreamFn", () => {
+describe("stream composition", () => {
   const streamFn = (tag: string) => vi.fn(() => tag) as unknown as StreamFn;
 
   it("asks the models service for the base stream with the given sampling", () => {
     const getChatStreamFn = vi.fn(() => streamFn("base"));
-    composeStreamFn({ getChatStreamFn }, { temperature: 0.3, topP: 0.8 });
+    createBaseStreamFn({ getChatStreamFn }, { temperature: 0.3, topP: 0.8 });
 
     expect(getChatStreamFn).toHaveBeenCalledTimes(1);
     expect(getChatStreamFn).toHaveBeenCalledWith({ temperature: 0.3, topP: 0.8 });
@@ -17,7 +17,7 @@ describe("composeStreamFn", () => {
 
   it("defaults maxRetries to 1 and keeps an explicit value", async () => {
     const base = vi.fn(streamFn("base"));
-    const fn = composeStreamFn({ getChatStreamFn: () => base });
+    const fn = createBaseStreamFn({ getChatStreamFn: () => base });
 
     await fn({} as never, {} as never);
     await fn({} as never, {} as never, { maxRetries: 4 });
@@ -37,10 +37,7 @@ describe("composeStreamFn", () => {
         order.push(name);
         return next(...args);
       }) as StreamFn;
-    const fn = composeStreamFn({ getChatStreamFn: () => base as unknown as StreamFn }, undefined, [
-      tag("inner"),
-      tag("outer"),
-    ]);
+    const fn = decorateStreamFn(base as unknown as StreamFn, [tag("inner"), tag("outer")]);
 
     const call = fn as unknown as (m: unknown, c: unknown, o?: unknown) => Promise<unknown>;
     await call(undefined, undefined, {});

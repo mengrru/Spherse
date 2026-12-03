@@ -8,10 +8,21 @@ import type { ProjectStorageOptions } from "../store/storage-port.js";
 import { assertActive } from "./assert-active.js";
 import { PLATFORM_SERVICES, PlatformStorageComponent } from "./platform-storage.js";
 import { initPresets } from "./presets.js";
+import { TOOL_PLUGINS } from "../plugins/group-tools.js";
+import { SERVICE_PLUGINS } from "../plugins/group-services.js";
 
-export const PROJECT_SERVICES = [...PLATFORM_SERVICES, "project", "access", "agents", "sessions"] as const;
+export const PROJECT_SERVICES = [
+  ...PLATFORM_SERVICES,
+  "project",
+  "access",
+  "agents",
+  "sessions",
+  "mcp",
+  "triggers",
+  "data",
+] as const;
 
-const BUILTIN_PROJECT_PLUGINS: readonly Component[] = [];
+const BUILTIN_PROJECT_PLUGINS: readonly Component[] = [...TOOL_PLUGINS, ...SERVICE_PLUGINS];
 
 export type ProjectRunConfig = RunConfig;
 
