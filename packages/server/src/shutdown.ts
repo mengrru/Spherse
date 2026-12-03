@@ -5,7 +5,7 @@ import type { ProjectRegistry } from "./registry.js";
 
 export const DEFAULT_SERVER_CLOSE_STAGE_TIMEOUT_MS = 10_000;
 
-export type ServerCloseStage = "registry.removeAll" | "fastify.close";
+export type ServerCloseStage = "registry.removeAll" | "fastify.close" | "host.dispose";
 export type ServerCloseOutcome = "timeout" | "error";
 
 export interface ServerCloseOptions {
@@ -22,6 +22,7 @@ export interface ServerCloseDeps {
   registry: ProjectRegistry;
   fastify: FastifyInstance;
   logger: Logger;
+  host: { dispose(): Promise<void> };
 }
 
 export async function closeMultiProjectServer(
@@ -49,5 +50,8 @@ export async function closeMultiProjectServer(
   });
   await settleWithin(deps.fastify.close(), stageTimeoutMs, (outcome, detail) => {
     onStageOutcome("fastify.close", outcome, detail);
+  });
+  await settleWithin(deps.host.dispose(), stageTimeoutMs, (outcome, detail) => {
+    onStageOutcome("host.dispose", outcome, detail);
   });
 }

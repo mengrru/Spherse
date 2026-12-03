@@ -3,8 +3,9 @@ import path from "node:path";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import AdmZip from "adm-zip";
 import { nanoid } from "nanoid";
-import { SkillStore, type AdditionalSkillDir } from "../../store/skill.js";
-import { NodeFsPort } from "../../store/node-fs-port.js";
+import { SkillStore } from "../../store/skill.js";
+import { NodeFsPort } from "../../node/node-fs-port.js";
+import { FileWriteMutex } from "../../utils/file-write-mutex.js";
 import { ConflictError, ValidationError } from "../../errors.js";
 import { createTempProject, cleanupDir, writeFile, pathExists } from "../helpers.js";
 
@@ -16,17 +17,17 @@ type BuiltinSource = {
 function makeSkillStore(
   skillDir: string,
   builtinSources?: readonly BuiltinSource[],
-  additionalSkillDirs: readonly AdditionalSkillDir[] = [],
+  additionalSkillDirs: readonly string[] = [],
 ): SkillStore {
+  const projectRoot = path.dirname(skillDir);
   return new SkillStore(
-    new NodeFsPort(path.dirname(skillDir)),
+    new NodeFsPort(projectRoot),
     path.basename(skillDir),
-    skillDir,
+    new FileWriteMutex(),
     builtinSources,
-    undefined,
     additionalSkillDirs,
-    (zipPath, skillDir, fileWriteMutex, options) =>
-      import("../../store/node-skill-install.js").then((m) => m.installSkillZip(zipPath, skillDir, fileWriteMutex, options)),
+    (zipPath, relSkillDir, fileWriteMutex, options) =>
+      import("../../node/node-skill-install.js").then((m) => m.installSkillZip(zipPath, projectRoot, relSkillDir, fileWriteMutex, options)),
   );
 }
 
@@ -268,10 +269,9 @@ describe("SkillStore with additional project sources", () => {
     const store = new SkillStore(
       new NodeFsPort(projectRoot),
       ".spherse/skills",
-      skillDir,
+      new FileWriteMutex(),
       undefined,
-      undefined,
-      [{ dir: agentsSkillDir, relDir: ".agents/skills" }],
+      [".agents/skills"],
     );
     const skill = await store.get("external");
 
@@ -281,7 +281,7 @@ describe("SkillStore with additional project sources", () => {
       instructions: "External body.",
       files: ["references/guide.md"],
     });
-    expect(skill?.filePath).toBe(path.join(agentsSkillDir, "external", "SKILL.md"));
+    expect(skill?.filePath).toBe(".agents/skills/external/SKILL.md");
     expect((await store.list()).map((item) => item.name)).toEqual(["external"]);
   });
 
@@ -299,7 +299,7 @@ describe("SkillStore with additional project sources", () => {
     const store = new SkillStore(
       new NodeFsPort(projectRoot),
       ".spherse/skills",
-      skillDir,
+      new FileWriteMutex(),
       [{
         dir: "shared",
         files: [{
@@ -307,8 +307,7 @@ describe("SkillStore with additional project sources", () => {
           content: "---\nname: shared\ndescription: Builtin skill\n---\nBuiltin body.",
         }],
       }],
-      undefined,
-      [{ dir: agentsSkillDir, relDir: ".agents/skills" }],
+      [".agents/skills"],
     );
 
     expect(await store.get("shared")).toMatchObject({
@@ -363,7 +362,7 @@ describe("SkillStore createSkill", () => {
     expect(skill.description).toBe("Builds worlds");
     expect(skill.instructions).toBe("You build worlds.");
     expect(skill.source).toBe("project");
-    expect(skill.filePath).toBe(path.join(skillDir, "world-builder", "SKILL.md"));
+    expect(skill.filePath).toBe(path.join(path.basename(skillDir), "world-builder", "SKILL.md"));
 
     expect(pathExists(skillDir, "world-builder/SKILL.md")).toBe(true);
 

@@ -1,7 +1,7 @@
-import path from "node:path";
 import YAML from "yaml";
 import type { TriggerEntry, TriggerLogEntry } from "../types.js";
 import { type Logger, createSilentLogger } from "../logger.js";
+import { join } from "../utils/paths.js";
 import type { FsPort } from "./fs-port.js";
 
 export class TriggerStore {
@@ -13,9 +13,9 @@ export class TriggerStore {
 
   constructor(fsPort: FsPort, relAgentDir: string, logger?: Logger) {
     this.fsPort = fsPort;
-    this.relTriggersDir = path.posix.join(relAgentDir, "triggers");
-    this.relTriggersPath = path.posix.join(this.relTriggersDir, "index.yml");
-    this.relLogsPath = path.posix.join(this.relTriggersDir, "logs.jsonl");
+    this.relTriggersDir = join(relAgentDir, "triggers");
+    this.relTriggersPath = join(this.relTriggersDir, "index.yml");
+    this.relLogsPath = join(this.relTriggersDir, "logs.jsonl");
     this.logger = logger ?? createSilentLogger();
   }
 

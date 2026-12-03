@@ -1,14 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SessionMessagesPageResponse } from "@spherse/contracts";
+import { chatScope, type RpcClientFrame, type SessionMessagesPageResponse } from "@spherse/contracts";
 import type { ApiClient } from "../../../lib/api";
-import {
-  createMockWebSocket,
-  openInstance,
-} from "../../../test/mock-web-socket";
+import { installFakeRpc, type FakeRpc } from "../../../test/rpc";
 import { useChatSessionStore } from "./session-store";
 import type { AssistantEntry, ToolResultEntry, UserEntry } from "../model/entry";
 
+vi.mock("../../../lib/rpc/shared", async (importOriginal) =>
+  (await import("../../../test/rpc")).mockSharedRpcClient(importOriginal));
+
 const BASE_URL = "http://localhost:5173";
+const SCOPE = chatScope("p1", "a1", "s1");
+
+type SubFrame = Extract<RpcClientFrame, { type: "sub" }>;
+type CallFrame = Extract<RpcClientFrame, { type: "call" }>;
 
 function createMockClient(): ApiClient {
   return {
@@ -31,15 +35,33 @@ function assistantMessage(text: string, extra: Record<string, unknown> = {}) {
   return { role: "assistant", content: [{ type: "text", text }], ...extra };
 }
 
-let mock: ReturnType<typeof createMockWebSocket>;
+let rpc: FakeRpc;
 
 const flush = () => vi.advanceTimersByTimeAsync(0);
+
+function lastFrame<T extends SubFrame | CallFrame>(type: T["type"]): T {
+  const frame = rpc.transport.sent.filter((f): f is T => f.type === type).at(-1);
+  if (!frame) throw new Error(`${type} frame missing`);
+  return frame;
+}
+
+const lastSub = () => lastFrame<SubFrame>("sub");
+const lastCall = () => lastFrame<CallFrame>("call");
+const subs = () => rpc.transport.sent.filter((f) => f.type === "sub");
+const calls = () => rpc.transport.sent.filter((f) => f.type === "call");
+
+function serverEvent(payload: Record<string, unknown>): void {
+  rpc.transport.emit({ type: "event", scope: SCOPE, event: String(payload.type), payload, ts: 1 });
+}
+
+function ack(frame: SubFrame = lastSub()): void {
+  rpc.transport.emit({ type: "snapshot", id: frame.id, events: [] });
+}
 
 describe("chat session store", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    mock = createMockWebSocket();
-    vi.stubGlobal("WebSocket", mock.MockWebSocket);
+    rpc = installFakeRpc();
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) =>
       setTimeout(() => callback(Date.now()), 0) as unknown as number,
     );
@@ -62,18 +84,32 @@ describe("chat session store", () => {
   async function attachAndOpen(sessionId = "s1", client = createMockClient()) {
     useChatSessionStore.getState().attach(client, sessionId, BASE_URL, "p1", "a1");
     await flush();
-    const socket = mock.instances[mock.instances.length - 1];
-    openInstance(socket);
+    const sub = lastSub();
+    expect(sub).toMatchObject({ type: "sub", scope: SCOPE });
+    ack(sub);
     await flush();
-    return socket;
   }
 
-  it("opens a websocket to the chat endpoint and reuses it on re-attach", async () => {
-    const socket = await attachAndOpen();
-    expect(socket.url).toBe("ws://localhost:5173/ws/projects/p1/chat/a1/s1");
+  function settlePendingCalls(): void {
+    for (const frame of calls()) {
+      rpc.transport.emit({ type: "result", id: frame.id, ok: true, data: { ok: true } });
+    }
+  }
+
+  async function reopenTransport() {
+    rpc.transport.emitClosed();
+    await flush();
+    rpc.transport.emitReopen();
+    await flush();
+  }
+
+  it("subscribes to the chat scope and keeps the same scope on re-attach", async () => {
+    await attachAndOpen();
+    expect(lastSub()).toMatchObject({ type: "sub", scope: SCOPE });
     useChatSessionStore.getState().attach(createMockClient(), "s1", BASE_URL, "p1", "a1");
     await flush();
-    expect(mock.instances).toHaveLength(1);
+    expect(subs().length).toBeGreaterThan(0);
+    expect(new Set(subs().map((frame) => frame.scope))).toEqual(new Set([SCOPE]));
     expect(session().attachedCount).toBe(2);
   });
 
@@ -81,16 +117,19 @@ describe("chat session store", () => {
     useChatSessionStore.getState().attach(createMockClient(), "s1", BASE_URL, "p1", "a1", "hello");
     useChatSessionStore.getState().attach(createMockClient(), "s1", BASE_URL, "p1", "a1");
     await flush();
-    const socket = mock.instances[mock.instances.length - 1];
-    openInstance(socket);
+    ack();
     await flush();
 
-    expect(JSON.parse(socket.sent.at(-1)!)).toMatchObject({ type: "message", content: "hello" });
+    expect(lastCall()).toMatchObject({
+      type: "call",
+      method: "chat.send",
+      params: { projectId: "p1", agentId: "a1", sessionId: "s1", content: "hello" },
+    });
     expect(session().entries[0]).toMatchObject({ kind: "user", text: "hello" });
   });
 
   it("sends an optimistic user entry with a clientId", async () => {
-    const socket = await attachAndOpen();
+    await attachAndOpen();
     expect(useChatSessionStore.getState().sendMessage("s1", "hi")).toBe(true);
     await flush();
 
@@ -99,14 +138,14 @@ describe("chat session store", () => {
     expect(entry).toMatchObject({ kind: "user", text: "hi", optimistic: true });
     expect(entry.clientId).toBeTruthy();
     expect(current.streaming).toBe(true);
-    expect(JSON.parse(socket.sent.at(-1)!)).toMatchObject({
-      type: "message",
-      content: "hi",
-      clientId: entry.clientId,
+    expect(lastCall()).toMatchObject({
+      type: "call",
+      method: "chat.send",
+      params: { content: "hi", clientId: entry.clientId },
     });
   });
 
-  it("marks the message as failed when the socket is not open", async () => {
+  it("marks the message as failed when the link is not open", async () => {
     useChatSessionStore.getState().attach(createMockClient(), "s1", BASE_URL, "p1", "a1");
     await flush();
 
@@ -114,19 +153,15 @@ describe("chat session store", () => {
     const entry = session().entries[0] as UserEntry;
     expect(entry.sendFailed).toBe(true);
     expect(session().streaming).toBe(false);
-    expect(mock.instances[0].sent).toHaveLength(0);
+    expect(calls()).toHaveLength(0);
   });
 
   it("streams assistant events and closes the run on run_status", async () => {
-    const socket = await attachAndOpen();
-    socket.onmessage?.({ data: JSON.stringify({ type: "run_status", active: true }) } as MessageEvent);
-    socket.onmessage?.({ data: JSON.stringify({ type: "message_start", message: assistantMessage("") }) } as MessageEvent);
-    socket.onmessage?.({
-      data: JSON.stringify({ type: "message_update", message: assistantMessage("hello") }),
-    } as MessageEvent);
-    socket.onmessage?.({
-      data: JSON.stringify({ type: "message_end", message: assistantMessage("hello", { timestamp: 5 }) }),
-    } as MessageEvent);
+    await attachAndOpen();
+    serverEvent({ type: "run_status", active: true });
+    serverEvent({ type: "message_start", message: assistantMessage("") });
+    serverEvent({ type: "message_update", message: assistantMessage("hello") });
+    serverEvent({ type: "message_end", message: assistantMessage("hello", { timestamp: 5 }) });
     await flush();
 
     let current = session();
@@ -134,22 +169,20 @@ describe("chat session store", () => {
     expect(assistant).toMatchObject({ kind: "assistant", text: "hello", time: 5 });
     expect(current.streaming).toBe(true);
 
-    socket.onmessage?.({ data: JSON.stringify({ type: "run_status", active: false }) } as MessageEvent);
+    serverEvent({ type: "run_status", active: false });
     await flush();
     current = session();
     expect(current.streaming).toBe(false);
     expect(current.openStreamId).toBeNull();
   });
 
-  it("recovers a response that completed while the socket was disconnected", async () => {
+  it("recovers a response that completed while the transport was disconnected", async () => {
     const client = createMockClient();
-    const socket = await attachAndOpen("s1", client);
+    await attachAndOpen("s1", client);
 
     useChatSessionStore.getState().sendMessage("s1", "hi");
     await flush();
-    socket.onmessage?.({
-      data: JSON.stringify({ type: "message_update", message: assistantMessage("partial") }),
-    } as MessageEvent);
+    serverEvent({ type: "message_update", message: assistantMessage("partial") });
     await flush();
     expect(session().streaming).toBe(true);
 
@@ -157,12 +190,12 @@ describe("chat session store", () => {
       { id: 1, message: { role: "user", content: "hi", timestamp: 10 } },
       { id: 2, message: assistantMessage("done", { timestamp: 20 }) },
     ]));
-    socket.close();
-    await vi.advanceTimersByTimeAsync(1000);
-
-    const reopened = mock.instances[mock.instances.length - 1];
-    openInstance(reopened);
-    reopened.onmessage?.({ data: JSON.stringify({ type: "run_status", active: false }) } as MessageEvent);
+    settlePendingCalls();
+    await reopenTransport();
+    expect(lastSub()).not.toHaveProperty("since");
+    ack();
+    await flush();
+    serverEvent({ type: "run_status", active: false });
     await flush();
 
     const recovered = session();
@@ -172,38 +205,30 @@ describe("chat session store", () => {
     expect(recovered.cursor).toBe(2);
   });
 
-  it("does not reconnect after detach", async () => {
-    const socket = await attachAndOpen();
-    useChatSessionStore.getState().detach("s1");
-    socket.close();
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(mock.instances).toHaveLength(1);
+  it("does not resubscribe after disconnect", async () => {
+    await attachAndOpen();
+    useChatSessionStore.getState().disconnect("s1");
+    await flush();
+    expect(session()).toBeUndefined();
+    await reopenTransport();
+    expect(subs()).toHaveLength(1);
+  });
+
+  it("closes the link and surfaces an error when the subscription is rejected", async () => {
+    useChatSessionStore.getState().attach(createMockClient(), "s1", BASE_URL, "p1", "a1");
+    await flush();
+
+    rpc.transport.emit({
+      type: "result",
+      id: lastSub().id,
+      ok: false,
+      error: { code: 102, message: "Not subscribed to session" },
+    });
+    await flush();
+
     expect(session().connection.state).toBe("closed");
-  });
-
-  it("stops reconnecting on a fatal close code", async () => {
-    const socket = await attachAndOpen();
-    socket.onclose?.({ code: 4401 } as CloseEvent);
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(mock.instances).toHaveLength(1);
-    expect(session().connection.state).toBe("fatal");
-  });
-
-  it("clears the streaming run state on a fatal close code", async () => {
-    const socket = await attachAndOpen();
-    socket.onmessage?.({ data: JSON.stringify({ type: "run_status", active: true }) } as MessageEvent);
-    socket.onmessage?.({ data: JSON.stringify({ type: "message_start", message: assistantMessage("") }) } as MessageEvent);
-    socket.onmessage?.({
-      data: JSON.stringify({ type: "message_update", message: assistantMessage("partial") }),
-    } as MessageEvent);
-    await flush();
-    expect(session().streaming).toBe(true);
-
-    socket.onclose?.({ code: 4401 } as CloseEvent);
-    await flush();
+    expect(session().entries[0]).toMatchObject({ kind: "error", message: "Not subscribed to session" });
     expect(session().streaming).toBe(false);
-    expect(session().openStreamId).toBeNull();
-    expect((session().entries[0] as AssistantEntry).streaming).toBe(false);
   });
 
   it("keeps the cursor when messages are cleared by ttl cleanup", async () => {
@@ -241,31 +266,37 @@ describe("chat session store", () => {
   });
 
   it("sends withdraw and truncates on turn_withdrawn", async () => {
-    const socket = await attachAndOpen();
+    await attachAndOpen();
     useChatSessionStore.getState().sendMessage("s1", "q2");
-    socket.onmessage?.({ data: JSON.stringify({ type: "agent_end", messages: [] }) } as MessageEvent);
+    serverEvent({ type: "agent_end", messages: [] });
     await flush();
     expect(session().streaming).toBe(false);
 
     useChatSessionStore.getState().withdrawLastTurn("s1");
     expect(session().pendingWithdraw).toBe(true);
-    expect(JSON.parse(socket.sent.at(-1)!)).toEqual({ type: "withdraw" });
+    await flush();
+    expect(lastCall()).toMatchObject({
+      type: "call",
+      method: "chat.withdraw",
+      params: { projectId: "p1", agentId: "a1", sessionId: "s1" },
+    });
 
-    socket.onmessage?.({ data: JSON.stringify({ type: "turn_withdrawn", seq: 1 }) } as MessageEvent);
+    serverEvent({ type: "turn_withdrawn", seq: 1 });
     await flush();
     expect(session().entries).toHaveLength(0);
     expect(session().pendingWithdraw).toBe(false);
   });
 
   it("retries a turn error with the retry payload and clears the error", async () => {
-    const socket = await attachAndOpen();
+    await attachAndOpen();
     useChatSessionStore.getState().sendMessage("s1", "hi");
     await flush();
-    socket.onmessage?.({ data: JSON.stringify({ type: "message_start", message: assistantMessage("") }) } as MessageEvent);
-    socket.onmessage?.({
-      data: JSON.stringify({ type: "message_end", message: assistantMessage("", { stopReason: "error", errorMessage: "boom" }) }),
-    } as MessageEvent);
-    socket.onmessage?.({ data: JSON.stringify({ type: "run_status", active: false }) } as MessageEvent);
+    serverEvent({ type: "message_start", message: assistantMessage("") });
+    serverEvent({
+      type: "message_end",
+      message: assistantMessage("", { stopReason: "error", errorMessage: "boom" }),
+    });
+    serverEvent({ type: "run_status", active: false });
     await flush();
 
     useChatSessionStore.getState().retry("s1");
@@ -273,10 +304,14 @@ describe("chat session store", () => {
     const assistant = session().entries.at(-1) as AssistantEntry;
     expect(assistant.streaming).toBe(true);
     expect(assistant.error).toBeUndefined();
-    expect(JSON.parse(socket.sent.at(-1)!)).toEqual({ type: "retry" });
+    expect(lastCall()).toMatchObject({
+      type: "call",
+      method: "chat.retry",
+      params: { projectId: "p1", agentId: "a1", sessionId: "s1" },
+    });
   });
 
-  it("responds false to control requests when the socket is not open", async () => {
+  it("responds false to control requests when the link is not open", async () => {
     useChatSessionStore.getState().attach(createMockClient(), "s1", BASE_URL, "p1", "a1");
     await flush();
     expect(useChatSessionStore.getState().respondApproval("s1", "r1", true)).toBe(false);
@@ -284,17 +319,25 @@ describe("chat session store", () => {
   });
 
   it("delivers tool results into the owning assistant entry", async () => {
-    const socket = await attachAndOpen();
-    socket.onmessage?.({ data: JSON.stringify({ type: "message_start", message: assistantMessage("") }) } as MessageEvent);
-    socket.onmessage?.({
-      data: JSON.stringify({ type: "message_end", message: assistantMessage("", { stopReason: "toolUse" }) }),
-    } as MessageEvent);
-    socket.onmessage?.({
-      data: JSON.stringify({ type: "tool_execution_start", toolCallId: "tc1", toolName: "run_command", args: { command: "ls" } }),
-    } as MessageEvent);
-    socket.onmessage?.({
-      data: JSON.stringify({ type: "tool_execution_end", toolCallId: "tc1", toolName: "run_command", result: { details: { cardType: "command", command: "ls", stdout: "ok", status: "completed" } }, isError: false }),
-    } as MessageEvent);
+    await attachAndOpen();
+    serverEvent({ type: "message_start", message: assistantMessage("") });
+    serverEvent({
+      type: "message_end",
+      message: assistantMessage("", { stopReason: "toolUse" }),
+    });
+    serverEvent({
+      type: "tool_execution_start",
+      toolCallId: "tc1",
+      toolName: "run_command",
+      args: { command: "ls" },
+    });
+    serverEvent({
+      type: "tool_execution_end",
+      toolCallId: "tc1",
+      toolName: "run_command",
+      result: { details: { cardType: "command", command: "ls", stdout: "ok", status: "completed" } },
+      isError: false,
+    });
     await flush();
 
     const assistant = session().entries[0] as AssistantEntry;
@@ -304,20 +347,26 @@ describe("chat session store", () => {
   });
 
   it("settles the optimistic entry from the live echo and drops abandoned seqs on retry", async () => {
-    const socket = await attachAndOpen();
+    await attachAndOpen();
     useChatSessionStore.getState().sendMessage("s1", "hi");
     await flush();
     const clientId = (session().entries[0] as UserEntry).clientId;
 
-    socket.onmessage?.({
-      data: JSON.stringify({ type: "user_message", seq: 1, message: { role: "user", content: "hi" }, clientId }),
-    } as MessageEvent);
-    socket.onmessage?.({ data: JSON.stringify({ type: "message_start", message: assistantMessage(""), messageId: "m1" }) } as MessageEvent);
-    socket.onmessage?.({
-      data: JSON.stringify({ type: "message_end", message: assistantMessage("", { stopReason: "error", errorMessage: "boom" }), messageId: "m1", seq: 2 }),
-    } as MessageEvent);
-    socket.onmessage?.({ data: JSON.stringify({ type: "run_status", active: false }) } as MessageEvent);
-    socket.onmessage?.({ data: JSON.stringify({ type: "turn_retried", seq: 3, abandonedSeqs: [2] }) } as MessageEvent);
+    serverEvent({
+      type: "user_message",
+      seq: 1,
+      message: { role: "user", content: "hi" },
+      clientId,
+    });
+    serverEvent({ type: "message_start", message: assistantMessage(""), messageId: "m1" });
+    serverEvent({
+      type: "message_end",
+      message: assistantMessage("", { stopReason: "error", errorMessage: "boom" }),
+      messageId: "m1",
+      seq: 2,
+    });
+    serverEvent({ type: "run_status", active: false });
+    serverEvent({ type: "turn_retried", seq: 3, abandonedSeqs: [2] });
     await flush();
 
     expect(session().entries.map((entry) => entry.kind)).toEqual(["user"]);
@@ -328,42 +377,41 @@ describe("chat session store", () => {
 
   it("replays persisted events after a v2 reconnect and drops stale transient windows", async () => {
     const client = createMockClient();
-    const socket = await attachAndOpen("s1", client);
+    await attachAndOpen("s1", client);
     useChatSessionStore.getState().sendMessage("s1", "hi");
     await flush();
     const clientId = (session().entries[0] as UserEntry).clientId;
-    socket.onmessage?.({
-      data: JSON.stringify({ type: "user_message", seq: 1, message: { role: "user", content: "hi" }, clientId }),
-    } as MessageEvent);
-    socket.onmessage?.({ data: JSON.stringify({ type: "message_start", message: assistantMessage(""), messageId: "m1" }) } as MessageEvent);
-    socket.onmessage?.({
-      data: JSON.stringify({ type: "message_update", message: assistantMessage("partial"), messageId: "m1" }),
-    } as MessageEvent);
+    serverEvent({
+      type: "user_message",
+      seq: 1,
+      message: { role: "user", content: "hi" },
+      clientId,
+    });
+    serverEvent({ type: "message_start", message: assistantMessage(""), messageId: "m1" });
+    serverEvent({ type: "message_update", message: assistantMessage("partial"), messageId: "m1" });
     await flush();
     expect(session().cursor).toBe(1);
 
-    socket.close();
-    await vi.advanceTimersByTimeAsync(1000);
-    const reopened = mock.instances[mock.instances.length - 1];
-    expect(reopened.url).toContain("since=1");
-    openInstance(reopened);
-    reopened.onmessage?.({ data: JSON.stringify({ type: "session_ready", lastSeq: 3, replay: true }) } as MessageEvent);
-    reopened.onmessage?.({
-      data: JSON.stringify({
-        type: "replay_events",
-        events: [
-          {
-            type: "assistant/message",
-            seq: 2,
-            time: 20,
-            data: { message: assistantMessage("done", { timestamp: 20 }) },
-          },
-          { type: "turn/end", seq: 3, time: 21, data: { reason: "completed" } },
-        ],
-      }),
-    } as MessageEvent);
-    reopened.onmessage?.({ data: JSON.stringify({ type: "replay_done" }) } as MessageEvent);
-    reopened.onmessage?.({ data: JSON.stringify({ type: "run_status", active: false }) } as MessageEvent);
+    settlePendingCalls();
+    await reopenTransport();
+    expect(lastSub()).toMatchObject({ scope: SCOPE, since: 1 });
+    ack();
+    await flush();
+    serverEvent({ type: "session_ready", lastSeq: 3, replay: true });
+    serverEvent({
+      type: "replay_events",
+      events: [
+        {
+          type: "assistant/message",
+          seq: 2,
+          time: 20,
+          data: { message: assistantMessage("done", { timestamp: 20 }) },
+        },
+        { type: "turn/end", seq: 3, time: 21, data: { reason: "completed" } },
+      ],
+    });
+    serverEvent({ type: "replay_done" });
+    serverEvent({ type: "run_status", active: false });
     await flush();
 
     const recovered = session();
@@ -377,36 +425,36 @@ describe("chat session store", () => {
 
   it("rebuilds a live window from the snapshot after replay and dedups on message_end", async () => {
     const client = createMockClient();
-    const socket = await attachAndOpen("s1", client);
-    socket.onmessage?.({
-      data: JSON.stringify({ type: "user_message", seq: 1, message: { role: "user", content: "hi" } }),
-    } as MessageEvent);
+    await attachAndOpen("s1", client);
+    serverEvent({
+      type: "user_message",
+      seq: 1,
+      message: { role: "user", content: "hi" },
+    });
     await flush();
 
-    socket.close();
-    await vi.advanceTimersByTimeAsync(1000);
-    const reopened = mock.instances[mock.instances.length - 1];
-    openInstance(reopened);
-    reopened.onmessage?.({ data: JSON.stringify({ type: "session_ready", lastSeq: 4, replay: true }) } as MessageEvent);
-    reopened.onmessage?.({
-      data: JSON.stringify({
-        type: "replay_events",
-        events: [
-          { type: "turn/start", seq: 2, time: 20, data: {} },
-        ],
-      }),
-    } as MessageEvent);
-    reopened.onmessage?.({ data: JSON.stringify({ type: "replay_done" }) } as MessageEvent);
-    reopened.onmessage?.({ data: JSON.stringify({ type: "message_start", message: assistantMessage(""), messageId: "m1" }) } as MessageEvent);
-    reopened.onmessage?.({
-      data: JSON.stringify({ type: "message_update", message: assistantMessage("partial"), messageId: "m1" }),
-    } as MessageEvent);
+    settlePendingCalls();
+    await reopenTransport();
+    expect(lastSub()).toMatchObject({ since: 1 });
+    ack();
+    await flush();
+    serverEvent({ type: "session_ready", lastSeq: 4, replay: true });
+    serverEvent({
+      type: "replay_events",
+      events: [{ type: "turn/start", seq: 2, time: 20, data: {} }],
+    });
+    serverEvent({ type: "replay_done" });
+    serverEvent({ type: "message_start", message: assistantMessage(""), messageId: "m1" });
+    serverEvent({ type: "message_update", message: assistantMessage("partial"), messageId: "m1" });
     await flush();
     expect(session().entries.filter((entry) => entry.kind === "assistant")).toHaveLength(1);
 
-    reopened.onmessage?.({
-      data: JSON.stringify({ type: "message_end", message: assistantMessage("final"), messageId: "m1", seq: 4 }),
-    } as MessageEvent);
+    serverEvent({
+      type: "message_end",
+      message: assistantMessage("final"),
+      messageId: "m1",
+      seq: 4,
+    });
     await flush();
 
     const assistants = session().entries.filter((entry) => entry.kind === "assistant") as AssistantEntry[];
@@ -424,10 +472,10 @@ describe("chat session store", () => {
     (client.getSessionMessagesPage as ReturnType<typeof vi.fn>).mockResolvedValue(historyPage([
       { id: 1, message: { role: "user", content: "hi", timestamp: 10 } },
     ]));
-    const socket = mock.instances[mock.instances.length - 1];
-    socket.close();
-    await vi.advanceTimersByTimeAsync(1000);
-    openInstance(mock.instances[mock.instances.length - 1]);
+    settlePendingCalls();
+    await reopenTransport();
+    expect(lastSub()).not.toHaveProperty("since");
+    ack();
     await flush();
 
     expect(session().entries).toHaveLength(1);
@@ -438,36 +486,36 @@ describe("chat session store", () => {
 
   it("settles a missed echo from the replay by unique text", async () => {
     const client = createMockClient();
-    const socket = await attachAndOpen("s1", client);
-    socket.onmessage?.({
-      data: JSON.stringify({ type: "user_message", seq: 1, message: { role: "user", content: "older" } }),
-    } as MessageEvent);
+    await attachAndOpen("s1", client);
+    serverEvent({
+      type: "user_message",
+      seq: 1,
+      message: { role: "user", content: "older" },
+    });
     await flush();
     useChatSessionStore.getState().sendMessage("s1", "hi");
     await flush();
     expect(session().cursor).toBe(1);
     expect(session().entries[1]).toMatchObject({ optimistic: true });
 
-    socket.close();
-    await vi.advanceTimersByTimeAsync(1000);
-    const reopened = mock.instances[mock.instances.length - 1];
-    expect(reopened.url).toContain("since=1");
-    openInstance(reopened);
-    reopened.onmessage?.({ data: JSON.stringify({ type: "session_ready", lastSeq: 2, replay: true }) } as MessageEvent);
-    reopened.onmessage?.({
-      data: JSON.stringify({
-        type: "replay_events",
-        events: [
-          {
-            type: "user/message",
-            seq: 2,
-            time: 10,
-            data: { message: { role: "user", content: "hi", timestamp: 10 } },
-          },
-        ],
-      }),
-    } as MessageEvent);
-    reopened.onmessage?.({ data: JSON.stringify({ type: "replay_done" }) } as MessageEvent);
+    settlePendingCalls();
+    await reopenTransport();
+    expect(lastSub()).toMatchObject({ since: 1 });
+    ack();
+    await flush();
+    serverEvent({ type: "session_ready", lastSeq: 2, replay: true });
+    serverEvent({
+      type: "replay_events",
+      events: [
+        {
+          type: "user/message",
+          seq: 2,
+          time: 10,
+          data: { message: { role: "user", content: "hi", timestamp: 10 } },
+        },
+      ],
+    });
+    serverEvent({ type: "replay_done" });
     await flush();
 
     const users = session().entries.filter((entry) => entry.kind === "user") as UserEntry[];
@@ -476,31 +524,32 @@ describe("chat session store", () => {
     expect(users[1].optimistic).toBeUndefined();
   });
 
-  it("keeps reconciling over HTTP while the first page never loaded", async () => {
+  it("keeps reconciling over the session history api while the first page never loaded", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const client = createMockClient();
     (client.getSessionMessagesPage as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("nope"));
-    const socket = await attachAndOpen("s1", client);
+    await attachAndOpen("s1", client);
     await vi.advanceTimersByTimeAsync(1000);
     await vi.advanceTimersByTimeAsync(2000);
     await vi.advanceTimersByTimeAsync(5000);
     await flush();
     expect(session().history).toMatchObject({ status: "pending", error: true });
 
-    socket.onmessage?.({
-      data: JSON.stringify({ type: "user_message", seq: 1, message: { role: "user", content: "hi" } }),
-    } as MessageEvent);
+    serverEvent({
+      type: "user_message",
+      seq: 1,
+      message: { role: "user", content: "hi" },
+    });
     await flush();
     expect(session().cursor).toBe(1);
 
     (client.getSessionMessagesPage as ReturnType<typeof vi.fn>).mockResolvedValue(historyPage([
       { id: 1, message: { role: "user", content: "hi", timestamp: 10 } },
     ]));
-    socket.close();
-    await vi.advanceTimersByTimeAsync(1000);
-    const reopened = mock.instances[mock.instances.length - 1];
-    expect(reopened.url).not.toContain("since=");
-    openInstance(reopened);
+    settlePendingCalls();
+    await reopenTransport();
+    expect(lastSub()).not.toHaveProperty("since");
+    ack();
     await flush();
 
     expect(session().history).toMatchObject({ status: "ready", error: false });

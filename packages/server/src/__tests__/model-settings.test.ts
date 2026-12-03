@@ -1,9 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { ModelCatalog } from "@spherse/core";
-import { ModelSettingsStore, applyModelSettingsToEnv } from "../model-settings.js";
+import type { ModelSettings } from "@spherse/core";
+import type { ModelsHandle } from "@spherse/core/host";
+import { createAgentHost } from "@spherse/core/host";
+import { ModelSettingsStore, applyModelSettings } from "../model-settings.js";
 import type { ModelSettingsRequest } from "@spherse/contracts";
 
 function writeRequest(overrides?: Partial<ModelSettingsRequest["models"]>, customProviders?: ModelSettingsRequest["customProviders"]): ModelSettingsRequest {
@@ -128,76 +130,91 @@ describe("ModelSettingsStore", () => {
   });
 });
 
-describe("applyModelSettingsToEnv", () => {
-  it("injects provider keys into env and restores originals on removal", () => {
-    const catalog = new ModelCatalog();
+function emptySettings(overrides?: Partial<ModelSettings>): ModelSettings {
+  return {
+    text: { defaultModel: "", providers: {} },
+    image: { defaultModel: "", providers: {} },
+    customProviders: [],
+    ...overrides,
+  };
+}
+
+function createModels() {
+  return { configure: vi.fn() } as unknown as ModelsHandle;
+}
+
+describe("applyModelSettings", () => {
+  it("hands text provider keys to the models service and never writes process.env", () => {
+    const models = createModels();
     const original = process.env.ANTHROPIC_API_KEY;
     process.env.ANTHROPIC_API_KEY = "original-shell-key";
-
-    applyModelSettingsToEnv(
-      {
-        text: { defaultModel: "m", providers: { anthropic: { apiKey: "sk-from-settings" } } },
-        image: { defaultModel: "", providers: {} },
+    try {
+      applyModelSettings(
+        models,
+        emptySettings({ text: { defaultModel: "m", providers: { anthropic: { apiKey: "sk-from-settings" } } } }),
+      );
+      expect(models.configure).toHaveBeenCalledWith({
+        providerKeys: { anthropic: "sk-from-settings" },
         customProviders: [],
-      },
-      catalog,
-    );
-    expect(process.env.ANTHROPIC_API_KEY).toBe("sk-from-settings");
+        image: { defaultModel: "", providerKeys: {} },
+      });
+      expect(process.env.ANTHROPIC_API_KEY).toBe("original-shell-key");
 
-    applyModelSettingsToEnv(
-      {
-        text: { defaultModel: "m", providers: {} },
-        image: { defaultModel: "", providers: {} },
+      applyModelSettings(models, emptySettings({ text: { defaultModel: "m", providers: {} } }));
+      expect(models.configure).toHaveBeenLastCalledWith({
+        providerKeys: {},
         customProviders: [],
-      },
-      catalog,
-    );
-    expect(process.env.ANTHROPIC_API_KEY).toBe("original-shell-key");
-
-    if (original === undefined) delete process.env.ANTHROPIC_API_KEY;
-    else process.env.ANTHROPIC_API_KEY = original;
+        image: { defaultModel: "", providerKeys: {} },
+      });
+      expect(process.env.ANTHROPIC_API_KEY).toBe("original-shell-key");
+    } finally {
+      if (original === undefined) delete process.env.ANTHROPIC_API_KEY;
+      else process.env.ANTHROPIC_API_KEY = original;
+    }
   });
 
-  it("sets image env pair from image group", () => {
-    const catalog = new ModelCatalog();
-    applyModelSettingsToEnv(
-      {
-        text: { defaultModel: "", providers: {} },
-        image: { defaultModel: "openai/gpt-image-2", providers: { openai: { apiKey: "img-key" } } },
-        customProviders: [],
-      },
-      catalog,
+  it("passes the image default model and image provider keys to the models service", () => {
+    const models = createModels();
+    applyModelSettings(
+      models,
+      emptySettings({ image: { defaultModel: "openai/gpt-image-2", providers: { openai: { apiKey: "img-key" } } } }),
     );
-    expect(process.env.SPHERSE_IMAGE_MODEL).toBe("openai/gpt-image-2");
-    expect(process.env.SPHERSE_IMAGE_API_KEY).toBe("img-key");
+    expect(models.configure).toHaveBeenCalledWith({
+      providerKeys: {},
+      customProviders: [],
+      image: { defaultModel: "openai/gpt-image-2", providerKeys: { openai: "img-key" } },
+    });
 
-    applyModelSettingsToEnv(
-      { text: { defaultModel: "", providers: {} }, image: { defaultModel: "", providers: {} }, customProviders: [] },
-      catalog,
-    );
-    expect(process.env.SPHERSE_IMAGE_MODEL).toBeUndefined();
-    expect(process.env.SPHERSE_IMAGE_API_KEY).toBeUndefined();
+    applyModelSettings(models, emptySettings());
+    expect(models.configure).toHaveBeenLastCalledWith({
+      providerKeys: {},
+      customProviders: [],
+      image: { defaultModel: "", providerKeys: {} },
+    });
   });
 
-  it("registers custom providers with their api keys on the catalog", () => {
-    const catalog = new ModelCatalog();
-    const def = {
-      id: "custom-y",
-      name: "Y",
-      baseUrl: "https://y.example/v1",
-      models: ["y/y-pro"],
-      keyless: false,
-    };
-    applyModelSettingsToEnv(
-      {
-        text: { defaultModel: "", providers: { "custom-y": { apiKey: "sk-custom" } } },
-        image: { defaultModel: "", providers: {} },
-        customProviders: [def],
-      },
-      catalog,
-    );
-    const supported = catalog.getSupportedProviders();
-    expect(supported["custom-y"]).toBeDefined();
-    expect(supported["custom-y"].models.map((m) => m.id)).toContain("y/y-pro");
+  it("registers custom providers on the agent host models service", async () => {
+    const host = await createAgentHost();
+    try {
+      const def = {
+        id: "custom-y",
+        name: "Y",
+        baseUrl: "https://y.example/v1",
+        models: ["y/y-pro"],
+        keyless: false,
+      };
+      applyModelSettings(
+        host.models,
+        emptySettings({
+          text: { defaultModel: "", providers: { "custom-y": { apiKey: "sk-custom" } } },
+          customProviders: [def],
+        }),
+      );
+      const supported = host.models.getSupportedProviders();
+      expect(supported["custom-y"]).toBeDefined();
+      expect(supported["custom-y"].models.map((m) => m.id)).toContain("y/y-pro");
+    } finally {
+      await host.dispose();
+    }
   });
 });

@@ -3,11 +3,11 @@ import { nanoid } from "nanoid";
 import {
   normalizeDeniedPath,
   normalizeDeniedPaths,
-} from "../access/denied-paths.js";
+} from "../services/access/denied-paths.js";
 import type { ProjectConfig } from "../types.js";
 import { type Logger, createSilentLogger } from "../logger.js";
 import { ValidationError, ProjectConfigNotFoundError, ProjectConfigParseError } from "../errors.js";
-import { categorizePath } from "../access/path-category.js";
+import { categorizePath } from "../services/access/path-category.js";
 import type { FsPort } from "./fs-port.js";
 
 const WELCOME_PAGE_EXTENSIONS = new Set(["html", "htm", "png", "jpg", "jpeg", "gif", "webp", "svg"]);

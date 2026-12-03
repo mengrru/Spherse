@@ -1,10 +1,11 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { createProject, type Logger, type ProjectRuntime, type SessionManager } from "@spherse/core";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { ProjectRuntime, SessionManager } from "@spherse/core";
 import { debugMethods } from "@spherse/rpc/methods";
 import { callMethod, createFakeProjectCtx, createRpcHarness, type RpcHarness } from "@spherse/rpc/testing";
+import { closeTestProject, openTestProject, type TestProject } from "./test-core.js";
 
 interface ResultFrame {
   type: string;
@@ -14,16 +15,6 @@ interface ResultFrame {
   error?: { code: number; message: string; data?: unknown };
 }
 
-const silentLogger: Logger = {
-  debug: () => {},
-  info: () => {},
-  warn: () => {},
-  error: () => {},
-  trace: () => {},
-  fatal: () => {},
-  child: () => silentLogger,
-};
-
 const TEST_AGENT_PROFILE = `---
 name: Test Agent
 tools:
@@ -32,28 +23,18 @@ tools:
 
 Test agent for contracts.`;
 
-const stubCatalog = {
-  getChatStreamFn: vi.fn(() => vi.fn()),
-  resolveModelById: vi.fn((modelId: string) => {
-    const slashIdx = modelId.indexOf("/");
-    return slashIdx >= 0
-      ? { id: modelId.slice(slashIdx + 1), provider: modelId.slice(0, slashIdx) }
-      : { id: modelId, provider: modelId };
-  }),
-} as never;
-
 let tmpDir: string;
+let project: TestProject;
 let runtime: ProjectRuntime;
 let harness: RpcHarness;
 
 beforeAll(async () => {
   tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "spherse-rpc-debug-contract-"));
-  runtime = (await createProject(tmpDir, {
+  project = await openTestProject(tmpDir, {
     projectName: "Contract",
-    logger: silentLogger,
-    modelCatalog: stubCatalog,
-    defaultModel: "openai/gpt-4o",
-  })) as ProjectRuntime;
+    runConfig: { defaultModel: "openai/gpt-4o" },
+  });
+  runtime = project.runtime;
   harness = createRpcHarness({
     methods: debugMethods,
     projectCtx: createFakeProjectCtx({
@@ -65,18 +46,16 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  runtime.timerService.stop();
-  await runtime.shutdown();
+  await closeTestProject(project);
   await fs.rm(tmpDir, { recursive: true, force: true });
 });
 
 async function createSessionWithAgent(): Promise<string> {
-  const projectStore = runtime.projectManager.projectStore;
-  const agent = await projectStore.createAgent(
+  const agent = await runtime.projectManager.createAgent(
     `test-agent-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     TEST_AGENT_PROFILE,
   );
-  return runtime.sessionRuntime.createSession(agent.getProfile().id);
+  return runtime.sessionRuntime.createSession(agent.id);
 }
 
 describe("debug.turnContext against the real SessionManager", () => {

@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { closeApp } from "./helpers/electron";
-import { getServerPort, authHeaders } from "./helpers/chat";
+import { rpcCall } from "./helpers/rpc-real";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -38,19 +38,16 @@ async function openSettings(page: Page) {
   await page.getByRole("dialog").waitFor({ timeout: 10_000 });
 }
 
-async function fetchModelSettings(page: Page) {
-  const port = await getServerPort(page);
-  const res = await fetch(`http://localhost:${port}/api/settings/models`, {
-    headers: await authHeaders(page),
-  });
-  expect(res.ok).toBeTruthy();
-  return res.json() as Promise<{
-    models: {
-      text: { defaultModel: string; providers: Record<string, { configured: boolean }> };
-      image: { defaultModel: string; providers: Record<string, { configured: boolean }> };
-    };
-    customProviders: unknown[];
-  }>;
+interface ModelSettings {
+  models: {
+    text: { defaultModel: string; providers: Record<string, { configured: boolean }> };
+    image: { defaultModel: string; providers: Record<string, { configured: boolean }> };
+  };
+  customProviders: unknown[];
+}
+
+function fetchModelSettings(page: Page): Promise<ModelSettings> {
+  return rpcCall<ModelSettings>(page, "settings.getModels");
 }
 
 test("connecting a second provider through the connect button keeps both keys configured", async () => {

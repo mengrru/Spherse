@@ -53,3 +53,12 @@ export class ProjectConfigParseError extends Error {
     this.name = "ProjectConfigParseError";
   }
 }
+
+export {
+  VersionConflictError,
+  ManifestStaleError,
+  UnknownEntryError,
+  DataValidationError,
+  DataFileCorruptedError,
+  ForbiddenKeyError,
+} from "./plugins/data/types.js";

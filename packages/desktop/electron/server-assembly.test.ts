@@ -52,25 +52,30 @@ describe("desktop server assembly with real @spherse/server", () => {
     fs.rmSync(userDataDir, { recursive: true, force: true });
   });
 
-  async function api(pathname: string): Promise<unknown> {
+  async function rpc(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
     const port = getServerPort();
-    const res = await fetch(`http://localhost:${port}${pathname}`, {
-      headers: { Authorization: "Bearer assembly-test-token" },
+    const res = await fetch(`http://localhost:${port}/api/rpc-debug`, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer assembly-test-token",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ method, params }),
     });
     expect(res.ok).toBeTruthy();
     return res.json();
   }
 
   it("server startup loads model settings from the seeded file", async () => {
-    const settings = (await api("/api/settings/models")) as {
+    const settings = (await rpc("settings.getModels")) as {
       models: { text: { defaultModel: string; providers: Record<string, { configured: boolean }> } };
     };
     expect(settings.models.text.defaultModel).toBe("custom-assembly/m1");
     expect(settings.models.text.providers["custom-assembly"]).toEqual({ configured: true });
   });
 
-  it("custom providers are registered on the server-owned catalog", async () => {
-    const providers = (await api("/api/settings/providers")) as Record<
+  it("custom providers are registered on the agent host models service", async () => {
+    const providers = (await rpc("settings.supportedProviders")) as Record<
       string,
       { name: string; custom?: boolean }
     >;

@@ -21,10 +21,6 @@ export function notFound(message: string, code?: string): HttpError {
   return new HttpError(404, message, code ? { error: message, code } : undefined);
 }
 
-export function conflict(message: string): HttpError {
-  return new HttpError(409, message);
-}
-
 export { RuntimeClosedError, ChannelClosedError } from "@spherse/rpc/chat";
 
 export function errorMessage(err: unknown): string {

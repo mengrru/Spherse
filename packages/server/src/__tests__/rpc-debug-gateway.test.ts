@@ -16,14 +16,15 @@ const silentLogger = {
 
 import { ChatSessionHub } from "@spherse/rpc/chat";
 import { registerRpcMethodGroups } from "@spherse/rpc/host";
-import { createHostContext } from "@spherse/core/host";
+import { createAgentHost, type HostContext } from "@spherse/core/host";
 import { RpcAppError, type RpcContext } from "@spherse/rpc/host";
 import { attachBusChannel } from "../bus/bus-channels.js";
 import type { ProjectRegistry } from "../registry.js";
 
-function buildApp(): FastifyInstance {
+async function buildApp(): Promise<{ app: FastifyInstance; dispose: () => Promise<void> }> {
   const fastify = Fastify({ loggerInstance: silentLogger });
-  const appHost = createHostContext();
+  const host = await createAgentHost();
+  const appHost: HostContext = host.ctx;
   const methods = registerRpcMethodGroups(appHost, [buildMethodRegistry()]);
   const hub = new ChatSessionHub(silentLogger);
   const registry = { listInfo: () => [], getInfo: () => undefined } as unknown as ProjectRegistry;
@@ -45,7 +46,7 @@ function buildApp(): FastifyInstance {
   };
   void attachBusChannel;
     registerRpcDebugGateway(fastify, methods, ctx);
-  return fastify;
+  return { app: fastify, dispose: () => host.dispose() };
 }
 
 async function call(app: FastifyInstance, body: unknown): Promise<LightMyRequestResponse> {
@@ -54,38 +55,42 @@ async function call(app: FastifyInstance, body: unknown): Promise<LightMyRequest
 
 describe("rpc debug gateway", () => {
   it("returns method data for curl-style calls", async () => {
-    const app = buildApp();
+    const { app, dispose } = await buildApp();
     const res = await call(app, { method: "connection.info", params: {} });
     expect(res.statusCode).toBe(200);
     const data = res.json() as { authRequired: boolean; apiVersion: string };
     expect(data.authRequired).toBe(false);
     expect(data.apiVersion).toBe("1");
     await app.close();
+    await dispose();
   });
 
   it("maps rpc errors to 400 with code", async () => {
-    const app = buildApp();
+    const { app, dispose } = await buildApp();
     const res = await call(app, { method: "agents.list", params: { projectId: "missing" } });
     expect(res.statusCode).toBe(400);
     const data = res.json() as { code: number; error: string };
     expect(data.code).toBe(100);
     expect(data.error).toContain("Unknown project");
     await app.close();
+    await dispose();
   });
 
   it("rejects malformed bodies", async () => {
-    const app = buildApp();
+    const { app, dispose } = await buildApp();
     const res = await call(app, {});
     expect(res.statusCode).toBe(400);
     expect((res.json() as { error: string }).error).toContain("method");
     await app.close();
+    await dispose();
   });
 
   it("reports unknown methods as invalid params", async () => {
-    const app = buildApp();
+    const { app, dispose } = await buildApp();
     const res = await call(app, { method: "nope.nope", params: {} });
     expect(res.statusCode).toBe(400);
     await app.close();
+    await dispose();
   });
 });
 

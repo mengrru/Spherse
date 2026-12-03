@@ -12,23 +12,27 @@ function createDeps() {
   const fastifyClose = vi.fn(async () => {
     order.push("fastify");
   });
+  const hostDispose = vi.fn(async () => {
+    order.push("host");
+  });
   const logger = { warn: vi.fn(), error: vi.fn() };
   const deps = {
     hub: { close: hubClose },
     registry: { removeAll: registryRemoveAll },
     fastify: { close: fastifyClose },
     logger,
+    host: { dispose: hostDispose },
   };
-  return { deps, hubClose, registryRemoveAll, fastifyClose, logger, order };
+  return { deps, hubClose, registryRemoveAll, fastifyClose, hostDispose, logger, order };
 }
 
 describe("closeMultiProjectServer", () => {
-  it("closes the hub, then the registry, then fastify", async () => {
+  it("closes the hub, then the registry, then fastify, then disposes the host", async () => {
     const { deps, order } = createDeps();
 
     await closeMultiProjectServer(deps as never, { onStageOutcome: () => {} });
 
-    expect(order).toEqual(["hub", "registry", "fastify"]);
+    expect(order).toEqual(["hub", "registry", "fastify", "host"]);
   });
 
   it("keeps going when the hub close throws", async () => {
@@ -43,11 +47,11 @@ describe("closeMultiProjectServer", () => {
       expect.objectContaining({ err: expect.any(Error) }),
       "chat hub close failed",
     );
-    expect(order).toEqual(["registry", "fastify"]);
+    expect(order).toEqual(["registry", "fastify", "host"]);
   });
 
-  it("reports a rejected stage and still closes fastify", async () => {
-    const { deps, fastifyClose } = createDeps();
+  it("reports a rejected stage and still closes fastify and the host", async () => {
+    const { deps, fastifyClose, hostDispose } = createDeps();
     deps.registry.removeAll.mockRejectedValue(new Error("registry boom"));
     const outcomes: string[] = [];
 
@@ -59,12 +63,27 @@ describe("closeMultiProjectServer", () => {
 
     expect(outcomes).toEqual(["registry.removeAll:error:registry boom"]);
     expect(fastifyClose).toHaveBeenCalledTimes(1);
+    expect(hostDispose).toHaveBeenCalledTimes(1);
   });
 
-  it("times out a hanging stage and continues with the next one", async () => {
+  it("reports a rejected host dispose", async () => {
+    const { deps, hostDispose } = createDeps();
+    hostDispose.mockRejectedValue(new Error("host boom"));
+    const outcomes: string[] = [];
+
+    await closeMultiProjectServer(deps as never, {
+      onStageOutcome: (stage, outcome, detail) => {
+        outcomes.push(`${stage}:${outcome}:${(detail as Error).message}`);
+      },
+    });
+
+    expect(outcomes).toEqual(["host.dispose:error:host boom"]);
+  });
+
+  it("times out a hanging stage and continues with the next ones", async () => {
     vi.useFakeTimers();
     try {
-      const { deps, fastifyClose } = createDeps();
+      const { deps, fastifyClose, hostDispose } = createDeps();
       deps.registry.removeAll.mockImplementation(() => new Promise(() => {}));
       const outcomes: string[] = [];
 
@@ -79,6 +98,7 @@ describe("closeMultiProjectServer", () => {
 
       expect(outcomes).toEqual(["registry.removeAll:timeout"]);
       expect(fastifyClose).toHaveBeenCalledTimes(1);
+      expect(hostDispose).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }

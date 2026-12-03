@@ -4,11 +4,12 @@ import {
   createChatProject,
   launchChatApp,
   getServerPort,
-  createSessionViaApi,
   navigateToSession,
   assistantTextMessage,
+  mockRpcChat,
   type MockEvent,
 } from "./helpers/chat";
+import { createSessionViaRpc } from "./helpers/rpc-real";
 
 test("withdraw button removes the last user turn after server confirms", async () => {
   const project = await createChatProject();
@@ -16,23 +17,18 @@ test("withdraw button removes the last user turn after server confirms", async (
 
   try {
     const port = await getServerPort(page);
-    const sessionId = await createSessionViaApi(page, project.projectId, "assistant-1");
+    const sessionId = await createSessionViaRpc(page, project.projectId, "assistant-1");
 
     const received: string[] = [];
-    await page.routeWebSocket(`ws://localhost:${port}/ws/projects/**/chat/**`, (ws) => {
-      ws.onMessage((message) => {
-        const parsed = JSON.parse(message as string);
-        if (parsed.type === "ping") {
-          ws.send(JSON.stringify({ type: "pong" }));
+    await mockRpcChat(page, port, (chat) => {
+      chat.onMessage((message) => {
+        if (message.type === "message") {
+          for (const event of assistantTextMessage("Answer")) chat.send(event);
           return;
         }
-        if (parsed.type === "message") {
-          for (const event of assistantTextMessage("Answer")) ws.send(JSON.stringify(event));
-          return;
-        }
-        if (parsed.type === "withdraw") {
+        if (message.type === "withdraw") {
           received.push("withdraw");
-          ws.send(JSON.stringify({ type: "turn_withdrawn", seq: 1 }));
+          chat.send({ type: "turn_withdrawn", seq: 1 });
         }
       });
     });
@@ -65,25 +61,20 @@ test("withdraw failure shows error without retry affordance", async () => {
 
   try {
     const port = await getServerPort(page);
-    const sessionId = await createSessionViaApi(page, project.projectId, "assistant-1");
+    const sessionId = await createSessionViaRpc(page, project.projectId, "assistant-1");
 
-    await page.routeWebSocket(`ws://localhost:${port}/ws/projects/**/chat/**`, (ws) => {
-      ws.onMessage((message) => {
-        const parsed = JSON.parse(message as string);
-        if (parsed.type === "ping") {
-          ws.send(JSON.stringify({ type: "pong" }));
+    await mockRpcChat(page, port, (chat) => {
+      chat.onMessage((message) => {
+        if (message.type === "message") {
+          for (const event of assistantTextMessage("Answer")) chat.send(event);
           return;
         }
-        if (parsed.type === "message") {
-          for (const event of assistantTextMessage("Answer")) ws.send(JSON.stringify(event));
-          return;
-        }
-        if (parsed.type === "withdraw") {
-          ws.send(JSON.stringify({
+        if (message.type === "withdraw") {
+          chat.send({
             type: "error",
             message: "Session last turn is already compacted",
             code: "PERMANENT",
-          }));
+          });
         }
       });
     });

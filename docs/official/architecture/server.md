@@ -1,20 +1,20 @@
 # Server 层架构
 
-> 覆盖：Fastify 组合根与生命周期、鉴权模型（always-on token / 认证制 CORS / Host 校验）、RPC 通道（/ws/rpc，业务 API 主通道）、REST 路由域（deprecated 观察期 + 资源面长期保留）、WebSocket、preview、data 路由与日志。
+> 覆盖：Fastify 组合根与生命周期、鉴权模型（always-on token / 认证制 CORS / Host 校验）、RPC 通道（/ws/rpc，业务 API 主通道）、REST 资源面与 connection 路由、WebSocket、preview、data 方法与日志。
 > core 侧机制见 [core.md](core.md)；chat WS 协议与会话链路见 [chat.md](chat.md)；contract 文件组织与绑定规范见 `packages/server/README.md`。
 > desktop 侧的启动与 token 重建链见 [desktop.md](desktop.md)。
 
 ## 组合根与生命周期
 
-- `createMultiProjectServer({ auth?, port?, modelCatalog?, appVersion?, modelSettingsPath? })` 创建单实例，返回 `{ fastify, registry, logger, addAllowedHosts, removeAllowedHosts, close }`
+- `createMultiProjectServer({ auth?, port?, appVersion?, modelSettingsPath? })` 创建单实例，返回 `{ fastify, registry, logger, addAllowedHosts, removeAllowedHosts, close }`
 - 初始化顺序：logger → appVersion → Fastify（debug 级 + query redact）→ **Host 校验 hook → 认证制 CORS hook** → websocket → multipart（5MB）→ 错误处理器
-  - 之后：ModelCatalog（未注入时自建）→ ModelSettingsStore（load `modelSettingsPath`，缺省纯内存）→ env 注入 + custom providers 注册 → ProjectRegistry（以 store 中的 defaultModel/sampling/thinkingLevel 构造）→ appHost（`createHostContext`，`spherse/hub` 服务 + `registerRpcMethodGroups` 方法组注册）→ ChatSessionHub（实现来自 `@spherse/rpc/chat`，server 只做挂载）→ auth hook → 全部路由 → rpc / chat / bus WS handler
+  - 之后：ChatSessionHub → `createAgentHost({ logger })`（core 的 app ctx + `models`，见 [core.md](core.md)）→ appHost provide `spherse/hub` → ModelSettingsStore（load `modelSettingsPath`，缺省纯内存）→ `applyModelSettings` 写入 `models` → ProjectRegistry（以 store 中的 defaultModel/sampling/thinkingLevel 构造）→ auth hook → 资源面与 connection 路由 → rpc / chat / bus WS handler
   - onRequest hook 顺序固定 Host → CORS → auth；CORS hook 对 OPTIONS 直接 204 短路
   - hook 注册在根实例（`fastify.register` 封装上下文内不生效）
 - **端口**：默认固定 53972、只绑 `127.0.0.1`；`EADDRINUSE` 才回退 OS 随机端口
 - desktop 启动链：`app.whenReady` → `migrateLegacySettings()` → `ensureServer()`（传 `auth.accessToken = getServerToken()`、`modelSettingsPath` 与 app 版本）→ 重放已注册项目 → 重放动态 host
   - server 重建（regenerate token）后由 `syncAllowedHosts()` 按当前 mobileAccess 状态重放动态 host
-- shutdown：tunnel stop → `server.close(options?)`（唯一关停入口，幂等共享 Promise；顺序 `chatHub.close()` → `registry.removeAll()`（allSettled）→ `fastify.close()`，阶段各自 `settleWithin` 超时/失败隔离，缺省 10s 与 logger 上报；desktop 只注入超时与日志策略，见 [ADR-0012](../../dev/decisions/0012-chat-hub-lifecycle-ownership.md)）
+- shutdown：tunnel stop → `server.close(options?)`（唯一关停入口，幂等共享 Promise；顺序 `chatHub.close()` → `registry.removeAll()`（allSettled）→ `fastify.close()` → `host.dispose()`，各阶段 `settleWithin` 超时/失败隔离，缺省 10s 与 logger 上报；desktop 只注入超时与日志策略，见 [ADR-0012](../../dev/decisions/0012-chat-hub-lifecycle-ownership.md)）
 
 ## ProjectRegistry
 
@@ -23,7 +23,7 @@
 - `remove` 顺序：先从 map 摘除（新请求 404）→ 通知 `onRuntimeRemoved`（hub 收口 channel）→ `await runtime.shutdown()`；removal barrier 让同 root 的并发 `register` 等待旧 runtime 关闭后才新建（避免同目录双开 SQLite）
 - projectId 冲突（复制目录）时改写副本的 `project.yaml`（log warn，不中断；重新生成 8 位 nanoid）
 - `setDefaultModel` / `setSampling` 向所有已注册项目 fan-out
-- modelCatalog 注入链：`CreateServerOptions.modelCatalog`（可选）→ registry → 每项目 `createProject`；未注入时 server 自建（desktop 链路不自建，所有权在 server）
+- models 注入链：`createAgentHost().models`（`ModelsHandle`，进程级唯一）→ registry（`getSupportedProviders` / `getImageSupportedProviders` 转发）→ 每项目 `createProject`（`@spherse/core/node`）；所有权在 server 组合根，运行期不 re-provide
 
 ## 模型配置（ModelSettingsStore）
 
@@ -31,8 +31,8 @@
 
 - `src/model-settings.ts` 的 `ModelSettingsStore` 是模型配置唯一持久化点：`ModelSettings`（models.text/image + customProviders，含真实 apiKey）落 `modelSettingsPath` 指向的 JSON（tmp+rename 原子写），缺省路径 = 纯内存（测试用）
 - **write-only key 语义**：`sanitize()` 只返回 per-provider `configured` 布尔，API key 永不出 server；PUT 时 `apiKey` 缺省 = 不变、空串 = 清除、非空 = 设置；非 secret 字段全量替换（incoming 即真相），`customProviders` 字段缺省 = 保持
-- **启动与 PUT 共用副作用链** `applyModelSettingsToEnv`：文本 provider key 按 catalog `auth.envKeys` 注入 env（记录覆写前原值，key 移除后恢复或删除；共享 env 名仍有 key 时保留）→ 图片写 `SPHERSE_IMAGE_MODEL` / `SPHERSE_IMAGE_API_KEY` → `syncCustomProviders`（custom provider 注册进 catalog）
-- PUT 链：持久化 → env/custom providers → `if (defaultModel)` 才 `registry.setDefaultModel()`（清空后旧默认保留至重启的守卫）→ `setSampling` / `setThinkingLevel` 无条件 fan-out → 返回 sanitized 视图
+- **启动与 PUT 共用副作用链** `applyModelSettings(models, settings)`：调 `host.models.configure({ providerKeys, customProviders, image })` 原地更新 `models` 服务（文本与图片 provider key、自定义 provider、图片默认模型）；server 不写 `process.env`
+- PUT 链：持久化 → `models.configure` → `if (defaultModel)` 才 `registry.setDefaultModel()`（清空后旧默认保留至重启的守卫）→ `setSampling` / `setThinkingLevel` 无条件 fan-out → 返回 sanitized 视图
 - 多客户端变更事件广播二期再做：运行时 fan-out 即时，已打开的其他客户端表单下次打开取新值
 
 ## 鉴权模型
@@ -51,27 +51,19 @@
 
 ## 路由
 
-REST 路由域处于 **deprecated 观察期**：RPC 灰度默认开（`/ws/rpc` 为主通道），renderer 的 RPC 适配器已不再调用业务面 REST；观察期后删除业务面路由（约 2.0k 行）。**长期保留的是资源面**：preview / download / upload / attachments / images（URL 型资源消费，浏览器原生加载器直取，不进 RPC envelope——桌面走 Fastify、browser 版走 SW 虚拟路由，语义对齐见 `docs/dev/infra/2026-11-22-browser-resource-plane/design.md`）。
+业务 API 全部经 `/ws/rpc` 方法组（见下文 WebSocket 节）；Fastify 只保留两类路由：
 
-18 个域文件由 `routes/index.ts` 聚合注册；项目级路由统一 `/api/projects/:projectId/...`，全局 preHandler 从 registry 解析并注入 `req.projectCtx`（miss 抛 404）；全局路由不带 projectId、不经过该 preHandler（鉴权仍由 auth onRequest hook 覆盖）：
+- **资源面**（长期保留）：preview / download / upload / attachments / images——URL 型资源消费，浏览器原生加载器直取，不进 RPC envelope；桌面走 Fastify、browser 版走 SW 虚拟路由，语义对齐见 `docs/dev/infra/2026-11-22-browser-resource-plane/design.md`
+- **connection**：连接信息、项目列表与项目 info。`packages/web` 壳仍经 REST 读取这三个端点（连接页 `restoreProjects` 与版本协商），待 web 壳切 RPC 后再删
+- dev 调试入口 `POST /api/rpc-debug`（`rpc/debug-gateway.ts`，非 production 或 `SPHERSE_RPC_DEBUG=1` 时注册）：HTTP 直调任意 RPC 方法，走同一 dispatcher 与鉴权
+
+`routes/index.ts` 聚合注册；项目级路由统一 `/api/projects/:projectId/...`，全局 preHandler 从 registry 解析并注入 `req.projectCtx`（miss 抛 404）；全局路由不带 projectId、不经过该 preHandler（鉴权仍由 auth onRequest hook 覆盖）：
 
 | 域 | 端点概要 |
 |---|---|
 | connection | 全局：连接信息、项目列表；项目级：项目 info |
-| agents / agent-write | agent 列表/详情/raw/theme；创建、更新、删除 |
-| agent-mcp | agent 的 MCP 连接器配置读写 |
-| sessions | 项目级批量会话目录、agent 级列表、创建、详情、messages GET/POST、status、rename、删除、消息搜索（GET /sessions/search?q=，core 层 LIKE 预取 + JS 精确匹配） |
-| content | stat、文件/目录的读写删建、PATCH 重命名（源路径在 URL、`{to}` 在 body，同实体仅大小写变更放行） |
-| data | `/data/read` `/mutate` `/raw-set` `/raw-delete` |
-| settings | 全局：文本与图片 provider 目录、`GET/PUT /api/settings/models`（模型配置读写，write-only key）；项目级：ai-access / welcome-page / theme |
 | preview | 预览文件服务（见下节） |
 | download | 任意类型文件下载（见下节） |
-| skills / marketplace | skill 列表/详情/创建/zip 安装；市场 manifest 代理与远程安装 |
-| project-marketplace | 全局：项目市场 manifest 代理与安装（下载 zip → 解压落盘到用户选定目录，返回 projectRoot，注册复用 open-project IPC） |
-| prompt-marketplace | 全局：提示词模板市场（GET /api/marketplace/prompts?language=，按 app 语言请求对应 OSS 大 JSON；service 侧语言回退链 zh 系 → zh-cn 优先 / 缺省 en-us / 兜底 zh-cn，整链 404 → 404） |
-| file-tree | UI 用文件树（过滤 dotfile / node_modules / .git / .spherse） |
-| trigger | CRUD、手动触发、reset-binding、运行日志 |
-| debug | turn-context 导出、session 事件日志读取（`?agentId=`，供 debug 工具的事件日志查看器） |
 | images / attachments | 生成图片导出；附件上传（png/jpeg/webp，5MB）与删除 |
 | upload | 通用文件上传（multipart → 目标目录，per-route 100MB 限流，同名大小写不敏感自动重命名，落盘走 PM `writeBinaryFile`） |
 
@@ -79,24 +71,23 @@ REST 路由域处于 **deprecated 观察期**：RPC 灰度默认开（`/ws/rpc` 
 
 - core 错误：`NotFoundError`→404、`ValidationError`→400、`AccessDeniedError`→403、`ConflictError`→409
 - Fastify schema 校验失败→400；兜底 500；未知路由 404
-- data 域本地映射：VersionConflict→409（带 currentVersion）、DataFileCorrupted→422 等
-- marketplace 网络失败统一 502（skills 与 projects 两个 service 单例共用同一实现，仅 manifest schema / zip 上限 / 超时 / tmp 前缀不同；prompt-marketplace 为独立 service，无 zip 下载，多一层语言回退链）
 
 ## contracts 机制
 
 契约进代码的由来见 [ADR-0007](../../dev/decisions/0007-contracts-in-code.md)。
 
 - `@spherse/contracts` 独立包导出：聚合 `schemas`、`parseContract` / `parseApiResponse`、全部 `Static<>` 类型、chat WS 与 bus 的 parser（server 与 renderer 共同依赖，定位与规则见 [contracts README](../../../packages/contracts/README.md)）
-- 两种绑定机制（选用规则见 server README）：Fastify `schema` option（驱动 fast-json-stringify + Ajv，约 51 处）与 handler 内 `parseContract`（含 pi 复杂嵌套对象的端点，约 16 处）
+- 两种绑定机制（选用规则见 server README）：Fastify `schema` option（驱动 fast-json-stringify + Ajv）与 handler 内 `parseContract`（含 pi 复杂嵌套对象的响应）
 - renderer 的 `parseApiResponse` 是同一 `parseContract` 在客户端的别名——server route、WS 边界、API client 复用同一套 schema
 
 ## WebSocket
 
 - **rpc（`/ws/rpc`，业务 API 主通道）**：单一 WS 连接上的 JSON-RPC 2.0 + 事件通道
-  - 装配（`rpc/ws-rpc.ts`）：`registerRpcMethodGroups(appHost, [buildMethodRegistry()])` → `RpcContext{resolveProject, registry, modelSettings, authRequired, appVersion, hub, bus}` → 每连接 `new RpcDispatcher + RpcConnectionHandler`（连接实现与 dispatcher 来自 `@spherse/rpc/host`）
+  - 装配（`rpc/ws-rpc.ts`）：`registerRpcMethodGroups(appHost, [buildMethodRegistry()])` → `RpcContext{resolveProject, registry, modelSettings, authRequired, appVersion, hub, bus}` → 每连接 `new RpcDispatcher + RpcConnectionHandler`（连接实现与 dispatcher 来自 `@spherse/rpc/host`；`appHost` 即 `createAgentHost().ctx`，方法组经 `HostServiceKey.rpcMethods` 注册）
   - 方法组：`@spherse/rpc/methods` 的八组共享基座（sessions/agents/triggers/debug/chat/connection/bus/content/settings——browser-safe，与 browser 版 SharedWorker 共用）+ server 本地两组（skills/marketplace，Node 专属：service env 覆盖、zip 下载流；放置判据见 `packages/rpc/README.md`）
   - 事件订阅：同连接上 `chat:{p}:{a}:{s}`（replayable，hub attach）与 `bus:{p}:{channel}`（live-only）scope；断线重连经 snapshot/replay 握手
-  - `modelSettings` 为 `RpcModelSettings` 端口（`rpc/model-settings-port.ts`）：sanitize → ModelSettingsStore；apply → 持久化 + env 注入 + registry fan-out
+  - `modelSettings` 为 `RpcModelSettings` 端口（`rpc/model-settings-port.ts`）：sanitize → ModelSettingsStore；apply → 持久化 + `models.configure` + registry fan-out
+  - provider 目录：`settings.supportedProviders` / `settings.imageProviders` 经 `RpcRegistry` 转发到 `models.getSupportedProviders()` / `getImageSupportedProviders()`
 - **bus（`/ws/bus`，legacy，deprecated 观察期）**：全局多路复用，通道 `trigger` / `agent` / `session` / `fs-watch` / `debug` + 系统 `__system__`（pong、watch 错误）
   - client→server：`subscribe` / `unsubscribe`（按 `(projectId, channel)`）、`ping`、`emit-trigger-event`
   - 非法消息 debug 日志丢弃；连接关闭释放全部订阅
@@ -122,9 +113,9 @@ REST 路由域处于 **deprecated 观察期**：RPC 灰度默认开（`/ws/rpc` 
 - 访问控制：同一 `serverAccessPolicy.assertRead`（穿越防护 + 类别白名单，未扩大可读集合），另显式拒绝路径中含 `.git` / `node_modules` 段（反斜杠归一化 + 段名小写比较——大小写不敏感文件系统上 `.GIT` 仍命中；这两类被 `categorizePath` 兜底为 userFiles 而放行）
 - 鉴权走全局 `/api/` auth hook（renderer 经 apiClient Bearer fetch，不新增 `__auth` 路径 token 形态）；无 JSON schema（二进制流响应）
 
-## data 路由
+## data 方法
 
-- 4 个 POST 端点全部 `schema.body` + handler 内 `parseContract` 双重绑定，委派 `runtime.dataStore`
+- RPC `data.read` / `data.mutate` / `data.rawSet` / `data.rawDelete`（content 方法组）委派 `runtime.dataStore`（`data` 插件提供的服务）
 - 与 agent 的 `read_data` / `mutate_data` 工具共享同一 DataStore 实例与 FileWriteMutex——SDK 写入与 LLM 写入在同一把锁上串行
 - mutate 带 `origin: "sdk"` 与可选 `idempotencyKey`；乐观并发用 `ifVersion`
 
@@ -132,7 +123,7 @@ REST 路由域处于 **deprecated 观察期**：RPC 灰度默认开（`/ws/rpc` 
 
 - **read**：userFiles / rootIndex / changelog / projectTheme / generatedImages / attachments / skills / agentTheme / agentSkills / agentAssets
 - **write**：userFiles / rootIndex / changelog / projectTheme / attachments / skills / agentSkills
-- 全部经 core `serverAccessPolicy`（见 [security.md](security.md)）；capability 私有路径（pathRules）对 server 不可写，开放需经 PM 门面
+- 全部经 core `serverAccessPolicy`（见 [security.md](security.md)）；该策略不消费插件注册的 `PathRule`，插件私有路径对 server 路由不可读写，开放需经 `project` 写门面
 
 ## 日志
 

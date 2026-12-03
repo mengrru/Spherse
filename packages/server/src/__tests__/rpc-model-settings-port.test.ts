@@ -1,14 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ModelCatalog, ModelSettings } from "@spherse/core";
+import type { ModelSettings } from "@spherse/core";
+import type { ModelsHandle } from "@spherse/core/host";
 import type { ProjectRegistry } from "../registry.js";
 import type { ModelSettingsStore } from "../model-settings.js";
 import { createRpcModelSettings } from "../rpc/model-settings-port.js";
 
 vi.mock("../model-settings.js", () => ({
-  applyModelSettingsToEnv: vi.fn(),
+  applyModelSettings: vi.fn(),
 }));
 
-import { applyModelSettingsToEnv } from "../model-settings.js";
+import { applyModelSettings } from "../model-settings.js";
 
 const applied = {
   text: {
@@ -28,24 +29,24 @@ function createDeps(next: unknown = applied) {
     setSampling: vi.fn(),
     setThinkingLevel: vi.fn(),
   } as unknown as ProjectRegistry;
-  const catalog = {} as ModelCatalog;
-  return { store, registry, catalog };
+  const models = {} as ModelsHandle;
+  return { store, registry, models };
 }
 
 describe("rpc model settings port", () => {
   it("sanitize delegates to the store", () => {
-    const { store, registry, catalog } = createDeps();
-    const port = createRpcModelSettings(store, catalog, registry);
+    const { store, registry, models } = createDeps();
+    const port = createRpcModelSettings(store, models, registry);
     port.sanitize();
     expect(store.sanitize).toHaveBeenCalledTimes(1);
   });
 
-  it("apply runs update, env sync and registry side effects, then sanitizes", () => {
-    const { store, registry, catalog } = createDeps();
-    const port = createRpcModelSettings(store, catalog, registry);
+  it("apply runs update, models sync and registry side effects, then sanitizes", () => {
+    const { store, registry, models } = createDeps();
+    const port = createRpcModelSettings(store, models, registry);
     const result = port.apply({ models: {} });
     expect(store.applyUpdate).toHaveBeenCalledWith({ models: {} });
-    expect(applyModelSettingsToEnv).toHaveBeenCalledWith(applied, catalog);
+    expect(applyModelSettings).toHaveBeenCalledWith(models, applied);
     expect(registry.setDefaultModel).toHaveBeenCalledWith("demo/m1");
     expect(registry.setSampling).toHaveBeenCalledWith({ temperature: 0.5 });
     expect(registry.setThinkingLevel).toHaveBeenCalledWith("low");
@@ -63,8 +64,8 @@ describe("rpc model settings port", () => {
       image: { defaultModel: "", providers: {} },
       customProviders: [],
     };
-    const { store, registry, catalog } = createDeps(noDefaultModel);
-    const port = createRpcModelSettings(store, catalog, registry);
+    const { store, registry, models } = createDeps(noDefaultModel);
+    const port = createRpcModelSettings(store, models, registry);
     port.apply({ models: {} });
     expect(registry.setDefaultModel).not.toHaveBeenCalled();
     expect(registry.setSampling).toHaveBeenCalledWith({ temperature: 0.9 });

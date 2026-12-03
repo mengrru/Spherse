@@ -2,23 +2,23 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createProject, MemoryStore, type ProjectRuntime } from "@spherse/core";
+import { SqliteMemoryStore } from "@spherse/core/node";
+import type { ProjectRuntime } from "@spherse/core";
 import { agentMethods } from "@spherse/rpc/methods";
 import { callMethod, createRpcHarness, type RpcHarness } from "@spherse/rpc/testing";
-import { createSilentLoggerForTests } from "./test-logger.js";
+import { closeTestProject, openTestProject, type TestProject } from "./test-core.js";
 
 describe("agent memory contract: real runtime through rpc methods", () => {
   let tmpDir: string;
+  let project: TestProject;
   let runtime: ProjectRuntime;
   let harness: RpcHarness;
   let agentId: string;
 
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "spherse-memory-contract-"));
-    runtime = await createProject(tmpDir, {
-      projectName: "MemoryContract",
-      logger: createSilentLoggerForTests(),
-    });
+    project = await openTestProject(tmpDir, { projectName: "MemoryContract" });
+    runtime = project.runtime;
 
     harness = createRpcHarness({
       methods: agentMethods,
@@ -38,8 +38,7 @@ describe("agent memory contract: real runtime through rpc methods", () => {
   });
 
   afterAll(async () => {
-    runtime.timerService.stop();
-    await runtime.shutdown();
+    await closeTestProject(project);
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
@@ -61,7 +60,7 @@ describe("agent memory contract: real runtime through rpc methods", () => {
 
     const profile = runtime.projectManager.getAgentProfile(agentId);
     expect(profile?.memory).toEqual({ enabled: true });
-    const agentDir = path.dirname(profile!.filePath);
+    const agentDir = path.join(tmpDir, path.dirname(profile!.filePath));
     expect(fs.readFileSync(path.join(agentDir, "memory", "core.md"), "utf-8")).toBe(
       "user prefers concise answers",
     );
@@ -78,7 +77,10 @@ describe("agent memory contract: real runtime through rpc methods", () => {
 
   it("entries CRUD through the rpc methods", async () => {
     const profile = runtime.projectManager.getAgentProfile(agentId)!;
-    const seeding = new MemoryStore(path.dirname(profile.filePath));
+    const seeding = new SqliteMemoryStore(
+      path.join(tmpDir, path.dirname(profile.filePath)),
+      runtime.projectManager.getFsPort(),
+    );
     const created = seeding.save("用户喜欢绿茶", ["偏好"]);
     seeding.close();
 

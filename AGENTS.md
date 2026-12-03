@@ -13,7 +13,7 @@
 
 | Package | 职责 | 包级守则 |
 |---|---|---|
-| `packages/core` | 纯 Node.js 核心逻辑（微内核 + Capability） | [README](packages/core/README.md) |
+| `packages/core` | Agent 运行时核心逻辑（cordis 4.x：服务 + 事件契约 + 能力组件；根入口 browser-safe，`/node` 子路径放 Node 专属实现） | [README](packages/core/README.md) |
 | `packages/contracts` | 跨进程边界 wire 协议（HTTP/WS schema + parser，server 与 renderer 共同依赖） | [README](packages/contracts/README.md) |
 | `packages/presets` | 内置模板与预置静态内容 | [README](packages/presets/README.md) |
 | `packages/sdk` | Agent Workspace UI SDK（注入 HTML 卡片的 bridge 脚本与宿主类型） | 遵循 `docs/official/` |
@@ -152,7 +152,7 @@ npm run build:landing   # 构建 landing page（含 @spherse/i18n 依赖构建�
 - **导出规范**：package 的 `index.ts` 只导出外部实际使用的符号，仅作类型用的用 `export type`；定期移除多余导出。例外：作为共享词汇的协议包 `@spherse/contracts` 导出面镜像契约面（schema 与派生类型全集导出），规则见 [contracts README](packages/contracts/README.md)
 - **路径安全**：项目内路径解析必须用 `@spherse/core` 的 `resolveProjectPath` / `assertInsideProject` / `isPathInside`，禁止 `startsWith` 前缀判断
 - **API contract**：边界 schema 统一在独立包 `@spherse/contracts` 并复用同一套 parser，规则见 [server README](packages/server/README.md) 与 [contracts README](packages/contracts/README.md)
-- **契约测试（跨层接缝）**：对 core 的 PM 写入门面与 `SessionPort` 方法，消费方包（server/desktop）至少各有一条不 mock 被测方法本身的契约测试——层间解耦越彻底，mock 拼接缝的盲区越大
+- **契约测试（跨层接缝）**：对 core 的 `project` 写门面与 `sessions` 服务方法，消费方包（server/desktop）至少各有一条不 mock 被测方法本身的契约测试——层间解耦越彻底，mock 拼接缝的盲区越大
 - **持久化格式兼容只针对已发布数据**：项目文件、sessions.db、localStorage、electron settings 等格式变更，只为已随 release 发布、可能存在于用户环境中的格式写迁移 / 兼容读取；尚未发布的格式直接改、不留兼容分支，因为没有用户数据需要迁移，兼容代码只增加长期维护面
 - **不添加注释**：除非用户明确要求
 - **Lint**：ESLint 9 flat config 在 root `eslint.config.js`；pre-commit 钩子自动执行 `npm run lint`

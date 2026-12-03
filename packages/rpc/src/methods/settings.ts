@@ -1,14 +1,13 @@
 import { Type } from "@sinclair/typebox";
 import { parseContract, schemas } from "@spherse/contracts";
-import { getImageSupportedProviders } from "@spherse/core";
 import { defineRpcMethod, type RpcMethodEntry } from "../context.js";
 
 const supportedProviders = defineRpcMethod(Type.Object({}), (_params, ctx) =>
   parseContract(schemas.providerCatalog, ctx.registry.getSupportedProviders()),
 );
 
-const imageProviders = defineRpcMethod(Type.Object({}), () =>
-  parseContract(schemas.providerCatalog, getImageSupportedProviders()),
+const imageProviders = defineRpcMethod(Type.Object({}), (_params, ctx) =>
+  parseContract(schemas.providerCatalog, ctx.registry.getImageSupportedProviders()),
 );
 
 const getModels = defineRpcMethod(Type.Object({}), (_params, ctx) =>

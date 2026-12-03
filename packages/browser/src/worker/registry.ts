@@ -1,16 +1,20 @@
 import {
-  ModelCatalog,
   OpfsFsPort,
+  createProjectRuntime,
+  openProject,
   type Logger,
+  type ProjectRunConfig,
   type ProjectRuntime,
   type SamplingParams,
+  type SessionChangePayload,
   type ThinkingLevel,
 } from "@spherse/core";
-import { assembleProjectCore } from "@spherse/core/assemble";
+import type { createAgentHost } from "@spherse/core/host";
 import type { RpcProjectContext, RpcProjectInfo } from "@spherse/rpc/host";
-import type { SessionChangePayload } from "@spherse/core";
 import { readOpfsJson, writeOpfsJson } from "./opfs-json.js";
 import { LazyMemoryStore, LazySessionStore } from "./lazy-stores.js";
+
+type AgentHost = Awaited<ReturnType<typeof createAgentHost>>;
 
 function storageScope(): string {
   const base = import.meta.env.BASE_URL;
@@ -63,18 +67,18 @@ export class BrowserProjectRegistry {
   private readonly removing = new Map<string, Promise<void>>();
   private readonly pendingStoreLoads = new Set<Promise<unknown>>();
   private readonly logger: Logger;
-  private readonly catalog: ModelCatalog;
+  private readonly host: AgentHost;
   private defaultModel?: string;
   private sampling?: SamplingParams;
   private thinkingLevel?: ThinkingLevel;
 
-  private constructor(logger: Logger, catalog: ModelCatalog) {
+  private constructor(logger: Logger, host: AgentHost) {
     this.logger = logger;
-    this.catalog = catalog;
+    this.host = host;
   }
 
-  static async open(logger: Logger, catalog: ModelCatalog): Promise<BrowserProjectRegistry> {
-    const registry = new BrowserProjectRegistry(logger, catalog);
+  static async open(logger: Logger, host: AgentHost): Promise<BrowserProjectRegistry> {
+    const registry = new BrowserProjectRegistry(logger, host);
     const file = await readOpfsJson<RegistryFile>(REGISTRY_FILE, { projects: [] });
     registry.entries = Array.isArray(file.projects) ? file.projects : [];
     await registry.warmup();
@@ -89,10 +93,6 @@ export class BrowserProjectRegistry {
         this.logger.warn({ err, dirName: entry.dirName }, "project warmup failed, skipping runtime");
       }
     }
-  }
-
-  getSupportedProviders(): unknown {
-    return this.catalog.getSupportedProviders();
   }
 
   private async persist(): Promise<void> {
@@ -173,7 +173,7 @@ export class BrowserProjectRegistry {
     const storeKeyPrefix = `${storageScope()}projects/${entry.dirName}`;
     const sessionStores = new Map<string, LazySessionStore>();
     const memoryStores = new Map<string, LazyMemoryStore>();
-    const storeKeyOf = (agentDir: string): string => `${storeKeyPrefix}${agentDir.slice(projectRoot.length)}`;
+    const storeKeyOf = (relAgentDir: string): string => `${storeKeyPrefix}/${relAgentDir}`;
     const sessionStoreFor = (storeKey: string, agentId: string, onSessionChange?: (payload: SessionChangePayload) => void): LazySessionStore => {
       let store = sessionStores.get(storeKey);
       if (!store) {
@@ -192,20 +192,23 @@ export class BrowserProjectRegistry {
       }
       return store;
     };
-    const runtime = await assembleProjectCore(projectRoot, {
-      projectName: entry.name,
+    const runConfig: ProjectRunConfig = {
       ...(this.defaultModel !== undefined ? { defaultModel: this.defaultModel } : {}),
       ...(this.sampling !== undefined ? { sampling: this.sampling } : {}),
       ...(this.thinkingLevel !== undefined ? { thinkingLevel: this.thinkingLevel } : {}),
-      logger: this.logger,
-      modelCatalog: this.catalog,
+    };
+    const handle = await openProject(this.host.ctx, {
+      projectRoot,
+      projectName: entry.name,
+      runConfig,
       storage: {
         fsPort,
         sessionStoreFactory: (ctx) =>
-          sessionStoreFor(storeKeyOf(ctx.agentDir), ctx.agentId, ctx.onSessionChange),
-        memoryStoreFactory: (ctx) => memoryStoreFor(storeKeyOf(ctx.agentDir)),
+          sessionStoreFor(storeKeyOf(ctx.relAgentDir), ctx.agentId, ctx.onSessionChange),
+        memoryStoreFactory: (ctx) => memoryStoreFor(storeKeyOf(ctx.relAgentDir)),
       },
     });
+    const runtime = createProjectRuntime(handle);
 
     let projectId = runtime.projectId;
     if (this.runtimes.has(projectId)) {
@@ -219,9 +222,9 @@ export class BrowserProjectRegistry {
     this.runtimes.set(projectId, record);
 
     const prewarmAgentStores = (agentId: string, slug: string): void => {
-      const agentDir = `${projectRoot}/.spherse/agents/${slug}`;
-      sessionStoreFor(storeKeyOf(agentDir), agentId);
-      memoryStoreFor(storeKeyOf(agentDir));
+      const relAgentDir = `.spherse/agents/${slug}`;
+      sessionStoreFor(storeKeyOf(relAgentDir), agentId);
+      memoryStoreFor(storeKeyOf(relAgentDir));
     };
 
     runtime.projectManager.onAgentChange((payload) => {

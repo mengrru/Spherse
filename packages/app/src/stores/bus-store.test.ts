@@ -1,48 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { RpcClientFrame, RpcServerFrame } from "@spherse/contracts";
-import { RpcClient, type RpcTransport } from "@spherse/rpc";
 import { useBusStore } from "./bus-store";
-import { getSharedRpcClient } from "../lib/rpc/shared";
+import { installFakeRpc } from "../test/rpc";
 
-vi.mock("../lib/rpc/enabled", () => ({ isRpcClientEnabled: () => true }));
-vi.mock("../lib/rpc/shared", () => ({ getSharedRpcClient: vi.fn() }));
+vi.mock("../lib/rpc/shared", async (importOriginal) =>
+  (await import("../test/rpc")).mockSharedRpcClient(importOriginal));
 vi.mock("../lib/host-bridge", () => ({}));
-
-class FakeTransport implements RpcTransport {
-  sent: RpcClientFrame[] = [];
-  frameHandlers = new Set<(frame: RpcServerFrame) => void>();
-  closedHandlers = new Set<() => void>();
-  reopenHandlers = new Set<() => void>();
-  connect = vi.fn(async () => {});
-  close = vi.fn();
-  send(frame: RpcClientFrame): void {
-    this.sent.push(frame);
-  }
-  onFrame(handler: (frame: RpcServerFrame) => void): () => void {
-    this.frameHandlers.add(handler);
-    return () => this.frameHandlers.delete(handler);
-  }
-  onClosed(handler: () => void): () => void {
-    this.closedHandlers.add(handler);
-    return () => this.closedHandlers.delete(handler);
-  }
-  onReopen(handler: () => void): () => void {
-    this.reopenHandlers.add(handler);
-    return () => this.reopenHandlers.delete(handler);
-  }
-  emit(frame: RpcServerFrame): void {
-    for (const handler of this.frameHandlers) handler(frame);
-  }
-  emitReopen(): void {
-    for (const handler of this.reopenHandlers) handler();
-  }
-}
-
-function createClient() {
-  const transport = new FakeTransport();
-  const client = new RpcClient(transport);
-  return { transport, client };
-}
 
 function bridge(baseUrl = "http://x") {
   return {
@@ -55,15 +17,14 @@ async function tick(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-describe("bus store rpc mode", () => {
+describe("bus store", () => {
   beforeEach(() => {
     useBusStore.getState().teardown();
     vi.clearAllMocks();
   });
 
   it("subscribes bus scopes and dispatches events by project+channel", async () => {
-    const { transport, client } = createClient();
-    vi.mocked(getSharedRpcClient).mockReturnValue(client);
+    const { transport } = installFakeRpc();
     await useBusStore.getState().init(bridge());
     await tick();
 
@@ -88,9 +49,29 @@ describe("bus store rpc mode", () => {
     expect(handler).toHaveBeenCalledWith("trigger_triggered", { triggerId: "t1" });
   });
 
+  it("subscribes handlers registered before init when the bus binds", async () => {
+    const { transport } = installFakeRpc();
+    const handler = vi.fn();
+    useBusStore.getState().addHandler("p1", "agent", handler);
+    expect(transport.sent).toHaveLength(0);
+
+    await useBusStore.getState().init(bridge());
+    await tick();
+    expect(transport.sent).toContainEqual({ type: "sub", id: 1, scope: "bus:p1:agent" });
+
+    transport.emit({ type: "snapshot", id: 1, events: [] });
+    transport.emit({
+      type: "event",
+      scope: "bus:p1:agent",
+      event: "agent_updated",
+      payload: { action: "created" },
+      ts: 1,
+    });
+    expect(handler).toHaveBeenCalledWith("agent_updated", { action: "created" });
+  });
+
   it("removing the last handler unsubscribes the scope", async () => {
-    const { transport, client } = createClient();
-    vi.mocked(getSharedRpcClient).mockReturnValue(client);
+    const { transport } = installFakeRpc();
     await useBusStore.getState().init(bridge());
     await tick();
 
@@ -105,8 +86,7 @@ describe("bus store rpc mode", () => {
   });
 
   it("emits trigger events through the bus method", async () => {
-    const { transport, client } = createClient();
-    vi.mocked(getSharedRpcClient).mockReturnValue(client);
+    const { transport } = installFakeRpc();
     await useBusStore.getState().init(bridge());
     await tick();
     useBusStore.getState().emitAgentTriggerEvent("p1", "user-event", "data");
@@ -120,8 +100,7 @@ describe("bus store rpc mode", () => {
   });
 
   it("resubscribes all scopes on reopen and bumps resumedAt", async () => {
-    const { transport, client } = createClient();
-    vi.mocked(getSharedRpcClient).mockReturnValue(client);
+    const { transport } = installFakeRpc();
     await useBusStore.getState().init(bridge());
     await tick();
     const handler = vi.fn();

@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FileTree } from "./index";
-import { createApiClient } from "../../lib/api";
+import type { ApiClient } from "../../lib/api";
 import { invalidateProjectFileQueries } from "../../queries/content";
 import { renderWithProviders } from "../../test/render";
 
@@ -23,7 +23,7 @@ vi.mock("../../queries/content", () => ({
 }));
 
 const uploadFile = vi.fn<(dir: string, file: File) => Promise<{ path: string; bytes: number; renamed: boolean }>>();
-const fakeClient = { ...createApiClient("http://localhost:1", "p1"), uploadFile } as ReturnType<typeof createApiClient>;
+const fakeClient = { uploadFile } as unknown as ApiClient;
 
 const pickedFiles = [
   new File(["x"], "n.txt", { type: "text/plain" }),

@@ -52,9 +52,9 @@ settings 按分区拆分持久化（决策见 [ADR-0015](../../dev/decisions/001
 
 ## 模型与采样配置传播
 
-模型配置传播链全在 server 侧（`PUT /api/settings/models` → `ModelSettingsStore` 持久化 → env 注入 → `syncCustomProviders` → registry fan-out，见 [server.md](server.md)）；desktop 只负责把 `modelSettingsPath` 传给 server。运行时行为不变：
+模型配置传播链全在 server 侧（RPC `settings.updateModels` → `ModelSettingsStore` 持久化 → `models.configure` → registry fan-out，见 [server.md](server.md)）；desktop 只负责把 `modelSettingsPath` 传给 server。运行时行为不变：
 
-- PUT 链：`if (defaultModel)` 才 `registry.setDefaultModel()`；`setSampling()` / `setThinkingLevel()` 无条件（undefined 即「恢复默认」需要传播）→ fan-out 各项目并缓存供后续 register → `SessionManager`
+- PUT 链：`if (defaultModel)` 才 `registry.setDefaultModel()`；`setSampling()` / `setThinkingLevel()` 无条件（undefined 即「恢复默认」需要传播）→ fan-out 各项目并缓存供后续 register → 各项目的 `sessions` 服务
 - 热替换：`setDefaultModel` 遍历活跃会话，仅在解析结果变化时重赋 `agent.state.model`（下一轮生效）；未配置的 agent 跳过不抛错；profile 显式指定 `model` 者优先，但所选模型已不可解析（过期）时回退全局默认（`model-resolver` 按候选序尝试）
 - `setThinkingLevel` 重赋各 agent 的 `state.thinkingLevel`（下一轮生效），profile `thinkingLevel` 覆盖全局值（见 [`../data-conventions.md`](../data-conventions.md)「Agent 定义」）；`off` 即关闭思考，实际档位由 pi-ai 按模型 `clampThinkingLevel` 就近取档（不支持推理的模型忽略）
 - `setSampling` 重赋各 agent 的 `streamFn`；注入点 `getChatStreamFn`：
@@ -63,7 +63,7 @@ settings 按分区拆分持久化（决策见 [ADR-0015](../../dev/decisions/001
 - 模型解析延迟到 send 路径：无模型时可打开会话存活，`sendMessage` 前 `ensureModel` 抛 `ModelNotConfiguredError`
   - 转为 `MODEL_NOT_CONFIGURED` error 事件，不关连接；空串 model 在 profile 解析层即归一为未配置
 - 已知边界：清空 defaultModel 后运行时旧默认保留至重启（`if` 守卫 + registry 缓存）
-- **provider catalog**：core `ModelCatalog` 实例由 server 自建于 `createMultiProjectServer`（desktop 不再注入）；文本 17 个内置 provider，图片 3 家（openrouter / zhipu / openai）
+- **provider catalog**：core `models` 服务（内含 `ModelCatalog`）由 server 在 `createMultiProjectServer` 内经 `createAgentHost()` 创建，进程级唯一（desktop 不注入）；文本 17 个内置 provider，图片 3 家（openrouter / zhipu / openai）
 
 ## 外观模式
 

@@ -2,7 +2,9 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { VersionConflictError, NodeFsPort, type ProjectManager, type ProjectRuntime } from "@spherse/core";
+import { VersionConflictError } from "@spherse/core";
+import { NodeFsPort } from "@spherse/core/node";
+import type { ProjectManager, ProjectRuntime } from "@spherse/core";
 import { contentMethods } from "@spherse/rpc/methods";
 import {
   createFakeProjectCtx,

@@ -2,7 +2,8 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import type { AddressInfo } from "node:net";
 import websocket from "@fastify/websocket";
 import multipart from "@fastify/multipart";
-import { ModelCatalog, createHostContext, HostServiceKey } from "@spherse/core";
+import { createAgentHost, HostServiceKey } from "@spherse/core/host";
+import type { HostContext } from "@spherse/core/host";
 import type { Logger } from "@spherse/core";
 import {
   NotFoundError,
@@ -22,7 +23,7 @@ import { ChatSessionHub } from "./chat/index.js";
 import { handleChatWebSocket } from "./chat/index.js";
 import { handleBusWebSocket } from "./bus/index.js";
 import { handleRpcWebSocket } from "./rpc/index.js";
-import { ModelSettingsStore, applyModelSettingsToEnv } from "./model-settings.js";
+import { ModelSettingsStore, applyModelSettings } from "./model-settings.js";
 import {
   closeMultiProjectServer,
   type ServerCloseOptions,
@@ -46,7 +47,6 @@ export interface MultiProjectServer {
 export interface CreateServerOptions {
   auth?: AuthOptions;
   port?: number;
-  modelCatalog?: ModelCatalog;
   appVersion?: string;
   modelSettingsPath?: string;
 }
@@ -115,34 +115,32 @@ export async function createMultiProjectServer(
   });
 
   const chatHub = new ChatSessionHub(logger);
-  const appHost = createHostContext();
+  const agentHost = await createAgentHost({ logger });
+  const appHost: HostContext = agentHost.ctx;
   appHost.provide(HostServiceKey.hub, chatHub);
 
-  const modelCatalog = options?.modelCatalog ?? new ModelCatalog();
   const modelSettingsStore = new ModelSettingsStore({ filePath: options?.modelSettingsPath });
   const modelSettings = modelSettingsStore.get();
-  applyModelSettingsToEnv(modelSettings, modelCatalog);
+  applyModelSettings(agentHost.models, modelSettings);
 
   const registry = new ProjectRegistry(logger, {
+    host: appHost,
+    models: agentHost.models,
     defaultModel: modelSettings.text.defaultModel,
     sampling: modelSettings.text.sampling,
     thinkingLevel: modelSettings.text.thinkingLevel,
-    modelCatalog,
     onRuntimeRemoved: (runtime) => chatHub.closeRuntime(runtime),
   });
 
   registerAuthHook(fastify, options?.auth ?? {});
   registerAllRoutes(fastify, registry, {
     authRequired: Boolean(options?.auth?.accessToken),
-    hub: chatHub,
-    modelSettingsStore,
-    modelCatalog,
   });
   handleChatWebSocket(fastify, registry, chatHub);
   handleBusWebSocket(fastify, registry);
   handleRpcWebSocket(fastify, registry, chatHub, appHost, {
     modelSettingsStore,
-    modelCatalog,
+    models: agentHost.models,
     authRequired: Boolean(options?.auth?.accessToken),
   });
 
@@ -153,12 +151,20 @@ export async function createMultiProjectServer(
   });
 
   const preferredPort = options?.port ?? DEFAULT_SERVER_PORT;
+  const listen = async (): Promise<void> => {
+    try {
+      await fastify.listen({ port: preferredPort, host: "127.0.0.1" });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException | undefined)?.code !== "EADDRINUSE") throw err;
+      logger.warn({ port: preferredPort }, "default port in use, falling back to OS-assigned port");
+      await fastify.listen({ port: 0, host: "127.0.0.1" });
+    }
+  };
   try {
-    await fastify.listen({ port: preferredPort, host: "127.0.0.1" });
+    await listen();
   } catch (err) {
-    if ((err as NodeJS.ErrnoException | undefined)?.code !== "EADDRINUSE") throw err;
-    logger.warn({ port: preferredPort }, "default port in use, falling back to OS-assigned port");
-    await fastify.listen({ port: 0, host: "127.0.0.1" });
+    await agentHost.dispose();
+    throw err;
   }
 
   const address = fastify.server.address() as AddressInfo;
@@ -174,7 +180,7 @@ export async function createMultiProjectServer(
     removeAllowedHosts: hostGuard.removeAllowedHosts,
     close: (closeOptions?: ServerCloseOptions) => {
       closePromise ??= closeMultiProjectServer(
-        { hub: chatHub, registry, fastify, logger },
+        { hub: chatHub, registry, fastify, logger, host: agentHost },
         closeOptions,
       );
       return closePromise;

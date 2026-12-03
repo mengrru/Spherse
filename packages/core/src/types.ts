@@ -54,6 +54,13 @@ export interface SkillDefinition {
   version?: string;
 }
 
+export interface ChangelogEntry {
+  agent: string;
+  action: string;
+  target: string;
+  description: string;
+}
+
 export type TriggerType = "time" | "event";
 
 export interface TriggerEntry {

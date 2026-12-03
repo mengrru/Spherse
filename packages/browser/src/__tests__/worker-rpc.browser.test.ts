@@ -202,6 +202,15 @@ describe("browser worker rpc", () => {
     expect(await probe.getChatModels().checkAuth("deepseek")).toMatchObject({ type: "api_key" });
   });
 
+  it("serves text and image provider catalogs from the host models service", async () => {
+    const text = await client.call<Record<string, { models: unknown[] }>>("settings.supportedProviders");
+    expect(Object.keys(text)).toEqual(expect.arrayContaining(["openai", "deepseek"]));
+    expect(text.openai.models.length).toBeGreaterThan(0);
+    const image = await client.call<Record<string, { models: unknown[] }>>("settings.imageProviders");
+    expect(Object.keys(image).sort()).toEqual(["openai", "openrouter", "seedream", "zhipu"]);
+    expect(image.openai.models.length).toBeGreaterThan(0);
+  });
+
   it("reads project theme and file entries via fs port", async () => {
     const theme = await client.call<{ ok: boolean; content: string }>("settings.getTheme", {
       projectId,

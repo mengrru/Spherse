@@ -10,8 +10,8 @@
 |---|---|---|---|---|
 | 纯逻辑单测 | Node / jsdom | store、query、reducer、纯函数、hook 数据流 | core / server / app / contracts / sdk 等 | 秒级 |
 | 组件测试 | jsdom + Testing Library | React 组件渲染、ARIA 状态、交互 | `packages/app` | 秒级 |
-| 契约测试 | Node | 跨层接缝：PM 写入门面、`SessionPort`、HTTP/WS contract | core / server | 秒级 |
-| 架构不变量 | Node（源码扫描） | 跨文件完整性、层边界负断言 | `packages/app`（`*.structure.test.ts`） | 秒级 |
+| 契约测试 | Node / browser | 跨层接缝：`project` 写门面、`sessions` 服务、store 端口契约（node + browser 双实现共用一套套件）、HTTP/WS contract | core / server | 秒级 |
+| 架构不变量 | Node（源码扫描 / 导出面快照） | 跨文件完整性、层边界负断言、包导出面 | `packages/app`（`*.structure.test.ts`）、`packages/core`（`__tests__/exports.test.ts`） | 秒级 |
 | E2E | 真实 Electron + Playwright | 启动链、路由、多面板集成、UI SDK | `packages/desktop/e2e/` | 分钟级 |
 | 打包 smoke | 打包产物（asar） | electron-builder 配置、native dependency、安装包可启动 | `packages/desktop/e2e/packaged-smoke.spec.ts` | 分钟级 |
 
@@ -31,7 +31,7 @@
 
 ### 契约测试（跨层接缝）
 
-- 跨包红线（core 的 PM 写入门面与 `SessionPort` 方法，消费方包至少各有一条不 mock 被测方法本身的契约测试）见根 `AGENTS.md`。
+- 跨包红线（core 的 `project` 写门面与 `sessions` 服务方法，消费方包至少各有一条不 mock 被测方法本身的契约测试）见根 `AGENTS.md`；core 侧另有 cordis rc.14 语义探针（`packages/core/src/__tests__/cordis/`），rc 升级时最先变红
 - HTTP/WS 边界 schema 在 `@spherse/contracts`，server 侧 contract 测试驱动真实路由校验 wire 协议；renderer 复用同一套 parser，不另写第二份边界校验。
 
 ### 架构不变量（structure test）

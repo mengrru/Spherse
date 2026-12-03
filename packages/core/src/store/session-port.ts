@@ -1,6 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { SessionInfo } from "../types.js";
-import type { MessageSearchHit } from "../session/search.js";
+import type { MessageSearchHit } from "../services/sessions/search.js";
 
 export type SessionChangeAction = "created" | "updated" | "deleted";
 
@@ -18,13 +18,13 @@ export interface SessionStorePort {
   listSessionsPage(limit: number, offset: number): { items: SessionInfo[]; hasMore: boolean };
   updateSessionTitle(sessionId: string, title: string): void;
   archiveSession(sessionId: string): void;
-  appendEvents(sessionId: string, events: ReadonlyArray<import("../session/events.js").SessionEvent>, schemaVersion: number): void;
-  readEvents(sessionId: string): import("../session/events.js").SessionEvent[];
-  readEventsAfter(sessionId: string, sinceSeq: number, limit: number): import("../session/events.js").SessionEvent[];
+  appendEvents(sessionId: string, events: ReadonlyArray<import("../services/sessions/events.js").SessionEvent>, schemaVersion: number): void;
+  readEvents(sessionId: string): import("../services/sessions/events.js").SessionEvent[];
+  readEventsAfter(sessionId: string, sinceSeq: number, limit: number): import("../services/sessions/events.js").SessionEvent[];
   readEventCount(sessionId: string): number;
   maxSeq(sessionId: string): number | null;
   searchMessages(query: string, prefetchLimit: number): MessageSearchHit[];
-  migrateEvents(sessionId: string, events: ReadonlyArray<import("../session/events.js").SessionEvent>, schemaVersion: number): void;
+  migrateEvents(sessionId: string, events: ReadonlyArray<import("../services/sessions/events.js").SessionEvent>, schemaVersion: number): void;
   isMigrated(sessionId: string): boolean;
   sessionNeedsMigration(sessionId: string): boolean;
   getSessionMessages(sessionId: string): AgentMessage[];

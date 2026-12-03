@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { closeApp } from "./helpers/electron";
+import { createSessionViaRpc } from "./helpers/rpc-real";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -80,19 +81,6 @@ async function launchApp(project: { root: string; projectId: string }): Promise<
   return { app, page };
 }
 
-async function createSessionViaApi(page: Page, projectId: string, agentId: string): Promise<string> {
-  const port: number = await page.evaluate(() => window.electronAPI.getServerPort());
-  const token = (await page.evaluate(() => window.electronAPI.getMobileAccessState())).token ?? null;
-  const res = await fetch(`http://localhost:${port}/api/projects/${projectId}/agents/${encodeURIComponent(agentId)}/sessions`, {
-    method: "POST",
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
-  const body = await res.json() as Record<string, unknown>;
-  if (!res.ok) throw new Error(`createSession ${res.status}: ${JSON.stringify(body)}`);
-  const { sessionId } = body as { sessionId: string };
-  return sessionId;
-}
-
 async function navigateToProject(page: Page, projectId: string) {
   const projectUrl = `/project/${projectId}`;
   await page.goto(`file://${rendererEntry}?e2e=${Date.now()}#${projectUrl}`);
@@ -121,7 +109,7 @@ test("right-click session row opens context menu with rename, rename updates tit
   const { app, page } = await launchApp(project);
 
   try {
-    const sessionId = await createSessionViaApi(page, project.projectId, "writer-1");
+    const sessionId = await createSessionViaRpc(page, project.projectId, "writer-1");
     await navigateToProject(page, project.projectId);
     await expandAgent(page, "Writer");
 
@@ -154,7 +142,7 @@ test("rename with empty input shows validation error and keeps editing", async (
   const { app, page } = await launchApp(project);
 
   try {
-    const sessionId = await createSessionViaApi(page, project.projectId, "writer-1");
+    const sessionId = await createSessionViaRpc(page, project.projectId, "writer-1");
     await navigateToProject(page, project.projectId);
     await expandAgent(page, "Writer");
 
@@ -186,7 +174,7 @@ test("escape cancels rename without saving", async () => {
   const { app, page } = await launchApp(project);
 
   try {
-    const sessionId = await createSessionViaApi(page, project.projectId, "writer-1");
+    const sessionId = await createSessionViaRpc(page, project.projectId, "writer-1");
     await navigateToProject(page, project.projectId);
     await expandAgent(page, "Writer");
 

@@ -1,7 +1,7 @@
 # 安全与访问策略
 
 > 覆盖：威胁模型、路径安全原语、路径分类与 access policy、读写白名单、run_command 安全模型、运行时控制请求与 yolo 模式。
-> 装配与 PM 门面见 [core.md](core.md)；capability 的 pathRules 贡献点见 [capabilities.md](capabilities.md)；server 端网络鉴权（loopback + token）见 [server.md](server.md)。
+> 装配与 `project` 写门面见 [core.md](core.md)；插件的 PathRule 注册与工具审批见 [capabilities.md](capabilities.md)；server 端网络鉴权（loopback + token）见 [server.md](server.md)。
 > 数据侧约定（`aiAccess.deniedPaths` 配置格式）见 [`../data-conventions.md`](../data-conventions.md)。
 
 ## 威胁模型与分层防线
@@ -14,9 +14,9 @@
 
 - `isPathInside(root, target)`：双方 resolve 后取 `path.relative`，空串（root 自身）或不含 `..` 前缀且非绝对路径才算在内——同时拒绝逃逸与 Windows 跨盘绝对路径
 - `resolveProjectPath` / `assertInsideProject`：resolve + 边界断言，越界抛 `AccessDeniedError`
-- 消费面：全部文件类 LLM 工具、PM 写入门面五方法、server content / preview / attachments / upload / theme 路由、desktop `open-file` IPC 等
+- 消费面：全部文件类 LLM 工具、`project` 写门面、server preview / attachments / upload / images 路由、desktop `open-file` IPC 等
 
-## 路径分类（`access/path-category.ts`）
+## 路径分类（`services/access/path-category.ts`）
 
 `categorizePath(rel, extraRules?)` 把项目内相对路径映射到 `PathCategory`。内置模式按声明序匹配（**表格即匹配序**，`spherseOther` 兜底必须在最后，否则会吞掉更精确的 agent 子路径；`M` = `.spherse`）。集中裁决的由来见 [ADR-0005](../../dev/decisions/0005-path-access-policy.md)：
 
@@ -33,23 +33,23 @@
 
 - 匹配顺序：extraRules 逐条优先 → 内置模式按上表声明序 → 都不中归 `userFiles`
 - glob 语义：`**` 匹配子树含目录本身、`*` 匹配单段；`PathRule.match` 是 RegExp 而非 glob
-- `PathRule { match, category, llm: { read, write } }` 由 capability 注册（见 [capabilities.md](capabilities.md)）；当前无 production 注册方。注意 extraRules 优先于内置类别裁决：capability 若注册匹配已 deny 路径（如 `agentMemory`）的 permissive 规则会重新放开访问，review 时需检查
+- `PathRule { match, category, llm: { read, write } }` 由插件经 `access.register(rule)` 注册、随插件 fiber 摘除（见 [capabilities.md](capabilities.md)）；当前无 production 注册方。注意 extraRules 优先于内置类别裁决：插件若注册匹配已 deny 路径（如 `agentMemory`）的 permissive 规则会重新放开访问，review 时需检查
 
-## 访问策略（`access/access-policy.ts`）
+## 访问策略（`services/access/access-policy.ts`）
 
 - 两个构造：`llmAccessPolicy(root, deniedPaths, extraRules)` 与 `serverAccessPolicy(root)`
-  - 后者**不消费 extraRules**：capability 私有文件（如 memory.jsonl 落入 `spherseOther`）对 server 路由**不可读也不可写**，开放需经 PM 门面显式授权
+  - 后者**不消费 extraRules**：插件私有文件（如 memory.jsonl 落入 `spherseOther`）对 server 路由**不可读也不可写**，开放需经 `project` 写门面显式授权
 - `assertAllowed` 校验四步（先抛先赢）：
   1. 穿越校验（`resolveProjectPath`）
   2. deniedPaths 前缀匹配（目录级递归，仅 LLM 端）
   3. 命中 pathRule → 规则自带完整读写裁决，直接返回
   4. 内置类别白名单
-- **裁决优先级**：用户 deniedPaths > capability pathRules > 内置类别白名单
+- **裁决优先级**：用户 deniedPaths > 插件注册的 PathRule > 内置类别白名单
 - `assertRead` / `assertWrite` 抛 `AccessDeniedError`；`canRead` / `canWrite` 捕获返回 boolean
 - **搬移类操作有独立白名单**（copy/move 的文件级转移 ≠ 直接写）：
   - `assertTransferDest`（copy/move 目标）与 `assertMoveSource`（move 源，搬走 = 破坏性写类操作）
   - `rootIndex`（`AGENTS.md`）在 LLM write 白名单内（Agent 可经 `write_file` / `edit_file` 直接创建/修改），但**不在** transfer dest / move source 白名单内——不可经 copy/move 转入或搬走
-  - pathRule 命中时 transferDest / moveSource 取 `rule.llm.write`；`serverAccessPolicy` 的新 kind 与 `SRV_WRITE` 等值（PM 门面 `copyFileWithin` 仍走 `assertWrite`，行为不变）
+   - pathRule 命中时 transferDest / moveSource 取 `rule.llm.write`；`serverAccessPolicy` 的新 kind 与 `SRV_WRITE` 等值（`project.copyFileWithin` 源端 `assertRead`、目标端 `assertWrite`）
 
 ### 白名单
 
@@ -74,7 +74,7 @@
   - stdout / stderr 各 100KB 截断；超时默认 60s、上限 1800s，到期 kill 进程树
   - AbortSignal 随 session 中断杀进程树（win32 `taskkill /T /F`，unix 进程组 SIGTERM）
 
-## 运行时控制请求（`session/control-bus.ts`）
+## 运行时控制请求（`services/session/control-bus.ts`）
 
 - `SessionControlBus` 提供 core 在 turn 执行中向 renderer 请求并等待响应的通用机制：`requestId` correlation、`kind` 判别 `"approval" | "question"`
 - 决策经 chat WS 的 `resolve_control_request` 回传，`bus.resolve` 在 `control/resolved` 落库成功后才唤醒等待中的 execute；持久化失败不放行，等待方收 rejection 终态（工具转 error result）；server 仅按 contract 做 payload 形状映射，不消费决策语义
@@ -88,10 +88,11 @@
 | `run_command` | 每次执行（无谓词） |
 | `manage_agent` | `create` / `update`（list / get 免审） |
 | `manage_trigger` | `create` / `update` / `delete` / `reset_binding`（list 免审） |
+| MCP 工具 | 未声明 `trusted` 的 server 每次执行；`mcp.json` 的 `trusted: true` 免审 |
 
 ## yolo 模式
 
-- `profile.yolo: true` 时 `approvalGate` 不注入 → `withApproval` 透传原工具，**审批整体跳过**（`askGate` 不受影响，提问仍工作）
+- `profile.yolo: true` 时 `SessionScope.approval` 是自动放行门（`autoApprovalGate`）→ `withApproval` 静默通过，**审批整体跳过**（`askGate` 不受影响，提问仍工作）
 - 热更新：下一 turn `applyReload` 生效
 - UI：Agent Dialog 仅在勾选高级工具时显示开关并附警示；移除全部高级工具时强制关闭
 

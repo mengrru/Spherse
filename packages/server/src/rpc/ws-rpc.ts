@@ -4,7 +4,7 @@ import { RpcErrorCode } from "@spherse/contracts";
 import type { ProjectRegistry } from "../registry.js";
 import type { ChatSessionHub } from "../chat/index.js";
 import type { ModelSettingsStore } from "../model-settings.js";
-import type { ModelCatalog, HostContext } from "@spherse/core";
+import type { HostContext, ModelsHandle } from "@spherse/core/host";
 import { getAppVersion } from "../server-info.js";
 import { buildMethodRegistry } from "./methods/registry.js";
 import { registerRpcMethodGroups } from "@spherse/rpc/host";
@@ -14,7 +14,7 @@ import { registerRpcDebugGateway } from "./debug-gateway.js";
 
 export interface RpcServerOptions {
   modelSettingsStore: ModelSettingsStore;
-  modelCatalog: ModelCatalog;
+  models: ModelsHandle;
   authRequired: boolean;
 }
 
@@ -45,7 +45,7 @@ export function handleRpcWebSocket(
     registry,
     modelSettings: createRpcModelSettings(
       options.modelSettingsStore,
-      options.modelCatalog,
+      options.models,
       registry,
     ),
     authRequired: options.authRequired,

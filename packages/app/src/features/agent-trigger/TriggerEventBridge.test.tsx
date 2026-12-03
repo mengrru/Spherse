@@ -7,6 +7,9 @@ import { renderWithProviders } from "../../test/render";
 import { queryClient as globalQueryClient } from "../../queries/client";
 import { projectQueryKeys } from "../../queries/keys";
 
+vi.mock("../../lib/rpc/shared", async (importOriginal) =>
+  (await import("../../test/rpc")).mockSharedRpcClient(importOriginal));
+
 beforeEach(() => {
   useTriggerStore.setState({ byProject: {} });
   stubMockBusSocket();

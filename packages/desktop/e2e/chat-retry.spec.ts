@@ -4,12 +4,13 @@ import {
   createChatProject,
   launchChatApp,
   getServerPort,
-  createSessionViaApi,
   navigateToSession,
   assistantTextMessage,
   assistantFailedMessage,
+  mockRpcChat,
   type MockEvent,
 } from "./helpers/chat";
+import { createSessionViaRpc } from "./helpers/rpc-real";
 
 test("failed assistant response shows error with retry button; retry produces a new response", async () => {
   const project = await createChatProject();
@@ -17,22 +18,17 @@ test("failed assistant response shows error with retry button; retry produces a 
 
   try {
     const port = await getServerPort(page);
-    const sessionId = await createSessionViaApi(page, project.projectId, "assistant-1");
+    const sessionId = await createSessionViaRpc(page, project.projectId, "assistant-1");
 
     let attempt = 0;
-    await page.routeWebSocket(`ws://localhost:${port}/ws/projects/**/chat/**`, (ws) => {
-      ws.onMessage((message) => {
-        const parsed = JSON.parse(message as string);
-        if (parsed.type === "ping") {
-          ws.send(JSON.stringify({ type: "pong" }));
-          return;
-        }
-        if (parsed.type === "message" || parsed.type === "retry") {
+    await mockRpcChat(page, port, (chat) => {
+      chat.onMessage((message) => {
+        if (message.type === "message" || message.type === "retry") {
           attempt += 1;
           const events: MockEvent[] = attempt === 1
             ? assistantFailedMessage("Something went wrong")
             : assistantTextMessage("Retried successfully");
-          for (const event of events) ws.send(JSON.stringify(event));
+          for (const event of events) chat.send(event);
         }
       });
     });
@@ -62,26 +58,21 @@ test("error event (pre-prompt failure) shows error UI; retry resends the message
 
   try {
     const port = await getServerPort(page);
-    const sessionId = await createSessionViaApi(page, project.projectId, "assistant-1");
+    const sessionId = await createSessionViaRpc(page, project.projectId, "assistant-1");
 
     let attempt = 0;
-    await page.routeWebSocket(`ws://localhost:${port}/ws/projects/**/chat/**`, (ws) => {
-      ws.onMessage((message) => {
-        const parsed = JSON.parse(message as string);
-        if (parsed.type === "ping") {
-          ws.send(JSON.stringify({ type: "pong" }));
-          return;
-        }
-        if (parsed.type === "message") {
+    await mockRpcChat(page, port, (chat) => {
+      chat.onMessage((message) => {
+        if (message.type === "message") {
           attempt += 1;
           if (attempt === 1) {
-            ws.send(JSON.stringify({
+            chat.send({
               type: "error",
               message: "No model configured",
               code: "MODEL_NOT_CONFIGURED",
-            }));
+            });
           } else {
-            for (const event of assistantTextMessage("Recovered")) ws.send(JSON.stringify(event));
+            for (const event of assistantTextMessage("Recovered")) chat.send(event);
           }
         }
       });

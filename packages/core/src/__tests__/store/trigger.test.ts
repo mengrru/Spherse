@@ -3,7 +3,7 @@ import path from "node:path";
 import os from "node:os";
 import fs from "node:fs";
 import { TriggerStore } from "../../store/trigger.js";
-import { NodeFsPort } from "../../store/node-fs-port.js";
+import { NodeFsPort } from "../../node/node-fs-port.js";
 import type { TriggerEntry } from "../../types.js";
 
 describe("TriggerStore", () => {

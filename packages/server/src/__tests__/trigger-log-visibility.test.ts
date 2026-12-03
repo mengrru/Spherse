@@ -2,8 +2,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createProject, type Logger, type ProjectRuntime } from "@spherse/core";
+import { ModelCatalog, type Logger, type ProjectRuntime } from "@spherse/core";
 import { ChatSessionHub } from "@spherse/rpc/chat";
+import { closeTestProject, openTestProject, type TestProject } from "./test-core.js";
 
 const silentLogger: Logger = {
   debug: () => {},
@@ -23,57 +24,84 @@ tools:
 
 Trigger log-visibility contract agent.`;
 
-const stubCatalog = {
-  getChatStreamFn: vi.fn(() => vi.fn()),
-  resolveModelById: vi.fn((modelId: string) => {
-    const slashIdx = modelId.indexOf("/");
-    return slashIdx >= 0
-      ? { id: modelId.slice(slashIdx + 1), provider: modelId.slice(0, slashIdx) }
-      : { id: modelId, provider: modelId };
-  }),
-} as never;
+interface GatedResponse {
+  response: () => Promise<unknown>;
+  release: (message: unknown) => void;
+}
+
+function gatedResponse(): GatedResponse {
+  let release!: (message: unknown) => void;
+  const promise = new Promise<unknown>((resolve) => {
+    release = resolve;
+  });
+  return { response: () => promise, release };
+}
+
+function assistant(content: Array<Record<string, unknown>>, stopReason: "stop" | "toolUse") {
+  return {
+    role: "assistant",
+    content,
+    api: "openai-completions",
+    provider: "openai",
+    model: "stub",
+    usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: 15 },
+    stopReason,
+    timestamp: Date.now(),
+  };
+}
+
+const responses: Array<() => Promise<unknown>> = [];
+const streamFn = vi.fn(() => ({
+  async *[Symbol.asyncIterator]() {},
+  result: () => responses.shift()!(),
+}));
 
 describe("direct trigger run is visible through the session event log (log-derived visibility)", () => {
   let tmpDir: string;
-  let runtime: ProjectRuntime & {
-    projectManager: { projectStore: any };
-    sessionRuntime: any;
-  };
+  let project: TestProject;
+  let runtime: ProjectRuntime;
   let agentId: string;
   let sessionId: string;
-  let store: any;
 
   beforeAll(async () => {
+    vi.spyOn(ModelCatalog.prototype, "resolveModelById").mockImplementation((modelId: string) => {
+      const slashIdx = modelId.indexOf("/");
+      return slashIdx >= 0
+        ? { id: modelId.slice(slashIdx + 1), provider: modelId.slice(0, slashIdx) } as never
+        : ({ id: modelId, provider: modelId } as never);
+    });
+    vi.spyOn(ModelCatalog.prototype, "getChatStreamFn").mockReturnValue(streamFn as never);
+
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "spherse-trigger-log-vis-"));
-    runtime = (await createProject(tmpDir, {
+    fs.writeFileSync(path.join(tmpDir, "a.md"), "file content");
+    project = await openTestProject(tmpDir, {
       projectName: "LogVis",
-      logger: silentLogger,
-      modelCatalog: stubCatalog,
-      defaultModel: "openai/gpt-4o",
-    })) as never;
-    const projectStore = runtime.projectManager.projectStore;
-    const agent = await projectStore.createAgent("trigger-agent", TEST_AGENT_PROFILE);
-    agentId = agent.getProfile().id;
+      runConfig: { defaultModel: "openai/gpt-4o" },
+    });
+    runtime = project.runtime;
+    const agent = await runtime.projectManager.createAgent("trigger-agent", TEST_AGENT_PROFILE);
+    agentId = agent.id;
     sessionId = await runtime.sessionRuntime.createSession(agentId);
-    store = projectStore.agents.get(agentId).sessions;
   });
   afterAll(async () => {
-    runtime.timerService.stop();
-    await runtime.shutdown();
+    await closeTestProject(project);
+    vi.restoreAllMocks();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
   it("a subscriber attached to the session sees the trigger run: echo, turn boundaries, completed content", async () => {
     await runtime.sessionRuntime.restoreSession(agentId, sessionId);
-    const runner = runtime.sessionRuntime.sessions.get(sessionId);
-    const liveAgent = runner.agentRef;
-    let dispatch: ((event: unknown) => unknown) | undefined;
-    let resolvePrompt: (() => void) | undefined;
-    liveAgent.subscribe = vi.fn((handler: (event: unknown) => unknown) => {
-      dispatch = handler;
-      return () => {};
-    });
-    liveAgent.prompt = vi.fn(
-      () => new Promise<void>((resolve) => { resolvePrompt = resolve; }),
+    const callsBefore = streamFn.mock.calls.length;
+    const finalResponse = gatedResponse();
+    responses.push(
+      async () =>
+        assistant(
+          [
+            { type: "text", text: "calling read_file" },
+            { type: "toolCall", id: "tc-log-vis", name: "read_file", arguments: { path: "a.md" } },
+          ],
+          "toolUse",
+        ),
+      finalResponse.response,
     );
 
     const hub = new ChatSessionHub(silentLogger as never);
@@ -116,26 +144,8 @@ describe("direct trigger run is visible through the session event log (log-deriv
       events.findIndex((e) => e.type === "run_status" && e.active === true),
     );
 
-    const assistantMessage = {
-      role: "assistant",
-      content: [
-        { type: "text", text: "done" },
-        { type: "toolCall", id: "tc-log-vis", name: "read_file", arguments: { path: "a.md" } },
-      ],
-    };
-    await vi.waitFor(() => expect(dispatch).toBeDefined());
-    await dispatch?.({ type: "message_start", message: { ...assistantMessage } });
-    await dispatch?.({ type: "message_end", message: assistantMessage });
-    const toolResultMessage = {
-      role: "toolResult",
-      toolCallId: "tc-log-vis",
-      toolName: "read_file",
-      content: [{ type: "text", text: "file content" }],
-      isError: false,
-    };
-    await dispatch?.({ type: "message_end", message: toolResultMessage });
-    await dispatch?.({ type: "agent_end", messages: [] });
-    resolvePrompt?.();
+    await vi.waitFor(() => expect(streamFn.mock.calls.length).toBe(callsBefore + 2));
+    finalResponse.release(assistant([{ type: "text", text: "done" }], "stop"));
 
     await vi.waitFor(() => {
       expect(events).toContainEqual({ type: "run_status", active: false });
@@ -147,33 +157,32 @@ describe("direct trigger run is visible through the session event log (log-deriv
     });
     expect(events).toContainEqual({
       type: "message_end",
-      message: expect.objectContaining({ role: "toolResult", toolCallId: "tc-log-vis" }),
+      message: expect.objectContaining({
+        role: "toolResult",
+        toolCallId: "tc-log-vis",
+        content: [{ type: "text", text: "file content" }],
+      }),
       seq: expect.any(Number),
     });
-    const persisted = store.readEvents(sessionId).find((e: any) => e.type === "user/message");
-    expect(persisted.data.source).toBe("triggered");
-    expect(persisted.data.triggerName).toBe("log-vis-trigger");
+    const persisted = runtime.sessionRuntime
+      .readSessionEventsAfter(agentId, sessionId, -1, 1000)
+      .find((event) => event.type === "user/message");
+    expect(persisted).toMatchObject({
+      type: "user/message",
+      data: { source: "triggered", triggerName: "log-vis-trigger" },
+    });
 
-    const logStore = (runtime.triggerManager as any).getTriggerStore(agentId);
     await vi.waitFor(async () => {
-      const logs = (await logStore.getRecentLogs(20)) as any[];
+      const logs = await runtime.triggerManager.getRecentLogs(agentId, 20);
       expect(logs.some((l) => l.triggerId === "tr-log-vis" && l.status === "success")).toBe(true);
     });
     attachment.close();
   });
   it("attaching mid-run shows the derived active state and never destroys the session under a direct run", async () => {
     await runtime.sessionRuntime.restoreSession(agentId, sessionId);
-    const runner = runtime.sessionRuntime.sessions.get(sessionId);
-    const liveAgent = runner.agentRef;
-    let dispatch: ((event: unknown) => unknown) | undefined;
-    let resolvePrompt: (() => void) | undefined;
-    liveAgent.subscribe = vi.fn((handler: (event: unknown) => unknown) => {
-      dispatch = handler;
-      return () => {};
-    });
-    liveAgent.prompt = vi.fn(
-      () => new Promise<void>((resolve) => { resolvePrompt = resolve; }),
-    );
+    const callsBefore = streamFn.mock.calls.length;
+    const openResponse = gatedResponse();
+    responses.push(openResponse.response);
 
     const hub = new ChatSessionHub(silentLogger as never);
     const entry = {
@@ -191,7 +200,7 @@ describe("direct trigger run is visible through the session event log (log-deriv
     } as never;
     await runtime.triggerManager.create(agentId, entry);
     await runtime.triggerManager.onUserEvent("mid-evt", "");
-    await vi.waitFor(() => expect(dispatch).toBeDefined());
+    await vi.waitFor(() => expect(streamFn.mock.calls.length).toBe(callsBefore + 1));
 
     const lateEvents: any[] = [];
     const attachment = hub.attach(runtime.sessionRuntime, agentId, sessionId, (event) =>
@@ -202,7 +211,7 @@ describe("direct trigger run is visible through the session event log (log-deriv
     expect(lateEvents.at(-1)).toEqual({ type: "run_status", active: true });
     attachment.close();
     await new Promise((r) => setTimeout(r, 20));
-    expect(runtime.sessionRuntime.sessions.get(sessionId)).toBeDefined();
+    expect(runtime.sessionRuntime.hasActiveSession(sessionId)).toBe(true);
 
     const reattached: any[] = [];
     const reattachment = hub.attach(runtime.sessionRuntime, agentId, sessionId, (event) =>
@@ -211,17 +220,13 @@ describe("direct trigger run is visible through the session event log (log-deriv
     await reattachment.ready;
     expect(reattached.at(-1)).toEqual({ type: "run_status", active: true });
 
-    const assistantMessage = { role: "assistant", content: [{ type: "text", text: "late" }] };
-    await dispatch?.({ type: "message_end", message: assistantMessage });
-    await dispatch?.({ type: "agent_end", messages: [] });
-    resolvePrompt?.();
-
+    openResponse.release(assistant([{ type: "text", text: "late" }], "stop"));
     await vi.waitFor(() => {
       expect(reattached).toContainEqual({ type: "run_status", active: false });
     });
     expect(reattached).toContainEqual({
       type: "message_end",
-      message: assistantMessage,
+      message: expect.objectContaining({ role: "assistant", content: [{ type: "text", text: "late" }] }),
       seq: expect.any(Number),
     });
   });

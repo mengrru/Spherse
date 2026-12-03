@@ -2,12 +2,12 @@ import { expect, test } from "@playwright/test";
 import { closeApp } from "./helpers/electron";
 import {
   createChatProject,
-  createSessionViaApi,
   getServerPort,
   launchChatApp,
   mockV2ChatServer,
   navigateToSession,
 } from "./helpers/chat";
+import { createSessionViaRpc } from "./helpers/rpc-real";
 
 test("reconnects with since and replays a run completed while disconnected", async () => {
   const project = await createChatProject();
@@ -15,7 +15,7 @@ test("reconnects with since and replays a run completed while disconnected", asy
 
   try {
     const port = await getServerPort(page);
-    const sessionId = await createSessionViaApi(page, project.projectId, "assistant-1");
+    const sessionId = await createSessionViaRpc(page, project.projectId, "assistant-1");
     const server = await mockV2ChatServer(page, port);
 
     await navigateToSession(page, project.projectId, sessionId);
@@ -46,7 +46,7 @@ test("dedups replayed persisted messages with the run snapshot after reconnect",
 
   try {
     const port = await getServerPort(page);
-    const sessionId = await createSessionViaApi(page, project.projectId, "assistant-1");
+    const sessionId = await createSessionViaRpc(page, project.projectId, "assistant-1");
     const server = await mockV2ChatServer(page, port);
 
     await navigateToSession(page, project.projectId, sessionId);

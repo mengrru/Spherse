@@ -1,7 +1,7 @@
 # Design: new-core——agent runtime 完全 cordis 化重写
 
 - 日期：2026-12-03
-- 状态：reviewed（sub agent review 反馈已处理，见文末）；同日经讨论修订——去掉顺序敏感性、收集类改为细粒度事件、kernel 退役（见「讨论后修订」）
+- 状态：implemented（NC0–NC3，2026-12-03；根 `npm run verify` 全绿）；NC4（RPC 方法组组件化、删除兼容门面与 `/host`）归 rpc 线。reviewed（sub agent review 反馈已处理，见文末）；同日经讨论修订——去掉顺序敏感性、收集类改为细粒度事件、kernel 退役（见「讨论后修订」）
 - 分支：`feat/new-core-cordis-runtime-e4ac3d`，自 `origin/dev`（e4a0ec39）
 - 关联：
   - dev-v2 总设计 `docs/dev/infra/2026-11-21-plugin-runtime-rpc/design.md`（D1–D10；O3 cordis 4.x、O4 RPC 自研已拍板）

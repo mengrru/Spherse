@@ -3,74 +3,45 @@
 ```
 spherse/
 ├── packages/
-│   ├── core/                         # @spherse/core — 纯 Node.js 核心逻辑（微内核 + Capability 架构）
+│   ├── core/                         # @spherse/core — 纯 TS 核心逻辑（cordis fiber + 事件的 Agent 运行时；根入口 browser-safe，Node 专属能力在 /node 子路径）
+│   │   ├── README.md                 # 包级守则：架构总览、目录、新增能力步骤、插件作者规则、lint 与测试
 │   │   └── src/
-│   │       ├── types.ts              # 共享类型与 provider catalog / 模型配置（ModelSettings）类型定义
-│   │       ├── logger.ts             # pino Logger 类型与 createSilentLogger 内部兜底工厂
-│   │       ├── factory.ts            # assembleProject() 唯一装配点（defaultCapabilities 列表、Capability.init 接线；createProject 兼容导出）——新增能力 = 此处一行；外部插件装载与合并（用户 override → builtin → external，冲突剔除）也在此
-│   │       ├── marketplace-project.ts # installMarketplaceProjectZip(zipPath, destDir)：市场项目 zip 校验（单一顶层目录/zip-slip/顶层名规则）+ tmp 解压 + 目标自动重命名（{name}-{n} 从 2 起）+ 原子移入，返回 {projectRoot, folderName}
-│   │       ├── presets.ts            # initPresets()：新项目预置 agent 注入（core 内唯一 presets import）
-│   │       ├── project-manager.ts    # ProjectManager：数据访问门面（server 不得见 store 实例）+ 写入门面（writeFile/writeBinaryFile/createEntry/deletePath/copyFileWithin = resolve+policy+per-path mutex）
-│   │       ├── project-runtime.ts    # ProjectRuntime：轻量协调层（capability 生命周期遍历：onAgentDeleted/onAgentConfigChanged/shutdown；triggerManager/timerService 为 derived getter；loadCapability/unloadCapability 动态装载——先验后发；capabilities getter = 贡献快照）；pluginLoadReport 外部插件装载诊断
-│   │       ├── host/                # cordis 宿主（全仓库唯一 import cordis 处）：context.ts（HostContext/HostServiceKey/createHostContext）、services.ts（registerCoreServices/registerRuntimeServices）、capability-plugin.ts（插件包装：init 成功 push 贡献、ready promise 自管 init 错误、dispose 即 pull）、contributions.ts（CapabilityContributions 收集器，copy-on-write 快照，spherse/capabilities 服务值）
-│   │       ├── plugins/             # 外部 capability 插件装载（仅 factory 动态 import，browser 模块图不可达）：manifest.ts（TypeBox schema）+ loader.ts（发现→manifest 校验→isPathInside 逃逸核验→import→14 成员形状校验→id 冲突，全部失败 warn 跳过）
-│   │       ├── kernel/               # 内核：零 I/O 纯组合子（capabilities 与 session 的公共契约层）
-│   │       │   ├── capability.ts     # Capability 接口（tools/contextBlocks/turnHooks/attachmentProcessors/pathRules/eventMiddlewares/init/onAgentDeleted/onAgentConfigChanged/shutdown）+ TurnMiddlewareSource
-│   │       │   ├── ports.ts          # SessionPort / ToolHost / SessionView（窄视图）/ StoreRegistry（含 forAgent 作用域）/ KernelServices（PathRule 定义在 access/path-category.ts，kernel 仅 type 引用）
-│   │       │   ├── gates.ts          # ApprovalGate / AskGate 端口（session control 请求的类型源）
-│   │       │   ├── event-pipeline.ts # EventMiddleware + createEventPipeline（横切组合律）
-│   │       │   ├── turn-hooks.ts     # TurnHooks（beforeTurn/afterTurn/onReload）+ composeTurnHooks
-│   │       │   └── context-block.ts  # 开放 ContextBlock { kind, render() } + serializeBlocks
-│   │       ├── capabilities/         # 能力模块（只依赖 kernel 类型；每个目录自足）
+│   │       ├── cordis.ts             # 全仓库唯一 cordis 运行时 import 点（精确锁 4.0.0-rc.14）：再导出 Context / Service / symbols 与类型
+│   │       ├── fiber-state.ts        # FIBER_STATE / FIBER_STATE_CODE / fiberStateName（cordis 的 const enum 无法经 dist 再导出，自备）
+│   │       ├── index.ts              # 根入口导出（browser-safe；导出面由 __tests__/exports.test.ts 钉住）
+│   │       ├── errors.ts             # 根错误类（NotFound / Validation / AccessDenied / Conflict / ModelNotConfigured / ProjectConfig*）+ data 错误再导出（/errors 子路径）
+│   │       ├── types.ts              # 领域类型（AgentProfile / SkillDefinition / ModelSettings / ProviderCatalog 等）
+│   │       ├── logger.ts             # 宿主 Logger 结构接口（pino 风格）+ createSilentLogger 兜底 + loggerOf(ctx)（把 store 日志接到 cordis logger）
+│   │       ├── host/                 # 装配层（兼 /host 子路径）：create-agent-host（app ctx + models + logger 桥）、open-project（ProjectComponent：async apply 逐个 await 子组件并校验 ACTIVE）、platform-storage（fs / sessionStore / memoryStore 三个平台服务）、presets（新项目预置 agent）、assert-active
+│   │       ├── services/             # 核心聚合服务
+│   │       │   ├── models/           # ModelsService（app 级）：ModelCatalog + configure()（key / 自定义 provider / 图片模型原地更新）+ openai / zhipu / seedream 图片 provider
+│   │       │   ├── project/          # ProjectService：ProjectConfigStore + SkillStore + 写门面 + AGENTS.md / CHANGELOG；持有 storage 与 FileWriteMutex
+│   │       │   ├── access/           # AccessService（register(rule) 返回 disposer、forAgent / serverPolicy）+ path-category / access-policy / denied-paths 纯函数
+│   │       │   ├── agents/           # AgentsService：AgentStore 聚合、agent CRUD、memory 读写；events.ts 声明 agent/* 与 session/updated 事件
+│   │       │   ├── sessions/         # SessionsService：会话池、单飞 restore、会话目录查询、runConfig；event-log / fold / search / legacy-migrate；cordis-events.ts 声明 session/event 与 session/closed
+│   │       │   └── session/          # SessionComponent + SessionRunner（pi Agent 唯一持有者）：events.ts（会话级事件契约）、assembly.ts（贡献派发与合并）、turn-runner.ts（turn 编排）、turn.ts（命名空间工具集 / 上下文区）、with-approval / gates / control-bus、prompt-blocks、status、attachments/
+│   │       ├── bridge/               # pi 桥：唯一接触 pi agent loop 的层——agent-construction（构造 Agent、pi 钩子 → 事件）、delta-pipeline（log → sanitizer → persist → sink）、stream、summarize、agent-events
+│   │       ├── plugins/              # 15 个能力组件（cordis Component：name / inject / apply）；group-tools.ts 与 group-services.ts 给出内置清单
 │   │       │   ├── fs/               # read/write/edit/list/search/move/copy_file + generate_image
-│   │       │   ├── skill/            # load_skill 工具 + skill-catalog context block（三层 skill 合并）
-│   │       │   ├── changelog/        # append_changelog 工具
-│   │       │   ├── render/           # render_card 工具（render capability）
-│   │       │   ├── agent-mgmt/       # manage_agent 工具（工具名校验用运行时 toolCatalog）
-│   │       │   ├── interaction/      # run_command / ask_user 工具（经 kernel gates）
-│   │       │   ├── project-config/   # manage_project_config 工具（项目级配置：欢迎页设置）
-│   │       │   ├── trigger/          # TriggerManager + TimerService（只见 SessionPort，循环依赖消解）
-│   │       │   ├── mcp/              # McpConnectionManager（per-server 缓存 + revision 自愈合并）+ turnHooks + mcp-context block
-│   │       │   ├── attachments/      # image processor 贡献 + contextProjector（convertToLlm 前剥 _attachments/空 image block）
-│   │       │   ├── compaction/       # maybeCompactLog 纯变换（transform.ts）+ capability
-│   │       │   ├── time-perception/ # streamDecorators 贡献（<time> 前缀注入）+ previewTransforms（debug snapshot 重放）+ 提示 block；感知时间数学在 time-perception.ts
-│   │       │   ├── memory/           # memory capability（featureTools 5 工具 + memory-guide/core block；MemoryStore 在 store/memory.ts）
-│   │       │   ├── web-search/       # web_search 工具接线 + streamDecorator（无 DeepSeek key 时从出站请求 tools 中隐藏）
-│   │       │   ├── shared/           # llmPolicyOf 等跨能力共享工具
-│   │       │   └── builtin.ts        # builtinToolCapabilities()：纯工具类 capability 集合
-│   │       ├── session/              # 会话运行时（kernel 抽象的编排实例化）
-│   │       │   ├── agent-runner.ts   # AgentRunner：turn 编排（sendMessage/retry/abort；in-flight guard；对具体能力零 import）
-│   │       │   ├── agent-assembly.ts # 从 profile 构造 Agent（capability tools 聚合 + 身份 blocks + capability contextBlocks 组装 systemPrompt）
-│   │       │   ├── session-manager.ts # SessionManager：纯 session 池（直接持 AgentRunner；hot-reload 标记；RunConfig 派发）
-│   │       │   ├── runtime.ts        # RuntimeDeps（冻结）+ createRuntimeDeps 装配函数 + RunConfigHolder
-│   │       │   ├── control-bus.ts    # SessionControlBus（requestId + kind 判别；swapEventSink 栈恢复）
-│   │       │   ├── approval-gate.ts / ask-gate.ts # bus 薄适配器
-│   │       │   ├── model-resolver.ts # resolveFor / resolveOrThrow（catalog 注入）
-│   │       │   ├── events.ts / event-log.ts # SessionEvent 词汇表 + append-only SessionEventLog 门面
-│   │       │   ├── fold.ts           # events → AgentMessage 投影 + open-turn repair
-│   │       │   ├── search.ts         # 消息搜索纯函数（文本抽取 / snippet / LIKE 转义 / 命中类型）
-│   │       │   ├── legacy-migrate.ts # messages/compactions → events 按会话幂等迁移
-│   │       │   ├── read-context-files.ts # profile 声明 context 文件读取（注入 systemPrompt 的 preloaded block；access policy 过滤）
-│   │       │   ├── event-middlewares.ts # log/persist（session 层不变量）
-│   │       │   ├── system-message.ts # leading system message 保留/改写/剥离（pi-agent-core 1.3 transcript system messages 适配）
-│   │       │   ├── log-agent-event.ts # agent event → pino 日志映射
-│   │       │   └── status.ts / types.ts
-│   │       ├── store/                # 存储层抽象（不持有运行时状态；磁盘真相）
-│   │       │   ├── project.ts        # ProjectStore 聚合根（EventEmitter；agents Map；AGENTS.md/CHANGELOG.md）
-│   │       │   ├── agent-store.ts    # per-agent 聚合（profile/sessions/triggers/skills/mcp lazy getter）
-│   │       │   ├── session.ts        # SQLite session 持久化（events 主写；messages/compactions legacy 只读；searchMessages 趈息搜索）
-│   │       │   ├── trigger.ts / skill.ts / mcp-config.ts / memory.ts / agent-profile.ts / agent-slug.ts / project-config.ts
-│   │       ├── tools/                # AgentTool 实现体（capability 的实现层，无注册表）
-│   │       │   ├── read/write/edit/list/search/move/copy-file.ts、run-command.ts、ask-user.ts、manage-agent.ts、manage-trigger.ts、manage-project-config.ts、emit-trigger-event.ts、load-skill.ts、render-card.ts、generate-image.ts、web-search.ts（经 DeepSeek Anthropic 端点 server web_search）、append-changelog.ts、memory-core-append.ts、memory-core-replace.ts、memory-save.ts、memory-recall.ts、memory-delete.ts、with-approval.ts、json-check.ts
-│   │       ├── trigger/              # TriggerManager（门面：CRUD+事件+委派）/ scheduler（时间调度状态）/ executor（fire 执行+日志）/ TimerService / template / validation
-│   │       ├── access/               # path-category（内置 PATH_PATTERNS + PathRule 类型 + 注册规则优先，rootIndex 大小写不敏感）/ access-policy（llm/server 工厂，read/write/transferDest/moveSource 四种裁决，优先级 deniedPaths > pathRules > 白名单）/ denied-paths
-│   │       ├── context/              # context window 管理域（跨层共享纯函数）：compaction（planCompaction/sanitizeToolCallPairs）/ token-estimate
-│   │       ├── attachments/          # 附件域：AttachmentProcessor 端口 + image-processor + sanitizer（base64 卫生不变量）+ strip/sanitize
-│   │       ├── mcp/                  # mcp-client（连接与工具适配）/ mcp-connection-manager / config / types / json-schema-to-typebox
-│   │       ├── model-providers/      # ModelCatalog 类（per-runtime 实例，所有权在组合根；统一 Models 集合，chat 与 image 模型同库）+ zhipu/openai/seedream images（openai 为 builtin provider 包装）+ index（仅 images 静态目录导出）
-│   │       ├── utils/                # file-write-mutex（全链路唯一实例）/ fs-walk / path-safety / binary-detect / xml-escape / settle-within（shutdown 等待有界化）/ fs-move（moveDirAtomic：rename + EXDEV cp/rm 兜底，skill 安装与市场项目安装共用）
-│   │       ├── __tests__/            # Vitest 单元测试（kernel/capabilities/session/access/tools 分组）
-│   │       └── index.ts              # 公开导出（显式清单，按外部消费面收紧）
+│   │       │   ├── skill/            # load_skill + skill-catalog block
+│   │       │   ├── changelog/        # append_changelog
+│   │       │   ├── render/           # render_card
+│   │       │   ├── agent-mgmt/       # manage_agent（写 action 经 withApproval）
+│   │       │   ├── interaction/      # ask_user（问答门）
+│   │       │   ├── project-config/   # manage_project_config
+│   │       │   ├── web-search/       # web_search + 无 key 时隐藏工具的 stream decorator
+│   │       │   ├── attachments/      # 图片附件处理器 + context projector
+│   │       │   ├── time-perception/  # <time> decorator + preview transform + 提示 block
+│   │       │   ├── memory/           # 5 个 feature 工具 + memory-guide / memory-core block
+│   │       │   ├── mcp/              # McpService + 连接管理 + client；turn 前合并 mcp__ 命名空间工具与 <mcp-context>（trusted 免审批）
+│   │       │   ├── trigger/          # TriggerService：TriggerManager / scheduler / executor / TimerService；validation.ts（/trigger/validation 子路径）
+│   │       │   ├── data/             # DataService（*.data.json 读写）+ read / query / mutate_data 工具
+│   │       │   └── compaction/       # agent/turn/after 后的上下文压缩（plan / digest / summarize / transform）
+│   │       ├── store/                # 端口与 browser 实现：fs-port / session-port / memory-port / storage-port + opfs-fs-port / idb-session-store / idb-memory-store；project-config / agent-profile / agent-slug / agent-store / skill / trigger / mcp-config
+│   │       ├── node/                 # /node 子路径（仅 server / desktop 组合根使用）：node-fs-port、sqlite-session-store、sqlite-memory-store、platform-storage（createNodeStorage）、create-project、plugin-loader（外部插件）、marketplace-project、node-skill-install、run-command-plugin + run-command/、fs-move、os-path
+│   │       ├── compat/               # 过渡期兼容门面（NC4 删除）：ProjectRuntime / ProjectManager 同形对象，内部转发到服务；createProjectRuntime
+│   │       ├── utils/                # paths（POSIX）/ path-safety / file-write-mutex / token-estimate / settle-within / fs-walk / binary-detect / xml-escape / bytes / random / sha256
+│   │       └── __tests__/            # Vitest：cordis/（rc.14 语义探针）、host/、services/、plugins/、store/（端口契约，node + browser 双 project）、node/、compat/、exports.test.ts
 │   ├── presets/                      # @spherse/presets — 内置模板与预置静态内容
 │   │   ├── README.md                 # 包级守则：sync 产物、presets.json 格式、注入流程与维护守则
 │   │   ├── presets.json              # 预置 skill 与 agent 声明配置
@@ -179,34 +150,23 @@ spherse/
 │   │       │   └── host-guard.ts     # Host 校验（静态集合 + 动态注册，返回 HostGuard 管理动态 host）
 │   │       ├── logger.ts             # createServerLogger()：pino multistream（pretty + debug WS），composition root
     │   │       ├── registry.ts           # ProjectRegistry：Map<projectId, ProjectContext>，项目 register/remove（removal barrier + onRuntimeRemoved 观察者）
-    │   │       ├── model-settings.ts    # ModelSettingsStore：模型配置唯一持久化点（models.text/image + customProviders + 明文 key，tmp+rename 原子写）+ applyModelSettingsToEnv（env 注入 + custom providers 注册）
+    │   │       ├── model-settings.ts    # ModelSettingsStore：模型配置唯一持久化点（models.text/image + customProviders + 明文 key，tmp+rename 原子写）+ applyModelSettings（经 host.models.configure 原地更新，不写 env）
     │   │       ├── shutdown.ts           # closeMultiProjectServer()：hub → registry → fastify 关停顺序、阶段超时与失败隔离
 │   │       ├── marketplace.ts        # 市场域 service 工厂（createMarketplaceServiceImpl 参数化 manifest schema / zip 上限 / 超时 / tmp 前缀）：skills 单例（OSS spherse/skills/manifest.json，env SPHERSE_MARKETPLACE_MANIFEST_URL 覆盖，50MB）+ projects 单例（spherse/projects/manifest.json，env SPHERSE_PROJECT_MARKETPLACE_MANIFEST_URL 覆盖，100MB/300s）；均含 30s 内存缓存 + zip 下载（同源 SSRF 校验、流内计数）
 │   │       ├── prompt-marketplace.ts # 提示词模板市场 service（OSS spherse/prompts/{lang}.json，env SPHERSE_PROMPT_MARKETPLACE_BASE_URL 覆盖，5MB 上限含流式计数）：语言回退链（zh-cn → [zh-cn, en-us]；其它 zh-* → [L, zh-cn, en-us]；其余 → [L, en-us, zh-cn]）+ 按请求语言 30s 缓存与 in-flight 去重，整链 404 → 404
-│   │       ├── routes/               # REST 路由，按业务域拆分（业务面 deprecated 观察期——RPC 已是主通道；资源面 preview/download/upload/attachments/images 长期保留）
+│   │       ├── routes/               # 资源面与 connection 路由（业务 API 全部走 /ws/rpc）：preview/download/upload/attachments/images 长期保留 + connection
 │   │       │   ├── index.ts          # registerAllRoutes 聚合
-│   │       │   ├── agents.ts         # Agent 查询与 raw 内容读取
-    │   │       │   ├── agent-write.ts    # Agent 创建/更新/删除
-    │   │       │   ├── agent-mcp.ts      # Agent MCP 连接器配置读写（GET/PUT /api/projects/:projectId/agents/:id/mcp）
-│   │       │   ├── agent-memory.ts   # Agent 记忆配置与长期记忆条目 CRUD（GET/PUT /agents/:id/memory、GET/PUT/DELETE /agents/:id/memory/entries）
-│       │       │   ├── sessions.ts       # Session 创建/查询/重命名/删除、消息读取与消息搜索（GET /sessions/search）
-│   │       │   ├── content.ts        # 内容浏览、读取、保存、删除、新建文件/目录
-│   │       │   ├── file-tree.ts      # 面向 agent context 选择的项目文件列表
+│   │       │   ├── connection.ts     # 连接信息、项目列表与项目 info（web 壳 packages/web 仍经 REST 消费，待其切 RPC 后删除）
 │   │       │   ├── preview.ts        # HTML 文件预览服务
 │   │       │   ├── download.ts       # 任意类型文件下载（GET /api/projects/:projectId/download/*，octet-stream + Content-Disposition attachment，流式；.git/node_modules 段 403）
-│   │       │   ├── skills.ts         # Skill 列表、详情与创建/安装路由
-│   │       │   ├── marketplace.ts    # 技能市场路由（GET /marketplace/skills 代理 manifest；POST /skills/marketplace-install 按 {name, version} 下载 zip 并覆盖安装）
-│   │       │   ├── project-marketplace.ts # 项目市场全局路由（无 projectId 前缀，零项目可用）：GET /api/marketplace/projects 代理 manifest；POST /api/marketplace/projects/install 按 {name, version, destDir} 下载 zip → core installMarketplaceProjectZip 解压落盘 → 返回 {projectRoot}（注册仍走 renderer 的 open-project IPC）
-│   │       │   ├── prompt-marketplace.ts # 提示词模板市场全局路由：GET /api/marketplace/prompts?language=<lang>（语言码格式校验，非法 400），service 侧整链 404 → 404、上游故障 → 502
-│   │       │   ├── settings.ts       # 文本/图片 Provider 列表（GET /api/settings/providers、/image-providers）+ 全局模型配置读写（GET/PUT /api/settings/models，write-only key）+ 项目 settings API（AI 读取禁止列表、欢迎页、主题 CSS）
 │   │       │   ├── images.ts         # 图片导出 API（POST /api/projects/:projectId/images/export，将生成的图片复制到项目目标路径）
 │   │       │   ├── attachments.ts    # 通用附件上传/删除 API（POST/DELETE /api/projects/:projectId/attachments，图片落盘 .spherse/attachments/）
-│   │       │   ├── upload.ts         # 通用文件上传 API（POST /api/projects/:projectId/upload/*，multipart 单文件 → 目标目录，per-route 100MB 上限，同名大小写不敏感自动重命名，落盘走 PM writeBinaryFile）
-│       │       │   ├── trigger.ts         # 触发器 CRUD 与手动触发（/triggers、/trigger-logs、/run）
-│       │       │   └── debug.ts         # Debug 路由（dev only）：turn-context 导出 + session 事件日志读取（?agentId=）
+│   │       │   └── upload.ts         # 通用文件上传 API（POST /api/projects/:projectId/upload/*，multipart 单文件 → 目标目录，per-route 100MB 上限，同名大小写不敏感自动重命名，落盘走 PM writeBinaryFile）
 │   │       ├── rpc/                  # 业务 API 主通道（/ws/rpc：JSON-RPC + 事件双通道；与 browser 版 SharedWorker 共用 @spherse/rpc 基座）
-│   │       │   ├── ws-rpc.ts          # 装配：appHost 方法组注册（registerRpcMethodGroups）→ RpcContext{resolveProject/registry/modelSettings/hub/bus} → 每连接 RpcDispatcher + RpcConnectionHandler
-│   │       │   ├── model-settings-port.ts # RpcModelSettings 端口：sanitize → ModelSettingsStore；apply → 持久化 + env 注入 + registry fan-out
+│   │       │   ├── index.ts          # 域门面：re-export ws-rpc / debug-gateway / 方法组注册 / model-settings-port
+│   │       │   ├── ws-rpc.ts          # 装配：registerRpcMethodGroups(appHost, …) → RpcContext{resolveProject/registry/modelSettings/hub/bus} → 每连接 RpcDispatcher + RpcConnectionHandler
+│   │       │   ├── debug-gateway.ts   # dev-only POST /api/rpc-debug：HTTP 直调全部 RPC 方法（非 production 或 SPHERSE_RPC_DEBUG=1 时注册，供 curl/Postman 调试）
+│   │       │   ├── model-settings-port.ts # RpcModelSettings 端口：sanitize → ModelSettingsStore；apply → 持久化 + host.models.configure + registry fan-out
 │   │       │   └── methods/           # Node 专属方法组（skills/marketplace——service env 覆盖与 zip 下载流；放置判据见 rpc README）+ registry 合并（基座八组 + 宿主组）
 │   │       ├── chat/                  # chat WS legacy 挂载（hub/channel/replay/projector 等七件实现已下沉 @spherse/rpc/chat）
 │   │       │   ├── index.ts            # 域门面（re-export handleChatWebSocket + ChatSessionHub）
@@ -319,7 +279,7 @@ spherse/
 │   │       │   ├── split-pane/           # 内容区分窗：target.ts（复用 TabTarget，声明可支持的 kind，当前仅 file）、store.ts（每项目 { target, ratio }，localStorage spherse:content-split）、SplitLayout（左栏恒在 + 分隔条 + 右栏）、SplitPaneView（按 kind 分发，file → ReadOnlyContentBrowser）、SplitRouteBridge（「移动」/「回到主窗口」导航到达后提交）、useOpenSplit / useReturnSplit 等命令 hook
 │   │       │   ├── tabs/                 # 内容区标签栏：store.ts（每项目 tab 列表，localStorage spherse:tabs）、TabBar（欢迎页固定首 tab、拖拽排序移动端禁用）、TabContextMenu（右键菜单「关闭其他标签页」，含欢迎页）、TabRouteBridge（路由派生 upsert / 关闭 / 替换）、useCloseActiveTab / useCloseDeletedFileTabs / closeOtherTabs（feature 内部）
 │   │       │   ├── skill-panel/          # Skills section（三点菜单：技能市场/创建/安装技能 + CreateSkillDialog + MarketplaceDialog + marketplace-state 卡片状态推导），复用 base components/file-tree（rootPath=".spherse/skills"）
-│   │       │   ├── settings/             # 设置弹窗（models/image/general/help/about 全平台 + mobile 按 capability 门控；general 含 locale 与多标签页开关（通用偏好），theme/debugTools/closeToTray 按 desktopPrefs 显隐；about 无 updater 通道时（web）显示 web 与桌面端版本；模型配置经全局 API client 走 server GET/PUT /api/settings/models——write-only key：已配置条目输入框禁用、断开后解禁，configured 徽标，disconnect 显式清除；文本 tab 含默认模型 + 思考强度选择 ThinkingLevelField、高级采样参数、自定义 OpenAI 兼容供应商 CustomProviderDialog）、更新检查 hook（useUpdateChecker reducer + 挂载恢复归位）与 UpdateChecker 组件、UpdateNoticeBridge（自动检测发现新版 → 全局右下角 toast，App 根挂载）、类型与测试
+│   │       │   ├── settings/             # 设置弹窗（models/image/general/help/about 全平台 + mobile 按 capability 门控；general 含 locale 与多标签页开关（通用偏好），theme/debugTools/closeToTray 按 desktopPrefs 显隐；about 无 updater 通道时（web）显示 web 与桌面端版本；模型配置经 RPC `settings.getModels` / `settings.updateModels`——write-only key：已配置条目输入框禁用、断开后解禁，configured 徽标，disconnect 显式清除；文本 tab 含默认模型 + 思考强度选择 ThinkingLevelField、高级采样参数、自定义 OpenAI 兼容供应商 CustomProviderDialog）、更新检查 hook（useUpdateChecker reducer + 挂载恢复归位）与 UpdateChecker 组件、UpdateNoticeBridge（自动检测发现新版 → 全局右下角 toast，App 根挂载）、类型与测试
 │   │       │   ├── welcome-page/         # 项目欢迎页渲染（HTML iframe / 图片）+ WelcomePageQueryBridge（project.yaml fs-watch/reconnect → welcome-page 查询失效，ProjectRuntimeBridges 挂载）
 │   │       │   ├── custom-side-panel/    # 自定义侧边面板：透明 iframe 占满 ProjectPanel（preview 路由 + fs-watch 防抖刷新）+ CustomSidePanelQueryBridge（project.yaml fs-watch/reconnect → custom-side-panel 查询失效，ProjectRuntimeBridges 挂载）
 │   │       │   ├── project-settings/     # 项目设置弹窗集合
@@ -406,7 +366,7 @@ spherse/
 │   │   │   ├── main.tsx              # 注入 local transport 工厂 + BrowserHostBridge + createAppRoot + SW 注册（生产 /sw.js module）
 │   │   │   ├── host-bridge-browser.tsx # BrowserHostBridge（kind browser、baseUrl=origin、project API 走 RPC browser.* / connection.*）
 │   │   │   ├── client/runtime-transport.ts # RpcSharedWorkerTransport（postMessage 对象帧，structured clone 透传 Blob）
-│   │   │   ├── worker/               # SharedWorker 侧：index（onconnect）+ rpc-app（RpcContext 组装/端口适配）+ registry（OPFS 持久注册表 + assembleProjectCore + OPFS/IDB storage 注入）+ model-settings + bus（trigger/agent/session 三通道）+ methods/（browser 版 content/settings/skills/attachments + browser.createProject）
+│   │       │   ├── worker/               # SharedWorker 侧：index（onconnect）+ rpc-app（每 worker 一个 createAgentHost + RpcContext 组装 / 端口适配）+ registry（OPFS 持久注册表 + openProject / createProjectRuntime + OPFS/IDB storage 注入）+ model-settings + bus（trigger/agent/session 三通道）+ methods/（browser 版 content/settings/skills/attachments + browser.createProject）
 │   │   │   └── sw/index.ts           # 资源面 SW：拦截 /api/projects/:id/preview/*（__auth 剥离、SDK 保留路由、HTML 注入、Range/ETag、白名单 403、OPFS 读）
 │   │   └── e2e/                      # playwright chromium e2e（真实 SW/OPFS/SharedWorker：壳冒烟 + 资源面断言集）
 │   ├── web/                          # @spherse/web — Web 版本壳 / 移动端 PWA（GitHub Pages：prod 部署到 /web/ 随发版，dev 分支部署到 /dev/web/；构建产物路径无关，`WEB_ENV=dev` 注入 manifest/title Dev 标识）
@@ -452,8 +412,8 @@ spherse/
 │   │   ├── README.md                 # 按任务路由的索引 + official 写作规范
 │   │   ├── architecture/             # 架构文档（按域拆分）
 │   │   │   ├── index.md              # 全局概览 + package 边界
-│   │   │   ├── core.md               # 内核/会话运行时/store/PM 门面
-│   │   │   ├── capabilities.md       # 能力模块与工具聚合
+│   │   │   ├── core.md               # 作用域树 / 服务清单 / 装配与关闭时序 / 会话运行时 / 数据层
+│   │   │   ├── capabilities.md       # 能力插件与事件契约（贡献事件 / 合并规则 / MCP / 外部插件）
 │   │   │   ├── security.md           # 访问策略/审批/run_command 安全模型
 │   │   │   ├── server.md             # Fastify/contracts/WS/bus
 │   │   │   ├── desktop.md            # Electron/设置/模型配置/更新

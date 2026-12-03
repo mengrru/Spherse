@@ -3,14 +3,12 @@ import { clearRun } from "../model/entry-reducer";
 import { applyPersistedEvents, dropTransientProjections } from "../model/persisted-entries";
 import { applyHistoryPage } from "../model/history-entries";
 import { createSessionRecovery, type SessionRecovery } from "./session-recovery";
-import {
-  createSessionLink,
-  type SessionLink,
-  type SessionLinkHandlers,
-  type SessionLinkParams,
+import type {
+  SessionLink,
+  SessionLinkHandlers,
+  SessionLinkParams,
 } from "./session-link";
 import { createRpcSessionLink } from "./session-link-rpc";
-import { isRpcClientEnabled } from "../../../lib/rpc/enabled";
 import { getSharedRpcClient } from "../../../lib/rpc/shared";
 import type { ChatSessionState } from "./session-state";
 
@@ -104,13 +102,11 @@ export function createSessionLifecycle(
       },
       isAttached: () => (host.getSession(sessionId)?.attachedCount ?? 0) > 0,
     };
-    const link = isRpcClientEnabled()
-      ? createRpcSessionLink(
-          () => record.params,
-          linkHandlers,
-          () => getSharedRpcClient(record.params.baseUrl, () => record.params.accessToken),
-        )
-      : createSessionLink(() => record.params, linkHandlers);
+    const link = createRpcSessionLink(
+      () => record.params,
+      linkHandlers,
+      () => getSharedRpcClient(record.params.baseUrl, () => record.params.accessToken),
+    );
     record.link = link;
 
     const recovery = createSessionRecovery({

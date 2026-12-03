@@ -75,15 +75,15 @@
 
 前置：server 线已删除 deprecated REST 路由（D-NC14）。
 
-- [ ] `compat/`：`ProjectRuntime` / `ProjectManager` / `SessionManager` 同形门面（§4.10 成员表；`on*` 返回 disposer 并保留 `off*`；shutdown 后返回 no-op disposer）
-- [ ] `compat/host`：`/host` 子路径导出 `HostContext` 类型、`HostServiceKey`、`createAgentHost`（保留到 NC4）
-- [ ] `src/node/`：外部插件 loader 以 Component 契约重做（manifest 不变；形状 / 白名单预检 warn 跳过；`init` 失败项目装配失败，§4.9）；`installMarketplaceProjectZip` 迁入
-- [ ] `packages/server`：`createMultiProjectServer` 以 `createAgentHost()` 取代自建 `appHost`（D-NC18）；`registry.ts` 切到新 `createProject`
-- [ ] `packages/rpc`：import 切到 new-core（含 `/host`、`/errors`、`/trigger/validation`）
-- [ ] `packages/browser`：`worker/registry.ts` 切到 `openProject`
-- [ ] 删除旧 `packages/core` 的 `host/` `plugins/` `kernel/` `assemble.ts` `factory.ts` `project-runtime.ts` 及其测试；包改名 `@spherse/core`（D-NC15）
-- [ ] 测试：rpc / server / browser 现有测试除 import 路径与 §9 迁移清单外零 diff；desktop e2e RPC 场景全绿
-- [ ] 验证：根 `npm run verify`
+- [x] `compat/`：`ProjectRuntime` / `ProjectManager` / `SessionManager` 同形门面（§4.10 成员表；shutdown 后返回 no-op disposer）——偏差见记录 37
+- [x] `compat/host`：`/host` 子路径导出 `HostContext` 类型、`HostServiceKey`、`createAgentHost`（保留到 NC4）——实际落在 `src/host/index.ts`，见记录 37
+- [x] `src/node/`：外部插件 loader 以 Component 契约重做（manifest 不变；形状 / 白名单预检 warn 跳过；`init` 失败项目装配失败，§4.9）；`installMarketplaceProjectZip` 迁入
+- [x] `packages/server`：`createMultiProjectServer` 以 `createAgentHost()` 取代自建 `appHost`（D-NC18）；`registry.ts` 切到新 `createProject`——见记录 32
+- [x] `packages/rpc`：import 切到 new-core（含 `/host`、`/errors`、`/trigger/validation`）——见记录 33
+- [x] `packages/browser`：`worker/registry.ts` 切到 `openProject`——见记录 34
+- [x] 删除旧 `packages/core` 的 `host/` `plugins/` `kernel/` `assemble.ts` `factory.ts` `project-runtime.ts` 及其测试；包改名 `@spherse/core`（D-NC15）
+- [x] 测试：rpc / server / browser / desktop 现有测试迁移到新 core——差异不止 import 路径，伸入旧 core 私有成员的用例已按公开面重写（记录 33–36、39）；renderer 单轨化后 app 单测 173 文件 / 1421 例，e2e 迁移见记录 40
+- [x] 验证：根 `npm run verify`（lint 0 error；全量 build / typecheck 通过；单测 core 1814、rpc 156、server 401、app 1421、desktop 280、browser 11、其余包全绿；i18n 检查通过）
 
 ## 步骤 8（NC4，归 rpc 线，D-NC20）
 
@@ -94,7 +94,7 @@
 ## 收尾
 
 - [ ] 根 `npm run verify` 全绿
-- [ ] doc-sync：project-structure / core.md / capabilities.md / core README / ADR / backlog（design §12）
+- [x] doc-sync：project-structure / core.md / capabilities.md / core README / ADR / backlog（design §12）——另含 server.md / desktop.md / index.md / glossary.md / data-conventions.md / security.md / chat.md / frontend.md / testing.md 的旧 core 路径与已删 REST 端点修正、ADR-0016 新增、server README 示例
 - [ ] code review sub agent + 反馈处理
 - [ ] 提交与 PR（待 owner 指示）
 
@@ -130,3 +130,15 @@
 28. **步骤 6 的行为变化**（除 design 已记的 6A 各条）：fs 写工具与 data store 的互斥锁 key 改为项目内相对路径；`search_content` 的结果路径改为相对路径；`generate_image` 与 `web_search` 的配置源从环境变量改为 `models.configure(...)`（图片：`image: { defaultModel, providerKeys }`），**不再回退 env**；`<mcp-context>` 不再带哨兵注释，改为上下文区；MCP 合并成功后才记录 revision memo，命名空间冲突抛 `ConflictError`（钩子 warn，本 turn 不挂 MCP 工具，下一 turn 重试）；trigger 的「会话是否存在」改为按持久化记录的 `status === "active"` 判断（重启后 `existing_session` 仍可复用）；`generate_image` 写文件仍直接走 fsPort、不经互斥锁（与旧版一致）。
 29. **留到步骤 7 的缺口**：① server 的 `applyModelSettingsToEnv` 要改为 `host.models.configure({ providerKeys, customProviders, image })`，否则切换后 `generate_image` 恒为未配置、`web_search` 恒隐藏；② `src/index.ts` 需再导出 app 在用的卡片详情类型（`RenderCardDetails` 等）、data 错误类、`TriggerService` 类型与 mcp 配置类型；③ `web_search` 插件仍拿到原始 DeepSeek key（请求头与错误脱敏需要），D2 的收窄需要给 `models` 加带鉴权的调用面；④ 非 yolo agent 的每次 MCP 工具调用都会弹审批，需要给可信 server 配 `trusted: true`。
 30. **测试基线**：browser project 加了 `optimizeDeps.include`（typebox、cron-parser、mcp client），避免冷缓存时 vite 重载测试；若干早期测试把「内置插件为空」写进了断言，接线后改为显式 `plugins: []`。
+31. **REST 删除的保留项**（步骤 7 前置，server 线）：业务面路由删除后保留三个 connection 端点——`GET /api/connection/info`、`GET /api/projects`、`GET /api/projects/:projectId/info`——`packages/web` 壳（`host-bridge-web.tsx` 的 `restoreProjects`、`version-guard.tsx` 的版本协商）仍经 REST 读取，`routes/connection.ts` 标注 deprecated 过渡；dev-only 的 `POST /api/rpc-debug` 网关保留（`rpc/debug-gateway.ts`，非 production 或 `SPHERSE_RPC_DEBUG=1` 注册）。
+32. **server 的模型配置不再写 `process.env`**（步骤 7）：`applyModelSettingsToEnv` 改为 `applyModelSettings(models, settings)`，经 `host.models.configure({ providerKeys, customProviders, image })` 原地更新；`CreateServerOptions` 删除 `modelCatalog` 选项（`models` 由 `createAgentHost()` 创建，进程级唯一）；`closeMultiProjectServer` 的阶段顺序变为 hub → registry → fastify → `host.dispose()`。
+33. **`RpcRegistry.getImageSupportedProviders()`**（步骤 7）：`RpcRegistry` 端口新增该方法，`settings.imageProviders` 方法改经它取图片 provider 目录（不再依赖模块级目录）；server 由 `ProjectRegistry` 转发 `models.getImageSupportedProviders()`，browser 同形。`RpcProjectContext` 结构不变（`runtime` / `projectManager` / `sessionRuntime` / `triggerManager`）。
+34. **browser 的 `generate_image`**（步骤 7）：`worker/model-settings.ts` 的 `applyModelSettings` 改为带 `image: { defaultModel, providerKeys }` 的 `models.configure(...)`（原只设文本 key，`generate_image` 在 browser 形态恒为未配置）；每个 SharedWorker 一个 `createAgentHost()`，`worker/registry.ts` 经 `openProject` + `createProjectRuntime` 打开项目。
+35. **新 lint 规则**（步骤 7）：`packages/browser/src`、`packages/rpc/src`（除 `host-bridge.ts`）、`packages/app/src`、`packages/web/src` 的非测试源码禁止 import `@spherse/core/node`（D-NC12：浏览器图谱不得引入 Node 专属导出）。
+36. **环境**（步骤 7）：electron 41.10.7 与 `better-sqlite3` 原生二进制按实施记录从 dev-v2 worktree 的安装产物复制而来，未在本 worktree 重新下载 / 编译（doc-sync 时只核对了产物存在：`node_modules/electron/dist`、`better-sqlite3/build/Release/better_sqlite3.node`）。
+37. **compat 门面的形状偏差**（步骤 7）：`ProjectManager.onAgentChange` / `onSessionChange` 返回 `void`（与 dev 既有调用方同形），只保留 `off*(handler)`；shutdown 之后调用返回 no-op disposer 并 warn。`/host` 子路径落在 `src/host/index.ts`（导出 `HostContext`、`HostServiceKey`、`createAgentHost`、`ModelsHandle`），不在 `compat/host`。`ProjectRuntime.timerService` 仅为既有测试保留（`stop()` no-op）。
+38. **消费方测试的实际结果**（步骤 7）：未做到「除 import 路径外零 diff」——server 测试新增 `packages/server/src/__tests__/test-core.ts`（`openTestProject`：真实 `createAgentHost()` + `createProject` + `createProjectRuntime`）作为统一装配入口；随 REST 删除删去 `sessions-create.test.ts`、`sessions-status-contract.test.ts`，新增 RPC 版 `packages/server/src/__tests__/rpc-sessions-status.test.ts`；rpc 包新增 `packages/rpc/src/__tests__/rpc-settings.test.ts`；`chat-hub-runtime-contract.test.ts`、`registry.test.ts`、`model-settings.test.ts`、`trigger-log-visibility.test.ts`、`shutdown.test.ts`、desktop `server-assembly.test.ts`（改经 `/api/rpc-debug`）等按新装配重写。desktop e2e 迁移由并行任务进行中，本 plan 不记录其结论。
+39. **renderer 单轨 RPC**（步骤 7）：删除 localStorage 的 `spherse:rpc-client` 门控与 REST 回退分支、整套业务 REST 客户端（`createApiClient` / `createGlobalApiClient`）、`/ws/bus` 旧分支与旧聊天 WS 链路 `createSessionLink`；保留资源面 HTTP 与 RPC 传输在用的 `ApiError` / `createAuthedFetch` / `buildWsUrl` / `WsConnection`。顺带修了一处既有缺口：`bus-store.initRpcBus` 现在会补订阅在 bus 绑定前注册的 handler（原来先挂载后连接的订阅者永远收不到事件），已加单测。server 的 `/ws/bus` 与 `/ws/projects/:id/chat/…` 自此没有 renderer 消费者，留给 server 线删除。
+40. **e2e 迁移**（步骤 7）：辅助函数不再强制 legacy 模式；10 处直接调 REST 的位置改走 RPC（`rpcCall` 经 dev-only `/api/rpc-debug`，或 `mockRpcChat`——代理 `/ws/rpc` 到真实 server、只拦截 chat scope）。`project-close.spec.ts` 的断言由 socket 开关计数改为 chat scope 的 sub / unsub 计数（RPC socket 是共享的）。迁移后实跑 65 例：64 过，1 例是 backlog 已记录的 flaky（`text-selection-session` 的 compact viewport 用例，单跑通过）；未触碰的 spec 未跑。e2e 目录不在任何 eslint `files` 块内（既有缺口），且没有专用 tsconfig。
+41. **文档同步**（步骤 7）：`project-structure` / `core.md` / `capabilities.md` / `server.md` / `desktop.md` / `frontend.md` / `chat.md` / `security.md` / `glossary` / `data-conventions` / `testing` / `index` 与 core、server、presets 的 README 已更新；新增 ADR-0016，ADR-0002 标为被取代、ADR-0003 补注激活顺序改由 inject 决定；根 `AGENTS.md` 的 core 一行与契约测试红线改为新说法。未做：`services/` 与 `bridge/` 不得 import `plugins/` 的分层 lint（backlog 已如实记录）。
+42. **环境**：Electron 二进制与 Node ABI 的 `better-sqlite3` 二进制都是从同 lock 的 dev-v2 worktree 复制而来；e2e 的 `rebuild-native` 会把 sqlite 重建为 Electron ABI，跑完已恢复 Node 版本并核对 sha256。

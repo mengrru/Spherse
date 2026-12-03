@@ -121,6 +121,32 @@ export async function createRpcProject(): Promise<{ root: string; projectId: str
   return { root, projectId };
 }
 
+export async function rpcCall<T = unknown>(
+  page: Page,
+  method: string,
+  params: Record<string, unknown> = {},
+): Promise<T> {
+  const port = await page.evaluate(() => window.electronAPI.getServerPort());
+  const state = await page.evaluate(() => window.electronAPI.getMobileAccessState());
+  const token = state.token;
+  const res = await fetch(`http://localhost:${port}/api/rpc-debug`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({ method, params }),
+  });
+  const body = (await res.json()) as T & { error?: string; code?: number };
+  if (!res.ok) throw new Error(`${method} ${res.status}: ${JSON.stringify(body)}`);
+  return body;
+}
+
+export async function createSessionViaRpc(page: Page, projectId: string, agentId: string): Promise<string> {
+  const { sessionId } = await rpcCall<{ sessionId: string }>(page, "sessions.create", { projectId, agentId });
+  return sessionId;
+}
+
 export interface RpcFrameLog {
   sent: string[];
   received: string[];
@@ -162,7 +188,6 @@ export async function launchRpcApp(
   });
   const page = await app.firstWindow();
   await page.setViewportSize({ width: 1200, height: 800 });
-  await page.evaluate(() => localStorage.setItem("spherse:rpc-client", "1"));
   await page.evaluate(
     async ({ id, projectRoot }) => {
       await window.electronAPI.openProject(projectRoot);
@@ -194,19 +219,12 @@ export async function openRpcSession(
   projectId: string,
   agentId: string,
 ): Promise<string> {
-  const port = await page.evaluate(() => window.electronAPI.getServerPort());
-  const state = await page.evaluate(() => window.electronAPI.getMobileAccessState());
-  const token = state.token;
-  const res = await fetch(
-    `http://localhost:${port}/api/projects/${projectId}/agents/${encodeURIComponent(agentId)}/sessions`,
-    { method: "POST", headers: { Authorization: `Bearer ${token}` } },
-  );
-  const body = (await res.json()) as { sessionId: string };
+  const sessionId = await createSessionViaRpc(page, projectId, agentId);
   await page.goto(
-    `file://${rendererEntry}?e2e=${Date.now()}#/project/${projectId}/chat/${body.sessionId}`,
+    `file://${rendererEntry}?e2e=${Date.now()}#/project/${projectId}/chat/${sessionId}`,
   );
   await page.waitForSelector("[data-chat-composer]");
-  return body.sessionId;
+  return sessionId;
 }
 
 export async function sendMessage(page: Page, text: string): Promise<void> {

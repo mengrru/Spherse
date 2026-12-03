@@ -61,7 +61,6 @@ export async function launchChatApp(project: ChatProject): Promise<{ app: Electr
     },
   });
   const page = await app.firstWindow();
-  await page.evaluate(() => localStorage.setItem("spherse:rpc-client", "0"));
   await page.setViewportSize({ width: 1200, height: 800 });
   await page.waitForLoadState("domcontentloaded");
   await openProjectInApp(page, project);
@@ -70,28 +69,6 @@ export async function launchChatApp(project: ChatProject): Promise<{ app: Electr
 
 export async function getServerPort(page: Page): Promise<number> {
   return page.evaluate(() => window.electronAPI.getServerPort());
-}
-
-export async function getServerAccessToken(page: Page): Promise<string | null> {
-  const state = await page.evaluate(() => window.electronAPI.getMobileAccessState());
-  return state.token ?? null;
-}
-
-export async function authHeaders(page: Page): Promise<Record<string, string>> {
-  const token = await getServerAccessToken(page);
-  return token ? { Authorization: `Bearer ${token}` } : {};
-}
-
-export async function createSessionViaApi(page: Page, projectId: string, agentId: string): Promise<string> {
-  const port = await getServerPort(page);
-  const res = await fetch(`http://localhost:${port}/api/projects/${projectId}/agents/${encodeURIComponent(agentId)}/sessions`, {
-    method: "POST",
-    headers: await authHeaders(page),
-  });
-  const body = await res.json() as Record<string, unknown>;
-  if (!res.ok) throw new Error(`createSession ${res.status}: ${JSON.stringify(body)}`);
-  const { sessionId } = body as { sessionId: string };
-  return sessionId;
 }
 
 export async function navigateToSession(page: Page, projectId: string, sessionId: string): Promise<void> {
@@ -138,46 +115,211 @@ export function assistantFailedMessage(errorMessage: string): MockEvent[] {
   ];
 }
 
+export type MockChatClientMessage =
+  | { type: "message"; content: string; clientId?: string }
+  | { type: "retry" }
+  | { type: "withdraw" }
+  | { type: "abort" }
+  | { type: "resolve_control_request"; requestId: string };
+
+export interface MockChatChannel {
+  readonly projectId: string;
+  readonly agentId: string;
+  readonly sessionId: string;
+  readonly since: number | undefined;
+  send(event: MockEvent): void;
+}
+
+export interface MockRpcChatConnection {
+  onMessage(handler: (message: MockChatClientMessage) => void): void;
+  onChatSubscribe(handler: (channel: MockChatChannel) => void): void;
+  onChatUnsubscribe(handler: (channel: MockChatChannel) => void): void;
+  send(event: MockEvent): void;
+  broadcast(event: MockEvent): void;
+  close(): Promise<void>;
+}
+
+interface RpcClientFrame {
+  type: string;
+  id?: number;
+  scope?: string;
+  since?: number;
+  method?: string;
+  params?: Record<string, unknown>;
+}
+
+const CHAT_METHOD_MESSAGE_TYPES: Record<string, MockChatClientMessage["type"]> = {
+  "chat.send": "message",
+  "chat.retry": "retry",
+  "chat.withdraw": "withdraw",
+  "chat.abort": "abort",
+  "chat.resolveControlRequest": "resolve_control_request",
+};
+
+function chatScopeOf(projectId: unknown, agentId: unknown, sessionId: unknown): string | undefined {
+  if (typeof projectId !== "string" || typeof agentId !== "string" || typeof sessionId !== "string") return undefined;
+  return `chat:${projectId}:${agentId}:${sessionId}`;
+}
+
+class RpcChatConnection implements MockRpcChatConnection {
+  private readonly channels = new Map<string, MockChatChannel>();
+  private messageHandler: ((message: MockChatClientMessage) => void) | undefined;
+  private subscribeHandler: ((channel: MockChatChannel) => void) | undefined;
+  private unsubscribeHandler: ((channel: MockChatChannel) => void) | undefined;
+  private lastChannel: MockChatChannel | undefined;
+
+  constructor(private readonly ws: WebSocketRoute) {}
+
+  handleClientFrame(raw: string | Buffer, forward: (frame: string | Buffer) => void): void {
+    let frame: RpcClientFrame;
+    try {
+      frame = JSON.parse(String(raw)) as RpcClientFrame;
+    } catch {
+      forward(raw);
+      return;
+    }
+    if (frame.type === "sub" && frame.scope?.startsWith("chat:")) {
+      this.subscribe(frame);
+      return;
+    }
+    if (frame.type === "unsub" && frame.scope?.startsWith("chat:")) {
+      this.unsubscribe(frame);
+      return;
+    }
+    const messageType = frame.type === "call" ? CHAT_METHOD_MESSAGE_TYPES[frame.method ?? ""] : undefined;
+    if (frame.type === "call" && messageType) {
+      this.ws.send(JSON.stringify({ type: "result", id: frame.id, ok: true, data: { ok: true } }));
+      this.dispatch(messageType, frame.params ?? {});
+      return;
+    }
+    forward(raw);
+  }
+
+  onMessage(handler: (message: MockChatClientMessage) => void): void {
+    this.messageHandler = handler;
+  }
+
+  onChatSubscribe(handler: (channel: MockChatChannel) => void): void {
+    this.subscribeHandler = handler;
+  }
+
+  onChatUnsubscribe(handler: (channel: MockChatChannel) => void): void {
+    this.unsubscribeHandler = handler;
+  }
+
+  send(event: MockEvent): void {
+    if (this.lastChannel) {
+      this.lastChannel.send(event);
+      return;
+    }
+    this.broadcast(event);
+  }
+
+  broadcast(event: MockEvent): void {
+    for (const channel of this.channels.values()) channel.send(event);
+  }
+
+  close(): Promise<void> {
+    return this.ws.close();
+  }
+
+  private subscribe(frame: RpcClientFrame): void {
+    const scope = frame.scope ?? "";
+    const [, projectId, agentId, sessionId] = scope.split(":");
+    const channel: MockChatChannel = {
+      projectId,
+      agentId,
+      sessionId,
+      since: frame.since,
+      send: (event) => this.sendEvent(scope, event),
+    };
+    this.channels.set(scope, channel);
+    this.ws.send(JSON.stringify({ type: "snapshot", id: frame.id, events: [] }));
+    if (this.subscribeHandler) {
+      this.subscribeHandler(channel);
+      return;
+    }
+    channel.send({ type: "session_ready", lastSeq: -1, replay: true });
+    if (channel.since !== undefined) channel.send({ type: "replay_done" });
+  }
+
+  private unsubscribe(frame: RpcClientFrame): void {
+    const scope = frame.scope ?? "";
+    const channel = this.channels.get(scope);
+    this.channels.delete(scope);
+    if (this.lastChannel === channel) this.lastChannel = undefined;
+    this.ws.send(JSON.stringify({ type: "result", id: frame.id, ok: true, data: { ok: true } }));
+    if (channel) this.unsubscribeHandler?.(channel);
+  }
+
+  private dispatch(type: MockChatClientMessage["type"], params: Record<string, unknown>): void {
+    const scope = chatScopeOf(params.projectId, params.agentId, params.sessionId);
+    const channel = (scope ? this.channels.get(scope) : undefined) ?? this.lastChannel;
+    if (channel) this.lastChannel = channel;
+    const message: MockChatClientMessage = type === "message"
+      ? { type, content: String(params.content ?? ""), ...(params.clientId ? { clientId: String(params.clientId) } : {}) }
+      : type === "resolve_control_request"
+        ? { type, requestId: String(params.requestId ?? "") }
+        : { type };
+    this.messageHandler?.(message);
+  }
+
+  private sendEvent(scope: string, event: MockEvent): void {
+    this.ws.send(JSON.stringify({
+      type: "event",
+      scope,
+      event: event.type,
+      payload: event,
+      ts: typeof event.time === "number" ? event.time : Date.now(),
+    }));
+  }
+}
+
+export async function mockRpcChat(
+  page: Page,
+  port: number,
+  onConnection: (connection: MockRpcChatConnection) => void,
+): Promise<void> {
+  await page.routeWebSocket(`ws://localhost:${port}/ws/rpc**`, (ws) => {
+    const server = ws.connectToServer();
+    const connection = new RpcChatConnection(ws);
+    onConnection(connection);
+    ws.onMessage((raw) => connection.handleClientFrame(raw, (frame) => server.send(frame)));
+  });
+}
+
 export async function mockChatWebSocket(page: Page, port: number, events: MockEvent[]): Promise<void> {
-  await page.routeWebSocket(`ws://localhost:${port}/ws/projects/**/chat/**`, (ws) => {
-    ws.onMessage((message) => {
-      const parsed = JSON.parse(message as string);
-      if (parsed.type === "ping") {
-        ws.send(JSON.stringify({ type: "pong" }));
-      } else if (parsed.type === "message") {
-        for (const event of events) {
-          ws.send(JSON.stringify(event));
-        }
-      } else if (parsed.type === "abort") {
-        ws.send(JSON.stringify({ type: "agent_end", messages: [] }));
+  await mockRpcChat(page, port, (connection) => {
+    connection.onMessage((message) => {
+      if (message.type === "message") {
+        for (const event of events) connection.send(event);
+      } else if (message.type === "abort") {
+        connection.send({ type: "agent_end", messages: [] });
       }
     });
   });
 }
 
 export async function mockStreamingWithoutEnd(page: Page, port: number, eventsBeforeEnd: MockEvent[]): Promise<{ complete: () => void }> {
-  let resolveComplete: () => void;
-  const completePromise = new Promise<void>((resolve) => { resolveComplete = resolve; });
+  const pending: MockRpcChatConnection[] = [];
 
-  await page.routeWebSocket(`ws://localhost:${port}/ws/projects/**/chat/**`, (ws) => {
-    ws.onMessage((message) => {
-      const parsed = JSON.parse(message as string);
-      if (parsed.type === "ping") {
-        ws.send(JSON.stringify({ type: "pong" }));
-      } else if (parsed.type === "message") {
-        for (const event of eventsBeforeEnd) {
-          ws.send(JSON.stringify(event));
-        }
-        void completePromise.then(() => {
-          ws.send(JSON.stringify({ type: "agent_end", messages: [] }));
-        });
-      } else if (parsed.type === "abort") {
-        ws.send(JSON.stringify({ type: "agent_end", messages: [] }));
+  await mockRpcChat(page, port, (connection) => {
+    connection.onMessage((message) => {
+      if (message.type === "message") {
+        for (const event of eventsBeforeEnd) connection.send(event);
+        pending.push(connection);
+      } else if (message.type === "abort") {
+        connection.send({ type: "agent_end", messages: [] });
       }
     });
   });
 
-  return { complete: () => resolveComplete() };
+  return {
+    complete: () => {
+      for (const connection of pending) connection.send({ type: "agent_end", messages: [] });
+      pending.length = 0;
+    },
+  };
 }
 
 export function createStreamingSequence(): MockEvent[] {
@@ -213,7 +355,7 @@ export interface V2ChatServer {
 export async function mockV2ChatServer(page: Page, port: number): Promise<V2ChatServer> {
   const log: MockEvent[] = [];
   const runEvents: MockEvent[] = [];
-  const sockets: WebSocketRoute[] = [];
+  const sockets: MockRpcChatConnection[] = [];
   const sinceValues: number[] = [];
   let receivedMessages = 0;
   let lastSeq = -1;
@@ -222,7 +364,7 @@ export async function mockV2ChatServer(page: Page, port: number): Promise<V2Chat
   let running = false;
 
   const broadcast = (event: MockEvent): void => {
-    for (const socket of sockets) socket.send(JSON.stringify(event));
+    for (const socket of sockets) socket.broadcast(event);
   };
 
   const persist = (event: MockEvent): MockEvent => {
@@ -246,27 +388,23 @@ export async function mockV2ChatServer(page: Page, port: number): Promise<V2Chat
     persist({ type: "turn/end", seq, time: seq, data: { reason: "completed" } });
   };
 
-  await page.routeWebSocket(`ws://localhost:${port}/ws/projects/**/chat/**`, (ws) => {
-    sockets.push(ws);
-    const sinceParam = new URL(ws.url()).searchParams.get("since");
-    const since = sinceParam === null ? undefined : Number(sinceParam);
-    if (since !== undefined) sinceValues.push(since);
+  await mockRpcChat(page, port, (socket) => {
+    sockets.push(socket);
 
-    ws.send(JSON.stringify({ type: "session_ready", lastSeq, replay: true }));
-    if (since !== undefined) {
-      const replay = log.filter((event) => (event.seq as number) > since);
-      if (replay.length > 0) ws.send(JSON.stringify({ type: "replay_events", events: replay }));
-      ws.send(JSON.stringify({ type: "replay_done" }));
-    }
-    for (const event of runEvents) ws.send(JSON.stringify(event));
-    ws.send(JSON.stringify({ type: "run_status", active: running }));
-
-    ws.onMessage((raw) => {
-      const message = JSON.parse(String(raw));
-      if (message.type === "ping") {
-        ws.send(JSON.stringify({ type: "pong" }));
-        return;
+    socket.onChatSubscribe((channel) => {
+      const since = channel.since;
+      if (since !== undefined) sinceValues.push(since);
+      channel.send({ type: "session_ready", lastSeq, replay: true });
+      if (since !== undefined) {
+        const replay = log.filter((event) => (event.seq as number) > since);
+        if (replay.length > 0) channel.send({ type: "replay_events", events: replay });
+        channel.send({ type: "replay_done" });
       }
+      for (const event of runEvents) channel.send(event);
+      channel.send({ type: "run_status", active: running });
+    });
+
+    socket.onMessage((message) => {
       if (message.type !== "message") return;
       receivedMessages += 1;
       messageCounter += 1;
@@ -274,18 +412,18 @@ export async function mockV2ChatServer(page: Page, port: number): Promise<V2Chat
       running = true;
       runEvents.length = 0;
       const seq = ++lastSeq;
-      const userEvent: MockEvent = {
+      const userMessage = { role: "user", content: message.content, timestamp: seq };
+      persist({
         type: "user/message",
         seq,
         time: seq,
-        data: { message: { role: "user", content: message.content, timestamp: seq } },
-      };
-      persist(userEvent);
+        data: { message: userMessage },
+      });
       broadcast({ type: "run_status", active: true });
       broadcast({
         type: "user_message",
         seq,
-        message: userEvent.data?.message,
+        message: userMessage,
         ...(message.clientId ? { clientId: message.clientId } : {}),
       });
     });
@@ -293,7 +431,7 @@ export async function mockV2ChatServer(page: Page, port: number): Promise<V2Chat
 
   const recordRunEvent = (event: MockEvent): void => {
     if (event.type === "message_update") {
-      for (let index = runEvents.length - 1; index >= 0; index--) {
+      for (let index = runEvents.length - 1; index >= 0; index -= 1) {
         if (runEvents[index].type === "message_update") {
           runEvents[index] = event;
           return;
@@ -313,10 +451,10 @@ export async function mockV2ChatServer(page: Page, port: number): Promise<V2Chat
 
     closeActiveSocket() {
       const socket = sockets.pop();
-      socket?.close();
+      void socket?.close();
     },
 
-    streamAssistant(text) {
+    streamAssistant(text: string) {
       const messageId = currentMessageId;
       if (messageId === undefined) return;
       const start: MockEvent = { type: "message_start", message: { role: "assistant", content: [] }, messageId };
@@ -333,7 +471,7 @@ export async function mockV2ChatServer(page: Page, port: number): Promise<V2Chat
       broadcast(update);
     },
 
-    finishAssistant(text) {
+    finishAssistant(text: string) {
       const messageId = currentMessageId;
       const seq = persistAssistant(text);
       persistTurnEnd();
@@ -352,7 +490,7 @@ export async function mockV2ChatServer(page: Page, port: number): Promise<V2Chat
       runEvents.length = 0;
     },
 
-    completeMessageWhileDisconnected(text) {
+    completeMessageWhileDisconnected(text: string) {
       const messageId = currentMessageId;
       if (messageId === undefined) return;
       const seq = persistAssistant(text);
@@ -371,7 +509,7 @@ export async function mockV2ChatServer(page: Page, port: number): Promise<V2Chat
       });
     },
 
-    completeWhileDisconnected(text) {
+    completeWhileDisconnected(text: string) {
       persistAssistant(text);
       persistTurnEnd();
       running = false;

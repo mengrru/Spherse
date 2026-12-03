@@ -197,24 +197,11 @@ export default [
     },
   },
   {
-    files: ["packages/core/src/tools/index.ts"],
-    rules: {
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector: "ExportNamedDeclaration[source]",
-          message:
-            "tools/index.ts must not re-export from individual tool files. Use createToolsForProject as the sole entry point.",
-        },
-      ],
-    },
-  },
-  {
-    files: ["packages/new-core/src/**/*.ts"],
+    files: ["packages/core/src/**/*.ts"],
     ignores: [
-      "packages/new-core/src/node/**",
-      "packages/new-core/src/__tests__/**",
-      "packages/new-core/src/cordis.ts",
+      "packages/core/src/node/**",
+      "packages/core/src/__tests__/**",
+      "packages/core/src/cordis.ts",
     ],
     rules: {
       "no-restricted-imports": [
@@ -224,7 +211,7 @@ export default [
             {
               group: ["node:*"],
               message:
-                "new-core 共享层必须 browser-safe（SharedWorker 直接打包）；Node 专属实现放 src/node/（design D-NC12）",
+                "core 共享层必须 browser-safe（SharedWorker 直接打包）；Node 专属实现放 src/node/（design D-NC12）",
             },
             {
               group: ["cordis", "cordis/*"],
@@ -238,8 +225,8 @@ export default [
   },
   {
     files: [
-      "packages/new-core/src/node/**/*.ts",
-      "packages/new-core/src/__tests__/**/*.ts",
+      "packages/core/src/node/**/*.ts",
+      "packages/core/src/__tests__/**/*.ts",
     ],
     rules: {
       "no-restricted-imports": [
@@ -257,7 +244,7 @@ export default [
     },
   },
   {
-    files: ["packages/new-core/src/cordis.ts"],
+    files: ["packages/core/src/cordis.ts"],
     rules: {
       "no-restricted-imports": [
         "error",
@@ -275,35 +262,63 @@ export default [
   },
   {
     files: [
-      "packages/new-core/src/services/**/*.ts",
-      "packages/new-core/src/bridge/**/*.ts",
-      "packages/new-core/src/host/**/*.ts",
+      "packages/browser/src/**/*.ts",
+      "packages/browser/src/**/*.tsx",
+      "packages/rpc/src/**/*.ts",
+      "packages/app/src/**/*.{ts,tsx}",
+      "packages/web/src/**/*.{ts,tsx}",
+    ],
+    ignores: [
+      "packages/rpc/src/host-bridge.ts",
+      "packages/*/src/**/__tests__/**",
+      "packages/*/src/**/*.test.{ts,tsx}",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@spherse/core/node", "@spherse/core/node/*"],
+              message:
+                "浏览器图谱（SharedWorker / renderer / rpc 基座）不得引入 Node 专属导出；Node 实现只在 server / desktop 组合根经 @spherse/core/node 使用（design D-NC12）",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: [
+      "packages/core/src/services/**/*.ts",
+      "packages/core/src/bridge/**/*.ts",
+      "packages/core/src/host/**/*.ts",
     ],
     rules: {
       "no-restricted-syntax": ["error", ...ncCommon, ...ncNoGet],
     },
   },
   {
-    files: ["packages/new-core/src/plugins/**/*.ts"],
+    files: ["packages/core/src/plugins/**/*.ts"],
     rules: {
       "no-restricted-syntax": ["error", ...ncCommon, ...ncNoDispatch, ...ncNoGet],
     },
   },
   {
-    files: ["packages/new-core/src/node/**/*.ts", "packages/new-core/src/compat/**/*.ts"],
+    files: ["packages/core/src/node/**/*.ts", "packages/core/src/compat/**/*.ts"],
     rules: {
       "no-restricted-syntax": ["error", ...ncCommon, ...ncNoDispatch],
     },
   },
   {
-    files: ["packages/new-core/src/**/*.ts"],
+    files: ["packages/core/src/**/*.ts"],
     ignores: [
-      "packages/new-core/src/plugins/**",
-      "packages/new-core/src/node/**",
-      "packages/new-core/src/compat/**",
-      "packages/new-core/src/services/**",
-      "packages/new-core/src/bridge/**",
-      "packages/new-core/src/host/**",
+      "packages/core/src/plugins/**",
+      "packages/core/src/node/**",
+      "packages/core/src/compat/**",
+      "packages/core/src/services/**",
+      "packages/core/src/bridge/**",
+      "packages/core/src/host/**",
     ],
     rules: {
       "no-restricted-syntax": ["error", ...ncCommon],
