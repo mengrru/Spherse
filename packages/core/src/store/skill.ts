@@ -4,6 +4,7 @@ import type { FsPort } from "./fs-port.js";
 import type { SkillZipInstaller } from "./storage-port.js";
 import { shouldSkipDirEntry } from "../utils/fs-walk.js";
 import { join } from "../utils/paths.js";
+import { isPathInside } from "../utils/path-safety.js";
 import type { FileWriteMutex } from "../utils/file-write-mutex.js";
 import { ConflictError, ValidationError } from "../errors.js";
 
@@ -138,14 +139,16 @@ export class SkillStore {
   }
 
   private async parseSkill(relDir: string, dirName: string): Promise<SkillDefinition | null> {
-    const skillMdPath = join(relDir, dirName, "SKILL.md");
+    const skillDir = join(relDir, dirName.replace(/\\/g, "/"));
+    const skillMdPath = join(skillDir, "SKILL.md");
+    if (!isPathInside(relDir, skillDir)) return null;
     try {
       const raw = await this.fsPort.readFile(skillMdPath);
       const { data, content } = matter(raw);
 
       if (!data.name || !data.description) return null;
 
-      const files = await this.collectSkillFiles(join(relDir, dirName));
+      const files = await this.collectSkillFiles(skillDir);
       return {
         name: data.name,
         description: data.description,

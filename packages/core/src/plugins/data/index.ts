@@ -1,4 +1,5 @@
-import { FIBER_STATE_CODE, type Component, type Context } from "../../cordis.js";
+import type { Component, Context } from "../../cordis.js";
+import { assertActive } from "../../utils/assert-active.js";
 import type { AccessPolicyProvider } from "../../services/access/access-policy.js";
 import { DataService } from "./data-service.js";
 import { createMutateDataTool, createQueryDataTool, createReadDataTool } from "./tools.js";
@@ -27,9 +28,7 @@ export { DataService };
 async function startDataService(ctx: Context): Promise<DataService> {
   const fiber = ctx.use(DataService);
   await fiber;
-  if (fiber.state !== FIBER_STATE_CODE.ACTIVE) {
-    throw new Error(`component "${fiber.name}" is not ACTIVE after await`);
-  }
+  assertActive(fiber);
   return fiber.ctx.data;
 }
 

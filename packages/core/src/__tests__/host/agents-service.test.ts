@@ -379,6 +379,51 @@ describe("AgentsService — events", () => {
     expect(entries.some((entry) => entry.level === "error" && entry.text.includes("listener boom"))).toBe(false);
   });
 
+  it("broadcasts agent/deleted while the agent is still readable and observes agent/delete-completed once it is gone", async () => {
+    const created = await agents().create("world-builder", VALID_PROFILE);
+    const unwrap = (value: object): object => {
+      const inner = Reflect.get(value, symbols.original);
+      return inner === undefined ? value : unwrap(inner);
+    };
+    const seen: string[] = [];
+    const snapshot = (label: string, self: unknown, agentId: string): void => {
+      seen.push(
+        `${label}:${agentId === created.id}:${agents().get(created.id) !== undefined}:${unwrap(self as object) === unwrap(opened.handle.project)}`,
+      );
+    };
+    opened.handle.ctx.on("agent/deleted", function (this: unknown, agentId: string) {
+      snapshot("deleted", this, agentId);
+    });
+    opened.handle.ctx.on("agent/delete-completed", function (this: unknown, agentId: string) {
+      snapshot("completed", this, agentId);
+    });
+
+    const deleting = agents().delete(created.id);
+    expect(seen).toEqual([]);
+    await expect(deleting).resolves.toBeUndefined();
+
+    expect(seen).toEqual(["deleted:true:true:true", "completed:true:false:true"]);
+    expect(agents().list().some((agent) => agent.id === created.id)).toBe(false);
+    expect(pathExists(opened.root, path.posix.dirname(created.filePath))).toBe(false);
+  });
+
+  it("agent/delete-completed is an observation: a failing listener is logged as error and the deletion stands", async () => {
+    const created = await agents().create("world-builder", VALID_PROFILE);
+    const other = await agents().create("lore-keeper", VALID_PROFILE.replace("World Builder", "Lore Keeper"));
+    opened.handle.ctx.on("agent/delete-completed", () => {
+      throw new Error("completed observer boom");
+    });
+
+    await expect(agents().delete(created.id)).resolves.toBeUndefined();
+
+    expect(agents().get(created.id)).toBeUndefined();
+    expect(agents().get(other.id)).toBeDefined();
+    await vi.waitFor(() =>
+      expect(entries.some((entry) => entry.level === "error" && entry.text.includes("completed observer boom"))).toBe(true),
+    );
+    expect(entries.some((entry) => entry.level === "warn" && entry.text.includes("completed observer boom"))).toBe(false);
+  });
+
   it("logs failing observation listeners as error without breaking the caller", async () => {
     opened.handle.ctx.on("agent/created", () => {
       throw new Error("observer boom");

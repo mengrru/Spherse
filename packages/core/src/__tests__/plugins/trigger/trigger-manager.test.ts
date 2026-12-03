@@ -188,6 +188,27 @@ describe("TriggerService event triggers", () => {
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
+  it("onUserEvent shares the validation rule: the bare prefix is reserved and lookalikes fire", async () => {
+    const h = await boot();
+    const sessions = sessionsOf(h);
+    const sendMessage = vi.spyOn(sessions, "sendMessage").mockResolvedValue(undefined);
+    vi.spyOn(sessions, "createSession").mockResolvedValue("fake-session");
+    const lookalikes = ["sp", "SP:time-tick", "xsp:time-tick"];
+    for (const eventName of ["sp:", ...lookalikes]) {
+      await h.triggers.create(h.agentId, makeEventEntry({ eventName }));
+    }
+
+    expect(await h.triggers.onUserEvent("sp:", "test")).toBe(0);
+    expect(sendMessage).not.toHaveBeenCalled();
+    for (const eventName of lookalikes) {
+      expect(await h.triggers.onUserEvent(eventName, "test")).toBe(1);
+    }
+    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(lookalikes.length));
+    expect(sendMessage.mock.calls.map(([, , , , meta]) => meta)).toEqual(
+      lookalikes.map((eventName) => ({ source: "triggered", triggerName: eventName })),
+    );
+  });
+
   it("onUserEvent fires event trigger with empty payload when none provided", async () => {
     const h = await boot();
     const sessions = sessionsOf(h);

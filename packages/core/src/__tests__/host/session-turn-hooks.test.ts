@@ -353,6 +353,74 @@ describe("agent/turn/after", () => {
       "turn/end",
     ]);
   });
+
+  const countingAfterHook = (seen: string[]): Plugins => [
+    pluginOf("hooks", (ctx: Ctx) => {
+      ctx.on("agent/turn/after", (scope, turn: TurnEnd) => {
+        seen.push(`${scope.sessionId}:${turn.log.events.at(-1)?.type}`);
+      });
+    }),
+  ];
+
+  it("does not dispatch agent/turn/after when the session is disposed while the turn is in flight", async () => {
+    const seen: string[] = [];
+    const h = await boot(countingAfterHook(seen));
+    const gate = h.stubs.gated();
+    const sessionId = await h.sessions().createSession(h.agentId);
+    const send = h.sessions().sendMessage(sessionId, "hi", [], () => {});
+    await vi.waitFor(() => expect(gate.started()).toBe(1));
+
+    await h.sessions().destroySession(sessionId);
+    await expect(send).resolves.toBeUndefined();
+
+    expect(seen).toEqual([]);
+    expect(h.sessions().readSessionEventsAfter(h.agentId, sessionId, -1, 100).map((event) => event.type)).toEqual([
+      "user/message",
+      "turn/start",
+      "assistant/message",
+      "turn/end",
+    ]);
+  });
+
+  it("does not dispatch agent/turn/after for a retried turn that is aborted by disposing the session", async () => {
+    const seen: string[] = [];
+    const h = await boot(countingAfterHook(seen));
+    const store = agentStore(h.opened, h.agentId).sessions;
+    const sessionId = store.createSession();
+    seedEvents(store, sessionId, [userEvent("hi"), assistantEvent("", { stopReason: "error", errorMessage: "boom" })]);
+    await h.sessions().restoreSession(h.agentId, sessionId);
+    const gate = h.stubs.gated();
+    const retry = h.sessions().retryLastTurn(sessionId, () => {});
+    await vi.waitFor(() => expect(gate.started()).toBe(1));
+
+    await h.sessions().destroySession(sessionId);
+    await expect(retry).resolves.toBeUndefined();
+
+    expect(seen).toEqual([]);
+    expect(h.sessions().readSessionEventsAfter(h.agentId, sessionId, -1, 100).map((event) => event.type)).toEqual([
+      "user/message",
+      "assistant/message",
+      "turn/retried",
+      "turn/start",
+      "assistant/message",
+      "turn/end",
+    ]);
+  });
+
+  it("still dispatches agent/turn/after when the user aborts the turn", async () => {
+    const seen: string[] = [];
+    const h = await boot(countingAfterHook(seen));
+    const gate = h.stubs.gated();
+    const sessionId = await h.sessions().createSession(h.agentId);
+    const send = h.sessions().sendMessage(sessionId, "hi", [], () => {});
+    await vi.waitFor(() => expect(gate.started()).toBe(1));
+
+    h.sessions().abortSession(sessionId);
+    await expect(send).resolves.toBeUndefined();
+
+    expect(seen).toEqual([`${sessionId}:turn/end`]);
+    expect(h.sessions().getSessionHistory(h.agentId, sessionId)).toHaveLength(2);
+  });
 });
 
 describe("agent/tool/before and agent/tool/after", () => {

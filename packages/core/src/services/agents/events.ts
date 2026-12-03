@@ -10,6 +10,7 @@ declare module "cordis" {
     "agent/updated"(this: ProjectService, profile: AgentProfile): void;
     "session/updated"(this: ProjectService, change: SessionChangePayload): void;
     "agent/deleted"(this: ProjectService, agentId: string): Promise<void> | void;
+    "agent/delete-completed"(this: ProjectService, agentId: string): void;
     "agent/config-changed"(this: ProjectService, agentId: string, kind: AgentConfigChangeKind): Promise<void> | void;
   }
 }

@@ -1,6 +1,5 @@
 import { categorizePath, ruleForPath, type PathCategory, type PathRule } from "./path-category.js";
-import { normalizeProjectRelativePath } from "./denied-paths.js";
-import { resolveProjectPath } from "../../utils/path-safety.js";
+import { toProjectRelativePath } from "../../utils/path-safety.js";
 import { AccessDeniedError } from "../../errors.js";
 
 export type Decision = { allowed: true } | { allowed: false; reason: string };
@@ -116,20 +115,17 @@ function assertAllowed(
   action: ActionKind,
   extraRules?: ReadonlyArray<PathRule>,
 ): void {
-  resolveProjectPath(projectRootPath, relativePath);
+  const canonical = toProjectRelativePath(projectRootPath, relativePath);
 
-  const normalized = normalizeProjectRelativePath(relativePath);
-  if (normalized !== null) {
-    for (const denied of deniedPaths) {
-      if (normalized === denied || normalized.startsWith(`${denied}/`)) {
-        throw new AccessDeniedError(
-          `Access denied: ${ACTION_LABELS[action]} of "${relativePath}" is blocked by denied path "${denied}"`,
-        );
-      }
+  for (const denied of deniedPaths) {
+    if (canonical === denied || canonical.startsWith(`${denied}/`)) {
+      throw new AccessDeniedError(
+        `Access denied: ${ACTION_LABELS[action]} of "${relativePath}" is blocked by denied path "${denied}"`,
+      );
     }
   }
 
-  const matchedRule = ruleForPath(relativePath, extraRules);
+  const matchedRule = ruleForPath(canonical, extraRules);
   if (matchedRule) {
     const allowedByRule = action === "read" ? matchedRule.llm.read : matchedRule.llm.write;
     if (!allowedByRule) {
@@ -140,7 +136,7 @@ function assertAllowed(
     return;
   }
 
-  const category = categorizePath(relativePath);
+  const category = categorizePath(canonical);
   if (!allowed.has(category)) {
     throw new AccessDeniedError(
       `Access denied: ${ACTION_LABELS[action]} of "${relativePath}" (category "${category}") is not permitted`,

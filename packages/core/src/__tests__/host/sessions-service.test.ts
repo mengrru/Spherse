@@ -5,6 +5,7 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { AgentProfile } from "../../types.js";
 import { createAgentHost } from "../../host/create-agent-host.js";
 import { openProject } from "../../host/open-project.js";
+import { SessionsService } from "../../services/sessions/sessions-service.js";
 import {
   closeProject,
   createRecordingLogger,
@@ -246,6 +247,10 @@ describe("SessionsService — lifecycle", () => {
 
   it("rejects createSession for an unknown agent", async () => {
     await expect(sessions().createSession("nobody")).rejects.toThrow('Agent profile "nobody" not found');
+  });
+
+  it("injects only the services it reads, so nothing else gates its activation or shutdown", () => {
+    expect([...SessionsService.inject]).toEqual(["agents", "models"]);
   });
 
   it("hasActiveSession reflects create/destroy", async () => {

@@ -2,7 +2,7 @@ import { Type } from "@sinclair/typebox";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { isBinaryBuffer } from "../../../utils/binary-detect.js";
 import { extname } from "../../../utils/paths.js";
-import { toProjectRelative, type FileToolDeps } from "./deps.js";
+import { toProjectRelative, type FileToolDeps } from "../../../services/access/file-tool-deps.js";
 
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "svg", "ico", "webp"]);
 
@@ -35,7 +35,7 @@ export function createReadFileTool(deps: FileToolDeps): AgentTool<typeof ReadFil
     async execute(_toolCallId, params, _signal) {
       const rel = toRel(params.path);
       try {
-        policy.assertRead(params.path);
+        policy.assertRead(rel);
       } catch (err) {
         return {
           content: [{ type: "text" as const, text: (err as Error).message }],

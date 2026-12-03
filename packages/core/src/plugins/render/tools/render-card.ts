@@ -1,7 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { extname } from "../../../utils/paths.js";
-import { toProjectRelative, type FileToolDeps } from "../../fs/tools/deps.js";
+import { toProjectRelative, type FileToolDeps } from "../../../services/access/file-tool-deps.js";
 
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "svg", "ico", "webp"]);
 

@@ -1,7 +1,7 @@
 import { Context, type Component } from "../cordis.js";
 import { createSilentLogger, type Logger } from "../logger.js";
 import { ModelsService, type ModelsHandle } from "../services/models/models-service.js";
-import { assertActive } from "./assert-active.js";
+import { assertActive } from "../utils/assert-active.js";
 
 export interface AgentHost {
   ctx: Context;
@@ -59,7 +59,8 @@ function createLogExporter(logger: Logger): LogExporter {
   return {
     levels: { default: LOG_LEVEL_DEBUG },
     export(message: LogMessage) {
-      logger[message.type](formatLogMessage(message.args));
+      const text = formatLogMessage(message.args);
+      logger[message.type](message.name ? `[${message.name}] ${text}` : text);
     },
   };
 }

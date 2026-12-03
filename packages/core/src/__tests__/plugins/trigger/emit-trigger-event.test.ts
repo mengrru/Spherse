@@ -54,6 +54,24 @@ describe("createEmitTriggerEventTool", () => {
     expect(texts(result.content)).toContain("reserved");
   });
 
+  it("shares the validation rule: the bare prefix is rejected and lookalikes are emitted", async () => {
+    const { tool, onUserEvent } = makeTool(1);
+
+    const bare = await tool.execute("tc1", { event_name: "sp:" }, undefined);
+    expect(bare.details).toMatchObject({ error: true, reserved: true });
+    expect(onUserEvent).not.toHaveBeenCalled();
+
+    for (const eventName of ["sp", "SP:time-tick", "xsp:time-tick"]) {
+      const result = await tool.execute("tc1", { event_name: eventName }, undefined);
+      expect(result.details).toMatchObject({ eventName, firedCount: 1 });
+    }
+    expect(onUserEvent.mock.calls).toEqual([
+      ["sp", ""],
+      ["SP:time-tick", ""],
+      ["xsp:time-tick", ""],
+    ]);
+  });
+
   it("warns when no trigger matched", async () => {
     const { tool, onUserEvent } = makeTool(0);
     const result = await tool.execute(

@@ -1,8 +1,34 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const sorted = (names: string[]): string[] => [...names].sort();
 
+const ENTRY_MODULES = {
+  ".": () => import("../index.js"),
+  "/errors": () => import("../errors.js"),
+  "/host": () => import("../host/index.js"),
+  "/node": () => import("../node/index.js"),
+  "/paths": () => import("../utils/paths.js"),
+  "/trigger/validation": () => import("../plugins/trigger/validation.js"),
+};
+
+const exportedSubpaths = (): string[] => {
+  const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as {
+    exports: Record<string, unknown>;
+  };
+  return Object.keys(pkg.exports)
+    .filter((key) => key !== "./package.json")
+    .map((key) => (key === "." ? key : key.slice(1)));
+};
+
 describe("package entries", () => {
+  it("snapshots exactly the runtime entries that package.json exports", () => {
+    expect(sorted(Object.keys(ENTRY_MODULES))).toEqual(sorted(exportedSubpaths()));
+    for (const load of Object.values(ENTRY_MODULES)) {
+      expect(typeof load()).toBe("object");
+    }
+  });
+
   it("root entry keeps the browser-safe value surface", async () => {
     const root = await import("../index.js");
 
@@ -11,12 +37,9 @@ describe("package entries", () => {
         "AccessDeniedError",
         "BINARY_SAMPLE_SIZE",
         "ConflictError",
-        "Context",
         "CUSTOM_PROVIDER_DEFAULTS",
         "DataFileCorruptedError",
         "DataValidationError",
-        "FIBER_STATE",
-        "FIBER_STATE_CODE",
         "FileWriteMutex",
         "ForbiddenKeyError",
         "IdbMemoryStore",
@@ -27,25 +50,21 @@ describe("package entries", () => {
         "ModelNotConfiguredError",
         "NotFoundError",
         "OpfsFsPort",
-        "ProjectManager",
-        "Service",
         "UnknownEntryError",
         "ValidationError",
         "VersionConflictError",
         "assertInsideProject",
+        "toProjectRelativePath",
         "categorizePath",
         "createProjectRuntime",
         "createDataStore",
-        "fiberStateName",
         "isBinaryBuffer",
         "isPathInside",
-        "isProjectMetaPath",
         "openProject",
         "resolveProjectPath",
         "serverAccessPolicy",
         "settleWithin",
         "shouldSkipDirEntry",
-        "symbols",
       ]),
     );
   });
@@ -88,14 +107,43 @@ describe("package entries", () => {
       sorted([
         "NodeFsPort",
         "SqliteMemoryStore",
-        "SqliteSessionStore",
-        "createNodeStorage",
         "createProject",
         "installMarketplaceProjectZip",
-        "installSkillZip",
-        "loadExternalPlugins",
-        "runCommandPlugin",
+        "isPathInside",
       ]),
+    );
+    expect(node.isPathInside("/tmp/proj", "/tmp/proj/a/b.txt")).toBe(true);
+    expect(node.isPathInside("/tmp/proj", "/tmp/proj-bak/a.txt")).toBe(false);
+  });
+
+  it("/paths entry exposes the POSIX path functions", async () => {
+    const paths = await import("../utils/paths.js");
+
+    expect(Object.keys(paths).sort()).toEqual(
+      sorted([
+        "basename",
+        "default",
+        "delimiter",
+        "dirname",
+        "extname",
+        "isAbsolute",
+        "join",
+        "normalize",
+        "posix",
+        "relative",
+        "resolve",
+        "sep",
+        "toNamespacedPath",
+        "win32",
+      ]),
+    );
+  });
+
+  it("/trigger/validation entry exposes cron and event-name validation", async () => {
+    const validation = await import("../plugins/trigger/validation.js");
+
+    expect(Object.keys(validation).sort()).toEqual(
+      sorted(["RESERVED_EVENT_PREFIX", "isReservedEventName", "isValidCron", "requiresTargetSession"]),
     );
   });
 

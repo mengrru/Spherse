@@ -241,3 +241,180 @@ describe("serverAccessPolicy transfer and move kinds mirror SRV_WRITE", () => {
     expect(srv.canMoveSource(".spherse/project.yaml")).toBe(false);
   });
 });
+
+const ABSOLUTE = (relativePath: string): string => `${PROJECT_ROOT}/${relativePath}`;
+const BACKSLASH = (relativePath: string): string => relativePath.replace(/\//g, "\\");
+
+describe("access policy judges the canonical form (absolute in-root spellings)", () => {
+  const llm = llmAccessPolicy(PROJECT_ROOT, []);
+  const srv = serverAccessPolicy(PROJECT_ROOT);
+
+  it.each(MATRIX)(
+    "gives the absolute spelling of $path the same verdict as the relative one",
+    (row) => {
+      const p = ABSOLUTE(row.path);
+
+      expect(llm.canRead(p)).toBe(row.llmRead);
+      expect(llm.canWrite(p)).toBe(row.llmWrite);
+      expect(srv.canRead(p)).toBe(row.srvRead);
+      expect(srv.canWrite(p)).toBe(row.srvWrite);
+    },
+  );
+
+  it.each([
+    ".spherse/agents/bot-abc123/mcp.json",
+    ".spherse/agents/bot-abc123/memory/core.md",
+    ".spherse/agents/bot-abc123/sessions.db",
+  ])("denies LLM read of non-readable meta path %s given as an absolute path", (relativePath) => {
+    const p = ABSOLUTE(relativePath);
+    expect(() => llm.assertRead(p)).toThrow(AccessDeniedError);
+    expect(llm.canRead(p)).toBe(false);
+    expect(llm.canWrite(p)).toBe(false);
+  });
+
+  it.each([
+    ".spherse/agents/bot-abc123/mcp.json",
+    ".spherse/plugins/evil/manifest.json",
+    ".spherse/project.yaml",
+    ".spherse/agents/bot-abc123/profile.md",
+    ".spherse/agents/bot-abc123/memory/core.md",
+    "CHANGELOG.md",
+  ])("denies LLM write of meta path %s given as an absolute path", (relativePath) => {
+    const p = ABSOLUTE(relativePath);
+    expect(() => llm.assertWrite(p)).toThrow(AccessDeniedError);
+    expect(llm.canWrite(p)).toBe(false);
+  });
+
+  it("lets the relative spelling decide too: readable meta categories stay readable", () => {
+    expect(llm.canRead(ABSOLUTE(".spherse/plugins/evil/manifest.json"))).toBe(true);
+    expect(llm.canRead(".spherse/plugins/evil/manifest.json")).toBe(true);
+    expect(llm.canRead(ABSOLUTE(".spherse/project.yaml"))).toBe(true);
+  });
+
+  it("keeps denial reasons identical to the relative spelling", () => {
+    expect(() => llm.assertRead(ABSOLUTE(".spherse/agents/bot-abc123/mcp.json"))).toThrow(
+      /read of ".*\/\.spherse\/agents\/bot-abc123\/mcp\.json" \(category "agentMcp"\) is not permitted/,
+    );
+    expect(() => llm.assertWrite(ABSOLUTE("CHANGELOG.md"))).toThrow(/category "changelog"/);
+    expect(() => srv.assertWrite(ABSOLUTE(".spherse/project.yaml"))).toThrow(/category "projectConfig"/);
+  });
+
+  it("allows the absolute spelling of LLM-writable categories", () => {
+    expect(() => llm.assertWrite(ABSOLUTE("docs/a.md"))).not.toThrow();
+    expect(() => llm.assertWrite(ABSOLUTE("AGENTS.md"))).not.toThrow();
+    expect(() => llm.assertWrite(ABSOLUTE(".spherse/agents/bot-abc123/skills/s/SKILL.md"))).not.toThrow();
+  });
+
+  it("applies move-source and transfer-destination rules to absolute spellings", () => {
+    expect(() => llm.assertMoveSource(ABSOLUTE("AGENTS.md"))).toThrow(/move source/);
+    expect(() => llm.assertTransferDest(ABSOLUTE("AGENTS.md"))).toThrow(/transfer destination/);
+    expect(llm.canMoveSource(ABSOLUTE(".spherse/agents/bot-abc123/mcp.json"))).toBe(false);
+  });
+});
+
+describe("access policy judges the canonical form (backslash spellings)", () => {
+  const llm = llmAccessPolicy(PROJECT_ROOT, []);
+  const srv = serverAccessPolicy(PROJECT_ROOT);
+
+  it.each(MATRIX)(
+    "gives the backslash spelling of $path the same verdict as the forward-slash one",
+    (row) => {
+      const p = BACKSLASH(row.path);
+
+      expect(llm.canRead(p)).toBe(row.llmRead);
+      expect(llm.canWrite(p)).toBe(row.llmWrite);
+      expect(srv.canRead(p)).toBe(row.srvRead);
+      expect(srv.canWrite(p)).toBe(row.srvWrite);
+    },
+  );
+
+  it("denies meta paths spelled with backslashes", () => {
+    expect(() => llm.assertRead(".spherse\\agents\\bot-abc123\\mcp.json")).toThrow(/category "agentMcp"/);
+    expect(() => llm.assertWrite(".spherse\\plugins\\evil\\manifest.json")).toThrow(/not permitted/);
+    expect(() => srv.assertWrite(".spherse\\project.yaml")).toThrow(/not permitted/);
+  });
+
+  it("denies backslash traversal out of the project", () => {
+    expect(() => llm.assertRead("..\\outside.md")).toThrow(AccessDeniedError);
+    expect(llm.canWrite("notes\\..\\..\\outside.md")).toBe(false);
+  });
+});
+
+describe("access policy denied paths with non-canonical spellings", () => {
+  const llm = llmAccessPolicy(PROJECT_ROOT, ["secrets"]);
+
+  it("blocks absolute in-root paths under a denied directory for every action", () => {
+    expect(() => llm.assertRead(`${PROJECT_ROOT}/secrets/key.md`)).toThrow(
+      /blocked by denied path "secrets"/,
+    );
+    expect(() => llm.assertWrite(`${PROJECT_ROOT}/secrets/sub/deeper/key.md`)).toThrow(
+      /blocked by denied path "secrets"/,
+    );
+    expect(llm.canTransferDest(`${PROJECT_ROOT}/secrets`)).toBe(false);
+    expect(llm.canMoveSource(`${PROJECT_ROOT}/secrets/key.md`)).toBe(false);
+  });
+
+  it("blocks dot-segment and backslash spellings of a denied path", () => {
+    expect(llm.canRead("./secrets/../secrets/key.md")).toBe(false);
+    expect(llm.canRead("secrets\\key.md")).toBe(false);
+    expect(llm.canRead(`${PROJECT_ROOT}\\secrets\\key.md`)).toBe(false);
+  });
+
+  it("keeps allowed paths allowed under absolute spellings", () => {
+    expect(llm.canRead(`${PROJECT_ROOT}/secrets-vault/note.md`)).toBe(true);
+    expect(llm.canRead(`${PROJECT_ROOT}/lore/timeline.md`)).toBe(true);
+  });
+
+  it("is still not affected for the server policy", () => {
+    const srv = serverAccessPolicy(PROJECT_ROOT);
+    expect(srv.canRead(`${PROJECT_ROOT}/secrets/key.md`)).toBe(true);
+  });
+});
+
+describe("access policy PathRule matches the canonical form", () => {
+  const RULE: PathRule = {
+    match: /^\.spherse\/agents\/[^/]+\/memory\.jsonl$/,
+    category: "memory",
+    llm: { read: true, write: false },
+  };
+  const llm = llmAccessPolicy(PROJECT_ROOT, [], [RULE]);
+
+  it("applies the rule to absolute and backslash spellings alike", () => {
+    expect(llm.canRead(ABSOLUTE(".spherse/agents/abc/memory.jsonl"))).toBe(true);
+    expect(() => llm.assertWrite(ABSOLUTE(".spherse/agents/abc/memory.jsonl"))).toThrow(
+      /category "memory"/,
+    );
+    expect(llm.canWrite(".spherse\\agents\\abc\\memory.jsonl")).toBe(false);
+  });
+
+  it("does not let a rule be bypassed or widened by the spelling", () => {
+    expect(llm.canRead(ABSOLUTE(".spherse/agents/abc/profile.md"))).toBe(true);
+    expect(llm.canWrite(ABSOLUTE(".spherse/agents/abc/profile.md"))).toBe(false);
+    expect(llm.canRead(`${PROJECT_ROOT}/../.spherse/agents/abc/memory.jsonl`)).toBe(false);
+  });
+});
+
+describe("access policy rejects absolute paths outside the project root", () => {
+  const llm = llmAccessPolicy(PROJECT_ROOT, []);
+  const srv = serverAccessPolicy(PROJECT_ROOT);
+
+  it("throws AccessDeniedError for out-of-root absolute paths", () => {
+    expect(() => llm.assertRead("/etc/passwd")).toThrow("Path traversal denied: /etc/passwd");
+    expect(() => llm.assertWrite("/etc/passwd")).toThrow(AccessDeniedError);
+    expect(() => srv.assertRead("/tmp/spherse-access-test-bak/secret.md")).toThrow(
+      "Path traversal denied: /tmp/spherse-access-test-bak/secret.md",
+    );
+    expect(() => srv.assertWrite(`${PROJECT_ROOT}-bak/secret.md`)).toThrow(AccessDeniedError);
+  });
+
+  it("returns false from the non-throwing checks", () => {
+    expect(llm.canRead("/etc/passwd")).toBe(false);
+    expect(llm.canWrite("/etc/passwd")).toBe(false);
+    expect(srv.canRead("/etc/passwd")).toBe(false);
+  });
+
+  it("rejects drive-absolute paths it cannot place inside the project", () => {
+    expect(() => llm.assertRead("C:\\Users\\me\\project\\notes\\a.md")).toThrow(AccessDeniedError);
+    expect(llm.canWrite("C:/Users/me/project/notes/a.md")).toBe(false);
+  });
+});

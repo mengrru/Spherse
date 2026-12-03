@@ -2,6 +2,8 @@ import { isAbsolute, relative, resolve } from "./paths.js";
 import { AccessDeniedError } from "../errors.js";
 import { PROJECT_META_DIR } from "../types.js";
 
+const DRIVE_ABSOLUTE_RE = /^[a-zA-Z]:\//;
+
 function resolveAbsolute(path: string): string {
   const resolved = resolve(path);
   return resolved.length > 1 && resolved.endsWith("/") ? resolved.slice(0, -1) : resolved;
@@ -26,13 +28,25 @@ export function assertInsideProject(
   return resolved;
 }
 
+function canonicalUnderRoot(root: string, inputPath: string): string {
+  const resolved = resolveAbsolute(resolve(root, inputPath.replace(/\\/g, "/")));
+  const rel = relative(root, assertInsideProject(root, resolved, inputPath));
+  if (DRIVE_ABSOLUTE_RE.test(rel)) {
+    throw new AccessDeniedError(`Path traversal denied: ${inputPath}`);
+  }
+  return rel;
+}
+
+export function toProjectRelativePath(projectRoot: string, inputPath: string): string {
+  return canonicalUnderRoot(resolveAbsolute(projectRoot), inputPath);
+}
+
 export function resolveProjectPath(
   projectRoot: string,
   relativePath: string,
 ): string {
   const root = resolveAbsolute(projectRoot);
-  const resolved = resolveAbsolute(resolve(root, relativePath));
-  return assertInsideProject(root, resolved, relativePath);
+  return resolveAbsolute(resolve(root, canonicalUnderRoot(root, relativePath)));
 }
 
 export function isProjectMetaPath(relativePath: string): boolean {

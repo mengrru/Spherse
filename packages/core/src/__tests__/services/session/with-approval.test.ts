@@ -68,13 +68,13 @@ describe("withApproval", () => {
     expect(res.details).toEqual({ rejected: true, reason: undefined });
   });
 
-  it("passes the tool through unchanged when no gate is given", async () => {
+  it("fails the call instead of running the tool when no gate is reachable", async () => {
     const { tool, execute } = makeTool({ ok: true });
-    const wrapped = withApproval(tool, undefined);
+    const wrapped = withApproval(tool, undefined as never);
 
-    expect(wrapped).toBe(tool);
-    await wrapped.execute("tc1", { value: "x" });
-    expect(execute).toHaveBeenCalled();
+    expect(wrapped).not.toBe(tool);
+    await expect(wrapped.execute("tc1", { value: "x" })).rejects.toThrow();
+    expect(execute).not.toHaveBeenCalled();
   });
 
   it("skips the gate when shouldApprove returns false", async () => {

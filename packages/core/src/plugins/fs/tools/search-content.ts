@@ -6,7 +6,7 @@ import { PROJECT_META_DIR } from "../../../types.js";
 import { isBinaryBuffer } from "../../../utils/binary-detect.js";
 import { shouldSkipDirEntry } from "../../../utils/fs-walk.js";
 import { isProjectMetaPath } from "../../../utils/path-safety.js";
-import { toProjectRelative, type FileToolDeps } from "./deps.js";
+import { toProjectRelative, type FileToolDeps } from "../../../services/access/file-tool-deps.js";
 
 const SearchContentParams = Type.Object({
   query: Type.String({ description: "Search query (substring match)" }),
@@ -122,16 +122,16 @@ export function createSearchContentTool(deps: FileToolDeps): AgentTool<typeof Se
       const searchRel = params.path ? toRel(params.path) : "";
       const includeMeta = params.include_meta ?? false;
 
-      if (params.path && !includeMeta && isProjectMetaPath(params.path)) {
-        return {
-          content: [{ type: "text" as const, text: `Set include_meta=true to search the ${PROJECT_META_DIR} directory.` }],
-          details: { query: params.query, path: params.path, matches: 0, denied: true },
-        };
-      }
+      if (searchRel !== "") {
+        if (!includeMeta && isProjectMetaPath(searchRel)) {
+          return {
+            content: [{ type: "text" as const, text: `Set include_meta=true to search the ${PROJECT_META_DIR} directory.` }],
+            details: { query: params.query, path: params.path, matches: 0, denied: true },
+          };
+        }
 
-      if (params.path) {
         try {
-          policy.assertRead(params.path);
+          policy.assertRead(searchRel);
         } catch (err) {
           return {
             content: [{ type: "text" as const, text: (err as Error).message }],

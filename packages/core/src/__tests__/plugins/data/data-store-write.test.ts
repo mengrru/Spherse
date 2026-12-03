@@ -33,6 +33,45 @@ afterEach(async () => {
 const FILE = "game.data.json";
 const abs = (f: string) => path.join(dir, f);
 
+describe("DataStore canonical paths", () => {
+  it("resolves backslash and absolute spellings to one canonical file, event name and lock key", async () => {
+    const first = await store.rawSet("notes\\game.data.json", "a", 1);
+    expect(JSON.parse(await fs.readFile(abs("notes/game.data.json"), "utf8"))).toEqual({ a: 1 });
+    expect(events.at(-1)).toMatchObject({ file: "notes/game.data.json", origin: "sdk" });
+
+    let release!: () => void;
+    const holding = mutex.run("notes/game.data.json", () => new Promise<void>((resolve) => (release = resolve)));
+    let settled = false;
+    const pending = store.rawSet(abs("notes/game.data.json"), "b", 2).then((result) => {
+      settled = true;
+      return result;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(settled).toBe(false);
+
+    release();
+    await holding;
+    const second = await pending;
+    expect(second.version).not.toBe(first.version);
+    expect(JSON.parse(await fs.readFile(abs("notes/game.data.json"), "utf8"))).toEqual({ a: 1, b: 2 });
+  });
+
+  it("reads absolute and backslash spellings of the same file", async () => {
+    await store.rawSet("notes/board.data.json", "a", 1);
+
+    expect(await store.read(abs("notes/board.data.json"), { key: "a" })).toMatchObject({ value: 1 });
+    expect((await store.outline("notes\\board.data.json")).file).toBe("notes/board.data.json");
+    expect(events).toMatchObject([{ file: "notes/board.data.json", origin: "sdk" }]);
+  });
+
+  it("still rejects .spherse paths and escaping paths in every spelling", async () => {
+    await expect(store.rawSet(abs(".spherse/x.data.json"), "a", 1)).rejects.toThrow(/\.spherse/);
+    await expect(store.rawSet("notes\\..\\.spherse\\x.data.json", "a", 1)).rejects.toThrow(/\.spherse/);
+    await expect(store.rawSet("notes\\..\\..\\outside.data.json", "a", 1)).rejects.toThrow();
+    await expect(store.read("/etc/outside.data.json", { key: "a" })).rejects.toThrow();
+  });
+});
+
 describe("DataStore rawSet/rawDelete", () => {
   it("creates file atomically and emits sdk-origin event", async () => {
     const r = await store.rawSet(FILE, "score", 42);

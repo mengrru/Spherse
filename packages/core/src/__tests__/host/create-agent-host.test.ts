@@ -32,6 +32,12 @@ const raw = (service: object): unknown => Reflect.get(service, symbols.original)
 const registeredNames = (host: AgentHost): string[] =>
   [...host.ctx.registry.values()].map((runtime) => runtime.name ?? "");
 
+class TenantWatch {
+  constructor(ctx: Context) {
+    ctx.logger.info("from a class component");
+  }
+}
+
 async function readModels(host: AgentHost): Promise<ModelsService> {
   let models: ModelsService | undefined;
   await host.ctx.use({
@@ -39,6 +45,7 @@ async function readModels(host: AgentHost): Promise<ModelsService> {
     inject: ["models"],
     apply(ctx: Context) {
       models = ctx.models;
+      ctx.logger.info("read models");
     },
   });
   return models as ModelsService;
@@ -64,7 +71,7 @@ describe("formatLogMessage", () => {
 });
 
 describe("createAgentHost", () => {
-  it("bridges cordis log levels to the host logger with the formatted text", async () => {
+  it("bridges cordis log levels to the host logger with the logger name and the formatted text", async () => {
     const entries: LogEntry[] = [];
     const host = await createAgentHost({ logger: createRecordingLogger(entries) });
     const failure = new Error("boom");
@@ -79,10 +86,36 @@ describe("createAgentHost", () => {
     }
 
     expect(entries).toEqual([
-      { level: "error", text: "failed x: 7" },
-      { level: "warn", text: failure.stack ?? "" },
-      { level: "info", text: '{"projectId":"p1"} opened' },
-      { level: "debug", text: "raw 100%" },
+      { level: "error", text: "[agent-host] failed x: 7" },
+      { level: "warn", text: `[agent-host] ${failure.stack ?? ""}` },
+      { level: "info", text: '[agent-host] {"projectId":"p1"} opened' },
+      { level: "debug", text: "[agent-host] raw 100%" },
+    ]);
+  });
+
+  it("prefixes every line with the cordis logger name of the component that emitted it", async () => {
+    const entries: LogEntry[] = [];
+    const host = await createAgentHost({ logger: createRecordingLogger(entries) });
+
+    try {
+      host.ctx.logger.info("from the app fiber");
+      await host.ctx.use({
+        name: "tenant",
+        apply(ctx: Context) {
+          ctx.logger.warn("from a named component");
+        },
+      });
+      await host.ctx.use(TenantWatch);
+      await readModels(host);
+    } finally {
+      await host.dispose();
+    }
+
+    expect(entries).toEqual([
+      { level: "info", text: "[agent-host] from the app fiber" },
+      { level: "warn", text: "[tenant] from a named component" },
+      { level: "info", text: "[tenant-watch] from a class component" },
+      { level: "info", text: "[models-reader] read models" },
     ]);
   });
 
@@ -124,9 +157,9 @@ describe("createAgentHost", () => {
     expect(host.ctx.fiber.state).toBe(FIBER_STATE_CODE.DISPOSED);
     expect(registeredNames(host)).toEqual([]);
     expect(() => host.ctx.use({ name: "late", apply() {} })).toThrow(/inactive context/);
-    expect(entries.at(-1)).toEqual({ level: "info", text: "tenant gone" });
+    expect(entries.at(-1)).toEqual({ level: "info", text: "[tenant] tenant gone" });
     host.ctx.logger.info("after dispose");
-    expect(entries.at(-1)).toEqual({ level: "info", text: "tenant gone" });
+    expect(entries.at(-1)).toEqual({ level: "info", text: "[tenant] tenant gone" });
     await expect(host.dispose()).resolves.toBeUndefined();
   });
 

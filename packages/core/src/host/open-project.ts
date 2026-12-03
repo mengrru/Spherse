@@ -5,7 +5,7 @@ import { ProjectService } from "../services/project/project-service.js";
 import { SessionsService } from "../services/sessions/sessions-service.js";
 import type { RunConfig } from "../services/sessions/run-config.js";
 import type { ProjectStorageOptions } from "../store/storage-port.js";
-import { assertActive } from "./assert-active.js";
+import { assertActive } from "../utils/assert-active.js";
 import { PLATFORM_SERVICES, PlatformStorageComponent } from "./platform-storage.js";
 import { initPresets } from "./presets.js";
 import { TOOL_PLUGINS } from "../plugins/group-tools.js";
@@ -127,11 +127,6 @@ export const ProjectComponent = {
   },
 } satisfies Component;
 
-async function deleteAgent(sessions: SessionsService, agents: AgentsService, agentId: string): Promise<void> {
-  await sessions.evictAgent(agentId);
-  await agents.delete(agentId);
-}
-
 export async function openProject(app: Context, options: OpenProjectOptions): Promise<OpenProjectHandle> {
   const handles: Partial<ProjectHandles> = {};
   const ctx = PROJECT_SERVICES.reduce((scope, name) => scope.isolate(name), app);
@@ -154,7 +149,7 @@ export async function openProject(app: Context, options: OpenProjectOptions): Pr
     access,
     agents,
     sessions,
-    deleteAgent: (agentId) => deleteAgent(sessions, agents, agentId),
+    deleteAgent: (agentId) => agents.delete(agentId),
     ...(options.pluginLoadReport ? { pluginLoadReport: options.pluginLoadReport } : {}),
   };
 }

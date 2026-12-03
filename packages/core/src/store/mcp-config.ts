@@ -167,6 +167,10 @@ export class McpConfigStore {
   private fsPort: FsPort;
   private relMcpPath: string;
   private readonly logger: Logger;
+  private readonly warnDropped = (entry: unknown, reason: string): void => {
+    const name = isRecord(entry) && typeof entry.name === "string" ? entry.name : null;
+    this.logger.warn({ server: name, reason }, "mcp config entry dropped");
+  };
 
   constructor(fsPort: FsPort, relMcpPath: string, logger?: Logger) {
     this.fsPort = fsPort;
@@ -184,17 +188,13 @@ export class McpConfigStore {
       }
       throw err;
     }
-    return normalizeMcpConfig(JSON.parse(raw), (entry, reason) => {
-      this.logger.warn({ entry, reason }, "mcp config entry dropped");
-    });
+    return normalizeMcpConfig(JSON.parse(raw), this.warnDropped);
   }
 
   async saveConfig(config: {
     servers: ReadonlyArray<Record<string, unknown>>;
   }): Promise<AgentMcpConfig> {
-    const normalized = normalizeMcpConfig(config, (entry, reason) => {
-      this.logger.warn({ entry, reason }, "mcp config entry dropped");
-    });
+    const normalized = normalizeMcpConfig(config, this.warnDropped);
     await this.fsPort.writeFile(this.relMcpPath, JSON.stringify(normalized, null, 2));
     return normalized;
   }

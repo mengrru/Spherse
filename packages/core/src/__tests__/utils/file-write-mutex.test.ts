@@ -6,13 +6,13 @@ describe("FileWriteMutex", () => {
     const mutex = new FileWriteMutex();
     const order: number[] = [];
 
-    const p1 = mutex.run("/a.txt", async () => {
+    const p1 = mutex.run("notes/a.txt", async () => {
       order.push(1);
       await new Promise((r) => setTimeout(r, 50));
       order.push(2);
       return "r1";
     });
-    const p2 = mutex.run("/a.txt", async () => {
+    const p2 = mutex.run("notes/a.txt", async () => {
       order.push(3);
       return "r2";
     });
@@ -28,12 +28,12 @@ describe("FileWriteMutex", () => {
     const mutex = new FileWriteMutex();
     const order: number[] = [];
 
-    const p1 = mutex.run("/a.txt", async () => {
+    const p1 = mutex.run("notes/a.txt", async () => {
       order.push(1);
       await new Promise((r) => setTimeout(r, 50));
       order.push(2);
     });
-    const p2 = mutex.run("/b.txt", async () => {
+    const p2 = mutex.run("notes/b.txt", async () => {
       order.push(3);
       await new Promise((r) => setTimeout(r, 50));
       order.push(4);
@@ -47,10 +47,10 @@ describe("FileWriteMutex", () => {
   it("isolates exceptions — subsequent calls still execute", async () => {
     const mutex = new FileWriteMutex();
 
-    const p1 = mutex.run("/a.txt", async () => {
+    const p1 = mutex.run("notes/a.txt", async () => {
       throw new Error("boom");
     });
-    const p2 = mutex.run("/a.txt", async () => {
+    const p2 = mutex.run("notes/a.txt", async () => {
       return "ok";
     });
 
@@ -63,14 +63,38 @@ describe("FileWriteMutex", () => {
     const mutex = new FileWriteMutex();
     const queues = (mutex as any).queues as Map<string, unknown>;
 
-    await mutex.run("/a.txt", async () => {});
-    expect(queues.has("/a.txt")).toBe(false);
+    await mutex.run("notes/a.txt", async () => {});
+    expect(queues.has("notes/a.txt")).toBe(false);
 
-    const p1 = mutex.run("/b.txt", async () => {
+    const p1 = mutex.run("notes/b.txt", async () => {
       await new Promise((r) => setTimeout(r, 20));
     });
-    const p2 = mutex.run("/b.txt", async () => {});
+    const p2 = mutex.run("notes/b.txt", async () => {});
     await Promise.all([p1, p2]);
-    expect(queues.has("/b.txt")).toBe(false);
+    expect(queues.has("notes/b.txt")).toBe(false);
+  });
+
+  it("keys by the exact project-relative string: callers must pass the canonical path", async () => {
+    const mutex = new FileWriteMutex();
+    const order: string[] = [];
+    let release!: () => void;
+    const holding = mutex.run("notes/a.txt", async () => {
+      order.push("hold");
+      await new Promise<void>((resolve) => (release = resolve));
+    });
+
+    const otherSpelling = mutex.run("notes\\a.txt", async () => {
+      order.push("other-spelling");
+    });
+    const otherFile = mutex.run("notes/b.txt", async () => {
+      order.push("other-file");
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(order).toEqual(["hold", "other-spelling", "other-file"]);
+
+    release();
+    await Promise.all([holding, otherSpelling, otherFile]);
   });
 });
+

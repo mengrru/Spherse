@@ -211,6 +211,7 @@ export class TurnRunner {
   }
 
   private async applyTurnEnd(): Promise<void> {
+    if (this.closing) return;
     const eventsBefore = this.input.eventLog.events.length;
     await this.input.lifecycle.finishTurn();
     if (this.input.eventLog.events.length !== eventsBefore) {

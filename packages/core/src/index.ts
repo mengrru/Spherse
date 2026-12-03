@@ -1,8 +1,7 @@
 import type { SessionsService } from "./services/sessions/sessions-service.js";
 import type { TriggerService } from "./plugins/trigger/trigger-service.js";
 
-export { Context, FIBER_STATE, FIBER_STATE_CODE, Service, fiberStateName, symbols } from "./cordis.js";
-export type { Component, Events, Fiber, FiberStateName, Inject } from "./cordis.js";
+export type { Component, Context, Events, Fiber, FiberStateName, Inject, Service } from "./cordis.js";
 export {
   NotFoundError,
   ValidationError,
@@ -10,24 +9,22 @@ export {
   ConflictError,
   ModelNotConfiguredError,
   MigrationRequiredError,
-} from "./errors.js";
-export {
   VersionConflictError,
   ManifestStaleError,
   UnknownEntryError,
   DataValidationError,
   DataFileCorruptedError,
   ForbiddenKeyError,
-} from "./plugins/data/types.js";
+} from "./errors.js";
 export { createDataStore } from "./plugins/data/data-store.js";
 export { ModelCatalog, CUSTOM_PROVIDER_DEFAULTS } from "./services/models/catalog.js";
 export { serverAccessPolicy } from "./services/access/access-policy.js";
 export { categorizePath } from "./services/access/path-category.js";
 export {
   resolveProjectPath,
-  isProjectMetaPath,
   assertInsideProject,
   isPathInside,
+  toProjectRelativePath,
 } from "./utils/path-safety.js";
 export { shouldSkipDirEntry } from "./utils/fs-walk.js";
 export { isBinaryBuffer, BINARY_SAMPLE_SIZE } from "./utils/binary-detect.js";
@@ -116,7 +113,7 @@ export type {
   PluginLoadStage,
   SkippedPlugin,
 } from "./host/open-project.js";
-export { ProjectManager } from "./compat/project-manager.js";
+export type { ProjectManager } from "./compat/project-manager.js";
 export { createProjectRuntime } from "./compat/project-runtime.js";
 export type {
   AgentChangeAction,

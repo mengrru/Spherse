@@ -46,7 +46,7 @@ function isStoreClosedError(err: unknown): boolean {
 }
 
 export class SessionsService extends Service {
-  static inject = ["agents", "project", "models"];
+  static inject = ["agents", "models"];
 
   private readonly home: Context;
   private readonly agents: AgentsService;
@@ -80,6 +80,7 @@ export class SessionsService extends Service {
     this.runConfigView = Object.freeze({ current: () => this.runConfigHolder.current() });
     ctx.effect(() => () => this.closeAll());
     ctx.on("agent/updated", (profile) => this.markReloadPending(profile.id));
+    this.agents.beforeDelete((agentId) => this.evictAgent(agentId));
   }
 
   get runConfig(): RunConfigSource {

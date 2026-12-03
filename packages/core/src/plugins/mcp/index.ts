@@ -1,7 +1,8 @@
-import { FIBER_STATE_CODE, type Component, type Context } from "../../cordis.js";
+import type { Component, Context } from "../../cordis.js";
 import type { SessionScope, TurnStart } from "../../services/session/events.js";
 import { withApproval } from "../../services/session/with-approval.js";
 import { MCP_TOOL_NAME_PREFIX } from "../../store/mcp-config.js";
+import { assertActive } from "../../utils/assert-active.js";
 import { mcpContextText } from "./block.js";
 import type { McpLoadResult } from "./mcp-connection-manager.js";
 import { McpService } from "./mcp-service.js";
@@ -15,9 +16,7 @@ export const MCP_CONTEXT_REGION = "mcp";
 async function startMcpService(ctx: Context): Promise<McpService> {
   const fiber = ctx.use(McpService);
   await fiber;
-  if (fiber.state !== FIBER_STATE_CODE.ACTIVE) {
-    throw new Error(`component "${fiber.name}" is not ACTIVE after await`);
-  }
+  assertActive(fiber);
   return fiber.ctx.mcp;
 }
 

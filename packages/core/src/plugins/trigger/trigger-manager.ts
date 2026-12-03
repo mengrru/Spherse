@@ -5,6 +5,7 @@ import type { TriggerEntry, TriggerLogEntry } from "../../types.js";
 import { Emitter } from "./emitter.js";
 import { TriggerExecutor, type TriggerEventPayload, type TriggerSessions } from "./executor.js";
 import { getNextCronDate, TriggerScheduler, type TriggerRef } from "./scheduler.js";
+import { isReservedEventName } from "./validation.js";
 
 export type { TriggerEventPayload } from "./executor.js";
 
@@ -69,7 +70,7 @@ export class TriggerManager extends Emitter<TriggerEventName, TriggerEventPayloa
   }
 
   async onUserEvent(eventName: string, payload: string): Promise<number> {
-    if (eventName.startsWith("sp:")) return 0;
+    if (isReservedEventName(eventName)) return 0;
 
     let fired = 0;
     for (const { agentId, agentName, entry } of await this.readAllTriggers()) {

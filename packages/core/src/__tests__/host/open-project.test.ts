@@ -426,9 +426,22 @@ describe("openProject — failure safety", () => {
     const app = new Context();
 
     await expect(openProject(app, { projectRoot, storage: makeStorage(projectRoot) })).rejects.toThrow(
-      /component "ProjectService" is not ACTIVE after await \(state=PENDING\); it is waiting for injected services: fs, models/,
+      /component "ProjectService" is not ACTIVE after await \(state=PENDING\); it is waiting for injected services: models$/,
     );
 
     expect(registeredNames(app)).toEqual([]);
+  });
+
+  it("names only the injected services that are actually unavailable, not the ones already resolved", async () => {
+    const plugins: Component[] = [
+      { name: "needs-missing", inject: ["project", "access", "agents", "nope", "also-missing"], apply() {} },
+      { name: "never-started", apply() {} },
+    ];
+
+    await expect(openProject(host.ctx, { projectRoot, storage: makeStorage(projectRoot), plugins })).rejects.toThrow(
+      /component "needs-missing" is not ACTIVE after await \(state=PENDING\); it is waiting for injected services: nope, also-missing$/,
+    );
+
+    expect(registeredNames(host.ctx)).toEqual(APP_ONLY);
   });
 });

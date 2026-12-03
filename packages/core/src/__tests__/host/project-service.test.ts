@@ -6,6 +6,8 @@ import { createAgentHost, type AgentHost } from "../../host/create-agent-host.js
 import { ProjectService } from "../../services/project/project-service.js";
 import { ProjectConfigStore } from "../../store/project-config.js";
 import { FileWriteMutex } from "../../utils/file-write-mutex.js";
+import { llmAccessPolicy, serverAccessPolicy } from "../../services/access/access-policy.js";
+import { createWriteFileTool } from "../../plugins/fs/tools/write-file.js";
 import {
   cleanupDir,
   closeProject,
@@ -284,6 +286,241 @@ describe("ProjectService write facade policy regression", () => {
 
   it("writeBinaryFile still denies outside the project", async () => {
     await expect(project.writeBinaryFile("../escape.png", Buffer.from([1]))).rejects.toThrow();
+  });
+
+  it("writeFile accepts absolute in-root and backslash spellings of a user file", async () => {
+    await project.writeFile(path.join(tmpDir, "notes", "a.md"), "absolute");
+    expect(fs.readFileSync(path.join(tmpDir, "notes/a.md"), "utf-8")).toBe("absolute");
+
+    await project.writeFile("notes\\b.md", "backslash");
+    expect(fs.readFileSync(path.join(tmpDir, "notes/b.md"), "utf-8")).toBe("backslash");
+
+    await project.writeBinaryFile(path.join(tmpDir, ".spherse", "attachments", "p.png"), Buffer.from([1]));
+    expect(fs.existsSync(path.join(tmpDir, ".spherse/attachments/p.png"))).toBe(true);
+  });
+
+  it("writeFile denies engine-internal paths given as absolute in-root or backslash spellings", async () => {
+    for (const target of [
+      path.join(tmpDir, ".spherse/agents/a/profile.md"),
+      path.join(tmpDir, ".spherse/project.yaml"),
+      ".spherse\\agents\\a\\profile.md",
+    ]) {
+      await expect(project.writeFile(target, "x")).rejects.toThrow(/not permitted/);
+    }
+    await expect(project.renamePath(path.join(tmpDir, ".spherse/project.yaml"), "stolen.yaml")).rejects.toThrow(
+      /not permitted/,
+    );
+    await expect(project.createEntry(path.join(tmpDir, ".spherse/agents/ghost"), "mkdir")).rejects.toThrow(
+      /not permitted/,
+    );
+    expect(fs.existsSync(path.join(tmpDir, "stolen.yaml"))).toBe(false);
+    expect(fs.existsSync(path.join(tmpDir, ".spherse/agents/ghost"))).toBe(false);
+  });
+
+  it("write facades still reject absolute paths outside the project", async () => {
+    await expect(project.writeFile(`${tmpDir}-bak/escape.md`, "x")).rejects.toThrow(/traversal denied/i);
+    await expect(project.writeFile("..\\escape.md", "x")).rejects.toThrow(/traversal denied/i);
+    await expect(project.writeBinaryFile("/etc/escape.png", Buffer.from([1]))).rejects.toThrow(
+      /traversal denied/i,
+    );
+    await expect(project.deletePath(`${tmpDir}-bak`)).rejects.toThrow(/traversal denied/i);
+  });
+});
+
+describe("ProjectService updateIndex / appendChangelog write facade", () => {
+  let tmpDir: string;
+  let host: AgentHost;
+  let project: ProjectService;
+  let dispose: () => Promise<void>;
+
+  beforeEach(async () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "wb-pm-index-"));
+    host = await createAgentHost();
+    const fixture = await openService(host, tmpDir, "Test");
+    project = fixture.project;
+    dispose = fixture.dispose;
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await dispose();
+    await host.dispose();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  const writeTool = () =>
+    createWriteFileTool({
+      projectRoot: tmpDir,
+      fsPort: project.fsPort,
+      policy: serverAccessPolicy(tmpDir),
+      mutex: project.fileWriteMutex,
+    });
+
+  it("updateIndex waits for the AGENTS.md lock instead of racing its holder", async () => {
+    const { gate, release } = createGate();
+    const holding = project.fileWriteMutex.run("AGENTS.md", () => gate);
+    let done = false;
+    const updating = project.updateIndex("# From UI").then(() => {
+      done = true;
+    });
+    await wait(20);
+    expect(done).toBe(false);
+
+    release();
+    await holding;
+    await updating;
+    expect(await project.readIndex()).toBe("# From UI");
+  });
+
+  it("updateIndex shares the lock with an in-flight write_file of AGENTS.md and does not lose the host save", async () => {
+    const originalWrite = project.fsPort.writeFile.bind(project.fsPort);
+    const { gate, release } = createGate();
+    let toolHoldsLock = false;
+    vi.spyOn(project.fsPort, "writeFile").mockImplementation(async (relPath: string, content: string) => {
+      if (relPath === "AGENTS.md") {
+        toolHoldsLock = true;
+        await gate;
+      }
+      await originalWrite(relPath, content);
+    });
+
+    const toolWrite = writeTool().execute("tc-tool", { path: "AGENTS.md", content: "# From tool" }, undefined);
+    let saved = false;
+    const saving = project.updateIndex("# From UI").then(() => {
+      saved = true;
+    });
+    await vi.waitFor(() => expect(toolHoldsLock).toBe(true));
+    await wait(20);
+    expect(saved).toBe(false);
+
+    release();
+    await toolWrite;
+    await saving;
+    expect(await project.readIndex()).toBe("# From UI");
+  });
+
+  it("appendChangelog serializes concurrent read-modify-write appends without losing lines", async () => {
+    const fsPort = project.fsPort;
+    vi.spyOn(fsPort, "appendFile").mockImplementation(async (relPath: string, content: string) => {
+      const current = await fsPort.readFile(relPath).catch(() => "");
+      await wait(5);
+      await fsPort.writeFile(relPath, `${current}${content}`);
+    });
+
+    const total = 8;
+    const entries = Array.from({ length: total }, (_, i) => ({
+      agent: `writer-${i}`,
+      action: "create" as const,
+      target: `ch${i}.md`,
+      description: `Created chapter ${i}`,
+    }));
+    const order: number[] = [];
+    await Promise.all(
+      entries.map((entry, i) =>
+        project.appendChangelog(entry).then(() => {
+          order.push(i);
+        }),
+      ),
+    );
+
+    const lines = (await readFile(tmpDir, "CHANGELOG.md")).split("\n").filter(Boolean);
+    expect(lines).toHaveLength(total);
+    expect(lines.map((line) => /writer-(\d)/.exec(line)![1])).toEqual(
+      Array.from({ length: total }, (_, i) => String(i)),
+    );
+    expect(order).toEqual(Array.from({ length: total }, (_, i) => i));
+  });
+
+  it("appendChangelog waits for a write_file of CHANGELOG.md that holds the same lock", async () => {
+    const originalWrite = project.fsPort.writeFile.bind(project.fsPort);
+    const { gate, release } = createGate();
+    let toolHoldsLock = false;
+    vi.spyOn(project.fsPort, "writeFile").mockImplementation(async (relPath: string, content: string) => {
+      if (relPath === "CHANGELOG.md") {
+        toolHoldsLock = true;
+        await gate;
+      }
+      await originalWrite(relPath, content);
+    });
+
+    const toolWrite = writeTool().execute("tc-tool", { path: "CHANGELOG.md", content: "base\n" }, undefined);
+    let appended = false;
+    const appending = project
+      .appendChangelog({ agent: "writer", action: "create", target: "ch1.md", description: "Created chapter 1" })
+      .then(() => {
+        appended = true;
+      });
+    await vi.waitFor(() => expect(toolHoldsLock).toBe(true));
+    await wait(20);
+    expect(appended).toBe(false);
+
+    release();
+    await toolWrite;
+    await appending;
+    const content = await readFile(tmpDir, "CHANGELOG.md");
+    expect(content.startsWith("base\n- **[")).toBe(true);
+    expect(content).toContain("writer / create / `ch1.md`");
+  });
+
+  it("write_file waits for an appendChangelog that holds the lock on CHANGELOG.md", async () => {
+    const { gate, release } = createGate();
+    vi.spyOn(project.fsPort, "appendFile").mockImplementation(async () => {
+      await gate;
+    });
+
+    const appending = project.appendChangelog({
+      agent: "writer",
+      action: "create",
+      target: "ch1.md",
+      description: "Created chapter 1",
+    });
+    await vi.waitFor(() => expect(project.fsPort.appendFile).toHaveBeenCalled());
+    let wrote = false;
+    const toolWrite = writeTool()
+      .execute("tc-tool", { path: "./CHANGELOG.md", content: "overwritten\n" }, undefined)
+      .then(() => {
+        wrote = true;
+      });
+    await wait(20);
+    expect(wrote).toBe(false);
+
+    release();
+    await appending;
+    await toolWrite;
+    expect(await readFile(tmpDir, "CHANGELOG.md")).toBe("overwritten\n");
+  });
+
+  it("updateIndex and appendChangelog are host-initiated writes judged by the server policy", async () => {
+    expect(llmAccessPolicy(tmpDir, []).canWrite("CHANGELOG.md")).toBe(false);
+
+    await project.appendChangelog({ agent: "writer", action: "create", target: "ch1.md", description: "d" });
+    expect(await readFile(tmpDir, "CHANGELOG.md")).toContain("writer / create / `ch1.md`");
+
+    await project.updateIndex("# Host");
+    expect(await project.readIndex()).toBe("# Host");
+  });
+
+  it("appendFile is a facade write: canonical key, parents created, engine-internal and escaping paths denied", async () => {
+    const { gate, release } = createGate();
+    const holding = project.fileWriteMutex.run("logs/run.log", () => gate);
+    let done = false;
+    const appending = project.appendFile(path.join(tmpDir, "logs", "run.log"), "a\n").then(() => {
+      done = true;
+    });
+    await wait(20);
+    expect(done).toBe(false);
+    release();
+    await holding;
+    await appending;
+
+    await project.appendFile("logs\\run.log", "b\n");
+    expect(await readFile(tmpDir, "logs/run.log")).toBe("a\nb\n");
+
+    await expect(project.appendFile(".spherse/project.yaml", "x")).rejects.toThrow(/not permitted/);
+    await expect(project.appendFile(path.join(tmpDir, ".spherse/agents/a/profile.md"), "x")).rejects.toThrow(
+      /not permitted/,
+    );
+    await expect(project.appendFile("..\\escape.log", "x")).rejects.toThrow(/traversal denied/i);
   });
 });
 

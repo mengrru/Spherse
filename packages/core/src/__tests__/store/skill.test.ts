@@ -319,6 +319,78 @@ describe("SkillStore with additional project sources", () => {
   });
 });
 
+describe("SkillStore.get containment", () => {
+  let projectRoot: string;
+  let store: SkillStore;
+
+  const skillMd = (name: string): string =>
+    `---\nname: ${name}\ndescription: ${name} skill\n---\nBody.`;
+
+  beforeEach(async () => {
+    projectRoot = await createTempProject();
+    store = new SkillStore(
+      new NodeFsPort(projectRoot),
+      ".spherse/skills",
+      new FileWriteMutex(),
+      undefined,
+      [".agents/skills"],
+    );
+  });
+
+  afterEach(async () => {
+    await cleanupDir(projectRoot);
+  });
+
+  it("returns null (skill not found) for a name that escapes the skills directory", async () => {
+    await writeFile(projectRoot, ".spherse/skills/real/SKILL.md", skillMd("real"));
+    await writeFile(projectRoot, ".spherse/agents/historian-abc123/SKILL.md", skillMd("historian"));
+
+    expect(await store.get("real")).toMatchObject({ name: "real" });
+    expect(await store.get("../agents/historian-abc123")).toBeNull();
+    expect(await store.get("real/../../agents/historian-abc123")).toBeNull();
+  });
+
+  it("treats backslashes as separators when checking containment", async () => {
+    await writeFile(projectRoot, ".spherse/agents/historian-abc123/SKILL.md", skillMd("historian"));
+
+    expect(await store.get("..\\agents\\historian-abc123")).toBeNull();
+    expect(await store.get("nested\\..\\..\\agents\\historian-abc123")).toBeNull();
+  });
+
+  it("does not throw for names that escape the project root", async () => {
+    await expect(store.get("../../outside")).resolves.toBeNull();
+    await expect(store.get("..\\..\\outside")).resolves.toBeNull();
+    await expect(store.get("/outside")).resolves.toBeNull();
+  });
+
+  it("still resolves nested and dot-segment spellings that stay inside the skill directory", async () => {
+    await writeFile(projectRoot, ".spherse/skills/nested/deep/SKILL.md", skillMd("deep"));
+
+    expect(await store.get("nested/deep")).toMatchObject({
+      name: "deep",
+      filePath: ".spherse/skills/nested/deep/SKILL.md",
+    });
+    expect(await store.get("./nested/deep")).toMatchObject({ name: "deep" });
+    expect(await store.get("nested\\deep")).toMatchObject({ name: "deep" });
+  });
+
+  it("falls back to additional and builtin sources only by name, never by an escaping path", async () => {
+    await writeFile(projectRoot, ".agents/skills/external/SKILL.md", skillMd("external"));
+    await writeFile(projectRoot, ".spherse/agents/bx/SKILL.md", skillMd("bx"));
+    const withBuiltin = new SkillStore(
+      new NodeFsPort(projectRoot),
+      ".spherse/skills",
+      new FileWriteMutex(),
+      [{ dir: "bx", files: [{ relativePath: "SKILL.md", content: skillMd("bx") }] }],
+      [".agents/skills"],
+    );
+
+    expect(await withBuiltin.get("external")).toMatchObject({ source: "project", filePath: ".agents/skills/external/SKILL.md" });
+    expect(await withBuiltin.get("../agents/bx")).toBeNull();
+    expect(await withBuiltin.get("bx")).toMatchObject({ source: "builtin" });
+  });
+});
+
 interface ZipEntrySpec {
   entryName: string;
   content?: string;

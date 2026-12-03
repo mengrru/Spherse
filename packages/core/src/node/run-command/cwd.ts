@@ -1,6 +1,7 @@
 import path from "node:path";
 import os from "node:os";
 import { AccessDeniedError } from "../../errors.js";
+import { isPathInside } from "../os-path.js";
 
 export const DEFAULT_TIMEOUT_MS = 60_000;
 const MIN_TIMEOUT_MS = 1000;
@@ -17,17 +18,12 @@ export function expandHome(input: string, home = os.homedir()): string {
   return input;
 }
 
-function isOsPathInside(parent: string, target: string): boolean {
-  const relativePath = path.relative(path.resolve(parent), path.resolve(target));
-  return relativePath === "" || (!relativePath.startsWith("..") && !path.isAbsolute(relativePath));
-}
-
 export function resolveCommandCwd(projectRoot: string, input: string, home = os.homedir()): string {
   const expanded = expandHome(input, home);
   const resolved = path.isAbsolute(expanded)
     ? path.resolve(expanded)
     : path.resolve(projectRoot, expanded);
-  if (!isOsPathInside(home, resolved) && !isOsPathInside(projectRoot, resolved)) {
+  if (!isPathInside(home, resolved) && !isPathInside(projectRoot, resolved)) {
     throw new AccessDeniedError(`cwd outside allowed roots (project root or user home): ${input}`);
   }
   return resolved;

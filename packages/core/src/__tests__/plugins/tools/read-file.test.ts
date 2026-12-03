@@ -116,4 +116,67 @@ describe("createReadFileTool", () => {
     expect(result.content[0].text).toBe("");
     expect(result.details).toEqual({ path: "empty.txt", size: 0 });
   });
+
+  it("reads a file given as an absolute path inside the project", async () => {
+    await writeFile(projectRoot, "docs/notes.md", "# Notes");
+    const tool = createReadFileTool(readDeps(projectRoot));
+    const result = await tool.execute("tc1", { path: path.join(projectRoot, "docs/notes.md") }, undefined as any);
+    expect(result.content[0].text).toBe("# Notes");
+  });
+
+  it("treats backslash separators like forward slashes", async () => {
+    await writeFile(projectRoot, "docs/notes.md", "# Notes");
+    const tool = createReadFileTool(readDeps(projectRoot));
+    const result = await tool.execute("tc1", { path: "docs\\notes.md" }, undefined as any);
+    expect(result.content[0].text).toBe("# Notes");
+  });
+
+  it("denies engine-internal meta files given as absolute in-root paths", async () => {
+    await writeFile(projectRoot, ".spherse/agents/other/mcp.json", "{\"secret\":1}");
+    await writeFile(projectRoot, ".spherse/agents/other/memory/core.md", "private memory");
+    await writeFile(projectRoot, ".spherse/agents/other/sessions.db", "binary");
+    const tool = createReadFileTool(readDeps(projectRoot));
+
+    for (const rel of [
+      ".spherse/agents/other/mcp.json",
+      ".spherse/agents/other/memory/core.md",
+      ".spherse/agents/other/sessions.db",
+    ]) {
+      const result = await tool.execute("tc1", { path: path.join(projectRoot, rel) }, undefined as any);
+      expect(result.details).toMatchObject({ denied: true });
+      expect(result.content[0].text).toContain("Access denied");
+      expect(result.content[0].text).not.toContain("private memory");
+    }
+  });
+
+  it("denies meta paths spelled with backslashes, like the forward-slash spelling", async () => {
+    await writeFile(projectRoot, ".spherse/agents/other/mcp.json", "{\"secret\":1}");
+    const tool = createReadFileTool(readDeps(projectRoot));
+
+    const result = await tool.execute("tc1", { path: ".spherse\\agents\\other\\mcp.json" }, undefined as any);
+
+    expect(result.details).toMatchObject({ denied: true });
+    expect(result.content[0].text).toContain("Access denied");
+  });
+
+  it("denies a denied path given as an absolute in-root path, like the relative spelling", async () => {
+    await writeFile(projectRoot, "secrets/key.md", "secret");
+    const policy = llmAccessPolicy(projectRoot, ["secrets"]);
+    const tool = createReadFileTool(readDeps(projectRoot, policy));
+
+    const absolute = await tool.execute("tc1", { path: path.join(projectRoot, "secrets/key.md") }, undefined as any);
+    const relative = await tool.execute("tc1", { path: "secrets/key.md" }, undefined as any);
+
+    expect(absolute.details).toMatchObject({ denied: true });
+    expect(relative.details).toMatchObject({ denied: true });
+    expect(absolute.content[0].text).toContain('blocked by denied path "secrets"');
+    expect(absolute.content[0].text).not.toBe("secret");
+  });
+
+  it("rejects an absolute path outside the root even when a sibling project shares the prefix", async () => {
+    const tool = createReadFileTool(readDeps(projectRoot));
+    await expect(
+      tool.execute("tc1", { path: `${projectRoot}-bak/secret.md` }, undefined as any),
+    ).rejects.toThrow("Path traversal denied");
+  });
 });

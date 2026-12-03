@@ -16,11 +16,13 @@ import type { FsPort } from "../../store/fs-port.js";
 import type { FileWriteMutex } from "../../utils/file-write-mutex.js";
 import type { ProjectService } from "../project/project-service.js";
 
-type Observation = "agent/created" | "agent/updated" | "session/updated";
+type Observation = "agent/created" | "agent/updated" | "agent/delete-completed" | "session/updated";
 type Broadcast = "agent/deleted" | "agent/config-changed";
 
 type ObservationArgs = Parameters<Events[Observation]>;
 type BroadcastArgs = Parameters<Events[Broadcast]>;
+
+export type AgentDeleteDrain = (agentId: string) => Promise<void> | void;
 
 export interface AgentMemoryView {
   enabled: boolean;
@@ -38,6 +40,7 @@ export class AgentsService extends Service {
   private readonly fileWriteMutex: FileWriteMutex;
   private readonly logger: Logger;
   private readonly stores: Map<string, AgentStore> = new Map();
+  private deleteDrains: ReadonlyArray<AgentDeleteDrain> = [];
   private readonly forwardSessionChange = (payload: SessionChangePayload): void => {
     this.observe("session/updated", payload);
   };
@@ -217,15 +220,31 @@ export class AgentsService extends Service {
     return normalized;
   }
 
+  beforeDelete(drain: AgentDeleteDrain): () => void {
+    const dispose = this.ctx.effect(() => {
+      this.deleteDrains = [...this.deleteDrains, drain];
+      return () => {
+        this.deleteDrains = this.deleteDrains.filter((registered) => registered !== drain);
+      };
+    });
+    return () => {
+      void dispose();
+    };
+  }
+
   async delete(agentId: string): Promise<void> {
     const store = this.stores.get(agentId);
     if (!store) return;
 
+    for (const drain of this.deleteDrains) {
+      await drain(agentId);
+    }
     await this.broadcast("agent/deleted", agentId);
     store.close();
     await this.fsPort.rm(store.getRelAgentDir(), { recursive: true });
     this.stores.delete(agentId);
     this.home.logger.info("agent deleted: %s", agentId);
+    this.observe("agent/delete-completed", agentId);
   }
 
   async getRawContent(agentId: string): Promise<string | null> {

@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import path from "node:path";
+import { llmAccessPolicy } from "../../../services/access/access-policy.js";
 import { createWriteFileTool } from "../../../plugins/fs/tools/write-file.js";
 import { FileWriteMutex } from "../../../utils/file-write-mutex.js";
 import { createTempProject, cleanupDir, readFile, pathExists, writeFile } from "../../helpers.js";
@@ -109,5 +111,81 @@ describe("createWriteFileTool", () => {
     const result = await tool.execute("tc1", { path: "notes.txt", content: "not json {" }, undefined as any);
     expect(result.content[0].text).toContain("Successfully wrote");
     expect(await readFile(projectRoot, "notes.txt")).toBe("not json {");
+  });
+
+  it("writes a file given as an absolute path inside the project", async () => {
+    const tool = createWriteFileTool(writeDeps(projectRoot, undefined, mutex));
+    const result = await tool.execute("tc1", { path: path.join(projectRoot, "out/notes.txt"), content: "hello" }, undefined as any);
+    expect(result.content[0].text).toContain("Successfully wrote");
+    expect(await readFile(projectRoot, "out/notes.txt")).toBe("hello");
+  });
+
+  it("creates parent directories for backslash-separated paths", async () => {
+    const tool = createWriteFileTool(writeDeps(projectRoot, undefined, mutex));
+    await tool.execute("tc1", { path: "a\\b\\c.txt", content: "x" }, undefined as any);
+    expect(await readFile(projectRoot, "a/b/c.txt")).toBe("x");
+  });
+
+  it("shares one lock key between the backslash and forward-slash spellings", async () => {
+    const tool = createWriteFileTool(writeDeps(projectRoot, undefined, mutex));
+    let release!: () => void;
+    const holding = mutex.run("notes/a.txt", () => new Promise<void>((resolve) => (release = resolve)));
+    let settled = false;
+    const pending = tool
+      .execute("tc1", { path: "notes\\a.txt", content: "hi" }, undefined as any)
+      .then((result) => {
+        settled = true;
+        return result;
+      });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(settled).toBe(false);
+    expect(pathExists(projectRoot, "notes")).toBe(false);
+
+    release();
+    await holding;
+    const result = await pending;
+    expect(result.content[0].text).toContain("Successfully wrote");
+    expect(await readFile(projectRoot, "notes/a.txt")).toBe("hi");
+  });
+
+  it("denies writing plugin manifests and other agents' mcp.json given as absolute in-root paths", async () => {
+    const tool = createWriteFileTool(writeDeps(projectRoot, undefined, mutex));
+
+    for (const rel of [".spherse/plugins/evil/manifest.json", ".spherse/agents/other/mcp.json"]) {
+      const result = await tool.execute("tc1", { path: path.join(projectRoot, rel), content: "{}" }, undefined as any);
+      expect(result.details).toMatchObject({ denied: true });
+      expect(result.content[0].text).toContain("Access denied");
+    }
+
+    expect(pathExists(projectRoot, ".spherse")).toBe(false);
+  });
+
+  it("denies writing CHANGELOG.md and meta paths spelled with backslashes", async () => {
+    const tool = createWriteFileTool(writeDeps(projectRoot, undefined, mutex));
+
+    const changelog = await tool.execute("tc1", { path: "CHANGELOG.md", content: "forged" }, undefined as any);
+    expect(changelog.details).toMatchObject({ denied: true });
+
+    const mcp = await tool.execute("tc1", { path: ".spherse\\agents\\other\\mcp.json", content: "{}" }, undefined as any);
+    expect(mcp.details).toMatchObject({ denied: true });
+    expect(pathExists(projectRoot, ".spherse")).toBe(false);
+  });
+
+  it("denies a denied path given as an absolute in-root path and writes nothing", async () => {
+    await writeFile(projectRoot, "secrets/key.md", "old");
+    const tool = createWriteFileTool(writeDeps(projectRoot, llmAccessPolicy(projectRoot, ["secrets"]), mutex));
+
+    const result = await tool.execute("tc1", { path: path.join(projectRoot, "secrets/key.md"), content: "new" }, undefined as any);
+
+    expect(result.details).toMatchObject({ denied: true });
+    expect(result.content[0].text).toContain('blocked by denied path "secrets"');
+    expect(await readFile(projectRoot, "secrets/key.md")).toBe("old");
+  });
+
+  it("rejects an absolute path outside the root", async () => {
+    const tool = createWriteFileTool(writeDeps(projectRoot, undefined, mutex));
+    await expect(
+      tool.execute("tc1", { path: "/tmp/escape.txt", content: "nope" }, undefined as any),
+    ).rejects.toThrow("Path traversal denied");
   });
 });

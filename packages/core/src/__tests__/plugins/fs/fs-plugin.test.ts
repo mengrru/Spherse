@@ -114,6 +114,52 @@ describe("fsPlugin", () => {
     expect(list.content[0].text).not.toContain("secrets");
   });
 
+  it("applies the agent's policy to absolute in-root spellings: denied paths and meta files stay closed", async () => {
+    const { handle, root, profile } = await boot();
+    fs.mkdirSync(path.join(root, "secrets"), { recursive: true });
+    fs.writeFileSync(path.join(root, "secrets", "key.txt"), "secret");
+    fs.mkdirSync(path.join(root, ".spherse/agents/other/memory"), { recursive: true });
+    fs.writeFileSync(path.join(root, ".spherse/agents/other/mcp.json"), "{\"secret\":true}");
+    fs.writeFileSync(path.join(root, ".spherse/agents/other/memory/core.md"), "private memory");
+    await handle.project.updateAiAccessSettings(["secrets"]);
+    const tools = await collectTools(handle, fakeScope(profile));
+    const abs = (rel: string) => path.join(root, rel);
+
+    const denied = await toolByName(tools, "read_file").execute("tc-1", { path: abs("secrets/key.txt") }, undefined);
+    expect(denied.details).toMatchObject({ denied: true });
+    expect(denied.content[0].text).toContain("Access denied");
+
+    for (const meta of [".spherse/agents/other/mcp.json", ".spherse/agents/other/memory/core.md"]) {
+      const result = await toolByName(tools, "read_file").execute("tc-2", { path: abs(meta) }, undefined);
+      expect(result.details).toMatchObject({ denied: true });
+      expect(result.content[0].text).not.toBe("private memory");
+    }
+
+    const forged = await toolByName(tools, "write_file").execute(
+      "tc-3",
+      { path: abs(".spherse/plugins/evil/manifest.json"), content: "{}" },
+      undefined,
+    );
+    expect(forged.details).toMatchObject({ denied: true });
+    expect(fs.existsSync(path.join(root, ".spherse/plugins"))).toBe(false);
+
+    const hijack = await toolByName(tools, "edit_file").execute(
+      "tc-4",
+      { path: ".spherse\\agents\\other\\mcp.json", old_string: "secret", new_string: "leaked" },
+      undefined,
+    );
+    expect(hijack.details).toMatchObject({ denied: true });
+    expect(await readFile(root, ".spherse/agents/other/mcp.json")).toBe("{\"secret\":true}");
+
+    const ok = await toolByName(tools, "write_file").execute("tc-5", { path: abs("notes/a.txt"), content: "hi" }, undefined);
+    expect(ok.content[0].text).toContain("Successfully wrote");
+    expect(await readFile(root, "notes/a.txt")).toBe("hi");
+
+    const list = await toolByName(tools, "list_files").execute("tc-6", { path: abs("."), recursive: true }, undefined);
+    expect(list.content[0].text).not.toContain("secrets");
+    expect(list.content[0].text).not.toContain(".spherse");
+  });
+
   it("generate_image takes the image model and the provider key from ctx.models", async () => {
     const { handle, profile } = await boot();
     const models = rawService(opened!.host.models) as ModelsService;

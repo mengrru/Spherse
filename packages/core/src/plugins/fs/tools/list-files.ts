@@ -4,7 +4,7 @@ import type { AccessPolicy } from "../../../services/access/access-policy.js";
 import type { FsPort } from "../../../store/fs-port.js";
 import { PROJECT_META_DIR } from "../../../types.js";
 import { isProjectMetaPath } from "../../../utils/path-safety.js";
-import { toProjectRelative, type FileToolDeps } from "./deps.js";
+import { toProjectRelative, type FileToolDeps } from "../../../services/access/file-tool-deps.js";
 
 const ListFilesParams = Type.Object({
   path: Type.String({ description: "Directory path relative to project root" }),
@@ -81,14 +81,14 @@ export function createListFilesTool(deps: FileToolDeps): AgentTool<typeof ListFi
       const rel = toRel(params.path);
       const includeMeta = params.include_meta ?? false;
 
-      if (params.path && params.path !== ".") {
-        if (!includeMeta && isProjectMetaPath(params.path)) {
+      if (rel !== "") {
+        if (!includeMeta && isProjectMetaPath(rel)) {
           return {
             content: [{ type: "text" as const, text: `Set include_meta=true to list the ${PROJECT_META_DIR} directory.` }],
             details: { path: params.path, denied: true },
           };
         }
-        if (!policy.canRead(params.path)) {
+        if (!policy.canRead(rel)) {
           return {
             content: [{ type: "text" as const, text: `Access denied: listing of "${params.path}" is not permitted` }],
             details: { path: params.path, denied: true },

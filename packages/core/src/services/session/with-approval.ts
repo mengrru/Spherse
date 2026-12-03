@@ -13,10 +13,9 @@ type Execute = (
 
 export function withApproval<T extends AgentTool>(
   tool: T,
-  gate: ApprovalGate | undefined,
+  gate: ApprovalGate,
   shouldApprove?: (params: unknown) => boolean,
 ): T {
-  if (!gate) return tool;
   const original: Execute = tool.execute;
   const execute: Execute = async (toolCallId, params, signal, onUpdate) => {
     if (shouldApprove && !shouldApprove(params)) {

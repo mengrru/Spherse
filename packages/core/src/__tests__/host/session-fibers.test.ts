@@ -240,6 +240,102 @@ describe("session drain", () => {
     expect(sessionFibers(opened)).toEqual([]);
   });
 
+  it("agents.delete drains the agent's sessions by itself, without the handle's orchestration", async () => {
+    const gate = stubs.gated();
+    const idle = await sessions().createSession(agentId);
+    const busy = await sessions().createSession(agentId);
+    const send = sessions().sendMessage(busy, "hi", [], () => {}).catch(() => undefined);
+    await vi.waitFor(() => expect(gate.started()).toBe(1));
+    const order: string[] = [];
+    opened.host.ctx.on(
+      "agent/deleted",
+      (id) => {
+        order.push(`agent/deleted:${id === agentId}:${sessions().hasActiveSession(busy)}:${facts.at(-1)?.type}`);
+      },
+      { global: true },
+    );
+
+    const deleting = opened.handle.agents.delete(agentId);
+    expect(opened.handle.agents.get(agentId)).toBeDefined();
+    expect(order).toEqual([]);
+    await send;
+    await deleting;
+
+    expect(order).toEqual(["agent/deleted:true:false:turn/end"]);
+    expect(closed.sort()).toEqual([idle, busy].sort());
+    expect(opened.handle.agents.get(agentId)).toBeUndefined();
+    expect(sessionFibers(opened)).toEqual([]);
+  });
+
+  it("a failing drain step aborts the deletion before the agent data is touched", async () => {
+    const broadcast: string[] = [];
+    opened.host.ctx.on("agent/deleted", (id) => void broadcast.push(id), { global: true });
+    const removeFailing = opened.handle.agents.beforeDelete(() => {
+      throw new Error("drain boom");
+    });
+
+    await expect(opened.handle.agents.delete(agentId)).rejects.toThrow("drain boom");
+
+    expect(broadcast).toEqual([]);
+    expect(opened.handle.agents.get(agentId)).toBeDefined();
+    expect(opened.handle.agents.getProfile(agentId)?.name).toBe("Test Agent");
+
+    removeFailing();
+    await opened.handle.agents.delete(agentId);
+
+    expect(opened.handle.agents.get(agentId)).toBeUndefined();
+    expect(broadcast).toEqual([agentId]);
+  });
+
+  it("runs the sessions drain before later-registered drains and drops a drain with the fiber that registered it", async () => {
+    const drained: string[] = [];
+    const plugin = opened.handle.ctx.use({
+      name: "delete-observer",
+      inject: ["agents"],
+      apply(ctx: Ctx) {
+        ctx.agents.beforeDelete((id) => {
+          drained.push(`${id}:${sessions().hasActiveSession(idle)}`);
+        });
+      },
+    });
+    await plugin;
+    const idle = await sessions().createSession(agentId);
+
+    await opened.handle.agents.delete(agentId);
+
+    expect(drained).toEqual([`${agentId}:false`]);
+
+    await plugin.dispose();
+    const other = (await opened.handle.agents.create("other-agent", TEST_AGENT_PROFILE)).id;
+    await opened.handle.agents.delete(other);
+
+    expect(drained).toEqual([`${agentId}:false`]);
+    expect(opened.handle.agents.list()).toEqual([]);
+  });
+
+  it.each(["project close", "agent deletion"] as const)(
+    "does not dispatch agent/turn/after for a turn aborted by %s",
+    async (cause) => {
+      const gate = stubs.gated();
+      const after: string[] = [];
+      opened.host.ctx.on("agent/turn/after", (scope) => void after.push(scope.sessionId), { global: true });
+      const sessionId = await sessions().createSession(agentId);
+      const send = sessions().sendMessage(sessionId, "hi", [], () => {}).catch(() => undefined);
+      await vi.waitFor(() => expect(gate.started()).toBe(1));
+
+      if (cause === "project close") {
+        await opened.handle.fiber.dispose();
+      } else {
+        await opened.handle.agents.delete(agentId);
+      }
+      await send;
+
+      expect(after).toEqual([]);
+      expect(facts.at(-1)).toMatchObject({ sessionId, type: "turn/end", reason: "aborted" });
+      expect(closed).toEqual([sessionId]);
+    },
+  );
+
   it("closes the project in order: session drain → sessions cleanup → stores closed", async () => {
     const gate = stubs.gated();
     const sessionId = await sessions().createSession(agentId);

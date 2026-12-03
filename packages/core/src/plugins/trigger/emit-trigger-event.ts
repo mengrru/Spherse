@@ -1,6 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { TriggerManager } from "./trigger-manager.js";
+import { isReservedEventName } from "./validation.js";
 
 const EmitTriggerEventParams = Type.Object({
   event_name: Type.String({
@@ -37,7 +38,7 @@ export function createEmitTriggerEventTool(
           details: { error: true },
         };
       }
-      if (eventName.startsWith("sp:")) {
+      if (isReservedEventName(eventName)) {
         return {
           content: [
             {

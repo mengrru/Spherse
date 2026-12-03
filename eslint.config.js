@@ -21,13 +21,34 @@ const ncNoDispatch = [
 ];
 const ncNoGet = [
   {
-    selector: `${ncCall}'get']:matches([callee.object.name=/ctx$/i], [callee.object.name=home], [callee.object.property.name=home])`,
+    selector: `${ncCall}'get']:matches([callee.object.name=/ctx$/i], [callee.object.name=home], [callee.object.property.name=home], [callee.object.type='MemberExpression'][callee.object.property.name=/ctx$/i])`,
     message:
       "业务代码禁用 ctx.get 绕过 inject；可选依赖按 design §4.8 处理（D-NC7）",
   },
   {
     selector: `${ncCall}'get'][callee.object.type='MemberExpression'][callee.object.property.name='reflect']`,
     message: "业务代码禁用 ctx.reflect.get 绕过 inject（D-NC7）",
+  },
+];
+const ncNodeImpl = [
+  "./node/**",
+  "../node/**",
+  "../../node/**",
+  "../../../node/**",
+  "../../../../node/**",
+  "@spherse/core/node",
+  "@spherse/core/node/*",
+];
+const ncNoNodeDynamic = [
+  {
+    selector: `ImportExpression[source.type='Literal'][source.value=/^node:/]`,
+    message:
+      "core 共享层必须 browser-safe（SharedWorker 直接打包），动态 import Node 内建模块同样禁止；Node 专属实现放 src/node/（design D-NC12）",
+  },
+  {
+    selector: `ImportExpression[source.type='Literal'][source.value=/^(\\.\\.?\\/)+node\\//]`,
+    message:
+      "共享层不得动态引入 src/node/ 的 Node 专属实现；Node 实现只经 /node 子路径交给 server / desktop 组合根（design D-NC12）",
   },
 ];
 
@@ -214,6 +235,11 @@ export default [
                 "core 共享层必须 browser-safe（SharedWorker 直接打包）；Node 专属实现放 src/node/（design D-NC12）",
             },
             {
+              group: ncNodeImpl,
+              message:
+                "共享层不得引入 src/node/ 的 Node 专属实现（相对路径与包自引用同样禁止）；Node 实现只经 /node 子路径交给 server / desktop 组合根（design D-NC12）",
+            },
+            {
               group: ["cordis", "cordis/*"],
               message:
                 "cordis 只能经 src/cordis.ts 接入并再导出（design D-NC1）",
@@ -255,6 +281,11 @@ export default [
               message:
                 "src/cordis.ts 必须保持 browser-safe，不得引入 Node 内建模块（design D-NC12）",
             },
+            {
+              group: ncNodeImpl,
+              message:
+                "src/cordis.ts 必须保持 browser-safe，不得引入 src/node/ 的 Node 专属实现（design D-NC12）",
+            },
           ],
         },
       ],
@@ -262,14 +293,12 @@ export default [
   },
   {
     files: [
-      "packages/browser/src/**/*.ts",
-      "packages/browser/src/**/*.tsx",
-      "packages/rpc/src/**/*.ts",
-      "packages/app/src/**/*.{ts,tsx}",
-      "packages/web/src/**/*.{ts,tsx}",
+      "packages/browser/src/**/*.{ts,tsx,js,mjs}",
+      "packages/rpc/src/**/*.{ts,tsx,js,mjs}",
+      "packages/app/src/**/*.{ts,tsx,js,mjs}",
+      "packages/web/src/**/*.{ts,tsx,js,mjs}",
     ],
     ignores: [
-      "packages/rpc/src/host-bridge.ts",
       "packages/*/src/**/__tests__/**",
       "packages/*/src/**/*.test.{ts,tsx}",
     ],
@@ -295,31 +324,50 @@ export default [
       "packages/core/src/host/**/*.ts",
     ],
     rules: {
-      "no-restricted-syntax": ["error", ...ncCommon, ...ncNoGet],
+      "no-restricted-syntax": ["error", ...ncCommon, ...ncNoGet, ...ncNoNodeDynamic],
     },
   },
   {
     files: ["packages/core/src/plugins/**/*.ts"],
     rules: {
+      "no-restricted-syntax": ["error", ...ncCommon, ...ncNoDispatch, ...ncNoGet, ...ncNoNodeDynamic],
+    },
+  },
+  {
+    files: ["packages/core/src/plugins/mcp/mcp-client.ts"],
+    rules: {
       "no-restricted-syntax": ["error", ...ncCommon, ...ncNoDispatch, ...ncNoGet],
     },
   },
   {
-    files: ["packages/core/src/node/**/*.ts", "packages/core/src/compat/**/*.ts"],
+    files: ["packages/core/src/node/**/*.ts"],
     rules: {
       "no-restricted-syntax": ["error", ...ncCommon, ...ncNoDispatch],
     },
   },
   {
+    files: ["packages/core/src/compat/**/*.ts"],
+    rules: {
+      "no-restricted-syntax": ["error", ...ncCommon, ...ncNoDispatch, ...ncNoNodeDynamic],
+    },
+  },
+  {
     files: ["packages/core/src/**/*.ts"],
     ignores: [
-      "packages/core/src/plugins/**",
       "packages/core/src/node/**",
+      "packages/core/src/__tests__/**",
+      "packages/core/src/plugins/**",
       "packages/core/src/compat/**",
       "packages/core/src/services/**",
       "packages/core/src/bridge/**",
       "packages/core/src/host/**",
     ],
+    rules: {
+      "no-restricted-syntax": ["error", ...ncCommon, ...ncNoNodeDynamic],
+    },
+  },
+  {
+    files: ["packages/core/src/__tests__/**/*.ts"],
     rules: {
       "no-restricted-syntax": ["error", ...ncCommon],
     },

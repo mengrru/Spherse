@@ -1,5 +1,4 @@
-import { relative, resolve } from "../../utils/paths.js";
-import { resolveProjectPath } from "../../utils/path-safety.js";
+import { toProjectRelativePath } from "../../utils/path-safety.js";
 
 const DATA_EXTENSION = ".data.json";
 const CARD_DATA_PREFIX = ".spherse/data/cards/";
@@ -17,8 +16,7 @@ export function resolveDataFile(projectRoot: string, file: string): string {
   if (insideGuardedMeta(normalized)) {
     throw new Error("data file must not live inside .spherse/");
   }
-  const resolved = resolveProjectPath(projectRoot, normalized);
-  const rel = relative(resolve(projectRoot), resolved);
+  const rel = toProjectRelativePath(projectRoot, file);
   if (insideGuardedMeta(rel)) {
     throw new Error("data file must not live inside .spherse/");
   }

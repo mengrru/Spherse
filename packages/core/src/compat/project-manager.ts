@@ -17,7 +17,7 @@ export interface AgentChangePayload {
 export type AgentChangeListener = (payload: AgentChangePayload) => void;
 export type SessionChangeListener = (payload: SessionChangePayload) => void;
 
-type AgentEvent = "agent/created" | "agent/updated" | "agent/deleted";
+type AgentEvent = "agent/created" | "agent/updated" | "agent/delete-completed";
 
 export class ProjectManager {
   private readonly handle: OpenProjectHandle;
@@ -82,8 +82,8 @@ export class ProjectManager {
     const disposers: Array<() => void> = [
       this.register("agent/created", (ctx) => ctx.on("agent/created", agentChange("created"))),
       this.register("agent/updated", (ctx) => ctx.on("agent/updated", agentChange("updated"))),
-      this.register("agent/deleted", (ctx) =>
-        ctx.on("agent/deleted", (agentId: string) => listener({ agentId, action: "deleted" })),
+      this.register("agent/delete-completed", (ctx) =>
+        ctx.on("agent/delete-completed", (agentId: string) => listener({ agentId, action: "deleted" })),
       ),
     ];
     this.agentListeners.set(listener, () => {

@@ -8,6 +8,7 @@ import { createAgentHost, type AgentHost } from "../../host/create-agent-host.js
 import { BUILTIN_PROJECT_PLUGINS } from "../../host/open-project.js";
 import { installSkillZip } from "../../node/node-skill-install.js";
 import { createProject } from "../../node/create-project.js";
+import { runCommandPlugin } from "../../node/run-command-plugin.js";
 import { FileWriteMutex } from "../../utils/file-write-mutex.js";
 import { ConflictError, ValidationError } from "../../errors.js";
 import { createRecordingLogger, type LogEntry } from "../helpers.js";
@@ -302,7 +303,7 @@ You write.`;
     expect(handle.pluginLoadReport).toEqual({ loaded: [], skipped: [] });
   });
 
-  it("appends externals after the result of a caller's plugin function", async () => {
+  it("hands a plugin function the Node builtin list and appends externals after whatever it returns", async () => {
     await setup();
     writePlugin("hello", { "manifest.json": manifest("hello"), "index.mjs": HELLO_PLUGIN });
     const seen: unknown[][] = [];
@@ -316,13 +317,47 @@ You write.`;
       },
     });
 
-    expect(seen).toEqual([[...BUILTIN_PROJECT_PLUGINS]]);
+    expect(seen).toEqual([[runCommandPlugin, ...BUILTIN_PROJECT_PLUGINS]]);
     const names = registeredNames(host.ctx);
     expect(names).toEqual(expect.arrayContaining(["custom", "hello-plugin"]));
     expect(names).not.toContain("run-command");
     expect(names).not.toContain("fs");
     expect(activations.indexOf("custom")).toBeLessThan(activations.indexOf("hello-plugin"));
+    expect(activations.indexOf("hello-plugin")).toBeLessThan(activations.indexOf("project"));
     expect(handle.pluginLoadReport).toEqual({ loaded: ["hello"], skipped: [] });
+  });
+
+  it("lets a plugin function that appends to builtin keep run_command, so a whitelisted session mounts it", async () => {
+    await setup();
+    const mine: Component = { name: "custom", apply: () => undefined };
+
+    const handle = await create({
+      projectRoot,
+      plugins: (builtin) => [...builtin, mine],
+    });
+    const profile = await handle.agents.create(
+      "worker",
+      "---\nname: Worker\ntools:\n  - read_file\n  - run_command\n---\n\nYou work.",
+    );
+    const sessionId = await handle.sessions.createSession(profile.id);
+
+    expect(handle.sessions.getTurnContext(sessionId).tools.map((tool) => tool.name).sort()).toEqual([
+      "read_file",
+      "run_command",
+    ]);
+  });
+
+  it("lets a plugin function replace the builtin list outright", async () => {
+    await setup();
+    const mine: Component = { name: "custom", apply: () => undefined };
+
+    const handle = await create({ projectRoot, plugins: () => [mine] });
+
+    const names = registeredNames(host.ctx);
+    expect(names).toContain("custom");
+    expect(names).not.toContain("run-command");
+    expect(names).not.toContain("fs");
+    expect(handle.fiber.state).toBe(FIBER_STATE_CODE.ACTIVE);
   });
 
   it("uses exactly the caller's plugin array and neither scans nor imports externals", async () => {

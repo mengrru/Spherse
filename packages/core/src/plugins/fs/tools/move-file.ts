@@ -1,7 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { dirname } from "../../../utils/paths.js";
-import { toProjectRelative, type FileWriteToolDeps } from "./deps.js";
+import { toProjectRelative, type FileWriteToolDeps } from "../../../services/access/file-tool-deps.js";
 
 const MoveFileParams = Type.Object({
   source: Type.String({ description: "Source path relative to project root" }),
@@ -26,7 +26,7 @@ export function createMoveFileTool(deps: FileWriteToolDeps): AgentTool<typeof Mo
       const relDest = toRel(params.destination);
 
       try {
-        policy.assertMoveSource(params.source);
+        policy.assertMoveSource(relSource);
       } catch (err) {
         return {
           content: [{ type: "text" as const, text: (err as Error).message }],
@@ -35,7 +35,7 @@ export function createMoveFileTool(deps: FileWriteToolDeps): AgentTool<typeof Mo
       }
 
       try {
-        policy.assertTransferDest(params.destination);
+        policy.assertTransferDest(relDest);
       } catch (err) {
         return {
           content: [{ type: "text" as const, text: (err as Error).message }],

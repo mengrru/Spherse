@@ -3,9 +3,9 @@ import { AGENTS_INDEX_TEMPLATE, PRESET_SKILL_SOURCES } from "@spherse/presets";
 import { Service, type Context } from "../../cordis.js";
 import { PROJECT_META_DIR, type ChangelogEntry } from "../../types.js";
 import { loggerOf, type Logger } from "../../logger.js";
-import { basename, dirname, join, relative } from "../../utils/paths.js";
+import { basename, dirname, join } from "../../utils/paths.js";
 import { FileWriteMutex } from "../../utils/file-write-mutex.js";
-import { resolveProjectPath } from "../../utils/path-safety.js";
+import { resolveProjectPath, toProjectRelativePath } from "../../utils/path-safety.js";
 import { serverAccessPolicy, type AccessPolicy } from "../access/access-policy.js";
 import { ProjectConfigStore } from "../../store/project-config.js";
 import { SkillStore } from "../../store/skill.js";
@@ -114,14 +114,13 @@ export class ProjectService extends Service {
     return this.cachedServerPolicy;
   }
 
-  private toRelative(resolved: string): string {
-    return relative(this.rootPathResolved, resolved);
+  private toRel(relativePath: string): string {
+    return toProjectRelativePath(this.rootPath, relativePath);
   }
 
   async writeFile(relativePath: string, content: string): Promise<void> {
-    const resolved = resolveProjectPath(this.rootPath, relativePath);
-    this.policy().assertWrite(relativePath);
-    const rel = this.toRelative(resolved);
+    const rel = this.toRel(relativePath);
+    this.policy().assertWrite(rel);
     await this.fileWriteMutex.run(rel, async () => {
       await this.fsPort.mkdirp(dirname(rel));
       await this.fsPort.writeFile(rel, content);
@@ -129,9 +128,8 @@ export class ProjectService extends Service {
   }
 
   async createEntry(relativePath: string, action: "mkdir" | "touch"): Promise<void> {
-    const resolved = resolveProjectPath(this.rootPath, relativePath);
-    this.policy().assertWrite(relativePath);
-    const rel = this.toRelative(resolved);
+    const rel = this.toRel(relativePath);
+    this.policy().assertWrite(rel);
     await this.fileWriteMutex.run(rel, async () => {
       const stat = await this.fsPort.stat(rel);
       if (stat) throw new ConflictError(`Entry already exists: ${relativePath}`);
@@ -145,9 +143,8 @@ export class ProjectService extends Service {
   }
 
   async deletePath(relativePath: string): Promise<void> {
-    const resolved = resolveProjectPath(this.rootPath, relativePath);
-    this.policy().assertWrite(relativePath);
-    const rel = this.toRelative(resolved);
+    const rel = this.toRel(relativePath);
+    this.policy().assertWrite(rel);
     await this.fileWriteMutex.run(rel, async () => {
       const stat = await this.fsPort.stat(rel);
       if (!stat) return;
@@ -160,15 +157,13 @@ export class ProjectService extends Service {
   }
 
   async renamePath(fromRelative: string, toRelative: string): Promise<void> {
-    const src = resolveProjectPath(this.rootPath, fromRelative);
-    const dest = resolveProjectPath(this.rootPath, toRelative);
-    this.policy().assertMoveSource(fromRelative);
-    this.policy().assertTransferDest(toRelative);
-    if (dirname(dest) !== dirname(src)) {
+    const relFrom = this.toRel(fromRelative);
+    const relTo = this.toRel(toRelative);
+    this.policy().assertMoveSource(relFrom);
+    this.policy().assertTransferDest(relTo);
+    if (relFrom === "" || relTo === "" || dirname(relFrom) !== dirname(relTo)) {
       throw new ValidationError(`Rename must stay in the same directory: ${fromRelative} → ${toRelative}`);
     }
-    const relFrom = this.toRelative(src);
-    const relTo = this.toRelative(dest);
     await this.fileWriteMutex.run(relTo, async () => {
       const srcStat = await this.fsPort.stat(relFrom);
       if (!srcStat) throw new NotFoundError(`Entry not found: ${fromRelative}`);
@@ -177,7 +172,7 @@ export class ProjectService extends Service {
         destStat !== null &&
         typeof srcStat.id === "string" &&
         srcStat.id === destStat.id &&
-        src.toLowerCase() === dest.toLowerCase();
+        relFrom.toLowerCase() === relTo.toLowerCase();
       if (destStat && !sameEntity) {
         throw new ConflictError(`Entry already exists: ${toRelative}`);
       }
@@ -193,12 +188,10 @@ export class ProjectService extends Service {
   }
 
   async copyFileWithin(fromRelative: string, toRelative: string): Promise<void> {
-    const src = resolveProjectPath(this.rootPath, fromRelative);
-    const dest = resolveProjectPath(this.rootPath, toRelative);
-    this.policy().assertRead(fromRelative);
-    this.policy().assertWrite(toRelative);
-    const relFrom = this.toRelative(src);
-    const relTo = this.toRelative(dest);
+    const relFrom = this.toRel(fromRelative);
+    const relTo = this.toRel(toRelative);
+    this.policy().assertRead(relFrom);
+    this.policy().assertWrite(relTo);
     await this.fileWriteMutex.run(relTo, async () => {
       await this.fsPort.mkdirp(dirname(relTo));
       await this.fsPort.copyFile(relFrom, relTo);
@@ -206,12 +199,20 @@ export class ProjectService extends Service {
   }
 
   async writeBinaryFile(relativePath: string, data: Uint8Array): Promise<void> {
-    const resolved = resolveProjectPath(this.rootPath, relativePath);
-    this.policy().assertWrite(relativePath);
-    const rel = this.toRelative(resolved);
+    const rel = this.toRel(relativePath);
+    this.policy().assertWrite(rel);
     await this.fileWriteMutex.run(rel, async () => {
       await this.fsPort.mkdirp(dirname(rel));
       await this.fsPort.writeBinaryFile(rel, data);
+    });
+  }
+
+  async appendFile(relativePath: string, content: string): Promise<void> {
+    const rel = this.toRel(relativePath);
+    this.policy().assertWrite(rel);
+    await this.fileWriteMutex.run(rel, async () => {
+      await this.fsPort.mkdirp(dirname(rel));
+      await this.fsPort.appendFile(rel, content);
     });
   }
 
@@ -225,13 +226,13 @@ export class ProjectService extends Service {
   }
 
   async updateIndex(content: string): Promise<void> {
-    await this.fsPort.writeFile("AGENTS.md", content);
+    await this.writeFile("AGENTS.md", content);
   }
 
   async appendChangelog(entry: ChangelogEntry): Promise<void> {
     const timestamp = new Date().toISOString();
     const line = `- **[${timestamp}]** ${entry.agent} / ${entry.action} / \`${entry.target}\` — ${entry.description}\n`;
-    await this.fsPort.appendFile("CHANGELOG.md", line);
+    await this.appendFile("CHANGELOG.md", line);
   }
 
   async regenerateProjectId(newId: string): Promise<void> {

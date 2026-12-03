@@ -1,5 +1,6 @@
-import { FIBER_STATE_CODE, type Component, type Context } from "../../cordis.js";
+import type { Component, Context } from "../../cordis.js";
 import { withApproval } from "../../services/session/with-approval.js";
+import { assertActive } from "../../utils/assert-active.js";
 import { createEmitTriggerEventTool } from "./emit-trigger-event.js";
 import {
   createManageTriggerTool,
@@ -15,9 +16,7 @@ export { TriggerService };
 async function startTriggerService(ctx: Context): Promise<TriggerService> {
   const fiber = ctx.use(TriggerService);
   await fiber;
-  if (fiber.state !== FIBER_STATE_CODE.ACTIVE) {
-    throw new Error(`component "${fiber.name}" is not ACTIVE after await`);
-  }
+  assertActive(fiber);
   return fiber.ctx.triggers;
 }
 

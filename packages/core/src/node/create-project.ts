@@ -24,7 +24,7 @@ type PluginsOption = CreateProjectOptions["plugins"];
 function resolvePlugins(plugins: PluginsOption, external: readonly Component[]): NonNullable<PluginsOption> {
   if (Array.isArray(plugins)) return plugins;
   if (typeof plugins === "function") {
-    return (builtin) => [...plugins(builtin), ...external];
+    return () => [...plugins(NODE_BUILTIN_PLUGINS), ...external];
   }
   return [...NODE_BUILTIN_PLUGINS, ...external];
 }

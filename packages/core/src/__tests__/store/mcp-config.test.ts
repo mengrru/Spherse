@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import path from "node:path";
 import { McpConfigStore } from "../../store/mcp-config.js";
+import { createSilentLogger } from "../../logger.js";
 import { NodeFsPort } from "../../node/node-fs-port.js";
-import { createTempProject, cleanupDir, ensureDir, pathExists } from "../helpers.js";
+import { cleanupDir, createTempProject, ensureDir, pathExists, writeFile } from "../helpers.js";
 
 describe("McpConfigStore", () => {
   let agentDir: string;
@@ -74,5 +75,39 @@ describe("McpConfigStore", () => {
     const read = await store.getConfig();
     expect(read.servers).toHaveLength(1);
     expect(read.servers[0].name).toBe("first");
+  });
+
+  it("reports a dropped entry by server name and reason only, never by its url, headers or env", async () => {
+    const warn = vi.fn();
+    const observed = new McpConfigStore(
+      new NodeFsPort(tmpRoot),
+      "agents/test-agent-a1b2c3/mcp.json",
+      Object.assign(createSilentLogger(), { warn }),
+    );
+    const secrets = ["sk-secret-token-value", "Bearer secret-header-value", "https://user:secret-password@legacy.example.test/sse"];
+    const legacy = {
+      id: "legacy",
+      name: "legacy sse",
+      transport: "sse",
+      url: secrets[2],
+      headers: { Authorization: secrets[1] },
+      env: { API_TOKEN: secrets[0] },
+    };
+    const kept = { id: "ok", name: "ok", enabled: true, transport: "http", url: "https://example.test/mcp" };
+    await writeFile(tmpRoot, "agents/test-agent-a1b2c3/mcp.json", JSON.stringify({ servers: [legacy, kept] }));
+
+    const read = await observed.getConfig();
+    const saved = await observed.saveConfig({ servers: [legacy] });
+
+    expect(read.servers).toEqual([kept]);
+    expect(saved.servers).toEqual([]);
+    expect(warn).toHaveBeenCalledTimes(2);
+    for (const secret of secrets) {
+      expect(JSON.stringify(warn.mock.calls)).not.toContain(secret);
+    }
+    expect(warn.mock.calls[0]).toEqual([
+      { server: "legacy sse", reason: "sse transport was removed; dropping server (migrate the server to streamable http)" },
+      "mcp config entry dropped",
+    ]);
   });
 });

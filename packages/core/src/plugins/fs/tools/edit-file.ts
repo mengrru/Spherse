@@ -2,7 +2,7 @@ import { Type } from "@sinclair/typebox";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { extname } from "../../../utils/paths.js";
 import { checkJson } from "./json-check.js";
-import { toProjectRelative, type FileWriteToolDeps } from "./deps.js";
+import { toProjectRelative, type FileWriteToolDeps } from "../../../services/access/file-tool-deps.js";
 
 const EditFileParams = Type.Object({
   path: Type.String({ description: "Path relative to project root" }),
@@ -26,7 +26,7 @@ export function createEditFileTool(deps: FileWriteToolDeps): AgentTool<typeof Ed
     async execute(_toolCallId, params, _signal) {
       const rel = toRel(params.path);
       try {
-        policy.assertRead(params.path);
+        policy.assertRead(rel);
       } catch (err) {
         return {
           content: [{ type: "text" as const, text: (err as Error).message }],
@@ -35,7 +35,7 @@ export function createEditFileTool(deps: FileWriteToolDeps): AgentTool<typeof Ed
       }
 
       try {
-        policy.assertWrite(params.path);
+        policy.assertWrite(rel);
       } catch (err) {
         return {
           content: [{ type: "text" as const, text: (err as Error).message }],

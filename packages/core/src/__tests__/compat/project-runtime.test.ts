@@ -233,6 +233,28 @@ describe("compat facade — change subscriptions", () => {
     ]);
   });
 
+  it("onAgentChange reports deleted only once the agent is gone, while agent/deleted still arrives before the data is removed", async () => {
+    await boot();
+    const seen: Array<{ agentId: string; action: string }> = [];
+    const listedAtDelivery: boolean[] = [];
+    pm.onAgentChange((payload) => {
+      seen.push(payload);
+      listedAtDelivery.push(pm.listAgents().some((agent) => agent.id === payload.agentId));
+    });
+    const readableAtBroadcast: boolean[] = [];
+    opened.handle.ctx.on("agent/deleted", (id: string) => {
+      readableAtBroadcast.push(pm.getAgentProfile(id) !== null);
+    });
+
+    await runtime.deleteAgent(agentId);
+
+    expect(seen).toEqual([{ agentId, action: "deleted" }]);
+    expect(listedAtDelivery).toEqual([false]);
+    expect(readableAtBroadcast).toEqual([true]);
+    expect(pm.getAgentProfile(agentId)).toBeNull();
+    expect(pm.listAgents()).toEqual([]);
+  });
+
   it("offAgentChange stops delivery by handler identity", async () => {
     await boot();
     const first: unknown[] = [];

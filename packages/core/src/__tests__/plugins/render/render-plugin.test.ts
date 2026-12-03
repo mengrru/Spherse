@@ -55,4 +55,29 @@ describe("renderPlugin", () => {
     expect(denied.content[0].text).toContain("Access denied");
     expect(JSON.stringify(denied.details)).not.toContain("<strong>secret</strong>");
   });
+  it("applies the same policy to absolute in-root spellings of file_path", async () => {
+    const { handle, root, profile } = await boot();
+    fs.mkdirSync(path.join(root, "output"), { recursive: true });
+    fs.writeFileSync(path.join(root, "output", "report.html"), "<h2>Report</h2>");
+    fs.mkdirSync(path.join(root, ".spherse/agents/other/memory"), { recursive: true });
+    fs.writeFileSync(path.join(root, ".spherse/agents/other/memory/core.html"), "<strong>private memory</strong>");
+    await handle.project.updateAiAccessSettings(["secrets"]);
+    const tools = await collectTools(handle, fakeScope(profile));
+    const render = toolByName(tools, "render_card");
+    const abs = (rel: string) => path.join(root, rel);
+
+    const ok = await render.execute("tc-1", { type: "html", file_path: abs("output/report.html") }, undefined);
+    expect(ok.content[0].text).toBe("HTML card rendered successfully");
+
+    const denied = await render.execute("tc-2", { type: "html", file_path: abs("secrets/card.html") }, undefined);
+    expect(denied.content[0].text).toContain("Access denied");
+
+    const meta = await render.execute("tc-3", { type: "html", file_path: abs(".spherse/agents/other/memory/core.html") }, undefined);
+    expect(meta.content[0].text).toContain("Access denied");
+    expect(JSON.stringify(meta.details)).not.toContain("private memory");
+
+    await expect(
+      render.execute("tc-4", { type: "html", file_path: `${root}-bak/card.html` }, undefined),
+    ).rejects.toThrow("Path traversal denied");
+  });
 });

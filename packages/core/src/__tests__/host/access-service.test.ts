@@ -141,6 +141,36 @@ describe("AccessService", () => {
     expectSameDecisions(access().forAgent(PROFILE), expected, SAMPLE_PATHS.concat(["docs/locked/a.md"]));
   });
 
+  it("forAgent judges absolute in-root and backslash spellings exactly like the relative ones", async () => {
+    await opened.handle.project.updateAiAccessSettings(["secret"]);
+    access().register(PRIVATE_RULE);
+    const policy = access().forAgent(PROFILE);
+    const abs = (p: string) => `${opened.root}/${p}`;
+    const win = (p: string) => p.replace(/\//g, "\\");
+
+    for (const p of SAMPLE_PATHS.filter((path) => !path.startsWith(".."))) {
+      expect([p, "canRead", policy.canRead(abs(p))]).toEqual([p, "canRead", policy.canRead(p)]);
+      expect([p, "canWrite", policy.canWrite(abs(p))]).toEqual([p, "canWrite", policy.canWrite(p)]);
+      expect([p, "canWrite", policy.canWrite(win(p))]).toEqual([p, "canWrite", policy.canWrite(p)]);
+    }
+
+    expect(policy.canRead(abs(".spherse/agents/a/mcp.json"))).toBe(false);
+    expect(policy.canRead(".spherse\\agents\\a\\mcp.json")).toBe(false);
+    expect(() => policy.assertRead(abs("secret/x.md"))).toThrow(/blocked by denied path "secret"/);
+    expect(policy.canRead(abs("private/x.md"))).toBe(false);
+  });
+
+  it("serverPolicy denies engine-internal paths given as absolute in-root paths", () => {
+    const policy = access().serverPolicy();
+    const abs = (p: string) => `${opened.root}/${p}`;
+
+    expect(policy.canWrite(abs(".spherse/project.yaml"))).toBe(false);
+    expect(policy.canWrite(abs(".spherse/agents/a/profile.md"))).toBe(false);
+    expect(policy.canRead(abs(".spherse/agents/a/mcp.json"))).toBe(false);
+    expect(policy.canWrite(abs("docs/a.md"))).toBe(true);
+    expect(policy.canWrite(abs("AGENTS.md"))).toBe(true);
+  });
+
   it("serverPolicy mirrors serverAccessPolicy(root) and is memoized", () => {
     const expected = serverAccessPolicy(opened.root);
     const policy = access().serverPolicy();
