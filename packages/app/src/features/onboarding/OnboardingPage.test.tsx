@@ -1,7 +1,7 @@
 import { screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { GlobalApiClient } from "../../lib/api";
+import type { ApiClient, GlobalApiClient } from "../../lib/api";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { createTestQueryClient, renderWithProviders } from "../../test/render";
 import { useAppStore } from "../../stores/app-store";
@@ -12,7 +12,10 @@ const listMarketplaceProjects = vi.hoisted(() => vi.fn());
 
 vi.mock("../../lib/use-connection", async () => {
   const { useAppStore } = await import("../../stores/app-store");
+  const hasConnection = () => Boolean(useAppStore.getState().connection.baseUrl);
   return {
+    useApiClient: (projectId: string | null | undefined) =>
+      projectId && hasConnection() ? ({} as ApiClient) : null,
     useGlobalApiClient: () =>
       useAppStore.getState().connection.baseUrl
         ? ({ listMarketplaceProjects } as unknown as GlobalApiClient)
