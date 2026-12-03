@@ -3,4 +3,4 @@ export { SqliteMemoryStore } from "./sqlite-memory-store.js";
 export { createProject, type CreateProjectOptions } from "./create-project.js";
 export type { OpenProjectHandle } from "../host/open-project.js";
 export { installMarketplaceProjectZip } from "./marketplace-project.js";
-export { isPathInside } from "./os-path.js";
+export { isPathInside, resolveOsPath, type OsPathImpl } from "./os-path.js";

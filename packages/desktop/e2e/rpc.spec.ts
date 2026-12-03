@@ -11,7 +11,7 @@ import {
 test("boot queries flow over rpc", async () => {
   const stub = await startStubLlm();
   const project = await createRpcProject();
-  const { app, page, frames, restRequests } = await launchRpcApp(project, stub);
+  const { app, page, frames, restRequests, cleanup } = await launchRpcApp(project, stub);
   try {
     await openRpcSession(page, project.projectId, "assistant-1");
     await expect
@@ -20,6 +20,7 @@ test("boot queries flow over rpc", async () => {
     expect(restRequests.filter((x) => !x.includes("/upload") && !x.includes("/attachments")).length).toBe(0);
   } finally {
     await closeApp(app);
+    await cleanup();
     await stub.close();
   }
 });
@@ -28,7 +29,7 @@ test("chat send streams events and renders", async () => {
   const stub = await startStubLlm();
   const project = await createRpcProject();
   stub.enqueue({ kind: "text", parts: ["Hello ", "rpc ", "world!"] });
-  const { app, page, frames } = await launchRpcApp(project, stub);
+  const { app, page, frames, cleanup } = await launchRpcApp(project, stub);
   try {
     await openRpcSession(page, project.projectId, "assistant-1");
     await sendMessage(page, "hi");
@@ -41,6 +42,7 @@ test("chat send streams events and renders", async () => {
     expect(eventFrames.some((x) => x.includes('"seq"'))).toBe(true);
   } finally {
     await closeApp(app);
+    await cleanup();
     await stub.close();
   }
 });
@@ -49,7 +51,7 @@ test("reload replays history exactly once", async () => {
   const stub = await startStubLlm();
   const project = await createRpcProject();
   stub.enqueue({ kind: "text", parts: ["persisted ", "turn."] });
-  const { app, page, frames } = await launchRpcApp(project, stub);
+  const { app, page, frames, cleanup } = await launchRpcApp(project, stub);
   try {
     await openRpcSession(page, project.projectId, "assistant-1");
     await sendMessage(page, "hi");
@@ -65,6 +67,7 @@ test("reload replays history exactly once", async () => {
     expect(subs.length).toBeGreaterThan(0);
   } finally {
     await closeApp(app);
+    await cleanup();
     await stub.close();
   }
 });
@@ -73,7 +76,7 @@ test("abort stops a slow stream and composer recovers", async () => {
   const stub = await startStubLlm();
   const project = await createRpcProject();
   stub.enqueue({ kind: "text", parts: ["a", "b", "c", "d", "e", "f", "g", "h"], partDelayMs: 900 });
-  const { app, page } = await launchRpcApp(project, stub);
+  const { app, page, cleanup } = await launchRpcApp(project, stub);
   try {
     await openRpcSession(page, project.projectId, "assistant-1");
     await sendMessage(page, "hi");
@@ -87,6 +90,7 @@ test("abort stops a slow stream and composer recovers", async () => {
     await expect(page.locator("[data-chat-composer] button svg.lucide-square")).toHaveCount(0);
   } finally {
     await closeApp(app);
+    await cleanup();
     await stub.close();
   }
 });
@@ -100,7 +104,7 @@ test("run_command approval round-trips through control requests", async () => {
     argsJson: JSON.stringify({ command: "echo rpc-e2e-approval-ok" }),
   });
   stub.enqueue({ kind: "text", parts: ["command ", "done."] });
-  const { app, page, frames } = await launchRpcApp(project, stub);
+  const { app, page, frames, cleanup } = await launchRpcApp(project, stub);
   try {
     await openRpcSession(page, project.projectId, "assistant-1");
     await sendMessage(page, "run echo");
@@ -114,6 +118,7 @@ test("run_command approval round-trips through control requests", async () => {
     expect(frames.sent.some((x) => x.includes('"method":"chat.resolveControlRequest"'))).toBe(true);
   } finally {
     await closeApp(app);
+    await cleanup();
     await stub.close();
   }
 });
@@ -123,7 +128,7 @@ test("heartbeat keeps the rpc connection alive", async () => {
   const stub = await startStubLlm();
   const project = await createRpcProject();
   stub.enqueue({ kind: "text", parts: ["idle"] });
-  const { app, page, frames } = await launchRpcApp(project, stub);
+  const { app, page, frames, cleanup } = await launchRpcApp(project, stub);
   try {
     await openRpcSession(page, project.projectId, "assistant-1");
     await expect
@@ -136,6 +141,7 @@ test("heartbeat keeps the rpc connection alive", async () => {
       .toBeGreaterThan(0);
   } finally {
     await closeApp(app);
+    await cleanup();
     await stub.close();
   }
 });

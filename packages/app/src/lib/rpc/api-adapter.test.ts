@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { RpcErrorCode } from "@spherse/contracts";
 import { ApiError } from "../api";
 import { RpcCallError } from "@spherse/rpc";
 import { createRpcApiClient, createRpcGlobalApiClient } from "./api-adapter";
@@ -313,20 +314,23 @@ describe("rpc api adapter mapping", () => {
 
   it("maps rpc error codes to http statuses", async () => {
     const rpc = new FakeRpc();
-    rpc.call = vi.fn(async () => {
-      throw new RpcCallError("Session not found", 100);
-    });
     const client = createRpcApiClient("http://x", "p1", null, rpc as never);
-    await expect(client.getAgent("a1")).rejects.toMatchObject({
-      status: 404,
-      message: "Session not found",
-    });
-
-    rpc.call = vi.fn(async () => {
-      throw new RpcCallError("bad", -32602);
-    });
-    await expect(client.getAgent("a1")).rejects.toBeInstanceOf(ApiError);
-    await expect(client.getAgent("a1")).rejects.toMatchObject({ status: 400 });
+    const cases: Array<[code: number, status: number]> = [
+      [RpcErrorCode.AppNotFound, 404],
+      [RpcErrorCode.AppAccessDenied, 403],
+      [RpcErrorCode.AppInvalidState, 409],
+      [RpcErrorCode.InvalidParams, 400],
+      [RpcErrorCode.MethodNotFound, 500],
+      [RpcErrorCode.InternalError, 500],
+    ];
+    for (const [code, status] of cases) {
+      rpc.call = vi.fn(async () => {
+        throw new RpcCallError("Session not found", code);
+      });
+      const error = await client.getAgent("a1").catch((err: unknown) => err);
+      expect(error, `code ${code}`).toBeInstanceOf(ApiError);
+      expect(error, `code ${code}`).toMatchObject({ status, message: "Session not found" });
+    }
   });
 
   it("maps global methods", async () => {

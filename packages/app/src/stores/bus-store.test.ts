@@ -117,4 +117,47 @@ describe("bus store", () => {
     expect(useBusStore.getState().resumedAt).toBeGreaterThanOrEqual(before ?? 0);
     expect(useBusStore.getState().status).toBe("open");
   });
+
+  it("resumeProbe asks the transport to probe the live connection", async () => {
+    const { transport } = installFakeRpc();
+    await useBusStore.getState().init(bridge());
+    await tick();
+    useBusStore.getState().resumeProbe();
+    expect(transport.probe).toHaveBeenCalledTimes(1);
+  });
+
+  it("resumeProbe is a no-op before the bus is bound", () => {
+    const { transport } = installFakeRpc();
+    expect(() => useBusStore.getState().resumeProbe()).not.toThrow();
+    expect(transport.probe).not.toHaveBeenCalled();
+  });
+
+  it("re-binding on the same shared client dispatches each event exactly once", async () => {
+    const { transport } = installFakeRpc();
+    const agentUpdated = () => ({
+      type: "event" as const,
+      scope: "bus:p1:agent",
+      event: "agent_updated",
+      payload: { action: "created" },
+      ts: 1,
+    });
+    const first = vi.fn();
+    useBusStore.getState().addHandler("p1", "agent", first);
+    await useBusStore.getState().init(bridge());
+    await tick();
+    transport.emit(agentUpdated());
+    expect(first).toHaveBeenCalledTimes(1);
+
+    useBusStore.getState().teardown();
+    const second = vi.fn();
+    useBusStore.getState().addHandler("p1", "agent", second);
+    transport.emit(agentUpdated());
+    expect(second).not.toHaveBeenCalled();
+
+    await useBusStore.getState().init(bridge());
+    await tick();
+    transport.emit(agentUpdated());
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(first).toHaveBeenCalledTimes(1);
+  });
 });

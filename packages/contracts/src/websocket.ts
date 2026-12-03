@@ -255,7 +255,6 @@ const chatServerEvent = Type.Union([
     message: Type.String(),
     code: Type.Optional(Type.Enum(ErrorEventCode)),
   }),
-  Type.Object({ type: Type.Literal("pong") }),
 ]);
 
 export const schemas = {
@@ -275,7 +274,6 @@ export const schemas = {
       ),
     }),
     Type.Object({ type: Type.Literal("abort") }),
-    Type.Object({ type: Type.Literal("ping") }),
     Type.Object({ type: Type.Literal("retry") }),
     Type.Object({ type: Type.Literal("withdraw") }),
     Type.Object({
@@ -299,10 +297,6 @@ export const schemas = {
 export type ChatClientMessage = Static<typeof schemas.chatClientMessage>;
 export type ChatServerEvent = Static<typeof chatServerEvent>;
 export type ChatReplayEvent = Static<typeof chatReplayEvent>;
-
-export function parseChatClientMessage(payload: unknown): ChatClientMessage {
-  return parseContract(schemas.chatClientMessage, payload);
-}
 
 export function parseChatServerEvent(payload: unknown): ChatServerEvent {
   return parseContract(chatServerEvent, payload);

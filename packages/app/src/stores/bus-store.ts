@@ -105,12 +105,17 @@ function replaySubscriptions(): void {
 }
 
 function teardownRpcBus(): void {
-  if (!rpcBinding) return;
-  for (const scope of rpcBinding.dispatchers.keys()) {
-    rpcBinding.client.unsubscribe(scope);
+  const binding = rpcBinding;
+  if (!binding) return;
+  for (const dispatcher of binding.dispatchers.values()) {
+    dispatcher.removeEvent();
   }
-  rpcBinding.removeClosed?.();
-  rpcBinding.removeReopen?.();
+  for (const scope of binding.dispatchers.keys()) {
+    binding.client.unsubscribe(scope);
+  }
+  binding.dispatchers.clear();
+  binding.removeClosed?.();
+  binding.removeReopen?.();
   rpcBinding = null;
 }
 
@@ -124,7 +129,7 @@ export const useBusStore = create<BusStore>((set) => ({
   },
 
   resumeProbe() {
-    void rpcBinding?.client.connect().catch(() => {});
+    rpcBinding?.client.probe();
   },
 
   addHandler(projectId, channel, handler) {

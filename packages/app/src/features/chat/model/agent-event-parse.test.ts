@@ -128,9 +128,8 @@ describe("parseAgentEvent", () => {
   it("passes through agent_start unchanged", () => {
     expect(parseAgentEvent({ type: "agent_start" })).toEqual({ type: "agent_start" });
   });
-  it("passes through turn_start, pong, error", () => {
+  it("passes through turn_start and error", () => {
     expect(parseAgentEvent({ type: "turn_start" })).toEqual({ type: "turn_start" });
-    expect(parseAgentEvent({ type: "pong" })).toEqual({ type: "pong" });
     expect(parseAgentEvent({ type: "error", message: "boom" })).toEqual({
       type: "error",
       message: "boom",

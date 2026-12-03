@@ -85,6 +85,10 @@ export class RpcWsTransport implements RpcTransport {
     });
   }
 
+  probe(): void {
+    this.connection.probe();
+  }
+
   send(frame: RpcClientFrame): void {
     this.connection.send(JSON.stringify(frame));
   }

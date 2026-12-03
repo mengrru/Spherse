@@ -1,3 +1,4 @@
+import { vi } from "vitest";
 import type { RpcClientFrame, RpcServerFrame } from "@spherse/contracts";
 import { RpcClient, type RpcTransport } from "@spherse/rpc";
 
@@ -8,6 +9,7 @@ export class FakeRpcTransport implements RpcTransport {
   reopenHandlers = new Set<() => void>();
   connect = async () => {};
   close = () => {};
+  probe = vi.fn();
   private readonly autoAckSubscriptions: boolean;
 
   constructor(autoAckSubscriptions = false) {

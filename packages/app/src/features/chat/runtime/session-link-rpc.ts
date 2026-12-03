@@ -92,7 +92,7 @@ export function createRpcSessionLink(
       subscribe();
     },
     probe: () => {
-      void getRpc().connect().catch(() => {});
+      getRpc().probe();
     },
     send: (message) => {
       if (disposed) return false;
@@ -133,8 +133,6 @@ export function createRpcSessionLink(
               ...(message.reason !== undefined ? { reason: message.reason } : {}),
             });
           }
-          return true;
-        case "ping":
           return true;
       }
     },

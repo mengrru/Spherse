@@ -1,7 +1,9 @@
-import path from "node:path";
-import { isPathInside } from "@spherse/core";
+import { isPathInside, type OsPathImpl } from "@spherse/core/node";
 
-export function isInsideAnyOpenProject(absoluteFilePath: string, projectRoots: string[]): boolean {
-  const absolute = path.resolve(absoluteFilePath);
-  return projectRoots.some((root) => isPathInside(root, absolute));
+export function isInsideAnyOpenProject(
+  absoluteFilePath: string,
+  projectRoots: string[],
+  impl?: OsPathImpl,
+): boolean {
+  return projectRoots.some((root) => isPathInside(root, absoluteFilePath, impl));
 }

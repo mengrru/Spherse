@@ -122,7 +122,6 @@ function applyEvent(state: ChatEntryState, event: AgentEvent, now: number): Chat
 
     case "turn_start":
     case "turn_end":
-    case "pong":
     case "session_ready":
     case "replay_events":
     case "replay_done":

@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { closeMultiProjectServer } from "../shutdown.js";
+import {
+  closeMultiProjectServer,
+  rollbackServerStartup,
+  serverCloseBudgetMs,
+  DEFAULT_SERVER_CLOSE_STAGE_TIMEOUT_MS,
+} from "../shutdown.js";
 
 function createDeps() {
   const order: string[] = [];
@@ -143,5 +148,98 @@ describe("closeMultiProjectServer", () => {
       }),
       "server close stage did not complete",
     );
+  });
+});
+
+function createRollbackDeps() {
+  const order: string[] = [];
+  const hostDispose = vi.fn(async () => {
+    order.push("host");
+  });
+  const hubClose = vi.fn(() => {
+    order.push("hub");
+  });
+  const fastifyClose = vi.fn(async () => {
+    order.push("fastify");
+  });
+  const logger = { warn: vi.fn(), error: vi.fn() };
+  const deps = {
+    fastify: { close: fastifyClose },
+    chatHub: { close: hubClose },
+    agentHost: { dispose: hostDispose },
+    logger,
+  };
+  return { deps, order, hostDispose, hubClose, fastifyClose, logger };
+}
+
+describe("rollbackServerStartup", () => {
+  it("disposes the host, closes the hub and closes fastify when startup failed after the host existed", async () => {
+    const { deps, order } = createRollbackDeps();
+
+    await rollbackServerStartup(deps as never);
+
+    expect(order).toEqual(["host", "hub", "fastify"]);
+  });
+
+  it("skips the host when startup failed before it was created", async () => {
+    const { deps, order, hostDispose } = createRollbackDeps();
+
+    await rollbackServerStartup({ ...deps, agentHost: undefined } as never);
+
+    expect(hostDispose).not.toHaveBeenCalled();
+    expect(order).toEqual(["hub", "fastify"]);
+  });
+
+  it("keeps rolling back and reports a failing step", async () => {
+    const { deps, order, logger, hubClose } = createRollbackDeps();
+    hubClose.mockImplementation(() => {
+      throw new Error("hub boom");
+    });
+
+    await rollbackServerStartup(deps as never);
+
+    expect(order).toEqual(["host", "fastify"]);
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ step: "chatHub.close", err: expect.any(Error) }),
+      "server startup rollback step failed",
+    );
+  });
+});
+
+describe("serverCloseBudgetMs", () => {
+  it("covers every staged close step at the given stage timeout", () => {
+    expect(serverCloseBudgetMs(10_000)).toBe(30_000);
+    expect(serverCloseBudgetMs()).toBe(serverCloseBudgetMs(DEFAULT_SERVER_CLOSE_STAGE_TIMEOUT_MS));
+  });
+
+  it("matches the number of stages closeMultiProjectServer actually runs", async () => {
+    vi.useFakeTimers();
+    try {
+      const { deps } = createDeps();
+      deps.registry.removeAll.mockImplementation(() => new Promise<void>(() => {}));
+      deps.fastify.close.mockImplementation(() => new Promise<void>(() => {}));
+      deps.host.dispose.mockImplementation(() => new Promise<void>(() => {}));
+      const outcomes: string[] = [];
+      const stageTimeoutMs = 50;
+
+      const closePromise = closeMultiProjectServer(deps as never, {
+        stageTimeoutMs,
+        onStageOutcome: (stage, outcome) => {
+          outcomes.push(`${stage}:${outcome}`);
+        },
+      });
+      await vi.advanceTimersByTimeAsync(serverCloseBudgetMs(stageTimeoutMs) - 1);
+      expect(outcomes).toEqual(["registry.removeAll:timeout", "fastify.close:timeout"]);
+
+      await vi.advanceTimersByTimeAsync(1);
+      await closePromise;
+      expect(outcomes).toEqual([
+        "registry.removeAll:timeout",
+        "fastify.close:timeout",
+        "host.dispose:timeout",
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

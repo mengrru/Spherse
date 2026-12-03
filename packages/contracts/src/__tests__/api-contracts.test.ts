@@ -2,24 +2,22 @@ import { describe, expect, it } from "vitest";
 import Fastify from "fastify";
 import {
   parseApiResponse,
-  parseChatClientMessage,
   parseChatServerEvent,
   schemas,
 } from "../index.js";
 
 describe("api contracts", () => {
   it("accepts valid chat websocket client messages", () => {
-    expect(parseChatClientMessage({ type: "message", content: "hello" })).toEqual({
+    expect(parseApiResponse(schemas.chatClientMessage, { type: "message", content: "hello" })).toEqual({
       type: "message",
       content: "hello",
     });
-    expect(parseChatClientMessage({ type: "abort" })).toEqual({ type: "abort" });
-    expect(parseChatClientMessage({ type: "ping" })).toEqual({ type: "ping" });
+    expect(parseApiResponse(schemas.chatClientMessage, { type: "abort" })).toEqual({ type: "abort" });
   });
 
   it("accepts a chat message with optional attachments", () => {
     expect(
-      parseChatClientMessage({
+      parseApiResponse(schemas.chatClientMessage, {
         type: "message",
         content: "hi",
         attachments: [
@@ -37,10 +35,10 @@ describe("api contracts", () => {
 
   it("rejects a chat message with malformed attachments", () => {
     expect(() =>
-      parseChatClientMessage({ type: "message", content: "hi", attachments: "not-an-array" }),
+      parseApiResponse(schemas.chatClientMessage, { type: "message", content: "hi", attachments: "not-an-array" }),
     ).toThrow(/Invalid payload/);
     expect(() =>
-      parseChatClientMessage({
+      parseApiResponse(schemas.chatClientMessage, {
         type: "message",
         content: "hi",
         attachments: [{ type: "image", path: "x.png" }],
@@ -49,8 +47,13 @@ describe("api contracts", () => {
   });
 
   it("rejects malformed chat websocket client messages", () => {
-    expect(() => parseChatClientMessage({ type: "message" })).toThrow(/Invalid payload/);
-    expect(() => parseChatClientMessage("not-json")).toThrow(/Invalid payload/);
+    expect(() => parseApiResponse(schemas.chatClientMessage, { type: "message" })).toThrow(/Invalid payload/);
+    expect(() => parseApiResponse(schemas.chatClientMessage, "not-json")).toThrow(/Invalid payload/);
+  });
+
+  it("rejects the removed legacy chat heartbeat variants (rpc transport owns ping/pong)", () => {
+    expect(() => parseApiResponse(schemas.chatClientMessage, { type: "ping" })).toThrow(/Invalid payload/);
+    expect(() => parseChatServerEvent({ type: "pong" })).toThrow(/Invalid payload/);
   });
 
   it("accepts known chat server events", () => {
@@ -87,7 +90,6 @@ describe("api contracts", () => {
     expect(
       parseChatServerEvent({ type: "error", message: "y", code: "TRANSIENT" }),
     ).toEqual({ type: "error", message: "y", code: "TRANSIENT" });
-    expect(parseChatServerEvent({ type: "pong" })).toEqual({ type: "pong" });
   });
 
   it("rejects malformed known chat server events", () => {

@@ -40,7 +40,6 @@ describe("package entries", () => {
         "CUSTOM_PROVIDER_DEFAULTS",
         "DataFileCorruptedError",
         "DataValidationError",
-        "FileWriteMutex",
         "ForbiddenKeyError",
         "IdbMemoryStore",
         "IdbSessionStore",
@@ -57,7 +56,6 @@ describe("package entries", () => {
         "toProjectRelativePath",
         "categorizePath",
         "createProjectRuntime",
-        "createDataStore",
         "isBinaryBuffer",
         "isPathInside",
         "openProject",
@@ -96,7 +94,7 @@ describe("package entries", () => {
     const host = await import("../host/index.js");
 
     expect(Object.keys(host).sort()).toEqual(["HostServiceKey", "createAgentHost"]);
-    expect(host.HostServiceKey).toEqual({ rpcMethods: "spherse/rpc-methods", hub: "spherse/hub" });
+    expect(host.HostServiceKey).toEqual({ rpcMethods: "spherse/rpc-methods" });
     expect(typeof host.createAgentHost).toBe("function");
   });
 
@@ -110,10 +108,12 @@ describe("package entries", () => {
         "createProject",
         "installMarketplaceProjectZip",
         "isPathInside",
+        "resolveOsPath",
       ]),
     );
     expect(node.isPathInside("/tmp/proj", "/tmp/proj/a/b.txt")).toBe(true);
     expect(node.isPathInside("/tmp/proj", "/tmp/proj-bak/a.txt")).toBe(false);
+    expect(node.resolveOsPath("/tmp/proj", "a/b.txt")).toBe("/tmp/proj/a/b.txt");
   });
 
   it("/paths entry exposes the POSIX path functions", async () => {

@@ -1,3 +1,4 @@
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { isInsideAnyOpenProject } from "./open-file-path.js";
 
@@ -29,5 +30,22 @@ describe("isInsideAnyOpenProject", () => {
 
   it("matches regardless of trailing slash on the project root", () => {
     expect(isInsideAnyOpenProject("/home/user/p/file.pdf", ["/home/user/p/"])).toBe(true);
+  });
+
+  it("matches native win32 paths when the win32 implementation is injected", () => {
+    const root = "C:\\Users\\me\\proj";
+    expect(isInsideAnyOpenProject("C:\\Users\\me\\proj\\docs\\report.pdf", [root], path.win32)).toBe(true);
+    expect(isInsideAnyOpenProject("c:\\users\\me\\proj\\report.pdf", [`${root}\\`], path.win32)).toBe(true);
+  });
+
+  it("rejects native win32 paths outside every open project under the win32 implementation", () => {
+    const root = "C:\\Users\\me\\proj";
+    expect(isInsideAnyOpenProject("C:\\Users\\me\\proj-other\\report.pdf", [root], path.win32)).toBe(false);
+    expect(isInsideAnyOpenProject("D:\\Users\\me\\proj\\report.pdf", [root], path.win32)).toBe(false);
+  });
+
+  it("would never match native win32 paths under posix semantics (the regression this guards)", () => {
+    const root = "C:\\Users\\me\\proj";
+    expect(isInsideAnyOpenProject("C:\\Users\\me\\proj\\docs\\report.pdf", [root], path.posix)).toBe(false);
   });
 });

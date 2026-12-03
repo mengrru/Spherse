@@ -1,8 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
+import fsPromises from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import Fastify from "fastify";
+import { resolveOsPath } from "@spherse/core/node";
 import { registerPreviewRoutes } from "../routes/preview.js";
 import type { FastifyRequest } from "fastify";
 import type { ProjectRegistry } from "../registry.js";
@@ -269,5 +271,24 @@ describe("preview route", () => {
     });
     expect(res.statusCode).toBe(200);
     expect(res.headers["accept-ranges"]).toBeUndefined();
+  });
+
+  it("hands fs the OS-resolved absolute path (backslash separators fold before the fs call)", async () => {
+    fs.mkdirSync(path.join(tmpDir, "os-dir"), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, "os-dir", "nested.png"), Buffer.from([0x89, 0x50]));
+    const statSpy = vi.spyOn(fsPromises, "stat");
+    try {
+      const res = await app.inject({
+        method: "GET",
+        url: `/api/projects/p1/preview/${encodeURIComponent("os-dir\\nested.png")}`,
+      });
+      expect(res.statusCode).toBe(200);
+      expect(statSpy.mock.calls.map(([target]) => target)).toContain(
+        resolveOsPath(tmpDir, "os-dir\\nested.png", path.posix),
+      );
+      expect(statSpy.mock.calls.map(([target]) => target)).toContain(path.join(tmpDir, "os-dir", "nested.png"));
+    } finally {
+      statSpy.mockRestore();
+    }
   });
 });

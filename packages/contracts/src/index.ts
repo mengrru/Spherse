@@ -136,7 +136,6 @@ export type {
 } from "./connection.js";
 
 export {
-  parseChatClientMessage,
   parseChatServerEvent,
   parseChatReplayEvent,
   ErrorEventCode,

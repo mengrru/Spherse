@@ -1,8 +1,8 @@
 /**
  * Pure scheduling logic for "resume probes" (host page resumed from
  * background suspension / bfcache). Kept free of DOM access so it can be unit
- * tested; the web shell (`packages/web/src/resume-probe.ts`) binds the actual
- * DOM events and delegates decisions here.
+ * tested; the host shell binds the actual DOM events and delegates decisions
+ * here.
  */
 
 export interface ResumeProbeScheduler {

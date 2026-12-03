@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";import type { ChatClientMessage } from "@spherse/contracts";
+import { describe, expect, it } from "vitest";
 import { createOutboundActions, type OutboundHost } from "./outbound-actions";
 import { createSessionState, type ChatSessionState } from "./session-state";
 import type { AssistantEntry, ErrorEntry, UserEntry } from "../model/entry";
-import type { SessionLink } from "./session-link";
+import type { SessionLink, SessionOutboundMessage } from "./session-link";
 
 function sessionState(entries: ChatSessionState["entries"] = []): ChatSessionState {
   return { ...createSessionState("s1", "p1", "a1", 1), entries };
@@ -10,10 +10,10 @@ function sessionState(entries: ChatSessionState["entries"] = []): ChatSessionSta
 
 function harness(options: { open?: boolean; initialMessage?: string } = {}) {
   const sessions: Record<string, ChatSessionState> = { s1: sessionState() };
-  const sent: ChatClientMessage[] = [];
+  const sent: SessionOutboundMessage[] = [];
   const link = {
     isOpen: () => options.open ?? true,
-    send: (message: ChatClientMessage) => {
+    send: (message: SessionOutboundMessage) => {
       sent.push(message);
       return options.open ?? true;
     },

@@ -6,7 +6,6 @@ export type HostContext = Context;
 
 export const HostServiceKey = {
   rpcMethods: "spherse/rpc-methods",
-  hub: "spherse/hub",
 } as const;
 
 export { createAgentHost };

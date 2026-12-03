@@ -4,10 +4,10 @@ import path from "node:path";
 import type { Stats } from "node:fs";
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import {
-  resolveProjectPath,
   serverAccessPolicy,
   AccessDeniedError,
 } from "@spherse/core";
+import { resolveOsPath } from "@spherse/core/node";
 import { injectHeadScript, SDK_MARK, SDK_FILENAME } from "@spherse/sdk";
 import { SDK_SOURCE } from "@spherse/sdk/source";
 import type { ProjectRegistry } from "../registry.js";
@@ -103,7 +103,7 @@ async function handlePreview(req: FastifyRequest<{ Params: PreviewParams }>, rep
     if (err instanceof AccessDeniedError) throw forbidden("Access denied");
     throw err;
   }
-  const absolutePath = resolveProjectPath(root, relativePath);
+  const absolutePath = resolveOsPath(root, relativePath);
 
   const ext = path.extname(absolutePath).slice(1).toLowerCase();
   if (!ALLOWED_EXTENSIONS.has(ext)) {

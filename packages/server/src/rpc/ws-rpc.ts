@@ -16,6 +16,7 @@ export interface RpcServerOptions {
   modelSettingsStore: ModelSettingsStore;
   models: ModelsHandle;
   authRequired: boolean;
+  rpcDebug: boolean;
 }
 
 export function handleRpcWebSocket(
@@ -53,7 +54,7 @@ export function handleRpcWebSocket(
     hub,
     bus,
   };
-  if (process.env.NODE_ENV !== "production" || process.env.SPHERSE_RPC_DEBUG === "1") {
+  if (options.rpcDebug) {
     registerRpcDebugGateway(fastify, methods, ctx);
   }
   fastify.get("/ws/rpc", { websocket: true }, (socket) => {

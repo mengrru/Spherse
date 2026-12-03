@@ -54,9 +54,15 @@ function toProjectContext(record: RuntimeRecord): RpcProjectContext {
   const { runtime } = record;
   return {
     runtime,
-    projectManager: runtime.projectManager,
-    sessionRuntime: runtime.sessionRuntime,
-    triggerManager: runtime.triggerManager,
+    get projectManager() {
+      return runtime.projectManager;
+    },
+    get sessionRuntime() {
+      return runtime.sessionRuntime;
+    },
+    get triggerManager() {
+      return runtime.triggerManager;
+    },
   };
 }
 

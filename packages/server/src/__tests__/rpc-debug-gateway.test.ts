@@ -1,28 +1,24 @@
-import { describe, expect, it } from "vitest";
-import type { LightMyRequestResponse } from "light-my-request";
-import Fastify, { type FastifyInstance } from "fastify";
+import { afterEach, describe, expect, it } from "vitest";
+import Fastify, {
+  type FastifyBaseLogger,
+  type FastifyInstance,
+  type InjectOptions,
+  type LightMyRequestResponse,
+} from "fastify";
+import pino from "pino";
 import { buildMethodRegistry } from "../rpc/methods/registry.js";
 import { registerRpcDebugGateway } from "../rpc/debug-gateway.js";
-const silentLogger = {
-  level: "silent",
-  debug: () => undefined,
-  info: () => undefined,
-  warn: () => undefined,
-  error: () => undefined,
-  trace: () => undefined,
-  fatal: () => undefined,
-  child: () => silentLogger,
-};
+import { createMultiProjectServer, type MultiProjectServer } from "../index.js";
+const silentLogger = pino({ level: "silent" });
 
 import { ChatSessionHub } from "@spherse/rpc/chat";
 import { registerRpcMethodGroups } from "@spherse/rpc/host";
 import { createAgentHost, type HostContext } from "@spherse/core/host";
 import { RpcAppError, type RpcContext } from "@spherse/rpc/host";
-import { attachBusChannel } from "../bus/bus-channels.js";
 import type { ProjectRegistry } from "../registry.js";
 
 async function buildApp(): Promise<{ app: FastifyInstance; dispose: () => Promise<void> }> {
-  const fastify = Fastify({ loggerInstance: silentLogger });
+  const fastify = Fastify({ loggerInstance: silentLogger as FastifyBaseLogger });
   const host = await createAgentHost();
   const appHost: HostContext = host.ctx;
   const methods = registerRpcMethodGroups(appHost, [buildMethodRegistry()]);
@@ -44,8 +40,7 @@ async function buildApp(): Promise<{ app: FastifyInstance; dispose: () => Promis
       attach: () => ({ ok: false as const, error: "bus not available in debug gateway test" }),
     },
   };
-  void attachBusChannel;
-    registerRpcDebugGateway(fastify, methods, ctx);
+  registerRpcDebugGateway(fastify, methods, ctx);
   return { app: fastify, dispose: () => host.dispose() };
 }
 
@@ -94,3 +89,43 @@ describe("rpc debug gateway", () => {
   });
 });
 
+describe("rpc debug gateway registration (createMultiProjectServer)", () => {
+  let server: MultiProjectServer | undefined;
+  const gatewayCall: InjectOptions = {
+    method: "POST",
+    url: "/api/rpc-debug",
+    payload: { method: "connection.info", params: {} },
+  };
+
+  afterEach(async () => {
+    await server?.close();
+    server = undefined;
+  });
+
+  it("does not register /api/rpc-debug unless rpcDebug is enabled", async () => {
+    server = await createMultiProjectServer({ port: 0 });
+    const res = await server.fastify.inject(gatewayCall);
+    expect(res.statusCode).toBe(404);
+    expect(res.json()).toEqual({ error: "Route not found" });
+  });
+
+  it("registers /api/rpc-debug when rpcDebug: true", async () => {
+    server = await createMultiProjectServer({ port: 0, rpcDebug: true });
+    const res = await server.fastify.inject(gatewayCall);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ apiVersion: "1", authRequired: false });
+  });
+
+  it("keeps the gateway behind the auth hook when an access token is configured", async () => {
+    server = await createMultiProjectServer({ port: 0, rpcDebug: true, auth: { accessToken: "gateway-token" } });
+    const anonymous = await server.fastify.inject(gatewayCall);
+    expect(anonymous.statusCode).toBe(401);
+
+    const authorized = await server.fastify.inject({
+      ...gatewayCall,
+      headers: { authorization: "Bearer gateway-token" },
+    });
+    expect(authorized.statusCode).toBe(200);
+    expect(authorized.json()).toMatchObject({ authRequired: true });
+  });
+});

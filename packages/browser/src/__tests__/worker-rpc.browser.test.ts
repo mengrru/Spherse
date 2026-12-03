@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "../worker/polyfills.js";
 import type { RpcClientFrame, RpcServerFrame } from "@spherse/contracts";
 import { RpcClient, type RpcTransport } from "@spherse/rpc";
@@ -95,6 +95,31 @@ describe("browser worker rpc", () => {
     const projects = await client.call<Array<{ id: string; name: string }>>("connection.projects");
     const demo = projects.find((entry) => entry.id === projectId);
     expect(demo?.name).toBe("demo");
+  });
+
+  it("resolves project contexts without touching capabilities eagerly", () => {
+    const runtime = app.registry.get(projectId)!.runtime;
+    const triggerManager = vi.spyOn(runtime, "triggerManager", "get");
+    const sessionRuntime = vi.spyOn(runtime, "sessionRuntime", "get");
+
+    const ctx = app.registry.get(projectId)!;
+
+    expect(ctx).toBeDefined();
+    expect(ctx.runtime).toBe(runtime);
+    expect(ctx.projectManager).toBe(runtime.projectManager);
+    expect(triggerManager).not.toHaveBeenCalled();
+    expect(sessionRuntime).not.toHaveBeenCalled();
+
+    expect(() => {
+      void ctx.triggerManager;
+      void ctx.sessionRuntime;
+    }).not.toThrow();
+    expect(triggerManager).toHaveBeenCalledTimes(1);
+    expect(sessionRuntime).toHaveBeenCalledTimes(1);
+    triggerManager.mockRestore();
+    sessionRuntime.mockRestore();
+
+    expect(app.registry.get("missing-project")).toBeUndefined();
   });
 
   it("creates a session through the real idb session store", async () => {
