@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  CHAT_CLOSE_CODES,
   parseChatClientMessage,
   parseChatReplayEvent,
   parseChatServerEvent,
@@ -165,13 +164,5 @@ describe("chat wire schema", () => {
     expect(
       parseChatClientMessage({ type: "message", content: "hi", clientId: "c1" }),
     ).toEqual({ type: "message", content: "hi", clientId: "c1" });
-  });
-
-  it("keeps close codes stable on the wire contract", () => {
-    expect(CHAT_CLOSE_CODES).toEqual({
-      PROTOCOL_ERROR: 4400,
-      SESSION_UNRECOVERABLE: 4401,
-      MIGRATION_REQUIRED: 4402,
-    });
   });
 });

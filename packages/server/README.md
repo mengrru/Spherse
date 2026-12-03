@@ -4,7 +4,7 @@ Fastify API 层，为 Spherse 桌面应用提供多项目 HTTP + WebSocket 服�
 
 ## RPC 通道（业务 API 主通道）
 
-`/ws/rpc`：单一 WS 连接上的 JSON-RPC 2.0 + 事件通道（envelope 契约在 `@spherse/contracts`），装配链与通道语义见 [architecture/server.md](../../docs/official/architecture/server.md) 的 WebSocket 节。
+`/ws/rpc`：server 唯一的 WebSocket 入口——单一 WS 连接上的 JSON-RPC 2.0 + 事件通道（envelope 契约在 `@spherse/contracts`），装配链与通道语义见 [architecture/server.md](../../docs/official/architecture/server.md) 的 WebSocket 节。
 
 - 方法组 = `@spherse/rpc/methods` 八组共享基座（browser-safe，与 browser 版 SharedWorker 共用）+ 本包 `rpc/methods/` 的 Node 专属组（skills/marketplace）；**放置判据写死在 eslint 守门**：只依赖 RpcContext 抽象的进基座、平台专属机制的留宿主，判据全文见 [rpc README](../rpc/README.md)
 - 契约测试统一用 `@spherse/rpc/testing` 的 `createRpcHarness` + `callMethod`（不 mock 被测方法本身）
@@ -16,7 +16,7 @@ Fastify API 层，为 Spherse 桌面应用提供多项目 HTTP + WebSocket 服�
 
 `@spherse/contracts` 的 `src/` 按业务域拆分 schema，供 RPC 方法组（`@spherse/rpc/methods`、本包 `rpc/methods/`）与本包 `routes/` 的资源面路由共同消费；新增域时在 contracts `src/index.ts` 追加 import / spread / type re-export。schema 定义规范（命名、`Type.Optional`、`Type.Unknown` 约束等）见 [`packages/contracts/README.md`](../contracts/README.md)。
 
-`src/` 目录按域而非按层组织：`rpc/`——业务 API 主通道（`ws-rpc.ts` 装配 RpcContext 与方法组、`methods/` 存放 Node 专属组、`model-settings-port.ts` 是 RpcModelSettings 端口实现、`debug-gateway.ts` 是 dev-only 的 `/api/rpc-debug` HTTP 直调入口）；chat 七件套（hub/channel/replay/projector 等）已下沉 `@spherse/rpc/chat`，本包 `chat/` 只剩 ws-chat legacy 挂载与 re-export（hub 生命周期仍由 `MultiProjectServer.close()` 统一驱动，见 [ADR-0012](../../docs/dev/decisions/0012-chat-hub-lifecycle-ownership.md)）；`bus/`——ws-bus 端点 + fs-watcher（legacy，deprecated 观察期），对外只经 `bus/index.ts` 导出 `handleBusWebSocket`；唯一按角色分组的例外是 `middlewares/`（auth/cors/host-guard 三件套——Fastify onRequest 请求边界防护，仅由 `index.ts` 装配点引用）。不设 `services/`、`ws/` 等其余通用层目录：跨域共享的有状态编排留顶层（`registry.ts`、`model-settings.ts`、`shutdown.ts`、`marketplace.ts`、`prompt-marketplace.ts`），无依赖纯工具进 `lib/`（`debug-sink.ts`），单文件域不开目录、长胖再升级为域目录。
+`src/` 目录按域而非按层组织：`rpc/`——业务 API 主通道（`ws-rpc.ts` 装配 RpcContext 与方法组、`methods/` 存放 Node 专属组、`model-settings-port.ts` 是 RpcModelSettings 端口实现、`debug-gateway.ts` 是 dev-only 的 `/api/rpc-debug` HTTP 直调入口）；chat 七件套（hub/channel/replay/projector 等）在 `@spherse/rpc/chat`，本包不设 `chat/` 目录——组合根 `index.ts` 直接创建 `ChatSessionHub`（hub 生命周期仍由 `MultiProjectServer.close()` 统一驱动，见 [ADR-0012](../../docs/dev/decisions/0012-chat-hub-lifecycle-ownership.md)）；`bus/`——RPC bus scope 的事件源（`bus-channels.ts` 把 trigger / agent / session / fs-watch / debug 五个通道接到 `RpcBusSource`）与 `fs-watcher.ts`，由 `rpc/ws-rpc.ts` 直接引用；唯一按角色分组的例外是 `middlewares/`（auth/cors/host-guard 三件套——Fastify onRequest 请求边界防护，仅由 `index.ts` 装配点引用）。不设 `services/`、`ws/` 等其余通用层目录：跨域共享的有状态编排留顶层（`registry.ts`、`model-settings.ts`、`shutdown.ts`、`marketplace.ts`、`prompt-marketplace.ts`），无依赖纯工具进 `lib/`（`debug-sink.ts`），单文件域不开目录、长胖再升级为域目录。
 
 ### Route 绑定规范
 
@@ -50,12 +50,12 @@ Fastify API 层，为 Spherse 桌面应用提供多项目 HTTP + WebSocket 服�
 
    当前使用机制 2 的 route：upload（响应）。其余 route 一律用机制 1。
 
-3. **WebSocket** —— 不走 Fastify schema，收到的 JSON 必须通过 contract parser 校验，非法消息返回统一 error event：
+3. **WebSocket（`/ws/rpc`）** —— 不走 Fastify schema：入站帧由 `@spherse/rpc` 的 `RpcConnectionHandler` 经 contract parser 校验，非法帧 debug 日志丢弃；chat scope 事件的 payload 契约（`websocket.ts`）由契约测试钉住：
 
-   ```ts
-   import { parseChatClientMessage, parseChatServerEvent } from "@spherse/contracts";
-   const msg = parseChatClientMessage(rawJson);  // 抛 Error 即边界非法
-   ```
+    ```ts
+    import { parseRpcClientFrame } from "@spherse/contracts";
+    const frame = parseRpcClientFrame(rawJson);  // 抛 Error 即边界非法
+    ```
 
 ### 错误处理规范
 
@@ -123,7 +123,7 @@ renderer 的 `packages/app/src/lib/api.ts` 对每个响应统一走 `parseApiRes
 
 ```bash
 npm run dev --workspace=packages/server    # tsc --watch
-npm test --workspace=packages/server      # vitest（含 WS 集成测试）
+npm test --workspace=packages/server      # vitest（含 RPC 契约测试）
 npm run lint --workspace=packages/server  # eslint
 ```
 

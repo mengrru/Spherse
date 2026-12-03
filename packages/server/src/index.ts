@@ -19,9 +19,7 @@ import { registerAuthGatedCors } from "./middlewares/cors.js";
 import { registerHostGuard } from "./middlewares/host-guard.js";
 import { registerAllRoutes } from "./routes/index.js";
 import { setAppVersion } from "./server-info.js";
-import { ChatSessionHub } from "./chat/index.js";
-import { handleChatWebSocket } from "./chat/index.js";
-import { handleBusWebSocket } from "./bus/index.js";
+import { ChatSessionHub } from "@spherse/rpc/chat";
 import { handleRpcWebSocket } from "./rpc/index.js";
 import { ModelSettingsStore, applyModelSettings } from "./model-settings.js";
 import {
@@ -136,8 +134,6 @@ export async function createMultiProjectServer(
   registerAllRoutes(fastify, registry, {
     authRequired: Boolean(options?.auth?.accessToken),
   });
-  handleChatWebSocket(fastify, registry, chatHub);
-  handleBusWebSocket(fastify, registry);
   handleRpcWebSocket(fastify, registry, chatHub, appHost, {
     modelSettingsStore,
     models: agentHost.models,

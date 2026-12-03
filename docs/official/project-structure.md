@@ -127,19 +127,19 @@ spherse/
 │   │   └── src/
 │   │       ├── index.ts              # 聚合 schemas 与类型 re-export，包唯一入口
 │   │       ├── common.ts             # okResponse/errorResponse、parseContract/parseApiResponse
-│   │       ├── agents.ts             # AgentProfile、AgentCreate/Update、MCP（mcpServerConfig/AgentMcpResponse/AgentMcpUpdateRequest）Request/Response
-│   │       ├── sessions.ts           # SessionInfo、SessionList/Messages Response、SessionMessagesPage（分页信封）、SessionSearch（消息搜索命中）、rename 请求
-│   │       ├── content.ts            # FileEntry、ContentResponse、create/save 请求
+│   │       ├── agents.ts             # AgentProfile/AgentSummary、AgentList/Raw/Create/Update Response、MCP（mcpServerConfig/AgentMcpResponse）、AgentMemory Response
+│   │       ├── sessions.ts           # SessionInfo、SessionList/Messages Response、SessionMessagesPage（分页信封）、SessionSearch（消息搜索命中）
+│   │       ├── content.ts            # FileEntry、FileEntries、ContentResponse、StatResponse
 │   │       ├── file-tree.ts          # FileTreeResponse
 │   │       ├── upload.ts             # UploadResponse（{ path, bytes, renamed }）
 │   │       ├── settings.ts           # ProviderCatalog、ModelSettingsRequest/Response（write-only key）、AiAccess/WelcomePage/Theme Request/Response
 │   │       ├── trigger.ts            # TriggerEntry、TriggerCreate/Update 请求、List/Log Response
-│   │       ├── skills.ts             # SkillDefinition（含可选 version）、SkillList/Create/Install Request 响应与请求 schema
-│   │       ├── marketplace.ts        # MarketplaceSkillEntry、MarketplaceManifestResponse、SkillMarketplaceInstallRequest（{name, version}）
+│   │       ├── skills.ts             # SkillDefinition（含可选 version）、SkillSummary、SkillListResponse
+│   │       ├── marketplace.ts        # MarketplaceSkillEntry、MarketplaceManifestResponse
 │   │       ├── project-marketplace.ts # MarketplaceProjectEntry（含 category）、MarketplaceProjectManifestResponse、ProjectMarketplaceInstallRequest（{name, version, destDir}）与 InstallResponse（{projectRoot}）
 │   │       ├── prompt-marketplace.ts # MarketplacePromptEntry（含 category 与 content 全文）、MarketplacePromptManifestResponse（含 language）
 │   │       ├── debug.ts              # TurnContextSnapshot、SessionEventLog（session 事件日志导出）
-│   │       ├── websocket.ts          # ChatClientMessage/ChatServerEvent/ChatReplayEvent（协议 v2：session_ready/replay_events/user_message/turn_retried、close code 族）+ parser
+│   │       ├── websocket.ts          # ChatClientMessage/ChatServerEvent/ChatReplayEvent（协议 v2：session_ready/replay_events/user_message/turn_retried）+ parser、ErrorEventCode
 │   │       └── __tests__/            # 契约测试（正向通过 / 负向抛 Invalid payload + Fastify coercion 兼容）
 │   ├── server/                       # @spherse/server — Fastify API 层
 │   │   └── src/
@@ -148,7 +148,7 @@ spherse/
 │   │       │   ├── auth.ts           # token 校验（Bearer/query/preview-path 提取 + timingSafeEqual）+ registerAuthHook
 │   │       │   ├── cors.ts           # 认证制 CORS（preflight 反射放行，token 有效才设 ACAO）
 │   │       │   └── host-guard.ts     # Host 校验（静态集合 + 动态注册，返回 HostGuard 管理动态 host）
-│   │       ├── logger.ts             # createServerLogger()：pino multistream（pretty + debug WS），composition root
+│   │       ├── logger.ts             # createServerLogger()：pino multistream（pretty + debug bus stream），composition root
     │   │       ├── registry.ts           # ProjectRegistry：Map<projectId, ProjectContext>，项目 register/remove（removal barrier + onRuntimeRemoved 观察者）
     │   │       ├── model-settings.ts    # ModelSettingsStore：模型配置唯一持久化点（models.text/image + customProviders + 明文 key，tmp+rename 原子写）+ applyModelSettings（经 host.models.configure 原地更新，不写 env）
     │   │       ├── shutdown.ts           # closeMultiProjectServer()：hub → registry → fastify 关停顺序、阶段超时与失败隔离
@@ -168,14 +168,11 @@ spherse/
 │   │       │   ├── debug-gateway.ts   # dev-only POST /api/rpc-debug：HTTP 直调全部 RPC 方法（非 production 或 SPHERSE_RPC_DEBUG=1 时注册，供 curl/Postman 调试）
 │   │       │   ├── model-settings-port.ts # RpcModelSettings 端口：sanitize → ModelSettingsStore；apply → 持久化 + host.models.configure + registry fan-out
 │   │       │   └── methods/           # Node 专属方法组（skills/marketplace——service env 覆盖与 zip 下载流；放置判据见 rpc README）+ registry 合并（基座八组 + 宿主组）
-│   │       ├── chat/                  # chat WS legacy 挂载（hub/channel/replay/projector 等七件实现已下沉 @spherse/rpc/chat）
-│   │       │   ├── index.ts            # 域门面（re-export handleChatWebSocket + ChatSessionHub）
-│   │       │   └── ws-chat.ts          # WebSocket 对话流端点（/ws/projects/:projectId/chat/:agentId/:sessionId，?since= 游标重放；RPC 模式下走 /ws/rpc chat scope）
-│   │       ├── bus/                  # bus 域（全局多路复用 bus WebSocket，trigger/agent/session/fs-watch/debug 按 projectId×channel 订阅；对外经 index.ts 导出 handleBusWebSocket）
-│   │       │   ├── ws-bus.ts           # 端点 + BusConnectionHandler（订阅生命周期、trigger/agent/session payload 转发）
+│   │       ├── bus/                  # bus 域：RPC bus scope 的事件源（trigger/agent/session/fs-watch/debug 按 projectId×channel 接到 RpcBusSource，由 rpc/ws-rpc.ts 直接引用）
+│   │       │   ├── bus-channels.ts    # attachBusChannel：五通道接入（triggerManager / projectManager 变更事件 / fs-watcher / debug 订阅表）与 detach 释放；attach 失败返回 not-ok 结果
 │   │       │   └── fs-watcher.ts       # 按项目引用计数的共享 fs.watch（多订阅者共享 1 个 OS watcher）；过滤决策基于 core categorizePath 的 watched-category 集合 + node_modules/.git 段级降噪
 │   │       └── lib/
-│   │           └── debug-sink.ts     # debug 订阅注册表 + createDebugBusStream（pino multistream 的 WS 广播流，无 Fastify/ws 依赖；logger 与 bus 域共同消费）
+│   │           └── debug-sink.ts     # debug 订阅注册表 + createDebugBusStream（pino multistream 的 debug 订阅广播流，无 Fastify/ws 依赖；logger 与 bus 域共同消费）
 │   ├── app/                          # @spherse/app — 共享 React renderer（前端源码，被 desktop/web 消费）
 │   │   ├── README.md                 # renderer 架构、状态边界、编码规范与验证清单
 │   │   ├── index.html                # renderer 入口 HTML（vite 入口）
@@ -205,7 +202,7 @@ spherse/
 │   │       │   ├── connect-payload.ts # 连接 payload 编解码（桌面端 buildConnectUrl 生成 QR 链接 ↔ web 端 parseConnectPayload 解析 base/token/targetPath）
 │   │       │   ├── pwa-update.ts     # PWA 深度刷新（clearStaticCacheAndReload：update → SW 清 workbox 缓存 ack → unregister → reload；web 壳 settings 与版本拦截层经 `@spherse/app/pwa-update` 复用）
 │   │       │   ├── urls.ts            # 官网域派生的集中 URL 常量（WEB_APP_URL/DOCS_URL/DOWNLOAD_PAGE_URL）
-│   │       │   ├── ws/                # 通用 WS 连接抽象：ws-connection.ts（WsConnection 状态机——idle/connecting/open/waiting-backoff/failed/fatal/closed、心跳 awaitingPongSince、退避重试、probe；bus 与 chat（PR3 起）共用）
+│   │       │   ├── ws/                # 通用 WS 连接抽象：ws-connection.ts（WsConnection 状态机——idle/connecting/open/waiting-backoff/failed/fatal/closed、心跳 awaitingPongSince、退避重试、probe；RPC 传输 lib/rpc/ws-transport.ts 的底层状态机）
 │   │       │   ├── utils.ts          # shadcn/ui cn() 工具
 │   │       │   └── localstorage/
 │   │       │       └── last-route.ts # per-project lastRoute localStorage helper（spherse:last-route:<projectId>）
@@ -219,7 +216,7 @@ spherse/
 │   │       │   ├── settings-store.ts     # 应用级偏好 store：locale 与 tabsEnabled 走 bridge.prefs、theme/debugTools/closeToTray 走 bridge.desktopPrefs（仅 desktop）
 │   │       │   ├── side-panel-store.ts   # side panel pinned/hover 折叠机制（全局 UI 状态，localStorage 持久化）+ 移动端 mobileOpen 滑出态（与桌面解耦）
 │   │       │   ├── custom-side-panel-store.ts # 自定义侧边面板激活态（per-project，缺省显示，localStorage spherse:custom-side-panel:active-by-project 仅存显式关闭）
-│   │       │   └── bus-store.ts          # 全局多路复用 WebSocket 连接 store
+│   │       │   └── bus-store.ts          # bus 域 store：经共享 RPC client 订阅 bus scope，按 (projectId, channel) 派发
 │   │       ├── layouts/
 │   │       │   ├── ProjectScope.tsx      # 项目工作区 layout route（真嵌套路由），挂 ProjectProvider + Outlet 与项目级 hook；注册 Cmd/Ctrl+P 全局搜索快捷键并渲染 GlobalSearchDialog
 │   │       │   ├── ProjectRuntimeBridges.tsx # 项目级桥纯挂载 fragment（FeatureGate manager + 各自治 bridge）
@@ -297,7 +294,7 @@ spherse/
 │   │       │   ├── file-tree/            # 可复用文件树基础组件（FileTree + 树模型 + controller hook + 通用 dialog），支持可选 rootPath/emptyLabel/onFloatFile/floatedFilePaths/uploadsEnabled（拖拽上传：目录行/文件行/空白区三处落点，dnd.ts 同步快照与文件夹过滤；右键菜单「上传文件」点击式入口：目录行→该目录、文件行→父目录，共享隐藏 input），被 user-file-panel 与 skill-panel 共用
 │   │       │   ├── floating-frame/       # 通用浮动窗口 chrome（拖拽/调整大小、titlebar、close），由 floating-chat 与 floating-content-browser 复用；hookPrefix 参数生成各自 data-*-float-* 主题钩子
 │   │       │   └── markdown-content/     # Markdown 渲染域：MarkdownContent（统一渲染组件，plain 模式用于用户消息）、CodeBlock、markdown-code-text（代码块文本抽取）、remark-plain-structure（plain 模式 remark 插件：list/table/thematicBreak 还原为带字面标记的文本行，保序号/行结构）
-│   │       └── test/                    # 组件测试共享工具：render.tsx（renderWithProviders + createTestQueryClient）、host-bridge.ts（createMockHostBridge）、mock-web-socket.ts（createMockWebSocket：readyState/closeSpy/instances 收集）、bus.ts（MockWebSocket bus harness：connectMockBus/emitBusEvent/bumpBusResumedAt）、jest-dom.d.ts（vitest matcher 类型入口）
+│   │       └── test/                    # 组件测试共享工具：render.tsx（renderWithProviders + createTestQueryClient）、host-bridge.ts（createMockHostBridge）、mock-web-socket.ts（createMockWebSocket：readyState/closeSpy/instances 收集）、bus.ts（bus 事件 mock：connectMockBus/emitBusEvent/bumpBusResumedAt）、jest-dom.d.ts（vitest matcher 类型入口）
 │   ├── desktop/                      # @spherse/desktop — Electron 桌面壳（main/preload/electron 基础设施）
 │   │   ├── electron.vite.config.ts   # electron-vite 配置（main + preload + renderer，renderer root 指向 ../app）
 │   │   ├── electron-builder.yml      # electron-builder 打包配置（appId、DMG、NSIS、extraResources、publish GitHub Releases）

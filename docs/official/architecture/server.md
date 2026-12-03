@@ -1,14 +1,14 @@
 # Server 层架构
 
-> 覆盖：Fastify 组合根与生命周期、鉴权模型（always-on token / 认证制 CORS / Host 校验）、RPC 通道（/ws/rpc，业务 API 主通道）、REST 资源面与 connection 路由、WebSocket、preview、data 方法与日志。
-> core 侧机制见 [core.md](core.md)；chat WS 协议与会话链路见 [chat.md](chat.md)；contract 文件组织与绑定规范见 `packages/server/README.md`。
+> 覆盖：Fastify 组合根与生命周期、鉴权模型（always-on token / 认证制 CORS / Host 校验）、RPC 通道（/ws/rpc，业务 API 主通道与唯一的 WebSocket 入口）、REST 资源面与 connection 路由、preview、data 方法与日志。
+> core 侧机制见 [core.md](core.md)；chat wire 协议与会话链路见 [chat.md](chat.md)；contract 文件组织与绑定规范见 `packages/server/README.md`。
 > desktop 侧的启动与 token 重建链见 [desktop.md](desktop.md)。
 
 ## 组合根与生命周期
 
 - `createMultiProjectServer({ auth?, port?, appVersion?, modelSettingsPath? })` 创建单实例，返回 `{ fastify, registry, logger, addAllowedHosts, removeAllowedHosts, close }`
 - 初始化顺序：logger → appVersion → Fastify（debug 级 + query redact）→ **Host 校验 hook → 认证制 CORS hook** → websocket → multipart（5MB）→ 错误处理器
-  - 之后：ChatSessionHub → `createAgentHost({ logger })`（core 的 app ctx + `models`，见 [core.md](core.md)）→ appHost provide `spherse/hub` → ModelSettingsStore（load `modelSettingsPath`，缺省纯内存）→ `applyModelSettings` 写入 `models` → ProjectRegistry（以 store 中的 defaultModel/sampling/thinkingLevel 构造）→ auth hook → 资源面与 connection 路由 → rpc / chat / bus WS handler
+  - 之后：ChatSessionHub → `createAgentHost({ logger })`（core 的 app ctx + `models`，见 [core.md](core.md)）→ appHost provide `spherse/hub` → ModelSettingsStore（load `modelSettingsPath`，缺省纯内存）→ `applyModelSettings` 写入 `models` → ProjectRegistry（以 store 中的 defaultModel/sampling/thinkingLevel 构造）→ auth hook → 资源面与 connection 路由 → rpc WS handler
   - onRequest hook 顺序固定 Host → CORS → auth；CORS hook 对 OPTIONS 直接 204 短路
   - hook 注册在根实例（`fastify.register` 封装上下文内不生效）
 - **端口**：默认固定 53972、只绑 `127.0.0.1`；`EADDRINUSE` 才回退 OS 随机端口
@@ -76,27 +76,25 @@
 
 契约进代码的由来见 [ADR-0007](../../dev/decisions/0007-contracts-in-code.md)。
 
-- `@spherse/contracts` 独立包导出：聚合 `schemas`、`parseContract` / `parseApiResponse`、全部 `Static<>` 类型、chat WS 与 bus 的 parser（server 与 renderer 共同依赖，定位与规则见 [contracts README](../../../packages/contracts/README.md)）
+- `@spherse/contracts` 独立包导出：聚合 `schemas`、`parseContract` / `parseApiResponse`、全部 `Static<>` 类型、chat 事件与 RPC frame 的 parser（server 与 renderer 共同依赖，定位与规则见 [contracts README](../../../packages/contracts/README.md)）
 - 两种绑定机制（选用规则见 server README）：Fastify `schema` option（驱动 fast-json-stringify + Ajv）与 handler 内 `parseContract`（含 pi 复杂嵌套对象的响应）
 - renderer 的 `parseApiResponse` 是同一 `parseContract` 在客户端的别名——server route、WS 边界、API client 复用同一套 schema
 
 ## WebSocket
 
-- **rpc（`/ws/rpc`，业务 API 主通道）**：单一 WS 连接上的 JSON-RPC 2.0 + 事件通道
+- `/ws/rpc` 是 server 唯一的 WebSocket 入口：单一 WS 连接上的 JSON-RPC 2.0 + 事件通道（业务 API 主通道）
   - 装配（`rpc/ws-rpc.ts`）：`registerRpcMethodGroups(appHost, [buildMethodRegistry()])` → `RpcContext{resolveProject, registry, modelSettings, authRequired, appVersion, hub, bus}` → 每连接 `new RpcDispatcher + RpcConnectionHandler`（连接实现与 dispatcher 来自 `@spherse/rpc/host`；`appHost` 即 `createAgentHost().ctx`，方法组经 `HostServiceKey.rpcMethods` 注册）
   - 方法组：`@spherse/rpc/methods` 的八组共享基座（sessions/agents/triggers/debug/chat/connection/bus/content/settings——browser-safe，与 browser 版 SharedWorker 共用）+ server 本地两组（skills/marketplace，Node 专属：service env 覆盖、zip 下载流；放置判据见 `packages/rpc/README.md`）
   - 事件订阅：同连接上 `chat:{p}:{a}:{s}`（replayable，hub attach）与 `bus:{p}:{channel}`（live-only）scope；断线重连经 snapshot/replay 握手
+    - chat scope 的 event payload 即 [chat.md](chat.md) 的 server → client 事件，由 `@spherse/rpc/chat` 的 `ChatSessionHub` 发布（hub 实例在 `index.ts` 创建，连接处理器与 sessions 方法组共享）
+    - bus scope 的事件源是 `bus/bus-channels.ts` 的 `attachBusChannel`：`trigger` / `agent` / `session` / `fs-watch` / `debug` 五个通道按 `(projectId, channel)` 接到项目 ctx 的 `triggerManager` / `projectManager` 变更事件、`fs-watcher` 与 debug 订阅表；attach 失败（未知项目、watcher 获取失败）以 `AppNotFound` 错误结果应答，退订与连接关闭释放全部订阅
   - `modelSettings` 为 `RpcModelSettings` 端口（`rpc/model-settings-port.ts`）：sanitize → ModelSettingsStore；apply → 持久化 + `models.configure` + registry fan-out
   - provider 目录：`settings.supportedProviders` / `settings.imageProviders` 经 `RpcRegistry` 转发到 `models.getSupportedProviders()` / `getImageSupportedProviders()`
-- **bus（`/ws/bus`，legacy，deprecated 观察期）**：全局多路复用，通道 `trigger` / `agent` / `session` / `fs-watch` / `debug` + 系统 `__system__`（pong、watch 错误）
-  - client→server：`subscribe` / `unsubscribe`（按 `(projectId, channel)`）、`ping`、`emit-trigger-event`
-  - 非法消息 debug 日志丢弃；连接关闭释放全部订阅
 - **debug 日志流**：`createServerLogger` 用 pino multistream——pretty transport 之外，debug bus stream 把每行日志包成 debug 通道事件广播
-  - Debug Tools 的 Streaming Log 无独立 WS，即消费 bus 的 debug 通道
+  - Debug Tools 的 Streaming Log 无独立连接，即订阅 `/ws/rpc` 的 bus `debug` scope（`bus:__global__:debug`）
 - **fs-watcher**：按项目引用计数的共享 `fs.watch`（recursive），多订阅者共享 1 个 OS watcher，listeners 归零才 close
   - 过滤决策基于 core `categorizePath` 的 watched-category 集合：userFiles / rootIndex / changelog / projectConfig / projectTheme / agentTheme / skills
   - `node_modules` / `.git` 任意路径段降噪
-- **chat（`/ws/projects/:projectId/chat/:agentId/:sessionId`，legacy，deprecated 观察期——RPC 模式下走 /ws/rpc 的 chat scope 订阅）**：server 侧只做挂载、registry miss 关闭、hub attach 与出入站 contract 校验——协议与生命周期见 [chat.md](chat.md)；ChatSessionHub/Channel 等七件实现已下沉 `@spherse/rpc/chat`（server 的 `chat/` 只剩 ws-chat 挂载与 re-export）
 
 ## preview 路由
 

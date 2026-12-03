@@ -15,12 +15,6 @@ export enum ErrorEventCode {
   Transient = "TRANSIENT",
 }
 
-export const CHAT_CLOSE_CODES = {
-  PROTOCOL_ERROR: 4400,
-  SESSION_UNRECOVERABLE: 4401,
-  MIGRATION_REQUIRED: 4402,
-} as const;
-
 /**
  * Chat WebSocket server events.
  *

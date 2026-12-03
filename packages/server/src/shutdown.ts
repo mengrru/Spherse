@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { settleWithin, type Logger } from "@spherse/core";
-import type { ChatSessionHub } from "./chat/index.js";
+import type { ChatSessionHub } from "@spherse/rpc/chat";
 import type { ProjectRegistry } from "./registry.js";
 
 export const DEFAULT_SERVER_CLOSE_STAGE_TIMEOUT_MS = 10_000;

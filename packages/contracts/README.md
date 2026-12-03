@@ -8,7 +8,7 @@
 
 ## 文件组织
 
-`src/` 按业务域一文件（`agents.ts`、`sessions.ts`、`websocket.ts`、`bus.ts` 等），与 server 的 `routes/` 同名文件一一对应；`src/index.ts` 聚合所有 `schemas` 与类型 re-export，是包唯一入口，新增域时在此处追加 import / spread / type re-export。
+`src/` 按业务域一文件（`agents.ts`、`sessions.ts`、`websocket.ts`、`bus.ts` 等），供 RPC 方法面（`rpc-methods.ts` 的 `rpcMethodSchemas` 与各方法组）、RPC 事件 scope 的 payload 与 server 资源面路由消费；`src/index.ts` 聚合所有 `schemas` 与类型 re-export，是包唯一入口，新增域时在此处追加 import / spread / type re-export。
 
 ## Schema 定义规范
 
@@ -20,9 +20,9 @@
 
 ## 导出面规则（仓库「只导出被消费符号」红线的本包例外）
 
-本包导出面镜像**契约面**而非消费面：schema 被 route / WS / bus 绑定即是使用，其派生类型名与消息 parser 是 wire 协议的词汇，**全集导出**，不因「当前无 TS 消费方 import」而裁剪——consumed ≠ used，裁剪派生名不删任何死代码，只给未来消费方制造求导出摩擦。孤儿 schema 的检出交给「contracts 与 routes 一一对应」组织规则与契约测试，不靠导出裁剪。
+本包导出面镜像**契约面**而非消费面：schema 被 route / WS / bus 绑定即是使用，其派生类型名与消息 parser 是 wire 协议的词汇，**全集导出**，不因「当前无 TS 消费方 import」而裁剪——consumed ≠ used，裁剪派生名不删任何死代码，只给未来消费方制造求导出摩擦。孤儿 schema 的检出交给「contracts 与绑定面（RPC 方法 / 事件 scope / 路由）对应」的组织规则与契约测试，不靠导出裁剪。
 
-边界：域 `schemas` 集、`Static<>` 派生类型、消息 parser、wire 上出现的常量（错误码、close code 等）属词汇，在例外内；与 wire 词汇无关的通用 helper 仍适用仓库红线（只导出被消费符号）。
+边界：域 `schemas` 集、`Static<>` 派生类型、消息 parser、wire 上出现的常量（错误码等）属词汇，在例外内；与 wire 词汇无关的通用 helper 仍适用仓库红线（只导出被消费符号）。
 
 ## 契约测试
 

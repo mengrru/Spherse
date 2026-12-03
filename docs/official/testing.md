@@ -26,7 +26,7 @@
 ### 组件测试（packages/app）
 
 - 工具链：Vitest + jsdom + `@testing-library/react` + `user-event` + `jest-dom`。
-- 共享工具在 `src/test/`：`renderWithProviders` / `createTestQueryClient` / `createMockHostBridge` / bus MockWebSocket harness。
+- 共享工具在 `src/test/`：`renderWithProviders` / `createTestQueryClient` / `createMockHostBridge` / bus 事件 mock（fake RPC transport 上注入 bus scope 事件）。
 - 红线（查询优先级、fake timers、卸载副作用清理顺序、禁止 `createRoot` 样板）见 `packages/app/README.md`「测试与验证」，不在本文件重复。
 
 ### 契约测试（跨层接缝）

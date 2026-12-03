@@ -46,18 +46,13 @@ export type {
   AgentSummaryContract,
   AgentListResponse,
   AgentRawResponse,
-  AgentCreateRequest,
   AgentCreateResponse,
-  AgentUpdateRequest,
   AgentUpdateResponse,
   McpServerConfigContract,
   AgentMcpResponse,
-  AgentMcpUpdateRequest,
   AgentMemoryEntryContract,
   AgentMemoryResponse,
-  AgentMemoryUpdateRequest,
   AgentMemoryEntriesResponse,
-  AgentMemoryEntryUpdateRequest,
 } from "./agents.js";
 
 export type {
@@ -66,7 +61,6 @@ export type {
   SessionListPageResponse,
   ProjectSessionListResponse,
   SessionCreateResponse,
-  SessionRenameRequest,
   SessionMessagesResponse,
   SessionMessagesPageResponse,
   SessionStatusResponse,
@@ -80,9 +74,6 @@ export type {
   FileEntriesResponse,
   ContentResponseContract,
   StatResponseContract,
-  ContentCreateRequest,
-  ContentSaveRequest,
-  ContentRenameRequest,
 } from "./content.js";
 
 export type { DataReadResponseContract } from "./data.js";
@@ -117,11 +108,10 @@ export type {
   TriggerLogListResponse,
 } from "./trigger.js";
 
-export type { SkillDefinitionContract, SkillSummaryContract, SkillListResponse, SkillCreateRequest, SkillInstallRequest } from "./skills.js";
+export type { SkillDefinitionContract, SkillSummaryContract, SkillListResponse } from "./skills.js";
 export type {
   MarketplaceSkillEntry,
   MarketplaceManifestResponse,
-  SkillMarketplaceInstallRequest,
 } from "./marketplace.js";
 export type {
   MarketplaceProjectEntry,
@@ -150,7 +140,6 @@ export {
   parseChatServerEvent,
   parseChatReplayEvent,
   ErrorEventCode,
-  CHAT_CLOSE_CODES,
 } from "./websocket.js";
 export type { ChatClientMessage, ChatServerEvent, ChatReplayEvent } from "./websocket.js";
 export {
@@ -181,13 +170,9 @@ export type {
 } from "./rpc.js";
 
 export {
-  parseBusServerMessage,
-  parseBusClientMessage,
   parseTriggerServerEvent,
 } from "./bus.js";
 export type {
-  BusServerMessage,
-  BusClientMessage,
   TriggerServerEvent,
   AgentUpdatedEvent,
   SessionUpdatedEvent,
