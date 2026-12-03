@@ -37,7 +37,10 @@
 
 ## 事件清单
 
-会话级事件在会话 fiber 的 ctx 上派发（thisArg = `sessions`），声明在 `services/session/events.ts` 与 `services/sessions/cordis-events.ts`；过滤粒度是 project，因此每个载荷都带 `scope`。
+会话级事件都以 `sessions` 做 thisArg，只有同一 project 作用域内的监听器收到；过滤粒度是 project 而非会话，因此每个载荷都带 `scope`，需要会话粒度的监听器按 `scope` 自行区分。
+
+- `agent/*`（贡献、turn 钩子、工具、reload）由会话 fiber 内的 `SessionEvents`（`services/session/dispatch.ts`）在会话 fiber 的 ctx 上派发，声明在 `services/session/events.ts`
+- `session/event` / `session/closed` 由 `sessions` 服务在自己的 ctx 上派发，声明在 `services/sessions/cordis-events.ts`
 
 贡献事件（装配时由 `SessionRunner` 派发，`parallel`，监听器向数组 push）：
 
@@ -56,7 +59,7 @@ turn 钩子（`parallel`，每 turn 派发）：
 | 事件 | 载荷 |
 |---|---|
 | `agent/turn/before` | `scope`、`turn: TurnStart`（`tools.replaceNamespace(ns, tools)`、`setContextRegion(kind, text \| null)`） |
-| `agent/turn/after` | `scope`、`turn: TurnEnd`（`log` 事件 appender、`context` token 用量、`summarize()`） |
+| `agent/turn/after` | `scope`、`turn: TurnEnd`（`log` 事件 appender、`context` token 用量、`summarize()`）；会话关闭导致的 abort 不派发 |
 
 其他会话级事件：
 
@@ -75,6 +78,7 @@ turn 钩子（`parallel`，每 turn 派发）：
 | `agent/created` / `agent/updated` | 观察 | `AgentProfile` |
 | `session/updated` | 观察 | `SessionChangePayload`（store 回调转播） |
 | `agent/deleted` | 广播 | `agentId`（在删除数据之前） |
+| `agent/delete-completed` | 观察 | `agentId`（在删除数据之后；compat 门面 `onAgentChange` 的 `deleted` 由它触发） |
 | `agent/config-changed` | 广播 | `agentId`、`kind`（`"mcp" \| "tools" \| "profile"`，当前生产只发 `"mcp"`） |
 
 ## 合并规则
@@ -106,14 +110,15 @@ turn 钩子（`parallel`，每 turn 派发）：
 | turn 钩子（`turn/before`、`turn/after`） | 向上抛，turn 失败 |
 | 决策类（`tool/before`） | 向上抛，本次工具调用失败——否决出错不能静默放行 |
 | 广播类（`agent/deleted`、`agent/config-changed`） | 聚合为 `AggregateError` 后记 warn，逐个监听器全部执行 |
-| 观察类（`session/event`、`session/closed`、`agent/reload`、`tool/after`、`agent/created`、`agent/updated`、`session/updated`） | 发起方捕获并记 error，不影响事实路径 |
+| 观察类（`session/event`、`session/closed`、`agent/reload`、`tool/after`、`agent/created`、`agent/updated`、`session/updated`、`agent/delete-completed`） | 发起方捕获并记 error，不影响事实路径 |
 
 - turn 钩子与决策类的异常由插件自行兜底；观察类监听器不得阻塞事件管线
 - 事件不标识监听器来源，发起方无法按插件整体回滚贡献
 
 ## 审批
 
-- 危险工具经 `withApproval` 包装（`services/session/with-approval.ts`）：`run_command`、`manage_agent` / `manage_trigger` 的写 action、未声明 `trusted` 的 MCP 工具
+- 危险工具经 `withApproval(tool, gate, shouldApprove?)` 包装（`services/session/with-approval.ts`）：`run_command`、`manage_agent` / `manage_trigger` 的写 action、未声明 `trusted` 的 MCP 工具
+  - `gate` 必填：审批门由调用方注入（会话内取 `scope.approval`），没有缺省放行
   - execute 前经 `scope.approval` 请求人工确认；拒绝结果仍是 `details.rejected: true`（前端识别）
   - yolo agent 的 `scope.approval` 是自动放行门，审批整体跳过；`ask` 不受影响
 - `agent/tool/before` 只做否决、不做改参（pi 1.3.0 的 `beforeToolCall` 只能返回 `{ block, reason }`）；审批不迁到这里
@@ -144,9 +149,9 @@ turn 钩子（`parallel`，每 turn 派发）：
 |---|---|
 | 可选功能扩展基础流程 | 订阅贡献事件，基础侧零感知（memory 加 block / 工具、trigger 加工具） |
 | 可选功能暴露自己的门面 | 由可选插件自己 provide，基础方法里不出现分支 |
-| 第三方插件同时依赖基础与可选服务 | 拆成带 `inject: ["memory"]` 的子插件：cordis 保证可选服务不在就不启动、卸载时跟着卸载 |
+| 第三方插件同时依赖基础与可选服务 | 拆成带 `inject: ["data"]`（或 `triggers`）的子插件：cordis 保证可选服务不在就不启动、卸载时跟着卸载 |
 
-- `ctx.get(name)` 绕过 inject、无激活门控、无生命周期联动，只允许门面与探测使用；`plugins/`、`services/`、`host/`、`bridge/` 下 lint 禁用
+- `ctx.get(name)` 绕过 inject、无激活门控、无生命周期联动，只允许门面与探测使用；lint 在 `plugins/`、`services/`、`host/`、`bridge/`、`compat/` 下禁用——匹配的调用对象是 `ctx` / `home`（含以 `ctx` 结尾的名字）这类变量及其成员属性（如 `this.ctx`、`x.home`），`ctx.reflect.get` 单独禁
 
 ## 外部插件
 

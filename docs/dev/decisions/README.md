@@ -30,3 +30,4 @@
 | [0014](0014-mcp-sdk-v2-stateless-protocol.md) | MCP 升级 SDK v2（2026-07-28 无状态协议）并移除 sse transport | accepted |
 | [0015](0015-settings-partitioned-persistence.md) | settings 分区持久化与模型配置 server 化（write-only key） | accepted |
 | [0016](0016-cordis-fiber-event-extension.md) | core 以 cordis fiber + 事件为唯一扩展机制，自研 kernel 退役，贡献与顺序无关 | accepted |
+| [0017](0017-project-path-canonicalization.md) | 项目内路径先规范化再裁决（唯一入口 `toProjectRelativePath`），OS 路径判断单独经 `/node` 导出 | accepted |

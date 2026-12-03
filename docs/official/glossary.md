@@ -55,9 +55,10 @@
 | Tool（AgentTool） | agent 可调用的操作，工厂函数模式 `createXxxTool(deps)`，由插件在 `agent/tools` 监听器内构造 | [architecture/capabilities.md](architecture/capabilities.md) |
 | 审批门（ApprovalGate） | 危险工具 execute 前的人工确认（`withApproval` 包装） | [architecture/security.md](architecture/security.md) |
 | 问答门（askGate） | `ask_user` 工具向用户提问的同步等待机制 | [architecture/capabilities.md](architecture/capabilities.md) |
-| category（PATH_PATTERNS） | 路径语义分类（18 类 + `userFiles` 兜底），access policy 的裁决基础 | [architecture/security.md](architecture/security.md) |
+| category（PATH_PATTERNS） | 路径语义分类（19 类 + `userFiles` 兜底），access policy 的裁决基础 | [architecture/security.md](architecture/security.md) |
 | llmAccessPolicy / serverAccessPolicy | LLM 工具与 server 路由各自的白名单裁决器，基于 category | [architecture/security.md](architecture/security.md) |
-| FileWriteMutex | `project` 服务持有、全链路注入的共享文件写互斥（防并发写撕裂）；锁 key 是项目内相对 POSIX 路径 | [architecture/core.md](architecture/core.md) |
+| 规范形（canonical path） | `toProjectRelativePath(projectRoot, input)` 的输出——项目内相对 POSIX 路径（绝对路径折回相对、`\` 视为分隔符、`.` / `..` 归一）；策略裁决、锁 key 与 FsPort 入参只用它 | [architecture/security.md](architecture/security.md) |
+| FileWriteMutex | `project` 服务持有、全链路注入的共享文件写互斥（防并发写撕裂）；锁 key 取规范形 | [architecture/core.md](architecture/core.md) |
 | ModelCatalog | 模型目录；以 `models` 服务的形式由 `createAgentHost()` 创建，所有权在 server 组合根 | [architecture/desktop.md](architecture/desktop.md) |
 
 ## Skill 体系
@@ -85,7 +86,7 @@
 |---|---|---|
 | Trigger | 自动化触发器：time 型（cron）/ event 型（用户事件），存 `triggers/index.yml` | [data-conventions.md](data-conventions.md) |
 | TimerService | time 型触发的调度器：10 分钟墙钟对齐轮询，磁盘为唯一真相源 | [data-conventions.md](data-conventions.md) |
-| MCP 连接器（mcp.json） | per-agent 的 MCP server 列表（stdio / http / sse），对 LLM 不可读写 | [data-conventions.md](data-conventions.md) |
+| MCP 连接器（mcp.json） | per-agent 的 MCP server 列表（stdio / http），对 LLM 不可读写 | [data-conventions.md](data-conventions.md) |
 | MCP 工具命名 | `mcp__{server}_{shortid}__{tool}`，每 turn 按 revision 合并进 agent 工具集的 `mcp__` 命名空间 | [architecture/capabilities.md](architecture/capabilities.md) |
 
 ## 数据文件与卡片

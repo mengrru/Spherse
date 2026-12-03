@@ -26,7 +26,9 @@ Composer.send
 
 ## Wire 协议（`contracts/websocket.ts`）
 
-- **传输**：全部经 `/ws/rpc`（frame envelope 契约见 `contracts/rpc.ts`）——server → client 事件是 `chat:{p}:{a}:{s}` scope 的 event frame payload；心跳是 RPC frame 层的 `ping` / `pong`，不属于 chat 事件（`chatServerEvent` schema 仍含 `pong` 变体，属历史协议遗留，服务端不会在 chat scope 发出）
+- **传输**：全部经 `/ws/rpc`（frame envelope 契约见 `contracts/rpc.ts`）——server → client 事件是 `chat:{p}:{a}:{s}` scope 的 event frame payload
+  - 心跳是 RPC frame 层的 `ping` / `pong`，不属于 chat 事件，chat 事件 schema 不含心跳变体
+  - client → server 的出站消息类型本地定义在 `features/chat/runtime/session-link.ts`（`SessionOutboundMessage`），由 `session-link-rpc` 映射为 `chat.*` 方法调用
 - **client → server**（RPC 方法，params 统一带 projectId / agentId / sessionId）：`chat.send`（content + 可选 `clientId`（乐观消息结算标识）+ attachments 路径引用）、`chat.abort`、`chat.retry`、`chat.withdraw`、`chat.resolveControlRequest`（kind approval：approved / reason；kind question：answer）
 - **server → client**：
   - pi 生命周期族：`agent_start` / `agent_end`（可带 `seq`） / `turn_start` / `turn_end` / `message_start` / `message_update` / `message_end`（可带 `messageId` + `seq`） / `tool_execution_start` / `tool_execution_update` / `tool_execution_end`
@@ -87,7 +89,11 @@ Composer.send
 
 ## 重连与游标重放
 
-- **心跳**：共享 RPC 连接每 30s ping，连续 60s 无 pong 才关闭；suspend 导致 timer 大幅跳跃时重置探测窗口防误杀；web 壳 hidden ≥30s / bfcache 恢复时主动 probe（5s 短超时）强测死链
+- **心跳**：共享 RPC 连接每 30s ping，连续 60s 无 pong 才关闭；suspend 导致 timer 大幅跳跃时重置探测窗口防误杀
+- **恢复探测**（`lib/web-resume-probe.ts`，仅 web 壳挂载）：hidden ≥30s 后回到前台或 bfcache 恢复时主动 probe，强测死链
+  - 调用链：`resumeProbe` / `link.probe` → `RpcClient.probe()` → `RpcTransport.probe?()` → `RpcWsTransport.probe()` → `WsConnection.probe()`
+  - 发出 ping 后 5s 内没有任何帧到达即关闭连接，随后走退避重连并重订阅；连接非 open 时 no-op
+  - postMessage transport（browser 本地版）未实现 `probe`，探测为 no-op
 - **重连退避**：`lib/rpc/ws-transport.ts` 经 `lib/ws/ws-connection.ts` 退避 `[1, 2, 5, 10, 30]s`，不设重试上限；重连后各 session link 重新订阅 chat scope；detach 后 dispose，不再重订阅
 - **v2 游标重放**（`history.status` 已 ready 且 cursor ≥ 0 时 `sub` 带 `since: cursor`；否则不带并回落冷对账）：
   - attach 后首帧恒为 `session_ready`：进入重放态，`replay_events` 分批（每批 ≤200）经 `applyPersistedEvents` 归约，期间普通事件缓冲；`replay_done` 时清空无 `seq` 的本地运行中投影（由随后的 run 快照重建），再放行缓冲帧

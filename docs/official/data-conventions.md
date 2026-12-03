@@ -60,7 +60,7 @@ project-root/
 - `attachments/`：`POST /api/projects/:projectId/attachments` 上传，仅 png / jpg / webp、≤5MB，命名 `{epoch-ms}-{8hex}.{ext}`；多模态 base64 仅在本轮 LLM 调用瞬间存在，持久化前被 sanitizer 剥离
 - `generated-images/`：`generate_image` 自动保存，命名 `{yyyyMMddHHmmss-UTC}-{4hex}.{ext}`，重名冲突时重试
 - builtin skill 随 app 内置、`SkillStore` 内存合并，不写入磁盘（见「Skill 定义格式」）
-- `plugins/`：用户手动放置（无安装工具）；目录随项目导出/迁移携带（项目自带能力可分发）；坏插件只产生 warn 跳过或装配失败诊断，无静默数据改动
+- `plugins/`：用户手动放置（无安装工具）；目录随项目导出/迁移携带（项目自带能力可分发），市场安装的项目 zip 原样落盘、同样可携带该目录；坏插件只产生 warn 跳过或装配失败诊断，无静默数据改动
 
 ## project.yaml
 
@@ -142,7 +142,7 @@ frontmatter 字段：
 
 - base 字段：`id` / `name` / `enabled`（缺省 true）；stdio 型带 `command` 与可选 `args` / `env` / `cwd`，http 型带 `url` 与可选 `headers`
 - 可选 `trusted: true`：该 server 的工具免审批；缺省时每次 MCP 工具调用都经审批门（yolo agent 一律免审批）
-- 由 agent 右键「连接器（MCP）」对话框管理；非法项与重复 id 静默丢弃，文件不存在视为无连接器；`transport: "sse"` 条目为已移除的非法项——读取时丢弃并记 warn，下次整表保存后从文件消失
+- 由 agent 右键「连接器（MCP）」对话框管理；非法项与重复 id 静默丢弃，文件不存在视为无连接器；`transport: "sse"` 条目为已移除的非法项——读取时丢弃并记 warn（只含 server 名与原因，不记条目内容），下次整表保存后从文件消失
 - 可能含 `headers` / `env` 敏感信息：`agentMcp` category 对 LLM 工具不可读写
 - 连接生命周期、工具合并与命名见 `architecture/capabilities.md`「MCP」
 
@@ -273,9 +273,10 @@ Full skill instructions in Markdown...
 - 可见性过滤：文件树方法（RPC `content.fileTree`）恒过滤 dotfile / dotdir（含 `.spherse`，无开关）；`list_files` / `search_content` 默认过滤 `.spherse`（参数 `include_meta`，默认 false）与 `node_modules` / `.git`
 - 读写权限语义（category 白名单、LLM 与 server 两套 policy、插件 `PathRule` 优先裁决）见 `architecture/security.md`
 - 可读性边界：`spherseOther`（`.spherse/**` 兜底）对 LLM 可读；`agentSessions`（`sessions.db*` 含 WAL / SHM）与 `agentMcp`（`mcp.json`）永不可读
-- 路径安全：一切项目内路径解析必须用 `@spherse/core` 的 `resolveProjectPath` / `assertInsideProject` / `isPathInside`（`utils/path-safety.ts`，POSIX 语义），禁止 `startsWith` 前缀判断
-- **相对路径约定**：core 对外的 `filePath` 字段（`AgentProfile`、`SkillDefinition`）与 `search_content` 结果里的 `file` 一律是项目内相对 POSIX 路径，不带项目根、不用反斜杠；browser 形态没有绝对路径概念，共享层不构造绝对路径
-- 并发写：会写文件的 agent tools 与 DataStore 共享 `project` 服务持有的 `FileWriteMutex`，锁 key 同样取项目内相对 POSIX 路径
+- 路径规范形：项目内路径先经 `@spherse/core` 的 `toProjectRelativePath` 规范化——项目内绝对路径折回相对、`\` 视为分隔符、`.` / `..` 归一，根外与盘符绝对路径拒绝；策略裁决、互斥锁 key 与 `FsPort` 入参只用规范形。OS 路径判断另用 `@spherse/core/node` 的 `resolveOsPath` / `isPathInside`（规则与消费面见 `architecture/security.md`「路径安全原语」）
+- **相对路径约定**：core 对外的 `filePath` 字段（`AgentProfile`、`SkillDefinition`）与 `search_content` 结果里的 `file` 一律是项目内相对 POSIX 路径（规范形），不带项目根、不用反斜杠；browser 形态没有绝对路径概念，共享层不构造 OS 绝对路径
+- 并发写：会写文件的 agent tools、DataStore 与 `project` 写门面共享 `project` 服务持有的 `FileWriteMutex`，锁 key 取规范形
+  - `AGENTS.md` 更新（`updateIndex`）与 `CHANGELOG.md` 追加（`appendChangelog`）经写门面并持这把锁
 - **二进制处理**：`read_file` / `search_content` 以 null-byte 启发式（前 8KB 采样）检测二进制——`read_file` 拒绝读取并返回提示（图片引导 `render_card`），`search_content` 静默跳过；RPC content 方法同样嗅探，二进制返回 `binary: true` + 空 content
   - 白名单文本格式（md / html / 图片含 ico）走专属 viewer，其余二进制渲染 `UnsupportedFileCard` 占位卡（桌面端经 `HostCapabilities.openFileExternal` 提供「用默认应用打开」；全端提供「下载」——桌面端 `download-file` IPC 另存、Web 端 download 路由取回原始字节，见 `architecture/server.md` download 路由）
 
@@ -310,8 +311,8 @@ Full skill instructions in Markdown...
 
 ## Image Card
 
-`generate_image` 接收 prompt（及可选 `size` / `quality`），经 pi-ai 图片生成 provider（OpenRouter / 智谱 / OpenAI；模型与 provider key 取自模型配置的图片分组 `models.image`，由宿主经 `models.configure({ image })` 原地写入 `models` 服务，不再读 env）生成图片。
+`generate_image` 接收 prompt（及可选 `size` / `quality`），经 pi-ai 图片生成 provider（OpenRouter / 智谱 / OpenAI / Seedream；模型与 provider key 取自模型配置的图片分组 `models.image`，由宿主经 `models.configure({ image })` 原地写入 `models` 服务，不再读 env）生成图片。
 
 - 保存到 `.spherse/generated-images/{yyyyMMddHHmmss-UTC}-{4hex}.{ext}`——UTC 时间戳 + 随机 hex 避免并发冲突、重名重试，不使用 `FileWriteMutex`；成功返回 content 含存储路径，自动以卡片展示（无需再调 `render_card`）
-- 参数按 provider 透传：OpenAI 写入 size 与 quality；智谱仅写入 size；OpenRouter（pi-ai 内置）忽略未知字段；留空用模型默认值
+- 参数按 provider 透传：OpenAI 写入 size 与 quality；智谱与 Seedream 仅写入 size；OpenRouter（pi-ai 内置）忽略未知字段；留空用模型默认值
 - 卡片三态 generating / done / error：done 经 preview URL 加载，右上角导出按钮（`POST .../images/export` 复制到用户选择的项目内路径）；未配置模型或模型解析失败落 error 态

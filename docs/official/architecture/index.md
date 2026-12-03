@@ -42,7 +42,7 @@ renderer 单份代码经 `HostBridge` 抽象在桌面与 Web 复用：desktop �
 desktop main
   → migrateLegacySettings()（幂等拆旧 settings + 应用 theme）
   → ensureServer({ modelSettingsPath, auth: { accessToken: getServerToken() } })
-  → createMultiProjectServer()
+  → createMultiProjectServer({ rpcDebug: !app.isPackaged })
       → createAgentHost()（core app ctx + models 服务）
       → ModelSettingsStore（load model-settings.json → models.configure）
       → ProjectRegistry（以 store 中 defaultModel/sampling/thinkingLevel 构造）

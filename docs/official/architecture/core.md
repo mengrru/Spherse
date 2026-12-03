@@ -35,7 +35,7 @@ app ctx（createAgentHost：logger / models）          一个进程一个
 | `session` | session | `SessionComponent` | `SessionRunner`：pi `Agent` 的唯一持有者 |
 | `mcp`、`triggers`、`data` | project | 对应能力插件 | 连接管理 / 调度 / `DataStore`；经 `ctx.get(name)` 仅供门面与探测读取 |
 
-- inject 声明：`project` → `fs`、`models`；`access` → `project`；`agents` → `project`、`sessionStore`、`memoryStore`；`sessions` → `agents`、`project`、`models`；`session` → `sessions`、`agents`、`project`、`access`、`models`
+- inject 声明：`project` → `fs`、`models`；`access` → `project`；`agents` → `project`、`sessionStore`、`memoryStore`；`sessions` → `agents`、`models`；`session` → `sessions`、`agents`、`project`、`access`、`models`
 - 激活顺序由 inject 决定，与插件数组顺序无关；数组顺序只决定启动先后
 
 ## 装配时序
@@ -43,23 +43,32 @@ app ctx（createAgentHost：logger / models）          一个进程一个
 - `createAgentHost({ logger? })`（`host/create-agent-host.ts`，async）：`new Context()` → 注册 logger exporter → 在 `agent-host` 子组件内 `use(ModelsService)` 并校验 ACTIVE → 返回 `{ ctx, models, dispose }`
 - `openProject(app.ctx, options)`（`host/open-project.ts`）：对 `PROJECT_SERVICES` 逐个 `isolate` → `use(ProjectComponent)` → `await fiber`，失败则 dispose 级联关闭并 reject
   - `ProjectComponent.apply` 是 async：逐个 `await ctx.use(子组件)` 并校验 `state === ACTIVE`，否则抛错并指明组件名与它在等待的服务
+    - 校验在 `utils/assert-active.ts`（`assertActive`）：只报未就绪的依赖，已经 ACTIVE 的 fiber 直接通过
   - 顺序：平台存储 → `project`（异步 open / create）→ `access` → `agents` → `sessions` → 新项目时 `initPresets` → 按数组顺序逐个能力插件
   - 选项：`projectRoot`、`projectName?`、`runConfig?`、`storage`（`ProjectStorageOptions`）、`plugins?`（数组或 `builtin => list` 函数）
+    - 函数形态拿到的内置清单：`openProject` 传 `BUILTIN_PROJECT_PLUGINS`（browser 清单，无 `run_command`）；`createProject` 传含 `run_command` 的 Node 清单，并把外部插件追加在函数返回值之后
+    - 数组形态是完全接管：`createProject` 不再装载外部插件
   - 返回 `OpenProjectHandle`：`ctx`、`fiber`、四个核心服务句柄、`deleteAgent`、`pluginLoadReport?`
 - 逐个 await 并校验 ACTIVE 的原因：`await` 一个 inject 未满足的 PENDING fiber 会立即返回，不校验则子组件失败静默
 - 两种形态共用同一套组件，差异只在平台插件：
   - desktop / server：`createProject(app, { projectRoot, ... })`（`/node` 子路径）= Node 默认 storage + 内置插件 + `run_command` + 外部插件 → `openProject`
-  - browser：`openProject(app.ctx, { storage: OPFS / IDB 工厂, plugins })`，不含 `run_command` 与外部插件
+  - browser：`openProject(app.ctx, { storage: OPFS / IDB 工厂 })`，用缺省的 `BUILTIN_PROJECT_PLUGINS`，不含 `run_command` 与外部插件
 - 会话装配（创建 / 恢复 / reload）：`SessionRunner` 派发 7 个贡献事件并合并（规则见 [capabilities.md](capabilities.md)），随后构造 pi `Agent`
 
 ## 关闭时序
 
 - 项目关闭 = `await projectFiber.dispose()`（compat 门面的 `runtime.shutdown()`）：依赖方先卸载，父组件自身的 effect 不等子 fiber 排空
   - 会话 fiber：`SessionRunner.dispose()` = abort 在跑的 turn → 等待 settle（上限 10s，超时强制释放并记 error）→ 派发 `session/closed` → 摘 control sink
+    - 关闭导致的 abort 不派发 `agent/turn/after`；用户主动 abort 的 turn 照常派发
   - 插件服务随依赖链先行关闭：`triggers`（inject sessions）停调度并清空 in-progress 记录（在跑的触发器 run 随会话 fiber 排空）、`mcp` 关闭全部连接
   - `sessions` 清理会话池 → `agents` 关闭 per-agent store（sqlite 句柄）→ `project` 释放配置与 skill store
   - 关资源的逻辑必须放进被依赖服务的 disposer，不能放在父组件的「排空后清理」effect 里
-- 删除 agent：`sessions.evictAgent`（排空该 agent 的会话 fiber）→ 广播 `agent/deleted` → 关闭 store 并删除目录；广播放在删除之前，处理器才能读到配置做级联清理
+- 删除 agent = `AgentsService.delete()`，顺序固定：
+  1. 跑完经 `agents.beforeDelete(drain)` 登记的排空步骤（`sessions` 登记 `evictAgent`，排空该 agent 的会话 fiber）
+  2. 广播 `agent/deleted`——在删除之前，处理器才能读到配置做级联清理
+  3. 关闭 store 并删除 agent 目录
+  4. 观察 `agent/delete-completed`
+  - `delete()` 自身安全：排空由登记的 drain 完成，调用方无需在删除前自行排空
 - server 关停在 registry / fastify 之后调用 `host.dispose()`（见 [server.md](server.md)）
 
 ## 会话运行时
@@ -92,13 +101,15 @@ app ctx（createAgentHost：logger / models）          一个进程一个
 - store 分两层：`store/` 是端口接口与 browser 实现（OPFS / IDB），`node/` 是 Node 实现（`NodeFsPort` + sqlite）；共享层不 import `node:*`
 - `AgentsService` 持有 `Map<agentId, AgentStore>`，每个 `AgentStore` 聚合 profile / sessions / triggers / skills / mcp / memory 子 store；`ProjectService` 持 `ProjectConfigStore` 与 `SkillStore`
 - **store 只管存储**：不持有运行时状态（如活跃会话实例）；聚合根不逐个 wrap 子 store 方法，只暴露 getter
-- **变更事件**：agent CRUD 发 `agent/created` / `agent/updated` / `agent/deleted`；session 写库（创建 / 重命名 / 归档）经 `AgentStore` 的回调冒泡为 `session/updated`，消费方经 compat 门面的 `onAgentChange` / `onSessionChange` 订阅
+- **变更事件**：agent CRUD 发 `agent/created` / `agent/updated` / `agent/deleted`（删除前广播）/ `agent/delete-completed`（删除后观察）；session 写库（创建 / 重命名 / 归档）经 `AgentStore` 的回调冒泡为 `session/updated`，消费方经 compat 门面的 `onAgentChange` / `onSessionChange` 订阅
+  - 门面 `onAgentChange` 的 `deleted` 由 `agent/delete-completed` 触发（收到时 agent 已不存在）
 
 ### 写门面（`project`）
 
-写入门面 = `resolveProjectPath` + `serverAccessPolicy` 断言 + per-path `FileWriteMutex` + `fsPort` 写；锁 key 与传给 `fsPort` 的路径都是项目内相对 POSIX 路径：
+写入门面 = 规范化（`toProjectRelativePath`）+ `serverAccessPolicy` 断言 + per-path `FileWriteMutex` + `fsPort` 写；锁 key 与传给 `fsPort` 的路径都是规范形（项目内相对 POSIX 路径）：
 
-- `writeFile` / `writeBinaryFile`：编辑保存、主题、附件上传
+- `writeFile` / `writeBinaryFile` / `appendFile`：编辑保存、主题、附件上传、追加类写入
+- `updateIndex`（`AGENTS.md`，经 `writeFile`）与 `appendChangelog`（追加 `CHANGELOG.md`，经 `appendFile`）：同样过策略与锁
 - `createEntry`（mkdir | touch）、`deletePath`（缺文件 no-op）、`renamePath`（同目录；同实体仅大小写变更放行）
 - `copyFileWithin`：图片导出；源端 `assertRead`、目标端 `assertWrite`
 
@@ -120,5 +131,6 @@ app ctx（createAgentHost：logger / models）          一个进程一个
 ## 日志
 
 - core 内一律用 `ctx.logger`（cordis logger，printf 风格）；store 的 pino 风格日志经 `loggerOf(ctx)` 接入（`trace` 丢弃、`fatal` 映射 error）
+  - exporter 输出每行带 `[组件名]` 前缀——name 是发日志的 fiber 组件名（如 `[agents]`），不是项目标识
 - 宿主 `Logger`（pino 风格）只在 `createAgentHost({ logger })` 的 exporter 桥接与 compat 类型出现；未传时为 silent logger，fiber 内错误不可见
 - agent loop 事件（run / turn / 工具调用的 start 与 end）由 bridge 记录，`message_update` 不打日志

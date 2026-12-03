@@ -10,7 +10,7 @@
 |---|---|---|---|---|
 | 纯逻辑单测 | Node / jsdom | store、query、reducer、纯函数、hook 数据流 | core / server / app / contracts / sdk 等 | 秒级 |
 | 组件测试 | jsdom + Testing Library | React 组件渲染、ARIA 状态、交互 | `packages/app` | 秒级 |
-| 契约测试 | Node / browser | 跨层接缝：`project` 写门面、`sessions` 服务、store 端口契约（node + browser 双实现共用一套套件）、HTTP/WS contract | core / server | 秒级 |
+| 契约测试 | Node / browser | 跨层接缝：`project` 写门面、`sessions` 服务、store 端口契约（node + browser 双实现共用一套套件）、HTTP/WS contract | core / server / desktop | 秒级 |
 | 架构不变量 | Node（源码扫描 / 导出面快照） | 跨文件完整性、层边界负断言、包导出面 | `packages/app`（`*.structure.test.ts`）、`packages/core`（`__tests__/exports.test.ts`） | 秒级 |
 | E2E | 真实 Electron + Playwright | 启动链、路由、多面板集成、UI SDK | `packages/desktop/e2e/` | 分钟级 |
 | 打包 smoke | 打包产物（asar） | electron-builder 配置、native dependency、安装包可启动 | `packages/desktop/e2e/packaged-smoke.spec.ts` | 分钟级 |
@@ -31,7 +31,10 @@
 
 ### 契约测试（跨层接缝）
 
-- 跨包红线（core 的 `project` 写门面与 `sessions` 服务方法，消费方包至少各有一条不 mock 被测方法本身的契约测试）见根 `AGENTS.md`；core 侧另有 cordis rc.14 语义探针（`packages/core/src/__tests__/cordis/`），rc 升级时最先变红
+- 跨包红线（core 的 `project` 写门面与 `sessions` 服务方法，消费方包至少各有一条不 mock 被测方法本身的契约测试）见根 `AGENTS.md`。现有落点：
+  - server：`packages/server/src/__tests__/write-facade-contract.test.ts`（真实写门面经真实资源面路由）、`packages/server/src/__tests__/rpc-session-change-events.test.ts`（真实 runtime 经 RPC 方法组）
+  - desktop：`packages/desktop/electron/server-assembly.test.ts`（真实 server 装配，经 `/api/rpc-debug` 调 RPC，覆盖 `project` 写门面与 `sessions` 服务）
+- core 侧另有 cordis rc.14 语义探针（`packages/core/src/__tests__/cordis/`），rc 升级时最先变红
 - HTTP/WS 边界 schema 在 `@spherse/contracts`，server 侧 contract 测试驱动真实路由校验 wire 协议；renderer 复用同一套 parser，不另写第二份边界校验。
 
 ### 架构不变量（structure test）
@@ -43,6 +46,7 @@
 
 - 覆盖 Electron 启动、项目恢复、路由、store、server API、文件树、content browser、chat/session、文本选择发起会话、UI SDK bridge、浮窗、项目市场安装链路（stub manifest server + 目录选择 seam）、全局搜索（panel 右键 + Cmd/Ctrl+P 唤出 → 分组结果 → 聊天定位/文件打开）等跨面板集成；改动涉及上述面或 native dependency、E2E helper 时优先运行对应 spec。
 - **按变更影响面选择受影响的 spec 运行，不要求全量**；单 spec：`npm run test:e2e --workspace=packages/desktop -- e2e/file-tree.spec.ts`，或追加 `-g "<case 名>"` 过滤。合并/发布前跑 `npm run verify:e2e`。
+- RPC 辅助（`e2e/helpers/`）：`rpc-real.ts` 的 `rpcCall`（经 `/api/rpc-debug` 直调 RPC 方法，30s 超时；网关在未打包运行时开启，见 [architecture/server.md](architecture/server.md)）与 stub LLM；`chat.ts` 的 `mockRpcChat`（`page.routeWebSocket` 拦 `/ws/rpc`，在 RPC 轨上 mock chat scope）。`rpc.spec.ts` 覆盖启动查询全走 RPC、chat 经 RPC 流式、reload 重放、abort、`run_command` 审批往返与心跳
 - 涉及打包链（electron-builder 配置、asar/外置 node_modules、native dependency 重编、安装包产物）时，跑 `npm run pack -w @spherse/desktop && SPHERSE_SMOKE=1 npm run test:smoke -w @spherse/desktop` 验证产物本身；release CI 会在 arch 匹配的 job 上自动执行该 smoke。
 
 ### i18n 一致性

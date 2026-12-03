@@ -9,17 +9,17 @@ spherse/
 │   │       ├── cordis.ts             # 全仓库唯一 cordis 运行时 import 点（精确锁 4.0.0-rc.14）：再导出 Context / Service / symbols 与类型
 │   │       ├── fiber-state.ts        # FIBER_STATE / FIBER_STATE_CODE / fiberStateName（cordis 的 const enum 无法经 dist 再导出，自备）
 │   │       ├── index.ts              # 根入口导出（browser-safe；导出面由 __tests__/exports.test.ts 钉住）
-│   │       ├── errors.ts             # 根错误类（NotFound / Validation / AccessDenied / Conflict / ModelNotConfigured / ProjectConfig*）+ data 错误再导出（/errors 子路径）
+│   │       ├── errors.ts             # 全部错误类：NotFound / Validation / AccessDenied / Conflict / ModelNotConfigured / MigrationRequired / ProjectConfig* 与 data 错误（VersionConflict / ManifestStale / UnknownEntry / DataValidation / DataFileCorrupted / ForbiddenKey）；即 /errors 子路径
 │   │       ├── types.ts              # 领域类型（AgentProfile / SkillDefinition / ModelSettings / ProviderCatalog 等）
 │   │       ├── logger.ts             # 宿主 Logger 结构接口（pino 风格）+ createSilentLogger 兜底 + loggerOf(ctx)（把 store 日志接到 cordis logger）
-│   │       ├── host/                 # 装配层（兼 /host 子路径）：create-agent-host（app ctx + models + logger 桥）、open-project（ProjectComponent：async apply 逐个 await 子组件并校验 ACTIVE）、platform-storage（fs / sessionStore / memoryStore 三个平台服务）、presets（新项目预置 agent）、assert-active
+│   │       ├── host/                 # 装配层（兼 /host 子路径）：create-agent-host（app ctx + models + logger 桥）、open-project（ProjectComponent：async apply 逐个 await 子组件并校验 ACTIVE）、platform-storage（fs / sessionStore / memoryStore 三个平台服务）、presets（新项目预置 agent）
 │   │       ├── services/             # 核心聚合服务
 │   │       │   ├── models/           # ModelsService（app 级）：ModelCatalog + configure()（key / 自定义 provider / 图片模型原地更新）+ openai / zhipu / seedream 图片 provider
-│   │       │   ├── project/          # ProjectService：ProjectConfigStore + SkillStore + 写门面 + AGENTS.md / CHANGELOG；持有 storage 与 FileWriteMutex
-│   │       │   ├── access/           # AccessService（register(rule) 返回 disposer、forAgent / serverPolicy）+ path-category / access-policy / denied-paths 纯函数
-│   │       │   ├── agents/           # AgentsService：AgentStore 聚合、agent CRUD、memory 读写；events.ts 声明 agent/* 与 session/updated 事件
-│   │       │   ├── sessions/         # SessionsService：会话池、单飞 restore、会话目录查询、runConfig；event-log / fold / search / legacy-migrate；cordis-events.ts 声明 session/event 与 session/closed
-│   │       │   └── session/          # SessionComponent + SessionRunner（pi Agent 唯一持有者）：events.ts（会话级事件契约）、assembly.ts（贡献派发与合并）、turn-runner.ts（turn 编排）、turn.ts（命名空间工具集 / 上下文区）、with-approval / gates / control-bus、prompt-blocks、status、attachments/
+│   │       │   ├── project/          # ProjectService：ProjectConfigStore + SkillStore + 写门面（writeFile / writeBinaryFile / appendFile / createEntry / deletePath / renamePath / copyFileWithin）+ AGENTS.md / CHANGELOG；持有 storage 与 FileWriteMutex
+│   │       │   ├── access/           # AccessService（register(rule) 返回 disposer、forAgent / serverPolicy）+ path-category / access-policy / denied-paths 纯函数 + file-tool-deps（文件工具的共享依赖与 toProjectRelative）
+│   │       │   ├── agents/           # AgentsService：AgentStore 聚合、agent CRUD（delete 经 beforeDelete 登记的排空步骤）、memory 读写；events.ts 声明 agent/*（含删除前广播的 agent/deleted 与删除后观察的 agent/delete-completed）与 session/updated 事件
+│   │       │   ├── sessions/         # SessionsService（inject agents / models）：会话池、单飞 restore、会话目录查询、runConfig；event-log / fold / search / legacy-migrate；cordis-events.ts 声明 session/event 与 session/closed
+│   │       │   └── session/          # SessionComponent + SessionRunner（pi Agent 唯一持有者）：events.ts（会话级事件契约）、assembly.ts（贡献派发与合并）、dispatch.ts（agent/* 事件派发入口 SessionEvents）、turn-runner.ts（turn 编排）、turn.ts（命名空间工具集 / 上下文区）、with-approval / gates / control-bus、prompt-blocks、status、attachments/
 │   │       ├── bridge/               # pi 桥：唯一接触 pi agent loop 的层——agent-construction（构造 Agent、pi 钩子 → 事件）、delta-pipeline（log → sanitizer → persist → sink）、stream、summarize、agent-events
 │   │       ├── plugins/              # 15 个能力组件（cordis Component：name / inject / apply）；group-tools.ts 与 group-services.ts 给出内置清单
 │   │       │   ├── fs/               # read/write/edit/list/search/move/copy_file + generate_image
@@ -33,15 +33,15 @@ spherse/
 │   │       │   ├── attachments/      # 图片附件处理器 + context projector
 │   │       │   ├── time-perception/  # <time> decorator + preview transform + 提示 block
 │   │       │   ├── memory/           # 5 个 feature 工具 + memory-guide / memory-core block
-│   │       │   ├── mcp/              # McpService + 连接管理 + client；turn 前合并 mcp__ 命名空间工具与 <mcp-context>（trusted 免审批）
+│   │       │   ├── mcp/              # McpService + 连接管理 + client；turn 前合并 mcp__ 命名空间工具与 <mcp-context>（trusted 免审批）；mcp-client.ts 经动态 import 引入 Node 侧 stdio client（共享层唯一豁免动态 import lint 的文件）
 │   │       │   ├── trigger/          # TriggerService：TriggerManager / scheduler / executor / TimerService；validation.ts（/trigger/validation 子路径）
-│   │       │   ├── data/             # DataService（*.data.json 读写）+ read / query / mutate_data 工具
+│   │       │   ├── data/             # DataService（*.data.json 读写）+ read / query / mutate_data 工具；data 错误类定义在根 errors.ts，types.ts 与 index.ts re-export
 │   │       │   └── compaction/       # agent/turn/after 后的上下文压缩（plan / digest / summarize / transform）
 │   │       ├── store/                # 端口与 browser 实现：fs-port / session-port / memory-port / storage-port + opfs-fs-port / idb-session-store / idb-memory-store；project-config / agent-profile / agent-slug / agent-store / skill / trigger / mcp-config
-│   │       ├── node/                 # /node 子路径（仅 server / desktop 组合根使用）：node-fs-port、sqlite-session-store、sqlite-memory-store、platform-storage（createNodeStorage）、create-project、plugin-loader（外部插件）、marketplace-project、node-skill-install、run-command-plugin + run-command/、fs-move、os-path
+│   │       ├── node/                 # /node 子路径（仅 server / desktop 组合根使用）：node-fs-port、sqlite-session-store、sqlite-memory-store、platform-storage（createNodeStorage）、create-project、plugin-loader（外部插件）、marketplace-project、node-skill-install、run-command-plugin + run-command/、fs-move、os-path（OS 语义的 isPathInside / resolveOsPath，可注入 OsPathImpl）
 │   │       ├── compat/               # 过渡期兼容门面（NC4 删除）：ProjectRuntime / ProjectManager 同形对象，内部转发到服务；createProjectRuntime
-│   │       ├── utils/                # paths（POSIX）/ path-safety / file-write-mutex / token-estimate / settle-within / fs-walk / binary-detect / xml-escape / bytes / random / sha256
-│   │       └── __tests__/            # Vitest：cordis/（rc.14 语义探针）、host/、services/、plugins/、store/（端口契约，node + browser 双 project）、node/、compat/、exports.test.ts
+│   │       ├── utils/                # paths（POSIX）/ path-safety（toProjectRelativePath 规范化入口 + POSIX 边界函数）/ assert-active（assertActive：装配后校验 fiber ACTIVE）/ file-write-mutex / token-estimate / settle-within / fs-walk / binary-detect / xml-escape / bytes / random / sha256
+│   │       └── __tests__/            # Vitest：cordis/（rc.14 语义探针）、host/（装配契约与写门面，含 *.browser.test.ts）、services/、plugins/、bridge/、utils/、store/（端口契约，node + browser 双 project）、node/、compat/、exports.test.ts
 │   ├── presets/                      # @spherse/presets — 内置模板与预置静态内容
 │   │   ├── README.md                 # 包级守则：sync 产物、presets.json 格式、注入流程与维护守则
 │   │   ├── presets.json              # 预置 skill 与 agent 声明配置
@@ -113,16 +113,28 @@ spherse/
 │   │           ├── messaging.test.ts          # postAction/fire/call（resolve/reject/超时/并发 requestId 匹配）
 │   │           ├── context.test.ts            # 运行时种子化（window.__SPHERSE__ 同步 + spherse:runtime 异步 + waiter 队列）
 │   │           └── events.test.ts             # 文件/导航事件订阅、定向分发与幂等取消
-│   ├── rpc/                         # @spherse/rpc — RPC 协议运行时（三层子路径隔离 renderer bundle 图：root 仅 client/transport，./host 引 core 值、./methods 引方法链——root 若引 context 会把 core 的 mcp/stdio 链拖进浏览器 bundle）
+│   ├── rpc/                         # @spherse/rpc — RPC 协议运行时（子入口分层隔离 renderer bundle 图：root 只有 client / transport / typed-client，./host 是服务端与 Worker 的装配面，./methods 是 browser-safe 方法组基座）
 │   │   └── src/
-│   │       ├── context.ts           # RpcContext/RpcChatHub/RpcRegistry/RpcModelSettings 端口 + RpcAppError + defineRpcMethod + RpcDispatcher + SERVER/API_VERSION（经 ./host 导出）
+│   │       ├── index.ts             # root 入口：RpcClient / RpcCallError / TypedRpcClient / createTypedRpcClient 与 RpcTransport 等类型
+│   │       ├── context.ts           # RpcContext/RpcChatHub/RpcRegistry/RpcModelSettings 端口 + RpcAppError + defineRpcMethod + RpcDispatcher（内部用 toAppError 归一错误）+ SERVER/API_VERSION（经 ./host 导出）
 │   │       ├── connection.ts        # RpcConnectionHandler：帧解析/分发/ping-pong/chat sub-unsub（socket 只要求 send；经 ./host 导出）
-│   │       ├── client.ts            # RpcClient：call/sub/snapshot/event 派发 + RpcCallError（保留错误码）+ onReopen（root 导出）
-│   │       ├── transport.ts         # RpcTransport 接口（WS / postMessage 传输的统一抽象；root 导出）
-│   │       ├── host.ts              # ./host 入口：context + connection（服务端/Worker 宿主用）
-│   │       ├── methods-index.ts     # ./methods 入口：八组 browser-safe 方法基座（sessions/agents/triggers/debug/chat/connection/bus + content/settings）+ buildBaseMethodRegistry（宿主装配共用；放置判据与 eslint 守门见 rpc README）
-│   │       ├── methods/             # browser-safe 方法组：sessions/agents/triggers/debug/chat/connection
-│   │       └── testing.ts           # ./testing 子路径导出：createRpcHarness 等测试助手（server 与本包测试共用）
+│   │       ├── host-bridge.ts       # registerRpcMethodGroups / getRpcMethodGroups：方法组经 HostServiceKey.rpcMethods 注册到 appHost
+│   │       ├── host.ts              # ./host 入口：context + connection + host-bridge（服务端/Worker 宿主用）
+│   │       ├── client.ts            # RpcClient：call/sub/snapshot/event 派发 + probe() 转发 + RpcCallError（保留错误码）+ onReopen/onClosed（root 导出）
+│   │       ├── transport.ts         # RpcTransport 接口（WS / postMessage 传输的统一抽象；probe?() 可选；root 导出类型）
+│   │       ├── typed-client.ts      # TypedRpcClient：方法名/参数/返回按 rpcMethodSchemas 静态推导，result 运行时 parse
+│   │       ├── methods-index.ts     # ./methods 入口：九组 browser-safe 方法基座（sessions/agents/triggers/content/settings/debug/chat/connection/bus）+ buildBaseMethodRegistry（宿主装配共用；放置判据与 eslint 守门见 rpc README）
+│   │       ├── methods/             # browser-safe 方法组：sessions/agents/triggers/content/settings/debug/chat/connection/bus + registry.ts（buildBaseMethodRegistry）
+│   │       ├── chat.ts              # ./chat 入口：只导出 ChatSessionHub
+│   │       ├── chat-session-hub.ts  # ChatSessionHub：channel 注册表 + admission + closeRuntime / close 收口
+│   │       ├── chat-channel.ts      # ChatChannel：单 session 生命周期状态机、lease 计数、run 序列化
+│   │       ├── chat-replay.ts       # attach 握手顺序与 open-turn 反向扫描的纯函数
+│   │       ├── chat-run-snapshot.ts # RunSnapshot：在飞消息窗口 / 执行中工具 / 控制事件的快照压缩
+│   │       ├── chat-wire-projector.ts # ChatWireProjector：落库事件 → wire 事件翻译（另有 ./chat-wire-projector 子路径）
+│   │       ├── chat-errors.ts       # RuntimeClosedError / ChannelClosedError
+│   │       ├── classify-run-error.ts # run 错误分类（MODEL_NOT_CONFIGURED / AUTH_ERROR / PERMANENT / TRANSIENT）
+│   │       ├── testing.ts           # ./testing 子路径导出：createRpcHarness 等测试助手（server 与本包测试共用）
+│   │       └── __tests__/           # 方法组（mock 门面）与 hub / channel / replay / projector / client / typed-client 单测；不在本包 tsc 范围内
 │   ├── contracts/                   # @spherse/contracts — 跨进程边界 wire 协议（HTTP/WS schema + parser）
 │   │   └── src/
 │   │       ├── index.ts              # 聚合 schemas 与类型 re-export，包唯一入口
@@ -139,19 +151,26 @@ spherse/
 │   │       ├── project-marketplace.ts # MarketplaceProjectEntry（含 category）、MarketplaceProjectManifestResponse、ProjectMarketplaceInstallRequest（{name, version, destDir}）与 InstallResponse（{projectRoot}）
 │   │       ├── prompt-marketplace.ts # MarketplacePromptEntry（含 category 与 content 全文）、MarketplacePromptManifestResponse（含 language）
 │   │       ├── debug.ts              # TurnContextSnapshot、SessionEventLog（session 事件日志导出）
-│   │       ├── websocket.ts          # ChatClientMessage/ChatServerEvent/ChatReplayEvent（协议 v2：session_ready/replay_events/user_message/turn_retried）+ parser、ErrorEventCode
+│   │       ├── connection.ts         # ConnectionInfoResponse、ProjectListResponse、ProjectInfoResponse（connection 域）
+│   │       ├── data.ts               # DataRead / DataMutate / DataWrite Response（RPC data.* 结果）
+│   │       ├── bus.ts                # bus scope 事件 payload（agent / session / fs-watch / debug / trigger）+ parseTriggerServerEvent
+│   │       ├── rpc.ts                # RPC frame envelope（call / sub / unsub / ping ↔ result / snapshot / event / pong）+ parser、chatScope / busScope 解析、RpcErrorCode、BUS_CHANNELS
+│   │       ├── rpc-methods.ts        # rpcMethodSchemas：全部 RPC 方法的 params / result schema（TypedRpcClient 与漂移守卫测试的来源）
+│   │       ├── websocket.ts          # chat scope 契约：chatServerEvent / chatReplayEvent schema + parseChatServerEvent / parseChatReplayEvent、chatClientMessage（出站消息词汇）、ErrorEventCode；不含心跳（ping / pong 在 rpc.ts 的 frame 层）
 │   │       └── __tests__/            # 契约测试（正向通过 / 负向抛 Invalid payload + Fastify coercion 兼容）
 │   ├── server/                       # @spherse/server — Fastify API 层
 │   │   └── src/
-    │   │       ├── index.ts              # createMultiProjectServer()，创建 logger、Fastify 实例并注册 ProjectRegistry；组合 auth / cors / host-guard 中间件；返回 MultiProjectServer（含 close() 唯一关停入口）
+│   │       ├── index.ts              # createMultiProjectServer()（选项 auth / port / appVersion / modelSettingsPath / rpcDebug）：创建 logger、Fastify 实例、ChatSessionHub 与 ProjectRegistry；组合 auth / cors / host-guard 中间件；装配中途失败走 rollbackServerStartup；返回 MultiProjectServer（含 close() 唯一关停入口）。导出 ProjectRegistry / ModelSettingsStore / serverCloseBudgetMs
+│   │       ├── errors.ts             # HttpError 与 badRequest / forbidden / notFound 工厂、errorMessage（全局 errorHandler 的错误来源）
+│   │       ├── server-info.ts        # SERVER_VERSION / API_VERSION 再导出 + setAppVersion / getAppVersion（connection info 与 RpcContext.appVersion 读它）
 │   │       ├── middlewares/          # 请求边界防护三件套（onRequest hook，均由 index.ts 装配）
 │   │       │   ├── auth.ts           # token 校验（Bearer/query/preview-path 提取 + timingSafeEqual）+ registerAuthHook
 │   │       │   ├── cors.ts           # 认证制 CORS（preflight 反射放行，token 有效才设 ACAO）
 │   │       │   └── host-guard.ts     # Host 校验（静态集合 + 动态注册，返回 HostGuard 管理动态 host）
 │   │       ├── logger.ts             # createServerLogger()：pino multistream（pretty + debug bus stream），composition root
-    │   │       ├── registry.ts           # ProjectRegistry：Map<projectId, ProjectContext>，项目 register/remove（removal barrier + onRuntimeRemoved 观察者）
-    │   │       ├── model-settings.ts    # ModelSettingsStore：模型配置唯一持久化点（models.text/image + customProviders + 明文 key，tmp+rename 原子写）+ applyModelSettings（经 host.models.configure 原地更新，不写 env）
-    │   │       ├── shutdown.ts           # closeMultiProjectServer()：hub → registry → fastify 关停顺序、阶段超时与失败隔离
+│   │       ├── registry.ts           # ProjectRegistry：Map<projectId, ProjectContext>（freeze + getter，转发 projectManager / sessionRuntime / triggerManager），项目 register/remove（removal barrier + onRuntimeRemoved 观察者）
+│   │       ├── model-settings.ts    # ModelSettingsStore：模型配置唯一持久化点（models.text/image + customProviders + 明文 key，tmp+rename 原子写）+ applyModelSettings（经 host.models.configure 原地更新，不写 env）
+│   │       ├── shutdown.ts           # closeMultiProjectServer()：hub → registry.removeAll → fastify.close → host.dispose 的关停顺序、阶段超时与失败隔离；rollbackServerStartup()（装配失败回滚）；serverCloseBudgetMs()（阶段数 × 超时，供 desktop 推导看门狗）
 │   │       ├── marketplace.ts        # 市场域 service 工厂（createMarketplaceServiceImpl 参数化 manifest schema / zip 上限 / 超时 / tmp 前缀）：skills 单例（OSS spherse/skills/manifest.json，env SPHERSE_MARKETPLACE_MANIFEST_URL 覆盖，50MB）+ projects 单例（spherse/projects/manifest.json，env SPHERSE_PROJECT_MARKETPLACE_MANIFEST_URL 覆盖，100MB/300s）；均含 30s 内存缓存 + zip 下载（同源 SSRF 校验、流内计数）
 │   │       ├── prompt-marketplace.ts # 提示词模板市场 service（OSS spherse/prompts/{lang}.json，env SPHERSE_PROMPT_MARKETPLACE_BASE_URL 覆盖，5MB 上限含流式计数）：语言回退链（zh-cn → [zh-cn, en-us]；其它 zh-* → [L, zh-cn, en-us]；其余 → [L, en-us, zh-cn]）+ 按请求语言 30s 缓存与 in-flight 去重，整链 404 → 404
 │   │       ├── routes/               # 资源面与 connection 路由（业务 API 全部走 /ws/rpc）：preview/download/upload/attachments/images 长期保留 + connection
@@ -161,30 +180,31 @@ spherse/
 │   │       │   ├── download.ts       # 任意类型文件下载（GET /api/projects/:projectId/download/*，octet-stream + Content-Disposition attachment，流式；.git/node_modules 段 403）
 │   │       │   ├── images.ts         # 图片导出 API（POST /api/projects/:projectId/images/export，将生成的图片复制到项目目标路径）
 │   │       │   ├── attachments.ts    # 通用附件上传/删除 API（POST/DELETE /api/projects/:projectId/attachments，图片落盘 .spherse/attachments/）
-│   │       │   └── upload.ts         # 通用文件上传 API（POST /api/projects/:projectId/upload/*，multipart 单文件 → 目标目录，per-route 100MB 上限，同名大小写不敏感自动重命名，落盘走 PM writeBinaryFile）
+│   │       │   └── upload.ts         # 通用文件上传 API（POST /api/projects/:projectId/upload/*，multipart 单文件 → 目标目录，per-route 100MB 上限，同名大小写不敏感自动重命名，落盘走 project 写门面的 writeBinaryFile）
 │   │       ├── rpc/                  # 业务 API 主通道（/ws/rpc：JSON-RPC + 事件双通道；与 browser 版 SharedWorker 共用 @spherse/rpc 基座）
-│   │       │   ├── index.ts          # 域门面：re-export ws-rpc / debug-gateway / 方法组注册 / model-settings-port
-│   │       │   ├── ws-rpc.ts          # 装配：registerRpcMethodGroups(appHost, …) → RpcContext{resolveProject/registry/modelSettings/hub/bus} → 每连接 RpcDispatcher + RpcConnectionHandler
-│   │       │   ├── debug-gateway.ts   # dev-only POST /api/rpc-debug：HTTP 直调全部 RPC 方法（非 production 或 SPHERSE_RPC_DEBUG=1 时注册，供 curl/Postman 调试）
+│   │       │   ├── index.ts          # 域门面：只再导出 handleRpcWebSocket
+│   │       │   ├── ws-rpc.ts          # 装配：registerRpcMethodGroups(appHost, …) → RpcContext{resolveProject/registry/modelSettings/hub/bus} → rpcDebug 为真时注册调试网关 → /ws/rpc 每连接 RpcDispatcher + RpcConnectionHandler
+│   │       │   ├── debug-gateway.ts   # POST /api/rpc-debug：HTTP 直调全部 RPC 方法；仅 CreateServerOptions.rpcDebug === true 时注册（desktop 传 !app.isPackaged），供 curl/Postman、E2E 与契约测试调试
 │   │       │   ├── model-settings-port.ts # RpcModelSettings 端口：sanitize → ModelSettingsStore；apply → 持久化 + host.models.configure + registry fan-out
-│   │       │   └── methods/           # Node 专属方法组（skills/marketplace——service env 覆盖与 zip 下载流；放置判据见 rpc README）+ registry 合并（基座八组 + 宿主组）
+│   │       │   └── methods/           # Node 专属方法组（skills/marketplace——service env 覆盖与 zip 下载流；放置判据见 rpc README）+ registry.ts 合并（基座九组 + 宿主两组）
 │   │       ├── bus/                  # bus 域：RPC bus scope 的事件源（trigger/agent/session/fs-watch/debug 按 projectId×channel 接到 RpcBusSource，由 rpc/ws-rpc.ts 直接引用）
 │   │       │   ├── bus-channels.ts    # attachBusChannel：五通道接入（triggerManager / projectManager 变更事件 / fs-watcher / debug 订阅表）与 detach 释放；attach 失败返回 not-ok 结果
 │   │       │   └── fs-watcher.ts       # 按项目引用计数的共享 fs.watch（多订阅者共享 1 个 OS watcher）；过滤决策基于 core categorizePath 的 watched-category 集合 + node_modules/.git 段级降噪
-│   │       └── lib/
-│   │           └── debug-sink.ts     # debug 订阅注册表 + createDebugBusStream（pino multistream 的 debug 订阅广播流，无 Fastify/ws 依赖；logger 与 bus 域共同消费）
+│   │       ├── lib/
+│   │       │   └── debug-sink.ts     # debug 订阅注册表 + createDebugBusStream（pino multistream 的 debug 订阅广播流，无 Fastify/ws 依赖；logger 与 bus 域共同消费）
+│   │       └── __tests__/            # server 单测：路由与 RPC 方法组契约（write-facade-contract / rpc-session-change-events 等，不 mock 被测方法）、hub 关停、回滚、鉴权、rpc-debug 网关；不在本包 tsc 范围内
 │   ├── app/                          # @spherse/app — 共享 React renderer（前端源码，被 desktop/web 消费）
 │   │   ├── README.md                 # renderer 架构、状态边界、编码规范与验证清单
 │   │   ├── index.html                # renderer 入口 HTML（vite 入口）
 │   │   ├── vitest.config.ts          # Vitest 单元测试配置（排除 e2e 目录）
 │   │   ├── components.json           # shadcn/ui 配置（Base UI base + Tailwind v4 + alias）
 │   │   └── src/
-│   │       ├── App.tsx               # App shell：Activity Bar、设置弹窗、全局初始化
+│   │       ├── App.tsx               # App shell：路由 Outlet、设置弹窗、全局初始化（项目恢复、bus 初始化、重连补偿）
 │   │       ├── main.tsx              # renderer 入口，挂载 QueryClientProvider 与 RouterProvider
 │   │       ├── router.tsx            # React Router Hash Router 路由表
 │   │       ├── styles.css            # Tailwind CSS v4 + shadcn 语义 token（单一 token 体系）
 │   │       ├── lib/
-│   │       │   ├── api.ts            # HTTP/WS 客户端封装
+│   │       │   ├── api.ts            # ApiClient / GlobalApiClient 接口、ApiError、createAuthedFetch、buildWsUrl、附件上传响应 schema（接口与通用件；RPC 实现在 lib/rpc/api-adapter.ts）
 │   │       │   ├── semver.ts         # semver 解析与比较（parseSemver/isValidSemver/compareSemver，市场技能版本比较用）
 │   │       │   ├── agent-markdown.ts # Agent 定义 Markdown 生成/解析辅助
 │   │       │   ├── project-key.ts    # project path → URL projectKey 生成
@@ -202,7 +222,8 @@ spherse/
 │   │       │   ├── connect-payload.ts # 连接 payload 编解码（桌面端 buildConnectUrl 生成 QR 链接 ↔ web 端 parseConnectPayload 解析 base/token/targetPath）
 │   │       │   ├── pwa-update.ts     # PWA 深度刷新（clearStaticCacheAndReload：update → SW 清 workbox 缓存 ack → unregister → reload；web 壳 settings 与版本拦截层经 `@spherse/app/pwa-update` 复用）
 │   │       │   ├── urls.ts            # 官网域派生的集中 URL 常量（WEB_APP_URL/DOCS_URL/DOWNLOAD_PAGE_URL）
-│   │       │   ├── ws/                # 通用 WS 连接抽象：ws-connection.ts（WsConnection 状态机——idle/connecting/open/waiting-backoff/failed/fatal/closed、心跳 awaitingPongSince、退避重试、probe；RPC 传输 lib/rpc/ws-transport.ts 的底层状态机）
+│   │       │   ├── ws/                # 通用 WS 连接抽象：ws-connection.ts（WsConnection 状态机——idle/connecting/open/waiting-backoff/failed/fatal/closed、心跳 awaitingPongSince、退避重试、probe——发 ping 后 5s 内无任何帧即关闭；RPC 传输 lib/rpc/ws-transport.ts 的底层状态机）
+│   │       │   ├── rpc/               # RPC 客户端装配：shared.ts（getSharedRpcClient——共享 RpcClient + local runtime 判定与资源路径解析）、ws-transport.ts（RpcWsTransport：WS 版 RpcTransport，probe() 转发到 WsConnection）、api-adapter.ts（createRpcApiClient / createRpcGlobalApiClient：RPC 方法 → ApiClient，结果经 parseApiResponse）
 │   │       │   ├── utils.ts          # shadcn/ui cn() 工具
 │   │       │   └── localstorage/
 │   │       │       └── last-route.ts # per-project lastRoute localStorage helper（spherse:last-route:<projectId>）
@@ -294,7 +315,7 @@ spherse/
 │   │       │   ├── file-tree/            # 可复用文件树基础组件（FileTree + 树模型 + controller hook + 通用 dialog），支持可选 rootPath/emptyLabel/onFloatFile/floatedFilePaths/uploadsEnabled（拖拽上传：目录行/文件行/空白区三处落点，dnd.ts 同步快照与文件夹过滤；右键菜单「上传文件」点击式入口：目录行→该目录、文件行→父目录，共享隐藏 input），被 user-file-panel 与 skill-panel 共用
 │   │       │   ├── floating-frame/       # 通用浮动窗口 chrome（拖拽/调整大小、titlebar、close），由 floating-chat 与 floating-content-browser 复用；hookPrefix 参数生成各自 data-*-float-* 主题钩子
 │   │       │   └── markdown-content/     # Markdown 渲染域：MarkdownContent（统一渲染组件，plain 模式用于用户消息）、CodeBlock、markdown-code-text（代码块文本抽取）、remark-plain-structure（plain 模式 remark 插件：list/table/thematicBreak 还原为带字面标记的文本行，保序号/行结构）
-│   │       └── test/                    # 组件测试共享工具：render.tsx（renderWithProviders + createTestQueryClient）、host-bridge.ts（createMockHostBridge）、mock-web-socket.ts（createMockWebSocket：readyState/closeSpy/instances 收集）、bus.ts（bus 事件 mock：connectMockBus/emitBusEvent/bumpBusResumedAt）、jest-dom.d.ts（vitest matcher 类型入口）
+│   │       └── test/                    # 组件测试共享工具：render.tsx（renderWithProviders + createTestQueryClient）、host-bridge.ts（createMockHostBridge）、mock-web-socket.ts（createMockWebSocket）、rpc.ts（FakeRpcTransport + installFakeRpc / mockSharedRpcClient：经真实 RpcClient 回放 RPC 帧）、bus.ts（bus 事件 mock：stubMockBusSocket / connectMockBus / emitBusEvent / bumpBusResumedAt / teardownMockBus）、jest-dom.d.ts（vitest matcher 类型入口）
 │   ├── desktop/                      # @spherse/desktop — Electron 桌面壳（main/preload/electron 基础设施）
 │   │   ├── electron.vite.config.ts   # electron-vite 配置（main + preload + renderer，renderer root 指向 ../app）
 │   │   ├── electron-builder.yml      # electron-builder 打包配置（appId、DMG、NSIS、extraResources、publish GitHub Releases）
@@ -304,18 +325,18 @@ spherse/
 │   │   │   └── tray/                 # 托盘图标（trayTemplate*.png macOS 模板图、tray*.png Windows/Linux，含源 SVG；打包经 extraResources 只取 PNG）
 │   │   ├── shared/
 │   │   │   └── electron-api.ts       # Electron IPC 类型契约（renderer 与 main 共享，renderer 经 tsconfig @shared 别名引用）
-  │   │   ├── electron/
-  │   │   │   ├── bootstrap.ts          # Electron 入口引导：dev 环境重定向 userData，拿到单实例锁后加载 main（否则退出）
-  │   │   │   ├── main.ts               # Electron 主进程：启动时 fixPath（打包版 PATH 修复）→ restoreEnvFromSettings → 组装窗口、IPC、项目 server 管理、启动延迟静默更新检查
-  │   │   │   ├── fix-path.ts           # 打包版 PATH 修复：仅 packaged + darwin/linux，spawn 用户登录 shell（$SHELL -lic 'echo $PATH'，TERM=dumb，3s 超时）拉取登录 shell 的 PATH，剥离 ANSI/控制字节后按去重保序前置合并进 process.env.PATH（dev/test/win32 no-op，失败保留原 PATH 不阻断启动）；修复 GUI 进程不继承 shell PATH 导致 stdio MCP server（uvx/npx/python）找不到可执行文件
-  │   │   │   ├── preload.ts            # contextBridge，IPC 白名单（含更新检查 main→renderer 事件订阅）
-  │   │   │   ├── updater.ts            # 更新检测：OSS latest.json 清单 + compareVersions + 平台 downloadUrl 解析（三平台统一检测源）；Windows in-app 后台下载：从 manifest URL 派生 generic feed（setFeedURL，arm64 走 latest-arm64.yml channel）→ checkForUpdates → downloadUpdate（CancellationToken），installUpdate 静默安装重启；electron-updater 事件仅转发下载生命周期（progress/downloaded/error）；silent 检测不改写交互状态、downloading/downloaded 期间抑制；startAutoUpdateChecks 调度（启动 5s + 每小时 tick，≥24h 且用户活动时静默检测）
-  │   │   │   ├── unsafe-location.ts    # 项目路径「易失区」判定：getUnsafeZoneRoot 计算更新时会被覆盖清空的目录（win32 = dirname(process.execPath)，NSIS 卸载器 RMDir /r $INSTDIR 作用域；darwin = .app bundle 目录；dev/linux 无，dev 下 SPHERSE_UNSAFE_ZONE env 可覆盖供 E2E 指定），isInsideUnsafeZone 经 @spherse/core 的 isPathInside 判断（打开项目 IPC 弹警告框用）
-│   │       │   ├── ipc/                  # IPC handler 注册，按业务域拆分
-│   │       │   │   ├── index.ts          # registerAllIpc 聚合
-│   │       │   │   ├── project.ts        # 项目选择（SPHERSE_E2E_SELECT_DIRECTORY seam 可注入测试目录）、server 启停、打开项目持久化、打开项目文件夹（shell.openPath）、用默认应用打开文件（openFileExternal）；confirmUnsafeLocation 对安装目录内路径弹警告框（默认取消），restore-projects 恢复后对存量易失区项目每会话弹一次迁移警告
-│   │   │   │   ├── open-file-path.ts # isInsideAnyOpenProject 路径校验辅助（openFileExternal handler 使用，校验路径在已打开项目内）
-│   │   │       │   │   ├── host-prefs.ts    # 通用偏好（locale）与桌面专属偏好（theme/tabs/debugTools/closeToTray）get/save IPC（save 后 syncTray）
+│   │   ├── electron/
+│   │   │   ├── bootstrap.ts          # Electron 入口引导：dev 环境重定向 userData，拿到单实例锁后加载 main（否则退出）
+│   │   │   ├── main.ts               # Electron 主进程：app.whenReady 后 fixPath（打包版 PATH 修复）→ migrateLegacySettings → ensureServer → 窗口与右键菜单 → 注册全部 IPC → syncTray → 启动延迟静默更新检查；挂关闭至托盘拦截与退出处理
+│   │   │   ├── fix-path.ts           # 打包版 PATH 修复：仅 packaged + darwin/linux，spawn 用户登录 shell（$SHELL -lic 'echo $PATH'，TERM=dumb，3s 超时）拉取登录 shell 的 PATH，剥离 ANSI/控制字节后按去重保序前置合并进 process.env.PATH（dev/test/win32 no-op，失败保留原 PATH 不阻断启动）；修复 GUI 进程不继承 shell PATH 导致 stdio MCP server（uvx/npx/python）找不到可执行文件
+│   │   │   ├── preload.ts            # contextBridge，IPC 白名单（含更新检查 main→renderer 事件订阅）
+│   │   │   ├── updater.ts            # 更新检测：OSS latest.json 清单 + compareVersions + 平台 downloadUrl 解析（三平台统一检测源）；Windows in-app 后台下载：从 manifest URL 派生 generic feed（setFeedURL，arm64 走 latest-arm64.yml channel）→ checkForUpdates → downloadUpdate（CancellationToken），installUpdate 静默安装重启；electron-updater 事件仅转发下载生命周期（progress/downloaded/error）；silent 检测不改写交互状态、downloading/downloaded 期间抑制；startAutoUpdateChecks 调度（启动 5s + 每小时 tick，≥24h 且用户活动时静默检测）
+│   │   │   ├── unsafe-location.ts    # 项目路径「易失区」判定：getUnsafeZoneRoot 计算更新时会被覆盖清空的目录（win32 = dirname(process.execPath)，NSIS 卸载器 RMDir /r $INSTDIR 作用域；darwin = .app bundle 目录；dev/linux 无，dev 下 SPHERSE_UNSAFE_ZONE env 可覆盖供 E2E 指定），isInsideUnsafeZone 经 @spherse/core/node 的 isPathInside 判断（OS 语义，可注入 OsPathImpl；打开项目 IPC 弹警告框用）
+│   │   │   ├── ipc/                  # IPC handler 注册，按业务域拆分
+│   │   │   │   ├── index.ts          # registerAllIpc 聚合
+│   │   │   │   ├── project.ts        # 项目选择（SPHERSE_E2E_SELECT_DIRECTORY seam 可注入测试目录）、server 启停、打开项目持久化、打开项目文件夹（shell.openPath）、用默认应用打开文件（openFileExternal）；confirmUnsafeLocation 对安装目录内路径弹警告框（默认取消），restore-projects 恢复后对存量易失区项目每会话弹一次迁移警告
+│   │   │   │   ├── open-file-path.ts # isInsideAnyOpenProject 路径校验辅助（openFileExternal handler 使用，经 @spherse/core/node 的 isPathInside 校验路径在已打开项目内）
+│   │   │   │   ├── host-prefs.ts       # 通用偏好（locale）与桌面专属偏好（theme/tabs/debugTools/closeToTray）get/save IPC（save 后 syncTray）
 │   │   │   │   ├── updater.ts        # 更新检查 IPC（check/download/install/cancel/get-state/get-app-version/open-external）
 │   │   │   │   ├── skill.ts          # 技能 zip 安装原生文件选择器（select-skill-zip）
 │   │   │   │   ├── context-menu.ts   # 文本框原生右键菜单：webContents 'context-menu' 事件（isEditable 门控，editFlags 控制 enable，i18n 本地化 undo/redo/cut/copy/paste/selectAll）
@@ -325,19 +346,21 @@ spherse/
 │   │   │   │   ├── provider.ts        # TunnelProvider / TunnelSession 抽象接口（预留未来扩展）
 │   │   │   │   ├── cloudflare-provider.ts # Cloudflare Quick Tunnel 实现：spawn cloudflared tunnel --url、stdout 抓取 *.trycloudflare.com URL、packaged 二进制路径解析
 │   │   │   │   └── manager.ts         # TunnelManager 单例：start/stop/restart 状态机 + onStateChange 事件订阅
-  │   │   │   ├── window.ts             # BrowserWindow 创建与管理
-  │   │   │   ├── quit-handlers.ts      # 退出编排：常规优雅关闭（隧道 5s + server 分阶段 + 30s 看门狗）与更新安装快路径（before-quit-for-update——electron-updater 对 Electron 内置 autoUpdater emit——隧道 1s、跳过 server 优雅关闭、app.exit(0) 收尾）双路径
-  │   │   │   ├── lifecycle.ts          # 唯一退出标志（beginQuit/isQuitting + 更新专用 beginUpdateQuit/isUpdateQuit），供优雅退出与关闭拦截共用
+│   │   │   ├── window.ts             # BrowserWindow 创建与管理
+│   │   │   ├── quit-handlers.ts      # 退出编排：常规优雅关闭（隧道停止 5s + server 分阶段关闭；看门狗由 gracefulShutdownWatchdogMs() 推导 = 隧道 5s + serverCloseBudgetMs() + 2s 余量，现为 37s）与更新安装快路径（before-quit-for-update——electron-updater 对 Electron 内置 autoUpdater emit——隧道 1s、跳过 server 优雅关闭、app.exit(0) 收尾）双路径
+│   │   │   ├── lifecycle.ts          # 唯一退出标志（beginQuit/isQuitting + 更新专用 beginUpdateQuit/isUpdateQuit），供优雅退出与关闭拦截共用
 │   │   │   ├── tray.ts               # 关闭至托盘：托盘创建/销毁与菜单（syncTray）、主窗口 close 拦截、showMainWindow（含 macOS Dock 显隐）
-│   │       │   ├── server.ts             # server 实例管理（ensure/restart/stop，恒带 serverToken 鉴权 + modelSettingsPath 注入）+ 动态 host 重放（syncAllowedHosts）
-│   │       │   ├── settings.ts           # electron-store 封装（hostPrefs/mobileAccess/openProjects/lastActiveProject/serverToken 顶层 key）+ applyThemeSource + getModelSettingsPath
-│   │       │   └── migrate-legacy-settings.ts # 启动迁移：旧顶层 settings key 拆分到 model-settings.json/hostPrefs/mobileAccess 后删除（幂等，先触发 serverToken 提升）
+│   │   │   ├── server.ts             # server 实例管理（ensure/restart/stop：恒带 serverToken 鉴权、modelSettingsPath 注入与 rpcDebug: !app.isPackaged）+ 动态 host 重放（syncAllowedHosts）
+│   │   │   ├── server-assembly.test.ts # server 装配契约测试（真实 @spherse/server + /api/rpc-debug；覆盖 project 写门面与 sessions 服务，不 mock 被测方法）
+│   │   │   ├── settings.ts           # electron-store 封装（hostPrefs/mobileAccess/openProjects/lastActiveProject/serverToken 顶层 key）+ applyThemeSource + getModelSettingsPath
+│   │   │   └── migrate-legacy-settings.ts # 启动迁移：旧顶层 settings key 拆分到 model-settings.json/hostPrefs/mobileAccess 后删除（幂等，先触发 serverToken 提升）
 │   │   └── e2e/                      # Playwright E2E 测试
 │   │       ├── helpers/
 │   │       │   ├── electron.ts       # Electron 应用启动辅助（测试项目创建、app launch）
 │   │       │   ├── file-tree.ts      # 文件树 E2E 测试辅助（项目创建、app launch）
-│   │       │   ├── chat.ts           # Chat E2E 测试辅助（mock agent 项目、WS mock、会话 API）
-│   │       │   └── chat-history.ts   # Chat history E2E 辅助（event log fixture + sessions.db 播种）
+│   │       │   ├── chat.ts           # Chat E2E 测试辅助（mock agent 项目、mockRpcChat 在 RPC 轨上 mock chat scope、会话 API）
+│   │       │   ├── chat-history.ts   # Chat history E2E 辅助（event log fixture + sessions.db 播种）
+│   │       │   └── rpc-real.ts       # 真实 RPC 轨 E2E 辅助（stub LLM、rpcCall 经 /api/rpc-debug 直调、启动 App 并收集 RPC 帧）
 │   │       ├── agent-dialog.spec.ts  # Agent 对话框搜索文件 E2E 测试
 │   │       ├── agent-quick-links.spec.ts # 快捷链接 E2E 测试（桌面浮窗存活 / 移动端滑出面板 toggle）
 │   │       ├── app-launch.spec.ts    # App 启动验证 smoke test
@@ -345,6 +368,9 @@ spherse/
 │   │       ├── packaged-smoke.spec.ts # 打包产物冒烟测试（SPHERSE_SMOKE=1 门控：启动 electron-builder unpacked 二进制，验证 renderer 挂载 + server /health + 版本号；release CI 在 arch 匹配的 matrix job 上必跑）
 │   │       ├── chat-streaming-resilience.spec.ts # Chat streaming 切换 session/后台流式/E2E WebSocket mock
 │   │       ├── chat-history-render.spec.ts # Chat history 渲染 E2E 测试（全事件类型 fixture + retried/withdrawn 淘汰语义）
+│   │       ├── chat-retry.spec.ts    # Chat 错误与重试 E2E（失败响应的 retry-last；pre-prompt 失败的 error 事件走 resend）
+│   │       ├── chat-v2-replay.spec.ts # Chat v2 游标重放 E2E（断线期间的 run 经 since 重放；重放与快照去重）
+│   │       ├── chat-withdraw.spec.ts # Chat 撤回 E2E（server 确认后移除末轮；撤回失败不露出重试）
 │   │       ├── project-close.spec.ts # 项目关闭 E2E 测试（streaming 中关闭断连 runtime、重启后干净重开）
 │   │       ├── unsafe-location-guard.spec.ts # 易失区拦截 E2E 测试（SPHERSE_UNSAFE_ZONE + SPHERSE_E2E_DIALOG_RESPONSE seam：拒绝/确认 open-project、存量项目启动警告）
 │   │       ├── project-marketplace.spec.ts # 项目市场 E2E 测试（stub manifest server + SPHERSE_PROJECT_MARKETPLACE_MANIFEST_URL + SPHERSE_E2E_SELECT_DIRECTORY seam：菜单 → 市场 → 下载 → 项目打开）
@@ -353,17 +379,25 @@ spherse/
 │   │       ├── agent-list.spec.ts              # Agent 列表展开折叠与会话重命名 E2E 测试
 │   │       ├── floating-chat.spec.ts            # 浮窗聊天 E2E 测试（浮窗/关闭/拖动/调整大小/项目切换）
 │   │       ├── content-split-pane.spec.ts       # 内容区分窗 E2E 测试（header / 右键分窗、拖动比例、重载与切项目恢复、删除结束、分窗划词发送至左栏会话）
+│   │       ├── content-tabs.spec.ts            # 内容区标签栏 E2E（打开/切换/关闭、重载恢复、删除文件关 tab、未保存守卫、右键「关闭其他标签页」）
+│   │       ├── data-json-selective.spec.ts     # 活网页数据文件 E2E（20 路并行 SDK 写入不丢数据、data.mutate manifest 原子变更、`$` 前缀键拒写）
+│   │       ├── floating-content-browser.spec.ts # 浮窗内容浏览器 E2E（右键浮窗、滚动、关闭、多浮窗、HTML 预览、双击标题回主窗口）
+│   │       ├── global-search.spec.ts  # 全局搜索 E2E（右键 / 快捷键唤出、分组结果、跳转与定位）
+│   │       ├── rpc.spec.ts           # RPC 轨 E2E（启动查询全走 RPC、chat 经 RPC 流式、reload 重放、abort、run_command 审批往返、心跳）
+│   │       ├── settings.spec.ts      # 设置 E2E（provider key 经 server API 保存并在重启后保留；连接第二个 provider 不丢已有 key）
 │   │       ├── text-selection-session.spec.ts  # 划选会话 E2E 测试
 │   │       ├── ui-sdk.spec.ts          # UI SDK postMessage action E2E 测试
 │   │       ├── ui-sdk-data-crud.spec.ts # UI SDK data CRUD key-value 持久化 E2E 测试
+│   │       ├── ui-sdk-html-card.spec.ts # UI SDK HTML 卡片 E2E（iframe 收到含当前 sessionId 的运行时上下文）
+│   │       ├── unsupported-file-download.spec.ts # 不支持文件占位卡 E2E（下载原始字节、保留「用默认应用打开」）
 │   │       └── ui-sdk-bridge.spec.ts   # 注入式 @spherse/sdk 桥接 E2E 测试（window.spherse.* 暴露面 / fire 导航 / call 往返 / api.* HTTP 桥接 resolve+reject / navigate 订阅回放）
 │   ├── browser/                      # @spherse/browser — 浏览器本地版壳（P3：SharedWorker 内跑完整 runtime，无 server 进程）
-│   │   ├── vite.config.ts            # Vite（react + tailwind + `node:path`→`@spherse/core/paths` alias + Node-only 动态目标 external；worker.format es；sw 独立入口固定输出 sw.js；base 由 SPHERSE_BROWSER_BASE 注入——默认 /，子路径部署（/dev/browser/）时 SW scope/资源面前缀/OPFS·IDB·localStorage 存储隔离前缀全部从 import.meta.env.BASE_URL 派生）
+│   │   ├── vite.config.ts            # Vite（react + tailwind；alias 仅 `@`→app/src 与 `@spherse/i18n` dist；worker 与 build 把 `@modelcontextprotocol/client/stdio` 和 `node:*` 标为 external；worker.format es；sw 独立入口固定输出 sw.js；base 由 SPHERSE_BROWSER_BASE 注入——默认 /，子路径部署（/dev/browser/）时 SW scope/资源面前缀/OPFS·IDB·localStorage 存储隔离前缀全部从 import.meta.env.BASE_URL 派生）
 │   │   ├── src/
 │   │   │   ├── main.tsx              # 注入 local transport 工厂 + BrowserHostBridge + createAppRoot + SW 注册（生产 /sw.js module）
 │   │   │   ├── host-bridge-browser.tsx # BrowserHostBridge（kind browser、baseUrl=origin、project API 走 RPC browser.* / connection.*）
 │   │   │   ├── client/runtime-transport.ts # RpcSharedWorkerTransport（postMessage 对象帧，structured clone 透传 Blob）
-│   │       │   ├── worker/               # SharedWorker 侧：index（onconnect）+ rpc-app（每 worker 一个 createAgentHost + RpcContext 组装 / 端口适配）+ registry（OPFS 持久注册表 + openProject / createProjectRuntime + OPFS/IDB storage 注入）+ model-settings + bus（trigger/agent/session 三通道）+ methods/（browser 版 content/settings/skills/attachments + browser.createProject）
+│   │   │   ├── worker/               # SharedWorker 侧：index（onconnect）+ rpc-app（每 worker 一个 createAgentHost + RpcContext 组装 / 端口适配）+ registry（OPFS 持久注册表 + openProject / createProjectRuntime + OPFS/IDB storage 注入；项目上下文的 projectManager / sessionRuntime / triggerManager 是惰性 getter）+ lazy-stores + opfs-json + model-settings + logger + polyfills（Buffer shim）+ bus（trigger/agent/session 三通道）+ methods/（browser 专属方法组 skills / attachments / browser.*，与 @spherse/rpc 基座合并）
 │   │   │   └── sw/index.ts           # 资源面 SW：拦截 /api/projects/:id/preview/*（__auth 剥离、SDK 保留路由、HTML 注入、Range/ETag、白名单 403、OPFS 读）
 │   │   └── e2e/                      # playwright chromium e2e（真实 SW/OPFS/SharedWorker：壳冒烟 + 资源面断言集）
 │   ├── web/                          # @spherse/web — Web 版本壳 / 移动端 PWA（GitHub Pages：prod 部署到 /web/ 随发版，dev 分支部署到 /dev/web/；构建产物路径无关，`WEB_ENV=dev` 注入 manifest/title Dev 标识）

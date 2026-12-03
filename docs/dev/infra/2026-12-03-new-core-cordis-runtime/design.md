@@ -1,8 +1,8 @@
 # Design: new-core——agent runtime 完全 cordis 化重写
 
 - 日期：2026-12-03
-- 状态：implemented（NC0–NC3，2026-12-03；根 `npm run verify` 全绿）；NC4（RPC 方法组组件化、删除兼容门面与 `/host`）归 rpc 线。reviewed（sub agent review 反馈已处理，见文末）；同日经讨论修订——去掉顺序敏感性、收集类改为细粒度事件、kernel 退役（见「讨论后修订」）
-- 分支：`feat/new-core-cordis-runtime-e4ac3d`，自 `origin/dev`（e4a0ec39）
+- 状态：implemented（NC0–NC3）并经实施 review（2026-12-04，反馈已处理，见文末「实施 review 处理记录」）；根 `npm run verify` 全绿；NC4（RPC 方法组组件化、删除兼容门面与 `/host`）归 rpc 线。reviewed（design review 反馈已处理，见文末）；同日经讨论修订——去掉顺序敏感性、收集类改为细粒度事件、kernel 退役（见「讨论后修订」）
+- 分支：`feat/new-core-cordis-runtime-e4ac3d`，自 `origin/dev`（e4a0ec39）；2026-12-04 rebase 到 `480ef4a2`（#194）
 - 关联：
   - dev-v2 总设计 `docs/dev/infra/2026-11-21-plugin-runtime-rpc/design.md`（D1–D10；O3 cordis 4.x、O4 RPC 自研已拍板）
   - `docs/dev/infra/2026-11-22-cordis-host/design.md`（薄 host；本设计取代其 D-H2 / D-H3 / D-H4）
@@ -607,3 +607,19 @@ review 之后与 owner 讨论收集类贡献的形态与 kernel 的去留，三�
 - **实施步骤 6B / 6C 的补充**：`agent/deleted` 在删除数据之前广播；`TurnEnd.context` 增加 `maxOutputTokens`（compaction 据此收窄摘要上限）；memory 两个 block 的 priority 为 guide 110、core 100；`run_command` 是 Node 专属插件，由 `createProject` 默认加入；MCP 命名空间冲突抛 `ConflictError`；`triggers.on()` 经调用方 ctx 登记，随订阅方卸载摘除。步骤 7 待办见 plan 偏差记录 29（server 的模型设置改走 `models.configure`、根入口补导出、`web_search` 的 key 调用面）。
 - **D-NC12 补充**（实施步骤 3 中发现）：共享层用 POSIX `join` 拼 OS 绝对路径在 Windows 上得到混合分隔符，`createSkill` 与 `installSkillZip` 的互斥锁 key 会不一致。补充为：互斥锁 key 与 `filePath` 字段统一改用项目内相对的 POSIX 路径，共享层不构造绝对路径。`filePath` 的语义变化在 NC3 核对消费方。
 - **待确认项清零**：O-NC1–O-NC3 按讨论结论定为 D-NC18–D-NC20（app ctx 由 new-core 创建并并入 server 的 `appHost`；`transformContext` 首期不桥接；NC4 归 rpc 线）。
+
+## 实施 review 处理记录（2026-12-04）
+
+实现完成后派只读 sub agent 对照本文与代码审查（core 两半 + 消费方切换），反馈分级处理。以下各条与本文正文不一致时以此为准，细节见 `plan.md` 记录 44–55。
+
+- **路径（ADR-0017）**：路径约定细化为——`toProjectRelativePath` 是唯一的规范化入口（项目内绝对路径折回相对、`\` 一律视为分隔符、盘符绝对路径与根外路径拒绝），策略 / 互斥锁 key / FsPort 只用规范形；OS 语义的 `isPathInside` / `resolveOsPath` 经 `/node` 导出，消费方处理 OS 绝对路径只能用它们。D-NC12「保持 Windows 语义」对消费方的部分由此落实。
+- **`memory` 不是服务**：§4.1 / §4.2 / §4.8 把 `memory` 列为 memory 插件 provide 的服务——实现里记忆读写归 `agents`，memory 插件只 inject `agents`。§4.8「可选功能暴露自己的门面」在 memory 上不成立，待真实需求出现再定。
+- **删除 agent 的事件面**：§4.3 的事件表增加观察类 `agent/delete-completed`（数据删除之后）；`agent/deleted` 保持「删除之前」（插件清理）。对外通知（门面 `onAgentChange`、总线映射）以 `delete-completed` 为准。删除编排（先排空会话）归 `AgentsService.delete()`，排空步骤经 `beforeDelete` 登记。
+- **关闭时不派发 `agent/turn/after`**：§4.6 的关闭时序补充——会话关闭导致的 abort 不触发 turn 后钩子（否则 compaction 会发一次注定超过排空上限的摘要请求）。
+- **事件派发位置**：§4.3「会话级事件在会话 fiber 的 ctx 上派发」——实现中 `session/event` / `session/closed` 在 `sessions` 自己的 ctx 上派发，靠 thisArg 过滤，等价。
+- **依赖声明**：§4.2 的 `sessions` 依赖为 `agents`、`models`（无 `project`）；`SessionComponent` 另 inject `access`、`models`。
+- **`withApproval`**：gate 必填，没有 fail-open 分支。
+- **函数形态的 `builtin`**：§6 装配时序里 `openProject` 的函数形态拿到 browser 内置清单，`createProject` 的函数形态拿到含 `run_command` 的 Node 清单。
+- **日志**：宿主 exporter 的输出带 `[组件名]` 前缀；name 是 fiber 的组件名，不是项目标识。
+- **lint 守门**：§5 所列 lint 补齐动态 import 与 `<任意>.ctx.get` 的匹配；`plugins/mcp/mcp-client.ts` 是共享层里唯一显式豁免的文件。
+- **导出面**：§5「只导出被消费的符号」——事件契约类型与 cordis 类型作为插件作者 API 的例外保留。

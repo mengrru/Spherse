@@ -27,7 +27,7 @@ flowchart TB
   Features --> Components["components: shared UI"]
 
   Features --> Queries["queries: server state"]
-  Queries --> Api["lib/api: HTTP client"]
+  Queries --> Api["lib/api: ApiClient 接口（RPC 实现在 lib/rpc/api-adapter）"]
   Features --> Stores["stores: app/client state"]
   Features --> FeatureStores["feature-local stores"]
   Bridges --> Queries
@@ -142,6 +142,9 @@ src/
 ## API 与 i18n
 
 - HTTP/WebSocket 边界复用 `@spherse/contracts` 的 schema/parser，不新增裸 `JSON.parse` 或仅靠 TypeScript 泛型的边界校验。
+- `ApiClient` 的业务方法经 RPC 实现（`lib/rpc/api-adapter.ts`），结果走 `parseApiResponse(schema, data)`；资源面（preview / download / upload / attachments）仍是 HTTP。
+- chat 的出站消息类型本地定义在 `features/chat/runtime/session-link.ts`（`SessionOutboundMessage`），由 `session-link-rpc` 映射为 `chat.*` 方法调用；入站 chat 事件复用 `@spherse/contracts` 的 schema 与 parser。
+- 连接恢复探测走共享 `RpcClient.probe()`（`lib/rpc/ws-transport.ts` → `lib/ws/ws-connection.ts`：发 ping 后 5s 内无帧即断开重连）；`lib/web-resume-probe.ts` 只由 web 壳挂载。
 - 用户可见文案必须进入 `@spherse/i18n`。
 - `packages/i18n/src/locales/zh-CN.ts` 是翻译基准；新增文案要写清 UI 位置、上下文和交互状态注释，并同步其他语言。
 

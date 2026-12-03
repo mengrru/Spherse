@@ -6,15 +6,17 @@
 
 ## 组合根与生命周期
 
-- `createMultiProjectServer({ auth?, port?, appVersion?, modelSettingsPath? })` 创建单实例，返回 `{ fastify, registry, logger, addAllowedHosts, removeAllowedHosts, close }`
+- `createMultiProjectServer({ auth?, port?, appVersion?, modelSettingsPath?, rpcDebug? })` 创建单实例，返回 `{ fastify, registry, logger, addAllowedHosts, removeAllowedHosts, close }`
 - 初始化顺序：logger → appVersion → Fastify（debug 级 + query redact）→ **Host 校验 hook → 认证制 CORS hook** → websocket → multipart（5MB）→ 错误处理器
-  - 之后：ChatSessionHub → `createAgentHost({ logger })`（core 的 app ctx + `models`，见 [core.md](core.md)）→ appHost provide `spherse/hub` → ModelSettingsStore（load `modelSettingsPath`，缺省纯内存）→ `applyModelSettings` 写入 `models` → ProjectRegistry（以 store 中的 defaultModel/sampling/thinkingLevel 构造）→ auth hook → 资源面与 connection 路由 → rpc WS handler
+  - 之后：ChatSessionHub → `createAgentHost({ logger })`（core 的 app ctx + `models`，见 [core.md](core.md)）→ ModelSettingsStore（load `modelSettingsPath`，缺省纯内存）→ `applyModelSettings` 写入 `models` → ProjectRegistry（以 store 中的 defaultModel/sampling/thinkingLevel 构造）→ auth hook → 资源面与 connection 路由 → rpc WS handler
+  - 装配中途任一步抛错：`rollbackServerStartup`（`shutdown.ts`）依次 `host.dispose` → `chatHub.close` → `fastify.close`（单步失败只记日志），再把原错误抛给调用方
   - onRequest hook 顺序固定 Host → CORS → auth；CORS hook 对 OPTIONS 直接 204 短路
   - hook 注册在根实例（`fastify.register` 封装上下文内不生效）
 - **端口**：默认固定 53972、只绑 `127.0.0.1`；`EADDRINUSE` 才回退 OS 随机端口
-- desktop 启动链：`app.whenReady` → `migrateLegacySettings()` → `ensureServer()`（传 `auth.accessToken = getServerToken()`、`modelSettingsPath` 与 app 版本）→ 重放已注册项目 → 重放动态 host
+- desktop 启动链：`app.whenReady` → `migrateLegacySettings()` → `ensureServer()`（传 `auth.accessToken = getServerToken()`、`modelSettingsPath`、app 版本与 `rpcDebug: !app.isPackaged`）→ 重放已注册项目 → 重放动态 host
   - server 重建（regenerate token）后由 `syncAllowedHosts()` 按当前 mobileAccess 状态重放动态 host
 - shutdown：tunnel stop → `server.close(options?)`（唯一关停入口，幂等共享 Promise；顺序 `chatHub.close()` → `registry.removeAll()`（allSettled）→ `fastify.close()` → `host.dispose()`，各阶段 `settleWithin` 超时/失败隔离，缺省 10s 与 logger 上报；desktop 只注入超时与日志策略，见 [ADR-0012](../../dev/decisions/0012-chat-hub-lifecycle-ownership.md)）
+  - `serverCloseBudgetMs(stageTimeoutMs)`（`shutdown.ts`，随 `@spherse/server` 导出）= 关停阶段数 × 阶段超时，供 desktop 推导关闭看门狗（见 [desktop.md](desktop.md)）
 
 ## ProjectRegistry
 
@@ -55,7 +57,8 @@
 
 - **资源面**（长期保留）：preview / download / upload / attachments / images——URL 型资源消费，浏览器原生加载器直取，不进 RPC envelope；桌面走 Fastify、browser 版走 SW 虚拟路由，语义对齐见 `docs/dev/infra/2026-11-22-browser-resource-plane/design.md`
 - **connection**：连接信息、项目列表与项目 info。`packages/web` 壳仍经 REST 读取这三个端点（连接页 `restoreProjects` 与版本协商），待 web 壳切 RPC 后再删
-- dev 调试入口 `POST /api/rpc-debug`（`rpc/debug-gateway.ts`，非 production 或 `SPHERSE_RPC_DEBUG=1` 时注册）：HTTP 直调任意 RPC 方法，走同一 dispatcher 与鉴权
+- 调试入口 `POST /api/rpc-debug`（`rpc/debug-gateway.ts`）：HTTP 直调任意 RPC 方法，走同一 dispatcher 与鉴权
+  - 仅当 `CreateServerOptions.rpcDebug === true` 时注册（缺省关闭）；desktop 传 `!app.isPackaged`，所以只有未打包运行才开启
 
 `routes/index.ts` 聚合注册；项目级路由统一 `/api/projects/:projectId/...`，全局 preHandler 从 registry 解析并注入 `req.projectCtx`（miss 抛 404）；全局路由不带 projectId、不经过该 preHandler（鉴权仍由 auth onRequest hook 覆盖）：
 
@@ -65,7 +68,7 @@
 | preview | 预览文件服务（见下节） |
 | download | 任意类型文件下载（见下节） |
 | images / attachments | 生成图片导出；附件上传（png/jpeg/webp，5MB）与删除 |
-| upload | 通用文件上传（multipart → 目标目录，per-route 100MB 限流，同名大小写不敏感自动重命名，落盘走 PM `writeBinaryFile`） |
+| upload | 通用文件上传（multipart → 目标目录，per-route 100MB 限流，同名大小写不敏感自动重命名，落盘走 `project` 写门面的 `writeBinaryFile`） |
 
 **错误映射**（全局 errorHandler）：
 
@@ -84,7 +87,7 @@
 
 - `/ws/rpc` 是 server 唯一的 WebSocket 入口：单一 WS 连接上的 JSON-RPC 2.0 + 事件通道（业务 API 主通道）
   - 装配（`rpc/ws-rpc.ts`）：`registerRpcMethodGroups(appHost, [buildMethodRegistry()])` → `RpcContext{resolveProject, registry, modelSettings, authRequired, appVersion, hub, bus}` → 每连接 `new RpcDispatcher + RpcConnectionHandler`（连接实现与 dispatcher 来自 `@spherse/rpc/host`；`appHost` 即 `createAgentHost().ctx`，方法组经 `HostServiceKey.rpcMethods` 注册）
-  - 方法组：`@spherse/rpc/methods` 的八组共享基座（sessions/agents/triggers/debug/chat/connection/bus/content/settings——browser-safe，与 browser 版 SharedWorker 共用）+ server 本地两组（skills/marketplace，Node 专属：service env 覆盖、zip 下载流；放置判据见 `packages/rpc/README.md`）
+  - 方法组：`@spherse/rpc/methods` 的九组共享基座（sessions/agents/triggers/content/settings/debug/chat/connection/bus——browser-safe，与 browser 版 SharedWorker 共用）+ server 本地两组（skills/marketplace，Node 专属：service env 覆盖、zip 下载流；放置判据见 `packages/rpc/README.md`）
   - 事件订阅：同连接上 `chat:{p}:{a}:{s}`（replayable，hub attach）与 `bus:{p}:{channel}`（live-only）scope；断线重连经 snapshot/replay 握手
     - chat scope 的 event payload 即 [chat.md](chat.md) 的 server → client 事件，由 `@spherse/rpc/chat` 的 `ChatSessionHub` 发布（hub 实例在 `index.ts` 创建，连接处理器与 sessions 方法组共享）
     - bus scope 的事件源是 `bus/bus-channels.ts` 的 `attachBusChannel`：`trigger` / `agent` / `session` / `fs-watch` / `debug` 五个通道按 `(projectId, channel)` 接到项目 ctx 的 `triggerManager` / `projectManager` 变更事件、`fs-watcher` 与 debug 订阅表；attach 失败（未知项目、watcher 获取失败）以 `AppNotFound` 错误结果应答，退订与连接关闭释放全部订阅

@@ -10,10 +10,12 @@
 
 `src/` 按业务域一文件（`agents.ts`、`sessions.ts`、`websocket.ts`、`bus.ts` 等），供 RPC 方法面（`rpc-methods.ts` 的 `rpcMethodSchemas` 与各方法组）、RPC 事件 scope 的 payload 与 server 资源面路由消费；`src/index.ts` 聚合所有 `schemas` 与类型 re-export，是包唯一入口，新增域时在此处追加 import / spread / type re-export。
 
+RPC 相关的三个文件各管一层：`rpc.ts` 是 frame envelope（call / sub / unsub / ping ↔ result / snapshot / event / pong）与 scope 解析（`chatScope` / `busScope`），`rpc-methods.ts` 是每个 RPC 方法的 params / result schema，`websocket.ts` 只放 chat scope 的契约——server → client 事件与重放事件的 schema + parser（`parseChatServerEvent` / `parseChatReplayEvent`）与出站消息类型 `ChatClientMessage`，不含心跳。
+
 ## Schema 定义规范
 
 - **库**：`@sinclair/typebox` 的 `Type.*` 构造器。所有 schema 为 `Type.Object` / `Type.Array` / `Type.Union` 等纯数据描述，可同时用于运行时校验和类型推导（`Static<typeof schema>`）。
-- **命名**：资源 + 操作风格，无 HTTP 动词前缀。例如 `agentCreateRequest`、`agentCreateResponse`、`sessionListResponse`、`scheduleUpdateRequest`。`Request` 后缀表示入站 body，`Response` 后缀表示出站 payload，列表用 `*ListResponse`。
+- **命名**：资源 + 操作风格，无 HTTP 动词前缀。例如 `triggerCreateRequest`、`triggerUpdateRequest`、`agentCreateResponse`、`sessionListResponse`。`Request` 后缀表示入站参数（RPC params 或路由 body），`Response` 后缀表示出站 payload，列表用 `*ListResponse`。
 - **可选字段**：frontmatter 透传字段（如 `createdAt`、`model`）一律 `Type.Optional(...)`，因 core 的 store 不会保证所有文件都写出该字段。
 - **`Type.Unknown()` 使用约束**：仅用于承接 pi-ai/pi-agent-core 复杂嵌套对象（chat 事件的 `message`/`args`/`result`、debug 的 `messages`/`parameters`/事件日志 `events[].data`、session messages）。这类字段只做结构校验，不强行 schema 化。逐步精确化的优化项见 `docs/dev/backlog.md`。
 - **导出**：每个 contract 文件导出 `schemas` 对象（runtime schema 集合）+ `Static<>` 派生类型。`index.ts` 负责 re-export。

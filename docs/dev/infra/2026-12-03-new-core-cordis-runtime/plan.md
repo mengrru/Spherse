@@ -93,10 +93,35 @@
 
 ## 收尾
 
-- [ ] 根 `npm run verify` 全绿
+- [x] 根 `npm run verify` 全绿（lint 0 error；全量 build / typecheck 通过；单测 core 153 文件 / 2019 例、contracts 85、rpc 162、server 390、app 1439、desktop 295、browser 12，其余包全绿；i18n 检查通过）
 - [x] doc-sync：project-structure / core.md / capabilities.md / core README / ADR / backlog（design §12）——另含 server.md / desktop.md / index.md / glossary.md / data-conventions.md / security.md / chat.md / frontend.md / testing.md 的旧 core 路径与已删 REST 端点修正、ADR-0016 新增、server README 示例
-- [ ] code review sub agent + 反馈处理
-- [ ] 提交与 PR（待 owner 指示）
+- [x] code review sub agent + 反馈处理（见下「Code review 处理记录」；修复落在提交 48eca6da、3e66435b 与其后的收尾提交）
+- [x] 提交完成，PR 随推送创建（base = dev）
+
+## Code review 处理记录（2026-12-04）
+
+提交 604039d8 之后派四个只读 sub agent 审查（core 服务层与生命周期、core 插件层与 Node 实现、消费方切换与旧 WS 删除），对照 design 与代码现状。反馈处理如下；「未修」项均已在 backlog 或记录 54 中落档。
+
+| 级别 | 发现 | 来源 | 处理 |
+|---|---|---|---|
+| critical | 访问策略对项目内绝对路径整体失效（可读写其他 agent 的 `mcp.json`、memory、plugins 目录） | dev 既有 | 已修（记录 45） |
+| critical | Windows：POSIX `resolveProjectPath` 的返回值被当 OS 绝对路径，内容浏览 / 预览 / 下载 / 上传失效 | 本分支引入 | 已修（记录 46） |
+| important | Windows：「安装目录易失区」防数据丢失警告 fail-open | 本分支引入 | 已修（记录 46） |
+| important | lint 对动态 import `node:*`、`this.ctx.get`、相对 import `src/node` 不生效 | 本分支 | 已修（记录 50） |
+| important | zip-slip 预检分支没有被测试命中 | 本分支 | 已补测（记录 55） |
+| important | 导出面宽于「只导出被消费的符号」 | 本分支 | 已修主要部分（记录 50） |
+| important | desktop 包没有「不 mock 被测方法」的契约测试（红线） | 本分支 | 已补（记录 53） |
+| important | web 恢复探测在 RPC 轨上是空操作 | dev 既有 | 已修（记录 52） |
+| important | `rpcMethodSchemas` 有 4 个方法的 result 与实现不符 | dev 既有 | 已修（记录 53） |
+| medium | marketplace 项目 zip 安装不过滤 `.spherse/plugins` | dev 既有 | 未修：属 D-P6 信任链的设计问题，需 owner 决定；现状已写入 `security.md` 与 backlog |
+| medium | `agent/deleted` 时序反转，门面的 `deleted` 早于数据删除 | 本分支 | 已修（记录 47） |
+| medium | `memory` 服务不存在，design 与文档自相矛盾 | 本分支 | 文档按现状改写，服务暂不补（记录 48） |
+| medium | `updateIndex` / `appendChangelog` 绕过写门面 | 既有 | 已修（记录 49） |
+| medium | 同一 host 两个 project 的会话级事件隔离没有回归测试 | 本分支 | 已补测（记录 55） |
+| medium | `/api/rpc-debug` 在打包态仍会注册 | dev 既有 | 已修（记录 51） |
+| medium | browser 的 alias / shim 已无人需要 | 本分支遗留 | 已删（提交 3e66435b） |
+| medium | 文档与代码不符（约 20 处） | 混合 | 已同步（提交 3e66435b 之后） |
+| minor | 约 30 条（关闭时仍派发 `agent/turn/after`、`assertActive` 报错面、函数形态的 `builtin`、日志前缀、MCP 日志泄密、`withApproval` fail-open、死代码、去重等） | 混合 | 选择性修复（记录 49–50）；`run_command` 既有问题、i18n、日志格式化等转入 backlog |
 
 ## 实现过程的关键偏差记录（供 review 参考）
 
@@ -143,3 +168,16 @@
 41. **文档同步**（步骤 7）：`project-structure` / `core.md` / `capabilities.md` / `server.md` / `desktop.md` / `frontend.md` / `chat.md` / `security.md` / `glossary` / `data-conventions` / `testing` / `index` 与 core、server、presets 的 README 已更新；新增 ADR-0016，ADR-0002 标为被取代、ADR-0003 补注激活顺序改由 inject 决定；根 `AGENTS.md` 的 core 一行与契约测试红线改为新说法。未做：`services/` 与 `bridge/` 不得 import `plugins/` 的分层 lint（backlog 已如实记录）。
 42. **环境**：Electron 二进制与 Node ABI 的 `better-sqlite3` 二进制都是从同 lock 的 dev-v2 worktree 复制而来；e2e 的 `rebuild-native` 会把 sqlite 重建为 Electron ABI，跑完已恢复 Node 版本并核对 sha256。
 43. **旧 WebSocket 端点删除**（server 线，接记录 39）：删除 renderer 已无消费者的两个 legacy 入口——`/ws/bus`（`server/src/bus/ws-bus.ts`）与 `/ws/projects/:projectId/chat/:agentId/:sessionId`（`server/src/chat/ws-chat.ts`）及其域门面 `bus/index.ts`、`chat/index.ts`（后者只剩 re-export，`chat/` 目录随之删除，`ChatSessionHub` 改由组合根、`shutdown.ts`、`rpc/ws-rpc.ts` 直接从 `@spherse/rpc/chat` 引用）。依据：全仓库 grep 确认 renderer 只剩 `/ws/rpc`（`app/src/lib/rpc/ws-transport.ts`），e2e 只拦截 `/ws/rpc`，web / sdk / desktop main 与 preload 均不引用；`middlewares/auth.ts` 的 `/ws/` 鉴权因 `/ws/rpc` 保留。RPC 共用部分全部保留：`bus/bus-channels.ts`（`attachBusChannel`，RPC bus scope 的事件源）、`bus/fs-watcher.ts`、`lib/debug-sink.ts`、chat hub，以及 contracts 的 `chatServerEvent` / `chatReplayEvent` 全族（RPC chat scope 的 event payload）。随端点删除的契约：`CHAT_CLOSE_CODES`（RPC 传输无 fatal close code）、`busClientMessage` / `busServerMessage` 两个旧信封 schema 及其 parser 与派生类型；`@spherse/rpc/chat` 导出面移除只被 ws-chat 使用的 `classifyRunError` 与 `ChatSessionAttachment` / `ChannelCloseReason`。测试：`ws-chat.test.ts`（24 例，全部驱动已删 handler；hub 行为由 rpc 包的 chat-session-hub / chat-channel / rpc-chat / rpc-ws 套件覆盖）删除；`ws-bus.test.ts` 按 `attachBusChannel` 重写为 `bus-channels.test.ts`——保留 20 例共享代码断言，去掉 7 例端点专属（订阅去重、ping/pong、`emit-trigger-event`、非法消息、重复 close）；server 44 文件 / 401 例 → 43 / 369。顺带清理步骤 7 遗留的 contracts 孤儿 schema（RPC 方法各自内联定义 params，schema 与派生类型均零消费者）：`agentCreateRequest` / `agentUpdateRequest` / `agentMcpUpdateRequest` / `agentMemoryUpdateRequest` / `agentMemoryEntryUpdateRequest` / `sessionCreateRequest` / `sessionRenameRequest` / `sendMessageRequest` / `contentCreateRequest` / `contentSaveRequest` / `contentRenameRequest` / `skillCreateRequest` / `skillInstallRequest` / `skillMarketplaceInstallRequest` / `dataReadRequest` / `dataMutateRequest` / `dataRawSetRequest` / `dataRawDeleteRequest`，连同派生类型、index re-export 与契约用例（contracts 6 文件 / 101 例 → 5 / 84）；bus 事件 payload schema 纳入 `bus.ts` 的 `schemas`，原信封用例中的 payload 校验断言改到 payload schema 上。保留待定：`chatClientMessage` / `ChatClientMessage` / `parseChatClientMessage`（类型仍被 app 的 RPC session link 当出站动作类型使用，按 contracts README「parser 随 schema 成套导出」整体保留）、`chatServerEvent` 的 `pong` 变体、`parseTriggerServerEvent`、`errorResponse`。文档：server README、contracts README、architecture 的 server / chat / frontend / security / ui-sdk、glossary、testing、project-structure 同步为「`/ws/rpc` 是唯一 WebSocket 入口」，backlog 删除已失效的「chat WS close reason 截断」条目并修正两处指向 ws-chat 的表述；ADR 未回改（ADR-0011 的 close code 族表述已过时）。
+
+44. **rebase 到远端 dev**（`480ef4a2`，#194 移除 ActivityBar）：文本冲突只有 `e2e/project-close.spec.ts` 一处（关闭项目的入口从 ActivityBar 头像换成 ProjectPanel 底部的切换器，与本分支新增的「关闭前订阅数」一行并存）。自动合并里有一处语义冲突——`OnboardingPage.test.tsx` 对 `use-connection` 的整体 mock 缺 `useApiClient`，而上游新增的角标 `ProjectSwitcher` 会调用它——补 mock 后通过。全量 e2e 另暴露上游漏改的一处：`e2e/floating-chat.spec.ts` 仍用 `getByTitle(项目名)` 找 ActivityBar 头像，改为经 `[data-project-switcher]` 的下拉菜单切换。
+45. **路径规范化入口**（review 修复；ADR-0017）：`toProjectRelativePath(projectRoot, input)` 是唯一入口——项目内绝对路径折回相对、`\` 一律视为分隔符（不分平台）、`.` / `..` 归一后仍在根内才接受、根外与盘符绝对路径拒绝；deniedPaths / `PathRule` / 类别 / 互斥锁 key / FsPort 读写只用规范形。修复 dev 既有的策略绕过：`assertAllowed` 对项目内绝对路径整体失效（相对化得 `null`，deniedPaths 与类别判断被跳过），agent 可读写 `.spherse/` 下其他 agent 的 `mcp.json`、memory 与 plugins 目录。行为变化：mac / Linux 上文件名含反斜杠的文件经工具不可达；Windows 盘符绝对路径入参被拒。修订记录 4（盘符形式）；记录 3 的「零差异」只对归一化输入成立——尾斜杠与 `..` 输入下 `utils/paths` 与 `node:path.posix` 有 12 处差异，现有调用方都传归一化路径。
+46. **OS 路径函数**（review 修复；ADR-0017）：`/node` 导出 `isPathInside` 与新增的 `resolveOsPath`，显式按平台选 `path.win32` / `path.posix`，可注入实现（`OsPathImpl`），macOS 上可用 `path.win32` 测试。消费方切换：rpc 的 content 方法组改用 `toProjectRelativePath` 取相对路径；server 的 preview / download / upload 用 `resolveOsPath`；desktop 的 `open-file` 与易失区守卫用 OS 版 `isPathInside`。修订记录 9、42：POSIX 化在 Windows 上曾导致内容浏览 / 预览 / 下载 / 上传失效、「安装目录易失区」防数据丢失警告 fail-open——已修，仍未在 Windows 真机验证。
+47. **删除时序**（review 修复）：新增观察类事件 `agent/delete-completed`（数据删除之后派发），门面 `onAgentChange` 的 `deleted` 与 server / browser 的总线映射改由它触发；`agent/deleted` 仍在删除数据之前广播（插件清理依赖）。删除编排下沉：`AgentsService.beforeDelete(step)` 登记排空步骤（`sessions` 登记 `evictAgent`），`delete()` 先跑完这些步骤再广播、删数据——直接调用服务方法也安全。修订记录 32 中「`agent/deleted` 改为在删除数据之前广播」的对外通知面。
+48. **`memory` 不是服务**：design §4.1 / §4.2 / §4.8 把 `memory` 列为 memory 插件 provide 的服务、并以 `inject: ["memory"]` 作可选依赖示例。实现里记忆读写归 `AgentsService`，memory 插件只 inject `agents` 并贡献工具与 block；`PROJECT_SERVICES` 与外部插件白名单都不含 `memory`，第三方插件无法表达对它的可选依赖。暂不补：等出现真实的第三方需求再决定补服务还是维持现状；文档已按现状改写。
+49. **其余 core 修复**：会话关闭导致的 abort 不派发 `agent/turn/after`（否则 compaction 会发一次注定超过 10s 排空上限的摘要请求）；`withApproval` 的 gate 改必填（去掉 fail-open 分支）；`updateIndex` / `appendChangelog` 走写门面并持互斥锁（新增写门面 `appendFile`）；`SkillStore.get` 恢复 skill 目录包含校验（`name` 来自 LLM）；`assertActive` 移到 `utils/` 并只报未就绪的依赖；`createProject` 的 `plugins` 函数形态拿到含 `run_command` 的 Node 内置清单（`openProject` 的函数形态仍是 browser 清单）；`SessionsService` 去掉未使用的 `project` inject；logger 输出带 `[组件名]` 前缀——修订记录 15：name 是 fiber 的组件名而非项目标识，多 project 进程的日志仍无法按项目归属；MCP 配置丢弃条目的 warn 日志只记 server 名与原因（不再输出 env / headers）；data 错误类定义上移到 `errors.ts`（`errors.ts` 不再反向依赖 `plugins/`）；文件工具共享依赖移到 `services/access/file-tool-deps.ts`（`plugins/*` 之间恢复互不 import）。
+50. **lint 与导出面**：共享层禁动态 import `node:*` 与相对 import `src/node`——`plugins/mcp/mcp-client.ts` 显式豁免（它靠动态 import 引入 Node 侧的 MCP stdio client，browser 形态下该插件不可用）；禁 `ctx` / `home` / `<任意>.ctx` 的 `.get`（修订记录 2）；去掉 `packages/rpc/src/host-bridge.ts` 的多余豁免（修订记录 35）；lint 覆盖 `.js` / `.mjs`。导出面：`ProjectManager` / `Context` / `Service` 改类型导出；根入口删除 `symbols`、`FIBER_STATE`、`FIBER_STATE_CODE`、`fiberStateName`、`isProjectMetaPath`、`FileWriteMutex`、`createDataStore`；`/node` 删除 `SqliteSessionStore`、`installSkillZip`、`createNodeStorage`、`loadExternalPlugins`、`runCommandPlugin`；事件契约类型与 cordis 类型作为「插件作者 API」例外保留；`exports.test.ts` 钉住全部子路径并核对 `package.json`；`HostServiceKey.hub` 删除。
+51. **rpc-debug 显式开关**：`CreateServerOptions.rpcDebug`（默认关闭），desktop 传 `!app.isPackaged`。原 `NODE_ENV !== "production"` 门控在打包态并不成立（打包进程不设 `NODE_ENV`，其余判断打包态的地方都用 `app.isPackaged`），网关会在发行版注册——记录 39 的「dev-only」自此由显式开关保证；`SPHERSE_RPC_DEBUG` 不再被代码读取。server 装配中途失败走 `rollbackServerStartup`；`serverCloseBudgetMs()` 供 desktop 推导关闭看门狗（37s；原 30s 已小于 5s + 3 × 10s 的最坏耗时）。
+52. **恢复探测**：RPC 轨此前没有 web 恢复探测——`resumeProbe` / `link.probe` 只是 `connect()`，对 open 状态直接 resolve，删除旧轨后彻底成了空壳。现在 `RpcClient.probe()` → `RpcTransport.probe()` → `RpcWsTransport.probe()` → `WsConnection.probe()`：连接 open 时发一帧 ping，5s 内无任何帧则关闭，走既有退避重连与重订阅。
+53. **contracts 与 desktop 契约测试**：修正 4 个方法的 result schema（`sessions.listByAgent` 为数组 | 分页、`sessions.rename` / `triggers.resetBinding` 返回实体、`agents.getTheme` 为 string），schema-map 测试补 result 层（81 个方法的出站样本）；删除旧 WS 端点的心跳遗留——chat scope 的 `ping` / `pong` 变体与 `parseChatClientMessage`，app 的出站消息类型本地化到 `features/chat/runtime/session-link.ts`。desktop 包补了 `project` 写门面与 `sessions` 服务的契约测试（`electron/server-assembly.test.ts`，真实 server + 真实 core）。
+54. **未修、已转入 backlog 的 review 项**：路径类别判断的已知绕过（大小写不敏感文件系统上的 `.SPHERSE`、符号链接不做 realpath、Windows 尾随点 / 空格）；`run_command` 的既有问题（继承完整 env、只发 SIGTERM、被信号杀死报告为 exit 0、尾块截断不置位）；core 内面向用户的中文硬编码（i18n 红线）；marketplace zip 的加固点与「安装不过滤 `.spherse/plugins`」（待 owner 决定）；e2e 目录不在 lint / typecheck 范围；日志适配器的 `%s` 与 `err` 序列化；若干未验证的并发疑点（`session/closed` 迟到、`createSession` 与删 agent 并发、`fsPort.rm` 失败后 store 残留）。详见 `docs/dev/backlog.md`。
+55. **review 补测与全量 e2e**：新增 `__tests__/host/session-event-isolation.test.ts`（同一 host 两个 project，14 个会话级事件互不串；变异验证逐个命中过滤点）；zip-slip 预检的三处测试改为真正命中 `zip entry escapes extraction directory`（对 adm-zip 条目直接赋 `entryName`，绕过 `addFile` 的归一化；原用例改名为「`..` 条目被 adm-zip 归一成散落的顶层文件」并收紧断言）。adm-zip 0.6.0 的 `extractAllTo` 自带路径 sanitize，预检是纵深防御。全量 e2e 共 113 例（另 1 例为打包冒烟，跳过）：第一轮 112 过——`floating-chat.spec.ts` 的「切换项目清空悬浮聊天」失败，系 #194 漏改的 spec（记录 44），修后通过；第二轮 112 过——`ui-sdk-bridge.spec.ts:267` 失败一次（第一轮通过、单跑 4/4 通过），判为疑似 flaky 并记入 backlog；第三轮 113 全过。

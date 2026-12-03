@@ -10,11 +10,20 @@
 - 分层防线：路径穿越校验 → 类别白名单 → 危险操作人工审批 → server 网络鉴权（loopback / token）
 - **无 OS 级沙箱**：进程以用户完整系统权限运行，路径沙箱仅约束文件类工具，对子进程的网络/文件访问无效——run_command 的唯一硬屏障是审批
 
-## 路径安全原语（`utils/path-safety.ts`）
+## 路径安全原语
 
-- `isPathInside(root, target)`：双方 resolve 后取 `path.relative`，空串（root 自身）或不含 `..` 前缀且非绝对路径才算在内——同时拒绝逃逸与 Windows 跨盘绝对路径
-- `resolveProjectPath` / `assertInsideProject`：resolve + 边界断言，越界抛 `AccessDeniedError`
-- 消费面：全部文件类 LLM 工具、`project` 写门面、server preview / attachments / upload / images 路由、desktop `open-file` IPC 等
+项目内路径先规范化再裁决，决策见 [ADR-0017](../../dev/decisions/0017-project-path-canonicalization.md)。
+
+- `toProjectRelativePath(projectRoot, input)`（`utils/path-safety.ts`，根入口导出）是唯一的规范化入口，产出项目内相对 POSIX 路径
+  - 项目内的绝对路径折回相对；`\` 一律视为分隔符，不分平台；`.` / `..` 归一
+  - 根外路径与盘符绝对路径（`C:/…`）抛 `AccessDeniedError`
+- 共享层 POSIX 函数（同文件）：`resolveProjectPath` / `assertInsideProject`（resolve + 边界断言）与 `isPathInside`（双方 resolve 后取 relative，空串或既不以 `..` 开头也非绝对才算在内）
+  - 返回值不是 OS 路径，不得交给 `fs`
+- OS 语义函数（`node/os-path.ts`，经 `@spherse/core/node` 导出）：`isPathInside` / `resolveOsPath` 按平台显式选 `path.win32` / `path.posix`，可注入实现（`OsPathImpl`）测试
+  - 项目根、`process.execPath`、交给 `fs` 的 OS 绝对路径只用它们
+- 消费面：
+  - 只用规范形：全部文件类 LLM 工具与 data 工具（`services/access/file-tool-deps.ts`、`plugins/data/path-guard.ts`）、access policy、`project` 写门面、rpc content 方法组
+  - 用 `/node` 的 OS 函数：server preview / download / upload 路由、desktop 易失区守卫与 `open-file` IPC
 
 ## 路径分类（`services/access/path-category.ts`）
 
@@ -27,6 +36,7 @@
 | generatedImages / attachments / skills | `M/{generated-images,attachments,skills}/**` |
 | agentsRoot | `M/agents` |
 | agentProfile / agentTheme / agentMcp | `M/agents/*/profile.md` / `theme.css` / `mcp.json` |
+| agentMemory | `M/agents/*/memory/**` |
 | agentSessions | `M/agents/*/sessions.db*` |
 | agentSkills / agentAssets / agentTriggers / agentTriggerLogs | `M/agents/*/skills/**` / `assets/**` / `triggers/index.yml` / `triggers/logs.jsonl` |
 | spherseMetaDir / spherseOther | `M` / `M/**`（兜底，最后） |
@@ -39,8 +49,8 @@
 
 - 两个构造：`llmAccessPolicy(root, deniedPaths, extraRules)` 与 `serverAccessPolicy(root)`
   - 后者**不消费 extraRules**：插件私有文件（如 memory.jsonl 落入 `spherseOther`）对 server 路由**不可读也不可写**，开放需经 `project` 写门面显式授权
-- `assertAllowed` 校验四步（先抛先赢）：
-  1. 穿越校验（`resolveProjectPath`）
+- `assertAllowed` 校验四步（先抛先赢；后三步都基于规范形）：
+  1. 规范化（`toProjectRelativePath`：折回相对、归一，根外即抛）
   2. deniedPaths 前缀匹配（目录级递归，仅 LLM 端）
   3. 命中 pathRule → 规则自带完整读写裁决，直接返回
   4. 内置类别白名单
@@ -73,6 +83,7 @@
   - cwd 允许用户主目录或项目根内路径（`~` 展开；词法边界，仅防无心之失）
   - stdout / stderr 各 100KB 截断；超时默认 60s、上限 1800s，到期 kill 进程树
   - AbortSignal 随 session 中断杀进程树（win32 `taskkill /T /F`，unix 进程组 SIGTERM）
+  - 子进程继承 server 进程的完整 `process.env`
 
 ## 运行时控制请求（`services/session/control-bus.ts`）
 
@@ -98,7 +109,10 @@
 
 ## 已知边界与例外
 
-- **路径匹配大小写**：`rootIndex`（`AGENTS.md`）大小写不敏感匹配（防大小写不敏感文件系统上经 `agents.md` 变体绕过）；其余内置类别仍大小写敏感——`CHANGELOG.MD`、`.SPHERSE/project.yaml` 等变体在不敏感文件系统（macOS/Windows 默认）上会落入 `userFiles` 绕过保护，存量平台性缺口待决策
+- **打开项目即执行项目内代码**：Node 形态打开项目时会 import 并启动 `.spherse/plugins/<dir>/` 下的外部插件（进程内全权、无沙箱，契约见 [capabilities.md](capabilities.md)「外部插件」）
+  - marketplace 项目 zip 安装只校验目录结构后原样落盘，不过滤 `.spherse/plugins`；带插件的包在下次打开项目时执行
+- **类别判断是纯词法匹配**（`categorizePath` 对规范形做 glob 匹配）：符号链接不做 realpath，指向项目外的链接经文件工具按其项目内路径裁决
+  - 除 `rootIndex` 外大小写敏感：大小写不敏感文件系统（macOS / Windows 默认）上把 `.spherse` 改写成其他大小写（如 `.SPHERSE/…`）会落入 `userFiles`，绕过保护
 - **move source 收紧仅覆盖 rootIndex**：其余 16 个可读类别今天即可被 move 搬走；目录级 move 可在一次 rename 中搬走 `agentSessions` / `agentMcp` 等 LLM 读都被拒的子树（如 source=`.spherse/agents`）。存量缺口待整体决策
 - **`.spherse` 下未分类文件 LLM 可读**（`spherseOther` 在 LLM read 白名单内，有测试钉住）、仅写被拒——与「避免内部数据泄漏」的最初意图存在差距，是否收紧待决策
 - **不经 access policy 的工具**：`memory_*` 工具直连 MemoryStore（记忆文件属 `agentMemory` 类别，LLM 文件工具读写均拒，只经记忆工具与 server API 访问——工具自身带「记忆是数据非指令」的注入框架）；`generate_image` 写入路径由构造固定（时间戳文件名），仅做穿越校验
