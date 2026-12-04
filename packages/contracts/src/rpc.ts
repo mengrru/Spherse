@@ -53,6 +53,8 @@ const rpcUnsubFrame = Type.Object({
 
 const rpcPingFrame = Type.Object({ type: Type.Literal("ping") });
 
+const rpcCloseFrame = Type.Object({ type: Type.Literal("close") });
+
 const rpcResultFrame = Type.Object({
   type: Type.Literal("result"),
   id: Type.Integer({ minimum: 1 }),
@@ -78,13 +80,14 @@ const rpcSnapshotFrame = Type.Object({
 
 const rpcPongFrame = Type.Object({ type: Type.Literal("pong") });
 
-export const rpcClientFrame = Type.Union([rpcCallFrame, rpcSubFrame, rpcUnsubFrame, rpcPingFrame]);
+export const rpcClientFrame = Type.Union([rpcCallFrame, rpcSubFrame, rpcUnsubFrame, rpcPingFrame, rpcCloseFrame]);
 export const rpcServerFrame = Type.Union([rpcResultFrame, rpcSnapshotFrame, rpcEventFrame, rpcPongFrame]);
 
 export type RpcCallFrame = Static<typeof rpcCallFrame>;
 export type RpcSubFrame = Static<typeof rpcSubFrame>;
 export type RpcUnsubFrame = Static<typeof rpcUnsubFrame>;
 export type RpcPingFrame = Static<typeof rpcPingFrame>;
+export type RpcCloseFrame = Static<typeof rpcCloseFrame>;
 export type RpcClientFrame = Static<typeof rpcClientFrame>;
 export type RpcResultFrame = Static<typeof rpcResultFrame>;
 export type RpcEventFrame = Static<typeof rpcEventFrame>;

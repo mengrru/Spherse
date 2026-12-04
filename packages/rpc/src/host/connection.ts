@@ -89,6 +89,10 @@ export class RpcConnectionHandler {
       this.send({ type: "pong" });
       return;
     }
+    if (frame.type === "close") {
+      this.onClose();
+      return;
+    }
     if (frame.type === "sub") {
       this.handleSub(frame.id, frame.scope, frame.since);
       return;

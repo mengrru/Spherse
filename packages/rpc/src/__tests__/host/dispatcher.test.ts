@@ -248,6 +248,18 @@ describe("RpcDispatcher handler errors", () => {
 });
 
 describe("RpcDispatcher beforeCall", () => {
+  it("hands the frame itself to beforeCall before any routing", async () => {
+    const beforeCall = vi.fn();
+    const f = createFixture({ beforeCall });
+
+    await f.call("sessions.get", valid);
+    await f.call("connection.info");
+
+    expect(beforeCall.mock.calls.map(([frame]) => frame)).toEqual([
+      { type: "call", id: expect.any(Number), method: "sessions.get", params: valid },
+      { type: "call", id: expect.any(Number), method: "connection.info" },
+    ]);
+  });
   it("turns a rejected barrier into -32603 for every frame", async () => {
     const f = createFixture({
       beforeCall: () => {

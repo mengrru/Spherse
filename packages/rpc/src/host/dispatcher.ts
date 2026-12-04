@@ -12,7 +12,7 @@ export interface RpcDispatcherOptions {
   appMethods: ReadonlyMap<string, RpcHandlerEntry>;
   projectMethods: ProjectMethodIndex;
   resolveProject(projectId: string): ProjectMethods | undefined;
-  beforeCall?(): void | Promise<void>;
+  beforeCall?(frame: RpcCallFrame): void | Promise<void>;
   logger: RpcLogger;
 }
 
@@ -31,7 +31,7 @@ export class RpcDispatcher {
   private readonly appMethods: ReadonlyMap<string, RpcHandlerEntry>;
   private readonly projectMethods: ProjectMethodIndex;
   private readonly resolveProject: (projectId: string) => ProjectMethods | undefined;
-  private readonly beforeCall: (() => void | Promise<void>) | undefined;
+  private readonly beforeCall: ((frame: RpcCallFrame) => void | Promise<void>) | undefined;
   private readonly logger: RpcLogger;
 
   constructor(options: RpcDispatcherOptions) {
@@ -48,7 +48,7 @@ export class RpcDispatcher {
     conn: RpcConnectionState,
   ): Promise<void> {
     try {
-      await this.beforeCall?.();
+      await this.beforeCall?.(frame);
     } catch (err) {
       this.fail(frame, send, err, "rpc beforeCall failed");
       return;

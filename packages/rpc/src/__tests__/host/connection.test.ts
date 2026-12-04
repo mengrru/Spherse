@@ -210,4 +210,17 @@ describe("RpcConnectionHandler chat subscriptions", () => {
     expect(h.hub.attachments[1].close).toHaveBeenCalledTimes(1);
     expect(h.handler.chatAttachment("p1", "a1", "s1")).toBeUndefined();
   });
+
+  it("closes every chat attachment on a close frame, without answering it", () => {
+    const h = createFixture();
+    h.receive({ type: "sub", id: 11, scope: chatScope("p1", "a1", "s1") });
+    h.receive({ type: "sub", id: 12, scope: chatScope("p1", "a2", "s2") });
+
+    h.receive({ type: "close" });
+
+    expect(h.hub.attachments[0].close).toHaveBeenCalledTimes(1);
+    expect(h.hub.attachments[1].close).toHaveBeenCalledTimes(1);
+    expect(h.handler.chatAttachment("p1", "a1", "s1")).toBeUndefined();
+    expect(h.frames().map((frame) => frame.type)).toEqual(["snapshot", "snapshot"]);
+  });
 });
