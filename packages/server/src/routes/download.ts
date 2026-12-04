@@ -27,8 +27,7 @@ function contentDispositionFilename(basename: string): string {
 
 async function handleDownload(req: FastifyRequest<{ Params: { "*": string } }>, reply: FastifyReply): Promise<unknown> {
   const relativePath = req.params["*"];
-  const pm = req.projectCtx!.projectManager;
-  const root = pm.getRootPath();
+  const root = req.project!.handle.project.rootPath;
 
   const policy = serverAccessPolicy(root);
   try {

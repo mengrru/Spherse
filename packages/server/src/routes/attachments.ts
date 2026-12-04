@@ -67,8 +67,8 @@ export function registerAttachmentsRoutes(
     const ext = MIME_TO_EXT[mimeType];
     const filename = `${Date.now()}-${randomBytes(4).toString("hex")}.${ext}`;
     const destRel = `${ATTACHMENTS_DIR}/${filename}`;
-    const pm = req.projectCtx!.projectManager;
-    const root = pm.getRootPath();
+    const project = req.project!.handle.project;
+    const root = project.rootPath;
     const destAbs = resolveProjectPath(root, destRel);
     assertInsideProject(root, destAbs, destRel);
 
@@ -77,7 +77,7 @@ export function registerAttachmentsRoutes(
       throw forbidden("Access denied");
     }
 
-    await pm.writeBinaryFile(destRel, fileBuffer!);
+    await project.writeBinaryFile(destRel, fileBuffer!);
 
     return {
       type: "image",
@@ -96,8 +96,8 @@ export function registerAttachmentsRoutes(
     if (typeof targetPath !== "string" || targetPath.length === 0) {
       throw badRequest("Missing 'path'");
     }
-    const pm = req.projectCtx!.projectManager;
-    const root = pm.getRootPath();
+    const project = req.project!.handle.project;
+    const root = project.rootPath;
     let targetAbs: string;
     try {
       targetAbs = resolveProjectPath(root, targetPath);
@@ -113,7 +113,7 @@ export function registerAttachmentsRoutes(
     }
 
     try {
-      await pm.deletePath(targetPath);
+      await project.deletePath(targetPath);
     } catch (err) {
       if (err instanceof AccessDeniedError) throw forbidden("Access denied");
       throw err;

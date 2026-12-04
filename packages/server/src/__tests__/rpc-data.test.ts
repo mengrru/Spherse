@@ -2,8 +2,6 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { callMethod, createRpcHarness, type RpcHarness } from "@spherse/rpc/testing";
-import { contentMethods } from "@spherse/rpc/methods";
 import { closeTestProject, openTestProject, type TestProject } from "./test-core.js";
 
 interface ResultFrame {
@@ -15,7 +13,6 @@ interface ResultFrame {
 }
 
 let tmpDir: string;
-let harness: RpcHarness;
 let project: TestProject;
 
 beforeAll(async () => {
@@ -26,16 +23,6 @@ beforeAll(async () => {
     JSON.stringify({ score: 1, nested: { hp: 80 } }),
   );
   await fs.writeFile(path.join(tmpDir, "broken.data.json"), "{half");
-  const { runtime } = project;
-  harness = createRpcHarness({
-    methods: contentMethods,
-    projectCtx: {
-      runtime,
-      projectManager: runtime.projectManager,
-      sessionRuntime: runtime.sessionRuntime,
-      triggerManager: runtime.triggerManager,
-    } as never,
-  });
 });
 
 afterAll(async () => {
@@ -49,8 +36,7 @@ async function readOnDisk(file: string): Promise<Record<string, unknown>> {
 
 describe("data.read", () => {
   it("returns the value for a key lookup", async () => {
-    const frame = (await callMethod(harness, "data.read", {
-      projectId: "p1",
+    const frame = (await project.call("data.read", {
       file: "board.data.json",
       key: "score",
     })) as ResultFrame;
@@ -60,14 +46,12 @@ describe("data.read", () => {
   });
 
   it("supports dot-paths and reports unchanged for matching ifVersion", async () => {
-    const first = (await callMethod(harness, "data.read", {
-      projectId: "p1",
+    const first = (await project.call("data.read", {
       file: "board.data.json",
       path: "nested",
     })) as ResultFrame;
     const version = (first.data as { version: string }).version;
-    const same = (await callMethod(harness, "data.read", {
-      projectId: "p1",
+    const same = (await project.call("data.read", {
       file: "board.data.json",
       path: "nested",
       ifVersion: version,
@@ -77,8 +61,7 @@ describe("data.read", () => {
   });
 
   it("rejects schema violations with invalid params", async () => {
-    const frame = (await callMethod(harness, "data.read", {
-      projectId: "p1",
+    const frame = (await project.call("data.read", {
       file: 123,
       key: "a",
     })) as ResultFrame;
@@ -86,8 +69,7 @@ describe("data.read", () => {
   });
 
   it("maps corrupted files to 422 file_corrupted", async () => {
-    const frame = (await callMethod(harness, "data.read", {
-      projectId: "p1",
+    const frame = (await project.call("data.read", {
       file: "broken.data.json",
       key: "a",
     })) as ResultFrame;
@@ -115,8 +97,7 @@ describe("data.mutate", () => {
         items: [],
       }),
     );
-    const frame = (await callMethod(harness, "data.mutate", {
-      projectId: "p1",
+    const frame = (await project.call("data.mutate", {
       file: "mut.data.json",
       name: "addItem",
       args: { title: "x" },
@@ -141,16 +122,14 @@ describe("data.mutate", () => {
         items: [],
       }),
     );
-    const unknown = (await callMethod(harness, "data.mutate", {
-      projectId: "p1",
+    const unknown = (await project.call("data.mutate", {
       file: "mut2.data.json",
       name: "nope",
     })) as ResultFrame;
     expect(unknown).toMatchObject({ type: "result", ok: false, error: { code: 404 } });
     expect(unknown.error?.data).toMatchObject({ code: "unknown_entry", validNames: ["addItem"] });
 
-    const invalid = (await callMethod(harness, "data.mutate", {
-      projectId: "p1",
+    const invalid = (await project.call("data.mutate", {
       file: "mut2.data.json",
       name: "addItem",
       args: {},
@@ -173,14 +152,13 @@ describe("data.mutate", () => {
       }),
     );
     const params = {
-      projectId: "p1",
       file: "idem.data.json",
       name: "addItem",
       args: { title: "once" },
       idempotencyKey: "k1",
     };
-    const first = (await callMethod(harness, "data.mutate", params)) as ResultFrame;
-    const second = (await callMethod(harness, "data.mutate", params)) as ResultFrame;
+    const first = (await project.call("data.mutate", params)) as ResultFrame;
+    const second = (await project.call("data.mutate", params)) as ResultFrame;
     expect(first).toMatchObject({ type: "result", ok: true });
     expect(second).toMatchObject({ type: "result", ok: true });
     expect((second.data as { result: unknown }).result).toEqual((first.data as { result: unknown }).result);
@@ -200,8 +178,7 @@ describe("data.mutate", () => {
         items: [],
       }),
     );
-    const frame = (await callMethod(harness, "data.mutate", {
-      projectId: "p1",
+    const frame = (await project.call("data.mutate", {
       file: "stale.data.json",
       name: "addItem",
       args: { title: "x" },
@@ -213,8 +190,7 @@ describe("data.mutate", () => {
 
 describe("data.rawSet", () => {
   it("creates files and rejects $ keys with 400 forbidden_key", async () => {
-    const set = (await callMethod(harness, "data.rawSet", {
-      projectId: "p1",
+    const set = (await project.call("data.rawSet", {
       file: "game.data.json",
       key: "score",
       value: 42,
@@ -222,8 +198,7 @@ describe("data.rawSet", () => {
     expect(set).toMatchObject({ type: "result", ok: true });
     expect(await readOnDisk("game.data.json")).toEqual({ score: 42 });
 
-    const denied = (await callMethod(harness, "data.rawSet", {
-      projectId: "p1",
+    const denied = (await project.call("data.rawSet", {
       file: "game.data.json",
       key: "$manifest",
       value: {},
@@ -233,20 +208,17 @@ describe("data.rawSet", () => {
   });
 
   it("maps stale ifVersion to 409 version_conflict with currentVersion", async () => {
-    const first = (await callMethod(harness, "data.read", {
-      projectId: "p1",
+    const first = (await project.call("data.read", {
       file: "game.data.json",
       key: "score",
     })) as ResultFrame;
     const staleVersion = (first.data as { version: string }).version;
-    await callMethod(harness, "data.rawSet", {
-      projectId: "p1",
+    await project.call("data.rawSet", {
       file: "game.data.json",
       key: "score",
       value: 43,
     });
-    const conflict = (await callMethod(harness, "data.rawSet", {
-      projectId: "p1",
+    const conflict = (await project.call("data.rawSet", {
       file: "game.data.json",
       key: "score",
       value: 44,
@@ -260,14 +232,12 @@ describe("data.rawSet", () => {
 
 describe("data.rawDelete", () => {
   it("removes keys from the document", async () => {
-    await callMethod(harness, "data.rawSet", {
-      projectId: "p1",
+    await project.call("data.rawSet", {
       file: "game.data.json",
       key: "temp",
       value: "x",
     });
-    const del = (await callMethod(harness, "data.rawDelete", {
-      projectId: "p1",
+    const del = (await project.call("data.rawDelete", {
       file: "game.data.json",
       key: "temp",
     })) as ResultFrame;
@@ -278,16 +248,14 @@ describe("data.rawDelete", () => {
 
 describe("data file name rules", () => {
   it("rejects .spherse paths and non-.data.json files with 400", async () => {
-    const deniedPath = (await callMethod(harness, "data.rawSet", {
-      projectId: "p1",
+    const deniedPath = (await project.call("data.rawSet", {
       file: ".spherse/secret.data.json",
       key: "a",
       value: 1,
     })) as ResultFrame;
     expect(deniedPath).toMatchObject({ type: "result", ok: false, error: { code: 400 } });
 
-    const notDataFile = (await callMethod(harness, "data.read", {
-      projectId: "p1",
+    const notDataFile = (await project.call("data.read", {
       file: "notes.txt",
       key: "a",
     })) as ResultFrame;

@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { setAppVersion } from "../server-info.js";
-import { callMethod, type RpcHarness } from "@spherse/rpc/testing";
+import { callMethod } from "./rpc-test-support.js";
+import { closeTestProject, openTestProject, type TestProject } from "./test-core.js";
 import {
   SKILL_MANIFEST_URL,
   buildSkillZip,
   countTmpZips,
   createHarness,
-  createRealProjectHarness,
-  disposeRealProject,
-  projectDir,
+  type MarketplaceHarness,
   recordingFetch,
   skillEntry,
   skillManifest,
@@ -34,12 +34,12 @@ beforeEach(() => {
 });
 
 describe("skills marketplace service through rpc", () => {
-  let harness: RpcHarness;
+  let harness: MarketplaceHarness;
   const DEMO = skillEntry("demo", "Demo skill", "1.0.0");
   const urls = (calls: FetchCall[]): string[] => calls.map((call) => call.url);
 
-  beforeEach(() => {
-    harness = createHarness();
+  beforeEach(async () => {
+    harness = await createHarness();
   });
 
   afterEach(() => {
@@ -148,6 +148,7 @@ describe("skills marketplace service through rpc", () => {
     );
     const first = callMethod(harness, "skills.listMarketplace", { projectId: "p1" });
     const second = callMethod(harness, "skills.listMarketplace", { projectId: "p1" });
+    await vi.waitFor(() => expect(fetchCount).toBe(1));
     release();
     const frames = await Promise.all([first, second]);
     expect(fetchCount).toBe(1);
@@ -178,7 +179,7 @@ describe("skills marketplace service through rpc", () => {
       ok: false,
       error: { code: -32603, message: "Marketplace zip URL origin mismatch: https://evil.test" },
     });
-    expect(harness.known.projectManager.installSkill).not.toHaveBeenCalled();
+    expect(harness.known.project.skill.installSkill).not.toHaveBeenCalled();
   });
 
   it("skills.installMarketplace maps a redirecting zip response to internal error", async () => {
@@ -202,7 +203,7 @@ describe("skills marketplace service through rpc", () => {
       ok: false,
       error: { code: -32603, message: "Marketplace zip download failed: HTTP 302" },
     });
-    expect(harness.known.projectManager.installSkill).not.toHaveBeenCalled();
+    expect(harness.known.project.skill.installSkill).not.toHaveBeenCalled();
   });
 
   it("skills.installMarketplace leaves no tmp zip behind when the zip download fails", async () => {
@@ -225,21 +226,24 @@ describe("skills marketplace service through rpc", () => {
       error: { code: -32603, message: "Marketplace zip download failed: HTTP 500" },
     });
     expect(countTmpZips("marketplace-skill-")).toBe(before);
-    expect(harness.known.projectManager.installSkill).not.toHaveBeenCalled();
+    expect(harness.known.project.skill.installSkill).not.toHaveBeenCalled();
   });
 });
 
 describe("skills.installMarketplace through the real project facade", () => {
-  let harness: RpcHarness;
+  let projectDir: string;
+  let project: TestProject;
   const DEMO_V1 = skillEntry("demo", "Demo skill", "1.0.0");
   const DEMO_V2 = skillEntry("demo", "Demo skill", "2.0.0");
 
   beforeEach(async () => {
-    harness = await createRealProjectHarness();
+    projectDir = fs.mkdtempSync(path.join(os.tmpdir(), "rpc-marketplace-project-"));
+    project = await openTestProject(projectDir, { projectName: "Marketplace" });
   });
 
   afterEach(async () => {
-    await disposeRealProject();
+    await closeTestProject(project);
+    fs.rmSync(projectDir, { recursive: true, force: true });
   });
 
   it("installs a marketplace skill onto disk and removes the tmp zip", async () => {
@@ -252,8 +256,7 @@ describe("skills.installMarketplace through the real project facade", () => {
         }),
       ),
     );
-    const frame = await callMethod(harness, "skills.installMarketplace", {
-      projectId: "p1",
+    const frame = await project.call("skills.installMarketplace", {
       name: "demo",
       version: "1.0.0",
     });
@@ -277,8 +280,7 @@ describe("skills.installMarketplace through the real project facade", () => {
         }),
       ),
     );
-    const first = await callMethod(harness, "skills.installMarketplace", {
-      projectId: "p1",
+    const first = await project.call("skills.installMarketplace", {
       name: "demo",
       version: "1.0.0",
     });
@@ -292,8 +294,7 @@ describe("skills.installMarketplace through the real project facade", () => {
         }),
       ),
     );
-    const second = await callMethod(harness, "skills.installMarketplace", {
-      projectId: "p1",
+    const second = await project.call("skills.installMarketplace", {
       name: "demo",
       version: "2.0.0",
     });

@@ -55,15 +55,15 @@ beforeEach(() => {
 });
 
 describe("migrateLegacySettings", () => {
-  it("is a no-op without a legacy settings key but still applies theme", () => {
+  it("is a no-op without a legacy settings key but still applies theme", async () => {
     settingsStore.set("hostPrefs", { locale: "en", theme: "dark", tabsEnabled: true, debugToolsEnabled: false, closeToTray: true });
-    migrateLegacySettings();
+    await migrateLegacySettings();
     expect(settingsStore.get("settings")).toBeUndefined();
     expect(fs.existsSync(modelSettingsPath())).toBe(false);
     expect(state.themeSource).toBe("dark");
   });
 
-  it("splits a legacy settings object into the new keys and deletes it", () => {
+  it("splits a legacy settings object into the new keys and deletes it", async () => {
     settingsStore.set("serverToken", undefined);
     settingsStore.set("settings", {
       locale: "en",
@@ -81,7 +81,7 @@ describe("migrateLegacySettings", () => {
       mobileAccess: { enabled: true, token: "legacy-tok", mode: "manual", publicDomain: "https://x.com" },
     });
 
-    migrateLegacySettings();
+    await migrateLegacySettings();
 
     expect(settingsStore.get("settings")).toBeUndefined();
     expect(getServerToken()).toBe("legacy-tok");
@@ -107,26 +107,26 @@ describe("migrateLegacySettings", () => {
     expect(persisted.customProviders).toHaveLength(1);
   });
 
-  it("keeps an existing serverToken over the legacy mobileAccess token", () => {
+  it("keeps an existing serverToken over the legacy mobileAccess token", async () => {
     settingsStore.set("serverToken", "current-tok");
     settingsStore.set("settings", { locale: "zh-CN", mobileAccess: { enabled: true, token: "legacy-tok" } });
-    migrateLegacySettings();
+    await migrateLegacySettings();
     expect(getServerToken()).toBe("current-tok");
   });
 
-  it("does not overwrite an existing model-settings.json", () => {
+  it("does not overwrite an existing model-settings.json", async () => {
     fs.mkdirSync(state.userDataDir, { recursive: true });
     fs.writeFileSync(modelSettingsPath(), JSON.stringify({ text: { defaultModel: "existing/m", providers: {} }, image: { defaultModel: "", providers: {} }, customProviders: [] }));
     settingsStore.set("settings", {
       locale: "zh-CN",
       models: { text: { defaultModel: "legacy/m", providers: {} }, image: { defaultModel: "", providers: {} } },
     });
-    migrateLegacySettings();
+    await migrateLegacySettings();
     const persisted = JSON.parse(fs.readFileSync(modelSettingsPath(), "utf-8"));
     expect(persisted.text.defaultModel).toBe("existing/m");
   });
 
-  it("does not overwrite existing hostPrefs and top-level mobileAccess", () => {
+  it("does not overwrite existing hostPrefs and top-level mobileAccess", async () => {
     settingsStore.set("hostPrefs", { locale: "ja", theme: "light", tabsEnabled: true, debugToolsEnabled: false, closeToTray: true });
     settingsStore.set("mobileAccess", { enabled: false, token: "current", mode: "quick" });
     settingsStore.set("settings", {
@@ -134,19 +134,45 @@ describe("migrateLegacySettings", () => {
       mobileAccess: { enabled: true, token: "legacy", mode: "manual" },
       models: { text: { defaultModel: "", providers: {} }, image: { defaultModel: "", providers: {} } },
     });
-    migrateLegacySettings();
+    await migrateLegacySettings();
     expect(getHostPrefs().locale).toBe("ja");
     expect(getMobileAccess()).toEqual({ enabled: false, token: "current", mode: "quick", publicDomain: undefined });
   });
 
-  it("is idempotent on a second run", () => {
+  it("is idempotent on a second run", async () => {
     settingsStore.set("settings", {
       locale: "en",
       models: { text: { defaultModel: "m", providers: {} }, image: { defaultModel: "", providers: {} } },
     });
-    migrateLegacySettings();
+    await migrateLegacySettings();
     const first = fs.readFileSync(modelSettingsPath(), "utf-8");
-    expect(() => migrateLegacySettings()).not.toThrow();
+    await expect(migrateLegacySettings()).resolves.toBeUndefined();
     expect(fs.readFileSync(modelSettingsPath(), "utf-8")).toBe(first);
+  });
+
+  it("keeps the legacy settings for a retry when the model settings cannot be written", async () => {
+    const legacy = {
+      locale: "en",
+      models: { text: { defaultModel: "legacy/m", providers: {} }, image: { defaultModel: "", providers: {} } },
+    };
+    settingsStore.set("settings", legacy);
+    state.themeSource = "light";
+    fs.chmodSync(state.userDataDir, 0o500);
+    try {
+      await expect(migrateLegacySettings()).resolves.toBeUndefined();
+
+      expect(settingsStore.get("settings")).toEqual(legacy);
+      expect(fs.existsSync(modelSettingsPath())).toBe(false);
+      expect(getHostPrefs().locale).not.toBe("en");
+      expect(state.themeSource).toBe(getHostPrefs().theme);
+    } finally {
+      fs.chmodSync(state.userDataDir, 0o700);
+    }
+
+    await migrateLegacySettings();
+
+    expect(settingsStore.get("settings")).toBeUndefined();
+    expect(JSON.parse(fs.readFileSync(modelSettingsPath(), "utf-8")).text.defaultModel).toBe("legacy/m");
+    expect(getHostPrefs().locale).toBe("en");
   });
 });

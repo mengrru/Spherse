@@ -72,7 +72,17 @@ export function releaseFsWatch(projectId: string, listener: FsWatchListener): vo
   if (!entry) return;
   entry.listeners.delete(listener);
   if (entry.listeners.size === 0) {
-    watchers.delete(projectId);
-    entry.closer();
+    closeWatcher(projectId, entry);
   }
+}
+
+export function releaseProjectWatch(projectId: string): void {
+  const entry = watchers.get(projectId);
+  if (!entry) return;
+  closeWatcher(projectId, entry);
+}
+
+function closeWatcher(projectId: string, entry: ProjectFsWatcher): void {
+  watchers.delete(projectId);
+  entry.closer();
 }

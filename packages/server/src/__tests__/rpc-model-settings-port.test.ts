@@ -1,74 +1,67 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ModelSettings } from "@spherse/core";
-import type { ModelsHandle } from "@spherse/core/host";
-import type { ProjectRegistry } from "../registry.js";
-import type { ModelSettingsStore } from "../model-settings.js";
-import { createRpcModelSettings } from "../rpc/model-settings-port.js";
+import type { ModelSettingsRequest } from "@spherse/contracts";
+import type { ModelSettings, ModelsHandle, SessionsService } from "@spherse/core";
+import { createModelSettingsPort, createRunConfigFanout, type RunConfigChange } from "@spherse/rpc/model-settings";
+import { createNodeModelSettingsStore } from "../model-settings.js";
 
-vi.mock("../model-settings.js", () => ({
-  applyModelSettings: vi.fn(),
-}));
-
-import { applyModelSettings } from "../model-settings.js";
-
-const applied = {
-  text: {
-    defaultModel: "demo/m1",
-    sampling: { temperature: 0.5 },
-    thinkingLevel: "low" as const,
-  },
-};
-
-function createDeps(next: unknown = applied) {
-  const store = {
-    applyUpdate: vi.fn(() => next),
-    sanitize: vi.fn(() => ({ models: next })),
-  } as unknown as ModelSettingsStore;
-  const registry = {
-    setDefaultModel: vi.fn(),
-    setSampling: vi.fn(),
-    setThinkingLevel: vi.fn(),
-  } as unknown as ProjectRegistry;
-  const models = {} as ModelsHandle;
-  return { store, registry, models };
+function createDeps() {
+  const store = createNodeModelSettingsStore();
+  const sessions = { setDefaultModel: vi.fn(), setSampling: vi.fn(), setThinkingLevel: vi.fn() };
+  const fanout = createRunConfigFanout({
+    listProjects: () => [{ sessions: sessions as unknown as SessionsService }],
+  });
+  const onRunConfigChange = vi.fn((next: RunConfigChange) => fanout.onRunConfigChange(next));
+  const models = { configure: vi.fn() } as unknown as ModelsHandle;
+  const port = createModelSettingsPort({ store, models, onRunConfigChange });
+  return { store, sessions, onRunConfigChange, models, port };
 }
 
-describe("rpc model settings port", () => {
+function writeRequest(text: Partial<ModelSettings["text"]>): ModelSettingsRequest {
+  return {
+    models: {
+      text: { defaultModel: "demo/m1", ...text },
+      image: { defaultModel: "" },
+    },
+  };
+}
+
+describe("server model settings port wiring", () => {
   it("sanitize delegates to the store", () => {
-    const { store, registry, models } = createDeps();
-    const port = createRpcModelSettings(store, models, registry);
-    port.sanitize();
-    expect(store.sanitize).toHaveBeenCalledTimes(1);
+    const { store, port } = createDeps();
+    const sanitize = vi.spyOn(store, "sanitize");
+    const result = port.sanitize();
+    expect(sanitize).toHaveBeenCalledTimes(1);
+    expect(result).toEqual(store.sanitize());
   });
 
-  it("apply runs update, models sync and registry side effects, then sanitizes", () => {
-    const { store, registry, models } = createDeps();
-    const port = createRpcModelSettings(store, models, registry);
-    const result = port.apply({ models: {} });
-    expect(store.applyUpdate).toHaveBeenCalledWith({ models: {} });
-    expect(applyModelSettings).toHaveBeenCalledWith(models, applied);
-    expect(registry.setDefaultModel).toHaveBeenCalledWith("demo/m1");
-    expect(registry.setSampling).toHaveBeenCalledWith({ temperature: 0.5 });
-    expect(registry.setThinkingLevel).toHaveBeenCalledWith("low");
-    expect(result).toEqual({ models: applied });
-  });
+  it("apply runs update, models sync and runConfig fanout, then sanitizes", async () => {
+    const { store, sessions, onRunConfigChange, models, port } = createDeps();
+    const request = writeRequest({
+      providers: { demo: { apiKey: "sk-demo" } },
+      sampling: { temperature: 0.5 },
+      thinkingLevel: "low",
+    });
+    const result = await port.apply(request);
 
-  it("apply skips setDefaultModel for an empty default model but still fans out sampling and thinking level", () => {
-    const noDefaultModel: ModelSettings = {
-      text: {
-        defaultModel: "",
-        providers: {},
-        sampling: { temperature: 0.9 },
-        thinkingLevel: "off",
-      },
-      image: { defaultModel: "", providers: {} },
+    expect(store.get().text).toMatchObject({ defaultModel: "demo/m1", sampling: { temperature: 0.5 }, thinkingLevel: "low" });
+    expect(models.configure).toHaveBeenCalledWith({
+      providerKeys: { demo: "sk-demo" },
       customProviders: [],
-    };
-    const { store, registry, models } = createDeps(noDefaultModel);
-    const port = createRpcModelSettings(store, models, registry);
-    port.apply({ models: {} });
-    expect(registry.setDefaultModel).not.toHaveBeenCalled();
-    expect(registry.setSampling).toHaveBeenCalledWith({ temperature: 0.9 });
-    expect(registry.setThinkingLevel).toHaveBeenCalledWith("off");
+      image: { defaultModel: "", providerKeys: {} },
+    });
+    expect(onRunConfigChange).toHaveBeenCalledWith({ defaultModel: "demo/m1", sampling: { temperature: 0.5 }, thinkingLevel: "low" });
+    expect(sessions.setDefaultModel).toHaveBeenCalledWith("demo/m1");
+    expect(sessions.setSampling).toHaveBeenCalledWith({ temperature: 0.5 });
+    expect(sessions.setThinkingLevel).toHaveBeenCalledWith("low");
+    expect(result).toEqual(store.sanitize());
+  });
+
+  it("apply skips setDefaultModel for an empty default model but still fans out sampling and thinking level", async () => {
+    const { sessions, port } = createDeps();
+    await port.apply(writeRequest({ defaultModel: "", sampling: { temperature: 0.9 }, thinkingLevel: "off" }));
+
+    expect(sessions.setDefaultModel).not.toHaveBeenCalled();
+    expect(sessions.setSampling).toHaveBeenCalledWith({ temperature: 0.9 });
+    expect(sessions.setThinkingLevel).toHaveBeenCalledWith("off");
   });
 });

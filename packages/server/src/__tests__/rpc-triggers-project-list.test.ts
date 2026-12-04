@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { TriggerManager } from "@spherse/core";
-import { triggerMethods } from "@spherse/rpc/methods";
-import { callMethod, createFakeProjectCtx, createRpcHarness, type RpcHarness } from "@spherse/rpc/testing";
+import { triggersGroup } from "@spherse/rpc/methods";
+import { callMethod, mountProjectGroup, type DispatcherHarness } from "./rpc-test-support.js";
 
 interface ResultFrame {
   type: string;
@@ -11,10 +10,10 @@ interface ResultFrame {
   error?: { code: number; message: string; data?: unknown };
 }
 
-let harness: RpcHarness;
+let harness: DispatcherHarness;
 let listProject: ReturnType<typeof vi.fn>;
 
-beforeEach(() => {
+beforeEach(async () => {
   listProject = vi.fn().mockResolvedValue([
     {
       agentId: "a1",
@@ -47,12 +46,7 @@ beforeEach(() => {
       nextTriggerAt: null,
     },
   ]);
-  harness = createRpcHarness({
-    methods: triggerMethods,
-    projectCtx: createFakeProjectCtx({
-      triggerManager: { listProject } as unknown as TriggerManager,
-    }),
-  });
+  harness = await mountProjectGroup(triggersGroup, { services: { triggers: { listProject } } });
 });
 
 describe("triggers.listProject", () => {

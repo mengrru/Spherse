@@ -7,13 +7,7 @@ import Fastify from "fastify";
 import { resolveOsPath } from "@spherse/core/node";
 import { registerPreviewRoutes } from "../routes/preview.js";
 import type { FastifyRequest } from "fastify";
-import type { ProjectRegistry } from "../registry.js";
-
-declare module "fastify" {
-  interface FastifyRequest {
-    projectCtx?: { projectManager: { getRootPath: () => string } };
-  }
-}
+import type { ProjectRecord, ProjectRegistry } from "../registry.js";
 
 describe("preview route", () => {
   let tmpDir: string;
@@ -28,7 +22,7 @@ describe("preview route", () => {
 
     app = Fastify();
     app.addHook("preHandler", async (req: FastifyRequest) => {
-      req.projectCtx = { projectManager: { getRootPath: () => tmpDir } };
+      req.project = { handle: { project: { rootPath: tmpDir } } } as unknown as ProjectRecord;
     });
     registerPreviewRoutes(app, {} as ProjectRegistry);
     await app.ready();

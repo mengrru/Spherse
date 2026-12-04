@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { connectionMethods } from "@spherse/rpc/methods";
-import { callMethod, createRpcHarness, type RpcHarness } from "@spherse/rpc/testing";
+import { connectionGroup } from "@spherse/rpc/methods";
+import { attachAppGroups, callMethod, type DispatcherHarness } from "./rpc-test-support.js";
 
 interface ResultFrame {
   type: string;
@@ -16,31 +16,28 @@ interface RegistryEntry {
   lastOpened?: string;
 }
 
-function createHarness(options: {
+async function createHarness(options: {
   entries?: RegistryEntry[];
   authRequired?: boolean;
   appVersion?: string;
-}): RpcHarness {
+}): Promise<DispatcherHarness> {
   const infos = (options.entries ?? []).map((e) => ({
     id: e.id,
     rootPath: e.rootPath,
     name: e.rootPath.split("/").pop() ?? e.rootPath,
     lastOpened: e.lastOpened,
   }));
-  return createRpcHarness({
-    methods: connectionMethods,
-    authRequired: options.authRequired,
-    appVersion: options.appVersion,
-    registry: {
-      listInfo: () => infos,
-      getInfo: (id: string) => infos.find((i) => i.id === id),
-    },
+  const { harness } = await attachAppGroups([connectionGroup], {
+    authRequired: options.authRequired ?? false,
+    appVersion: options.appVersion ?? null,
+    listProjects: () => infos,
   });
+  return harness;
 }
 
 describe("connection.info", () => {
   it("returns server version, api version, and the authRequired flag", async () => {
-    const harness = createHarness({ authRequired: true });
+    const harness = await createHarness({ authRequired: true });
     const frame = (await callMethod(harness, "connection.info", {})) as ResultFrame;
     expect(frame).toMatchObject({ type: "result", ok: true });
     expect(frame.data).toMatchObject({ authRequired: true });
@@ -49,14 +46,14 @@ describe("connection.info", () => {
   });
 
   it("reports authRequired false when auth is disabled", async () => {
-    const harness = createHarness({ authRequired: false });
+    const harness = await createHarness({ authRequired: false });
     const frame = (await callMethod(harness, "connection.info", {})) as ResultFrame;
     expect(frame).toMatchObject({ type: "result", ok: true });
     expect((frame.data as { authRequired: boolean }).authRequired).toBe(false);
   });
 
   it("exposes the host app version", async () => {
-    const harness = createHarness({ appVersion: "1.2.3" });
+    const harness = await createHarness({ appVersion: "1.2.3" });
     const frame = (await callMethod(harness, "connection.info", {})) as ResultFrame;
     expect(frame).toMatchObject({ type: "result", ok: true });
     expect((frame.data as { appVersion: string | null }).appVersion).toBe("1.2.3");
@@ -65,7 +62,7 @@ describe("connection.info", () => {
 
 describe("connection.projects", () => {
   it("returns the project list with id and name", async () => {
-    const harness = createHarness({
+    const harness = await createHarness({
       entries: [
         { id: "p1", rootPath: "/home/user/project-a" },
         { id: "p2", rootPath: "/home/user/project-b" },
@@ -80,7 +77,7 @@ describe("connection.projects", () => {
   });
 
   it("includes lastOpened when present", async () => {
-    const harness = createHarness({
+    const harness = await createHarness({
       entries: [
         { id: "p1", rootPath: "/home/user/project-a", lastOpened: "2026-01-01T00:00:00.000Z" },
         { id: "p2", rootPath: "/home/user/project-b", lastOpened: "2026-02-01T00:00:00.000Z" },
@@ -97,7 +94,7 @@ describe("connection.projects", () => {
 
 describe("connection.projectInfo", () => {
   it("returns full info for a known project", async () => {
-    const harness = createHarness({
+    const harness = await createHarness({
       entries: [{ id: "p1", rootPath: "/home/user/project-a" }],
     });
     const frame = (await callMethod(harness, "connection.projectInfo", { projectId: "p1" })) as ResultFrame;
@@ -110,7 +107,7 @@ describe("connection.projectInfo", () => {
   });
 
   it("maps unknown projects to app error 100", async () => {
-    const harness = createHarness({
+    const harness = await createHarness({
       entries: [{ id: "p1", rootPath: "/home/user/project-a" }],
     });
     const frame = (await callMethod(harness, "connection.projectInfo", {
@@ -124,7 +121,7 @@ describe("connection.projectInfo", () => {
   });
 
   it("includes lastOpened when present", async () => {
-    const harness = createHarness({
+    const harness = await createHarness({
       entries: [
         { id: "p1", rootPath: "/home/user/project-a", lastOpened: "2026-01-01T00:00:00.000Z" },
       ],

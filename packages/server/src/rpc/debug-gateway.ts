@@ -1,6 +1,6 @@
-import type { FastifyInstance } from "fastify";
-import { RpcDispatcher, type RpcContext, type RpcMethodEntry } from "@spherse/rpc/host";
-import type { FastifyBaseLogger } from "fastify";
+import type { FastifyBaseLogger, FastifyInstance } from "fastify";
+import { TieredRpcDispatcher } from "@spherse/rpc/registry";
+import type { RpcDispatchInputs } from "./dispatch-inputs.js";
 
 interface RpcDebugBody {
   method?: unknown;
@@ -9,10 +9,9 @@ interface RpcDebugBody {
 
 export function registerRpcDebugGateway(
   fastify: FastifyInstance,
-  methods: Map<string, RpcMethodEntry>,
-  ctx: RpcContext,
+  inputs: RpcDispatchInputs,
+  logger: FastifyBaseLogger,
 ): void {
-  const logger = fastify.log as FastifyBaseLogger;
   fastify.post("/api/rpc-debug", async (req, reply) => {
     const body = (req.body ?? {}) as RpcDebugBody;
     if (typeof body.method !== "string" || body.method.length === 0) {
@@ -22,7 +21,7 @@ export function registerRpcDebugGateway(
       body.params !== undefined && body.params !== null && typeof body.params === "object"
         ? body.params
         : {};
-    const dispatcher = new RpcDispatcher({ methods, ctx, logger });
+    const dispatcher = new TieredRpcDispatcher({ ...inputs, logger });
     let resultFrame: unknown;
     await dispatcher.dispatchCall(
       { type: "call", id: 0, method: body.method, params: params as Record<string, unknown> },

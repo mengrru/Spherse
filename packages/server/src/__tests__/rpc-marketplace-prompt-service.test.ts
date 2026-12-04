@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { promptFallbackChain } from "../prompt-marketplace.js";
-import { callMethod, type RpcHarness } from "@spherse/rpc/testing";
+import { callMethod } from "./rpc-test-support.js";
 import {
   createHarness,
+  type MarketplaceHarness,
   promptEntry,
   promptManifest,
   promptService,
@@ -23,12 +24,12 @@ beforeEach(() => {
 });
 
 describe("prompt marketplace service through rpc", () => {
-  let harness: RpcHarness;
+  let harness: MarketplaceHarness;
   const ZH_CN = promptManifest("zh-cn", [promptEntry("worldview", "世界观创作助手")]);
   const EN_US = promptManifest("en-us", [promptEntry("worldview", "Worldbuilding Assistant")]);
 
-  beforeEach(() => {
-    harness = createHarness();
+  beforeEach(async () => {
+    harness = await createHarness();
   });
 
   it("promptFallbackChain orders zh-cn and en-us fallbacks per language family", () => {

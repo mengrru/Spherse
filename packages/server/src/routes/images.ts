@@ -23,12 +23,12 @@ export function registerImagesRoutes(fastify: FastifyInstance, _registry: Projec
     },
     async handler(req) {
       const { src, dest } = req.body;
-      const pm = req.projectCtx!.projectManager;
-      const root = pm.getRootPath();
+      const project = req.project!.handle.project;
+      const root = project.rootPath;
       const destAbs = path.resolve(dest);
       const destRel = path.relative(root, destAbs);
       try {
-        await pm.copyFileWithin(src, destRel);
+        await project.copyFileWithin(src, destRel);
       } catch (err) {
         if (err instanceof AccessDeniedError) throw forbidden("Access denied");
         throw err;

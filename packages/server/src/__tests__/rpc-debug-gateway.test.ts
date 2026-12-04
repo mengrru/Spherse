@@ -6,41 +6,56 @@ import Fastify, {
   type LightMyRequestResponse,
 } from "fastify";
 import pino from "pino";
-import { buildMethodRegistry } from "../rpc/methods/registry.js";
+import { createAgentHost } from "@spherse/core";
+import { RpcAppError } from "@spherse/rpc/host";
+import { createModelSettingsPort } from "@spherse/rpc/model-settings";
+import { attachAppRpc, projectMethodIndex } from "@spherse/rpc/registry";
 import { registerRpcDebugGateway } from "../rpc/debug-gateway.js";
 import { createMultiProjectServer, type MultiProjectServer } from "../index.js";
+import { createNodeModelSettingsStore } from "../model-settings.js";
+import { appRpcChannels, appRpcGroups, projectRpcGroups } from "../rpc/groups.js";
 const silentLogger = pino({ level: "silent" });
-
-import { ChatSessionHub } from "@spherse/rpc/chat";
-import { registerRpcMethodGroups } from "@spherse/rpc/host";
-import { createAgentHost, type HostContext } from "@spherse/core/host";
-import { RpcAppError, type RpcContext } from "@spherse/rpc/host";
-import type { ProjectRegistry } from "../registry.js";
 
 async function buildApp(): Promise<{ app: FastifyInstance; dispose: () => Promise<void> }> {
   const fastify = Fastify({ loggerInstance: silentLogger as FastifyBaseLogger });
   const host = await createAgentHost();
-  const appHost: HostContext = host.ctx;
-  const methods = registerRpcMethodGroups(appHost, [buildMethodRegistry()]);
-  const hub = new ChatSessionHub(silentLogger);
-  const registry = { listInfo: () => [], getInfo: () => undefined } as unknown as ProjectRegistry;
-  const ctx: RpcContext = {
-    resolveProject(projectId: string) {
-      throw new RpcAppError(100, `Unknown project: ${projectId}`);
+  const appRpc = await attachAppRpc(host.ctx, {
+    groups: appRpcGroups,
+    channels: appRpcChannels,
+    config: {
+      authRequired: false,
+      appVersion: null,
+      listProjects: () => [],
+      modelSettings: createModelSettingsPort({ store: createNodeModelSettingsStore(), models: host.models }),
+      listMarketplace: async () => {
+        throw new Error("marketplace is not available in the debug gateway test");
+      },
+      projectMarketplace: {
+        getManifest: async () => {
+          throw new Error("marketplace is not available in the debug gateway test");
+        },
+        downloadZip: async () => {
+          throw new Error("marketplace is not available in the debug gateway test");
+        },
+      },
+      promptMarketplace: {
+        getPrompts: async () => {
+          throw new Error("marketplace is not available in the debug gateway test");
+        },
+      },
     },
-    registry,
-    modelSettings: {
-      sanitize: () => ({ models: { text: { defaultModel: "", providers: {} }, image: { defaultModel: "", providers: {} } }, customProviders: [] }),
-      apply: () => undefined,
+  });
+  registerRpcDebugGateway(
+    fastify,
+    {
+      appMethods: appRpc.methods,
+      projectMethods: projectMethodIndex(projectRpcGroups),
+      resolveProject(projectId: string) {
+        throw new RpcAppError(100, `Unknown project: ${projectId}`);
+      },
     },
-    authRequired: false,
-    appVersion: null,
-    hub,
-    bus: {
-      attach: () => ({ ok: false as const, error: "bus not available in debug gateway test" }),
-    },
-  };
-  registerRpcDebugGateway(fastify, methods, ctx);
+    fastify.log,
+  );
   return { app: fastify, dispose: () => host.dispose() };
 }
 

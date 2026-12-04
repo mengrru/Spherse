@@ -13,7 +13,7 @@ vi.mock("../marketplace.js", async (importOriginal) => {
 
 describe("skills and marketplace param validation", () => {
   it("rejects skills.create with missing required fields", async () => {
-    const harness = createHarness();
+    const harness = await createHarness();
     harness.receive({
       type: "call",
       id: 20,
@@ -27,11 +27,11 @@ describe("skills and marketplace param validation", () => {
       ok: false,
       error: { code: -32602, message: "Invalid params for skills.create" },
     });
-    expect(harness.known.projectManager.createSkill).not.toHaveBeenCalled();
+    expect(harness.known.project.skill.createSkill).not.toHaveBeenCalled();
   });
 
   it("rejects skills.installMarketplace with unknown extra params", async () => {
-    const harness = createHarness();
+    const harness = await createHarness();
     harness.receive({
       type: "call",
       id: 21,
@@ -49,7 +49,7 @@ describe("skills and marketplace param validation", () => {
   });
 
   it("maps an unknown project to app error 100", async () => {
-    const harness = createHarness();
+    const harness = await createHarness();
     harness.receive({
       type: "call",
       id: 22,

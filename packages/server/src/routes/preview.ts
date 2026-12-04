@@ -83,8 +83,7 @@ function parseRange(rangeHeader: string, fileSize: number): { start: number; end
 
 async function handlePreview(req: FastifyRequest<{ Params: PreviewParams }>, reply: FastifyReply): Promise<unknown> {
   const relativePath = req.params["*"];
-  const pm = req.projectCtx!.projectManager;
-  const root = pm.getRootPath();
+  const root = req.project!.handle.project.rootPath;
 
   // Reserved: serve the Spherse SDK bundle at any directory level. Every injected
   // HTML loads it via a relative `<script src="__spherse-sdk.js">`, which resolves
