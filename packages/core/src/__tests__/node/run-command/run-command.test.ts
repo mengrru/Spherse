@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -9,6 +10,44 @@ import { clampTimeout, expandHome, resolveCommandCwd } from "../../../node/run-c
 import { buildSpawnTarget } from "../../../node/run-command/spawn.js";
 import { AccessDeniedError } from "../../../errors.js";
 import { cleanupDir, createTempProject } from "../../helpers.js";
+
+const isWindows = process.platform === "win32";
+const STUBBORN_COMMAND = `trap '' TERM; echo $$ > .pgid; while :; do sleep 1 & wait $!; done`;
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function readPgid(projectRoot: string): Promise<number> {
+  const file = path.join(projectRoot, ".pgid");
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const text = await fs.promises.readFile(file, "utf-8").catch(() => undefined);
+    if (text) return Number(text.trim());
+    await sleep(50);
+  }
+  throw new Error("the command did not report its process group");
+}
+
+async function waitForExit(pgid: number, timeoutMs = 8000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      process.kill(-pgid, 0);
+    } catch {
+      return;
+    }
+    await sleep(50);
+  }
+  throw new Error(`process group ${pgid} is still alive`);
+}
+
+function killGroup(pgid: number | undefined): void {
+  if (pgid === undefined) return;
+  try {
+    process.kill(-pgid, "SIGKILL");
+  } catch {
+    return;
+  }
+}
 
 describe("clampTimeout", () => {
   it("returns the 60s default when timeout is omitted", () => {
@@ -28,11 +67,14 @@ describe("clampTimeout", () => {
 
 describe("createRunCommandTool", () => {
   let projectRoot: string;
+  let stubbornPgid: number | undefined;
 
   beforeEach(async () => {
     projectRoot = await createTempProject();
+    stubbornPgid = undefined;
   });
   afterEach(async () => {
+    killGroup(stubbornPgid);
     await cleanupDir(projectRoot);
   });
 
@@ -103,6 +145,45 @@ describe("createRunCommandTool", () => {
     expect(details.cwd).toBe("~");
     expect(details.status).toBe("completed");
     expect(details.stdout).toContain(os.homedir());
+  });
+
+  describe.skipIf(isWindows)("on unix", () => {
+    it.each([
+      ["TERM", "SIGTERM", 143],
+      ["KILL", "SIGKILL", 137],
+    ])("reports a command killed by SIG%s as an error instead of exit code 0", async (signalName, signal, exitCode) => {
+      const tool = createRunCommandTool(projectRoot);
+      const result = await tool.execute("tc1", { command: `kill -${signalName} $$` }, undefined, undefined);
+      const details = result.details as CommandCardDetails;
+      expect(details.status).toBe("error");
+      expect(details.exitCode).toBe(exitCode);
+      expect(details.signal).toBe(signal);
+      expect(details.timedOut).toBeUndefined();
+      expect((result.content[0] as { text: string }).text).toContain(`Exit code: ${exitCode} (terminated by ${signal})`);
+    });
+
+    it("escalates to SIGKILL when a timed-out process group ignores SIGTERM", async () => {
+      const tool = createRunCommandTool(projectRoot, { killGraceMs: 300 });
+
+      const result = await tool.execute("tc1", { command: STUBBORN_COMMAND, timeout_ms: 1000 }, undefined, undefined);
+
+      expect((result.details as CommandCardDetails).timedOut).toBe(true);
+      stubbornPgid = await readPgid(projectRoot);
+      await waitForExit(stubbornPgid);
+    }, 15000);
+
+    it("escalates to SIGKILL when an aborted process group ignores SIGTERM", async () => {
+      const tool = createRunCommandTool(projectRoot, { killGraceMs: 300 });
+      const controller = new AbortController();
+      const run = tool.execute("tc1", { command: STUBBORN_COMMAND, timeout_ms: 10000 }, controller.signal, undefined);
+      stubbornPgid = await readPgid(projectRoot);
+
+      controller.abort();
+      const result = await run;
+
+      expect((result.details as CommandCardDetails).aborted).toBe(true);
+      await waitForExit(stubbornPgid);
+    }, 15000);
   });
 });
 
