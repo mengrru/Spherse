@@ -233,7 +233,7 @@ defineChannel({ name, inject, optional?, channel, attach: (ctx, emit) => () => v
 - `AgentsService` 去掉 5 个方法、`AgentMemoryView` 类型与 `memoryStore` 这个 inject；`AgentStore` 去掉 `memory` getter 与对应的关闭。
 - `PROJECT_SERVICES` 加 `memory`；外部插件的 inject 白名单由它派生（`core/node/plugin-loader.ts:30`），自动跟上。这不扩大暴露面：今天外部插件已经可以 inject `agents` 并调用它的记忆方法。
 - RPC 侧是可选组 `rpc-memory`。
-- 过渡：阶段 1 之后门面仍被使用到阶段 5，所以门面的 5 个记忆方法在这个窗口里临时转发到 `memory` 服务（`host.get("memory", false)`，与它现在取 `triggers` 的写法相同），阶段 5 随门面一起删除。
+- 过渡：阶段 1 之后门面仍被使用到阶段 5，所以门面的 5 个记忆方法在这个窗口里临时转发到 `memory` 服务（strict 的 `host.get("memory")`，与它现在取 `triggers` 的写法相同；插件缺席时返回被拒绝的 Promise），阶段 5 随门面一起删除。
 
 ### 4.8 删除兼容门面：各消费方的改法
 

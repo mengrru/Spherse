@@ -13,7 +13,7 @@ function formatEntry(entry: MemoryEntry): string {
 }
 
 export function createMemoryRecallTool(
-  getStore: () => MemoryStorePort | undefined,
+  getStore: () => Promise<MemoryStorePort | undefined>,
 ): AgentTool<typeof MemoryRecallParams> {
   return {
     name: "memory_recall",
@@ -22,7 +22,7 @@ export function createMemoryRecallTool(
       "Search this agent's long-term memory by keywords (substring match, Chinese supported). Use before answering questions about the user's past statements, preferences, or prior work, and when resuming a topic from an earlier session.",
     parameters: MemoryRecallParams,
     async execute(_toolCallId, params) {
-      const store = getStore();
+      const store = await getStore();
       if (!store) {
         return { content: [{ type: "text" as const, text: "Error: memory store unavailable." }], details: { error: true } };
       }

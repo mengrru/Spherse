@@ -102,6 +102,9 @@ export type {
 export type SessionManager = SessionsService;
 export type TriggerManager = TriggerService;
 export { openProject } from "./host/open-project.js";
+export { createAgentHost } from "./host/create-agent-host.js";
+export { assertActive } from "./utils/assert-active.js";
+export type { AgentHost } from "./host/create-agent-host.js";
 export type {
   OpenProjectOptions,
   OpenProjectHandle,
@@ -124,4 +127,8 @@ export type { ProjectRuntime } from "./compat/project-runtime.js";
 export type { PlatformStorageComponent } from "./host/platform-storage.js";
 export type { McpService } from "./plugins/mcp/mcp-service.js";
 export type { DataService } from "./plugins/data/data-service.js";
+export type { SessionsService };
+export type { TriggerService };
+export type { MemoryService } from "./plugins/memory/memory-service.js";
+export type { ModelsHandle } from "./services/models/models-service.js";
 export type { SessionComponentConfig } from "./services/session/session-component.js";

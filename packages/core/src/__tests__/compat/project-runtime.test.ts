@@ -5,7 +5,13 @@ import { ProjectManager } from "../../compat/project-manager.js";
 import { DataService } from "../../plugins/data/data-service.js";
 import { TriggerService } from "../../plugins/trigger/trigger-service.js";
 import { NotFoundError, ValidationError } from "../../errors.js";
-import { closeProject, openTempProject, readFile, type OpenedProject } from "../helpers.js";
+import { memoryService } from "../plugins/memory/memory-helpers.js";
+import {
+  closeProject,
+  openTempProject,
+  readFile,
+  type OpenedProject,
+} from "../helpers.js";
 import { rawService, stubModels, type ModelStubs } from "../host/sessions-helpers.js";
 
 const PROFILE = "---\nname: Compat Agent\n---\n\ncompat body";
@@ -79,7 +85,7 @@ describe("compat facade — ProjectManager delegation", () => {
     expect(await pm.getRawContent(agentId)).toBeNull();
   });
 
-  it("reads and writes memory through the agents service", async () => {
+  it("reads and writes memory through the memory service", async () => {
     await boot();
 
     expect(await runtime.getAgentMemory(agentId)).toEqual({ enabled: false, core: "", coreLimit: 4000 });
@@ -90,11 +96,39 @@ describe("compat facade — ProjectManager delegation", () => {
     expect(await pm.getAgentMemory(agentId)).toEqual(next);
     expect(pm.getAgentProfile(agentId)?.memory?.enabled).toBe(true);
 
+    const saved = await memoryService(opened.handle).store(agentId).then((store) => store.save("a fact", ["tag"]));
+    expect(await runtime.listAgentMemoryEntries(agentId)).toEqual([saved]);
+    expect(await pm.listAgentMemoryEntries(agentId, "fact")).toEqual([saved]);
+    expect(await runtime.updateAgentMemoryEntry(agentId, saved.id, { content: "edited" })).toMatchObject({
+      id: saved.id,
+      content: "edited",
+    });
+    expect(await pm.updateAgentMemoryEntry(agentId, saved.id, { content: "again" })).toMatchObject({ content: "again" });
+    await runtime.deleteAgentMemoryEntry(agentId, saved.id);
+    expect(await runtime.listAgentMemoryEntries(agentId)).toEqual([]);
+    await expect(pm.deleteAgentMemoryEntry(agentId, "missing")).rejects.toBeInstanceOf(NotFoundError);
+
     await expect(runtime.updateAgentMemory(agentId, { core: "x".repeat(4001) })).rejects.toBeInstanceOf(
       ValidationError,
     );
     await expect(runtime.getAgentMemory("nope")).rejects.toBeInstanceOf(NotFoundError);
-    expect(() => runtime.listAgentMemoryEntries("nope")).toThrow(NotFoundError);
+    await expect(runtime.listAgentMemoryEntries("nope")).rejects.toBeInstanceOf(NotFoundError);
+    await expect(pm.updateAgentMemoryEntry("nope", "e1", { content: "x" })).rejects.toBeInstanceOf(NotFoundError);
+    await expect(pm.deleteAgentMemoryEntry("nope", "e1")).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("hands the service's own errors to the caller unchanged", async () => {
+    await boot();
+    const memory = rawService(memoryService(opened.handle));
+    const failure = new ValidationError("core memory exceeds 4000 characters");
+    vi.spyOn(memory, "update").mockRejectedValue(failure);
+    vi.spyOn(memory, "listEntries").mockRejectedValue(failure);
+    vi.spyOn(memory, "deleteEntry").mockRejectedValue(failure);
+
+    await expect(runtime.updateAgentMemory(agentId, { enabled: true })).rejects.toBe(failure);
+    await expect(runtime.listAgentMemoryEntries(agentId)).rejects.toBe(failure);
+    await expect(pm.deleteAgentMemoryEntry(agentId, "e1")).rejects.toBe(failure);
+    expect(failure).toBeInstanceOf(ValidationError);
   });
 
   it("serves the session catalog through the sessions service", async () => {
@@ -351,9 +385,11 @@ describe("compat facade — ProjectRuntime lifecycle", () => {
     const sessionId = await opened.handle.sessions.createSession(agentId);
     expect(opened.handle.sessions.hasActiveSession(sessionId)).toBe(true);
 
+    const deleting = vi.spyOn(rawService(opened.handle.sessions), "delete");
     const draining = vi.spyOn(opened.handle.sessions, "destroySession");
     runtime.deleteSession(agentId, sessionId);
 
+    expect(deleting).toHaveBeenCalledWith(agentId, sessionId);
     expect(draining).toHaveBeenCalledWith(sessionId);
     expect(opened.handle.sessions.hasActiveSession(sessionId)).toBe(false);
     expect(runtime.projectManager.getSession(agentId, sessionId)?.status).toBe("archived");
@@ -396,6 +432,34 @@ describe("compat facade — ProjectRuntime lifecycle", () => {
       runtime = createProjectRuntime(opened.handle);
       expect(runtime.dataStore).toBeUndefined();
       expect(() => runtime.triggerManager).toThrow("trigger capability is not registered");
+    } finally {
+      await closeProject(opened);
+    }
+  });
+
+  it("rejects every memory call with a clear error while the memory plugin is absent", async () => {
+    opened = await openTempProject({ existing: true, plugins: [] });
+    try {
+      runtime = createProjectRuntime(opened.handle);
+      const pm = runtime.projectManager;
+      const agentId = (await pm.createAgent("compat-agent", PROFILE)).id;
+
+      const calls = [
+        () => runtime.getAgentMemory(agentId),
+        () => runtime.updateAgentMemory(agentId, { enabled: true, core: "x" }),
+        () => runtime.listAgentMemoryEntries(agentId, "x"),
+        () => runtime.updateAgentMemoryEntry(agentId, "e1", { content: "x" }),
+        () => runtime.deleteAgentMemoryEntry(agentId, "e1"),
+        () => pm.getAgentMemory(agentId),
+        () => pm.updateAgentMemory(agentId, { enabled: true, core: "x" }),
+        () => pm.listAgentMemoryEntries(agentId, "x"),
+        () => pm.updateAgentMemoryEntry(agentId, "e1", { content: "x" }),
+        () => pm.deleteAgentMemoryEntry(agentId, "e1"),
+      ];
+      for (const call of calls) {
+        await expect(call()).rejects.toThrow("memory capability is not registered");
+      }
+      expect(pm.getAgentProfile(agentId)?.memory).toBeUndefined();
     } finally {
       await closeProject(opened);
     }

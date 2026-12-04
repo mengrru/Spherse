@@ -8,7 +8,7 @@ const MemoryCoreReplaceParams = Type.Object({
 });
 
 export function createMemoryCoreReplaceTool(
-  getStore: () => MemoryStorePort | undefined,
+  getStore: () => Promise<MemoryStorePort | undefined>,
 ): AgentTool<typeof MemoryCoreReplaceParams> {
   return {
     name: "memory_core_replace",
@@ -16,7 +16,7 @@ export function createMemoryCoreReplaceTool(
     description: `Replace the entire core memory content (the current content is visible in the system prompt). Use to prune outdated or redundant facts. Keep it concise; writes over ${MAX_CORE_CHARS} characters are rejected. Changes take effect in the next session.`,
     parameters: MemoryCoreReplaceParams,
     async execute(_toolCallId, params) {
-      const store = getStore();
+      const store = await getStore();
       if (!store) {
         return { content: [{ type: "text" as const, text: "Error: memory store unavailable." }], details: { error: true } };
       }

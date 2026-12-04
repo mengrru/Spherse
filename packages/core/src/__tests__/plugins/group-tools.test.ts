@@ -2,8 +2,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { getCurrentTools } from "@earendil-works/pi-ai";
 import type { Component, Context as Ctx } from "../../cordis.js";
 import { TOOL_PLUGINS } from "../../plugins/group-tools.js";
+import { memoryService } from "./memory/memory-helpers.js";
 import { closeProject, openTempProject, type OpenedProject } from "../helpers.js";
-import { agentStore, assistantMessage } from "../host/sessions-helpers.js";
+import { assistantMessage } from "../host/sessions-helpers.js";
 import { openHarness, pluginOf, toolNames, type Harness } from "../host/plugins-helpers.js";
 import { collectTools, fakeScope } from "./helpers.js";
 
@@ -118,7 +119,7 @@ describe("TOOL_PLUGINS", () => {
     for (const order of orders) {
       const h = await openHarness({ plugins: order, profile: EVERYTHING });
       try {
-        await agentStore(h.opened, h.agentId).memory.saveCore("core fact");
+        await (await memoryService(h.opened.handle).store(h.agentId)).saveCore("core fact");
         const sessionId = await h.sessions().createSession(h.agentId);
         const context = h.sessions().getTurnContext(sessionId);
         const prompt = context.systemPrompt.replaceAll(sessionId, "<session-id>").replace(/agent-slug: .*/, "agent-slug: <agent-slug>");

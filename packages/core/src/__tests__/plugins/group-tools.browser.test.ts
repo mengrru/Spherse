@@ -5,6 +5,7 @@ import { installBrowserPolyfills } from "../host/browser-polyfills.js";
 import { createBrowserStorage, type BrowserStorage } from "../host/browser-storage.js";
 import { TOOL_PLUGINS } from "../../plugins/group-tools.js";
 import { collectBlocks, collectFeatureTools, collectTools, fakeScope, toolByName } from "./helpers.js";
+import { memoryService } from "./memory/memory-helpers.js";
 
 installBrowserPolyfills();
 
@@ -62,7 +63,12 @@ describe("TOOL_PLUGINS (browser mode)", () => {
     const agent = await handle.agents.create("browser-agent", PROFILE);
     const store = handle.agents.get(agent.id)!;
     void store.sessions;
-    void store.memory;
+    const scope = fakeScope(handle.agents.getProfile(agent.id)!);
+
+    const featureTools = await collectFeatureTools(handle, scope);
+    const saved = await toolByName(featureTools, "memory_save").execute("tc-5", { content: "remembered in the browser" }, undefined);
+    expect(saved.content[0].text).toContain("Memory saved");
+
     await browser.ready();
 
     const sessionId = await handle.sessions.createSession(agent.id);
@@ -72,7 +78,6 @@ describe("TOOL_PLUGINS (browser mode)", () => {
     expect(context.systemPrompt).toContain("<skill-catalog>");
     expect(context.systemPrompt).toContain("<memory-guide>");
 
-    const scope = fakeScope(store.getProfile());
     const tools = await collectTools(handle, scope);
 
     await toolByName(tools, "write_file").execute("tc-1", { path: "notes/hello.txt", content: "hi from browser" }, undefined);
@@ -85,10 +90,7 @@ describe("TOOL_PLUGINS (browser mode)", () => {
     const skill = await toolByName(tools, "load_skill").execute("tc-4", { skill_name: "spherse-guide" }, undefined);
     expect(skill.content[0].text).toContain('<skill-content name="spherse-guide">');
 
-    const featureTools = await collectFeatureTools(handle, scope);
-    const saved = await toolByName(featureTools, "memory_save").execute("tc-5", { content: "remembered in the browser" }, undefined);
-    expect(saved.content[0].text).toContain("Memory saved");
-    expect(store.memory.count()).toBe(1);
+    expect((await memoryService(handle).store(agent.id)).count()).toBe(1);
 
     const blocks = await collectBlocks(handle, scope);
     expect(blocks.map((block) => block.kind).sort()).toEqual(["memory-guide", "skill-catalog"]);

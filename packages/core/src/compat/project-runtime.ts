@@ -1,9 +1,10 @@
 import type { Context } from "../cordis.js";
 import type { OpenProjectHandle } from "../host/open-project.js";
 import type { DataService } from "../plugins/data/data-service.js";
+import type { AgentMemoryView } from "../plugins/memory/memory-service.js";
 import type { TriggerService } from "../plugins/trigger/trigger-service.js";
 import type { SessionsService } from "../services/sessions/sessions-service.js";
-import { ProjectManager } from "./project-manager.js";
+import { ProjectManager, memoryServiceOf } from "./project-manager.js";
 import type { AgentProfile } from "../types.js";
 import type { AgentMcpConfig } from "../store/mcp-config.js";
 import type { MemoryEntry, MemoryEntryPatch } from "../store/memory-port.js";
@@ -24,14 +25,14 @@ export interface ProjectRuntime {
     agentId: string,
     config: { servers: ReadonlyArray<Record<string, unknown>> },
   ): Promise<AgentMcpConfig>;
-  getAgentMemory(agentId: string): Promise<{ enabled: boolean; core: string; coreLimit: number }>;
+  getAgentMemory(agentId: string): Promise<AgentMemoryView>;
   updateAgentMemory(
     agentId: string,
     input: { enabled?: boolean; core?: string },
-  ): Promise<{ enabled: boolean; core: string; coreLimit: number }>;
-  listAgentMemoryEntries(agentId: string, query?: string): MemoryEntry[];
-  updateAgentMemoryEntry(agentId: string, entryId: string, patch: MemoryEntryPatch): MemoryEntry;
-  deleteAgentMemoryEntry(agentId: string, entryId: string): void;
+  ): Promise<AgentMemoryView>;
+  listAgentMemoryEntries(agentId: string, query?: string): Promise<MemoryEntry[]>;
+  updateAgentMemoryEntry(agentId: string, entryId: string, patch: MemoryEntryPatch): Promise<MemoryEntry>;
+  deleteAgentMemoryEntry(agentId: string, entryId: string): Promise<void>;
   shutdown(): Promise<void>;
 }
 
@@ -61,12 +62,7 @@ export function createProjectRuntime(handle: OpenProjectHandle): ProjectRuntime 
       return handle.pluginLoadReport;
     },
     deleteSession(agentId, sessionId) {
-      const store = handle.agents.get(agentId);
-      if (!store) return;
-      handle.sessions.destroySession(sessionId).catch((err: unknown) => {
-        host.logger.error(err);
-      });
-      store.sessions.archiveSession(sessionId);
+      handle.sessions.delete(agentId, sessionId);
     },
     deleteAgent(agentId) {
       return handle.deleteAgent(agentId);
@@ -77,20 +73,20 @@ export function createProjectRuntime(handle: OpenProjectHandle): ProjectRuntime 
     updateAgentMcp(agentId, config) {
       return handle.agents.updateMcp(agentId, config);
     },
-    getAgentMemory(agentId) {
-      return handle.agents.getMemory(agentId);
+    async getAgentMemory(agentId) {
+      return memoryServiceOf(host).get(agentId);
     },
-    updateAgentMemory(agentId, input) {
-      return handle.agents.updateMemory(agentId, input);
+    async updateAgentMemory(agentId, input) {
+      return memoryServiceOf(host).update(agentId, input);
     },
-    listAgentMemoryEntries(agentId, query) {
-      return handle.agents.listMemoryEntries(agentId, query);
+    async listAgentMemoryEntries(agentId, query) {
+      return memoryServiceOf(host).listEntries(agentId, query);
     },
-    updateAgentMemoryEntry(agentId, entryId, patch) {
-      return handle.agents.updateMemoryEntry(agentId, entryId, patch);
+    async updateAgentMemoryEntry(agentId, entryId, patch) {
+      return memoryServiceOf(host).updateEntry(agentId, entryId, patch);
     },
-    deleteAgentMemoryEntry(agentId, entryId) {
-      handle.agents.deleteMemoryEntry(agentId, entryId);
+    async deleteAgentMemoryEntry(agentId, entryId) {
+      await memoryServiceOf(host).deleteEntry(agentId, entryId);
     },
     async shutdown() {
       if (shutdownDone) return;

@@ -254,47 +254,15 @@ You are a world building assistant.`;
     expect(profile.systemPrompt).toBe("You are a world building assistant.");
   });
 
-  it("toggling memory enabled emits agent/updated and persists frontmatter", async () => {
+  it("no longer owns agent memory: no memory facade on the service, no memory store on the agent store", async () => {
     const created = await agents().create("mem-agent", PROFILE_MEMORY_OFF);
-    const events: string[] = [];
-    opened.handle.ctx.on("agent/updated", (profile: AgentProfile) => events.push(profile.id));
 
-    const before = await agents().getMemory(created.id);
-    expect(before).toEqual({ enabled: false, core: "", coreLimit: 4000 });
-
-    const after = await agents().updateMemory(created.id, { enabled: true, core: "core fact" });
-    expect(after.enabled).toBe(true);
-    expect(after.core).toBe("core fact");
-
-    expect(events).toEqual([created.id]);
-    const profile = agents().get(created.id)!.getProfile();
-    expect(profile.memory).toEqual({ enabled: true });
-    expect(profile.systemPrompt).toBe("Memory-disabled agent.");
-    expect(agents().getProfile(created.id)!.memory).toEqual({ enabled: true });
-
-    await agents().updateMemory(created.id, { enabled: true });
-    expect(events).toHaveLength(1);
-
-    await expect(agents().updateMemory(created.id, { core: "x".repeat(4001) })).rejects.toThrow(
-      /exceeds/,
-    );
-  });
-
-  it("lists, updates and deletes memory entries", async () => {
-    const created = await agents().create("mem-agent", PROFILE_MEMORY_OFF);
-    const saved = agents().get(created.id)!.memory.save("a fact", ["tag"]);
-
-    expect(agents().listMemoryEntries(created.id).map((e) => e.id)).toEqual([saved.id]);
-    agents().get(created.id)!.memory.save("another note");
-
-    expect(agents().listMemoryEntries(created.id, "another")).toHaveLength(1);
-    const updated = agents().updateMemoryEntry(created.id, saved.id, { content: "edited" });
-    expect(updated.content).toBe("edited");
-    agents().deleteMemoryEntry(created.id, saved.id);
-    expect(agents().listMemoryEntries(created.id).map((e) => e.id)).not.toContain(saved.id);
-
-    await expect(agents().getMemory("ghost")).rejects.toThrow('Agent "ghost" not found');
-    expect(() => agents().listMemoryEntries("ghost")).toThrow('Agent "ghost" not found');
+    expect(AgentsService.inject).toEqual(["project", "sessionStore"]);
+    for (const member of ["getMemory", "updateMemory", "listMemoryEntries", "updateMemoryEntry", "deleteMemoryEntry"]) {
+      expect(member in agents(), member).toBe(false);
+    }
+    expect("memory" in agents().get(created.id)!).toBe(false);
+    expect(agents().getProfile(created.id)?.name).toBe("Mem Agent");
   });
 });
 
@@ -456,18 +424,15 @@ describe("AgentsService — events", () => {
     }
   });
 
-  it("closes every agent store when the project is disposed", async () => {
+  it("closes every agent session store when the project is disposed", async () => {
     const created = await agents().create("world-builder", VALID_PROFILE);
     const store = agents().get(created.id)!;
     const sessionStore = store.sessions;
-    const memoryStore = store.memory;
     const sessionClose = vi.spyOn(sessionStore, "close");
-    const memoryClose = vi.spyOn(memoryStore, "close");
 
     await opened.handle.fiber.dispose();
 
     expect(sessionClose).toHaveBeenCalledTimes(1);
-    expect(memoryClose).toHaveBeenCalledTimes(1);
     expect(opened.handle.fiber.state).toBe(FIBER_STATE_CODE.DISPOSED);
   });
 });

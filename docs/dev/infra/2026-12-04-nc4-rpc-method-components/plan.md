@@ -13,18 +13,18 @@
 
 ## 阶段 1：core——memory 服务化、`sessions.delete`、根导出、cordis 语义测试
 
-- [ ] `plugins/memory/memory-service.ts`：`MemoryService`，`inject = ["agents", "project", "memoryStore"]`；每个 agent 一份惰性 store；`get` / `update` / `listEntries` / `updateEntry` / `deleteEntry` / `store(agentId)`；除 `get` / `update` 外的入口等 `ready`
-- [ ] `store/memory-port.ts`：`ready?: Promise<void>`（三个实现不改）
-- [ ] memory 插件：`inject` 加 `project` / `memoryStore`，经 `startMemoryService(ctx)` 取句柄；5 个工具与 2 个 block 改用句柄
-- [ ] `AgentsService`：删 5 个记忆方法、`AgentMemoryView`、`memoryStore` inject；`AgentStore`：删 `memory` getter 与对应的关闭
-- [ ] 关闭：经 `agents.beforeDelete` 登记一步关 store（try/catch 只记日志）；服务 disposer 关全部
-- [ ] `SessionsService.delete(agentId, sessionId)`：三步语义逐条保持（未知 agent no-op、不等排空、立即归档）
-- [ ] `host/open-project.ts`：`PROJECT_SERVICES` 加 `memory`
-- [ ] `compat/*`：记忆方法在这个窗口里临时转发到 `host.get("memory", false)`
-- [ ] 根入口：`createAgentHost`、`assertActive`、类型 `AgentHost` / `ModelsHandle` / `SessionsService` / `TriggerService` / `MemoryService`；`exports.test.ts` 同步
-- [ ] cordis 语义测试：`__tests__/cordis/` 下按最终形态（直接挂 `handle.ctx`，不 isolate）
-- [ ] 测试迁移：`agents-service` 的记忆用例 → `memory-service`；`open-project.test.ts` 的固定清单与关闭顺序；`compat/project-runtime.test.ts` 的同步 throw 断言与自定义清单下用 `.memory` 的用例；`plugins/memory` 的测试
-- [ ] 验证：`npm run verify`
+- [x] `plugins/memory/memory-service.ts`：`MemoryService`，`inject = ["agents", "project", "memoryStore"]`；每个 agent 一份惰性 store；`get` / `update` / `listEntries` / `updateEntry` / `deleteEntry` / `store(agentId)`；除 `get` / `update` 外的入口等 `ready`
+- [x] `store/memory-port.ts`：`ready?: Promise<void>`（三个实现不改）
+- [x] memory 插件：`inject` 加 `project` / `memoryStore`，经 `startMemoryService(ctx)` 取句柄；5 个工具与 2 个 block 改用句柄
+- [x] `AgentsService`：删 5 个记忆方法、`AgentMemoryView`、`memoryStore` inject；`AgentStore`：删 `memory` getter 与对应的关闭
+- [x] 关闭：经 `agents.beforeDelete` 登记一步关 store（try/catch 只记日志）；服务 disposer 关全部
+- [x] `SessionsService.delete(agentId, sessionId)`：三步语义逐条保持（未知 agent no-op、不等排空、立即归档）
+- [x] `host/open-project.ts`：`PROJECT_SERVICES` 加 `memory`
+- [x] `compat/*`：记忆方法在这个窗口里临时转发到 `host.get("memory", false)`
+- [x] 根入口：`createAgentHost`、`assertActive`、类型 `AgentHost` / `ModelsHandle` / `SessionsService` / `TriggerService` / `MemoryService`；`exports.test.ts` 同步
+- [x] cordis 语义测试：`__tests__/cordis/` 下按最终形态（直接挂 `handle.ctx`，不 isolate）
+- [x] 测试迁移：`agents-service` 的记忆用例 → `memory-service`；`open-project.test.ts` 的固定清单与关闭顺序；`compat/project-runtime.test.ts` 的同步 throw 断言与自定义清单下用 `.memory` 的用例；`plugins/memory` 的测试
+- [x] 验证：`npm run verify` 全绿（core 155 文件 / 2048 例，其余包不变）
 
 ## 阶段 2：rpc——新机制（纯增量，不切换宿主）
 
@@ -73,4 +73,9 @@
 
 ## 实施过程的关键偏差记录（供 review 参考）
 
-（实施中追加。）
+1. **门面转发用 strict 的 `host.get("memory")`**（阶段 1）：design §4.7 原写 `host.get("memory", false)`；实现与门面取 `triggers` 的写法一致，memory 插件缺席时 5 个方法返回被拒绝的 Promise（`Error("memory capability is not registered")`），不是同步 throw——为了照顾 browser 预热里 `getAgentMemory(...).catch(...)` 的写法。窗口期的三个方法（`listAgentMemoryEntries` / `updateAgentMemoryEntry` / `deleteAgentMemoryEntry`）由同步变为返回 Promise。
+2. **`MemoryService.store()` 对未知 agent 抛 `NotFoundError`**（阶段 1）：由插件映射成「store unavailable」。原来的 `memoryStoreOf` 吞掉所有错误；现在工厂失败或 `ready` 拒绝会让工具调用 reject、block 降级并告警——错误路径更诚实，属行为变化。
+3. **记忆 store 的关闭是同步的，不等未完成的 `ready`**（阶段 1）：`LazyMemoryStore` 若在 IDB 打开完成前被关仍会漏关，是原有行为；阶段 4 处理 browser 时一并看。
+4. **`get` / `update` 不显式等 `ready`**（阶段 1）：依赖端口的异步 `getCore` / `saveCore`。
+5. **`exports.test.ts` 改为用 AST 快照类型导出**（阶段 1），并与运行时导出名交叉核对。
+6. **`SessionsService.delete` 的排空失败日志前缀**由 `[project]` 变为 `[SessionsService]`（阶段 1）。

@@ -1,5 +1,6 @@
 import { type Context, FIBER_STATE_CODE } from "../cordis.js";
 import type { OpenProjectHandle } from "../host/open-project.js";
+import type { AgentMemoryView, MemoryService } from "../plugins/memory/memory-service.js";
 import type { AgentProfile, ChangelogEntry, SessionInfo, SkillDefinition } from "../types.js";
 import type { FsPort } from "../store/fs-port.js";
 import type { AgentMcpConfig } from "../store/mcp-config.js";
@@ -18,6 +19,12 @@ export type AgentChangeListener = (payload: AgentChangePayload) => void;
 export type SessionChangeListener = (payload: SessionChangePayload) => void;
 
 type AgentEvent = "agent/created" | "agent/updated" | "agent/delete-completed";
+
+export function memoryServiceOf(host: Context): MemoryService {
+  const memory = host.get("memory");
+  if (!memory) throw new Error("memory capability is not registered");
+  return memory;
+}
 
 export class ProjectManager {
   private readonly handle: OpenProjectHandle;
@@ -140,27 +147,27 @@ export class ProjectManager {
     return this.handle.agents.updateMcp(agentId, config);
   }
 
-  getAgentMemory(agentId: string): Promise<{ enabled: boolean; core: string; coreLimit: number }> {
-    return this.handle.agents.getMemory(agentId);
+  async getAgentMemory(agentId: string): Promise<AgentMemoryView> {
+    return memoryServiceOf(this.handle.ctx).get(agentId);
   }
 
-  updateAgentMemory(
+  async updateAgentMemory(
     agentId: string,
     input: { enabled?: boolean; core?: string },
-  ): Promise<{ enabled: boolean; core: string; coreLimit: number }> {
-    return this.handle.agents.updateMemory(agentId, input);
+  ): Promise<AgentMemoryView> {
+    return memoryServiceOf(this.handle.ctx).update(agentId, input);
   }
 
-  listAgentMemoryEntries(agentId: string, query?: string): MemoryEntry[] {
-    return this.handle.agents.listMemoryEntries(agentId, query);
+  async listAgentMemoryEntries(agentId: string, query?: string): Promise<MemoryEntry[]> {
+    return memoryServiceOf(this.handle.ctx).listEntries(agentId, query);
   }
 
-  updateAgentMemoryEntry(agentId: string, entryId: string, patch: MemoryEntryPatch): MemoryEntry {
-    return this.handle.agents.updateMemoryEntry(agentId, entryId, patch);
+  async updateAgentMemoryEntry(agentId: string, entryId: string, patch: MemoryEntryPatch): Promise<MemoryEntry> {
+    return memoryServiceOf(this.handle.ctx).updateEntry(agentId, entryId, patch);
   }
 
-  deleteAgentMemoryEntry(agentId: string, entryId: string): void {
-    this.handle.agents.deleteMemoryEntry(agentId, entryId);
+  async deleteAgentMemoryEntry(agentId: string, entryId: string): Promise<void> {
+    await memoryServiceOf(this.handle.ctx).deleteEntry(agentId, entryId);
   }
 
   getSession(agentId: string, sessionId: string): SessionInfo | null {
