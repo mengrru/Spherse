@@ -313,6 +313,10 @@ export class SessionsService extends Service {
   delete(agentId: string, sessionId: string): void {
     const store = this.agents.get(agentId);
     if (!store) return;
+    const owner = this.sessions.get(sessionId)?.agentId ?? this.pendingRestores.get(sessionId)?.agentId;
+    if (owner !== undefined && owner !== agentId) {
+      throw new NotFoundError(`Session "${sessionId}" is not available`);
+    }
     this.destroySession(sessionId).catch((err: unknown) => {
       this.home.logger.error(err);
     });
