@@ -371,18 +371,11 @@ export default [
     },
   },
   {
-    files: ["packages/core/src/compat/**/*.ts"],
-    rules: {
-      "no-restricted-syntax": ["error", ...ncCommon, ...ncNoDispatch, ...ncNoNodeDynamic],
-    },
-  },
-  {
     files: ["packages/core/src/**/*.ts"],
     ignores: [
       "packages/core/src/node/**",
       "packages/core/src/__tests__/**",
       "packages/core/src/plugins/**",
-      "packages/core/src/compat/**",
       "packages/core/src/services/**",
       "packages/core/src/bridge/**",
       "packages/core/src/host/**",

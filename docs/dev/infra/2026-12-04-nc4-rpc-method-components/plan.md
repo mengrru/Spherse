@@ -58,11 +58,11 @@
 
 ## 阶段 5：收敛与删除
 
-- [ ] `TieredRpcDispatcher` 取代 `RpcDispatcher` 并改回原名；`RpcConnectionHandler` 的入参收敛为新形状；server / browser / desktop 的 import 改到根入口
-- [ ] 删除：`core/compat/`、`/host` 子路径与 `HostServiceKey`、`rpc/host-bridge.ts`、旧端口类型（`RpcContext` / `RpcProjectContext` / `RpcRegistry` / `RpcModelSettings`）、`SessionManager` / `TriggerManager` 别名与只为门面存在的类型、`buildBaseMethodRegistry` 与 `*Methods`、两形态旧的 skills 文件、`eslint.config.js` 的 compat 块、`@spherse/server` 的 `ProjectContextCompat` 导出
+- [x] `TieredRpcDispatcher` 取代 `RpcDispatcher` 并改回原名；`RpcConnectionHandler` 的入参收敛为新形状；server / browser / desktop 的 import 改到根入口
+- [x] 删除：`core/compat/`、`/host` 子路径与 `HostServiceKey`、`rpc/host-bridge.ts`、旧端口类型（`RpcContext` / `RpcProjectContext` / `RpcRegistry` / `RpcModelSettings`）、`SessionManager` / `TriggerManager` 别名与只为门面存在的类型、`buildBaseMethodRegistry` 与 `*Methods`、两形态旧的 skills 文件、`eslint.config.js` 的 compat 块、`@spherse/server` 的 `ProjectContextCompat` 导出
 - [x] `connection.capabilities`：contracts 的 schema、组实现、`method-schema-map` 的宿主专属清单与新样本；`GLOBAL_BUS_PROJECT_ID` 进 contracts，app 的 `bus-store.ts` 改用常量
-- [ ] lint 与依赖声明收尾；core 与 rpc 的导出面快照更新
-- [ ] 验证：`npm run verify`
+- [x] lint 与依赖声明收尾；core 与 rpc 的导出面快照更新
+- [x] 验证：`npm run verify` 全绿（core 154 文件 / 2027 例、contracts 92、rpc 420、server 407、browser 56；其余包不变）
 
 ## 阶段 6：收尾
 
@@ -107,3 +107,4 @@
 32. **rpc 的测试从 494 降到 420**（阶段 5b）：删 107 例旧路径测试（`rpc-ws`、`rpc-bus`、`rpc-chat`、`legacy-parity`、`rpc-triggers`、`rpc-agents`、`host-bridge` 与两条依赖旧表的用例），新增 33 例（连接层的帧与 chat 订阅 24、`toAppError` 全矩阵 9）。逐文件的现存覆盖对照见提交说明。`rpc-settings` 的「图片目录违反契约时回 -32603」没有迁——`mountGroup` 不允许用桩替换 `models`，同样的路径由 `skills-marketplace-group` 的用例覆盖。
 33. **server / browser 的适配层删除**（阶段 5b）：`toLegacyConnectionContext`、`legacyContextFieldsUnusedByTheConnection`、`toLegacyDispatcher` 与 `as unknown as RpcDispatcher` 全部消失；两宿主直接把 `registry.get` 交给连接处理器。app 的 `LogPanel.tsx` 里第二个 `"__global__"` 字面量也换成了常量。
 34. **rpc 的 chat 测试有 31 条既有类型错误**（阶段 5b 发现，未改）：`chat-replay`、`chat-run-snapshot`、`chat-session-hub` 三个测试文件里的 `FakeEvent` 用法；rpc 的测试不在 typecheck 范围内。记入 backlog。
+35. **core 的删除**（阶段 5c）：删除 `core/src/compat/`（两个文件与 20 例测试）、`host/index.ts` 与 `package.json` 的 `./host` 导出、`SessionManager` / `TriggerManager` 别名、`createProjectRuntime`、`ProjectManager` / `ProjectRuntime` / `AgentChange*` / `SessionChangeListener` 类型；`exports.test.ts` 少了 `/host` 入口那一例（10 → 9）；`eslint.config.js` 去掉 compat 的专属块与 ignore 项。

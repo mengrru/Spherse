@@ -7,7 +7,6 @@ const sorted = (names: string[]): string[] => [...names].sort();
 const ENTRY_MODULES = {
   ".": () => import("../index.js"),
   "/errors": () => import("../errors.js"),
-  "/host": () => import("../host/index.js"),
   "/node": () => import("../node/index.js"),
   "/paths": () => import("../utils/paths.js"),
   "/trigger/validation": () => import("../plugins/trigger/validation.js"),
@@ -91,7 +90,6 @@ describe("package entries", () => {
         "createAgentHost",
         "toProjectRelativePath",
         "categorizePath",
-        "createProjectRuntime",
         "isBinaryBuffer",
         "isPathInside",
         "openProject",
@@ -115,9 +113,6 @@ describe("package entries", () => {
     expect(entrySurface(new URL("../index.ts", import.meta.url)).types).toEqual(
       sorted([
         "AccessPolicy",
-        "AgentChangeAction",
-        "AgentChangeListener",
-        "AgentChangePayload",
         "AgentConfigChangeKind",
         "AgentEvent",
         "AgentHost",
@@ -167,9 +162,7 @@ describe("package entries", () => {
         "PreviewTransform",
         "Prioritized",
         "ProjectHandles",
-        "ProjectManager",
         "ProjectRunConfig",
-        "ProjectRuntime",
         "ProjectStorageOptions",
         "ProviderCatalog",
         "ProviderCatalogItem",
@@ -181,11 +174,9 @@ describe("package entries", () => {
         "SamplingParams",
         "Service",
         "SessionChangePayload",
-        "SessionChangeListener",
         "SessionComponentConfig",
         "SessionControlEvent",
         "SessionEvent",
-        "SessionManager",
         "SessionScope",
         "SessionStorePort",
         "TextContent",
@@ -204,7 +195,6 @@ describe("package entries", () => {
         "ToolVeto",
         "ToolVetoNext",
         "TriggerEventPayload",
-        "TriggerManager",
         "TriggerService",
         "TurnContextUsage",
         "TurnEnd",
@@ -239,13 +229,6 @@ describe("package entries", () => {
     );
   });
 
-  it("/host entry exposes the RPC registration surface", async () => {
-    const host = await import("../host/index.js");
-
-    expect(Object.keys(host).sort()).toEqual(["HostServiceKey", "createAgentHost"]);
-    expect(host.HostServiceKey).toEqual({ rpcMethods: "spherse/rpc-methods" });
-    expect(typeof host.createAgentHost).toBe("function");
-  });
 
   it("/node entry exposes the Node-only pieces", async () => {
     const node = await import("../node/index.js");

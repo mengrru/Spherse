@@ -26,10 +26,6 @@
       "types": "./dist/plugins/trigger/validation.d.ts",
       "import": "./dist/plugins/trigger/validation.js"
     },
-    "./host": {
-      "types": "./dist/host/index.d.ts",
-      "import": "./dist/host/index.js"
-    },
     "./package.json": "./package.json"
   },
   "scripts": {
