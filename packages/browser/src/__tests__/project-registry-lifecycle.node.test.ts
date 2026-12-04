@@ -33,9 +33,11 @@ vi.mock("../worker/lazy-stores.js", () => ({
     constructor(storeKey: string) {
       this.ready = sessionStoreReady.next(storeKey);
     }
+    close(): void {}
   },
   LazyMemoryStore: class {
     readonly ready = Promise.resolve();
+    close(): void {}
   },
 }));
 
@@ -121,16 +123,24 @@ describe("BrowserProjectRegistry remove", () => {
   });
 });
 
+const stillLoadingDirs = (warn: ReturnType<typeof vi.fn>): string[] =>
+  warn.mock.calls
+    .filter(([, message]) => message === STILL_LOADING)
+    .map(([obj]) => (obj as { dirName: string }).dirName)
+    .sort();
+
+const never = new Promise<void>(() => {});
+
 describe("BrowserProjectRegistry store barrier", () => {
   let host: AgentHost;
   let root: string;
   let registry: BrowserProjectRegistry | undefined;
 
-  const boot = async (): Promise<{ state: ProbeState; warn: ReturnType<typeof vi.fn> }> => {
+  const boot = async (options: { projects?: string[]; storeLoadTimeoutMs?: number; warmupBudgetMs?: number } = {}) => {
     ({ root, host } = await setup({ openFsPort, opfsFiles }));
-    writeProject(root, "alpha", "p-alpha");
-    writeProject(root, "beta", "p-beta");
-    const file = { projects: [registryEntry("alpha", "p-alpha"), registryEntry("beta", "p-beta")] };
+    const names = options.projects ?? ["alpha", "beta"];
+    const file = { projects: names.map((name) => registryEntry(name, `p-${name}`)) };
+    for (const name of names) writeProject(root, name, `p-${name}`);
     opfsFiles.set(REGISTRY_FILE, file);
     const seeded = createRegistry(host, { groups: [createProbe().group] });
     await seeded.registry.load();
@@ -140,9 +150,18 @@ describe("BrowserProjectRegistry store barrier", () => {
     await seeded.registry.removeAll();
     opfsFiles.set(REGISTRY_FILE, file);
     const { state, group } = createProbe();
-    const harness = createRegistry(host, { groups: [group], storeLoadTimeoutMs: 50 });
+    const harness = createRegistry(host, {
+      groups: [group],
+      storeLoadTimeoutMs: options.storeLoadTimeoutMs ?? 50,
+      warmupBudgetMs: options.warmupBudgetMs,
+    });
     registry = harness.registry;
     return { state, warn: harness.warn };
+  };
+
+  const waitForTimeout = (projectId: string): Promise<number> => {
+    const started = performance.now();
+    return expect(registry!.storesReady(projectId)).rejects.toThrow(/still loading/).then(() => performance.now() - started);
   };
 
   afterEach(async () => {
@@ -165,14 +184,62 @@ describe("BrowserProjectRegistry store barrier", () => {
 
     expect(registry!.list()).toEqual(["p-alpha", "p-beta"]);
     expect(state.opened.map((item) => item.isClosed())).toEqual([false, false]);
-    expect(warn.mock.calls.filter(([, message]) => message === STILL_LOADING).map(([obj]) => obj.dirName)).toEqual(["alpha"]);
+    expect(stillLoadingDirs(warn)).toEqual(["alpha"]);
     await expect(registry!.storesReady("unknown")).resolves.toBeUndefined();
     await expect(registry!.storesReady("p-beta")).resolves.toBeUndefined();
-    await expect(registry!.storesReady("p-alpha")).rejects.toThrow("project stores are still loading after 50ms");
+    await expect(registry!.storesReady("p-alpha")).rejects.toThrow(/still loading/);
 
     release();
 
     await expect(registry!.storesReady("p-alpha")).resolves.toBeUndefined();
+  });
+
+  it("fails later calls at once once a wait has timed out, until the stores finish", async () => {
+    let release!: () => void;
+    const hanging = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    sessionStoreReady.next = (storeKey) => (storeKey.includes("/alpha/") ? hanging : Promise.resolve());
+    await boot({ storeLoadTimeoutMs: 400, warmupBudgetMs: 0 });
+    await registry!.load();
+
+    const firstWait = await waitForTimeout("p-alpha");
+    const laterWait = await waitForTimeout("p-alpha");
+
+    expect(firstWait).toBeGreaterThanOrEqual(350);
+    expect(laterWait).toBeLessThan(200);
+
+    release();
+
+    await expect(registry!.storesReady("p-alpha")).resolves.toBeUndefined();
+  });
+
+  it("spends at most the warmup budget on stuck stores, however many projects have them", async () => {
+    const { warn } = await boot({ projects: ["alpha", "beta", "gamma"], storeLoadTimeoutMs: 10_000, warmupBudgetMs: 100 });
+    sessionStoreReady.next = () => never;
+
+    const started = performance.now();
+    await registry!.load();
+    const elapsed = performance.now() - started;
+
+    expect(registry!.list().sort()).toEqual(["p-alpha", "p-beta", "p-gamma"]);
+    expect(stillLoadingDirs(warn)).toEqual(["alpha", "beta", "gamma"]);
+    expect(elapsed).toBeLessThan(1000);
+  });
+
+  it("does not hand a recreated project the stuck loads of the project it replaces", async () => {
+    sessionStoreReady.next = (storeKey) => (storeKey.includes("/alpha/") ? never : Promise.resolve());
+    const { warn } = await boot({ projects: ["alpha"] });
+    await registry!.load();
+    expect(stillLoadingDirs(warn)).toEqual(["alpha"]);
+
+    await registry!.remove("p-alpha");
+    sessionStoreReady.next = () => Promise.resolve();
+    const recreated = await registry!.create("alpha");
+
+    expect(recreated).toBe("p-alpha");
+    expect(stillLoadingDirs(warn)).toEqual(["alpha"]);
+    await expect(registry!.storesReady(recreated)).resolves.toBeUndefined();
   });
 
   it("still fails the open when a store load rejects", async () => {

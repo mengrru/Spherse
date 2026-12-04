@@ -12,7 +12,7 @@ import { AccessDeniedError } from "../../../errors.js";
 import { cleanupDir, createTempProject } from "../../helpers.js";
 
 const isWindows = process.platform === "win32";
-const STUBBORN_COMMAND = `trap '' TERM; echo $$ > .pgid; while :; do sleep 1 & wait $!; done`;
+const STUBBORN_COMMAND = `trap '' TERM; echo $$ > .pgid; i=0; while [ $i -lt 60 ]; do sleep 1 & wait $!; i=$((i+1)); done`;
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 

@@ -31,6 +31,20 @@ describe("RpcConnectionHandler frames", () => {
     expect(h.projectHandler).not.toHaveBeenCalled();
   });
 
+  it("ignores every later frame once a close frame has arrived", async () => {
+    const h = createFixture();
+
+    h.receive({ type: "close" });
+    h.receive({ type: "ping" });
+    h.receive({ type: "sub", id: 11, scope: CHAT_SCOPE });
+    h.receive({ type: "call", id: 12, method: "probe.echo" });
+    await flush();
+
+    expect(h.frames()).toEqual([]);
+    expect(h.hub.attach).not.toHaveBeenCalled();
+    expect(h.projectHandler).not.toHaveBeenCalled();
+  });
+
   it("routes call frames through the dispatcher and hands the handler itself to the method as the connection", async () => {
     const h = createFixture();
 

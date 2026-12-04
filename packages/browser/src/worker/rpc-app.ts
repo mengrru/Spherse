@@ -52,6 +52,7 @@ export interface BrowserRpcAppOptions {
   logger?: RpcLogger;
   appVersion?: string | null;
   storeLoadTimeoutMs?: number;
+  warmupBudgetMs?: number;
 }
 
 const MODEL_SETTINGS_FILE = `${storageScope()}spherse-model-settings.json`;
@@ -78,6 +79,8 @@ const PROJECT_GROUPS: readonly AnyRpcGroup[] = [
 ];
 
 const PROJECT_CHANNELS: readonly AnyRpcChannel[] = [busAgentSessionChannels, busTriggerChannel];
+
+const STORE_READING_HOST_METHODS: ReadonlySet<string> = new Set(chatGroup.methodSchemas.keys());
 
 type AppRpcConfig = ConnectionGroupConfig &
   SettingsGlobalGroupConfig &
@@ -136,6 +139,9 @@ export class BrowserRpcApp {
       projectMethods: this.projectMethods,
       resolveProject: (projectId) => registry.get(projectId)?.rpc,
       beforeCall: (frame) => {
+        if (!this.projectMethods.has(frame.method) && !STORE_READING_HOST_METHODS.has(frame.method)) {
+          return undefined;
+        }
         const projectId = projectIdOf(frame);
         return projectId === undefined ? undefined : registry.storesReady(projectId);
       },
@@ -170,6 +176,7 @@ export class BrowserRpcApp {
         channels: PROJECT_CHANNELS,
         logger,
         storeLoadTimeoutMs: options.storeLoadTimeoutMs,
+        warmupBudgetMs: options.warmupBudgetMs,
       });
       fanout.onRunConfigChange(modelSettings.get().text);
       const projectMethods = projectMethodIndex(PROJECT_GROUPS);

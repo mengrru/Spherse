@@ -14,7 +14,7 @@ tools:
 Agent created by the browser rpc tests.`;
 
 const STILL_LOADING = "project stores are still loading, opening the project anyway";
-const TIMEOUT_ERROR = "project stores are still loading after 200ms";
+const TIMEOUT_ERROR = "project stores are still loading";
 
 class MessagePortTransport implements RpcTransport {
   private readonly frameHandlers = new Set<(frame: RpcServerFrame) => void>();
@@ -93,8 +93,8 @@ async function connect(app: BrowserRpcApp): Promise<RpcClient> {
 
 function hangSessionDatabaseOpens(): void {
   const realOpen = IDBFactory.prototype.open;
-  vi.spyOn(IDBFactory.prototype, "open").mockImplementation((name) => {
-    if (!String(name).startsWith("spherse-sessions:")) return realOpen.call(indexedDB, name);
+  vi.spyOn(IDBFactory.prototype, "open").mockImplementation((name, version) => {
+    if (!String(name).startsWith("spherse-sessions:")) return realOpen.call(indexedDB, name, version);
     return { onupgradeneeded: null, onsuccess: null, onerror: null } as unknown as IDBOpenDBRequest;
   });
 }
@@ -120,7 +120,7 @@ describe("browser rpc store load timeout", () => {
     await wipeOpfs();
   });
 
-  it("answers -32603 for the stuck project's calls while other projects and host-level calls keep working", async () => {
+  it("answers -32603 for the stuck project's store-backed calls while everything else keeps working", async () => {
     const healthy = (await client.call<{ projectId: string }>("browser.createProject", { name: "healthy" })).projectId;
     const stuck = (await client.call<{ projectId: string }>("browser.createProject", { name: "stuck" })).projectId;
     hangSessionDatabaseOpens();
@@ -135,13 +135,18 @@ describe("browser rpc store load timeout", () => {
       code: -32603,
       message: TIMEOUT_ERROR,
     });
+    await expect(client.call("chat.send", { projectId: stuck, agentId: late.id, sessionId: "none", content: "hi" })).rejects.toMatchObject({
+      code: -32603,
+      message: TIMEOUT_ERROR,
+    });
     await expect(client.call("agents.list", { projectId: healthy })).resolves.toEqual([
       expect.objectContaining({ id: expect.any(String) }),
     ]);
     await expect(client.call("connection.info")).resolves.toBeInstanceOf(Object);
+    await expect(client.call("connection.projectInfo", { projectId: stuck })).resolves.toMatchObject({ id: stuck });
   });
 
-  it("still registers a project whose stores do not finish loading, and says so", async () => {
+  it("still registers a project whose stores do not finish loading, and keeps it visible and removable", async () => {
     hangSessionDatabaseOpens();
 
     const { projectId } = await client.call<{ projectId: string }>("browser.createProject", { name: "slow" });
@@ -149,12 +154,13 @@ describe("browser rpc store load timeout", () => {
     await expect(client.call("connection.projects")).resolves.toEqual(
       expect.arrayContaining([expect.objectContaining({ id: projectId, name: "slow" })]),
     );
-    expect(
-      logs.entries.some(
-        ({ obj, msg }) => msg === STILL_LOADING && (obj as { dirName?: string }).dirName === "slow",
-      ),
-    ).toBe(true);
+    await expect(client.call("connection.projectInfo", { projectId })).resolves.toMatchObject({ id: projectId, name: "slow" });
+    expect(logs.entries.some(({ obj, msg }) => msg === STILL_LOADING && (obj as { dirName?: string }).dirName === "slow")).toBe(
+      true,
+    );
     await expect(client.call("agents.list", { projectId })).rejects.toMatchObject({ code: -32603, message: TIMEOUT_ERROR });
+    await expect(client.call("browser.removeProject", { projectId })).resolves.toEqual({ ok: true });
+    await expect(client.call("connection.projectInfo", { projectId })).rejects.toMatchObject({ code: 100 });
   });
 });
 
@@ -168,6 +174,10 @@ describe("browser rpc connection close frame", () => {
     client = await connect(app);
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   afterAll(async () => {
     client.dispose();
     await app.registry.removeAll();
@@ -179,6 +189,14 @@ describe("browser rpc connection close frame", () => {
     const [agent] = await client.call<Array<{ id: string }>>("agents.list", { projectId });
     const scope = busScope(projectId, "session");
     const createSession = (title: string) => client.call("sessions.create", { projectId, agentId: agent.id, title });
+    const provider = app.registry.get(projectId)!.rpc.channels.get("session")!;
+    const attach = provider.attach.bind(provider);
+    const detaches: Array<ReturnType<typeof vi.fn>> = [];
+    vi.spyOn(provider, "attach").mockImplementation((emit) => {
+      const detach = vi.fn(attach(emit));
+      detaches.push(detach);
+      return detach;
+    });
 
     const channel = new MessageChannel();
     const frames: RpcServerFrame[] = [];
@@ -199,12 +217,56 @@ describe("browser rpc connection close frame", () => {
     });
 
     channel.port2.postMessage({ type: "close" });
-    channel.port2.postMessage({ type: "ping" });
-    await vi.waitFor(() => expect(frames.map((frame) => frame.type)).toContain("pong"));
+    await vi.waitFor(() => expect(detaches.map((detach) => detach.mock.calls.length)).toEqual([1, 0]));
 
     await createSession("after the close");
     await vi.waitFor(() => expect(kept).toHaveLength(2));
+    channel.port2.postMessage({ type: "ping" });
     await sleep(150);
     expect(frames.filter((frame) => frame.type === "event")).toHaveLength(1);
+    expect(frames.map((frame) => frame.type)).not.toContain("pong");
+  });
+});
+
+describe("browser rpc session ownership", () => {
+  let app: BrowserRpcApp;
+  let client: RpcClient;
+
+  beforeAll(async () => {
+    await wipeOpfs();
+    app = await BrowserRpcApp.create({ appVersion: "test" });
+    client = await connect(app);
+  });
+
+  afterAll(async () => {
+    client.dispose();
+    await app.registry.removeAll();
+    await wipeOpfs();
+  });
+
+  it("sessions.delete refuses another agent's session with 100 and keeps it active", async () => {
+    const { projectId } = await client.call<{ projectId: string }>("browser.createProject", { name: "owners" });
+    const [owner] = await client.call<Array<{ id: string }>>("agents.list", { projectId });
+    const other = await client.call<{ id: string }>("agents.create", {
+      projectId,
+      slugBase: "other-agent",
+      content: AGENT_PROFILE,
+    });
+    const { sessionId } = await client.call<{ sessionId: string }>("sessions.create", {
+      projectId,
+      agentId: owner.id,
+      title: "owned",
+    });
+
+    await expect(client.call("sessions.delete", { projectId, agentId: other.id, sessionId })).rejects.toMatchObject({
+      code: 100,
+      message: `Session "${sessionId}" is not available`,
+    });
+
+    await expect(client.call("sessions.get", { projectId, agentId: owner.id, sessionId })).resolves.toMatchObject({
+      status: "active",
+    });
+    await expect(client.call("sessions.listByAgent", { projectId, agentId: other.id })).resolves.toEqual([]);
+    await expect(client.call("sessions.delete", { projectId, agentId: owner.id, sessionId })).resolves.toEqual({ ok: true });
   });
 });

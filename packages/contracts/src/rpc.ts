@@ -145,6 +145,7 @@ export const schemas = {
   rpcSubFrame,
   rpcUnsubFrame,
   rpcPingFrame,
+  rpcCloseFrame,
   rpcResultFrame,
   rpcEventFrame,
   rpcSnapshotFrame,

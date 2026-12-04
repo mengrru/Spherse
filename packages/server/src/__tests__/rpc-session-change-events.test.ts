@@ -48,6 +48,17 @@ describe("session change event contract: real project services through rpc", () 
     expect(events).toContainEqual({ agentId, sessionId, action: "updated" });
   });
 
+  it("sessions.delete for another agent's session is refused and broadcasts nothing", async () => {
+    const otherAgentId = (await project.handle.agents.create(undefined, "---\nname: Other Agent\n---\nbody")).id;
+    const before = events.length;
+
+    const frame = await project.call("sessions.delete", { agentId: otherAgentId, sessionId });
+
+    expect(frame).toMatchObject({ ok: false, error: { code: 100, message: `Session "${sessionId}" is not available` } });
+    expect(events).toHaveLength(before);
+    expect(project.handle.sessions.getSession(agentId, sessionId)?.status).toBe("active");
+  });
+
   it("sessions.delete broadcasts session_updated deleted", async () => {
     const frame = await project.call("sessions.delete", { agentId, sessionId });
     expect(frame).toMatchObject({ type: "result", ok: true, data: { ok: true } });

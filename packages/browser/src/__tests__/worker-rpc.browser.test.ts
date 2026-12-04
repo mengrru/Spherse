@@ -658,7 +658,7 @@ describe("browser rpc store barrier", () => {
     await wipeOpfs();
   });
 
-  it("holds calls that carry the project id, including unknown methods, until that project's stores are ready", async () => {
+  it("holds project-level and chat calls until that project's stores are ready, and nothing else", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -669,20 +669,22 @@ describe("browser rpc store barrier", () => {
     const settle = (call: Promise<unknown>) => call.then(() => "settled", (err) => `rejected:${err.code}`);
     const pending = Promise.all([
       settle(client.call("agents.list", { projectId })),
-      settle(client.call("nope.call", { projectId })),
+      settle(client.call("chat.send", { projectId, agentId: "nobody", sessionId: "none", content: "hi" })),
     ]);
 
     await vi.waitFor(() => expect(storesReady).toHaveBeenCalledTimes(2));
     expect(await Promise.race([pending, sleep(100).then(() => "pending")])).toBe("pending");
 
     expect(await settle(client.call("connection.info"))).toBe("settled");
+    expect(await settle(client.call("connection.projectInfo", { projectId }))).toBe("settled");
     expect(await settle(client.call("nope.call"))).toBe("rejected:-32601");
+    expect(await settle(client.call("nope.call", { projectId }))).toBe("rejected:-32601");
     expect(await settle(client.call("agents.list", { projectId: 42 }))).toBe("rejected:-32602");
     expect(storesReady).toHaveBeenCalledTimes(2);
 
     release();
 
-    expect(await pending).toEqual(["settled", "rejected:-32601"]);
+    expect(await pending).toEqual(["settled", expect.stringMatching(/^rejected:\d+$/)]);
     expect(await client.call("agents.list", { projectId })).toBeInstanceOf(Array);
     expect(storesReady).toHaveBeenCalledTimes(3);
   });
@@ -697,11 +699,11 @@ describe("browser rpc store barrier", () => {
       code: -32603,
       message: failure.message,
     });
-    await expect(client.call("nope.call", { projectId })).rejects.toMatchObject({
+    await expect(client.call("chat.send", { projectId, agentId: "nobody", sessionId: "none", content: "hi" })).rejects.toMatchObject({
       code: -32603,
       message: failure.message,
     });
-    await expect(client.call("connection.info")).resolves.toBeInstanceOf(Object);
+    await expect(client.call("connection.projectInfo", { projectId })).resolves.toBeInstanceOf(Object);
     await expect(client.call("nope.call")).rejects.toMatchObject({ code: -32601 });
 
     vi.restoreAllMocks();
