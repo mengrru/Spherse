@@ -658,41 +658,51 @@ describe("browser rpc store barrier", () => {
     await wipeOpfs();
   });
 
-  it("holds every call, including unknown methods and invalid params, until the stores are ready", async () => {
+  it("holds calls that carry the project id, including unknown methods, until that project's stores are ready", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const storesReady = vi.spyOn(app.registry, "storesReady").mockImplementation(() => gate);
+    const storesReady = vi
+      .spyOn(app.registry, "storesReady")
+      .mockImplementation((id: string) => (id === projectId ? gate : Promise.resolve()));
     const settle = (call: Promise<unknown>) => call.then(() => "settled", (err) => `rejected:${err.code}`);
     const pending = Promise.all([
-      settle(client.call("connection.info")),
       settle(client.call("agents.list", { projectId })),
       settle(client.call("nope.call", { projectId })),
-      settle(client.call("agents.list", { projectId: 42 })),
-      settle(client.call("connection.projects")),
     ]);
 
-    await vi.waitFor(() => expect(storesReady).toHaveBeenCalledTimes(5));
+    await vi.waitFor(() => expect(storesReady).toHaveBeenCalledTimes(2));
     expect(await Promise.race([pending, sleep(100).then(() => "pending")])).toBe("pending");
+
+    expect(await settle(client.call("connection.info"))).toBe("settled");
+    expect(await settle(client.call("nope.call"))).toBe("rejected:-32601");
+    expect(await settle(client.call("agents.list", { projectId: 42 }))).toBe("rejected:-32602");
+    expect(storesReady).toHaveBeenCalledTimes(2);
 
     release();
 
-    expect(await pending).toEqual(["settled", "settled", "rejected:-32601", "rejected:-32602", "settled"]);
+    expect(await pending).toEqual(["settled", "rejected:-32601"]);
     expect(await client.call("agents.list", { projectId })).toBeInstanceOf(Array);
-    expect(storesReady).toHaveBeenCalledTimes(6);
+    expect(storesReady).toHaveBeenCalledTimes(3);
   });
 
   it("answers -32603 when the barrier rejects and recovers afterwards", async () => {
     const failure = new Error("session store not ready");
-    vi.spyOn(app.registry, "storesReady").mockRejectedValue(failure);
+    vi.spyOn(app.registry, "storesReady").mockImplementation((id: string) =>
+      id === projectId ? Promise.reject(failure) : Promise.resolve(),
+    );
 
-    await expect(client.call("connection.info")).rejects.toMatchObject({ code: -32603, message: failure.message });
-    await expect(client.call("nope.call")).rejects.toMatchObject({ code: -32603, message: failure.message });
     await expect(client.call("agents.list", { projectId })).rejects.toMatchObject({
       code: -32603,
       message: failure.message,
     });
+    await expect(client.call("nope.call", { projectId })).rejects.toMatchObject({
+      code: -32603,
+      message: failure.message,
+    });
+    await expect(client.call("connection.info")).resolves.toBeInstanceOf(Object);
+    await expect(client.call("nope.call")).rejects.toMatchObject({ code: -32601 });
 
     vi.restoreAllMocks();
 

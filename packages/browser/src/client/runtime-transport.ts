@@ -17,6 +17,10 @@ class RuntimeWorker {
       });
       this.worker = worker;
       worker.port.start();
+      globalThis.addEventListener("pagehide", (event: PageTransitionEvent) => {
+        if (event.persisted) return;
+        worker.port.postMessage({ type: "close" });
+      });
       this.readyPromise = new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error("spherse runtime worker boot timeout")), 30000);
         worker.port.addEventListener("message", (ev: MessageEvent) => {
