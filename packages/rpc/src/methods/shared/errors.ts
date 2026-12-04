@@ -7,7 +7,7 @@ import {
   ValidationError,
   VersionConflictError,
 } from "@spherse/core";
-import { RpcAppError } from "../../context.js";
+import { RpcAppError } from "../../host/index.js";
 
 export function invalidParams(message: string): RpcAppError {
   return new RpcAppError(-32602, message);

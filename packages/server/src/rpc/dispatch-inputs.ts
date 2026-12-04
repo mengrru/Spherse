@@ -1,14 +1,18 @@
 import { RpcErrorCode } from "@spherse/contracts";
-import { RpcAppError } from "@spherse/rpc/host";
-import type { ProjectMethodIndex, RpcHandlerEntry, TieredRpcDispatcherOptions } from "@spherse/rpc/registry";
+import {
+  RpcAppError,
+  type ProjectMethodIndex,
+  type RpcDispatcherOptions,
+  type RpcHandlerEntry,
+} from "@spherse/rpc/host";
 import type { ProjectRecord, ProjectRegistry } from "../registry.js";
 
 export type RpcDispatchInputs = Pick<
-  TieredRpcDispatcherOptions,
+  RpcDispatcherOptions,
   "appMethods" | "projectMethods" | "resolveProject"
 >;
 
-export function requireProjectRecord(
+function requireProjectRecord(
   registry: Pick<ProjectRegistry, "get">,
   projectId: string,
 ): ProjectRecord {

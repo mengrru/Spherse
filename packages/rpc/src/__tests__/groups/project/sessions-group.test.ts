@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SessionEvent } from "@spherse/core";
-import { ChatSessionHub } from "../../../chat-session-hub.js";
-import { RuntimeClosedError } from "../../../chat-errors.js";
+import { ChatSessionHub } from "../../../chat/chat-session-hub.js";
+import { RuntimeClosedError } from "../../../chat/chat-errors.js";
 import { sessionsGroup } from "../../../methods/sessions-group.js";
 import { closeProject } from "../../../registry/index.js";
 import { mountGroup } from "../../../testing.js";

@@ -1,15 +1,14 @@
 import type { RpcCallFrame, RpcServerFrame } from "@spherse/contracts";
 import { RpcErrorCode } from "@spherse/contracts";
 import { createAgentHost } from "@spherse/core";
-import { RpcAppError, type RpcLogger } from "@spherse/rpc/host";
 import {
-  attachAppRpc,
-  TieredRpcDispatcher,
-  type AnyRpcGroup,
+  RpcAppError,
+  RpcDispatcher,
   type ProjectMethodIndex,
   type RpcHandlerEntry,
-  type RpcRegistry,
-} from "@spherse/rpc/registry";
+  type RpcLogger,
+} from "@spherse/rpc/host";
+import { attachAppRpc, type AnyRpcGroup, type RpcRegistry } from "@spherse/rpc/registry";
 import { mountGroup, type MountGroupOptions } from "@spherse/rpc/testing";
 import { onTestFinished } from "vitest";
 import type { RpcDispatchInputs } from "../rpc/dispatch-inputs.js";
@@ -59,7 +58,7 @@ export interface DispatcherHarness extends FrameHarness {
 }
 
 export function createDispatcher(inputs: RpcDispatchInputs, projectId = "p1"): DispatcherHarness {
-  const dispatcher = new TieredRpcDispatcher({ ...inputs, logger: silentLogger });
+  const dispatcher = new RpcDispatcher({ ...inputs, logger: silentLogger });
   const sent: string[] = [];
   let nextId = 0;
   const dispatch = async (method: string, params?: Record<string, unknown>): Promise<ResultFrame> => {

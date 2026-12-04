@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ConnectionCapabilitiesResponse } from "@spherse/contracts";
 import type { AgentHost } from "@spherse/core";
-import { API_VERSION, type RpcProjectInfo, SERVER_VERSION } from "../../../context.js";
+import { API_VERSION, type RpcProjectInfo, SERVER_VERSION } from "../../../host/index.js";
 import { chatGroup } from "../../../methods/chat-group.js";
 import { connectionGroup, type ConnectionGroupConfig } from "../../../methods/connection-group.js";
 import { memoryGroup } from "../../../methods/memory-group.js";

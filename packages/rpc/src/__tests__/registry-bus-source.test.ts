@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GLOBAL_BUS_PROJECT_ID, RpcErrorCode } from "@spherse/contracts";
-import { RpcAppError, type RpcBusEvent, type RpcBusSource } from "../context.js";
+import { RpcAppError } from "../host/index.js";
 import {
   createRpcBusSource,
   defineChannel,
   type BusEmit,
   type ChannelProvider,
+  type RpcBusEvent,
+  type RpcBusSource,
   type RpcBusSourceOptions,
 } from "../registry/index.js";
 import { mountGroup, type MountedGroup } from "../testing.js";
@@ -46,7 +48,7 @@ describe("createRpcBusSource", () => {
 
     const result = f.attach(GLOBAL_BUS_PROJECT_ID, "debug");
 
-    expect(result).toEqual({ ok: true, detach: expect.any(Function) });
+    expect(result).toEqual({ detach: expect.any(Function) });
     expect(f.received).toEqual([{ type: "hello", payload: "app" }]);
     expect(f.resolveProject).not.toHaveBeenCalled();
   });
@@ -60,7 +62,7 @@ describe("createRpcBusSource", () => {
 
     expect(f.resolveProject).toHaveBeenCalledTimes(1);
     expect(f.resolveProject).toHaveBeenCalledWith("p1");
-    expect(result).toEqual({ ok: true, detach });
+    expect(result).toEqual({ detach });
     expect(f.received).toEqual([]);
   });
 
@@ -81,7 +83,7 @@ describe("createRpcBusSource", () => {
     });
 
     expect(catchError(() => f.attach("p1", "agent")).message).toBe("Unknown project");
-    expect(f.attach(GLOBAL_BUS_PROJECT_ID, "debug").ok).toBe(true);
+    expect(f.attach(GLOBAL_BUS_PROJECT_ID, "debug")).toEqual({ detach: expect.any(Function) });
   });
 
   it("throws -32000 for a channel that the addressed table does not provide", () => {
@@ -141,9 +143,7 @@ describe("createRpcBusSource detach", () => {
     mounted.push(result);
     const source = createRpcBusSource({ appChannels: result.channels, resolveProject: () => undefined });
     const received: RpcBusEvent[] = [];
-    const attached = source.attach(GLOBAL_BUS_PROJECT_ID, "probe", (event) => received.push(event));
-    if (!attached.ok) throw new Error("bus attach failed");
-    const { detach } = attached;
+    const { detach } = source.attach(GLOBAL_BUS_PROJECT_ID, "probe", (event) => received.push(event));
 
     expect(listeners.size).toBe(1);
     for (const emit of listeners) emit({ type: "first", payload: 1 });

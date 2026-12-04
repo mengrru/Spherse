@@ -7,7 +7,6 @@ import { contentGroup } from "../methods/content-group.js";
 import { dataGroup } from "../methods/data-group.js";
 import { debugGroup } from "../methods/debug-group.js";
 import { memoryGroup } from "../methods/memory-group.js";
-import { buildBaseMethodRegistry } from "../methods/registry.js";
 import { sessionsGroup } from "../methods/sessions-group.js";
 import { settingsGlobalGroup } from "../methods/settings-global-group.js";
 import { settingsProjectGroup } from "../methods/settings-project-group.js";
@@ -54,18 +53,6 @@ function baseMethods(): Set<string> {
 }
 
 describe("rpc method schema map", () => {
-  it("base registry params match the contract map (deep equality per method)", () => {
-    const base = buildBaseMethodRegistry();
-    const baseKeys = [...base.keys()];
-    expect(baseKeys.length).toBeGreaterThan(50);
-    for (const key of baseKeys) {
-      const entry = base.get(key)!;
-      const mapped = contractParams[key];
-      expect(mapped, `missing map entry for ${key}`).toBeDefined();
-      expect(entry.params, `params schema drift for ${key}`).toEqual(mapped.params);
-    }
-  });
-
   it("keeps every base group's params schema identical to the contract map", () => {
     for (const group of BASE_GROUPS) {
       for (const [name, schema] of group.methodSchemas) {

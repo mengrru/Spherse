@@ -2,7 +2,7 @@ import { Type } from "@sinclair/typebox";
 import { nanoid } from "nanoid";
 import { isValidCron, isReservedEventName, requiresTargetSession } from "@spherse/core/trigger/validation";
 import { parseContract, schemas } from "@spherse/contracts";
-import { RpcAppError } from "../context.js";
+import { RpcAppError } from "../host/index.js";
 import { defineProjectGroup, method } from "../registry/index.js";
 import { invalidParams } from "./shared/errors.js";
 

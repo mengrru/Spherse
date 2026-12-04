@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { Type } from "@sinclair/typebox";
 import {
+  assertDisjointMethodNames,
   createRpcRegistry,
   defineAppGroup,
   defineChannel,
@@ -160,6 +161,24 @@ describe("projectMethodIndex", () => {
 
   it("returns an empty index for no groups", () => {
     expect(projectMethodIndex([]).size).toBe(0);
+  });
+});
+
+describe("assertDisjointMethodNames", () => {
+  it("accepts disjoint tiers and empty tables", () => {
+    expect(() =>
+      assertDisjointMethodNames(new Map([["connection.info", {}]]), new Map([["sessions.get", {}]])),
+    ).not.toThrow();
+    expect(() => assertDisjointMethodNames(new Map(), new Map())).not.toThrow();
+  });
+
+  it("rejects a method declared at both levels and names it", () => {
+    const app = new Map([["skills.list", {}], ["connection.info", {}]]);
+    const project = new Map([["skills.create", {}], ["skills.list", {}]]);
+
+    expect(() => assertDisjointMethodNames(app, project)).toThrow(
+      /Rpc methods declared at both app and project level: skills\.list/,
+    );
   });
 });
 

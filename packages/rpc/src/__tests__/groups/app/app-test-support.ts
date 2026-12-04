@@ -1,10 +1,15 @@
 import { vi } from "vitest";
 import { createAgentHost, type AgentHost } from "@spherse/core";
 import type { RpcCallFrame, RpcResultFrame, RpcServerFrame } from "@spherse/contracts";
-import { RpcAppError, type ChatAttachment, type RpcConnectionState, type RpcLogger } from "../../../context.js";
+import {
+  RpcAppError,
+  RpcDispatcher,
+  type RpcConnectionState,
+  type RpcLogger,
+} from "../../../host/index.js";
+import type { ChatAttachment } from "../../../host/ports.js";
 import {
   attachAppRpc,
-  TieredRpcDispatcher,
   type AttachAppRpcOptions,
   type RpcRegistry,
 } from "../../../registry/index.js";
@@ -44,7 +49,7 @@ export function appHarnessPool(): AppHarnessPool {
   async function attach(host: AgentHost, options: AttachAppRpcOptions): Promise<AppHarness> {
     const rpc = await attachAppRpc(host.ctx, options);
     const resolved: string[] = [];
-    const dispatcher = new TieredRpcDispatcher({
+    const dispatcher = new RpcDispatcher({
       appMethods: rpc.methods,
       projectMethods: new Map(),
       resolveProject: (projectId: string) => {

@@ -5,16 +5,19 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { rpcMethodSchemas, type RpcCallFrame, type RpcResultFrame, type RpcServerFrame } from "@spherse/contracts";
 import { createAgentHost, type AgentHost, type OpenProjectHandle } from "@spherse/core";
 import { createProject } from "@spherse/core/node";
-import type { RpcConnectionState, RpcLogger } from "@spherse/rpc/host";
+import {
+  RpcDispatcher,
+  type ProjectMethodIndex,
+  type RpcConnectionState,
+  type RpcHandlerEntry,
+  type RpcLogger,
+} from "@spherse/rpc/host";
 import {
   attachAppRpc,
   attachProjectRpc,
   projectMethodIndex,
-  TieredRpcDispatcher,
   type AnyRpcGroup,
   type ProjectChatHub,
-  type ProjectMethodIndex,
-  type RpcHandlerEntry,
   type RpcRegistry,
 } from "@spherse/rpc/registry";
 import { attachmentsGroup } from "../worker/methods/attachments-group.js";
@@ -56,7 +59,7 @@ function createCaller(options: {
   projectMethods: ProjectMethodIndex;
   resolveProject(projectId: string): { methods: Map<string, RpcHandlerEntry> } | undefined;
 }) {
-  const dispatcher = new TieredRpcDispatcher({
+  const dispatcher = new RpcDispatcher({
     appMethods: options.appMethods ?? new Map(),
     projectMethods: options.projectMethods,
     resolveProject: options.resolveProject,

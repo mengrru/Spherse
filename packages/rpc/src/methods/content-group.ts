@@ -1,7 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import { serverAccessPolicy, toProjectRelativePath } from "@spherse/core";
 import { CONTENT_ERROR_CODES, parseContract, schemas } from "@spherse/contracts";
-import { RpcAppError } from "../context.js";
+import { RpcAppError } from "../host/index.js";
 import { defineProjectGroup, method } from "../registry/index.js";
 import { readFileContent, walkDir } from "./shared/file-content.js";
 

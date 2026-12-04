@@ -1,6 +1,6 @@
 import type { ModelsHandle } from "@spherse/core";
 import type { ModelSettingsRequest, ModelSettingsResponse } from "@spherse/contracts";
-import type { RpcLogger } from "../context.js";
+import type { RpcLogger } from "../host/index.js";
 import { applyModelSettings } from "./normalize.js";
 import type { RunConfigChange } from "./run-config-fanout.js";
 import type { ModelSettingsStore } from "./store.js";

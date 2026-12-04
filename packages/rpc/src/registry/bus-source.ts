@@ -1,5 +1,6 @@
 import { GLOBAL_BUS_PROJECT_ID, RpcErrorCode } from "@spherse/contracts";
-import { RpcAppError, type RpcBusSource } from "../context.js";
+import { RpcAppError } from "../host/index.js";
+import type { RpcBusSource } from "../host/ports.js";
 import type { ChannelProvider, RpcRegistry } from "./registry.js";
 
 export interface RpcBusSourceOptions {
@@ -16,7 +17,7 @@ export function createRpcBusSource(options: RpcBusSourceOptions): RpcBusSource {
       if (!provider) {
         throw new RpcAppError(RpcErrorCode.ScopeNotSupported, `Unsupported bus channel: ${channel}`);
       }
-      return { ok: true, detach: provider.attach(emit) };
+      return { detach: provider.attach(emit) };
     },
   };
 }

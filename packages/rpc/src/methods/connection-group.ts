@@ -1,6 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import { parseContract, schemas, type ProjectMethodCapabilities } from "@spherse/contracts";
-import { API_VERSION, RpcAppError, SERVER_VERSION, type RpcProjectInfo } from "../context.js";
+import { API_VERSION, RpcAppError, SERVER_VERSION, type RpcProjectInfo } from "../host/index.js";
 import { defineAppGroup, method } from "../registry/index.js";
 
 export interface ConnectionGroupConfig {

@@ -1,7 +1,7 @@
 import { vi } from "vitest";
 import type { ModelSettings, ModelsHandle, SessionsService } from "@spherse/core";
 import type { ModelSettingsRequest } from "@spherse/contracts";
-import type { RpcLogger } from "../../context.js";
+import type { RpcLogger } from "../../host/index.js";
 
 export const EMPTY_SETTINGS: ModelSettings = {
   text: { defaultModel: "", providers: {} },

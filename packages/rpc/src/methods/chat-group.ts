@@ -1,6 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import { parseContract, schemas } from "@spherse/contracts";
-import { RpcAppError, type ChatAttachment, type RpcConnectionState } from "../context.js";
+import { RpcAppError, type RpcConnectionState } from "../host/index.js";
+import type { ChatAttachment } from "../host/ports.js";
 import { defineAppGroup, method } from "../registry/index.js";
 
 function requireAttachment(

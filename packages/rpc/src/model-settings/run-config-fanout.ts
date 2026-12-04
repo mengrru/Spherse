@@ -1,5 +1,5 @@
 import type { ProjectRunConfig, SamplingParams, SessionsService, ThinkingLevel } from "@spherse/core";
-import type { RpcLogger } from "../context.js";
+import type { RpcLogger } from "../host/index.js";
 
 export type RunConfigDefaults = ProjectRunConfig;
 

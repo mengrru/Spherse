@@ -1,10 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { Type } from "@sinclair/typebox";
 import { rpcMethodSchemas, type MarketplaceManifestResponse } from "@spherse/contracts";
-import { API_VERSION, SERVER_VERSION, type RpcProjectInfo } from "../../../context.js";
-import { chatMethods } from "../../../methods/chat.js";
-import { connectionMethods } from "../../../methods/connection.js";
-import { settingsMethods } from "../../../methods/settings.js";
+import { API_VERSION, SERVER_VERSION, type RpcProjectInfo } from "../../../host/index.js";
 import { chatGroup } from "../../../methods/chat-group.js";
 import { connectionGroup } from "../../../methods/connection-group.js";
 import { settingsGlobalGroup } from "../../../methods/settings-global-group.js";
@@ -16,15 +13,10 @@ import {
   method,
   projectMethodIndex,
   type AnyRpcGroup,
-  type RpcMethodSchema,
 } from "../../../registry/index.js";
 import { appHarnessPool, subscribedConn, type AppHarness } from "./app-test-support.js";
 
 const GROUPS: readonly AnyRpcGroup[] = [chatGroup, connectionGroup, settingsGlobalGroup, skillsMarketplaceGroup];
-
-const LEGACY_PARAMS: Record<string, unknown> = Object.fromEntries(
-  Object.entries({ ...chatMethods, ...connectionMethods, ...settingsMethods }).map(([name, entry]) => [name, entry.params]),
-);
 
 const HOST_LEVEL_METHODS = [
   "chat.send",
@@ -87,16 +79,12 @@ describe("host-level base groups", () => {
     expect(group.inject).toEqual(inject);
   });
 
-  it.each(HOST_LEVEL_METHODS)("%s keeps the params schema of the contract map and of the legacy entry when one exists", (methodName) => {
-    const params = groupOf(methodName).methodSchemas.get(methodName)?.params as RpcMethodSchema["params"];
+  it.each(HOST_LEVEL_METHODS)("%s keeps the params schema of the contract map", (methodName) => {
+    const params = groupOf(methodName).methodSchemas.get(methodName)?.params;
     const mapped = (rpcMethodSchemas as Record<string, { params: unknown }>)[methodName];
-    const legacy = LEGACY_PARAMS[methodName];
 
     expect(mapped, `no contract map entry for ${methodName}`).toBeDefined();
     expect(params).toEqual(mapped.params);
-    if (legacy !== undefined) {
-      expect(params, `params schema drift against the legacy entry for ${methodName}`).toEqual(legacy);
-    }
   });
 
   it("mounts the four groups through one attachAppRpc and serves every method from one dispatcher", async () => {

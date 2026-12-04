@@ -1,6 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import { parseContract, schemas } from "@spherse/contracts";
-import { RpcAppError } from "../context.js";
+import { RpcAppError } from "../host/index.js";
 import { defineProjectGroup, method } from "../registry/index.js";
 
 export const agentsGroup = defineProjectGroup({

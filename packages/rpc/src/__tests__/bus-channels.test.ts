@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Component, TriggerEventPayload, TriggerService } from "@spherse/core";
 import { busAgentSessionChannels, busTriggerChannel } from "../bus/index.js";
-import { RpcAppError, type RpcBusEvent } from "../context.js";
+import { RpcAppError } from "../host/index.js";
 import {
   attachProjectRpc,
   createRpcBusSource,
   createRpcRegistry,
+  type RpcBusEvent,
   type RpcRegistry,
 } from "../registry/index.js";
 import {
@@ -53,9 +54,8 @@ function busOf(project: RealProject, rpc: RpcRegistry) {
   });
   const subscribe = (channel: string): Subscription => {
     const events: RpcBusEvent[] = [];
-    const attached = source.attach(projectId, channel, (event) => events.push(event));
-    if (!attached.ok) throw new Error(`bus attach failed for ${channel}`);
-    return { events, detach: attached.detach };
+    const { detach } = source.attach(projectId, channel, (event) => events.push(event));
+    return { events, detach };
   };
   return { projectId, source, subscribe };
 }

@@ -1,6 +1,6 @@
 import type { Static, TSchema } from "@sinclair/typebox";
 import type { Component, Context, Inject } from "@spherse/core";
-import type { RpcConnectionState } from "../context.js";
+import type { RpcConnectionState } from "../host/index.js";
 import {
   registerChannel,
   registerMethod,
@@ -224,4 +224,14 @@ export function projectMethodIndex(groups: ReadonlyArray<AnyRpcGroup>): Map<stri
     }
   }
   return index;
+}
+
+export function assertDisjointMethodNames(
+  appMethods: ReadonlyMap<string, unknown>,
+  projectMethods: ReadonlyMap<string, unknown>,
+): void {
+  const shared = [...projectMethods.keys()].filter((name) => appMethods.has(name));
+  if (shared.length > 0) {
+    throw new Error(`Rpc methods declared at both app and project level: ${shared.join(", ")}`);
+  }
 }

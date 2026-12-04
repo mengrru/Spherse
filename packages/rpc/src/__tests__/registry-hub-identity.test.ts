@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Type } from "@sinclair/typebox";
 import { attachProjectRpc, closeProject, defineProjectGroup, method, type RpcHandlerEntry } from "../registry/index.js";
-import { ChatSessionHub } from "../chat-session-hub.js";
-import { RuntimeClosedError } from "../chat-errors.js";
+import { ChatSessionHub } from "../chat/chat-session-hub.js";
+import { RuntimeClosedError } from "../chat/chat-errors.js";
 import {
   TEST_AGENT_PROFILE,
   closeRealProject,

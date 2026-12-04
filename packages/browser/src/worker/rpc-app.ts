@@ -1,11 +1,7 @@
 import { createAgentHost, type Logger } from "@spherse/core";
-import { RpcErrorCode } from "@spherse/contracts";
 import {
-  RpcAppError,
   RpcConnectionHandler,
   RpcDispatcher,
-  type RpcChatHub,
-  type RpcContext,
   type RpcLogger,
 } from "@spherse/rpc/host";
 import { ChatSessionHub } from "@spherse/rpc/chat";
@@ -39,10 +35,10 @@ import {
   attachAppRpc,
   createRpcBusSource,
   projectMethodIndex,
-  TieredRpcDispatcher,
   type AnyRpcChannel,
   type AnyRpcGroup,
   type ProjectMethodIndex,
+  type RpcBusSource,
   type RpcRegistry,
 } from "@spherse/rpc/registry";
 import { BrowserProjectRegistry } from "./registry.js";
@@ -106,39 +102,13 @@ function toCoreLogger(logger: RpcLogger): Logger {
   return coreLogger;
 }
 
-function createConnectionContext(
-  registry: BrowserProjectRegistry,
-  hub: RpcChatHub,
-  appRpc: RpcRegistry,
-): RpcContext {
-  const projectOf = (projectId: string) => {
-    const record = registry.get(projectId);
-    if (!record) throw new RpcAppError(RpcErrorCode.AppNotFound, "Unknown project");
-    return record;
-  };
-  return {
-    resolveProject: (projectId: string) => ({ sessionRuntime: projectOf(projectId).handle.sessions }),
-    hub,
-    bus: createRpcBusSource({
-      appChannels: appRpc.channels,
-      resolveProject: (projectId: string) => registry.get(projectId)?.rpc,
-    }),
-  } as RpcContext;
-}
-
-function toLegacyDispatcher(tiered: TieredRpcDispatcher, ctx: RpcContext, logger: RpcLogger): RpcDispatcher {
-  const dispatcher = new RpcDispatcher({ methods: new Map(), ctx, logger });
-  dispatcher.dispatchCall = (frame, send, conn) => tiered.dispatchCall(frame, send, conn);
-  return dispatcher;
-}
-
 export class BrowserRpcApp {
   readonly registry: BrowserProjectRegistry;
   readonly hub: ChatSessionHub;
   readonly appRpc: RpcRegistry;
   readonly projectMethods: ProjectMethodIndex;
-  private readonly dispatcher: TieredRpcDispatcher;
-  private readonly connectionCtx: RpcContext;
+  private readonly dispatcher: RpcDispatcher;
+  private readonly bus: RpcBusSource;
   private readonly logger: RpcLogger;
 
   private constructor(options: {
@@ -146,7 +116,6 @@ export class BrowserRpcApp {
     hub: ChatSessionHub;
     appRpc: RpcRegistry;
     projectMethods: ProjectMethodIndex;
-    connectionCtx: RpcContext;
     logger: RpcLogger;
   }) {
     const { registry } = options;
@@ -154,14 +123,17 @@ export class BrowserRpcApp {
     this.hub = options.hub;
     this.appRpc = options.appRpc;
     this.projectMethods = options.projectMethods;
-    this.connectionCtx = options.connectionCtx;
     this.logger = options.logger;
-    this.dispatcher = new TieredRpcDispatcher({
+    this.dispatcher = new RpcDispatcher({
       appMethods: this.appRpc.methods,
       projectMethods: this.projectMethods,
       resolveProject: (projectId) => registry.get(projectId)?.rpc,
       beforeCall: () => registry.storesReady(),
       logger: this.logger,
+    });
+    this.bus = createRpcBusSource({
+      appChannels: this.appRpc.channels,
+      resolveProject: (projectId) => registry.get(projectId)?.rpc,
     });
   }
 
@@ -216,7 +188,6 @@ export class BrowserRpcApp {
         hub,
         appRpc,
         projectMethods,
-        connectionCtx: createConnectionContext(registry, hub, appRpc),
         logger,
       });
     } catch (err) {
@@ -228,10 +199,13 @@ export class BrowserRpcApp {
   attachPort(port: MessagePort): void {
     const handler = new RpcConnectionHandler(
       { send: (data) => port.postMessage(data) },
-      toLegacyDispatcher(this.dispatcher, this.connectionCtx, this.logger),
-      this.hub,
-      this.connectionCtx,
-      this.logger,
+      this.dispatcher,
+      {
+        hub: this.hub,
+        resolveProject: (projectId) => this.registry.get(projectId),
+        bus: this.bus,
+        logger: this.logger,
+      },
     );
     port.postMessage({ type: "spherse-worker-ready" });
     port.onmessage = (ev: MessageEvent) => {

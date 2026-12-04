@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MarketplaceManifestResponse } from "@spherse/contracts";
-import { RpcAppError } from "../../../context.js";
+import { RpcAppError } from "../../../host/index.js";
 import { skillsMarketplaceGroup } from "../../../methods/skills-marketplace-group.js";
 import { appHarnessPool } from "./app-test-support.js";
 

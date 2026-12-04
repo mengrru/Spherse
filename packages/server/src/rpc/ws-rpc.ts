@@ -1,25 +1,20 @@
 import type { FastifyInstance } from "fastify";
 import {
   RpcConnectionHandler,
-  type RpcContext,
-  type RpcDispatcher,
+  RpcDispatcher,
   type RpcLogger,
-  type RpcModelSettings,
-  type RpcProjectContext,
-  type RpcRegistry as LegacyRpcRegistry,
   type RpcSocket,
 } from "@spherse/rpc/host";
 import {
   createRpcBusSource,
-  TieredRpcDispatcher,
   type ProjectMethodIndex,
   type RpcBusSource,
   type RpcRegistry,
 } from "@spherse/rpc/registry";
 import type { ChatSessionHub } from "@spherse/rpc/chat";
-import type { ProjectRegistry } from "../registry.js";
+import type { ProjectRecord, ProjectRegistry } from "../registry.js";
 import { registerRpcDebugGateway } from "./debug-gateway.js";
-import { createDispatchInputs, requireProjectRecord, type RpcDispatchInputs } from "./dispatch-inputs.js";
+import { createDispatchInputs, type RpcDispatchInputs } from "./dispatch-inputs.js";
 
 export interface RpcServerOptions {
   registry: ProjectRegistry;
@@ -32,7 +27,7 @@ export interface RpcServerOptions {
 export interface RpcCore {
   readonly dispatch: RpcDispatchInputs;
   readonly bus: RpcBusSource;
-  readonly registry: Pick<ProjectRegistry, "get">;
+  readonly resolveProject: (projectId: string) => ProjectRecord | undefined;
   readonly hub: ChatSessionHub;
 }
 
@@ -42,33 +37,15 @@ export function createRpcCore(
   projectMethods: ProjectMethodIndex,
   hub: ChatSessionHub,
 ): RpcCore {
+  const resolveProject = (projectId: string): ProjectRecord | undefined => registry.get(projectId);
   return {
     dispatch: createDispatchInputs(registry, appRpc.methods, projectMethods),
     bus: createRpcBusSource({
       appChannels: appRpc.channels,
-      resolveProject: (projectId) => registry.get(projectId)?.rpc,
+      resolveProject: (projectId) => resolveProject(projectId)?.rpc,
     }),
-    registry,
+    resolveProject,
     hub,
-  };
-}
-
-const legacyContextFieldsUnusedByTheConnection = {
-  registry: {} as LegacyRpcRegistry,
-  modelSettings: undefined as unknown as RpcModelSettings,
-  authRequired: false,
-  appVersion: null,
-};
-
-function toLegacyConnectionContext(core: RpcCore): RpcContext {
-  return {
-    resolveProject(projectId: string) {
-      const record = requireProjectRecord(core.registry, projectId);
-      return { sessionRuntime: record.handle.sessions } as RpcProjectContext;
-    },
-    ...legacyContextFieldsUnusedByTheConnection,
-    hub: core.hub,
-    bus: core.bus,
   };
 }
 
@@ -77,14 +54,13 @@ export function createRpcConnection(
   core: RpcCore,
   logger: RpcLogger,
 ): RpcConnectionHandler {
-  const dispatcher = new TieredRpcDispatcher({ ...core.dispatch, logger });
-  return new RpcConnectionHandler(
-    socket,
-    dispatcher as unknown as RpcDispatcher,
-    core.hub,
-    toLegacyConnectionContext(core),
+  const dispatcher = new RpcDispatcher({ ...core.dispatch, logger });
+  return new RpcConnectionHandler(socket, dispatcher, {
+    hub: core.hub,
+    resolveProject: core.resolveProject,
+    bus: core.bus,
     logger,
-  );
+  });
 }
 
 export function handleRpcWebSocket(fastify: FastifyInstance, options: RpcServerOptions): void {

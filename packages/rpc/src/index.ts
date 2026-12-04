@@ -1,5 +1,4 @@
-export { RpcClient, RpcCallError } from "./client.js";
-export type { RpcEventHandler, SubscribeOptions } from "./client.js";
-export type { RpcTransport } from "./transport.js";
-export type { RpcBusEvent, RpcBusSource } from "./context.js";
-export { TypedRpcClient, createTypedRpcClient, type RpcMethodMap } from "./typed-client.js";
+export { RpcClient, RpcCallError } from "./client/client.js";
+export type { RpcEventHandler, SubscribeOptions } from "./client/client.js";
+export type { RpcTransport } from "./client/transport.js";
+export { TypedRpcClient, createTypedRpcClient, type RpcMethodMap } from "./client/typed-client.js";

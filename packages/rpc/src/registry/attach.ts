@@ -1,5 +1,5 @@
 import { assertActive, type Component, type Context, type OpenProjectHandle, type SessionsService } from "@spherse/core";
-import type { RpcLogger } from "../context.js";
+import type { RpcLogger } from "../host/index.js";
 import { createRpcRegistry, type RpcRegistry } from "./registry.js";
 import type { AnyRpcChannel, AnyRpcGroup, ChatStarter, ProjectGroupConfig } from "./define.js";
 

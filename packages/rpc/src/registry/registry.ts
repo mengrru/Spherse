@@ -1,11 +1,6 @@
-import type { TSchema } from "@sinclair/typebox";
 import type { Context } from "@spherse/core";
-import type { RpcBusEvent, RpcConnectionState } from "../context.js";
-
-export interface RpcHandlerEntry {
-  params: TSchema;
-  handler(params: unknown, conn: RpcConnectionState): unknown;
-}
+import type { RpcHandlerEntry } from "../host/index.js";
+import type { RpcBusEvent } from "../host/ports.js";
 
 export type BusEmit = (event: RpcBusEvent) => void;
 

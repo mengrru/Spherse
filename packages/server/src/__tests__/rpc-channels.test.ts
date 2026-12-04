@@ -139,7 +139,7 @@ describe("fs-watch channel", () => {
     expect(() => source.attach(project.projectId, "debug", () => {})).toThrow(
       expect.objectContaining({ code: -32000, message: "Unsupported bus channel: debug" }),
     );
-    expect(source.attach(project.projectId, "fs-watch", () => {}).ok).toBe(true);
+    expect(source.attach(project.projectId, "fs-watch", () => {})).toEqual({ detach: expect.any(Function) });
   });
 
   it("releases the project watcher when the project closes and leaves a stale detach harmless", async () => {
@@ -292,8 +292,7 @@ describe("debug channel", () => {
     const source = createRpcBusSource({ appChannels: appRpc.channels, resolveProject: () => undefined });
     const received: RpcBusEvent[] = [];
 
-    const attached = source.attach(GLOBAL_BUS_PROJECT_ID, "debug", (event) => received.push(event));
-    if (!attached.ok) throw new Error("debug attach failed");
+    const { detach } = source.attach(GLOBAL_BUS_PROJECT_ID, "debug", (event) => received.push(event));
     await writeAsync(createDebugBusStream(), Buffer.from("global only"));
     expect(received).toEqual([{ type: "log", payload: { line: "global only" } }]);
 
@@ -301,7 +300,7 @@ describe("debug channel", () => {
       expect(() => source.attach(projectId, "debug", () => {})).toThrow(RpcAppError);
     }
     expect(received).toHaveLength(1);
-    attached.detach();
+    detach();
   });
 
   it("addDebugSubscriber/removeDebugSubscriber manage the set", async () => {

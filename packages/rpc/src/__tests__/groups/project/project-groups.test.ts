@@ -5,7 +5,6 @@ import { contentGroup } from "../../../methods/content-group.js";
 import { dataGroup } from "../../../methods/data-group.js";
 import { debugGroup } from "../../../methods/debug-group.js";
 import { memoryGroup } from "../../../methods/memory-group.js";
-import { buildBaseMethodRegistry } from "../../../methods/registry.js";
 import { sessionsGroup } from "../../../methods/sessions-group.js";
 import { settingsProjectGroup } from "../../../methods/settings-project-group.js";
 import { skillsGroup } from "../../../methods/skills-group.js";
@@ -125,23 +124,6 @@ const DECLARED: Array<[string, string[], boolean, string[]]> = [
   ["rpc-skills", ["project"], false, ["skills.create", "skills.list"]],
 ];
 
-const LEGACY_HOST_LEVEL = [
-  "settings.supportedProviders",
-  "settings.imageProviders",
-  "settings.getModels",
-  "settings.updateModels",
-  "chat.send",
-  "chat.retry",
-  "chat.withdraw",
-  "chat.abort",
-  "chat.resolveControlRequest",
-  "connection.info",
-  "connection.projects",
-  "connection.projectInfo",
-];
-
-const SUNK_FROM_HOSTS = ["skills.create", "skills.list"];
-
 const allMethods = (): string[] => DECLARED.flatMap(([, , , methods]) => methods);
 
 describe("project-level base groups: shape and wire compatibility", () => {
@@ -172,25 +154,6 @@ describe("project-level base groups: shape and wire compatibility", () => {
         expect(schema.params, `params schema drift for ${name}`).toEqual(
           rpcMethodSchemas[name as keyof typeof rpcMethodSchemas].params,
         );
-      }
-    }
-  });
-
-  it("keeps every params schema identical to the legacy *Methods entry and covers exactly the legacy project-level methods", () => {
-    const legacy = buildBaseMethodRegistry();
-    const legacyProjectLevel = [...legacy.keys()].filter((name) => !LEGACY_HOST_LEVEL.includes(name)).sort();
-
-    expect(LEGACY_HOST_LEVEL.every((name) => legacy.has(name))).toBe(true);
-    expect(legacy.size).toBe(58 + LEGACY_HOST_LEVEL.length);
-    expect(allMethods().sort()).toEqual([...legacyProjectLevel, ...SUNK_FROM_HOSTS].sort());
-    for (const group of GROUPS) {
-      for (const [name, schema] of group.methodSchemas) {
-        const entry = legacy.get(name);
-        if (!entry) {
-          expect(SUNK_FROM_HOSTS, `legacy entry missing for ${name}`).toContain(name);
-          continue;
-        }
-        expect(schema.params, `params schema drift against the legacy entry for ${name}`).toEqual(entry.params);
       }
     }
   });

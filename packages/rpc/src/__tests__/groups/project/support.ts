@@ -2,10 +2,10 @@ import path from "node:path";
 import { expect } from "vitest";
 import type { Component, MemoryService, OpenProjectHandle, TriggerService } from "@spherse/core";
 import type { RpcServerFrame } from "@spherse/contracts";
+import { RpcDispatcher } from "../../../host/index.js";
 import {
   attachProjectRpc,
   projectMethodIndex,
-  TieredRpcDispatcher,
   type AnyRpcGroup,
   type ProjectChatHub,
   type RpcRegistry,
@@ -63,7 +63,7 @@ export async function openGroupedProject(options: OpenGroupedProjectOptions): Pr
     throw err;
   }
   const projectId = project.handle.project.projectId;
-  const dispatcher = new TieredRpcDispatcher({
+  const dispatcher = new RpcDispatcher({
     appMethods: new Map(),
     projectMethods: projectMethodIndex(options.groups),
     resolveProject: (id) => (id === projectId ? rpc : undefined),

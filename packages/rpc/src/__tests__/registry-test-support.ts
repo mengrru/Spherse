@@ -10,7 +10,7 @@ import type {
 import { createAgentHost, type AgentHost } from "@spherse/core";
 import { createProject } from "@spherse/core/node";
 import type { ProjectChatHub } from "../registry/index.js";
-import type { RpcLogger } from "../context.js";
+import type { RpcLogger } from "../host/index.js";
 
 export const silentLogger: RpcLogger = {
   debug: () => {},

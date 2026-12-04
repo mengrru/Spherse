@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ChatAttachment } from "../../../context.js";
+import type { ChatAttachment } from "../../../host/ports.js";
 import { chatGroup } from "../../../methods/chat-group.js";
 import { appHarnessPool, subscribedConn } from "./app-test-support.js";
 
