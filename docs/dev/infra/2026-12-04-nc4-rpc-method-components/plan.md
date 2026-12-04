@@ -39,22 +39,22 @@
 
 ## 阶段 3：server 切换
 
-- [ ] `ProjectRegistry`：改存 `ProjectRecord { projectId, handle, rpc }`；构造参数含 hub、`onRunConfigChange`、项目级 groups 与 channels；runConfig 扇出换共享 fanout；移除走 `closeProject`；删两个 provider 目录方法
-- [ ] `index.ts` / `rpc/ws-rpc.ts` / `rpc/debug-gateway.ts`：`attachAppRpc` + `assertDisjointMethodNames`；每连接 `TieredRpcDispatcher`；`RpcConnectionHandler` 暂用适配对象满足旧签名
-- [ ] 宿主组与通道组件化：`rpc-skills-install`、`rpc-marketplace`、`fs-watch` 通道（随组件销毁释放该项目的 watcher）、`debug` 通道；删 `bus/bus-channels.ts`
-- [ ] 模型配置：`model-settings.ts` / `rpc/model-settings-port.ts` 换成共享实现 + Node 文件适配器，导出 `createNodeModelSettingsStore`，不再导出 `ModelSettingsStore`
-- [ ] 资源面路由：`req.projectCtx.projectManager.*` → `req.project.handle.project.*`
-- [ ] 测试迁移：`openTestProject` 返回 `handle` 与 `ProjectRpc`；以 `createFakeProjectCtx` / `createRpcHarness` / 门面 / `/host` 为锚的约 33 个文件
-- [ ] desktop：`migrate-legacy-settings.ts`、`seedModelSettings`、`electron/main.ts:16` 的调用点加 `await`；迁移失败时不删旧的 settings；`migrate-legacy-settings.test.ts`
-- [ ] 验证：`npm run verify`；`write-facade-contract` 与 `server-assembly` 不改即过
+- [x] `ProjectRegistry`：改存 `ProjectRecord { projectId, handle, rpc }`；构造参数含 hub、`onRunConfigChange`、项目级 groups 与 channels；runConfig 扇出换共享 fanout；移除走 `closeProject`；删两个 provider 目录方法
+- [x] `index.ts` / `rpc/ws-rpc.ts` / `rpc/debug-gateway.ts`：`attachAppRpc` + `assertDisjointMethodNames`；每连接 `TieredRpcDispatcher`；`RpcConnectionHandler` 暂用适配对象满足旧签名
+- [x] 宿主组与通道组件化：`rpc-skills-install`、`rpc-marketplace`、`fs-watch` 通道（随组件销毁释放该项目的 watcher）、`debug` 通道；删 `bus/bus-channels.ts`
+- [x] 模型配置：`model-settings.ts` / `rpc/model-settings-port.ts` 换成共享实现 + Node 文件适配器，导出 `createNodeModelSettingsStore`，不再导出 `ModelSettingsStore`
+- [x] 资源面路由：`req.projectCtx.projectManager.*` → `req.project.handle.project.*`
+- [x] 测试迁移：`openTestProject` 返回 `handle` 与 `ProjectRpc`；以 `createFakeProjectCtx` / `createRpcHarness` / 门面 / `/host` 为锚的约 33 个文件
+- [x] desktop：`migrate-legacy-settings.ts`、`seedModelSettings`、`electron/main.ts:16` 的调用点加 `await`；迁移失败时不删旧的 settings；`migrate-legacy-settings.test.ts`
+- [x] 验证：`npm run verify` 全绿（server 47 文件 / 400 例、desktop 296）；`server-assembly` 逐字不改即过，`write-facade-contract` 只改了 4 行装配、用例体不动（见记录 16）
 
 ## 阶段 4：browser 切换
 
-- [ ] `rpc-app.ts`：hub 先于 registry 创建；`attachAppRpc` + 跨层断言；每 port `TieredRpcDispatcher`，`beforeCall` 取代 `wrapWithStoreBarrier`
-- [ ] `registry.ts`：改存 `ProjectRecord`；session store 的预热监听改挂 `handle.ctx.on`；删记忆预热；runConfig 扇出换共享 fanout；移除走 `closeProject`
-- [ ] 宿主组：`rpc-attachments`、`rpc-browser-projects`；删 `worker/bus.ts` 与 `worker/model-settings.ts` 里的重复实现
-- [ ] 测试：`worker-rpc.browser.test.ts` 适配；「新建 agent 后立刻调记忆方法不抛 not ready」
-- [ ] 验证：`npm run verify`；`npm run verify:web-e2e`
+- [x] `rpc-app.ts`：hub 先于 registry 创建；`attachAppRpc` + 跨层断言；每 port `TieredRpcDispatcher`，`beforeCall` 取代 `wrapWithStoreBarrier`
+- [x] `registry.ts`：改存 `ProjectRecord`；session store 的预热监听改挂 `handle.ctx.on`；删记忆预热；runConfig 扇出换共享 fanout；移除走 `closeProject`
+- [x] 宿主组：`rpc-attachments`、`rpc-browser-projects`；删 `worker/bus.ts` 与 `worker/model-settings.ts` 里的重复实现
+- [x] 测试：`worker-rpc.browser.test.ts` 适配；「新建 agent 后立刻调记忆方法不抛 not ready」
+- [x] 验证：`npm run verify` 全绿（browser 3 文件 / 53 例）；browser e2e 2 例通过；desktop e2e 113 例通过
 
 ## 阶段 5：收敛与删除
 
@@ -88,3 +88,14 @@
 13. **组的实现**（阶段 2）：共享辅助挪到 `methods/shared/{errors,file-content}.ts`，旧的 `agents.ts` / `content.ts` / `triggers.ts` 改为从那里 import（旧测试照常过）；`chat-group.ts` 复制了旧 `chat.ts` 未导出的 `requireAttachment` 与 `sessionRef`；`rpc-connection` 的配置加了 `listProjects()`；`listMarketplace` 的类型定为 `MarketplaceManifestResponse`（browser 的来源在阶段 4 需要收窄）。
 14. **搬组时发现并照旧保留的现状行为**（阶段 2）：`mapMemoryError` 实际冗余（`toAppError` 本来就映射 `ValidationError`）；`triggers.update` 必须剥掉 `projectId`（`TriggerStore.update` 会把 patch 原样持久化）；server 旧的欢迎页测试是 mock 撑着的（真实 `ProjectConfigStore` 只接受 html / 图片扩展名），新的契约测试用 `pages/welcome.html`；`agents.getTheme` 对未知 agent 返回空串、`agents.delete` 与 `triggers.delete` 对未知 id 返回 `{ ok: true }`、`skills.create` 返回 `files: []`。
 15. **测试目录**（阶段 2）：注册机制的测试平铺在 `__tests__/registry-*.test.ts`，组的契约测试在 `__tests__/groups/{project,app}/`，模型配置的在 `__tests__/model-settings/`；`legacy-parity.test.ts` 依赖旧 `*Methods` 与 `createRpcHarness`，阶段 5 删旧表时一并删除。
+16. **`write-facade-contract.test.ts` 不是「不改即过」**（阶段 3）：它的 `beforeAll` 手工用了 `project.runtime.projectManager` 与 `req.projectCtx = { projectManager }`，正是本阶段删除的锚点。只改了这 4 行装配，4 个 `it` 体逐字未动。`server-assembly.test.ts` 逐字不改即过。
+17. **阶段 3 多删了三个已无生产消费者的文件**：`server/src/rpc/methods/{skills,marketplace}.ts`、`server/src/rpc/model-settings-port.ts`。server 少了 6 例旧断言：`applyModelSettings` 的 3 例与 rpc 的测试同名同内容；`bus-channels` 里三路映射的用例，实现与等价测试从阶段 2 起在 rpc 包。
+18. **项目级组没有额外配置通道**（阶段 3）：`attachProjectRpc` 只给项目级组传 `{ rpc, chat }`，所以 server 的 `rpc-skills-install` 直接 import `marketplaceService` 单例；`fsWatchChannel` 是展开 `defineChannel` 再包一层释放 effect 组合出来的（`mountGroup` 不返回 `channels`、`registerChannel` 未导出）。阶段 5 视情况补齐。
+19. **阶段 3 的两处小变化**：`fs-watch` 获取失败不再打 debug 日志，只抛 100；新项目的 runConfig 省略空默认模型（fanout 的语义），现状是传 `defaultModel: ""`。
+20. **阶段 3 的导出面**：`@spherse/server` 导出 `createNodeModelSettingsStore` 与类型 `ProjectRecord`，不再导出 `ModelSettingsStore` 与 `ProjectContextCompat`；`ProjectRegistry` 新增 `records()` 供 fanout 的 `listProjects`。
+21. **browser 的 `listInfo()` 只列已打开的 record**（阶段 4，与 server 一致）：预热失败的项目以前会出现在 `connection.projects` 但不可用，现在不出现。
+22. **阶段 4 顺手修掉的 browser 存量缺陷**：旧预热自己拼 `.spherse/agents/${slug}` 建的 session store 没带 `onSessionChange` 回调，又被工厂复用，导致 browser 从不发 `session_updated` 总线事件；现在预热经 `AgentStore.sessions` 触发工厂。另外 `doOpen` 在 `attachProjectRpc` 或重生成 id 失败时会销毁项目 fiber；持久化条目改按 `dirName` 匹配，id 冲突重生成后 registry 文件里的 id 会同步（原来留的是旧 id，service worker 的预览会 404）。
+23. **懒 store 的漏关已修**（阶段 4，对应记录 3）：`LazySessionStore` / `LazyMemoryStore` 在 IDB 打开完成前被 `close()` 会漏关连接。同时删了按 agent 目录去重的两个 store map（`AgentStore` 与 `MemoryService` 各自已缓存）与预热后的 `listProjectSessions(1)`。
+24. **阶段 4 的结构**：`BrowserProjectRegistry` 改为 `new` + `await load()`（原来是 `static open()`），hub 与 fanout 经构造参数传入；fanout 在两种形态都由组合根创建；`BrowserRpcApp` 公开只读的 `appRpc` / `projectMethods` 供测试；`skills.listMarketplace` 的来源搬到 `worker/marketplace.ts`；browser 的 vitest 加了 node project（`*.node.test.ts`），`testTimeout` 挪进各 project（顶层值不会被 project 继承，原来的 30s 实际已退回 15s）。
+25. **阶段 4 的行为变化**（design §6 已列，均有用例）：不支持的总线通道回 -32000（`__global__:debug` 也是）；移除项目后旧连接上的 `chat.send` 回 102「is closed」（原来 100「No active session」）。
+26. **阶段 3+4 的检查点**：全仓 `npm run verify` 绿；browser e2e 2 例通过；desktop e2e 113 例通过（1 例打包冒烟跳过）。

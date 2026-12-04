@@ -1,8 +1,27 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import "../worker/polyfills.js";
-import type { RpcClientFrame, RpcServerFrame } from "@spherse/contracts";
+import {
+  busScope,
+  chatScope,
+  GLOBAL_BUS_PROJECT_ID,
+  rpcMethodSchemas,
+  type RpcClientFrame,
+  type RpcEventFrame,
+  type RpcServerFrame,
+} from "@spherse/contracts";
+import { OpfsFsPort } from "@spherse/core";
 import { RpcClient, type RpcTransport } from "@spherse/rpc";
+import type { RpcLogger } from "@spherse/rpc/host";
 import { BrowserRpcApp } from "../worker/rpc-app.js";
+import { LazyMemoryStore, LazySessionStore } from "../worker/lazy-stores.js";
+
+const AGENT_PROFILE = `---
+name: Fresh Agent
+tools:
+  - read_file
+---
+
+Agent created by the browser rpc tests.`;
 
 class MessagePortTransport implements RpcTransport {
   private readonly frameHandlers = new Set<(frame: RpcServerFrame) => void>();
@@ -47,6 +66,70 @@ class MessagePortTransport implements RpcTransport {
   }
 }
 
+class RawPort {
+  private nextId = 0;
+  private readonly waiters = new Map<number, (frame: RpcServerFrame) => void>();
+
+  constructor(private readonly port: MessagePort) {
+    port.onmessage = (ev: MessageEvent) => {
+      const raw = ev.data;
+      if (typeof raw !== "string") return;
+      const frame = JSON.parse(raw) as RpcServerFrame;
+      if (frame.type !== "result" && frame.type !== "snapshot") return;
+      const waiter = this.waiters.get(frame.id);
+      this.waiters.delete(frame.id);
+      waiter?.(frame);
+    };
+  }
+
+  request(build: (id: number) => RpcClientFrame): Promise<RpcServerFrame> {
+    const id = (this.nextId += 1);
+    return new Promise((resolve) => {
+      this.waiters.set(id, resolve);
+      this.port.postMessage(build(id));
+    });
+  }
+}
+
+function attachRawPort(app: BrowserRpcApp): RawPort {
+  const channel = new MessageChannel();
+  app.attachPort(channel.port1);
+  return new RawPort(channel.port2);
+}
+
+function recordingLogger() {
+  const entries: Array<{ obj: unknown; msg?: string }> = [];
+  const record = (obj: unknown, msg?: string): void => {
+    entries.push({ obj, msg });
+  };
+  const logger: RpcLogger = { debug: () => {}, info: record, warn: record, error: record };
+  return { logger, entries };
+}
+
+function trackDeleteDatabase(name: string): { blocked: Promise<void>; deleted: Promise<void> } {
+  let markBlocked!: () => void;
+  const blocked = new Promise<void>((resolve) => {
+    markBlocked = resolve;
+  });
+  const deleted = new Promise<void>((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(name);
+    request.onblocked = () => markBlocked();
+    request.onsuccess = () => resolve();
+    request.onerror = () => reject(request.error);
+  });
+  return { blocked, deleted };
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function deleteDatabaseOutcome(name: string): Promise<"deleted" | "leaked"> {
+  const probe = trackDeleteDatabase(name);
+  const deleted = await Promise.race([probe.deleted.then(() => true), sleep(2_000).then(() => false)]);
+  return deleted ? "deleted" : "leaked";
+}
+
 async function wipeOpfs(): Promise<void> {
   const root = await navigator.storage.getDirectory();
   for (const name of ["spherse-registry.json", "spherse-model-settings.json", "projects"]) {
@@ -58,20 +141,27 @@ async function wipeOpfs(): Promise<void> {
   }
 }
 
+async function connect(app: BrowserRpcApp): Promise<RpcClient> {
+  const channel = new MessageChannel();
+  app.attachPort(channel.port1);
+  const client = new RpcClient(new MessagePortTransport(channel.port2));
+  await client.connect();
+  return client;
+}
+
 describe("browser worker rpc", () => {
   let app: BrowserRpcApp;
   let client: RpcClient;
-  let clientPort: MessagePort;
   let projectId: string;
 
   beforeAll(async () => {
     await wipeOpfs();
     app = await BrowserRpcApp.create({ appVersion: "test" });
-    const channel = new MessageChannel();
-    app.attachPort(channel.port1);
-    clientPort = channel.port2;
-    client = new RpcClient(new MessagePortTransport(clientPort));
-    await client.connect();
+    client = await connect(app);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -97,29 +187,26 @@ describe("browser worker rpc", () => {
     expect(demo?.name).toBe("demo");
   });
 
-  it("resolves project contexts without touching capabilities eagerly", () => {
-    const runtime = app.registry.get(projectId)!.runtime;
-    const triggerManager = vi.spyOn(runtime, "triggerManager", "get");
-    const sessionRuntime = vi.spyOn(runtime, "sessionRuntime", "get");
+  it("resolves project records that carry the handle and the project-level method table", () => {
+    const record = app.registry.get(projectId)!;
 
-    const ctx = app.registry.get(projectId)!;
-
-    expect(ctx).toBeDefined();
-    expect(ctx.runtime).toBe(runtime);
-    expect(ctx.projectManager).toBe(runtime.projectManager);
-    expect(triggerManager).not.toHaveBeenCalled();
-    expect(sessionRuntime).not.toHaveBeenCalled();
-
-    expect(() => {
-      void ctx.triggerManager;
-      void ctx.sessionRuntime;
-    }).not.toThrow();
-    expect(triggerManager).toHaveBeenCalledTimes(1);
-    expect(sessionRuntime).toHaveBeenCalledTimes(1);
-    triggerManager.mockRestore();
-    sessionRuntime.mockRestore();
+    expect(record.projectId).toBe(projectId);
+    expect(record.handle.project.projectId).toBe(projectId);
+    expect(record.handle.project.rootPath).toBe("/projects/demo");
+    expect([...record.rpc.methods.keys()].sort()).toEqual([...app.projectMethods.keys()].sort());
+    expect([...record.rpc.channels.keys()].sort()).toEqual(["agent", "session", "trigger"]);
+    expect(app.registry.list()).toEqual([projectId]);
+    expect(app.registry.has(projectId)).toBe(true);
+    expect(app.registry.getInfo(projectId)).toEqual({
+      id: projectId,
+      name: "demo",
+      rootPath: "/projects/demo",
+      lastOpened: expect.any(String),
+    });
 
     expect(app.registry.get("missing-project")).toBeUndefined();
+    expect(app.registry.has("missing-project")).toBe(false);
+    expect(app.registry.getInfo("missing-project")).toBeUndefined();
   });
 
   it("creates a session through the real idb session store", async () => {
@@ -248,6 +335,187 @@ describe("browser worker rpc", () => {
     expect(entries).toContainEqual({ name: "notes", type: "directory" });
   });
 
+  it("forwards core events on the shared agent and session bus channels", async () => {
+    const agents = await client.call<Array<{ id: string }>>("agents.list", { projectId });
+    const agentId = agents[0].id;
+    const sessionScope = busScope(projectId, "session");
+    const agentScope = busScope(projectId, "agent");
+    const sessionEvents: RpcEventFrame[] = [];
+    const agentEvents: RpcEventFrame[] = [];
+    client.onEvent(sessionScope, (event) => sessionEvents.push(event));
+    client.onEvent(agentScope, (event) => agentEvents.push(event));
+    await client.subscribe(sessionScope);
+    await client.subscribe(agentScope);
+
+    const created = await client.call<{ sessionId: string }>("sessions.create", {
+      projectId,
+      agentId,
+      title: "observed",
+    });
+    await client.call("sessions.rename", { projectId, agentId, sessionId: created.sessionId, title: "renamed" });
+    await client.call("sessions.delete", { projectId, agentId, sessionId: created.sessionId });
+    const fresh = await client.call<{ id: string }>("agents.create", {
+      projectId,
+      slugBase: "observed-agent",
+      content: AGENT_PROFILE,
+    });
+
+    await vi.waitFor(() => {
+      expect(sessionEvents.map((event) => event.event)).toEqual(["session_updated", "session_updated", "session_updated"]);
+      expect(agentEvents.map((event) => event.event)).toEqual(["agent_updated"]);
+    });
+    expect(sessionEvents.map((event) => event.payload)).toEqual([
+      { agentId, sessionId: created.sessionId, action: "created" },
+      { agentId, sessionId: created.sessionId, action: "updated" },
+      { agentId, sessionId: created.sessionId, action: "deleted" },
+    ]);
+    expect(agentEvents[0].payload).toEqual({ agentId: fresh.id, action: "created" });
+    client.unsubscribe(sessionScope);
+    client.unsubscribe(agentScope);
+  });
+
+  it("answers unsupported bus channels with -32000 and unknown projects with 100", async () => {
+    const raw = attachRawPort(app);
+
+    expect(
+      await raw.request((id) => ({ type: "sub", id, scope: busScope(projectId, "fs-watch") })),
+    ).toMatchObject({ type: "result", ok: false, error: { code: -32000, message: "Unsupported bus channel: fs-watch" } });
+    expect(
+      await raw.request((id) => ({ type: "sub", id, scope: busScope(GLOBAL_BUS_PROJECT_ID, "debug") })),
+    ).toMatchObject({ type: "result", ok: false, error: { code: -32000, message: "Unsupported bus channel: debug" } });
+    expect(
+      await raw.request((id) => ({ type: "sub", id, scope: `bus:${projectId}:nope` })),
+    ).toMatchObject({
+      type: "result",
+      ok: false,
+      error: { code: -32000, message: `Scope not supported: bus:${projectId}:nope` },
+    });
+
+    expect(
+      await raw.request((id) => ({ type: "sub", id, scope: busScope("nobody", "session") })),
+    ).toMatchObject({ type: "result", ok: false, error: { code: 100, message: "Unknown project: nobody" } });
+    expect(
+      await raw.request((id) => ({ type: "sub", id, scope: chatScope("nobody", "a1", "s1") })),
+    ).toMatchObject({ type: "result", ok: false, error: { code: 100, message: "Unknown project" } });
+    expect(
+      await raw.request((id) => ({ type: "sub", id, scope: busScope(projectId, "trigger") })),
+    ).toMatchObject({ type: "snapshot", events: [] });
+    expect(await raw.request((id) => ({ type: "call", id, method: "agents.list", params: { projectId: "nobody" } }))).toMatchObject({
+      type: "result",
+      ok: false,
+      error: { code: 100, message: "Unknown project: nobody" },
+    });
+    await expect(client.call("connection.projectInfo", { projectId: "nobody" })).rejects.toMatchObject({
+      code: 100,
+      message: "Unknown project",
+    });
+  });
+
+  it("serves memory methods right after an agent is created, without a memory warm-up", async () => {
+    const openDatabase = vi.spyOn(IDBFactory.prototype, "open");
+    const memoryDatabases = () =>
+      openDatabase.mock.calls.map(([name]) => String(name)).filter((name) => name.startsWith("spherse-memory:"));
+    const created = await client.call<{ ok: boolean; id: string }>("agents.create", {
+      projectId,
+      slugBase: "fresh-memory",
+      content: AGENT_PROFILE,
+    });
+
+    expect(memoryDatabases()).toEqual([]);
+
+    await expect(
+      client.call("agents.listMemoryEntries", { projectId, id: created.id }),
+    ).resolves.toEqual({ entries: [] });
+    expect(memoryDatabases()).toHaveLength(1);
+    await expect(
+      client.call("agents.getMemoryConfig", { projectId, id: created.id }),
+    ).resolves.toEqual({ enabled: false, core: "", coreLimit: 4000 });
+    await expect(
+      client.call("agents.updateMemoryConfig", { projectId, id: created.id, core: "remember this" }),
+    ).resolves.toMatchObject({ enabled: false, core: "remember this" });
+    await expect(
+      client.call("agents.updateMemoryEntry", { projectId, id: created.id, entryId: "missing", content: "late" }),
+    ).rejects.toMatchObject({ code: 100 });
+    await expect(
+      client.call("agents.deleteMemoryEntry", { projectId, id: created.id, entryId: "missing" }),
+    ).rejects.toMatchObject({ code: 100 });
+    await expect(client.call("agents.listMemoryEntries", { projectId, id: created.id })).resolves.toEqual({
+      entries: [],
+    });
+  });
+
+  it("lets the memory group wait for a lazily opened store on its own, without the dispatcher barrier", async () => {
+    const record = app.registry.get(projectId)!;
+    const profile = await record.handle.agents.create("direct-memory", AGENT_PROFILE);
+    const conn = { chatAttachment: () => undefined };
+    const listEntries = record.rpc.methods.get("agents.listMemoryEntries")!.handler;
+    const updateConfig = record.rpc.methods.get("agents.updateMemoryConfig")!.handler;
+
+    expect(await listEntries({ projectId, id: profile.id }, conn)).toEqual({ entries: [] });
+    expect(await updateConfig({ projectId, id: profile.id, core: "direct" }, conn)).toMatchObject({ core: "direct" });
+    expect(await listEntries({ projectId, id: profile.id }, conn)).toEqual({ entries: [] });
+  });
+
+  it("routes host-level methods that carry a projectId without resolving a project", async () => {
+    await expect(client.call("browser.removeProject", { projectId: "nobody" })).resolves.toEqual({ ok: true });
+    await expect(
+      client.call("browser.createProject", { name: "demo", projectId: "nobody" }),
+    ).resolves.toEqual({ projectId });
+    expect(app.registry.list()).toEqual([projectId]);
+  });
+
+  it("serves only contract-mapped methods on two disjoint tiers", () => {
+    const appLevel = [...app.appRpc.methods.keys()].sort();
+    const projectLevel = [...app.projectMethods.keys()].sort();
+    const record = app.registry.get(projectId)!;
+
+    expect([...record.rpc.methods.keys()].sort()).toEqual(projectLevel);
+    expect(appLevel.some((method) => projectLevel.includes(method))).toBe(false);
+    for (const method of [...appLevel, ...projectLevel]) {
+      expect(rpcMethodSchemas as Record<string, unknown>, `no contract map entry for ${method}`).toHaveProperty(method);
+    }
+    expect(appLevel).toEqual(
+      expect.arrayContaining([
+        "connection.info",
+        "connection.projects",
+        "connection.projectInfo",
+        "chat.send",
+        "chat.retry",
+        "settings.getModels",
+        "settings.updateModels",
+        "settings.supportedProviders",
+        "settings.imageProviders",
+        "skills.listMarketplace",
+        "browser.createProject",
+        "browser.removeProject",
+      ]),
+    );
+    expect(projectLevel).toEqual(
+      expect.arrayContaining([
+        "agents.list",
+        "agents.listMemoryEntries",
+        "attachments.upload",
+        "attachments.delete",
+        "content.read",
+        "data.read",
+        "debug.sessionEvents",
+        "sessions.sendMessage",
+        "settings.getTheme",
+        "skills.create",
+        "skills.list",
+        "triggers.list",
+        "bus.emitTriggerEvent",
+      ]),
+    );
+    for (const method of ["skills.create", "skills.list", "attachments.upload", "attachments.delete", "agents.list"]) {
+      expect(appLevel, method).not.toContain(method);
+    }
+    for (const method of ["connection.info", "connection.projects", "chat.send", "settings.updateModels", "skills.listMarketplace", "browser.createProject", "browser.removeProject"]) {
+      expect(projectLevel, method).not.toContain(method);
+    }
+    expect(app.appRpc.channels.size).toBe(0);
+  });
+
   it("persists projects across app restarts", async () => {
     const agents = await client.call<Array<{ id: string }>>("agents.list", { projectId });
     const created = await client.call<{ sessionId: string }>("sessions.create", {
@@ -270,10 +538,7 @@ describe("browser worker rpc", () => {
     });
 
     const app2 = await BrowserRpcApp.create({ appVersion: "test" });
-    const channel2 = new MessageChannel();
-    app2.attachPort(channel2.port1);
-    const client2 = new RpcClient(new MessagePortTransport(channel2.port2));
-    await client2.connect();
+    const client2 = await connect(app2);
     try {
       const replayed = await client2.call<{
         models: { text: { defaultModel: string; providers: Record<string, { configured: boolean }> } };
@@ -302,20 +567,268 @@ describe("browser worker rpc", () => {
       client2.dispose();
     }
   });
+
+  it("fans model settings out to open projects and seeds new projects with them", async () => {
+    const expected = { defaultModel: "openai/gpt-4o", sampling: { temperature: 0.25, topP: 0.9 }, thinkingLevel: "low" };
+    await client.call("settings.updateModels", {
+      models: {
+        text: { ...expected, providers: { openai: { apiKey: "sk-test" } } },
+        image: { defaultModel: "", providers: {} },
+      },
+    });
+
+    expect(app.registry.get(projectId)!.handle.sessions.runConfig.current()).toEqual(expected);
+
+    const secondId = await app.registry.create("run-config");
+    try {
+      expect(app.registry.get(secondId)!.handle.sessions.runConfig.current()).toEqual(expected);
+    } finally {
+      await app.registry.remove(secondId);
+    }
+    expect(app.registry.list()).toEqual([projectId]);
+  });
 });
 
-describe("browser rpc method map guard", () => {
-  it("browser-only methods are covered by the contract map", async () => {
-    const { rpcMethodSchemas } = await import("@spherse/contracts");
-    const { buildBrowserMethodRegistry } = await import("../worker/methods/index.js");
-    const { buildBaseMethodRegistry } = await import("@spherse/rpc/methods");
-    const base = new Set(buildBaseMethodRegistry().keys());
-    for (const key of [...buildBrowserMethodRegistry().keys()]) {
-      if (base.has(key)) continue;
-      expect(
-        (rpcMethodSchemas as Record<string, unknown>)[key],
-        `missing map entry for browser method ${key}`,
-      ).toBeDefined();
-    }
+describe("browser rpc store barrier", () => {
+  let app: BrowserRpcApp;
+  let client: RpcClient;
+  let projectId: string;
+
+  beforeAll(async () => {
+    await wipeOpfs();
+    app = await BrowserRpcApp.create({ appVersion: "test" });
+    client = await connect(app);
+    projectId = await app.registry.create("barrier");
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  afterAll(async () => {
+    client.dispose();
+    await app.registry.removeAll();
+    await wipeOpfs();
+  });
+
+  it("holds every call, including unknown methods and invalid params, until the stores are ready", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const storesReady = vi.spyOn(app.registry, "storesReady").mockImplementation(() => gate);
+    const settle = (call: Promise<unknown>) => call.then(() => "settled", (err) => `rejected:${err.code}`);
+    const pending = Promise.all([
+      settle(client.call("connection.info")),
+      settle(client.call("agents.list", { projectId })),
+      settle(client.call("nope.call", { projectId })),
+      settle(client.call("agents.list", { projectId: 42 })),
+      settle(client.call("connection.projects")),
+    ]);
+
+    await vi.waitFor(() => expect(storesReady).toHaveBeenCalledTimes(5));
+    expect(await Promise.race([pending, sleep(100).then(() => "pending")])).toBe("pending");
+
+    release();
+
+    expect(await pending).toEqual(["settled", "settled", "rejected:-32601", "rejected:-32602", "settled"]);
+    expect(await client.call("agents.list", { projectId })).toBeInstanceOf(Array);
+    expect(storesReady).toHaveBeenCalledTimes(6);
+  });
+
+  it("answers -32603 when the barrier rejects and recovers afterwards", async () => {
+    const failure = new Error("session store not ready");
+    vi.spyOn(app.registry, "storesReady").mockRejectedValue(failure);
+
+    await expect(client.call("connection.info")).rejects.toMatchObject({ code: -32603, message: failure.message });
+    await expect(client.call("nope.call")).rejects.toMatchObject({ code: -32603, message: failure.message });
+    await expect(client.call("agents.list", { projectId })).rejects.toMatchObject({
+      code: -32603,
+      message: failure.message,
+    });
+
+    vi.restoreAllMocks();
+
+    await expect(client.call("nope.call")).rejects.toMatchObject({ code: -32601 });
+    await expect(client.call("agents.list", { projectId })).resolves.toBeInstanceOf(Array);
+  });
+
+  it("opens a new agent's session database on agent/created, before any session call needs it", async () => {
+    const openDatabase = vi.spyOn(IDBFactory.prototype, "open");
+    const sessionDatabases = () =>
+      openDatabase.mock.calls.map(([name]) => String(name)).filter((name) => name.startsWith("spherse-sessions:"));
+
+    const created = await client.call<{ id: string }>("agents.create", {
+      projectId,
+      slugBase: "late-agent",
+      content: AGENT_PROFILE,
+    });
+
+    expect(sessionDatabases()).toHaveLength(1);
+    await client.call("sessions.create", { projectId, agentId: created.id, title: "immediately" });
+    expect(sessionDatabases()).toHaveLength(1);
+  });
+
+  it("reuses that database across agent/updated instead of opening a second connection", async () => {
+    const openDatabase = vi.spyOn(IDBFactory.prototype, "open");
+    const [first] = await client.call<Array<{ id: string }>>("agents.list", { projectId });
+
+    const renamed = await client.call<{ id: string }>("agents.update", {
+      projectId,
+      id: first.id,
+      content: `---\nname: Renamed Agent\n---\nrenamed at ${Date.now()}`,
+    });
+    await client.call("sessions.listByAgent", { projectId, agentId: first.id });
+
+    expect(renamed.id).toBe(first.id);
+    expect(openDatabase.mock.calls.map(([name]) => String(name)).filter((name) => name.startsWith("spherse-sessions:"))).toHaveLength(0);
+  });
+});
+
+describe("browser rpc project removal", () => {
+  let app: BrowserRpcApp;
+  let client: RpcClient;
+  const logs = recordingLogger();
+
+  beforeAll(async () => {
+    await wipeOpfs();
+    app = await BrowserRpcApp.create({ appVersion: "test", logger: logs.logger });
+    client = await connect(app);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  afterAll(async () => {
+    client.dispose();
+    await app.registry.removeAll();
+    await wipeOpfs();
+  });
+
+  it("closes the chat channels of the removed project before disposing it", async () => {
+    const { projectId } = await client.call<{ projectId: string }>("browser.createProject", { name: "ephemeral" });
+    const record = app.registry.get(projectId)!;
+    const sessions = record.handle.sessions;
+    const [agent] = await client.call<Array<{ id: string }>>("agents.list", { projectId });
+    const { sessionId } = await client.call<{ sessionId: string }>("sessions.create", {
+      projectId,
+      agentId: agent.id,
+      title: "doomed",
+    });
+    const scope = chatScope(projectId, agent.id, sessionId);
+    const events: RpcEventFrame[] = [];
+    client.onEvent(scope, (event) => events.push(event));
+    await client.subscribe(scope);
+    await vi.waitFor(() => expect(events.map((event) => event.event)).toContain("session_ready"));
+    const closeRuntime = vi.spyOn(app.hub, "closeRuntime");
+
+    await expect(client.call("browser.removeProject", { projectId })).resolves.toEqual({ ok: true });
+
+    expect(closeRuntime).toHaveBeenCalledTimes(1);
+    expect(closeRuntime).toHaveBeenCalledWith(sessions);
+    expect(
+      logs.entries.some(
+        ({ obj, msg }) =>
+          msg === "chat channel closed" &&
+          (obj as { sessionId?: string; reason?: string }).sessionId === sessionId &&
+          (obj as { reason?: string }).reason === "runtime-closed",
+      ),
+    ).toBe(true);
+    expect(() => app.hub.attach(sessions, agent.id, sessionId, () => {})).toThrow("Project runtime is not available");
+    expect(app.registry.get(projectId)).toBeUndefined();
+    expect(app.registry.list()).toEqual([]);
+    expect(record.rpc.methods.size).toBe(0);
+    expect(record.rpc.channels.size).toBe(0);
+  });
+
+  it("makes a removed project unreachable for calls, chat and bus on connections that subscribed to it", async () => {
+    const { projectId } = await client.call<{ projectId: string }>("browser.createProject", { name: "ephemeral" });
+    const [agent] = await client.call<Array<{ id: string }>>("agents.list", { projectId });
+    const { sessionId } = await client.call<{ sessionId: string }>("sessions.create", {
+      projectId,
+      agentId: agent.id,
+    });
+    const chat = chatScope(projectId, agent.id, sessionId);
+    await client.subscribe(chat);
+    await client.subscribe(busScope(projectId, "session"));
+
+    await client.call("browser.removeProject", { projectId });
+
+    await expect(client.call("chat.send", { projectId, agentId: agent.id, sessionId, content: "late" })).rejects.toMatchObject({
+      code: 102,
+      message: `Chat channel for session "${sessionId}" is closed`,
+    });
+    await expect(client.call("agents.list", { projectId })).rejects.toMatchObject({ code: 100 });
+    await expect(client.subscribe(chat)).rejects.toThrow("Unknown project");
+    await expect(client.subscribe(busScope(projectId, "session"))).rejects.toThrow("Unknown project");
+  });
+
+  it("keeps the project directory so the project can be reopened with its content", async () => {
+    const { projectId } = await client.call<{ projectId: string }>("browser.createProject", { name: "ephemeral" });
+    await client.call("content.save", { projectId, path: "notes/keep.md", content: "kept" });
+    await client.call("browser.removeProject", { projectId });
+
+    const reopened = await client.call<{ projectId: string }>("browser.createProject", { name: "ephemeral" });
+
+    expect(reopened.projectId).toBe(projectId);
+    await expect(client.call("content.read", { projectId, path: "notes/keep.md" })).resolves.toMatchObject({ content: "kept" });
+    await expect(client.call("connection.projects")).resolves.toEqual([
+      expect.objectContaining({ id: projectId, name: "ephemeral" }),
+    ]);
+  });
+});
+
+describe("browser lazy stores", () => {
+  it("serve synchronous reads only once the database finished opening", async () => {
+    const key = `lazy-stores/session-ready-${crypto.randomUUID()}`;
+    const store = new LazySessionStore(key, "agent-1");
+
+    expect(() => store.listSessions()).toThrow("session store not ready");
+    await store.ready;
+    const sessionId = store.createSession("hello");
+    expect(store.listSessions().map((session) => session.id)).toEqual([sessionId]);
+
+    store.close();
+    expect(await deleteDatabaseOutcome(`spherse-sessions:${key}`)).toBe("deleted");
+  });
+
+  it("do not leak a memory database when closed before it finished opening", async () => {
+    const root = `lazy-stores/memory-leak-${crypto.randomUUID()}`;
+    const fsPort = await OpfsFsPort.open(root);
+    const key = `${root}/.spherse/agents/agent`;
+
+    const store = new LazyMemoryStore(key, fsPort);
+    store.close();
+    await store.ready;
+
+    expect(await deleteDatabaseOutcome(`spherse-memory:${key}`)).toBe("deleted");
+    expect(() => store.count()).toThrow("memory store not ready");
+    await fsPort.destroy();
+  });
+
+  it("do not leak a session database when closed before it finished opening", async () => {
+    const key = `lazy-stores/session-leak-${crypto.randomUUID()}`;
+
+    const store = new LazySessionStore(key, "agent-1");
+    store.close();
+    await store.ready;
+
+    expect(await deleteDatabaseOutcome(`spherse-sessions:${key}`)).toBe("deleted");
+    expect(() => store.listSessions()).toThrow("session store not ready");
+  });
+
+  it("are detected by the probe while left open", async () => {
+    const root = `lazy-stores/memory-open-${crypto.randomUUID()}`;
+    const fsPort = await OpfsFsPort.open(root);
+    const key = `${root}/.spherse/agents/agent`;
+    const store = new LazyMemoryStore(key, fsPort);
+    await store.ready;
+    const probe = trackDeleteDatabase(`spherse-memory:${key}`);
+
+    await probe.blocked;
+    store.close();
+    await probe.deleted;
+    await fsPort.destroy();
   });
 });

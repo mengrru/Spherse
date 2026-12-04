@@ -20,6 +20,7 @@ type LatestCompaction = ReturnType<SessionStorePort["getLatestCompaction"]>;
 
 export class LazySessionStore implements SessionStorePort {
   private store: IdbSessionStore | null = null;
+  private closed = false;
   readonly ready: Promise<void>;
 
   constructor(
@@ -29,6 +30,10 @@ export class LazySessionStore implements SessionStorePort {
     onSessionChange?: (payload: SessionChangePayload) => void,
   ) {
     this.ready = IdbSessionStore.open(storeKey, agentId, logger, onSessionChange).then((store) => {
+      if (this.closed) {
+        store.close();
+        return;
+      }
       this.store = store;
     });
   }
@@ -39,6 +44,7 @@ export class LazySessionStore implements SessionStorePort {
   }
 
   close(): void {
+    this.closed = true;
     this.store?.close();
   }
 
@@ -134,10 +140,15 @@ export class LazySessionStore implements SessionStorePort {
 
 export class LazyMemoryStore implements MemoryStorePort {
   private store: IdbMemoryStore | null = null;
+  private closed = false;
   readonly ready: Promise<void>;
 
   constructor(storeKey: string, fsPort: FsPort, logger?: Logger) {
     this.ready = IdbMemoryStore.open(storeKey, fsPort, undefined, logger).then((store) => {
+      if (this.closed) {
+        store.close();
+        return;
+      }
       this.store = store;
     });
   }
@@ -148,6 +159,7 @@ export class LazyMemoryStore implements MemoryStorePort {
   }
 
   close(): void {
+    this.closed = true;
     this.store?.close();
   }
 

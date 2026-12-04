@@ -292,9 +292,9 @@ rpc/src/
 **browser**（`BrowserRpcApp.create`）：
 
 1. `createAgentHost()` → 模型配置：`await` OPFS → `createModelSettingsStore({ initial, save })` → 端口。
-2. `new ChatSessionHub()`（现状它在 registry 之后才创建，而 registry 构造时就会打开项目，必须提前）→ `BrowserProjectRegistry`。
+2. `new ChatSessionHub()`（现状它在 registry 之后才创建，而 registry 构造时就会打开项目，必须提前）→ `createRunConfigFanout(...)` → `new BrowserProjectRegistry(logger, host, { chatHub, fanout, groups, channels })`。
 3. `attachAppRpc(host.ctx, { groups: [connection, chat, settings-global, skills-marketplace, browser-projects], config })` → `assertDisjointMethodNames`（两层清单都来自静态的组声明，不必等项目打开）。
-4. `BrowserProjectRegistry.doOpen`：`openProject()` → `attachProjectRpc(handle, { chatHub, groups: [基座项目级组, attachments], channels: [agent-session, trigger] })` → `storesReady()`。
+4. `await registry.load()`（此时才打开项目）。`doOpen`：`openProject(runConfig: fanout.defaults())` → `attachProjectRpc(handle, { chatHub, groups: [基座项目级组, attachments], channels: [agent-session, trigger] })` → `storesReady()`。
 5. 每个 port：`new RpcDispatcher({ ..., beforeCall: () => registry.storesReady() })`。原来的 `wrapWithStoreBarrier`（给每个 handler 包一层）由 `beforeCall` 取代，覆盖面相同（所有方法）。
 
 ## 6. 行为变化
@@ -321,7 +321,7 @@ rpc/src/
 - **模型配置**：并发的 `applyUpdate` 串行且不丢更新；写失败保留旧值；失败之后的下一次调用照常执行。
 - **memory**：`beforeDelete` 步骤的顺序（在会话排空之后）与失败隔离（抛错不阻断删除）；browser 上「新建 agent 后立刻调记忆方法」不抛 not ready。
 - **bus**：`fs-watch` 随项目关闭释放；`detach` 在提供者销毁之后调用不抛错。
-- **server**：`openTestProject` 改为返回 `handle` 与 `ProjectRpc`。迁移面按锚点统计：引用旧 harness 或 `*Methods` 的 23 个文件、用 `createFakeProjectCtx` 的 11 个、用 `openTestProject` 的 14 个（有重叠）。其中 `rpc-sessions-status` 用的是旧 harness 与门面，必须迁，迁完后仍然不 mock 被测方法；`write-facade-contract` 与 desktop 的 `server-assembly` 不改即过。
+- **server**：`openTestProject` 改为返回 `handle` 与 `ProjectRpc`。迁移面按锚点统计：引用旧 harness 或 `*Methods` 的 23 个文件、用 `createFakeProjectCtx` 的 11 个、用 `openTestProject` 的 14 个（有重叠）。其中 `rpc-sessions-status` 用的是旧 harness 与门面，必须迁，迁完后仍然不 mock 被测方法；`write-facade-contract` 的用例体不改（只有 `beforeAll` 里 4 行装配要换），desktop 的 `server-assembly` 逐字不改即过。
 - **desktop**：`migrate-legacy-settings.ts`、`electron/main.ts:16` 的调用点与它的测试（6 处同步调用，其中对 Promise 的 `not.toThrow()` 是空断言，改成 `resolves`）。
 - **browser**：`worker-rpc.browser.test.ts` 适配新的装配入口；覆盖「新建 agent 后立刻调记忆方法不抛 not ready」。
 - **契约图**：`method-schema-map.test.ts` 的宿主专属清单随 §4.3 更新，新方法补样本。
@@ -335,7 +335,7 @@ rpc/src/
 |---|---|---|
 | 1 | core：`MemoryService`、插件改用它、`AgentsService` / `AgentStore` 瘦身、`PROJECT_SERVICES` 加 `memory`、门面的记忆方法临时转发；根入口加 `createAgentHost`、`assertActive` 与 §4.9 的类型（后续阶段的 import 一次写对）；cordis 语义测试 | 记忆相关测试全部迁到 `MemoryService`；`open-project.test.ts` 的固定清单与关闭顺序断言更新；其余测试照常 |
 | 2 | rpc：注册表、挂载函数、新 dispatcher、`defineProjectGroup` / `defineChannel`、基座组（含下沉的 skills）与共享通道组件、模型配置单实现与 fanout、`mountGroup` 辅助；全部带测试，**先不切换宿主**。这一阶段是纯增量的：`./host` 原样不动，新 API 只进 `./registry` / `./bus` / `./model-settings`，新 dispatcher 先以 `TieredRpcDispatcher` 之名出现在 `./registry`（阶段 5 取代旧的 `RpcDispatcher` 并改回原名） | 旧路径与新路径并存，server / browser 一行不改照常工作；每个基座组与可选组生命周期都有契约测试；hub 身份契约测试通过 |
-| 3 | server 切换：registry、`/ws/rpc`、debug 网关、资源面路由、宿主组与宿主通道、Node 模型配置适配器；`RpcConnectionHandler` 暂时用适配对象满足旧签名；desktop 迁移脚本、`main.ts` 的调用点及其测试加 `await`（迁移失败时不删旧的 settings，保留下次重试的机会） | server 与 desktop 测试全绿；行为级测试不改即过 |
+| 3 | server 切换：registry、`/ws/rpc`、debug 网关、资源面路由、宿主组与宿主通道、Node 模型配置适配器；`RpcConnectionHandler` 暂时用适配对象满足旧签名；desktop 迁移脚本、`main.ts` 的调用点及其测试加 `await`（迁移失败时不删旧的 settings，保留下次重试的机会） | server 与 desktop 测试全绿；`server-assembly` 逐字不改即过，`write-facade-contract` 只换装配 |
 | 4 | browser 切换：`rpc-app`、registry、宿主组、模型配置、删除记忆预热 | browser 测试全绿 |
 | 5 | 收敛与删除：`RpcDispatcher` / `RpcConnectionHandler` 收敛为单一的新形状，server / browser / desktop 的 import 改到根入口；删除 `compat/`、`/host`、`host-bridge`、旧端口类型、别名、两处的旧 glue 与两形态旧的 skills 文件；`connection.capabilities`；lint 与依赖声明 | 全仓没有门面引用；导出面快照更新；`assertDisjointMethodNames` 在两形态启动时执行 |
 | 6 | 文档同步、code review、PR | — |
