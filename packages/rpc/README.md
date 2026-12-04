@@ -19,6 +19,8 @@ RPC 协议运行时：JSON-RPC 2.0 + 事件通道的 client / 连接处理 / 两
 
 `RpcTransport.probe?()` 是可选方法：`RpcClient.probe()` 原样转发，WS 实现用它发一次 ping 探测死链，postMessage 实现未提供该方法、调用即 no-op。
 
+连接的收口信号有两个：传输层关闭（WS 的 socket close / error → `onClose()`），或客户端帧 `{ type: "close" }`（`RpcConnectionHandler` 收到即 `onClose()` 并进入终态——之后忽略该连接的帧，不回包）。没有关闭事件的传输（SharedWorker 的 MessagePort）由客户端在页面卸载前发这一帧。
+
 ## 方法组：带 `inject` 的对象组件
 
 - 方法组与通道都是 cordis 对象组件（`{ name, inject, apply }`），**RPC 层不 provide 任何服务**：注册表（`methods` / `channels` 两张表）是挂载函数持有的普通对象，经组件配置 `rpc` 下发；`inject` 只声明对 core 服务的依赖
@@ -42,7 +44,7 @@ RPC 协议运行时：JSON-RPC 2.0 + 事件通道的 client / 连接处理 / 两
 
 ### 派发与 bus
 
-- `RpcDispatcher`（`./host`）的输入是 `{ appMethods, projectMethods, resolveProject, beforeCall?, logger }`：`beforeCall` → 方法名在项目级索引里则校验参数（-32602）→ 解析项目（未命中 100）→ 项目的方法表；否则查宿主级表（未命中 -32601）→ 校验参数 → `handler`。参数缺省按 `{}` 校验；`beforeCall` 抛错即以该错误回包（普通 Error → -32603），不再查表
+- `RpcDispatcher`（`./host`）的输入是 `{ appMethods, projectMethods, resolveProject, beforeCall?, logger }`：`beforeCall(frame)`（收到当前 call 帧，宿主可据此决定等什么）→ 方法名在项目级索引里则校验参数（-32602）→ 解析项目（未命中 100）→ 项目的方法表；否则查宿主级表（未命中 -32601）→ 校验参数 → `handler`。参数缺省按 `{}` 校验；`beforeCall` 抛错即以该错误回包（普通 Error → -32603），不再查表
 - `RpcBusSource`（`createRpcBusSource`）：`projectId === GLOBAL_BUS_PROJECT_ID`（`@spherse/contracts`）查宿主级通道表，否则经 `resolveProject` 查项目的表；未知项目抛 100，不支持的通道抛 -32000
 - 通道提供者契约：`attach(emit)` 成功只返回 `{ detach }`，失败抛错（带错误码的失败抛 `RpcAppError`，连接层经 `toAppError` 映射）；`detach` 必须幂等，且在提供者销毁之后调用也安全（连接的退订可能晚于项目的销毁）
 - 共享通道组件（`src/bus/`）只做「core 事件 → 通道」的映射：`agent` / `session` 在组件 ctx 上 `ctx.on` 订阅，`trigger` 调 `triggers.on` 并用其返回的 disposer 释放；宿主专属通道（server 的 `fs-watch` / `debug`）留在宿主包

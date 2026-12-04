@@ -111,10 +111,14 @@ browser 壳没有 server 进程：runtime 跑在 SharedWorker 里（`packages/br
   - 启动顺序：`createAgentHost()` → 模型配置（`await` 读 OPFS `spherse-model-settings.json` → `createModelSettingsStore({ initial, save })` → `applyModelSettings`）→ `ChatSessionHub` → `createRunConfigFanout` → `new BrowserProjectRegistry(...)`（hub 与 fanout 经构造参数传入）→ `fanout.onRunConfigChange(已存设置)`
     - hub 先于 registry 创建：registry 构造后的 `load()` 就会打开项目并挂载 RPC，届时需要 hub
   - 宿主级 RPC：`attachAppRpc(host.ctx, …)`（基座 4 个宿主级组 + `rpc-browser-projects`）→ `assertDisjointMethodNames` → `await registry.load()`（此时才打开项目）
-  - 每个 port 一个 `RpcConnectionHandler`，共享同一个 `RpcDispatcher`：`beforeCall` = `registry.storesReady()`，所有方法调用（含未知方法）先等 session store 预热，等不到回 -32603
-- 打开项目（`BrowserProjectRegistry.doOpen`）：`openProject`（OPFS / IDB storage，`runConfig` 取 `fanout.defaults()`）→ `attachProjectRpc`（基座 9 个项目级组 + `rpc-attachments`；通道 `agent` / `session` / `trigger`）→ projectId 冲突时重新生成 → 预热 session store → `storesReady()` → 注册表条目回写（仅已持久化的条目），全部成功后才进 records
-  - `attachProjectRpc` 及其之后的任一步失败（id 重生、store 预热、注册表回写）都先销毁项目 fiber 再抛错：预热阶段只记 warn 并跳过该项目，`create` 则向调用方拒绝
+  - 每个 port 一个 `RpcConnectionHandler`，共享同一个 `RpcDispatcher`：`beforeCall(frame)` 只让读项目 session store 的调用等屏障——项目级方法与宿主级的 `chat.*`（经 hub 读 store）——按帧里的 `projectId` 等 `registry.storesReady(projectId)`；其余调用（`connection.*`、`browser.removeProject`、未知方法、不带 projectId 的调用）不等。等待上限 10s，自该项目第一批 store 开始加载起算，到期回 -32603，之后的调用立即失败，直到 store 加载完成
+  - MessagePort 没有关闭事件：页面在 `pagehide` 且非 bfcache 时发 `close` 帧，worker 收到即释放该连接的 chat attachment 与 bus 订阅，并忽略该连接之后的帧；渲染进程崩溃这类没有 `pagehide` 的退出仍靠项目关闭兜底
+  - `sub` / `unsub` / `ping` 不过屏障：store 未就绪时订阅 chat scope，连接先回 snapshot、再收到 `error` 事件，该 attachment 不会自愈，要客户端重新订阅
+- 打开项目（`BrowserProjectRegistry.doOpen`）：`openProject`（OPFS / IDB storage，`runConfig` 取 `fanout.defaults()`）→ `attachProjectRpc`（基座 9 个项目级组 + `rpc-attachments`；通道 `agent` / `session` / `trigger`）→ projectId 冲突时重新生成 → 预热 session store → 等预热完成 → 注册表条目回写（仅已持久化的条目），全部成功后才进 records
+  - `attachProjectRpc` 及其之后的任一步失败（id 重生、store 加载失败、注册表回写）都先销毁项目 fiber 再抛错：预热阶段只记 warn 并跳过该项目，`create` 则向调用方拒绝
+  - 等预热不算失败：超时只记 warn 并照常登记（之后读 store 的调用立即回 -32603，直到加载完成）；启动预热（`load()`）所有项目合计最多等 5s，预算用完的项目不等、直接登记
+  - 注册表文件里两个条目 id 相同时不会被当成同一个项目：快路径要求 id 与目录名都相同，后打开的条目走完整流程；磁盘上的 project.yaml id 也重复时由冲突重生换新 id 并回写，否则只是把条目改回磁盘上的 id
   - 只预热 session store（记忆 store 的读写入口自己等 `ready`）；预热经 `AgentStore.sessions` 建 store，带 `onSessionChange` 回调，所以 browser 同样发 `session_updated` 总线事件
   - 新建 / 更新 agent 时经 `handle.ctx.on("agent/created" | "agent/updated")` 触发预热
-- 移除项目（`BrowserProjectRegistry.remove`）：摘 record → 持久化注册表 → `closeProject(handle, chatHub)`（hub 关闭该项目全部 channel，再 dispose 项目 fiber），与 server 的 `ProjectRegistry.remove` 一致
+- 移除项目（`BrowserProjectRegistry.remove`）：摘 record → 持久化注册表 → `closeProject(handle, chatHub)`（hub 关闭该项目全部 channel，再 dispose 项目 fiber），与 server 的 `ProjectRegistry.remove` 一致；持久化失败时项目照常关闭，错误照常抛给调用方（该条目下次启动还会出现），两者都失败时关闭的错误只记 error；移除同时丢弃该目录尚未完成的 store 加载记录，同名项目重建后不会继承
 - 宿主差异：不提供 `fs-watch` / `debug` 通道（订阅得 -32000）；`BrowserProjectRegistry` 不向项目级组转发额外配置（当前没有需要配置的项目级组）
