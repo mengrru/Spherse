@@ -120,6 +120,15 @@ function assertInjectMatchesOptional(
   }
 }
 
+export function assertRpcMountable(component: AnyRpcGroup | AnyRpcChannel): void {
+  assertInjectMatchesOptional(
+    "channelNames" in component ? "rpc bus channel" : "rpc group",
+    component.name,
+    component.inject,
+    component.optional,
+  );
+}
+
 function defineGroup<C extends ChannelConfig>(options: DefineGroupOptions<C>, optional: boolean): RpcGroup<C> {
   assertInjectMatchesOptional("rpc group", options.name, options.inject, optional);
   const entries = Object.entries(options.methods);

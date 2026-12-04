@@ -8,11 +8,8 @@ import {
   type RpcLogger,
 } from "../../../host/index.js";
 import type { ChatAttachment } from "../../../host/ports.js";
-import {
-  attachAppRpc,
-  type AttachAppRpcOptions,
-  type RpcRegistry,
-} from "../../../registry/index.js";
+import { attachAppRpc, type RpcRegistry } from "../../../registry/index.js";
+import type { AttachAppRpcOptions } from "../../../registry/attach.js";
 
 const silentLogger: RpcLogger = {
   debug: () => {},

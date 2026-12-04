@@ -1,7 +1,13 @@
 import { assertActive, type Component, type Context, type OpenProjectHandle, type SessionsService } from "@spherse/core";
 import type { RpcLogger } from "../host/index.js";
 import { createRpcRegistry, type RpcRegistry } from "./registry.js";
-import type { AnyRpcChannel, AnyRpcGroup, ChatStarter, ProjectGroupConfig } from "./define.js";
+import {
+  assertRpcMountable,
+  type AnyRpcChannel,
+  type AnyRpcGroup,
+  type ChatStarter,
+  type ProjectGroupConfig,
+} from "./define.js";
 
 export interface ProjectChatHub {
   startDetachedRun(runtime: SessionsService, agentId: string, sessionId: string, content: string): Promise<void>;
@@ -32,6 +38,7 @@ async function mountAll(
   allowPending: boolean,
 ): Promise<void> {
   for (const component of components) {
+    assertRpcMountable(component);
     const fiber = ctx.use(component as Component.Object<object>, config);
     await fiber;
     if (!(allowPending && component.optional)) assertActive(fiber);

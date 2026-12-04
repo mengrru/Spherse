@@ -1,6 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import { parseContract, schemas } from "@spherse/contracts";
-import type { RpcModelSettingsPort } from "../model-settings/index.js";
+import type { RpcModelSettingsPort } from "../model-settings/port.js";
 import { defineAppGroup, method } from "../registry/index.js";
 
 export interface SettingsGlobalGroupConfig {

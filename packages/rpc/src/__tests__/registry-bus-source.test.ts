@@ -4,12 +4,11 @@ import { RpcAppError } from "../host/index.js";
 import {
   createRpcBusSource,
   defineChannel,
-  type BusEmit,
-  type ChannelProvider,
   type RpcBusEvent,
   type RpcBusSource,
-  type RpcBusSourceOptions,
 } from "../registry/index.js";
+import type { RpcBusSourceOptions } from "../registry/bus-source.js";
+import type { BusEmit, ChannelProvider } from "../registry/registry.js";
 import { mountGroup, type MountedGroup } from "../testing.js";
 
 function provider(payload: string): ChannelProvider {

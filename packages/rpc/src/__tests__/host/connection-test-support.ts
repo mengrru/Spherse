@@ -5,13 +5,13 @@ import {
   RpcAppError,
   RpcConnectionHandler,
   RpcDispatcher,
-  type RpcChatHub,
-  type RpcConnectionHandlerOptions,
   type RpcHandlerEntry,
   type RpcLogger,
 } from "../../host/index.js";
-import type { ChatAttachment } from "../../host/ports.js";
-import { createRpcBusSource, type BusEmit, type ChannelProvider } from "../../registry/index.js";
+import type { RpcConnectionHandlerOptions } from "../../host/connection.js";
+import type { ChatAttachment, RpcChatHub } from "../../host/ports.js";
+import { createRpcBusSource } from "../../registry/index.js";
+import type { BusEmit, ChannelProvider } from "../../registry/registry.js";
 
 export interface Frame {
   type: string;

@@ -3,25 +3,32 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { busScope, chatScope, GLOBAL_BUS_PROJECT_ID, type RpcServerFrame } from "@spherse/contracts";
+import {
+  busScope,
+  chatScope,
+  GLOBAL_BUS_PROJECT_ID,
+  type RpcEventFrame,
+  type RpcResultFrame,
+  type RpcServerFrame,
+} from "@spherse/contracts";
 import { createMultiProjectServer, type MultiProjectServer } from "../index.js";
 
-type Frame = RpcServerFrame & { id?: number; error?: { code: number; message: string } };
+type ReplyFrame = Extract<RpcServerFrame, { id: number }>;
 
 interface RpcSocketClient {
-  call(method: string, params?: unknown): Promise<Frame>;
-  subscribe(scope: string): Promise<Frame>;
-  events(): Frame[];
+  call(method: string, params?: unknown): Promise<RpcResultFrame>;
+  subscribe(scope: string): Promise<ReplyFrame>;
+  events(): RpcEventFrame[];
   close(): void;
 }
 
 function connect(url: string): Promise<RpcSocketClient> {
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(url);
-    const events: Frame[] = [];
-    const waiters = new Map<number, (frame: Frame) => void>();
+    const events: RpcEventFrame[] = [];
+    const waiters = new Map<number, (frame: ReplyFrame) => void>();
     let nextId = 0;
-    const send = (payload: unknown): Promise<Frame> => {
+    const send = (payload: object): Promise<ReplyFrame> => {
       const id = (nextId += 1);
       return new Promise((done, fail) => {
         waiters.set(id, done);
@@ -32,13 +39,17 @@ function connect(url: string): Promise<RpcSocketClient> {
       });
     };
     socket.addEventListener("message", (event) => {
-      const frame = JSON.parse(String(event.data)) as Frame;
+      const frame = JSON.parse(String(event.data)) as RpcServerFrame;
       if (frame.type === "event") events.push(frame);
-      if (frame.id !== undefined) waiters.get(frame.id)?.(frame);
+      if (frame.type === "result" || frame.type === "snapshot") waiters.get(frame.id)?.(frame);
     });
     socket.addEventListener("open", () =>
       resolve({
-        call: (method, params) => send({ type: "call", method, ...(params === undefined ? {} : { params }) }),
+        call: async (method, params) => {
+          const frame = await send({ type: "call", method, ...(params === undefined ? {} : { params }) });
+          if (frame.type !== "result") throw new Error(`expected a result frame for ${method}, got "${frame.type}"`);
+          return frame;
+        },
         subscribe: (scope) => send({ type: "sub", scope }),
         events: () => events,
         close: () => socket.close(),
@@ -90,7 +101,8 @@ describe("/ws/rpc", () => {
     });
     const created = await client!.call("agents.create", { projectId, slugBase: "ws-agent", content: AGENT_PROFILE });
     expect(created).toMatchObject({ ok: true, data: { ok: true, id: expect.any(String) } });
-    const profile = (await client!.call("agents.get", { projectId, id: created.data.id })).data as {
+    const agentId = (created.data as { id: string }).id;
+    const profile = (await client!.call("agents.get", { projectId, id: agentId })).data as {
       slug: string;
       filePath: string;
     };

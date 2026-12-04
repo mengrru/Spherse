@@ -575,9 +575,10 @@ describe("browser worker rpc", () => {
       title: "still here",
     });
 
+    const runConfig = { defaultModel: "deepseek/deepseek-chat", sampling: { temperature: 0.4, topP: 0.8 }, thinkingLevel: "medium" };
     await client.call("settings.updateModels", {
       models: {
-        text: { defaultModel: "deepseek/deepseek-chat", providers: { deepseek: { apiKey: "sk-persist" } } },
+        text: { ...runConfig, providers: { deepseek: { apiKey: "sk-persist" } } },
         image: { defaultModel: "", providers: {} },
       },
     });
@@ -593,6 +594,7 @@ describe("browser worker rpc", () => {
       const projects = await client2.call<Array<{ id: string; name: string }>>("connection.projects");
       const demo = projects.find((entry) => entry.name === "demo");
       expect(demo).toBeDefined();
+      expect(app2.registry.get(demo!.id)!.handle.sessions.runConfig.current()).toEqual(runConfig);
       const warmedAgents = await client2.call<Array<{ id: string }>>("agents.list", {
         projectId: demo!.id,
       });

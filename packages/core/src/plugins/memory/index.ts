@@ -11,9 +11,6 @@ import { createMemorySaveTool } from "./tools/memory-save.js";
 import { createMemoryRecallTool } from "./tools/memory-recall.js";
 import { createMemoryDeleteTool } from "./tools/memory-delete.js";
 
-export type { AgentMemoryView } from "./memory-service.js";
-export { MemoryService };
-
 export const MEMORY_GUIDE_BLOCK_PRIORITY = 110;
 export const MEMORY_CORE_BLOCK_PRIORITY = 100;
 

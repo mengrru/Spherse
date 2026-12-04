@@ -70,6 +70,16 @@ describe("createNodeModelSettingsStore", () => {
     expect(store.sanitize().models.text.providers).toEqual({ anthropic: { configured: true } });
   });
 
+  it("stays silent when the configured file does not exist yet", () => {
+    const dir = createDir();
+    const filePath = path.join(dir, "nested", "model-settings.json");
+    const logger = createWarnLogger();
+    const store = createNodeModelSettingsStore({ filePath, logger });
+    expect(store.get()).toEqual(EMPTY_SETTINGS);
+    expect(logger.warn).not.toHaveBeenCalled();
+    expect(fs.existsSync(path.join(dir, "nested"))).toBe(false);
+  });
+
   it("falls back to defaults on a corrupt file and logs the failure", () => {
     const dir = createDir();
     const filePath = path.join(dir, "model-settings.json");

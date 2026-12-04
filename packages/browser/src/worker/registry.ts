@@ -194,6 +194,7 @@ export class BrowserProjectRegistry {
     });
     let rpc: RpcRegistry;
     let projectId: string;
+    let record: ProjectRecord;
     try {
       rpc = await attachProjectRpc(handle, {
         chatHub: this.chatHub,
@@ -207,28 +208,27 @@ export class BrowserProjectRegistry {
         this.logger.warn({ originalId: projectId, newId }, "project id conflict, regenerated");
         projectId = newId;
       }
+      record = { projectId, entry: { ...entry, id: projectId }, handle, rpc };
+
+      const prewarmSessionStore = (profile: { id: string }): void => {
+        void handle.agents.get(profile.id)?.sessions;
+      };
+      handle.ctx.on("agent/created", prewarmSessionStore);
+      handle.ctx.on("agent/updated", prewarmSessionStore);
+      for (const profile of handle.agents.list()) prewarmSessionStore(profile);
+      await this.storesReady();
+
+      record.entry.lastOpened = new Date().toISOString();
+      const persistedIndex = this.entries.findIndex((candidate) => candidate.dirName === entry.dirName);
+      if (persistedIndex >= 0) {
+        this.entries[persistedIndex] = record.entry;
+        await this.persist();
+      }
     } catch (err) {
       await handle.fiber.dispose();
       throw err;
     }
-
-    const record: ProjectRecord = { projectId, entry: { ...entry, id: projectId }, handle, rpc };
     this.records.set(projectId, record);
-
-    const prewarmSessionStore = (profile: { id: string }): void => {
-      void handle.agents.get(profile.id)?.sessions;
-    };
-    handle.ctx.on("agent/created", prewarmSessionStore);
-    handle.ctx.on("agent/updated", prewarmSessionStore);
-    for (const profile of handle.agents.list()) prewarmSessionStore(profile);
-    await this.storesReady();
-
-    record.entry.lastOpened = new Date().toISOString();
-    const persistedIndex = this.entries.findIndex((candidate) => candidate.dirName === entry.dirName);
-    if (persistedIndex >= 0) {
-      this.entries[persistedIndex] = record.entry;
-      await this.persist();
-    }
     return record;
   }
 

@@ -1,13 +1,12 @@
 import type { Component } from "@spherse/core";
 import { assertActive, createAgentHost, type AgentHost } from "@spherse/core";
-import {
-  createRpcRegistry,
-  type AnyRpcChannel,
-  type AnyRpcGroup,
-  type ChannelProvider,
-  type ChatStarter,
-  type RpcHandlerEntry,
+import type {
+  AnyRpcChannel,
+  AnyRpcGroup,
+  ChatStarter,
+  RpcHandlerEntry,
 } from "./registry/index.js";
+import { createRpcRegistry, type ChannelProvider } from "./registry/registry.js";
 
 export interface MountGroupOptions {
   services?: Record<string, unknown>;

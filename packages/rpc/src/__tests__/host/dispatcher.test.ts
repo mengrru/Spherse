@@ -301,4 +301,46 @@ describe("RpcDispatcher beforeCall", () => {
     expect(single(await f.call("connection.info")).error).toEqual({ code: 102, message: "store is rebuilding" });
     expect(f.logger.warn).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [
+      "project table",
+      "sessions.get",
+      valid,
+      sessionSchema,
+      (table: Map<string, RpcHandlerEntry>, beforeCall: () => Promise<void>) =>
+        createFixture({ projectTable: table, beforeCall }),
+    ],
+    [
+      "app table",
+      "connection.info",
+      undefined,
+      emptySchema,
+      (table: Map<string, RpcHandlerEntry>, beforeCall: () => Promise<void>) =>
+        createFixture({ appMethods: table, beforeCall }),
+    ],
+  ] as const)(
+    "looks the handler up after the barrier, so a method withdrawn from the %s while beforeCall waits is not found",
+    async (_label, method, params, schema, mount) => {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const handler = vi.fn(() => "stale");
+      const table = new Map<string, RpcHandlerEntry>([[method, entry(schema, handler)]]);
+      const f = mount(table, () => gate);
+
+      const pending = f.call(method, params);
+      table.delete(method);
+      release();
+
+      expect(single(await pending)).toEqual({
+        type: "result",
+        id: 7,
+        ok: false,
+        error: { code: -32601, message: `Method not found: ${method}` },
+      });
+      expect(handler).not.toHaveBeenCalled();
+    },
+  );
 });

@@ -5,10 +5,10 @@ import { RpcAppError } from "../host/index.js";
 import {
   attachProjectRpc,
   createRpcBusSource,
-  createRpcRegistry,
   type RpcBusEvent,
   type RpcRegistry,
 } from "../registry/index.js";
+import { createRpcRegistry } from "../registry/registry.js";
 import {
   TEST_AGENT_PROFILE,
   closeRealProject,

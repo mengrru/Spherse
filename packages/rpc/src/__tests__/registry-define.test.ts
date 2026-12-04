@@ -2,10 +2,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Type } from "@sinclair/typebox";
 import {
   assertDisjointMethodNames,
-  createRpcRegistry,
   defineAppGroup,
   defineChannel,
-  defineChannels,
   defineProjectGroup,
   method,
   projectMethodIndex,
@@ -14,6 +12,8 @@ import {
   type ProjectGroupConfig,
   type RpcHandlerEntry,
 } from "../registry/index.js";
+import { defineChannels } from "../registry/define.js";
+import { createRpcRegistry } from "../registry/registry.js";
 import { mountGroup, type MountedGroup } from "../testing.js";
 
 const echoParams = Type.Object({ text: Type.String() });

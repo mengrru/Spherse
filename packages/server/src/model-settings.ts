@@ -22,7 +22,9 @@ export function createNodeModelSettingsStore(options: NodeModelSettingsStoreOpti
     try {
       initial = normalizeSettings(JSON.parse(fs.readFileSync(filePath, "utf-8")));
     } catch (err) {
-      logger?.warn({ err, filePath }, "model settings file is unreadable, falling back to defaults");
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+        logger?.warn({ err, filePath }, "model settings file is unreadable, falling back to defaults");
+      }
     }
   }
   return createModelSettingsStore({

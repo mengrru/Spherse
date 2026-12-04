@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Type } from "@sinclair/typebox";
-import type { Component } from "@spherse/core";
+import type { Component, Context } from "@spherse/core";
 import { createAgentHost, type AgentHost } from "@spherse/core";
 import { busAgentSessionChannels, busTriggerChannel } from "../bus/index.js";
 import {
@@ -11,6 +11,8 @@ import {
   defineChannel,
   defineProjectGroup,
   method,
+  type AnyRpcChannel,
+  type AnyRpcGroup,
   type ProjectChatHub,
   type RpcRegistry,
 } from "../registry/index.js";
@@ -335,6 +337,53 @@ describe("attachProjectRpc / attachAppRpc / closeProject on a real core project"
       await host.dispose();
 
       expect(rpc.methods.size).toBe(0);
+    });
+  });
+
+  describe("optional / inject consistency at mount time", () => {
+    const mountNames = (ctx: Context): string[] =>
+      [...ctx.registry.values()].map((runtime) => runtime.name ?? "");
+
+    it.each([
+      ["project group", "project", "group", /optional rpc group "smuggled" may only inject capability services \(memory, triggers, data\); got mcp/],
+      ["project channel", "project", "channel", /optional rpc bus channel "smuggled" may only inject capability services \(memory, triggers, data\); got mcp/],
+      ["app group", "app", "group", /optional rpc group "smuggled" may only inject capability services \(memory, triggers, data\); got mcp/],
+      ["app channel", "app", "channel", /optional rpc bus channel "smuggled" may only inject capability services \(memory, triggers, data\); got mcp/],
+    ] as const)("rejects a hand-written optional %s that injects a non-capability service", async (_label, tier, kind, pattern) => {
+      const apply = vi.fn();
+      const smuggled = { name: "smuggled", inject: ["mcp"], optional: true, apply };
+      const groups: AnyRpcGroup[] = [];
+      const channels: AnyRpcChannel[] = [];
+      if (kind === "group") groups.push({ ...smuggled, methodSchemas: new Map() } satisfies AnyRpcGroup);
+      else channels.push({ ...smuggled, channelNames: [] } satisfies AnyRpcChannel);
+      const target =
+        tier === "project"
+          ? await open({ plugins: [] }).then((project) => ({
+              ctx: project.host.ctx,
+              attach: () => attachProjectRpc(project.handle, { chatHub: hubProbe().port, groups, channels }),
+            }))
+          : await newHost().then((host) => ({
+              ctx: host.ctx,
+              attach: () => attachAppRpc(host.ctx, { groups, channels }),
+            }));
+
+      await expect(target.attach()).rejects.toThrow(pattern);
+
+      expect(apply).not.toHaveBeenCalled();
+      expect(mountNames(target.ctx)).not.toContain("smuggled");
+    });
+
+    it("rejects a hand-written required group that injects a capability service, even when the service is present", async () => {
+      const project = await open();
+      const apply = vi.fn();
+      const smuggled = { name: "smuggled", inject: ["memory"], optional: false, methodSchemas: new Map(), apply } satisfies AnyRpcGroup;
+
+      await expect(attachProjectRpc(project.handle, { chatHub: hubProbe().port, groups: [smuggled] })).rejects.toThrow(
+        /required rpc group "smuggled" must not inject capability services \(memory\): mark it optional/,
+      );
+
+      expect(apply).not.toHaveBeenCalled();
+      expect(mountNames(project.host.ctx)).not.toContain("smuggled");
     });
   });
 

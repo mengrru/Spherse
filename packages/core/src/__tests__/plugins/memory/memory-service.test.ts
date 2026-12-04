@@ -4,6 +4,8 @@ import { FIBER_STATE_CODE, type Component } from "../../../cordis.js";
 import { NotFoundError } from "../../../errors.js";
 import { openProject } from "../../../host/open-project.js";
 import { memoryPlugin } from "../../../plugins/memory/index.js";
+import type { MemoryService } from "../../../plugins/memory/memory-service.js";
+import type { MemoryStorePort } from "../../../store/memory-port.js";
 import type { MemoryStoreFactoryContext, ProjectStorageOptions } from "../../../store/storage-port.js";
 import {
   cleanupDir,
@@ -27,6 +29,31 @@ name: Mem Agent
 Memory-disabled agent.`;
 
 const isOpen = (store: object): boolean => Boolean(Reflect.get(Reflect.get(store, "db"), "open"));
+
+const tracingStorage =
+  (created: MemoryStorePort[]) =>
+  (root: string): ProjectStorageOptions => {
+    const base = makeStorage(root);
+    return {
+      ...base,
+      memoryStoreFactory: (ctx) => {
+        const store = base.memoryStoreFactory(ctx);
+        created.push(store);
+        return store;
+      },
+    };
+  };
+
+const entryPointsOf = (service: MemoryService, agentId: string): Array<() => Promise<unknown>> => [
+  () => service.get(agentId),
+  () => service.update(agentId, { enabled: true }),
+  () => service.update(agentId, { core: "x" }),
+  () => service.listEntries(agentId),
+  () => service.listEntries(agentId, "q"),
+  () => service.updateEntry(agentId, "e1", { content: "x" }),
+  () => service.deleteEntry(agentId, "e1"),
+  () => service.store(agentId),
+];
 
 describe("MemoryService — agent memory", () => {
   let opened: OpenedProject | undefined;
@@ -311,6 +338,52 @@ describe("MemoryService — agent memory", () => {
     expect(entries.filter((entry) => entry.level === "warn" && entry.text.includes("close boom"))).toEqual([]);
   });
 
+  it("opens no store while the agent is being deleted, and leaves neither an open handle nor a directory behind", async () => {
+    const createdStores: MemoryStorePort[] = [];
+    await open({ storage: tracingStorage(createdStores) });
+    const created = await agents().create("mem-agent", PROFILE_MEMORY_OFF);
+    const service = memory();
+    const store = await service.store(created.id);
+    const attempts: Promise<unknown>[] = [];
+    const attempt = (call: Promise<unknown>): void => {
+      attempts.push(call.then(() => "resolved", (err: unknown) => err));
+    };
+    opened!.handle.ctx.on("agent/deleted", (agentId) => {
+      for (const call of entryPointsOf(service, agentId)) attempt(call());
+    });
+    setImmediate(() => attempt(service.store(created.id)));
+
+    await expect(agents().delete(created.id)).resolves.toBeUndefined();
+
+    expect(attempts).toHaveLength(entryPointsOf(service, created.id).length + 1);
+    expect(await Promise.all(attempts)).toEqual(attempts.map(() => expect.any(NotFoundError)));
+    expect(createdStores).toEqual([store]);
+    expect(isOpen(store)).toBe(false);
+    expect(pathExists(opened!.root, path.posix.dirname(created.filePath))).toBe(false);
+  });
+
+  it("refuses an agent whose deletion has started even when it never opened a store", async () => {
+    const createdStores: MemoryStorePort[] = [];
+    await open({ storage: tracingStorage(createdStores) });
+    const created = await agents().create("mem-agent", PROFILE_MEMORY_OFF);
+    const service = memory();
+    const outcomes: Promise<unknown>[] = [];
+    opened!.handle.ctx.on("agent/deleted", (agentId) => {
+      for (const call of entryPointsOf(service, agentId)) {
+        outcomes.push(call().then(() => "resolved", (err: unknown) => (err as Error).message));
+      }
+    });
+
+    await agents().delete(created.id);
+
+    expect(outcomes).toHaveLength(entryPointsOf(service, created.id).length);
+    expect(await Promise.all(outcomes)).toEqual(
+      outcomes.map(() => `Agent "${created.id}" not found: its deletion has started`),
+    );
+    expect(createdStores).toEqual([]);
+    expect(agents().get(created.id)).toBeUndefined();
+  });
+
   it("closes every store when the project is disposed", async () => {
     await open();
     const [first, second] = await Promise.all([
@@ -345,5 +418,30 @@ describe("MemoryService — agent memory", () => {
     expect(isOpen(store)).toBe(false);
     expect(agents().get(created.id)).toBeDefined();
     await expect(agents().delete(created.id)).resolves.toBeUndefined();
+  });
+
+  it("refuses every entry point after the service is unloaded, without opening a store", async () => {
+    const createdStores: MemoryStorePort[] = [];
+    await open({ plugins: [], storage: tracingStorage(createdStores) });
+    const plugin = opened!.handle.ctx.use(memoryPlugin);
+    await plugin;
+    const [openedAgent, untouchedAgent] = await Promise.all([
+      agents().create("mem-agent", PROFILE_MEMORY_OFF),
+      agents().create("other-agent", PROFILE_MEMORY_OFF.replace("Mem Agent", "Other Agent")),
+    ]);
+    const service = memory();
+    const store = await service.store(openedAgent.id);
+
+    await plugin.dispose();
+
+    for (const agentId of [untouchedAgent.id, openedAgent.id]) {
+      for (const call of entryPointsOf(service, agentId)) {
+        await expect(call()).rejects.toBeInstanceOf(NotFoundError);
+        await expect(call()).rejects.toThrow("Memory service is disposed");
+      }
+    }
+    expect(createdStores).toEqual([store]);
+    expect(isOpen(store)).toBe(false);
+    expect(agents().get(untouchedAgent.id)).toBeDefined();
   });
 });

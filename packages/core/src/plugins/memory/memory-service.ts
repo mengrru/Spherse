@@ -29,6 +29,8 @@ export class MemoryService extends Service {
   private readonly fsPort: FsPort;
   private readonly logger: Logger;
   private readonly stores = new Map<string, MemoryStorePort>();
+  private readonly retiring = new Set<string>();
+  private disposed = false;
 
   constructor(ctx: Context) {
     super(ctx, "memory");
@@ -42,6 +44,10 @@ export class MemoryService extends Service {
   }
 
   private requireAgent(agentId: string): AgentStore {
+    if (this.disposed) throw new NotFoundError("Memory service is disposed");
+    if (this.retiring.has(agentId)) {
+      throw new NotFoundError(`Agent "${agentId}" not found: its deletion has started`);
+    }
     const store = this.agents.get(agentId);
     if (!store) throw new NotFoundError(`Agent "${agentId}" not found`);
     return store;
@@ -67,6 +73,7 @@ export class MemoryService extends Service {
   }
 
   private discard(agentId: string): void {
+    this.retiring.add(agentId);
     const store = this.stores.get(agentId);
     if (!store) return;
     this.stores.delete(agentId);
@@ -78,6 +85,7 @@ export class MemoryService extends Service {
   }
 
   private closeAll(): void {
+    this.disposed = true;
     for (const agentId of [...this.stores.keys()]) this.discard(agentId);
   }
 

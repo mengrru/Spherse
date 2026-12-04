@@ -1,4 +1,4 @@
-import { defineChannels } from "../registry/index.js";
+import { defineChannels } from "../registry/define.js";
 import { disposeAll } from "./disposers.js";
 
 export const busAgentSessionChannels = defineChannels({
