@@ -3,10 +3,7 @@ import { nanoid } from "nanoid";
 import { isValidCron, isReservedEventName, requiresTargetSession } from "@spherse/core/trigger/validation";
 import { schemas, parseContract } from "@spherse/contracts";
 import { RpcAppError, defineRpcMethod } from "../context.js";
-
-function invalidParams(message: string): RpcAppError {
-  return new RpcAppError(-32602, message);
-}
+import { invalidParams } from "./shared/errors.js";
 
 const list = defineRpcMethod(
   Type.Object({ projectId: Type.String(), agentId: Type.String() }),

@@ -28,14 +28,14 @@
 
 ## 阶段 2：rpc——新机制（纯增量，不切换宿主）
 
-- [ ] 依赖与 lint：`nanoid` 进 `rpc/package.json`；`packages/rpc/src/**`（测试除外）整包禁 `node:*`；core 以外禁直接 import `cordis`；`testing.ts` 不再顶层 import vitest
-- [ ] `registry/`：项目级 / 宿主级注册表（`methods`、`channels`）、`defineProjectGroup`、`defineChannel`、`attachAppRpc`、`attachProjectRpc`（配置里下发绑定 `handle.sessions` 的 `chat` 窄接口；重入保护；`optional` 与 `inject` 的一致性校验）、`closeProject`、`assertDisjointMethodNames`、`TieredRpcDispatcher`、`createRpcBusSource`
-- [ ] `methods/`：基座组（sessions、agents、content、settings-project、debug、skills、connection、chat、settings-global、skills-marketplace；可选的 memory、triggers、data）——与旧的 `*Methods` 并存
-- [ ] `bus/`：`bus-agent-session-channels`、`bus-trigger-channel`（用 `on()` 返回的 disposer）
-- [ ] `model-settings/`：纯函数、store（`applyUpdate` 异步且串行，失败不毒化后续）、端口、`createRunConfigFanout`
-- [ ] `testing.ts`：`mountGroup(group, { services, config })`（`models` 用 host 自带的）
-- [ ] 测试：每个基座组对真实 core 的契约测试；可选组生命周期（缺席 → -32601、到场 → 注册、卸载 → 摘除）；hub 身份（`sendMessage` 与连接 `sub` 同一 channel，`closeProject` 后都 `RuntimeClosedError`）；dispatcher 的路由与错误码（含宿主级缺 `params`、`beforeCall` 抛错、跨层重名断言）；store 的并发与失败恢复；`detach` 在提供者销毁后调用
-- [ ] 验证：`npm run verify`；server / browser 一行不改
+- [x] 依赖与 lint：`nanoid` 进 `rpc/package.json`；`packages/rpc/src/**`（测试除外）整包禁 `node:*`；core 以外禁直接 import `cordis`；`testing.ts` 不再顶层 import vitest
+- [x] `registry/`：项目级 / 宿主级注册表（`methods`、`channels`）、`defineProjectGroup`、`defineChannel`、`attachAppRpc`、`attachProjectRpc`（配置里下发绑定 `handle.sessions` 的 `chat` 窄接口；重入保护；`optional` 与 `inject` 的一致性校验）、`closeProject`、`assertDisjointMethodNames`、`TieredRpcDispatcher`、`createRpcBusSource`
+- [x] `methods/`：基座组（sessions、agents、content、settings-project、debug、skills、connection、chat、settings-global、skills-marketplace；可选的 memory、triggers、data）——与旧的 `*Methods` 并存
+- [x] `bus/`：`bus-agent-session-channels`、`bus-trigger-channel`（用 `on()` 返回的 disposer）
+- [x] `model-settings/`：纯函数、store（`applyUpdate` 异步且串行，失败不毒化后续）、端口、`createRunConfigFanout`
+- [x] `testing.ts`：`mountGroup(group, { services, config })`（`models` 用 host 自带的）
+- [x] 测试：每个基座组对真实 core 的契约测试；可选组生命周期（缺席 → -32601、到场 → 注册、卸载 → 摘除）；hub 身份（`sendMessage` 与连接 `sub` 同一 channel，`closeProject` 后都 `RuntimeClosedError`）；dispatcher 的路由与错误码（含宿主级缺 `params`、`beforeCall` 抛错、跨层重名断言）；store 的并发与失败恢复；`detach` 在提供者销毁后调用
+- [x] 验证：`npm run verify` 全绿（rpc 43 文件 / 486 例、contracts 88，其余包不变；server / browser 一行不改）
 
 ## 阶段 3：server 切换
 
@@ -79,3 +79,12 @@
 4. **`get` / `update` 不显式等 `ready`**（阶段 1）：依赖端口的异步 `getCore` / `saveCore`。
 5. **`exports.test.ts` 改为用 AST 快照类型导出**（阶段 1），并与运行时导出名交叉核对。
 6. **`SessionsService.delete` 的排空失败日志前缀**由 `[project]` 变为 `[SessionsService]`（阶段 1）。
+7. **lint 的存量漏洞**（阶段 2 准备）：`rpc/src/methods/**` 的 `node:*` 禁令此前被文件靠后的「禁 `@spherse/core/node`」块整体覆盖（flat config 里后出现的同名规则整体替换先出现的），从未生效。现在 rpc 的块放在最后并给出完整清单（`node:*`、`@spherse/core/node`、`cordis`）；browser / app / web 的块加了 `cordis`；server、desktop、contracts 等由一个通用块禁 `cordis`。
+8. **`testing.ts` 去掉顶层 vitest import 的方式**（阶段 2）：模块顶层 `await import("vitest").catch(() => undefined)`，`dist/testing.js` 因此成为带 top-level await 的模块。只有测试消费它；mock 工厂在 vitest 不可用时抛明确的错误。
+9. **注册 API 的最终形状**（阶段 2，design §4.2 的写法以此为准）：组上的索引叫 `methodSchemas`；另有 `defineChannels`（一个组件管多个通道，`agent` 与 `session` 合在一个组件里）；`defineAppGroup<Extra>` 的额外配置靠显式类型参数；可选组没有任何能力服务 inject 也抛错；`closeProject(handle, chatHub, logger?)`；`attachAppRpc` 对所有宿主级组断言 ACTIVE；`RpcBusSource` 的类型在阶段 5 之前保持含 `{ ok: false }` 的联合。
+10. **`GLOBAL_BUS_PROJECT_ID` 提前在阶段 2 进了 contracts**。
+11. **模型配置**（阶段 2）：`createModelSettingsStore(options?)`（全部可选）；端口的 `sanitize` / `apply` 是精确类型；`createRunConfigFanout({ listProjects, logger? })`。宿主启动时必须先调一次 `fanout.onRunConfigChange(stored.text)`，否则 `defaults()` 为空；空默认模型不记入 `defaults()`（已有项目保留旧默认模型，新项目没有——与现状一致）；`applyModelSettings` 仍由宿主启动时自己调。
+12. **两份旧实现之间 design 没提到的差异**（阶段 2 发现）：损坏文件的容错不对等——server 把读文件、解析、归一化一起包在 try/catch 里回退默认，browser 只容忍缺失与解析失败。新 store 不吞错，阶段 3 的 Node 适配器要自己保留回退。
+13. **组的实现**（阶段 2）：共享辅助挪到 `methods/shared/{errors,file-content}.ts`，旧的 `agents.ts` / `content.ts` / `triggers.ts` 改为从那里 import（旧测试照常过）；`chat-group.ts` 复制了旧 `chat.ts` 未导出的 `requireAttachment` 与 `sessionRef`；`rpc-connection` 的配置加了 `listProjects()`；`listMarketplace` 的类型定为 `MarketplaceManifestResponse`（browser 的来源在阶段 4 需要收窄）。
+14. **搬组时发现并照旧保留的现状行为**（阶段 2）：`mapMemoryError` 实际冗余（`toAppError` 本来就映射 `ValidationError`）；`triggers.update` 必须剥掉 `projectId`（`TriggerStore.update` 会把 patch 原样持久化）；server 旧的欢迎页测试是 mock 撑着的（真实 `ProjectConfigStore` 只接受 html / 图片扩展名），新的契约测试用 `pages/welcome.html`；`agents.getTheme` 对未知 agent 返回空串、`agents.delete` 与 `triggers.delete` 对未知 id 返回 `{ ok: true }`、`skills.create` 返回 `files: []`。
+15. **测试目录**（阶段 2）：注册机制的测试平铺在 `__tests__/registry-*.test.ts`，组的契约测试在 `__tests__/groups/{project,app}/`，模型配置的在 `__tests__/model-settings/`；`legacy-parity.test.ts` 依赖旧 `*Methods` 与 `createRpcHarness`，阶段 5 删旧表时一并删除。

@@ -142,10 +142,11 @@ closeProject(handle, chatHub): Promise<void>
 
 ```ts
 defineProjectGroup({ name, inject, optional?, methods: { "<method>": method(paramsSchema, (ctx, config) => handler) } })
-defineChannel({ name, inject, optional?, channel, attach: (ctx, emit) => () => void })
+defineChannel({ name, inject, optional?, channel, attach: (ctx, config, emit) => () => void })
+defineChannels({ name, inject, optional?, channels: { "<channel>": (ctx, config, emit) => () => void } })
 ```
 
-- `defineProjectGroup` 返回对象组件，同时带上 `projectMethods`（方法名 → 参数 schema）供索引汇总；`apply` 里逐个 `config.rpc.register(...)`。登记是 effect。
+- `defineProjectGroup` 返回对象组件，同时带上 `methodSchemas`（方法名 → 参数 schema）供索引汇总；`apply` 里逐个把方法登记进 `config.rpc.methods`，登记是登记方 fiber 的 effect。一个组件可以同时提供多个通道（`agent` 与 `session` 就合在一个组件里）。可选组的 `inject` 必须全部是能力服务，一个都没有也抛错。
 - **disposer 用 `apply` 里捕获的引用**，不在清理时重新解析服务（前篇约束 1）。
 - `optional` 与 `inject` 的一致性在挂载时校验：标成可选的组，所等的 inject 必须全部是能力服务（`memory` / `triggers` / `data`）；必需组停在 PENDING 直接抛错。这样「必需组误标可选」不会静默丢方法。
 - 方法重名在 `register` 时抛错，组挂载失败（实测 N6）。
@@ -173,7 +174,7 @@ defineChannel({ name, inject, optional?, channel, attach: (ctx, emit) => () => v
 
 | 组 | inject | 配置 | 方法 |
 |---|---|---|---|
-| `rpc-connection` | — | `authRequired`、`appVersion`、`listProjects()`、`listProjectMethods()`（`app` 直接读 `config.rpc.methods`） | `connection.{info,projects,projectInfo,capabilities}` |
+| `rpc-connection` | — | `authRequired`、`appVersion`、`listProjects()`、`listProjectMethods()`（`app` 直接读 `config.rpc.methods`；`projectInfo` 用 `listProjects()` 的结果） | `connection.{info,projects,projectInfo,capabilities}` |
 | `rpc-chat` | — | — | `chat.*` 5 个 |
 | `rpc-settings-global` | `models` | `modelSettings`（端口对象） | `settings.{supportedProviders,imageProviders,getModels,updateModels}` |
 | `rpc-skills-marketplace` | — | `listMarketplace()` | `skills.listMarketplace` |
@@ -217,8 +218,8 @@ defineChannel({ name, inject, optional?, channel, attach: (ctx, emit) => () => v
 - store 的创建是同步的：`createModelSettingsStore({ initial, save? })`，宿主先把内容读好作为 `initial` 传入（server 同步读文件，browser 先 `await` OPFS）。`save` 省略时是纯内存 store（测试用）。
 - `applyUpdate(request)` 是异步且串行的：store 内部用 promise 链把并发的 `applyUpdate` 排成队列，每一次都先 `await save(next)`，成功后才更新内存，失败则保留旧值并拒绝。链接续用 `.then(step, step)` 的写法（`core/node/sqlite-memory-store.ts:152-156` 有先例），一次写失败只拒绝那一次，不毒化后续的调用。`applyUpdate` 变异步是因为两份 store 有同一条不变量「先落盘、再更新内存，写失败保留旧值」，而落盘在一端同步、另一端异步，合成一份后只能以回调注入；串行化是因为 browser 现有的实现在 `prev` 与写回之间有 `await`，两次并发的 `settings.updateModels` 会互相覆盖，统一成异步后不能把这个竞态带进 server。
 - 端口 `createModelSettingsPort({ store, models, onRunConfigChange, logger? })` 返回 `{ sanitize(), apply(request) }`，宿主把它经配置交给 `rpc-settings-global`。`apply` 的顺序不变：落盘 → `models.configure` → `onRunConfigChange` → 返回 `sanitize()`。
-- runConfig 的扇出下沉为共享的 `createRunConfigFanout(listProjects)`，语义取两形态 apply 路径的共同行为：`defaultModel` 为空不下发，`sampling` 与 `thinkingLevel` 无条件下发。启动路径上两形态原有的差异（server 把空串交给 registry 的构造参数，browser 带守卫）一并消除，统一为「空即省略」；空串与省略在 `RunConfig` 解析上等价（`core/services/session/status.ts:43` 对空值跳过）。
-- `@spherse/server` 保留并继续导出一个 Node 文件适配器 `createNodeModelSettingsStore({ filePath? })`（同步读写、tmp + rename 原子写）。desktop 的迁移脚本仍然向它要。
+- runConfig 的扇出下沉为共享的 `createRunConfigFanout({ listProjects, logger? })`，语义取两形态 apply 路径的共同行为：`defaultModel` 为空不下发，`sampling` 与 `thinkingLevel` 无条件下发。宿主启动时先调一次 `fanout.onRunConfigChange(已存设置)`，之后打开新项目的 `runConfig` 取 `fanout.defaults()`。启动路径上两形态原有的差异（server 把空串交给 registry 的构造参数，browser 带守卫）一并消除，统一为「空即省略」；空串与省略在 `RunConfig` 解析上等价（`core/services/session/status.ts:43` 对空值跳过）。
+- `@spherse/server` 保留并继续导出一个 Node 文件适配器 `createNodeModelSettingsStore({ filePath? })`（同步读写、tmp + rename 原子写）。desktop 的迁移脚本仍然向它要。现状两形态对损坏文件的容错不对等（server 把读文件、解析、归一化一起包在 try/catch 里回退默认，browser 只容忍缺失与解析失败）；新的 store 不吞错，Node 适配器自己保留回退。
 
 ### 4.7 memory 服务化
 
@@ -267,7 +268,7 @@ rpc/src/
   client/          RpcClient、transport、typed-client          → 子路径 .
   host/            RpcDispatcher、RpcConnectionHandler、RpcAppError、defineRpcMethod、端口类型、版本常量  → ./host
   registry/        两级注册表、attachAppRpc / attachProjectRpc / closeProject、RpcBusSource、defineProjectGroup / defineChannel  → ./registry
-  methods/         基座组（§4.3）                                 → ./methods
+  methods/         基座组（§4.3）与共享辅助 shared/                  → ./methods
   bus/             共享通道组件                                    → ./bus
   model-settings/  纯函数、store、端口、runConfig fanout            → ./model-settings
   chat/            现有 chat-* 文件                                → ./chat、./chat-wire-projector

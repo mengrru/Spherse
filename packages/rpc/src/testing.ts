@@ -1,15 +1,30 @@
-import { vi } from "vitest";
-import type { SessionManager, TriggerManager, ProjectManager, ProjectRuntime } from "@spherse/core";
+import type { Component, ProjectManager, ProjectRuntime, SessionManager, TriggerManager } from "@spherse/core";
+import { assertActive, createAgentHost, type AgentHost } from "@spherse/core";
 import type { ChatAttachment, RpcChatHub, RpcContext, RpcLogger, RpcMethodEntry } from "./context.js";
 import { RpcAppError, RpcDispatcher } from "./context.js";
 import { RpcConnectionHandler } from "./connection.js";
+import {
+  createRpcRegistry,
+  type AnyRpcChannel,
+  type AnyRpcGroup,
+  type ChatStarter,
+  type RpcHandlerEntry,
+} from "./registry/index.js";
 
-export const testLogger: RpcLogger = {
-  debug: vi.fn(),
-  info: vi.fn(),
-  warn: vi.fn(),
-  error: vi.fn(),
-};
+type Vi = typeof import("vitest")["vi"];
+type Mock = ReturnType<Vi["fn"]>;
+
+const vitest = await import("vitest").catch(() => undefined);
+const vi = vitest?.vi;
+
+function requireVitest(): Vi {
+  if (!vi) throw new Error("@spherse/rpc/testing mock helpers require vitest");
+  return vi;
+}
+
+export const testLogger: RpcLogger = vi
+  ? { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }
+  : { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
 
 export const UNKNOWN_PROJECT_ID = "missing";
 
@@ -55,6 +70,7 @@ export interface FakeRpcProjectContext {
 }
 
 export function createFakeProjectCtx(overrides: Partial<FakeRpcProjectContext> = {}) {
+  const vi = requireVitest();
   const base = {
     runtime: { deleteSession: vi.fn() },
     projectManager: {
@@ -82,24 +98,25 @@ export function createFakeProjectCtx(overrides: Partial<FakeRpcProjectContext> =
 }
 
 export interface ChatAttachmentMock {
-  close: ReturnType<typeof vi.fn>;
+  close: Mock;
   ready: Promise<void>;
-  sendMessage: ReturnType<typeof vi.fn>;
-  retryLastTurn: ReturnType<typeof vi.fn>;
-  withdrawLastTurn: ReturnType<typeof vi.fn>;
-  abort: ReturnType<typeof vi.fn>;
-  resolveControlRequest: ReturnType<typeof vi.fn>;
+  sendMessage: Mock;
+  retryLastTurn: Mock;
+  withdrawLastTurn: Mock;
+  abort: Mock;
+  resolveControlRequest: Mock;
 }
 
 export interface HubMock {
   hub: RpcChatHub;
-  attach: ReturnType<typeof vi.fn>;
-  startDetachedRun: ReturnType<typeof vi.fn>;
+  attach: Mock;
+  startDetachedRun: Mock;
   emit: (ev: unknown) => void;
   attachments: ChatAttachmentMock[];
 }
 
 export function createHubMock(): HubMock {
+  const vi = requireVitest();
   const attachments: ChatAttachmentMock[] = [];
   let currentSubscriber: ((ev: unknown) => void) | undefined;
   const attach = vi.fn(
@@ -136,12 +153,13 @@ export function createHubMock(): HubMock {
 }
 
 export interface BusSourceMock {
-  attach: ReturnType<typeof vi.fn>;
-  detach: ReturnType<typeof vi.fn>;
+  attach: Mock;
+  detach: Mock;
   emit: (event: { type: string; payload: unknown }) => void;
 }
 
 export function createBusSourceMock(): { source: import("./context.js").RpcBusSource; mock: BusSourceMock } {
+  const vi = requireVitest();
   let currentEmit: ((event: { type: string; payload: unknown }) => void) | undefined;
   const detach = vi.fn();
   const attach = vi.fn(
@@ -185,6 +203,7 @@ export interface RpcHarness {
 }
 
 export function createRpcHarness(options: RpcHarnessOptions = {}): RpcHarness {
+  const vi = requireVitest();
   const known = options.projectCtx ?? createFakeProjectCtx();
   const hubMock = options.hubMock ?? createHubMock();
   const registryBase = {
@@ -232,4 +251,36 @@ export function createRpcHarness(options: RpcHarnessOptions = {}): RpcHarness {
     ctx,
     hubMock,
   };
+}
+
+export interface MountGroupOptions {
+  services?: Record<string, unknown>;
+  config?: Record<string, unknown>;
+}
+
+export interface MountedGroup {
+  methods: Map<string, RpcHandlerEntry>;
+  host: AgentHost;
+  dispose(): Promise<void>;
+}
+
+export async function mountGroup(
+  group: AnyRpcGroup | AnyRpcChannel,
+  options: MountGroupOptions = {},
+): Promise<MountedGroup> {
+  const host = await createAgentHost();
+  try {
+    for (const [name, value] of Object.entries(options.services ?? {})) {
+      host.ctx.provide(name, value);
+    }
+    const rpc = createRpcRegistry();
+    const chat: ChatStarter = { startDetachedRun: async () => {} };
+    const fiber = host.ctx.use(group as Component.Object<object>, { rpc, chat, ...options.config });
+    await fiber;
+    if (!group.optional) assertActive(fiber);
+    return { methods: rpc.methods, host, dispose: () => host.dispose() };
+  } catch (err) {
+    await host.dispose();
+    throw err;
+  }
 }

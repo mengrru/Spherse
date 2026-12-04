@@ -1,0 +1,323 @@
+import { describe, expect, it, vi } from "vitest";
+import { Type } from "@sinclair/typebox";
+import type { TSchema } from "@sinclair/typebox";
+import { NotFoundError, ValidationError } from "@spherse/core";
+import type { RpcResultFrame, RpcServerFrame } from "@spherse/contracts";
+import { RpcAppError } from "../context.js";
+import {
+  assertDisjointMethodNames,
+  TieredRpcDispatcher,
+  type RpcHandlerEntry,
+  type TieredRpcDispatcherOptions,
+} from "../registry/index.js";
+
+const sessionSchema = Type.Object({
+  projectId: Type.String(),
+  agentId: Type.String(),
+  sessionId: Type.String(),
+});
+
+const triggerSchema = Type.Object({ projectId: Type.String(), agentId: Type.String() });
+const projectInfoSchema = Type.Object({ projectId: Type.String() });
+const looseSchema = Type.Object({}, { additionalProperties: true });
+const emptySchema = Type.Object({});
+
+const valid = { projectId: "p1", agentId: "a1", sessionId: "s1" };
+
+function entry(params: TSchema, handler: (params: any, conn: any) => unknown): RpcHandlerEntry {
+  return { params, handler };
+}
+
+interface FixtureOptions extends Partial<TieredRpcDispatcherOptions> {
+  projectTable?: Map<string, RpcHandlerEntry>;
+}
+
+function createFixture(overrides: FixtureOptions = {}) {
+  const { projectTable, ...rest } = overrides;
+  const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+  const projectHandler = vi.fn((params: unknown, conn: unknown) => ({ params, hasConn: typeof conn === "object" }));
+  const appHandler = vi.fn(() => ({ serverVersion: "0.1.0" }));
+  const table = projectTable ?? new Map([["sessions.get", entry(sessionSchema, projectHandler)]]);
+  const resolveProject = vi.fn((projectId: string) => {
+    if (projectId === "missing") throw new RpcAppError(100, "Unknown project");
+    return projectId === "p1" ? { methods: table } : undefined;
+  });
+  const appMethods = new Map<string, RpcHandlerEntry>([
+    ["connection.info", entry(emptySchema, appHandler)],
+    ["connection.projectInfo", entry(projectInfoSchema, (params) => ({ id: params.projectId }))],
+    ["app.fail", entry(emptySchema, () => {
+      throw new Error("boom");
+    })],
+    ["app.conflict", entry(emptySchema, () => {
+      throw new RpcAppError(102, "already running", { retry: false });
+    })],
+    ["app.notFound", entry(emptySchema, () => {
+      throw new NotFoundError("Session not found");
+    })],
+    ["app.invalid", entry(emptySchema, () => {
+      throw new ValidationError("bad input");
+    })],
+  ]);
+  const projectMethods = new Map<string, { params: TSchema }>([
+    ["sessions.get", { params: sessionSchema }],
+    ["sessions.fail", { params: sessionSchema }],
+    ["triggers.list", { params: triggerSchema }],
+    ["probe.loose", { params: looseSchema }],
+  ]);
+  const options: TieredRpcDispatcherOptions = { appMethods, projectMethods, resolveProject, logger, ...rest };
+  const dispatcher = new TieredRpcDispatcher(options);
+  const frames: RpcServerFrame[] = [];
+  const conn = { chatAttachment: () => undefined };
+  const call = async (method: string, params?: Record<string, unknown>) => {
+    frames.length = 0;
+    await dispatcher.dispatchCall(
+      { type: "call", id: 7, method, ...(params === undefined ? {} : { params }) },
+      (frame) => frames.push(frame),
+      conn,
+    );
+    return frames;
+  };
+  return { call, frames, logger, projectHandler, appHandler, resolveProject };
+}
+
+const single = (frames: RpcServerFrame[]): RpcResultFrame => {
+  expect(frames).toHaveLength(1);
+  return frames[0] as RpcResultFrame;
+};
+
+const failingProjectTable = (): Map<string, RpcHandlerEntry> =>
+  new Map([
+    ["sessions.get", entry(sessionSchema, (params) => ({ params }))],
+    [
+      "sessions.fail",
+      entry(sessionSchema, () => {
+        throw new Error("project handler exploded");
+      }),
+    ],
+  ]);
+
+describe("TieredRpcDispatcher routing matrix", () => {
+  const cases: Array<[string, string, Record<string, unknown> | undefined, "ok" | number, number]> = [
+    ["project method, known project", "sessions.get", valid, "ok", 1],
+    ["project method, handler failure inside the project table", "sessions.fail", valid, -32603, 1],
+    ["project method, unknown project (resolveProject throws 100)", "sessions.get", { ...valid, projectId: "missing" }, 100, 1],
+    ["project method, unknown project (resolveProject yields nothing)", "sessions.get", { ...valid, projectId: "nobody" }, 100, 1],
+    ["project method, optional group absent", "triggers.list", { projectId: "p1", agentId: "a1" }, -32601, 1],
+    ["project method, optional group absent + unknown project", "triggers.list", { projectId: "nobody", agentId: "a1" }, 100, 1],
+    ["project method, invalid params + unknown project", "sessions.get", { projectId: "missing", agentId: "a1" }, -32602, 0],
+    ["project method, optional group absent + invalid params", "triggers.list", { projectId: "p1" }, -32602, 0],
+    ["project method, params omitted", "sessions.get", undefined, -32602, 0],
+    ["project method, non-string projectId", "probe.loose", { projectId: 7 }, -32602, 0],
+    ["app method, params omitted, empty schema", "connection.info", undefined, "ok", 0],
+    ["app method, params omitted, required schema", "connection.projectInfo", undefined, -32602, 0],
+    ["app method, invalid params", "connection.projectInfo", { projectId: 7 }, -32602, 0],
+    ["app method carrying a projectId", "connection.projectInfo", { projectId: "p1" }, "ok", 0],
+    ["method unknown at both levels", "nope.call", { projectId: "p1" }, -32601, 0],
+    ["method unknown at both levels, params omitted", "nope.call", undefined, -32601, 0],
+  ];
+
+  it.each(cases)("%s", async (_label, method, params, expected, resolved) => {
+    const f = createFixture({ projectTable: failingProjectTable() });
+
+    const frame = single(await f.call(method, params));
+
+    if (expected === "ok") {
+      expect(frame).toMatchObject({ type: "result", id: 7, ok: true });
+    } else {
+      expect(frame.ok).toBe(false);
+      expect(frame.error).toMatchObject({ code: expected });
+    }
+    expect(f.resolveProject).toHaveBeenCalledTimes(resolved);
+  });
+});
+
+describe("TieredRpcDispatcher routing", () => {
+  it("routes a project-level method through projectId to the project table", async () => {
+    const f = createFixture();
+
+    const frame = single(await f.call("sessions.get", valid));
+
+    expect(frame).toEqual({ type: "result", id: 7, ok: true, data: { params: valid, hasConn: true } });
+    expect(f.resolveProject).toHaveBeenCalledTimes(1);
+    expect(f.resolveProject).toHaveBeenCalledWith("p1");
+    expect(f.projectHandler).toHaveBeenCalledWith(valid, expect.anything());
+    expect(f.appHandler).not.toHaveBeenCalled();
+  });
+
+  it("routes an app-level method to appMethods without touching resolveProject", async () => {
+    const f = createFixture();
+
+    expect(single(await f.call("connection.info"))).toEqual({
+      type: "result",
+      id: 7,
+      ok: true,
+      data: { serverVersion: "0.1.0" },
+    });
+    expect(single(await f.call("connection.projectInfo", { projectId: "p1" }))).toEqual({
+      type: "result",
+      id: 7,
+      ok: true,
+      data: { id: "p1" },
+    });
+
+    expect(f.resolveProject).not.toHaveBeenCalled();
+    expect(f.projectHandler).not.toHaveBeenCalled();
+  });
+
+  it("spells out the not-found and unknown-project messages", async () => {
+    const f = createFixture();
+
+    expect(single(await f.call("nope.call", { projectId: "p1" })).error).toEqual({
+      code: -32601,
+      message: "Method not found: nope.call",
+    });
+    expect(single(await f.call("triggers.list", { projectId: "p1", agentId: "a1" })).error).toEqual({
+      code: -32601,
+      message: "Method not found: triggers.list",
+    });
+    expect(single(await f.call("sessions.get", { ...valid, projectId: "missing" })).error).toEqual({
+      code: 100,
+      message: "Unknown project",
+    });
+    expect(single(await f.call("sessions.get", { ...valid, projectId: "nobody" })).error).toEqual({
+      code: 100,
+      message: "Unknown project: nobody",
+    });
+    expect(single(await f.call("sessions.get", { projectId: "missing", agentId: "a1" })).error).toEqual({
+      code: -32602,
+      message: "Invalid params for sessions.get",
+    });
+  });
+
+  it("passes validated params through without cloning", async () => {
+    const marker = new Blob(["x"], { type: "image/png" });
+    const f = createFixture({
+      appMethods: new Map([["probe.echo", entry(Type.Object({ file: Type.Unknown() }), (params) => params.file)]]),
+    });
+
+    const frame = single(await f.call("probe.echo", { file: marker }));
+
+    expect(frame).toMatchObject({ ok: true });
+    expect((frame as { data?: unknown }).data).toBe(marker);
+  });
+});
+
+describe("TieredRpcDispatcher handler errors", () => {
+  it("maps a plain error to -32603 and logs a warning", async () => {
+    const f = createFixture();
+
+    const frame = single(await f.call("app.fail"));
+
+    expect(frame).toEqual({ type: "result", id: 7, ok: false, error: { code: -32603, message: "boom" } });
+    expect(f.logger.warn).toHaveBeenCalledTimes(1);
+    expect(f.logger.warn).toHaveBeenCalledWith({ err: expect.any(Error), method: "app.fail" }, "rpc method failed");
+  });
+
+  it("keeps the code and data of a handler-thrown RpcAppError without logging", async () => {
+    const f = createFixture();
+
+    expect(single(await f.call("app.conflict"))).toEqual({
+      type: "result",
+      id: 7,
+      ok: false,
+      error: { code: 102, message: "already running", data: { retry: false } },
+    });
+    expect(f.logger.warn).not.toHaveBeenCalled();
+  });
+
+  it("maps core NotFoundError and ValidationError to 100 and -32602 without logging", async () => {
+    const f = createFixture();
+
+    expect(single(await f.call("app.notFound")).error).toEqual({ code: 100, message: "Session not found" });
+    expect(single(await f.call("app.invalid")).error).toEqual({ code: -32602, message: "bad input" });
+    expect(f.logger.warn).not.toHaveBeenCalled();
+  });
+
+  it("maps an unexpected resolveProject failure to -32603 with a warning", async () => {
+    const f = createFixture({
+      resolveProject: () => {
+        throw new Error("registry exploded");
+      },
+    });
+
+    expect(single(await f.call("sessions.get", valid)).error).toEqual({ code: -32603, message: "registry exploded" });
+    expect(f.logger.warn).toHaveBeenCalledWith(
+      { err: expect.any(Error), method: "sessions.get" },
+      "rpc resolve project failed",
+    );
+  });
+});
+
+describe("TieredRpcDispatcher beforeCall", () => {
+  it("turns a rejected barrier into -32603 for every frame", async () => {
+    const f = createFixture({
+      beforeCall: () => {
+        throw new Error("store not ready");
+      },
+    });
+
+    for (const [method, params] of [
+      ["nope.call", undefined],
+      ["sessions.get", { projectId: "missing" }],
+      ["connection.info", undefined],
+    ] as const) {
+      expect(single(await f.call(method, params)).error).toEqual({ code: -32603, message: "store not ready" });
+    }
+
+    expect(f.resolveProject).not.toHaveBeenCalled();
+    expect(f.projectHandler).not.toHaveBeenCalled();
+    expect(f.appHandler).not.toHaveBeenCalled();
+    expect(f.logger.warn).toHaveBeenCalledTimes(3);
+  });
+
+  it("runs once per frame before any routing, including unknown methods and invalid params", async () => {
+    const order: string[] = [];
+    const f = createFixture({
+      beforeCall: async () => {
+        order.push("before");
+        await Promise.resolve();
+        order.push("after");
+      },
+    });
+    f.resolveProject.mockImplementation((projectId: string) => {
+      order.push(`resolve:${projectId}`);
+      return { methods: new Map() };
+    });
+
+    await f.call("sessions.get", valid);
+    await f.call("nope.call");
+    await f.call("sessions.get", { projectId: 1 });
+
+    expect(order.slice(0, 3)).toEqual(["before", "after", "resolve:p1"]);
+    expect(order.filter((step) => step === "before")).toHaveLength(3);
+  });
+
+  it("keeps the code of a barrier that rejects with RpcAppError", async () => {
+    const f = createFixture({
+      beforeCall: () => {
+        throw new RpcAppError(102, "store is rebuilding");
+      },
+    });
+
+    expect(single(await f.call("connection.info")).error).toEqual({ code: 102, message: "store is rebuilding" });
+    expect(f.logger.warn).not.toHaveBeenCalled();
+  });
+});
+
+describe("assertDisjointMethodNames", () => {
+  it("accepts disjoint tiers and empty tables", () => {
+    expect(() =>
+      assertDisjointMethodNames(new Map([["connection.info", {}]]), new Map([["sessions.get", {}]])),
+    ).not.toThrow();
+    expect(() => assertDisjointMethodNames(new Map(), new Map())).not.toThrow();
+  });
+
+  it("rejects a method declared at both levels and names it", () => {
+    const app = new Map([["skills.list", {}], ["connection.info", {}]]);
+    const project = new Map([["skills.create", {}], ["skills.list", {}]]);
+
+    expect(() => assertDisjointMethodNames(app, project)).toThrow(
+      /Rpc methods declared at both app and project level: skills\.list/,
+    );
+  });
+});

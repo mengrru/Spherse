@@ -1,16 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import { schemas, parseContract } from "@spherse/contracts";
-import { ValidationError } from "@spherse/core/errors";
 import { RpcAppError, defineRpcMethod, type RpcMethodEntry } from "../context.js";
-
-async function mapMemoryError<T>(fn: () => T | Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (err) {
-    if (err instanceof ValidationError) throw new RpcAppError(-32602, err.message);
-    throw err;
-  }
-}
+import { mapMemoryError } from "./shared/errors.js";
 
 const list = defineRpcMethod(
   Type.Object({ projectId: Type.String() }),

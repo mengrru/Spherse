@@ -1,81 +1,15 @@
 import { Type } from "@sinclair/typebox";
-import {
-  BINARY_SAMPLE_SIZE,
-  DataFileCorruptedError,
-  DataValidationError,
-  ForbiddenKeyError,
-  ManifestStaleError,
-  UnknownEntryError,
-  VersionConflictError,
-  isBinaryBuffer,
-  serverAccessPolicy,
-  shouldSkipDirEntry,
-  toProjectRelativePath,
-  type DataStore,
-  type FsPort,
-} from "@spherse/core";
+import { serverAccessPolicy, toProjectRelativePath, type DataStore } from "@spherse/core";
 import { CONTENT_ERROR_CODES, parseContract, schemas } from "@spherse/contracts";
 import { RpcAppError, defineRpcMethod, type RpcContext, type RpcMethodEntry } from "../context.js";
-
-async function readFileContent(fsPort: FsPort, relPath: string): Promise<{ content: string; binary: boolean }> {
-  const bytes = await fsPort.readBinaryFile(relPath);
-  const head = bytes.subarray(0, BINARY_SAMPLE_SIZE);
-  if (isBinaryBuffer(head)) {
-    return { content: "", binary: true };
-  }
-  const content = new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
-  return { content, binary: false };
-}
-
-async function walkDir(fsPort: FsPort, relativeDir: string, files: string[]): Promise<void> {
-  let entries;
-  try {
-    entries = await fsPort.readdir(relativeDir);
-  } catch {
-    return;
-  }
-  for (const entry of entries) {
-    if (shouldSkipDirEntry(entry.name)) continue;
-    const relativePath = relativeDir ? `${relativeDir}/${entry.name}` : entry.name;
-    if (entry.isDirectory) {
-      await walkDir(fsPort, relativePath, files);
-    } else {
-      files.push(relativePath);
-    }
-  }
-}
+import { toDataAppError } from "./shared/errors.js";
+import { readFileContent, walkDir } from "./shared/file-content.js";
 
 function dataStoreOf(ctx: RpcContext, projectId: string): DataStore {
   const project = ctx.resolveProject(projectId);
   const store = project.runtime.dataStore;
   if (!store) throw new RpcAppError(102, "data store not available for this project");
   return store;
-}
-
-function toDataAppError(err: unknown): RpcAppError {
-  if (err instanceof VersionConflictError) {
-    return new RpcAppError(409, "version conflict", {
-      code: "version_conflict",
-      currentVersion: err.currentVersion,
-    });
-  }
-  if (err instanceof UnknownEntryError) {
-    return new RpcAppError(404, err.message, { code: "unknown_entry", validNames: err.validNames });
-  }
-  if (err instanceof ManifestStaleError) {
-    return new RpcAppError(409, err.message, { code: "manifest_stale", validNames: err.validNames });
-  }
-  if (err instanceof DataValidationError) {
-    return new RpcAppError(400, err.message, { code: "validation_failed", fields: err.fields });
-  }
-  if (err instanceof DataFileCorruptedError) {
-    return new RpcAppError(422, err.message, { code: "file_corrupted" });
-  }
-  if (err instanceof ForbiddenKeyError) {
-    return new RpcAppError(400, err.message, { code: "forbidden_key" });
-  }
-  const message = err instanceof Error ? err.message : String(err);
-  return new RpcAppError(400, message, { code: "bad_request" });
 }
 
 const stat = defineRpcMethod(
