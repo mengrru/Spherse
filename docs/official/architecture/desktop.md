@@ -14,6 +14,8 @@
 - BrowserWindow：1200×800、`contextIsolation: true`、`nodeIntegration: false`、preload 白名单桥
 - `fixPath` 仅 packaged + darwin/linux：spawn 登录 shell 取 `$PATH` 去重合并，保证 GUI 启动拿到 CLI 环境
 - 优雅退出：`window-all-closed` / `before-quit` → tunnel stop → `stopServer()` → quit；唯一退出标志在 `electron/lifecycle.ts`（`gracefulShutdown` 首个 await 前 `beginQuit()` 置位，`before-quit` / 窗口 close 拦截读 `isQuitting()`），`will-quit` 销毁托盘；`stopServer` / `restartServer` 委托 `MultiProjectServer.close()`（注入 10s 阶段超时与日志回调），不再手工编排 registry/fastify 顺序
+  - 关闭看门狗由 server 关闭预算推导（`quit-handlers.ts` 的 `gracefulShutdownWatchdogMs()`）：隧道停止预算 5s + `serverCloseBudgetMs()`（关停阶段数 × 10s）+ 2s 余量，现为 37s
+- server 选项：`ensureServer()` 给 `createMultiProjectServer` 传 `rpcDebug: !app.isPackaged`，`/api/rpc-debug` 调试网关只在未打包运行时注册（见 [server.md](server.md)）
 
 ## 关闭至托盘
 
@@ -30,7 +32,7 @@
 
 | 域 | channel 概要 |
 |---|---|
-| project | 目录选择、项目打开/关闭/恢复（`restore-projects` 重注册已打开项目）、lastActive、`get-server-port`、`open-project-folder`、`open-file`（校验在已打开项目内）、`download-file`（同校验 + save dialog + 项目内文件流式另存，取消静默返回）、`open-external`（仅 http/https/mailto/tel）、save dialog |
+| project | 目录选择、项目打开/关闭/恢复（`restore-projects` 重注册已打开项目；打开前经易失区守卫 `unsafe-location.ts`）、lastActive、`get-server-port`、`open-project-folder`、`open-file`（校验在已打开项目内）、`download-file`（同校验 + save dialog + 项目内文件流式另存，取消静默返回）、`open-external`（仅 http/https/mailto/tel）、save dialog |
 | host-prefs | `get/save-general-prefs`（locale + tabsEnabled）、`get/save-desktop-prefs`（theme/debugToolsEnabled/closeToTray；save 后 `syncTray()`，desktopPrefs 另应用 `nativeTheme`） |
 | debug | is-dev、DevTools 开关、electron-store 查看、reload renderer、reset app data（一并删除 model-settings.json） |
 | skill | zip 文件选择（本地安装用） |
@@ -39,6 +41,7 @@
 
 - preload 经 `contextBridge` 暴露 `window.electronAPI`（类型即 `ElectronAPI`），renderer 由 `createElectronHostBridge()` 包装为 HostBridge
 - mobile 域变更经 `mutationChain` 串行化防并发
+- 易失区守卫（`unsafe-location.ts` 的 `isInsideUnsafeZone`）与 `open-file` 的已打开项目校验（`ipc/open-file-path.ts` 的 `isInsideAnyOpenProject`）都经 `@spherse/core/node` 的 `isPathInside`（OS 语义，按平台选 `path.win32` / `path.posix`，可注入 `OsPathImpl` 测试）判断，不用 POSIX 版
 
 ## settings 持久化（应用级数据分区）
 
@@ -52,9 +55,9 @@ settings 按分区拆分持久化（决策见 [ADR-0015](../../dev/decisions/001
 
 ## 模型与采样配置传播
 
-模型配置传播链全在 server 侧（`PUT /api/settings/models` → `ModelSettingsStore` 持久化 → env 注入 → `syncCustomProviders` → registry fan-out，见 [server.md](server.md)）；desktop 只负责把 `modelSettingsPath` 传给 server。运行时行为不变：
+模型配置传播链全在 server 侧（RPC `settings.updateModels` → `ModelSettingsStore` 持久化 → `models.configure` → registry fan-out，见 [server.md](server.md)）；desktop 只负责把 `modelSettingsPath` 传给 server。运行时行为不变：
 
-- PUT 链：`if (defaultModel)` 才 `registry.setDefaultModel()`；`setSampling()` / `setThinkingLevel()` 无条件（undefined 即「恢复默认」需要传播）→ fan-out 各项目并缓存供后续 register → `SessionManager`
+- PUT 链：`if (defaultModel)` 才 `registry.setDefaultModel()`；`setSampling()` / `setThinkingLevel()` 无条件（undefined 即「恢复默认」需要传播）→ fan-out 各项目并缓存供后续 register → 各项目的 `sessions` 服务
 - 热替换：`setDefaultModel` 遍历活跃会话，仅在解析结果变化时重赋 `agent.state.model`（下一轮生效）；未配置的 agent 跳过不抛错；profile 显式指定 `model` 者优先，但所选模型已不可解析（过期）时回退全局默认（`model-resolver` 按候选序尝试）
 - `setThinkingLevel` 重赋各 agent 的 `state.thinkingLevel`（下一轮生效），profile `thinkingLevel` 覆盖全局值（见 [`../data-conventions.md`](../data-conventions.md)「Agent 定义」）；`off` 即关闭思考，实际档位由 pi-ai 按模型 `clampThinkingLevel` 就近取档（不支持推理的模型忽略）
 - `setSampling` 重赋各 agent 的 `streamFn`；注入点 `getChatStreamFn`：
@@ -63,7 +66,7 @@ settings 按分区拆分持久化（决策见 [ADR-0015](../../dev/decisions/001
 - 模型解析延迟到 send 路径：无模型时可打开会话存活，`sendMessage` 前 `ensureModel` 抛 `ModelNotConfiguredError`
   - 转为 `MODEL_NOT_CONFIGURED` error 事件，不关连接；空串 model 在 profile 解析层即归一为未配置
 - 已知边界：清空 defaultModel 后运行时旧默认保留至重启（`if` 守卫 + registry 缓存）
-- **provider catalog**：core `ModelCatalog` 实例由 server 自建于 `createMultiProjectServer`（desktop 不再注入）；文本 17 个内置 provider，图片 3 家（openrouter / zhipu / openai）
+- **provider catalog**：core `models` 服务（内含 `ModelCatalog`）由 server 在 `createMultiProjectServer` 内经 `createAgentHost()` 创建，进程级唯一（desktop 不注入）；文本 17 个内置 provider，图片 4 家（openrouter / zhipu / openai / seedream）
 
 ## 外观模式
 
@@ -83,7 +86,7 @@ hostPrefs 的 `theme`（light / dark / system，默认 system）：启动 `migra
 - **检测源统一为 OSS 清单**（mac/win/linux 同路径）：`latest.json` 的 `compareVersions` 版本比较，downloadUrl 随事件下发。手动检查发现新版后读取同源 `changelog.json`，精确匹配目标版本（trim 与可选 v 前缀归一），将 notes.text 转义为列表并同时写入状态与事件的 releaseNotes；3 秒超时覆盖请求和响应体，失败/无匹配/空日志隐藏日志区，不影响下载。静默与无新版不请求日志；过期手动结果不得覆盖较新的手动检查。更新弹窗的日志链接通过 host bridge 在系统浏览器打开。
 - **macOS/Linux 引导浏览器下载**：toast「去更新」/ 弹窗「前往下载」→ `openExternal` 平台安装包直链；**Windows 走应用内更新**：`update-available` 事件与状态携带 `inAppUpdate: true`，toast「后台下载」/ 弹窗「后台下载」→ `downloadUpdate`，下载完成后 toast 与「关于」页提供「安装并重启」→ `quitAndInstall(true, true)`（NSIS 静默覆盖安装 + 自动重启）
 - **Windows in-app 下载的 feed 机械层**：`downloadUpdate` 每次裸拉最新 manifest（不发事件、10s 超时），从 manifest 下载 URL dirname 派生 generic feed 基址（`releases/{ver}/`，与 exe 同目录无需改写 yml）→ `setFeedURL({provider:"generic"})` → `checkForUpdates`（校验 feed 版本 === manifest 版本，防半上传）→ `downloadUpdate(CancellationToken)`；arm64 进程设 `channel = "latest-arm64"`（Windows channel 文件名恒 `${channel}.yml`）并复位 `allowDowngrade`；electron-updater 的 `update-available`/`update-not-available`（内部 feed check 产物）不转发——版本发现权归 OSS 检测，仅转发 progress/downloaded/error（error 一律标下载阶段，事件带 `phase`）；取消下载回 `available`（保留版本信息）；下载中/已下载时重复触发与 silent 提醒均抑制；错过「下载完成」提示的兜底是「关于」页常驻安装按钮（重启应用后需重新下载，electron-updater 本地缓存命中会快速完成）
-- **更新安装退走快路径**：`before-quit-for-update`（electron-updater 对 Electron **内置 autoUpdater 模块** emit，不在 `app` 上）→ 隧道停止收敛 1s 内、跳过 server 优雅关闭（better-sqlite3 WAL 崩溃安全）、销毁托盘后 `app.exit(0)`——NSIS `--updated` 安装器约 1-3.3s 即收进程，常规优雅关闭（30s 看门狗）必然被截断
+- **更新安装退走快路径**：`before-quit-for-update`（electron-updater 对 Electron **内置 autoUpdater 模块** emit，不在 `app` 上）→ 隧道停止收敛 1s 内、跳过 server 优雅关闭（better-sqlite3 WAL 崩溃安全）、销毁托盘后 `app.exit(0)`——NSIS `--updated` 安装器约 1-3.3s 即收进程，常规优雅关闭（37s 看门狗）必然被截断
 - `autoDownload` / `autoInstallOnAppQuit` 均关闭，全程用户主动；`startAutoUpdateChecks` 调度自动检测：启动 5s 后首查，之后每小时 tick、距上次 ≥24h 且系统空闲 <5min（用户活动期间）才静默检测；silent 检测不改写主进程交互状态（不污染 settings 挂载恢复），`update-available` 事件携带 `silent` 标志且不被抑制，`update-not-available` / `error` 静默吞掉；dev 模式直接 upToDate、`downloadUpdate` no-op
 - IPC 契约以事件流为唯一真相源：invoke 返回 void / state，`webContents.send` 推 5 个事件
   - renderer `useUpdateChecker` 用 `useReducer` 状态机：idle / checking / upToDate / available / downloading / downloaded / error（`errorPhase` 按 `update-error` 事件的 `phase` 区分检查与下载失败）；挂载恢复只保留 available/downloading/downloaded，终态归位 idle（重开 settings 按钮恢复可点击）；忽略 silent `update-available`（避免与 toast 双弹）；取消下载后用 `getUpdateState` 回填（与主进程状态一致）
@@ -92,7 +95,7 @@ hostPrefs 的 `theme`（light / dark / system，默认 system）：启动 `migra
 
 ## debug 工具
 
-- 入口门控 `isDev || debugToolsEnabled`（activity bar Bug 图标，生产用户在设置开启）
+- 入口门控 `isDev || debugToolsEnabled`（项目侧栏底部工具条的 Debug Tools 按钮；无项目时在 onboarding 页右上角工具条。生产用户在设置开启）
 - 菜单项：DevTools / Reload / App Data（store JSON 弹窗）/ Streaming Log / Turn Context（弹窗查看器）/ Reset
 - Streaming Log 经统一 bus 的 `debug` 通道订阅（1000 行环形缓冲，支持暂停/清空/自动滚动）
 - Turn Context 弹窗展示完整 session 事件日志（每条标注类型、可展开完整 JSON、一键复制、按类型搜索、可刷新），头部按钮下载**当前 turn 的 context**

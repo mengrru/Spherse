@@ -53,95 +53,6 @@ export const debugLogEvent = Type.Object({
 });
 export type DebugLogEvent = Static<typeof debugLogEvent>;
 
-const busClientChannel = Type.Union([
-  Type.Literal("trigger"),
-  Type.Literal("agent"),
-  Type.Literal("session"),
-  Type.Literal("fs-watch"),
-  Type.Literal("debug"),
-]);
-
-const busServerMessage = Type.Union([
-  Type.Object({
-    channel: Type.Literal("trigger"),
-    projectId: Type.String(),
-    type: Type.Literal("trigger_triggered"),
-    payload: triggerTriggeredPayload,
-  }),
-  Type.Object({
-    channel: Type.Literal("trigger"),
-    projectId: Type.String(),
-    type: Type.Literal("trigger_completed"),
-    payload: triggerCompletedPayload,
-  }),
-  Type.Object({
-    channel: Type.Literal("trigger"),
-    projectId: Type.String(),
-    type: Type.Literal("trigger_failed"),
-    payload: triggerFailedPayload,
-  }),
-  Type.Object({
-    channel: Type.Literal("trigger"),
-    projectId: Type.String(),
-    type: Type.Literal("trigger_updated"),
-    payload: triggerUpdatedPayload,
-  }),
-  Type.Object({
-    channel: Type.Literal("agent"),
-    projectId: Type.String(),
-    type: Type.Literal("agent_updated"),
-    payload: agentUpdatedPayload,
-  }),
-  Type.Object({
-    channel: Type.Literal("session"),
-    projectId: Type.String(),
-    type: Type.Literal("session_updated"),
-    payload: sessionUpdatedPayload,
-  }),
-  Type.Object({
-    channel: Type.Literal("fs-watch"),
-    projectId: Type.String(),
-    type: Type.Literal("change"),
-    payload: fsWatchChangeEvent,
-  }),
-  Type.Object({
-    channel: Type.Literal("debug"),
-    type: Type.Literal("log"),
-    payload: debugLogEvent,
-  }),
-  Type.Object({
-    channel: Type.Literal("__system__"),
-    type: Type.Literal("pong"),
-    payload: Type.Object({}),
-  }),
-  Type.Object({
-    channel: Type.Literal("__system__"),
-    projectId: Type.String(),
-    type: Type.Literal("fs_watch_error"),
-    payload: Type.Object({ error: Type.String() }),
-  }),
-]);
-
-const busClientMessage = Type.Union([
-  Type.Object({
-    kind: Type.Literal("subscribe"),
-    projectId: Type.String(),
-    channel: busClientChannel,
-  }),
-  Type.Object({
-    kind: Type.Literal("unsubscribe"),
-    projectId: Type.String(),
-    channel: busClientChannel,
-  }),
-  Type.Object({ kind: Type.Literal("ping") }),
-  Type.Object({
-    kind: Type.Literal("emit-trigger-event"),
-    projectId: Type.String(),
-    eventName: Type.String({ minLength: 1 }),
-    payload: Type.Optional(Type.String()),
-  }),
-]);
-
 const triggerServerEvent = Type.Union([
   Type.Object({
     type: Type.Literal("trigger_triggered"),
@@ -162,22 +73,18 @@ const triggerServerEvent = Type.Union([
 ]);
 
 export const schemas = {
-  busServerMessage,
-  busClientMessage,
+  triggerTriggeredPayload,
+  triggerCompletedPayload,
+  triggerFailedPayload,
+  triggerUpdatedPayload,
+  agentUpdatedPayload,
+  sessionUpdatedPayload,
+  fsWatchChangeEvent,
+  debugLogEvent,
   triggerServerEvent,
 } as const;
 
-export type BusServerMessage = Static<typeof busServerMessage>;
-export type BusClientMessage = Static<typeof busClientMessage>;
 export type TriggerServerEvent = Static<typeof triggerServerEvent>;
-
-export function parseBusServerMessage(payload: unknown): BusServerMessage {
-  return parseContract(busServerMessage, payload);
-}
-
-export function parseBusClientMessage(payload: unknown): BusClientMessage {
-  return parseContract(busClientMessage, payload);
-}
 
 export function parseTriggerServerEvent(payload: unknown): TriggerServerEvent {
   return parseContract(triggerServerEvent, payload);

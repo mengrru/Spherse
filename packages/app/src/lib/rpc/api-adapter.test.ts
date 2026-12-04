@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { RpcErrorCode } from "@spherse/contracts";
 import { ApiError } from "../api";
 import { RpcCallError } from "@spherse/rpc";
 import { createRpcApiClient, createRpcGlobalApiClient } from "./api-adapter";
@@ -27,6 +28,14 @@ class FakeRpc {
 
 function ok(payload: Record<string, unknown> = {}) {
   return { ok: true, ...payload };
+}
+
+function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+    ...init,
+  });
 }
 
 const SESSION_INFO = {
@@ -188,6 +197,9 @@ describe("rpc api adapter mapping", () => {
     const anon = createRpcApiClient("http://x", "p1", null, rpc as never);
     expect(anon.getPreviewUrl("a.md")).toBe("http://x/api/projects/p1/preview/a.md");
 
+    expect(client.getPreviewUrl("a b/c.svg", 7)).toBe("http://x/api/projects/p1/preview/__auth/tok/a%20b/c.svg?v=7");
+    expect(client.getPreviewUrl("a/b.png", 0)).toBe("http://x/api/projects/p1/preview/__auth/tok/a/b.png?v=0");
+
     const fetchMock = vi.fn(async () => new Response(JSON.stringify(ok()), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     await client.deleteAttachment("att.png");
@@ -198,22 +210,127 @@ describe("rpc api adapter mapping", () => {
     vi.unstubAllGlobals();
   });
 
-  it("maps rpc error codes to http statuses", async () => {
-    const rpc = new FakeRpc();
-    rpc.call = vi.fn(async () => {
-      throw new RpcCallError("Session not found", 100);
-    });
-    const client = createRpcApiClient("http://x", "p1", null, rpc as never);
-    await expect(client.getAgent("a1")).rejects.toMatchObject({
-      status: 404,
-      message: "Session not found",
+  describe("attachments over the resource plane", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
     });
 
-    rpc.call = vi.fn(async () => {
-      throw new RpcCallError("bad", -32602);
+    it("URL-encodes special characters in the preview path token", () => {
+      const client = createRpcApiClient("http://localhost:1234", "project-1", "tok+abc/x", new FakeRpc() as never);
+      expect(client.getPreviewUrl("a/b.png")).toBe(
+        "http://localhost:1234/api/projects/project-1/preview/__auth/tok%2Babc%2Fx/a/b.png",
+      );
     });
-    await expect(client.getAgent("a1")).rejects.toBeInstanceOf(ApiError);
-    await expect(client.getAgent("a1")).rejects.toMatchObject({ status: 400 });
+
+    it("returns a stable preview URL without query when no version is provided", () => {
+      const client = createRpcApiClient("http://localhost:1234", "project-1", null, new FakeRpc() as never);
+      expect(client.getPreviewUrl("assets/icon.svg")).toBe(
+        "http://localhost:1234/api/projects/project-1/preview/assets/icon.svg",
+      );
+    });
+
+    it("uploads an image via multipart POST and parses the response", async () => {
+      const fetchMock = vi.fn().mockResolvedValue(jsonResponse({
+        type: "image",
+        path: ".spherse/attachments/1-abc.png",
+        width: 100,
+        height: 50,
+        bytes: 12,
+      }));
+      vi.stubGlobal("fetch", fetchMock);
+      const client = createRpcApiClient("http://localhost:1234", "p1", null, new FakeRpc() as never);
+
+      const result = await client.uploadAttachedImage(new Blob([new Uint8Array(8)]), { width: 100, height: 50 });
+
+      expect(result).toEqual({
+        type: "image",
+        path: ".spherse/attachments/1-abc.png",
+        width: 100,
+        height: 50,
+        bytes: 12,
+      });
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe("http://localhost:1234/api/projects/p1/attachments");
+      expect(init.method).toBe("POST");
+      expect(init.body).toBeInstanceOf(FormData);
+      const headers = (init.headers ?? {}) as Record<string, string>;
+      expect(headers["Content-Type"]).toBeUndefined();
+      const form = init.body as FormData;
+      expect(form.get("file")).toBeInstanceOf(Blob);
+      expect(form.get("width")).toBe("100");
+      expect(form.get("height")).toBe("50");
+    });
+
+    it("omits width/height form fields when meta is not provided", async () => {
+      const fetchMock = vi.fn().mockResolvedValue(jsonResponse({
+        type: "image",
+        path: ".spherse/attachments/2.png",
+        bytes: 4,
+      }));
+      vi.stubGlobal("fetch", fetchMock);
+      const client = createRpcApiClient("http://localhost:1234", "p1", null, new FakeRpc() as never);
+
+      const result = await client.uploadAttachedImage(new Blob([new Uint8Array(4)]));
+
+      const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+      const form = init.body as FormData;
+      expect(form.get("width")).toBeNull();
+      expect(form.get("height")).toBeNull();
+      expect(result.width).toBeUndefined();
+      expect(result.height).toBeUndefined();
+    });
+
+    it("injects the Authorization header on the multipart upload", async () => {
+      const fetchMock = vi.fn().mockResolvedValue(jsonResponse({
+        type: "image",
+        path: ".spherse/attachments/3.png",
+        bytes: 4,
+      }));
+      vi.stubGlobal("fetch", fetchMock);
+      const client = createRpcApiClient("http://localhost:1234", "p1", "tok-abc", new FakeRpc() as never);
+
+      await client.uploadAttachedImage(new Blob([new Uint8Array(4)]));
+
+      const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+      const headers = (init.headers ?? {}) as Record<string, string>;
+      expect(headers.Authorization).toBe("Bearer tok-abc");
+    });
+
+    it("deletes an attachment via DELETE with a JSON body", async () => {
+      const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ ok: true }));
+      vi.stubGlobal("fetch", fetchMock);
+      const client = createRpcApiClient("http://localhost:1234", "p1", null, new FakeRpc() as never);
+
+      await client.deleteAttachment(".spherse/attachments/x.png");
+
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe("http://localhost:1234/api/projects/p1/attachments");
+      expect(init.method).toBe("DELETE");
+      expect(JSON.parse(init.body as string)).toEqual({ path: ".spherse/attachments/x.png" });
+      const headers = (init.headers ?? {}) as Record<string, string>;
+      expect(headers["Content-Type"]).toBe("application/json");
+    });
+  });
+
+  it("maps rpc error codes to http statuses", async () => {
+    const rpc = new FakeRpc();
+    const client = createRpcApiClient("http://x", "p1", null, rpc as never);
+    const cases: Array<[code: number, status: number]> = [
+      [RpcErrorCode.AppNotFound, 404],
+      [RpcErrorCode.AppAccessDenied, 403],
+      [RpcErrorCode.AppInvalidState, 409],
+      [RpcErrorCode.InvalidParams, 400],
+      [RpcErrorCode.MethodNotFound, 500],
+      [RpcErrorCode.InternalError, 500],
+    ];
+    for (const [code, status] of cases) {
+      rpc.call = vi.fn(async () => {
+        throw new RpcCallError("Session not found", code);
+      });
+      const error = await client.getAgent("a1").catch((err: unknown) => err);
+      expect(error, `code ${code}`).toBeInstanceOf(ApiError);
+      expect(error, `code ${code}`).toMatchObject({ status, message: "Session not found" });
+    }
   });
 
   it("maps global methods", async () => {

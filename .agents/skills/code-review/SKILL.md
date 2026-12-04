@@ -32,17 +32,17 @@ The main agent loads this skill, then dispatches a review sub agent (research-on
 - **Design fidelity**: implementation vs design doc — missing pieces, silent deviations, undocumented decisions
 - **Correctness**: logic, edge cases, error paths, backward compatibility (esp. persisted-data migrations)
 - **Boundaries & security**: access policy, path safety, contract usage, concurrency (see red lines)
-- **Test adequacy**: contract tests for cross-layer seams (PM facade / `SessionPort` methods — consumer packages each need at least one that doesn't mock the tested method); affected-surface coverage for the change
+- **Test adequacy**: contract tests for cross-layer seams (core's `project` write facade and `sessions` service methods — consumer packages each need at least one that doesn't mock the tested method); affected-surface coverage for the change
 - **Doc-sync triggers**: surfaces whose docs need updating (report only — doc updates are handled by the **doc-sync** skill afterwards, not by the reviewer)
 
 ## Repo red lines (check at minimum)
 
-- Path safety: `resolveProjectPath` / `assertInsideProject` / `isPathInside`; `startsWith` prefix checks are path traversal bugs
+- Path safety: canonicalize project paths with `toProjectRelativePath` first — policy verdicts, mutex keys and FsPort calls use only the canonical form; OS-path containment only via `@spherse/core/node` (`isPathInside` / `resolveOsPath`); `startsWith` prefix checks are path traversal bugs
 - Contracts: HTTP/WS boundary schemas live in `@spherse/contracts` and reuse the shared parsers; no new raw `JSON.parse` at boundaries
 - Concurrency: never construct a new `FileWriteMutex` — the assembly point owns the single instance, injected everywhere
 - Export surface: package `index.ts` exports only consumed symbols; `export type` for type-only
 - No comments unless explicitly requested
-- Capability changes: **git diff acceptance** — touching existing files in tools/session/access means a kernel contribution point is missing; fix the interface, don't open holes in consumers
+- Capability changes: **git diff acceptance** — touching existing files under `plugins/`, `services/session` or `services/access` to add a capability means an event contract is missing; add the event (or widen an existing one), don't open holes in consumers
 - Session persistence: append-only via `SessionEventLog.append/appendBatch`; no mutation of persisted events
 - User-visible strings: must go through `@spherse/i18n` with all three locales updated
 

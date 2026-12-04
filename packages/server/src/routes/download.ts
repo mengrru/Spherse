@@ -4,10 +4,10 @@ import path from "node:path";
 import type { Stats } from "node:fs";
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import {
-  resolveProjectPath,
   serverAccessPolicy,
   AccessDeniedError,
 } from "@spherse/core";
+import { resolveOsPath } from "@spherse/core/node";
 import type { ProjectRegistry } from "../registry.js";
 import { forbidden, notFound } from "../errors.js";
 
@@ -38,7 +38,7 @@ async function handleDownload(req: FastifyRequest<{ Params: { "*": string } }>, 
     if (err instanceof AccessDeniedError) throw forbidden("Access denied");
     throw err;
   }
-  const absolutePath = resolveProjectPath(root, relativePath);
+  const absolutePath = resolveOsPath(root, relativePath);
 
   let stat: Stats;
   try {

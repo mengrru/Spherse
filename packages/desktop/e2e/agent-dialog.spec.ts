@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { closeApp } from "./helpers/electron";
-import { createSessionViaApi, authHeaders, getServerPort } from "./helpers/chat";
+import { createSessionViaRpc, rpcCall } from "./helpers/rpc-real";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -169,15 +169,13 @@ test("quick link configured in personalization tab shows as chat header button o
     await page.getByRole("button", { name: "创建", exact: true }).click();
     await expect(page.locator("[data-slot='dialog-content']")).toHaveCount(0, { timeout: 5000 });
 
-    const port = await getServerPort(page);
-    const agentsRes = await fetch(`http://localhost:${port}/api/projects/${project.projectId}/agents`, {
-      headers: await authHeaders(page),
+    const agents = await rpcCall<Array<{ id: string; name: string }>>(page, "agents.list", {
+      projectId: project.projectId,
     });
-    const agents = await agentsRes.json() as Array<{ id: string; name: string }>;
     const created = agents.find((a) => a.name === "Quick Linker");
     expect(created).toBeDefined();
 
-    const sessionId = await createSessionViaApi(page, project.projectId, created!.id);
+    const sessionId = await createSessionViaRpc(page, project.projectId, created!.id);
     await page.goto(`file://${rendererEntry}?e2e=${Date.now()}#/project/${project.projectId}/chat/${sessionId}`);
 
     const headerButton = page.locator("[data-chat-quick-links] button", { hasText: /^characters$/ });

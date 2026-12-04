@@ -5,12 +5,12 @@ import {
   createChatProject,
   launchChatApp,
   getServerPort,
-  createSessionViaApi,
   navigateToSession,
   mockChatWebSocket,
   mockStreamingWithoutEnd,
   createStreamingSequence,
 } from "./helpers/chat";
+import { createSessionViaRpc } from "./helpers/rpc-real";
 
 test("abort button visible throughout entire agent turn until agent_end", async () => {
   const project = await createChatProject();
@@ -18,7 +18,7 @@ test("abort button visible throughout entire agent turn until agent_end", async 
 
   try {
     const port = await getServerPort(page);
-    const sessionId = await createSessionViaApi(page, project.projectId, "assistant-1");
+    const sessionId = await createSessionViaRpc(page, project.projectId, "assistant-1");
 
     const eventsBeforeEnd = createStreamingSequence().filter((e) => e.type !== "agent_end");
     const { complete } = await mockStreamingWithoutEnd(page, port, eventsBeforeEnd);
@@ -55,8 +55,8 @@ test("streaming continues after switching away and back", async () => {
 
   try {
     const port = await getServerPort(page);
-    const sessionA = await createSessionViaApi(page, project.projectId, "assistant-1");
-    const sessionB = await createSessionViaApi(page, project.projectId, "assistant-1");
+    const sessionA = await createSessionViaRpc(page, project.projectId, "assistant-1");
+    const sessionB = await createSessionViaRpc(page, project.projectId, "assistant-1");
 
     await mockChatWebSocket(page, port, createStreamingSequence());
 
@@ -86,8 +86,8 @@ test("returning to a session restores the draft caret at the end", async () => {
   const { app, page } = await launchChatApp(project);
 
   try {
-    const sessionA = await createSessionViaApi(page, project.projectId, "assistant-1");
-    const sessionB = await createSessionViaApi(page, project.projectId, "assistant-1");
+    const sessionA = await createSessionViaRpc(page, project.projectId, "assistant-1");
+    const sessionB = await createSessionViaRpc(page, project.projectId, "assistant-1");
     await navigateToSession(page, project.projectId, sessionA);
 
     const textarea = page.locator("[data-chat-composer] textarea");
@@ -117,8 +117,8 @@ test("sidebar shows streaming indicator on background session", async () => {
 
   try {
     const port = await getServerPort(page);
-    const sessionA = await createSessionViaApi(page, project.projectId, "assistant-1");
-    const sessionB = await createSessionViaApi(page, project.projectId, "assistant-1");
+    const sessionA = await createSessionViaRpc(page, project.projectId, "assistant-1");
+    const sessionB = await createSessionViaRpc(page, project.projectId, "assistant-1");
 
     const eventsBeforeEnd = createStreamingSequence().filter((e) => e.type !== "agent_end");
     const { complete } = await mockStreamingWithoutEnd(page, port, eventsBeforeEnd);

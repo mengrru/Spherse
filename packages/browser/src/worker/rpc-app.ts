@@ -1,4 +1,5 @@
-import { ModelCatalog, type Logger } from "@spherse/core";
+import type { Logger } from "@spherse/core";
+import { createAgentHost } from "@spherse/core/host";
 import { RpcErrorCode } from "@spherse/contracts";
 import {
   RpcAppError,
@@ -13,8 +14,8 @@ import { ChatSessionHub } from "@spherse/rpc/chat";
 import { BrowserProjectRegistry } from "./registry.js";
 import {
   BrowserModelSettingsStore,
+  applyModelSettings,
   createBrowserModelSettings,
-  extractProviderKeys,
 } from "./model-settings.js";
 import { createWorkerBusSource } from "./bus.js";
 import { buildBrowserMethodRegistry } from "./methods/index.js";
@@ -27,14 +28,20 @@ export interface BrowserRpcAppOptions {
 }
 
 function toCoreLogger(logger: RpcLogger): Logger {
+  const forward =
+    (write: (obj: unknown, msg?: string) => void) =>
+    (obj: unknown, msg?: unknown): void => {
+      if (typeof msg === "string") write(obj, msg);
+      else write(obj);
+    };
   const coreLogger: Logger = {
     level: "info",
-    info: (obj: unknown, msg?: unknown) => logger.info(obj, typeof msg === "string" ? msg : undefined),
-    warn: (obj: unknown, msg?: unknown) => logger.warn(obj, typeof msg === "string" ? msg : undefined),
-    error: (obj: unknown, msg?: unknown) => logger.error(obj, typeof msg === "string" ? msg : undefined),
-    debug: (obj: unknown, msg?: unknown) => logger.debug(obj, typeof msg === "string" ? msg : undefined),
+    info: forward(logger.info.bind(logger)),
+    warn: forward(logger.warn.bind(logger)),
+    error: forward(logger.error.bind(logger)),
+    debug: forward(logger.debug.bind(logger)),
     trace: () => undefined,
-    fatal: (obj: unknown, msg?: unknown) => logger.error(obj, typeof msg === "string" ? msg : undefined),
+    fatal: forward(logger.error.bind(logger)),
     child: () => coreLogger,
   };
   return coreLogger;
@@ -63,41 +70,44 @@ export class BrowserRpcApp {
 
   static async create(options: BrowserRpcAppOptions = {}): Promise<BrowserRpcApp> {
     const logger = options.logger ?? consoleRpcLogger;
-    const catalog = new ModelCatalog();
-    const registry = await BrowserProjectRegistry.open(toCoreLogger(logger), catalog);
-    const modelSettingsStore = await BrowserModelSettingsStore.open();
-    const storedSettings = modelSettingsStore.get();
-    catalog.setProviderApiKeys(extractProviderKeys(storedSettings.text.providers));
-    catalog.syncCustomProviders(
-      storedSettings.customProviders ?? [],
-      extractProviderKeys(storedSettings.text.providers),
-    );
-    if (storedSettings.text.defaultModel) {
-      registry.setDefaultModel(storedSettings.text.defaultModel);
+    const coreLogger = toCoreLogger(logger);
+    const host = await createAgentHost({ logger: coreLogger });
+    try {
+      const modelSettingsStore = await BrowserModelSettingsStore.open();
+      const storedSettings = modelSettingsStore.get();
+      applyModelSettings(host.models, storedSettings);
+      const registry = await BrowserProjectRegistry.open(coreLogger, host);
+      if (storedSettings.text.defaultModel) {
+        registry.setDefaultModel(storedSettings.text.defaultModel);
+      }
+      registry.setSampling(storedSettings.text.sampling);
+      registry.setThinkingLevel(storedSettings.text.thinkingLevel);
+      const hub = new ChatSessionHub(logger);
+      const registryPort: RpcRegistry = {
+        getSupportedProviders: () => host.models.getSupportedProviders(),
+        getImageSupportedProviders: () => host.models.getImageSupportedProviders(),
+        listInfo: () => registry.listInfo(),
+        getInfo: (projectId) => registry.getInfo(projectId),
+      };
+      const ctx: RpcContext = {
+        resolveProject(projectId: string) {
+          const project = registry.get(projectId);
+          if (!project) throw new RpcAppError(RpcErrorCode.AppNotFound, "Unknown project");
+          return project;
+        },
+        registry: registryPort,
+        modelSettings: createBrowserModelSettings(modelSettingsStore, host.models, registry, logger),
+        authRequired: false,
+        appVersion: options.appVersion ?? null,
+        hub,
+        bus: createWorkerBusSource(registry),
+      };
+      const methods = buildBrowserMethodRegistry(createBrowserRegistryMethods(registry));
+      return new BrowserRpcApp({ registry, ctx, methods, logger, hub });
+    } catch (err) {
+      await host.dispose();
+      throw err;
     }
-    registry.setSampling(storedSettings.text.sampling);
-    registry.setThinkingLevel(storedSettings.text.thinkingLevel);
-    const hub = new ChatSessionHub(logger);
-    const registryPort: RpcRegistry = {
-      getSupportedProviders: () => catalog.getSupportedProviders(),
-      listInfo: () => registry.listInfo(),
-      getInfo: (projectId) => registry.getInfo(projectId),
-    };
-    const ctx: RpcContext = {
-      resolveProject(projectId: string) {
-        const project = registry.get(projectId);
-        if (!project) throw new RpcAppError(RpcErrorCode.AppNotFound, "Unknown project");
-        return project;
-      },
-      registry: registryPort,
-      modelSettings: createBrowserModelSettings(modelSettingsStore, catalog, registry, logger),
-      authRequired: false,
-      appVersion: options.appVersion ?? null,
-      hub,
-      bus: createWorkerBusSource(registry),
-    };
-    const methods = buildBrowserMethodRegistry(createBrowserRegistryMethods(registry));
-    return new BrowserRpcApp({ registry, ctx, methods, logger, hub });
   }
 
   attachPort(port: MessagePort): void {

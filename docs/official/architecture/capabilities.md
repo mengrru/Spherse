@@ -1,134 +1,172 @@
-# Capability 能力模块
+# 能力插件与事件契约
 
-> 覆盖：capability 的贡献点、注入的可见环境、运行时的聚合与组合机制——即新增一个能力可触及的一切接入面。
-> 内核结构与装配顺序见 [core.md](core.md)；写新能力的包级守则与步骤清单见 `packages/core/README.md`「增加能力的原则」，本文不重复。
-> 各能力的业务语义不在本文展开：见能力目录源码与 `docs/dev/` 对应 feature 文档。
-
-## 能力一览
-
-`defaultCapabilities`（`capabilities/builtin.ts` + `factory.ts`）注册的全部能力：
-
-| 能力 | 主要贡献 |
-|---|---|
-| `fs` | 文件读写/编辑/搜索/移动/复制/生图工具 |
-| `skill` | `load_skill` 工具 + skill catalog block（按 name 去重合并，agent-level > `.spherse/skills` > `.agents/skills` > builtin） |
-| `changelog` | `append_changelog` 工具 |
-| `render` | `render_card` 工具 |
-| `agent-mgmt` | `manage_agent` 工具（写 action 经审批） |
-| `interaction` | `run_command`（逐次审批）、`ask_user`（问答门） |
-| `project-config` | `manage_project_config` 工具 |
-| `data` | `read_data` / `query_data` / `mutate_data` 工具（`*.data.json`） |
-| `web-search` | `web_search` 工具（调用 DeepSeek Anthropic 兼容端点的 server web_search）+ streamDecorator：无 DeepSeek key 时从出站请求 `tools` 中过滤（`state.tools` 不变，toolCatalog 稳定） |
-| `trigger` | `emit_trigger_event` / `manage_trigger` 工具 + `TriggerManager` / `TimerService` 调度（time 型 10 分钟墙钟对齐轮询、event 型即时；磁盘为唯一真相源，每 tick 重读） |
-| `mcp` | MCP server 连接、工具运行时合并、`<mcp-context>` 注入 |
-| `attachments` | 图片等附件处理器 |
-| `compaction` | 上下文压缩（afterTurn 计划、`compaction/applied` 重启点） |
-| `time-perception` | `<time>` 感知前缀（streamDecorator） |
-| `memory` | 两层记忆：`featureTools` 挂载 5 工具（core append/replace + save/recall/delete，`memory.enabled` 门控，不过 `tools` 白名单）+ `<memory-guide>` / `<memory-core>` block；存储为 agent 目录 `memory/`（core.md + sqlite FTS5） |
-
-## 贡献点（Capability 接口）
-
-每个贡献点 = 一个被运行时在固定时机消费的扩展槽：
-
-| 成员 | 消费时机与方式 | 典型用途 |
-|---|---|---|
-| `id` | 标识；ProjectRuntime 按 id 查找能力（如 trigger）、日志上下文 | — |
-| `init(services)` | 装配时调用一次，接收 `KernelServices` | 接线：保存 port / 注册全局 store |
-| `tools(host)` | 会话装配时调用，聚合进 `toolMap` | 贡献 AgentTool |
-| `featureTools(host)` | 会话装配时在白名单过滤**之后**追加，**不进** `toolCatalog`，与已挂载工具同名时跳过并告警 | feature 门控工具（自带开关，如 `memory.enabled`） |
-| `contextBlocks(view)` | 构建 system prompt 时调用 | 注入知识块（`ContextBlock { kind, render() }`） |
-| `turnHooks` | turn 生命周期回调（beforeTurn / afterTurn / onReload） | turn 级行为、事件追加、systemPrompt 追加 |
-| `streamDecorators` | 包装出站请求流，洋葱组合（后注册者最外层） | 改写发给 LLM 的消息 |
-| `contextProjectors` | 在 convertToLlm 内组合执行（角色过滤前），管线序 | 清洗 AgentMessage（如剥附件引用） |
-| `previewTransforms` | 仅 debug turn-context 快照重放，不进 wire 路径 | 调试可视化 |
-| `attachmentProcessors` | flatMap 汇入 `RuntimeDeps`，sendMessage 组装多模态消息时消费 | 新附件类型 |
-| `eventMiddlewares` | 挂入 EventPipeline（log → capability middleware → 附件 sanitizer → 持久化翻译） | 事件改写/观察 |
-| `pathRules` | 汇入 access 策略，注册规则优先于内置类别，自带完整读写裁决 | 能力私有路径 |
-| `onAgentDeleted` | 删除 agent 时级联调用 | 清理 per-agent 状态 |
-| `onAgentConfigChanged` | `dispatchAgentConfigChanged` 广播，kind 为 `"mcp" \| "tools" \| "profile"` | 失效缓存 / 重算 memo |
-| `shutdown` | 项目关闭时调用 | 释放连接/句柄 |
-
-## 可见环境（注入面）
-
-能力不 import 运行时实例，一切依赖经参数注入：
-
-- **`KernelServices`**（init 收到）：`projectRoot` / `metaDir` / `logger` / `fileWriteMutex` / `stores` / `session`
-- **`ToolHost`**（tools 收到）：agentId / sessionId / profile / projectRoot / projectStore / fileWriteMutex / logger / stores / pathRules / toolCatalog / approvalGate / askGate——工具可见的全部环境
-- **`SessionPort`**（能力反向触达会话的唯一入口）：createSession / restoreSession / sendMessage / abortSession / sessionExists；完成通知 = await sendMessage 的 Promise
-- **`StoreRegistry`**：`register/get` 全局共享实例，`forAgent(agentId)` per-agent 作用域（Map 语义）。内核不自动清理——能力需在自己的 `onAgentDeleted` 回调里 `clearAgent`
-- **支撑层**：`tools/`、`store/`、`access/`、`trigger/`、`mcp/`、`session/fold` 等模块可按需引用（含有状态实现体）；不得 import SessionManager / AgentRunner
-
-## 聚合与过滤
-
-- **工具**：会话装配时（`session/agent-assembly.ts`）遍历能力聚合 `toolMap`，再按 `profile.tools` 过滤——未声明的 agent 拿不到该工具
-  - 同名工具后注册者静默覆盖先注册者；contextBlocks 合并序、turnHooks 链序、eventMiddlewares 序同样由注册顺序决定——**注册顺序是全局载荷语义**
-  - `toolCatalog` 回填全量工具名（未过滤），`manage_agent` 的工具名校验消费它，新能力的工具自动被认识
-  - `featureTools` 是白名单之外的门控通道：工具由 capability 自身的配置门控（如 `memory.enabled`）而非 `profile.tools`，因此不进 toolCatalog、对 `manage_agent` 与工具勾选 UI 不可见（memory 是有意如此；为什么见 [ADR-0014](../../dev/decisions/0013-feature-gated-tools.md)）
-- **危险工具**：经 `tools/with-approval.ts` 的 `withApproval` 包装（`run_command`、`manage_agent` / `manage_trigger` 写 action）：
-  - execute 前经 `ApprovalGate` 请求人工确认
-  - yolo agent（`profile.yolo`）的 approvalGate 为 undefined，审批静默跳过
-- **MCP 是静态 toolMap 的唯一例外**：mcp capability 的 turnHooks 按管理器 **revision** memo，revision 变化（配置变更、server 意外断线、server 状态迁移）后下一 turn 自动重合并（自愈：剥离旧 `mcp__` 工具与旧 block 后重新合并）
-  - 首 turn 前按 agent 连接 enabled 的 MCP server，发现的工具以 `mcp__{server}_{shortid}__{tool}` 命名合并进 `agent.state.tools`；**`mcp__` 前缀为保留命名空间**，其他能力/工具不得使用
-  - 连接按 agent **per-server** 缓存、跨会话共享（同 agent load pass 串行化去重）；单个 server 连接失败进指数退避重试（30s 起 ×2 封顶 10min），不阻断会话；单次连接尝试总预算 20s
-  - 声明 `resources` / `prompts` capability 的 server 额外合成 `read_resource` / `get_prompt` 工具，与发现工具共用命名空间
-  - 同时经 beforeTurn 向 systemPrompt 追加 `<mcp-context>` block（不走 contextBlocks 贡献点），block 由 sentinel 注释对包裹以便剥离
-  - 配置变更经 `onAgentConfigChanged(agentId, "mcp")` 失效缓存并 bump revision；`mcp.json` 保存同时 emit `agent_updated` 触发活跃会话 reload，retry 路径与 sendMessage 共用 beforeTurn 前置
-  - 协议层基于 `@modelcontextprotocol/client` v2，era 自动协商（兼容 2026-07-28 无状态协议与 legacy server）；sse transport 已移除（见 [ADR-0014](../../dev/decisions/0014-mcp-sdk-v2-stateless-protocol.md)）
-
-## 新增能力的接入面
-
-新目录 `capabilities/<name>/` + 工厂函数返回 `Capability` + `defaultCapabilities` 一行注册。可触及的面：
-
-- 贡献点按需实现，依赖经注入拿（见「可见环境」）
-- 私有路径声明 `PathRule`；per-agent 状态走 `stores.forAgent` 并在 `onAgentDeleted` 清理
-- **暴露扩展成员是真实接线模式**：能力可在返回对象上暴露接口之外的成员，由 `ProjectRuntime` 以 derived getter 转发、server 消费：
-  - `TriggerCapability.manager` / `timerService` → `ProjectRuntime.triggerManager` / `timerService`
-  - `McpCapability.manager` / `invalidate` → deleteAgent 级联清理与配置失效
-  - `DataStore` 由 factory 创建、构造注入 data capability、经 `ProjectRuntime.dataStore` 暴露给 `/data/*` 路由
-  - 新增此类能力需在 ProjectRuntime 补转发 getter
-- 能力间共享代码放 `capabilities/shared/`（如 llm-policy 被 fs / data / render 共用）；能力目录之间不互相 import
-
-两条验收红线（详见 `packages/core/README.md`）：
-
-- **侵入面以 git diff 为验收**：新能力若需要改 tools / session / access 的既有文件，先检查是不是 kernel 接口缺贡献点——缺则在 kernel 补接口，不在消费方开洞
-- **产品化是独立 feature**：app tool-registry、i18n 三语、presets 默认模板不塞进能力目录
+> 覆盖：能力插件（cordis Component）的扩展面——事件清单、合并规则、错误策略、审批、MCP 与 trigger 语义、外部插件契约、装卸生效时机。
+> 作用域树、服务与装配见 [core.md](core.md)；新增能力的步骤与作者规则见 `packages/core/README.md`，本文不重复。
+> 事件契约取代 `Capability` 接口的由来见 [ADR-0016](../../dev/decisions/0016-cordis-fiber-event-extension.md)。
 
 ## 契约
 
-- **写入路径按来源分流**：
-  - server 路由写项目文件 → `ProjectManager` 门面（见 [core.md](core.md)「数据边界」）
-  - LLM 工具写 → `llmAccessPolicy` 断言 + 共享 `FileWriteMutex`
-  - 能力私有状态文件 → 自己的 store 模块落盘（如 `MemoryStore`）
-  - 任何路径不得自建 `FileWriteMutex`——装配点唯一实例全链路注入
-- `pathRules` 仅作用于 LLM 端；capability 私有文件对 server 路由不可读写，如需开放经 PM 门面方法显式授权
-- 运行时配置变更信号是 `onAgentConfigChanged`（当前生产仅 dispatch `"mcp"`，`"tools"` / `"profile"` 为预留）；profile 变更走热重载路径（见 [core.md](core.md)「生命周期」），能力经 `turnHooks.onReload` 感知
+- 扩展面是一份事件清单：每种贡献一个事件，载荷是 `scope` 加单一类型的数组；插件只订阅自己要贡献的事件，向数组 push
+- 插件只依赖 cordis 的概念（ctx、服务、事件），不依赖任何自研 kernel API；监听是 fiber 的 effect，装卸自动生效
+- 贡献与顺序无关：需要确定先后就声明不同的 `priority`；同名工具冲突在装配时报 `ConflictError`
+- 事件只由发起它的 service 派发（会话级以 `sessions`、项目级以 `project` 做 thisArg），业务代码不直接 `ctx.emit` / `ctx.parallel`
+- 不变量不做插件：路径穿越校验、写互斥、in-flight guard、event log、persist-before-callback、附件 sanitizer 钉在 `project` / `sessions` / `session` 内，依赖一律 required
 
-## 贡献通道与动态装载
+## 能力一览
 
-capability 贡献经 `CapabilityContributions` 收集器（host 服务 `spherse/capabilities`）进入折叠管线，**先验后发**：每个 capability 装载为 cordis fiber（`defineCapabilityPlugin`），`init` 成功后才 `push`（贡献可见），fiber dispose 时 `pull`。`RuntimeDeps.capabilities` 是 getter（访问时刻快照，copy-on-write 冻结数组）——拉取类消费点（每次求值）取当前集合，折叠类消费点（runner 创建/装配）取折叠时刻集合（见下表）。
+内置插件 = `TOOL_PLUGINS` + `SERVICE_PLUGINS`（`plugins/group-tools.ts`、`group-services.ts`）；`run_command` 是 Node 专属插件（`node/run-command-plugin.ts`），由 `createProject` 加入。
 
-`ProjectRuntime` 提供 `loadCapability(cap)`（init 成功才发布，失败 reject 且贡献从未可见、并发/重复 id reject）与 `unloadCapability(id)`（pull + `shutdown?.()`，按 id 处理全部同名 entry）。**装配期装载的 capability（含外部插件 v1）不可运行时卸载**——unload 仅对动态装载生效，结构性能力（trigger 等）的重启移除走目录/装配层。装配语义不变：串行 init 失败即停。
+| 插件 | inject | 贡献 |
+|---|---|---|
+| `fs` | project、access、models | `read_file` / `write_file` / `edit_file` / `list_files` / `search_content` / `move_file` / `copy_file` / `generate_image` |
+| `skill` | project、agents | `load_skill` + `<skill-catalog>` block（priority 300；按 name 去重，agent-level 覆盖 project） |
+| `changelog` | project | `append_changelog` |
+| `render` | project、access | `render_card` |
+| `agent-mgmt` | agents | `manage_agent`（写 action 经 `withApproval`；工具名校验读 `scope.toolNames()`） |
+| `interaction` | — | `ask_user`（问答门） |
+| `project-config` | project | `manage_project_config` |
+| `web-search` | models | `web_search` + stream decorator（priority 50）：无 DeepSeek key 时从出站请求 `tools` 中隐藏该工具 |
+| `attachments` | — | 图片附件处理器 + context projector（convertToLlm 前剥 `_attachments` / 空 image block） |
+| `time-perception` | — | `<time>` stream decorator（100）+ preview transform（100）+ 提示 block（200） |
+| `memory` | agents | feature 工具 ×5（`memory.enabled` 门控）+ `<memory-guide>`（110）/ `<memory-core>`（100）block |
+| `mcp` | agents、project | provide `mcp` 服务；`agent/turn/before` 合并 `mcp__` 命名空间工具与 `<mcp-context>` |
+| `trigger` | agents、project、sessions | provide `triggers` 服务；`emit_trigger_event` / `manage_trigger`（写 action 经 `withApproval`）+ 调度 |
+| `data` | project、access | provide `data` 服务；`read_data` / `query_data` / `mutate_data` |
+| `compaction` | — | `agent/turn/after` 后的上下文压缩（`compaction/applied` 重启点） |
+| `run-command`（仅 Node） | project | `run_command`（每次执行经 `withApproval`） |
 
-生效矩阵（装载/卸载后何时可见）：
+## 事件清单
 
-| 贡献点 | 可见时机 |
+会话级事件都以 `sessions` 做 thisArg，只有同一 project 作用域内的监听器收到；过滤粒度是 project 而非会话，因此每个载荷都带 `scope`，需要会话粒度的监听器按 `scope` 自行区分。
+
+- `agent/*`（贡献、turn 钩子、工具、reload）由会话 fiber 内的 `SessionEvents`（`services/session/dispatch.ts`）在会话 fiber 的 ctx 上派发，声明在 `services/session/events.ts`
+- `session/event` / `session/closed` 由 `sessions` 服务在自己的 ctx 上派发，声明在 `services/sessions/cordis-events.ts`
+
+贡献事件（装配时由 `SessionRunner` 派发，`parallel`，监听器向数组 push）：
+
+| 事件 | 载荷 |
 |---|---|
-| `tools`/`featureTools`/`pathRules`/`contextBlocks` | 下次装配（新 session/agent 重装配） |
-| `streamDecorators` | 新 runner 立即；既有 runner 在下次 sampling/reload 变更时 |
-| `contextProjectors` | 新 session（runner 创建时闭包进 convertToLlm，不回溯） |
-| `previewTransforms`/`attachmentProcessors` | 下次拉取 |
-| `eventMiddlewares`/`turnHooks` | 新 session（runner 创建时折叠，不回溯） |
-| `onAgentDeleted`/`onAgentConfigChanged`/`shutdown` 广播 | 立即 |
+| `agent/tools` | `scope`、`tools: AgentTool[]` |
+| `agent/feature-tools` | `scope`、`tools: AgentTool[]` |
+| `agent/context-blocks` | `scope`、`blocks: ContextBlock[]` |
+| `agent/attachment-processors` | `scope`、`list: AttachmentProcessor[]` |
+| `agent/stream-decorators` | `scope`、`list: Prioritized<StreamDecorator>[]` |
+| `agent/context-projectors` | `scope`、`list: Prioritized<ContextProjector>[]` |
+| `agent/preview-transforms` | `scope`、`list: Prioritized<PreviewTransform>[]` |
 
-卸载与进程 shutdown 次序刻意不同：unload = pull（广播立即不可见）→ shutdown；进程 shutdown = shutdown（期间广播仍可见）→ dispose/pull。
+turn 钩子（`parallel`，每 turn 派发）：
 
-## 外部能力插件
+| 事件 | 载荷 |
+|---|---|
+| `agent/turn/before` | `scope`、`turn: TurnStart`（`tools.replaceNamespace(ns, tools)`、`setContextRegion(kind, text \| null)`） |
+| `agent/turn/after` | `scope`、`turn: TurnEnd`（`log` 事件 appender、`context` token 用量、`summarize()`）；会话关闭导致的 abort 不派发 |
 
-用户可在 `<project>/.spherse/plugins/<dir>/` 放置第三方 capability：`manifest.json`（name/version/main，TypeBox 校验）+ ESM `main` 文件，default export 一个 Capability 形状对象。目录约定见 [data-conventions.md](../data-conventions.md)。
+其他会话级事件：
 
-- **装载边界**：仅 Node 侧装配（`factory.assembleProject` 动态 import loader）；browser 装配路径不经 factory，模块图不可达，明确不支持外部插件
-- **错误语义两段**：静态预检（manifest 校验/形状校验/路径逃逸/import/id 冲突）失败 → `logger.warn` 跳过、装配继续；`init` 运行时失败 → 与内置同等 fail-fast（错误信息含插件名，删目录即恢复）
-- **冲突**：id 与内置或用户注入列表冲突的外部插件被剔除（禁止 shadow 内置工具——数组语义是后注册者工具覆盖）
-- **信任模型**：进程内全权执行、与内置平权，无沙箱——安全性 = "用户自装"信任链；插件约定零宿主 import（值 import `@spherse/core` 在 workspace 外不可解析，类型消费走 `import type` 编译期擦除）
-- **语义档位**：只加不减；静态装载（目录扫描在装配期）+ 装载后本进程内经贡献通道动态可见（见上节生效矩阵）；卸载仅经 `ProjectRuntime.unloadCapability`（运行时 API，非配置面）；装载诊断经 `ProjectRuntime.pluginLoadReport`（loaded/skipped）
-- **契约影响**：`Capability` 接口自本特性起是对外承诺——breaking 变更需评估插件生态影响（semver 纪律）
+| 事件 | 派发 | 载荷 |
+|---|---|---|
+| `agent/reload` | 观察 | `scope` |
+| `session/event` | 观察 | `scope`、`SessionEvent`（落库后、通知订阅者前） |
+| `session/closed` | 观察 | `scope` |
+| `agent/tool/before` | `waterfall` | `scope`、`ToolCallView`、`next`；返回 `{ block: true, reason }` 即否决并短路 |
+| `agent/tool/after` | 观察 | `scope`、`ToolResultView` |
+
+项目级事件在 project fiber 的 ctx 上派发（thisArg = `project`），声明在 `services/agents/events.ts`，发起方均为 `agents`：
+
+| 事件 | 派发 | 载荷 |
+|---|---|---|
+| `agent/created` / `agent/updated` | 观察 | `AgentProfile` |
+| `session/updated` | 观察 | `SessionChangePayload`（store 回调转播） |
+| `agent/deleted` | 广播 | `agentId`（在删除数据之前） |
+| `agent/delete-completed` | 观察 | `agentId`（在删除数据之后；compat 门面 `onAgentChange` 的 `deleted` 由它触发） |
+| `agent/config-changed` | 广播 | `agentId`、`kind`（`"mcp" \| "tools" \| "profile"`，当前生产只发 `"mcp"`） |
+
+## 合并规则
+
+合并规则与派发顺序无关（`services/session/assembly.ts`）：
+
+| 贡献 | 合并规则 |
+|---|---|
+| `agent/tools` | 名字重复抛 `ConflictError`；再按 `profile.tools` 白名单过滤——未声明的 agent 拿不到该工具 |
+| `agent/feature-tools` | 白名单之后追加、不进目录；与已挂载工具同名 → 跳过并 warn；feature 工具之间同名抛 `ConflictError` |
+| `agent/context-blocks` | 按 `(priority 降序, kind 升序, 渲染文本升序)` 排序；`render()` 抛错或空文本的块丢弃 |
+| `agent/stream-decorators` | priority 升序逐层包裹：高者最外层、在线上先生效；同 priority 的相对顺序不保证 |
+| `agent/context-projectors` | 与 decorator 同序的管线 |
+| `agent/preview-transforms` | decorator 的逆序重放（最外层先生效），与线上一致 |
+| `agent/attachment-processors` | 逐个尝试；同类型重复抛 `ConflictError` |
+
+- priority 分段（内置 block）：project-instructions 1000、agent-profile 900、session-context 800、preloaded-context 700、skill-catalog 300、time-perception 200、memory-guide 110、memory-core 100；未声明取 100
+- decorator 分段：time-perception 100（最外层）、web-search 50（内层）
+- `scope.toolNames()` 返回全部 `agent/tools` 贡献的名字（白名单之前，不含 feature 工具与 turn 时合并的命名空间工具），供 `manage_agent` 校验
+- `SessionScope` 是工具工厂可见的全部会话级环境：`agentId` / `sessionId` / `profile` / `approval` / `ask` / `toolNames()`；项目级依赖由插件经自己的 ctx 取
+- 监听器可以 await；先构造完再一次性 push，失败时不留半成品
+- 同名工具冲突在会话装配时暴露（创建 / 恢复 / reload），不在项目打开时；错误只报工具名，不报插件名
+
+## 错误策略
+
+| 事件类别 | 未兜底异常的处理 |
+|---|---|
+| 贡献事件（tools / blocks / decorators …） | 其余监听器照常执行；失败监听器已 push 的条目保留，记 warn；会话仍可用 |
+| turn 钩子（`turn/before`、`turn/after`） | 向上抛，turn 失败 |
+| 决策类（`tool/before`） | 向上抛，本次工具调用失败——否决出错不能静默放行 |
+| 广播类（`agent/deleted`、`agent/config-changed`） | 聚合为 `AggregateError` 后记 warn，逐个监听器全部执行 |
+| 观察类（`session/event`、`session/closed`、`agent/reload`、`tool/after`、`agent/created`、`agent/updated`、`session/updated`、`agent/delete-completed`） | 发起方捕获并记 error，不影响事实路径 |
+
+- turn 钩子与决策类的异常由插件自行兜底；观察类监听器不得阻塞事件管线
+- 事件不标识监听器来源，发起方无法按插件整体回滚贡献
+
+## 审批
+
+- 危险工具经 `withApproval(tool, gate, shouldApprove?)` 包装（`services/session/with-approval.ts`）：`run_command`、`manage_agent` / `manage_trigger` 的写 action、未声明 `trusted` 的 MCP 工具
+  - `gate` 必填：审批门由调用方注入（会话内取 `scope.approval`），没有缺省放行
+  - execute 前经 `scope.approval` 请求人工确认；拒绝结果仍是 `details.rejected: true`（前端识别）
+  - yolo agent 的 `scope.approval` 是自动放行门，审批整体跳过；`ask` 不受影响
+- `agent/tool/before` 只做否决、不做改参（pi 1.3.0 的 `beforeToolCall` 只能返回 `{ block, reason }`）；审批不迁到这里
+
+## MCP
+
+- `mcp` 插件监听 `agent/turn/before`，每 turn 调 `mcp.load(agentId)`：按管理器 revision memo，revision 变化（配置变更、断线、状态迁移）才重新合并
+  - 工具经 `turn.tools.replaceNamespace("mcp__", tools)` 整体替换；命名 `mcp__{server}_{shortid}__{tool}`，`mcp__` 前缀为保留命名空间
+  - 与已挂载工具或其他命名空间同名抛 `ConflictError`：记 warn，本 turn 不挂 MCP 工具，下一 turn 重试
+  - 说明经 `turn.setContextRegion("mcp", text | null)` 写入 system message 的上下文区（`<mcp-context>`），不是 context block
+  - 两步都是按命名空间的整体替换，与派发顺序无关
+- `mcp.json` 可按 server 声明 `trusted: true`：该 server 的工具免审批；yolo agent 的全部 MCP 工具免审批
+- 连接按 agent per-server 缓存、跨会话共享（同 agent load pass 串行化去重）；单个 server 失败进指数退避（30s 起 ×2 封顶 10min），不阻断会话；单次连接预算 20s
+- 声明 `resources` / `prompts` 的 server 额外合成 `read_resource` / `get_prompt` 工具，与发现工具共用命名空间
+- `agent/deleted` 与 `agent/config-changed` 使该 agent 的连接缓存失效并 bump revision；`agent/reload` / `session/closed` 清掉该会话的 revision memo
+- 协议层基于 `@modelcontextprotocol/client` v2（见 [ADR-0014](../../dev/decisions/0014-mcp-sdk-v2-stateless-protocol.md)）；stdio transport 经动态 import 隔离在 Node 侧
+
+## 触发器
+
+- `triggers` 服务由 `trigger` 插件 provide：time 型每 10 分钟墙钟对齐轮询 cron，event 型收到用户事件即时触发；磁盘是唯一真相源，每 tick 重读
+- trigger 直连 `sessions.sendMessage`（`source: "triggered"`），完成通知 = await 该 Promise；`existing_session` 以持久化记录的 `status === "active"` 判定目标会话可复用
+- `triggers.on(event, listener)` 经调用方 ctx 登记 effect：订阅方插件卸载时监听自动摘除；`off(type, handler)` 仍可用
+- `agent/deleted` 触发 `deleteAllForAgent`（广播在删除数据之前，处理器才能读到该 agent 的触发器）
+
+## 可选依赖
+
+| 情形 | 做法 |
+|---|---|
+| 可选功能扩展基础流程 | 订阅贡献事件，基础侧零感知（memory 加 block / 工具、trigger 加工具） |
+| 可选功能暴露自己的门面 | 由可选插件自己 provide，基础方法里不出现分支 |
+| 第三方插件同时依赖基础与可选服务 | 拆成带 `inject: ["data"]`（或 `triggers`）的子插件：cordis 保证可选服务不在就不启动、卸载时跟着卸载 |
+
+- `ctx.get(name)` 绕过 inject、无激活门控、无生命周期联动，只允许门面与探测使用；lint 在 `plugins/`、`services/`、`host/`、`bridge/`、`compat/` 下禁用——匹配的调用对象是 `ctx` / `home`（含以 `ctx` 结尾的名字）这类变量及其成员属性（如 `this.ctx`、`x.home`），`ctx.reflect.get` 单独禁
+
+## 外部插件
+
+用户可在 `<project>/.spherse/plugins/<dir>/` 放置第三方插件，目录约定见 [data-conventions.md](../data-conventions.md)；装载器是 `node/plugin-loader.ts`。
+
+- **契约**：`manifest.json`（`name` / `version` / `main` / 可选 `engines`，TypeBox 校验）+ ESM `main` 的 default export 是 cordis Component（`{ name, inject, apply }` 或 class）
+  - `inject` 的数组与对象两种形式都校验，只能声明白名单内的服务：`models` 与 `PROJECT_SERVICES`（fs / sessionStore / memoryStore / project / access / agents / sessions / mcp / triggers / data）
+- **装载边界**：仅 Node 形态（`createProject` 动态 import）；browser 模块图不可达，不支持外部插件
+- **失败策略两段**：manifest 校验、`main` 路径逃逸、import、形状、白名单、与内置插件重名 → warn 跳过并记入 `pluginLoadReport.skipped`（带 stage），装配继续；`apply` 运行时失败 → 项目装配失败，删目录即恢复
+  - 与内置工具同名 → 会话装配报 `ConflictError`（新的失败面）
+- **信任模型**：进程内全权执行、与内置平权，无沙箱；插件约定零宿主值 import（类型消费走 `import type` 自 `@spherse/core`）
+- **契约影响**：事件清单自本特性起是对外承诺——breaking 变更需评估插件生态影响
+
+## 装卸的生效时机
+
+- 监听是 fiber 的 effect：插件装载后 turn 钩子与事实事件的监听立即生效，卸载即摘除
+- 贡献事件在下次会话装配（创建 / 恢复 / reload）时生效：运行中的会话不受影响，直到下一次 `agent/updated` 触发 reload
+- 装载期的数组顺序只决定启动先后，不承载语义；`plugins` 选项接受数组或 `builtin => list` 函数，用于替换 / 追加内置清单

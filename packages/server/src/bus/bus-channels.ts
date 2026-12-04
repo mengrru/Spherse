@@ -1,5 +1,5 @@
 import type { FastifyBaseLogger } from "fastify";
-import type { TriggerEventPayload, TriggerManager, ProjectManager } from "@spherse/core";
+import type { TriggerEventPayload, ProjectManager } from "@spherse/core";
 import { acquireFsWatch, releaseFsWatch } from "./fs-watcher.js";
 import type { FsWatchListener } from "./fs-watcher.js";
 import { addDebugSubscriber, removeDebugSubscriber } from "../lib/debug-sink.js";
@@ -66,11 +66,8 @@ export function attachBusChannel(
     }
     switch (channel) {
       case "trigger": {
-        const triggerManager = ctx.triggerManager as TriggerManager & {
-          on(type: string, handler: (payload: TriggerEventPayload) => void): void;
-          off(type: string, handler: (payload: TriggerEventPayload) => void): void;
-        };
-        const handlers = new Map<string, (payload: TriggerEventPayload) => void>();
+        const triggerManager = ctx.triggerManager;
+        const handlers = new Map<(typeof TRIGGER_EVENT_TYPES)[number], (payload: TriggerEventPayload) => void>();
         for (const type of TRIGGER_EVENT_TYPES) {
           const handler = (payload: TriggerEventPayload) => {
             emit(type, buildTriggerPayload(type, payload));

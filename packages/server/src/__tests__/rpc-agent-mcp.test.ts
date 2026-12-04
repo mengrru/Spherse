@@ -2,13 +2,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createProject, type AgentChangePayload, type ProjectRuntime } from "@spherse/core";
+import type { AgentChangePayload, ProjectRuntime } from "@spherse/core";
 import { agentMethods } from "@spherse/rpc/methods";
 import { callMethod, createRpcHarness, type RpcHarness } from "@spherse/rpc/testing";
-import { createSilentLoggerForTests } from "./test-logger.js";
+import { closeTestProject, openTestProject, type TestProject } from "./test-core.js";
 
 describe("agent mcp facade contract: real ProjectRuntime through rpc methods", () => {
   let tmpDir: string;
+  let project: TestProject;
   let runtime: ProjectRuntime;
   let harness: RpcHarness;
   let agentId: string;
@@ -17,20 +18,17 @@ describe("agent mcp facade contract: real ProjectRuntime through rpc methods", (
 
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "spherse-mcp-contract-"));
-    runtime = await createProject(tmpDir, {
-      projectName: "Contract",
-      logger: createSilentLoggerForTests(),
-    });
+    project = await openTestProject(tmpDir, { projectName: "Contract" });
+    runtime = project.runtime;
     const created = await runtime.projectManager.createAgent(
       "contract-agent",
       "---\nname: Contract Agent\n---\nbody",
     );
     agentId = created.id;
     agentDir = path.join(tmpDir, ".spherse/agents", created.slug);
-    runtime.timerService.stop();
 
     changes = [];
-    runtime.projectManager.projectStore.on("agent_updated", (payload: AgentChangePayload) => {
+    runtime.projectManager.onAgentChange((payload: AgentChangePayload) => {
       changes.push(payload);
     });
 
@@ -46,7 +44,7 @@ describe("agent mcp facade contract: real ProjectRuntime through rpc methods", (
   });
 
   afterAll(async () => {
-    await runtime.shutdown();
+    await closeTestProject(project);
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 

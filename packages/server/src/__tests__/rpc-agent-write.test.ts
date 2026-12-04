@@ -2,22 +2,21 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createProject, type ProjectRuntime } from "@spherse/core";
+import type { ProjectRuntime } from "@spherse/core";
 import { callMethod, createRpcHarness, type RpcHarness } from "@spherse/rpc/testing";
 import { contentMethods } from "@spherse/rpc/methods";
-import { createSilentLoggerForTests } from "./test-logger.js";
+import { closeTestProject, openTestProject, type TestProject } from "./test-core.js";
 
 describe("write facade contract: real ProjectManager through rpc content methods", () => {
   let tmpDir: string;
+  let project: TestProject;
   let runtime: ProjectRuntime;
   let harness: RpcHarness;
 
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "spherse-facade-contract-"));
-    runtime = await createProject(tmpDir, {
-      projectName: "Contract",
-      logger: createSilentLoggerForTests(),
-    });
+    project = await openTestProject(tmpDir, { projectName: "Contract" });
+    runtime = project.runtime;
 
     harness = createRpcHarness({
       methods: contentMethods,
@@ -31,8 +30,7 @@ describe("write facade contract: real ProjectManager through rpc content methods
   });
 
   afterAll(async () => {
-    runtime.timerService.stop();
-    await runtime.shutdown();
+    await closeTestProject(project);
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 

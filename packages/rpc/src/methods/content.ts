@@ -8,18 +8,14 @@ import {
   UnknownEntryError,
   VersionConflictError,
   isBinaryBuffer,
-  resolveProjectPath,
   serverAccessPolicy,
   shouldSkipDirEntry,
+  toProjectRelativePath,
   type DataStore,
   type FsPort,
 } from "@spherse/core";
 import { CONTENT_ERROR_CODES, parseContract, schemas } from "@spherse/contracts";
 import { RpcAppError, defineRpcMethod, type RpcContext, type RpcMethodEntry } from "../context.js";
-
-function toRelPath(root: string, resolved: string): string {
-  return resolved.length > root.length ? resolved.slice(root.length + 1) : "";
-}
 
 async function readFileContent(fsPort: FsPort, relPath: string): Promise<{ content: string; binary: boolean }> {
   const bytes = await fsPort.readBinaryFile(relPath);
@@ -88,7 +84,7 @@ const stat = defineRpcMethod(
     const { projectManager } = ctx.resolveProject(params.projectId);
     const root = projectManager.getRootPath();
     serverAccessPolicy(root).assertRead(params.path);
-    const relPath = toRelPath(root, resolveProjectPath(root, params.path));
+    const relPath = toProjectRelativePath(root, params.path);
     const fsPort = projectManager.getFsPort();
     const node = await fsPort.stat(relPath);
     if (!node) throw new RpcAppError(100, "Not found");
@@ -106,7 +102,7 @@ const read = defineRpcMethod(
     const { projectManager } = ctx.resolveProject(params.projectId);
     const root = projectManager.getRootPath();
     serverAccessPolicy(root).assertRead(params.path);
-    const relPath = toRelPath(root, resolveProjectPath(root, params.path));
+    const relPath = toProjectRelativePath(root, params.path);
     const fsPort = projectManager.getFsPort();
     const node = await fsPort.stat(relPath);
     if (!node) {
@@ -125,7 +121,7 @@ const list = defineRpcMethod(
     const { projectManager } = ctx.resolveProject(params.projectId);
     const root = projectManager.getRootPath();
     serverAccessPolicy(root).assertRead(relativePath);
-    const relPath = toRelPath(root, resolveProjectPath(root, relativePath));
+    const relPath = toProjectRelativePath(root, relativePath);
     const fsPort = projectManager.getFsPort();
     const node = await fsPort.stat(relPath);
     if (!node) throw new RpcAppError(100, "Not found");

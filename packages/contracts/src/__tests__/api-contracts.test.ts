@@ -2,24 +2,22 @@ import { describe, expect, it } from "vitest";
 import Fastify from "fastify";
 import {
   parseApiResponse,
-  parseChatClientMessage,
   parseChatServerEvent,
   schemas,
 } from "../index.js";
 
 describe("api contracts", () => {
   it("accepts valid chat websocket client messages", () => {
-    expect(parseChatClientMessage({ type: "message", content: "hello" })).toEqual({
+    expect(parseApiResponse(schemas.chatClientMessage, { type: "message", content: "hello" })).toEqual({
       type: "message",
       content: "hello",
     });
-    expect(parseChatClientMessage({ type: "abort" })).toEqual({ type: "abort" });
-    expect(parseChatClientMessage({ type: "ping" })).toEqual({ type: "ping" });
+    expect(parseApiResponse(schemas.chatClientMessage, { type: "abort" })).toEqual({ type: "abort" });
   });
 
   it("accepts a chat message with optional attachments", () => {
     expect(
-      parseChatClientMessage({
+      parseApiResponse(schemas.chatClientMessage, {
         type: "message",
         content: "hi",
         attachments: [
@@ -37,10 +35,10 @@ describe("api contracts", () => {
 
   it("rejects a chat message with malformed attachments", () => {
     expect(() =>
-      parseChatClientMessage({ type: "message", content: "hi", attachments: "not-an-array" }),
+      parseApiResponse(schemas.chatClientMessage, { type: "message", content: "hi", attachments: "not-an-array" }),
     ).toThrow(/Invalid payload/);
     expect(() =>
-      parseChatClientMessage({
+      parseApiResponse(schemas.chatClientMessage, {
         type: "message",
         content: "hi",
         attachments: [{ type: "image", path: "x.png" }],
@@ -49,8 +47,13 @@ describe("api contracts", () => {
   });
 
   it("rejects malformed chat websocket client messages", () => {
-    expect(() => parseChatClientMessage({ type: "message" })).toThrow(/Invalid payload/);
-    expect(() => parseChatClientMessage("not-json")).toThrow(/Invalid payload/);
+    expect(() => parseApiResponse(schemas.chatClientMessage, { type: "message" })).toThrow(/Invalid payload/);
+    expect(() => parseApiResponse(schemas.chatClientMessage, "not-json")).toThrow(/Invalid payload/);
+  });
+
+  it("rejects the removed legacy chat heartbeat variants (rpc transport owns ping/pong)", () => {
+    expect(() => parseApiResponse(schemas.chatClientMessage, { type: "ping" })).toThrow(/Invalid payload/);
+    expect(() => parseChatServerEvent({ type: "pong" })).toThrow(/Invalid payload/);
   });
 
   it("accepts known chat server events", () => {
@@ -87,7 +90,6 @@ describe("api contracts", () => {
     expect(
       parseChatServerEvent({ type: "error", message: "y", code: "TRANSIENT" }),
     ).toEqual({ type: "error", message: "y", code: "TRANSIENT" });
-    expect(parseChatServerEvent({ type: "pong" })).toEqual({ type: "pong" });
   });
 
   it("rejects malformed known chat server events", () => {
@@ -116,7 +118,7 @@ describe("api contracts", () => {
     expect(() => parseApiResponse(schemas.uploadResponse, { path: 1, bytes: 3, renamed: false })).toThrow(/Invalid payload/);
   });
 
-  it("validates agent profile, create, and update payloads", () => {
+  it("validates agent profile, list summary, and create response payloads", () => {
     const profile = {
       id: "a1",
       name: "Agent",
@@ -141,8 +143,6 @@ describe("api contracts", () => {
       parseApiResponse(schemas.agentListResponse, [{ ...summary, systemPrompt: "p" }]),
     ).toThrow(/Invalid payload/);
 
-    expect(parseApiResponse(schemas.agentCreateRequest, { slugBase: "s", content: "c" })).toEqual({ slugBase: "s", content: "c" });
-    expect(() => parseApiResponse(schemas.agentCreateRequest, { content: "c" })).toThrow(/Invalid payload/);
     expect(parseApiResponse(schemas.agentCreateResponse, { ok: true, id: "a1" })).toEqual({ ok: true, id: "a1" });
   });
 
@@ -174,15 +174,6 @@ describe("api contracts", () => {
         entries: [{ id: 1, message: {}, triggerName: 42 }],
       }),
     ).toThrow(/Invalid payload/);
-  });
-
-  it("validates session create request", () => {
-    expect(parseApiResponse(schemas.sessionCreateRequest, {})).toEqual({});
-    expect(parseApiResponse(schemas.sessionCreateRequest, { title: "Trip Plan" })).toEqual({
-      title: "Trip Plan",
-    });
-    expect(() => parseApiResponse(schemas.sessionCreateRequest, { title: "" })).toThrow(/Invalid payload/);
-    expect(() => parseApiResponse(schemas.sessionCreateRequest, { title: 42 })).toThrow(/Invalid payload/);
   });
 
   it("validates session list page response envelope", () => {
@@ -336,16 +327,7 @@ describe("api contracts", () => {
     ).toThrow(/Invalid payload/);
   });
 
-  it("validates skill create and install requests", () => {
-    expect(
-      parseApiResponse(schemas.skillCreateRequest, { name: "x", description: "d", instructions: "i" }),
-    ).toEqual({ name: "x", description: "d", instructions: "i" });
-    expect(() => parseApiResponse(schemas.skillCreateRequest, { name: "x" })).toThrow(/Invalid payload/);
-    expect(parseApiResponse(schemas.skillInstallRequest, { zipPath: "/a/b.zip" })).toEqual({ zipPath: "/a/b.zip" });
-    expect(() => parseApiResponse(schemas.skillInstallRequest, {})).toThrow(/Invalid payload/);
-  });
-
-  it("validates marketplace manifest response and install request", () => {
+  it("validates marketplace manifest response", () => {
     const entry = {
       name: "demo",
       description: "Demo skill",
@@ -366,15 +348,6 @@ describe("api contracts", () => {
     expect(() =>
       parseApiResponse(schemas.marketplaceManifestResponse, { schemaVersion: 1, generatedAt: "x" }),
     ).toThrow(/Invalid payload/);
-    expect(
-      parseApiResponse(schemas.skillMarketplaceInstallRequest, { name: "demo", version: "1.0.0" }),
-    ).toEqual({ name: "demo", version: "1.0.0" });
-    expect(() => parseApiResponse(schemas.skillMarketplaceInstallRequest, { name: "demo" })).toThrow(
-      /Invalid payload/,
-    );
-    expect(() => parseApiResponse(schemas.skillMarketplaceInstallRequest, { name: "demo", version: 1 })).toThrow(
-      /Invalid payload/,
-    );
   });
 
   it("validates project marketplace manifest and install contracts", () => {
@@ -673,7 +646,7 @@ describe("api contracts", () => {
     const app = Fastify();
     app.put<{ Params: { id: string } }>(
       "/agents/:id/mcp",
-      { schema: { body: schemas.agentMcpUpdateRequest } },
+      { schema: { body: schemas.agentMcpResponse } },
       async () => ({ ok: true }),
     );
 

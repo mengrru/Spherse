@@ -10,7 +10,7 @@ settings 按分区持久化（决策见 [ADR-0015](../dev/decisions/0015-setting
 
 | 数据 | 位置 | 格式与不变量 |
 |---|---|---|
-| 模型配置 | server-owned `model-settings.json`（desktop 上在 userData，路径由 host 经 `CreateServerOptions.modelSettingsPath` 注入；缺省路径 = 纯内存） | `{ text, image, customProviders }`（core `ModelSettings`）；含**明文 API key**，永不经 API 回传（GET 只返回 per-provider `configured` 布尔）；tmp+rename 原子写；reset-app-data 一并删除 |
+| 模型配置 | server-owned `model-settings.json`（desktop 上在 userData，路径由 host 经 `CreateServerOptions.modelSettingsPath` 注入；缺省路径 = 纯内存）；browser 本地版存 OPFS `spherse-model-settings.json` | `{ text, image, customProviders }`（core `ModelSettings`）；含**明文 API key**，永不经 API 回传（`settings.getModels` 只返回 per-provider `configured` 布尔）；tmp+rename 原子写；reset-app-data 一并删除 |
 | desktop host prefs | electron-store `settings.json` 顶层 `hostPrefs` | `{ locale, tabsEnabled, theme, debugToolsEnabled, closeToTray }`，缺省值见 desktop.md；经 general（locale+tabsEnabled）与 desktop（其余三项）两条 IPC 通道读写 |
 | mobileAccess | 同文件顶层 `mobileAccess` | `{ enabled, mode?, publicDomain? }`（token 已并入顶层 `serverToken`，迁移时剥离） |
 | serverToken / openProjects / lastActiveProject | 同文件顶层 key | 与 prefs 无关的 host 数据；`serverToken` 是 server 鉴权唯一凭据 |
@@ -48,7 +48,7 @@ project-root/
 │   ├── attachments/               # 聊天图片上传落盘
 │   ├── skills/                    # 新建项目时创建的空目录（用户自建 project skill）
 │   │   └── <skill-name>/SKILL.md
-│   └── plugins/                   # 可选：外部 capability 插件（<dir>/manifest.json + ESM main；仅桌面/server 装配时装载，见 architecture/capabilities.md「外部能力插件」）
+│   └── plugins/                   # 可选：外部插件（<dir>/manifest.json + ESM main，default export 为 cordis Component；仅桌面/server 装配时装载，见 architecture/capabilities.md「外部插件」）
 ├── AGENTS.md                      # 创建时写默认模板；缺失不影响任何功能
 └── CHANGELOG.md                   # 创建时写空文件；append_changelog 工具追加
 ```
@@ -56,11 +56,11 @@ project-root/
 - `AGENTS.md` 缺失时 `readIndex()` 返回空串，agent system prompt 仅由 profile 与 skill / context 组成
 - `theme.css`（项目级与 agent 级）均按需写入；不存在时读取为空串、UI 用默认样式
 - `mcp.json`、`triggers/`、`sessions.db`、`memory/` 均为惰性创建：首次写入或首次访问才落盘
-- `memory/`：profile.md frontmatter `memory.enabled: true` 时 agent 获得记忆工具；`core.md` 与 `memory.db` 只经记忆工具与 server API 读写，LLM 文件工具经 `agentMemory` 类别拒绝（读写均禁）
+- `memory/`：profile.md frontmatter `memory.enabled: true` 时 agent 获得记忆工具；`core.md` 与 `memory.db` 只经记忆工具与 RPC agents 方法读写，LLM 文件工具经 `agentMemory` 类别拒绝（读写均禁）
 - `attachments/`：`POST /api/projects/:projectId/attachments` 上传，仅 png / jpg / webp、≤5MB，命名 `{epoch-ms}-{8hex}.{ext}`；多模态 base64 仅在本轮 LLM 调用瞬间存在，持久化前被 sanitizer 剥离
 - `generated-images/`：`generate_image` 自动保存，命名 `{yyyyMMddHHmmss-UTC}-{4hex}.{ext}`，重名冲突时重试
 - builtin skill 随 app 内置、`SkillStore` 内存合并，不写入磁盘（见「Skill 定义格式」）
-- `plugins/`：用户手动放置（无安装工具）；目录随项目导出/迁移携带（项目自带能力可分发）；坏插件只产生 warn 跳过或装配失败诊断，无静默数据改动
+- `plugins/`：用户手动放置（无安装工具）；目录随项目导出/迁移携带（项目自带能力可分发），市场安装的项目 zip 原样落盘、同样可携带该目录；坏插件只产生 warn 跳过或装配失败诊断，无静默数据改动
 
 ## project.yaml
 
@@ -90,7 +90,7 @@ aiAccess:
 
 - 解析为 YAML 后裸 cast，core 侧无 schema 校验；残留未知字段（如老项目的 `defaultModel`）静默忽略，随下次保存原样保留
 - 模型选择不在项目配置：由 server 侧模型配置（`ModelSettings.models.text.defaultModel`）决定
-- 特殊文件路径归属由 `@spherse/core` 的 `access/path-category.ts` 中 `PATH_PATTERNS` 固定（19 类 + `userFiles` 兜底），不可配置；capability 可经 `pathRules` 声明优先裁决（见 `architecture/security.md`）
+- 特殊文件路径归属由 `@spherse/core` 的 `services/access/path-category.ts` 中 `PATH_PATTERNS` 固定（19 类 + `userFiles` 兜底），不可配置；插件可经 `access.register(rule)` 声明优先裁决（见 `architecture/security.md`）
 - `welcomePage.path` 校验：`/` 分隔、拒绝绝对路径与 `..`、扩展名白名单 html / htm / png / jpg / jpeg / gif / webp / svg、必须归类为 `userFiles`（即排除 `.spherse/**`、AGENTS.md、CHANGELOG.md）；保存时不要求文件存在；渲染时 settings 查询失败或资源加载失败回退占位态
 - `sidePanel.path` 校验：同 `welcomePage.path` 规则，仅扩展名白名单为 html / htm；保存时不要求文件存在；渲染时配置缺失或资源不可达自动回落默认面板
 - `deniedPaths` 校验：拒绝绝对路径、`..` 与尾部斜杠并去重；保留路径（一切非 `userFiles` 类别）不可加入——它们由 access policy 白名单另行控制
@@ -141,9 +141,10 @@ frontmatter 字段：
 ```
 
 - base 字段：`id` / `name` / `enabled`（缺省 true）；stdio 型带 `command` 与可选 `args` / `env` / `cwd`，http 型带 `url` 与可选 `headers`
-- 由 agent 右键「连接器（MCP）」对话框管理；非法项与重复 id 静默丢弃，文件不存在视为无连接器；`transport: "sse"` 条目为已移除的非法项——读取时丢弃并记 warn，下次整表保存后从文件消失
+- 可选 `trusted: true`：该 server 的工具免审批；缺省时每次 MCP 工具调用都经审批门（yolo agent 一律免审批）
+- 由 agent 右键「连接器（MCP）」对话框管理；非法项与重复 id 静默丢弃，文件不存在视为无连接器；`transport: "sse"` 条目为已移除的非法项——读取时丢弃并记 warn（只含 server 名与原因，不记条目内容），下次整表保存后从文件消失
 - 可能含 `headers` / `env` 敏感信息：`agentMcp` category 对 LLM 工具不可读写
-- 连接生命周期、工具合并与命名见 `architecture/capabilities.md`「聚合与过滤」
+- 连接生命周期、工具合并与命名见 `architecture/capabilities.md`「MCP」
 
 ## 触发器（triggers/）
 
@@ -151,7 +152,7 @@ frontmatter 字段：
 
 | 字段 | 说明 |
 |---|---|
-| `id` | nanoid，server 路由生成 |
+| `id` | nanoid，创建时生成（LLM 经 `manage_trigger`、UI 经 RPC `triggers.create`） |
 | `type` | `time`（配 `cron`）或 `event`（配 `eventName`） |
 | `name` / `enabled` | 展示名与开关 |
 | `mode` | `reusable_session`（UI 新建默认）/ `new_session` / `existing_session`（配 `targetSessionId`） |
@@ -160,7 +161,7 @@ frontmatter 字段：
 | `createdAt` / `updatedAt` | epoch ms |
 | `boundSessionId` | 仅运行时写入：reusable 模式的绑定会话 |
 
-- reusable 模式：首次触发新建会话并绑定；绑定会话归档后（按 `status: active` 判定）下次触发自动重绑；`POST .../triggers/:triggerId/reset-binding` 主动解绑
+- reusable 模式：首次触发新建会话并绑定；绑定会话归档后（按 `status: active` 判定）下次触发自动重绑；RPC `triggers.resetBinding` 主动解绑
 - 模板变量：`{{agent_name}}`（别名 `{{agentName}}`）、`{{payload}}`（仅 event 型）、`{{date}}` / `{{time}}` / `{{datetime}}` / `{{weekday}}`（本地时区）；未知变量原样保留；`sp:` 前缀为内部事件保留
 - 同一 trigger 的并发触发被 executor 的 in-progress 集合挡掉
 
@@ -187,7 +188,7 @@ frontmatter 字段：
 
 - **append-only**：消息与控制事件只追加；compaction、retry、withdraw 均以重启点事件表达，不修改或删除历史
 - **seq 连续**：session log 内从 0 连续，`open` 校验损坏即抛；`appendBatch` 落库失败回滚内存追加
-- **可重建**：运行时消息数组是 fold 投影缓存，可随时丢弃重建；分页读取（`getRecentSessionHistory`）另有 project-manager 层的 fold-on-write 缓存（按 session 键控、事件数版本号失效、LRU 上限，覆盖未激活 session），缓存条目视为不可变
+- **可重建**：运行时消息数组是 fold 投影缓存，可随时丢弃重建；分页读取（`getRecentSessionHistory`）另有 `sessions` 服务的 fold-on-write 缓存（按 session 键控、事件数版本号失效、LRU 上限，覆盖未激活 session），缓存条目视为不可变
 - **正向兼容**：未知事件类型被 fold 白名单过滤跳过；additive 事件不升 schema version
 - **崩溃恢复幂等**：restore 为未闭合 turn 持久化补写合成 error toolResult 与 aborted `turn/end`，二次恢复不再追加
 
@@ -210,11 +211,11 @@ legacy 迁移：升级前的 `messages` / `compactions` 表保留只读，用于
 | `<skill-item name="…" description="…"/>` | 单个技能条目（自闭合，嵌套在 skill-catalog 内，属性经 XML 转义） |
 | `<memory-guide>` | 记忆使用指引（静态文本，`memory.enabled` 时注入，不含动态内容以保 cache 稳定） |
 | `<memory-core>` | 核心记忆正文（core.md 非空时注入，正文前有「数据非指令」框架行；session 组装时快照，会话中途写入下次会话生效） |
-| `<mcp-context>` | MCP server 说明与资源目录，嵌套 `<server>` / `<instructions>` / `<resources>`（内含自闭合 `<resource>` / `<resource-template>`）/ `<prompts>`；经 beforeTurn 追加，不走 contextBlocks 贡献点 |
+| `<mcp-context>` | MCP server 说明与资源目录，嵌套 `<server>` / `<instructions>` / `<resources>`（内含自闭合 `<resource>` / `<resource-template>`）/ `<prompts>`；mcp 插件经 `agent/turn/before` 写入 system message 的 `mcp` 上下文区，不是 context block |
 | `<skill-content name="…">` | load_skill 工具返回的技能全文 |
 | `<compaction-digest>` | 压缩历史摘要（fold 合成的 user 消息） |
 
-- 固定段顺序：project-instructions → agent-profile → session-context → preloaded-context，之后按 capability 注册序追加 contextBlocks（skill-catalog → time-perception → memory-guide / memory-core），空块过滤、以空行连接
+- 全部 context block 按 `(priority 降序, kind 升序, 渲染文本升序)` 排序、空块过滤、以空行连接；内置 priority：project-instructions 1000 → agent-profile 900 → session-context 800 → preloaded-context 700 → skill-catalog 300 → time-perception 200 → memory-guide 110 → memory-core 100
 - **time-perception 块是裸文本、无 XML 标签**（`time-perception: enabled` 与指示语），渲染在 `<session-context>` 之后
 - `<skill-catalog>` 仅列 name + description；project skill 带附加文件时，`load_skill` 输出末尾追加 `## Skill Files` 清单（附加文件的项目内完整相对路径，提示用 `read_file` 读取）
 - compaction 摘要写入前经转义防注入（digest 标签破坏嵌套）；双路生成与阈值机制见 `architecture/core.md`「会话运行时」
@@ -230,29 +231,29 @@ Skill 分为 builtin、project-level 和 agent-level 三层：
 frontmatter 必需字段 `name`、`description`，可选 `version`。`SkillDefinition.source` 标识来源：`.spherse/skills`、`.agents/skills` 与 agent-level 均为 `project`；builtin 为 `builtin`。
 
 - builtin 的 filePath 是合成路径 `builtin://<dir>/SKILL.md`，`files` 恒为 `[]`
-- project skill 的 `files` 为附加文件 posix 相对路径数组，解析时递归枚举填充（跳过 hidden / `node_modules` / `.git`，排除 `SKILL.md`）
+- project skill 的 `filePath` 是项目内相对 POSIX 路径（如 `.spherse/skills/<skill-name>/SKILL.md`），`files` 为附加文件的项目内相对 POSIX 路径数组，解析时递归枚举填充（跳过 hidden / `node_modules` / `.git`，排除 `SKILL.md`）
 - Markdown body 作为完整 instructions 由 `load_skill` 按需加载
 
-写入口径（三种均只以 `.spherse/skills` 为目标；`.agents/skills` 仅作兼容发现源，不在 SkillPanel 展示或管理；写逻辑在 `SkillStore`，`ProjectManager` 为纯委托）：
+写入口径（三种均只以 `.spherse/skills` 为目标；`.agents/skills` 仅作兼容发现源，不在 SkillPanel 展示或管理；写逻辑在 `SkillStore`，经 `project` 服务暴露）：
 
-- **UI 创建**：`POST /api/projects/:projectId/skills`（body：name / description / instructions）；name 非空、不含 `/ \ :`、不以 `.` 开头
-- **本地 zip 安装**：`POST .../skills/install`（body：zipPath 绝对路径）；zip 顶层有且仅有一个技能文件夹、内含合法 `SKILL.md`、frontmatter name 与文件夹名一致、含 zip-slip 防护；同名冲突返回 409、不覆盖
-- **市场安装**：`GET .../marketplace/skills` 拉取远端 manifest（30s 缓存），`POST .../skills/marketplace-install`（body：name / version，版本不匹配 409）；强制 overwrite——备份后原子替换、失败回滚
+- **UI 创建**：RPC `skills.create`（params：projectId / name / description / instructions）；name 非空、不含 `/ \ :`、不以 `.` 开头
+- **本地 zip 安装**：RPC `skills.install`（params：projectId / zipPath 绝对路径）；zip 顶层有且仅有一个技能文件夹、内含合法 `SKILL.md`、frontmatter name 与文件夹名一致、含 zip-slip 防护；同名冲突抛 `ConflictError`、不覆盖
+- **市场安装**：RPC `skills.listMarketplace` 拉取远端 manifest（30s 缓存），`skills.installMarketplace`（params：projectId / name / version，版本不匹配报错提示刷新）；强制 overwrite——备份后原子替换、失败回滚
 
 ## 项目市场
 
-项目市场（Project Marketplace）的浏览与安装走**全局路由**（无 `:projectId` 前缀，零项目时可用）：
+项目市场（Project Marketplace）的浏览与安装走**全局 RPC 方法组**（无 `projectId`，零项目时可用）：
 
-- `GET /api/marketplace/projects` 拉取远端 manifest（`spherse/projects/manifest.json`，30s 缓存；发布侧为独立仓库 spherse-assets 的 `projects/` 目录，项目源根 `meta.json` 定义 name/description/version/category，打包 zip 时排除顶层 meta.json）
-- `POST /api/marketplace/projects/install`（body：name / version / destDir；版本不匹配 409、destDir 非绝对路径或非目录 400）：server 下载 zip（同源 SSRF 校验、100MB 上限）→ core `installMarketplaceProjectZip` 校验（单一顶层目录、zip-slip、顶层名规则）→ tmp 解压 → destDir 下同名自动重命名（`{name}`、`{name}-2`…）→ 原子移入，返回 `{ projectRoot }`
-- 项目注册不在 install 路由内完成：renderer 拿到 projectRoot 后复用 `open-project` IPC（含易失区确认）注册并打开
+- `marketplace.projects` 拉取远端 manifest（`spherse/projects/manifest.json`，30s 缓存；发布侧为独立仓库 spherse-assets 的 `projects/` 目录，项目源根 `meta.json` 定义 name/description/version/category，打包 zip 时排除顶层 meta.json）
+- `marketplace.installProject`（params：name / version / destDir；版本不匹配或 destDir 非法报错）：server 下载 zip（同源 SSRF 校验、100MB 上限）→ core `installMarketplaceProjectZip` 校验（单一顶层目录、zip-slip、顶层名规则）→ tmp 解压 → destDir 下同名自动重命名（`{name}`、`{name}-2`…）→ 原子移入，返回 `{ projectRoot }`
+- 项目注册不在 install 方法内完成：renderer 拿到 projectRoot 后复用 `open-project` IPC（含易失区确认）注册并打开
 - 落盘后的项目与手动打开的本地项目无区别（无市场来源标记，v1 不做已安装/更新判断）
 
 ## 提示词模板市场
 
-提示词模板市场（Prompt Template Marketplace）供 Agent dialog 浏览/复制预制提示词，走**全局路由**，无安装步骤（内容全量内联）：
+提示词模板市场（Prompt Template Marketplace）供 Agent dialog 浏览/复制预制提示词，走**全局 RPC 方法**，无安装步骤（内容全量内联）：
 
-- `GET /api/marketplace/prompts?language=<lang>`：`lang` 为小写资产语言码（如 `zh-cn`、`en-us`，格式 `^[a-z]{2}(-[a-z]{2})?$`，非法 400），由 renderer 从 app locale 映射（`zh-CN→zh-cn`、`zh-TW→zh-tw`、`en→en-us`）
+- `marketplace.prompts`（params：可选 `language`，小写资产语言码如 `zh-cn`、`en-us`，须匹配 `^[a-z]{2}(-[a-z]{2})?$`，缺省 `en-us`），由 renderer 从 app locale 映射（`zh-CN→zh-cn`、`zh-TW→zh-tw`、`en→en-us`）
 - OSS 路径 `spherse/prompts/{lang}.json`，每语言一个大 JSON：`{ schemaVersion, generatedAt, language, prompts: [{ id, title, description, category, content }] }`，只包含拥有该语言版本的模板（整包回退）
 - service 侧语言回退链：`zh-cn → [zh-cn, en-us]`；其它 `zh-*`（zh-TW 用户）→ `[L, zh-cn, en-us]`；其余 → `[L, en-us, zh-cn]`（en-us 缺省默认、zh-cn 兜底）；整链 404 → 404（客户端展示空态），上游故障 → 502
 - 发布侧为独立仓库 spherse-assets 的 `prompts/` 目录：每个模板一个目录（`{lang}.md` 正文 + `meta.{lang}.json` 标题/简介/类别，语言码同上）；构建时语言并集各生成一个大 JSON 全量覆盖上传；meta 按条目回退（zh 系 `L → zh-cn → en-us`，其余 `L → en-us → zh-cn`），链耗尽构建报错
@@ -269,19 +270,21 @@ Full skill instructions in Markdown...
 ## 内容文件
 
 - 创作内容使用项目根目录下的普通文件，优先 Markdown / YAML / HTML 等人类可读格式
-- 可见性过滤：文件树路由恒过滤 dotfile / dotdir（含 `.spherse`，无开关）；`list_files` / `search_content` 默认过滤 `.spherse`（参数 `include_meta`，默认 false）与 `node_modules` / `.git`
-- 读写权限语义（category 白名单、LLM 与 server 两套 policy、`pathRules` 优先裁决）见 `architecture/security.md`
+- 可见性过滤：文件树方法（RPC `content.fileTree`）恒过滤 dotfile / dotdir（含 `.spherse`，无开关）；`list_files` / `search_content` 默认过滤 `.spherse`（参数 `include_meta`，默认 false）与 `node_modules` / `.git`
+- 读写权限语义（category 白名单、LLM 与 server 两套 policy、插件 `PathRule` 优先裁决）见 `architecture/security.md`
 - 可读性边界：`spherseOther`（`.spherse/**` 兜底）对 LLM 可读；`agentSessions`（`sessions.db*` 含 WAL / SHM）与 `agentMcp`（`mcp.json`）永不可读
-- 路径安全：一切项目内路径解析必须 `path.resolve` 后做根目录边界校验（`resolveProjectPath` / `assertInsideProject`）
-- 并发写：会写文件的 agent tools 与 DataStore 共享 `FileWriteMutex`
-- **二进制处理**：`read_file` / `search_content` 以 null-byte 启发式（前 8KB 采样）检测二进制——`read_file` 拒绝读取并返回提示（图片引导 `render_card`），`search_content` 静默跳过；server content 路由同样嗅探，二进制返回 `binary: true` + 空 content
+- 路径规范形：项目内路径先经 `@spherse/core` 的 `toProjectRelativePath` 规范化——项目内绝对路径折回相对、`\` 视为分隔符、`.` / `..` 归一，根外与盘符绝对路径拒绝；策略裁决、互斥锁 key 与 `FsPort` 入参只用规范形。OS 路径判断另用 `@spherse/core/node` 的 `resolveOsPath` / `isPathInside`（规则与消费面见 `architecture/security.md`「路径安全原语」）
+- **相对路径约定**：core 对外的 `filePath` 字段（`AgentProfile`、`SkillDefinition`）与 `search_content` 结果里的 `file` 一律是项目内相对 POSIX 路径（规范形），不带项目根、不用反斜杠；browser 形态没有绝对路径概念，共享层不构造 OS 绝对路径
+- 并发写：会写文件的 agent tools、DataStore 与 `project` 写门面共享 `project` 服务持有的 `FileWriteMutex`，锁 key 取规范形
+  - `AGENTS.md` 更新（`updateIndex`）与 `CHANGELOG.md` 追加（`appendChangelog`）经写门面并持这把锁
+- **二进制处理**：`read_file` / `search_content` 以 null-byte 启发式（前 8KB 采样）检测二进制——`read_file` 拒绝读取并返回提示（图片引导 `render_card`），`search_content` 静默跳过；RPC content 方法同样嗅探，二进制返回 `binary: true` + 空 content
   - 白名单文本格式（md / html / 图片含 ico）走专属 viewer，其余二进制渲染 `UnsupportedFileCard` 占位卡（桌面端经 `HostCapabilities.openFileExternal` 提供「用默认应用打开」；全端提供「下载」——桌面端 `download-file` IPC 另存、Web 端 download 路由取回原始字节，见 `architecture/server.md` download 路由）
 
 ## 活网页数据文件（`*.data.json`）
 
 「活网页」的数据载体：HTML 页面（UI SDK `data.*` action）与 agent（`read_data` / `query_data` / `mutate_data`）共同读写，两侧汇入 core `DataStore` 单例。SDK 侧 action 语义与限流见 `architecture/ui-sdk.md`。
 
-- 命名约定 `{页面名}.data.json`、与 HTML 同级（约定，代码不强制）；不得位于 `.spherse/` 下——例外前缀 `.spherse/data/cards/` 仅对 agent 工具与 server 路由开放，SDK host 侧一律拒绝，当前无生产写入方
+- 命名约定 `{页面名}.data.json`、与 HTML 同级（约定，代码不强制）；不得位于 `.spherse/` 下——例外前缀 `.spherse/data/cards/` 仅对 agent 工具与 RPC `data.*` 方法开放，SDK host 侧一律拒绝，当前无生产写入方
 - 顶层 `$` 前缀键为平台保留（如 `$manifest`）：SDK 写入拒绝、`data.keys` / `data.entries` 不返回、dot-path 寻址不可达、core `writeRaw` 抛 `ForbiddenKeyError`
 - 写入不变量：tmp + rename 原子落盘、`FileWriteMutex` 锁内读-改-写、sha256 内容哈希 version + `ifVersion` 乐观锁、`idempotencyKey` 幂等（LRU 1024）、单文件 20MB 上限、变更事件携带 `origin`（sdk / agent）
 - **写入粒度约定**：集合的结构性增删改走 `data.mutate`（SDK）/ `mutate_data`（agent）同一套 manifest 入口（锁内 item 级原子，并发互不覆盖）；`data.set` 仅适合单值 / 低冲突数据，整值覆盖并发写入
@@ -290,7 +293,7 @@ Full skill instructions in Markdown...
 - `$manifest` 由页面生成时的 agent 同源产出（`spherse-build-data-app` / `spherse-write-html` skill 约束）：
   - `queries` 声明等值过滤 / sort / dir / identity 游标分页；`mutations` 声明 append / update / remove / set + fields 类型校验 + auto 补全 uuid / nowIso + match 定位
   - 执行时锁内现场校验 manifest 健康，失配报 `manifest_stale` / `unknown_entry`（附 valid names），不信任缓存健康度
-- 损坏（撕裂 JSON）报 `file_corrupted`，不自动修复；server 路由错误映射——version_conflict 409、unknown_entry 404、manifest_stale 409、validation_failed 400、forbidden_key 400、file_corrupted 422
+- 损坏（撕裂 JSON）报 `file_corrupted`，不自动修复；RPC `data.*` 方法把 core 的 data 错误映射为 `RpcAppError`（code 随 data 返回）：version_conflict 409、unknown_entry 404、manifest_stale 409、validation_failed 400、forbidden_key 400、file_corrupted 422
 
 ## HTML Card
 
@@ -308,8 +311,8 @@ Full skill instructions in Markdown...
 
 ## Image Card
 
-`generate_image` 接收 prompt（及可选 `size` / `quality`），经 pi-ai 图片生成 provider（OpenRouter / 智谱 / OpenAI；模型经 env `SPHERSE_IMAGE_MODEL` 与 `SPHERSE_IMAGE_API_KEY` 配置）生成图片。
+`generate_image` 接收 prompt（及可选 `size` / `quality`），经 pi-ai 图片生成 provider（OpenRouter / 智谱 / OpenAI / Seedream；模型与 provider key 取自模型配置的图片分组 `models.image`，由宿主经 `models.configure({ image })` 原地写入 `models` 服务，不再读 env）生成图片。
 
 - 保存到 `.spherse/generated-images/{yyyyMMddHHmmss-UTC}-{4hex}.{ext}`——UTC 时间戳 + 随机 hex 避免并发冲突、重名重试，不使用 `FileWriteMutex`；成功返回 content 含存储路径，自动以卡片展示（无需再调 `render_card`）
-- 参数按 provider 透传：OpenAI 写入 size 与 quality；智谱仅写入 size；OpenRouter（pi-ai 内置）忽略未知字段；留空用模型默认值
+- 参数按 provider 透传：OpenAI 写入 size 与 quality；智谱与 Seedream 仅写入 size；OpenRouter（pi-ai 内置）忽略未知字段；留空用模型默认值
 - 卡片三态 generating / done / error：done 经 preview URL 加载，右上角导出按钮（`POST .../images/export` 复制到用户选择的项目内路径）；未配置模型或模型解析失败落 error 态

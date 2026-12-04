@@ -48,7 +48,7 @@ SDK 由两半组成，仅以 postMessage 协议耦合：
 | 会话 | createSession、sendMessage、openSession（仅打开不发消息）、floatSession / unfloatSession |
 | 数据 | data.get / set / delete / keys / entries / mutate（见下节） |
 | 文件 | uploadFile（卡片内 Blob 落盘项目目录，见「uploadFile handler」） |
-| 其它 | showToast（sonner variant 分派）、api.call（只读白名单）、emitAgentTriggerEvent（经 bus WS） |
+| 其它 | showToast（sonner variant 分派）、api.call（只读白名单）、emitAgentTriggerEvent（经 RPC `bus.emitTriggerEvent`） |
 
 - 请求-响应：`respond` 仅在 ctx 带 requestId 与 source 时回 `spherse:response`；触发型 action 无 requestId，respond 短路为 no-op
 
@@ -103,5 +103,5 @@ SDK 由两半组成，仅以 postMessage 协议耦合：
 ## 会话 action 语义
 
 - **createSession**：agentId 或 agentSlug 解析 agent；可选 `name` 作为会话标题；resolve `{ sessionId }`，失败 `agent_not_found` / `create_failed`；`open: false` 只创建不跳转
-- **sendMessage**：目标会话 streaming 中 → `session_busy`；已 attach WS 走快路径，否则 HTTP fallback（409 映射 `session_busy`）；`open: false` 发完不跳转；`open: false` 与 `float` 同给时前者优先
+- **sendMessage**：目标会话 streaming 中 → `session_busy`；会话已在 renderer 附着（chat session store 持有连接）时走 `chat.send` 快路径，否则经 RPC `sessions.sendMessage` 静默发送（conflict 映射 `session_busy`）；`open: false` 发完不跳转；`open: false` 与 `float` 同给时前者优先
 - **float 降级**：float 类 action 在不支持浮窗的宿主（web / 移动端，经 feature-registry 判定）自动降级为跳转对应主面板页面

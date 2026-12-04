@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { closeApp } from "./helpers/electron";
+import { createSessionViaRpc } from "./helpers/rpc-real";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -63,19 +64,6 @@ async function launchApp(project: { root: string; projectId: string }): Promise<
   return { app, page };
 }
 
-async function createSessionViaApi(page: Page, projectId: string, agentId: string): Promise<string> {
-  const port: number = await page.evaluate(() => window.electronAPI.getServerPort());
-  const token = (await page.evaluate(() => window.electronAPI.getMobileAccessState())).token ?? null;
-  const res = await fetch(`http://localhost:${port}/api/projects/${projectId}/agents/${encodeURIComponent(agentId)}/sessions`, {
-    method: "POST",
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
-  const body = await res.json() as Record<string, unknown>;
-  if (!res.ok) throw new Error(`createSession ${res.status}: ${JSON.stringify(body)}`);
-  const { sessionId } = body as { sessionId: string };
-  return sessionId;
-}
-
 async function navigateToProject(page: Page, projectId: string) {
   const projectUrl = `/project/${projectId}`;
   await page.goto(`file://${rendererEntry}?e2e=${Date.now()}#${projectUrl}`);
@@ -99,12 +87,17 @@ function getSessionRow(page: Page, sessionId: string) {
   return page.locator(`[data-session-id="${sessionId}"]`);
 }
 
+async function switchToProject(page: Page, projectName: string): Promise<void> {
+  await page.locator("[data-project-switcher]:visible").first().click();
+  await page.getByRole("menuitem", { name: projectName }).click();
+}
+
 test("right-click float shows floating chat overlay", async () => {
   const project = await createFloatingChatProject();
   const { app, page } = await launchApp(project);
 
   try {
-    const sessionId = await createSessionViaApi(page, project.projectId, "assistant-1");
+    const sessionId = await createSessionViaRpc(page, project.projectId, "assistant-1");
     await navigateToProject(page, project.projectId);
     await expandAgent(page);
 
@@ -126,7 +119,7 @@ test("close button removes floating chat", async () => {
   const { app, page } = await launchApp(project);
 
   try {
-    const sessionId = await createSessionViaApi(page, project.projectId, "assistant-1");
+    const sessionId = await createSessionViaRpc(page, project.projectId, "assistant-1");
     await navigateToProject(page, project.projectId);
     await expandAgent(page);
 
@@ -149,8 +142,8 @@ test("floating a different session auto-closes current float", async () => {
   const { app, page } = await launchApp(project);
 
   try {
-    const sessionA = await createSessionViaApi(page, project.projectId, "assistant-1");
-    const sessionB = await createSessionViaApi(page, project.projectId, "assistant-1");
+    const sessionA = await createSessionViaRpc(page, project.projectId, "assistant-1");
+    const sessionB = await createSessionViaRpc(page, project.projectId, "assistant-1");
     await navigateToProject(page, project.projectId);
     await expandAgent(page);
 
@@ -176,7 +169,7 @@ test("floating chat is draggable", async () => {
   const { app, page } = await launchApp(project);
 
   try {
-    const sessionId = await createSessionViaApi(page, project.projectId, "assistant-1");
+    const sessionId = await createSessionViaRpc(page, project.projectId, "assistant-1");
     await navigateToProject(page, project.projectId);
     await expandAgent(page);
 
@@ -210,8 +203,8 @@ test("main window session and floating session are independent", async () => {
   const { app, page } = await launchApp(project);
 
   try {
-    const sessionA = await createSessionViaApi(page, project.projectId, "assistant-1");
-    const sessionB = await createSessionViaApi(page, project.projectId, "assistant-1");
+    const sessionA = await createSessionViaRpc(page, project.projectId, "assistant-1");
+    const sessionB = await createSessionViaRpc(page, project.projectId, "assistant-1");
     await navigateToProject(page, project.projectId);
     await expandAgent(page);
 
@@ -241,7 +234,7 @@ test("cancel float from context menu closes floating chat", async () => {
   const { app, page } = await launchApp(project);
 
   try {
-    const sessionId = await createSessionViaApi(page, project.projectId, "assistant-1");
+    const sessionId = await createSessionViaRpc(page, project.projectId, "assistant-1");
     await navigateToProject(page, project.projectId);
     await expandAgent(page);
 
@@ -265,7 +258,7 @@ test("floating chat is resizable", async () => {
   const { app, page } = await launchApp(project);
 
   try {
-    const sessionId = await createSessionViaApi(page, project.projectId, "assistant-1");
+    const sessionId = await createSessionViaRpc(page, project.projectId, "assistant-1");
     await navigateToProject(page, project.projectId);
     await expandAgent(page);
 
@@ -302,7 +295,7 @@ test("double-click title bar closes float and navigates to chat page", async () 
   const { app, page } = await launchApp(project);
 
   try {
-    const sessionId = await createSessionViaApi(page, project.projectId, "assistant-1");
+    const sessionId = await createSessionViaRpc(page, project.projectId, "assistant-1");
     await navigateToProject(page, project.projectId);
     await expandAgent(page);
 
@@ -330,7 +323,7 @@ test("floating session row shows as active in sidebar", async () => {
   const { app, page } = await launchApp(project);
 
   try {
-    const sessionId = await createSessionViaApi(page, project.projectId, "assistant-1");
+    const sessionId = await createSessionViaRpc(page, project.projectId, "assistant-1");
     await navigateToProject(page, project.projectId);
     await expandAgent(page);
 
@@ -353,7 +346,7 @@ test("clicking floating session in sidebar does not navigate", async () => {
   const { app, page } = await launchApp(project);
 
   try {
-    const sessionId = await createSessionViaApi(page, project.projectId, "assistant-1");
+    const sessionId = await createSessionViaRpc(page, project.projectId, "assistant-1");
     await navigateToProject(page, project.projectId);
     await expandAgent(page);
 
@@ -422,7 +415,7 @@ test("switching project clears floating chat", async () => {
   }, { aId: projectA.projectId, aPath: projectA.root, bId: projectBId, bPath: projectBRoot });
 
   try {
-    const sessionId = await createSessionViaApi(page, projectA.projectId, "assistant-1");
+    const sessionId = await createSessionViaRpc(page, projectA.projectId, "assistant-1");
     await navigateToProject(page, projectA.projectId);
     await expandAgent(page);
 
@@ -433,12 +426,12 @@ test("switching project clears floating chat", async () => {
     await expect(page.locator("[data-chat-float-root]")).toBeVisible({ timeout: 5000 });
 
     const projectBName = projectBRoot.split("/").pop()!;
-    await page.getByTitle(projectBName).click();
+    await switchToProject(page, projectBName);
     await page.waitForTimeout(1000);
     await expect(page.locator("[data-chat-float-root]")).toHaveCount(0, { timeout: 5000 });
 
     const projectAName = projectA.root.split("/").pop()!;
-    await page.getByTitle(projectAName).click();
+    await switchToProject(page, projectAName);
     await page.waitForTimeout(1000);
     await expect(page.locator("[data-chat-float-root]")).toBeVisible({ timeout: 5000 });
   } finally {

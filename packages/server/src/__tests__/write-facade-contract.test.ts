@@ -3,22 +3,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
-import { createProject, type ProjectRuntime, type Logger } from "@spherse/core";
-
-const silentLogger: Logger = {
-  debug: () => {},
-  info: () => {},
-  warn: () => {},
-  error: () => {},
-  trace: () => {},
-  fatal: () => {},
-  child: () => silentLogger,
-};
-import { registerContentRoutes } from "../routes/content.js";
+import type { ProjectRuntime } from "@spherse/core";
 import { registerImagesRoutes } from "../routes/images.js";
 import { registerAttachmentsRoutes } from "../routes/attachments.js";
 import multipart from "@fastify/multipart";
 import type { ProjectRegistry } from "../registry.js";
+import { closeTestProject, openTestProject, type TestProject } from "./test-core.js";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -28,13 +18,15 @@ declare module "fastify" {
 
 describe("write facade contract: real ProjectManager through real routes", () => {
   let tmpDir: string;
+  let project: TestProject;
   let runtime: ProjectRuntime;
   let pm: import("@spherse/core").ProjectManager;
   let app: FastifyInstance;
 
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "spherse-facade-contract-"));
-    runtime = await createProject(tmpDir, { projectName: "Contract", logger: silentLogger });
+    project = await openTestProject(tmpDir, { projectName: "Contract" });
+    runtime = project.runtime;
     pm = runtime.projectManager;
 
     app = Fastify();
@@ -42,7 +34,6 @@ describe("write facade contract: real ProjectManager through real routes", () =>
     app.addHook("preHandler", async (req: FastifyRequest) => {
       req.projectCtx = { projectManager: pm };
     });
-    registerContentRoutes(app, {} as ProjectRegistry);
     registerImagesRoutes(app, {} as ProjectRegistry);
     registerAttachmentsRoutes(app, {} as ProjectRegistry);
     await app.ready();
@@ -50,8 +41,7 @@ describe("write facade contract: real ProjectManager through real routes", () =>
 
   afterAll(async () => {
     await app.close();
-    runtime.timerService.stop();
-    await runtime.shutdown();
+    await closeTestProject(project);
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 

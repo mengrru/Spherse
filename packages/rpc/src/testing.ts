@@ -191,6 +191,8 @@ export function createRpcHarness(options: RpcHarnessOptions = {}): RpcHarness {
     get: vi.fn((projectId: string) =>
       projectId === UNKNOWN_PROJECT_ID ? undefined : known,
     ),
+    getSupportedProviders: vi.fn(() => ({})),
+    getImageSupportedProviders: vi.fn(() => ({})),
   };
   const registry = Object.assign(registryBase, options.registry ?? {}) as never;
   const modelSettings = Object.assign(

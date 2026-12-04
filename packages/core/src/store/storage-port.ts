@@ -5,7 +5,7 @@ import type { FsPort } from "./fs-port.js";
 
 export interface SessionStoreFactoryContext {
   agentId: string;
-  agentDir: string;
+  relAgentDir: string;
   logger: Logger;
   onSessionChange?: (payload: SessionChangePayload) => void;
 }
@@ -13,7 +13,7 @@ export interface SessionStoreFactoryContext {
 export type SessionStoreFactory = (context: SessionStoreFactoryContext) => SessionStorePort;
 
 export interface MemoryStoreFactoryContext {
-  agentDir: string;
+  relAgentDir: string;
   logger: Logger;
   fsPort: FsPort;
 }
@@ -22,7 +22,7 @@ export type MemoryStoreFactory = (context: MemoryStoreFactoryContext) => MemoryS
 
 export type SkillZipInstaller = (
   zipPath: string,
-  skillDir: string,
+  relSkillDir: string,
   fileWriteMutex: import("../utils/file-write-mutex.js").FileWriteMutex,
   options?: { overwrite?: boolean },
 ) => Promise<string>;

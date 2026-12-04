@@ -1,8 +1,8 @@
-import path from "node:path";
 import matter from "gray-matter";
 import type { AgentMemoryConfig, AgentProfile, ThinkingLevel, TimePerceptionConfig } from "../types.js";
 import { ValidationError } from "../errors.js";
 import { uuid } from "../utils/random.js";
+import { join } from "../utils/paths.js";
 import type { FsPort } from "./fs-port.js";
 
 const THINKING_LEVELS: readonly ThinkingLevel[] = ["off", "low", "medium", "high"];
@@ -50,16 +50,12 @@ export class AgentProfileStore {
   private fsPort: FsPort;
   private relProfilePath: string;
   private relThemePath: string;
-  private profilePath: string;
-  private themePath: string;
   private slug: string;
 
-  constructor(fsPort: FsPort, relProfilePath: string, profilePath: string, slug: string) {
+  constructor(fsPort: FsPort, relProfilePath: string, slug: string) {
     this.fsPort = fsPort;
     this.relProfilePath = relProfilePath;
-    this.relThemePath = path.posix.join(posixDirname(relProfilePath), "theme.css");
-    this.profilePath = profilePath;
-    this.themePath = path.join(path.dirname(profilePath), "theme.css");
+    this.relThemePath = join(posixDirname(relProfilePath), "theme.css");
     this.slug = slug;
   }
 
@@ -91,10 +87,6 @@ export class AgentProfileStore {
     await this.fsPort.writeFile(this.relProfilePath, serialized);
 
     return this.parseFile().then((p) => p!);
-  }
-
-  getProfilePath(): string {
-    return this.profilePath;
   }
 
   private async readFrontmatter(): Promise<Record<string, unknown> | null> {
@@ -155,7 +147,7 @@ export class AgentProfileStore {
         memory: parseMemoryConfig(data.memory),
         yolo: data.yolo === true || undefined,
         systemPrompt: content.trim(),
-        filePath: this.profilePath,
+        filePath: this.relProfilePath,
       };
     } catch {
       return null;

@@ -6,6 +6,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { closeApp } from "./helpers/electron";
+import { mockRpcChat, type MockEvent } from "./helpers/chat";
+import { createSessionViaRpc } from "./helpers/rpc-real";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -65,7 +67,6 @@ async function launchApp(project: { root: string; projectId: string }): Promise<
     },
   });
   const page = await app.firstWindow();
-  await page.evaluate(() => localStorage.setItem("spherse:rpc-client", "0"));
   await page.setViewportSize({ width: 1200, height: 800 });
   await page.waitForLoadState("domcontentloaded");
   await page.evaluate(async ({ id, projectRoot }) => {
@@ -76,19 +77,7 @@ async function launchApp(project: { root: string; projectId: string }): Promise<
   return { app, page };
 }
 
-async function createSessionViaApi(page: Page, projectId: string, agentId: string): Promise<string> {
-  const port: number = await page.evaluate(() => window.electronAPI.getServerPort());
-  const token = (await page.evaluate(() => window.electronAPI.getMobileAccessState())).token ?? null;
-  const res = await fetch(`http://localhost:${port}/api/projects/${projectId}/agents/${encodeURIComponent(agentId)}/sessions`, {
-    method: "POST",
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
-  const body = await res.json() as Record<string, unknown>;
-  if (!res.ok) throw new Error(`createSession ${res.status}: ${JSON.stringify(body)}`);
-  return (body as { sessionId: string }).sessionId;
-}
-
-function createCardSequence(mode: "content" | "file" = "content"): Record<string, unknown>[] {
+function createCardSequence(mode: "content" | "file" = "content"): MockEvent[] {
   const args = mode === "file"
     ? { type: "html", file_path: "card.html" }
     : { type: "html", content: CARD_HTML };
@@ -141,16 +130,13 @@ async function assertCardReceivesRuntime(
   const { app, page } = await launchApp(project);
   try {
     const port: number = await page.evaluate(() => window.electronAPI.getServerPort());
-    const sessionId = await createSessionViaApi(page, project.projectId, "assistant-1");
+    const sessionId = await createSessionViaRpc(page, project.projectId, "assistant-1");
 
-    await page.routeWebSocket(`ws://localhost:${port}/ws/projects/**/chat/**`, (ws) => {
-      ws.onMessage((message) => {
-        const parsed = JSON.parse(message as string);
-        if (parsed.type === "ping") {
-          ws.send(JSON.stringify({ type: "pong" }));
-        } else if (parsed.type === "message") {
+    await mockRpcChat(page, port, (chat) => {
+      chat.onMessage((message) => {
+        if (message.type === "message") {
           for (const event of createCardSequence(mode)) {
-            ws.send(JSON.stringify(event));
+            chat.send(event);
           }
         }
       });

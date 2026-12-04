@@ -1,8 +1,7 @@
 /* eslint-disable no-redeclare */
 import { useMemo } from "react";
 import { useAppStore } from "../stores/app-store";
-import { createApiClient, createGlobalApiClient, type ApiClient, type GlobalApiClient } from "./api";
-import { isRpcClientEnabled } from "./rpc/enabled";
+import type { ApiClient, GlobalApiClient } from "./api";
 import { createRpcApiClient, createRpcGlobalApiClient } from "./rpc/api-adapter";
 import { getSharedRpcClient } from "./rpc/shared";
 
@@ -16,9 +15,7 @@ export function useApiClient(projectId: string | null | undefined): ApiClient | 
   return useMemo(
     () =>
       projectId
-        ? isRpcClientEnabled()
-          ? createRpcApiClient(baseUrl, projectId, accessToken, getSharedRpcClient(baseUrl, rpcAccessToken))
-          : createApiClient(baseUrl, projectId, accessToken)
+        ? createRpcApiClient(baseUrl, projectId, accessToken, getSharedRpcClient(baseUrl, rpcAccessToken))
         : null,
     [baseUrl, accessToken, projectId],
   );
@@ -30,9 +27,7 @@ export function useGlobalApiClient(): GlobalApiClient | null {
   return useMemo(
     () =>
       baseUrl
-        ? isRpcClientEnabled()
-          ? createRpcGlobalApiClient(baseUrl, accessToken, getSharedRpcClient(baseUrl, rpcAccessToken))
-          : createGlobalApiClient(baseUrl, accessToken)
+        ? createRpcGlobalApiClient(baseUrl, accessToken, getSharedRpcClient(baseUrl, rpcAccessToken))
         : null,
     [baseUrl, accessToken],
   );
@@ -41,4 +36,3 @@ export function useGlobalApiClient(): GlobalApiClient | null {
 export function useConnection() {
   return useAppStore((s) => s.connection);
 }
-

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { app } from "electron";
-import { createMultiProjectServer } from "@spherse/server";
+import { createMultiProjectServer, serverCloseBudgetMs } from "@spherse/server";
 import type { ProjectRegistry, MultiProjectServer } from "@spherse/server";
 import { getMobileAccess, getServerToken, getModelSettingsPath } from "./settings.js";
 import { getTunnelManager } from "./tunnel/manager.js";
@@ -26,6 +26,10 @@ async function closeServerHandle(handle: ServerHandle): Promise<void> {
     stageTimeoutMs: SERVER_STAGE_TIMEOUT_MS,
     onStageOutcome: logStageOutcome,
   });
+}
+
+export function getServerCloseBudgetMs(): number {
+  return serverCloseBudgetMs(SERVER_STAGE_TIMEOUT_MS);
 }
 
 let serverHandle: ServerHandle | null = null;
@@ -56,6 +60,7 @@ export async function ensureServer(): Promise<void> {
     auth: { accessToken: getServerToken() },
     modelSettingsPath: getModelSettingsPath(),
     appVersion: app.getVersion(),
+    rpcDebug: !app.isPackaged,
   });
   serverHandle = { server: result, fastify: result.fastify, registry: result.registry };
   appliedHosts = [];

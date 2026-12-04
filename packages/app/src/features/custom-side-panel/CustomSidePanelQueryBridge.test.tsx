@@ -6,6 +6,9 @@ import { queryClient as globalQueryClient } from "../../queries/client";
 import { projectQueryKeys } from "../../queries/keys";
 import { CustomSidePanelQueryBridge, PROJECT_CONFIG_PATH } from "./CustomSidePanelQueryBridge";
 
+vi.mock("../../lib/rpc/shared", async (importOriginal) =>
+  (await import("../../test/rpc")).mockSharedRpcClient(importOriginal));
+
 beforeEach(() => {
   stubMockBusSocket();
 });

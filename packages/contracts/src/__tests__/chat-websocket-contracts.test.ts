@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
-  parseChatClientMessage,
   parseChatServerEvent,
   parseChatReplayEvent,
+  parseContract,
+  schemas,
 } from "../index.js";
+
+function parseChatClient(payload: unknown) {
+  return parseContract(schemas.chatClientMessage, payload);
+}
 
 describe("chat websocket control contract", () => {
   it("accepts question control_request server event", () => {
@@ -93,12 +98,7 @@ describe("chat websocket control contract", () => {
 
   it("accepts resolve_control_request with approval payload", () => {
     expect(
-      parseChatClientMessage({
-        type: "resolve_control_request",
-        requestId: "req1",
-        kind: "approval",
-        approved: true,
-      }),
+      parseChatClient({ type: "resolve_control_request", requestId: "req1", kind: "approval", approved: true }),
     ).toEqual({
       type: "resolve_control_request",
       requestId: "req1",
@@ -106,13 +106,7 @@ describe("chat websocket control contract", () => {
       approved: true,
     });
     expect(
-      parseChatClientMessage({
-        type: "resolve_control_request",
-        requestId: "req1",
-        kind: "approval",
-        approved: false,
-        reason: "nope",
-      }),
+      parseChatClient({ type: "resolve_control_request", requestId: "req1", kind: "approval", approved: false, reason: "nope" }),
     ).toEqual({
       type: "resolve_control_request",
       requestId: "req1",
@@ -124,12 +118,7 @@ describe("chat websocket control contract", () => {
 
   it("accepts resolve_control_request with question payload", () => {
     expect(
-      parseChatClientMessage({
-        type: "resolve_control_request",
-        requestId: "req2",
-        kind: "question",
-        answer: "go with option B",
-      }),
+      parseChatClient({ type: "resolve_control_request", requestId: "req2", kind: "question", answer: "go with option B" }),
     ).toEqual({
       type: "resolve_control_request",
       requestId: "req2",
@@ -140,63 +129,36 @@ describe("chat websocket control contract", () => {
 
   it("rejects question resolve_control_request without answer", () => {
     expect(() =>
-      parseChatClientMessage({
-        type: "resolve_control_request",
-        requestId: "req2",
-        kind: "question",
-      }),
+      parseChatClient({ type: "resolve_control_request", requestId: "req2", kind: "question" }),
     ).toThrow(/Invalid payload/);
     expect(() =>
-      parseChatClientMessage({
-        type: "resolve_control_request",
-        requestId: "req2",
-        kind: "question",
-        answer: 42,
-      }),
+      parseChatClient({ type: "resolve_control_request", requestId: "req2", kind: "question", answer: 42 }),
     ).toThrow(/Invalid payload/);
     expect(() =>
-      parseChatClientMessage({
-        type: "resolve_control_request",
-        requestId: "req2",
-        kind: "question",
-        answer: "",
-      }),
+      parseChatClient({ type: "resolve_control_request", requestId: "req2", kind: "question", answer: "" }),
     ).toThrow(/Invalid payload/);
   });
 
   it("rejects approval resolve_control_request without approved", () => {
     expect(() =>
-      parseChatClientMessage({
-        type: "resolve_control_request",
-        requestId: "req1",
-        kind: "approval",
-      }),
+      parseChatClient({ type: "resolve_control_request", requestId: "req1", kind: "approval" }),
     ).toThrow(/Invalid payload/);
     expect(() =>
-      parseChatClientMessage({
-        type: "resolve_control_request",
-        requestId: "req1",
-        kind: "approval",
-        reason: "nope",
-      }),
+      parseChatClient({ type: "resolve_control_request", requestId: "req1", kind: "approval", reason: "nope" }),
     ).toThrow(/Invalid payload/);
   });
 
   it("rejects resolve_control_request with unknown kind", () => {
     expect(() =>
-      parseChatClientMessage({
-        type: "resolve_control_request",
-        requestId: "req1",
-        kind: "unknown",
-        answer: "x",
-      }),
+      parseChatClient({ type: "resolve_control_request", requestId: "req1", kind: "unknown", answer: "x" }),
     ).toThrow(/Invalid payload/);
   });
 
-  it("accepts withdraw client message", () => {
-    expect(parseChatClientMessage({ type: "withdraw" })).toEqual({
+  it("accepts withdraw client message and rejects the removed legacy ping variant", () => {
+    expect(parseChatClient({ type: "withdraw" })).toEqual({
       type: "withdraw",
     });
+    expect(() => parseChatClient({ type: "ping" })).toThrow(/Invalid payload/);
   });
 
   it("accepts turn_withdrawn server event", () => {

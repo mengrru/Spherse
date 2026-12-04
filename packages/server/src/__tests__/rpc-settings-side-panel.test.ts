@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createProject, type ProjectRuntime } from "@spherse/core";
+import type { ProjectRuntime } from "@spherse/core";
 import { settingsMethods } from "@spherse/rpc/methods";
 import {
   callMethod,
@@ -10,16 +10,18 @@ import {
   createRpcHarness,
   type RpcHarness,
 } from "@spherse/rpc/testing";
-import { createSilentLoggerForTests } from "./test-logger.js";
+import { closeTestProject, openTestProject, type TestProject } from "./test-core.js";
 
 describe("settings side panel rpc methods", () => {
   let tmpDir: string;
+  let project: TestProject;
   let runtime: ProjectRuntime;
   let harness: RpcHarness;
 
   beforeEach(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "rpc-settings-side-panel-"));
-    runtime = await createProject(tmpDir, { logger: createSilentLoggerForTests() });
+    project = await openTestProject(tmpDir);
+    runtime = project.runtime;
     harness = createRpcHarness({
       methods: settingsMethods,
       projectCtx: { projectManager: runtime.projectManager } as unknown as ReturnType<
@@ -29,8 +31,7 @@ describe("settings side panel rpc methods", () => {
   });
 
   afterEach(async () => {
-    runtime.timerService.stop();
-    await runtime.shutdown();
+    await closeTestProject(project);
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 

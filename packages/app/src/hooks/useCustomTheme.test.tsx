@@ -1,7 +1,10 @@
 import { renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useCustomTheme } from "./useCustomTheme";
 import { bumpBusResumedAt, connectMockBus, emitBusEvent, stubMockBusSocket, teardownMockBus } from "../test/bus";
+
+vi.mock("../lib/rpc/shared", async (importOriginal) =>
+  (await import("../test/rpc")).mockSharedRpcClient(importOriginal));
 
 beforeEach(() => {
   document.getElementById("custom-theme-link")?.remove();

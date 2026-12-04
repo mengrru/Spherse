@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { SessionStorePort } from "../../store/session-port.js";
 import type { MemoryStorePort } from "../../store/memory-port.js";
-import type { SessionEvent } from "../../session/events.js";
+import type { SessionEvent } from "../../services/sessions/events.js";
 
 function userMsg(text: string, timestamp: number): AgentMessage {
   return { role: "user", content: text, timestamp } as AgentMessage;

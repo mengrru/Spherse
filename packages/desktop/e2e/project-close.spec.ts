@@ -5,15 +5,16 @@ import {
   createChatProject,
   launchChatApp,
   getServerPort,
-  createSessionViaApi,
   navigateToSession,
   navigateToProjectRoot,
   openProjectInApp,
   createStreamingSequence,
+  mockRpcChat,
   type MockEvent,
 } from "./helpers/chat";
+import { createSessionViaRpc } from "./helpers/rpc-real";
 
-interface SocketTracking {
+interface ChatSubscriptionTracking {
   opened: number;
   closed: number;
 }
@@ -22,23 +23,22 @@ async function routeStreamingWithTracking(
   page: Page,
   port: number,
   events: MockEvent[],
-): Promise<SocketTracking> {
-  const tracking: SocketTracking = { opened: 0, closed: 0 };
-  await page.routeWebSocket(`ws://localhost:${port}/ws/projects/**/chat/**`, (ws) => {
-    tracking.opened += 1;
-    ws.onClose(() => {
+): Promise<ChatSubscriptionTracking> {
+  const tracking: ChatSubscriptionTracking = { opened: 0, closed: 0 };
+  await mockRpcChat(page, port, (chat) => {
+    chat.onChatSubscribe(() => {
+      tracking.opened += 1;
+    });
+    chat.onChatUnsubscribe(() => {
       tracking.closed += 1;
     });
-    ws.onMessage((message) => {
-      const parsed = JSON.parse(message as string);
-      if (parsed.type === "ping") {
-        ws.send(JSON.stringify({ type: "pong" }));
-      } else if (parsed.type === "message") {
+    chat.onMessage((message) => {
+      if (message.type === "message") {
         for (const event of events) {
-          ws.send(JSON.stringify(event));
+          chat.send(event);
         }
-      } else if (parsed.type === "abort") {
-        ws.send(JSON.stringify({ type: "agent_end", messages: [] }));
+      } else if (message.type === "abort") {
+        chat.send({ type: "agent_end", messages: [] });
       }
     });
   });
@@ -64,7 +64,7 @@ test("closing a streaming project disconnects its chat runtime", async () => {
 
   try {
     const port = await getServerPort(page);
-    const sessionId = await createSessionViaApi(page, project.projectId, "assistant-1");
+    const sessionId = await createSessionViaRpc(page, project.projectId, "assistant-1");
 
     const eventsBeforeEnd = createStreamingSequence().filter((e) => e.type !== "agent_end");
     const sockets = await routeStreamingWithTracking(page, port, eventsBeforeEnd);
@@ -79,6 +79,7 @@ test("closing a streaming project disconnects its chat runtime", async () => {
     await page.waitForSelector("[data-chat-composer] button svg.lucide-square", { timeout: 5000 });
 
     await goOnboarding(page);
+    const openedBeforeClose = sockets.opened;
     await closeProjectViaProjectSwitcher(page);
 
     await expect(page.getByText("搭建属于你自己的世界")).toBeVisible({ timeout: 10_000 });
@@ -86,7 +87,7 @@ test("closing a streaming project disconnects its chat runtime", async () => {
 
     await expect.poll(() => sockets.closed, { timeout: 5000 }).toBeGreaterThanOrEqual(1);
     await page.waitForTimeout(2000);
-    expect(sockets.opened).toBe(1);
+    expect(sockets.opened).toBe(openedBeforeClose);
   } finally {
     await closeApp(app);
   }
@@ -97,7 +98,7 @@ test("reopening a closed project after restart starts clean", async () => {
   const { app, page } = await launchChatApp(project);
 
   try {
-    const sessionId = await createSessionViaApi(page, project.projectId, "assistant-1");
+    const sessionId = await createSessionViaRpc(page, project.projectId, "assistant-1");
     await navigateToSession(page, project.projectId, sessionId);
     await page.waitForSelector("[data-chat-composer]");
 

@@ -3,7 +3,7 @@ import AdmZip from "adm-zip";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createProject, installMarketplaceProjectZip, type ProjectRuntime } from "@spherse/core";
+import { installMarketplaceProjectZip } from "@spherse/core/node";
 import type {
   MarketplaceManifestResponse,
   MarketplaceProjectEntry,
@@ -29,7 +29,7 @@ import {
   type FakeRpcProjectContext,
   type RpcHarness,
 } from "@spherse/rpc/testing";
-import { createSilentLoggerForTests } from "./test-logger.js";
+import { closeTestProject, openTestProject, type TestProject } from "./test-core.js";
 
 export const SKILL: SkillDefinitionContract = {
   name: "demo-skill",
@@ -235,7 +235,7 @@ export function usePromptService(service: ReturnType<typeof promptService>) {
 }
 
 export async function useRealProjectInstall() {
-  const actual = await vi.importActual<typeof import("@spherse/core")>("@spherse/core");
+  const actual = await vi.importActual<typeof import("@spherse/core/node")>("@spherse/core/node");
   vi.mocked(installMarketplaceProjectZip).mockImplementation(actual.installMarketplaceProjectZip);
 }
 
@@ -243,25 +243,21 @@ export const countTmpZips = (prefix: string): number =>
   fs.readdirSync(os.tmpdir()).filter((file) => file.startsWith(prefix)).length;
 
 export let projectDir: string;
-let runtime: ProjectRuntime;
+let project: TestProject;
 
 export async function createRealProjectHarness(): Promise<RpcHarness> {
   projectDir = fs.mkdtempSync(path.join(os.tmpdir(), "rpc-marketplace-project-"));
-  runtime = await createProject(projectDir, {
-    projectName: "Marketplace",
-    logger: createSilentLoggerForTests(),
-  });
+  project = await openTestProject(projectDir, { projectName: "Marketplace" });
   return createRpcHarness({
     methods: { ...skillMethods, ...marketplaceMethods },
-    projectCtx: { projectManager: runtime.projectManager } as unknown as ReturnType<
+    projectCtx: { projectManager: project.runtime.projectManager } as unknown as ReturnType<
       typeof createFakeProjectCtx
     >,
   });
 }
 
 export async function disposeRealProject(): Promise<void> {
-  runtime.timerService.stop();
-  await runtime.shutdown();
+  await closeTestProject(project);
   fs.rmSync(projectDir, { recursive: true, force: true });
 }
 

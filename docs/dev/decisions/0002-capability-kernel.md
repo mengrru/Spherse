@@ -1,6 +1,6 @@
 # ADR-0002：core 采用微内核 + Capability 贡献点模式
 
-- 状态：accepted
+- 状态：superseded（由 ADR-0016 接替）
 - 日期：2026-08-19
 - 影响：`packages/core/src/kernel/`、`packages/core/src/capabilities/`、全部能力模块
 

@@ -2,22 +2,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createProject, type Logger, type ProjectRuntime, type SessionChangePayload } from "@spherse/core";
+import type { ProjectRuntime, SessionChangePayload } from "@spherse/core";
 import { sessionMethods } from "@spherse/rpc/methods";
 import { callMethod, createRpcHarness, type RpcHarness } from "@spherse/rpc/testing";
-
-const silentLogger: Logger = {
-  debug: () => {},
-  info: () => {},
-  warn: () => {},
-  error: () => {},
-  trace: () => {},
-  fatal: () => {},
-  child: () => silentLogger,
-};
+import { closeTestProject, openTestProject, type TestProject } from "./test-core.js";
 
 describe("session change event contract: real runtime through rpc", () => {
   let tmpDir: string;
+  let project: TestProject;
   let runtime: ProjectRuntime;
   let harness: RpcHarness;
   let agentId: string;
@@ -26,7 +18,8 @@ describe("session change event contract: real runtime through rpc", () => {
 
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "spherse-session-events-"));
-    runtime = await createProject(tmpDir, { projectName: "Contract", logger: silentLogger });
+    project = await openTestProject(tmpDir, { projectName: "Contract" });
+    runtime = project.runtime;
     agentId = (await runtime.projectManager.createAgent(undefined, "---\nname: Contract Agent\n---\nbody")).id;
     runtime.projectManager.onSessionChange((payload) => events.push(payload));
 
@@ -42,8 +35,7 @@ describe("session change event contract: real runtime through rpc", () => {
   });
 
   afterAll(async () => {
-    runtime.timerService.stop();
-    await runtime.shutdown();
+    await closeTestProject(project);
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 

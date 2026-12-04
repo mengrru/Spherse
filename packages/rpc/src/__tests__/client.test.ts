@@ -1,7 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import type { RpcClientFrame, RpcEventFrame, RpcServerFrame } from "@spherse/contracts";
-import type { RpcTransport } from "../transport.js";
 import { RpcClient } from "../client.js";
+import type { RpcTransport } from "../transport.js";
 
 class FakeTransport implements RpcTransport {
   sent: RpcClientFrame[] = [];
@@ -9,6 +9,7 @@ class FakeTransport implements RpcTransport {
   closedHandlers = new Set<() => void>();
   connect = vi.fn(async () => {});
   close = vi.fn();
+  probe?: () => void;
 
   send(frame: RpcClientFrame): void {
     this.sent.push(frame);
@@ -197,5 +198,33 @@ describe("rpc client connect gating", () => {
     const client = new RpcClient(transport);
     await expect(client.call("sessions.get")).rejects.toThrow("socket failed");
     expect(transport.sent).toEqual([]);
+  });
+});
+
+describe("rpc client probe", () => {
+  it("forwards probe to a transport that supports probing without touching connect", () => {
+    const transport = new FakeTransport();
+    const probe = vi.fn();
+    transport.probe = probe;
+    const client = new RpcClient(transport);
+    client.probe();
+    client.probe();
+    expect(probe).toHaveBeenCalledTimes(2);
+    expect(transport.connect).not.toHaveBeenCalled();
+    expect(transport.sent).toEqual([]);
+  });
+
+  it("is a no-op for transports without probe support", () => {
+    const transport = new FakeTransport();
+    const client = new RpcClient(transport);
+    expect(() => client.probe()).not.toThrow();
+    expect(transport.connect).not.toHaveBeenCalled();
+    expect(transport.sent).toEqual([]);
+  });
+
+  it("exposes probe as an optional transport capability", () => {
+    expectTypeOf<RpcTransport["probe"]>().toEqualTypeOf<(() => void) | undefined>();
+    expectTypeOf<RpcClient["probe"]>().toBeFunction();
+    expectTypeOf(new RpcClient(new FakeTransport()).probe).toBeFunction();
   });
 });

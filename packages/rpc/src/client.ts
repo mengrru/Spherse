@@ -67,6 +67,10 @@ export class RpcClient {
     return this.transport.connect();
   }
 
+  probe(): void {
+    this.transport.probe?.();
+  }
+
   call<T = unknown>(method: string, params?: Record<string, unknown>): Promise<T> {
     if (this.closed) return Promise.reject(new Error("rpc client disposed"));
     const id = this.nextId++;

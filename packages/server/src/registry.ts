@@ -1,7 +1,20 @@
 import path from "node:path";
 import { nanoid } from "nanoid";
-import { createProject, ModelCatalog } from "@spherse/core";
-import type { ProjectRuntime, ProjectManager, SessionManager, TriggerManager, Logger, SamplingParams, ThinkingLevel, HostContext } from "@spherse/core";
+import { createProject } from "@spherse/core/node";
+import { createProjectRuntime } from "@spherse/core";
+import type {
+  ProjectRuntime,
+  ProjectManager,
+  SessionManager,
+  TriggerManager,
+  Logger,
+  ProviderCatalogItem,
+  SamplingParams,
+  ThinkingLevel,
+} from "@spherse/core";
+import type { HostContext, ModelsHandle } from "@spherse/core/host";
+
+type ProviderCatalog = Record<string, ProviderCatalogItem>;
 
 export interface ProjectContext {
   runtime: ProjectRuntime;
@@ -26,6 +39,15 @@ export interface RegisterOptions {
   lastOpened?: string;
 }
 
+export interface ProjectRegistryOptions {
+  host: HostContext;
+  models: ModelsHandle;
+  defaultModel?: string;
+  sampling?: SamplingParams;
+  thinkingLevel?: ThinkingLevel;
+  onRuntimeRemoved?: (runtime: SessionManager) => void;
+}
+
 export class ProjectRegistry {
   private projects = new Map<string, ProjectContextCompat>();
   private pending = new Map<string, Promise<ProjectContextCompat>>();
@@ -33,32 +55,28 @@ export class ProjectRegistry {
   private readonly removing = new Map<string, Promise<void>>();
   private readonly onRuntimeRemoved?: (runtime: SessionManager) => void;
   private logger: Logger;
+  private readonly host: HostContext;
+  private readonly models: ModelsHandle;
   private defaultModel?: string;
   private sampling?: SamplingParams;
   private thinkingLevel?: ThinkingLevel;
 
-  private readonly modelCatalog: ModelCatalog;
-
-  getSupportedProviders() {
-    return this.modelCatalog.getSupportedProviders();
+  constructor(logger: Logger, options: ProjectRegistryOptions) {
+    this.logger = logger;
+    this.host = options.host;
+    this.models = options.models;
+    this.defaultModel = options.defaultModel;
+    this.sampling = options.sampling;
+    this.thinkingLevel = options.thinkingLevel;
+    this.onRuntimeRemoved = options.onRuntimeRemoved;
   }
 
-  constructor(
-    logger: Logger,
-    options?: {
-      defaultModel?: string;
-      sampling?: SamplingParams;
-      thinkingLevel?: ThinkingLevel;
-      modelCatalog?: ModelCatalog;
-      onRuntimeRemoved?: (runtime: SessionManager) => void;
-    },
-  ) {
-    this.logger = logger;
-    this.defaultModel = options?.defaultModel;
-    this.sampling = options?.sampling;
-    this.thinkingLevel = options?.thinkingLevel;
-    this.modelCatalog = options?.modelCatalog ?? new ModelCatalog();
-    this.onRuntimeRemoved = options?.onRuntimeRemoved;
+  getSupportedProviders(): ProviderCatalog {
+    return this.models.getSupportedProviders();
+  }
+
+  getImageSupportedProviders(): ProviderCatalog {
+    return this.models.getImageSupportedProviders();
   }
 
   async register(projectRoot: string, options?: RegisterOptions): Promise<ProjectContextCompat> {
@@ -89,14 +107,15 @@ export class ProjectRegistry {
   }
 
   private async doRegister(resolvedRoot: string, options?: RegisterOptions): Promise<ProjectContextCompat> {
-    const projectLogger = this.logger.child({ projectRoot: resolvedRoot });
-    const runtime = await createProject(resolvedRoot, {
-      defaultModel: this.defaultModel,
-      sampling: this.sampling,
-      thinkingLevel: this.thinkingLevel,
-      logger: projectLogger,
-      ...(this.modelCatalog ? { modelCatalog: this.modelCatalog } : {}),
+    const handle = await createProject(this.host, {
+      projectRoot: resolvedRoot,
+      runConfig: {
+        defaultModel: this.defaultModel,
+        sampling: this.sampling,
+        thinkingLevel: this.thinkingLevel,
+      },
     });
+    const runtime = createProjectRuntime(handle);
 
     let projectId = runtime.projectId;
     if (this.projects.has(projectId)) {

@@ -6,6 +6,7 @@ export interface RpcTransport {
   onFrame(handler: (frame: RpcServerFrame) => void): () => void;
   onClosed(handler: () => void): () => void;
   onReopen?(handler: () => void): () => void;
+  probe?(): void;
   close(): void;
 }
 

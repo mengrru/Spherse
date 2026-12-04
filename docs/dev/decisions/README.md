@@ -15,8 +15,8 @@
 | ADR | 决策 | 状态 |
 |---|---|---|
 | [0001](0001-event-log-fold.md) | Session 数据采用 append-only 事件日志 + fold 投影 | accepted |
-| [0002](0002-capability-kernel.md) | core 采用微内核 + Capability 贡献点模式 | accepted |
-| [0003](0003-single-assembly-point.md) | 唯一装配点（组合根），运行期不做缝合 | accepted |
+| [0002](0002-capability-kernel.md) | core 采用微内核 + Capability 贡献点模式 | superseded（由 ADR-0016 接替） |
+| [0003](0003-single-assembly-point.md) | 唯一装配点（组合根），运行期不做缝合（2026-12-03 修订：core 内组合根改为 `createAgentHost` / `openProject`，激活顺序由 inject 决定） | accepted |
 | [0004](0004-persist-before-callback.md) | 事件先持久化再广播（persist-before-callback） | accepted |
 | [0005](0005-path-access-policy.md) | 路径访问权限集中为 category 白名单 | accepted |
 | [0006](0006-host-bridge-shells.md) | 三壳共享 renderer，宿主差异经 HostBridge 抽象 | accepted |
@@ -28,3 +28,6 @@
 | [0012](0012-chat-hub-lifecycle-ownership.md) | chat hub 生命周期与所有权收口（runtime 身份索引、channel 状态机、release 权归 core、server 单点关停） | accepted |
 | [0013](0013-feature-gated-tools.md) | feature 门控工具通道（`featureTools`：白名单后追加、不进 toolCatalog） | accepted |
 | [0014](0014-mcp-sdk-v2-stateless-protocol.md) | MCP 升级 SDK v2（2026-07-28 无状态协议）并移除 sse transport | accepted |
+| [0015](0015-settings-partitioned-persistence.md) | settings 分区持久化与模型配置 server 化（write-only key） | accepted |
+| [0016](0016-cordis-fiber-event-extension.md) | core 以 cordis fiber + 事件为唯一扩展机制，自研 kernel 退役，贡献与顺序无关 | accepted |
+| [0017](0017-project-path-canonicalization.md) | 项目内路径先规范化再裁决（唯一入口 `toProjectRelativePath`），OS 路径判断单独经 `/node` 导出 | accepted |

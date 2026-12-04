@@ -1,118 +1,136 @@
 # Core 层架构
 
-> 覆盖：`@spherse/core` 的组合式架构、会话运行时、数据层与生命周期。
-> 能力模块的横切说明见 [capabilities.md](capabilities.md)，访问策略与审批见 [security.md](security.md)。
-> 包级编码守则见 `packages/core/README.md`，数据文件格式见 [../data-conventions.md](../data-conventions.md)。
+> 覆盖：`@spherse/core` 的作用域树、服务清单、装配与关闭时序、会话运行时（事件日志 / fold / 控制事件）、数据层与日志。
+> 能力插件与事件契约见 [capabilities.md](capabilities.md)，访问策略与审批见 [security.md](security.md)。
+> 包级守则（作者规则、lint、测试）见 `packages/core/README.md`；数据文件格式见 [../data-conventions.md](../data-conventions.md)。
+> 扩展机制以 cordis fiber + 事件为唯一入口的由来见 [ADR-0016](../../dev/decisions/0016-cordis-fiber-event-extension.md)。
 
-## 全局图
+## 作用域树
 
 ```
-factory.ts · assembleProject —— 唯一装配点
-│
-├─ ProjectStore          数据聚合根（config / skills / per-agent AgentStore）
-│   └→ ProjectManager    数据访问门面（server 可见的唯一数据边界）
-├─ DataStore             *.data.json 读写（与 fs 工具共享 FileWriteMutex）
-├─ SessionManager        会话池 → AgentRunner（即会话对象，持有 SessionEventLog）
-└─ capabilities[]        能力模块，经 init(services) 接线
-│
-ProjectRuntime           对外协调层，聚合以上全部
+app ctx（createAgentHost：logger / models）          一个进程一个
+  └─ project fiber（PROJECT_SERVICES 逐个 isolate）   每 project 一个
+       ├─ 平台服务：fs / sessionStore / memoryStore
+       ├─ 核心服务：project → access → agents → sessions
+       ├─ 能力插件 ×N（mcp / triggers / data 服务由插件 provide）
+       └─ session fiber（isolate('session') 后 use）   每会话一个，ctx.session = SessionRunner
 ```
 
-装配顺序：store → ProjectManager → SessionManager → capability `init(services)` → ProjectRuntime。
-所有依赖在装配点构造完毕，运行期没有 setter 或 ref 缝合。
+- 扩展面只有 cordis 的 ctx、服务与事件：插件是 Component（`name` / `inject` / `apply`），生命周期由 fiber 承载
+- 项目内一切 `use()` 经 project fiber 的 ctx，组件才随 project 一起销毁；会话 fiber 由 `sessions` 用构造时捕获的 ctx 创建
+- 服务是稳定身份：运行期禁止 re-provide（re-provide 会重载整棵依赖树）；`models` 的 key 与自定义 provider 走原地更新
+- 服务间依赖一律经 `inject` 声明且 required；可选依赖按 [capabilities.md](capabilities.md)「可选依赖」处理
 
-## 核心契约
+## 服务清单
 
-- **唯一装配点**：`assembleProject`（`factory.ts`）是组合根。新增能力 = 新 capability 目录 + 装配点一行，不改中心文件（为什么见 [ADR-0003](../../dev/decisions/0003-single-assembly-point.md)）
-- **依赖方向单向**：`kernel/` 只含类型与纯组合子、零 I/O；`capabilities/*` 不触达 SessionManager / AgentRunner 实例，只依赖 kernel 类型与支撑层（store 类型、fold 纯函数）；`AgentRunner` 对具体能力零 import（为什么见 [ADR-0002](../../dev/decisions/0002-capability-kernel.md)）
-- **数据边界**：server 不得见到 store 实例。跨层数据访问一律经 `ProjectManager` 门面
-- **导出收紧**：`index.ts` 只导出外部实际消费的符号；store 内部类（`AgentStore`、`SessionStore` 等）不外泄，包入口不导出 `ProjectStore`
-- **写入串行**：一切会写文件的路径共享同一 `FileWriteMutex` 实例（装配点创建、全链路注入）
-- **配置变更统一信号**：`onAgentConfigChanged(agentId, kind)`，kind 为 `"mcp" | "tools" | "profile"`。新的运行时配置变更复用同一信号，不做鸭子类型嗅探
+| 服务 | 作用域 | 提供者 | 职责 |
+|---|---|---|---|
+| `logger` | app | `createAgentHost` | cordis 内置 logger；exporter 桥接宿主 `Logger` |
+| `models` | app | `ModelsService` | `ModelCatalog`：模型目录、chat stream、图片模型；`configure()` 原地更新 key / 自定义 provider / 图片配置 |
+| `fs`、`sessionStore`、`memoryStore` | project | `PlatformStorageComponent` | 三个平台端口：`FsPort` 与两个 store 工厂（Node：`NodeFsPort` + sqlite；browser：OPFS + IDB） |
+| `project` | project | `ProjectService` | 项目配置、skills、AGENTS.md / CHANGELOG、写门面；持有 storage 选项与 `FileWriteMutex` |
+| `access` | project | `AccessService` | `register(rule)` 返回 disposer；`forAgent(profile)` 与 `serverPolicy()` 两个策略视图 |
+| `agents` | project | `AgentsService` | `AgentStore` 聚合、agent CRUD、memory 读写；发 `agent/*` 与 `session/updated` |
+| `sessions` | project | `SessionsService` | 会话池、单飞 restore、会话目录查询、runConfig；发 `session/event` / `session/closed` |
+| `session` | session | `SessionComponent` | `SessionRunner`：pi `Agent` 的唯一持有者 |
+| `mcp`、`triggers`、`data` | project | 对应能力插件 | 连接管理 / 调度 / `DataStore`；经 `ctx.get(name)` 仅供门面与探测读取 |
 
-## kernel（零 I/O）
+- inject 声明：`project` → `fs`、`models`；`access` → `project`；`agents` → `project`、`sessionStore`、`memoryStore`；`sessions` → `agents`、`models`；`session` → `sessions`、`agents`、`project`、`access`、`models`
+- 激活顺序由 inject 决定，与插件数组顺序无关；数组顺序只决定启动先后
 
-`Capability` 接口定义能力可贡献的一切：
+## 装配时序
 
-- 工具与上下文：`tools(host)`、`contextBlocks(view)`
-- turn 参与点：`turnHooks`（beforeTurn / afterTurn / onReload）
-- 流改写：`streamDecorators`（出站请求流，洋葱序）、`contextProjectors`（convertToLlm 前投影）、`previewTransforms`（仅 debug 快照重放，不进 wire 路径）
-- 附件与事件：`attachmentProcessors`（贡献附件处理器）、`eventMiddlewares`（事件管线中间件）
-- 路径与生命周期：`pathRules`、`onAgentDeleted`、`onAgentConfigChanged`、`shutdown`
+- `createAgentHost({ logger? })`（`host/create-agent-host.ts`，async）：`new Context()` → 注册 logger exporter → 在 `agent-host` 子组件内 `use(ModelsService)` 并校验 ACTIVE → 返回 `{ ctx, models, dispose }`
+- `openProject(app.ctx, options)`（`host/open-project.ts`）：对 `PROJECT_SERVICES` 逐个 `isolate` → `use(ProjectComponent)` → `await fiber`，失败则 dispose 级联关闭并 reject
+  - `ProjectComponent.apply` 是 async：逐个 `await ctx.use(子组件)` 并校验 `state === ACTIVE`，否则抛错并指明组件名与它在等待的服务
+    - 校验在 `utils/assert-active.ts`（`assertActive`）：只报未就绪的依赖，已经 ACTIVE 的 fiber 直接通过
+  - 顺序：平台存储 → `project`（异步 open / create）→ `access` → `agents` → `sessions` → 新项目时 `initPresets` → 按数组顺序逐个能力插件
+  - 选项：`projectRoot`、`projectName?`、`runConfig?`、`storage`（`ProjectStorageOptions`）、`plugins?`（数组或 `builtin => list` 函数）
+    - 函数形态拿到的内置清单：`openProject` 传 `BUILTIN_PROJECT_PLUGINS`（browser 清单，无 `run_command`）；`createProject` 传含 `run_command` 的 Node 清单，并把外部插件追加在函数返回值之后
+    - 数组形态是完全接管：`createProject` 不再装载外部插件
+  - 返回 `OpenProjectHandle`：`ctx`、`fiber`、四个核心服务句柄、`deleteAgent`、`pluginLoadReport?`
+- 逐个 await 并校验 ACTIVE 的原因：`await` 一个 inject 未满足的 PENDING fiber 会立即返回，不校验则子组件失败静默
+- 两种形态共用同一套组件，差异只在平台插件：
+  - desktop / server：`createProject(app, { projectRoot, ... })`（`/node` 子路径）= Node 默认 storage + 内置插件 + `run_command` + 外部插件 → `openProject`
+  - browser：`openProject(app.ctx, { storage: OPFS / IDB 工厂 })`，用缺省的 `BUILTIN_PROJECT_PLUGINS`，不含 `run_command` 与外部插件
+- 会话装配（创建 / 恢复 / reload）：`SessionRunner` 派发 7 个贡献事件并合并（规则见 [capabilities.md](capabilities.md)），随后构造 pi `Agent`
 
-窄 port 定义模块间唯一可见面：
+## 关闭时序
 
-- `SessionPort`：能力触达会话的入口（createSession / restoreSession / sendMessage / abortSession / sessionExists）
-- `ToolHost`：工具可见的全部环境（项目、store、mutex、pathRules、toolCatalog、审批/问答门）
-- `StoreRegistry`：含 `forAgent(agentId)` 作用域
-
-`PathRule` 类型定义在 `access/path-category.ts`（语义归属 access），kernel 仅 type 引用，避免类型环。
-
-## 贡献通道与 RuntimeDeps
-
-`RuntimeDeps.capabilities` 与 `attachmentProcessors` 是 **getter**（`createRuntimeDeps` 接收 `capabilities: () => ReadonlyArray<Capability>` 源函数）：消费端（runner / agent-assembly）每次属性访问取访问时刻快照——贡献集合是活的（收集器 push/pull，见 capabilities.md「贡献通道与动态装载」）。`createTurnHooks` 工厂在每次 runner 创建时对当时的快照折叠（折叠类贡献不回溯）。`freezeRuntimeDeps` 直接冻结对象（getter 属性可冻描述符、调用行为保留）。
+- 项目关闭 = `await projectFiber.dispose()`（compat 门面的 `runtime.shutdown()`）：依赖方先卸载，父组件自身的 effect 不等子 fiber 排空
+  - 会话 fiber：`SessionRunner.dispose()` = abort 在跑的 turn → 等待 settle（上限 10s，超时强制释放并记 error）→ 派发 `session/closed` → 摘 control sink
+    - 关闭导致的 abort 不派发 `agent/turn/after`；用户主动 abort 的 turn 照常派发
+  - 插件服务随依赖链先行关闭：`triggers`（inject sessions）停调度并清空 in-progress 记录（在跑的触发器 run 随会话 fiber 排空）、`mcp` 关闭全部连接
+  - `sessions` 清理会话池 → `agents` 关闭 per-agent store（sqlite 句柄）→ `project` 释放配置与 skill store
+  - 关资源的逻辑必须放进被依赖服务的 disposer，不能放在父组件的「排空后清理」effect 里
+- 删除 agent = `AgentsService.delete()`，顺序固定：
+  1. 跑完经 `agents.beforeDelete(drain)` 登记的排空步骤（`sessions` 登记 `evictAgent`，排空该 agent 的会话 fiber）
+  2. 广播 `agent/deleted`——在删除之前，处理器才能读到配置做级联清理
+  3. 关闭 store 并删除 agent 目录
+  4. 观察 `agent/delete-completed`
+  - `delete()` 自身安全：排空由登记的 drain 完成，调用方无需在删除前自行排空
+- server 关停在 registry / fastify 之后调用 `host.dispose()`（见 [server.md](server.md)）
 
 ## 会话运行时
 
-- **SessionManager** 是纯 session 池：session map 生命周期、legacy 迁移、hot-reload 标记、`setDefaultModel` / `setSampling` 经 `RunConfigHolder` 单点派发。构造只收成品 `RuntimeDeps`，不自带默认装配；对外提供事件读取门面（`readSessionEventsAfter` / `getSessionLastSeq` / `subscribeSessionEvents`，内存日志优先、store 回落），server 侧 chat 重放经此消费、不触达 runner 内部
-  - `restoreSession` single-flight + 双级发布核验：同一 session 并发恢复共享一次初始化（失败清理 pending 后可重试，不同 session 互不串行）；发布前 store 级 admission 重检（session 不存在 / 已归档 / store 已关闭 → `NotFoundError`）+ manager 级失效标记（`destroySession` / `evictAgent` / `closeAll` 在 init 期间置位后不发布，已创建 runner 按 abort 契约丢弃）；restore 与 `sessionExists` 按 runner 归属 agentId 判定，跨 agent 请求不合并不静默成功
-  - `releaseSession` 是空闲释放入口（busy runner 拒绝并返回 false），server hub 空闲收口经此请求，不直接销毁 runner；`AgentRunner.isBusy()` 是 in-flight 只读视图
-- **AgentRunner** 直接作为会话对象并执行 turn；事件经 `EventPipeline`（log → capability middleware → sanitizer → 持久化翻译）对外直播
-- **SessionEventLog 是消息唯一真相**：user / assistant / tool result / turn 边界追加到 per-agent SQLite events 表，`deriveMessages(events)` fold 结果单向同步给 pi 的内存数组，内存可随时丢弃重建（为什么见 [ADR-0001](../../dev/decisions/0001-event-log-fold.md)）
+- `SessionRunner`（`services/session/session-runner.ts`）是唯一读写 pi `Agent` 状态的地方；turn 编排在 `TurnRunner`，事件契约在 `services/session/events.ts`
+  - 同一 session 并发 `sendMessage` / `retryLastTurn` 抛 `ValidationError`（in-flight guard）；关闭开始后拒绝新 turn
+  - `sessions` 是会话池：`restoreSession` single-flight + 双级发布核验（store 级 admission 重检 + manager 级失效标记），跨 agentId 不合并不静默成功
+  - `releaseSession` 是空闲释放入口（busy 拒绝返回 false）；`destroySession` 返回排空 Promise（后台完成），`evictAgent` 等待排空
+- **SessionEventLog 是消息唯一真相**（`services/sessions/event-log.ts`）：追加到 per-agent SQLite events 表，fold 结果单向同步给 pi 的内存数组，内存可随时丢弃重建（为什么见 [ADR-0001](../../dev/decisions/0001-event-log-fold.md)）
   - 不变量：`seq` 在单个 session log 内从 0 连续，`open` 校验损坏即抛；`appendBatch` 落库失败回滚内存追加
   - restore 先 `repairLog` 为未闭合 turn 持久化补写合成 error toolResult 与 `turn/end(aborted)`（二次恢复幂等），再 fold
+  - `onCommit` 钩子在落库后、通知订阅者前派发 `session/event`（观察类事件）
 - **控制事件（重启点）**：`turn/retried`、`turn/withdrawn`、`compaction/applied`，restore 时按语义重建；WS 协议不受存储格式影响
-  - withdraw：`turn/withdrawn {seq}` 锚定被撤回的 user message，fold 从日志推导废弃区间 `[seq, 本事件 seq)`；末轮已被 digest 覆盖（lastUserEvent.seq ≤ anchorSeq）时拒绝撤回
-  - compaction：阈值触发时经 agent 自身 streamFn 生成 LLM 摘要——精确复刻请求前缀（systemPrompt + tools + fold 视图 + 追加摘要指令）命中 provider prompt cache；失败且 tokens ≤ 90% window 跳过本轮，> 90% 回退机械拼接
-    摘要长度预算按压缩时 context tokens 的 5% 动态给定（clamp 1500–16000），同时约束摘要指令文本与 stream `maxTokens`（再与模型输出上限取 min）
-    摘要来源以 `digestSource: "llm" | "mechanical"` 标记
-- 触发器 ⇄ 会话的循环依赖经 `SessionPort` 消解：factory 先构造 SessionManager，port 是普通对象，capability 在 `init` 中拿到它；trigger 经 port 直连发送，可见性由 server 侧 event log 订阅派生（见 chat.md），core 不引入路由钩子
-- **control 事件落库**：审批/问答 gate 的 `control/requested` / `control/resolved` 经 runner 的 control sink 包装层 persist → emit（wire 附 seq）；落库失败不释放决策（等待方收 rejection 终态），落库成功后的通知失败只降级不回滚；abort 的 `rejectAll` 对每个 pending 补发 `resolved {aborted}`（逐项隔离异常）；`derivePendingControls(events)` 投影 pending（requested 未配对 resolved 且其后无 `turn/end`，repair 合成的 turn/end 自动排除崩溃悬空）
+  - withdraw：`turn/withdrawn {seq}` 锚定被撤回的 user message，fold 从日志推导废弃区间；末轮已被 digest 覆盖时拒绝撤回
+  - compaction 由 compaction 插件在 `agent/turn/after` 触发，摘要经 `TurnEnd.summarize`（基础 streamFn，不走 streamDecorator）
+    摘要预算为压缩时 context tokens 的 5%（clamp 1500–16000），再与模型输出上限取 min；失败且 tokens ≤ 90% window 跳过本轮，> 90% 回退机械拼接
+- **control 事件落库**：审批 / 问答 gate 的 `control/requested` / `control/resolved` 经 `persistingControlSink` persist → emit（wire 附 seq）
+  - 落库失败不释放决策（等待方收 rejection 终态），落库成功后的通知失败只降级不回滚；abort 的 `rejectAll` 对每个 pending 补发 `resolved {aborted}`
+- pi 事件流三分（`bridge/`）：delta 直连 sink（log → sanitizer → persist → sink，不进 cordis）；落库事实进 `session/event`；工具否决点经 pi 钩子桥到 `agent/tool/before` / `agent/tool/after`
 
-## ProjectRuntime（对外协调层）
+## 生命周期
 
-- 聚合 `ProjectManager`、`SessionRuntime`、`DataStore` 与 capabilities 数组；`triggerManager` / `timerService` 是从 capability 派生的 getter
-- `dispatchAgentConfigChanged` 把配置变更广播给全部 capability
-- `deleteAgent` / `shutdown` 遍历 capability 生命周期钩子做级联清理
+- **配置热重载**：agent 更新后 `agents` 发 `agent/updated`，`sessions` 给该 agent 的活跃会话标记 reload pending
+  - 下一轮 `sendMessage` / `retryLastTurn` 前执行 `applyReload`：重新装配贡献、重建 systemPrompt / tools / streamFn，最后派发 `agent/reload`
+  - reload 失败保留旧配置不中断对话；进行中的 turn 不受影响
+  - `mcp.json` 保存同时发 `agent/updated`（触发 reload）与 `agent/config-changed(mcp)`（使连接缓存失效）
 
 ## 数据层
 
-### store 树
+- store 分两层：`store/` 是端口接口与 browser 实现（OPFS / IDB），`node/` 是 Node 实现（`NodeFsPort` + sqlite）；共享层不 import `node:*`
+- `AgentsService` 持有 `Map<agentId, AgentStore>`，每个 `AgentStore` 聚合 profile / sessions / triggers / skills / mcp / memory 子 store；`ProjectService` 持 `ProjectConfigStore` 与 `SkillStore`
+- **store 只管存储**：不持有运行时状态（如活跃会话实例）；聚合根不逐个 wrap 子 store 方法，只暴露 getter
+- **变更事件**：agent CRUD 发 `agent/created` / `agent/updated` / `agent/deleted`（删除前广播）/ `agent/delete-completed`（删除后观察）；session 写库（创建 / 重命名 / 归档）经 `AgentStore` 的回调冒泡为 `session/updated`，消费方经 compat 门面的 `onAgentChange` / `onSessionChange` 订阅
+  - 门面 `onAgentChange` 的 `deleted` 由 `agent/delete-completed` 触发（收到时 agent 已不存在）
 
-- `ProjectStore`（聚合根）持有 `ProjectConfigStore`、`SkillStore` 和 `Map<agentId, AgentStore>`
-- 每个 `AgentStore` 急切聚合 profile / triggers 子 store；`sessions`、agent-level `SkillStore` 与 `McpConfigStore` 为 lazy 初始化（首次访问才打开对应存储）
-- store 在构造时确定自己的文件路径，运行时不做 agentId → 目录查找
-- **store 只管存储**：不持有运行时状态（如活跃会话实例）
-- **thin aggregator**：聚合根不逐个 wrap 子 store 的方法，只暴露 getter；`ProjectStore` 自身承担 agent CRUD、AGENTS.md index 与 CHANGELOG 读写
-- **变更事件**：`ProjectStore` 是 EventEmitter——agent CRUD 发 `agent_updated`；session 写库（创建/重命名/归档）由 `SessionStore` 经构造注入的回调冒泡为 `session_updated`，消费方经 `ProjectManager.onAgentChange` / `onSessionChange` 订阅（server ws-bus 转发给 renderer 做跨端缓存失效）
+### 写门面（`project`）
 
-### ProjectManager 门面
+写入门面 = 规范化（`toProjectRelativePath`）+ `serverAccessPolicy` 断言 + per-path `FileWriteMutex` + `fsPort` 写；锁 key 与传给 `fsPort` 的路径都是规范形（项目内相对 POSIX 路径）：
 
-写入门面统一 = `resolveProjectPath` + `serverAccessPolicy.assertWrite` + per-path `FileWriteMutex` + fs 写：
-
-- `writeFile` / `writeBinaryFile`：编辑保存、主题、附件上传
-- `createEntry`（mkdir | touch）：文件树新建
-- `deletePath`：文件树与附件删除，缺文件为 no-op
-- `copyFileWithin`：图片导出；双端校验——源端 `assertRead`、目标端 `assertWrite`
+- `writeFile` / `writeBinaryFile` / `appendFile`：编辑保存、主题、附件上传、追加类写入
+- `updateIndex`（`AGENTS.md`，经 `writeFile`）与 `appendChangelog`（追加 `CHANGELOG.md`，经 `appendFile`）：同样过策略与锁
+- `createEntry`（mkdir | touch）、`deletePath`（缺文件 no-op）、`renamePath`（同目录；同实体仅大小写变更放行）
+- `copyFileWithin`：图片导出；源端 `assertRead`、目标端 `assertWrite`
 
 锁只保证不撕裂；语义冲突由前端 dirty 状态 + fs.watch 兜底。
 
 ### AgentProfile
 
-- 从 `.spherse/agents/{agent-slug}/profile.md` 解析；`id`（UUID）、`createdAt`、`slug` 创建后不可变
+- 从 `.spherse/agents/{agent-slug}/profile.md` 解析；`id`（UUID）、`createdAt`、`slug` 创建后不可变；`filePath` 是项目内相对 POSIX 路径
 - `context` 字段声明项目内相对路径，构建 system prompt 时注入 Pre-loaded Context
 - `AgentStore.saveProfile()` 写盘后同步刷新内存缓存；直接调底层 store 的 `save()` 只写盘不刷新
 - profile 未声明 `tools` 时默认不分配任何工具
 
-## 生命周期
+## 兼容门面（过渡期）
 
-- **配置热重载**：profile 更新后 `ProjectStore` 发 `agent_updated` 事件，活跃会话在下一轮生效：
-  - SessionManager 收到事件后对所有属于该 agent 的 `AgentRunner` 调用 `markReloadPending`
-  - 下一轮 `sendMessage` / `retryLastTurn` 前执行 `applyReload`：重建 systemPrompt / tools / streamFn，并经 `turnHooks.onReload` 通知能力重置 memo 状态
-  - reload 失败保留旧配置不中断对话；进行中的响应不受影响
-- **删除 agent**：compound operation，由 `ProjectRuntime.deleteAgent` 协调——evict 活跃会话、mcp 连接缓存失效、各 capability `onAgentDeleted` 清理、PM 删除数据
+- `compat/` 的 `createProjectRuntime(handle)` 提供与 RPC 消费方同形的 `ProjectRuntime` / `ProjectManager`，内部全部转发到服务；只覆盖 RPC 链路所需成员
+- `triggerManager` / `dataStore` 经 strict `ctx.get(name)` 取插件提供的服务，缺失时抛错
+- 门面与 `/host` 子路径随 NC4（RPC 方法组组件化）删除；新代码直接用 `OpenProjectHandle` 的服务句柄，不依赖门面
 
 ## 日志
 
-- core 只定义 `Logger` 类型与兜底 `createSilentLogger`；生产 logger 由 server 组合根创建并经 `assembleProject` 注入
-- AgentRunner 在 turn 中记录 agent loop 生命周期事件，store 在 init / create / persist 等关键操作输出日志
+- core 内一律用 `ctx.logger`（cordis logger，printf 风格）；store 的 pino 风格日志经 `loggerOf(ctx)` 接入（`trace` 丢弃、`fatal` 映射 error）
+  - exporter 输出每行带 `[组件名]` 前缀——name 是发日志的 fiber 组件名（如 `[agents]`），不是项目标识
+- 宿主 `Logger`（pino 风格）只在 `createAgentHost({ logger })` 的 exporter 桥接与 compat 类型出现；未传时为 silent logger，fiber 内错误不可见
+- agent loop 事件（run / turn / 工具调用的 start 与 end）由 bridge 记录，`message_update` 不打日志

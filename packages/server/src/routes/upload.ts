@@ -1,7 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
-import { resolveProjectPath, serverAccessPolicy, AccessDeniedError } from "@spherse/core";
+import { serverAccessPolicy, AccessDeniedError } from "@spherse/core";
+import { resolveOsPath } from "@spherse/core/node";
 import { parseContract, schemas } from "@spherse/contracts";
 import type { ProjectRegistry } from "../registry.js";
 import { badRequest, forbidden, notFound } from "../errors.js";
@@ -41,7 +42,7 @@ export function registerUploadRoutes(
         throw err;
       }
 
-      const dirAbs = resolveProjectPath(root, dirPath);
+      const dirAbs = resolveOsPath(root, dirPath);
       let stat;
       try {
         stat = await fs.stat(dirAbs);

@@ -17,7 +17,7 @@
 
 renderer 单份代码、宿主差异经此接口抽象的决策见 [ADR-0006](../../dev/decisions/0006-host-bridge-shells.md)。
 
-- 接口定义宿主能力：server 连接信息、`getAppVersion()`（各宿主自身构建版本：desktop 为 app 版本，web 为 web 构建版本）、`openExternal`、偏好分区 `prefs`（必需，locale 与 tabsEnabled 通用偏好）/ `desktopPrefs`（可选，theme/debugToolsEnabled/closeToTray 桌面专属），可选方法 `saveBlob` / `showSaveDialog`（filePicker 能力配套）/ `clearConnection`（清除已存连接，web 壳断开入口配套），以及可选子 API 对象 `project`（含可选 `downloadFile`，桌面「另存为」下载通道，web 不实现走 `saveBlob`）/ `updater` / `devTools` / `mobile`；模型配置不走 bridge——renderer 经全局 API client 直连 server（`GET/PUT /api/settings/models`，见 [ADR-0015](../../dev/decisions/0015-settings-partitioned-persistence.md)）
+- 接口定义宿主能力：server 连接信息、`getAppVersion()`（各宿主自身构建版本：desktop 为 app 版本，web 为 web 构建版本）、`openExternal`、偏好分区 `prefs`（必需，locale 与 tabsEnabled 通用偏好）/ `desktopPrefs`（可选，theme/debugToolsEnabled/closeToTray 桌面专属），可选方法 `saveBlob` / `showSaveDialog`（filePicker 能力配套）/ `clearConnection`（清除已存连接，web 壳断开入口配套），以及可选子 API 对象 `project`（含可选 `downloadFile`，桌面「另存为」下载通道，web 不实现走 `saveBlob`）/ `updater` / `devTools` / `mobile`；模型配置不走 bridge——renderer 经 RPC `settings.getModels` / `settings.updateModels` 读写 server（见 [ADR-0015](../../dev/decisions/0015-settings-partitioned-persistence.md)）
 - `HostCapabilities` 声明能力**程度**（同功能在各宿主的差异，如可编辑与否），renderer 据此条件渲染；feature 级整块开关不在这里，走 feature-registry。字段清单由 `host-capabilities.structure.test.ts` 钉住：**声明即必须被消费**（加字段必须带消费点，零消费字段删除）
   - 布尔项：`filePicker` / `mobileAccess` / `openFileExternal`
   - 对象项：`content.editable`
@@ -70,7 +70,7 @@ renderer 单份代码、宿主差异经此接口抽象的决策见 [ADR-0006](..
   - 纯内存（关项目即清）：agent-session-list 折叠、agent-trigger 运行态
 - **query key 一律 `["projects", projectId, ...]`**（`queries/keys.ts` factory）；文件内容 query 定义在 `features/content-browser/hooks/useContentFile.ts`——域 key 统一，定义位置按消费方就近
 - **项目关闭清缓存**：`clearProjectQueries` 三步——generation++ → cancelQueries → removeQueries；generation 递增使迟到异步结果拒绝写入已清缓存
-- 总线层 `bus-store`：全局多路复用 WS（`/ws/bus`），channels trigger / agent / session / fs-watch / debug；连接委托 `lib/ws/ws-connection.ts`（backoff `[1,2,5,10,30]s`、心跳 30s/60s、probe 5s；store 只保留 resumedAt 与订阅派发）
+- 总线层 `bus-store`：经共享 RPC client（`lib/rpc/shared.ts`，`/ws/rpc`）订阅 `bus:{projectId}:{channel}` scope（trigger / agent / session / fs-watch / debug；debug 固定为 `bus:__global__:debug`），按 `(projectId, channel)` 派发给 handler；用户事件触发经 RPC `bus.emitTriggerEvent`；store 只保留 status、resumedAt 与订阅派发
 
 ## 失效桥（bus → query invalidation）
 

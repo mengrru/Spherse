@@ -99,6 +99,7 @@ export interface RpcProjectInfo {
 
 export interface RpcRegistry {
   getSupportedProviders(): unknown;
+  getImageSupportedProviders(): unknown;
   listInfo(): RpcProjectInfo[];
   getInfo(projectId: string): RpcProjectInfo | undefined;
 }

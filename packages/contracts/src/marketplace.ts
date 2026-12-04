@@ -16,12 +16,7 @@ export const schemas = {
     generatedAt: Type.String(),
     skills: Type.Array(marketplaceSkillEntry),
   }),
-  skillMarketplaceInstallRequest: Type.Object({
-    name: Type.String(),
-    version: Type.String(),
-  }),
 } as const;
 
 export type MarketplaceSkillEntry = Static<typeof marketplaceSkillEntry>;
 export type MarketplaceManifestResponse = Static<typeof schemas.marketplaceManifestResponse>;
-export type SkillMarketplaceInstallRequest = Static<typeof schemas.skillMarketplaceInstallRequest>;

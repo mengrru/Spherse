@@ -7,6 +7,9 @@ import { queryClient as globalQueryClient } from "../../queries/client";
 import { projectQueryKeys } from "../../queries/keys";
 import { WELCOME_PAGE_CONFIG_PATH } from "../../queries/welcome-page";
 
+vi.mock("../../lib/rpc/shared", async (importOriginal) =>
+  (await import("../../test/rpc")).mockSharedRpcClient(importOriginal));
+
 beforeEach(() => {
   stubMockBusSocket();
 });

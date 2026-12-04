@@ -5,9 +5,9 @@ import { closeApp } from "./helpers/electron";
 import {
   createChatProject,
   launchChatApp,
-  createSessionViaApi,
   navigateToSession,
 } from "./helpers/chat";
+import { createSessionViaRpc } from "./helpers/rpc-real";
 
 test.setTimeout(60_000);
 
@@ -41,7 +41,7 @@ test("chat header quick link opens floating content window that survives chat cl
   const { app, page } = await launchChatApp(project);
 
   try {
-    const sessionId = await createSessionViaApi(page, project.projectId, "assistant-1");
+    const sessionId = await createSessionViaRpc(page, project.projectId, "assistant-1");
     await navigateToSession(page, project.projectId, sessionId);
     await page.waitForSelector("[data-chat-header]");
 
@@ -69,7 +69,7 @@ test("mobile viewport slides quick link panel out below the header and toggles c
 
   try {
     await page.setViewportSize({ width: 375, height: 700 });
-    const sessionId = await createSessionViaApi(page, project.projectId, "assistant-1");
+    const sessionId = await createSessionViaRpc(page, project.projectId, "assistant-1");
     await navigateToSession(page, project.projectId, sessionId);
     await page.waitForSelector("[data-chat-header]");
 

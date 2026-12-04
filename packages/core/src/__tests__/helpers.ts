@@ -2,24 +2,32 @@ import fs from "node:fs/promises";
 import fsSync from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { llmAccessPolicy, type AccessPolicy } from "../access/access-policy.js";
-import { NodeFsPort } from "../store/node-fs-port.js";
-import { SqliteSessionStore } from "../store/session.js";
-import { SqliteMemoryStore } from "../store/memory.js";
+import { NodeFsPort } from "../node/node-fs-port.js";
+import { SqliteSessionStore } from "../node/sqlite-session-store.js";
+import { SqliteMemoryStore } from "../node/sqlite-memory-store.js";
+import { installSkillZip } from "../node/node-skill-install.js";
 import type { ProjectStorageOptions } from "../store/storage-port.js";
-
-export function permissivePolicy(projectRoot: string): () => AccessPolicy {
-  return () => llmAccessPolicy(projectRoot, []);
-}
+import type { Fiber } from "../cordis.js";
+import type { Logger } from "../logger.js";
+import { createAgentHost, type AgentHost } from "../host/create-agent-host.js";
+import { openProject, type OpenProjectHandle, type OpenProjectOptions } from "../host/open-project.js";
+import { PLATFORM_SERVICES, PlatformStorageComponent } from "../host/platform-storage.js";
+import { ProjectService, type ProjectServiceOptions } from "../services/project/project-service.js";
 
 export function makeStorage(root: string): ProjectStorageOptions {
+  const absolute = (relPath: string): string => path.join(root, relPath);
   return {
     fsPort: new NodeFsPort(root),
     sessionStoreFactory: (ctx) =>
-      new SqliteSessionStore(path.join(ctx.agentDir, "sessions.db"), ctx.agentId, ctx.logger, ctx.onSessionChange),
-    memoryStoreFactory: (ctx) => new SqliteMemoryStore(ctx.agentDir),
-  installSkillZip: (zipPath, skillDir, fileWriteMutex, options) =>
-    import("../store/node-skill-install.js").then((m) => m.installSkillZip(zipPath, skillDir, fileWriteMutex, options)),
+      new SqliteSessionStore(
+        absolute(path.posix.join(ctx.relAgentDir, "sessions.db")),
+        ctx.agentId,
+        ctx.logger,
+        ctx.onSessionChange,
+      ),
+    memoryStoreFactory: (ctx) => new SqliteMemoryStore(absolute(ctx.relAgentDir), ctx.fsPort),
+    installSkillZip: (zipPath, relSkillDir, fileWriteMutex, options) =>
+      installSkillZip(zipPath, root, relSkillDir, fileWriteMutex, options),
   };
 }
 
@@ -42,14 +50,78 @@ export async function readFile(dir: string, relativePath: string): Promise<strin
   return fs.readFile(path.join(dir, relativePath), "utf-8");
 }
 
-export async function removeFile(dir: string, relativePath: string): Promise<void> {
-  await fs.rm(path.join(dir, relativePath), { force: true });
-}
-
 export async function ensureDir(dir: string, relativePath: string): Promise<void> {
   await fs.mkdir(path.join(dir, relativePath), { recursive: true });
 }
 
 export function pathExists(dir: string, relativePath: string): boolean {
   return fsSync.existsSync(path.join(dir, relativePath));
+}
+
+export interface OpenTempProjectOptions extends Partial<Omit<OpenProjectOptions, "storage">> {
+  existing?: boolean;
+}
+
+export interface OpenedProject {
+  root: string;
+  host: AgentHost;
+  handle: OpenProjectHandle;
+}
+
+export async function openTempProject(options: OpenTempProjectOptions = {}): Promise<OpenedProject> {
+  const root = await createTempProject();
+  const host = await createAgentHost();
+  const { existing = false, ...projectOptions } = options;
+  try {
+    if (existing) {
+      await writeFile(root, ".spherse/project.yaml", "id: existing-1\nname: Existing\ncreated: 1\n");
+    }
+    const handle = await openProject(host.ctx, { projectRoot: root, ...projectOptions, storage: makeStorage(root) });
+    return { root, host, handle };
+  } catch (err) {
+    await host.dispose();
+    await cleanupDir(root);
+    throw err;
+  }
+}
+
+export async function closeProject(opened: OpenedProject): Promise<void> {
+  await opened.handle.fiber.dispose();
+  await opened.host.dispose();
+  await cleanupDir(opened.root);
+}
+
+export interface LogEntry {
+  level: string;
+  text: string;
+}
+
+export function createRecordingLogger(entries: LogEntry[]): Logger {
+  const record =
+    (level: string) =>
+    (message: unknown): void => {
+      entries.push({ level, text: String(message) });
+    };
+  const logger: Logger = {
+    level: "debug",
+    info: record("info"),
+    warn: record("warn"),
+    error: record("error"),
+    debug: record("debug"),
+    trace: record("trace"),
+    fatal: record("fatal"),
+    child: () => logger,
+  };
+  return logger;
+}
+
+export async function useProjectService(
+  host: AgentHost,
+  options: ProjectServiceOptions,
+): Promise<{ fiber: Fiber; project: ProjectService }> {
+  const ctx = PLATFORM_SERVICES.reduce((scope, name) => scope.isolate(name), host.ctx).isolate("project");
+  await ctx.use(PlatformStorageComponent, options.storage);
+  const fiber = ctx.use(ProjectService, options);
+  await fiber;
+  return { fiber, project: fiber.ctx.project };
 }

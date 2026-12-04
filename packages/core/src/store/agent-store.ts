@@ -1,4 +1,3 @@
-import path from "node:path";
 import matter from "gray-matter";
 import type { AgentProfile } from "../types.js";
 import { AgentProfileStore } from "./agent-profile.js";
@@ -8,12 +7,12 @@ import { McpConfigStore } from "./mcp-config.js";
 import type { ProjectStorageOptions } from "./storage-port.js";
 import type { FsPort } from "./fs-port.js";
 import type { FileWriteMutex } from "../utils/file-write-mutex.js";
+import { basename, join } from "../utils/paths.js";
 import { type Logger, createSilentLogger } from "../logger.js";
-import type { SessionChangePayload, SessionStorePort } from "./session.js";
-import type { MemoryStorePort } from "./memory.js";
+import type { SessionChangePayload, SessionStorePort } from "./session-port.js";
+import type { MemoryStorePort } from "./memory-port.js";
 
 export class AgentStore {
-  private agentDir: string;
   private relAgentDir: string;
   private agentId: string;
   private fsPort: FsPort;
@@ -27,16 +26,14 @@ export class AgentStore {
   private logger: Logger;
 
   constructor(
-    agentDir: string,
     agentId: string,
     fsPort: FsPort,
     relAgentDir: string,
     storage: ProjectStorageOptions,
+    fileWriteMutex: FileWriteMutex,
     logger?: Logger,
-    fileWriteMutex?: FileWriteMutex,
     onSessionChange?: (payload: SessionChangePayload) => void,
   ) {
-    this.agentDir = agentDir;
     this.agentId = agentId;
     this.fsPort = fsPort;
     this.relAgentDir = relAgentDir;
@@ -46,20 +43,19 @@ export class AgentStore {
     this.storage = storage;
     this._profileStore = new AgentProfileStore(
       fsPort,
-      path.posix.join(relAgentDir, "profile.md"),
-      path.join(agentDir, "profile.md"),
-      path.basename(agentDir),
+      join(relAgentDir, "profile.md"),
+      basename(relAgentDir),
     );
     this._triggerStore = new TriggerStore(fsPort, relAgentDir, logger);
   }
 
   private readonly storage: ProjectStorageOptions;
-  private fileWriteMutex?: FileWriteMutex;
+  private fileWriteMutex: FileWriteMutex;
   private readonly onSessionChange?: (payload: SessionChangePayload) => void;
 
   async open(): Promise<AgentProfile> {
     const profile = await this._profileStore.read();
-    if (!profile) throw new Error(`agent profile not found at ${this.agentDir}`);
+    if (!profile) throw new Error(`agent profile not found at ${this.relAgentDir}`);
     this._profile = profile;
     return profile;
   }
@@ -87,8 +83,7 @@ export class AgentStore {
   }
 
   private async runProfileLocked<T>(fn: () => Promise<T>): Promise<T> {
-    if (!this.fileWriteMutex) return fn();
-    return this.fileWriteMutex.run(this._profileStore.getProfilePath(), fn);
+    return this.fileWriteMutex.run(join(this.relAgentDir, "profile.md"), fn);
   }
 
   private async saveProfileUnlocked(content: string): Promise<AgentProfile> {
@@ -100,10 +95,6 @@ export class AgentStore {
   getProfile(): AgentProfile {
     if (!this._profile) throw new Error("AgentStore not opened");
     return this._profile;
-  }
-
-  getAgentDir(): string {
-    return this.agentDir;
   }
 
   getRelAgentDir(): string {
@@ -118,7 +109,7 @@ export class AgentStore {
     if (!this._sessionStore) {
       this._sessionStore = this.storage.sessionStoreFactory({
         agentId: this.agentId,
-        agentDir: this.agentDir,
+        relAgentDir: this.relAgentDir,
         logger: this.logger,
         onSessionChange: this.onSessionChange,
       });
@@ -134,9 +125,7 @@ export class AgentStore {
     if (!this._skillStore) {
       this._skillStore = new SkillStore(
         this.fsPort,
-        path.posix.join(this.relAgentDir, "skills"),
-        path.join(this.agentDir, "skills"),
-        undefined,
+        join(this.relAgentDir, "skills"),
         this.fileWriteMutex,
       );
     }
@@ -147,7 +136,7 @@ export class AgentStore {
     if (!this._mcpStore) {
       this._mcpStore = new McpConfigStore(
         this.fsPort,
-        path.posix.join(this.relAgentDir, "mcp.json"),
+        join(this.relAgentDir, "mcp.json"),
         this.logger,
       );
     }
@@ -157,7 +146,7 @@ export class AgentStore {
   get memory(): MemoryStorePort {
     if (!this._memoryStore) {
       this._memoryStore = this.storage.memoryStoreFactory({
-        agentDir: this.agentDir,
+        relAgentDir: this.relAgentDir,
         logger: this.logger,
         fsPort: this.fsPort,
       });

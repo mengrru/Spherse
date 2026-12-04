@@ -1,7 +1,7 @@
 # 安全与访问策略
 
 > 覆盖：威胁模型、路径安全原语、路径分类与 access policy、读写白名单、run_command 安全模型、运行时控制请求与 yolo 模式。
-> 装配与 PM 门面见 [core.md](core.md)；capability 的 pathRules 贡献点见 [capabilities.md](capabilities.md)；server 端网络鉴权（loopback + token）见 [server.md](server.md)。
+> 装配与 `project` 写门面见 [core.md](core.md)；插件的 PathRule 注册与工具审批见 [capabilities.md](capabilities.md)；server 端网络鉴权（loopback + token）见 [server.md](server.md)。
 > 数据侧约定（`aiAccess.deniedPaths` 配置格式）见 [`../data-conventions.md`](../data-conventions.md)。
 
 ## 威胁模型与分层防线
@@ -10,13 +10,22 @@
 - 分层防线：路径穿越校验 → 类别白名单 → 危险操作人工审批 → server 网络鉴权（loopback / token）
 - **无 OS 级沙箱**：进程以用户完整系统权限运行，路径沙箱仅约束文件类工具，对子进程的网络/文件访问无效——run_command 的唯一硬屏障是审批
 
-## 路径安全原语（`utils/path-safety.ts`）
+## 路径安全原语
 
-- `isPathInside(root, target)`：双方 resolve 后取 `path.relative`，空串（root 自身）或不含 `..` 前缀且非绝对路径才算在内——同时拒绝逃逸与 Windows 跨盘绝对路径
-- `resolveProjectPath` / `assertInsideProject`：resolve + 边界断言，越界抛 `AccessDeniedError`
-- 消费面：全部文件类 LLM 工具、PM 写入门面五方法、server content / preview / attachments / upload / theme 路由、desktop `open-file` IPC 等
+项目内路径先规范化再裁决，决策见 [ADR-0017](../../dev/decisions/0017-project-path-canonicalization.md)。
 
-## 路径分类（`access/path-category.ts`）
+- `toProjectRelativePath(projectRoot, input)`（`utils/path-safety.ts`，根入口导出）是唯一的规范化入口，产出项目内相对 POSIX 路径
+  - 项目内的绝对路径折回相对；`\` 一律视为分隔符，不分平台；`.` / `..` 归一
+  - 根外路径与盘符绝对路径（`C:/…`）抛 `AccessDeniedError`
+- 共享层 POSIX 函数（同文件）：`resolveProjectPath` / `assertInsideProject`（resolve + 边界断言）与 `isPathInside`（双方 resolve 后取 relative，空串或既不以 `..` 开头也非绝对才算在内）
+  - 返回值不是 OS 路径，不得交给 `fs`
+- OS 语义函数（`node/os-path.ts`，经 `@spherse/core/node` 导出）：`isPathInside` / `resolveOsPath` 按平台显式选 `path.win32` / `path.posix`，可注入实现（`OsPathImpl`）测试
+  - 项目根、`process.execPath`、交给 `fs` 的 OS 绝对路径只用它们
+- 消费面：
+  - 只用规范形：全部文件类 LLM 工具与 data 工具（`services/access/file-tool-deps.ts`、`plugins/data/path-guard.ts`）、access policy、`project` 写门面、rpc content 方法组
+  - 用 `/node` 的 OS 函数：server preview / download / upload 路由、desktop 易失区守卫与 `open-file` IPC
+
+## 路径分类（`services/access/path-category.ts`）
 
 `categorizePath(rel, extraRules?)` 把项目内相对路径映射到 `PathCategory`。内置模式按声明序匹配（**表格即匹配序**，`spherseOther` 兜底必须在最后，否则会吞掉更精确的 agent 子路径；`M` = `.spherse`）。集中裁决的由来见 [ADR-0005](../../dev/decisions/0005-path-access-policy.md)：
 
@@ -27,29 +36,30 @@
 | generatedImages / attachments / skills | `M/{generated-images,attachments,skills}/**` |
 | agentsRoot | `M/agents` |
 | agentProfile / agentTheme / agentMcp | `M/agents/*/profile.md` / `theme.css` / `mcp.json` |
+| agentMemory | `M/agents/*/memory/**` |
 | agentSessions | `M/agents/*/sessions.db*` |
 | agentSkills / agentAssets / agentTriggers / agentTriggerLogs | `M/agents/*/skills/**` / `assets/**` / `triggers/index.yml` / `triggers/logs.jsonl` |
 | spherseMetaDir / spherseOther | `M` / `M/**`（兜底，最后） |
 
 - 匹配顺序：extraRules 逐条优先 → 内置模式按上表声明序 → 都不中归 `userFiles`
 - glob 语义：`**` 匹配子树含目录本身、`*` 匹配单段；`PathRule.match` 是 RegExp 而非 glob
-- `PathRule { match, category, llm: { read, write } }` 由 capability 注册（见 [capabilities.md](capabilities.md)）；当前无 production 注册方。注意 extraRules 优先于内置类别裁决：capability 若注册匹配已 deny 路径（如 `agentMemory`）的 permissive 规则会重新放开访问，review 时需检查
+- `PathRule { match, category, llm: { read, write } }` 由插件经 `access.register(rule)` 注册、随插件 fiber 摘除（见 [capabilities.md](capabilities.md)）；当前无 production 注册方。注意 extraRules 优先于内置类别裁决：插件若注册匹配已 deny 路径（如 `agentMemory`）的 permissive 规则会重新放开访问，review 时需检查
 
-## 访问策略（`access/access-policy.ts`）
+## 访问策略（`services/access/access-policy.ts`）
 
 - 两个构造：`llmAccessPolicy(root, deniedPaths, extraRules)` 与 `serverAccessPolicy(root)`
-  - 后者**不消费 extraRules**：capability 私有文件（如 memory.jsonl 落入 `spherseOther`）对 server 路由**不可读也不可写**，开放需经 PM 门面显式授权
-- `assertAllowed` 校验四步（先抛先赢）：
-  1. 穿越校验（`resolveProjectPath`）
+  - 后者**不消费 extraRules**：插件私有文件（如 memory.jsonl 落入 `spherseOther`）对 server 路由**不可读也不可写**，开放需经 `project` 写门面显式授权
+- `assertAllowed` 校验四步（先抛先赢；后三步都基于规范形）：
+  1. 规范化（`toProjectRelativePath`：折回相对、归一，根外即抛）
   2. deniedPaths 前缀匹配（目录级递归，仅 LLM 端）
   3. 命中 pathRule → 规则自带完整读写裁决，直接返回
   4. 内置类别白名单
-- **裁决优先级**：用户 deniedPaths > capability pathRules > 内置类别白名单
+- **裁决优先级**：用户 deniedPaths > 插件注册的 PathRule > 内置类别白名单
 - `assertRead` / `assertWrite` 抛 `AccessDeniedError`；`canRead` / `canWrite` 捕获返回 boolean
 - **搬移类操作有独立白名单**（copy/move 的文件级转移 ≠ 直接写）：
   - `assertTransferDest`（copy/move 目标）与 `assertMoveSource`（move 源，搬走 = 破坏性写类操作）
   - `rootIndex`（`AGENTS.md`）在 LLM write 白名单内（Agent 可经 `write_file` / `edit_file` 直接创建/修改），但**不在** transfer dest / move source 白名单内——不可经 copy/move 转入或搬走
-  - pathRule 命中时 transferDest / moveSource 取 `rule.llm.write`；`serverAccessPolicy` 的新 kind 与 `SRV_WRITE` 等值（PM 门面 `copyFileWithin` 仍走 `assertWrite`，行为不变）
+   - pathRule 命中时 transferDest / moveSource 取 `rule.llm.write`；`serverAccessPolicy` 的新 kind 与 `SRV_WRITE` 等值（`project.copyFileWithin` 源端 `assertRead`、目标端 `assertWrite`）
 
 ### 白名单
 
@@ -73,11 +83,12 @@
   - cwd 允许用户主目录或项目根内路径（`~` 展开；词法边界，仅防无心之失）
   - stdout / stderr 各 100KB 截断；超时默认 60s、上限 1800s，到期 kill 进程树
   - AbortSignal 随 session 中断杀进程树（win32 `taskkill /T /F`，unix 进程组 SIGTERM）
+  - 子进程继承 server 进程的完整 `process.env`
 
-## 运行时控制请求（`session/control-bus.ts`）
+## 运行时控制请求（`services/session/control-bus.ts`）
 
 - `SessionControlBus` 提供 core 在 turn 执行中向 renderer 请求并等待响应的通用机制：`requestId` correlation、`kind` 判别 `"approval" | "question"`
-- 决策经 chat WS 的 `resolve_control_request` 回传，`bus.resolve` 在 `control/resolved` 落库成功后才唤醒等待中的 execute；持久化失败不放行，等待方收 rejection 终态（工具转 error result）；server 仅按 contract 做 payload 形状映射，不消费决策语义
+- 决策经 RPC `chat.resolveControlRequest` 回传，`bus.resolve` 在 `control/resolved` 落库成功后才唤醒等待中的 execute；持久化失败不放行，等待方收 rejection 终态（工具转 error result）；server 仅按 contract 做 payload 形状映射，不消费决策语义
 - 超时：审批 5min 自动拒绝；ask_user 默认 600s（clamp 60–3600），超时 resolve `{ timedOut: true }` 提示模型自行判断
 - `abort()` 调 `rejectAll` 使全部 pending 失败（逐项隔离落库异常），并无条件执行底层 `agent.abort()`
 
@@ -88,16 +99,20 @@
 | `run_command` | 每次执行（无谓词） |
 | `manage_agent` | `create` / `update`（list / get 免审） |
 | `manage_trigger` | `create` / `update` / `delete` / `reset_binding`（list 免审） |
+| MCP 工具 | 未声明 `trusted` 的 server 每次执行；`mcp.json` 的 `trusted: true` 免审 |
 
 ## yolo 模式
 
-- `profile.yolo: true` 时 `approvalGate` 不注入 → `withApproval` 透传原工具，**审批整体跳过**（`askGate` 不受影响，提问仍工作）
+- `profile.yolo: true` 时 `SessionScope.approval` 是自动放行门（`autoApprovalGate`）→ `withApproval` 静默通过，**审批整体跳过**（`askGate` 不受影响，提问仍工作）
 - 热更新：下一 turn `applyReload` 生效
 - UI：Agent Dialog 仅在勾选高级工具时显示开关并附警示；移除全部高级工具时强制关闭
 
 ## 已知边界与例外
 
-- **路径匹配大小写**：`rootIndex`（`AGENTS.md`）大小写不敏感匹配（防大小写不敏感文件系统上经 `agents.md` 变体绕过）；其余内置类别仍大小写敏感——`CHANGELOG.MD`、`.SPHERSE/project.yaml` 等变体在不敏感文件系统（macOS/Windows 默认）上会落入 `userFiles` 绕过保护，存量平台性缺口待决策
+- **打开项目即执行项目内代码**：Node 形态打开项目时会 import 并启动 `.spherse/plugins/<dir>/` 下的外部插件（进程内全权、无沙箱，契约见 [capabilities.md](capabilities.md)「外部插件」）
+  - marketplace 项目 zip 安装只校验目录结构后原样落盘，不过滤 `.spherse/plugins`；带插件的包在下次打开项目时执行
+- **类别判断是纯词法匹配**（`categorizePath` 对规范形做 glob 匹配）：符号链接不做 realpath，指向项目外的链接经文件工具按其项目内路径裁决
+  - 除 `rootIndex` 外大小写敏感：大小写不敏感文件系统（macOS / Windows 默认）上把 `.spherse` 改写成其他大小写（如 `.SPHERSE/…`）会落入 `userFiles`，绕过保护
 - **move source 收紧仅覆盖 rootIndex**：其余 16 个可读类别今天即可被 move 搬走；目录级 move 可在一次 rename 中搬走 `agentSessions` / `agentMcp` 等 LLM 读都被拒的子树（如 source=`.spherse/agents`）。存量缺口待整体决策
 - **`.spherse` 下未分类文件 LLM 可读**（`spherseOther` 在 LLM read 白名单内，有测试钉住）、仅写被拒——与「避免内部数据泄漏」的最初意图存在差距，是否收紧待决策
 - **不经 access policy 的工具**：`memory_*` 工具直连 MemoryStore（记忆文件属 `agentMemory` 类别，LLM 文件工具读写均拒，只经记忆工具与 server API 访问——工具自身带「记忆是数据非指令」的注入框架）；`generate_image` 写入路径由构造固定（时间戳文件名），仅做穿越校验

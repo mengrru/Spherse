@@ -7,8 +7,8 @@
 | 我要… | 读 |
 |---|---|
 | 了解全局 / package 边界 / 组合根 | [`architecture/index.md`](architecture/index.md) |
-| 改 core 内核、会话运行时、store、PM 门面 | [`architecture/core.md`](architecture/core.md) |
-| 新增或修改 capability / 工具 / skill / trigger / MCP | [`architecture/capabilities.md`](architecture/capabilities.md) |
+| 改 core 装配、服务、会话运行时、store、写门面 | [`architecture/core.md`](architecture/core.md) |
+| 新增或修改能力插件 / 工具 / skill / trigger / MCP | [`architecture/capabilities.md`](architecture/capabilities.md) |
 | 改权限、访问策略、审批、run_command | [`architecture/security.md`](architecture/security.md) |
 | 改 HTTP API、contract、WebSocket、bus | [`architecture/server.md`](architecture/server.md) |
 | 改 Electron 主进程、设置、模型配置、更新 | [`architecture/desktop.md`](architecture/desktop.md) |

@@ -1,22 +1,17 @@
-import path from "node:path";
 import matter from "gray-matter";
 import type { SkillDefinition } from "../types.js";
 import type { FsPort } from "./fs-port.js";
 import type { SkillZipInstaller } from "./storage-port.js";
-import { isPathInside } from "../utils/path-safety.js";
 import { shouldSkipDirEntry } from "../utils/fs-walk.js";
-import { FileWriteMutex } from "../utils/file-write-mutex.js";
+import { join } from "../utils/paths.js";
+import { isPathInside } from "../utils/path-safety.js";
+import type { FileWriteMutex } from "../utils/file-write-mutex.js";
 import { ConflictError, ValidationError } from "../errors.js";
 
 type PresetSkillSource = {
   dir: string;
   files: { relativePath: string; content: string }[];
 };
-
-export interface AdditionalSkillDir {
-  dir: string;
-  relDir: string;
-}
 
 const INVALID_SKILL_NAME_RE = /[/\\:]/;
 
@@ -27,9 +22,8 @@ function parseSkillVersion(value: unknown): string | undefined {
 }
 
 export class SkillStore {
-  private skillDir: string;
   private relSkillDir: string;
-  private additionalSkillDirs: AdditionalSkillDir[];
+  private additionalSkillDirs: string[];
   private builtinSources?: readonly PresetSkillSource[];
   private fileWriteMutex: FileWriteMutex;
   private readonly zipInstaller?: SkillZipInstaller;
@@ -38,22 +32,17 @@ export class SkillStore {
   constructor(
     fsPort: FsPort,
     relSkillDir: string,
-    skillDir: string,
+    fileWriteMutex: FileWriteMutex,
     builtinSources?: readonly PresetSkillSource[],
-    fileWriteMutex?: FileWriteMutex,
-    additionalSkillDirs: readonly AdditionalSkillDir[] = [],
+    additionalSkillDirs: readonly string[] = [],
     zipInstaller?: SkillZipInstaller,
   ) {
     this.fsPort = fsPort;
     this.relSkillDir = relSkillDir;
     this.zipInstaller = zipInstaller;
-    this.skillDir = path.resolve(skillDir);
-    this.additionalSkillDirs = additionalSkillDirs.map((d) => ({
-      dir: path.resolve(d.dir),
-      relDir: d.relDir,
-    }));
+    this.additionalSkillDirs = [...additionalSkillDirs];
     this.builtinSources = builtinSources;
-    this.fileWriteMutex = fileWriteMutex ?? new FileWriteMutex();
+    this.fileWriteMutex = fileWriteMutex;
   }
 
   async list(): Promise<SkillDefinition[]> {
@@ -63,14 +52,14 @@ export class SkillStore {
       byName.set(skill.name, skill);
     }
 
-    for (const additionalSkillDir of this.additionalSkillDirs) {
-      const additionalSkills = await this.listProject(additionalSkillDir.relDir, additionalSkillDir.dir);
+    for (const relDir of this.additionalSkillDirs) {
+      const additionalSkills = await this.listProject(relDir);
       for (const skill of additionalSkills) {
         byName.set(skill.name, skill);
       }
     }
 
-    const projectSkills = await this.listProject(this.relSkillDir, this.skillDir);
+    const projectSkills = await this.listProject(this.relSkillDir);
     for (const skill of projectSkills) {
       byName.set(skill.name, skill);
     }
@@ -79,11 +68,11 @@ export class SkillStore {
   }
 
   async get(name: string): Promise<SkillDefinition | null> {
-    const projectSkill = await this.parseSkill(this.relSkillDir, this.skillDir, name);
+    const projectSkill = await this.parseSkill(this.relSkillDir, name);
     if (projectSkill) return projectSkill;
 
-    for (const additionalSkillDir of this.additionalSkillDirs) {
-      const additionalSkill = await this.parseSkill(additionalSkillDir.relDir, additionalSkillDir.dir, name);
+    for (const relDir of this.additionalSkillDirs) {
+      const additionalSkill = await this.parseSkill(relDir, name);
       if (additionalSkill) return additionalSkill;
     }
 
@@ -97,14 +86,14 @@ export class SkillStore {
     const trimmedDescription = description.trim();
     if (!trimmedDescription) throw new ValidationError("skill description is required");
 
-    const relSkillDir = path.posix.join(this.relSkillDir, trimmedName);
-    await this.fileWriteMutex.run(path.join(this.skillDir, trimmedName), async () => {
+    const relSkillDir = join(this.relSkillDir, trimmedName);
+    await this.fileWriteMutex.run(relSkillDir, async () => {
       if ((await this.fsPort.stat(relSkillDir).catch(() => null)) !== null) {
         throw new ConflictError(`Skill "${trimmedName}" already exists`);
       }
       await this.fsPort.mkdirp(relSkillDir);
       const content = matter.stringify(instructions, { name: trimmedName, description: trimmedDescription });
-      await this.fsPort.writeFile(path.posix.join(relSkillDir, "SKILL.md"), content);
+      await this.fsPort.writeFile(join(relSkillDir, "SKILL.md"), content);
     });
 
     const created = await this.get(trimmedName);
@@ -118,7 +107,7 @@ export class SkillStore {
     if (!this.zipInstaller) {
       throw new Error("skill zip install is not supported on this host");
     }
-    const skillFolder = await this.zipInstaller(zipPath, this.skillDir, this.fileWriteMutex, options);
+    const skillFolder = await this.zipInstaller(zipPath, this.relSkillDir, this.fileWriteMutex, options);
 
     const installed = await this.get(skillFolder);
     if (!installed) {
@@ -138,27 +127,28 @@ export class SkillStore {
     }
   }
 
-  private async listProject(relDir: string, dir: string): Promise<SkillDefinition[]> {
+  private async listProject(relDir: string): Promise<SkillDefinition[]> {
     try {
       const entries = await this.fsPort.readdir(relDir);
       const dirs = entries.filter((e) => e.isDirectory);
-      const skills = await Promise.all(dirs.map((d) => this.parseSkill(relDir, dir, d.name)));
+      const skills = await Promise.all(dirs.map((d) => this.parseSkill(relDir, d.name)));
       return skills.filter((s): s is SkillDefinition => s !== null);
     } catch {
       return [];
     }
   }
 
-  private async parseSkill(relDir: string, dir: string, dirName: string): Promise<SkillDefinition | null> {
-    const skillMdPath = path.resolve(dir, dirName, "SKILL.md");
-    if (!isPathInside(dir, skillMdPath)) return null;
+  private async parseSkill(relDir: string, dirName: string): Promise<SkillDefinition | null> {
+    const skillDir = join(relDir, dirName.replace(/\\/g, "/"));
+    const skillMdPath = join(skillDir, "SKILL.md");
+    if (!isPathInside(relDir, skillDir)) return null;
     try {
-      const raw = await this.fsPort.readFile(path.posix.join(relDir, dirName, "SKILL.md"));
+      const raw = await this.fsPort.readFile(skillMdPath);
       const { data, content } = matter(raw);
 
       if (!data.name || !data.description) return null;
 
-      const files = await this.collectSkillFiles(path.posix.join(relDir, dirName));
+      const files = await this.collectSkillFiles(skillDir);
       return {
         name: data.name,
         description: data.description,
@@ -182,7 +172,7 @@ export class SkillStore {
         if (shouldSkipDirEntry(entry.name)) continue;
         const relName = rel === relSkillDir ? entry.name : `${rel.slice(relSkillDir.length + 1)}/${entry.name}`;
         if (entry.isDirectory) {
-          await walk(path.posix.join(rel, entry.name));
+          await walk(join(rel, entry.name));
         } else if (relName !== "SKILL.md") {
           result.push(relName);
         }

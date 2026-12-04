@@ -3,10 +3,12 @@ import path from "node:path";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import AdmZip from "adm-zip";
 import { nanoid } from "nanoid";
-import { SkillStore, type AdditionalSkillDir } from "../../store/skill.js";
-import { NodeFsPort } from "../../store/node-fs-port.js";
+import { SkillStore } from "../../store/skill.js";
+import { NodeFsPort } from "../../node/node-fs-port.js";
+import { FileWriteMutex } from "../../utils/file-write-mutex.js";
 import { ConflictError, ValidationError } from "../../errors.js";
 import { createTempProject, cleanupDir, writeFile, pathExists } from "../helpers.js";
+import { setRawEntryName } from "../zip-helpers.js";
 
 type BuiltinSource = {
   dir: string;
@@ -16,17 +18,17 @@ type BuiltinSource = {
 function makeSkillStore(
   skillDir: string,
   builtinSources?: readonly BuiltinSource[],
-  additionalSkillDirs: readonly AdditionalSkillDir[] = [],
+  additionalSkillDirs: readonly string[] = [],
 ): SkillStore {
+  const projectRoot = path.dirname(skillDir);
   return new SkillStore(
-    new NodeFsPort(path.dirname(skillDir)),
+    new NodeFsPort(projectRoot),
     path.basename(skillDir),
-    skillDir,
+    new FileWriteMutex(),
     builtinSources,
-    undefined,
     additionalSkillDirs,
-    (zipPath, skillDir, fileWriteMutex, options) =>
-      import("../../store/node-skill-install.js").then((m) => m.installSkillZip(zipPath, skillDir, fileWriteMutex, options)),
+    (zipPath, relSkillDir, fileWriteMutex, options) =>
+      import("../../node/node-skill-install.js").then((m) => m.installSkillZip(zipPath, projectRoot, relSkillDir, fileWriteMutex, options)),
   );
 }
 
@@ -268,10 +270,9 @@ describe("SkillStore with additional project sources", () => {
     const store = new SkillStore(
       new NodeFsPort(projectRoot),
       ".spherse/skills",
-      skillDir,
+      new FileWriteMutex(),
       undefined,
-      undefined,
-      [{ dir: agentsSkillDir, relDir: ".agents/skills" }],
+      [".agents/skills"],
     );
     const skill = await store.get("external");
 
@@ -281,7 +282,7 @@ describe("SkillStore with additional project sources", () => {
       instructions: "External body.",
       files: ["references/guide.md"],
     });
-    expect(skill?.filePath).toBe(path.join(agentsSkillDir, "external", "SKILL.md"));
+    expect(skill?.filePath).toBe(".agents/skills/external/SKILL.md");
     expect((await store.list()).map((item) => item.name)).toEqual(["external"]);
   });
 
@@ -299,7 +300,7 @@ describe("SkillStore with additional project sources", () => {
     const store = new SkillStore(
       new NodeFsPort(projectRoot),
       ".spherse/skills",
-      skillDir,
+      new FileWriteMutex(),
       [{
         dir: "shared",
         files: [{
@@ -307,8 +308,7 @@ describe("SkillStore with additional project sources", () => {
           content: "---\nname: shared\ndescription: Builtin skill\n---\nBuiltin body.",
         }],
       }],
-      undefined,
-      [{ dir: agentsSkillDir, relDir: ".agents/skills" }],
+      [".agents/skills"],
     );
 
     expect(await store.get("shared")).toMatchObject({
@@ -320,8 +320,81 @@ describe("SkillStore with additional project sources", () => {
   });
 });
 
+describe("SkillStore.get containment", () => {
+  let projectRoot: string;
+  let store: SkillStore;
+
+  const skillMd = (name: string): string =>
+    `---\nname: ${name}\ndescription: ${name} skill\n---\nBody.`;
+
+  beforeEach(async () => {
+    projectRoot = await createTempProject();
+    store = new SkillStore(
+      new NodeFsPort(projectRoot),
+      ".spherse/skills",
+      new FileWriteMutex(),
+      undefined,
+      [".agents/skills"],
+    );
+  });
+
+  afterEach(async () => {
+    await cleanupDir(projectRoot);
+  });
+
+  it("returns null (skill not found) for a name that escapes the skills directory", async () => {
+    await writeFile(projectRoot, ".spherse/skills/real/SKILL.md", skillMd("real"));
+    await writeFile(projectRoot, ".spherse/agents/historian-abc123/SKILL.md", skillMd("historian"));
+
+    expect(await store.get("real")).toMatchObject({ name: "real" });
+    expect(await store.get("../agents/historian-abc123")).toBeNull();
+    expect(await store.get("real/../../agents/historian-abc123")).toBeNull();
+  });
+
+  it("treats backslashes as separators when checking containment", async () => {
+    await writeFile(projectRoot, ".spherse/agents/historian-abc123/SKILL.md", skillMd("historian"));
+
+    expect(await store.get("..\\agents\\historian-abc123")).toBeNull();
+    expect(await store.get("nested\\..\\..\\agents\\historian-abc123")).toBeNull();
+  });
+
+  it("does not throw for names that escape the project root", async () => {
+    await expect(store.get("../../outside")).resolves.toBeNull();
+    await expect(store.get("..\\..\\outside")).resolves.toBeNull();
+    await expect(store.get("/outside")).resolves.toBeNull();
+  });
+
+  it("still resolves nested and dot-segment spellings that stay inside the skill directory", async () => {
+    await writeFile(projectRoot, ".spherse/skills/nested/deep/SKILL.md", skillMd("deep"));
+
+    expect(await store.get("nested/deep")).toMatchObject({
+      name: "deep",
+      filePath: ".spherse/skills/nested/deep/SKILL.md",
+    });
+    expect(await store.get("./nested/deep")).toMatchObject({ name: "deep" });
+    expect(await store.get("nested\\deep")).toMatchObject({ name: "deep" });
+  });
+
+  it("falls back to additional and builtin sources only by name, never by an escaping path", async () => {
+    await writeFile(projectRoot, ".agents/skills/external/SKILL.md", skillMd("external"));
+    await writeFile(projectRoot, ".spherse/agents/bx/SKILL.md", skillMd("bx"));
+    const withBuiltin = new SkillStore(
+      new NodeFsPort(projectRoot),
+      ".spherse/skills",
+      new FileWriteMutex(),
+      [{ dir: "bx", files: [{ relativePath: "SKILL.md", content: skillMd("bx") }] }],
+      [".agents/skills"],
+    );
+
+    expect(await withBuiltin.get("external")).toMatchObject({ source: "project", filePath: ".agents/skills/external/SKILL.md" });
+    expect(await withBuiltin.get("../agents/bx")).toBeNull();
+    expect(await withBuiltin.get("bx")).toMatchObject({ source: "builtin" });
+  });
+});
+
 interface ZipEntrySpec {
   entryName: string;
+  rawEntryName?: string;
   content?: string;
 }
 
@@ -333,6 +406,7 @@ function buildZip(specs: ZipEntrySpec[]): string {
     } else {
       zip.addFile(spec.entryName, Buffer.from(spec.content ?? "", "utf-8"));
     }
+    if (spec.rawEntryName !== undefined) setRawEntryName(zip, spec.entryName, spec.rawEntryName);
   }
   const zipPath = path.join(os.tmpdir(), `skill-test-${nanoid()}.zip`);
   zip.writeZip(zipPath);
@@ -363,7 +437,7 @@ describe("SkillStore createSkill", () => {
     expect(skill.description).toBe("Builds worlds");
     expect(skill.instructions).toBe("You build worlds.");
     expect(skill.source).toBe("project");
-    expect(skill.filePath).toBe(path.join(skillDir, "world-builder", "SKILL.md"));
+    expect(skill.filePath).toBe(path.join(path.basename(skillDir), "world-builder", "SKILL.md"));
 
     expect(pathExists(skillDir, "world-builder/SKILL.md")).toBe(true);
 
@@ -483,14 +557,33 @@ describe("SkillStore installSkill", () => {
     await expect(store.installSkill(zipPath)).rejects.toBeInstanceOf(ValidationError);
   });
 
-  it("rejects a zip-slip entry without extracting anything", async () => {
+  it("rejects a `..` entry name that adm-zip normalizes into a loose top-level file", async () => {
     const zipPath = buildZip([
       { entryName: "myskill/" },
       { entryName: "myskill/SKILL.md", content: skillMd("myskill") },
       { entryName: "myskill/../../../escape.txt", content: "evil" },
     ]);
 
-    await expect(store.installSkill(zipPath)).rejects.toBeInstanceOf(ValidationError);
+    await expect(store.installSkill(zipPath)).rejects.toThrow(
+      "skill package must contain a single top-level directory",
+    );
+    expect(pathExists(skillDir, "myskill")).toBe(false);
+  });
+
+  it("rejects an entry that escapes the extraction directory before extracting anything", async () => {
+    const zipPath = buildZip([
+      { entryName: "myskill/" },
+      { entryName: "myskill/SKILL.md", content: skillMd("myskill") },
+      { entryName: "myskill/notes.txt", content: "evil", rawEntryName: "myskill/../../escape.txt" },
+    ]);
+    expect(new AdmZip(zipPath).getEntries().map((entry) => entry.entryName)).toContain("myskill/../../escape.txt");
+
+    const failure = await store.installSkill(zipPath).then(() => "resolved", (err: unknown) => err);
+
+    expect(failure).toBeInstanceOf(ValidationError);
+    expect(failure).toHaveProperty("message", "zip entry escapes extraction directory: myskill/../../escape.txt");
+    expect(pathExists(os.tmpdir(), "escape.txt")).toBe(false);
+    expect(pathExists(skillDir, "escape.txt")).toBe(false);
     expect(pathExists(skillDir, "myskill")).toBe(false);
   });
 

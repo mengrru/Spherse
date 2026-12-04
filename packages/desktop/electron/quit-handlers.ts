@@ -3,19 +3,23 @@ import type { EventEmitter } from "node:events";
 import { settleWithin } from "@spherse/core";
 import { beginQuit, beginUpdateQuit, isQuitting, isUpdateQuit } from "./lifecycle.js";
 import { getTunnelManager } from "./tunnel/manager.js";
-import { stopServer } from "./server.js";
+import { getServerCloseBudgetMs, stopServer } from "./server.js";
 import { destroyTray } from "./tray.js";
 
 const TUNNEL_STOP_TIMEOUT_MS = 5_000;
-const GRACEFUL_SHUTDOWN_HARD_EXIT_MS = 30_000;
+const GRACEFUL_SHUTDOWN_WATCHDOG_SLACK_MS = 2_000;
 const UPDATE_QUIT_TUNNEL_STOP_TIMEOUT_MS = 1_000;
+
+export function gracefulShutdownWatchdogMs(): number {
+  return TUNNEL_STOP_TIMEOUT_MS + getServerCloseBudgetMs() + GRACEFUL_SHUTDOWN_WATCHDOG_SLACK_MS;
+}
 
 async function gracefulShutdown(): Promise<void> {
   if (!beginQuit()) return;
   setTimeout(() => {
     console.error("[main] graceful shutdown timed out, forcing app exit");
     app.exit(1);
-  }, GRACEFUL_SHUTDOWN_HARD_EXIT_MS).unref();
+  }, gracefulShutdownWatchdogMs()).unref();
   await settleWithin(getTunnelManager().stop(), TUNNEL_STOP_TIMEOUT_MS, (outcome, detail) => {
     if (outcome === "error") {
       console.error("[main] tunnel stop failed:", detail);

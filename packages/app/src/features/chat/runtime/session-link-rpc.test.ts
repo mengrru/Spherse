@@ -12,6 +12,7 @@ class FakeTransport implements RpcTransport {
   reopenHandlers = new Set<() => void>();
   connect = vi.fn(async () => {});
   close = vi.fn();
+  probe = vi.fn();
 
   send(frame: RpcClientFrame): void {
     this.sent.push(frame);
@@ -188,6 +189,25 @@ describe("rpc session link", () => {
     transport.emit({ type: "snapshot", id: subs[1].id, events: [] });
     await flush();
     expect(handlers.onOpen).toHaveBeenCalledTimes(2);
+  });
+
+  it("probe asks the shared transport to probe the live connection instead of resubscribing", async () => {
+    const { link, transport, handlers } = createHarness();
+    link.connect();
+    await flush();
+    transport.emit({ type: "snapshot", id: 1, events: [] });
+    await flush();
+    expect(link.isOpen()).toBe(true);
+    const stateChangesBefore = vi.mocked(handlers.onStateChange).mock.calls.length;
+    const connectsBefore = transport.connect.mock.calls.length;
+
+    link.probe();
+
+    expect(transport.probe).toHaveBeenCalledTimes(1);
+    expect(transport.connect).toHaveBeenCalledTimes(connectsBefore);
+    expect(transport.sent.filter((f) => f.type === "sub")).toHaveLength(1);
+    expect(handlers.onStateChange).toHaveBeenCalledTimes(stateChangesBefore);
+    expect(link.isOpen()).toBe(true);
   });
 
   it("dispose unsubscribes and stops delivering events", async () => {

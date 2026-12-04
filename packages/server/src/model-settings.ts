@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { ModelCatalog, ModelGroupSettings, ModelSettings, ProviderCredentials } from "@spherse/core";
+import type { ModelGroupSettings, ModelSettings, ProviderCredentials } from "@spherse/core";
+import type { ModelsHandle } from "@spherse/core/host";
 import type { ModelSettingsRequest, ModelSettingsResponse } from "@spherse/contracts";
 
 function emptyGroup(): ModelGroupSettings {
@@ -140,42 +141,13 @@ function extractProviderKeys(providers: Record<string, ProviderCredentials> | un
   return keys;
 }
 
-const envOverrides = new Map<string, string | undefined>();
-
-function applyProviderKeysToEnv(settings: ModelSettings, catalog: ModelCatalog): void {
-  const textCatalog = catalog.getSupportedProviders();
-  const applied = new Set<string>();
-  for (const [id, creds] of Object.entries(settings.text.providers)) {
-    const envName = textCatalog[id]?.auth.envKeys[0];
-    if (!creds?.apiKey || !envName) continue;
-    if (!envOverrides.has(envName)) envOverrides.set(envName, process.env[envName]);
-    process.env[envName] = creds.apiKey;
-    applied.add(envName);
-  }
-  for (const [envName, original] of envOverrides) {
-    if (applied.has(envName)) continue;
-    if (original === undefined) delete process.env[envName];
-    else process.env[envName] = original;
-    envOverrides.delete(envName);
-  }
-}
-
-export function applyModelSettingsToEnv(settings: ModelSettings, catalog: ModelCatalog): void {
-  applyProviderKeysToEnv(settings, catalog);
-
-  const imageGroup = settings.image;
-  if (imageGroup?.defaultModel) {
-    process.env.SPHERSE_IMAGE_MODEL = imageGroup.defaultModel;
-    const slashIdx = imageGroup.defaultModel.indexOf("/");
-    const provider = slashIdx > 0 ? imageGroup.defaultModel.slice(0, slashIdx) : "";
-    process.env.SPHERSE_IMAGE_API_KEY = imageGroup.providers[provider]?.apiKey ?? "";
-  } else {
-    delete process.env.SPHERSE_IMAGE_MODEL;
-    delete process.env.SPHERSE_IMAGE_API_KEY;
-  }
-
-  catalog.syncCustomProviders(
-    settings.customProviders ?? [],
-    extractProviderKeys(settings.text.providers),
-  );
+export function applyModelSettings(models: ModelsHandle, settings: ModelSettings): void {
+  models.configure({
+    providerKeys: extractProviderKeys(settings.text.providers),
+    customProviders: settings.customProviders ?? [],
+    image: {
+      defaultModel: settings.image.defaultModel,
+      providerKeys: extractProviderKeys(settings.image.providers),
+    },
+  });
 }

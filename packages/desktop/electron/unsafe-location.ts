@@ -1,6 +1,6 @@
 import path from "node:path";
 import { app } from "electron";
-import { isPathInside } from "@spherse/core";
+import { isPathInside, type OsPathImpl } from "@spherse/core/node";
 
 export function getUnsafeZoneRoot(): string | null {
   if (!app.isPackaged) {
@@ -23,8 +23,8 @@ export function getUnsafeZoneRoot(): string | null {
   return null;
 }
 
-export function isInsideUnsafeZone(targetPath: string): boolean {
+export function isInsideUnsafeZone(targetPath: string, impl?: OsPathImpl): boolean {
   const zone = getUnsafeZoneRoot();
   if (!zone) return false;
-  return isPathInside(zone, targetPath);
+  return isPathInside(zone, targetPath, impl);
 }

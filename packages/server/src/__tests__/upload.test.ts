@@ -1,22 +1,15 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
+import fsPromises from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
-import { createProject, type ProjectRuntime, type Logger } from "@spherse/core";
+import type { ProjectRuntime } from "@spherse/core";
+import { resolveOsPath } from "@spherse/core/node";
 import multipart from "@fastify/multipart";
 import { registerUploadRoutes, dedupeFileName } from "../routes/upload.js";
 import type { ProjectRegistry } from "../registry.js";
-
-const silentLogger: Logger = {
-  debug: () => {},
-  info: () => {},
-  warn: () => {},
-  error: () => {},
-  trace: () => {},
-  fatal: () => {},
-  child: () => silentLogger,
-};
+import { closeTestProject, openTestProject, type TestProject } from "./test-core.js";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -68,12 +61,14 @@ describe("dedupeFileName", () => {
 
 describe("upload routes (real ProjectManager)", () => {
   let tmpDir: string;
+  let project: TestProject;
   let runtime: ProjectRuntime;
   let app: FastifyInstance;
 
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "spherse-upload-"));
-    runtime = await createProject(tmpDir, { projectName: "Upload", logger: silentLogger });
+    project = await openTestProject(tmpDir, { projectName: "Upload" });
+    runtime = project.runtime;
 
     app = Fastify();
     await app.register(multipart, { limits: { fileSize: 5 * 1024 * 1024 } });
@@ -86,8 +81,7 @@ describe("upload routes (real ProjectManager)", () => {
 
   afterAll(async () => {
     await app.close();
-    runtime.timerService.stop();
-    await runtime.shutdown();
+    await closeTestProject(project);
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
@@ -209,5 +203,23 @@ describe("upload routes (real ProjectManager)", () => {
     expect(res.statusCode).toBe(400);
     expect(res.json()).toMatchObject({ message: "File too large" });
     expect(fs.existsSync(path.join(tmpDir, "too-big.bin"))).toBe(false);
+  });
+
+  it("hands fs the OS-resolved directory path (backslash separators fold before the fs call)", async () => {
+    fs.mkdirSync(path.join(tmpDir, "os-dir", "nested"), { recursive: true });
+    const statSpy = vi.spyOn(fsPromises, "stat");
+    const readdirSpy = vi.spyOn(fsPromises, "readdir");
+    try {
+      const res = await injectUpload("os-dir\\nested", "os.txt", Buffer.from("os"));
+      expect(res.statusCode).toBe(200);
+      const expected = resolveOsPath(tmpDir, "os-dir\\nested", path.posix);
+      expect(expected).toBe(path.join(tmpDir, "os-dir", "nested"));
+      expect(statSpy.mock.calls.map(([target]) => target)).toContain(expected);
+      expect(readdirSpy.mock.calls.map(([target]) => target)).toContain(expected);
+      expect(fs.readFileSync(path.join(tmpDir, "os-dir", "nested", "os.txt"), "utf-8")).toBe("os");
+    } finally {
+      statSpy.mockRestore();
+      readdirSpy.mockRestore();
+    }
   });
 });

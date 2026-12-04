@@ -1,5 +1,11 @@
 import type { TSchema } from "@sinclair/typebox";
-import { schemas, parseApiResponse } from "@spherse/contracts";
+import {
+  RpcErrorCode,
+  parseApiResponse,
+  schemas,
+  type TriggerCreateRequest,
+  type TriggerUpdateRequest,
+} from "@spherse/contracts";
 import {
   ApiError,
   attachmentUploadResponse,
@@ -23,10 +29,10 @@ import { RpcCallError, type RpcClient } from "@spherse/rpc";
 import { isLocalRuntimeBaseUrl, resolveResourcePath } from "./shared.js";
 
 const STATUS_BY_CODE: Record<number, number> = {
-  100: 404,
-  101: 403,
-  102: 409,
-  [-32602]: 400,
+  [RpcErrorCode.AppNotFound]: 404,
+  [RpcErrorCode.AppAccessDenied]: 403,
+  [RpcErrorCode.AppInvalidState]: 409,
+  [RpcErrorCode.InvalidParams]: 400,
 };
 
 function toApiError(err: unknown): ApiError {
@@ -363,16 +369,13 @@ export function createRpcApiClient(
       return call("settings.updateTheme", { projectId, content }, schemas.okResponse);
     },
 
-    async listTriggers(agentId: string) {
-      return call("triggers.list", { projectId, agentId }, schemas.triggerListResponse);
-    },
     async listProjectTriggers() {
       return call("triggers.listProject", { projectId }, schemas.projectTriggerListResponse);
     },
-    async createTrigger(agentId: string, data: Parameters<ApiClient["createTrigger"]>[1]) {
+    async createTrigger(agentId: string, data: TriggerCreateRequest) {
       return call("triggers.create", { projectId, agentId, ...data }, schemas.triggerEntry);
     },
-    async updateTrigger(agentId: string, triggerId: string, data: Parameters<ApiClient["updateTrigger"]>[2]) {
+    async updateTrigger(agentId: string, triggerId: string, data: TriggerUpdateRequest) {
       return call("triggers.update", { projectId, agentId, triggerId, ...data }, schemas.triggerEntry);
     },
     async deleteTrigger(agentId: string, triggerId: string) {

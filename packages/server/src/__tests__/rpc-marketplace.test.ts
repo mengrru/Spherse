@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import os from "node:os";
 import path from "node:path";
-import { installMarketplaceProjectZip } from "@spherse/core";
+import { installMarketplaceProjectZip } from "@spherse/core/node";
 import { marketplaceService, projectMarketplaceService } from "../marketplace.js";
 import { promptMarketplaceService } from "../prompt-marketplace.js";
 import { callMethod } from "@spherse/rpc/testing";
@@ -31,8 +31,8 @@ vi.mock("../prompt-marketplace.js", async (importOriginal) => ({
   promptMarketplaceService: { getPrompts: vi.fn() },
 }));
 
-vi.mock("@spherse/core", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@spherse/core")>();
+vi.mock("@spherse/core/node", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@spherse/core/node")>();
   return { ...actual, installMarketplaceProjectZip: vi.fn() };
 });
 

@@ -1,5 +1,5 @@
 import { _electron, type ElectronApplication, type Page } from "@playwright/test";
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import http from "node:http";
@@ -10,6 +10,7 @@ const __dirname = path.dirname(__filename);
 const appRoot = path.resolve(__dirname, "../..");
 const mainEntry = path.join(appRoot, "dist", "main", "index.js");
 const rendererEntry = path.join(appRoot, "dist", "renderer", "index.html");
+const RPC_CALL_TIMEOUT_MS = 30_000;
 
 export type StubTurn =
   | { kind: "text"; parts: string[]; partDelayMs?: number }
@@ -121,15 +122,67 @@ export async function createRpcProject(): Promise<{ root: string; projectId: str
   return { root, projectId };
 }
 
+export async function rpcCall<T = unknown>(
+  page: Page,
+  method: string,
+  params: Record<string, unknown> = {},
+): Promise<T> {
+  const port = await page.evaluate(() => window.electronAPI.getServerPort());
+  const state = await page.evaluate(() => window.electronAPI.getMobileAccessState());
+  const token = state.token;
+  const url = `http://localhost:${port}/api/rpc-debug`;
+  let res: Response;
+  let text: string;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ method, params }),
+      signal: AbortSignal.timeout(RPC_CALL_TIMEOUT_MS),
+    });
+    text = await res.text();
+  } catch (err) {
+    const reason = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    const outcome = err instanceof Error && err.name === "TimeoutError"
+      ? `no answer within ${RPC_CALL_TIMEOUT_MS}ms`
+      : "request failed";
+    throw new Error(`rpcCall ${method}: ${outcome} for POST ${url} (${reason})`, { cause: err });
+  }
+  if (!res.ok) {
+    throw new Error(`rpcCall ${method}: HTTP ${res.status} ${text}`);
+  }
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error(`rpcCall ${method}: HTTP ${res.status} returned a non-JSON body: ${text.slice(0, 200)}`);
+  }
+}
+
+export async function createSessionViaRpc(page: Page, projectId: string, agentId: string): Promise<string> {
+  const { sessionId } = await rpcCall<{ sessionId: string }>(page, "sessions.create", { projectId, agentId });
+  return sessionId;
+}
+
 export interface RpcFrameLog {
   sent: string[];
   received: string[];
 }
 
+export interface LaunchedRpcApp {
+  app: ElectronApplication;
+  page: Page;
+  frames: RpcFrameLog;
+  restRequests: string[];
+  cleanup(): Promise<void>;
+}
+
 export async function launchRpcApp(
   project: { root: string; projectId: string },
   stub: StubLlm,
-): Promise<{ app: ElectronApplication; page: Page; frames: RpcFrameLog; restRequests: string[] }> {
+): Promise<LaunchedRpcApp> {
   const userDataDir = await mkdtemp(path.join(tmpdir(), "spherse-e2e-rpc-user-"));
   await writeFile(
     path.join(userDataDir, "model-settings.json"),
@@ -162,7 +215,6 @@ export async function launchRpcApp(
   });
   const page = await app.firstWindow();
   await page.setViewportSize({ width: 1200, height: 800 });
-  await page.evaluate(() => localStorage.setItem("spherse:rpc-client", "1"));
   await page.evaluate(
     async ({ id, projectRoot }) => {
       await window.electronAPI.openProject(projectRoot);
@@ -186,7 +238,14 @@ export async function launchRpcApp(
     }
   });
 
-  return { app, page, frames, restRequests };
+  const tempDirs = [project.root, userDataDir];
+  const cleanup = async (): Promise<void> => {
+    await Promise.all(
+      tempDirs.map((dir) => rm(dir, { recursive: true, force: true }).catch(() => undefined)),
+    );
+  };
+
+  return { app, page, frames, restRequests, cleanup };
 }
 
 export async function openRpcSession(
@@ -194,19 +253,12 @@ export async function openRpcSession(
   projectId: string,
   agentId: string,
 ): Promise<string> {
-  const port = await page.evaluate(() => window.electronAPI.getServerPort());
-  const state = await page.evaluate(() => window.electronAPI.getMobileAccessState());
-  const token = state.token;
-  const res = await fetch(
-    `http://localhost:${port}/api/projects/${projectId}/agents/${encodeURIComponent(agentId)}/sessions`,
-    { method: "POST", headers: { Authorization: `Bearer ${token}` } },
-  );
-  const body = (await res.json()) as { sessionId: string };
+  const sessionId = await createSessionViaRpc(page, projectId, agentId);
   await page.goto(
-    `file://${rendererEntry}?e2e=${Date.now()}#/project/${projectId}/chat/${body.sessionId}`,
+    `file://${rendererEntry}?e2e=${Date.now()}#/project/${projectId}/chat/${sessionId}`,
   );
   await page.waitForSelector("[data-chat-composer]");
-  return body.sessionId;
+  return sessionId;
 }
 
 export async function sendMessage(page: Page, text: string): Promise<void> {

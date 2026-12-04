@@ -41,3 +41,8 @@ export interface FsPort {
   copyTree(from: string, to: string): Promise<void>;
   watch?(relPath: string, onChange: (event: FsWatchEvent) => void): () => void;
 }
+
+export function isMissingFileError(err: unknown): boolean {
+  const value = err as { code?: unknown; name?: unknown } | null;
+  return value?.code === "ENOENT" || value?.name === "NotFoundError";
+}

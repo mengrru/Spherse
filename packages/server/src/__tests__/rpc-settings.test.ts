@@ -1,8 +1,9 @@
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { NodeFsPort, ModelCatalog } from "@spherse/core";
+import { NodeFsPort } from "@spherse/core/node";
+import { createAgentHost } from "@spherse/core/host";
 import type { ModelSettingsResponse } from "@spherse/contracts";
 import { connectionMethods } from "@spherse/rpc/methods";
 import { settingsMethods } from "@spherse/rpc/methods";
@@ -41,6 +42,24 @@ const providerCatalog = {
   },
 };
 
+const imageProviderCatalog = {
+  demo: {
+    id: "demo",
+    name: "Demo",
+    auth: { type: "apiKey" as const, envKeys: ["DEMO_KEY"] },
+    models: [
+      {
+        id: "demo/img-1",
+        name: "Img 1",
+        provider: "demo",
+        api: "demo",
+        reasoning: false,
+        input: ["text", "image"],
+      },
+    ],
+  },
+};
+
 
 const sanitizedSettings = {
   models: {
@@ -62,6 +81,7 @@ const projectInfos = [
 
 const registry = {
   getSupportedProviders: vi.fn(() => providerCatalog),
+  getImageSupportedProviders: vi.fn(() => imageProviderCatalog),
   listInfo: vi.fn(() => projectInfos),
   getInfo: vi.fn((projectId: string) => projectInfos.find((info) => info.id === projectId)),
   setDefaultModel: vi.fn(),
@@ -158,10 +178,11 @@ describe("rpc settings methods (global)", () => {
     expect(sent()[0].data).toEqual(providerCatalog);
   });
 
-  it("settings.imageProviders validates against providerCatalog", async () => {
+  it("settings.imageProviders returns the registry image provider catalog", async () => {
     const { sent } = await call("settings.imageProviders");
+    expect(registry.getImageSupportedProviders).toHaveBeenCalled();
     expect(sent()[0]).toMatchObject({ type: "result", id: 1, ok: true });
-    expect(sent()[0].data).toBeTypeOf("object");
+    expect(sent()[0].data).toEqual(imageProviderCatalog);
   });
 
   it("settings.getModels returns sanitized settings", async () => {
@@ -290,16 +311,20 @@ describe("rpc settings/connection param validation", () => {
 });
 
 describe("rpc settings methods (model settings through the real port)", () => {
-  const originalAnthropicKey = process.env.ANTHROPIC_API_KEY;
   let tmpDir: string;
   let filePath: string;
   let store: ModelSettingsStore;
+  let host: Awaited<ReturnType<typeof createAgentHost>>;
   let registry: {
     setDefaultModel: ReturnType<typeof vi.fn>;
     setSampling: ReturnType<typeof vi.fn>;
     setThinkingLevel: ReturnType<typeof vi.fn>;
   };
   let harness: RpcHarness;
+
+  beforeAll(async () => {
+    host = await createAgentHost();
+  });
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "rpc-settings-models-"));
@@ -311,7 +336,7 @@ describe("rpc settings methods (model settings through the real port)", () => {
       modelSettings: {
         ...createRpcModelSettings(
           store,
-          new ModelCatalog(),
+          host.models,
           registry as unknown as ProjectRegistry,
         ),
       },
@@ -322,9 +347,8 @@ describe("rpc settings methods (model settings through the real port)", () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  afterAll(() => {
-    if (originalAnthropicKey === undefined) delete process.env.ANTHROPIC_API_KEY;
-    else process.env.ANTHROPIC_API_KEY = originalAnthropicKey;
+  afterAll(async () => {
+    await host.dispose();
   });
 
   const readPersisted = () => JSON.parse(fs.readFileSync(filePath, "utf-8"));

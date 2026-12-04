@@ -1,8 +1,8 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { SessionInfo } from "../types.js";
-import type { SessionEvent } from "../session/events.js";
-import { collectAbandonedSeqs } from "../session/fold.js";
-import { matchMessageData, type MessageSearchHit } from "../session/search.js";
+import type { SessionEvent } from "../services/sessions/events.js";
+import { collectAbandonedSeqs } from "../services/sessions/fold.js";
+import { matchMessageData, type MessageSearchHit } from "../services/sessions/search.js";
 import type { Logger } from "../logger.js";
 import { uuid } from "../utils/random.js";
 import type { SessionChangeAction, SessionChangePayload, SessionStorePort } from "./session-port.js";

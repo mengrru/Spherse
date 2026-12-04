@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import path from "node:path";
 import { createSilentLogger } from "../../logger.js";
 import { AgentStore } from "../../store/agent-store.js";
+import { FileWriteMutex } from "../../utils/file-write-mutex.js";
 import { createTempProject, cleanupDir, ensureDir, writeFile, makeStorage } from "../helpers.js";
 
 const VALID_PROFILE = `---
@@ -25,7 +26,7 @@ describe("AgentStore", () => {
     await ensureDir(tmpRoot, "agents/test-agent-a1b2c3");
     await writeFile(agentDir, "profile.md", VALID_PROFILE);
     const storage = makeStorage(tmpRoot);
-    store = new AgentStore(agentDir, agentId, storage.fsPort, "agents/test-agent-a1b2c3", storage, createSilentLogger());
+    store = new AgentStore(agentId, storage.fsPort, "agents/test-agent-a1b2c3", storage, new FileWriteMutex(), createSilentLogger());
     await store.open();
   });
 
@@ -40,8 +41,8 @@ describe("AgentStore", () => {
     expect(profile.id).toBeDefined();
   });
 
-  it("returns agent dir", () => {
-    expect(store.getAgentDir()).toBe(agentDir);
+  it("returns the project-relative agent dir", () => {
+    expect(store.getRelAgentDir()).toBe("agents/test-agent-a1b2c3");
   });
 
   it("profile getter provides AgentProfileStore", async () => {

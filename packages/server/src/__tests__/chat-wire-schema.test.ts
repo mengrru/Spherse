@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  CHAT_CLOSE_CODES,
-  parseChatClientMessage,
   parseChatReplayEvent,
   parseChatServerEvent,
+  parseContract,
+  schemas,
 } from "@spherse/contracts";
 
 const userMessage = { role: "user", content: "hi", timestamp: 1 };
@@ -125,7 +125,6 @@ const serverEventSamples = [
   { type: "replay_done" },
   { type: "error", message: "boom" },
   { type: "error", message: "boom", code: "TRANSIENT" },
-  { type: "pong" },
 ];
 
 describe("chat wire schema", () => {
@@ -157,21 +156,18 @@ describe("chat wire schema", () => {
     expect(() => parseChatServerEvent({ type: "definitely_not_an_event" })).toThrow();
   });
 
+  it("rejects the removed legacy chat heartbeat variants (the rpc transport owns ping/pong)", () => {
+    expect(() => parseChatServerEvent({ type: "pong" })).toThrow(/Invalid payload/);
+    expect(() => parseContract(schemas.chatClientMessage, { type: "ping" })).toThrow(/Invalid payload/);
+  });
+
   it("accepts client messages with and without clientId", () => {
-    expect(parseChatClientMessage({ type: "message", content: "hi" })).toEqual({
+    expect(parseContract(schemas.chatClientMessage, { type: "message", content: "hi" })).toEqual({
       type: "message",
       content: "hi",
     });
     expect(
-      parseChatClientMessage({ type: "message", content: "hi", clientId: "c1" }),
+      parseContract(schemas.chatClientMessage, { type: "message", content: "hi", clientId: "c1" }),
     ).toEqual({ type: "message", content: "hi", clientId: "c1" });
-  });
-
-  it("keeps close codes stable on the wire contract", () => {
-    expect(CHAT_CLOSE_CODES).toEqual({
-      PROTOCOL_ERROR: 4400,
-      SESSION_UNRECOVERABLE: 4401,
-      MIGRATION_REQUIRED: 4402,
-    });
   });
 });

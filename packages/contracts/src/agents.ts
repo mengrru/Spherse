@@ -87,22 +87,10 @@ export const schemas = {
   agentSummary,
   agentListResponse: Type.Array(agentSummary),
   agentRawResponse: Type.Object({ content: Type.String() }),
-  agentCreateRequest: Type.Object({
-    slugBase: Type.String(),
-    content: Type.String(),
-    themeContent: Type.Optional(Type.String()),
-  }),
   agentCreateResponse: Type.Object({ ok: Type.Boolean(), id: Type.String() }),
-  agentUpdateRequest: Type.Object({
-    content: Type.String(),
-    themeContent: Type.Optional(Type.String()),
-  }),
   agentUpdateResponse: Type.Object({ ok: Type.Boolean(), id: Type.String() }),
   mcpServerConfig,
   agentMcpResponse: Type.Object({
-    servers: Type.Array(mcpServerConfig),
-  }),
-  agentMcpUpdateRequest: Type.Object({
     servers: Type.Array(mcpServerConfig),
   }),
   agentMemoryResponse: Type.Object({
@@ -110,17 +98,9 @@ export const schemas = {
     core: Type.String(),
     coreLimit: Type.Number(),
   }),
-  agentMemoryUpdateRequest: Type.Object({
-    enabled: Type.Optional(Type.Boolean()),
-    core: Type.Optional(Type.String()),
-  }),
   agentMemoryEntry,
   agentMemoryEntriesResponse: Type.Object({
     entries: Type.Array(agentMemoryEntry),
-  }),
-  agentMemoryEntryUpdateRequest: Type.Object({
-    content: Type.Optional(Type.String()),
-    tags: Type.Optional(Type.Array(Type.String())),
   }),
 } as const;
 
@@ -128,15 +108,10 @@ export type AgentProfileContract = Static<typeof agentProfile>;
 export type AgentSummaryContract = Static<typeof agentSummary>;
 export type AgentListResponse = Static<typeof schemas.agentListResponse>;
 export type AgentRawResponse = Static<typeof schemas.agentRawResponse>;
-export type AgentCreateRequest = Static<typeof schemas.agentCreateRequest>;
 export type AgentCreateResponse = Static<typeof schemas.agentCreateResponse>;
-export type AgentUpdateRequest = Static<typeof schemas.agentUpdateRequest>;
 export type AgentUpdateResponse = Static<typeof schemas.agentUpdateResponse>;
 export type McpServerConfigContract = Static<typeof schemas.mcpServerConfig>;
 export type AgentMcpResponse = Static<typeof schemas.agentMcpResponse>;
-export type AgentMcpUpdateRequest = Static<typeof schemas.agentMcpUpdateRequest>;
 export type AgentMemoryEntryContract = Static<typeof agentMemoryEntry>;
 export type AgentMemoryResponse = Static<typeof schemas.agentMemoryResponse>;
-export type AgentMemoryUpdateRequest = Static<typeof schemas.agentMemoryUpdateRequest>;
 export type AgentMemoryEntriesResponse = Static<typeof schemas.agentMemoryEntriesResponse>;
-export type AgentMemoryEntryUpdateRequest = Static<typeof schemas.agentMemoryEntryUpdateRequest>;

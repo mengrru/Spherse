@@ -14,10 +14,10 @@
 | yolo | agent frontmatter 的自动放行开关：true 时危险工具跳过审批门，文件访问策略不受影响 | [architecture/security.md](architecture/security.md) |
 | Session（会话） | agent 的对话单元，存于该 agent 的 `sessions.db`；status 为 active / archived | [data-conventions.md](data-conventions.md) |
 | restore | 会话恢复：事件日志校验 + 未闭合 turn 修复 + legacy 迁移 + fold 重建 | [architecture/core.md](architecture/core.md) |
-| ChatSessionHub | server 侧 channel 注册表：按 `SessionManager` 身份 + sessionId 索引，提供 closeRuntime / close 收口与 admission（详见 [ADR-0012](../../dev/decisions/0012-chat-hub-lifecycle-ownership.md)） | [architecture/chat.md](architecture/chat.md) |
-| ChatChannel | 单 session 生命周期对象：opening/open/closed 状态机、lazy restore、lease 计数、run 序列化、快照压缩、握手重放、fanout、空闲 release；多 WS 连接共享 | [architecture/chat.md](architecture/chat.md) |
+| ChatSessionHub | server 侧 channel 注册表：按 `SessionManager` 身份 + sessionId 索引，提供 closeRuntime / close 收口与 admission（详见 [ADR-0012](../dev/decisions/0012-chat-hub-lifecycle-ownership.md)） | [architecture/chat.md](architecture/chat.md) |
+| ChatChannel | 单 session 生命周期对象：opening/open/closed 状态机、lazy restore、lease 计数、run 序列化、快照压缩、握手重放、fanout、空闲 release；多个 RPC 订阅连接共享 | [architecture/chat.md](architecture/chat.md) |
 | ChatWireProjector | persist→wire 翻译纯状态机：echo、seq 引用配对、run 级 messageId | [architecture/chat.md](architecture/chat.md) |
-| 游标重放 | connect 带 `?since=` 时服务端重放 `seq > since` 的原始持久事件，renderer 以 `applyPersistedEvents` 归约；旧 server 或首页未加载时回落 HTTP 冷对账 | [architecture/chat.md](architecture/chat.md) |
+| 游标重放 | chat scope 订阅带 `since` 时服务端重放 `seq > since` 的原始持久事件，renderer 以 `applyPersistedEvents` 归约；旧 server 或首页未加载时回落历史冷对账 | [architecture/chat.md](architecture/chat.md) |
 
 ## 事件与投影
 
@@ -33,31 +33,33 @@
 | Entry（会话条目） | 事件日志的前端 1:1 投影，按 `seq` / `streamId` / `clientId` 身份寻址，含 user/assistant/tool-result/error 四类 | [architecture/chat.md](architecture/chat.md) |
 | MessageGroup（消息组） | 由 entries 组装出的渲染单元（turn / trigger-turn 组，含 assistant/tool-result/error 气泡），保证每条 entry 有归宿 | [architecture/chat.md](architecture/chat.md) |
 
-## Capability 架构
+## 扩展机制
 
 | 术语 | 定义 | 详见 |
 |---|---|---|
-| kernel（内核） | core 中零 I/O 的类型与纯组合子层（`kernel/`） | [architecture/core.md](architecture/core.md) |
-| Capability（能力模块） | 实现 kernel 贡献点的模块（fs / skill / mcp / trigger / memory 等 14 个） | [architecture/capabilities.md](architecture/capabilities.md) |
-| 贡献点 | `Capability` 接口的扩展槽：tools / contextBlocks / turnHooks / eventMiddlewares 等 | [architecture/capabilities.md](architecture/capabilities.md) |
-| SessionPort | 能力反向触达会话的窄入口（createSession / sendMessage 等） | [architecture/capabilities.md](architecture/capabilities.md) |
-| ToolHost | 工具可见的全部环境：项目、store、mutex、审批/问答门、toolCatalog | [architecture/capabilities.md](architecture/capabilities.md) |
-| StoreRegistry | 全局 / per-agent store 注册表，能力在自己 `onAgentDeleted` 里清理作用域 | [architecture/capabilities.md](architecture/capabilities.md) |
-| pathRules | capability 声明私有路径的 `PathRule`，裁决优先于内置 category | [architecture/security.md](architecture/security.md) |
-| 组合根（composition root） | 依赖装配的唯一起点：desktop main（全局），`assembleProject`（core 内） | [architecture/index.md](architecture/index.md) |
-| onAgentConfigChanged | 运行时配置变更统一信号（kind：`mcp` / `tools` / `profile`） | [architecture/core.md](architecture/core.md) |
+| fiber | cordis 的组件实例与生命周期单元：`ctx.use(component)` 产生，dispose 时级联销毁依赖方与子组件 | [architecture/core.md](architecture/core.md) |
+| 能力插件（Component） | 订阅事件贡献工具 / block / 钩子的 cordis 组件（`name` / `inject` / `apply`）：fs / skill / mcp / trigger / memory 等 15 个 | [architecture/capabilities.md](architecture/capabilities.md) |
+| 事件契约 | 扩展面：每种贡献一个事件，载荷是 `scope` 加单一类型数组；没有自研 kernel 接口 | [architecture/capabilities.md](architecture/capabilities.md) |
+| SessionScope | 贡献事件载荷里的会话级环境：agentId / sessionId / profile / approval / ask / `toolNames()` | [architecture/capabilities.md](architecture/capabilities.md) |
+| priority | block 与 decorator 的显式排序权重，取代插件排列顺序；同 priority 的 block 按 kind 字典序 | [architecture/capabilities.md](architecture/capabilities.md) |
+| 服务（service） | 经 `ctx.provide` / `Service` 注册、经 `inject` 声明依赖的稳定身份：models / project / access / agents / sessions / session / mcp / triggers / data | [architecture/core.md](architecture/core.md) |
+| PathRule | 插件经 `access.register(rule)` 声明的私有路径规则，裁决优先于内置 category | [architecture/security.md](architecture/security.md) |
+| 组合根（composition root） | 依赖装配的唯一起点：desktop main（全局），`createAgentHost` / `openProject`（core 内） | [architecture/index.md](architecture/index.md) |
+| `agent/config-changed` | 运行时配置变更信号（kind：`mcp` / `tools` / `profile`，当前只发 `mcp`） | [architecture/core.md](architecture/core.md) |
+| 兼容门面（compat） | 过渡期把服务包装成 `ProjectRuntime` / `ProjectManager` 旧形状的对象，随 NC4 删除 | [architecture/core.md](architecture/core.md) |
 
 ## 工具与访问控制
 
 | 术语 | 定义 | 详见 |
 |---|---|---|
-| Tool（AgentTool） | agent 可调用的操作，工厂函数模式 `createXxxTool(projectRoot)` | [architecture/capabilities.md](architecture/capabilities.md) |
+| Tool（AgentTool） | agent 可调用的操作，工厂函数模式 `createXxxTool(deps)`，由插件在 `agent/tools` 监听器内构造 | [architecture/capabilities.md](architecture/capabilities.md) |
 | 审批门（ApprovalGate） | 危险工具 execute 前的人工确认（`withApproval` 包装） | [architecture/security.md](architecture/security.md) |
 | 问答门（askGate） | `ask_user` 工具向用户提问的同步等待机制 | [architecture/capabilities.md](architecture/capabilities.md) |
-| category（PATH_PATTERNS） | 路径语义分类（18 类 + `userFiles` 兜底），access policy 的裁决基础 | [architecture/security.md](architecture/security.md) |
+| category（PATH_PATTERNS） | 路径语义分类（19 类 + `userFiles` 兜底），access policy 的裁决基础 | [architecture/security.md](architecture/security.md) |
 | llmAccessPolicy / serverAccessPolicy | LLM 工具与 server 路由各自的白名单裁决器，基于 category | [architecture/security.md](architecture/security.md) |
-| FileWriteMutex | 装配点创建、全链路注入的共享文件写互斥（防并发写撕裂） | [architecture/core.md](architecture/core.md) |
-| ModelCatalog | 模型目录；所有权在 desktop main 组合根，注入链上不自建 | [architecture/desktop.md](architecture/desktop.md) |
+| 规范形（canonical path） | `toProjectRelativePath(projectRoot, input)` 的输出——项目内相对 POSIX 路径（绝对路径折回相对、`\` 视为分隔符、`.` / `..` 归一）；策略裁决、锁 key 与 FsPort 入参只用它 | [architecture/security.md](architecture/security.md) |
+| FileWriteMutex | `project` 服务持有、全链路注入的共享文件写互斥（防并发写撕裂）；锁 key 取规范形 | [architecture/core.md](architecture/core.md) |
+| ModelCatalog | 模型目录；以 `models` 服务的形式由 `createAgentHost()` 创建，所有权在 server 组合根 | [architecture/desktop.md](architecture/desktop.md) |
 
 ## Skill 体系
 
@@ -74,7 +76,7 @@
 
 | 术语 | 定义 | 详见 |
 |---|---|---|
-| 技能市场 | 从 OSS 拉取 skill manifest 并按 `{name, version}` 下载 zip 覆盖安装到 `.spherse/skills/` 的市场，项目级路由 | [data-conventions.md](data-conventions.md) |
+| 技能市场 | 从 OSS 拉取 skill manifest 并按 `{name, version}` 下载 zip 覆盖安装到 `.spherse/skills/` 的市场，项目级 RPC 方法组（`skills.*`） | [data-conventions.md](data-conventions.md) |
 | 项目市场 | 从 OSS 拉取项目 manifest 并下载 zip 解压到用户选定目录的全局市场（零项目可用），注册复用 open-project IPC | [data-conventions.md](data-conventions.md) |
 | 提示词模板市场 | 从 OSS 按语言拉取提示词大 JSON（`spherse/prompts/{lang}.json`）供 Agent dialog 浏览/复制的全局市场，无安装步骤，语言回退 zh 系 → zh-cn 优先 / 缺省 en-us / 兜底 zh-cn | [data-conventions.md](data-conventions.md) |
 
@@ -84,8 +86,8 @@
 |---|---|---|
 | Trigger | 自动化触发器：time 型（cron）/ event 型（用户事件），存 `triggers/index.yml` | [data-conventions.md](data-conventions.md) |
 | TimerService | time 型触发的调度器：10 分钟墙钟对齐轮询，磁盘为唯一真相源 | [data-conventions.md](data-conventions.md) |
-| MCP 连接器（mcp.json） | per-agent 的 MCP server 列表（stdio / http / sse），对 LLM 不可读写 | [data-conventions.md](data-conventions.md) |
-| MCP 工具命名 | `mcp__{server}_{shortid}__{tool}`，首 turn 懒合并进 agent 工具集 | [architecture/capabilities.md](architecture/capabilities.md) |
+| MCP 连接器（mcp.json） | per-agent 的 MCP server 列表（stdio / http），对 LLM 不可读写 | [data-conventions.md](data-conventions.md) |
+| MCP 工具命名 | `mcp__{server}_{shortid}__{tool}`，每 turn 按 revision 合并进 agent 工具集的 `mcp__` 命名空间 | [architecture/capabilities.md](architecture/capabilities.md) |
 
 ## 数据文件与卡片
 

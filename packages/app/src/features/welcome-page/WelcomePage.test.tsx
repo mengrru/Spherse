@@ -5,6 +5,9 @@ import { connectMockBus, emitBusEvent, stubMockBusSocket, teardownMockBus } from
 import { renderWithProviders } from "../../test/render";
 import { WelcomePage } from "./index";
 
+vi.mock("../../lib/rpc/shared", async (importOriginal) =>
+  (await import("../../test/rpc")).mockSharedRpcClient(importOriginal));
+
 vi.mock("../../queries/welcome-page", () => ({
   useWelcomePage: vi.fn(),
 }));

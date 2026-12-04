@@ -1,9 +1,9 @@
 import type {
-  ModelCatalog,
   ModelGroupSettings,
   ModelSettings,
   ProviderCredentials,
 } from "@spherse/core";
+import type { ModelsHandle } from "@spherse/core/host";
 import type { ModelSettingsRequest, ModelSettingsResponse } from "@spherse/contracts";
 import type { RpcLogger, RpcModelSettings } from "@spherse/rpc/host";
 import type { BrowserProjectRegistry } from "./registry.js";
@@ -69,7 +69,7 @@ function mergeProviderKeys(
   return next;
 }
 
-export function extractProviderKeys(providers: Record<string, ProviderCredentials> | undefined): Record<string, string> {
+function extractProviderKeys(providers: Record<string, ProviderCredentials> | undefined): Record<string, string> {
   const keys: Record<string, string> = {};
   for (const [id, creds] of Object.entries(providers ?? {})) {
     if (creds?.apiKey) keys[id] = creds.apiKey;
@@ -140,9 +140,20 @@ export class BrowserModelSettingsStore {
   }
 }
 
+export function applyModelSettings(models: ModelsHandle, settings: ModelSettings): void {
+  models.configure({
+    providerKeys: extractProviderKeys(settings.text.providers),
+    customProviders: settings.customProviders ?? [],
+    image: {
+      defaultModel: settings.image.defaultModel,
+      providerKeys: extractProviderKeys(settings.image.providers),
+    },
+  });
+}
+
 export function createBrowserModelSettings(
   store: BrowserModelSettingsStore,
-  catalog: ModelCatalog,
+  models: ModelsHandle,
   registry: BrowserProjectRegistry,
   logger: RpcLogger,
 ): RpcModelSettings {
@@ -151,11 +162,7 @@ export function createBrowserModelSettings(
     apply: (req: unknown) => {
       const applyAsync = async () => {
         const next = await store.applyUpdate(req as ModelSettingsRequest);
-        catalog.setProviderApiKeys(extractProviderKeys(next.text.providers));
-        catalog.syncCustomProviders(
-          next.customProviders ?? [],
-          extractProviderKeys(next.text.providers),
-        );
+        applyModelSettings(models, next);
         if (next.text.defaultModel) {
           registry.setDefaultModel(next.text.defaultModel);
         }

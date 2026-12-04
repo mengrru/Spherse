@@ -1,11 +1,27 @@
 import { screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ApiClient, GlobalApiClient } from "../../lib/api";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { createTestQueryClient, renderWithProviders } from "../../test/render";
 import { useAppStore } from "../../stores/app-store";
 import { OnboardingPage } from "./OnboardingPage";
 import type { ProjectHostApi } from "../../lib/host-bridge";
+
+const listMarketplaceProjects = vi.hoisted(() => vi.fn());
+
+vi.mock("../../lib/use-connection", async () => {
+  const { useAppStore } = await import("../../stores/app-store");
+  const hasConnection = () => Boolean(useAppStore.getState().connection.baseUrl);
+  return {
+    useApiClient: (projectId: string | null | undefined) =>
+      projectId && hasConnection() ? ({} as ApiClient) : null,
+    useGlobalApiClient: () =>
+      useAppStore.getState().connection.baseUrl
+        ? ({ listMarketplaceProjects } as unknown as GlobalApiClient)
+        : null,
+  };
+});
 
 let openProject: ReturnType<typeof vi.fn>;
 let refreshProjects: ReturnType<typeof vi.fn>;
@@ -88,29 +104,21 @@ describe("OnboardingPage re-entry guard", () => {
 
 describe("OnboardingPage project market", () => {
   it("opens the project market dialog from the market card", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(
-          JSON.stringify({
-            schemaVersion: 1,
-            generatedAt: "2026-01-01T00:00:00.000Z",
-            projects: [
-              {
-                name: "harry-potter",
-                description: "A sample world",
-                version: "1.0.0",
-                category: "示例",
-                zipUrl: "https://example.com/harry-potter.zip",
-                size: 1024,
-                updatedAt: "2026-01-01T00:00:00.000Z",
-              },
-            ],
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        ),
-      ),
-    );
+    listMarketplaceProjects.mockResolvedValue({
+      schemaVersion: 1,
+      generatedAt: "2026-01-01T00:00:00.000Z",
+      projects: [
+        {
+          name: "harry-potter",
+          description: "A sample world",
+          version: "1.0.0",
+          category: "示例",
+          zipUrl: "https://example.com/harry-potter.zip",
+          size: 1024,
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+    });
     const user = userEvent.setup();
     renderOnboarding();
 

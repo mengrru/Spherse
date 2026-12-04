@@ -2,7 +2,9 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { VersionConflictError, NodeFsPort, type ProjectManager, type ProjectRuntime } from "@spherse/core";
+import { VersionConflictError } from "@spherse/core";
+import { NodeFsPort } from "@spherse/core/node";
+import type { ProjectManager, ProjectRuntime } from "@spherse/core";
 import { contentMethods } from "@spherse/rpc/methods";
 import {
   createFakeProjectCtx,
@@ -127,6 +129,54 @@ describe("rpc content methods", () => {
       { name: "a.md", type: "file" },
       { name: "nested", type: "directory" },
     ]);
+  });
+
+  it("content.read treats backslash separators in the path param as separators", async () => {
+    const frame = await call("content.read", { projectId: "p1", path: "dir\\nested\\b.md" });
+    expect(frame).toMatchObject({ type: "result", ok: true });
+    expect(frame.data).toEqual({ content: "b", path: "dir\\nested\\b.md", binary: false });
+  });
+
+  it("content.list and content.stat resolve backslash-separated paths through the real FsPort", async () => {
+    const list = await call("content.list", { projectId: "p1", path: "dir\\nested" });
+    expect(list).toMatchObject({ type: "result", ok: true });
+    expect(list.data).toEqual([{ name: "b.md", type: "file" }]);
+
+    const stat = await call("content.stat", { projectId: "p1", path: "dir\\a.md" });
+    expect(stat).toMatchObject({ type: "result", ok: true });
+    expect(stat.data).toMatchObject({ size: 1, isDirectory: false });
+  });
+
+  it("content.read folds an absolute path inside the project back to the project-relative form", async () => {
+    const absolute = path.join(projectRoot, "dir", "nested", "b.md");
+    const frame = await call("content.read", { projectId: "p1", path: absolute });
+    expect(frame).toMatchObject({ type: "result", ok: true });
+    expect(frame.data).toEqual({ content: "b", path: absolute, binary: false });
+  });
+
+  it("content.read folds a backslash-spelled absolute path inside the project", async () => {
+    const frame = await call("content.read", { projectId: "p1", path: `${projectRoot}\\notes.md` });
+    expect(frame).toMatchObject({ type: "result", ok: true });
+    expect(frame.data).toEqual({ content: "hello world", path: `${projectRoot}\\notes.md`, binary: false });
+  });
+
+  it("content.list and content.stat accept an absolute path inside the project", async () => {
+    const list = await call("content.list", { projectId: "p1", path: path.join(projectRoot, "dir") });
+    expect(list).toMatchObject({ type: "result", ok: true });
+    const entries = list.data as Array<{ name: string; type: string }>;
+    expect([...entries].sort((a, b) => a.name.localeCompare(b.name))).toEqual([
+      { name: "a.md", type: "file" },
+      { name: "nested", type: "directory" },
+    ]);
+
+    const stat = await call("content.stat", { projectId: "p1", path: path.join(projectRoot, "dir", "a.md") });
+    expect(stat).toMatchObject({ type: "result", ok: true });
+    expect(stat.data).toMatchObject({ size: 1, isDirectory: false });
+  });
+
+  it("content.read rejects an absolute path outside the project with app error 101", async () => {
+    const frame = await call("content.read", { projectId: "p1", path: path.join(os.tmpdir(), "outside-notes.md") });
+    expect(frame).toMatchObject({ type: "result", ok: false, error: { code: 101 } });
   });
 
   it("content.save writes through projectManager", async () => {

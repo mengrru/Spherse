@@ -36,9 +36,6 @@ export const schemas = {
     ),
   }),
   sessionCreateResponse: Type.Object({ sessionId: Type.String() }),
-  sessionCreateRequest: Type.Object({ title: Type.Optional(Type.String({ minLength: 1 })) }),
-  sessionRenameRequest: Type.Object({ title: Type.String() }),
-  sendMessageRequest: Type.Object({ content: Type.String({ minLength: 1 }) }),
   sendMessageOkResponse: Type.Object({ ok: Type.Boolean() }),
   /**
    * Session message history. Carries pi-agent-core AgentMessage objects as
@@ -79,9 +76,6 @@ export type SessionListResponse = Static<typeof schemas.sessionListResponse>;
 export type SessionListPageResponse = Static<typeof schemas.sessionListPageResponse>;
 export type ProjectSessionListResponse = Static<typeof schemas.projectSessionListResponse>;
 export type SessionCreateResponse = Static<typeof schemas.sessionCreateResponse>;
-export type SessionCreateRequest = Static<typeof schemas.sessionCreateRequest>;
-export type SessionRenameRequest = Static<typeof schemas.sessionRenameRequest>;
-export type SendMessageRequest = Static<typeof schemas.sendMessageRequest>;
 export type SendMessageOkResponse = Static<typeof schemas.sendMessageOkResponse>;
 export type SessionMessagesResponse = Static<typeof schemas.sessionMessagesResponse>;
 export type SessionMessagesPageResponse = Static<typeof schemas.sessionMessagesPageResponse>;

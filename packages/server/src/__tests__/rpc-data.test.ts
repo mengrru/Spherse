@@ -2,10 +2,9 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createDataStore, FileWriteMutex, NodeFsPort, type ProjectRuntime } from "@spherse/core";
-import { callMethod, createFakeProjectCtx, createRpcHarness, type RpcHarness } from "@spherse/rpc/testing";
+import { callMethod, createRpcHarness, type RpcHarness } from "@spherse/rpc/testing";
 import { contentMethods } from "@spherse/rpc/methods";
-import { createSilentLoggerForTests } from "./test-logger.js";
+import { closeTestProject, openTestProject, type TestProject } from "./test-core.js";
 
 interface ResultFrame {
   type: string;
@@ -17,26 +16,30 @@ interface ResultFrame {
 
 let tmpDir: string;
 let harness: RpcHarness;
+let project: TestProject;
 
 beforeAll(async () => {
   tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "spherse-rpc-data-"));
-  await fs.writeFile(path.join(tmpDir, "board.data.json"), JSON.stringify({ score: 1, nested: { hp: 80 } }));
+  project = await openTestProject(tmpDir, { projectName: "Data" });
+  await fs.writeFile(
+    path.join(tmpDir, "board.data.json"),
+    JSON.stringify({ score: 1, nested: { hp: 80 } }),
+  );
   await fs.writeFile(path.join(tmpDir, "broken.data.json"), "{half");
-  const dataStore = createDataStore({
-    projectRoot: tmpDir,
-    fsPort: new NodeFsPort(tmpDir),
-    fileWriteMutex: new FileWriteMutex(),
-    logger: createSilentLoggerForTests(),
-  });
+  const { runtime } = project;
   harness = createRpcHarness({
     methods: contentMethods,
-    projectCtx: createFakeProjectCtx({
-      runtime: { dataStore } as unknown as ProjectRuntime,
-    }),
+    projectCtx: {
+      runtime,
+      projectManager: runtime.projectManager,
+      sessionRuntime: runtime.sessionRuntime,
+      triggerManager: runtime.triggerManager,
+    } as never,
   });
 });
 
 afterAll(async () => {
+  await closeTestProject(project);
   await fs.rm(tmpDir, { recursive: true, force: true });
 });
 

@@ -6,6 +6,9 @@ import { renderWithProviders } from "../../test/render";
 import { useCustomSidePanelStore } from "../../stores/custom-side-panel-store";
 import { CustomSidePanel } from "./index";
 
+vi.mock("../../lib/rpc/shared", async (importOriginal) =>
+  (await import("../../test/rpc")).mockSharedRpcClient(importOriginal));
+
 vi.mock("../../queries/custom-side-panel", () => ({
   useCustomSidePanel: vi.fn(),
 }));

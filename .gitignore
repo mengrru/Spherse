@@ -12,3 +12,6 @@ packages/desktop/release/
 .worktrees/
 .pi/
 paseo.json
+
+__screenshots__/
+.vitest-attachments/

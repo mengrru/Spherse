@@ -105,3 +105,48 @@ describe("isInsideUnsafeZone (POSIX path semantics)", () => {
     expect(inside("/usr/local/bin/spherse", "/usr/local/bin/proj")).toBe(false);
   });
 });
+
+describe("isInsideUnsafeZone (win32 path semantics)", () => {
+  const inside = (p: string, target: string): boolean =>
+    withProcess("win32", p, () => isInsideUnsafeZone(target, path.win32));
+
+  it("hits paths inside the NSIS install directory", () => {
+    expect(
+      inside(
+        "C:\\Program Files\\Spherse\\Spherse.exe",
+        "C:\\Program Files\\Spherse\\resources\\app.asar.unpacked\\proj",
+      ),
+    ).toBe(true);
+    expect(inside("C:\\Program Files\\Spherse\\Spherse.exe", "C:\\Program Files\\Spherse")).toBe(true);
+  });
+
+  it("is case-insensitive like the win32 filesystem", () => {
+    expect(
+      inside("C:\\Program Files\\Spherse\\Spherse.exe", "c:\\program files\\spherse\\resources\\proj"),
+    ).toBe(true);
+  });
+
+  it("misses paths outside the install directory", () => {
+    expect(inside("C:\\Program Files\\Spherse\\Spherse.exe", "C:\\Users\\me\\proj")).toBe(false);
+  });
+
+  it("misses sibling directories with similar names", () => {
+    expect(inside("C:\\Program Files\\Spherse\\Spherse.exe", "C:\\Program Files\\Spherse Bak\\proj")).toBe(false);
+    expect(inside("C:\\Program Files\\Spherse\\Spherse.exe", "C:\\Program Files\\Spherse.old\\proj")).toBe(false);
+  });
+
+  it("returns false when not packaged", () => {
+    appMock.isPackaged = false;
+    expect(
+      inside("C:\\Program Files\\Spherse\\Spherse.exe", "C:\\Program Files\\Spherse\\resources\\proj"),
+    ).toBe(false);
+  });
+
+  it("never matched native win32 paths under posix semantics (the fail-open this guards)", () => {
+    expect(
+      withProcess("win32", "C:\\Program Files\\Spherse\\Spherse.exe", () =>
+        isInsideUnsafeZone("C:\\Program Files\\Spherse\\resources\\proj", path.posix),
+      ),
+    ).toBe(false);
+  });
+});

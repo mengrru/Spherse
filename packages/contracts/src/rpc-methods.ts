@@ -55,7 +55,7 @@ export const rpcMethodSchemas = {
   },
   "sessions.listByAgent": {
     params: Type.Object({ projectId: Type.String(), agentId: Type.String(), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })), offset: Type.Optional(Type.Integer({ minimum: 0 })) }),
-    result: schemas.sessionListPageResponse,
+    result: Type.Union([schemas.sessionListResponse, schemas.sessionListPageResponse]),
   },
   "sessions.get": {
     params: Type.Object({ ...sessionRef }),
@@ -75,7 +75,7 @@ export const rpcMethodSchemas = {
   },
   "sessions.rename": {
     params: Type.Object({ ...sessionRef, title: Type.String() }),
-    result: schemas.okResponse,
+    result: schemas.sessionInfo,
   },
   "sessions.delete": {
     params: Type.Object({ ...sessionRef }),
@@ -103,7 +103,7 @@ export const rpcMethodSchemas = {
   },
   "agents.getTheme": {
     params: Type.Object({ projectId: Type.String(), id: Type.String() }),
-    result: Type.Object({ theme: Type.Optional(Type.String()) }),
+    result: Type.String(),
   },
   "agents.create": {
     params: Type.Object({ projectId: Type.String(), slugBase: Type.String({ minLength: 1 }), content: Type.String({ minLength: 1 }), themeContent: Type.Optional(Type.String()) }),
@@ -201,7 +201,7 @@ export const rpcMethodSchemas = {
   },
   "triggers.resetBinding": {
     params: Type.Object({ projectId: Type.String(), agentId: Type.String(), triggerId: Type.String() }),
-    result: schemas.okResponse,
+    result: schemas.triggerEntry,
   },
   "triggers.logs": {
     params: Type.Object({ projectId: Type.String(), agentId: Type.String(), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })) }),

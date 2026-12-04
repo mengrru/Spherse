@@ -2,6 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setupWebResumeProbe } from "./web-resume-probe";
 import { useBusStore } from "../stores/bus-store";
 import { useChatSessionStore } from "../features/chat/runtime/session-store";
+import { createMockHostBridge } from "../test/host-bridge";
+import { installFakeRpc } from "../test/rpc";
+
+vi.mock("./rpc/shared", async (importOriginal) =>
+  (await import("../test/rpc")).mockSharedRpcClient(importOriginal));
 
 let resumeProbeSpy: ReturnType<typeof vi.fn>;
 let resumeProbeAllSpy: ReturnType<typeof vi.fn>;
@@ -95,5 +100,21 @@ describe("setupWebResumeProbe", () => {
     firePageshow(true);
     expect(resumeProbeSpy).not.toHaveBeenCalled();
     expect(resumeProbeAllSpy).not.toHaveBeenCalled();
+  });
+
+  it("probes the rpc transport of the bound bus on resume", async () => {
+    resumeProbeSpy.mockRestore();
+    const { transport } = installFakeRpc();
+    await useBusStore.getState().init(createMockHostBridge() as never);
+    expect(transport.probe).not.toHaveBeenCalled();
+    dispose = setupWebResumeProbe();
+
+    vi.setSystemTime(0);
+    setVisibility("hidden");
+    vi.setSystemTime(60_000);
+    setVisibility("visible");
+
+    expect(transport.probe).toHaveBeenCalledTimes(1);
+    useBusStore.getState().teardown();
   });
 });

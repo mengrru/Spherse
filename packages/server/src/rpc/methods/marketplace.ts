@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { Type } from "@sinclair/typebox";
 import { schemas, parseContract } from "@spherse/contracts";
-import { installMarketplaceProjectZip } from "@spherse/core";
+import { installMarketplaceProjectZip } from "@spherse/core/node";
 import { RpcAppError, defineRpcMethod, type RpcMethodEntry } from "@spherse/rpc/host";
 import { projectMarketplaceService } from "../../marketplace.js";
 import { promptMarketplaceService } from "../../prompt-marketplace.js";

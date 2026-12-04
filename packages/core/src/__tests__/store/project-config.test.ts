@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { createSilentLogger } from "../../logger.js";
 import { ProjectConfigStore } from "../../store/project-config.js";
-import { NodeFsPort } from "../../store/node-fs-port.js";
+import { NodeFsPort } from "../../node/node-fs-port.js";
 import type { ProjectConfig } from "../../types.js";
 import { createTempProject, cleanupDir, ensureDir, readFile, pathExists } from "../helpers.js";
 

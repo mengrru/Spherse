@@ -19,6 +19,9 @@ export default defineConfig({
         },
       },
       {
+        optimizeDeps: {
+          include: ["@sinclair/typebox", "cron-parser", "@modelcontextprotocol/client"],
+        },
         test: {
           name: "browser",
           include: ["src/**/__tests__/**/*.browser.test.ts"],

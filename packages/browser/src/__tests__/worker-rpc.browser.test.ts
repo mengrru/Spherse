@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "../worker/polyfills.js";
 import type { RpcClientFrame, RpcServerFrame } from "@spherse/contracts";
 import { RpcClient, type RpcTransport } from "@spherse/rpc";
@@ -95,6 +95,31 @@ describe("browser worker rpc", () => {
     const projects = await client.call<Array<{ id: string; name: string }>>("connection.projects");
     const demo = projects.find((entry) => entry.id === projectId);
     expect(demo?.name).toBe("demo");
+  });
+
+  it("resolves project contexts without touching capabilities eagerly", () => {
+    const runtime = app.registry.get(projectId)!.runtime;
+    const triggerManager = vi.spyOn(runtime, "triggerManager", "get");
+    const sessionRuntime = vi.spyOn(runtime, "sessionRuntime", "get");
+
+    const ctx = app.registry.get(projectId)!;
+
+    expect(ctx).toBeDefined();
+    expect(ctx.runtime).toBe(runtime);
+    expect(ctx.projectManager).toBe(runtime.projectManager);
+    expect(triggerManager).not.toHaveBeenCalled();
+    expect(sessionRuntime).not.toHaveBeenCalled();
+
+    expect(() => {
+      void ctx.triggerManager;
+      void ctx.sessionRuntime;
+    }).not.toThrow();
+    expect(triggerManager).toHaveBeenCalledTimes(1);
+    expect(sessionRuntime).toHaveBeenCalledTimes(1);
+    triggerManager.mockRestore();
+    sessionRuntime.mockRestore();
+
+    expect(app.registry.get("missing-project")).toBeUndefined();
   });
 
   it("creates a session through the real idb session store", async () => {
@@ -200,6 +225,15 @@ describe("browser worker rpc", () => {
     const probe = new ModelCatalog();
     probe.setProviderApiKeys({ deepseek: "sk-browser-test" });
     expect(await probe.getChatModels().checkAuth("deepseek")).toMatchObject({ type: "api_key" });
+  });
+
+  it("serves text and image provider catalogs from the host models service", async () => {
+    const text = await client.call<Record<string, { models: unknown[] }>>("settings.supportedProviders");
+    expect(Object.keys(text)).toEqual(expect.arrayContaining(["openai", "deepseek"]));
+    expect(text.openai.models.length).toBeGreaterThan(0);
+    const image = await client.call<Record<string, { models: unknown[] }>>("settings.imageProviders");
+    expect(Object.keys(image).sort()).toEqual(["openai", "openrouter", "seedream", "zhipu"]);
+    expect(image.openai.models.length).toBeGreaterThan(0);
   });
 
   it("reads project theme and file entries via fs port", async () => {

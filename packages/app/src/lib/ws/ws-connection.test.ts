@@ -6,21 +6,19 @@ import {
   type MockWebSocketInstance,
 } from "../../test/mock-web-socket";
 
-const PING = JSON.stringify({ kind: "ping" });
-const PONG = JSON.stringify({ channel: "__system__", type: "pong", payload: {} });
+const PING = JSON.stringify({ type: "ping" });
+const PONG = JSON.stringify({ type: "pong" });
 
 function createConfig(overrides?: Partial<ConstructorParameters<typeof WsConnection>[0]>) {
   return {
-    url: () => "ws://localhost:5173/ws/bus",
+    url: () => "ws://localhost:5173/ws/stream",
     heartbeat: { pingIntervalMs: 30_000, pongTimeoutMs: 60_000 },
     backoffMs: [1000, 2000, 5000, 10_000, 30_000],
     maxRetries: 10,
-    fatalCloseCodes: new Set([4400, 4401, 4402]),
+    fatalCloseCodes: new Set([4000, 4001, 4002]),
     probeTimeoutMs: 5000,
     pingPayload: PING,
-    isPong: (parsed: unknown) =>
-      (parsed as { channel?: string; type?: string })?.channel === "__system__" &&
-      (parsed as { type?: string })?.type === "pong",
+    isPong: (parsed: unknown) => (parsed as { type?: string })?.type === "pong",
     label: "test-ws",
     ...overrides,
   };
@@ -138,9 +136,9 @@ describe("WsConnection", () => {
       const h = harness();
       await connectAndOpen(h);
       const ws = lastInstance();
-      ws.onmessage?.({ data: JSON.stringify({ channel: "trigger", type: "t" }) } as MessageEvent);
+      ws.onmessage?.({ data: JSON.stringify({ type: "t" }) } as MessageEvent);
       ws.onmessage?.({ data: PONG } as MessageEvent);
-      expect(h.messages).toEqual([{ channel: "trigger", type: "t" }]);
+      expect(h.messages).toEqual([{ type: "t" }]);
     });
 
     it("warns but does not throw on unparseable messages", async () => {
@@ -231,8 +229,8 @@ describe("WsConnection", () => {
       await connectAndOpen(h);
       const ws = lastInstance();
       ws.readyState = 3;
-      ws.onclose?.({ code: 4401 } as CloseEvent);
-      expect(h.states.at(-1)).toMatchObject({ state: "fatal", closeCode: 4401 });
+      ws.onclose?.({ code: 4001 } as CloseEvent);
+      expect(h.states.at(-1)).toMatchObject({ state: "fatal", closeCode: 4001 });
       await vi.advanceTimersByTimeAsync(60_000);
       expect(mock.instances).toHaveLength(1);
     });
@@ -313,7 +311,7 @@ describe("WsConnection", () => {
       await connectAndOpen(h);
       const ws = lastInstance();
       await vi.advanceTimersByTimeAsync(30_000);
-      ws.onmessage?.({ data: JSON.stringify({ channel: "trigger", type: "x" }) } as MessageEvent);
+      ws.onmessage?.({ data: JSON.stringify({ type: "x" }) } as MessageEvent);
       await vi.advanceTimersByTimeAsync(30_000);
       expect(ws.closeSpy).not.toHaveBeenCalled();
     });

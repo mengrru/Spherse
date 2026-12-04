@@ -101,7 +101,6 @@ export function parseAgentEvent(event: ChatServerEvent): AgentEvent | undefined 
     case "run_status":
     case "turn_start":
     case "turn_withdrawn":
-    case "pong":
     case "error":
       return event;
     case "tool_execution_start":

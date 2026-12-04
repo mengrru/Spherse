@@ -18,9 +18,6 @@ export default defineConfig({
       "@": resolve(__dirname, "../app/src"),
       "@spherse/i18n/react": resolve(__dirname, "../i18n/dist/react.js"),
       "@spherse/i18n": resolve(__dirname, "../i18n/dist/index.js"),
-      "node:path": "@spherse/core/paths",
-      "better-sqlite3": resolve(__dirname, "./src/better-sqlite3-shim.ts"),
-      "adm-zip": resolve(__dirname, "./src/adm-zip-shim.ts"),
     },
   },
   worker: {
@@ -29,9 +26,7 @@ export default defineConfig({
       external: (id: string) =>
         id === "@modelcontextprotocol/client/stdio" ||
         id.endsWith("/node_modules/@modelcontextprotocol/client/dist/stdio.mjs") ||
-        id === "better-sqlite3" ||
-        id === "adm-zip" ||
-        (id.startsWith("node:") && id !== "node:path"),
+        id.startsWith("node:"),
     },
   },
   build: {
@@ -47,9 +42,7 @@ export default defineConfig({
       external: (id) =>
         id === "@modelcontextprotocol/client/stdio" ||
         id.endsWith("/node_modules/@modelcontextprotocol/client/dist/stdio.mjs") ||
-        id === "better-sqlite3" ||
-        id === "adm-zip" ||
-        (id.startsWith("node:") && id !== "node:path") ||
+        id.startsWith("node:") ||
         (id.startsWith("node_modules/") && id.includes("node:")),
     },
   },

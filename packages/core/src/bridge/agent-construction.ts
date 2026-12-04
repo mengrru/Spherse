@@ -1,0 +1,77 @@
+import { Agent, type AgentMessage, type AgentTool, type StreamFn } from "@earendil-works/pi-agent-core";
+import type { Message } from "@earendil-works/pi-ai";
+import type { Logger } from "../logger.js";
+import type { AgentProfile } from "../types.js";
+import type { ModelsService } from "../services/models/models-service.js";
+import type { RunConfigSource } from "../services/sessions/run-config.js";
+import type { ContextProjector, ToolCallView, ToolResultView, ToolVeto } from "../services/session/events.js";
+import { createModelResolver } from "../services/session/model-resolver.js";
+
+export interface ToolHooks {
+  beforeToolCall(call: ToolCallView): Promise<ToolVeto | undefined>;
+  afterToolCall(result: ToolResultView): void;
+}
+
+export function wireToolHooks(agent: Agent, hooks: ToolHooks, logger: Logger): void {
+  agent.beforeToolCall = async (context) => {
+    const veto = await hooks.beforeToolCall({
+      toolCallId: context.toolCall.id,
+      toolName: context.toolCall.name,
+      args: context.args,
+    });
+    return veto ? { block: true, reason: veto.reason } : undefined;
+  };
+  agent.afterToolCall = async (context) => {
+    try {
+      hooks.afterToolCall({
+        toolCallId: context.toolCall.id,
+        toolName: context.toolCall.name,
+        args: context.args,
+        result: context.result,
+        isError: context.isError,
+      });
+    } catch (err) {
+      logger.error({ err }, "agent/tool/after observer failed; tool result kept");
+    }
+    return undefined;
+  };
+}
+
+export interface AgentInput {
+  readonly profile: AgentProfile;
+  readonly sessionId: string;
+  readonly systemPrompt: string;
+  readonly tools: readonly AgentTool[];
+  readonly contextProjectors: readonly ContextProjector[];
+  readonly streamFn: StreamFn;
+  readonly models: ModelsService;
+  readonly runConfig: RunConfigSource;
+  readonly logger: Logger;
+}
+
+export async function constructAgent(input: AgentInput): Promise<Agent> {
+  const { profile, sessionId, systemPrompt, tools, contextProjectors, streamFn, models, runConfig, logger } = input;
+  const model = createModelResolver(models).resolveFor(profile, runConfig.current().defaultModel);
+  if (!model) {
+    logger.warn("model not resolvable, agent will wait for model config: %s", profile.id);
+  }
+  return new Agent({
+    initialState: {
+      systemPrompt,
+      model,
+      thinkingLevel: profile.thinkingLevel ?? runConfig.current().thinkingLevel ?? "medium",
+      tools: [...tools],
+    },
+    sessionId,
+    streamFn,
+    convertToLlm(messages) {
+      let projected: AgentMessage[] = messages;
+      for (const projector of contextProjectors) {
+        projected = projector(projected);
+      }
+      return projected.filter(
+        (m) => m.role === "system" || m.role === "user" || m.role === "assistant" || m.role === "toolResult",
+      ) as Message[];
+    },
+  });
+}

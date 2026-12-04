@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mobileStore: { enabled: boolean; mode?: "quick" | "manual"; publicDomain?: string; token?: string } = {
   enabled: false,
@@ -15,8 +15,12 @@ const addedHosts: string[] = [];
 const removedHosts: string[] = [];
 let currentHosts = new Set<string>();
 
+const { appMock } = vi.hoisted(() => ({
+  appMock: { getVersion: () => "0.0.0-test", isPackaged: false },
+}));
+
 vi.mock("electron", () => ({
-  app: { getVersion: () => "0.0.0-test" },
+  app: appMock,
 }));
 
 vi.mock("@spherse/server", () => ({
@@ -51,11 +55,32 @@ vi.mock("./tunnel/manager.js", () => ({
   getTunnelManager: () => ({ getState: () => ({ ...tunnelState }) }),
 }));
 
+import { createMultiProjectServer } from "@spherse/server";
 import { ensureServer, restartServer, syncAllowedHosts, getServerPort } from "./server.js";
 
 function currentDynamicHosts(): string[] {
   return [...currentHosts];
 }
+
+describe("rpc debug gateway switch", () => {
+  afterEach(async () => {
+    await restartServer();
+    appMock.isPackaged = false;
+    vi.mocked(createMultiProjectServer).mockClear();
+  });
+
+  it("enables the gateway only for the unpackaged (dev) app", async () => {
+    appMock.isPackaged = false;
+    await ensureServer();
+    expect(vi.mocked(createMultiProjectServer).mock.calls.at(-1)?.[0]).toMatchObject({ rpcDebug: true });
+  });
+
+  it("disables the gateway for the packaged app", async () => {
+    appMock.isPackaged = true;
+    await ensureServer();
+    expect(vi.mocked(createMultiProjectServer).mock.calls.at(-1)?.[0]).toMatchObject({ rpcDebug: false });
+  });
+});
 
 describe("syncAllowedHosts", () => {
   beforeEach(async () => {

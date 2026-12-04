@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { installMarketplaceProjectZip } from "@spherse/core";
+import { installMarketplaceProjectZip } from "@spherse/core/node";
 import { callMethod, type RpcHarness } from "@spherse/rpc/testing";
 import {
   PROJECT_MANIFEST_URL,
@@ -28,8 +28,8 @@ vi.mock("../marketplace.js", async (importOriginal) => {
   };
 });
 
-vi.mock("@spherse/core", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@spherse/core")>();
+vi.mock("@spherse/core/node", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@spherse/core/node")>();
   return { ...actual, installMarketplaceProjectZip: vi.fn() };
 });
 

@@ -5,6 +5,53 @@ import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
 import globals from "globals";
 
+const ncCall = "CallExpression[callee.type='MemberExpression'][callee.property.name=";
+const ncCommon = [
+  {
+    selector: `${ncCall}'plugin']`,
+    message: "ctx.plugin 已 deprecated，统一使用 ctx.use（design §5）",
+  },
+];
+const ncNoDispatch = [
+  {
+    selector: `${ncCall}/^(emit|parallel|serial|bail|waterfall)$/]`,
+    message:
+      "事件只由发起它的 service 派发，插件只订阅（design D-NC5、作者规则 6）",
+  },
+];
+const ncNoGet = [
+  {
+    selector: `${ncCall}'get']:matches([callee.object.name=/ctx$/i], [callee.object.name=home], [callee.object.property.name=home], [callee.object.type='MemberExpression'][callee.object.property.name=/ctx$/i])`,
+    message:
+      "业务代码禁用 ctx.get 绕过 inject；可选依赖按 design §4.8 处理（D-NC7）",
+  },
+  {
+    selector: `${ncCall}'get'][callee.object.type='MemberExpression'][callee.object.property.name='reflect']`,
+    message: "业务代码禁用 ctx.reflect.get 绕过 inject（D-NC7）",
+  },
+];
+const ncNodeImpl = [
+  "./node/**",
+  "../node/**",
+  "../../node/**",
+  "../../../node/**",
+  "../../../../node/**",
+  "@spherse/core/node",
+  "@spherse/core/node/*",
+];
+const ncNoNodeDynamic = [
+  {
+    selector: `ImportExpression[source.type='Literal'][source.value=/^node:/]`,
+    message:
+      "core 共享层必须 browser-safe（SharedWorker 直接打包），动态 import Node 内建模块同样禁止；Node 专属实现放 src/node/（design D-NC12）",
+  },
+  {
+    selector: `ImportExpression[source.type='Literal'][source.value=/^(\\.\\.?\\/)+node\\//]`,
+    message:
+      "共享层不得动态引入 src/node/ 的 Node 专属实现；Node 实现只经 /node 子路径交给 server / desktop 组合根（design D-NC12）",
+  },
+];
+
 const tsFiles = [
   "packages/*/src/**/*.{ts,tsx}",
   "packages/*/electron/**/*.ts",
@@ -171,16 +218,158 @@ export default [
     },
   },
   {
-    files: ["packages/core/src/tools/index.ts"],
+    files: ["packages/core/src/**/*.ts"],
+    ignores: [
+      "packages/core/src/node/**",
+      "packages/core/src/__tests__/**",
+      "packages/core/src/cordis.ts",
+    ],
     rules: {
-      "no-restricted-syntax": [
+      "no-restricted-imports": [
         "error",
         {
-          selector: "ExportNamedDeclaration[source]",
-          message:
-            "tools/index.ts must not re-export from individual tool files. Use createToolsForProject as the sole entry point.",
+          patterns: [
+            {
+              group: ["node:*"],
+              message:
+                "core 共享层必须 browser-safe（SharedWorker 直接打包）；Node 专属实现放 src/node/（design D-NC12）",
+            },
+            {
+              group: ncNodeImpl,
+              message:
+                "共享层不得引入 src/node/ 的 Node 专属实现（相对路径与包自引用同样禁止）；Node 实现只经 /node 子路径交给 server / desktop 组合根（design D-NC12）",
+            },
+            {
+              group: ["cordis", "cordis/*"],
+              message:
+                "cordis 只能经 src/cordis.ts 接入并再导出（design D-NC1）",
+            },
+          ],
         },
       ],
+    },
+  },
+  {
+    files: [
+      "packages/core/src/node/**/*.ts",
+      "packages/core/src/__tests__/**/*.ts",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["cordis", "cordis/*"],
+              message:
+                "cordis 只能经 src/cordis.ts 接入并再导出（design D-NC1）",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["packages/core/src/cordis.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["node:*"],
+              message:
+                "src/cordis.ts 必须保持 browser-safe，不得引入 Node 内建模块（design D-NC12）",
+            },
+            {
+              group: ncNodeImpl,
+              message:
+                "src/cordis.ts 必须保持 browser-safe，不得引入 src/node/ 的 Node 专属实现（design D-NC12）",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: [
+      "packages/browser/src/**/*.{ts,tsx,js,mjs}",
+      "packages/rpc/src/**/*.{ts,tsx,js,mjs}",
+      "packages/app/src/**/*.{ts,tsx,js,mjs}",
+      "packages/web/src/**/*.{ts,tsx,js,mjs}",
+    ],
+    ignores: [
+      "packages/*/src/**/__tests__/**",
+      "packages/*/src/**/*.test.{ts,tsx}",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@spherse/core/node", "@spherse/core/node/*"],
+              message:
+                "浏览器图谱（SharedWorker / renderer / rpc 基座）不得引入 Node 专属导出；Node 实现只在 server / desktop 组合根经 @spherse/core/node 使用（design D-NC12）",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: [
+      "packages/core/src/services/**/*.ts",
+      "packages/core/src/bridge/**/*.ts",
+      "packages/core/src/host/**/*.ts",
+    ],
+    rules: {
+      "no-restricted-syntax": ["error", ...ncCommon, ...ncNoGet, ...ncNoNodeDynamic],
+    },
+  },
+  {
+    files: ["packages/core/src/plugins/**/*.ts"],
+    rules: {
+      "no-restricted-syntax": ["error", ...ncCommon, ...ncNoDispatch, ...ncNoGet, ...ncNoNodeDynamic],
+    },
+  },
+  {
+    files: ["packages/core/src/plugins/mcp/mcp-client.ts"],
+    rules: {
+      "no-restricted-syntax": ["error", ...ncCommon, ...ncNoDispatch, ...ncNoGet],
+    },
+  },
+  {
+    files: ["packages/core/src/node/**/*.ts"],
+    rules: {
+      "no-restricted-syntax": ["error", ...ncCommon, ...ncNoDispatch],
+    },
+  },
+  {
+    files: ["packages/core/src/compat/**/*.ts"],
+    rules: {
+      "no-restricted-syntax": ["error", ...ncCommon, ...ncNoDispatch, ...ncNoNodeDynamic],
+    },
+  },
+  {
+    files: ["packages/core/src/**/*.ts"],
+    ignores: [
+      "packages/core/src/node/**",
+      "packages/core/src/__tests__/**",
+      "packages/core/src/plugins/**",
+      "packages/core/src/compat/**",
+      "packages/core/src/services/**",
+      "packages/core/src/bridge/**",
+      "packages/core/src/host/**",
+    ],
+    rules: {
+      "no-restricted-syntax": ["error", ...ncCommon, ...ncNoNodeDynamic],
+    },
+  },
+  {
+    files: ["packages/core/src/__tests__/**/*.ts"],
+    rules: {
+      "no-restricted-syntax": ["error", ...ncCommon],
     },
   },
 ];
