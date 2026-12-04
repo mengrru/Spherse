@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Type } from "@sinclair/typebox";
 import type { Component } from "@spherse/core";
 import { createAgentHost, type AgentHost } from "@spherse/core";
@@ -167,6 +167,60 @@ describe("attachProjectRpc / attachAppRpc / closeProject on a real core project"
 
       expect([...rpc.methods.keys()]).toEqual(["probe.project"]);
       expect([...rpc.channels.keys()]).toEqual(["agent", "session", "trigger"]);
+    });
+
+    it("hands the extra config to project groups and channels next to the fixed rpc and chat", async () => {
+      const project = await open();
+      const tagged = defineProjectGroup<{ tag: string }>({
+        name: "rpc-tagged",
+        inject: ["project"],
+        methods: {
+          "probe.tag": method(Type.Object({}), (_ctx, config) => () => ({
+            tag: config.tag,
+            hasChat: typeof config.chat.startDetachedRun === "function",
+            hasRpc: config.rpc.methods instanceof Map,
+          })),
+        },
+      });
+      const taggedChannel = defineChannel<{ tag: string }>({
+        name: "tagged-channel",
+        channel: "tagged",
+        attach: (_ctx, config, emit) => {
+          emit({ type: "tag", payload: { tag: config.tag, hasRpc: config.rpc.channels instanceof Map } });
+          return () => {};
+        },
+      });
+
+      const rpc = await attachProjectRpc(project.handle, {
+        chatHub: hubProbe().port,
+        groups: [tagged],
+        channels: [taggedChannel],
+        config: { tag: "t-1" },
+      });
+
+      expect(await rpc.methods.get("probe.tag")?.handler({}, conn)).toEqual({ tag: "t-1", hasChat: true, hasRpc: true });
+      const seen: unknown[] = [];
+      rpc.channels.get("tagged")?.attach((event) => seen.push(event));
+      expect(seen).toEqual([{ type: "tag", payload: { tag: "t-1", hasRpc: true } }]);
+    });
+
+    it("lets the fixed registry and chat starter win over same-named config keys", async () => {
+      const project = await open();
+      const hub = hubProbe();
+      const stray = vi.fn();
+
+      const rpc = await attachProjectRpc(project.handle, {
+        chatHub: hub.port,
+        groups: [echo, sender],
+        config: { rpc: { methods: new Map() }, chat: { startDetachedRun: stray } },
+      });
+      const entry = rpc.methods.get("sessions.sendMessage");
+      if (!entry) throw new Error("sessions.sendMessage missing");
+
+      expect(await entry.handler({ agentId: "a", sessionId: "s", content: "hi" }, conn)).toEqual({ ok: true });
+      expect(hub.started).toEqual([[project.handle.sessions, "a", "s", "hi"]]);
+      expect(stray).not.toHaveBeenCalled();
+      expect(rpc.methods.has("probe.project")).toBe(true);
     });
 
     it("rejects when a required group stays PENDING and leaves the project to the caller", async () => {

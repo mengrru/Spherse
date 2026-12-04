@@ -60,7 +60,7 @@
 
 - [ ] `TieredRpcDispatcher` 取代 `RpcDispatcher` 并改回原名；`RpcConnectionHandler` 的入参收敛为新形状；server / browser / desktop 的 import 改到根入口
 - [ ] 删除：`core/compat/`、`/host` 子路径与 `HostServiceKey`、`rpc/host-bridge.ts`、旧端口类型（`RpcContext` / `RpcProjectContext` / `RpcRegistry` / `RpcModelSettings`）、`SessionManager` / `TriggerManager` 别名与只为门面存在的类型、`buildBaseMethodRegistry` 与 `*Methods`、两形态旧的 skills 文件、`eslint.config.js` 的 compat 块、`@spherse/server` 的 `ProjectContextCompat` 导出
-- [ ] `connection.capabilities`：contracts 的 schema、组实现、`method-schema-map` 的宿主专属清单与新样本；`GLOBAL_BUS_PROJECT_ID` 进 contracts，app 的 `bus-store.ts` 改用常量
+- [x] `connection.capabilities`：contracts 的 schema、组实现、`method-schema-map` 的宿主专属清单与新样本；`GLOBAL_BUS_PROJECT_ID` 进 contracts，app 的 `bus-store.ts` 改用常量
 - [ ] lint 与依赖声明收尾；core 与 rpc 的导出面快照更新
 - [ ] 验证：`npm run verify`
 
@@ -99,3 +99,7 @@
 24. **阶段 4 的结构**：`BrowserProjectRegistry` 改为 `new` + `await load()`（原来是 `static open()`），hub 与 fanout 经构造参数传入；fanout 在两种形态都由组合根创建；`BrowserRpcApp` 公开只读的 `appRpc` / `projectMethods` 供测试；`skills.listMarketplace` 的来源搬到 `worker/marketplace.ts`；browser 的 vitest 加了 node project（`*.node.test.ts`），`testTimeout` 挪进各 project（顶层值不会被 project 继承，原来的 30s 实际已退回 15s）。
 25. **阶段 4 的行为变化**（design §6 已列，均有用例）：不支持的总线通道回 -32000（`__global__:debug` 也是）；移除项目后旧连接上的 `chat.send` 回 102「is closed」（原来 100「No active session」）。
 26. **阶段 3+4 的检查点**：全仓 `npm run verify` 绿；browser e2e 2 例通过；desktop e2e 113 例通过（1 例打包冒烟跳过）。
+27. **项目级组有了配置通道**（阶段 5a，结掉记录 18）：`attachProjectRpc<Extra>(handle, { chatHub, groups, channels?, config? })`，下发给组与通道的是 `{ ...config, rpc, chat }`；server 的 `rpc-skills-install` 与 `fs-watch` 通道改经配置注入；`mountGroup` 返回 `channels`。`registerChannel` 没有导出——新的写法不需要它。
+28. **`fs-watch` 的释放机制变了**（阶段 5a）：每次订阅把「获取 watcher → 释放」登记为组件 ctx 的 effect，退订或项目关闭都会释放，不在项目 fiber 上累积；`releaseProjectWatch` 因此没有消费者，连同它的用例一起删除。
+29. **`connection.capabilities` 的落点**（阶段 5a）：结果 schema 按另外三个 connection 方法的做法命名在 `contracts/src/connection.ts`；`app` 是注册顺序、没有排序；`method-schema-map.test.ts` 改为按真实基座组算基座，断言 74 / 5 / 4 的精确划分。前端消费方按 owner 决定另开 backlog。
+30. **browser 的 `BrowserProjectRegistry` 没有加 `config` 转发**（阶段 5a）：browser 目前没有需要配置的项目级组，没有加未测试的通路；server 的 `ProjectRegistry` 是泛型转发的。

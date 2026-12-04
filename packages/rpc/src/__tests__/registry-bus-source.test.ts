@@ -3,7 +3,6 @@ import { GLOBAL_BUS_PROJECT_ID, RpcErrorCode } from "@spherse/contracts";
 import { RpcAppError, type RpcBusEvent, type RpcBusSource } from "../context.js";
 import {
   createRpcBusSource,
-  createRpcRegistry,
   defineChannel,
   type BusEmit,
   type ChannelProvider,
@@ -138,9 +137,9 @@ describe("createRpcBusSource detach", () => {
   });
 
   it("stops forwarding after detach and stays callable once the provider is destroyed", async () => {
-    const rpc = createRpcRegistry();
-    mounted.push(await mountGroup(channel, { config: { rpc } }));
-    const source = createRpcBusSource({ appChannels: rpc.channels, resolveProject: () => undefined });
+    const result = await mountGroup(channel);
+    mounted.push(result);
+    const source = createRpcBusSource({ appChannels: result.channels, resolveProject: () => undefined });
     const received: RpcBusEvent[] = [];
     const attached = source.attach(GLOBAL_BUS_PROJECT_ID, "probe", (event) => received.push(event));
     if (!attached.ok) throw new Error("bus attach failed");
@@ -156,9 +155,9 @@ describe("createRpcBusSource detach", () => {
     expect(received).toHaveLength(1);
     expect(listeners.size).toBe(0);
 
-    await mounted[0].dispose();
+    await result.dispose();
 
-    expect(rpc.channels.size).toBe(0);
+    expect(result.channels.size).toBe(0);
     expect(() => detach()).not.toThrow();
   });
 });

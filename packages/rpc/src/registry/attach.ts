@@ -8,10 +8,11 @@ export interface ProjectChatHub {
   closeRuntime(runtime: SessionsService): void;
 }
 
-export interface AttachProjectRpcOptions {
+export interface AttachProjectRpcOptions<Extra extends object = object> {
   chatHub: ProjectChatHub;
   groups: ReadonlyArray<AnyRpcGroup>;
   channels?: ReadonlyArray<AnyRpcChannel>;
+  config?: Extra;
 }
 
 export interface AttachAppRpcOptions<Extra extends object = object> {
@@ -37,9 +38,9 @@ async function mountAll(
   }
 }
 
-export async function attachProjectRpc(
+export async function attachProjectRpc<Extra extends object = object>(
   handle: OpenProjectHandle,
-  options: AttachProjectRpcOptions,
+  options: AttachProjectRpcOptions<Extra>,
 ): Promise<RpcRegistry> {
   if (attachedProjects.has(handle)) {
     throw new Error("attachProjectRpc was already called for this project handle");
@@ -50,7 +51,7 @@ export async function attachProjectRpc(
     startDetachedRun: (agentId, sessionId, content) =>
       options.chatHub.startDetachedRun(handle.sessions, agentId, sessionId, content),
   };
-  const config: ProjectGroupConfig = { rpc, chat };
+  const config: ProjectGroupConfig = { ...options.config, rpc, chat };
   await mountAll(handle.ctx, [...options.groups, ...(options.channels ?? [])], config, true);
   return rpc;
 }

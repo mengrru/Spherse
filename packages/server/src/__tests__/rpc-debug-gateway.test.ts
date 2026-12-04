@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import Fastify, {
   type FastifyBaseLogger,
   type FastifyInstance,
@@ -6,6 +9,7 @@ import Fastify, {
   type LightMyRequestResponse,
 } from "fastify";
 import pino from "pino";
+import type { ConnectionCapabilitiesResponse } from "@spherse/contracts";
 import { createAgentHost } from "@spherse/core";
 import { RpcAppError } from "@spherse/rpc/host";
 import { createModelSettingsPort } from "@spherse/rpc/model-settings";
@@ -26,6 +30,7 @@ async function buildApp(): Promise<{ app: FastifyInstance; dispose: () => Promis
       authRequired: false,
       appVersion: null,
       listProjects: () => [],
+      listProjectMethods: () => [],
       modelSettings: createModelSettingsPort({ store: createNodeModelSettingsStore(), models: host.models }),
       listMarketplace: async () => {
         throw new Error("marketplace is not available in the debug gateway test");
@@ -142,5 +147,55 @@ describe("rpc debug gateway registration (createMultiProjectServer)", () => {
     });
     expect(authorized.statusCode).toBe(200);
     expect(authorized.json()).toMatchObject({ authRequired: true });
+  });
+});
+
+describe("connection.capabilities through createMultiProjectServer", () => {
+  let server: MultiProjectServer | undefined;
+  let root: string | undefined;
+
+  async function capabilities(): Promise<ConnectionCapabilitiesResponse> {
+    if (!server) throw new Error("server is not created");
+    const res = await server.fastify.inject({
+      method: "POST",
+      url: "/api/rpc-debug",
+      payload: { method: "connection.capabilities", params: {} },
+    });
+    expect(res.statusCode).toBe(200);
+    return res.json() as ConnectionCapabilitiesResponse;
+  }
+
+  afterEach(async () => {
+    await server?.close();
+    server = undefined;
+    if (root) fs.rmSync(root, { recursive: true, force: true });
+    root = undefined;
+  });
+
+  it("lists the host-level methods under app and the live project tables under projects", async () => {
+    server = await createMultiProjectServer({ port: 0, rpcDebug: true });
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "spherse-capabilities-"));
+
+    const empty = await capabilities();
+
+    expect(empty.projects).toEqual([]);
+    expect([...empty.app].sort()).toEqual(appRpcGroups.flatMap((group) => [...group.methodSchemas.keys()]).sort());
+    expect(empty.app).toEqual(expect.arrayContaining(["connection.capabilities", "marketplace.projects", "skills.listMarketplace"]));
+    expect(empty.app).not.toContain("agents.list");
+    expect(empty.app).not.toContain("skills.install");
+
+    const record = await server.registry.register(root);
+    const listed = await capabilities();
+
+    expect(listed.projects).toEqual([{ projectId: record.projectId, methods: [...record.rpc.methods.keys()] }]);
+    expect(listed.projects[0].methods).toEqual(
+      expect.arrayContaining(["agents.list", "skills.create", "skills.install", "skills.installMarketplace", "triggers.list", "data.read"]),
+    );
+    expect(listed.projects[0].methods).toHaveLength(62);
+    expect(listed.app).toEqual(empty.app);
+
+    await server.registry.remove(record.projectId);
+
+    expect((await capabilities()).projects).toEqual([]);
   });
 });

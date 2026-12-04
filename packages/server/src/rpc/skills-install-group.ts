@@ -1,11 +1,20 @@
 import fs from "node:fs/promises";
 import { Type } from "@sinclair/typebox";
-import { parseContract, schemas } from "@spherse/contracts";
+import {
+  parseContract,
+  schemas,
+  type MarketplaceManifestResponse,
+  type MarketplaceSkillEntry,
+} from "@spherse/contracts";
 import { RpcAppError } from "@spherse/rpc/host";
 import { defineProjectGroup, method } from "@spherse/rpc/registry";
-import { marketplaceService } from "../marketplace.js";
+import type { MarketplaceService } from "../marketplace.js";
 
-export const skillsInstallGroup = defineProjectGroup({
+export interface SkillsInstallGroupConfig {
+  skillsMarketplace: MarketplaceService<MarketplaceManifestResponse, MarketplaceSkillEntry>;
+}
+
+export const skillsInstallGroup = defineProjectGroup<SkillsInstallGroupConfig>({
   name: "rpc-skills-install",
   inject: ["project"],
   methods: {
@@ -22,10 +31,11 @@ export const skillsInstallGroup = defineProjectGroup({
         { projectId: Type.String(), name: Type.String(), version: Type.String() },
         { additionalProperties: false },
       ),
-      (ctx) => {
+      (ctx, config) => {
         const project = ctx.project;
+        const { skillsMarketplace } = config;
         return async (params) => {
-          const manifest = await marketplaceService.getManifest();
+          const manifest = await skillsMarketplace.getManifest();
           const entry = manifest.skills.find((s) => s.name === params.name);
           if (!entry) {
             throw new RpcAppError(100, `Skill "${params.name}" is not available in the marketplace`);
@@ -33,7 +43,7 @@ export const skillsInstallGroup = defineProjectGroup({
           if (entry.version !== params.version) {
             throw new RpcAppError(102, "Marketplace manifest has been updated, please refresh and retry");
           }
-          const zipPath = await marketplaceService.downloadZip(entry);
+          const zipPath = await skillsMarketplace.downloadZip(entry);
           try {
             const skill = await project.skill.installSkill(zipPath, { overwrite: true });
             return parseContract(schemas.skillDefinition, skill);

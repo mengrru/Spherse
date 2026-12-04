@@ -29,15 +29,16 @@ export interface RegisterOptions {
   lastOpened?: string;
 }
 
-export interface ProjectRegistryOptions {
+export interface ProjectRegistryOptions<Extra extends object = object> {
   host: Context;
   chatHub: ProjectChatHub;
   fanout: RunConfigFanout;
   groups: ReadonlyArray<AnyRpcGroup>;
   channels?: ReadonlyArray<AnyRpcChannel>;
+  config?: Extra;
 }
 
-export class ProjectRegistry {
+export class ProjectRegistry<Extra extends object = object> {
   private readonly projects = new Map<string, ProjectRecord>();
   private readonly pending = new Map<string, Promise<ProjectRecord>>();
   private readonly lastOpenedMap = new Map<string, string>();
@@ -48,14 +49,16 @@ export class ProjectRegistry {
   private readonly fanout: RunConfigFanout;
   private readonly groups: ReadonlyArray<AnyRpcGroup>;
   private readonly channels: ReadonlyArray<AnyRpcChannel> | undefined;
+  private readonly config: Extra | undefined;
 
-  constructor(logger: Logger, options: ProjectRegistryOptions) {
+  constructor(logger: Logger, options: ProjectRegistryOptions<Extra>) {
     this.logger = logger;
     this.host = options.host;
     this.chatHub = options.chatHub;
     this.fanout = options.fanout;
     this.groups = options.groups;
     this.channels = options.channels;
+    this.config = options.config;
   }
 
   async register(projectRoot: string, options?: RegisterOptions): Promise<ProjectRecord> {
@@ -93,10 +96,11 @@ export class ProjectRegistry {
     let rpc: RpcRegistry;
     let projectId: string;
     try {
-      rpc = await attachProjectRpc(handle, {
+      rpc = await attachProjectRpc<Extra>(handle, {
         chatHub: this.chatHub,
         groups: this.groups,
         channels: this.channels,
+        config: this.config,
       });
       projectId = handle.project.projectId;
       if (this.projects.has(projectId)) {

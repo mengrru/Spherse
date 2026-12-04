@@ -258,6 +258,10 @@ export const rpcMethodSchemas = {
     params: Type.Object({ projectId: Type.String() }),
     result: schemas.projectInfoResponse,
   },
+  "connection.capabilities": {
+    params: Type.Object({}),
+    result: schemas.connectionCapabilitiesResponse,
+  },
   "bus.emitTriggerEvent": {
     params: Type.Object({ projectId: Type.String(), eventName: Type.String({ minLength: 1 }), payload: Type.Optional(Type.String()) }),
     result: schemas.okResponse,

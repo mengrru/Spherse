@@ -31,6 +31,7 @@ async function createHarness(options: {
     authRequired: options.authRequired ?? false,
     appVersion: options.appVersion ?? null,
     listProjects: () => infos,
+    listProjectMethods: () => [],
   });
   return harness;
 }

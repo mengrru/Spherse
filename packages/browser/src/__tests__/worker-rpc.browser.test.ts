@@ -5,6 +5,7 @@ import {
   chatScope,
   GLOBAL_BUS_PROJECT_ID,
   rpcMethodSchemas,
+  type ConnectionCapabilitiesResponse,
   type RpcClientFrame,
   type RpcEventFrame,
   type RpcServerFrame,
@@ -207,6 +208,34 @@ describe("browser worker rpc", () => {
     expect(app.registry.get("missing-project")).toBeUndefined();
     expect(app.registry.has("missing-project")).toBe(false);
     expect(app.registry.getInfo("missing-project")).toBeUndefined();
+  });
+
+  it("answers connection.capabilities with the host-level methods and the live project tables", async () => {
+    const capabilities = await client.call<ConnectionCapabilitiesResponse>("connection.capabilities");
+
+    expect(capabilities.app).toEqual([...app.appRpc.methods.keys()]);
+    expect(capabilities.app).toEqual(expect.arrayContaining(["connection.capabilities", "browser.createProject", "chat.send"]));
+    expect(capabilities.projects).toEqual([
+      { projectId, methods: [...app.registry.get(projectId)!.rpc.methods.keys()] },
+    ]);
+    expect(capabilities.projects[0].methods).toEqual(
+      expect.arrayContaining(["agents.list", "attachments.upload", "skills.create", "triggers.list"]),
+    );
+    expect(capabilities.projects[0].methods).toHaveLength(62);
+    for (const method of capabilities.projects[0].methods) {
+      expect(capabilities.app, method).not.toContain(method);
+    }
+
+    const secondId = await app.registry.create("capabilities");
+    try {
+      const grown = await client.call<ConnectionCapabilitiesResponse>("connection.capabilities");
+      expect(grown.projects.map((project) => project.projectId).sort()).toEqual([projectId, secondId].sort());
+      expect(grown.projects.find((project) => project.projectId === secondId)!.methods).toHaveLength(62);
+    } finally {
+      await app.registry.remove(secondId);
+    }
+    expect((await client.call<ConnectionCapabilitiesResponse>("connection.capabilities")).projects).toHaveLength(1);
+    expect(app.registry.list()).toEqual([projectId]);
   });
 
   it("creates a session through the real idb session store", async () => {
@@ -479,6 +508,7 @@ describe("browser worker rpc", () => {
         "connection.info",
         "connection.projects",
         "connection.projectInfo",
+        "connection.capabilities",
         "chat.send",
         "chat.retry",
         "settings.getModels",
@@ -514,6 +544,21 @@ describe("browser worker rpc", () => {
       expect(projectLevel, method).not.toContain(method);
     }
     expect(app.appRpc.channels.size).toBe(0);
+  });
+
+  it("serves the whole contract map except the five server-only methods", () => {
+    const served = new Set([...app.appRpc.methods.keys(), ...app.projectMethods.keys()]);
+
+    expect(served.size).toBe(74 + 4);
+    expect(Object.keys(rpcMethodSchemas).filter((method) => !served.has(method)).sort()).toEqual(
+      [
+        "marketplace.installProject",
+        "marketplace.projects",
+        "marketplace.prompts",
+        "skills.install",
+        "skills.installMarketplace",
+      ].sort(),
+    );
   });
 
   it("persists projects across app restarts", async () => {

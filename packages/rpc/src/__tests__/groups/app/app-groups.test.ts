@@ -35,6 +35,7 @@ const HOST_LEVEL_METHODS = [
   "connection.info",
   "connection.projects",
   "connection.projectInfo",
+  "connection.capabilities",
   "settings.supportedProviders",
   "settings.imageProviders",
   "settings.getModels",
@@ -68,6 +69,7 @@ describe("host-level base groups", () => {
         authRequired: false,
         appVersion: "1.2.3",
         listProjects: () => [project],
+        listProjectMethods: () => [{ projectId: project.id, methods: ["agents.list"] }],
         modelSettings: createModelSettingsPort({ store: createModelSettingsStore(), models: host.models }),
         listMarketplace: async () => manifest,
       },
@@ -118,6 +120,10 @@ describe("host-level base groups", () => {
     expect(await harness.call("connection.projectInfo", { projectId: "p1" })).toMatchObject({
       ok: true,
       data: { id: "p1", name: "alpha", rootPath: "/tmp/alpha" },
+    });
+    expect(await harness.call("connection.capabilities")).toMatchObject({
+      ok: true,
+      data: { app: HOST_LEVEL_METHODS, projects: [{ projectId: "p1", methods: ["agents.list"] }] },
     });
     expect(await harness.call("settings.supportedProviders")).toMatchObject({ ok: true });
     expect(await harness.call("settings.imageProviders")).toMatchObject({ ok: true });

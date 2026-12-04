@@ -7,7 +7,7 @@ import {
   type ProjectChatHub,
   type RpcRegistry,
 } from "@spherse/rpc/registry";
-import { projectRpcChannels, projectRpcGroups } from "../rpc/groups.js";
+import { projectRpcChannels, projectRpcConfig, projectRpcGroups } from "../rpc/groups.js";
 import { createDispatcher, silentLogger, type ResultFrame } from "./rpc-test-support.js";
 
 export type TestAgentHost = AgentHost;
@@ -52,6 +52,7 @@ export async function openTestProject(
       chatHub,
       groups: projectRpcGroups,
       channels: projectRpcChannels,
+      config: projectRpcConfig,
     });
     const projectId = handle.project.projectId;
     const dispatcher = createDispatcher({

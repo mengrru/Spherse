@@ -15,7 +15,7 @@ declare module "fastify" {
   }
 }
 
-describe("write facade contract: real ProjectManager through real routes", () => {
+describe("write facade contract: real project service through real routes", () => {
   let tmpDir: string;
   let project: TestProject;
   let app: FastifyInstance;

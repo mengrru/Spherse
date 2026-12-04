@@ -64,6 +64,7 @@ interface RegistryHarnessOptions {
   chatHub?: ProjectChatHub;
   groups?: ProjectRegistryOptions["groups"];
   channels?: ProjectRegistryOptions["channels"];
+  config?: ProjectRegistryOptions["config"];
 }
 
 function createRegistry(options: RegistryHarnessOptions = {}) {
@@ -81,6 +82,7 @@ function createRegistry(options: RegistryHarnessOptions = {}) {
     fanout,
     groups: options.groups ?? [],
     channels: options.channels,
+    config: options.config,
   });
   return { registry, chatHub, fanout, logger };
 }
@@ -109,6 +111,17 @@ describe("ProjectRegistry records", () => {
     expect(attachProjectRpcMock).toHaveBeenCalledWith(handle, { chatHub, groups, channels });
     expect(registry.list()).toEqual(["p1"]);
     expect(registry.records()).toEqual([record]);
+  });
+
+  it("forwards the project-level config next to the groups and channels", async () => {
+    const handle = createHandle();
+    createProjectMock.mockResolvedValue(handle);
+    const config = { tag: "project-level" };
+    const { registry, chatHub } = createRegistry({ config });
+
+    await registry.register("/proj/p1");
+
+    expect(attachProjectRpcMock).toHaveBeenCalledWith(handle, { chatHub, groups: [], channels: undefined, config });
   });
 
   it("disposes the project fiber and stays unregistered when attaching the rpc groups fails", async () => {

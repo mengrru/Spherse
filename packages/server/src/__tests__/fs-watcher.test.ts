@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { FsPort, FsWatchEvent } from "@spherse/core";
-import { acquireFsWatch } from "../bus/fs-watcher.js";
-import { releaseFsWatch, releaseProjectWatch } from "../bus/fs-watcher.js";
+import { acquireFsWatch, releaseFsWatch } from "../bus/fs-watcher.js";
 
 interface FakeWatch {
   emit: (event: FsWatchEvent) => void;
@@ -108,52 +107,5 @@ describe("ProjectFsWatcher", () => {
     watches[0].emit({ relPath: ".git/config", kind: "change" });
     expect(listener).toHaveBeenCalledTimes(3);
     releaseFsWatch("p-map", listener);
-  });
-
-  it("closes the watcher and drops the entry on releaseProjectWatch even with listeners left", () => {
-    const { port, watches } = createFakePort();
-    const listenerA = vi.fn();
-    const listenerB = vi.fn();
-
-    acquireFsWatch(port, "p-drop", listenerA);
-    acquireFsWatch(port, "p-drop", listenerB);
-
-    releaseProjectWatch("p-drop");
-
-    expect(watches[0].close).toHaveBeenCalledTimes(1);
-
-    watches[0].emit({ relPath: "AGENTS.md", kind: "change" });
-    expect(listenerA).not.toHaveBeenCalled();
-    expect(listenerB).not.toHaveBeenCalled();
-
-    expect(() => releaseFsWatch("p-drop", listenerB)).not.toThrow();
-    expect(watches[0].close).toHaveBeenCalledTimes(1);
-  });
-
-  it("lets a dropped project be watched again by a fresh watcher", () => {
-    const { port, watches } = createFakePort();
-    const first = vi.fn();
-    const second = vi.fn();
-
-    acquireFsWatch(port, "p-again", first);
-    releaseProjectWatch("p-again");
-    acquireFsWatch(port, "p-again", second);
-
-    expect(watches).toHaveLength(2);
-    watches[0].emit({ relPath: "AGENTS.md", kind: "change" });
-    watches[1].emit({ relPath: "AGENTS.md", kind: "change" });
-    expect(first).not.toHaveBeenCalled();
-    expect(second).toHaveBeenCalledWith("p-again", { eventType: "change", path: "AGENTS.md" });
-  });
-
-  it("releaseProjectWatch is a no-op for a project without a watcher", () => {
-    const { port, watches } = createFakePort();
-    const listener = vi.fn();
-
-    expect(() => releaseProjectWatch("p-none")).not.toThrow();
-
-    acquireFsWatch(port, "p-none", listener);
-    releaseProjectWatch("p-other");
-    expect(watches[0].close).not.toHaveBeenCalled();
   });
 });

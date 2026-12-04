@@ -28,7 +28,14 @@ import { registerHostGuard } from "./middlewares/host-guard.js";
 import { registerAllRoutes } from "./routes/index.js";
 import { getAppVersion, setAppVersion } from "./server-info.js";
 import { handleRpcWebSocket } from "./rpc/index.js";
-import { appRpcChannels, appRpcGroups, projectRpcChannels, projectRpcGroups, type AppRpcConfig } from "./rpc/groups.js";
+import {
+  appRpcChannels,
+  appRpcGroups,
+  projectRpcChannels,
+  projectRpcGroups,
+  projectRpcConfig,
+  type AppRpcConfig,
+} from "./rpc/groups.js";
 import { marketplaceService, projectMarketplaceService } from "./marketplace.js";
 import { promptMarketplaceService } from "./prompt-marketplace.js";
 import {
@@ -147,6 +154,7 @@ export async function createMultiProjectServer(
       fanout,
       groups: projectRpcGroups,
       channels: projectRpcChannels,
+      config: projectRpcConfig,
     });
     fanout.onRunConfigChange(modelSettingsStore.get().text);
     const modelSettings = createModelSettingsPort({
@@ -160,6 +168,8 @@ export async function createMultiProjectServer(
       authRequired: Boolean(options?.auth?.accessToken),
       appVersion: getAppVersion() ?? null,
       listProjects: () => registry.listInfo(),
+      listProjectMethods: () =>
+        registry.records().map((record) => ({ projectId: record.projectId, methods: [...record.rpc.methods.keys()] })),
       modelSettings,
       listMarketplace: () => marketplaceService.getManifest(),
       projectMarketplace: projectMarketplaceService,

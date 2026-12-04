@@ -76,12 +76,6 @@ export function releaseFsWatch(projectId: string, listener: FsWatchListener): vo
   }
 }
 
-export function releaseProjectWatch(projectId: string): void {
-  const entry = watchers.get(projectId);
-  if (!entry) return;
-  closeWatcher(projectId, entry);
-}
-
 function closeWatcher(projectId: string, entry: ProjectFsWatcher): void {
   watchers.delete(projectId);
   entry.closer();

@@ -133,6 +133,8 @@ export type {
   ProjectListResponse,
   ProjectInfoResponse,
   ConnectionInfoResponse,
+  ProjectMethodCapabilities,
+  ConnectionCapabilitiesResponse,
 } from "./connection.js";
 
 export {

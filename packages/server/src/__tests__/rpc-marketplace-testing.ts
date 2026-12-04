@@ -254,7 +254,10 @@ export async function createHarness(): Promise<MarketplaceHarness> {
     installSkill: vi.fn().mockResolvedValue(SKILL),
   };
   const base = await mountGroup(skillsGroup, { services: { project: { skill } } });
-  const install = await mountGroup(skillsInstallGroup, { services: { project: { skill } } });
+  const install = await mountGroup(skillsInstallGroup, {
+    services: { project: { skill } },
+    config: { skillsMarketplace: marketplaceService },
+  });
   const skillMarketplace = await mountGroup(skillsMarketplaceGroup, {
     config: { listMarketplace: () => marketplaceService.getManifest() },
   });

@@ -6,7 +6,7 @@ import { createAgentHost, type AgentHost, type Logger } from "@spherse/core";
 import { createRunConfigFanout } from "@spherse/rpc/model-settings";
 import { projectMethodIndex, type ProjectChatHub } from "@spherse/rpc/registry";
 import { ProjectRegistry } from "../registry.js";
-import { projectRpcChannels, projectRpcGroups } from "../rpc/groups.js";
+import { projectRpcChannels, projectRpcConfig, projectRpcGroups } from "../rpc/groups.js";
 import { silentLogger } from "./rpc-test-support.js";
 
 describe("ProjectRegistry over a real core project", () => {
@@ -28,6 +28,7 @@ describe("ProjectRegistry over a real core project", () => {
       fanout,
       groups: projectRpcGroups,
       channels: projectRpcChannels,
+      config: projectRpcConfig,
     });
   });
 

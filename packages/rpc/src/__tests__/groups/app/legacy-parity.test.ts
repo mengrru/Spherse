@@ -189,6 +189,7 @@ describe("host-level groups answer exactly like the legacy method tables", () =>
         authRequired: testCase.authRequired,
         appVersion: testCase.appVersion,
         listProjects: () => [...projects],
+        listProjectMethods: () => [],
       },
     });
 

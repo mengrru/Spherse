@@ -1,30 +1,28 @@
-import type { Context } from "@spherse/core";
 import { RpcErrorCode } from "@spherse/contracts";
 import { RpcAppError } from "@spherse/rpc/host";
-import { defineChannel, type ChannelConfig, type RpcChannel } from "@spherse/rpc/registry";
-import { acquireFsWatch, releaseFsWatch, releaseProjectWatch, type FsWatchListener } from "../bus/fs-watcher.js";
+import { defineChannel } from "@spherse/rpc/registry";
+import type { FsWatchListener } from "../bus/fs-watcher.js";
 
-const fsWatchProvider = defineChannel({
+type FsWatchPool = Pick<typeof import("../bus/fs-watcher.js"), "acquireFsWatch" | "releaseFsWatch">;
+
+export interface FsWatchChannelConfig {
+  fsWatch: FsWatchPool;
+}
+
+export const fsWatchChannel = defineChannel<FsWatchChannelConfig>({
   name: "rpc-fs-watch",
   inject: ["project"],
   channel: "fs-watch",
-  attach: (ctx: Context, _config: ChannelConfig, emit) => {
+  attach: (ctx, config, emit) => {
     const { fsPort, projectId } = ctx.project;
-    const listener: FsWatchListener = (_projectId, evt) =>
-      emit({ type: "change", payload: { eventType: evt.eventType, path: evt.path } });
-    const acquired = acquireFsWatch(fsPort, projectId, listener);
-    if (!acquired.ok) {
-      throw new RpcAppError(RpcErrorCode.AppNotFound, acquired.error.message);
-    }
-    return () => releaseFsWatch(projectId, listener);
+    return ctx.effect(() => {
+      const listener: FsWatchListener = (_projectId, evt) =>
+        emit({ type: "change", payload: { eventType: evt.eventType, path: evt.path } });
+      const acquired = config.fsWatch.acquireFsWatch(fsPort, projectId, listener);
+      if (!acquired.ok) {
+        throw new RpcAppError(RpcErrorCode.AppNotFound, acquired.error.message);
+      }
+      return () => config.fsWatch.releaseFsWatch(projectId, listener);
+    });
   },
 });
-
-export const fsWatchChannel: RpcChannel<ChannelConfig> = {
-  ...fsWatchProvider,
-  apply(ctx: Context, config: ChannelConfig) {
-    const { projectId } = ctx.project;
-    ctx.effect(() => () => releaseProjectWatch(projectId));
-    fsWatchProvider.apply(ctx, config);
-  },
-};

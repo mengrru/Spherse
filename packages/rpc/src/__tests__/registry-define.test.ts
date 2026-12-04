@@ -299,9 +299,10 @@ describe("group registration on a real agent host", () => {
   });
 
   it("wraps detach so it is idempotent and safe after the provider is disposed", async () => {
-    const rpc = createRpcRegistry();
-    const result = await mount(pingChannel, { config: { rpc } });
-    const provider = rpc.channels.get("ping");
+    const result = await mount(pingChannel);
+    expect(result.methods.size).toBe(0);
+    expect([...result.channels.keys()]).toEqual(["ping"]);
+    const provider = result.channels.get("ping");
     if (!provider) throw new Error("channel missing");
 
     const emitted: unknown[] = [];
@@ -312,7 +313,7 @@ describe("group registration on a real agent host", () => {
 
     await result.dispose();
 
-    expect(rpc.channels.size).toBe(0);
+    expect(result.channels.size).toBe(0);
     expect(() => detach()).not.toThrow();
   });
 });

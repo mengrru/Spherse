@@ -289,6 +289,14 @@ describe("rpc-browser-projects on a real agent host", () => {
     expectContractParity(browserProjectsGroup);
   });
 
+  it("together with rpc-attachments makes up exactly the four browser-only methods of the contract map", () => {
+    const browserOnly = [attachmentsGroup, browserProjectsGroup].flatMap((group) => [...group.methodSchemas.keys()]);
+
+    expect([...browserOnly].sort()).toEqual(
+      ["attachments.delete", "attachments.upload", "browser.createProject", "browser.removeProject"].sort(),
+    );
+  });
+
   it("creates and removes projects through the injected registry", async () => {
     const port = registryPort();
     const harness = await mount(port);

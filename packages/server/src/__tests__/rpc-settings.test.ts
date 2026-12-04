@@ -118,7 +118,7 @@ beforeAll(async () => {
   );
   const appRpc = await attachAppRpc(host.ctx, {
     groups: [connectionGroup, settingsGlobalGroup],
-    config: { authRequired: false, appVersion: "test", listProjects, modelSettings },
+    config: { authRequired: false, appVersion: "test", listProjects, listProjectMethods: () => [], modelSettings },
   });
   appMethods = appRpc.methods;
   settingsProject = await mountGroup(settingsProjectGroup, { services: { project: projectService } });

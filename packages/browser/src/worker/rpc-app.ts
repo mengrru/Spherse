@@ -196,6 +196,8 @@ export class BrowserRpcApp {
           authRequired: false,
           appVersion: options.appVersion ?? null,
           listProjects: () => registry.listInfo(),
+          listProjectMethods: () =>
+            registry.listRecords().map((record) => ({ projectId: record.projectId, methods: [...record.rpc.methods.keys()] })),
           modelSettings: createModelSettingsPort({
             store: modelSettings,
             models: host.models,

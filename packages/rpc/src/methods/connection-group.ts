@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import { parseContract, schemas } from "@spherse/contracts";
+import { parseContract, schemas, type ProjectMethodCapabilities } from "@spherse/contracts";
 import { API_VERSION, RpcAppError, SERVER_VERSION, type RpcProjectInfo } from "../context.js";
 import { defineAppGroup, method } from "../registry/index.js";
 
@@ -7,6 +7,7 @@ export interface ConnectionGroupConfig {
   authRequired: boolean;
   appVersion: string | null;
   listProjects(): RpcProjectInfo[];
+  listProjectMethods(): ProjectMethodCapabilities[];
 }
 
 export const connectionGroup = defineAppGroup<ConnectionGroupConfig>({
@@ -38,6 +39,14 @@ export const connectionGroup = defineAppGroup<ConnectionGroupConfig>({
         const { id, name, rootPath, lastOpened } = data;
         return parseContract(schemas.projectInfoResponse, { id, name, rootPath, lastOpened });
       };
+    }),
+    "connection.capabilities": method(Type.Object({}), (_ctx, config) => {
+      const { rpc, listProjectMethods } = config;
+      return () =>
+        parseContract(schemas.connectionCapabilitiesResponse, {
+          app: [...rpc.methods.keys()],
+          projects: listProjectMethods(),
+        });
     }),
   },
 });

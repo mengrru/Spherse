@@ -4,7 +4,8 @@ import path from "node:path";
 import { installMarketplaceProjectZip } from "@spherse/core/node";
 import { marketplaceService, projectMarketplaceService } from "../marketplace.js";
 import { promptMarketplaceService } from "../prompt-marketplace.js";
-import { callMethod } from "./rpc-test-support.js";
+import { skillsInstallGroup } from "../rpc/skills-install-group.js";
+import { callMethod, mountProjectGroup } from "./rpc-test-support.js";
 import {
   PROMPT_MANIFEST,
   PROJECT_MANIFEST,
@@ -155,6 +156,29 @@ describe("skills rpc methods", () => {
     });
     expect(marketplaceService.downloadZip).not.toHaveBeenCalled();
     expect(harness.known.project.skill.installSkill).not.toHaveBeenCalled();
+  });
+
+  it("skills.installMarketplace reads the marketplace injected through the project config, not the module singleton", async () => {
+    const injected = {
+      getManifest: vi.fn().mockResolvedValue(SKILL_MANIFEST),
+      downloadZip: vi.fn().mockResolvedValue("/injected/demo-skill.zip"),
+    };
+    const installSkill = vi.fn().mockResolvedValue(SKILL);
+    const harness = await mountProjectGroup(skillsInstallGroup, {
+      services: { project: { skill: { installSkill } } },
+      config: { skillsMarketplace: injected },
+    });
+
+    expect(await harness.call("skills.installMarketplace", { name: "demo-skill", version: "1.0.0" })).toMatchObject({
+      type: "result",
+      ok: true,
+      data: SKILL,
+    });
+    expect(injected.getManifest).toHaveBeenCalledTimes(1);
+    expect(injected.downloadZip).toHaveBeenCalledWith(SKILL_MANIFEST.skills[0]);
+    expect(installSkill).toHaveBeenCalledWith("/injected/demo-skill.zip", { overwrite: true });
+    expect(marketplaceService.getManifest).not.toHaveBeenCalled();
+    expect(marketplaceService.downloadZip).not.toHaveBeenCalled();
   });
 });
 
