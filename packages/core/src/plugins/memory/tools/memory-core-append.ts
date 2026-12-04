@@ -7,7 +7,7 @@ const MemoryCoreAppendParams = Type.Object({
 });
 
 export function createMemoryCoreAppendTool(
-  getStore: () => MemoryStorePort | undefined,
+  getStore: () => Promise<MemoryStorePort | undefined>,
 ): AgentTool<typeof MemoryCoreAppendParams> {
   return {
     name: "memory_core_append",
@@ -16,7 +16,7 @@ export function createMemoryCoreAppendTool(
       "Append a durable fact to core memory — the concise, always-visible profile of the user and ongoing work. Use for stable facts only (identity, preferences, long-term commitments); granular facts belong in memory_save. Write sparingly; changes take effect in the next session.",
     parameters: MemoryCoreAppendParams,
     async execute(_toolCallId, params) {
-      const store = getStore();
+      const store = await getStore();
       if (!store) {
         return { content: [{ type: "text" as const, text: "Error: memory store unavailable." }], details: { error: true } };
       }

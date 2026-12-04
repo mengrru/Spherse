@@ -1,3 +1,9 @@
+export function storageScope(): string {
+  const base = import.meta.env.BASE_URL;
+  if (base === "/" || base === "" || base === "./") return "";
+  return `${base.split("/").filter(Boolean).join("-")}/`;
+}
+
 async function resolveOpfsFile(filename: string, create: boolean): Promise<FileSystemFileHandle> {
   const root = await navigator.storage.getDirectory();
   const segments = filename.split("/").filter((segment) => segment.length > 0);

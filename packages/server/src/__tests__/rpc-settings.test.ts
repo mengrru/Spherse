@@ -1,22 +1,29 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { NodeFsPort } from "@spherse/core/node";
-import { createAgentHost } from "@spherse/core/host";
 import type { ModelSettingsResponse } from "@spherse/contracts";
-import { connectionMethods } from "@spherse/rpc/methods";
-import { settingsMethods } from "@spherse/rpc/methods";
-import { ModelSettingsStore } from "../model-settings.js";
-import type { ProjectRegistry } from "../registry.js";
-import { createRpcModelSettings } from "../rpc/model-settings-port.js";
+import { NodeFsPort } from "@spherse/core/node";
+import { createAgentHost, type AgentHost, type ProviderCatalog, type SessionsService } from "@spherse/core";
+import { connectionGroup, settingsGlobalGroup, settingsProjectGroup } from "@spherse/rpc/methods";
+import {
+  createModelSettingsPort,
+  createRunConfigFanout,
+  type ModelSettingsStore,
+  type RunConfigChange,
+} from "@spherse/rpc/model-settings";
+import { attachAppRpc, type RpcHandlerEntry } from "@spherse/rpc/registry";
+import { mountGroup, type MountedGroup } from "@spherse/rpc/testing";
+import { createNodeModelSettingsStore } from "../model-settings.js";
 import {
   callMethod,
-  createFakeProjectCtx,
-  createRpcHarness,
-  flush,
-  type RpcHarness,
-} from "@spherse/rpc/testing";
+  createDispatcher,
+  methodIndex,
+  mountAppGroup,
+  tableResolver,
+  type DispatcherHarness,
+  type ResultFrame,
+} from "./rpc-test-support.js";
 
 const alphaRoot = fs.mkdtempSync(path.join(os.tmpdir(), "rpc-settings-alpha-"));
 
@@ -60,7 +67,6 @@ const imageProviderCatalog = {
   },
 };
 
-
 const sanitizedSettings = {
   models: {
     text: {
@@ -79,59 +85,65 @@ const projectInfos = [
   { id: "p2", name: "beta", rootPath: "/tmp/beta" },
 ];
 
-const registry = {
-  getSupportedProviders: vi.fn(() => providerCatalog),
-  getImageSupportedProviders: vi.fn(() => imageProviderCatalog),
-  listInfo: vi.fn(() => projectInfos),
-  getInfo: vi.fn((projectId: string) => projectInfos.find((info) => info.id === projectId)),
-  setDefaultModel: vi.fn(),
-  setSampling: vi.fn(),
-  setThinkingLevel: vi.fn(),
-};
+const listProjects = vi.fn(() => projectInfos);
 
 const modelSettings = {
   sanitize: vi.fn(() => sanitizedSettings),
   apply: vi.fn(() => sanitizedSettings),
 };
 
-const projectManager = {
+const projectService = {
   getAiAccessSettings: vi.fn(() => ({ deniedPaths: ["/secret"] })),
   updateAiAccessSettings: vi.fn(async () => ({ deniedPaths: ["/next"] })),
   getWelcomePageSettings: vi.fn(() => ({ path: "welcome.md" })),
   updateWelcomePageSettings: vi.fn(async () => ({ path: "next.md" })),
   getSidePanelSettings: vi.fn(() => ({ path: null })),
   updateSidePanelSettings: vi.fn(async () => ({ path: "panel.md" })),
-  getRootPath: vi.fn(() => alphaRoot),
-  getFsPort: () => new NodeFsPort(alphaRoot),
+  fsPort: new NodeFsPort(alphaRoot),
   writeFile: vi.fn(async () => {}),
 };
 
-function createHarness(): RpcHarness {
-  return createRpcHarness({
-    methods: { ...settingsMethods, ...connectionMethods },
-    projectCtx: createFakeProjectCtx({ projectManager }),
-    registry,
-    modelSettings,
-  });
-}
+let host: AgentHost;
+let settingsProject: MountedGroup;
+let appMethods: Map<string, RpcHandlerEntry>;
+let settingsProjectMethods: Map<string, RpcHandlerEntry>;
+let getSupportedProviders: MockInstance<() => ProviderCatalog>;
+let getImageSupportedProviders: MockInstance<() => ProviderCatalog>;
 
-async function call(method: string, params?: unknown): Promise<RpcHarness> {
-  const harness = createHarness();
-  harness.receive({ type: "call", id: 1, method, params });
-  for (let i = 0; i < 10 && harness.sent().length === 0; i++) {
-    await flush();
-  }
-  for (let i = 0; i < 100 && harness.sent().length === 0; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  return harness;
+beforeAll(async () => {
+  host = await createAgentHost();
+  getSupportedProviders = vi.spyOn(host.models, "getSupportedProviders").mockReturnValue(providerCatalog);
+  getImageSupportedProviders = vi.spyOn(host.models, "getImageSupportedProviders").mockReturnValue(
+    imageProviderCatalog,
+  );
+  const appRpc = await attachAppRpc(host.ctx, {
+    groups: [connectionGroup, settingsGlobalGroup],
+    config: { authRequired: false, appVersion: "test", listProjects, listProjectMethods: () => [], modelSettings },
+  });
+  appMethods = appRpc.methods;
+  settingsProject = await mountGroup(settingsProjectGroup, { services: { project: projectService } });
+  settingsProjectMethods = settingsProject.methods;
+});
+
+afterAll(async () => {
+  vi.restoreAllMocks();
+  await settingsProject.dispose();
+  await host.dispose();
+});
+
+async function call(method: string, params?: unknown): Promise<ResultFrame> {
+  return createDispatcher({
+    appMethods,
+    projectMethods: methodIndex(settingsProjectMethods),
+    resolveProject: tableResolver({ p1: settingsProjectMethods }),
+  }).dispatch(method, params as Record<string, unknown> | undefined);
 }
 
 describe("rpc connection methods", () => {
   it("connection.info returns authRequired and appVersion", async () => {
-    const { sent } = await call("connection.info");
-    expect(sent()[0]).toMatchObject({ type: "result", id: 1, ok: true });
-    expect(sent()[0].data).toEqual({
+    const frame = await call("connection.info");
+    expect(frame).toMatchObject({ type: "result", ok: true });
+    expect(frame.data).toEqual({
       serverVersion: "0.1.0",
       authRequired: false,
       apiVersion: "1",
@@ -140,18 +152,18 @@ describe("rpc connection methods", () => {
   });
 
   it("connection.projects maps listInfo entries", async () => {
-    const { sent } = await call("connection.projects");
-    expect(sent()[0]).toMatchObject({ type: "result", id: 1, ok: true });
-    expect(sent()[0].data).toEqual([
+    const frame = await call("connection.projects");
+    expect(frame).toMatchObject({ type: "result", ok: true });
+    expect(frame.data).toEqual([
       { id: "p1", name: "alpha", lastOpened: "2026-01-02T00:00:00.000Z" },
       { id: "p2", name: "beta" },
     ]);
-    expect(registry.listInfo).toHaveBeenCalled();
+    expect(listProjects).toHaveBeenCalled();
   });
 
   it("connection.projectInfo returns project details", async () => {
-    const { sent } = await call("connection.projectInfo", { projectId: "p1" });
-    expect(sent()[0].data).toEqual({
+    const frame = await call("connection.projectInfo", { projectId: "p1" });
+    expect(frame.data).toEqual({
       id: "p1",
       name: "alpha",
       rootPath: alphaRoot,
@@ -160,10 +172,9 @@ describe("rpc connection methods", () => {
   });
 
   it("connection.projectInfo maps unknown project to app error 100", async () => {
-    const { sent } = await call("connection.projectInfo", { projectId: "nope" });
-    expect(sent()[0]).toMatchObject({
+    const frame = await call("connection.projectInfo", { projectId: "nope" });
+    expect(frame).toMatchObject({
       type: "result",
-      id: 1,
       ok: false,
       error: { code: 100, message: "Unknown project" },
     });
@@ -171,24 +182,24 @@ describe("rpc connection methods", () => {
 });
 
 describe("rpc settings methods (global)", () => {
-  it("settings.supportedProviders returns the registry provider catalog", async () => {
-    const { sent } = await call("settings.supportedProviders");
-    expect(registry.getSupportedProviders).toHaveBeenCalled();
-    expect(sent()[0]).toMatchObject({ type: "result", id: 1, ok: true });
-    expect(sent()[0].data).toEqual(providerCatalog);
+  it("settings.supportedProviders returns the models provider catalog", async () => {
+    const frame = await call("settings.supportedProviders");
+    expect(getSupportedProviders).toHaveBeenCalled();
+    expect(frame).toMatchObject({ type: "result", ok: true });
+    expect(frame.data).toEqual(providerCatalog);
   });
 
-  it("settings.imageProviders returns the registry image provider catalog", async () => {
-    const { sent } = await call("settings.imageProviders");
-    expect(registry.getImageSupportedProviders).toHaveBeenCalled();
-    expect(sent()[0]).toMatchObject({ type: "result", id: 1, ok: true });
-    expect(sent()[0].data).toEqual(imageProviderCatalog);
+  it("settings.imageProviders returns the models image provider catalog", async () => {
+    const frame = await call("settings.imageProviders");
+    expect(getImageSupportedProviders).toHaveBeenCalled();
+    expect(frame).toMatchObject({ type: "result", ok: true });
+    expect(frame.data).toEqual(imageProviderCatalog);
   });
 
   it("settings.getModels returns sanitized settings", async () => {
-    const { sent } = await call("settings.getModels");
+    const frame = await call("settings.getModels");
     expect(modelSettings.sanitize).toHaveBeenCalled();
-    expect(sent()[0].data).toEqual(sanitizedSettings);
+    expect(frame.data).toEqual(sanitizedSettings);
   });
 
   it("settings.updateModels delegates to the model settings port", async () => {
@@ -202,66 +213,65 @@ describe("rpc settings methods (global)", () => {
         image: { defaultModel: "" },
       },
     };
-    const { sent } = await call("settings.updateModels", request);
+    const frame = await call("settings.updateModels", request);
     expect(modelSettings.apply).toHaveBeenCalledWith(request);
-    expect(sent()[0].data).toEqual(sanitizedSettings);
+    expect(frame.data).toEqual(sanitizedSettings);
   });
 });
 
 describe("rpc settings methods (project)", () => {
   it("settings.getAiAccess returns denied paths", async () => {
-    const { sent } = await call("settings.getAiAccess", { projectId: "p1" });
-    expect(projectManager.getAiAccessSettings).toHaveBeenCalled();
-    expect(sent()[0].data).toEqual({ ok: true, deniedPaths: ["/secret"] });
+    const frame = await call("settings.getAiAccess", { projectId: "p1" });
+    expect(projectService.getAiAccessSettings).toHaveBeenCalled();
+    expect(frame.data).toEqual({ ok: true, deniedPaths: ["/secret"] });
   });
 
   it("settings.updateAiAccess forwards denied paths", async () => {
-    const { sent } = await call("settings.updateAiAccess", {
+    const frame = await call("settings.updateAiAccess", {
       projectId: "p1",
       deniedPaths: ["/next"],
     });
-    expect(projectManager.updateAiAccessSettings).toHaveBeenCalledWith(["/next"]);
-    expect(sent()[0].data).toEqual({ ok: true, deniedPaths: ["/next"] });
+    expect(projectService.updateAiAccessSettings).toHaveBeenCalledWith(["/next"]);
+    expect(frame.data).toEqual({ ok: true, deniedPaths: ["/next"] });
   });
 
   it("settings.getWelcomePage returns path", async () => {
-    const { sent } = await call("settings.getWelcomePage", { projectId: "p1" });
-    expect(sent()[0].data).toEqual({ ok: true, path: "welcome.md" });
+    const frame = await call("settings.getWelcomePage", { projectId: "p1" });
+    expect(frame.data).toEqual({ ok: true, path: "welcome.md" });
   });
 
   it("settings.updateWelcomePage forwards path", async () => {
-    const { sent } = await call("settings.updateWelcomePage", { projectId: "p1", path: "next.md" });
-    expect(projectManager.updateWelcomePageSettings).toHaveBeenCalledWith("next.md");
-    expect(sent()[0].data).toEqual({ ok: true, path: "next.md" });
+    const frame = await call("settings.updateWelcomePage", { projectId: "p1", path: "next.md" });
+    expect(projectService.updateWelcomePageSettings).toHaveBeenCalledWith("next.md");
+    expect(frame.data).toEqual({ ok: true, path: "next.md" });
   });
 
   it("settings.getSidePanel returns null path", async () => {
-    const { sent } = await call("settings.getSidePanel", { projectId: "p1" });
-    expect(sent()[0].data).toEqual({ ok: true, path: null });
+    const frame = await call("settings.getSidePanel", { projectId: "p1" });
+    expect(frame.data).toEqual({ ok: true, path: null });
   });
 
   it("settings.updateSidePanel forwards path", async () => {
-    const { sent } = await call("settings.updateSidePanel", { projectId: "p1", path: "panel.md" });
-    expect(projectManager.updateSidePanelSettings).toHaveBeenCalledWith("panel.md");
-    expect(sent()[0].data).toEqual({ ok: true, path: "panel.md" });
+    const frame = await call("settings.updateSidePanel", { projectId: "p1", path: "panel.md" });
+    expect(projectService.updateSidePanelSettings).toHaveBeenCalledWith("panel.md");
+    expect(frame.data).toEqual({ ok: true, path: "panel.md" });
   });
 
   it("settings.getTheme returns empty content when theme file is missing", async () => {
-    const { sent } = await call("settings.getTheme", { projectId: "p1" });
-    expect(sent()[0].data).toEqual({ ok: true, content: "" });
+    const frame = await call("settings.getTheme", { projectId: "p1" });
+    expect(frame.data).toEqual({ ok: true, content: "" });
   });
 
   it("settings.updateTheme writes the theme file", async () => {
-    const { sent } = await call("settings.updateTheme", { projectId: "p1", content: "body{}" });
-    expect(projectManager.writeFile).toHaveBeenCalledWith(".spherse/theme.css", "body{}");
-    expect(sent()[0].data).toEqual({ ok: true });
+    const frame = await call("settings.updateTheme", { projectId: "p1", content: "body{}" });
+    expect(projectService.writeFile).toHaveBeenCalledWith(".spherse/theme.css", "body{}");
+    expect(frame.data).toEqual({ ok: true });
   });
 
   it("maps unknown project to app error 100", async () => {
-    const { sent } = await call("settings.getAiAccess", { projectId: "missing" });
-    expect(sent()[0]).toMatchObject({
+    const frame = await call("settings.getAiAccess", { projectId: "missing" });
+    expect(frame).toMatchObject({
       type: "result",
-      id: 1,
       ok: false,
       error: { code: 100, message: "Unknown project" },
     });
@@ -270,40 +280,36 @@ describe("rpc settings methods (project)", () => {
 
 describe("rpc settings/connection param validation", () => {
   it("rejects non-string projectId with -32602", async () => {
-    const { sent } = await call("settings.getAiAccess", { projectId: 123 });
-    expect(sent()[0]).toMatchObject({
+    const frame = await call("settings.getAiAccess", { projectId: 123 });
+    expect(frame).toMatchObject({
       type: "result",
-      id: 1,
       ok: false,
       error: { code: -32602 },
     });
   });
 
   it("rejects missing projectId with -32602", async () => {
-    const { sent } = await call("connection.projectInfo", {});
-    expect(sent()[0]).toMatchObject({
+    const frame = await call("connection.projectInfo", {});
+    expect(frame).toMatchObject({
       type: "result",
-      id: 1,
       ok: false,
       error: { code: -32602 },
     });
   });
 
   it("rejects malformed model settings with -32602", async () => {
-    const { sent } = await call("settings.updateModels", { models: {} });
-    expect(sent()[0]).toMatchObject({
+    const frame = await call("settings.updateModels", { models: {} });
+    expect(frame).toMatchObject({
       type: "result",
-      id: 1,
       ok: false,
       error: { code: -32602 },
     });
   });
 
   it("rejects non-string theme content with -32602", async () => {
-    const { sent } = await call("settings.updateTheme", { projectId: "p1", content: 5 });
-    expect(sent()[0]).toMatchObject({
+    const frame = await call("settings.updateTheme", { projectId: "p1", content: 5 });
+    expect(frame).toMatchObject({
       type: "result",
-      id: 1,
       ok: false,
       error: { code: -32602 },
     });
@@ -314,41 +320,29 @@ describe("rpc settings methods (model settings through the real port)", () => {
   let tmpDir: string;
   let filePath: string;
   let store: ModelSettingsStore;
-  let host: Awaited<ReturnType<typeof createAgentHost>>;
-  let registry: {
+  let sessions: {
     setDefaultModel: ReturnType<typeof vi.fn>;
     setSampling: ReturnType<typeof vi.fn>;
     setThinkingLevel: ReturnType<typeof vi.fn>;
   };
-  let harness: RpcHarness;
+  let onRunConfigChange: (next: RunConfigChange) => void;
+  let harness: DispatcherHarness;
 
-  beforeAll(async () => {
-    host = await createAgentHost();
-  });
-
-  beforeEach(() => {
+  beforeEach(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "rpc-settings-models-"));
     filePath = path.join(tmpDir, "model-settings.json");
-    store = new ModelSettingsStore({ filePath });
-    registry = { setDefaultModel: vi.fn(), setSampling: vi.fn(), setThinkingLevel: vi.fn() };
-    harness = createRpcHarness({
-      methods: settingsMethods,
-      modelSettings: {
-        ...createRpcModelSettings(
-          store,
-          host.models,
-          registry as unknown as ProjectRegistry,
-        ),
-      },
+    store = createNodeModelSettingsStore({ filePath });
+    sessions = { setDefaultModel: vi.fn(), setSampling: vi.fn(), setThinkingLevel: vi.fn() };
+    onRunConfigChange = createRunConfigFanout({
+      listProjects: () => [{ sessions: sessions as unknown as SessionsService }],
+    }).onRunConfigChange;
+    harness = await mountAppGroup(settingsGlobalGroup, {
+      modelSettings: createModelSettingsPort({ store, models: host.models, onRunConfigChange }),
     });
   });
 
   afterEach(() => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
-  });
-
-  afterAll(async () => {
-    await host.dispose();
   });
 
   const readPersisted = () => JSON.parse(fs.readFileSync(filePath, "utf-8"));
@@ -387,6 +381,23 @@ describe("rpc settings methods (model settings through the real port)", () => {
 
     expect(store.get().text.providers.anthropic?.apiKey).toBe("sk-secret");
     expect(readPersisted().text.providers.anthropic.apiKey).toBe("sk-secret");
+  });
+
+  it("settings.updateModels fans the new run config out to the open projects", async () => {
+    await callMethod(harness, "settings.updateModels", {
+      models: {
+        text: {
+          defaultModel: "anthropic/claude-sonnet-4",
+          sampling: { temperature: 0.4 },
+          thinkingLevel: "high",
+        },
+        image: { defaultModel: "" },
+      },
+    });
+
+    expect(sessions.setDefaultModel).toHaveBeenCalledWith("anthropic/claude-sonnet-4");
+    expect(sessions.setSampling).toHaveBeenCalledWith({ temperature: 0.4 });
+    expect(sessions.setThinkingLevel).toHaveBeenCalledWith("high");
   });
 
   it("settings.updateModels clears the key when apiKey is empty", async () => {

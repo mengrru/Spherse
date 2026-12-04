@@ -13,7 +13,7 @@ import { attachCloseToTray, destroyTray, showMainWindow, syncTray } from "./tray
 
 app.whenReady().then(async () => {
   await fixPath();
-  migrateLegacySettings();
+  await migrateLegacySettings();
   await ensureServer();
   const mainWindow = createWindow();
   setupContextMenu(mainWindow);

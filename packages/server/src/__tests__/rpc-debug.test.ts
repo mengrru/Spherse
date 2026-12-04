@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { debugMethods } from "@spherse/rpc/methods";
-import { callMethod, createFakeProjectCtx, createRpcHarness, type RpcHarness } from "@spherse/rpc/testing";
+import { debugGroup } from "@spherse/rpc/methods";
+import { callMethod, mountProjectGroup, type DispatcherHarness } from "./rpc-test-support.js";
 
 interface ResultFrame {
   type: string;
@@ -20,25 +20,22 @@ function turnContextSnapshot() {
   };
 }
 
-function createHarness(): RpcHarness {
-  return createRpcHarness({
-    methods: debugMethods,
-    projectCtx: createFakeProjectCtx({
-      sessionRuntime: {
-        getTurnContext: vi.fn(() => turnContextSnapshot()),
-        readSessionEventsAfter: vi.fn(() => [
-          { seq: 0, type: "user/message", time: 1, data: { message: { role: "user" } } },
-          { seq: 1, type: "turn/start", time: 1, data: {} },
-        ]),
-      },
-    }),
-  });
+function createSessions() {
+  return {
+    getTurnContext: vi.fn(() => turnContextSnapshot()),
+    readSessionEventsAfter: vi.fn((): unknown[] => [
+      { seq: 0, type: "user/message", time: 1, data: { message: { role: "user" } } },
+      { seq: 1, type: "turn/start", time: 1, data: {} },
+    ]),
+  };
 }
 
-let harness: RpcHarness;
+let harness: DispatcherHarness;
+let sessions: ReturnType<typeof createSessions>;
 
-beforeEach(() => {
-  harness = createHarness();
+beforeEach(async () => {
+  sessions = createSessions();
+  harness = await mountProjectGroup(debugGroup, { services: { sessions } });
 });
 
 describe("debug.sessionEvents", () => {
@@ -56,7 +53,7 @@ describe("debug.sessionEvents", () => {
         { seq: 1, type: "turn/start", time: 1, data: {} },
       ],
     });
-    expect(harness.known.sessionRuntime.readSessionEventsAfter).toHaveBeenCalledWith(
+    expect(sessions.readSessionEventsAfter).toHaveBeenCalledWith(
       "a1",
       "s1",
       -1,
@@ -70,11 +67,11 @@ describe("debug.sessionEvents", () => {
       sessionId: "s1",
     })) as ResultFrame;
     expect(frame).toMatchObject({ type: "result", ok: false, error: { code: -32602 } });
-    expect(harness.known.sessionRuntime.readSessionEventsAfter).not.toHaveBeenCalled();
+    expect(sessions.readSessionEventsAfter).not.toHaveBeenCalled();
   });
 
   it("passes compaction/applied events through unchanged", async () => {
-    (harness.known.sessionRuntime.readSessionEventsAfter as ReturnType<typeof vi.fn>).mockReturnValue([
+    sessions.readSessionEventsAfter.mockReturnValue([
       {
         seq: 12,
         type: "compaction/applied",

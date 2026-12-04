@@ -310,6 +310,15 @@ export class SessionsService extends Service {
     return entry ? this.closeEntry(entry) : Promise.resolve();
   }
 
+  delete(agentId: string, sessionId: string): void {
+    const store = this.agents.get(agentId);
+    if (!store) return;
+    this.destroySession(sessionId).catch((err: unknown) => {
+      this.home.logger.error(err);
+    });
+    store.sessions.archiveSession(sessionId);
+  }
+
   releaseSession(sessionId: string): boolean {
     const entry = this.sessions.get(sessionId);
     if (!entry || entry.runner.isBusy()) return false;

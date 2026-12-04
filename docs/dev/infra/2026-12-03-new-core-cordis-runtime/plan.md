@@ -87,9 +87,11 @@
 
 ## 步骤 8（NC4，归 rpc 线，D-NC20）
 
-- [ ] RPC 方法组改为带 `inject` 的组件；可选方法组（memory / triggers）拆到对应插件
-- [ ] bus 接线与 model settings 归一化下沉为 server / browser 共用组件
-- [ ] 删除 `compat/` 与 `/host`
+- [x] RPC 方法组改为带 `inject` 的组件；可选方法组（memory / triggers）拆到对应插件
+- [x] bus 接线与 model settings 归一化下沉为 server / browser 共用组件
+- [x] 删除 `compat/` 与 `/host`
+
+三项由 `docs/dev/infra/2026-12-04-nc4-rpc-method-components/`（NC4 的 design 与 plan）完成；可选方法组是 memory / triggers / data 三个。
 
 ## 收尾
 

@@ -1,65 +1,75 @@
 import type { FastifyInstance } from "fastify";
-import { RpcAppError, RpcConnectionHandler, RpcDispatcher, type RpcBusSource, type RpcContext } from "@spherse/rpc/host";
-import { RpcErrorCode } from "@spherse/contracts";
-import type { ProjectRegistry } from "../registry.js";
+import {
+  RpcConnectionHandler,
+  RpcDispatcher,
+  type RpcLogger,
+  type RpcSocket,
+} from "@spherse/rpc/host";
+import {
+  createRpcBusSource,
+  type ProjectMethodIndex,
+  type RpcBusSource,
+  type RpcRegistry,
+} from "@spherse/rpc/registry";
 import type { ChatSessionHub } from "@spherse/rpc/chat";
-import type { ModelSettingsStore } from "../model-settings.js";
-import type { HostContext, ModelsHandle } from "@spherse/core/host";
-import { getAppVersion } from "../server-info.js";
-import { buildMethodRegistry } from "./methods/registry.js";
-import { registerRpcMethodGroups } from "@spherse/rpc/host";
-import { createRpcModelSettings } from "./model-settings-port.js";
-import { attachBusChannel, type BusChannel } from "../bus/bus-channels.js";
+import type { ProjectRecord, ProjectRegistry } from "../registry.js";
 import { registerRpcDebugGateway } from "./debug-gateway.js";
+import { createDispatchInputs, type RpcDispatchInputs } from "./dispatch-inputs.js";
 
 export interface RpcServerOptions {
-  modelSettingsStore: ModelSettingsStore;
-  models: ModelsHandle;
-  authRequired: boolean;
+  registry: ProjectRegistry;
+  appRpc: Pick<RpcRegistry, "methods" | "channels">;
+  projectMethods: ProjectMethodIndex;
+  hub: ChatSessionHub;
   rpcDebug: boolean;
 }
 
-export function handleRpcWebSocket(
-  fastify: FastifyInstance,
-  registry: ProjectRegistry,
+export interface RpcCore {
+  readonly dispatch: RpcDispatchInputs;
+  readonly bus: RpcBusSource;
+  readonly resolveProject: (projectId: string) => ProjectRecord | undefined;
+  readonly hub: ChatSessionHub;
+}
+
+export function createRpcCore(
+  registry: Pick<ProjectRegistry, "get">,
+  appRpc: Pick<RpcRegistry, "methods" | "channels">,
+  projectMethods: ProjectMethodIndex,
   hub: ChatSessionHub,
-  appHost: HostContext,
-  options: RpcServerOptions,
-): void {
-  const methods = registerRpcMethodGroups(appHost, [buildMethodRegistry()]);
-  const bus: RpcBusSource = {
-    attach: (projectId, channel, emit) =>
-      attachBusChannel(
-        registry,
-        projectId,
-        channel as BusChannel,
-        (type, payload) => emit({ type, payload }),
-        fastify.log,
-      ),
-  };
-  const ctx: RpcContext = {
-    resolveProject(projectId: string) {
-      const project = registry.get(projectId);
-      if (!project) throw new RpcAppError(RpcErrorCode.AppNotFound, "Unknown project");
-      return project;
-    },
-    registry,
-    modelSettings: createRpcModelSettings(
-      options.modelSettingsStore,
-      options.models,
-      registry,
-    ),
-    authRequired: options.authRequired,
-    appVersion: getAppVersion() ?? null,
+): RpcCore {
+  const resolveProject = (projectId: string): ProjectRecord | undefined => registry.get(projectId);
+  return {
+    dispatch: createDispatchInputs(registry, appRpc.methods, projectMethods),
+    bus: createRpcBusSource({
+      appChannels: appRpc.channels,
+      resolveProject: (projectId) => resolveProject(projectId)?.rpc,
+    }),
+    resolveProject,
     hub,
-    bus,
   };
+}
+
+export function createRpcConnection(
+  socket: RpcSocket,
+  core: RpcCore,
+  logger: RpcLogger,
+): RpcConnectionHandler {
+  const dispatcher = new RpcDispatcher({ ...core.dispatch, logger });
+  return new RpcConnectionHandler(socket, dispatcher, {
+    hub: core.hub,
+    resolveProject: core.resolveProject,
+    bus: core.bus,
+    logger,
+  });
+}
+
+export function handleRpcWebSocket(fastify: FastifyInstance, options: RpcServerOptions): void {
+  const core = createRpcCore(options.registry, options.appRpc, options.projectMethods, options.hub);
   if (options.rpcDebug) {
-    registerRpcDebugGateway(fastify, methods, ctx);
+    registerRpcDebugGateway(fastify, core.dispatch, fastify.log);
   }
   fastify.get("/ws/rpc", { websocket: true }, (socket) => {
-    const dispatcher = new RpcDispatcher({ methods, ctx, logger: fastify.log });
-    const handler = new RpcConnectionHandler(socket, dispatcher, hub, ctx, fastify.log);
+    const handler = createRpcConnection(socket, core, fastify.log);
     socket.on("message", (raw: Buffer) => handler.onMessage(raw));
     socket.on("close", () => handler.onClose());
     socket.on("error", () => handler.onClose());

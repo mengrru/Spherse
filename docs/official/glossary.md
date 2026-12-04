@@ -14,7 +14,7 @@
 | yolo | agent frontmatter 的自动放行开关：true 时危险工具跳过审批门，文件访问策略不受影响 | [architecture/security.md](architecture/security.md) |
 | Session（会话） | agent 的对话单元，存于该 agent 的 `sessions.db`；status 为 active / archived | [data-conventions.md](data-conventions.md) |
 | restore | 会话恢复：事件日志校验 + 未闭合 turn 修复 + legacy 迁移 + fold 重建 | [architecture/core.md](architecture/core.md) |
-| ChatSessionHub | server 侧 channel 注册表：按 `SessionManager` 身份 + sessionId 索引，提供 closeRuntime / close 收口与 admission（详见 [ADR-0012](../dev/decisions/0012-chat-hub-lifecycle-ownership.md)） | [architecture/chat.md](architecture/chat.md) |
+| ChatSessionHub | 宿主侧的 channel 注册表（server 与 browser 本地版各一个）：按 `sessions` 服务句柄（规范句柄 `handle.sessions`）的对象身份 + sessionId 索引，提供 closeRuntime / close 收口与 admission（详见 [ADR-0012](../dev/decisions/0012-chat-hub-lifecycle-ownership.md)） | [architecture/chat.md](architecture/chat.md) |
 | ChatChannel | 单 session 生命周期对象：opening/open/closed 状态机、lazy restore、lease 计数、run 序列化、快照压缩、握手重放、fanout、空闲 release；多个 RPC 订阅连接共享 | [architecture/chat.md](architecture/chat.md) |
 | ChatWireProjector | persist→wire 翻译纯状态机：echo、seq 引用配对、run 级 messageId | [architecture/chat.md](architecture/chat.md) |
 | 游标重放 | chat scope 订阅带 `since` 时服务端重放 `seq > since` 的原始持久事件，renderer 以 `applyPersistedEvents` 归约；旧 server 或首页未加载时回落历史冷对账 | [architecture/chat.md](architecture/chat.md) |
@@ -42,11 +42,21 @@
 | 事件契约 | 扩展面：每种贡献一个事件，载荷是 `scope` 加单一类型数组；没有自研 kernel 接口 | [architecture/capabilities.md](architecture/capabilities.md) |
 | SessionScope | 贡献事件载荷里的会话级环境：agentId / sessionId / profile / approval / ask / `toolNames()` | [architecture/capabilities.md](architecture/capabilities.md) |
 | priority | block 与 decorator 的显式排序权重，取代插件排列顺序；同 priority 的 block 按 kind 字典序 | [architecture/capabilities.md](architecture/capabilities.md) |
-| 服务（service） | 经 `ctx.provide` / `Service` 注册、经 `inject` 声明依赖的稳定身份：models / project / access / agents / sessions / session / mcp / triggers / data | [architecture/core.md](architecture/core.md) |
+| 服务（service） | 经 `ctx.provide` / `Service` 注册、经 `inject` 声明依赖的稳定身份：models / project / access / agents / sessions / session / mcp / triggers / data / memory | [architecture/core.md](architecture/core.md) |
 | PathRule | 插件经 `access.register(rule)` 声明的私有路径规则，裁决优先于内置 category | [architecture/security.md](architecture/security.md) |
-| 组合根（composition root） | 依赖装配的唯一起点：desktop main（全局），`createAgentHost` / `openProject`（core 内） | [architecture/index.md](architecture/index.md) |
+| 组合根（composition root） | 依赖装配的唯一起点：desktop main（全局），server 的 `createMultiProjectServer` 与 browser 的 `BrowserRpcApp`（宿主），`createAgentHost` / `openProject`（core 内） | [architecture/index.md](architecture/index.md) |
 | `agent/config-changed` | 运行时配置变更信号（kind：`mcp` / `tools` / `profile`，当前只发 `mcp`） | [architecture/core.md](architecture/core.md) |
-| 兼容门面（compat） | 过渡期把服务包装成 `ProjectRuntime` / `ProjectManager` 旧形状的对象，随 NC4 删除 | [architecture/core.md](architecture/core.md) |
+
+## RPC 与宿主
+
+| 术语 | 定义 | 详见 |
+|---|---|---|
+| 方法组（method group） | 一组 RPC 方法的容器：`defineProjectGroup` / `defineAppGroup` 产出的带 `inject` 的对象组件，`apply` 时把方法登记进注册表（登记是登记方 fiber 的 effect）；RPC 层不 provide 任何服务 | [rpc README](../../packages/rpc/README.md) |
+| 项目级 / 宿主级 | RPC 的两级方法表：项目级组挂在 `handle.ctx` 上、随项目打开 / 关闭，方法按 `projectId` 路由；宿主级组挂在 `createAgentHost().ctx` 上、随宿主启动 / 关闭，不依赖项目 | [architecture/server.md](architecture/server.md) |
+| 可选组（optional group） | 只 inject 能力服务（`memory` / `triggers` / `data`）并标 `optional: true` 的方法组或通道：服务不在时停在 PENDING、不注册，调用得 -32601；插件到场自动注册、卸载自动摘除 | [rpc README](../../packages/rpc/README.md) |
+| 通道提供者（ChannelProvider） | 注册表 `channels` 表里的一项：`attach(emit)` 把 core 事件或平台事件映射成某个 bus 通道的事件流并返回 `detach`；`detach` 幂等，且在提供者销毁后调用也安全 | [architecture/server.md](architecture/server.md) |
+| 能力查询（`connection.capabilities`） | 宿主级 RPC 方法：一次返回宿主级方法名与各项目当前已注册的方法名（读活表，不是快照），即「哪些方法现在可调」的查询入口 | [architecture/server.md](architecture/server.md) |
+| 规范句柄（`handle.sessions`） | `OpenProjectHandle.sessions` 这个对象：`ChatSessionHub` 按它的对象身份索引 channel，交给 hub 的句柄只能来自它（`ctx.sessions` 每次访问都返回新的 Proxy） | [architecture/chat.md](architecture/chat.md) |
 
 ## 工具与访问控制
 

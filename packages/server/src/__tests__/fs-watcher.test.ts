@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { FsPort, FsWatchEvent } from "@spherse/core";
-import { acquireFsWatch } from "../bus/fs-watcher.js";
-import { releaseFsWatch } from "../bus/fs-watcher.js";
+import { acquireFsWatch, releaseFsWatch } from "../bus/fs-watcher.js";
 
 interface FakeWatch {
   emit: (event: FsWatchEvent) => void;
@@ -36,7 +35,7 @@ function createFakePort(options: { watchSupported?: boolean; throwOnWatch?: bool
             close: vi.fn(),
           };
           watches.push(fake);
-          return fake.close;
+          return fake.close as unknown as () => void;
         },
   };
   return { port, watches };

@@ -7,7 +7,7 @@ const MemoryDeleteParams = Type.Object({
 });
 
 export function createMemoryDeleteTool(
-  getStore: () => MemoryStorePort | undefined,
+  getStore: () => Promise<MemoryStorePort | undefined>,
 ): AgentTool<typeof MemoryDeleteParams> {
   return {
     name: "memory_delete",
@@ -16,7 +16,7 @@ export function createMemoryDeleteTool(
       "Delete a long-term memory entry by id (ids are shown by memory_recall). Use to remove wrong or outdated facts.",
     parameters: MemoryDeleteParams,
     async execute(_toolCallId, params) {
-      const store = getStore();
+      const store = await getStore();
       if (!store) {
         return { content: [{ type: "text" as const, text: "Error: memory store unavailable." }], details: { error: true } };
       }

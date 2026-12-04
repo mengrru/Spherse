@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { ModelSettingsStore } from "@spherse/server";
+import { createNodeModelSettingsStore } from "@spherse/server";
 import type { CustomProviderDef, ModelGroupSettings } from "@spherse/core";
 import type { ModelSettingsRequest } from "@spherse/contracts";
 import type { ThemeMode } from "@spherse/app/host-bridge";
@@ -20,7 +20,7 @@ function normalizeTheme(raw: string | undefined): ThemeMode {
   return raw === "light" || raw === "dark" ? raw : "system";
 }
 
-function seedModelSettings(legacy: LegacySettings): void {
+async function seedModelSettings(legacy: LegacySettings): Promise<void> {
   const filePath = getModelSettingsPath();
   if (existsSync(filePath)) return;
   const request: ModelSettingsRequest = {
@@ -38,16 +38,15 @@ function seedModelSettings(legacy: LegacySettings): void {
     },
     customProviders: legacy.customProviders ?? [],
   };
-  new ModelSettingsStore({ filePath }).applyUpdate(request);
+  await createNodeModelSettingsStore({ filePath }).applyUpdate(request);
 }
 
-export function migrateLegacySettings(): void {
-  const legacy = settingsStore.get("settings") as LegacySettings | undefined;
-  if (legacy) {
+async function splitLegacySettings(legacy: LegacySettings): Promise<boolean> {
+  try {
     if (!settingsStore.get("serverToken") && legacy.mobileAccess?.token) {
       settingsStore.set("serverToken", legacy.mobileAccess.token);
     }
-    seedModelSettings(legacy);
+    await seedModelSettings(legacy);
     if (!settingsStore.get("hostPrefs")) {
       settingsStore.set("hostPrefs", {
         locale: legacy.locale ?? "zh-CN",
@@ -64,6 +63,16 @@ export function migrateLegacySettings(): void {
         publicDomain: legacy.mobileAccess.publicDomain,
       });
     }
+    return true;
+  } catch (err) {
+    console.error("[main] legacy settings migration failed, keeping the legacy settings for a later retry:", err);
+    return false;
+  }
+}
+
+export async function migrateLegacySettings(): Promise<void> {
+  const legacy = settingsStore.get("settings") as LegacySettings | undefined;
+  if (legacy && (await splitLegacySettings(legacy))) {
     settingsStore.delete("settings");
   }
   applyThemeSource(getHostPrefs().theme);

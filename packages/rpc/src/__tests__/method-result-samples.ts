@@ -348,6 +348,22 @@ export const RESULT_SAMPLES = {
   "connection.projectInfo": [
     { id: "0DpCWDOE", name: "proj", rootPath: "/Users/me/proj", lastOpened: "2026-12-03T18:56:10.326Z" },
   ],
+  "connection.capabilities": [
+    {
+      app: [
+        "connection.info",
+        "connection.projects",
+        "connection.projectInfo",
+        "connection.capabilities",
+        "chat.send",
+        "settings.getModels",
+      ],
+      projects: [
+        { projectId: "0DpCWDOE", methods: ["agents.list", "content.read", "skills.create", "triggers.list"] },
+      ],
+    },
+    { app: [], projects: [] },
+  ],
   "bus.emitTriggerEvent": [OK],
   "content.stat": [
     { size: 11, mtime: 1796324170338.2026, isDirectory: false },

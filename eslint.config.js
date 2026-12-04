@@ -51,6 +51,23 @@ const ncNoNodeDynamic = [
       "共享层不得动态引入 src/node/ 的 Node 专属实现；Node 实现只经 /node 子路径交给 server / desktop 组合根（design D-NC12）",
   },
 ];
+const rpcNoNodeDynamic = [
+  {
+    selector: `ImportExpression[source.type='Literal'][source.value=/^node:/]`,
+    message:
+      "rpc 基座整体必须 browser-safe（SharedWorker 直接打包）：动态 import Node 内建模块同样禁止，Node 专属实现放宿主包（server/browser，design D-NC12）",
+  },
+  {
+    selector: `ImportExpression[source.type='Literal'][source.value=/^@spherse\\/core\\/node(\\/|$)/]`,
+    message:
+      "rpc 不得动态引入 @spherse/core/node；Node 实现只经 /node 子路径交给 server / desktop 组合根，OS 路径函数也在那里（design D-NC12、ADR-0017）",
+  },
+  {
+    selector: `ImportExpression[source.type='Literal'][source.value=/^cordis(\\/|$)/]`,
+    message:
+      "cordis 运行时只能经 @spherse/core 使用，动态 import 同样禁止；组件写成对象组件（ADR-0016、design D-N4-2）",
+  },
+];
 
 const tsFiles = [
   "packages/*/src/**/*.{ts,tsx}",
@@ -101,23 +118,6 @@ export default [
           argsIgnorePattern: "^_",
           caughtErrorsIgnorePattern: "^_",
           varsIgnorePattern: "^_",
-        },
-      ],
-    },
-  },
-  {
-    files: ["packages/rpc/src/methods/**/*.ts"],
-    rules: {
-      "no-restricted-imports": [
-        "error",
-        {
-          patterns: [
-            {
-              group: ["node:*"],
-              message:
-                "rpc 方法组基座必须 browser-safe（SharedWorker 直接打包）；Node 专属实现放宿主包（server/browser），判据见 packages/rpc/README.md",
-            },
-          ],
         },
       ],
     },
@@ -292,6 +292,29 @@ export default [
     },
   },
   {
+    files: ["packages/*/src/**/*.{ts,tsx,js,mjs}", "packages/desktop/electron/**/*.{ts,tsx,js,mjs}"],
+    ignores: [
+      "packages/core/**",
+      "packages/*/src/**/__tests__/**",
+      "packages/*/src/**/*.test.{ts,tsx}",
+      "packages/desktop/electron/**/*.test.ts",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["cordis", "cordis/*"],
+              message:
+                "cordis 运行时只能经 @spherse/core 使用（ADR-0016：src/cordis.ts 是全仓库唯一的运行时 import 点）；组件写成对象组件，依赖经 inject 声明",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: [
       "packages/browser/src/**/*.{ts,tsx,js,mjs}",
       "packages/rpc/src/**/*.{ts,tsx,js,mjs}",
@@ -308,13 +331,32 @@ export default [
         {
           patterns: [
             {
-              group: ["@spherse/core/node", "@spherse/core/node/*"],
+              group: ["@spherse/core/node", "@spherse/core/node/*", "cordis", "cordis/*"],
               message:
-                "浏览器图谱（SharedWorker / renderer / rpc 基座）不得引入 Node 专属导出；Node 实现只在 server / desktop 组合根经 @spherse/core/node 使用（design D-NC12）",
+                "浏览器图谱（SharedWorker / renderer / rpc 基座）不得引入 Node 专属导出（Node 实现只在 server / desktop 组合根经 @spherse/core/node 使用，design D-NC12、ADR-0017），也不得直接 import cordis（ADR-0016：cordis 运行时只经 @spherse/core 使用）",
             },
           ],
         },
       ],
+    },
+  },
+  {
+    files: ["packages/rpc/src/**/*.{ts,tsx,js,mjs}"],
+    ignores: ["packages/rpc/src/**/__tests__/**", "packages/rpc/src/**/*.test.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["node:*", "@spherse/core/node", "@spherse/core/node/*", "cordis", "cordis/*"],
+              message:
+                "rpc 基座整体必须 browser-safe（SharedWorker 直接打包，含 host / chat / client / registry / bus / model-settings）：禁 node:* 与 @spherse/core/node，Node 专属实现放宿主包（server/browser，design D-NC12、ADR-0017）；禁直接 import cordis，组件写成对象组件（ADR-0016、design D-N4-2）",
+            },
+          ],
+        },
+      ],
+      "no-restricted-syntax": ["error", ...rpcNoNodeDynamic],
     },
   },
   {
@@ -346,18 +388,11 @@ export default [
     },
   },
   {
-    files: ["packages/core/src/compat/**/*.ts"],
-    rules: {
-      "no-restricted-syntax": ["error", ...ncCommon, ...ncNoDispatch, ...ncNoNodeDynamic],
-    },
-  },
-  {
     files: ["packages/core/src/**/*.ts"],
     ignores: [
       "packages/core/src/node/**",
       "packages/core/src/__tests__/**",
       "packages/core/src/plugins/**",
-      "packages/core/src/compat/**",
       "packages/core/src/services/**",
       "packages/core/src/bridge/**",
       "packages/core/src/host/**",

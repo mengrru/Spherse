@@ -4,23 +4,11 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { VersionConflictError } from "@spherse/core";
 import { NodeFsPort } from "@spherse/core/node";
-import type { ProjectManager, ProjectRuntime } from "@spherse/core";
-import { contentMethods } from "@spherse/rpc/methods";
-import {
-  createFakeProjectCtx,
-  createRpcHarness,
-  flush,
-  UNKNOWN_PROJECT_ID,
-  type RpcHarness,
-} from "@spherse/rpc/testing";
+import { contentGroup, dataGroup } from "@spherse/rpc/methods";
+import { mountGroup, type MountedGroup } from "@spherse/rpc/testing";
+import { createProjectDispatcher, flush, type DispatcherHarness, type ResultFrame } from "./rpc-test-support.js";
 
-interface ResultFrame {
-  type: string;
-  id: number;
-  ok: boolean;
-  data?: unknown;
-  error?: { code: number; message: string; data?: unknown };
-}
+const UNKNOWN_PROJECT_ID = "missing";
 
 const dataStore = {
   read: vi.fn(),
@@ -29,8 +17,17 @@ const dataStore = {
   rawDelete: vi.fn(),
 };
 
+const projectService = {
+  rootPath: "",
+  fsPort: new NodeFsPort("."),
+  writeFile: vi.fn(),
+  createEntry: vi.fn(),
+  deletePath: vi.fn(),
+};
+
 let projectRoot: string;
-let harness: RpcHarness;
+let harness: DispatcherHarness;
+const mounted: MountedGroup[] = [];
 let nextId = 1;
 
 async function settle(): Promise<void> {
@@ -74,24 +71,19 @@ beforeAll(async () => {
   dataStore.rawSet.mockResolvedValue({ version: "v3" });
   dataStore.rawDelete.mockResolvedValue({ version: "v4" });
 
-  const projectManager = {
-    getRootPath: () => projectRoot,
-    getFsPort: () => new NodeFsPort(projectRoot),
-    writeFile: vi.fn(),
-    createEntry: vi.fn(),
-    deletePath: vi.fn(),
-  } as unknown as ProjectManager;
+  projectService.rootPath = projectRoot;
+  projectService.fsPort = new NodeFsPort(projectRoot);
 
-  harness = createRpcHarness({
-    methods: contentMethods,
-    projectCtx: createFakeProjectCtx({
-      projectManager,
-      runtime: { dataStore } as unknown as ProjectRuntime,
-    }),
-  });
+  const content = await mountGroup(contentGroup, { services: { project: projectService } });
+  mounted.push(content);
+  const data = await mountGroup(dataGroup, { services: { data: dataStore } });
+  mounted.push(data);
+
+  harness = createProjectDispatcher(new Map([...content.methods, ...data.methods]));
 });
 
 afterAll(async () => {
+  for (const group of mounted) await group.dispose();
   await fs.rm(projectRoot, { recursive: true, force: true });
 });
 
@@ -179,7 +171,7 @@ describe("rpc content methods", () => {
     expect(frame).toMatchObject({ type: "result", ok: false, error: { code: 101 } });
   });
 
-  it("content.save writes through projectManager", async () => {
+  it("content.save writes through the project service", async () => {
     const frame = await call("content.save", {
       projectId: "p1",
       path: "notes.md",
@@ -187,28 +179,28 @@ describe("rpc content methods", () => {
     });
     expect(frame).toMatchObject({ type: "result", ok: true });
     expect(frame.data).toEqual({ ok: true });
-    expect(harness.known.projectManager.writeFile).toHaveBeenCalledWith("notes.md", "hi");
+    expect(projectService.writeFile).toHaveBeenCalledWith("notes.md", "hi");
   });
 
-  it("content.delete removes through projectManager", async () => {
+  it("content.delete removes through the project service", async () => {
     const frame = await call("content.delete", { projectId: "p1", path: "dir" });
     expect(frame).toMatchObject({ type: "result", ok: true });
     expect(frame.data).toEqual({ ok: true });
-    expect(harness.known.projectManager.deletePath).toHaveBeenCalledWith("dir");
+    expect(projectService.deletePath).toHaveBeenCalledWith("dir");
   });
 
   it("content.mkdir creates an entry with mkdir action", async () => {
     const frame = await call("content.mkdir", { projectId: "p1", path: "a/b" });
     expect(frame).toMatchObject({ type: "result", ok: true });
     expect(frame.data).toEqual({ ok: true });
-    expect(harness.known.projectManager.createEntry).toHaveBeenCalledWith("a/b", "mkdir");
+    expect(projectService.createEntry).toHaveBeenCalledWith("a/b", "mkdir");
   });
 
   it("content.touch creates an entry with touch action", async () => {
     const frame = await call("content.touch", { projectId: "p1", path: "x.md" });
     expect(frame).toMatchObject({ type: "result", ok: true });
     expect(frame.data).toEqual({ ok: true });
-    expect(harness.known.projectManager.createEntry).toHaveBeenCalledWith("x.md", "touch");
+    expect(projectService.createEntry).toHaveBeenCalledWith("x.md", "touch");
   });
 
   it("content.stat returns directory stats", async () => {

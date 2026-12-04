@@ -14,9 +14,10 @@ Spherse 是本地运行的个人 Agent 运行时：多个拥有独立系统提�
 |---|---|
 | `core` | 纯 TS 核心逻辑（cordis fiber + 事件的 Agent 运行时）：项目数据、agent、session、skill、tool、运行时；根入口 browser-safe，Node 专属能力经 `/node` 子路径；零 Electron / Fastify 依赖 |
 | `contracts` | 跨进程边界 wire 协议：HTTP / WS 的 typebox schema + parser，server 与 renderer 共同依赖 |
+| `rpc` | RPC 协议运行时（依赖 contracts 与 core）：client / transport、连接处理与两级派发、browser-safe 方法组基座（带 `inject` 的对象组件）、bus 通道组件、模型配置 store / 端口、chat hub；整包 browser-safe，被 server / browser / app 消费 |
 | `presets` | 预置模板与静态内容，构建期经 sync 脚本生成可导入常量（builtin skill 源码、预置 agent；提示词模板已迁往 spherse-assets 提示词模板市场，经 OSS 下发） |
 | `i18n` | locale catalog 与翻译纯函数（`.`）+ React 绑定（`./react`） |
-| `server` | Fastify API 层：`/ws/rpc` 业务主通道（方法组与 hub 共享 `@spherse/rpc` 基座）+ REST 资源面（preview/download/upload/attachments/images；业务面 REST 路由已删除）、ProjectRegistry 薄转发与鉴权/host 防护 |
+| `server` | Fastify API 层：`/ws/rpc` 业务主通道（挂载 `@spherse/rpc` 的方法组、模型配置与 hub）+ REST 资源面（preview/download/upload/attachments/images；业务面 REST 路由已删除）、ProjectRegistry 与鉴权/host 防护 |
 | `sdk` | 被注入 iframe 的浏览器运行时（`window.spherse`），esbuild 单文件 IIFE |
 | `app` | 共享 React renderer：路由、feature UI、查询缓存、UI SDK host 桥 |
 | `desktop` | Electron 桌面壳：main / preload / 生命周期，最终组合根所在 |
@@ -27,8 +28,9 @@ Spherse 是本地运行的个人 Agent 运行时：多个拥有独立系统提�
 依赖方向单向收窄：
 
 ```
-desktop / web（壳）
-   └→ app（renderer）→ contracts / server → core
+desktop / web / browser（壳）
+   └→ app（renderer）→ contracts / rpc / core
+desktop → server → rpc → contracts / core；browser 的 SharedWorker 直接装配 rpc
 叶子库被上层按需引用：presets → core 与 app；sdk → app 与 server；i18n → app、desktop、web 与 landing。
 ```
 
@@ -44,11 +46,14 @@ desktop main
   → ensureServer({ modelSettingsPath, auth: { accessToken: getServerToken() } })
   → createMultiProjectServer({ rpcDebug: !app.isPackaged })
       → createAgentHost()（core app ctx + models 服务）
-      → ModelSettingsStore（load model-settings.json → models.configure）
-      → ProjectRegistry（以 store 中 defaultModel/sampling/thinkingLevel 构造）
-          → createProject（/node：Node storage + 内置插件 + 外部插件 → openProject）
+      → 模型配置（@spherse/rpc/model-settings：store → applyModelSettings → fanout）
+      → ProjectRegistry
+          → register(root)：createProject（/node：Node storage + 内置插件 + 外部插件 → openProject）
+                        → attachProjectRpc（项目级方法组挂到 handle.ctx）
+      → attachAppRpc（宿主级方法组挂到 host.ctx）→ assertDisjointMethodNames
 ```
 
 - models 服务与模型配置所有权在 server（desktop 只注入 `modelSettingsPath` 与 token）；见 [ADR-0015](../../dev/decisions/0015-settings-partitioned-persistence.md)
-- browser 壳是另一个组合根：SharedWorker 内一个 `createAgentHost()`，每个项目经 `openProject` 以 OPFS / IDB storage 装配同一套组件
+- 方法组分两级挂载（项目级随项目打开、宿主级随宿主启动），由来见 [ADR-0018](../../dev/decisions/0018-rpc-method-group-components.md)；派发与通道见 [server.md](server.md)
+- browser 壳是另一个组合根：SharedWorker 内一个 `createAgentHost()`，每个项目经 `openProject` 以 OPFS / IDB storage 装配同一套组件，RPC 同样经 `attachAppRpc` / `attachProjectRpc` 两级挂载（装配链见 [desktop.md](desktop.md)）
 - web 壳不是组合根：它经 HTTP / WS 连接桌面 server，本地只持有连接信息与 locale 偏好

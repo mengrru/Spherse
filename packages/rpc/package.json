@@ -15,20 +15,32 @@
       "import": "./dist/testing.js"
     },
     "./methods": {
-      "types": "./dist/methods-index.d.ts",
-      "import": "./dist/methods-index.js"
+      "types": "./dist/methods/index.d.ts",
+      "import": "./dist/methods/index.js"
     },
     "./host": {
-      "types": "./dist/host.d.ts",
-      "import": "./dist/host.js"
+      "types": "./dist/host/index.d.ts",
+      "import": "./dist/host/index.js"
     },
     "./chat": {
-      "types": "./dist/chat.d.ts",
-      "import": "./dist/chat.js"
+      "types": "./dist/chat/index.d.ts",
+      "import": "./dist/chat/index.js"
     },
     "./chat-wire-projector": {
-      "types": "./dist/chat-wire-projector.d.ts",
-      "import": "./dist/chat-wire-projector.js"
+      "types": "./dist/chat/chat-wire-projector.d.ts",
+      "import": "./dist/chat/chat-wire-projector.js"
+    },
+    "./registry": {
+      "types": "./dist/registry/index.d.ts",
+      "import": "./dist/registry/index.js"
+    },
+    "./bus": {
+      "types": "./dist/bus/index.d.ts",
+      "import": "./dist/bus/index.js"
+    },
+    "./model-settings": {
+      "types": "./dist/model-settings/index.d.ts",
+      "import": "./dist/model-settings/index.js"
     }
   },
   "scripts": {
@@ -42,7 +54,8 @@
   "dependencies": {
     "@sinclair/typebox": "^0.34.0",
     "@spherse/contracts": "*",
-    "@spherse/core": "*"
+    "@spherse/core": "*",
+    "nanoid": "^3.3.12"
   },
   "devDependencies": {
     "typescript": "^5.7.0",

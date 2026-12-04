@@ -5,6 +5,8 @@ import { createAgentHost, type AgentHost } from "../../host/create-agent-host.js
 import { PROJECT_SERVICES, openProject, type OpenProjectHandle } from "../../host/open-project.js";
 import { TOOL_PLUGINS } from "../../plugins/group-tools.js";
 import { SERVICE_PLUGINS } from "../../plugins/group-services.js";
+import { memoryPlugin } from "../../plugins/memory/index.js";
+import { memoryService } from "../plugins/memory/memory-helpers.js";
 import { PLATFORM_SERVICES } from "../../host/platform-storage.js";
 import { AccessService } from "../../services/access/access-service.js";
 import { AgentsService } from "../../services/agents/agents-service.js";
@@ -80,6 +82,7 @@ describe("openProject — assembly", () => {
       "mcp",
       "triggers",
       "data",
+      "memory",
     ]);
   });
 
@@ -264,7 +267,7 @@ describe("openProject — assembly", () => {
     const { handle } = opened;
     const agent = handle.agents.list()[0];
     const sessionStore = handle.agents.get(agent.id)!.sessions;
-    const memoryStore = handle.agents.get(agent.id)!.memory;
+    const memoryStore = await memoryService(handle).store(agent.id);
     expect(isOpen(sessionStore)).toBe(true);
     expect(isOpen(memoryStore)).toBe(true);
     const order: string[] = [];
@@ -284,6 +287,7 @@ describe("openProject — assembly", () => {
       expect.arrayContaining([
         "session store closed",
         "memory store closed",
+        "MemoryService disposed",
         "SessionsService disposed",
         "AgentsService disposed",
         "ProjectService disposed",
@@ -292,7 +296,8 @@ describe("openProject — assembly", () => {
     );
     expect(order.indexOf("SessionsService disposed")).toBeLessThan(order.indexOf("AgentsService disposed"));
     expect(order.indexOf("session store closed")).toBeLessThan(order.indexOf("AgentsService disposed"));
-    expect(order.indexOf("memory store closed")).toBeLessThan(order.indexOf("AgentsService disposed"));
+    expect(order.indexOf("memory store closed")).toBeLessThan(order.indexOf("MemoryService disposed"));
+    expect(order.indexOf("MemoryService disposed")).toBeLessThan(order.indexOf("AgentsService disposed"));
     expect(order.indexOf("AgentsService disposed")).toBeLessThan(order.indexOf("ProjectService disposed"));
     expect(order.indexOf("ProjectService disposed")).toBeLessThan(order.indexOf("platform-storage disposed"));
     expect(() => handle.project.config).toThrow("Project is not open");
@@ -364,13 +369,14 @@ describe("openProject — failure safety", () => {
     const tracked = createTrackingStorage(projectRoot);
     const cleaned: string[] = [];
     const plugins: Component[] = [
+      memoryPlugin,
       {
         name: "store-opener",
-        inject: ["agents"],
-        apply(ctx: Ctx) {
+        inject: ["agents", "memory"],
+        async apply(ctx: Ctx) {
           for (const agent of ctx.agents.list()) {
             void ctx.agents.get(agent.id)!.sessions;
-            void ctx.agents.get(agent.id)!.memory;
+            await ctx.memory.store(agent.id);
           }
           ctx.effect(() => () => cleaned.push("opener cleaned"));
         },

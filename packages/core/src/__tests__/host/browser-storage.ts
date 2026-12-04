@@ -12,14 +12,14 @@ export interface BrowserStorage {
 
 function lazy<T extends object>(open: () => Promise<T>, opened: Promise<void>[]): T {
   let inner: T | null = null;
-  opened.push(
-    open().then((store) => {
-      inner = store;
-    }),
-  );
+  const ready = open().then((store) => {
+    inner = store;
+  });
+  opened.push(ready);
   return new Proxy(Object.create(null) as T, {
     get(_target, prop) {
       if (prop === "then") return undefined;
+      if (prop === "ready") return ready;
       return (...args: unknown[]) => {
         if (!inner) throw new Error(`browser store is not ready yet: ${String(prop)}`);
         const member = Reflect.get(inner, prop, inner) as (...values: unknown[]) => unknown;

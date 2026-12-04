@@ -17,11 +17,10 @@ createAgentHost()        app ctx：logger（exporter 桥接宿主 Logger）+ mod
 
 - **`cordis.ts`**：全仓库唯一的 cordis 运行时 import 点；插件作者 `import type { Context, Service, Component } from "@spherse/core"`，不直接依赖 cordis 包
 - **`host/`**：装配层。`createAgentHost` 建 app ctx 与 `models`；`openProject` 的 `ProjectComponent.apply` 逐个 `await ctx.use(子组件)` 并校验 ACTIVE
-- **`services/`**：聚合服务 `models` / `project` / `access` / `agents` / `sessions` / `session`；事件契约跟着发起方走（`services/session/events.ts`、`services/sessions/cordis-events.ts`、`services/agents/events.ts`）；文件工具的共享依赖在 `services/access/file-tool-deps.ts`
-- **`plugins/`**：15 个能力组件，只依赖 cordis 的 ctx、服务与事件；`group-tools.ts` / `group-services.ts` 给出内置清单；data 错误类定义在根 `errors.ts`，`plugins/data/types.ts` re-export
+- **`services/`**：核心聚合服务 `models` / `project` / `access` / `agents` / `sessions` / `session`；事件契约跟着发起方走（`services/session/events.ts`、`services/sessions/cordis-events.ts`、`services/agents/events.ts`）；文件工具的共享依赖在 `services/access/file-tool-deps.ts`
+- **`plugins/`**：15 个能力组件，只依赖 cordis 的 ctx、服务与事件；`group-tools.ts` / `group-services.ts` 给出内置清单；能力插件自带的数据服务由插件自己 provide（`mcp` / `triggers` / `data` / `memory`，各在 `plugins/<name>/` 的 `*-service.ts`）；data 错误类定义在根 `errors.ts`，`plugins/data/types.ts` re-export
 - **`bridge/`**：唯一接触 pi agent loop 的层（构造 `Agent`、delta 直连管线、pi 钩子 → 事件、摘要请求）
 - **`store/`**：端口接口与 browser 实现（OPFS / IDB）；**`node/`**：Node 实现（`NodeFsPort` / sqlite / 外部插件 loader / `run_command` / `createProject` / OS 路径函数）
-- **`compat/`**：过渡期兼容门面（`ProjectRuntime` / `ProjectManager` 同形对象），只转发到服务，NC4 删除
 - **`utils/`**：`paths`（POSIX）、`path-safety`（项目内路径规范化与边界校验）、`assert-active`（装配后校验 fiber ACTIVE）、`file-write-mutex`、`token-estimate`、`settle-within` 等纯函数
 
 依赖方向：`plugins → services ← bridge`，`host` 在顶层装配，`node` 只被 `/node` 子路径的消费者引用。`plugins/*` 之间不互相 import；服务之间只经 `inject` 声明依赖。
@@ -30,15 +29,14 @@ createAgentHost()        app ctx：logger（exporter 桥接宿主 Logger）+ mod
 
 | 子路径 | 内容 | 使用方 |
 |---|---|---|
-| `.` | browser-safe 值导出（错误类、`openProject`、`createProjectRuntime`、路径安全函数、`serverAccessPolicy` / `categorizePath`、browser store 实现等）与全部公开类型；`ProjectManager` / `Context` / `Service` 等是类型导出 | 全部消费方 |
+| `.` | browser-safe 值导出（错误类、`openProject` / `createAgentHost` / `assertActive`、路径安全函数、`serverAccessPolicy` / `categorizePath`、browser store 实现等）与全部公开类型（`AgentHost` / `ModelsHandle` / `SessionsService` / `TriggerService` / `MemoryService`、`Context` / `Service` 等） | 全部消费方 |
 | `/node` | `NodeFsPort`、`SqliteMemoryStore`、`createProject`、`installMarketplaceProjectZip`、`isPathInside`、`resolveOsPath`（类型 `CreateProjectOptions` / `OpenProjectHandle` / `OsPathImpl`） | 仅 server / desktop 组合根 |
 | `/errors` | 根错误类 + project-config 与 data 错误 | rpc 方法组 |
 | `/paths` | POSIX 路径函数 | browser 壳 |
-| `/host` | `HostContext`、`HostServiceKey`、`createAgentHost`、`ModelsHandle`（保留到 NC4） | server / browser worker / rpc `host-bridge` |
 | `/trigger/validation` | cron 与事件名校验 | rpc 方法组 |
 
 - 根入口必须保持 browser-safe：共享层禁 `node:*`，lint 守门（见「Lint」）
-- 导出面由 `src/__tests__/exports.test.ts` 钉住：它核对 `package.json` `exports` 的全部子路径并快照各入口的运行时导出，增删导出或子路径必须同步该测试与 `package.json`；新增导出先查消费面
+- 导出面由 `src/__tests__/exports.test.ts` 钉住：它核对 `package.json` `exports` 的全部子路径、快照各入口的运行时导出，并用 AST 快照类型导出、与运行时导出名交叉核对；增删导出或子路径必须同步该测试与 `package.json`，新增导出先查消费面
 - 「只导出被消费符号」有一个例外：cordis 类型（`Context` / `Service` / `Component` / `Events` / `Fiber`）与各服务 `events.ts` 的事件契约类型是插件作者 API，即使仓库内无消费方也导出
 
 ## 新增能力
@@ -72,10 +70,10 @@ createAgentHost()        app ctx：logger（exporter 桥接宿主 Logger）+ mod
    | agent 删除前的级联清理（仍能读到配置）/ 配置变更的级联清理 | `agent/deleted` / `agent/config-changed` |
    | agent 删除完成后的观察（如刷新列表） | `agent/delete-completed`（数据删除之后才派发） |
 
-4. **inject 只声明白名单内的服务**：`models` 与 `PROJECT_SERVICES`（fs / sessionStore / memoryStore / project / access / agents / sessions / mcp / triggers / data）；项目级依赖经 `ctx.<service>` 读，不用 `ctx.get`
+4. **inject 只声明白名单内的服务**：`models` 与 `PROJECT_SERVICES`（fs / sessionStore / memoryStore / project / access / agents / sessions / mcp / triggers / data / memory）；项目级依赖经 `ctx.<service>` 读，不用 `ctx.get`
 5. **priority**：block / decorator / projector / previewTransform 需要确定先后就声明不同的 `priority`（内置分段见 capabilities.md），未声明取 100
 6. **冲突规则**：同名工具（`agent/tools` 之间、feature 工具之间）在会话装配时抛 `ConflictError`；`mcp__` 前缀是保留命名空间
-7. **需要暴露服务**：定义 `Service` 子类（`static inject` + `super(ctx, "<name>")`），由插件的 `apply` 内 `ctx.use(...)` 启动；服务名必须加进 `host/open-project.ts` 的 `PROJECT_SERVICES`，否则同一 host 开第二个 project 会报服务重复注册
+7. **需要暴露服务**：定义 `Service` 子类（`static inject` + `super(ctx, "<name>")`），由插件的 `apply` 内 `ctx.use(...)` 启动、`await` 后校验 ACTIVE，句柄取启动 fiber 的 `ctx.<name>`（`startXxxService(ctx)` 的写法，见 trigger / data / memory）；服务名必须加进 `host/open-project.ts` 的 `PROJECT_SERVICES`，否则同一 host 开第二个 project 会报服务重复注册
 8. **注册**：加进 `plugins/group-tools.ts` 或 `group-services.ts`（进入 `BUILTIN_PROJECT_PLUGINS`）；Node 专属插件放 `node/`，由 `createProject` 加入，browser 形态不加载
    - `plugins` 函数形态拿到的 `builtin`：`openProject` 是 `BUILTIN_PROJECT_PLUGINS`，`createProject` 是它加上 `run_command`（外部插件始终追加在函数返回值之后）；数组形态则完全接管，`createProject` 不再装载外部插件
 9. **测试随能力走**：`__tests__/plugins/<name>/`；装配级断言（合并规则、顺序无关）放 `__tests__/host/session-assembly.test.ts`，插件组接线放 `__tests__/plugins/group-*.test.ts`
@@ -87,7 +85,7 @@ createAgentHost()        app ctx：logger（exporter 桥接宿主 Logger）+ mod
 2. turn 钩子自行兜底、监听器不阻塞事件管线，因为 turn 钩子与决策类异常会向上抛并让 turn 失败
 3. 监听器用闭包里的 `ctx`、不依赖 `this`，因为 `this` 是每次派发新建的 Proxy（读 `#field` 会抛错）；服务不用 `#private` 字段
 4. Service 内为自身做的结构性操作（`use` 子组件、`provide`、给自身登记 effect）只用构造时捕获的 ctx（字段名约定 `home`），因为方法内的 `this.ctx` 是调用方 ctx，用它建出的 fiber 会挂到调用方插件下；替调用方登记、应随调用方 fiber 摘除的资源（`access.register(rule)`、`triggers.on()`）才用方法内的 `this.ctx`
-5. 日志统一用 `ctx.logger`（printf 风格），因为 cordis logger 经 `createAgentHost` 的 exporter 桥接到宿主，输出带 `[组件名]` 前缀（name 是 fiber 的组件名，不是项目标识）；宿主 `Logger`（pino 风格）只在 exporter 桥接与 compat 类型出现
+5. 日志统一用 `ctx.logger`（printf 风格），因为 cordis logger 经 `createAgentHost` 的 exporter 桥接到宿主，输出带 `[组件名]` 前缀（name 是 fiber 的组件名，不是项目标识）；宿主 `Logger`（pino 风格）只在 exporter 桥接出现
 6. 事件只由发起它的 service 派发，业务代码不直接 `ctx.emit` / `ctx.parallel`；可选依赖按 capabilities.md「可选依赖」处理，业务代码不用 `ctx.get`
 7. 贡献事件的监听器先构造完再一次性 push，因为失败监听器已 push 的条目会保留；工具名全局唯一；需要确定先后就声明不同的 priority
 8. `agent/tool/before` 的监听器必须 `return next()`，因为 cordis `waterfall` 下不调用 `next` 等于静默放行并跳过后面的监听器；要否决就返回 `{ block: true, reason }`
@@ -105,7 +103,7 @@ createAgentHost()        app ctx：logger（exporter 桥接宿主 Logger）+ mod
   - 互斥锁 key 与 `filePath` 字段（`AgentProfile`、`SkillDefinition`）统一用规范形，因为互斥锁每 project 一把、browser 形态没有绝对路径概念
   - 边界判断禁止 `startsWith` 前缀写法
 - **写项目文件的两条路径**（共用一把 `FileWriteMutex`、同一套 policy）：
-  - `project` 写门面：`writeFile` / `writeBinaryFile` / `appendFile` / `createEntry` / `deletePath` / `renamePath` / `copyFileWithin`，每条 = 规范化 + `serverAccessPolicy` 断言 + per-path 锁 + `fsPort`；`updateIndex`（`AGENTS.md`）与 `appendChangelog`（追加 `CHANGELOG.md`）经它落盘。消费方是宿主侧写入：server 资源面路由（upload / attachments / images）、rpc content 方法组与 compat 门面
+  - `project` 写门面：`writeFile` / `writeBinaryFile` / `appendFile` / `createEntry` / `deletePath` / `renamePath` / `copyFileWithin`，每条 = 规范化 + `serverAccessPolicy` 断言 + per-path 锁 + `fsPort`；`updateIndex`（`AGENTS.md`）与 `appendChangelog`（追加 `CHANGELOG.md`）经它落盘。消费方是宿主侧写入：server 资源面路由（upload / attachments / images）、rpc 的 content 方法组与 browser 的 `attachments.*` 方法组
   - 直接经 `fsPort`：LLM 文件工具（`plugins/fs/tools/*`）用 `services/access/file-tool-deps.ts` 的 `FileToolDeps` / `FileWriteToolDeps`（`projectRoot` / `fsPort` / agent policy / `mutex`）自行规范化、断言后直写——`write_file` / `edit_file` / `move_file` / `copy_file` 持锁，`generate_image` 写二进制且不持锁（时间戳文件名）
   - 同样直写 `fsPort` 的还有 `DataStore`（持锁做 tmp + rename 原子写）、store 层与 `AgentsService` / `ProjectService`（`.spherse/` 下由代码拼出的固定布局文件：profile / mcp.json / triggers / project.yaml / skills / 新项目骨架；profile 与 skill 写入持锁）
 - **`FileWriteMutex` 全链路一把**：由 `project` 服务创建唯一实例注入；任何构造器都不得默认 `new FileWriteMutex()`
@@ -125,10 +123,12 @@ createAgentHost()        app ctx：logger（exporter 桥接宿主 Logger）+ mod
 | `src/cordis.ts` | 禁 `node:*` | 唯一 import 点自身保持 browser-safe |
 | `src/node/**`、`src/__tests__/**` | 禁直接 import `cordis` | 同上 |
 | 全包（含 `__tests__`） | 禁 `ctx.plugin(` | `plugin` 已 deprecated，统一 `ctx.use` |
-| `plugins/`、`node/`、`compat/` | 禁直接派发（`emit` / `parallel` / `serial` / `bail` / `waterfall`） | 事件只由发起它的 service 派发 |
-| `plugins/`、`services/`、`bridge/`、`host/`、`compat/` | 禁 `.get`：调用对象是名字以 `ctx` 结尾（不区分大小写）或为 `home` 的变量，或以这类名字结尾的成员（`this.ctx`、`x.home`）；`ctx.reflect.get` 单独禁 | 依赖经 `inject` 声明；改名捕获字段时同步该选择器 |
+| `plugins/`、`node/` | 禁直接派发（`emit` / `parallel` / `serial` / `bail` / `waterfall`） | 事件只由发起它的 service 派发 |
+| `plugins/`、`services/`、`bridge/`、`host/` | 禁 `.get`：调用对象是名字以 `ctx` 结尾（不区分大小写）或为 `home` 的变量，或以这类名字结尾的成员（`this.ctx`、`x.home`）；`ctx.reflect.get` 单独禁 | 依赖经 `inject` 声明；改名捕获字段时同步该选择器 |
 | 共享层动态 import（`src/**` 除 `node/`、`__tests__/`） | 禁 `import("node:*")`、禁相对路径 `import("./*/node/…")`；唯一豁免 `plugins/mcp/mcp-client.ts` | 动态引入同样会把 Node 模块拖进 browser 图谱 |
-| browser / rpc / app / web 的非测试源码（`.ts` / `.tsx` / `.js` / `.mjs`） | 禁 `@spherse/core/node` | 浏览器图谱不得引入 Node 专属导出 |
+| browser / rpc / app / web 的非测试源码（`.ts` / `.tsx` / `.js` / `.mjs`） | 禁 `@spherse/core/node`、禁直接 import `cordis` | 浏览器图谱不得引入 Node 专属导出；cordis 运行时只经 `@spherse/core` 使用 |
+| `packages/rpc/src/**`（测试除外） | 禁 `node:*`、`@spherse/core/node`、直接 import `cordis`（静态与动态 `import()` 都禁） | rpc 整包 browser-safe（SharedWorker 直接打包），组件写成对象组件 |
+| core 以外的全部包（`packages/*/src/**`、`packages/desktop/electron/**`，测试除外） | 禁直接 import `cordis` | 同上：cordis 运行时只经 `@spherse/core` 使用 |
 
 - `plugins/mcp/mcp-client.ts` 的豁免：它经动态 import 引入 `@modelcontextprotocol/client/stdio` 与 `node:process`（Node 侧的 MCP stdio client），browser 形态下该分支不可达、vite 把两者标为 external
 
@@ -141,12 +141,13 @@ npm run test:watch --workspace=packages/core
 npm run test:cov --workspace=packages/core
 ```
 
-- **cordis rc.14 语义探针**（`src/__tests__/cordis/rc14-semantics.test.ts`）：调研篇 18 项断言各一条用例，另含「disposer 内解析服务会抛错」与「不 await 子组件时 init 失败静默」；本设计依赖的 cordis 语义由它钉住，rc 升级时最先变红
+- **cordis rc.14 语义探针**（`src/__tests__/cordis/`）：`rc14-semantics.test.ts` 是调研篇 18 项断言各一条用例，另含「disposer 内解析服务会抛错」与「不 await 子组件时 init 失败静默」；`late-mount-optional-groups.test.ts` 钉住项目打开后在 `handle.ctx` 上直接挂载组件、可选组随能力服务装卸而启停、项目间事件隔离与级联销毁；rc 升级时最先变红
 - **browser-mode 测试**：vitest project `browser`（playwright chromium）只收 `*.browser.test.ts`——`openProject` 冒烟、工具插件组接线、data 服务插件、写门面（`host/project-service.browser.test.ts`：OPFS 上的 `updateIndex` / `appendChangelog` 与规范形）、store 端口契约（fs / session / memory 与 node 侧共用同一套契约套件）
 - **装配契约**：`src/__tests__/host/session-assembly.test.ts`（合并规则、顺序无关、SessionScope）、`session-turn-hooks.test.ts`（turn 钩子与工具否决）、`open-project.test.ts`（init 失败 reject、关闭顺序、子组件未激活报错）、`session-drain-timeout.test.ts`，同目录 `open-project.browser.test.ts` 为 browser 形态冒烟
 - **路径与写门面**：`utils/path-safety.test.ts`（规范形与拒绝规则）、`node/os-path.test.ts`（注入 `path.win32` 验证 OS 版 `isPathInside` / `resolveOsPath`）、`plugins/tools/canonical-paths.test.ts`（文件工具按规范形寻址、裁决与取锁）、`plugins/data/tools-policy.test.ts`、`host/project-service.test.ts`（写门面的策略、rename、`updateIndex` / `appendChangelog` 持锁）
 - **装配校验**：`utils/assert-active.test.ts`——`assertActive` 只报未就绪的依赖
-- **导出面**：`exports.test.ts` 钉住各子路径的运行时导出清单并核对 `package.json`
+- **能力服务**：`plugins/memory/memory-service.test.ts`（per-agent 惰性 store、等 `ready`、删 agent 时在会话排空之后关 store、项目关闭时关全部 store；agent 删除进行中与服务卸载后两种情形下所有入口拒绝——抛 `NotFoundError`、不新建 store）
+- **导出面**：`exports.test.ts` 钉住各子路径的运行时导出清单、用 AST 快照类型导出并核对 `package.json`
 
 ## 验证
 

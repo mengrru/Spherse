@@ -12,7 +12,7 @@ const MemorySaveParams = Type.Object({
 });
 
 export function createMemorySaveTool(
-  getStore: () => MemoryStorePort | undefined,
+  getStore: () => Promise<MemoryStorePort | undefined>,
 ): AgentTool<typeof MemorySaveParams> {
   return {
     name: "memory_save",
@@ -21,7 +21,7 @@ export function createMemorySaveTool(
       "Save a discrete fact to this agent's long-term memory for later keyword recall. Prefer short, self-contained statements; add tags when they aid retrieval. Write sparingly — only durable facts worth remembering across sessions.",
     parameters: MemorySaveParams,
     async execute(_toolCallId, params) {
-      const store = getStore();
+      const store = await getStore();
       if (!store) {
         return { content: [{ type: "text" as const, text: "Error: memory store unavailable." }], details: { error: true } };
       }

@@ -60,6 +60,8 @@ export function pathExists(dir: string, relativePath: string): boolean {
 
 export interface OpenTempProjectOptions extends Partial<Omit<OpenProjectOptions, "storage">> {
   existing?: boolean;
+  storage?: (root: string) => ProjectStorageOptions;
+  logger?: Logger;
 }
 
 export interface OpenedProject {
@@ -70,13 +72,17 @@ export interface OpenedProject {
 
 export async function openTempProject(options: OpenTempProjectOptions = {}): Promise<OpenedProject> {
   const root = await createTempProject();
-  const host = await createAgentHost();
-  const { existing = false, ...projectOptions } = options;
+  const { existing = false, storage = makeStorage, logger, ...projectOptions } = options;
+  const host = await createAgentHost({ logger });
   try {
     if (existing) {
       await writeFile(root, ".spherse/project.yaml", "id: existing-1\nname: Existing\ncreated: 1\n");
     }
-    const handle = await openProject(host.ctx, { projectRoot: root, ...projectOptions, storage: makeStorage(root) });
+    const handle = await openProject(host.ctx, {
+      projectRoot: root,
+      ...projectOptions,
+      storage: storage(root),
+    });
     return { root, host, handle };
   } catch (err) {
     await host.dispose();

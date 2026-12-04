@@ -1,0 +1,246 @@
+import type { Static, TSchema } from "@sinclair/typebox";
+import type { Component, Context, Inject } from "@spherse/core";
+import type { RpcConnectionState } from "../host/index.js";
+import {
+  registerChannel,
+  registerMethod,
+  type BusEmit,
+  type ChannelProvider,
+  type RpcRegistry,
+} from "./registry.js";
+
+export interface ChatStarter {
+  startDetachedRun(agentId: string, sessionId: string, content: string): Promise<void>;
+}
+
+export interface ProjectGroupConfig {
+  rpc: RpcRegistry;
+  chat: ChatStarter;
+}
+
+export interface AppGroupConfig {
+  rpc: RpcRegistry;
+}
+
+export interface ChannelConfig {
+  rpc: RpcRegistry;
+}
+
+export interface RpcMethodSchema {
+  readonly params: TSchema;
+}
+
+export interface RpcMethodDefinition<P extends TSchema = TSchema, C = unknown> {
+  readonly params: P;
+  bind(ctx: Context, config: C): (params: Static<P>, conn: RpcConnectionState) => unknown;
+}
+
+export function method<P extends TSchema, C>(
+  params: P,
+  bind: (ctx: Context, config: C) => (params: Static<P>, conn: RpcConnectionState) => unknown,
+): RpcMethodDefinition<P, C> {
+  return { params, bind };
+}
+
+export interface RpcGroup<C> extends Component.Object<C> {
+  readonly name: string;
+  readonly methodSchemas: ReadonlyMap<string, RpcMethodSchema>;
+  readonly optional: boolean;
+}
+
+export type AnyRpcGroup = RpcGroup<any>;
+
+export type ChannelAttach<C> = (ctx: Context, config: C, emit: BusEmit) => () => void;
+
+export interface RpcChannel<C> extends Component.Object<C> {
+  readonly name: string;
+  readonly channelNames: readonly string[];
+  readonly optional: boolean;
+}
+
+export type AnyRpcChannel = RpcChannel<any>;
+
+interface OptionalFlag {
+  optional?: boolean;
+}
+
+interface DefineGroupOptions<C> {
+  name: string;
+  inject?: Inject;
+  methods: Record<string, RpcMethodDefinition<any, C>>;
+}
+
+interface DefineChannelsOptions<C> {
+  name: string;
+  inject?: Inject;
+  channels: Record<string, ChannelAttach<C>>;
+}
+
+interface DefineChannelOptions<C> extends Omit<DefineChannelsOptions<C>, "channels"> {
+  channel: string;
+  attach: ChannelAttach<C>;
+}
+
+const CAPABILITY_SERVICES: ReadonlySet<string> = new Set(["memory", "triggers", "data"]);
+const CAPABILITY_LIST = [...CAPABILITY_SERVICES].join(", ");
+
+type RpcMountKind = "rpc group" | "rpc bus channel";
+
+function injectNames(inject: Inject | undefined): string[] {
+  if (!inject) return [];
+  return Array.isArray(inject) ? [...inject] : Object.keys(inject);
+}
+
+function assertInjectMatchesOptional(
+  kind: RpcMountKind,
+  name: string,
+  inject: Inject | undefined,
+  optional: boolean,
+): void {
+  const names = injectNames(inject);
+  if (optional) {
+    if (names.length === 0) {
+      throw new Error(
+        `optional ${kind} "${name}" must inject a capability service (${CAPABILITY_LIST}); without inject it is always active`,
+      );
+    }
+    const foreign = names.filter((service) => !CAPABILITY_SERVICES.has(service));
+    if (foreign.length > 0) {
+      throw new Error(
+        `optional ${kind} "${name}" may only inject capability services (${CAPABILITY_LIST}); got ${foreign.join(", ")}`,
+      );
+    }
+    return;
+  }
+  const capabilities = names.filter((service) => CAPABILITY_SERVICES.has(service));
+  if (capabilities.length > 0) {
+    throw new Error(
+      `required ${kind} "${name}" must not inject capability services (${capabilities.join(", ")}): mark it optional, otherwise it stays PENDING while the plugin is absent`,
+    );
+  }
+}
+
+export function assertRpcMountable(component: AnyRpcGroup | AnyRpcChannel): void {
+  assertInjectMatchesOptional(
+    "channelNames" in component ? "rpc bus channel" : "rpc group",
+    component.name,
+    component.inject,
+    component.optional,
+  );
+}
+
+function defineGroup<C extends ChannelConfig>(options: DefineGroupOptions<C>, optional: boolean): RpcGroup<C> {
+  assertInjectMatchesOptional("rpc group", options.name, options.inject, optional);
+  const entries = Object.entries(options.methods);
+  return {
+    name: options.name,
+    ...(options.inject ? { inject: options.inject } : {}),
+    optional,
+    methodSchemas: new Map(entries.map(([name, definition]) => [name, { params: definition.params }])),
+    apply(ctx: Context, config: C) {
+      for (const [name, definition] of entries) {
+        registerMethod(ctx, config.rpc, name, {
+          params: definition.params,
+          handler: definition.bind(ctx, config),
+        });
+      }
+    },
+  };
+}
+
+type AnyGroupOptions = DefineGroupOptions<any> & OptionalFlag;
+
+interface DefineProjectGroup {
+  (options: DefineGroupOptions<ProjectGroupConfig> & OptionalFlag): RpcGroup<ProjectGroupConfig>;
+  <Extra extends object>(
+    options: DefineGroupOptions<ProjectGroupConfig & Extra> & OptionalFlag,
+  ): RpcGroup<ProjectGroupConfig & Extra>;
+}
+
+interface DefineAppGroup {
+  (options: DefineGroupOptions<AppGroupConfig>): RpcGroup<AppGroupConfig>;
+  <Extra extends object>(options: DefineGroupOptions<AppGroupConfig & Extra>): RpcGroup<AppGroupConfig & Extra>;
+}
+
+function defineChannelSet<C extends ChannelConfig>(
+  options: DefineChannelsOptions<C>,
+  optional: boolean,
+): RpcChannel<C> {
+  assertInjectMatchesOptional("rpc bus channel", options.name, options.inject, optional);
+  const entries = Object.entries(options.channels);
+  return {
+    name: options.name,
+    ...(options.inject ? { inject: options.inject } : {}),
+    optional,
+    channelNames: entries.map(([channel]) => channel),
+    apply(ctx: Context, config: C) {
+      for (const [channel, attach] of entries) {
+        const provider: ChannelProvider = {
+          attach: (emit) => {
+            const detach = attach(ctx, config, emit);
+            let detached = false;
+            return () => {
+              if (detached) return;
+              detached = true;
+              detach();
+            };
+          },
+        };
+        registerChannel(ctx, config.rpc, channel, provider);
+      }
+    },
+  };
+}
+
+type AnyChannelsOptions = DefineChannelsOptions<any> & OptionalFlag;
+type AnyChannelOptions = DefineChannelOptions<any> & OptionalFlag;
+
+interface DefineChannels {
+  (options: DefineChannelsOptions<ChannelConfig> & OptionalFlag): RpcChannel<ChannelConfig>;
+  <Extra extends object>(
+    options: DefineChannelsOptions<ChannelConfig & Extra> & OptionalFlag,
+  ): RpcChannel<ChannelConfig & Extra>;
+}
+
+interface DefineChannel {
+  (options: DefineChannelOptions<ChannelConfig> & OptionalFlag): RpcChannel<ChannelConfig>;
+  <Extra extends object>(
+    options: DefineChannelOptions<ChannelConfig & Extra> & OptionalFlag,
+  ): RpcChannel<ChannelConfig & Extra>;
+}
+
+export const defineProjectGroup: DefineProjectGroup = (options: AnyGroupOptions) =>
+  defineGroup(options, options.optional === true);
+
+export const defineAppGroup: DefineAppGroup = (options: AnyGroupOptions) => defineGroup(options, false);
+
+export const defineChannels: DefineChannels = (options: AnyChannelsOptions) =>
+  defineChannelSet(options, options.optional === true);
+
+export const defineChannel: DefineChannel = (options: AnyChannelOptions) => {
+  const { channel, attach, ...rest } = options;
+  return defineChannelSet({ ...rest, channels: { [channel]: attach } }, options.optional === true);
+};
+
+export function projectMethodIndex(groups: ReadonlyArray<AnyRpcGroup>): Map<string, RpcMethodSchema> {
+  const index = new Map<string, RpcMethodSchema>();
+  for (const group of groups) {
+    for (const [name, schema] of group.methodSchemas) {
+      if (index.has(name)) {
+        throw new Error(`Duplicate rpc method: ${name}`);
+      }
+      index.set(name, schema);
+    }
+  }
+  return index;
+}
+
+export function assertDisjointMethodNames(
+  appMethods: ReadonlyMap<string, unknown>,
+  projectMethods: ReadonlyMap<string, unknown>,
+): void {
+  const shared = [...projectMethods.keys()].filter((name) => appMethods.has(name));
+  if (shared.length > 0) {
+    throw new Error(`Rpc methods declared at both app and project level: ${shared.join(", ")}`);
+  }
+}

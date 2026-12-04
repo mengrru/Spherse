@@ -2,9 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { ProjectRuntime, SessionEvent } from "@spherse/core";
-import { sessionMethods } from "@spherse/rpc/methods";
-import { callMethod, createRpcHarness, type RpcHarness } from "@spherse/rpc/testing";
+import type { SessionEvent } from "@spherse/core";
 import { closeTestProject, openTestProject, type TestProject } from "./test-core.js";
 
 const AGENT_PROFILE = `---
@@ -15,21 +13,18 @@ tools:
 
 Status contract agent.`;
 
-describe("session status contract: real SessionManager through the sessions.status rpc method", () => {
+describe("session status contract: real sessions service through the sessions.status rpc method", () => {
   let tmpDir: string;
   let project: TestProject;
-  let runtime: ProjectRuntime;
-  let harness: RpcHarness;
   let agentId: string;
   let sessionId: string;
 
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "spherse-status-contract-"));
     project = await openTestProject(tmpDir, { projectName: "Contract" });
-    runtime = project.runtime;
-    const agent = await runtime.projectManager.createAgent("status-agent", AGENT_PROFILE);
+    const agent = await project.handle.agents.create("status-agent", AGENT_PROFILE);
     agentId = agent.id;
-    sessionId = await runtime.sessionRuntime.createSession(agentId);
+    sessionId = await project.handle.sessions.createSession(agentId);
 
     const agentStore = project.handle.agents.get(agentId)!;
     const now = Date.now();
@@ -55,17 +50,7 @@ describe("session status contract: real SessionManager through the sessions.stat
       },
     ];
     agentStore.sessions.appendEvents(sessionId, seeded, 1);
-    await runtime.sessionRuntime.destroySession(sessionId);
-
-    harness = createRpcHarness({
-      methods: sessionMethods,
-      projectCtx: {
-        runtime,
-        projectManager: runtime.projectManager,
-        sessionRuntime: runtime.sessionRuntime,
-        triggerManager: runtime.triggerManager,
-      } as never,
-    });
+    await project.handle.sessions.destroySession(sessionId);
   });
 
   afterAll(async () => {
@@ -73,9 +58,8 @@ describe("session status contract: real SessionManager through the sessions.stat
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it("returns turn stats derived by the real facade over persisted events", async () => {
-    const frame = await callMethod(harness, "sessions.status", {
-      projectId: "p1",
+  it("returns turn stats derived by the real service over persisted events", async () => {
+    const frame = await project.call("sessions.status", {
       agentId,
       sessionId,
     });
@@ -94,8 +78,7 @@ describe("session status contract: real SessionManager through the sessions.stat
   });
 
   it("maps an unknown session to app error 100 without crashing", async () => {
-    const frame = await callMethod(harness, "sessions.status", {
-      projectId: "p1",
+    const frame = await project.call("sessions.status", {
       agentId,
       sessionId: "missing",
     });

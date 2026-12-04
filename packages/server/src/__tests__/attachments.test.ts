@@ -6,18 +6,7 @@ import Fastify from "fastify";
 import multipart from "@fastify/multipart";
 import type { FastifyRequest } from "fastify";
 import { registerAttachmentsRoutes } from "../routes/attachments.js";
-import type { ProjectRegistry } from "../registry.js";
-
-interface FakeProjectManager {
-  getRootPath: () => string;
-  writeBinaryFile: (rel: string, data: Uint8Array) => Promise<void>;
-}
-
-declare module "fastify" {
-  interface FastifyRequest {
-    projectCtx?: { projectManager: FakeProjectManager };
-  }
-}
+import type { ProjectRecord, ProjectRegistry } from "../registry.js";
 
 const PNG_BYTES = Buffer.from([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
@@ -56,19 +45,21 @@ describe("attachments routes", () => {
     app = Fastify();
     await app.register(multipart, { limits: { fileSize: 5 * 1024 * 1024 } });
     app.addHook("preHandler", async (req: FastifyRequest) => {
-      req.projectCtx = {
-        projectManager: {
-          getRootPath: () => tmpDir,
-          writeBinaryFile: async (rel: string, data: Uint8Array) => {
-            const abs = path.join(tmpDir, rel);
-            await fs.promises.mkdir(path.dirname(abs), { recursive: true });
-            await fs.promises.writeFile(abs, data);
-          },
-          deletePath: async (rel: string) => {
-            await fs.promises.rm(path.join(tmpDir, rel), { force: true });
+      req.project = {
+        handle: {
+          project: {
+            rootPath: tmpDir,
+            writeBinaryFile: async (rel: string, data: Uint8Array) => {
+              const abs = path.join(tmpDir, rel);
+              await fs.promises.mkdir(path.dirname(abs), { recursive: true });
+              await fs.promises.writeFile(abs, data);
+            },
+            deletePath: async (rel: string) => {
+              await fs.promises.rm(path.join(tmpDir, rel), { force: true });
+            },
           },
         },
-      };
+      } as unknown as ProjectRecord;
     });
     registerAttachmentsRoutes(app, {} as ProjectRegistry);
     await app.ready();

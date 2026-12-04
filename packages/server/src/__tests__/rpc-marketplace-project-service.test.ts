@@ -3,12 +3,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { installMarketplaceProjectZip } from "@spherse/core/node";
-import { callMethod, type RpcHarness } from "@spherse/rpc/testing";
+import { callMethod } from "./rpc-test-support.js";
 import {
   PROJECT_MANIFEST_URL,
   buildProjectZip,
   countTmpZips,
   createHarness,
+  type MarketplaceHarness,
   projectEntry,
   projectManifest,
   projectService,
@@ -38,13 +39,13 @@ beforeEach(() => {
 });
 
 describe("project marketplace service through rpc", () => {
-  let harness: RpcHarness;
+  let harness: MarketplaceHarness;
   let destDir: string;
   const DEMO_WORLD = projectEntry("demo-world", "Demo project");
   const EVIL_WORLD = projectEntry("evil-world", "Evil project", "https://evil.test/evil-world-1.0.0.zip");
 
-  beforeEach(() => {
-    harness = createHarness();
+  beforeEach(async () => {
+    harness = await createHarness();
     destDir = fs.mkdtempSync(path.join(os.tmpdir(), "rpc-marketplace-dest-"));
   });
 

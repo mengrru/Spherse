@@ -20,6 +20,7 @@ export const PROJECT_SERVICES = [
   "mcp",
   "triggers",
   "data",
+  "memory",
 ] as const;
 
 export const BUILTIN_PROJECT_PLUGINS: readonly Component[] = [...TOOL_PLUGINS, ...SERVICE_PLUGINS];

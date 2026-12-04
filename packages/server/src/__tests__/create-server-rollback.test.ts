@@ -6,8 +6,8 @@ const { routesBoom, hostDispose } = vi.hoisted(() => ({
   hostDispose: vi.fn(),
 }));
 
-vi.mock("@spherse/core/host", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@spherse/core/host")>();
+vi.mock("@spherse/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@spherse/core")>();
   return {
     ...actual,
     createAgentHost: async (options?: Parameters<typeof actual.createAgentHost>[0]) => {

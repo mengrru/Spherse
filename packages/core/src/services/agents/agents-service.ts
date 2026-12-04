@@ -9,7 +9,6 @@ import { AgentStore } from "../../store/agent-store.js";
 import { AgentProfileStore, assertSafeSlug } from "../../store/agent-profile.js";
 import { buildAgentDirName, deriveAgentSlugBase } from "../../store/agent-slug.js";
 import type { AgentMcpConfig } from "../../store/mcp-config.js";
-import { LIST_LIMIT, MAX_CORE_CHARS, SEARCH_LIMIT, type MemoryEntry, type MemoryEntryPatch } from "../../store/memory-port.js";
 import type { SessionChangePayload } from "../../store/session-port.js";
 import type { ProjectStorageOptions } from "../../store/storage-port.js";
 import type { FsPort } from "../../store/fs-port.js";
@@ -24,14 +23,8 @@ type BroadcastArgs = Parameters<Events[Broadcast]>;
 
 export type AgentDeleteDrain = (agentId: string) => Promise<void> | void;
 
-export interface AgentMemoryView {
-  enabled: boolean;
-  core: string;
-  coreLimit: number;
-}
-
 export class AgentsService extends Service {
-  static inject = ["project", "sessionStore", "memoryStore"];
+  static inject = ["project", "sessionStore"];
 
   private readonly home: Context;
   private readonly project: ProjectService;
@@ -267,61 +260,6 @@ export class AgentsService extends Service {
   async getMcp(agentId: string): Promise<AgentMcpConfig> {
     const store = this.require(agentId);
     return store.mcp.getConfig();
-  }
-
-  async getMemory(agentId: string): Promise<AgentMemoryView> {
-    const store = this.require(agentId);
-    return {
-      enabled: store.getProfile().memory?.enabled === true,
-      core: await store.memory.getCore(),
-      coreLimit: MAX_CORE_CHARS,
-    };
-  }
-
-  async updateMemory(
-    agentId: string,
-    input: { enabled?: boolean; core?: string },
-  ): Promise<AgentMemoryView> {
-    const store = this.require(agentId);
-
-    if (input.core !== undefined && input.core.length > MAX_CORE_CHARS) {
-      throw new ValidationError(`core memory exceeds ${MAX_CORE_CHARS} characters`);
-    }
-
-    if (input.enabled !== undefined) {
-      const current = store.getProfile().memory?.enabled === true;
-      if (input.enabled !== current) {
-        await this.updateFrontmatter(agentId, (data) => {
-          const existing =
-            data.memory && typeof data.memory === "object" && !Array.isArray(data.memory)
-              ? (data.memory as Record<string, unknown>)
-              : {};
-          data.memory = { ...existing, enabled: input.enabled };
-        });
-      }
-    }
-
-    if (input.core !== undefined) {
-      await store.memory.saveCore(input.core);
-    }
-
-    return this.getMemory(agentId);
-  }
-
-  listMemoryEntries(agentId: string, query?: string): MemoryEntry[] {
-    const store = this.require(agentId);
-    const q = query?.trim();
-    return q ? store.memory.search(q, SEARCH_LIMIT) : store.memory.list(LIST_LIMIT);
-  }
-
-  updateMemoryEntry(agentId: string, entryId: string, patch: MemoryEntryPatch): MemoryEntry {
-    const store = this.require(agentId);
-    return store.memory.update(entryId, patch);
-  }
-
-  deleteMemoryEntry(agentId: string, entryId: string): void {
-    const store = this.require(agentId);
-    store.memory.deleteEntry(entryId);
   }
 }
 

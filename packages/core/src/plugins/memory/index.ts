@@ -1,8 +1,10 @@
 import type { Component, Context } from "../../cordis.js";
+import { NotFoundError } from "../../errors.js";
 import type { AgentProfile } from "../../types.js";
 import type { MemoryStorePort } from "../../store/memory-port.js";
-import type { ContextBlock, SessionScope } from "../../services/session/events.js";
-import type { AgentsService } from "../../services/agents/agents-service.js";
+import type { ContextBlock } from "../../services/session/events.js";
+import { assertActive } from "../../utils/assert-active.js";
+import { MemoryService } from "./memory-service.js";
 import { createMemoryCoreAppendTool } from "./tools/memory-core-append.js";
 import { createMemoryCoreReplaceTool } from "./tools/memory-core-replace.js";
 import { createMemorySaveTool } from "./tools/memory-save.js";
@@ -24,14 +26,6 @@ export function isMemoryEnabled(profile: AgentProfile): boolean {
   return profile.memory?.enabled === true;
 }
 
-export function memoryStoreOf(agents: Pick<AgentsService, "get">, agentId: string): MemoryStorePort | undefined {
-  try {
-    return agents.get(agentId)?.memory;
-  } catch {
-    return undefined;
-  }
-}
-
 export function memoryBlocks(core: string): ContextBlock[] {
   const blocks: ContextBlock[] = [
     {
@@ -51,15 +45,30 @@ export function memoryBlocks(core: string): ContextBlock[] {
   return blocks;
 }
 
+async function startMemoryService(ctx: Context): Promise<MemoryService> {
+  const fiber = ctx.use(MemoryService);
+  await fiber;
+  assertActive(fiber);
+  return fiber.ctx.memory;
+}
+
 export const memoryPlugin = {
   name: "memory",
-  inject: ["agents"],
-  apply(ctx: Context) {
-    const storeOf = (scope: SessionScope): MemoryStorePort | undefined => memoryStoreOf(ctx.agents, scope.agentId);
+  inject: ["agents", "project", "memoryStore"],
+  async apply(ctx: Context) {
+    const memory = await startMemoryService(ctx);
+    const storeOf = async (agentId: string): Promise<MemoryStorePort | undefined> => {
+      try {
+        return await memory.store(agentId);
+      } catch (err) {
+        if (err instanceof NotFoundError) return undefined;
+        throw err;
+      }
+    };
 
     ctx.on("agent/feature-tools", (scope, tools) => {
       if (!isMemoryEnabled(scope.profile)) return;
-      const getStore = () => storeOf(scope);
+      const getStore = () => storeOf(scope.agentId);
       tools.push(
         createMemoryCoreAppendTool(getStore),
         createMemoryCoreReplaceTool(getStore),
@@ -72,7 +81,7 @@ export const memoryPlugin = {
     ctx.on("agent/context-blocks", async (scope, blocks) => {
       if (!isMemoryEnabled(scope.profile)) return;
       try {
-        const store = storeOf(scope);
+        const store = await storeOf(scope.agentId);
         const core = store ? await store.getCore() : "";
         blocks.push(...memoryBlocks(core));
       } catch (err) {

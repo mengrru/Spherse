@@ -1321,3 +1321,95 @@ describe("SessionsService — event-backed session reads", () => {
     expect(history(sessionIds[33], 10).entries).toHaveLength(1);
   });
 });
+
+describe("SessionsService — delete", () => {
+  let opened: OpenedProject | undefined;
+  let stubs: ModelStubs | undefined;
+  let agentId: string;
+
+  const boot = async (entries?: LogEntry[]): Promise<void> => {
+    opened = await openTempProject({
+      existing: true,
+      runConfig: { defaultModel: "openai/gpt-4o" },
+      logger: entries ? createRecordingLogger(entries) : undefined,
+    });
+    stubs = stubModels(opened);
+    agentId = (await createTestAgent(opened)).id;
+    stubs.scripted([assistantMessage("a1")]);
+  };
+
+  afterEach(async () => {
+    stubs?.restore();
+    if (opened) await closeProject(opened);
+    opened = undefined;
+    stubs = undefined;
+  });
+
+  const sessions = () => opened!.handle.sessions;
+
+  it("is a silent no-op for an agent the project does not know", async () => {
+    await boot();
+    const destroy = vi.spyOn(rawService(sessions()), "destroySession");
+
+    sessions().delete("nobody", "s1");
+
+    expect(destroy).not.toHaveBeenCalled();
+    expect(sessions().listSessions("nobody")).toEqual([]);
+  });
+
+  it("archives the session record immediately", async () => {
+    await boot();
+    const sessionId = await sessions().createSession(agentId);
+    expect(sessions().getSession(agentId, sessionId)?.status).toBe("active");
+
+    sessions().delete(agentId, sessionId);
+
+    expect(sessions().getSession(agentId, sessionId)?.status).toBe("archived");
+    expect(sessions().hasActiveSession(sessionId)).toBe(false);
+    expect(() => sessions().getTurnContext(sessionId)).toThrow(/No active session/);
+    await expect(sessions().restoreSession(agentId, sessionId)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("returns without waiting for the session to drain", async () => {
+    await boot();
+    const sessionId = await sessions().createSession(agentId);
+    const closed: string[] = [];
+    opened!.handle.ctx.on("session/closed", (scope) => closed.push(scope.sessionId));
+    const service = rawService(sessions());
+    const realDestroy = service.destroySession.bind(service);
+    let release!: () => void;
+    const drain = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const draining: string[] = [];
+    vi.spyOn(service, "destroySession").mockImplementation((id) => {
+      draining.push(id);
+      return drain.then(() => realDestroy(id));
+    });
+
+    sessions().delete(agentId, sessionId);
+
+    expect(draining).toEqual([sessionId]);
+    expect(closed).toEqual([]);
+    expect(sessions().getSession(agentId, sessionId)?.status).toBe("archived");
+
+    release();
+    await vi.waitFor(() => expect(closed).toEqual([sessionId]));
+    expect(sessions().hasActiveSession(sessionId)).toBe(false);
+  });
+
+  it("logs a drain failure as error and keeps the archived record", async () => {
+    const entries: LogEntry[] = [];
+    await boot(entries);
+    const sessionId = await sessions().createSession(agentId);
+    vi.spyOn(rawService(sessions()), "destroySession").mockRejectedValue(new Error("drain boom"));
+
+    sessions().delete(agentId, sessionId);
+
+    expect(sessions().getSession(agentId, sessionId)?.status).toBe("archived");
+    await vi.waitFor(() =>
+      expect(entries.some((entry) => entry.level === "error" && entry.text.includes("drain boom"))).toBe(true),
+    );
+    expect(entries.some((entry) => entry.level === "warn" && entry.text.includes("drain boom"))).toBe(false);
+  });
+});

@@ -31,8 +31,8 @@ export function registerUploadRoutes(
     "/api/projects/:projectId/upload/*",
     async (req) => {
       const dirPath = req.params["*"];
-      const pm = req.projectCtx!.projectManager;
-      const root = pm.getRootPath();
+      const project = req.project!.handle.project;
+      const root = project.rootPath;
       const policy = serverAccessPolicy(root);
 
       try {
@@ -92,7 +92,7 @@ export function registerUploadRoutes(
       const relPath = dirPath ? `${dirPath}/${finalName}` : finalName;
 
       try {
-        await pm.writeBinaryFile(relPath, fileBuffer);
+        await project.writeBinaryFile(relPath, fileBuffer);
       } catch (err) {
         if (err instanceof AccessDeniedError) throw forbidden("Access denied");
         throw err;

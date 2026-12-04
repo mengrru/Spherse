@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { parseBusScope, busScope, type BusChannelScope } from "@spherse/contracts";
+import { GLOBAL_BUS_PROJECT_ID, parseBusScope, busScope, type BusChannelScope } from "@spherse/contracts";
 import type { HostBridge } from "../lib/host-bridge";
 import type { RpcClient } from "@spherse/rpc";
 import { getSharedRpcClient } from "../lib/rpc/shared";
@@ -40,7 +40,9 @@ function keyFor(projectId: string, channel: BusChannel): string {
 }
 
 function scopeFor(projectId: string, channel: BusChannel): string {
-  return channel === "debug" ? busScope("__global__", "debug") : busScope(projectId, channel as BusChannelScope);
+  return channel === "debug"
+    ? busScope(GLOBAL_BUS_PROJECT_ID, "debug")
+    : busScope(projectId, channel as BusChannelScope);
 }
 
 function dispatchRpcEvent(scope: string, type: string, payload: unknown): void {

@@ -118,6 +118,8 @@ export const BUS_CHANNELS = ["trigger", "agent", "session", "fs-watch", "debug"]
 
 export type BusChannelScope = (typeof BUS_CHANNELS)[number];
 
+export const GLOBAL_BUS_PROJECT_ID = "__global__";
+
 export function busScope(projectId: string, channel: BusChannelScope): string {
   return `bus:${projectId}:${channel}`;
 }

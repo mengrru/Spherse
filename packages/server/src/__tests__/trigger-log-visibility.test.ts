@@ -2,11 +2,12 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { ModelCatalog, type Logger, type ProjectRuntime } from "@spherse/core";
+import { ModelCatalog, type Logger, type TriggerService } from "@spherse/core";
 import { ChatSessionHub } from "@spherse/rpc/chat";
 import { closeTestProject, openTestProject, type TestProject } from "./test-core.js";
 
 const silentLogger: Logger = {
+  level: "silent",
   debug: () => {},
   info: () => {},
   warn: () => {},
@@ -59,7 +60,7 @@ const streamFn = vi.fn(() => ({
 describe("direct trigger run is visible through the session event log (log-derived visibility)", () => {
   let tmpDir: string;
   let project: TestProject;
-  let runtime: ProjectRuntime;
+  let triggers: TriggerService;
   let agentId: string;
   let sessionId: string;
 
@@ -78,10 +79,10 @@ describe("direct trigger run is visible through the session event log (log-deriv
       projectName: "LogVis",
       runConfig: { defaultModel: "openai/gpt-4o" },
     });
-    runtime = project.runtime;
-    const agent = await runtime.projectManager.createAgent("trigger-agent", TEST_AGENT_PROFILE);
+    triggers = project.handle.ctx.get("triggers") as TriggerService;
+    const agent = await project.handle.agents.create("trigger-agent", TEST_AGENT_PROFILE);
     agentId = agent.id;
-    sessionId = await runtime.sessionRuntime.createSession(agentId);
+    sessionId = await project.handle.sessions.createSession(agentId);
   });
   afterAll(async () => {
     await closeTestProject(project);
@@ -89,7 +90,7 @@ describe("direct trigger run is visible through the session event log (log-deriv
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
   it("a subscriber attached to the session sees the trigger run: echo, turn boundaries, completed content", async () => {
-    await runtime.sessionRuntime.restoreSession(agentId, sessionId);
+    await project.handle.sessions.restoreSession(agentId, sessionId);
     const callsBefore = streamFn.mock.calls.length;
     const finalResponse = gatedResponse();
     responses.push(
@@ -106,7 +107,7 @@ describe("direct trigger run is visible through the session event log (log-deriv
 
     const hub = new ChatSessionHub(silentLogger as never);
     const events: any[] = [];
-    const attachment = hub.attach(runtime.sessionRuntime, agentId, sessionId, (event) =>
+    const attachment = hub.attach(project.handle.sessions, agentId, sessionId, (event) =>
       events.push(event),
     );
     await attachment.ready;
@@ -127,8 +128,8 @@ describe("direct trigger run is visible through the session event log (log-deriv
       createdAt: Date.now(),
       updatedAt: Date.now(),
     } as never;
-    await runtime.triggerManager.create(agentId, entry);
-    await runtime.triggerManager.onUserEvent("vis-evt", "world");
+    await triggers.create(agentId, entry);
+    await triggers.onUserEvent("vis-evt", "world");
 
     await vi.waitFor(() => {
       expect(events).toContainEqual(
@@ -164,7 +165,7 @@ describe("direct trigger run is visible through the session event log (log-deriv
       }),
       seq: expect.any(Number),
     });
-    const persisted = runtime.sessionRuntime
+    const persisted = project.handle.sessions
       .readSessionEventsAfter(agentId, sessionId, -1, 1000)
       .find((event) => event.type === "user/message");
     expect(persisted).toMatchObject({
@@ -173,13 +174,13 @@ describe("direct trigger run is visible through the session event log (log-deriv
     });
 
     await vi.waitFor(async () => {
-      const logs = await runtime.triggerManager.getRecentLogs(agentId, 20);
+      const logs = await triggers.getRecentLogs(agentId, 20);
       expect(logs.some((l) => l.triggerId === "tr-log-vis" && l.status === "success")).toBe(true);
     });
     attachment.close();
   });
   it("attaching mid-run shows the derived active state and never destroys the session under a direct run", async () => {
-    await runtime.sessionRuntime.restoreSession(agentId, sessionId);
+    await project.handle.sessions.restoreSession(agentId, sessionId);
     const callsBefore = streamFn.mock.calls.length;
     const openResponse = gatedResponse();
     responses.push(openResponse.response);
@@ -198,12 +199,12 @@ describe("direct trigger run is visible through the session event log (log-deriv
       createdAt: Date.now(),
       updatedAt: Date.now(),
     } as never;
-    await runtime.triggerManager.create(agentId, entry);
-    await runtime.triggerManager.onUserEvent("mid-evt", "");
+    await triggers.create(agentId, entry);
+    await triggers.onUserEvent("mid-evt", "");
     await vi.waitFor(() => expect(streamFn.mock.calls.length).toBe(callsBefore + 1));
 
     const lateEvents: any[] = [];
-    const attachment = hub.attach(runtime.sessionRuntime, agentId, sessionId, (event) =>
+    const attachment = hub.attach(project.handle.sessions, agentId, sessionId, (event) =>
       lateEvents.push(event),
     );
     await attachment.ready;
@@ -211,10 +212,10 @@ describe("direct trigger run is visible through the session event log (log-deriv
     expect(lateEvents.at(-1)).toEqual({ type: "run_status", active: true });
     attachment.close();
     await new Promise((r) => setTimeout(r, 20));
-    expect(runtime.sessionRuntime.hasActiveSession(sessionId)).toBe(true);
+    expect(project.handle.sessions.hasActiveSession(sessionId)).toBe(true);
 
     const reattached: any[] = [];
-    const reattachment = hub.attach(runtime.sessionRuntime, agentId, sessionId, (event) =>
+    const reattachment = hub.attach(project.handle.sessions, agentId, sessionId, (event) =>
       reattached.push(event),
     );
     await reattachment.ready;

@@ -1,31 +1,86 @@
-import type { Logger } from "@spherse/core";
-import { createAgentHost } from "@spherse/core/host";
-import { RpcErrorCode } from "@spherse/contracts";
+import { createAgentHost, type Logger } from "@spherse/core";
 import {
-  RpcAppError,
   RpcConnectionHandler,
   RpcDispatcher,
-  type RpcContext,
   type RpcLogger,
-  type RpcMethodEntry,
-  type RpcRegistry,
 } from "@spherse/rpc/host";
 import { ChatSessionHub } from "@spherse/rpc/chat";
-import { BrowserProjectRegistry } from "./registry.js";
 import {
-  BrowserModelSettingsStore,
+  agentsGroup,
+  chatGroup,
+  connectionGroup,
+  contentGroup,
+  dataGroup,
+  debugGroup,
+  memoryGroup,
+  sessionsGroup,
+  settingsGlobalGroup,
+  settingsProjectGroup,
+  skillsGroup,
+  skillsMarketplaceGroup,
+  triggersGroup,
+  type ConnectionGroupConfig,
+  type SettingsGlobalGroupConfig,
+  type SkillsMarketplaceGroupConfig,
+} from "@spherse/rpc/methods";
+import { busAgentSessionChannels, busTriggerChannel } from "@spherse/rpc/bus";
+import {
   applyModelSettings,
-  createBrowserModelSettings,
-} from "./model-settings.js";
-import { createWorkerBusSource } from "./bus.js";
-import { buildBrowserMethodRegistry } from "./methods/index.js";
-import { createBrowserRegistryMethods } from "./methods/browser.js";
+  createModelSettingsPort,
+  createModelSettingsStore,
+  createRunConfigFanout,
+} from "@spherse/rpc/model-settings";
+import {
+  assertDisjointMethodNames,
+  attachAppRpc,
+  createRpcBusSource,
+  projectMethodIndex,
+  type AnyRpcChannel,
+  type AnyRpcGroup,
+  type ProjectMethodIndex,
+  type RpcBusSource,
+  type RpcRegistry,
+} from "@spherse/rpc/registry";
+import { BrowserProjectRegistry } from "./registry.js";
+import { listMarketplace } from "./marketplace.js";
+import { attachmentsGroup, browserProjectsGroup, type BrowserProjectsGroupConfig } from "./methods/index.js";
+import { readOpfsJson, storageScope, writeOpfsJson } from "./opfs-json.js";
 import { consoleRpcLogger } from "./logger.js";
 
 export interface BrowserRpcAppOptions {
   logger?: RpcLogger;
   appVersion?: string | null;
 }
+
+const MODEL_SETTINGS_FILE = `${storageScope()}spherse-model-settings.json`;
+
+const APP_GROUPS: readonly AnyRpcGroup[] = [
+  connectionGroup,
+  chatGroup,
+  settingsGlobalGroup,
+  skillsMarketplaceGroup,
+  browserProjectsGroup,
+];
+
+const PROJECT_GROUPS: readonly AnyRpcGroup[] = [
+  sessionsGroup,
+  agentsGroup,
+  memoryGroup,
+  triggersGroup,
+  contentGroup,
+  dataGroup,
+  settingsProjectGroup,
+  debugGroup,
+  skillsGroup,
+  attachmentsGroup,
+];
+
+const PROJECT_CHANNELS: readonly AnyRpcChannel[] = [busAgentSessionChannels, busTriggerChannel];
+
+type AppRpcConfig = ConnectionGroupConfig &
+  SettingsGlobalGroupConfig &
+  SkillsMarketplaceGroupConfig &
+  BrowserProjectsGroupConfig;
 
 function toCoreLogger(logger: RpcLogger): Logger {
   const forward =
@@ -50,22 +105,36 @@ function toCoreLogger(logger: RpcLogger): Logger {
 export class BrowserRpcApp {
   readonly registry: BrowserProjectRegistry;
   readonly hub: ChatSessionHub;
-  private readonly ctx: RpcContext;
-  private readonly methods: Map<string, RpcMethodEntry>;
+  readonly appRpc: RpcRegistry;
+  readonly projectMethods: ProjectMethodIndex;
+  private readonly dispatcher: RpcDispatcher;
+  private readonly bus: RpcBusSource;
   private readonly logger: RpcLogger;
 
   private constructor(options: {
     registry: BrowserProjectRegistry;
-    ctx: RpcContext;
-    methods: Map<string, RpcMethodEntry>;
-    logger: RpcLogger;
     hub: ChatSessionHub;
+    appRpc: RpcRegistry;
+    projectMethods: ProjectMethodIndex;
+    logger: RpcLogger;
   }) {
-    this.registry = options.registry;
-    this.ctx = options.ctx;
-    this.methods = options.methods;
-    this.logger = options.logger;
+    const { registry } = options;
+    this.registry = registry;
     this.hub = options.hub;
+    this.appRpc = options.appRpc;
+    this.projectMethods = options.projectMethods;
+    this.logger = options.logger;
+    this.dispatcher = new RpcDispatcher({
+      appMethods: this.appRpc.methods,
+      projectMethods: this.projectMethods,
+      resolveProject: (projectId) => registry.get(projectId)?.rpc,
+      beforeCall: () => registry.storesReady(),
+      logger: this.logger,
+    });
+    this.bus = createRpcBusSource({
+      appChannels: this.appRpc.channels,
+      resolveProject: (projectId) => registry.get(projectId)?.rpc,
+    });
   }
 
   static async create(options: BrowserRpcAppOptions = {}): Promise<BrowserRpcApp> {
@@ -73,37 +142,54 @@ export class BrowserRpcApp {
     const coreLogger = toCoreLogger(logger);
     const host = await createAgentHost({ logger: coreLogger });
     try {
-      const modelSettingsStore = await BrowserModelSettingsStore.open();
-      const storedSettings = modelSettingsStore.get();
-      applyModelSettings(host.models, storedSettings);
-      const registry = await BrowserProjectRegistry.open(coreLogger, host);
-      if (storedSettings.text.defaultModel) {
-        registry.setDefaultModel(storedSettings.text.defaultModel);
-      }
-      registry.setSampling(storedSettings.text.sampling);
-      registry.setThinkingLevel(storedSettings.text.thinkingLevel);
+      const modelSettings = createModelSettingsStore({
+        initial: await readOpfsJson<unknown>(MODEL_SETTINGS_FILE, undefined),
+        save: (next) => writeOpfsJson(MODEL_SETTINGS_FILE, next),
+      });
+      applyModelSettings(host.models, modelSettings.get());
       const hub = new ChatSessionHub(logger);
-      const registryPort: RpcRegistry = {
-        getSupportedProviders: () => host.models.getSupportedProviders(),
-        getImageSupportedProviders: () => host.models.getImageSupportedProviders(),
-        listInfo: () => registry.listInfo(),
-        getInfo: (projectId) => registry.getInfo(projectId),
-      };
-      const ctx: RpcContext = {
-        resolveProject(projectId: string) {
-          const project = registry.get(projectId);
-          if (!project) throw new RpcAppError(RpcErrorCode.AppNotFound, "Unknown project");
-          return project;
+      let registry: BrowserProjectRegistry;
+      const fanout = createRunConfigFanout({
+        listProjects: () => registry.listRecords().map((record) => record.handle),
+        logger,
+      });
+      registry = new BrowserProjectRegistry(coreLogger, host, {
+        chatHub: hub,
+        fanout,
+        groups: PROJECT_GROUPS,
+        channels: PROJECT_CHANNELS,
+        logger,
+      });
+      fanout.onRunConfigChange(modelSettings.get().text);
+      const projectMethods = projectMethodIndex(PROJECT_GROUPS);
+      const appRpc = await attachAppRpc<AppRpcConfig>(host.ctx, {
+        groups: APP_GROUPS,
+        config: {
+          authRequired: false,
+          appVersion: options.appVersion ?? null,
+          listProjects: () => registry.listInfo(),
+          listProjectMethods: () =>
+            registry.listRecords().map((record) => ({ projectId: record.projectId, methods: [...record.rpc.methods.keys()] })),
+          modelSettings: createModelSettingsPort({
+            store: modelSettings,
+            models: host.models,
+            onRunConfigChange: fanout.onRunConfigChange,
+            logger,
+          }),
+          createProject: (name) => registry.create(name),
+          removeProject: (projectId) => registry.remove(projectId),
+          listMarketplace,
         },
-        registry: registryPort,
-        modelSettings: createBrowserModelSettings(modelSettingsStore, host.models, registry, logger),
-        authRequired: false,
-        appVersion: options.appVersion ?? null,
+      });
+      assertDisjointMethodNames(appRpc.methods, projectMethods);
+      await registry.load();
+      return new BrowserRpcApp({
+        registry,
         hub,
-        bus: createWorkerBusSource(registry),
-      };
-      const methods = buildBrowserMethodRegistry(createBrowserRegistryMethods(registry));
-      return new BrowserRpcApp({ registry, ctx, methods, logger, hub });
+        appRpc,
+        projectMethods,
+        logger,
+      });
     } catch (err) {
       await host.dispose();
       throw err;
@@ -111,17 +197,15 @@ export class BrowserRpcApp {
   }
 
   attachPort(port: MessagePort): void {
-    const dispatcher = new RpcDispatcher({
-      methods: this.wrapWithStoreBarrier(this.methods),
-      ctx: this.ctx,
-      logger: this.logger,
-    });
     const handler = new RpcConnectionHandler(
       { send: (data) => port.postMessage(data) },
-      dispatcher,
-      this.hub,
-      this.ctx,
-      this.logger,
+      this.dispatcher,
+      {
+        hub: this.hub,
+        resolveProject: (projectId) => this.registry.get(projectId),
+        bus: this.bus,
+        logger: this.logger,
+      },
     );
     port.postMessage({ type: "spherse-worker-ready" });
     port.onmessage = (ev: MessageEvent) => {
@@ -130,17 +214,5 @@ export class BrowserRpcApp {
     port.onmessageerror = () => {
       handler.onClose();
     };
-  }
-
-  private wrapWithStoreBarrier(methods: Map<string, RpcMethodEntry>): Map<string, RpcMethodEntry> {
-    const wrapped = new Map<string, RpcMethodEntry>();
-    for (const [name, entry] of methods) {
-      wrapped.set(name, {
-        params: entry.params,
-        handler: (params, ctx, conn) =>
-          this.registry.storesReady().then(() => entry.handler(params, ctx, conn)),
-      });
-    }
-    return wrapped;
   }
 }

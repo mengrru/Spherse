@@ -7,13 +7,7 @@ import Fastify from "fastify";
 import { resolveOsPath } from "@spherse/core/node";
 import { registerDownloadRoutes } from "../routes/download.js";
 import type { FastifyRequest } from "fastify";
-import type { ProjectRegistry } from "../registry.js";
-
-declare module "fastify" {
-  interface FastifyRequest {
-    projectCtx?: { projectManager: { getRootPath: () => string } };
-  }
-}
+import type { ProjectRecord, ProjectRegistry } from "../registry.js";
 
 describe("download route", () => {
   let tmpDir: string;
@@ -35,7 +29,7 @@ describe("download route", () => {
 
     app = Fastify();
     app.addHook("preHandler", async (req: FastifyRequest) => {
-      req.projectCtx = { projectManager: { getRootPath: () => tmpDir } };
+      req.project = { handle: { project: { rootPath: tmpDir } } } as unknown as ProjectRecord;
     });
     registerDownloadRoutes(app, {} as ProjectRegistry);
     await app.ready();

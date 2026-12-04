@@ -133,6 +133,8 @@ export type {
   ProjectListResponse,
   ProjectInfoResponse,
   ConnectionInfoResponse,
+  ProjectMethodCapabilities,
+  ConnectionCapabilitiesResponse,
 } from "./connection.js";
 
 export {
@@ -152,6 +154,7 @@ export {
   busScope,
   parseBusScope,
   BUS_CHANNELS,
+  GLOBAL_BUS_PROJECT_ID,
 } from "./rpc.js";
 export type {
   RpcErrorObject,

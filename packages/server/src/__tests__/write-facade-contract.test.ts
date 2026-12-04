@@ -3,36 +3,31 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
-import type { ProjectRuntime } from "@spherse/core";
 import { registerImagesRoutes } from "../routes/images.js";
 import { registerAttachmentsRoutes } from "../routes/attachments.js";
 import multipart from "@fastify/multipart";
-import type { ProjectRegistry } from "../registry.js";
+import type { ProjectRecord, ProjectRegistry } from "../registry.js";
 import { closeTestProject, openTestProject, type TestProject } from "./test-core.js";
 
 declare module "fastify" {
   interface FastifyRequest {
-    projectCtx?: { projectManager: import("@spherse/core").ProjectManager };
+    project?: ProjectRecord;
   }
 }
 
-describe("write facade contract: real ProjectManager through real routes", () => {
+describe("write facade contract: real project service through real routes", () => {
   let tmpDir: string;
   let project: TestProject;
-  let runtime: ProjectRuntime;
-  let pm: import("@spherse/core").ProjectManager;
   let app: FastifyInstance;
 
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "spherse-facade-contract-"));
     project = await openTestProject(tmpDir, { projectName: "Contract" });
-    runtime = project.runtime;
-    pm = runtime.projectManager;
 
     app = Fastify();
     await app.register(multipart, { limits: { fileSize: 1024 * 1024 } });
     app.addHook("preHandler", async (req: FastifyRequest) => {
-      req.projectCtx = { projectManager: pm };
+      req.project = project;
     });
     registerImagesRoutes(app, {} as ProjectRegistry);
     registerAttachmentsRoutes(app, {} as ProjectRegistry);

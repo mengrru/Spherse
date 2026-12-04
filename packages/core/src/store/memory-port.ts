@@ -27,6 +27,7 @@ export const LIST_LIMIT = 200;
 export const SEARCH_LIMIT = 50;
 
 export interface MemoryStorePort {
+  ready?: Promise<void>;
   close(): void;
   getCore(): Promise<string>;
   saveCore(content: string): Promise<void>;

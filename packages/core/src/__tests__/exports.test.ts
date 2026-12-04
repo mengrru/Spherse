@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 const sorted = (names: string[]): string[] => [...names].sort();
@@ -6,7 +7,6 @@ const sorted = (names: string[]): string[] => [...names].sort();
 const ENTRY_MODULES = {
   ".": () => import("../index.js"),
   "/errors": () => import("../errors.js"),
-  "/host": () => import("../host/index.js"),
   "/node": () => import("../node/index.js"),
   "/paths": () => import("../utils/paths.js"),
   "/trigger/validation": () => import("../plugins/trigger/validation.js"),
@@ -20,6 +20,39 @@ const exportedSubpaths = (): string[] => {
     .filter((key) => key !== "./package.json")
     .map((key) => (key === "." ? key : key.slice(1)));
 };
+
+function entrySurface(entry: URL): { values: string[]; types: string[] } {
+  const file = ts.createSourceFile(entry.pathname, readFileSync(entry, "utf8"), ts.ScriptTarget.ES2022, true);
+  const values = new Set<string>();
+  const types = new Set<string>();
+  const add = (name: string, typeOnly: boolean): void => {
+    (typeOnly ? types : values).add(name);
+  };
+  for (const statement of file.statements) {
+    if (ts.isExportDeclaration(statement)) {
+      if (!statement.exportClause || !ts.isNamedExports(statement.exportClause)) {
+        throw new Error(`unsupported export form in ${entry.pathname}`);
+      }
+      for (const element of statement.exportClause.elements) {
+        add((element.propertyName ?? element.name).text, statement.isTypeOnly || element.isTypeOnly);
+      }
+      continue;
+    }
+    const exported =
+      ts.canHaveModifiers(statement) && ts.getModifiers(statement)?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword);
+    if (!exported) continue;
+    if (ts.isVariableStatement(statement)) {
+      for (const declaration of statement.declarationList.declarations) add(declaration.name.getText(file), false);
+    } else if (ts.isTypeAliasDeclaration(statement) || ts.isInterfaceDeclaration(statement)) {
+      add(statement.name.text, true);
+    } else if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) && statement.name) {
+      add(statement.name.text, false);
+    } else {
+      throw new Error(`unsupported exported statement in ${entry.pathname}`);
+    }
+  }
+  return { values: sorted([...values]), types: sorted([...types]) };
+}
 
 describe("package entries", () => {
   it("snapshots exactly the runtime entries that package.json exports", () => {
@@ -52,10 +85,11 @@ describe("package entries", () => {
         "UnknownEntryError",
         "ValidationError",
         "VersionConflictError",
+        "assertActive",
         "assertInsideProject",
+        "createAgentHost",
         "toProjectRelativePath",
         "categorizePath",
-        "createProjectRuntime",
         "isBinaryBuffer",
         "isPathInside",
         "openProject",
@@ -63,6 +97,111 @@ describe("package entries", () => {
         "serverAccessPolicy",
         "settleWithin",
         "shouldSkipDirEntry",
+      ]),
+    );
+    expect(root.assertActive).toBe(await import("../utils/assert-active.js").then((module) => module.assertActive));
+    expect(root.createAgentHost).toBe(await import("../host/create-agent-host.js").then((module) => module.createAgentHost));
+  });
+
+  it("root entry snapshot matches the names declared in index.ts", async () => {
+    const root = await import("../index.js");
+
+    expect(entrySurface(new URL("../index.ts", import.meta.url)).values).toEqual(Object.keys(root).sort());
+  });
+
+  it("root entry exports the types consumers import, and keeps the low-level state symbols out", () => {
+    expect(entrySurface(new URL("../index.ts", import.meta.url)).types).toEqual(
+      sorted([
+        "AccessPolicy",
+        "AgentConfigChangeKind",
+        "AgentEvent",
+        "AgentHost",
+        "AgentMessage",
+        "AssistantMessage",
+        "Attachment",
+        "Component",
+        "Context",
+        "ContextBlock",
+        "ContextProjector",
+        "CustomProviderDef",
+        "DataChangeEvent",
+        "DataService",
+        "DataStore",
+        "Decision",
+        "Events",
+        "Fiber",
+        "FiberStateName",
+        "FsPort",
+        "FsWatchEvent",
+        "ImageCardDetails",
+        "ImageCardResultDetails",
+        "ImageContent",
+        "Inject",
+        "Logger",
+        "ManageAgentDetails",
+        "ManageTriggerDetails",
+        "McpService",
+        "McpTransportType",
+        "MemoryEntry",
+        "MemoryEntryPatch",
+        "MemoryService",
+        "MemoryStorePort",
+        "Message",
+        "ModelGroupSettings",
+        "ModelSettings",
+        "ModelsHandle",
+        "MutateResult",
+        "NamespaceToolSet",
+        "OpenProjectHandle",
+        "OpenProjectOptions",
+        "OutlineResult",
+        "PathCategory",
+        "PluginLoadReport",
+        "PluginLoadStage",
+        "PlatformStorageComponent",
+        "PreviewTransform",
+        "Prioritized",
+        "ProjectHandles",
+        "ProjectRunConfig",
+        "ProjectStorageOptions",
+        "ProviderCatalog",
+        "ProviderCatalogItem",
+        "ProviderCredentials",
+        "QueryResult",
+        "ReadResult",
+        "RenderCardDetails",
+        "RenderCardResultDetails",
+        "SamplingParams",
+        "Service",
+        "SessionChangePayload",
+        "SessionComponentConfig",
+        "SessionControlEvent",
+        "SessionEvent",
+        "SessionScope",
+        "SessionStorePort",
+        "TextContent",
+        "ThinkingContent",
+        "SessionsService",
+        "SkippedPlugin",
+        "StreamDecorator",
+        "SummarizeInput",
+        "SummarizeOutcome",
+        "ThinkingLevel",
+        "TimePerceptionConfig",
+        "ToolCall",
+        "ToolCallView",
+        "ToolResultMessage",
+        "ToolResultView",
+        "ToolVeto",
+        "ToolVetoNext",
+        "TriggerEventPayload",
+        "TriggerService",
+        "TurnContextUsage",
+        "TurnEnd",
+        "TurnEventAppender",
+        "TurnStart",
+        "UserMessage",
+        "WriteResult",
       ]),
     );
   });
@@ -90,13 +229,6 @@ describe("package entries", () => {
     );
   });
 
-  it("/host entry exposes the RPC registration surface", async () => {
-    const host = await import("../host/index.js");
-
-    expect(Object.keys(host).sort()).toEqual(["HostServiceKey", "createAgentHost"]);
-    expect(host.HostServiceKey).toEqual({ rpcMethods: "spherse/rpc-methods" });
-    expect(typeof host.createAgentHost).toBe("function");
-  });
 
   it("/node entry exposes the Node-only pieces", async () => {
     const node = await import("../node/index.js");

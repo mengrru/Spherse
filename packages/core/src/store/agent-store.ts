@@ -10,7 +10,6 @@ import type { FileWriteMutex } from "../utils/file-write-mutex.js";
 import { basename, join } from "../utils/paths.js";
 import { type Logger, createSilentLogger } from "../logger.js";
 import type { SessionChangePayload, SessionStorePort } from "./session-port.js";
-import type { MemoryStorePort } from "./memory-port.js";
 
 export class AgentStore {
   private relAgentDir: string;
@@ -22,7 +21,6 @@ export class AgentStore {
   private _triggerStore: TriggerStore;
   private _skillStore: SkillStore | null = null;
   private _mcpStore: McpConfigStore | null = null;
-  private _memoryStore: MemoryStorePort | null = null;
   private logger: Logger;
 
   constructor(
@@ -143,19 +141,7 @@ export class AgentStore {
     return this._mcpStore;
   }
 
-  get memory(): MemoryStorePort {
-    if (!this._memoryStore) {
-      this._memoryStore = this.storage.memoryStoreFactory({
-        relAgentDir: this.relAgentDir,
-        logger: this.logger,
-        fsPort: this.fsPort,
-      });
-    }
-    return this._memoryStore;
-  }
-
   close(): void {
     this._sessionStore?.close();
-    this._memoryStore?.close();
   }
 }

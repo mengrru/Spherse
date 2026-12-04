@@ -2,25 +2,19 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { AgentChangePayload, ProjectRuntime } from "@spherse/core";
-import { agentMethods } from "@spherse/rpc/methods";
-import { callMethod, createRpcHarness, type RpcHarness } from "@spherse/rpc/testing";
 import { closeTestProject, openTestProject, type TestProject } from "./test-core.js";
 
-describe("agent mcp facade contract: real ProjectRuntime through rpc methods", () => {
+describe("agent mcp contract: real project services through rpc methods", () => {
   let tmpDir: string;
   let project: TestProject;
-  let runtime: ProjectRuntime;
-  let harness: RpcHarness;
   let agentId: string;
   let agentDir: string;
-  let changes: AgentChangePayload[];
+  let changes: Array<{ agentId: string; action: string }>;
 
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "spherse-mcp-contract-"));
     project = await openTestProject(tmpDir, { projectName: "Contract" });
-    runtime = project.runtime;
-    const created = await runtime.projectManager.createAgent(
+    const created = await project.handle.agents.create(
       "contract-agent",
       "---\nname: Contract Agent\n---\nbody",
     );
@@ -28,18 +22,8 @@ describe("agent mcp facade contract: real ProjectRuntime through rpc methods", (
     agentDir = path.join(tmpDir, ".spherse/agents", created.slug);
 
     changes = [];
-    runtime.projectManager.onAgentChange((payload: AgentChangePayload) => {
-      changes.push(payload);
-    });
-
-    harness = createRpcHarness({
-      methods: agentMethods,
-      projectCtx: {
-        projectManager: runtime.projectManager,
-        runtime,
-        sessionRuntime: runtime.sessionRuntime,
-        triggerManager: runtime.triggerManager,
-      },
+    project.rpc.channels.get("agent")!.attach((event) => {
+      changes.push(event.payload as { agentId: string; action: string });
     });
   });
 
@@ -48,9 +32,8 @@ describe("agent mcp facade contract: real ProjectRuntime through rpc methods", (
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it("agents.updateMcp persists through the runtime facade and broadcasts agent_updated", async () => {
-    const frame = await callMethod(harness, "agents.updateMcp", {
-      projectId: "p1",
+  it("agents.updateMcp persists through the agents service and broadcasts agent_updated", async () => {
+    const frame = await project.call("agents.updateMcp", {
       id: agentId,
       servers: [{ id: "s1", name: "fs", enabled: true, transport: "stdio", command: "npx" }],
     });
@@ -67,7 +50,7 @@ describe("agent mcp facade contract: real ProjectRuntime through rpc methods", (
   });
 
   it("agents.getMcp reads back the saved config", async () => {
-    const frame = await callMethod(harness, "agents.getMcp", { projectId: "p1", id: agentId });
+    const frame = await project.call("agents.getMcp", { id: agentId });
     expect(frame).toMatchObject({ type: "result", ok: true });
     const data = frame.data as { servers: Array<{ id: string; transport: string }> };
     expect(data.servers[0].id).toBe("s1");
@@ -75,8 +58,7 @@ describe("agent mcp facade contract: real ProjectRuntime through rpc methods", (
   });
 
   it("agents.updateMcp rejects the removed sse transport with invalid params", async () => {
-    const frame = await callMethod(harness, "agents.updateMcp", {
-      projectId: "p1",
+    const frame = await project.call("agents.updateMcp", {
       id: agentId,
       servers: [{ id: "s2", name: "old", enabled: true, transport: "sse", url: "https://x/sse" }],
     });
@@ -84,8 +66,7 @@ describe("agent mcp facade contract: real ProjectRuntime through rpc methods", (
   });
 
   it("agents.updateMcp for a missing agent maps to app error 100", async () => {
-    const frame = await callMethod(harness, "agents.updateMcp", {
-      projectId: "p1",
+    const frame = await project.call("agents.updateMcp", {
       id: "nope",
       servers: [],
     });

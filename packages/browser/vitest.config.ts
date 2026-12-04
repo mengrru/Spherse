@@ -3,11 +3,19 @@ import { playwright } from "@vitest/browser-playwright";
 
 export default defineConfig({
   test: {
-    testTimeout: 30000,
     projects: [
       {
         test: {
+          name: "node",
+          environment: "node",
+          testTimeout: 30000,
+          include: ["src/**/__tests__/**/*.node.test.ts"],
+        },
+      },
+      {
+        test: {
           name: "browser",
+          testTimeout: 30000,
           include: ["src/**/__tests__/**/*.browser.test.ts"],
           browser: {
             provider: playwright(),

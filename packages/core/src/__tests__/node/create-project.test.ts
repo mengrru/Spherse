@@ -12,6 +12,7 @@ import { runCommandPlugin } from "../../node/run-command-plugin.js";
 import { FileWriteMutex } from "../../utils/file-write-mutex.js";
 import { ConflictError, ValidationError } from "../../errors.js";
 import { createRecordingLogger, type LogEntry } from "../helpers.js";
+import { memoryService } from "../plugins/memory/memory-helpers.js";
 import { assistantMessage, stubModels, toolCallMessage } from "../host/sessions-helpers.js";
 import { setRawEntryName } from "../zip-helpers.js";
 
@@ -87,7 +88,7 @@ describe("createProject", () => {
     const sessionId = store.createSession("first");
     expect(store.getSession(sessionId)!.title).toBe("first");
     expect(fs.existsSync(path.join(agentDir, "sessions.db"))).toBe(true);
-    expect(handle.agents.listMemoryEntries(agent.id)).toEqual([]);
+    expect(await memoryService(handle).listEntries(agent.id)).toEqual([]);
     expect(fs.existsSync(path.join(agentDir, "memory", "memory.db"))).toBe(true);
 
     await handle.project.writeFile("notes.txt", "hi");

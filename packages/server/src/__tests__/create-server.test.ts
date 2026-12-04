@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import fs from "node:fs";
 import net, { type AddressInfo, type Server } from "node:net";
+import os from "node:os";
+import path from "node:path";
 import { createMultiProjectServer, DEFAULT_SERVER_PORT, type MultiProjectServer } from "../index.js";
 
 function occupyPort(port: number): Promise<Server> {
@@ -78,5 +81,54 @@ describe("createMultiProjectServer port binding", () => {
 
     expect(closeSpy).toHaveBeenCalledTimes(1);
     expect(server.fastify.server.listening).toBe(false);
+  });
+});
+
+describe("createMultiProjectServer model settings", () => {
+  const servers: MultiProjectServer[] = [];
+  const dirs: string[] = [];
+
+  const createDir = (): string => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "spherse-create-server-"));
+    dirs.push(dir);
+    return dir;
+  };
+
+  afterEach(async () => {
+    while (servers.length > 0) {
+      const server = servers.pop()!;
+      await server.close();
+    }
+    for (const dir of dirs.splice(0)) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("seeds the run config of projects registered after startup from the persisted model settings", async () => {
+    const modelSettingsPath = path.join(createDir(), "nested", "model-settings.json");
+    fs.mkdirSync(path.dirname(modelSettingsPath), { recursive: true });
+    fs.writeFileSync(
+      modelSettingsPath,
+      JSON.stringify({
+        text: {
+          defaultModel: "openai/gpt-4o",
+          providers: {},
+          sampling: { temperature: 0.3, topP: 0.9 },
+          thinkingLevel: "low",
+        },
+        image: { defaultModel: "", providers: {} },
+        customProviders: [],
+      }),
+    );
+    const server = await createMultiProjectServer({ port: 0, modelSettingsPath });
+    servers.push(server);
+
+    const record = await server.registry.register(createDir());
+
+    expect(record.handle.sessions.runConfig.current()).toEqual({
+      defaultModel: "openai/gpt-4o",
+      sampling: { temperature: 0.3, topP: 0.9 },
+      thinkingLevel: "low",
+    });
   });
 });

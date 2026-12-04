@@ -4,7 +4,8 @@ import path from "node:path";
 import { installMarketplaceProjectZip } from "@spherse/core/node";
 import { marketplaceService, projectMarketplaceService } from "../marketplace.js";
 import { promptMarketplaceService } from "../prompt-marketplace.js";
-import { callMethod } from "@spherse/rpc/testing";
+import { skillsInstallGroup } from "../rpc/skills-install-group.js";
+import { callMethod, mountProjectGroup } from "./rpc-test-support.js";
 import {
   PROMPT_MANIFEST,
   PROJECT_MANIFEST,
@@ -51,7 +52,7 @@ beforeEach(() => {
 
 describe("skills rpc methods", () => {
   it("skills.create creates a skill through the project facade", async () => {
-    const harness = createHarness();
+    const harness = await createHarness();
     harness.receive({
       type: "call",
       id: 1,
@@ -64,7 +65,7 @@ describe("skills rpc methods", () => {
       },
     });
     const frames = await waitForFrames(harness);
-    expect(harness.known.projectManager.createSkill).toHaveBeenCalledWith(
+    expect(harness.known.project.skill.createSkill).toHaveBeenCalledWith(
       "demo-skill",
       "Demo skill",
       "You demo things.",
@@ -73,7 +74,7 @@ describe("skills rpc methods", () => {
   });
 
   it("skills.install installs a local zip through the project facade", async () => {
-    const harness = createHarness();
+    const harness = await createHarness();
     harness.receive({
       type: "call",
       id: 2,
@@ -81,12 +82,12 @@ describe("skills rpc methods", () => {
       params: { projectId: "p1", zipPath: "/local/my-skill.zip" },
     });
     const frames = await waitForFrames(harness);
-    expect(harness.known.projectManager.installSkill).toHaveBeenCalledWith("/local/my-skill.zip");
+    expect(harness.known.project.skill.installSkill).toHaveBeenCalledWith("/local/my-skill.zip");
     expect(frames[0]).toMatchObject({ type: "result", id: 2, ok: true, data: SKILL });
   });
 
   it("skills.list returns summaries without instructions", async () => {
-    const harness = createHarness();
+    const harness = await createHarness();
     harness.receive({
       type: "call",
       id: 3,
@@ -94,7 +95,7 @@ describe("skills rpc methods", () => {
       params: { projectId: "p1" },
     });
     const frames = await waitForFrames(harness);
-    expect(harness.known.projectManager.listSkills).toHaveBeenCalledTimes(1);
+    expect(harness.known.project.skill.list).toHaveBeenCalledTimes(1);
     const data = (frames[0] as { data: Array<Record<string, unknown>> }).data;
     expect(data).toHaveLength(1);
     expect(data[0]).not.toHaveProperty("instructions");
@@ -107,7 +108,7 @@ describe("skills rpc methods", () => {
   });
 
   it("skills.installMarketplace downloads and installs with overwrite", async () => {
-    const harness = createHarness();
+    const harness = await createHarness();
     harness.receive({
       type: "call",
       id: 4,
@@ -117,14 +118,14 @@ describe("skills rpc methods", () => {
     const frames = await waitForFrames(harness);
     expect(marketplaceService.getManifest).toHaveBeenCalledTimes(1);
     expect(marketplaceService.downloadZip).toHaveBeenCalledWith(SKILL_MANIFEST.skills[0]);
-    expect(harness.known.projectManager.installSkill).toHaveBeenCalledWith(SKILL_ZIP_PATH, {
+    expect(harness.known.project.skill.installSkill).toHaveBeenCalledWith(SKILL_ZIP_PATH, {
       overwrite: true,
     });
     expect(frames[0]).toMatchObject({ type: "result", id: 4, ok: true, data: SKILL });
   });
 
   it("skills.installMarketplace rejects a version that no longer matches the manifest", async () => {
-    const harness = createHarness();
+    const harness = await createHarness();
     harness.receive({
       type: "call",
       id: 5,
@@ -142,7 +143,7 @@ describe("skills rpc methods", () => {
   });
 
   it("skills.installMarketplace maps an unknown skill to app error 100", async () => {
-    const harness = createHarness();
+    const harness = await createHarness();
     const frame = await callMethod(harness, "skills.installMarketplace", {
       projectId: "p1",
       name: "missing",
@@ -154,13 +155,36 @@ describe("skills rpc methods", () => {
       error: { code: 100, message: 'Skill "missing" is not available in the marketplace' },
     });
     expect(marketplaceService.downloadZip).not.toHaveBeenCalled();
-    expect(harness.known.projectManager.installSkill).not.toHaveBeenCalled();
+    expect(harness.known.project.skill.installSkill).not.toHaveBeenCalled();
+  });
+
+  it("skills.installMarketplace reads the marketplace injected through the project config, not the module singleton", async () => {
+    const injected = {
+      getManifest: vi.fn().mockResolvedValue(SKILL_MANIFEST),
+      downloadZip: vi.fn().mockResolvedValue("/injected/demo-skill.zip"),
+    };
+    const installSkill = vi.fn().mockResolvedValue(SKILL);
+    const harness = await mountProjectGroup(skillsInstallGroup, {
+      services: { project: { skill: { installSkill } } },
+      config: { skillsMarketplace: injected },
+    });
+
+    expect(await harness.call("skills.installMarketplace", { name: "demo-skill", version: "1.0.0" })).toMatchObject({
+      type: "result",
+      ok: true,
+      data: SKILL,
+    });
+    expect(injected.getManifest).toHaveBeenCalledTimes(1);
+    expect(injected.downloadZip).toHaveBeenCalledWith(SKILL_MANIFEST.skills[0]);
+    expect(installSkill).toHaveBeenCalledWith("/injected/demo-skill.zip", { overwrite: true });
+    expect(marketplaceService.getManifest).not.toHaveBeenCalled();
+    expect(marketplaceService.downloadZip).not.toHaveBeenCalled();
   });
 });
 
 describe("marketplace rpc methods", () => {
   it("marketplace.projects returns the project manifest", async () => {
-    const harness = createHarness();
+    const harness = await createHarness();
     harness.receive({ type: "call", id: 10, method: "marketplace.projects", params: {} });
     const frames = await waitForFrames(harness);
     expect(projectMarketplaceService.getManifest).toHaveBeenCalledTimes(1);
@@ -173,7 +197,7 @@ describe("marketplace rpc methods", () => {
   });
 
   it("marketplace.prompts defaults to en-us and forwards the requested language", async () => {
-    const harness = createHarness();
+    const harness = await createHarness();
     harness.receive({ type: "call", id: 11, method: "marketplace.prompts", params: {} });
     harness.receive({
       type: "call",
@@ -190,7 +214,7 @@ describe("marketplace rpc methods", () => {
   });
 
   it("marketplace.prompts rejects invalid language params with invalid params", async () => {
-    const harness = createHarness();
+    const harness = await createHarness();
     for (const language of [
       "not a language",
       "zh_CN",
@@ -207,7 +231,7 @@ describe("marketplace rpc methods", () => {
   });
 
   it("marketplace.installProject installs the downloaded zip into destDir", async () => {
-    const harness = createHarness();
+    const harness = await createHarness();
     harness.receive({
       type: "call",
       id: 14,
@@ -226,7 +250,7 @@ describe("marketplace rpc methods", () => {
   });
 
   it("marketplace.installProject maps an unknown project to app error 100", async () => {
-    const harness = createHarness();
+    const harness = await createHarness();
     harness.receive({
       type: "call",
       id: 15,
@@ -248,7 +272,7 @@ describe("marketplace rpc methods", () => {
   });
 
   it("marketplace.installProject maps a version mismatch to app error 102", async () => {
-    const harness = createHarness();
+    const harness = await createHarness();
     harness.receive({
       type: "call",
       id: 16,
@@ -266,7 +290,7 @@ describe("marketplace rpc methods", () => {
   });
 
   it("marketplace.installProject rejects a relative destDir with invalid params", async () => {
-    const harness = createHarness();
+    const harness = await createHarness();
     harness.receive({
       type: "call",
       id: 17,
@@ -284,7 +308,7 @@ describe("marketplace rpc methods", () => {
   });
 
   it("marketplace.installProject rejects a destDir that is not a directory with invalid params", async () => {
-    const harness = createHarness();
+    const harness = await createHarness();
     const missing = path.join(os.tmpdir(), "rpc-marketplace-missing-dest");
     const frame = await callMethod(harness, "marketplace.installProject", {
       name: "demo-world",

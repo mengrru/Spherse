@@ -2,39 +2,54 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import type { AddressInfo } from "node:net";
 import websocket from "@fastify/websocket";
 import multipart from "@fastify/multipart";
-import { createAgentHost, type HostContext } from "@spherse/core/host";
-import type { Logger } from "@spherse/core";
 import {
+  createAgentHost,
   NotFoundError,
   ValidationError,
   AccessDeniedError,
   ConflictError,
+  type AgentHost,
+  type Logger,
 } from "@spherse/core";
+import {
+  applyModelSettings,
+  createModelSettingsPort,
+  createRunConfigFanout,
+} from "@spherse/rpc/model-settings";
+import { ChatSessionHub } from "@spherse/rpc/chat";
+import { assertDisjointMethodNames, attachAppRpc, projectMethodIndex } from "@spherse/rpc/registry";
 import { ProjectRegistry } from "./registry.js";
+import { createNodeModelSettingsStore } from "./model-settings.js";
 import { createServerLogger, createPrettyStream } from "./logger.js";
 import { HttpError, errorMessage } from "./errors.js";
 import { registerAuthHook, type AuthOptions } from "./middlewares/auth.js";
 import { registerAuthGatedCors } from "./middlewares/cors.js";
 import { registerHostGuard } from "./middlewares/host-guard.js";
 import { registerAllRoutes } from "./routes/index.js";
-import { setAppVersion } from "./server-info.js";
-import { ChatSessionHub } from "@spherse/rpc/chat";
+import { getAppVersion, setAppVersion } from "./server-info.js";
 import { handleRpcWebSocket } from "./rpc/index.js";
-import { ModelSettingsStore, applyModelSettings } from "./model-settings.js";
+import {
+  appRpcChannels,
+  appRpcGroups,
+  projectRpcChannels,
+  projectRpcGroups,
+  projectRpcConfig,
+  type AppRpcConfig,
+} from "./rpc/groups.js";
+import { marketplaceService, projectMarketplaceService } from "./marketplace.js";
+import { promptMarketplaceService } from "./prompt-marketplace.js";
 import {
   closeMultiProjectServer,
   rollbackServerStartup,
   type ServerCloseOptions,
 } from "./shutdown.js";
 
-export { ProjectRegistry, type ProjectContextCompat } from "./registry.js";
+export { ProjectRegistry } from "./registry.js";
 export type { ServerCloseOptions } from "./shutdown.js";
-export { ModelSettingsStore } from "./model-settings.js";
+export { createNodeModelSettingsStore } from "./model-settings.js";
 export { serverCloseBudgetMs } from "./shutdown.js";
 
 export const DEFAULT_SERVER_PORT = 53972;
-
-type AgentHost = Awaited<ReturnType<typeof createAgentHost>>;
 
 export interface MultiProjectServer {
   fastify: FastifyInstance;
@@ -121,29 +136,61 @@ export async function createMultiProjectServer(
 
     const host = await createAgentHost({ logger });
     agentHost = host;
-    const appHost: HostContext = host.ctx;
 
-    const modelSettingsStore = new ModelSettingsStore({ filePath: options?.modelSettingsPath });
-    const modelSettings = modelSettingsStore.get();
-    applyModelSettings(host.models, modelSettings);
-
-    const registry = new ProjectRegistry(logger, {
-      host: appHost,
-      models: host.models,
-      defaultModel: modelSettings.text.defaultModel,
-      sampling: modelSettings.text.sampling,
-      thinkingLevel: modelSettings.text.thinkingLevel,
-      onRuntimeRemoved: (runtime) => chatHub.closeRuntime(runtime),
+    const modelSettingsStore = createNodeModelSettingsStore({
+      filePath: options?.modelSettingsPath,
+      logger,
     });
+    applyModelSettings(host.models, modelSettingsStore.get());
+
+    let registry: ProjectRegistry;
+    const fanout = createRunConfigFanout({
+      listProjects: () => registry.records().map((record) => record.handle),
+      logger,
+    });
+    registry = new ProjectRegistry(logger, {
+      host: host.ctx,
+      chatHub: chatHub,
+      fanout,
+      groups: projectRpcGroups,
+      channels: projectRpcChannels,
+      config: projectRpcConfig,
+    });
+    fanout.onRunConfigChange(modelSettingsStore.get().text);
+    const modelSettings = createModelSettingsPort({
+      store: modelSettingsStore,
+      models: host.models,
+      onRunConfigChange: fanout.onRunConfigChange,
+      logger,
+    });
+
+    const appRpcConfig: AppRpcConfig = {
+      authRequired: Boolean(options?.auth?.accessToken),
+      appVersion: getAppVersion() ?? null,
+      listProjects: () => registry.listInfo(),
+      listProjectMethods: () =>
+        registry.records().map((record) => ({ projectId: record.projectId, methods: [...record.rpc.methods.keys()] })),
+      modelSettings,
+      listMarketplace: () => marketplaceService.getManifest(),
+      projectMarketplace: projectMarketplaceService,
+      promptMarketplace: promptMarketplaceService,
+    };
+    const appRpc = await attachAppRpc(host.ctx, {
+      groups: appRpcGroups,
+      channels: appRpcChannels,
+      config: appRpcConfig,
+    });
+    assertDisjointMethodNames(appRpc.methods, projectMethodIndex(projectRpcGroups));
 
     registerAuthHook(fastify, options?.auth ?? {});
     registerAllRoutes(fastify, registry, {
       authRequired: Boolean(options?.auth?.accessToken),
     });
-    handleRpcWebSocket(fastify, registry, chatHub, appHost, {
-      modelSettingsStore,
-      models: host.models,
-      authRequired: Boolean(options?.auth?.accessToken),
+    handleRpcWebSocket(fastify, {
+      registry,
+      appRpc,
+      projectMethods: projectMethodIndex(projectRpcGroups),
+      hub: chatHub,
       rpcDebug: options?.rpcDebug === true,
     });
 

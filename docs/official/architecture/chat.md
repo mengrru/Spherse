@@ -42,16 +42,19 @@ Composer.send
 - **订阅失败**：attach 同步抛错（项目未知、runtime 已收口）→ `sub` 得到 not-found 错误结果；attach 后 ready 失败 → 向该 scope 发 `error` 事件。连接是共享的 RPC 通道，会话级失败不关闭连接
 - schema 由契约测试与 server `chat-wire-schema.test.ts` 的全事件族样本钉住；renderer 入站经 `parseChatServerEvent` / `parseChatReplayEvent` 校验，未知事件降级为 ignored 帧
 
-## Server：hub / channel / projector（`@spherse/rpc/chat`；hub 实例由 server 组合根创建）
+## Server：hub / channel / projector（`@spherse/rpc/chat` 只导出 `ChatSessionHub`，channel / replay / projector 是包内实现；hub 实例由宿主组合根创建——server 的 `index.ts` 与 browser 本地版的 `worker/rpc-app.ts` 各一个）
 
-- **`ChatSessionHub`（注册表 + admission）**：`Map<SessionManager, Map<sessionId, ChatChannel>>` + `closedRuntimes` + hub 级 closed latch + 身份守卫删除回调；hub 实例由 `server/index.ts` 创建，RPC 连接处理器（chat scope 订阅）与 sessions 方法组共享。`closeRuntime`（project 级）/ `close`（server 级）同步收口并阻止迟到 attach（`RuntimeClosedError`，RPC not-found）；key 用 runtime 对象身份，重新 register 的新 runtime 不会命中旧 channel（见 [ADR-0012](../../dev/decisions/0012-chat-hub-lifecycle-ownership.md)）
+- **`ChatSessionHub`（注册表 + admission）**：`Map<SessionsService, Map<sessionId, ChatChannel>>` + `closedRuntimes` + hub 级 closed latch + 身份守卫删除回调；RPC 连接处理器（chat scope 订阅）与 sessions 方法组共享同一个 hub
+  - **hub 只认规范句柄 `handle.sessions`**（`OpenProjectHandle.sessions`）并按对象身份索引：连接的 `sub` 用 `resolveProject(projectId).handle.sessions`；`sessions.sendMessage` 经 `attachProjectRpc` 下发的窄接口 `{ startDetachedRun(agentId, sessionId, content) }`，该接口内部绑定的就是同一个 `handle.sessions`（`ctx.sessions` 每次访问都返回新的 Proxy，不能当 hub 句柄；见 [ADR-0018](../../dev/decisions/0018-rpc-method-group-components.md)）
+  - `closeRuntime`（项目移除经 `closeProject`）/ `close`（宿主关停）同步收口并阻止迟到 attach（`RuntimeClosedError`，RPC not-found）；key 用 runtime 对象身份，重新打开项目的新 runtime 不会命中旧 channel（见 [ADR-0012](../../dev/decisions/0012-chat-hub-lifecycle-ownership.md)）
+  - 两形态的关闭顺序一致：先 `closeRuntime`（异常只记日志），再 dispose 项目 fiber
 - **`ChatChannel`（单 session 生命周期）**：`opening → open → closed` 状态机；restore 延迟到首个 attach / detached run 由 `ensureReady()` 单飞执行（不在构造期发 I/O）；lease 计数（attach 与 detached run 各持一个）；run 序列化（`startRun` 在 running 时抛 `ConflictError`，RPC 映射 conflict）；终态后命令确定性 reject `ChannelClosedError`（RPC conflict），abort / 控制响应为 no-op
 - **channel 内部模块与空闲收口**：快照压缩收敛在 `RunSnapshot`（`chat-run-snapshot.ts`：同消息窗口只留最后一条 `message_update`、同 toolCallId 只留最后一条 `tool_execution_update`、落库 `message_end` 到达后移除完成项——已完成内容由游标重放覆盖，控制事件保留双通道）；open-turn 反向扫描与握手顺序收敛在 `chat-replay.ts` 纯函数；`cleanupIfIdle` 在 `state === open` + lease 归零 + 无自有 run + 无 log 派生 open turn 时请求 `runtime.releaseSession` 并 close（直连 run 如 trigger 进行中不释放——close 不释放、release 不关闭）
 - **run_status 从 event log 派生**（`ChatWireProjector.isRunActive`，open turn 跟踪）：所有 run（chat scope 订阅 / RPC 静默发送 / trigger 直连）的 turn 边界都写入 log，log 订阅路径统一发布 `run_status` 翻转；channel 不再在 startRun 手动发布——trigger 等直连 run 因此天然对订阅者可见（echo + 边界 + 完成内容；流式 partial 除外）。channel 建立订阅时从 log 尾部反向扫描初始化 open turn（mid-run attach 握手即得 active，且直连 run 进行中不释放 runner）。wire 顺序：`user_message` echo → `run_status(true)` → 流式 → `run_status(false)` → `agent_end`
 - **`ChatWireProjector`（persist→wire 翻译纯状态机）**：经 `SessionEventLog.subscribe` 消费落库事件——`user/message` → `user_message` echo（clientId + trigger meta）、`turn/retried` → `turn_retried` 广播、turn 边界 → `run_status` 翻转、`assistant/message`/`tool/result` 在**非 channel 发起的 run** 中翻译为 `message_end`（带 seq，内容对订阅者可见）、落库实例引用→seq 配对、run 级 `messageId` 序列；对 pi wire 事件做富化（自有 run 的内容由 pi 流负责，log 仅配对，避免双发）。pending echo 与 run 状态在 run 边界重置
 - **attach 握手顺序**：ready 后同步块内 session_ready（lastSeq）→ since 游标重放（`readSessionEventsAfter` 原始事件分批，每批 200）→ replay_done → 当前 run 快照（O(in-flight)：在飞消息窗口 + 执行中工具 + 控制事件）→ run_status 当前值 → 加入订阅（无 await，切片与订阅同 tick 原子）
 - **RPC 静默发送**：`sessions.sendMessage`（params：projectId / agentId / sessionId / content），目标会话没有 chat scope 订阅时 UI SDK 走此路径（`open:false` 只控制不跳转导航）：
-  - `startDetachedRun` 只递增 lease 保持 channel 存活、不注册订阅者——调用方只拿 `{ok:true}`，run 失败经 error 事件到达订阅者（echo 无 clientId，仅推进其他端）；runtime 已收口时抛 `RuntimeClosedError` → not-found
+  - `startDetachedRun` 只递增 lease 保持 channel 存活、不注册订阅者——调用方只拿 `{ok:true}`，run 失败经 error 事件到达订阅者（echo 无 clientId，仅推进其他端）；与订阅连接的 `sub` 落到同一个 channel；runtime 已收口时抛 `RuntimeClosedError` → not-found
   - 与订阅连接的 `chat.send` 共享 run 序列化（running 时 conflict）
 
 ## Core：一次 sendMessage（`services/session/turn-runner.ts`）

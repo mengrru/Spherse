@@ -1,30 +1,26 @@
 import {
   OpfsFsPort,
-  createProjectRuntime,
   openProject,
+  type AgentHost,
   type Logger,
-  type ProjectRunConfig,
-  type ProjectRuntime,
-  type SamplingParams,
-  type SessionChangePayload,
-  type ThinkingLevel,
+  type OpenProjectHandle,
 } from "@spherse/core";
-import type { createAgentHost } from "@spherse/core/host";
-import type { RpcProjectContext, RpcProjectInfo } from "@spherse/rpc/host";
-import { readOpfsJson, writeOpfsJson } from "./opfs-json.js";
+import type { RpcLogger, RpcProjectInfo } from "@spherse/rpc/host";
+import type { RunConfigFanout } from "@spherse/rpc/model-settings";
+import {
+  attachProjectRpc,
+  closeProject,
+  type AnyRpcChannel,
+  type AnyRpcGroup,
+  type ProjectChatHub,
+  type RpcRegistry,
+} from "@spherse/rpc/registry";
 import { LazyMemoryStore, LazySessionStore } from "./lazy-stores.js";
-
-type AgentHost = Awaited<ReturnType<typeof createAgentHost>>;
-
-function storageScope(): string {
-  const base = import.meta.env.BASE_URL;
-  if (base === "/" || base === "" || base === "./") return "";
-  return `${base.split("/").filter(Boolean).join("-")}/`;
-}
+import { readOpfsJson, storageScope, writeOpfsJson } from "./opfs-json.js";
 
 const REGISTRY_FILE = `${storageScope()}spherse-registry.json`;
 
-interface RegistryEntry {
+export interface RegistryEntry {
   id: string;
   name: string;
   dirName: string;
@@ -36,9 +32,19 @@ interface RegistryFile {
   projects: RegistryEntry[];
 }
 
-interface RuntimeRecord {
-  runtime: ProjectRuntime;
+export interface ProjectRecord {
+  projectId: string;
   entry: RegistryEntry;
+  handle: OpenProjectHandle;
+  rpc: RpcRegistry;
+}
+
+export interface BrowserProjectRegistryOptions {
+  chatHub: ProjectChatHub;
+  fanout: RunConfigFanout;
+  groups: ReadonlyArray<AnyRpcGroup>;
+  channels?: ReadonlyArray<AnyRpcChannel>;
+  logger?: RpcLogger;
 }
 
 function sanitizeName(name: string): string {
@@ -50,51 +56,40 @@ function sanitizeName(name: string): string {
   return sanitized.length > 0 ? sanitized : "project";
 }
 
-function toProjectContext(record: RuntimeRecord): RpcProjectContext {
-  const { runtime } = record;
-  return {
-    runtime,
-    get projectManager() {
-      return runtime.projectManager;
-    },
-    get sessionRuntime() {
-      return runtime.sessionRuntime;
-    },
-    get triggerManager() {
-      return runtime.triggerManager;
-    },
-  };
-}
-
 export class BrowserProjectRegistry {
   private entries: RegistryEntry[] = [];
-  private readonly runtimes = new Map<string, RuntimeRecord>();
-  private readonly pendingOpens = new Map<string, Promise<RuntimeRecord>>();
+  private readonly records = new Map<string, ProjectRecord>();
+  private readonly pendingOpens = new Map<string, Promise<ProjectRecord>>();
   private readonly removing = new Map<string, Promise<void>>();
   private readonly pendingStoreLoads = new Set<Promise<unknown>>();
-  private readonly logger: Logger;
   private readonly host: AgentHost;
-  private defaultModel?: string;
-  private sampling?: SamplingParams;
-  private thinkingLevel?: ThinkingLevel;
+  private readonly logger: Logger;
+  private readonly rpcLogger: RpcLogger | undefined;
+  private readonly chatHub: ProjectChatHub;
+  private readonly fanout: RunConfigFanout;
+  private readonly groups: ReadonlyArray<AnyRpcGroup>;
+  private readonly channels: ReadonlyArray<AnyRpcChannel>;
 
-  private constructor(logger: Logger, host: AgentHost) {
+  constructor(logger: Logger, host: AgentHost, options: BrowserProjectRegistryOptions) {
     this.logger = logger;
     this.host = host;
+    this.chatHub = options.chatHub;
+    this.fanout = options.fanout;
+    this.groups = options.groups;
+    this.channels = options.channels ?? [];
+    this.rpcLogger = options.logger;
   }
 
-  static async open(logger: Logger, host: AgentHost): Promise<BrowserProjectRegistry> {
-    const registry = new BrowserProjectRegistry(logger, host);
+  async load(): Promise<void> {
     const file = await readOpfsJson<RegistryFile>(REGISTRY_FILE, { projects: [] });
-    registry.entries = Array.isArray(file.projects) ? file.projects : [];
-    await registry.warmup();
-    return registry;
+    this.entries = Array.isArray(file.projects) ? file.projects : [];
+    await this.warmup();
   }
 
   private async warmup(): Promise<void> {
     for (const entry of [...this.entries]) {
       try {
-        await this.ensureRuntime(entry);
+        await this.ensureOpen(entry);
       } catch (err) {
         this.logger.warn({ err, dirName: entry.dirName }, "project warmup failed, skipping runtime");
       }
@@ -132,8 +127,8 @@ export class BrowserProjectRegistry {
     if (trimmed.length === 0) throw new Error("project name is required");
     const existingByName = this.entries.find((entry) => entry.name === trimmed);
     if (existingByName) {
-      const record = await this.ensureRuntime(existingByName);
-      return record.entry.id;
+      const record = await this.ensureOpen(existingByName);
+      return record.projectId;
     }
     const dirName = this.dirNameFor(trimmed);
     const entry: RegistryEntry = {
@@ -143,14 +138,14 @@ export class BrowserProjectRegistry {
       createdAt: Date.now(),
       lastOpened: new Date().toISOString(),
     };
-    const record = await this.ensureRuntime(entry);
+    const record = await this.ensureOpen(entry);
     this.entries.push(record.entry);
     await this.persist();
-    return record.entry.id;
+    return record.projectId;
   }
 
-  private ensureRuntime(entry: RegistryEntry): Promise<RuntimeRecord> {
-    const existing = this.runtimes.get(entry.id);
+  private ensureOpen(entry: RegistryEntry): Promise<ProjectRecord> {
+    const existing = this.records.get(entry.id);
     if (existing && entry.id !== "") {
       existing.entry.lastOpened = new Date().toISOString();
       return Promise.resolve(existing);
@@ -173,153 +168,130 @@ export class BrowserProjectRegistry {
     return tracked;
   }
 
-  private async doOpen(entry: RegistryEntry): Promise<RuntimeRecord> {
-    const fsPort = await OpfsFsPort.open(`${storageScope()}projects/${entry.dirName}`);
+  private async doOpen(entry: RegistryEntry): Promise<ProjectRecord> {
     const projectRoot = `/${storageScope()}projects/${entry.dirName}`;
     const storeKeyPrefix = `${storageScope()}projects/${entry.dirName}`;
-    const sessionStores = new Map<string, LazySessionStore>();
-    const memoryStores = new Map<string, LazyMemoryStore>();
-    const storeKeyOf = (relAgentDir: string): string => `${storeKeyPrefix}/${relAgentDir}`;
-    const sessionStoreFor = (storeKey: string, agentId: string, onSessionChange?: (payload: SessionChangePayload) => void): LazySessionStore => {
-      let store = sessionStores.get(storeKey);
-      if (!store) {
-        store = new LazySessionStore(storeKey, agentId, this.logger, onSessionChange);
-        sessionStores.set(storeKey, store);
-        this.trackStoreLoad(store.ready);
-      }
-      return store;
-    };
-    const memoryStoreFor = (storeKey: string): LazyMemoryStore => {
-      let store = memoryStores.get(storeKey);
-      if (!store) {
-        store = new LazyMemoryStore(storeKey, fsPort, this.logger);
-        memoryStores.set(storeKey, store);
-        this.trackStoreLoad(store.ready);
-      }
-      return store;
-    };
-    const runConfig: ProjectRunConfig = {
-      ...(this.defaultModel !== undefined ? { defaultModel: this.defaultModel } : {}),
-      ...(this.sampling !== undefined ? { sampling: this.sampling } : {}),
-      ...(this.thinkingLevel !== undefined ? { thinkingLevel: this.thinkingLevel } : {}),
-    };
+    const fsPort = await OpfsFsPort.open(storeKeyPrefix);
     const handle = await openProject(this.host.ctx, {
       projectRoot,
       projectName: entry.name,
-      runConfig,
+      runConfig: this.fanout.defaults(),
       storage: {
         fsPort,
-        sessionStoreFactory: (ctx) =>
-          sessionStoreFor(storeKeyOf(ctx.relAgentDir), ctx.agentId, ctx.onSessionChange),
-        memoryStoreFactory: (ctx) => memoryStoreFor(storeKeyOf(ctx.relAgentDir)),
+        sessionStoreFactory: (ctx) => {
+          const store = new LazySessionStore(
+            `${storeKeyPrefix}/${ctx.relAgentDir}`,
+            ctx.agentId,
+            ctx.logger,
+            ctx.onSessionChange,
+          );
+          this.trackStoreLoad(store.ready);
+          return store;
+        },
+        memoryStoreFactory: (ctx) =>
+          new LazyMemoryStore(`${storeKeyPrefix}/${ctx.relAgentDir}`, fsPort, ctx.logger),
       },
     });
-    const runtime = createProjectRuntime(handle);
-
-    let projectId = runtime.projectId;
-    if (this.runtimes.has(projectId)) {
-      const newId = crypto.randomUUID().replace(/-/g, "").slice(0, 8);
-      await runtime.projectManager.regenerateProjectId(newId);
-      this.logger.warn({ originalId: projectId, newId }, "project id conflict, regenerated");
-      projectId = newId;
-    }
-
-    const record: RuntimeRecord = { runtime, entry: { ...entry, id: projectId } };
-    this.runtimes.set(projectId, record);
-
-    const prewarmAgentStores = (agentId: string, slug: string): void => {
-      const relAgentDir = `.spherse/agents/${slug}`;
-      sessionStoreFor(storeKeyOf(relAgentDir), agentId);
-      memoryStoreFor(storeKeyOf(relAgentDir));
-    };
-
-    runtime.projectManager.onAgentChange((payload) => {
-      if (payload.action === "created" || payload.action === "updated") {
-        const profile = runtime.projectManager.getAgentProfile(payload.agentId);
-        if (profile) prewarmAgentStores(profile.id, profile.slug);
+    let rpc: RpcRegistry;
+    let projectId: string;
+    let record: ProjectRecord;
+    try {
+      rpc = await attachProjectRpc(handle, {
+        chatHub: this.chatHub,
+        groups: this.groups,
+        channels: this.channels,
+      });
+      projectId = handle.project.projectId;
+      if (this.records.has(projectId)) {
+        const newId = crypto.randomUUID().replace(/-/g, "").slice(0, 8);
+        await handle.project.regenerateProjectId(newId);
+        this.logger.warn({ originalId: projectId, newId }, "project id conflict, regenerated");
+        projectId = newId;
       }
-    });
+      record = { projectId, entry: { ...entry, id: projectId }, handle, rpc };
 
-    for (const agent of runtime.projectManager.listAgents()) {
-      prewarmAgentStores(agent.id, agent.slug);
-    }
-    await this.storesReady();
-    runtime.projectManager.listProjectSessions(1);
-    await Promise.all(
-      runtime.projectManager.listAgents().map((agent) =>
-        runtime.projectManager.getAgentMemory(agent.id).catch((err) =>
-          this.logger.warn({ err, agentId: agent.id }, "memory store warmup failed"),
-        ),
-      ),
-    );
+      const prewarmSessionStore = (profile: { id: string }): void => {
+        void handle.agents.get(profile.id)?.sessions;
+      };
+      handle.ctx.on("agent/created", prewarmSessionStore);
+      handle.ctx.on("agent/updated", prewarmSessionStore);
+      for (const profile of handle.agents.list()) prewarmSessionStore(profile);
+      await this.storesReady();
 
-    record.entry.lastOpened = new Date().toISOString();
-    const persistedIndex = this.entries.findIndex((candidate) => candidate.id === projectId);
-    if (persistedIndex >= 0) {
-      this.entries[persistedIndex] = record.entry;
-      await this.persist();
+      record.entry.lastOpened = new Date().toISOString();
+      const persistedIndex = this.entries.findIndex((candidate) => candidate.dirName === entry.dirName);
+      if (persistedIndex >= 0) {
+        this.entries[persistedIndex] = record.entry;
+        await this.persist();
+      }
+    } catch (err) {
+      await handle.fiber.dispose();
+      throw err;
     }
+    this.records.set(projectId, record);
     return record;
   }
 
-  get(projectId: string): RpcProjectContext | undefined {
-    const record = this.runtimes.get(projectId);
-    return record ? toProjectContext(record) : undefined;
+  get(projectId: string): ProjectRecord | undefined {
+    return this.records.get(projectId);
   }
 
   has(projectId: string): boolean {
-    return this.runtimes.has(projectId);
+    return this.records.has(projectId);
   }
 
   list(): string[] {
-    return [...this.runtimes.keys()];
+    return [...this.records.keys()];
+  }
+
+  listRecords(): ProjectRecord[] {
+    return [...this.records.values()];
+  }
+
+  private toProjectInfo(record: ProjectRecord): RpcProjectInfo {
+    return {
+      id: record.projectId,
+      name: record.entry.name,
+      rootPath: record.handle.project.rootPath,
+      lastOpened: record.entry.lastOpened,
+    };
   }
 
   listInfo(): RpcProjectInfo[] {
-    return this.entries
-      .map((entry) => ({
-        id: entry.id,
-        name: entry.name,
-        rootPath: `/${storageScope()}projects/${entry.dirName}`,
-        lastOpened: entry.lastOpened,
-      }))
+    return [...this.records.values()]
+      .map((record) => this.toProjectInfo(record))
       .sort((a, b) => (b.lastOpened ?? "").localeCompare(a.lastOpened ?? ""));
   }
 
   getInfo(projectId: string): RpcProjectInfo | undefined {
-    const entry = this.entries.find((candidate) => candidate.id === projectId);
-    if (!entry) return undefined;
-    return {
-      id: entry.id,
-      name: entry.name,
-      rootPath: `/${storageScope()}projects/${entry.dirName}`,
-      lastOpened: entry.lastOpened,
-    };
+    const record = this.records.get(projectId);
+    return record ? this.toProjectInfo(record) : undefined;
   }
 
   async remove(projectId: string): Promise<void> {
-    const record = this.runtimes.get(projectId);
+    const record = this.records.get(projectId);
     if (!record) {
       this.entries = this.entries.filter((entry) => entry.id !== projectId);
       await this.persist();
       return;
     }
-    const existing = this.removing.get(record.entry.dirName);
+    const { dirName } = record.entry;
+    const existing = this.removing.get(dirName);
     if (existing) return existing;
     let releaseBarrier!: () => void;
     const barrier = new Promise<void>((resolve) => {
       releaseBarrier = resolve;
     });
-    this.removing.set(record.entry.dirName, barrier);
+    this.removing.set(dirName, barrier);
     try {
-      this.runtimes.delete(projectId);
+      this.records.delete(projectId);
       this.entries = this.entries.filter((entry) => entry.id !== projectId);
       await this.persist();
-      await record.runtime.shutdown();
+      await closeProject(record.handle, this.chatHub, this.rpcLogger);
     } finally {
       releaseBarrier();
-      if (this.removing.get(record.entry.dirName) === barrier) {
-        this.removing.delete(record.entry.dirName);
+      if (this.removing.get(dirName) === barrier) {
+        this.removing.delete(dirName);
       }
     }
   }
@@ -330,39 +302,6 @@ export class BrowserProjectRegistry {
     for (const [index, result] of results.entries()) {
       if (result.status === "rejected") {
         this.logger.error({ projectId: ids[index], err: result.reason }, "failed to remove project");
-      }
-    }
-  }
-
-  setDefaultModel(model: string | undefined): void {
-    this.defaultModel = model;
-    for (const record of this.runtimes.values()) {
-      try {
-        record.runtime.sessionRuntime.setDefaultModel(model);
-      } catch (err) {
-        this.logger.error({ err }, "failed to update default model for project");
-      }
-    }
-  }
-
-  setSampling(sampling: SamplingParams | undefined): void {
-    this.sampling = sampling;
-    for (const record of this.runtimes.values()) {
-      try {
-        record.runtime.sessionRuntime.setSampling(sampling);
-      } catch (err) {
-        this.logger.error({ err }, "failed to update sampling for project");
-      }
-    }
-  }
-
-  setThinkingLevel(thinkingLevel: ThinkingLevel | undefined): void {
-    this.thinkingLevel = thinkingLevel;
-    for (const record of this.runtimes.values()) {
-      try {
-        record.runtime.sessionRuntime.setThinkingLevel(thinkingLevel);
-      } catch (err) {
-        this.logger.error({ err }, "failed to update thinking level for project");
       }
     }
   }

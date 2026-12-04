@@ -1,4 +1,4 @@
-import { vi } from "vitest";
+import { onTestFinished, vi } from "vitest";
 import AdmZip from "adm-zip";
 import fs from "node:fs";
 import os from "node:os";
@@ -13,8 +13,10 @@ import type {
   MarketplaceSkillEntry,
   SkillDefinitionContract,
 } from "@spherse/contracts";
-import { skillMethods } from "../rpc/methods/skills.js";
-import { marketplaceMethods } from "../rpc/methods/marketplace.js";
+import { skillsGroup, skillsMarketplaceGroup } from "@spherse/rpc/methods";
+import { mountGroup } from "@spherse/rpc/testing";
+import { marketplaceGroup } from "../rpc/marketplace-group.js";
+import { skillsInstallGroup } from "../rpc/skills-install-group.js";
 import {
   createMarketplaceService,
   createProjectMarketplaceService,
@@ -22,14 +24,7 @@ import {
   projectMarketplaceService,
 } from "../marketplace.js";
 import { createPromptMarketplaceService, promptMarketplaceService } from "../prompt-marketplace.js";
-import {
-  createFakeProjectCtx,
-  createRpcHarness,
-  flush,
-  type FakeRpcProjectContext,
-  type RpcHarness,
-} from "@spherse/rpc/testing";
-import { closeTestProject, openTestProject, type TestProject } from "./test-core.js";
+import { createProjectDispatcher, flush, type DispatcherHarness } from "./rpc-test-support.js";
 
 export const SKILL: SkillDefinitionContract = {
   name: "demo-skill",
@@ -242,42 +237,43 @@ export async function useRealProjectInstall() {
 export const countTmpZips = (prefix: string): number =>
   fs.readdirSync(os.tmpdir()).filter((file) => file.startsWith(prefix)).length;
 
-export let projectDir: string;
-let project: TestProject;
+export interface MarketplaceHarness extends DispatcherHarness {
+  known: { project: { skill: FakeSkillStore } };
+}
 
-export async function createRealProjectHarness(): Promise<RpcHarness> {
-  projectDir = fs.mkdtempSync(path.join(os.tmpdir(), "rpc-marketplace-project-"));
-  project = await openTestProject(projectDir, { projectName: "Marketplace" });
-  return createRpcHarness({
-    methods: { ...skillMethods, ...marketplaceMethods },
-    projectCtx: { projectManager: project.runtime.projectManager } as unknown as ReturnType<
-      typeof createFakeProjectCtx
-    >,
+export interface FakeSkillStore {
+  list: ReturnType<typeof vi.fn>;
+  createSkill: ReturnType<typeof vi.fn>;
+  installSkill: ReturnType<typeof vi.fn>;
+}
+
+export async function createHarness(): Promise<MarketplaceHarness> {
+  const skill: FakeSkillStore = {
+    list: vi.fn().mockResolvedValue([SKILL]),
+    createSkill: vi.fn().mockResolvedValue(SKILL),
+    installSkill: vi.fn().mockResolvedValue(SKILL),
+  };
+  const base = await mountGroup(skillsGroup, { services: { project: { skill } } });
+  const install = await mountGroup(skillsInstallGroup, {
+    services: { project: { skill } },
+    config: { skillsMarketplace: marketplaceService },
   });
-}
-
-export async function disposeRealProject(): Promise<void> {
-  await closeTestProject(project);
-  fs.rmSync(projectDir, { recursive: true, force: true });
-}
-
-export function createHarness(): RpcHarness {
-  const base = createFakeProjectCtx();
-  const projectCtx = createFakeProjectCtx({
-    projectManager: {
-      ...base.projectManager,
-      listSkills: vi.fn().mockResolvedValue([SKILL]),
-      createSkill: vi.fn().mockResolvedValue(SKILL),
-      installSkill: vi.fn().mockResolvedValue(SKILL),
-    },
-  } as unknown as FakeRpcProjectContext);
-  return createRpcHarness({
-    methods: { ...skillMethods, ...marketplaceMethods },
-    projectCtx,
+  const skillMarketplace = await mountGroup(skillsMarketplaceGroup, {
+    config: { listMarketplace: () => marketplaceService.getManifest() },
   });
+  const marketplace = await mountGroup(marketplaceGroup, {
+    config: { projectMarketplace: projectMarketplaceService, promptMarketplace: promptMarketplaceService },
+  });
+  onTestFinished(async () => {
+    await Promise.all([base, install, skillMarketplace, marketplace].map((mounted) => mounted.dispose()));
+  });
+  const harness = createProjectDispatcher(new Map([...base.methods, ...install.methods]), {
+    appMethods: new Map([...skillMarketplace.methods, ...marketplace.methods]),
+  });
+  return Object.assign(harness, { known: { project: { skill } } });
 }
 
-export async function waitForFrames(harness: RpcHarness, count = 1): Promise<unknown[]> {
+export async function waitForFrames(harness: Pick<DispatcherHarness, "sent">, count = 1): Promise<unknown[]> {
   for (let i = 0; i < 100 && harness.sent().length < count; i += 1) {
     await flush();
   }

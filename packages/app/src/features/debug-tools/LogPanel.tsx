@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
+import { GLOBAL_BUS_PROJECT_ID } from "@spherse/contracts";
 import { Button } from "../../components/ui/button";
 import { DraggableWindow } from "../../components/ui/draggable-window";
 import { PauseIcon, PlayIcon, TrashIcon, ArrowDownIcon } from "lucide-react";
@@ -51,7 +52,7 @@ export function LogPanel({ onClose }: LogPanelProps) {
     autoScrollRef.current = autoScroll;
   }, [autoScroll]);
 
-  useBusSubscription("__global__", "debug", (_type, payload) => {
+  useBusSubscription(GLOBAL_BUS_PROJECT_ID, "debug", (_type, payload) => {
     if (pausedRef.current) return;
     const line = (payload as { line: string }).line;
     try {

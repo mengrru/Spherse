@@ -1,0 +1,369 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { rpcMethodSchemas, type RpcCallFrame, type RpcResultFrame, type RpcServerFrame } from "@spherse/contracts";
+import { createAgentHost, type AgentHost, type OpenProjectHandle } from "@spherse/core";
+import { createProject } from "@spherse/core/node";
+import {
+  RpcDispatcher,
+  type ProjectMethodIndex,
+  type RpcConnectionState,
+  type RpcHandlerEntry,
+  type RpcLogger,
+} from "@spherse/rpc/host";
+import {
+  attachAppRpc,
+  attachProjectRpc,
+  projectMethodIndex,
+  type AnyRpcGroup,
+  type ProjectChatHub,
+  type RpcRegistry,
+} from "@spherse/rpc/registry";
+import { attachmentsGroup } from "../worker/methods/attachments-group.js";
+import { browserProjectsGroup } from "../worker/methods/browser-projects-group.js";
+
+const silentLogger: RpcLogger = {
+  debug: () => {},
+  info: () => {},
+  warn: () => {},
+  error: () => {},
+};
+
+const conn: RpcConnectionState = { chatAttachment: () => undefined };
+
+const inertHub: ProjectChatHub = {
+  startDetachedRun: async () => {},
+  closeRuntime: () => {},
+};
+
+const ATTACHMENTS_DIR = ".spherse/attachments";
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+
+function pngBlob(bytes = PNG_BYTES): Blob {
+  return new Blob([bytes], { type: "image/png" });
+}
+
+function errorOf(frame: RpcResultFrame): { code: number; message: string } {
+  expect(frame.ok).toBe(false);
+  return frame.error!;
+}
+
+function dataOf<T>(frame: RpcResultFrame): T {
+  expect(frame.ok).toBe(true);
+  return frame.data as T;
+}
+
+function createCaller(options: {
+  appMethods?: ReadonlyMap<string, RpcHandlerEntry>;
+  projectMethods: ProjectMethodIndex;
+  resolveProject(projectId: string): { methods: Map<string, RpcHandlerEntry> } | undefined;
+}) {
+  const dispatcher = new RpcDispatcher({
+    appMethods: options.appMethods ?? new Map(),
+    projectMethods: options.projectMethods,
+    resolveProject: options.resolveProject,
+    logger: silentLogger,
+  });
+  let nextId = 0;
+  return {
+    dispatch(method: string, params?: Record<string, unknown>): Promise<RpcResultFrame> {
+      const id = (nextId += 1);
+      const frames: RpcServerFrame[] = [];
+      const frame: RpcCallFrame = {
+        type: "call",
+        id,
+        method,
+        ...(params === undefined ? {} : { params }),
+      };
+      return dispatcher.dispatchCall(frame, (sent) => frames.push(sent), conn).then(() => {
+        expect(frames).toHaveLength(1);
+        return frames[0] as RpcResultFrame;
+      });
+    },
+  };
+}
+
+function expectContractParity(group: AnyRpcGroup): void {
+  for (const [name, schema] of group.methodSchemas) {
+    expect((rpcMethodSchemas as Record<string, { params: unknown }>)[name], `no contract map entry for ${name}`).toBeDefined();
+    expect(schema.params, `params schema drift for ${name}`).toEqual(
+      (rpcMethodSchemas as Record<string, { params: unknown }>)[name].params,
+    );
+  }
+}
+
+describe("rpc-attachments on a real core project", () => {
+  const projects: Array<{ host: AgentHost; root: string }> = [];
+
+  afterEach(async () => {
+    for (const project of projects.splice(0)) {
+      await project.host.dispose();
+      fs.rmSync(project.root, { recursive: true, force: true });
+    }
+  });
+
+  async function open(): Promise<{
+    root: string;
+    handle: OpenProjectHandle;
+    rpc: RpcRegistry;
+    projectId: string;
+    dispatch(method: string, params?: Record<string, unknown>): Promise<RpcResultFrame>;
+  }> {
+    const host = await createAgentHost();
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "spherse-browser-attachments-"));
+    projects.push({ host, root });
+    const handle = await createProject(host.ctx, { projectRoot: root, projectName: "Attachments" });
+    const rpc = await attachProjectRpc(handle, { chatHub: inertHub, groups: [attachmentsGroup] });
+    const projectId = handle.project.projectId;
+    const { dispatch } = createCaller({
+      projectMethods: projectMethodIndex([attachmentsGroup]),
+      resolveProject: (id) => (id === projectId ? rpc : undefined),
+    });
+    return { root, handle, rpc, projectId, dispatch };
+  }
+
+  it("is the project-level group the design assigns to the browser, with the contract map's params", () => {
+    expect(attachmentsGroup.name).toBe("rpc-attachments");
+    expect(attachmentsGroup.inject).toEqual(["project"]);
+    expect(attachmentsGroup.optional).toBe(false);
+    expect([...attachmentsGroup.methodSchemas.keys()]).toEqual(["attachments.upload", "attachments.delete"]);
+    expectContractParity(attachmentsGroup);
+  });
+
+  it("registers both methods through attachProjectRpc", async () => {
+    const project = await open();
+
+    expect([...project.rpc.methods.keys()]).toEqual(["attachments.upload", "attachments.delete"]);
+    expect(project.rpc.channels.size).toBe(0);
+  });
+
+  it("uploads an image blob through the project write facade and reports the stored path", async () => {
+    const project = await open();
+
+    const uploaded = dataOf<{ type: string; path: string; width: number; height: number; bytes: number }>(
+      await project.dispatch("attachments.upload", {
+        projectId: project.projectId,
+        file: pngBlob(),
+        width: 4,
+        height: 3,
+      }),
+    );
+
+    expect(uploaded).toEqual({
+      type: "image",
+      path: expect.stringMatching(/^\.spherse\/attachments\/\d+-[0-9a-f]{4}\.png$/),
+      width: 4,
+      height: 3,
+      bytes: PNG_BYTES.byteLength,
+    });
+    const onDisk = fs.readFileSync(path.join(project.root, uploaded.path));
+    expect([...onDisk]).toEqual([...PNG_BYTES]);
+  });
+
+  it("maps the image mime type onto the file extension and leaves size and dimensions out when absent", async () => {
+    const project = await open();
+
+    const uploaded = dataOf<{ path: string; bytes: number }>(
+      await project.dispatch("attachments.upload", {
+        projectId: project.projectId,
+        file: new Blob([PNG_BYTES], { type: "image/webp" }),
+      }),
+    );
+
+    expect(uploaded.path).toMatch(/^\.spherse\/attachments\/\d+-[0-9a-f]{4}\.webp$/);
+    expect(uploaded.bytes).toBe(PNG_BYTES.byteLength);
+    expect(uploaded).not.toHaveProperty("width");
+    expect(uploaded).not.toHaveProperty("height");
+  });
+
+  it("rejects anything that is not a small image blob and writes nothing", async () => {
+    const project = await open();
+
+    expect(
+      errorOf(await project.dispatch("attachments.upload", { projectId: project.projectId, file: "not a blob" })),
+    ).toEqual({ code: -32602, message: "Invalid params for attachments.upload: file must be a Blob" });
+    expect(
+      errorOf(
+        await project.dispatch("attachments.upload", {
+          projectId: project.projectId,
+          file: new Blob(["plain"], { type: "text/plain" }),
+        }),
+      ),
+    ).toEqual({ code: 400, message: "Unsupported media type" });
+    expect(
+      errorOf(
+        await project.dispatch("attachments.upload", {
+          projectId: project.projectId,
+          file: pngBlob(new Uint8Array(5 * 1024 * 1024 + 1)),
+        }),
+      ),
+    ).toEqual({ code: 400, message: "File too large" });
+    expect(fs.existsSync(path.join(project.root, ATTACHMENTS_DIR))).toBe(false);
+  });
+
+  it("deletes an uploaded attachment", async () => {
+    const project = await open();
+    const uploaded = dataOf<{ path: string }>(
+      await project.dispatch("attachments.upload", { projectId: project.projectId, file: pngBlob() }),
+    );
+    expect(fs.existsSync(path.join(project.root, uploaded.path))).toBe(true);
+
+    expect(await project.dispatch("attachments.delete", { projectId: project.projectId, path: uploaded.path })).toEqual(
+      expect.objectContaining({ ok: true, data: { ok: true } }),
+    );
+    expect(fs.existsSync(path.join(project.root, uploaded.path))).toBe(false);
+  });
+
+  it("only deletes inside .spherse/attachments and leaves everything else untouched", async () => {
+    const project = await open();
+    const kept = ["AGENTS.md", "notes/keep.png", ".spherse/attachments-evil/keep.png", ".spherse/attachments.png"];
+    for (const rel of kept.slice(1)) {
+      fs.mkdirSync(path.dirname(path.join(project.root, rel)), { recursive: true });
+      fs.writeFileSync(path.join(project.root, rel), PNG_BYTES);
+    }
+
+    for (const target of ["AGENTS.md", "../AGENTS.md", "notes/keep.png", ".spherse\\..\\AGENTS.md", ...kept.slice(2)]) {
+      expect(errorOf(await project.dispatch("attachments.delete", { projectId: project.projectId, path: target })), target)
+        .toEqual({ code: 101, message: "Access denied" });
+    }
+    for (const rel of kept) {
+      expect(fs.existsSync(path.join(project.root, rel)), rel).toBe(true);
+    }
+  });
+
+  it("treats deleting a missing attachment as a no-op success", async () => {
+    const project = await open();
+
+    expect(await project.dispatch("attachments.delete", { projectId: project.projectId, path: `${ATTACHMENTS_DIR}/missing.png` }))
+      .toEqual(expect.objectContaining({ ok: true, data: { ok: true } }));
+  });
+
+  it("routes by projectId before running the handler", async () => {
+    const project = await open();
+
+    expect(errorOf(await project.dispatch("attachments.upload", { projectId: "nobody", file: "not a blob" }))).toEqual({
+      code: 100,
+      message: "Unknown project: nobody",
+    });
+    expect(errorOf(await project.dispatch("attachments.upload"))).toEqual({
+      code: -32602,
+      message: "Invalid params for attachments.upload",
+    });
+    expect(errorOf(await project.dispatch("attachments.delete", { projectId: project.projectId }))).toEqual({
+      code: -32602,
+      message: "Invalid params for attachments.delete",
+    });
+  });
+});
+
+describe("rpc-browser-projects on a real agent host", () => {
+  const hosts: AgentHost[] = [];
+
+  afterEach(async () => {
+    for (const host of hosts.splice(0)) await host.dispose();
+  });
+
+  function registryPort() {
+    return {
+      createProject: vi.fn(async (name: string) => `id-${name}`),
+      removeProject: vi.fn(async () => {}),
+    };
+  }
+
+  async function mount(port: { createProject(name: string): Promise<string>; removeProject(id: string): Promise<void> } = registryPort()) {
+    const host = await createAgentHost();
+    hosts.push(host);
+    const rpc = await attachAppRpc(host.ctx, { groups: [browserProjectsGroup], config: port });
+    const resolveProject = vi.fn(() => undefined);
+    const { dispatch } = createCaller({
+      appMethods: rpc.methods,
+      projectMethods: projectMethodIndex([attachmentsGroup]),
+      resolveProject,
+    });
+    return { host, rpc, resolveProject, dispatch };
+  }
+
+  it("is the host-level group the design assigns to the browser, with the contract map's params", () => {
+    expect(browserProjectsGroup.name).toBe("rpc-browser-projects");
+    expect(browserProjectsGroup.inject).toBeUndefined();
+    expect(browserProjectsGroup.optional).toBe(false);
+    expect([...browserProjectsGroup.methodSchemas.keys()]).toEqual(["browser.createProject", "browser.removeProject"]);
+    expectContractParity(browserProjectsGroup);
+  });
+
+  it("together with rpc-attachments makes up exactly the four browser-only methods of the contract map", () => {
+    const browserOnly = [attachmentsGroup, browserProjectsGroup].flatMap((group) => [...group.methodSchemas.keys()]);
+
+    expect([...browserOnly].sort()).toEqual(
+      ["attachments.delete", "attachments.upload", "browser.createProject", "browser.removeProject"].sort(),
+    );
+  });
+
+  it("creates and removes projects through the injected registry", async () => {
+    const port = registryPort();
+    const harness = await mount(port);
+
+    expect([...harness.rpc.methods.keys()]).toEqual(["browser.createProject", "browser.removeProject"]);
+    expect(dataOf(await harness.dispatch("browser.createProject", { name: "demo" }))).toEqual({ projectId: "id-demo" });
+    expect(port.createProject).toHaveBeenCalledTimes(1);
+    expect(port.createProject).toHaveBeenCalledWith("demo");
+    expect(dataOf(await harness.dispatch("browser.removeProject", { projectId: "id-demo" }))).toEqual({ ok: true });
+    expect(port.removeProject).toHaveBeenCalledTimes(1);
+    expect(port.removeProject).toHaveBeenCalledWith("id-demo");
+  });
+
+  it("stays host-level even though removeProject carries a projectId", async () => {
+    const harness = await mount();
+
+    await harness.dispatch("browser.removeProject", { projectId: "nobody" });
+    await harness.dispatch("browser.createProject", { name: "demo", projectId: "nobody" });
+
+    expect(harness.resolveProject).not.toHaveBeenCalled();
+    expect(harness.rpc.channels.size).toBe(0);
+  });
+
+  it("rejects malformed params with -32602 without touching the registry", async () => {
+    const port = registryPort();
+    const harness = await mount(port);
+
+    for (const [method, params] of [
+      ["browser.createProject", { name: "" }],
+      ["browser.createProject", { name: "x".repeat(65) }],
+      ["browser.createProject", { name: 42 }],
+      ["browser.removeProject", { projectId: 7 }],
+      ["browser.removeProject", {}],
+    ] as const) {
+      expect(errorOf(await harness.dispatch(method, { ...params })), `${method} ${JSON.stringify(params)}`).toEqual({
+        code: -32602,
+        message: `Invalid params for ${method}`,
+      });
+    }
+    expect(errorOf(await harness.dispatch("browser.createProject"))).toEqual({
+      code: -32602,
+      message: "Invalid params for browser.createProject",
+    });
+    expect(port.createProject).not.toHaveBeenCalled();
+    expect(port.removeProject).not.toHaveBeenCalled();
+  });
+
+  it("surfaces registry failures as -32603 and keeps serving afterwards", async () => {
+    const port = registryPort();
+    const harness = await mount(port);
+    port.createProject.mockRejectedValueOnce(new Error("project name is required"));
+
+    expect(errorOf(await harness.dispatch("browser.createProject", { name: "   " }))).toEqual({
+      code: -32603,
+      message: "project name is required",
+    });
+    expect(dataOf(await harness.dispatch("browser.createProject", { name: "demo" }))).toEqual({ projectId: "id-demo" });
+  });
+
+  it("empties the method table once the host is disposed", async () => {
+    const harness = await mount();
+
+    await harness.host.dispose();
+
+    expect(harness.rpc.methods.size).toBe(0);
+  });
+});
