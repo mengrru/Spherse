@@ -31,3 +31,4 @@
 | [0015](0015-settings-partitioned-persistence.md) | settings 分区持久化与模型配置 server 化（write-only key） | accepted |
 | [0016](0016-cordis-fiber-event-extension.md) | core 以 cordis fiber + 事件为唯一扩展机制，自研 kernel 退役，贡献与顺序无关 | accepted |
 | [0017](0017-project-path-canonicalization.md) | 项目内路径先规范化再裁决（唯一入口 `toProjectRelativePath`），OS 路径判断单独经 `/node` 导出 | accepted |
+| [0018](0018-rpc-method-group-components.md) | RPC 方法组是带 `inject` 的对象组件，两级注册，可选组由能力服务在场决定；RPC 层不 provide 服务，交给 hub 的句柄只认 `handle.sessions` | accepted |

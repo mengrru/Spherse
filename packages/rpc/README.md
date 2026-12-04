@@ -1,31 +1,64 @@
 # @spherse/rpc
 
-RPC 层：JSON-RPC 2.0 基座 + 事件扩展。envelope 契约在 `@spherse/contracts`（rpc.ts）。
+RPC 协议运行时：JSON-RPC 2.0 + 事件通道的 client / 连接处理 / 两级派发、方法组基座、bus 通道组件、模型配置与 chat hub。envelope 契约在 `@spherse/contracts`（rpc.ts）。本文是 rpc 的开发守则；跨包机制见 `docs/official/architecture/server.md`，决策见 [ADR-0018](../../docs/dev/decisions/0018-rpc-method-group-components.md)。
 
 ## 入口分层
 
+整包 browser-safe（server、browser 的 SharedWorker 与 renderer 共用；lint 对 `src/**`（测试除外）禁 `node:*`、`@spherse/core/node` 与直接 import `cordis`，动态 `import()` 同样禁止）。
+
 | 入口 | 内容 | 可用环境 |
 |---|---|---|
-| `.` | `RpcClient` / `RpcTransport` / `RpcCallError` + `TypedRpcClient` / `createTypedRpcClient` | renderer（无 WS 依赖，transport 可插 postMessage） |
-| `./methods` | 九组 browser-safe 方法组基座 + `buildBaseMethodRegistry` | **browser-safe**（SharedWorker 直接打包） |
-| `./host` | `RpcDispatcher` / `RpcConnectionHandler` / `defineRpcMethod` / `RpcAppError` / `registerRpcMethodGroups` + 端口类型（`RpcContext` 等） | browser-safe（host 装配侧） |
-| `./chat` | 只导出 `ChatSessionHub`（channel / replay / projector 是包内实现，projector 另有 `./chat-wire-projector` 子路径） | browser-safe |
-| `./testing` | harness / `callMethod` / FakeProjectCtx | 测试环境（依赖 vitest） |
+| `.` | `RpcClient` / `RpcCallError` / `RpcTransport` + `TypedRpcClient` / `createTypedRpcClient` | renderer（无 WS 依赖，transport 可插 postMessage） |
+| `./host` | `RpcDispatcher` / `RpcConnectionHandler` / `RpcAppError`、`SERVER_VERSION` / `API_VERSION` 与配套类型（`RpcDispatcherOptions` / `RpcLogger` / `RpcProjectInfo` / `RpcSocket` / `RpcConnectionState` / `RpcHandlerEntry` / `ProjectMethodIndex`） | 宿主装配侧（server、SharedWorker） |
+| `./registry` | `attachAppRpc` / `attachProjectRpc` / `closeProject`、`defineProjectGroup` / `defineAppGroup` / `defineChannel` / `method`、`projectMethodIndex` / `assertDisjointMethodNames`、`createRpcBusSource`；类型 `RpcRegistry` / `RpcGroup` / `RpcChannel` / `AnyRpcGroup` / `AnyRpcChannel`、配置类型（`ProjectGroupConfig` / `AppGroupConfig` / `ChannelConfig` / `ChatStarter` / `ProjectChatHub`）、`RpcBusSource` / `RpcBusEvent`（另再导出 `./host` 的 `ProjectMethodIndex` / `RpcHandlerEntry`） | 宿主装配侧 |
+| `./methods` | 13 个基座方法组（9 个项目级 + 4 个宿主级）与三个宿主级组的配置类型 | 宿主（经 `./registry` 挂载） |
+| `./bus` | 共享通道组件：`busAgentSessionChannels`（`agent` / `session`）、`busTriggerChannel`（`trigger`，可选） | 宿主（经 `./registry` 挂载） |
+| `./model-settings` | `normalizeSettings` / `applyModelSettings`、`createModelSettingsStore`、`createModelSettingsPort`、`createRunConfigFanout`；类型 `ModelSettingsStore` / `RunConfigFanout` / `RunConfigChange` | 宿主组合根 |
+| `./chat` | 只导出 `ChatSessionHub`（channel / replay / projector 是包内实现，projector 另有 `./chat-wire-projector` 子路径） | 宿主组合根 |
+| `./testing` | `mountGroup` | 测试环境 |
 
 `RpcTransport.probe?()` 是可选方法：`RpcClient.probe()` 原样转发，WS 实现用它发一次 ping 探测死链，postMessage 实现未提供该方法、调用即 no-op。
 
-## 方法组放置判据（写死在 eslint 守门）
+## 方法组：带 `inject` 的对象组件
 
-**`src/methods/` 基座必须 browser-safe**：零 `node:*` import（eslint `no-restricted-imports` 强制）。判据：
+- 方法组与通道都是 cordis 对象组件（`{ name, inject, apply }`），**RPC 层不 provide 任何服务**：注册表（`methods` / `channels` 两张表）是挂载函数持有的普通对象，经组件配置 `rpc` 下发；`inject` 只声明对 core 服务的依赖
+- 写法：`defineProjectGroup({ name, inject, optional?, methods: { "<方法名>": method(paramsSchema, (ctx, config) => handler) } })`；通道用 `defineChannel`（`attach(ctx, config, emit)` 返回 `detach`）；多通道的 `defineChannels` 是包内实现（`src/bus/` 用），不对外导出。handler 签名 `(params, conn)`，依赖在 `bind` 里经 `inject` 或配置取得并闭包
+- 登记（`registerMethod` / `registerChannel`）是登记方 fiber 的 effect：组卸载即摘除；方法 / 通道重名在登记时抛错
 
-- 方法只依赖 `RpcContext` 抽象（`resolveProject` → 项目上下文的 `projectManager` / `sessionRuntime` / `triggerManager` 门面、`registry`、`modelSettings` 端口）→ **进基座**，server（Fastify WS）与 browser（SharedWorker）共用
-- 方法需要平台专属机制（`process.env` 注入、zip 下载流、Blob structured clone 直传、绝对路径安装）→ **放宿主包**：
-  - `packages/server/src/rpc/methods/`：skills（marketplace service env 覆盖）、marketplace（zip 下载/安装）
-  - `packages/browser/src/worker/methods/`：skills（browser 版 manifest fetch）、attachments（Blob 直传）、browser.*（注册表）
+### 两级与放置判据
 
-宿主组经各自 registry 与 `buildBaseMethodRegistry()` 合并（重名即抛）。
+| 层级 | 挂载点 | 时机 | 放什么 |
+|---|---|---|---|
+| 项目级（`defineProjectGroup`） | `handle.ctx`（`attachProjectRpc`，一个 handle 只能调一次） | 打开项目时 | 方法带 `projectId` 且依赖项目级服务（`sessions` / `agents` / `project` / 能力服务） |
+| 宿主级（`defineAppGroup`） | `createAgentHost().ctx`（`attachAppRpc`） | 宿主启动时 | 不依赖项目的方法（`connection.*` / `chat.*` / 模型配置 / 市场）；带 `projectId` 参数但不解析项目的方法（`connection.projectInfo`、`skills.listMarketplace`、`browser.removeProject`）也放这里 |
+| 可选组（`optional: true`） | 上面两级之一 | 随能力服务在场 | 只 inject 能力服务（`memory` / `triggers` / `data`）的组或通道：服务不在时停在 PENDING、不注册（调用得 -32601），插件到场自动注册、卸载自动摘除 |
+
+- 进基座（`src/methods/`）：两形态共用、只依赖 core 服务与 browser-safe API 的方法；平台专属机制（Node fs、marketplace service、Blob、项目注册表）放宿主包（`packages/server/src/rpc/`、`packages/browser/src/worker/methods/`），依赖经配置注入
+- 宿主启动时调一次 `assertDisjointMethodNames(appMethods, projectMethodIndex(projectGroups))`：两级同名时项目级优先、宿主级被静默遮蔽，必须在启动时暴露
+- 挂载校验：`attachAppRpc` 对全部宿主级组断言 ACTIVE；`attachProjectRpc` 只放行可选组的 PENDING，必需组未激活即抛错（调用方负责销毁项目 fiber）
+  - 两个挂载函数对传入的每个组件（组与通道）重跑下一条的 `optional` / `inject` 一致性校验，不经 `define*` 手写的对象组件同样绕不过
+- 定义校验：`optional` 与 `inject` 必须一致——标了可选的组只能 inject 能力服务且至少一个，必需组不得 inject 能力服务，否则 `define*` 当时抛错
+- 交给 `ChatSessionHub` 的句柄只认 `handle.sessions`：`attachProjectRpc` 把 `{ startDetachedRun(agentId, sessionId, content) }` 作为 `chat` 配置下发，组不接触 runtime 参数；`closeProject(handle, hub)` 先让 hub 收口该句柄，再 dispose 项目 fiber
+
+### 派发与 bus
+
+- `RpcDispatcher`（`./host`）的输入是 `{ appMethods, projectMethods, resolveProject, beforeCall?, logger }`：`beforeCall` → 方法名在项目级索引里则校验参数（-32602）→ 解析项目（未命中 100）→ 项目的方法表；否则查宿主级表（未命中 -32601）→ 校验参数 → `handler`。参数缺省按 `{}` 校验；`beforeCall` 抛错即以该错误回包（普通 Error → -32603），不再查表
+- `RpcBusSource`（`createRpcBusSource`）：`projectId === GLOBAL_BUS_PROJECT_ID`（`@spherse/contracts`）查宿主级通道表，否则经 `resolveProject` 查项目的表；未知项目抛 100，不支持的通道抛 -32000
+- 通道提供者契约：`attach(emit)` 成功只返回 `{ detach }`，失败抛错（带错误码的失败抛 `RpcAppError`，连接层经 `toAppError` 映射）；`detach` 必须幂等，且在提供者销毁之后调用也安全（连接的退订可能晚于项目的销毁）
+- 共享通道组件（`src/bus/`）只做「core 事件 → 通道」的映射：`agent` / `session` 在组件 ctx 上 `ctx.on` 订阅，`trigger` 调 `triggers.on` 并用其返回的 disposer 释放；宿主专属通道（server 的 `fs-watch` / `debug`）留在宿主包
+
+## 模型配置（`src/model-settings/`）
+
+- store 同步创建（`createModelSettingsStore({ initial?, save? })`），`applyUpdate` 异步且串行：先 `await save(next)` 成功才更新内存，写失败保留旧值并只拒绝该次调用；`save` 省略即纯内存 store
+- 端口 `createModelSettingsPort({ store, models, onRunConfigChange, logger? })`：`sanitize()` / `apply(request)`（落盘 → `models.configure` → `onRunConfigChange` → 返回 sanitized 视图），经配置交给 `rpc-settings-global`
+- `createRunConfigFanout({ listProjects, logger? })`：宿主启动时先调一次 `onRunConfigChange(已存设置)`，之后新开项目的 `runConfig` 取 `defaults()`；`defaultModel` 为空不下发
+- 平台适配（文件 / OPFS 读写与损坏文件的回退）由宿主提供：server 的 Node 文件适配器在 `@spherse/server`
 
 ## 契约测试
 
-- 方法组测试统一用 `@spherse/rpc/testing` 的 `createRpcHarness` + `callMethod`（不 mock 被测方法本身）
-- 双实现面（如 store、资源面）共用同一组语义测试；transport 两实现（WS / postMessage）行为分叉是仓库红线测试项
+- 每个基座组都有对真实 core 的契约测试（`src/__tests__/groups/{project,app}/`：项目级组走 `createProject` + `attachProjectRpc`，宿主级组走 `createAgentHost` + `attachAppRpc`，都经真实 dispatcher 调用，不 mock 被测的服务）；注册机制、可选组生命周期与 hub 身份契约在 `src/__tests__/registry-*.test.ts`
+- handler 级用例用 `mountGroup(group, { services, config })`（`./testing`）：在真实 `createAgentHost().ctx` 上 provide 桩服务、只挂一个组或通道，返回它的方法表 / 通道表；`models` 用 host 自带的真服务，不能用桩替换
+- `method-schema-map.test.ts` 按真实基座组算基座，钉住契约图 74（基座）/ 5（server 专属）/ 4（browser 专属）的划分；新增方法必须同步 `@spherse/contracts` 的 `rpcMethodSchemas` 与结果样本
+- 双实现面（如 store、transport）共用同一组语义测试；transport 两实现（WS / postMessage）行为分叉是仓库红线测试项
+- 导出面由 `src/__tests__/exports.test.ts` 钉住：核对 `package.json` `exports` 的全部子路径（9 个），逐入口快照运行时导出、入口文件声明的导出名与类型导出；增删导出或子路径必须同步该测试与 `package.json`，新增导出先查消费面
+- 测试目录不在本包 tsc 范围内（`tsconfig.json` 的 `exclude`）

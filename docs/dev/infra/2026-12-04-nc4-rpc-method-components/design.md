@@ -1,7 +1,7 @@
 # Design: NC4——RPC 方法组组件化与兼容门面删除
 
 - 日期：2026-12-04
-- 状态：reviewed（两轮 sub agent review；复审结论「架构成立，可以进入实施」，复审的 important / medium 已并入本文）
+- 状态：implemented（2026-12-05）并经实施 review（反馈已处理，见文末「实施 review 处理记录」）；根 `npm run verify` 全绿。设计阶段经两轮 sub agent review。实施与本文不一致之处同样记在文末。
 - 分支：`refactor/nc4-rpc-components-cbfa65`，自 `origin/dev`（86de40bd）
 - 关联：
   - `docs/dev/infra/2026-12-03-new-core-cordis-runtime/design.md`（new-core 设计；D-NC18 / D-NC20 把本文的内容留给 rpc 线，本文完成其步骤 8）
@@ -111,7 +111,7 @@ project fiber ctx（openProject → handle.ctx）
 
 **dispatcher 的输入**从 `{ methods, ctx }` 变为 `{ appMethods, projectMethods, resolveProject, beforeCall?, logger }`，其中 `projectMethods` 是「项目级方法名 → 参数 schema」的索引，由宿主挂载的项目级组在启动时汇总一次。处理一帧 `call` 的顺序刻意保持与现状相同的错误码优先级：
 
-1. `await beforeCall?.()`。browser 用它做 store 就绪屏障；抛错按 -32603 回包。放在查表之前，这样屏障等待期间即使组被卸载，也不会执行到旧的 handler。代价是 browser 上未知方法也要先等屏障，屏障拒绝时本来该回的 -32601 / -32602 会变成 -32603（app 的 store 在打开项目时才就绪，初始预热先于任何连接，实际不可达）。
+1. `await beforeCall?.()`。browser 用它做 store 就绪屏障；抛错时保留 `RpcAppError` 的错误码，其余按 -32603 回包。放在查表之前，这样屏障等待期间即使组被卸载，也不会执行到旧的 handler。代价是 browser 上未知方法也要先等屏障，屏障拒绝时本来该回的 -32601 / -32602 会变成 -32603（app 的 store 在打开项目时才就绪，初始预热先于任何连接，实际不可达）。
 2. 方法名在 `projectMethods` 里：校验参数（`params ?? {}`，-32602）→ `resolveProject(projectId)`（未命中抛 100）→ 项目的方法表里没有则 -32601（可选组缺席）。
 3. 不在：查 `appMethods`，没有则 -32601 → 校验参数（`params ?? {}`，-32602）。
 4. 执行 `handler(params ?? {}, conn)`。
@@ -129,13 +129,13 @@ handler 的签名从 `(params, ctx, conn)` 变为 `(params, conn)`：依赖在 `
 三个函数都在 `@spherse/rpc`，两种形态共用：
 
 ```ts
-attachAppRpc(hostCtx, { groups, channels?, config }): Promise<AppRpc>
-attachProjectRpc(handle, { chatHub, groups, channels? }): Promise<ProjectRpc>
-closeProject(handle, chatHub): Promise<void>
+attachAppRpc<Extra>(hostCtx, { groups, channels?, config? }): Promise<RpcRegistry>
+attachProjectRpc<Extra>(handle, { chatHub, groups, channels?, config? }): Promise<RpcRegistry>
+closeProject(handle, chatHub, logger?): Promise<void>
 ```
 
 - `attachAppRpc` 挂宿主级组：逐个 `hostCtx.use(group, { rpc: appRegistry, ...config })` 并 `await`，之后用 core 根入口的 `assertActive` 校验；不是 ACTIVE 就抛错（宿主级没有可选组）。
-- `attachProjectRpc` 在 `openProject()` 返回之后调用，同一个 `handle` 只允许调用一次（重复调用抛错）。逐个 `handle.ctx.use(group, { rpc: registry, chat })` 并 `await`：**必需组**不是 ACTIVE 就抛错，调用方负责销毁项目 fiber；**可选组**的 PENDING 是正常状态（前篇 #16、实测 N5）。组的配置里固定带两样：注册表，以及 `chat`——一个绑定了 **`handle.sessions`** 的窄接口 `{ startDetachedRun(agentId, sessionId, content) }`。组不接触 runtime 参数，所以不可能把 `ctx.sessions`（每次访问都是新的 Proxy）误交给 hub（D-N4-12）。
+- `attachProjectRpc` 在 `openProject()` 返回之后调用，同一个 `handle` 只允许调用一次（重复调用抛错）。逐个 `handle.ctx.use(group, { rpc: registry, chat })` 并 `await`：**必需组**不是 ACTIVE 就抛错，调用方负责销毁项目 fiber；**可选组**的 PENDING 是正常状态（前篇 #16、实测 N5）。组的配置里固定带两样：注册表，以及 `chat`——一个绑定了 **`handle.sessions`** 的窄接口；宿主可以经 `config` 追加（`rpc` 与 `chat` 固定优先） `{ startDetachedRun(agentId, sessionId, content) }`。组不接触 runtime 参数，所以不可能把 `ctx.sessions`（每次访问都是新的 Proxy）误交给 hub（D-N4-12）。
 - `closeProject`：先 `chatHub.closeRuntime(handle.sessions)`（异常只记日志，与现状一致），然后无论结果如何都 `await handle.fiber.dispose()`。项目 fiber 的销毁级联到全部项目级组（实测 N9）；store 由 `AgentsService` 与 `ProjectService` 各自的 disposer 关闭，门面 `shutdown` 里那步 `close()` 关的只是事件监听，不需要等价物。
 
 组与通道的写法：
@@ -148,7 +148,7 @@ defineChannels({ name, inject, optional?, channels: { "<channel>": (ctx, config,
 
 - `defineProjectGroup` 返回对象组件，同时带上 `methodSchemas`（方法名 → 参数 schema）供索引汇总；`apply` 里逐个把方法登记进 `config.rpc.methods`，登记是登记方 fiber 的 effect。一个组件可以同时提供多个通道（`agent` 与 `session` 就合在一个组件里）。可选组的 `inject` 必须全部是能力服务，一个都没有也抛错。
 - **disposer 用 `apply` 里捕获的引用**，不在清理时重新解析服务（前篇约束 1）。
-- `optional` 与 `inject` 的一致性在挂载时校验：标成可选的组，所等的 inject 必须全部是能力服务（`memory` / `triggers` / `data`）；必需组停在 PENDING 直接抛错。这样「必需组误标可选」不会静默丢方法。
+- `optional` 与 `inject` 的一致性在定义时与挂载时各校验一次：标成可选的组，所等的 inject 必须全部是能力服务（`memory` / `triggers` / `data`）；必需组停在 PENDING 直接抛错。挂载时对每个组件重跑一遍，手写的对象组件也逃不掉。这样「必需组误标可选」不会静默丢方法。
 - 方法重名在 `register` 时抛错，组挂载失败（实测 N6）。
 - `ChannelProvider = { attach(emit): () => void }`：`attach` 失败抛 `RpcAppError`（带错误码）；`detach` 必须幂等，并且在提供者销毁之后仍然可以被调用（连接的退订可能晚于项目的销毁）。
 
@@ -183,9 +183,9 @@ defineChannels({ name, inject, optional?, channels: { "<channel>": (ctx, config,
 
 | 形态 | 层级 | 组 / 通道 | 内容 |
 |---|---|---|---|
-| server | 项目 | `rpc-skills-install`（inject `project`） | `skills.{install,installMarketplace}` |
+| server | 项目 | `rpc-skills-install`（inject `project`；配置 `skillsMarketplace`） | `skills.{install,installMarketplace}` |
 | server | 宿主 | `rpc-marketplace` | `marketplace.{projects,installProject,prompts}` |
-| server | 项目 | 通道 `fs-watch`（inject `project`） | 复用现有 `acquireFsWatch`；组件销毁时释放该项目的 watcher |
+| server | 项目 | 通道 `fs-watch`（配置 `fsWatch`） | 复用现有 `acquireFsWatch`；每次订阅把「获取 watcher → 释放」登记为组件 ctx 的 effect，退订或项目关闭都会释放 |
 | server | 宿主 | 通道 `debug` | 复用现有 debug sink |
 | browser | 项目 | `rpc-attachments`（inject `project`） | `attachments.{upload,delete}` |
 | browser | 宿主 | `rpc-browser-projects` | `browser.{createProject,removeProject}` |
@@ -229,7 +229,7 @@ defineChannels({ name, inject, optional?, channels: { "<channel>": (ctx, config,
 
 - 新增 `core/plugins/memory/memory-service.ts`：`MemoryService`，`inject = ["agents", "project", "memoryStore"]`（store 工厂需要 `project.fsPort`），每个 agent 一份惰性创建的 `MemoryStorePort`。
 - 对外：`get`、`update`（切换 `memory.enabled` 仍写在该 agent 的 profile 上，经 `agents.updateFrontmatter`——现状 `updateMemory` 本来就是这样做的）、`listEntries`、`updateEntry`、`deleteEntry`，以及给工具用的 `store(agentId)`。除 `get` / `update` 之外的入口是异步的：`MemoryStorePort` 增加可选的 `ready?: Promise<void>`（只有端口类型要改；`LazyMemoryStore` 本来就有 `ready`，`SqliteMemoryStore` 构造即开库、`IdbMemoryStore` 经 `static open()` 完整打开后才返回，都不用改），服务在访问前 `await` 它，`ready` 拒绝就作为该次调用的拒绝返回；Node 的 sqlite store 没有 `ready`，首次使用即打开，行为不变（D-N4-17）。memory 插件的 5 个工具在 `execute` 开头改为 `await memory.store(agentId)`（它们本来就是 async），browser 上首次使用会等 IDB 打开，而不是抛 not ready。这样 browser 打开项目时对记忆 store 的预热（`browser/registry.ts:248-254`）与运行期新建 agent 时的预热都可以去掉。
-- 关闭：经 `agents.beforeDelete(...)` 登记一步「关闭并丢弃该 agent 的记忆 store」。`delete()` 开头按登记顺序逐个 `await` 这些步骤，`sessions` 在构造函数里最先登记，所以这一步排在会话排空之后、`agent/deleted` 广播之前，工具不会再碰到已关闭的 store。任一步骤抛错会让整个删除中止（不广播、不删目录），所以这一步 try/catch 只记日志，不让关 store 的失败阻断删除。服务卸载时关闭全部 store——项目关闭时它与会话排空并发、可能更早（与 `McpService` 同形）。相对现状（`AgentStore.close()` 在广播之后才关）记忆 store 关得更早；现有监听 `agent/deleted` 的插件都不读记忆。
+- 关闭：经 `agents.beforeDelete(...)` 登记一步「关闭并丢弃该 agent 的记忆 store」。删除一旦开始（这一步执行时）或服务已卸载，所有入口都抛 `NotFoundError`、不再新建 store——否则删除窗口内的调用会泄漏句柄，在目录删除之后的调用还会复活已删 agent 的目录。`delete()` 开头按登记顺序逐个 `await` 这些步骤，`sessions` 在构造函数里最先登记，所以这一步排在会话排空之后、`agent/deleted` 广播之前，工具不会再碰到已关闭的 store。任一步骤抛错会让整个删除中止（不广播、不删目录），所以这一步 try/catch 只记日志，不让关 store 的失败阻断删除。服务卸载时关闭全部 store——项目关闭时它与会话排空并发、可能更早（与 `McpService` 同形）。相对现状（`AgentStore.close()` 在广播之后才关）记忆 store 关得更早；现有监听 `agent/deleted` 的插件都不读记忆。
 - memory 插件改为 `inject: ["agents", "project", "memoryStore"]`，用 `startMemoryService(ctx)` 启动服务并拿句柄（与 trigger / mcp / data 的写法一致——插件自己的 `ctx` 上读不到自己 provide 的服务），5 个工具与 2 个 block 改用该句柄。
 - `AgentsService` 去掉 5 个方法、`AgentMemoryView` 类型与 `memoryStore` 这个 inject；`AgentStore` 去掉 `memory` getter 与对应的关闭。
 - `PROJECT_SERVICES` 加 `memory`；外部插件的 inject 白名单由它派生（`core/node/plugin-loader.ts:30`），自动跟上。这不扩大暴露面：今天外部插件已经可以 inject `agents` 并调用它的记忆方法。
@@ -249,7 +249,7 @@ defineChannels({ name, inject, optional?, channels: { "<channel>": (ctx, config,
 | `rpc/chat-session-hub.ts`、`chat-channel.ts`、`chat-run-snapshot.ts` 的 `SessionManager` 类型 | 根入口的别名 | 根入口的 `SessionsService` 类型 |
 | `sessions.delete` | RPC 层经门面拼装 | `SessionsService.delete()` |
 | `server/routes/connection.ts:6`、`server/server-info.ts:1` | `./host` 的 `SERVER_VERSION` / `API_VERSION` | 不变（仍在 `@spherse/rpc/host`） |
-| `@spherse/server` 导出的 `ProjectContextCompat`、`ModelSettingsStore` | 公开 | 删除，改为 `ProjectRecord` 与 `createNodeModelSettingsStore`；`ProjectRegistry` 类型继续导出（desktop 在用） |
+| `@spherse/server` 导出的 `ProjectContextCompat`、`ModelSettingsStore` | 公开 | 删除，改为导出 `createNodeModelSettingsStore`（`ProjectRecord` 类型留在包内）；`ProjectRegistry` 类型继续导出（desktop 在用） |
 
 ### 4.9 `/host` 的去向与 core 导出面
 
@@ -257,7 +257,7 @@ defineChannels({ name, inject, optional?, channels: { "<channel>": (ctx, config,
 - 根入口删除：`createProjectRuntime`、`ProjectManager` / `ProjectRuntime` 类型、`SessionManager` / `TriggerManager` 别名、`AgentChangeAction` / `AgentChangePayload` / `AgentChangeListener` / `SessionChangeListener`。
 - `HostContext` 只是 `Context` 的别名，消费方改用根入口已有的 `Context` 类型。`HostServiceKey` 没有读者，删除。
 - `core/host/` 目录保留（装配层：`createAgentHost`、`openProject`、平台存储、presets），删的只是 `host/index.ts` 这个子路径入口与 `package.json` 的 `./host` 导出。
-- `@spherse/rpc` 的导出面变化：根入口与 `./methods` 不再有 `buildBaseMethodRegistry` 与各 `*Methods` 常量；根入口转出的 `RpcBusEvent` / `RpcBusSource` 类型在 rpc 之外无人消费，一并去掉。`./host` 保留 `RpcDispatcher` / `RpcConnectionHandler` / `RpcAppError` / `defineRpcMethod` / `SERVER_VERSION` / `API_VERSION` / `RpcLogger` 与仍在使用的端口类型（`RpcChatHub`、`RpcMethodEntry`、`RpcProjectInfo`），`RpcBusSource` 移到 `./registry`；删除 `registerRpcMethodGroups`、`getRpcMethodGroups` 与旧端口类型 `RpcContext` / `RpcProjectContext` / `RpcRegistry` / `RpcModelSettings`。
+- `@spherse/rpc` 的导出面变化：根入口与 `./methods` 不再有 `buildBaseMethodRegistry` 与各 `*Methods` 常量；根入口转出的 `RpcBusEvent` / `RpcBusSource` 类型在 rpc 之外无人消费，一并去掉。`./host` 保留 `RpcDispatcher` / `RpcConnectionHandler` / `RpcAppError` / `SERVER_VERSION` / `API_VERSION` 与仍在使用的端口类型，`RpcBusSource` 在 `./registry`；删除 `registerRpcMethodGroups`、`getRpcMethodGroups`、`defineRpcMethod` 与旧端口类型 `RpcContext` / `RpcProjectContext` / `RpcRegistry` / `RpcModelSettings` / `RpcMethodEntry`。各子路径的导出面以 `packages/rpc/src/__tests__/exports.test.ts` 的快照为准。
 
 ### 4.10 `packages/rpc` 的目录与子路径
 
@@ -266,13 +266,13 @@ defineChannels({ name, inject, optional?, channels: { "<channel>": (ctx, config,
 ```
 rpc/src/
   client/          RpcClient、transport、typed-client          → 子路径 .
-  host/            RpcDispatcher、RpcConnectionHandler、RpcAppError、defineRpcMethod、端口类型、版本常量  → ./host
+  host/            RpcDispatcher、RpcConnectionHandler、RpcAppError（errors / ports / dispatcher / connection / version）  → ./host
   registry/        两级注册表、attachAppRpc / attachProjectRpc / closeProject、RpcBusSource、defineProjectGroup / defineChannel  → ./registry
   methods/         基座组（§4.3）与共享辅助 shared/                  → ./methods
   bus/             共享通道组件                                    → ./bus
   model-settings/  纯函数、store、端口、runConfig fanout            → ./model-settings
-  chat/            现有 chat-* 文件                                → ./chat、./chat-wire-projector
-  testing.ts                                                        → ./testing
+  chat/            现有 chat-* 文件与 classify-run-error                   → ./chat、./chat-wire-projector
+  testing.ts       只有 mountGroup，不依赖 vitest                      → ./testing
 ```
 
 - `./testing` 不再顶层 import vitest，并提供一个「单组 + 桩服务」的挂载辅助（§7）。
@@ -282,20 +282,21 @@ rpc/src/
 
 **server**（`createMultiProjectServer`）：
 
-1. `createAgentHost()` → 模型配置：`createNodeModelSettingsStore` → 端口 → 启动时 `applyModelSettings`。
-2. `new ChatSessionHub()`（先于 registry）→ `ProjectRegistry`（构造参数含 hub、`onRunConfigChange`、项目级 groups 与 channels）。
-3. `attachAppRpc(host.ctx, { groups: [connection, chat, settings-global, skills-marketplace, marketplace], channels: [debug], config })` → `assertDisjointMethodNames`。
-4. `ProjectRegistry.register`：`createProject()` → `attachProjectRpc(handle, { chatHub, groups: [基座项目级组, skills-install], channels: [agent-session, trigger, fs-watch] })` → 项目对 RPC 可见。
-5. `/ws/rpc` 每连接：`new RpcDispatcher({ appMethods, projectMethods, resolveProject, logger })` + `new RpcConnectionHandler(socket, dispatcher, { hub, resolveProject, bus, logger })`。`/api/rpc-debug` 用同一组输入。
-6. 关闭顺序不变：hub → 逐个项目 `closeProject` → fastify → host。
+1. fastify 与插件 → `new ChatSessionHub()`（hub 先于一切需要它的东西）。
+2. `createAgentHost()` → `createNodeModelSettingsStore` → `applyModelSettings(host.models, store.get())` → `createRunConfigFanout`。
+3. `ProjectRegistry`（构造参数含 hub、fanout、项目级 groups 与 channels）→ `fanout.onRunConfigChange(store.get().text)`（少了这一步，之后打开的项目都是空 runConfig；有用例钉住）→ 模型配置端口（经 `attachAppRpc` 的配置下发）。
+4. `attachAppRpc(host.ctx, { groups: [connection, chat, settings-global, skills-marketplace, marketplace], channels: [debug], config })` → `assertDisjointMethodNames`。
+5. `ProjectRegistry.register`：`createProject()` → `attachProjectRpc(handle, { chatHub, groups: [基座项目级组, skills-install], channels: [agent-session, trigger, fs-watch], config })` → 项目对 RPC 可见。
+6. `/ws/rpc` 每连接：`RpcDispatcher({ appMethods, projectMethods, resolveProject, logger })` + `RpcConnectionHandler(socket, dispatcher, { hub, resolveProject, bus, logger })`。`/api/rpc-debug` 用同一组输入。
+7. 关闭顺序不变：hub → 逐个项目 `closeProject` → fastify → host。
 
 **browser**（`BrowserRpcApp.create`）：
 
 1. `createAgentHost()` → 模型配置：`await` OPFS → `createModelSettingsStore({ initial, save })` → 端口。
 2. `new ChatSessionHub()`（现状它在 registry 之后才创建，而 registry 构造时就会打开项目，必须提前）→ `createRunConfigFanout(...)` → `new BrowserProjectRegistry(logger, host, { chatHub, fanout, groups, channels })`。
 3. `attachAppRpc(host.ctx, { groups: [connection, chat, settings-global, skills-marketplace, browser-projects], config })` → `assertDisjointMethodNames`（两层清单都来自静态的组声明，不必等项目打开）。
-4. `await registry.load()`（此时才打开项目）。`doOpen`：`openProject(runConfig: fanout.defaults())` → `attachProjectRpc(handle, { chatHub, groups: [基座项目级组, attachments], channels: [agent-session, trigger] })` → `storesReady()`。
-5. 每个 port：`new RpcDispatcher({ ..., beforeCall: () => registry.storesReady() })`。原来的 `wrapWithStoreBarrier`（给每个 handler 包一层）由 `beforeCall` 取代，覆盖面相同（所有方法）。
+4. `await registry.load()`（此时才打开项目）。`doOpen`：`openProject(runConfig: fanout.defaults())` → `attachProjectRpc(handle, { chatHub, groups: [基座项目级组, attachments], channels: [agent-session, trigger] })` → 预热 → `storesReady()` → 注册表回写，全部成功后才进 records，中途失败销毁项目 fiber。
+5. 一个共享的 `RpcDispatcher({ ..., beforeCall: () => registry.storesReady() })`（dispatcher 无状态，所有 port 共用），每个 port 一个 `RpcConnectionHandler`。原来的 `wrapWithStoreBarrier`（给每个 handler 包一层）由 `beforeCall` 取代，覆盖面相同（所有方法）。
 
 ## 6. 行为变化
 
@@ -309,6 +310,7 @@ rpc/src/
 8. dispatcher 的边角：项目级方法缺 `params` 的帧现在回 -32602（原来 `Value.Parse` 抛出的错误逃出派发、不回包）；browser 上所有方法（含未知方法）都先等 store 屏障，屏障拒绝时回 -32603。
 9. core 导出面见 §4.9；`@spherse/server` 的 `ProjectContextCompat` 与 `ModelSettingsStore` 不再导出；`@spherse/rpc` 不再导出 `buildBaseMethodRegistry` 与 `*Methods`。
 10. 新增 `connection.capabilities`。
+11. 项目级方法现在先解析项目再执行 handler：handler 内部的校验（例如 `triggers.create` 的 cron 校验、browser 的 `attachments.upload` 对 Blob 的检查）遇到未知项目时，错误码从 -32602 变为 100。
 
 ## 7. 测试
 
@@ -432,3 +434,23 @@ rpc/src/
 | minor：`rpc-connection` 的 `appMethods` 配置重复、`./host` 保留清单不全、旧端口类型没逐个点名 | 采纳（§4.3、§4.9） |
 | minor：`GLOBAL_PROJECT_ID` 放 contracts 更贴切；registry 的两个 provider 目录方法将无读者；`closeRuntime` 的异常应隔离；文档同步漏四处；`runConfig` 空值等价的核对可以提前关闭 | 全部采纳 |
 | 未采纳 | 无 |
+
+## 实施 review 处理记录（2026-12-05）
+
+实现完成后派两位只读 sub agent 审查（core 与 rpc 机制 / 宿主切换与删除），对照本文与代码现状。反馈处理如下，细节见 `plan.md` 的偏差记录 36–38。
+
+| 级别 | 发现 | 处理 |
+|---|---|---|
+| medium | `MemoryService` 在删 agent 的窗口内、或服务卸载后仍会新建 store（泄漏句柄、复活已删目录） | 已修：两种情形下所有入口抛 `NotFoundError`（§4.7） |
+| important | 两宿主启动时的 runConfig 扇出没有任何测试，删掉那一行全绿 | 已补：server 经 `createMultiProjectServer({ modelSettingsPath })`、browser 在重载用例里断言项目的 runConfig |
+| medium | browser `doOpen` 在 `records.set` 之后的失败不回滚 | 已修：全部成功后才进 records，中途失败销毁 fiber（§5） |
+| medium | 三项 browser 行为变化没有测试 | 已补 |
+| minor | `optional` / `inject` 一致性只在定义时校验，手写组件可绕过 | 已修：挂载时重跑（§4.2） |
+| minor | dispatcher「`beforeCall` 先于查表」没有测试 | 已补 |
+| minor | `@spherse/rpc` 没有导出面快照 | 已补（9 个子路径） |
+| minor | 一批零消费者的导出（rpc 的三个子路径、core memory 插件的再导出、`@spherse/server` 的 `ProjectRecord` 类型） | 已移除；宿主类型标注需要到达的四个类型名保留 |
+| minor | lint 对 rpc 的动态 `import()` 不生效；两处消息引用的决策编号不对 | 已修 |
+| minor | 模型配置文件不存在时也告警；`ws-rpc.test.ts` 6 处类型错误 | 已修 |
+| minor | 「先解析项目再跑 handler」的错误码变化没进 §6 | 已补（§6.11） |
+| 未修，转 backlog | `SessionsService.delete` 不校验 `sessionId` 归属（dev 既有）；可选组再次激活时 `apply` 抛错进 FAILED 终态、宿主无感知；browser `storesReady()` 无超时、MessagePort 关闭不触发 `onClose`；browser 注册表条目 id 重复时第二个项目不真正打开、`remove()` 落盘失败时 fiber 不销毁（均为 dev 既有） | 记入 `docs/dev/backlog.md` |
+| 未修，记知 | 可选组 FAILED 的触发条件只有运行期重名；`@spherse/server` 的 `DEFAULT_SERVER_PORT` 导出只有自我测试在用（dev 既有） | — |

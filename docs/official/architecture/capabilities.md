@@ -28,12 +28,14 @@
 | `web-search` | models | `web_search` + stream decorator（priority 50）：无 DeepSeek key 时从出站请求 `tools` 中隐藏该工具 |
 | `attachments` | — | 图片附件处理器 + context projector（convertToLlm 前剥 `_attachments` / 空 image block） |
 | `time-perception` | — | `<time>` stream decorator（100）+ preview transform（100）+ 提示 block（200） |
-| `memory` | agents | feature 工具 ×5（`memory.enabled` 门控）+ `<memory-guide>`（110）/ `<memory-core>`（100）block |
+| `memory` | agents、project、memoryStore | provide `memory` 服务（per-agent 记忆 store）；feature 工具 ×5（`memory.enabled` 门控）+ `<memory-guide>`（110）/ `<memory-core>`（100）block，工具与 block 经 `startMemoryService(ctx)` 返回的服务句柄读写 |
 | `mcp` | agents、project | provide `mcp` 服务；`agent/turn/before` 合并 `mcp__` 命名空间工具与 `<mcp-context>` |
 | `trigger` | agents、project、sessions | provide `triggers` 服务；`emit_trigger_event` / `manage_trigger`（写 action 经 `withApproval`）+ 调度 |
 | `data` | project、access | provide `data` 服务；`read_data` / `query_data` / `mutate_data` |
 | `compaction` | — | `agent/turn/after` 后的上下文压缩（`compaction/applied` 重启点） |
 | `run-command`（仅 Node） | project | `run_command`（每次执行经 `withApproval`） |
+
+- `memory` 由插件 provide 为独立服务、以及可选组机制的由来见 [ADR-0018](../../dev/decisions/0018-rpc-method-group-components.md)
 
 ## 事件清单
 
@@ -78,7 +80,7 @@ turn 钩子（`parallel`，每 turn 派发）：
 | `agent/created` / `agent/updated` | 观察 | `AgentProfile` |
 | `session/updated` | 观察 | `SessionChangePayload`（store 回调转播） |
 | `agent/deleted` | 广播 | `agentId`（在删除数据之前） |
-| `agent/delete-completed` | 观察 | `agentId`（在删除数据之后；compat 门面 `onAgentChange` 的 `deleted` 由它触发） |
+| `agent/delete-completed` | 观察 | `agentId`（在删除数据之后） |
 | `agent/config-changed` | 广播 | `agentId`、`kind`（`"mcp" \| "tools" \| "profile"`，当前生产只发 `"mcp"`） |
 
 ## 合并规则
@@ -148,17 +150,18 @@ turn 钩子（`parallel`，每 turn 派发）：
 | 情形 | 做法 |
 |---|---|
 | 可选功能扩展基础流程 | 订阅贡献事件，基础侧零感知（memory 加 block / 工具、trigger 加工具） |
-| 可选功能暴露自己的门面 | 由可选插件自己 provide，基础方法里不出现分支 |
-| 第三方插件同时依赖基础与可选服务 | 拆成带 `inject: ["data"]`（或 `triggers`）的子插件：cordis 保证可选服务不在就不启动、卸载时跟着卸载 |
+| 可选功能暴露自己的数据或能力 | 由可选插件自己 provide 服务（`memory` / `triggers` / `data`），基础服务里不出现分支 |
+| 同时依赖基础与可选服务 | 把依赖可选服务的部分拆成 `inject` 该服务的子组件——插件拆成带 `inject: ["data"]`（或 `triggers` / `memory`）的子插件，RPC 方法做成可选组（只 inject 能力服务，见 [rpc README](../../../packages/rpc/README.md)）；cordis 保证可选服务不在就不启动、卸载时跟着卸载 |
 
-- `ctx.get(name)` 绕过 inject、无激活门控、无生命周期联动，只允许门面与探测使用；lint 在 `plugins/`、`services/`、`host/`、`bridge/`、`compat/` 下禁用——匹配的调用对象是 `ctx` / `home`（含以 `ctx` 结尾的名字）这类变量及其成员属性（如 `this.ctx`、`x.home`），`ctx.reflect.get` 单独禁
+- `ctx.get(name)` 绕过 inject、无激活门控、无生命周期联动，业务代码不得用它取依赖；生产代码里只有 `assertActive` 的错误诊断用它（`utils/assert-active.ts`），其余用例是测试对已装配服务的探测
+- lint 在 `plugins/`、`services/`、`host/`、`bridge/` 下禁用 `.get`——匹配的调用对象是 `ctx` / `home`（含以 `ctx` 结尾的名字）这类变量及其成员属性（如 `this.ctx`、`x.home`），`ctx.reflect.get` 单独禁
 
 ## 外部插件
 
 用户可在 `<project>/.spherse/plugins/<dir>/` 放置第三方插件，目录约定见 [data-conventions.md](../data-conventions.md)；装载器是 `node/plugin-loader.ts`。
 
 - **契约**：`manifest.json`（`name` / `version` / `main` / 可选 `engines`，TypeBox 校验）+ ESM `main` 的 default export 是 cordis Component（`{ name, inject, apply }` 或 class）
-  - `inject` 的数组与对象两种形式都校验，只能声明白名单内的服务：`models` 与 `PROJECT_SERVICES`（fs / sessionStore / memoryStore / project / access / agents / sessions / mcp / triggers / data）
+  - `inject` 的数组与对象两种形式都校验，只能声明白名单内的服务：`models` 与 `PROJECT_SERVICES`（fs / sessionStore / memoryStore / project / access / agents / sessions / mcp / triggers / data / memory）
 - **装载边界**：仅 Node 形态（`createProject` 动态 import）；browser 模块图不可达，不支持外部插件
 - **失败策略两段**：manifest 校验、`main` 路径逃逸、import、形状、白名单、与内置插件重名 → warn 跳过并记入 `pluginLoadReport.skipped`（带 stage），装配继续；`apply` 运行时失败 → 项目装配失败，删目录即恢复
   - 与内置工具同名 → 会话装配报 `ConflictError`（新的失败面）

@@ -1,6 +1,6 @@
 # Desktop（Electron）层架构
 
-> 覆盖：main 进程结构与启动、关闭至托盘、IPC 面、settings 持久化与模型/采样配置传播、mobile access / tunnel、app 更新与 debug 工具。
+> 覆盖：main 进程结构与启动、关闭至托盘、IPC 面、settings 持久化与模型/采样配置传播、mobile access / tunnel、app 更新与 debug 工具；以及同为本地宿主形态的 browser 本地版组合根（见文末）。
 > server 生命周期（ensureServer / registry）见 [server.md](server.md)；HostBridge 抽象与 renderer 消费见 [frontend.md](frontend.md)。
 > 打包与 CI 细节见 `.github/workflows/build-and-release.yml` 与 `electron-builder.yml`，本文只述要点。
 
@@ -52,12 +52,14 @@ settings 按分区拆分持久化（决策见 [ADR-0015](../../dev/decisions/001
 - **mobileAccess**（顶层 key）：`getMobileAccess` / `setMobileAccess` 读写，renderer 经 `bridge.mobile` API（不走 prefs 通道）
 - **serverToken 是 settingsStore 顶层 key**：`getServerToken()` 迁移链：`serverToken` → 顶层 `mobileAccess.token` → 生成并持久化；它是 server 鉴权唯一凭据来源（见 [server.md](server.md)「鉴权模型」）
 - **legacy 迁移**：启动时 `migrate-legacy-settings.ts` 先触发 serverToken 提升，再把旧顶层 `settings` key 拆分到 model-settings.json / hostPrefs / mobileAccess 后删除；目标已存在则跳过（幂等）
+  - 迁移脚本是 async 的（`main.ts` 里 `await`，完成后才 `ensureServer()`）：模型配置经 `@spherse/server` 的 `createNodeModelSettingsStore({ filePath }).applyUpdate(...)` 异步落盘
+  - 拆分中任一步失败则保留旧 `settings` key（记 error），下次启动重试；theme 照常应用
 
 ## 模型与采样配置传播
 
-模型配置传播链全在 server 侧（RPC `settings.updateModels` → `ModelSettingsStore` 持久化 → `models.configure` → registry fan-out，见 [server.md](server.md)）；desktop 只负责把 `modelSettingsPath` 传给 server。运行时行为不变：
+模型配置传播链全在 server 侧（RPC `settings.updateModels` → 模型配置 store 落盘 → `models.configure` → runConfig fan-out，实现见 [server.md](server.md)「模型配置」）；desktop 只负责把 `modelSettingsPath` 传给 server。运行时行为不变：
 
-- PUT 链：`if (defaultModel)` 才 `registry.setDefaultModel()`；`setSampling()` / `setThinkingLevel()` 无条件（undefined 即「恢复默认」需要传播）→ fan-out 各项目并缓存供后续 register → 各项目的 `sessions` 服务
+- PUT 链：`if (defaultModel)` 才向各项目下发 `defaultModel`；`setSampling()` / `setThinkingLevel()` 无条件（undefined 即「恢复默认」需要传播）→ `createRunConfigFanout` 扇出各项目的 `sessions` 服务，并把本次值记为后续新开项目 `runConfig` 的缺省
 - 热替换：`setDefaultModel` 遍历活跃会话，仅在解析结果变化时重赋 `agent.state.model`（下一轮生效）；未配置的 agent 跳过不抛错；profile 显式指定 `model` 者优先，但所选模型已不可解析（过期）时回退全局默认（`model-resolver` 按候选序尝试）
 - `setThinkingLevel` 重赋各 agent 的 `state.thinkingLevel`（下一轮生效），profile `thinkingLevel` 覆盖全局值（见 [`../data-conventions.md`](../data-conventions.md)「Agent 定义」）；`off` 即关闭思考，实际档位由 pi-ai 按模型 `clampThinkingLevel` 就近取档（不支持推理的模型忽略）
 - `setSampling` 重赋各 agent 的 `streamFn`；注入点 `getChatStreamFn`：
@@ -65,7 +67,7 @@ settings 按分区拆分持久化（决策见 [ADR-0015](../../dev/decisions/001
   - `topP` 经 `onPayload` 按 `model.api` 分支——openai 系 / anthropic 根级 `top_p`，google 走 `config.topP`，未知 no-op
 - 模型解析延迟到 send 路径：无模型时可打开会话存活，`sendMessage` 前 `ensureModel` 抛 `ModelNotConfiguredError`
   - 转为 `MODEL_NOT_CONFIGURED` error 事件，不关连接；空串 model 在 profile 解析层即归一为未配置
-- 已知边界：清空 defaultModel 后运行时旧默认保留至重启（`if` 守卫 + registry 缓存）
+- 已知边界：清空 defaultModel 后运行时旧默认保留至重启（`if` 守卫）；fanout 记下的缺省值不再含 `defaultModel`，此后新开的项目没有默认模型
 - **provider catalog**：core `models` 服务（内含 `ModelCatalog`）由 server 在 `createMultiProjectServer` 内经 `createAgentHost()` 创建，进程级唯一（desktop 不注入）；文本 17 个内置 provider，图片 4 家（openrouter / zhipu / openai / seedream）
 
 ## 外观模式
@@ -100,3 +102,19 @@ hostPrefs 的 `theme`（light / dark / system，默认 system）：启动 `migra
 - Streaming Log 经统一 bus 的 `debug` 通道订阅（1000 行环形缓冲，支持暂停/清空/自动滚动）
 - Turn Context 弹窗展示完整 session 事件日志（每条标注类型、可展开完整 JSON、一键复制、按类型搜索、可刷新），头部按钮下载**当前 turn 的 context**
 - Turn Context 导出的是 **LLM 投影后的真实请求上下文**（`convertToLlm` + `previewTransforms`，即 fold 之后下次会喂给模型的内容），非原始消息 buffer
+
+## browser 本地版组合根
+
+browser 壳没有 server 进程：runtime 跑在 SharedWorker 里（`packages/browser/src/worker/`），是与 desktop 并列的本地宿主形态；方法组、通道组件与模型配置实现和 server 共用同一份 `@spherse/rpc`。
+
+- 入口 `worker/index.ts`：首个连接到达时 `BrowserRpcApp.create()`（`worker/rpc-app.ts`，每 worker 一个），之后每个 MessagePort 经 `attachPort` 接入
+  - 启动顺序：`createAgentHost()` → 模型配置（`await` 读 OPFS `spherse-model-settings.json` → `createModelSettingsStore({ initial, save })` → `applyModelSettings`）→ `ChatSessionHub` → `createRunConfigFanout` → `new BrowserProjectRegistry(...)`（hub 与 fanout 经构造参数传入）→ `fanout.onRunConfigChange(已存设置)`
+    - hub 先于 registry 创建：registry 构造后的 `load()` 就会打开项目并挂载 RPC，届时需要 hub
+  - 宿主级 RPC：`attachAppRpc(host.ctx, …)`（基座 4 个宿主级组 + `rpc-browser-projects`）→ `assertDisjointMethodNames` → `await registry.load()`（此时才打开项目）
+  - 每个 port 一个 `RpcConnectionHandler`，共享同一个 `RpcDispatcher`：`beforeCall` = `registry.storesReady()`，所有方法调用（含未知方法）先等 session store 预热，等不到回 -32603
+- 打开项目（`BrowserProjectRegistry.doOpen`）：`openProject`（OPFS / IDB storage，`runConfig` 取 `fanout.defaults()`）→ `attachProjectRpc`（基座 9 个项目级组 + `rpc-attachments`；通道 `agent` / `session` / `trigger`）→ projectId 冲突时重新生成 → 预热 session store → `storesReady()` → 注册表条目回写（仅已持久化的条目），全部成功后才进 records
+  - `attachProjectRpc` 及其之后的任一步失败（id 重生、store 预热、注册表回写）都先销毁项目 fiber 再抛错：预热阶段只记 warn 并跳过该项目，`create` 则向调用方拒绝
+  - 只预热 session store（记忆 store 的读写入口自己等 `ready`）；预热经 `AgentStore.sessions` 建 store，带 `onSessionChange` 回调，所以 browser 同样发 `session_updated` 总线事件
+  - 新建 / 更新 agent 时经 `handle.ctx.on("agent/created" | "agent/updated")` 触发预热
+- 移除项目（`BrowserProjectRegistry.remove`）：摘 record → 持久化注册表 → `closeProject(handle, chatHub)`（hub 关闭该项目全部 channel，再 dispose 项目 fiber），与 server 的 `ProjectRegistry.remove` 一致
+- 宿主差异：不提供 `fs-watch` / `debug` 通道（订阅得 -32000）；`BrowserProjectRegistry` 不向项目级组转发额外配置（当前没有需要配置的项目级组）

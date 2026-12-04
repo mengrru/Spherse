@@ -10,8 +10,8 @@
 |---|---|---|---|---|
 | 纯逻辑单测 | Node / jsdom | store、query、reducer、纯函数、hook 数据流 | core / server / app / contracts / sdk 等 | 秒级 |
 | 组件测试 | jsdom + Testing Library | React 组件渲染、ARIA 状态、交互 | `packages/app` | 秒级 |
-| 契约测试 | Node / browser | 跨层接缝：`project` 写门面、`sessions` 服务、store 端口契约（node + browser 双实现共用一套套件）、HTTP/WS contract | core / server / desktop | 秒级 |
-| 架构不变量 | Node（源码扫描 / 导出面快照） | 跨文件完整性、层边界负断言、包导出面 | `packages/app`（`*.structure.test.ts`）、`packages/core`（`__tests__/exports.test.ts`） | 秒级 |
+| 契约测试 | Node / browser | 跨层接缝：`project` 写门面、`sessions` 服务、RPC 方法组（对真实 core）、store 端口契约（node + browser 双实现共用一套套件）、HTTP/WS contract | core / rpc / server / desktop / browser | 秒级 |
+| 架构不变量 | Node（源码扫描 / 导出面快照） | 跨文件完整性、层边界负断言、包导出面 | `packages/app`（`*.structure.test.ts`）、`packages/core` 与 `packages/rpc`（各自的 `exports.test.ts`） | 秒级 |
 | E2E | 真实 Electron + Playwright | 启动链、路由、多面板集成、UI SDK | `packages/desktop/e2e/` | 分钟级 |
 | 打包 smoke | 打包产物（asar） | electron-builder 配置、native dependency、安装包可启动 | `packages/desktop/e2e/packaged-smoke.spec.ts` | 分钟级 |
 
@@ -32,10 +32,15 @@
 ### 契约测试（跨层接缝）
 
 - 跨包红线（core 的 `project` 写门面与 `sessions` 服务方法，消费方包至少各有一条不 mock 被测方法本身的契约测试）见根 `AGENTS.md`。现有落点：
-  - server：`packages/server/src/__tests__/write-facade-contract.test.ts`（真实写门面经真实资源面路由）、`packages/server/src/__tests__/rpc-session-change-events.test.ts`（真实 runtime 经 RPC 方法组）
+  - rpc：`packages/rpc/src/__tests__/groups/{project,app}/`——每个基座组对真实 core 跑（项目级组 `createProject` + `attachProjectRpc`，宿主级组 `createAgentHost` + `attachAppRpc`，都经真实 `RpcDispatcher` 调用，不 mock 被测的服务）；`registry-*.test.ts` 钉注册机制、可选组随插件装卸的生命周期、挂载时的 `optional` / `inject` 一致性校验与 hub 身份契约；导出面快照在 `src/__tests__/exports.test.ts`（见上文「架构不变量」）
+  - server：`packages/server/src/__tests__/write-facade-contract.test.ts`（真实写门面经真实资源面路由）、`rpc-session-change-events.test.ts`（真实 runtime 经 RPC 方法组）、`registry-contract.test.ts` / `rpc-channels.test.ts` / `ws-rpc.test.ts`（真实项目上的 registry、通道与连接层）、`create-server.test.ts`（真实组合根：端口绑定回退，以及启动时按已存模型配置扇出 runConfig——之后注册的项目才带默认 runConfig）
   - desktop：`packages/desktop/electron/server-assembly.test.ts`（真实 server 装配，经 `/api/rpc-debug` 调 RPC，覆盖 `project` 写门面与 `sessions` 服务）
-- core 侧另有 cordis rc.14 语义探针（`packages/core/src/__tests__/cordis/`），rc 升级时最先变红
+  - browser：`packages/browser/src/__tests__/host-groups.node.test.ts`（browser 专属组对真实 core）、`worker-rpc.browser.test.ts`（真实 SharedWorker + OPFS / IDB）、`project-registry.node.test.ts`（打开回滚：attach 失败 / id 冲突重生失败时销毁项目 fiber、不注册）与 `project-registry.browser.test.ts`（真实 OPFS：预热失败的项目不列出、id 冲突重生成后持久化条目同步）
+- core 侧另有 cordis 语义探针（`packages/core/src/__tests__/cordis/`：rc.14 语义与事后挂载 / 可选组），rc 升级时最先变红
 - HTTP/WS 边界 schema 在 `@spherse/contracts`，server 侧 contract 测试驱动真实路由校验 wire 协议；renderer 复用同一套 parser，不另写第二份边界校验。
+- **RPC 测试辅助**：`mountGroup(group, { services, config })`（`@spherse/rpc/testing`）在一个真实 `createAgentHost().ctx` 上 provide 桩服务、只挂一个组或通道，返回它的方法表 / 通道表——handler 级用例用，不必每个用例都跑 sqlite；`models` 用 host 自带的真服务，不能用桩替换
+  - server 的 `openTestProject(root, options)`（`__tests__/test-core.ts`）用真实 core 打开项目并挂上 server 的项目级组与通道，返回 `{ root, host, handle, projectId, rpc, chatHub, dispatch, call }`：断言直接读 `handle.*` 服务，调用经 `dispatch` / `call` 走真实 `RpcDispatcher`
+- browser 包的 vitest 分两个 project：`node`（`*.node.test.ts`，跑不依赖浏览器的用例）与 `browser`（`*.browser.test.ts`，playwright chromium）；`testTimeout` 配在各 project 内
 
 ### 架构不变量（structure test）
 

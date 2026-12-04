@@ -8,7 +8,9 @@
 
 - `createMultiProjectServer({ auth?, port?, appVersion?, modelSettingsPath?, rpcDebug? })` 创建单实例，返回 `{ fastify, registry, logger, addAllowedHosts, removeAllowedHosts, close }`
 - 初始化顺序：logger → appVersion → Fastify（debug 级 + query redact）→ **Host 校验 hook → 认证制 CORS hook** → websocket → multipart（5MB）→ 错误处理器
-  - 之后：ChatSessionHub → `createAgentHost({ logger })`（core 的 app ctx + `models`，见 [core.md](core.md)）→ ModelSettingsStore（load `modelSettingsPath`，缺省纯内存）→ `applyModelSettings` 写入 `models` → ProjectRegistry（以 store 中的 defaultModel/sampling/thinkingLevel 构造）→ auth hook → 资源面与 connection 路由 → rpc WS handler
+  - 之后（`ChatSessionHub` 已在 Fastify 实例创建之后、`createAgentHost` 之前构造）：`createAgentHost({ logger })`（core 的 app ctx + `models`，见 [core.md](core.md)）→ 模型配置（`createNodeModelSettingsStore` 读 `modelSettingsPath`，缺省纯内存 → `applyModelSettings` 写入 `models`）→ `createRunConfigFanout` → `ProjectRegistry` → `fanout.onRunConfigChange(已存设置)` → 模型配置端口 `createModelSettingsPort`
+    - 宿主级 RPC：`attachAppRpc(host.ctx, …)`（挂宿主级组与通道；模型配置端口等宿主级配置经它的 `config` 下发）→ `assertDisjointMethodNames(宿主级方法表, 项目级方法索引)` → auth hook → 资源面与 connection 路由 → `/ws/rpc`（`rpcDebug` 为真时先注册调试网关）
+    - registry 构造时只注入 hub / fanout / 项目级组与通道，不打开项目；项目在 `register` 时才打开并挂载项目级 RPC
   - 装配中途任一步抛错：`rollbackServerStartup`（`shutdown.ts`）依次 `host.dispose` → `chatHub.close` → `fastify.close`（单步失败只记日志），再把原错误抛给调用方
   - onRequest hook 顺序固定 Host → CORS → auth；CORS hook 对 OPTIONS 直接 204 短路
   - hook 注册在根实例（`fastify.register` 封装上下文内不生效）
@@ -20,21 +22,26 @@
 
 ## ProjectRegistry
 
-- 维护 `Map<projectId, ProjectContext>`；ctx 为 `Object.freeze` + getter——`runtime`、`projectId`，转发 `projectManager` / `sessionRuntime` / `triggerManager`
-- `register` 按 resolved root 去重复用已有 ctx，pending Promise 去重防并发注册
-- `remove` 顺序：先从 map 摘除（新请求 404）→ 通知 `onRuntimeRemoved`（hub 收口 channel）→ `await runtime.shutdown()`；removal barrier 让同 root 的并发 `register` 等待旧 runtime 关闭后才新建（避免同目录双开 SQLite）
+- 维护 `Map<projectId, ProjectRecord>`；`ProjectRecord = { projectId, handle, rpc }`（冻结）——`handle` 是 `OpenProjectHandle`，`rpc` 是该项目的方法表与通道表
+- `register`：`createProject`（`@spherse/core/node`，`runConfig` 取 `fanout.defaults()`）→ `attachProjectRpc(handle, { chatHub, groups, channels, config })` → 项目进 map、对 RPC 可见；必需组未激活则项目打开失败
+  - 按 resolved root 去重复用已有 record，pending Promise 去重防并发注册
+- `remove` 顺序：先从 map 摘除（新请求 404）→ `closeProject(handle, chatHub)`（hub 以 `handle.sessions` 收口该项目的 channel → `handle.fiber.dispose()` 级联关闭项目级组）；removal barrier 让同 root 的并发 `register` 等待旧项目关闭后才新建（避免同目录双开 SQLite）
 - projectId 冲突（复制目录）时改写副本的 `project.yaml`（log warn，不中断；重新生成 8 位 nanoid）
-- `setDefaultModel` / `setSampling` 向所有已注册项目 fan-out
-- models 注入链：`createAgentHost().models`（`ModelsHandle`，进程级唯一）→ registry（`getSupportedProviders` / `getImageSupportedProviders` 转发）→ 每项目 `createProject`（`@spherse/core/node`）；所有权在 server 组合根，运行期不 re-provide
+- `records()` 是 runConfig 扇出与 `connection.capabilities` 读取各项目句柄 / 方法表的入口
+- models 注入链：`createAgentHost().models`（`ModelsHandle`，进程级唯一）是全进程唯一的 models 实例——宿主级组 `rpc-settings-global` 与每项目的 `createProject` 都经 `inject` 取同一个服务；所有权在 server 组合根，运行期不 re-provide
 
-## 模型配置（ModelSettingsStore）
+## 模型配置
 
 决策见 [ADR-0015](../../dev/decisions/0015-settings-partitioned-persistence.md)。
 
-- `src/model-settings.ts` 的 `ModelSettingsStore` 是模型配置唯一持久化点：`ModelSettings`（models.text/image + customProviders，含真实 apiKey）落 `modelSettingsPath` 指向的 JSON（tmp+rename 原子写），缺省路径 = 纯内存（测试用）
+- 归一化、store、端口与 runConfig 扇出只有一份实现，在 `@spherse/rpc/model-settings`（与 browser 本地版共用）；server 只提供 Node 文件适配器 `createNodeModelSettingsStore({ filePath?, logger? })`（`src/model-settings.ts`，随 `@spherse/server` 导出）
+  - 适配器同步读写 `modelSettingsPath` 指向的 JSON（tmp+rename 原子写）；文件不存在（`ENOENT`）静默回退默认值，读文件 / 解析 / 归一化失败才回退默认值并记 warn；未传 `filePath` = 纯内存 store（测试用）
+- store：`get()` / `sanitize()` 同步读内存；`applyUpdate(request)` 异步且串行——先 `await save(next)` 成功才更新内存，写失败保留旧值并只拒绝该次调用
 - **write-only key 语义**：`sanitize()` 只返回 per-provider `configured` 布尔，API key 永不出 server；PUT 时 `apiKey` 缺省 = 不变、空串 = 清除、非空 = 设置；非 secret 字段全量替换（incoming 即真相），`customProviders` 字段缺省 = 保持
-- **启动与 PUT 共用副作用链** `applyModelSettings(models, settings)`：调 `host.models.configure({ providerKeys, customProviders, image })` 原地更新 `models` 服务（文本与图片 provider key、自定义 provider、图片默认模型）；server 不写 `process.env`
-- PUT 链：持久化 → `models.configure` → `if (defaultModel)` 才 `registry.setDefaultModel()`（清空后旧默认保留至重启的守卫）→ `setSampling` / `setThinkingLevel` 无条件 fan-out → 返回 sanitized 视图
+- **启动副作用** `applyModelSettings(models, settings)`：调 `host.models.configure({ providerKeys, customProviders, image })` 原地更新 `models` 服务（文本与图片 provider key、自定义 provider、图片默认模型）；server 不写 `process.env`
+- PUT 链（`createModelSettingsPort` 的 `apply`，端口经配置交给宿主级组 `rpc-settings-global`）：store 落盘 → `models.configure` → `fanout.onRunConfigChange` → 返回 sanitized 视图
+  - fanout（`createRunConfigFanout`）：`defaultModel` 为空不下发（已打开项目的旧默认保留）；`sampling` / `thinkingLevel` 无条件下发到各项目的 `sessions`；本次值记为后续新开项目 `runConfig` 的缺省
+  - 启动时组合根先调一次 `fanout.onRunConfigChange(已存设置)`，已存模型配置才成为新开项目 `runConfig` 的缺省（`__tests__/create-server.test.ts` 有用例钉住，删掉这次调用即变红）
 - 多客户端变更事件广播二期再做：运行时 fan-out 即时，已打开的其他客户端表单下次打开取新值
 
 ## 鉴权模型
@@ -60,7 +67,7 @@
 - 调试入口 `POST /api/rpc-debug`（`rpc/debug-gateway.ts`）：HTTP 直调任意 RPC 方法，走同一 dispatcher 与鉴权
   - 仅当 `CreateServerOptions.rpcDebug === true` 时注册（缺省关闭）；desktop 传 `!app.isPackaged`，所以只有未打包运行才开启
 
-`routes/index.ts` 聚合注册；项目级路由统一 `/api/projects/:projectId/...`，全局 preHandler 从 registry 解析并注入 `req.projectCtx`（miss 抛 404）；全局路由不带 projectId、不经过该 preHandler（鉴权仍由 auth onRequest hook 覆盖）：
+`routes/index.ts` 聚合注册；项目级路由统一 `/api/projects/:projectId/...`，全局 preHandler 从 registry 解析并注入 `req.project`（`ProjectRecord`，miss 抛 404）；路由经 `req.project.handle.project` 取项目服务；全局路由不带 projectId、不经过该 preHandler（鉴权仍由 auth onRequest hook 覆盖）：
 
 | 域 | 端点概要 |
 |---|---|
@@ -86,16 +93,24 @@
 ## WebSocket
 
 - `/ws/rpc` 是 server 唯一的 WebSocket 入口：单一 WS 连接上的 JSON-RPC 2.0 + 事件通道（业务 API 主通道）
-  - 装配（`rpc/ws-rpc.ts`）：`registerRpcMethodGroups(appHost, [buildMethodRegistry()])` → `RpcContext{resolveProject, registry, modelSettings, authRequired, appVersion, hub, bus}` → 每连接 `new RpcDispatcher + RpcConnectionHandler`（连接实现与 dispatcher 来自 `@spherse/rpc/host`；`appHost` 即 `createAgentHost().ctx`，方法组经 `HostServiceKey.rpcMethods` 注册）
-  - 方法组：`@spherse/rpc/methods` 的九组共享基座（sessions/agents/triggers/content/settings/debug/chat/connection/bus——browser-safe，与 browser 版 SharedWorker 共用）+ server 本地两组（skills/marketplace，Node 专属：service env 覆盖、zip 下载流；放置判据见 `packages/rpc/README.md`）
+  - 装配（`rpc/ws-rpc.ts`）：`createRpcCore(registry, appRpc, projectMethods, hub)` 汇总一组输入——宿主级方法表、项目级方法索引、`resolveProject`、`RpcBusSource`；每连接 `new RpcDispatcher({ ...dispatch, logger })` + `new RpcConnectionHandler(socket, dispatcher, { hub, resolveProject, bus, logger })`（两者均来自 `@spherse/rpc/host`）；`/api/rpc-debug` 用同一组输入
+  - **两级方法表**：方法组是带 `inject` 的对象组件，注册表是挂载函数持有的普通对象（RPC 层不 provide 服务；写法与放置判据见 [rpc README](../../../packages/rpc/README.md)，由来见 [ADR-0018](../../dev/decisions/0018-rpc-method-group-components.md)）
+    - 宿主级组直接挂在 `createAgentHost().ctx` 上，启动时经 `attachAppRpc` 挂载：`@spherse/rpc/methods` 的 `rpc-connection` / `rpc-chat` / `rpc-settings-global` / `rpc-skills-marketplace` + 本包 `rpc-marketplace`（`marketplace.*`，无 `projectId`，零项目可用）
+    - 项目级组直接挂在 `handle.ctx` 上，打开项目时经 `attachProjectRpc` 挂载：`@spherse/rpc/methods` 的 9 个基座组（`rpc-sessions` / `rpc-agents` / `rpc-content` / `rpc-settings-project` / `rpc-debug` / `rpc-skills` 与可选的 `rpc-memory` / `rpc-triggers` / `rpc-data`）+ 本包 `rpc-skills-install`（`skills.install` / `skills.installMarketplace`，Node 专属）
+    - 可选组随能力插件装卸自动注册 / 摘除，缺席时调用得 -32601；启动时 `assertDisjointMethodNames` 断言两级没有同名方法
+    - 契约图 `rpcMethodSchemas`（`@spherse/contracts`）共 83 个方法：基座 74（项目级 60 + 宿主级 14）、server 专属 5（`skills.install` / `skills.installMarketplace` / `marketplace.*` 3 个）、browser 专属 4（`attachments.*` 2 个 + `browser.*` 2 个）；划分由 `packages/rpc/src/__tests__/method-schema-map.test.ts` 钉住
+  - **派发顺序**（`RpcDispatcher`）：`beforeCall` → 方法名在项目级索引里：校验参数（-32602）→ 解析项目（未命中 100）→ 项目的方法表；否则查宿主级表（未命中 -32601）→ 校验参数 → `handler(params, conn)`；参数缺省按 `{}` 校验，server 不设 `beforeCall`
+  - `connection.capabilities`（`rpc-connection`）：参数 `{}`，返回 `{ app: string[], projects: [{ projectId, methods: string[] }] }`，读两级活表
   - 事件订阅：同连接上 `chat:{p}:{a}:{s}`（replayable，hub attach）与 `bus:{p}:{channel}`（live-only）scope；断线重连经 snapshot/replay 握手
-    - chat scope 的 event payload 即 [chat.md](chat.md) 的 server → client 事件，由 `@spherse/rpc/chat` 的 `ChatSessionHub` 发布（hub 实例在 `index.ts` 创建，连接处理器与 sessions 方法组共享）
-    - bus scope 的事件源是 `bus/bus-channels.ts` 的 `attachBusChannel`：`trigger` / `agent` / `session` / `fs-watch` / `debug` 五个通道按 `(projectId, channel)` 接到项目 ctx 的 `triggerManager` / `projectManager` 变更事件、`fs-watcher` 与 debug 订阅表；attach 失败（未知项目、watcher 获取失败）以 `AppNotFound` 错误结果应答，退订与连接关闭释放全部订阅
-  - `modelSettings` 为 `RpcModelSettings` 端口（`rpc/model-settings-port.ts`）：sanitize → ModelSettingsStore；apply → 持久化 + `models.configure` + registry fan-out
-  - provider 目录：`settings.supportedProviders` / `settings.imageProviders` 经 `RpcRegistry` 转发到 `models.getSupportedProviders()` / `getImageSupportedProviders()`
+    - chat scope 的 event payload 即 [chat.md](chat.md) 的 server → client 事件，由 `@spherse/rpc/chat` 的 `ChatSessionHub` 发布；连接的 `sub` 与 `sessions.sendMessage` 都以 `handle.sessions` 为 hub 句柄（见 [chat.md](chat.md)）
+    - bus scope 经 `createRpcBusSource` 路由到通道表：`agent` / `session` / `trigger` 由 `@spherse/rpc/bus` 的共享通道组件提供（直接订阅项目 ctx 的 `agent/*` 与 `session/updated` 事件；`trigger` 是可选通道）；`fs-watch`（项目级）与 `debug`（宿主级）是本包的宿主专属通道（`rpc/fs-watch-channel.ts`、`rpc/debug-channel.ts`）
+      - 未知项目以 `AppNotFound` 错误结果应答，不支持的通道 -32000；退订与连接关闭释放全部订阅，`detach` 幂等
+      - `debug` 只在 `GLOBAL_BUS_PROJECT_ID`（`"__global__"`，`@spherse/contracts` 导出）下可订阅
+    - 模型配置端口 `createModelSettingsPort`（`@spherse/rpc/model-settings`）经配置交给 `rpc-settings-global`：`settings.getModels` → `sanitize()`；`settings.updateModels` → `apply()`（见上文「模型配置」）；`settings.supportedProviders` / `settings.imageProviders` 由该组直接读 `models`
 - **debug 日志流**：`createServerLogger` 用 pino multistream——pretty transport 之外，debug bus stream 把每行日志包成 debug 通道事件广播
   - Debug Tools 的 Streaming Log 无独立连接，即订阅 `/ws/rpc` 的 bus `debug` scope（`bus:__global__:debug`）
-- **fs-watcher**：按项目引用计数的共享 `fs.watch`（recursive），多订阅者共享 1 个 OS watcher，listeners 归零才 close
+- **fs-watcher**（`bus/fs-watcher.ts`）：按项目引用计数的共享 `fs.watch`（recursive），多订阅者共享 1 个 OS watcher，listeners 归零才 close
+  - 释放时机：`fs-watch` 通道每次订阅把「获取 watcher → 释放」登记为通道组件的 effect，退订或项目关闭都会释放，不在项目 fiber 上累积订阅
   - 过滤决策基于 core `categorizePath` 的 watched-category 集合：userFiles / rootIndex / changelog / projectConfig / projectTheme / agentTheme / skills
   - `node_modules` / `.git` 任意路径段降噪
 
@@ -116,7 +131,7 @@
 
 ## data 方法
 
-- RPC `data.read` / `data.mutate` / `data.rawSet` / `data.rawDelete`（content 方法组）委派 `runtime.dataStore`（`data` 插件提供的服务）
+- RPC `data.read` / `data.mutate` / `data.rawSet` / `data.rawDelete` 由可选组 `rpc-data` 提供，委派 `data` 服务（`data` 插件 provide）；插件缺席时该组不注册，调用得 -32601
 - 与 agent 的 `read_data` / `mutate_data` 工具共享同一 DataStore 实例与 FileWriteMutex——SDK 写入与 LLM 写入在同一把锁上串行
 - mutate 带 `origin: "sdk"` 与可选 `idempotencyKey`；乐观并发用 `ifVersion`
 

@@ -10,7 +10,7 @@ settings 按分区持久化（决策见 [ADR-0015](../dev/decisions/0015-setting
 
 | 数据 | 位置 | 格式与不变量 |
 |---|---|---|
-| 模型配置 | server-owned `model-settings.json`（desktop 上在 userData，路径由 host 经 `CreateServerOptions.modelSettingsPath` 注入；缺省路径 = 纯内存）；browser 本地版存 OPFS `spherse-model-settings.json` | `{ text, image, customProviders }`（core `ModelSettings`）；含**明文 API key**，永不经 API 回传（`settings.getModels` 只返回 per-provider `configured` 布尔）；tmp+rename 原子写；reset-app-data 一并删除 |
+| 模型配置 | server-owned `model-settings.json`（desktop 上在 userData，路径由 host 经 `CreateServerOptions.modelSettingsPath` 注入；缺省路径 = 纯内存）；browser 本地版存 OPFS `spherse-model-settings.json` | `{ text, image, customProviders }`（core `ModelSettings`）；含**明文 API key**，永不经 API 回传（`settings.getModels` 只返回 per-provider `configured` 布尔）；写入方式随宿主：desktop / server 侧 tmp+rename 原子写，browser 侧经 OPFS 的 `createWritable` 写入（`packages/browser/src/worker/opfs-json.ts`）；desktop 的 reset-app-data 一并删除 |
 | desktop host prefs | electron-store `settings.json` 顶层 `hostPrefs` | `{ locale, tabsEnabled, theme, debugToolsEnabled, closeToTray }`，缺省值见 desktop.md；经 general（locale+tabsEnabled）与 desktop（其余三项）两条 IPC 通道读写 |
 | mobileAccess | 同文件顶层 `mobileAccess` | `{ enabled, mode?, publicDomain? }`（token 已并入顶层 `serverToken`，迁移时剥离） |
 | serverToken / openProjects / lastActiveProject | 同文件顶层 key | 与 prefs 无关的 host 数据；`serverToken` 是 server 鉴权唯一凭据 |

@@ -66,10 +66,31 @@
 
 ## 阶段 6：收尾
 
-- [ ] 文档同步（design §11）
-- [ ] code review（sub agent）与反馈处理
-- [ ] 全量 e2e：`npm run verify:e2e`
-- [ ] PR
+- [x] 文档同步（design §11）
+- [x] code review（sub agent）与反馈处理（见下「Code review 处理记录」）
+- [x] 全量 e2e：`npm run verify:e2e` 通过（desktop 113 例，1 例打包冒烟跳过）；browser e2e 2 例通过
+- [x] PR（随推送创建，base = dev）
+
+## Code review 处理记录（2026-12-05）
+
+提交 28e480ba 之后派两位只读 sub agent 审查（core 与 rpc 机制 / 宿主切换与删除），对照 design 与代码现状，并做了变异实验。反馈处理如下，修复落在提交 c28502d4。
+
+| 级别 | 发现 | 来源 | 处理 |
+|---|---|---|---|
+| important | 两宿主启动时的 runConfig 扇出（`fanout.onRunConfigChange(stored)`）没有任何测试，删掉那一行全绿 | 本次引入 | 已补两形态的用例（server 经带 `modelSettingsPath` 的 `createMultiProjectServer`、browser 在重载用例里断言 runConfig），变异验证通过 |
+| medium | `MemoryService` 在删 agent 的窗口内、或服务卸载后仍会新建 store：泄漏 sqlite 句柄，在目录删除之后的调用还会复活已删 agent 的目录 | 本次引入 | 已修：删除一旦开始或服务已卸载，所有入口抛 `NotFoundError`；3 条新用例，变异验证通过（记录 36） |
+| medium | browser `doOpen` 在 `records.set` 之后的失败不回滚，预热失败的项目仍出现在 `connection.projects` | dev 既有，与记录 21 的声明不符 | 已修：全部成功后才进 records，中途失败销毁 fiber（记录 37） |
+| medium | 记录 21 / 22 列出的三项 browser 行为变化没有测试 | 本次引入 | 已补（`project-registry.browser.test.ts`、`project-registry.node.test.ts`） |
+| minor | `optional` / `inject` 一致性只在定义时校验，手写组件可绕过 | 本次引入 | 已修：挂载时对每个组件重跑 |
+| minor | dispatcher「`beforeCall` 先于查表」没有测试（把查找提前 42 例全绿） | 本次引入 | 已补 |
+| minor | `@spherse/rpc` 没有导出面快照 | dev 既有缺失，本次放大 | 已补：9 个子路径、运行时 42 个与类型 34 个导出 |
+| minor | 零消费者的导出：rpc 三个子路径的一批符号、core memory 插件的再导出、`@spherse/server` 的 `ProjectRecord` 类型 | 本次引入 | 已移除；`AppGroupConfig` / `ChannelConfig` / `RpcChannel` / `RpcGroup` 因宿主导出的类型标注需要到达而保留 |
+| minor | lint 对 rpc 的动态 `import()` 不生效；两处消息引用的决策编号不对 | 本次引入 | 已修 |
+| minor | 「先解析项目再跑 handler」使 handler 内校验遇到未知项目时从 -32602 变为 100 | 本次引入 | 记入 design §6.11 |
+| minor | 模型配置文件不存在时也告警；`ws-rpc.test.ts` 6 处类型错误 | 本次引入 | 已修 |
+| minor | `SessionsService.delete` 不校验 `sessionId` 归属；-32603 原样回传内部错误消息 | dev 既有 | 转入 backlog |
+| 未修 | 可选组再次激活时 `apply` 抛错进 FAILED 终态、宿主无感知；browser `storesReady()` 无超时、MessagePort 关闭不触发 `onClose`；browser 注册表条目 id 重复时第二个项目不真正打开、`remove()` 落盘失败时 fiber 不销毁 | dev 既有 | 转入 backlog |
+| 未修 | 被跟踪的失败截图 `__screenshots__/…method-map-guard…png`（dev 既有，对应测试已不存在） | dev 既有 | 从索引移除 |
 
 ## 实施过程的关键偏差记录（供 review 参考）
 
@@ -92,7 +113,7 @@
 17. **阶段 3 多删了三个已无生产消费者的文件**：`server/src/rpc/methods/{skills,marketplace}.ts`、`server/src/rpc/model-settings-port.ts`。server 少了 6 例旧断言：`applyModelSettings` 的 3 例与 rpc 的测试同名同内容；`bus-channels` 里三路映射的用例，实现与等价测试从阶段 2 起在 rpc 包。
 18. **项目级组没有额外配置通道**（阶段 3）：`attachProjectRpc` 只给项目级组传 `{ rpc, chat }`，所以 server 的 `rpc-skills-install` 直接 import `marketplaceService` 单例；`fsWatchChannel` 是展开 `defineChannel` 再包一层释放 effect 组合出来的（`mountGroup` 不返回 `channels`、`registerChannel` 未导出）。阶段 5 视情况补齐。
 19. **阶段 3 的两处小变化**：`fs-watch` 获取失败不再打 debug 日志，只抛 100；新项目的 runConfig 省略空默认模型（fanout 的语义），现状是传 `defaultModel: ""`。
-20. **阶段 3 的导出面**：`@spherse/server` 导出 `createNodeModelSettingsStore` 与类型 `ProjectRecord`，不再导出 `ModelSettingsStore` 与 `ProjectContextCompat`；`ProjectRegistry` 新增 `records()` 供 fanout 的 `listProjects`。
+20. **阶段 3 的导出面**：`@spherse/server` 导出 `createNodeModelSettingsStore`，不再导出 `ModelSettingsStore` 与 `ProjectContextCompat`（`ProjectRecord` 类型留在包内，review 后不再从入口导出）；`ProjectRegistry` 新增 `records()` 供 fanout 的 `listProjects`。
 21. **browser 的 `listInfo()` 只列已打开的 record**（阶段 4，与 server 一致）：预热失败的项目以前会出现在 `connection.projects` 但不可用，现在不出现。
 22. **阶段 4 顺手修掉的 browser 存量缺陷**：旧预热自己拼 `.spherse/agents/${slug}` 建的 session store 没带 `onSessionChange` 回调，又被工厂复用，导致 browser 从不发 `session_updated` 总线事件；现在预热经 `AgentStore.sessions` 触发工厂。另外 `doOpen` 在 `attachProjectRpc` 或重生成 id 失败时会销毁项目 fiber；持久化条目改按 `dirName` 匹配，id 冲突重生成后 registry 文件里的 id 会同步（原来留的是旧 id，service worker 的预览会 404）。
 23. **懒 store 的漏关已修**（阶段 4，对应记录 3）：`LazySessionStore` / `LazyMemoryStore` 在 IDB 打开完成前被 `close()` 会漏关连接。同时删了按 agent 目录去重的两个 store map（`AgentStore` 与 `MemoryService` 各自已缓存）与预热后的 `listProjectSessions(1)`。
@@ -108,3 +129,6 @@
 33. **server / browser 的适配层删除**（阶段 5b）：`toLegacyConnectionContext`、`legacyContextFieldsUnusedByTheConnection`、`toLegacyDispatcher` 与 `as unknown as RpcDispatcher` 全部消失；两宿主直接把 `registry.get` 交给连接处理器。app 的 `LogPanel.tsx` 里第二个 `"__global__"` 字面量也换成了常量。
 34. **rpc 的 chat 测试有 31 条既有类型错误**（阶段 5b 发现，未改）：`chat-replay`、`chat-run-snapshot`、`chat-session-hub` 三个测试文件里的 `FakeEvent` 用法；rpc 的测试不在 typecheck 范围内。记入 backlog。
 35. **core 的删除**（阶段 5c）：删除 `core/src/compat/`（两个文件与 20 例测试）、`host/index.ts` 与 `package.json` 的 `./host` 导出、`SessionManager` / `TriggerManager` 别名、`createProjectRuntime`、`ProjectManager` / `ProjectRuntime` / `AgentChange*` / `SessionChangeListener` 类型；`exports.test.ts` 少了 `/host` 入口那一例（10 → 9）；`eslint.config.js` 去掉 compat 的专属块与 ignore 项。
+36. **`MemoryService` 拒绝在删除窗口内与卸载后新建 store**（code review 修复）：`retiring` 集合在 `discard` 开头登记、`disposed` 标志在 `closeAll` 开头置位，守卫放在 `requireAgent` 里所以 `update` 在改 frontmatter 之前就会被拒。两处留白：`agents.delete()` 发起到记忆 drain 之间的窗口不拒绝（那时建的 store 会被随后的 `discard` 关掉）；`retiring` 不随删除完成而移除——若删除在 drain 之后失败，agent 仍留在注册表而记忆持续拒绝（`AgentsService` 没有失败钩子）。
+37. **browser 的 `doOpen` 改为全部成功后才进 records**（code review 修复，修正记录 21 的措辞）：attach → id 冲突重生 → 预热 → `storesReady()` → 注册表回写，任一步失败销毁项目 fiber。残留：回写失败时内存条目已换新而磁盘未变，与 `create()` / `remove()` 的「先改内存再落盘」一致。记录 21、22 的三项行为变化此后都有用例。
+38. **review 后的收口**：挂载时重跑 `optional` / `inject` 一致性校验；rpc 的导出面快照（`__tests__/exports.test.ts`）；移除零消费者导出（宿主类型标注需要到达的四个类型名保留）；lint 对 rpc 的动态 `import()` 生效；`createNodeModelSettingsStore` 对 `ENOENT` 静默。最终测试数：core 154 文件 / 2030 例、contracts 7 / 92、rpc 39 / 446、server 47 / 409、browser 5 / 62、desktop 22 / 296、app 175 / 1439。
