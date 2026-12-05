@@ -17,8 +17,11 @@ import {
 } from "@spherse/rpc/registry";
 import { LazyMemoryStore, LazySessionStore } from "./lazy-stores.js";
 import { readOpfsJson, storageScope, writeOpfsJson } from "./opfs-json.js";
+import { StoreLoadTracker } from "./store-barrier.js";
 
 const REGISTRY_FILE = `${storageScope()}spherse-registry.json`;
+const STORE_LOAD_TIMEOUT_MS = 10_000;
+const STORE_WARMUP_BUDGET_MS = 5_000;
 
 export interface RegistryEntry {
   id: string;
@@ -45,6 +48,8 @@ export interface BrowserProjectRegistryOptions {
   groups: ReadonlyArray<AnyRpcGroup>;
   channels?: ReadonlyArray<AnyRpcChannel>;
   logger?: RpcLogger;
+  storeLoadTimeoutMs?: number;
+  warmupBudgetMs?: number;
 }
 
 function sanitizeName(name: string): string {
@@ -61,7 +66,8 @@ export class BrowserProjectRegistry {
   private readonly records = new Map<string, ProjectRecord>();
   private readonly pendingOpens = new Map<string, Promise<ProjectRecord>>();
   private readonly removing = new Map<string, Promise<void>>();
-  private readonly pendingStoreLoads = new Set<Promise<unknown>>();
+  private readonly storeLoads: StoreLoadTracker;
+  private readonly warmupBudgetMs: number;
   private readonly host: AgentHost;
   private readonly logger: Logger;
   private readonly rpcLogger: RpcLogger | undefined;
@@ -78,6 +84,8 @@ export class BrowserProjectRegistry {
     this.groups = options.groups;
     this.channels = options.channels ?? [];
     this.rpcLogger = options.logger;
+    this.storeLoads = new StoreLoadTracker(options.storeLoadTimeoutMs ?? STORE_LOAD_TIMEOUT_MS);
+    this.warmupBudgetMs = options.warmupBudgetMs ?? STORE_WARMUP_BUDGET_MS;
   }
 
   async load(): Promise<void> {
@@ -87,9 +95,10 @@ export class BrowserProjectRegistry {
   }
 
   private async warmup(): Promise<void> {
+    const deadline = Date.now() + this.warmupBudgetMs;
     for (const entry of [...this.entries]) {
       try {
-        await this.ensureOpen(entry);
+        await this.ensureOpen(entry, Math.max(0, deadline - Date.now()));
       } catch (err) {
         this.logger.warn({ err, dirName: entry.dirName }, "project warmup failed, skipping runtime");
       }
@@ -100,15 +109,11 @@ export class BrowserProjectRegistry {
     await writeOpfsJson(REGISTRY_FILE, { projects: this.entries });
   }
 
-  private trackStoreLoad(promise: Promise<unknown>): void {
-    this.pendingStoreLoads.add(promise);
-    const release = () => this.pendingStoreLoads.delete(promise);
-    promise.then(release, release);
-  }
-
-  async storesReady(): Promise<void> {
-    while (this.pendingStoreLoads.size > 0) {
-      await Promise.all([...this.pendingStoreLoads]);
+  async storesReady(projectId: string): Promise<void> {
+    const dirName = this.records.get(projectId)?.entry.dirName;
+    if (dirName === undefined) return;
+    if ((await this.storeLoads.wait(dirName)) === "timeout") {
+      throw new Error("project stores are still loading");
     }
   }
 
@@ -144,16 +149,17 @@ export class BrowserProjectRegistry {
     return record.projectId;
   }
 
-  private ensureOpen(entry: RegistryEntry): Promise<ProjectRecord> {
-    const existing = this.records.get(entry.id);
-    if (existing && entry.id !== "") {
+  private ensureOpen(entry: RegistryEntry, waitBudgetMs?: number): Promise<ProjectRecord> {
+    const existing = entry.id === "" ? undefined : this.records.get(entry.id);
+    if (existing && existing.entry.dirName === entry.dirName) {
       existing.entry.lastOpened = new Date().toISOString();
       return Promise.resolve(existing);
     }
     const pending = this.pendingOpens.get(entry.dirName);
     if (pending) return pending;
     const removal = this.removing.get(entry.dirName);
-    const openPromise = removal ? removal.then(() => this.doOpen(entry)) : this.doOpen(entry);
+    const open = (): Promise<ProjectRecord> => this.doOpen(entry, waitBudgetMs);
+    const openPromise = removal ? removal.then(open) : open();
     const tracked = openPromise.then(
       (record) => {
         this.pendingOpens.delete(entry.dirName);
@@ -168,7 +174,7 @@ export class BrowserProjectRegistry {
     return tracked;
   }
 
-  private async doOpen(entry: RegistryEntry): Promise<ProjectRecord> {
+  private async doOpen(entry: RegistryEntry, waitBudgetMs?: number): Promise<ProjectRecord> {
     const projectRoot = `/${storageScope()}projects/${entry.dirName}`;
     const storeKeyPrefix = `${storageScope()}projects/${entry.dirName}`;
     const fsPort = await OpfsFsPort.open(storeKeyPrefix);
@@ -185,7 +191,7 @@ export class BrowserProjectRegistry {
             ctx.logger,
             ctx.onSessionChange,
           );
-          this.trackStoreLoad(store.ready);
+          this.storeLoads.track(entry.dirName, store.ready);
           return store;
         },
         memoryStoreFactory: (ctx) =>
@@ -216,7 +222,9 @@ export class BrowserProjectRegistry {
       handle.ctx.on("agent/created", prewarmSessionStore);
       handle.ctx.on("agent/updated", prewarmSessionStore);
       for (const profile of handle.agents.list()) prewarmSessionStore(profile);
-      await this.storesReady();
+      if ((await this.storeLoads.wait(entry.dirName, waitBudgetMs)) === "timeout") {
+        this.logger.warn({ dirName: entry.dirName }, "project stores are still loading, opening the project anyway");
+      }
 
       record.entry.lastOpened = new Date().toISOString();
       const persistedIndex = this.entries.findIndex((candidate) => candidate.dirName === entry.dirName);
@@ -286,13 +294,23 @@ export class BrowserProjectRegistry {
     try {
       this.records.delete(projectId);
       this.entries = this.entries.filter((entry) => entry.id !== projectId);
-      await this.persist();
-      await closeProject(record.handle, this.chatHub, this.rpcLogger);
+      const write = await this.persist().then(
+        () => ({ ok: true as const, err: undefined }),
+        (err: unknown) => ({ ok: false as const, err }),
+      );
+      try {
+        await closeProject(record.handle, this.chatHub, this.rpcLogger);
+      } catch (closeErr) {
+        if (write.ok) throw closeErr;
+        this.logger.error({ projectId, err: closeErr }, "project close failed after a failed registry write");
+      }
+      if (!write.ok) throw write.err;
     } finally {
       releaseBarrier();
       if (this.removing.get(dirName) === barrier) {
         this.removing.delete(dirName);
       }
+      this.storeLoads.forget(dirName);
     }
   }
 

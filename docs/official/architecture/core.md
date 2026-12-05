@@ -79,7 +79,7 @@ app ctx（createAgentHost：logger / models）          一个进程一个
   - 同一 session 并发 `sendMessage` / `retryLastTurn` 抛 `ValidationError`（in-flight guard）；关闭开始后拒绝新 turn
   - `sessions` 是会话池：`restoreSession` single-flight + 双级发布核验（store 级 admission 重检 + manager 级失效标记），跨 agentId 不合并不静默成功
   - `releaseSession` 是空闲释放入口（busy 拒绝返回 false）；`destroySession` 返回排空 Promise（后台完成），`evictAgent` 等待排空
-  - `delete(agentId, sessionId)` 删会话：未知 agent no-op、不等排空（失败只记日志）、立即归档
+  - `delete(agentId, sessionId)` 删会话：未知 agent no-op、不等排空（失败只记日志）、立即归档；会话属于别的 agent（活动或在途 restore 中）时抛 `NotFoundError`，不排空也不归档
 - **SessionEventLog 是消息唯一真相**（`services/sessions/event-log.ts`）：追加到 per-agent SQLite events 表，fold 结果单向同步给 pi 的内存数组，内存可随时丢弃重建（为什么见 [ADR-0001](../../dev/decisions/0001-event-log-fold.md)）
   - 不变量：`seq` 在单个 session log 内从 0 连续，`open` 校验损坏即抛；`appendBatch` 落库失败回滚内存追加
   - restore 先 `repairLog` 为未闭合 turn 持久化补写合成 error toolResult 与 `turn/end(aborted)`（二次恢复幂等），再 fold
@@ -102,6 +102,7 @@ app ctx（createAgentHost：logger / models）          一个进程一个
 ## 数据层
 
 - store 分两层：`store/` 是端口接口与 browser 实现（OPFS / IDB），`node/` 是 Node 实现（`NodeFsPort` + sqlite）；共享层不 import `node:*`
+  - IDB 连接一律经 `store/idb-util.ts` 的 `openDatabase` 打开：别的连接要求版本变更时自己关闭，此后该 store 拒绝对数据库的写入（读照常）；打开或删除被旧版本连接阻塞时从收到 `blocked` 起最多等 3s，再以明确的错误失败
 - `AgentsService` 持有 `Map<agentId, AgentStore>`，每个 `AgentStore` 聚合 profile / sessions / triggers / skills / mcp 子 store；记忆 store 不在其中，由 `MemoryService` 按 agent 惰性创建并持有；`ProjectService` 持 `ProjectConfigStore` 与 `SkillStore`
 - **store 只管存储**：不持有运行时状态（如活跃会话实例）；聚合根不逐个 wrap 子 store 方法，只暴露 getter
 - **变更事件**：agent CRUD 发 `agent/created` / `agent/updated` / `agent/deleted`（删除前广播）/ `agent/delete-completed`（删除后观察）；session 写库（创建 / 重命名 / 归档）经 `AgentStore` 的回调冒泡为 `session/updated`

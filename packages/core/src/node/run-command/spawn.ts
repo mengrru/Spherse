@@ -44,15 +44,33 @@ export function resolveWindowsShell(): string {
   return cachedWinShell;
 }
 
-export function killProcessTree(child: ChildProcess, platform: string): void {
-  try {
-    if (!child.pid) return;
-    if (platform === "win32") {
-      cp.spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
-    } else {
-      process.kill(-child.pid, "SIGTERM");
+export const KILL_GRACE_MS = 5_000;
+
+export function killProcessTree(
+  child: ChildProcess,
+  platform: string,
+  graceMs = KILL_GRACE_MS,
+): (() => void) | undefined {
+  const pid = child.pid;
+  if (!pid) return undefined;
+  if (platform === "win32") {
+    try {
+      cp.spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" });
+    } catch {
+      return undefined;
     }
-  } catch {
-    return;
+    return undefined;
   }
+  const killGroup = (signal: NodeJS.Signals): boolean => {
+    try {
+      process.kill(-pid, signal);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (!killGroup("SIGTERM")) return undefined;
+  const escalation = setTimeout(() => killGroup("SIGKILL"), graceMs);
+  escalation.unref();
+  return () => clearTimeout(escalation);
 }

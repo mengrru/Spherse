@@ -1,4 +1,5 @@
 import { createAgentHost, type Logger } from "@spherse/core";
+import type { RpcCallFrame } from "@spherse/contracts";
 import {
   RpcConnectionHandler,
   RpcDispatcher,
@@ -50,6 +51,8 @@ import { consoleRpcLogger } from "./logger.js";
 export interface BrowserRpcAppOptions {
   logger?: RpcLogger;
   appVersion?: string | null;
+  storeLoadTimeoutMs?: number;
+  warmupBudgetMs?: number;
 }
 
 const MODEL_SETTINGS_FILE = `${storageScope()}spherse-model-settings.json`;
@@ -77,6 +80,8 @@ const PROJECT_GROUPS: readonly AnyRpcGroup[] = [
 
 const PROJECT_CHANNELS: readonly AnyRpcChannel[] = [busAgentSessionChannels, busTriggerChannel];
 
+const STORE_READING_HOST_METHODS: ReadonlySet<string> = new Set(chatGroup.methodSchemas.keys());
+
 type AppRpcConfig = ConnectionGroupConfig &
   SettingsGlobalGroupConfig &
   SkillsMarketplaceGroupConfig &
@@ -100,6 +105,11 @@ function toCoreLogger(logger: RpcLogger): Logger {
     child: () => coreLogger,
   };
   return coreLogger;
+}
+
+function projectIdOf(frame: RpcCallFrame): string | undefined {
+  const projectId = frame.params?.projectId;
+  return typeof projectId === "string" ? projectId : undefined;
 }
 
 export class BrowserRpcApp {
@@ -128,7 +138,13 @@ export class BrowserRpcApp {
       appMethods: this.appRpc.methods,
       projectMethods: this.projectMethods,
       resolveProject: (projectId) => registry.get(projectId)?.rpc,
-      beforeCall: () => registry.storesReady(),
+      beforeCall: (frame) => {
+        if (!this.projectMethods.has(frame.method) && !STORE_READING_HOST_METHODS.has(frame.method)) {
+          return undefined;
+        }
+        const projectId = projectIdOf(frame);
+        return projectId === undefined ? undefined : registry.storesReady(projectId);
+      },
       logger: this.logger,
     });
     this.bus = createRpcBusSource({
@@ -159,6 +175,8 @@ export class BrowserRpcApp {
         groups: PROJECT_GROUPS,
         channels: PROJECT_CHANNELS,
         logger,
+        storeLoadTimeoutMs: options.storeLoadTimeoutMs,
+        warmupBudgetMs: options.warmupBudgetMs,
       });
       fanout.onRunConfigChange(modelSettings.get().text);
       const projectMethods = projectMethodIndex(PROJECT_GROUPS);
@@ -212,7 +230,7 @@ export class BrowserRpcApp {
       handler.onMessage(ev.data);
     };
     port.onmessageerror = () => {
-      handler.onClose();
+      this.logger.debug({}, "rpc frame could not be deserialized");
     };
   }
 }

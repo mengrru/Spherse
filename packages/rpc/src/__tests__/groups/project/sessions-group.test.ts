@@ -159,6 +159,22 @@ describe("rpc-sessions on a real core project", () => {
     expect(await project.call("sessions.delete", { agentId: agent.id, sessionId })).toMatchObject({ ok: true });
   });
 
+  it("sessions.delete refuses another agent's session with 100 and leaves it active", async () => {
+    const project = await pool.open({ groups: [sessionsGroup] });
+    const owner = await createAgent(project);
+    const other = await createAgent(project);
+    const sessionId = await createSession(project, owner.id);
+
+    expect(await project.call("sessions.delete", { agentId: other.id, sessionId })).toMatchObject({
+      ok: false,
+      error: { code: 100, message: `Session "${sessionId}" is not available` },
+    });
+
+    expect(project.handle.sessions.hasActiveSession(sessionId)).toBe(true);
+    expect(project.handle.sessions.getSession(owner.id, sessionId)).toMatchObject({ status: "active" });
+    expect(await project.call("sessions.listByAgent", { agentId: other.id })).toMatchObject({ ok: true, data: [] });
+  });
+
   it("sessions.get maps an unknown session to 100", async () => {
     const project = await pool.open({ groups: [sessionsGroup] });
     const agent = await createAgent(project);

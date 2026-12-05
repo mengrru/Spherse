@@ -47,6 +47,11 @@ describe("rpc client frame contract", () => {
     expect(parseRpcClientFrame({ type: "ping" })).toEqual({ type: "ping" });
     expect(() => parseRpcClientFrame({ type: "pong" })).toThrow();
   });
+
+  it("accepts a close frame and rejects it from the server side", () => {
+    expect(parseRpcClientFrame({ type: "close" })).toEqual({ type: "close" });
+    expect(() => parseRpcServerFrame({ type: "close" })).toThrow();
+  });
 });
 
 describe("rpc server frame contract", () => {

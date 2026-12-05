@@ -47,6 +47,7 @@ export class RpcConnectionHandler {
   private readonly resolveProject: RpcConnectionHandlerOptions["resolveProject"];
   private readonly bus: RpcBusSource;
   private readonly logger: RpcLogger;
+  private closed = false;
 
   constructor(
     socket: RpcSocket,
@@ -66,6 +67,7 @@ export class RpcConnectionHandler {
   }
 
   onMessage(raw: string | Uint8Array | object): void {
+    if (this.closed) return;
     let parsed: unknown;
     if (typeof raw === "object" && raw !== null && !(raw instanceof Uint8Array)) {
       parsed = raw;
@@ -87,6 +89,11 @@ export class RpcConnectionHandler {
     }
     if (frame.type === "ping") {
       this.send({ type: "pong" });
+      return;
+    }
+    if (frame.type === "close") {
+      this.closed = true;
+      this.onClose();
       return;
     }
     if (frame.type === "sub") {

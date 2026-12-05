@@ -137,4 +137,16 @@ describe("RpcConnectionHandler bus subscriptions", () => {
     expect(h.agent.detachCalls()).toBe(1);
     expect(h.debug.detachCalls()).toBe(1);
   });
+
+  it("detaches every bus subscription on a close frame, without answering it", () => {
+    const h = createFixture();
+    h.receive({ type: "sub", id: 21, scope: AGENT_SCOPE });
+    h.receive({ type: "sub", id: 22, scope: DEBUG_SCOPE });
+
+    h.receive({ type: "close" });
+
+    expect(h.agent.detachCalls()).toBe(1);
+    expect(h.debug.detachCalls()).toBe(1);
+    expect(h.frames().map((frame) => frame.type)).toEqual(["snapshot", "snapshot"]);
+  });
 });

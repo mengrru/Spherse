@@ -164,6 +164,7 @@ export type {
   RpcSubFrame,
   RpcUnsubFrame,
   RpcPingFrame,
+  RpcCloseFrame,
   RpcResultFrame,
   RpcEventFrame,
   RpcSnapshotFrame,

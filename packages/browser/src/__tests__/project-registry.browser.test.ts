@@ -6,6 +6,9 @@ import { BrowserRpcApp } from "../worker/rpc-app.js";
 import { LazySessionStore } from "../worker/lazy-stores.js";
 import { readOpfsJson, storageScope, writeOpfsJson } from "../worker/opfs-json.js";
 import type { RegistryEntry } from "../worker/registry.js";
+import { installIdbConnectionCounter } from "./idb-connection-counter.js";
+
+const openConnections = installIdbConnectionCounter();
 
 const REGISTRY_FILE = `${storageScope()}spherse-registry.json`;
 const PROJECT_PREFIX = `${storageScope()}projects/`;
@@ -84,7 +87,8 @@ function failWritesTo(fileName: string): void {
   });
 }
 
-function databaseIsReleased(name: string): Promise<boolean> {
+async function databaseIsReleased(name: string): Promise<boolean> {
+  if (openConnections(name) > 0) return false;
   return new Promise((resolve) => {
     const request = indexedDB.deleteDatabase(name);
     request.onsuccess = () => resolve(true);

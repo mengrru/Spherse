@@ -18,8 +18,13 @@ type MessageSearchHit = ReturnType<SessionStorePort["searchMessages"]>[number];
 type SessionMessageEntry = ReturnType<SessionStorePort["getSessionMessagesWithIds"]>[number];
 type LatestCompaction = ReturnType<SessionStorePort["getLatestCompaction"]>;
 
+function asError(err: unknown): Error {
+  return err instanceof Error ? err : new Error(String(err));
+}
+
 export class LazySessionStore implements SessionStorePort {
   private store: IdbSessionStore | null = null;
+  private openError: Error | undefined;
   private closed = false;
   readonly ready: Promise<void>;
 
@@ -29,17 +34,23 @@ export class LazySessionStore implements SessionStorePort {
     logger?: Logger,
     onSessionChange?: (payload: SessionChangePayload) => void,
   ) {
-    this.ready = IdbSessionStore.open(storeKey, agentId, logger, onSessionChange).then((store) => {
-      if (this.closed) {
-        store.close();
-        return;
-      }
-      this.store = store;
-    });
+    this.ready = IdbSessionStore.open(storeKey, agentId, logger, onSessionChange).then(
+      (store) => {
+        if (this.closed) {
+          store.close();
+          return;
+        }
+        this.store = store;
+      },
+      (err: unknown) => {
+        this.openError = asError(err);
+        throw err;
+      },
+    );
   }
 
   private inner(): SessionStorePort {
-    if (!this.store) throw new Error("session store not ready");
+    if (!this.store) throw this.openError ?? new Error("session store not ready");
     return this.store;
   }
 
@@ -140,21 +151,28 @@ export class LazySessionStore implements SessionStorePort {
 
 export class LazyMemoryStore implements MemoryStorePort {
   private store: IdbMemoryStore | null = null;
+  private openError: Error | undefined;
   private closed = false;
   readonly ready: Promise<void>;
 
   constructor(storeKey: string, fsPort: FsPort, logger?: Logger) {
-    this.ready = IdbMemoryStore.open(storeKey, fsPort, undefined, logger).then((store) => {
-      if (this.closed) {
-        store.close();
-        return;
-      }
-      this.store = store;
-    });
+    this.ready = IdbMemoryStore.open(storeKey, fsPort, undefined, logger).then(
+      (store) => {
+        if (this.closed) {
+          store.close();
+          return;
+        }
+        this.store = store;
+      },
+      (err: unknown) => {
+        this.openError = asError(err);
+        throw err;
+      },
+    );
   }
 
   private inner(): MemoryStorePort {
-    if (!this.store) throw new Error("memory store not ready");
+    if (!this.store) throw this.openError ?? new Error("memory store not ready");
     return this.store;
   }
 

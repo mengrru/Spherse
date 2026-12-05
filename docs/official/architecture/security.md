@@ -82,7 +82,8 @@
   - per-agent opt-in：须经 `profile.tools` 显式勾选，预设小助手不含
   - cwd 允许用户主目录或项目根内路径（`~` 展开；词法边界，仅防无心之失）
   - stdout / stderr 各 100KB 截断；超时默认 60s、上限 1800s，到期 kill 进程树
-  - AbortSignal 随 session 中断杀进程树（win32 `taskkill /T /F`，unix 进程组 SIGTERM）
+  - AbortSignal 随 session 中断杀进程树。kill 进程树：win32 `taskkill /T /F`；unix 先对进程组发 SIGTERM，子进程 5s 内未退出则补 SIGKILL（子进程一退出就停止升级，所以同进程组里不持有输出管道、又忽略 SIGTERM 的后代不在杀伤范围内；自己 `setsid` 脱离进程组的守护进程同理）
+  - 被信号杀死的命令按 `128 + 信号编号` 报告退出码并记下信号名，不再当作 exit 0
   - 子进程继承 server 进程的完整 `process.env`
 
 ## 运行时控制请求（`services/session/control-bus.ts`）

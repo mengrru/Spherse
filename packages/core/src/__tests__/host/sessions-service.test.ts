@@ -1412,4 +1412,53 @@ describe("SessionsService — delete", () => {
     );
     expect(entries.some((entry) => entry.level === "warn" && entry.text.includes("drain boom"))).toBe(false);
   });
+
+  it("refuses to delete an active session that belongs to another agent", async () => {
+    await boot();
+    const otherAgentId = (await createTestAgent(opened!, OTHER_PROFILE)).id;
+    const sessionId = await sessions().createSession(agentId);
+    const otherSessions = agentStore(opened!, otherAgentId).sessions;
+    const destroy = vi.spyOn(rawService(sessions()), "destroySession");
+
+    expect(() => sessions().delete(otherAgentId, sessionId)).toThrow(NotFoundError);
+
+    expect(destroy).not.toHaveBeenCalled();
+    expect(sessions().hasActiveSession(sessionId)).toBe(true);
+    expect(sessions().getSession(agentId, sessionId)?.status).toBe("active");
+    expect(otherSessions.listSessions()).toEqual([]);
+  });
+
+  it("refuses to delete a session that another agent is restoring", async () => {
+    await boot();
+    const otherAgentId = (await createTestAgent(opened!, OTHER_PROFILE)).id;
+    const sessionId = agentStore(opened!, agentId).sessions.createSession();
+    const readIndex = vi.spyOn(rawService(opened!.handle.project), "readIndex");
+    let release!: () => void;
+    const holding = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    readIndex.mockImplementation(async () => {
+      await holding;
+      return "";
+    });
+    const pending = sessions().restoreSession(agentId, sessionId);
+    await vi.waitFor(() => expect(readIndex).toHaveBeenCalledTimes(1));
+
+    expect(() => sessions().delete(otherAgentId, sessionId)).toThrow(NotFoundError);
+
+    release();
+    await expect(pending).resolves.toBe(sessionId);
+    expect(sessions().hasActiveSession(sessionId)).toBe(true);
+    expect(sessions().getSession(agentId, sessionId)?.status).toBe("active");
+  });
+
+  it("still archives a cold session of the given agent and stays silent for an unknown session id", async () => {
+    await boot();
+    const coldId = agentStore(opened!, agentId).sessions.createSession();
+
+    sessions().delete(agentId, coldId);
+    expect(() => sessions().delete(agentId, "missing")).not.toThrow();
+
+    expect(sessions().getSession(agentId, coldId)?.status).toBe("archived");
+  });
 });

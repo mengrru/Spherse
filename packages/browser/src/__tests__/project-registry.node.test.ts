@@ -1,16 +1,9 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createAgentHost, type AgentHost, type Logger } from "@spherse/core";
-import { NodeFsPort } from "@spherse/core/node";
-import { createRunConfigFanout } from "@spherse/rpc/model-settings";
-import type { AnyRpcGroup, ProjectChatHub } from "@spherse/rpc/registry";
+import type { AgentHost } from "@spherse/core";
 
-const { openFsPort, opfsFiles } = vi.hoisted(() => ({
-  openFsPort: vi.fn(),
-  opfsFiles: new Map<string, unknown>(),
-}));
+const { openFsPort, opfsFiles } = vi.hoisted(() => ({ openFsPort: vi.fn(), opfsFiles: new Map<string, unknown>() }));
 
 vi.mock("@spherse/core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@spherse/core")>();
@@ -30,104 +23,28 @@ vi.mock("../worker/opfs-json.js", async (importOriginal) => {
 });
 
 import { storageScope } from "../worker/opfs-json.js";
-import { BrowserProjectRegistry, type RegistryEntry } from "../worker/registry.js";
+import type { BrowserProjectRegistry } from "../worker/registry.js";
+import {
+  ProjectFsPort,
+  WARMUP_FAILED,
+  createProbe,
+  createRegistry,
+  pendingGroup,
+  readProjectId,
+  registryEntry,
+  setup,
+  writeProject,
+} from "./project-registry-test-support.js";
 
 const REGISTRY_FILE = `${storageScope()}spherse-registry.json`;
-const WARMUP_FAILED = "project warmup failed, skipping runtime";
-
-class ProjectFsPort extends NodeFsPort {
-  failConfigWrites = false;
-
-  override async writeFile(relPath: string, content: string): Promise<void> {
-    if (this.failConfigWrites && relPath.endsWith("project.yaml")) throw new Error("disk full");
-    await super.writeFile(relPath, content);
-  }
-}
-
-interface ProbeState {
-  opened: Array<{ projectId: string; isClosed(): boolean }>;
-  disposals: number;
-}
-
-function createProbe(): { state: ProbeState; group: AnyRpcGroup } {
-  const state: ProbeState = { opened: [], disposals: 0 };
-  const group: AnyRpcGroup = {
-    name: "test-project-probe",
-    inject: ["project"],
-    optional: false,
-    methodSchemas: new Map(),
-    apply(ctx) {
-      const { project } = ctx;
-      state.opened.push({
-        projectId: project.projectId,
-        isClosed: () => {
-          try {
-            void project.config;
-            return false;
-          } catch {
-            return true;
-          }
-        },
-      });
-      ctx.effect(() => () => {
-        state.disposals += 1;
-      });
-    },
-  };
-  return { state, group };
-}
-
-const pendingGroup: AnyRpcGroup = {
-  name: "test-pending-group",
-  inject: ["serviceThatIsNeverProvided"],
-  optional: false,
-  methodSchemas: new Map(),
-  apply() {},
-};
-
-function createRegistry(host: AgentHost, groups: ReadonlyArray<AnyRpcGroup>) {
-  const warn = vi.fn();
-  const logger: Logger = {
-    level: "silent",
-    info: () => {},
-    warn,
-    error: () => {},
-    debug: () => {},
-    trace: () => {},
-    fatal: () => {},
-    child: () => logger,
-  };
-  const chatHub: ProjectChatHub = { startDetachedRun: async () => {}, closeRuntime: () => {} };
-  let registry: BrowserProjectRegistry;
-  const fanout = createRunConfigFanout({
-    listProjects: () => registry.listRecords().map((record) => record.handle),
-  });
-  registry = new BrowserProjectRegistry(logger, host, { chatHub, fanout, groups });
-  return { registry, warn };
-}
-
-function registryEntry(dirName: string, id: string): RegistryEntry {
-  return { id, name: dirName, dirName, createdAt: 1, lastOpened: "2026-01-01T00:00:00.000Z" };
-}
 
 describe("BrowserProjectRegistry open rollback", () => {
   let host: AgentHost;
   let root: string;
   let registry: BrowserProjectRegistry | undefined;
 
-  const writeProject = (dirName: string, id: string): string => {
-    const metaDir = path.join(root, "projects", dirName, ".spherse");
-    fs.mkdirSync(metaDir, { recursive: true });
-    fs.writeFileSync(path.join(metaDir, "project.yaml"), `id: ${id}\nname: ${dirName}\ncreated: 1\n`);
-    return metaDir;
-  };
-
   beforeEach(async () => {
-    opfsFiles.clear();
-    openFsPort.mockReset();
-    root = fs.mkdtempSync(path.join(os.tmpdir(), "spherse-browser-registry-"));
-    openFsPort.mockImplementation(async (dirName: string) => new ProjectFsPort(path.join(root, dirName)));
-    host = await createAgentHost();
+    ({ root, host } = await setup({ openFsPort, opfsFiles }));
   });
 
   afterEach(async () => {
@@ -138,10 +55,10 @@ describe("BrowserProjectRegistry open rollback", () => {
   });
 
   it("disposes the project and registers nothing when attaching the rpc groups fails", async () => {
-    writeProject("alpha", "p-alpha");
+    writeProject(root, "alpha", "p-alpha");
     opfsFiles.set(REGISTRY_FILE, { projects: [registryEntry("alpha", "p-alpha")] });
     const { state, group } = createProbe();
-    const harness = createRegistry(host, [group, pendingGroup]);
+    const harness = createRegistry(host, { groups: [group, pendingGroup] });
     registry = harness.registry;
 
     await expect(registry.load()).resolves.toBeUndefined();
@@ -156,8 +73,8 @@ describe("BrowserProjectRegistry open rollback", () => {
   });
 
   it("disposes the project and registers nothing when a conflicting project id cannot be regenerated", async () => {
-    const betaConfig = writeProject("beta", "dup");
-    writeProject("alpha", "dup");
+    const betaConfig = writeProject(root, "beta", "dup");
+    writeProject(root, "alpha", "dup");
     const alpha = registryEntry("alpha", "dup");
     const beta = registryEntry("beta", "stale-beta");
     opfsFiles.set(REGISTRY_FILE, { projects: [alpha, beta] });
@@ -167,7 +84,7 @@ describe("BrowserProjectRegistry open rollback", () => {
       return port;
     });
     const { state, group } = createProbe();
-    const harness = createRegistry(host, [group]);
+    const harness = createRegistry(host, { groups: [group] });
     registry = harness.registry;
 
     await expect(registry.load()).resolves.toBeUndefined();
@@ -181,5 +98,66 @@ describe("BrowserProjectRegistry open rollback", () => {
     expect(opfsFiles.get(REGISTRY_FILE)).toEqual({ projects: [{ ...alpha, lastOpened: expect.any(String) }, beta] });
     expect(harness.warn).toHaveBeenCalledTimes(1);
     expect(harness.warn.mock.calls[0]).toEqual([expect.objectContaining({ dirName: "beta" }), WARMUP_FAILED]);
+  });
+});
+
+describe("BrowserProjectRegistry duplicate ids", () => {
+  let host: AgentHost;
+  let root: string;
+  let registry: BrowserProjectRegistry | undefined;
+
+  beforeEach(async () => {
+    ({ root, host } = await setup({ openFsPort, opfsFiles }));
+  });
+
+  afterEach(async () => {
+    await registry?.removeAll();
+    registry = undefined;
+    await host.dispose();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("opens the second entry under a regenerated id when two entries share one", async () => {
+    writeProject(root, "alpha", "dup");
+    writeProject(root, "beta", "dup");
+    opfsFiles.set(REGISTRY_FILE, { projects: [registryEntry("alpha", "dup"), registryEntry("beta", "dup")] });
+    const { state, group } = createProbe();
+    const harness = createRegistry(host, { groups: [group] });
+    registry = harness.registry;
+
+    await registry.load();
+
+    const [alphaId, betaId] = registry.list();
+    expect(alphaId).toBe("dup");
+    expect(betaId).toMatch(/^[0-9a-f]{8}$/);
+    expect(state.opened.map((item) => item.projectId)).toEqual(["dup", "dup"]);
+    expect(registry.getInfo(betaId)).toMatchObject({ id: betaId, name: "beta", rootPath: expect.stringContaining("/projects/beta") });
+    expect(await registry.create("beta")).toBe(betaId);
+    expect(await registry.create("alpha")).toBe("dup");
+    expect(readProjectId(root, "beta")).toBe(betaId);
+    expect(opfsFiles.get(REGISTRY_FILE)).toEqual({
+      projects: [expect.objectContaining({ dirName: "alpha", id: "dup" }), expect.objectContaining({ dirName: "beta", id: betaId })],
+    });
+    expect(harness.warn).toHaveBeenCalledTimes(1);
+    expect(harness.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ originalId: "dup", newId: betaId }),
+      "project id conflict, regenerated",
+    );
+  });
+
+  it("opens each entry under its own id when only the registry file repeats an id", async () => {
+    writeProject(root, "alpha", "shared");
+    writeProject(root, "beta", "p-beta");
+    opfsFiles.set(REGISTRY_FILE, { projects: [registryEntry("alpha", "shared"), registryEntry("beta", "shared")] });
+    const { registry: opened, warn } = createRegistry(host, { groups: [createProbe().group] });
+    registry = opened;
+
+    await opened.load();
+
+    expect(opened.list().sort()).toEqual(["p-beta", "shared"]);
+    expect(await opened.create("beta")).toBe("p-beta");
+    expect(await opened.create("alpha")).toBe("shared");
+    expect(opened.getInfo("p-beta")?.name).toBe("beta");
+    expect(warn).not.toHaveBeenCalled();
   });
 });

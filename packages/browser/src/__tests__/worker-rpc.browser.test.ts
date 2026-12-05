@@ -15,6 +15,9 @@ import { RpcClient, type RpcTransport } from "@spherse/rpc";
 import type { RpcLogger } from "@spherse/rpc/host";
 import { BrowserRpcApp } from "../worker/rpc-app.js";
 import { LazyMemoryStore, LazySessionStore } from "../worker/lazy-stores.js";
+import { installIdbConnectionCounter } from "./idb-connection-counter.js";
+
+const openConnections = installIdbConnectionCounter();
 
 const AGENT_PROFILE = `---
 name: Fresh Agent
@@ -107,28 +110,16 @@ function recordingLogger() {
   return { logger, entries };
 }
 
-function trackDeleteDatabase(name: string): { blocked: Promise<void>; deleted: Promise<void> } {
-  let markBlocked!: () => void;
-  const blocked = new Promise<void>((resolve) => {
-    markBlocked = resolve;
-  });
-  const deleted = new Promise<void>((resolve, reject) => {
+function removeDatabase(name: string): Promise<void> {
+  return new Promise((resolve, reject) => {
     const request = indexedDB.deleteDatabase(name);
-    request.onblocked = () => markBlocked();
     request.onsuccess = () => resolve();
     request.onerror = () => reject(request.error);
   });
-  return { blocked, deleted };
 }
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function deleteDatabaseOutcome(name: string): Promise<"deleted" | "leaked"> {
-  const probe = trackDeleteDatabase(name);
-  const deleted = await Promise.race([probe.deleted.then(() => true), sleep(2_000).then(() => false)]);
-  return deleted ? "deleted" : "leaked";
 }
 
 async function wipeOpfs(): Promise<void> {
@@ -658,41 +649,53 @@ describe("browser rpc store barrier", () => {
     await wipeOpfs();
   });
 
-  it("holds every call, including unknown methods and invalid params, until the stores are ready", async () => {
+  it("holds project-level and chat calls until that project's stores are ready, and nothing else", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const storesReady = vi.spyOn(app.registry, "storesReady").mockImplementation(() => gate);
+    const storesReady = vi
+      .spyOn(app.registry, "storesReady")
+      .mockImplementation((id: string) => (id === projectId ? gate : Promise.resolve()));
     const settle = (call: Promise<unknown>) => call.then(() => "settled", (err) => `rejected:${err.code}`);
     const pending = Promise.all([
-      settle(client.call("connection.info")),
       settle(client.call("agents.list", { projectId })),
-      settle(client.call("nope.call", { projectId })),
-      settle(client.call("agents.list", { projectId: 42 })),
-      settle(client.call("connection.projects")),
+      settle(client.call("chat.send", { projectId, agentId: "nobody", sessionId: "none", content: "hi" })),
     ]);
 
-    await vi.waitFor(() => expect(storesReady).toHaveBeenCalledTimes(5));
+    await vi.waitFor(() => expect(storesReady).toHaveBeenCalledTimes(2));
     expect(await Promise.race([pending, sleep(100).then(() => "pending")])).toBe("pending");
+
+    expect(await settle(client.call("connection.info"))).toBe("settled");
+    expect(await settle(client.call("connection.projectInfo", { projectId }))).toBe("settled");
+    expect(await settle(client.call("nope.call"))).toBe("rejected:-32601");
+    expect(await settle(client.call("nope.call", { projectId }))).toBe("rejected:-32601");
+    expect(await settle(client.call("agents.list", { projectId: 42 }))).toBe("rejected:-32602");
+    expect(storesReady).toHaveBeenCalledTimes(2);
 
     release();
 
-    expect(await pending).toEqual(["settled", "settled", "rejected:-32601", "rejected:-32602", "settled"]);
+    expect(await pending).toEqual(["settled", expect.stringMatching(/^rejected:\d+$/)]);
     expect(await client.call("agents.list", { projectId })).toBeInstanceOf(Array);
-    expect(storesReady).toHaveBeenCalledTimes(6);
+    expect(storesReady).toHaveBeenCalledTimes(3);
   });
 
   it("answers -32603 when the barrier rejects and recovers afterwards", async () => {
     const failure = new Error("session store not ready");
-    vi.spyOn(app.registry, "storesReady").mockRejectedValue(failure);
+    vi.spyOn(app.registry, "storesReady").mockImplementation((id: string) =>
+      id === projectId ? Promise.reject(failure) : Promise.resolve(),
+    );
 
-    await expect(client.call("connection.info")).rejects.toMatchObject({ code: -32603, message: failure.message });
-    await expect(client.call("nope.call")).rejects.toMatchObject({ code: -32603, message: failure.message });
     await expect(client.call("agents.list", { projectId })).rejects.toMatchObject({
       code: -32603,
       message: failure.message,
     });
+    await expect(client.call("chat.send", { projectId, agentId: "nobody", sessionId: "none", content: "hi" })).rejects.toMatchObject({
+      code: -32603,
+      message: failure.message,
+    });
+    await expect(client.call("connection.projectInfo", { projectId })).resolves.toBeInstanceOf(Object);
+    await expect(client.call("nope.call")).rejects.toMatchObject({ code: -32601 });
 
     vi.restoreAllMocks();
 
@@ -837,7 +840,8 @@ describe("browser lazy stores", () => {
     expect(store.listSessions().map((session) => session.id)).toEqual([sessionId]);
 
     store.close();
-    expect(await deleteDatabaseOutcome(`spherse-sessions:${key}`)).toBe("deleted");
+    expect(openConnections(`spherse-sessions:${key}`)).toBe(0);
+    await removeDatabase(`spherse-sessions:${key}`);
   });
 
   it("do not leak a memory database when closed before it finished opening", async () => {
@@ -849,8 +853,9 @@ describe("browser lazy stores", () => {
     store.close();
     await store.ready;
 
-    expect(await deleteDatabaseOutcome(`spherse-memory:${key}`)).toBe("deleted");
+    expect(openConnections(`spherse-memory:${key}`)).toBe(0);
     expect(() => store.count()).toThrow("memory store not ready");
+    await removeDatabase(`spherse-memory:${key}`);
     await fsPort.destroy();
   });
 
@@ -861,21 +866,24 @@ describe("browser lazy stores", () => {
     store.close();
     await store.ready;
 
-    expect(await deleteDatabaseOutcome(`spherse-sessions:${key}`)).toBe("deleted");
+    expect(openConnections(`spherse-sessions:${key}`)).toBe(0);
     expect(() => store.listSessions()).toThrow("session store not ready");
+    await removeDatabase(`spherse-sessions:${key}`);
   });
 
-  it("are detected by the probe while left open", async () => {
+  it("are counted while left open and released on close", async () => {
     const root = `lazy-stores/memory-open-${crypto.randomUUID()}`;
     const fsPort = await OpfsFsPort.open(root);
     const key = `${root}/.spherse/agents/agent`;
     const store = new LazyMemoryStore(key, fsPort);
     await store.ready;
-    const probe = trackDeleteDatabase(`spherse-memory:${key}`);
 
-    await probe.blocked;
+    expect(openConnections(`spherse-memory:${key}`)).toBe(1);
+
     store.close();
-    await probe.deleted;
+
+    expect(openConnections(`spherse-memory:${key}`)).toBe(0);
+    await removeDatabase(`spherse-memory:${key}`);
     await fsPort.destroy();
   });
 });

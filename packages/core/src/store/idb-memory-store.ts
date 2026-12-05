@@ -14,7 +14,7 @@ import {
   MAX_ENTRY_CONTENT_CHARS,
   normalizeTags,
 } from "./memory-port.js";
-import { openDatabase, requestAsPromise } from "./idb-util.js";
+import { closeOnVersionChange, openDatabase, requestAsPromise, supersededError } from "./idb-util.js";
 
 interface EntryRecord {
   id: string;
@@ -84,6 +84,7 @@ export class IdbMemoryStore implements MemoryStorePort {
   private readonly logger: Logger;
   private readonly entries = new Map<string, EntryRecord>();
   private coreWriteChain: Promise<unknown> = Promise.resolve();
+  private superseded = false;
 
   private constructor(db: IDBDatabase, fsPort: FsPort, relCorePath: string, logger?: Logger) {
     this.db = db;
@@ -93,10 +94,21 @@ export class IdbMemoryStore implements MemoryStorePort {
   }
 
   static async open(storeKey: string, fsPort: FsPort, relCorePath = `${MEMORY_DIR}/${CORE_FILE}`, logger?: Logger): Promise<IdbMemoryStore> {
-    const db = await openDatabase(`spherse-memory:${storeKey}`, 1, (db) => {
-      if (!db.objectStoreNames.contains("entries")) db.createObjectStore("entries", { keyPath: "id" });
-    });
+    const name = `spherse-memory:${storeKey}`;
+    const db = await openDatabase(
+      name,
+      1,
+      (db) => {
+        if (!db.objectStoreNames.contains("entries")) db.createObjectStore("entries", { keyPath: "id" });
+      },
+      {
+        onBlocked: () => {
+          (logger ?? noopLogger).info({ database: name }, "idb open is waiting for a connection on an older version to close");
+        },
+      },
+    );
     const store = new IdbMemoryStore(db, fsPort, relCorePath, logger);
+    closeOnVersionChange(db, (event) => store.markSuperseded(event));
     const tx = db.transaction("entries", "readonly");
     const rows = await requestAsPromise(tx.objectStore("entries").getAll() as IDBRequest<EntryRecord[]>);
     for (const row of rows) store.entries.set(row.id, row);
@@ -107,7 +119,20 @@ export class IdbMemoryStore implements MemoryStorePort {
     this.db.close();
   }
 
+  private markSuperseded(event: IDBVersionChangeEvent): void {
+    this.superseded = true;
+    this.logger.warn(
+      { database: this.db.name, oldVersion: event.oldVersion, newVersion: event.newVersion },
+      "idb database was upgraded or deleted by another connection; writes are refused",
+    );
+  }
+
+  private assertWritable(): void {
+    if (this.superseded) throw supersededError(this.db.name);
+  }
+
   private persist(record: EntryRecord): void {
+    if (this.superseded) throw supersededError(this.db.name);
     try {
       const tx = this.db.transaction("entries", "readwrite");
       tx.objectStore("entries").put(record);
@@ -117,6 +142,7 @@ export class IdbMemoryStore implements MemoryStorePort {
   }
 
   private persistDelete(id: string): void {
+    if (this.superseded) throw supersededError(this.db.name);
     try {
       const tx = this.db.transaction("entries", "readwrite");
       tx.objectStore("entries").delete(id);
@@ -183,6 +209,7 @@ export class IdbMemoryStore implements MemoryStorePort {
   }
 
   save(content: string, tags?: string[]): MemoryEntry {
+    this.assertWritable();
     assertEntryContent(content);
     const normTags = normalizeTags(tags);
     const now = Date.now();
@@ -201,6 +228,7 @@ export class IdbMemoryStore implements MemoryStorePort {
   }
 
   update(id: string, patch: MemoryEntryPatch): MemoryEntry {
+    this.assertWritable();
     if (patch.content === undefined && patch.tags === undefined) {
       throw new ValidationError("memory entry patch must set content or tags");
     }
@@ -217,6 +245,7 @@ export class IdbMemoryStore implements MemoryStorePort {
   }
 
   deleteEntry(id: string): void {
+    this.assertWritable();
     if (!this.entries.has(id)) throw new NotFoundError(`memory entry "${id}" not found`);
     this.entries.delete(id);
     this.persistDelete(id);
