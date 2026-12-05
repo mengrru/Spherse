@@ -103,12 +103,12 @@ export class IdbMemoryStore implements MemoryStorePort {
       },
       {
         onBlocked: () => {
-          (logger ?? noopLogger).warn({ database: name }, "idb open is blocked by another connection, waiting for it to close");
+          (logger ?? noopLogger).info({ database: name }, "idb open is waiting for a connection on an older version to close");
         },
       },
     );
     const store = new IdbMemoryStore(db, fsPort, relCorePath, logger);
-    closeOnVersionChange(db, () => store.markSuperseded());
+    closeOnVersionChange(db, (event) => store.markSuperseded(event));
     const tx = db.transaction("entries", "readonly");
     const rows = await requestAsPromise(tx.objectStore("entries").getAll() as IDBRequest<EntryRecord[]>);
     for (const row of rows) store.entries.set(row.id, row);
@@ -119,9 +119,12 @@ export class IdbMemoryStore implements MemoryStorePort {
     this.db.close();
   }
 
-  private markSuperseded(): void {
+  private markSuperseded(event: IDBVersionChangeEvent): void {
     this.superseded = true;
-    this.logger.warn({ database: this.db.name, version: this.db.version }, "idb database was upgraded by another connection; writes are refused");
+    this.logger.warn(
+      { database: this.db.name, oldVersion: event.oldVersion, newVersion: event.newVersion },
+      "idb database was upgraded or deleted by another connection; writes are refused",
+    );
   }
 
   private assertWritable(): void {
@@ -175,13 +178,11 @@ export class IdbMemoryStore implements MemoryStorePort {
   }
 
   async saveCore(content: string): Promise<void> {
-    this.assertWritable();
     assertCoreContent(content);
     await this.enqueueCoreWrite(() => this.writeCoreFile(content));
   }
 
   async appendCore(content: string): Promise<string> {
-    this.assertWritable();
     const piece = content.trim();
     if (piece.length === 0) {
       throw new ValidationError("core memory append content must not be empty");

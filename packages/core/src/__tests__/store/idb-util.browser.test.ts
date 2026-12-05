@@ -63,11 +63,15 @@ const event = (seq: number): SessionEvent =>
     data: { message: { role: "user", content: "hi", timestamp: Date.now() } },
   }) as unknown as SessionEvent;
 
-const missingFileFsPort = {
+const memoryFsPort = {
   readFile: async () => {
     throw Object.assign(new Error("missing"), { name: "NotFoundError" });
   },
+  mkdirp: async () => undefined,
+  writeFile: async () => undefined,
 } as unknown as FsPort;
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("openDatabase", () => {
   it("closes its own connection when another connection asks for a version change", async () => {
@@ -107,6 +111,34 @@ describe("openDatabase", () => {
     expect(await deleteOutcome(name)).toBe("deleted");
   });
 
+  it("keeps waiting once the upgrade has started, however long the upgrade takes", async () => {
+    const request: {
+      onupgradeneeded: (() => void) | null;
+      onblocked: (() => void) | null;
+      onsuccess: (() => void) | null;
+      onerror: (() => void) | null;
+      result: unknown;
+    } = { onupgradeneeded: null, onblocked: null, onsuccess: null, onerror: null, result: null };
+    const db = { close: vi.fn(), onversionchange: null };
+    vi.stubGlobal("indexedDB", { open: () => request });
+
+    try {
+      const opening = openDatabase("slow-upgrade", 2, () => {}, { blockedTimeoutMs: 200 });
+
+      request.onblocked!();
+      await sleep(50);
+      request.onupgradeneeded!();
+      await sleep(200);
+      request.result = db;
+      request.onsuccess!();
+
+      await expect(opening).resolves.toBe(db);
+      expect(db.close).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("rejects a delete that stays blocked and completes once the blocker is gone", async () => {
     const name = `idb-util-${crypto.randomUUID()}`;
     const seed = await openDatabase(name, 1, (db) => db.createObjectStore("entries"));
@@ -135,37 +167,36 @@ describe("idb stores after another connection upgraded the database", () => {
 
     expect(newer.version).toBe(2);
     newer.close();
-    expect(() => store.createSession("late")).toThrow(/upgraded by another connection/);
-    expect(() => store.updateSessionTitle(sessionId, "late")).toThrow(/upgraded by another connection/);
-    expect(() => store.archiveSession(sessionId)).toThrow(/upgraded by another connection/);
-    expect(() => store.appendEvents(sessionId, [event(0)], 1)).toThrow(/upgraded by another connection/);
-    expect(() => store.migrateEvents("other", [event(0)], 1)).toThrow(/upgraded by another connection/);
+    expect(() => store.createSession("late")).toThrow(/upgraded or deleted by another connection/);
+    expect(() => store.updateSessionTitle(sessionId, "late")).toThrow(/upgraded or deleted by another connection/);
+    expect(() => store.archiveSession(sessionId)).toThrow(/upgraded or deleted by another connection/);
+    expect(() => store.appendEvents(sessionId, [event(0)], 1)).toThrow(/upgraded or deleted by another connection/);
+    expect(() => store.migrateEvents("other", [event(0)], 1)).toThrow(/upgraded or deleted by another connection/);
     expect(store.getSession(sessionId)).toMatchObject({ id: sessionId, title: "kept", status: "active" });
     expect(store.listSessions()).toHaveLength(1);
-    expect(messages).toContain("idb database was upgraded by another connection; writes are refused");
+    expect(messages).toContain("idb database was upgraded or deleted by another connection; writes are refused");
     store.close();
     expect(await deleteOutcome(name)).toBe("deleted");
   });
 
-  it("IdbMemoryStore refuses every write, keeps serving reads and says why", async () => {
+  it("IdbMemoryStore refuses database writes, keeps serving reads and still writes the core file", async () => {
     const key = `idb-util/memory-${crypto.randomUUID()}`;
     const name = `spherse-memory:${key}`;
     const { logger, messages } = recordingLogger();
-    const store = await IdbMemoryStore.open(key, missingFileFsPort, undefined, logger);
+    const store = await IdbMemoryStore.open(key, memoryFsPort, undefined, logger);
     const entry = store.save("a fact");
 
     const newer = await rawOpen(name, 2);
 
     expect(newer.version).toBe(2);
     newer.close();
-    expect(() => store.save("late")).toThrow(/upgraded by another connection/);
-    expect(() => store.update(entry.id, { content: "late" })).toThrow(/upgraded by another connection/);
-    expect(() => store.deleteEntry(entry.id)).toThrow(/upgraded by another connection/);
-    await expect(store.saveCore("core")).rejects.toThrow(/upgraded by another connection/);
-    await expect(store.appendCore("more")).rejects.toThrow(/upgraded by another connection/);
+    expect(() => store.save("late")).toThrow(/upgraded or deleted by another connection/);
+    expect(() => store.update(entry.id, { content: "late" })).toThrow(/upgraded or deleted by another connection/);
+    expect(() => store.deleteEntry(entry.id)).toThrow(/upgraded or deleted by another connection/);
+    await expect(store.saveCore("core")).resolves.toBeUndefined();
+    await expect(store.appendCore("more")).resolves.toBe("more");
     expect(store.list()).toEqual([expect.objectContaining({ id: entry.id, content: "a fact" })]);
-    await expect(store.getCore()).resolves.toBe("");
-    expect(messages).toContain("idb database was upgraded by another connection; writes are refused");
+    expect(messages).toContain("idb database was upgraded or deleted by another connection; writes are refused");
     store.close();
     expect(await deleteOutcome(name)).toBe("deleted");
   });

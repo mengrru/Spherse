@@ -106,19 +106,24 @@ export class IdbSessionStore implements SessionStorePort {
       },
       {
         onBlocked: () => {
-          (logger ?? noopLogger).warn({ database: name }, "idb open is blocked by another connection, waiting for it to close");
+          (logger ?? noopLogger).info({ database: name }, "idb open is waiting for a connection on an older version to close");
         },
       },
     );
     const store = new IdbSessionStore(agentId, db, logger, onSessionChange);
-    closeOnVersionChange(db, () => store.markSuperseded());
-    await store.load();
+    closeOnVersionChange(db, (event) => store.markSuperseded(event));
+    await store.load().catch((err: unknown) => {
+      throw store.superseded ? supersededError(name) : err;
+    });
     return store;
   }
 
-  private markSuperseded(): void {
+  private markSuperseded(event: IDBVersionChangeEvent): void {
     this.superseded = true;
-    this.logger.warn({ database: this.db.name, version: this.db.version }, "idb database was upgraded by another connection; writes are refused");
+    this.logger.warn(
+      { database: this.db.name, oldVersion: event.oldVersion, newVersion: event.newVersion },
+      "idb database was upgraded or deleted by another connection; writes are refused",
+    );
   }
 
   private assertWritable(): void {

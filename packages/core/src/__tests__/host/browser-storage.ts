@@ -52,8 +52,11 @@ export async function createBrowserStorage(rootName: string): Promise<BrowserSto
       await Promise.all(opened);
     },
     async destroy() {
-      for (const name of databases) await deleteDatabase(name);
-      await fsPort.destroy();
+      try {
+        for (const name of databases) await deleteDatabase(name);
+      } finally {
+        await fsPort.destroy();
+      }
     },
   };
 }
