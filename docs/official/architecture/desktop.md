@@ -112,6 +112,7 @@ browser 壳没有 server 进程：runtime 跑在 SharedWorker 里（`packages/br
     - hub 先于 registry 创建：registry 构造后的 `load()` 就会打开项目并挂载 RPC，届时需要 hub
   - 宿主级 RPC：`attachAppRpc(host.ctx, …)`（基座 4 个宿主级组 + `rpc-browser-projects`）→ `assertDisjointMethodNames` → `await registry.load()`（此时才打开项目）
   - 每个 port 一个 `RpcConnectionHandler`，共享同一个 `RpcDispatcher`：`beforeCall(frame)` 只让读项目 session store 的调用等屏障——项目级方法与宿主级的 `chat.*`（经 hub 读 store）——按帧里的 `projectId` 等 `registry.storesReady(projectId)`；其余调用（`connection.*`、`browser.removeProject`、未知方法、不带 projectId 的调用）不等。等待上限 10s，自该项目第一批 store 开始加载起算，到期回 -32603，之后的调用立即失败，直到 store 加载完成
+  - store 打开被旧版本连接阻塞时等不了那么久：`openDatabase` 从收到 `blocked` 起最多等 3s，再以写明原因的错误失败。3s 短于预热预算，所以预热阶段的项目是打开失败、被跳过（对同名项目再次 `browser.createProject` 可以重试）；已经打开的项目里新建 agent 的 store 则会记住这条原因，之后相关调用带着它回 -32603。失败过的打开不会自动重试
   - MessagePort 没有关闭事件：页面在 `pagehide` 且非 bfcache 时发 `close` 帧，worker 收到即释放该连接的 chat attachment 与 bus 订阅，并忽略该连接之后的帧；渲染进程崩溃这类没有 `pagehide` 的退出仍靠项目关闭兜底
   - `sub` / `unsub` / `ping` 不过屏障：store 未就绪时订阅 chat scope，连接先回 snapshot、再收到 `error` 事件，该 attachment 不会自愈，要客户端重新订阅
 - 打开项目（`BrowserProjectRegistry.doOpen`）：`openProject`（OPFS / IDB storage，`runConfig` 取 `fanout.defaults()`）→ `attachProjectRpc`（基座 9 个项目级组 + `rpc-attachments`；通道 `agent` / `session` / `trigger`）→ projectId 冲突时重新生成 → 预热 session store → 等预热完成 → 注册表条目回写（仅已持久化的条目），全部成功后才进 records

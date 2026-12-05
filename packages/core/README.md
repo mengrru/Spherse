@@ -21,6 +21,7 @@ createAgentHost()        app ctx：logger（exporter 桥接宿主 Logger）+ mod
 - **`plugins/`**：15 个能力组件，只依赖 cordis 的 ctx、服务与事件；`group-tools.ts` / `group-services.ts` 给出内置清单；能力插件自带的数据服务由插件自己 provide（`mcp` / `triggers` / `data` / `memory`，各在 `plugins/<name>/` 的 `*-service.ts`）；data 错误类定义在根 `errors.ts`，`plugins/data/types.ts` re-export
 - **`bridge/`**：唯一接触 pi agent loop 的层（构造 `Agent`、delta 直连管线、pi 钩子 → 事件、摘要请求）
 - **`store/`**：端口接口与 browser 实现（OPFS / IDB）；**`node/`**：Node 实现（`NodeFsPort` / sqlite / 外部插件 loader / `run_command` / `createProject` / OS 路径函数）
+  - IDB 连接一律经 `store/idb-util.ts` 的 `openDatabase` 打开、经 `deleteDatabase` 删除：别的连接要求版本变更时自己关闭，此后该 store 拒绝对数据库的写入（读照常，避免写入只落在内存里）；被旧版本连接阻塞时从收到 `blocked` 起最多等 3s，升级一旦开始就不再计时，到期以明确的错误失败。升 schema 版本号之前确认所有连接都走这一个入口
 - **`utils/`**：`paths`（POSIX）、`path-safety`（项目内路径规范化与边界校验）、`assert-active`（装配后校验 fiber ACTIVE）、`file-write-mutex`、`token-estimate`、`settle-within` 等纯函数
 
 依赖方向：`plugins → services ← bridge`，`host` 在顶层装配，`node` 只被 `/node` 子路径的消费者引用。`plugins/*` 之间不互相 import；服务之间只经 `inject` 声明依赖。

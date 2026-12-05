@@ -1,15 +1,15 @@
-# NC4 review 发现的四个 dev 既有缺陷：核实与修复
+# NC4 review 发现的五个 dev 既有缺陷：核实与修复
 
 - 日期：2026-12-05
 - 状态：已核实，已实施，已过 code review
-- 类型：bugfix（生命周期 / 并发 / 进程语义）
-- 影响范围：`packages/core`（`SessionsService.delete`、`node/run-command/`）、`packages/contracts`（rpc frame）、`packages/rpc`（`RpcDispatcher.beforeCall`、`RpcConnectionHandler`）、`packages/browser`（`BrowserProjectRegistry`、`store-barrier.ts`、`client/runtime-transport.ts`）
-- 来源：#196 的 code review（记录在 `docs/dev/infra/2026-12-04-nc4-rpc-method-components/design.md`「实施 review 处理记录」）；owner 决定四项合为一个 PR
+- 类型：bugfix（生命周期 / 并发 / 进程语义 / 存储）
+- 影响范围：`packages/core`（`SessionsService.delete`、`node/run-command/`、`store/idb-*.ts`）、`packages/contracts`（rpc frame）、`packages/rpc`（`RpcDispatcher.beforeCall`、`RpcConnectionHandler`）、`packages/browser`（`BrowserProjectRegistry`、`store-barrier.ts`、`client/runtime-transport.ts`）
+- 来源：#196 的 code review（记录在 `docs/dev/infra/2026-12-04-nc4-rpc-method-components/design.md`「实施 review 处理记录」）；owner 决定前四项合为一个 PR，F 是修 D 时顺带发现、owner 决定一并处理的
 - 分支基线 SHA：`9e36aefe`（origin/dev，2026-12-05）
 
 ## 1. 核实
 
-四项在基线上都成立，都是 dev 既有问题（不是 #196 引入）。
+五项在基线上都成立，都是 dev 既有问题（不是 #196 引入）。
 
 | # | 现象 | 基线证据 | 危害 |
 |---|---|---|---|
@@ -18,6 +18,7 @@
 | C | browser `remove()` 落盘失败时项目 fiber 不销毁 | `remove`：先摘 record、改 entries、`await persist()`，之后才 `closeProject` | 落盘失败时项目既不可见也不再被关闭；同 dirName 再次 `create` 会对同一目录再开一个项目，两个 runtime 共用一份存储 |
 | D | browser `storesReady()` 无超时、MessagePort 关闭无感知 | `storesReady` 循环等一个全局 pending 集合清空；`attachPort` 把 `onmessageerror` 接到 `onClose()`，而该事件只在反序列化失败时触发 | 一个 IDB 打开被阻塞即让该 worker 上所有 RPC 调用（含未知方法、宿主级方法）无限等待；页面关闭后连接的 bus 订阅与 chat attachment 留到项目关闭才释放 |
 | E | `run_command` 被信号杀死报告 exit 0、杀进程树无升级 | `tool.ts` 的 `child.on("close", (code) => … code ?? 0)`；`spawn.ts` 的 `killProcessTree` 只发一次 SIGTERM | 模型把被杀的命令当成成功；忽略 SIGTERM 的进程在超时 / abort 之后继续存活 |
+| F | IDB 打开不处理阻塞，连接不响应版本变更 | `store/idb-util.ts` 的 `openDatabase` / `deleteDatabase` 没有 `onblocked`，打开后的连接没有 `onversionchange` | 一旦 schema 版本号升级，开着旧版本连接的标签页会让其他标签页的打开永久挂起（现在只有 D 的超时兜底，store 始终不可用）；反过来，本版本的标签页会一直阻塞新版本 |
 
 ## 2. 修复设计
 
@@ -61,6 +62,19 @@ close 帧：
 - 宽限期内工具结果已经返回（现状如此），升级只负责让进程真的退出
 - UI 卡片只显示退出码（如 143），不加新文案
 
+### 2.6 F：IDB 打开的阻塞与版本变更
+
+F 今天不会触发（两个 store 的 schema 版本都是 1、从未升级），但只在「第一次升版本号之前」修才有意义：那时还开着的旧标签页跑的就是现在的代码。
+
+- **`openDatabase`**（`store/idb-util.ts`）：收到 `blocked` 时通知调用方并起一个 3s 定时器（`IDB_BLOCKED_TIMEOUT_MS`，`blockedTimeoutMs` 可调；从收到 `blocked` 起算）。到期以写明原因的错误拒绝——「被一个旧版本的连接阻塞，关掉开着它的页面后重试」；放弃之后请求若真的成功，立刻关掉这条连接，不留一个没人用的连接。升级一旦开始（`upgradeneeded`）就撤掉定时器：对端关得快但升级迁移慢的时候，这不是阻塞，不能误判
+- **`deleteDatabase`**：同样的阻塞超时
+- **连接自关**：`openDatabase` 给每条连接挂上 `versionchange` 时自己关闭；两个 store 再包一层，关闭时带着事件里的新旧版本号把 store 标记为已被取代
+- **被取代的 store 拒绝对数据库的写入**：`IdbSessionStore` 与 `IdbMemoryStore` 的全部写入口先校验，已被取代就抛错；读照常（内存里是关闭那一刻的一致快照）。原因：这两个 store 的数据库写入是 fire-and-forget，`persist` 捕获异常后只记一条 warn——如果只关连接而不拒绝写入，旧标签页会继续接受写入、内存里看起来成功了，实际一条都没落盘，刷新后全部丢失。记忆的 core 文件走 OPFS、写入有完整的错误返回，不受影响（拦它反而会让 `MemoryService.update` 改了一半）
+- 被阻塞时记一条 info（配合良好的升级也会触发 `blocked`，不该是 warn）；store 被取代时记一条 warn
+- 落到 browser 宿主上：阻塞超时 3s 短于预热预算 5s 与屏障上限 10s，所以被阻塞的打开稳定地以这条原因失败——预热阶段的项目打开失败、被跳过（对同名项目再次 `browser.createProject` 可以重试），新建项目直接带着原因被拒。失败的那条加载随即离开屏障，之后若还有调用打到这个 store 上，`LazySessionStore` / `LazyMemoryStore` 原样抛出记住的原因，而不是笼统的「store not ready」
+- 放弃之后升级照样会发生（`IDBOpenDBRequest` 没有 abort）：执行迁移的是新代码自己，做完反而让后续打开不再被阻塞，可以接受
+- 测试侧的连带调整：连接现在会配合版本变更自行关闭，所以「删除数据库被阻塞」不再能探测泄漏的连接。两个 browser 测试文件的泄漏探测改为数连接（成功的打开减去 `close()`，夹具 `idb-connection-counter.ts`），不依赖连接是否配合
+
 ## 3. 明确不做与已知边界
 
 - `delete` 对未知 agent / 未知会话仍然静默（`sessions.delete` 的既有契约）
@@ -70,17 +84,24 @@ close 帧：
 - 没有超时机制能覆盖的退出：渲染进程崩溃 / 被杀没有 `pagehide`，连接的订阅仍靠项目关闭兜底
 - 屏障的截止时间按「同一目录当前这批加载」起算：加载连续重叠超过 10s（没有单个加载超时）时截止时间不后延，这期间的调用会提前失败，直到这批加载清空
 - browser 注册表文件除 id 重复之外的坏数据（缺字段、形状不对）的校验与清洗
+- 被阻塞而失败的 IDB 打开不会自动重试：`LazySessionStore.ready` 只创建一次，预热阶段失败的项目要等 worker 重启（关闭所有标签页）或对同名项目再次 `browser.createProject` 才会再试，界面上也看不到原因（已记 backlog）
+- 被取代的旧标签页：写入会报错直到刷新页面，没有「数据库已升级，请刷新」的专门提示；旧代码本来也读不了新 schema，这是 IndexedDB 版本机制的固有约束
+- IDB store 的写入仍是 fire-and-forget：除「被取代」之外的原因（配额、事务中止）造成的落盘失败依旧只记 warn（基线既有，本次只堵住会由本次修复引入的那一种）
+- `versionchange` 不等于对方升级成功：对方的升级事务中止时库还是旧版本，但本 store 已经单向地拒绝写入，没有重开路径（并入上面「可以恢复」那条 backlog）
+- 被取代发生在一轮对话进行中时，这一轮的持久化会抛错、`chat.send` 回 -32603，但事件日志里不会有 `turn/end`，chat channel 会一直认为这一轮还在跑。任何「持久化中途失败」在基线里都有同样后果，不是回归，已记 backlog
+- 已经登记的项目里新建 agent 时会再发起一次打开并重新进入屏障：这次打开同样被阻塞的话，相关调用会再被拦最多 3s，然后拿到同一条原因
+- `blocked` 事件在各个引擎上的触发条件没有逐一验证：若某个引擎在对端同步关闭时根本不触发 `blocked`，阻塞超时就启动不了，只剩屏障的 10s，原因也不会被记住。测试只在 chromium 上跑
 
 ## 4. 测试
 
-关键用例做过变异验证（把修复点逐个改回旧实现后转红）：去掉归属校验、去掉 SIGKILL 升级、恢复旧的 `ensureOpen` / `remove` / 全局屏障。
+关键用例做过变异验证（把修复点逐个改回旧实现后转红）：去掉归属校验、去掉 SIGKILL 升级、恢复旧的 `ensureOpen` / `remove` / 全局屏障、去掉迟到的连接关闭、去掉 store 的「被取代」标记、去掉连接自关、升级开始时不撤阻塞定时器、懒 store 不记住打开失败的原因。
 
-- core：`sessions-service.test.ts`「delete」新增 3 例（跨 agent 活动会话、跨 agent 在途 restore、本 agent 冷会话仍归档且未知 id 仍静默）；`run-command.test.ts` 新增被 SIGTERM / SIGKILL 杀死的报告、超时与 abort 两条路径在进程组忽略 SIGTERM 时升级；新增 `spawn.test.ts`（`killProcessTree` 的升级、取消、进程组已消失时不排升级、无 pid）
+- core：`sessions-service.test.ts`「delete」新增 3 例（跨 agent 活动会话、跨 agent 在途 restore、本 agent 冷会话仍归档且未知 id 仍静默）；`run-command.test.ts` 新增被 SIGTERM / SIGKILL 杀死的报告、超时与 abort 两条路径在进程组忽略 SIGTERM 时升级；新增 `spawn.test.ts`（`killProcessTree` 的升级、取消、进程组已消失时不排升级、无 pid）；新增 `store/idb-util.browser.test.ts`（真实 IDB，browser project）：连接在版本变更时自关、持续被阻塞的打开在超时后拒绝且迟到的连接被关闭（用 `IDBDatabase.prototype.close` 的 spy 观察，不依赖 GC）、升级开始后不再受阻塞超时约束（假的 `indexedDB` 全局）、被阻塞的删除、两个 store 被取代后拒绝数据库写入而读与 core 文件写入照常
 - contracts：`rpc-contracts.test.ts` 接受 close 帧，服务端方向拒绝
 - rpc：`dispatcher.test.ts` 新增 `beforeCall` 收到当前帧；`connection.test.ts` / `connection.bus.test.ts` 新增 close 帧释放 chat attachment 与 bus 订阅、不回包、之后忽略后续帧；`groups/project/sessions-group.test.ts` 新增跨 agent 的 `sessions.delete` 回 100 且会话保持 active（AGENTS.md 的消费方契约测试红线）
 - server：`rpc-session-change-events.test.ts` 新增跨 agent 删除被拒且不发 `session_updated`
 - browser（node project，lazy store 与 OPFS 打桩）：`project-registry.node.test.ts` 新增 id 重复 ×2；新增 `project-registry-lifecycle.node.test.ts`（remove ×3、屏障 ×5：隔离、超时后快速失败、预热预算、移除后不继承、加载失败仍让打开失败），两份共用 `project-registry-test-support.ts`
-- browser（browser project）：`worker-rpc.browser.test.ts` 的屏障两例按新语义改写（项目级与 `chat.*` 等，`connection.projectInfo` / 未知方法 / 不带 projectId 不等）；新增 `worker-rpc-lifecycle.browser.test.ts`（把 `IDBFactory.open` 打桩成永不返回：卡住的项目的调用回 -32603 而其他项目与宿主级调用照常；新项目超时后照常登记、可见、可移除；close 帧后该连接不再收事件而其他连接照常；跨 agent 的 `sessions.delete` 回 100）与 `runtime-transport.browser.test.ts`（`pagehide` ×3）
+- browser（browser project）：`worker-rpc.browser.test.ts` 的屏障两例按新语义改写（项目级与 `chat.*` 等，`connection.projectInfo` / 未知方法 / 不带 projectId 不等）；新增 `worker-rpc-lifecycle.browser.test.ts`（把 `IDBFactory.open` 打桩成永不返回：卡住的项目的调用回 -32603 而其他项目与宿主级调用照常；新项目超时后照常登记、可见、可移除；close 帧后该连接不再收事件而其他连接照常；跨 agent 的 `sessions.delete` 回 100）与 `runtime-transport.browser.test.ts`（`pagehide` ×3）；`worker-rpc-lifecycle.browser.test.ts` 另有懒 store 打开失败后反复抛出原因 ×2，`worker-rpc.browser.test.ts` 与 `project-registry.browser.test.ts` 的泄漏探测改为数连接（自检一例：开着时算 1、关掉算 0）
 
 ## 5. 关联决定（owner，2026-12-05）
 
@@ -108,9 +129,23 @@ close 帧：
 | minor | `registry.ts` 354 行超过 350 阈值；若干文档措辞与代码不一致 | 已修：屏障逻辑抽成 `store-barrier.ts`；文档逐条改 |
 | 未验证 | `removeAll()` 并发 `persist()` 的快照竞争（基线既有，`removeAll` 目前只有测试调用）；close 帧能否赶在 port 断开前送达（判断能，把握约七成）；bfcache 是否保留 SharedWorker 连接 | 记入 backlog 或 §3，不在本次范围 |
 
+### F 的 review（一轮，只读）
+
+| 级别 | 发现 | 处理 |
+|---|---|---|
+| important | 阻塞定时器没有在 `upgradeneeded` 时撤掉：对端关得快但升级迁移慢时会被误判成阻塞，一条正常连接被关掉，懒 store 从此不可用且原因是错的——正是 F 要保护的第一次升级路径 | 已修：升级开始即撤定时器，补一例 |
+| medium | 预热预算与阻塞超时都是 5s，谁先到不确定：多数时候项目被登记但永久失败，文档却写的是被跳过 | 已修：阻塞超时改为 3s（从收到 `blocked` 起算），稳定地先于预算；文档按实际结果改写 |
+| medium | `project-registry.browser.test.ts` 的泄漏探测没跟着改，已经失效 | 已修：改用同一个连接计数夹具 |
+| medium | 被取代发生在一轮对话进行中时没有 `turn/end`，chat channel 一直认为这一轮还在跑 | 基线既有（任何持久化中途失败都如此）；记入 §3 与 backlog |
+| medium | `versionchange` 不等于对方升级成功，而「被取代」是单向的 | 记入 §3，并入「可以恢复」的 backlog 条目 |
+| minor | `blocked` 一来就打 warn，正常升级路径上有噪音；被取代时记的是旧连接的版本号，删除触发的也写成「升级」；`onblocked` 重入会覆盖定时器句柄、`onBlocked` 抛错时定时器没启动；`saveCore` / `appendCore` 写的是 OPFS 文件，拦它会让 `MemoryService.update` 改一半；加载途中被取代时报的是 `InvalidStateError`；测试支撑的 `destroy()` 在删除被拒时会跳过 `fsPort.destroy()`；错误文案里的「tab」不准（连接属于 SharedWorker）；若干文档措辞 | 全部已修（`persistDelete` 无调用方一条除外：基线的死代码，未动） |
+| minor | `idb-session-store.ts` 超过 350 行阈值（基线已有，本次 +34） | 如实列入 PR 的行数表 |
+| 未验证 | chromium 在对端同步关闭时是否也触发 `blocked`；Firefox / Safari 的 `blocked` / `versionchange` 时序；界面层对 -32603 原因文案的实际呈现 | 记入 §3 |
+
 ## 7. 验证
 
-- `npm run verify:e2e` 通过：lint 0 error（16 条存量 warning）；core 155 文件 / 2041 例、contracts 7 / 93、rpc 39 / 451、server 47 / 410、app 175 / 1439、browser 8 / 79、desktop 22 / 296；i18n 检查通过；desktop e2e 113 例通过（1 例打包冒烟跳过）
+- `npm run verify:e2e`：lint 0 error（16 条存量 warning）；单测全绿——core 156 文件 / 2047 例、contracts 7 / 93、rpc 39 / 451、server 47 / 410、app 175 / 1439、browser 8 / 81、desktop 22 / 296；i18n 检查通过
 - browser e2e 2 例通过
-- 首轮全量 e2e 里 `ui-sdk-bridge.spec.ts` 的「spherse.events.on() receives filtered file:update events」失败过一次（点 `#btn-watch` 后 `#status` 停在 ready）；该用例不经过本次改动的任何路径，单跑该 spec `--repeat-each=3` 24/24 通过，第二轮全量 113 例全过，按已知 flaky 记入 backlog
+- desktop e2e 在本机没有拿到一轮全绿：最终三轮全量各有 1–2 例失败，都是 iframe 里的 UI SDK 用例且每轮不同（`ui-sdk-data-crud` 的 data.delete、`ui-sdk-bridge` 的 events.on / fileTree / data.set round-trip、`data-json-selective` 的 data.mutate），现象一致——点击后结果停在初始值；把两个 ui-sdk spec 重复跑 52 次失败 2 次。原因是用例只等按钮可见就点击、不等注入的 SDK 脚本就绪（已记 backlog），与本 PR 无关：desktop 不经过 IDB 与 browser 包的任何代码，而只含前四个修复的那一版 head（`3303363b`）在 PR 流水线上 e2e 通过。本机当时有系统进程持续占用 CPU（负载 4–6），放大了这个竞争。最终 head 的 e2e 以 PR 流水线为准
 - 信号相关的用例只在 unix（macOS）上跑过，Linux 由 PR 流水线确认；未在 Windows 真机验证（win32 分支的 `taskkill` 没有改动）
+- IDB 的用例只在 chromium 上跑过，Firefox / Safari 的 `blocked` / `versionchange` 时序未验证

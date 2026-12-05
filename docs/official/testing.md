@@ -41,6 +41,7 @@
 - **RPC 测试辅助**：`mountGroup(group, { services, config })`（`@spherse/rpc/testing`）在一个真实 `createAgentHost().ctx` 上 provide 桩服务、只挂一个组或通道，返回它的方法表 / 通道表——handler 级用例用，不必每个用例都跑 sqlite；`models` 用 host 自带的真服务，不能用桩替换
   - server 的 `openTestProject(root, options)`（`__tests__/test-core.ts`）用真实 core 打开项目并挂上 server 的项目级组与通道，返回 `{ root, host, handle, projectId, rpc, chatHub, dispatch, call }`：断言直接读 `handle.*` 服务，调用经 `dispatch` / `call` 走真实 `RpcDispatcher`
 - browser 包的 vitest 分两个 project：`node`（`*.node.test.ts`，跑不依赖浏览器的用例）与 `browser`（`*.browser.test.ts`，playwright chromium）；`testTimeout` 配在各 project 内
+- browser 测试里探测泄漏的 IDB 连接用 `src/__tests__/idb-connection-counter.ts` 数连接（成功的打开减去 `close()`）；不要用「删除数据库被阻塞」来判断——连接会配合版本变更自行关闭，删得掉不代表没泄漏
 
 ### 架构不变量（structure test）
 

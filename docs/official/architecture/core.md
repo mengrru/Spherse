@@ -102,6 +102,7 @@ app ctx（createAgentHost：logger / models）          一个进程一个
 ## 数据层
 
 - store 分两层：`store/` 是端口接口与 browser 实现（OPFS / IDB），`node/` 是 Node 实现（`NodeFsPort` + sqlite）；共享层不 import `node:*`
+  - IDB 连接一律经 `store/idb-util.ts` 的 `openDatabase` 打开：别的连接要求版本变更时自己关闭，此后该 store 拒绝对数据库的写入（读照常）；打开或删除被旧版本连接阻塞时从收到 `blocked` 起最多等 3s，再以明确的错误失败
 - `AgentsService` 持有 `Map<agentId, AgentStore>`，每个 `AgentStore` 聚合 profile / sessions / triggers / skills / mcp 子 store；记忆 store 不在其中，由 `MemoryService` 按 agent 惰性创建并持有；`ProjectService` 持 `ProjectConfigStore` 与 `SkillStore`
 - **store 只管存储**：不持有运行时状态（如活跃会话实例）；聚合根不逐个 wrap 子 store 方法，只暴露 getter
 - **变更事件**：agent CRUD 发 `agent/created` / `agent/updated` / `agent/deleted`（删除前广播）/ `agent/delete-completed`（删除后观察）；session 写库（创建 / 重命名 / 归档）经 `AgentStore` 的回调冒泡为 `session/updated`
