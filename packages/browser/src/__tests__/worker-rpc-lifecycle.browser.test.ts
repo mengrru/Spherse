@@ -1,9 +1,11 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import "../worker/polyfills.js";
 import { busScope, type RpcClientFrame, type RpcEventFrame, type RpcServerFrame } from "@spherse/contracts";
-import { RpcClient, type RpcTransport } from "@spherse/rpc";
+import { IdbMemoryStore, IdbSessionStore, type FsPort, type RpcTransport } from "@spherse/core";
+import { RpcClient } from "@spherse/rpc";
 import type { RpcLogger } from "@spherse/rpc/host";
 import { BrowserRpcApp } from "../worker/rpc-app.js";
+import { LazyMemoryStore, LazySessionStore } from "../worker/lazy-stores.js";
 
 const AGENT_PROFILE = `---
 name: Late Agent
@@ -268,5 +270,33 @@ describe("browser rpc session ownership", () => {
     });
     await expect(client.call("sessions.listByAgent", { projectId, agentId: other.id })).resolves.toEqual([]);
     await expect(client.call("sessions.delete", { projectId, agentId: owner.id, sessionId })).resolves.toEqual({ ok: true });
+  });
+});
+
+describe("browser lazy stores after a failed open", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("keep answering with the reason the session database could not be opened", async () => {
+    vi.spyOn(IdbSessionStore, "open").mockRejectedValue(new Error('IndexedDB open of "sessions" is blocked'));
+    const store = new LazySessionStore(`lazy-stores/blocked-${crypto.randomUUID()}`, "agent-1");
+
+    await expect(store.ready).rejects.toThrow("is blocked");
+
+    expect(() => store.listSessions()).toThrow("is blocked");
+    expect(() => store.createSession()).toThrow("is blocked");
+    expect(() => store.readEvents("s1")).toThrow("is blocked");
+  });
+
+  it("keep answering with the reason the memory database could not be opened", async () => {
+    vi.spyOn(IdbMemoryStore, "open").mockRejectedValue(new Error('IndexedDB open of "memory" is blocked'));
+    const store = new LazyMemoryStore(`lazy-stores/blocked-${crypto.randomUUID()}`, {} as FsPort);
+
+    await expect(store.ready).rejects.toThrow("is blocked");
+
+    expect(() => store.list()).toThrow("is blocked");
+    expect(() => store.save("late")).toThrow("is blocked");
+    await expect(store.getCore()).rejects.toThrow("is blocked");
   });
 });

@@ -7,7 +7,7 @@ import type { Logger } from "../logger.js";
 import { uuid } from "../utils/random.js";
 import type { SessionChangeAction, SessionChangePayload, SessionStorePort } from "./session-port.js";
 import { parseAgentMessageContent } from "./session-port.js";
-import { openDatabase, requestAsPromise } from "./idb-util.js";
+import { closeOnVersionChange, openDatabase, requestAsPromise, supersededError } from "./idb-util.js";
 
 type MessageWithId = { id: number; message: AgentMessage };
 
@@ -71,6 +71,7 @@ export class IdbSessionStore implements SessionStorePort {
   private readonly compactions = new Map<string, CompactionRecord[]>();
   private nextMessageId = 1;
   private nextCompactionId = 1;
+  private superseded = false;
 
   private constructor(agentId: string, db: IDBDatabase, logger?: Logger, onSessionChange?: (payload: SessionChangePayload) => void) {
     this.agentId = agentId;
@@ -85,23 +86,43 @@ export class IdbSessionStore implements SessionStorePort {
     logger?: Logger,
     onSessionChange?: (payload: SessionChangePayload) => void,
   ): Promise<IdbSessionStore> {
-    const db = await openDatabase(`spherse-sessions:${storeKey}`, 1, (db) => {
-      if (!db.objectStoreNames.contains("sessions")) db.createObjectStore("sessions", { keyPath: "id" });
-      if (!db.objectStoreNames.contains("events")) {
-        db.createObjectStore("events", { keyPath: ["sessionId", "seq"] });
-      }
-      if (!db.objectStoreNames.contains("messages")) {
-        const messages = db.createObjectStore("messages", { keyPath: "id", autoIncrement: true });
-        messages.createIndex("bySession", "sessionId");
-      }
-      if (!db.objectStoreNames.contains("compactions")) {
-        const compactions = db.createObjectStore("compactions", { keyPath: "id", autoIncrement: true });
-        compactions.createIndex("bySession", "sessionId");
-      }
-    });
+    const name = `spherse-sessions:${storeKey}`;
+    const db = await openDatabase(
+      name,
+      1,
+      (db) => {
+        if (!db.objectStoreNames.contains("sessions")) db.createObjectStore("sessions", { keyPath: "id" });
+        if (!db.objectStoreNames.contains("events")) {
+          db.createObjectStore("events", { keyPath: ["sessionId", "seq"] });
+        }
+        if (!db.objectStoreNames.contains("messages")) {
+          const messages = db.createObjectStore("messages", { keyPath: "id", autoIncrement: true });
+          messages.createIndex("bySession", "sessionId");
+        }
+        if (!db.objectStoreNames.contains("compactions")) {
+          const compactions = db.createObjectStore("compactions", { keyPath: "id", autoIncrement: true });
+          compactions.createIndex("bySession", "sessionId");
+        }
+      },
+      {
+        onBlocked: () => {
+          (logger ?? noopLogger).warn({ database: name }, "idb open is blocked by another connection, waiting for it to close");
+        },
+      },
+    );
     const store = new IdbSessionStore(agentId, db, logger, onSessionChange);
+    closeOnVersionChange(db, () => store.markSuperseded());
     await store.load();
     return store;
+  }
+
+  private markSuperseded(): void {
+    this.superseded = true;
+    this.logger.warn({ database: this.db.name, version: this.db.version }, "idb database was upgraded by another connection; writes are refused");
+  }
+
+  private assertWritable(): void {
+    if (this.superseded) throw supersededError(this.db.name);
   }
 
   private async load(): Promise<void> {
@@ -138,6 +159,7 @@ export class IdbSessionStore implements SessionStorePort {
   }
 
   private persist<T>(storeName: string, value: T): void {
+    if (this.superseded) throw supersededError(this.db.name);
     try {
       const tx = this.db.transaction(storeName, "readwrite");
       tx.objectStore(storeName).put(value);
@@ -147,6 +169,7 @@ export class IdbSessionStore implements SessionStorePort {
   }
 
   private persistDelete(storeName: string, key: IDBValidKey): void {
+    if (this.superseded) throw supersededError(this.db.name);
     try {
       const tx = this.db.transaction(storeName, "readwrite");
       tx.objectStore(storeName).delete(key);
@@ -176,6 +199,7 @@ export class IdbSessionStore implements SessionStorePort {
   }
 
   createSession(title?: string, source?: string): string {
+    this.assertWritable();
     const id = uuid();
     const now = Date.now();
     const record: SessionRecord = {
@@ -216,6 +240,7 @@ export class IdbSessionStore implements SessionStorePort {
   }
 
   updateSessionTitle(sessionId: string, title: string): void {
+    this.assertWritable();
     const row = this.sessions.get(sessionId);
     if (!row) return;
     row.title = title;
@@ -224,6 +249,7 @@ export class IdbSessionStore implements SessionStorePort {
   }
 
   archiveSession(sessionId: string): void {
+    this.assertWritable();
     const row = this.sessions.get(sessionId);
     if (!row) return;
     row.status = "archived";
@@ -233,6 +259,7 @@ export class IdbSessionStore implements SessionStorePort {
 
   appendEvents(sessionId: string, events: ReadonlyArray<SessionEvent>, schemaVersion: number): void {
     if (events.length === 0) return;
+    this.assertWritable();
     const existing = this.events.get(sessionId) ?? [];
     const expectedFirstSeq = existing.length > 0 ? existing[existing.length - 1].seq + 1 : 0;
     if (events[0].seq !== expectedFirstSeq) {
@@ -346,6 +373,7 @@ export class IdbSessionStore implements SessionStorePort {
   }
 
   migrateEvents(sessionId: string, events: ReadonlyArray<SessionEvent>, schemaVersion: number): void {
+    this.assertWritable();
     if (events.some((event, index) => event.seq !== index)) {
       throw new Error(`Migration event batch contains a seq gap for session ${sessionId}`);
     }

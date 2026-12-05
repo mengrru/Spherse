@@ -1,3 +1,31 @@
+export const IDB_BLOCKED_TIMEOUT_MS = 5_000;
+
+export interface OpenDatabaseOptions {
+  blockedTimeoutMs?: number;
+  onBlocked?(): void;
+}
+
+export interface DeleteDatabaseOptions {
+  blockedTimeoutMs?: number;
+}
+
+function blockedError(name: string, action: "open" | "delete"): Error {
+  return new Error(
+    `IndexedDB ${action} of "${name}" is blocked by a connection on an older version; close that tab and retry`,
+  );
+}
+
+export function supersededError(name: string): Error {
+  return new Error(`IndexedDB "${name}" was upgraded by another connection; this store refuses writes until the page reloads`);
+}
+
+export function closeOnVersionChange(db: IDBDatabase, onClosed?: () => void): void {
+  db.onversionchange = () => {
+    db.close();
+    onClosed?.();
+  };
+}
+
 export function requestAsPromise<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
@@ -5,19 +33,66 @@ export function requestAsPromise<T>(request: IDBRequest<T>): Promise<T> {
   });
 }
 
-export function openDatabase(name: string, version: number, upgrade: (db: IDBDatabase) => void): Promise<IDBDatabase> {
+export function openDatabase(
+  name: string,
+  version: number,
+  upgrade: (db: IDBDatabase) => void,
+  options: OpenDatabaseOptions = {},
+): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
+    let settled = false;
+    let blockTimer: ReturnType<typeof setTimeout> | undefined;
     const request = indexedDB.open(name, version);
     request.onupgradeneeded = () => upgrade(request.result);
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onblocked = () => {
+      options.onBlocked?.();
+      blockTimer = setTimeout(() => {
+        settled = true;
+        reject(blockedError(name, "open"));
+      }, options.blockedTimeoutMs ?? IDB_BLOCKED_TIMEOUT_MS);
+    };
+    request.onerror = () => {
+      clearTimeout(blockTimer);
+      if (settled) return;
+      settled = true;
+      reject(request.error);
+    };
+    request.onsuccess = () => {
+      clearTimeout(blockTimer);
+      const db = request.result;
+      closeOnVersionChange(db);
+      if (settled) {
+        db.close();
+        return;
+      }
+      settled = true;
+      resolve(db);
+    };
   });
 }
 
-export function deleteDatabase(name: string): Promise<void> {
+export function deleteDatabase(name: string, options: DeleteDatabaseOptions = {}): Promise<void> {
   return new Promise((resolve, reject) => {
+    let settled = false;
+    let blockTimer: ReturnType<typeof setTimeout> | undefined;
     const request = indexedDB.deleteDatabase(name);
-    request.onsuccess = () => resolve();
-    request.onerror = () => reject(request.error);
+    request.onblocked = () => {
+      blockTimer = setTimeout(() => {
+        settled = true;
+        reject(blockedError(name, "delete"));
+      }, options.blockedTimeoutMs ?? IDB_BLOCKED_TIMEOUT_MS);
+    };
+    request.onsuccess = () => {
+      clearTimeout(blockTimer);
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    request.onerror = () => {
+      clearTimeout(blockTimer);
+      if (settled) return;
+      settled = true;
+      reject(request.error);
+    };
   });
 }

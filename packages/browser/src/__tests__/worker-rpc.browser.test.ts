@@ -107,28 +107,35 @@ function recordingLogger() {
   return { logger, entries };
 }
 
-function trackDeleteDatabase(name: string): { blocked: Promise<void>; deleted: Promise<void> } {
-  let markBlocked!: () => void;
-  const blocked = new Promise<void>((resolve) => {
-    markBlocked = resolve;
-  });
-  const deleted = new Promise<void>((resolve, reject) => {
+const openConnections = (() => {
+  const opened = new Map<string, number>();
+  const closed = new Map<string, number>();
+  const realOpen = IDBFactory.prototype.open;
+  const realClose = IDBDatabase.prototype.close;
+  IDBFactory.prototype.open = function (this: IDBFactory, name: string, version?: number): IDBOpenDBRequest {
+    const request = realOpen.call(this, name, version);
+    request.addEventListener("success", () => {
+      opened.set(name, (opened.get(name) ?? 0) + 1);
+    });
+    return request;
+  };
+  IDBDatabase.prototype.close = function (this: IDBDatabase): void {
+    closed.set(this.name, (closed.get(this.name) ?? 0) + 1);
+    realClose.call(this);
+  };
+  return (name: string): number => (opened.get(name) ?? 0) - (closed.get(name) ?? 0);
+})();
+
+function removeDatabase(name: string): Promise<void> {
+  return new Promise((resolve, reject) => {
     const request = indexedDB.deleteDatabase(name);
-    request.onblocked = () => markBlocked();
     request.onsuccess = () => resolve();
     request.onerror = () => reject(request.error);
   });
-  return { blocked, deleted };
 }
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function deleteDatabaseOutcome(name: string): Promise<"deleted" | "leaked"> {
-  const probe = trackDeleteDatabase(name);
-  const deleted = await Promise.race([probe.deleted.then(() => true), sleep(2_000).then(() => false)]);
-  return deleted ? "deleted" : "leaked";
 }
 
 async function wipeOpfs(): Promise<void> {
@@ -849,7 +856,8 @@ describe("browser lazy stores", () => {
     expect(store.listSessions().map((session) => session.id)).toEqual([sessionId]);
 
     store.close();
-    expect(await deleteDatabaseOutcome(`spherse-sessions:${key}`)).toBe("deleted");
+    expect(openConnections(`spherse-sessions:${key}`)).toBe(0);
+    await removeDatabase(`spherse-sessions:${key}`);
   });
 
   it("do not leak a memory database when closed before it finished opening", async () => {
@@ -861,8 +869,9 @@ describe("browser lazy stores", () => {
     store.close();
     await store.ready;
 
-    expect(await deleteDatabaseOutcome(`spherse-memory:${key}`)).toBe("deleted");
+    expect(openConnections(`spherse-memory:${key}`)).toBe(0);
     expect(() => store.count()).toThrow("memory store not ready");
+    await removeDatabase(`spherse-memory:${key}`);
     await fsPort.destroy();
   });
 
@@ -873,21 +882,24 @@ describe("browser lazy stores", () => {
     store.close();
     await store.ready;
 
-    expect(await deleteDatabaseOutcome(`spherse-sessions:${key}`)).toBe("deleted");
+    expect(openConnections(`spherse-sessions:${key}`)).toBe(0);
     expect(() => store.listSessions()).toThrow("session store not ready");
+    await removeDatabase(`spherse-sessions:${key}`);
   });
 
-  it("are detected by the probe while left open", async () => {
+  it("are counted while left open and released on close", async () => {
     const root = `lazy-stores/memory-open-${crypto.randomUUID()}`;
     const fsPort = await OpfsFsPort.open(root);
     const key = `${root}/.spherse/agents/agent`;
     const store = new LazyMemoryStore(key, fsPort);
     await store.ready;
-    const probe = trackDeleteDatabase(`spherse-memory:${key}`);
 
-    await probe.blocked;
+    expect(openConnections(`spherse-memory:${key}`)).toBe(1);
+
     store.close();
-    await probe.deleted;
+
+    expect(openConnections(`spherse-memory:${key}`)).toBe(0);
+    await removeDatabase(`spherse-memory:${key}`);
     await fsPort.destroy();
   });
 });
