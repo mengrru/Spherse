@@ -1,4 +1,4 @@
-import { cleanup, screen } from "@testing-library/react";
+import { act, cleanup, screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
@@ -27,22 +27,57 @@ vi.mock("./utils/compress-image", () => ({
   compressImage: vi.fn(),
 }));
 
-vi.mock("../../hooks/use-mobile", () => ({
-  useIsMobile: vi.fn(),
-}));
-
-import { useIsMobile } from "../../hooks/use-mobile";
-
 let user: ReturnType<typeof userEvent.setup>;
+let mockedWidth = 800;
+const resizeCallbacks = new Set<ResizeObserverCallback>();
+const originalResizeObserver = globalThis.ResizeObserver;
+
+class MockResizeObserver implements ResizeObserver {
+  private callback: ResizeObserverCallback;
+  constructor(callback: ResizeObserverCallback) {
+    this.callback = callback;
+  }
+  observe() {
+    resizeCallbacks.add(this.callback);
+  }
+  unobserve() {}
+  disconnect() {
+    resizeCallbacks.delete(this.callback);
+  }
+}
+
+function setContainerWidth(width: number) {
+  mockedWidth = width;
+  act(() => {
+    for (const cb of resizeCallbacks) {
+      cb([], {} as ResizeObserver);
+    }
+  });
+}
 
 beforeEach(() => {
   user = userEvent.setup();
-  vi.mocked(useIsMobile).mockReturnValue(false);
+  mockedWidth = 800;
+  resizeCallbacks.clear();
+  globalThis.ResizeObserver = MockResizeObserver;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => ({
+    width: mockedWidth,
+    height: 100,
+    top: 0,
+    left: 0,
+    right: mockedWidth,
+    bottom: 100,
+    x: 0,
+    y: 0,
+    toJSON: () => {},
+  }));
 });
 
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  resizeCallbacks.clear();
+  globalThis.ResizeObserver = originalResizeObserver;
   vi.restoreAllMocks();
 });
 
@@ -96,10 +131,6 @@ function mockPointerCoarse(matches: boolean) {
   })) as unknown as typeof window.matchMedia);
 }
 
-function setMobile(mobile: boolean) {
-  vi.mocked(useIsMobile).mockReturnValue(mobile);
-}
-
 describe("Composer input availability", () => {
   it("keeps the textarea enabled while the agent is streaming", () => {
     renderComposer({ streaming: true });
@@ -151,7 +182,7 @@ describe("Composer input availability", () => {
   });
 });
 
-describe("Composer draft caret", () => {
+describe("Composer draft caret and focus", () => {
   it("restores the draft with the caret at the end after leaving and returning", async () => {
     const draft = "First line\nSecond line";
     const { view } = renderComposer({});
@@ -169,20 +200,44 @@ describe("Composer draft caret", () => {
     expect(textarea).toHaveValue(`${draft} appended`);
   });
 
-  it.each([{ loading: true }, { streaming: true }])(
-    "keeps the restored caret at the end when autofocus is delayed by %o",
-    (props) => {
-      const draft = "Saved draft";
-      localStorage.setItem("spherse:draft:session-1", draft);
-      const { view, onSend, onAbort } = renderComposer(props);
+  it("restores focus across a loading toggle while focused, but does not steal focus on reconnect after explicit blur", () => {
+    const draft = "Saved draft";
+    localStorage.setItem("spherse:draft:session-1", draft);
+    const { view, onSend, onAbort } = renderComposer({ loading: true });
 
-      rerenderComposer(view, {}, onSend, onAbort);
-      const textarea = screen.getByRole<HTMLTextAreaElement>("textbox");
-      expect(textarea).toHaveFocus();
-      expect(textarea.selectionStart).toBe(draft.length);
-      expect(textarea.selectionEnd).toBe(draft.length);
-    },
-  );
+    rerenderComposer(view, { loading: false }, onSend, onAbort);
+    const textarea = screen.getByRole<HTMLTextAreaElement>("textbox");
+    expect(textarea).toHaveFocus();
+    expect(textarea.selectionStart).toBe(draft.length);
+    expect(textarea.selectionEnd).toBe(draft.length);
+
+    rerenderComposer(view, { loading: true }, onSend, onAbort);
+    expect(textarea).toBeDisabled();
+    rerenderComposer(view, { loading: false }, onSend, onAbort);
+    expect(textarea).toHaveFocus();
+
+    textarea.blur();
+    expect(textarea).not.toHaveFocus();
+    rerenderComposer(view, { loading: true }, onSend, onAbort);
+    rerenderComposer(view, { loading: false }, onSend, onAbort);
+    expect(textarea).not.toHaveFocus();
+  });
+
+  it("does not steal focus when streaming finishes", () => {
+    const { view, onSend, onAbort } = renderComposer({ streaming: true });
+    const textarea = screen.getByRole<HTMLTextAreaElement>("textbox");
+    textarea.blur();
+    expect(textarea).not.toHaveFocus();
+
+    rerenderComposer(view, { streaming: false }, onSend, onAbort);
+    expect(textarea).not.toHaveFocus();
+  });
+
+  it("does not auto-focus on coarse pointer (touch) devices", () => {
+    mockPointerCoarse(true);
+    renderComposer({ streaming: false });
+    expect(screen.getByRole("textbox")).not.toHaveFocus();
+  });
 
   it("preserves the user's selection when streaming ends", async () => {
     const { view, onSend, onAbort } = renderComposer({ streaming: true });
@@ -223,53 +278,44 @@ describe("Composer enter key behavior", () => {
   });
 });
 
-describe("Composer mobile layout", () => {
-  it("renders a compact floating composer with inline actions on mobile", async () => {
-    setMobile(true);
+describe("Composer container-width layout", () => {
+  it("renders a compact capsule layout with 36px height in narrow containers (<560px)", async () => {
+    mockedWidth = 420;
     const { onSend } = renderComposer({ streaming: false });
 
     const composer = document.querySelector("[data-chat-composer]");
     expect(composer?.className).toContain("bg-transparent");
     expect(composer?.className).toContain("safe-area-inset-bottom");
     expect(composer?.className).toContain("safe-area-inset-left");
+    expect(composer?.className).toContain("@[560px]/chat:bg-background");
 
     const inputFrame = document.querySelector("[data-chat-composer-input]");
     expect(inputFrame?.className).toContain("rounded-2xl");
-    expect(inputFrame?.className).toContain("shadow-lg");
+    expect(inputFrame?.className).toContain("@[560px]/chat:rounded-lg");
 
     expect(screen.getByRole("textbox")).toHaveStyle({ height: "36px" });
     expect(screen.getByRole("button", { name: "附加图片" })).toBeInTheDocument();
 
-    await user.type(screen.getByRole("textbox"), "移动端输入");
+    await user.type(screen.getByRole("textbox"), "窄容器输入");
     await user.click(screen.getByRole("button", { name: "发送" }));
-    expect(onSend).toHaveBeenCalledWith("移动端输入", undefined);
+    expect(onSend).toHaveBeenCalledWith("窄容器输入", undefined);
   });
 
-  it("keeps the desktop layout on wide viewports", () => {
-    setMobile(false);
+  it("uses the 56px desktop height in wide containers (>=560px)", () => {
+    mockedWidth = 800;
     renderComposer({ streaming: false });
-
-    const composer = document.querySelector("[data-chat-composer]");
-    expect(composer?.className).toContain("bg-background");
-    expect(composer?.className).not.toContain("bg-transparent");
-
-    const inputFrame = document.querySelector("[data-chat-composer-input]");
-    expect(inputFrame?.className).not.toContain("rounded-2xl");
-
     expect(screen.getByRole("textbox")).toHaveStyle({ height: "56px" });
   });
 
-  it("recomputes the textarea height when crossing the mobile breakpoint", () => {
-    setMobile(true);
-    const { view, onSend, onAbort } = renderComposer({ streaming: false });
+  it("recomputes textarea height when the container resizes across the 560px breakpoint", () => {
+    mockedWidth = 420;
+    renderComposer({ streaming: false });
     expect(screen.getByRole("textbox")).toHaveStyle({ height: "36px" });
 
-    setMobile(false);
-    rerenderComposer(view, { streaming: false }, onSend, onAbort);
+    setContainerWidth(720);
     expect(screen.getByRole("textbox")).toHaveStyle({ height: "56px" });
 
-    setMobile(true);
-    rerenderComposer(view, { streaming: false }, onSend, onAbort);
+    setContainerWidth(420);
     expect(screen.getByRole("textbox")).toHaveStyle({ height: "36px" });
   });
 });

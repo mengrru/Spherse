@@ -31,7 +31,8 @@ export function AttachmentBar({ image, status, onRemove }: AttachmentBarProps) {
             type="button"
             onClick={onRemove}
             title={t("chat.removeAttachment")}
-            className="absolute end-0.5 top-0.5 rounded-sm bg-background/80 p-0.5 text-muted-foreground opacity-0 backdrop-blur-sm transition-opacity hover:text-foreground group-hover/att:opacity-100"
+            aria-label={t("chat.removeAttachment")}
+            className="absolute end-0.5 top-0.5 rounded-sm bg-background/80 p-0.5 text-muted-foreground opacity-100 backdrop-blur-sm transition-opacity hover:text-foreground [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/att:opacity-100 focus-visible:opacity-100"
           >
             <XIcon className="size-3" />
           </button>

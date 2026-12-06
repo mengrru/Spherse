@@ -51,8 +51,8 @@ Agent chat themes live in the agent directory as `theme.css` (`.spherse/agents/{
 | 卡片组容器 | `[data-chat-cards]`（html/image/command 等卡片，按所属消息时序与气泡交错） |
 | Trigger 对话轮折叠摘要条 | `[data-chat-turn-collapse]` |
 | 助手头像 | `[data-chat-message][data-role="assistant"]::before` |
-| Composer 外层 | `[data-chat-composer]`（移动端为透明容器，勿设 background/border-top） |
-| 输入框外框 | `[data-chat-composer-input]`（移动端为带阴影的圆角卡片，输入区背景/边框写这里） |
+| Composer 外层 | `[data-chat-composer]`（窄容器 `<560px` 下为透明容器，勿直接设 background/border-top） |
+| 输入框外框 | `[data-chat-composer-input]`（窄容器下为带阴影的圆角胶囊卡片，输入区背景/边框写这里） |
 | 文本输入区文字 | `[data-chat-composer] textarea` |
 | Placeholder | `[data-chat-composer] textarea::placeholder` |
 | 代码块 | `[data-md-code]` |
@@ -67,18 +67,18 @@ Agent chat themes live in the agent directory as `theme.css` (`.spherse/agents/{
 
 | 钩子 | 作用对象 |
 |------|---------|
-| `data-chat-root` | 聊天窗口根容器（最外层包裹） |
+| `data-chat-root` | 聊天窗口根容器（最外层包裹，`position: relative; overflow: hidden; container: chat / inline-size`；`::before`/`::after` 默认 `position: absolute; pointer-events: none`） |
 | `data-chat-header` | 顶部 header |
 | `data-chat-quick-links` | Header 快捷链接按钮行 |
 | `data-chat-quick-link-panel` | 移动端快捷链接滑出面板 |
-| `data-chat-messages` | 消息列表区 |
+| `data-chat-messages` | 消息列表滚动区（内部含 `max-w-4xl` 居中阅读列 wrapper，调消息间距请选 `[data-chat-messages] > div`） |
 | `data-chat-message` + `data-role="user"`/`"assistant"` | 单条消息外层 |
 | `data-chat-bubble` | 消息气泡（内容容器） |
 | `data-chat-thought` | turn 级「思考过程」折叠块（无卡片工具调用） |
 | `data-chat-cards` | 卡片组容器（按所属消息时序与气泡交错） |
 | `data-chat-turn-collapse` | Trigger 对话轮折叠摘要条（按钮） |
-| `data-chat-composer` | 输入区外层（桌面贴底通栏，移动端透明容器） |
-| `data-chat-composer-input` | 输入框外框（移动端为带阴影的圆角卡片） |
+| `data-chat-composer` | 输入区外层（宽容器 `≥560px` 贴底通栏，窄容器 `<560px` 透明容器） |
+| `data-chat-composer-input` | 输入框外框（窄容器 `<560px` 为带阴影的圆角胶囊卡片，宽容器对齐 `max-w-4xl` 居中） |
 | `data-chat-float-root` | 浮动窗根容器 |
 | `data-chat-float-titlebar` | 浮动窗标题栏 |
 | `data-chat-float-close` | 浮动窗关闭按钮 |
@@ -104,14 +104,15 @@ Agent chat themes live in the agent directory as `theme.css` (`.spherse/agents/{
 }
 ```
 
-## Composer 与移动端
+## 容器布局与 Composer（窄容器适配）
 
-Composer 有两套布局，主题 CSS 对两者同时生效：
+`[data-chat-root]` 建立了 CSS 命名容器 `chat`（`container-type: inline-size`，自带 `position: relative; overflow: hidden`，其 `::before`/`::after` 默认 `position: absolute; pointer-events: none`，可直接叠聊天区纹理/装饰而不会挤压 flex 布局）。聊天布局按**容器自身宽度 `560px`**（而非视口宽度）切换，浮动聊天窗、窄分栏与移动端均自动进入窄容器布局：
 
-- **桌面（≥768px）**：`[data-chat-composer]` 是贴底通栏（背景 + 上边框），`[data-chat-composer-input]` 是其中的输入框外框，附件与发送按钮位于输入框下方一行。
-- **移动端（<768px）**：`[data-chat-composer]` 是**透明 padding 容器**（无背景、无边框、含底部安全区留白），`[data-chat-composer-input]` 变为带阴影的圆角卡片，附件与发送按钮与输入框同行，整体更扁。
+- **宽容器（`≥560px`）**：消息列与输入框内核按 `max-w-4xl`（`896px`）居中，`[data-chat-composer]` 是贴底通栏（背景 + 上边框），`[data-chat-composer-input]` 是其中的输入框外框，附件与发送按钮位于输入框下方一行。
+- **窄容器（`<560px`）**：`[data-chat-composer]` 是**透明 padding 容器**（无背景、无边框、含安全区留白），`[data-chat-composer-input]` 变为带阴影的圆角胶囊卡片，附件与发送按钮与输入框同行，整体更扁。
+- **消息操作栏与时间**：全宽度统一常驻于气泡 / 卡片下方（流式期间保留等高占位），避免流式结束时侧边操作区出现导致气泡宽度跳变。
 
-因此定制输入区背景/边框/圆角时**写在 `[data-chat-composer-input]` 上**，两种布局下都正确；对 `[data-chat-composer]` 设置 `background` / `border-top` 只适合桌面通栏效果，且会在移动端把这个透明容器重新渲染成实心条（确需时包一层 `@media (min-width: 768px)`）。
+因此定制输入区背景/边框/圆角时**写在 `[data-chat-composer-input]` 上**，宽/窄两种布局下都正确；对 `[data-chat-composer]` 设置 `background` / `border-top` 只适合宽容器通栏效果，确需时请包裹 `@container chat (min-width: 560px)`，避免在浮窗或窄分栏中把透明容器染成实心条。消息列表 `[data-chat-messages]` 保持通栏承载滚动条，内部有一层 `max-w-4xl` 居中阅读列 wrapper；若需调整消息间 `gap`，应作用于 `[data-chat-messages] > div`。
 
 ## 引用图片与字体
 

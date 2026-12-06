@@ -90,9 +90,9 @@
   /* } */
 
 
-  /* === 输入框（背景/边框写在 [data-chat-composer-input]，桌面与移动端圆角卡片两种布局都生效；
-        [data-chat-composer] 在移动端是透明容器，对它设置 background/border-top 会把它重新渲染成实心条，
-        仅桌面通栏需要时再包 @media (min-width: 768px)） === */
+  /* === 输入框（背景/边框写在 [data-chat-composer-input]，宽容器与窄容器胶囊两种布局都生效；
+        [data-chat-composer] 在窄容器（<560px，含浮窗/窄分栏/移动端）是透明容器，直接设 background/border-top
+        会把它染成实心条，仅宽容器通栏需要时再包 @container chat (min-width: 560px)） === */
   /* [data-chat-composer-input] { */
   /*   background: rgba(255, 255, 255, 0.03); */
   /*   border-color: rgba(201, 160, 74, 0.08); */

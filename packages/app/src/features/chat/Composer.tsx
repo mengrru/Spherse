@@ -9,19 +9,20 @@ import { compressImage } from "./utils/compress-image";
 import { AttachmentBar, type AttachStatus } from "./AttachmentBar";
 import { useProjectCtx } from "../../context/project-context";
 import { useApiClient } from "../../lib/use-connection";
-import { cn } from "../../lib/utils";
 import { useIsCoarsePointer } from "../../hooks/use-coarse-pointer";
-import { useIsMobile } from "../../hooks/use-mobile";
+import { useElementWidth } from "../../hooks/use-element-width";
+
+const CHAT_NARROW_BREAKPOINT = 560;
 
 const LINE_HEIGHT = 20;
 const PADDING_Y = 16;
 const MIN_HEIGHT = 2 * LINE_HEIGHT + PADDING_Y;
-const MOBILE_MIN_HEIGHT = LINE_HEIGHT + PADDING_Y;
-const MOBILE_EXPAND_THRESHOLD = 3 * LINE_HEIGHT + PADDING_Y + 4;
+const COMPACT_MIN_HEIGHT = LINE_HEIGHT + PADDING_Y;
+const COMPACT_EXPAND_THRESHOLD = 3 * LINE_HEIGHT + PADDING_Y + 4;
 const MID_HEIGHT = 10 * LINE_HEIGHT + PADDING_Y;
-const MOBILE_MID_HEIGHT = 5 * LINE_HEIGHT + PADDING_Y;
+const COMPACT_MID_HEIGHT = 5 * LINE_HEIGHT + PADDING_Y;
 const MAX_HEIGHT = 20 * LINE_HEIGHT + PADDING_Y;
-const MOBILE_MAX_HEIGHT = 12 * LINE_HEIGHT + PADDING_Y;
+const COMPACT_MAX_HEIGHT = 12 * LINE_HEIGHT + PADDING_Y;
 
 interface ComposerProps {
   streaming: boolean;
@@ -36,11 +37,13 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
   const { projectId } = useProjectCtx();
   const client = useApiClient(projectId);
   const isTouchKeyboard = useIsCoarsePointer();
-  const isMobile = useIsMobile();
-  const minHeight = isMobile ? MOBILE_MIN_HEIGHT : MIN_HEIGHT;
-  const midHeight = isMobile ? MOBILE_MID_HEIGHT : MID_HEIGHT;
-  const maxHeight = isMobile ? MOBILE_MAX_HEIGHT : MAX_HEIGHT;
-  const expandThreshold = isMobile ? MOBILE_EXPAND_THRESHOLD : MIN_HEIGHT + 4;
+  const composerRef = useRef<HTMLDivElement>(null);
+  const containerWidth = useElementWidth(composerRef);
+  const isCompact = containerWidth > 0 && containerWidth < CHAT_NARROW_BREAKPOINT;
+  const minHeight = isCompact ? COMPACT_MIN_HEIGHT : MIN_HEIGHT;
+  const midHeight = isCompact ? COMPACT_MID_HEIGHT : MID_HEIGHT;
+  const maxHeight = isCompact ? COMPACT_MAX_HEIGHT : MAX_HEIGHT;
+  const expandThreshold = isCompact ? COMPACT_EXPAND_THRESHOLD : MIN_HEIGHT + 4;
   const draftKey = `spherse:draft:${sessionId}`;
   const [input, setInput] = useState(() => localStorage.getItem(draftKey) ?? "");
   const [manualExpanded, setManualExpanded] = useState(false);
@@ -50,6 +53,8 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composingRef = useRef(false);
+  const shouldFocusOnReadyRef = useRef(true);
+  const textareaFocusedRef = useRef(false);
   const inputRef = useRef(input);
   useEffect(() => {
     inputRef.current = input;
@@ -61,7 +66,7 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
     const textarea = textareaRef.current;
     if (!textarea) return;
     const prevScrollTop = textarea.scrollTop;
-    textarea.style.height = "auto"; // collapse to measure scrollHeight
+    textarea.style.height = "auto";
     const natural = textarea.scrollHeight;
     const exceeds = natural > expandThreshold;
     setContentExceeds3Lines(exceeds);
@@ -77,8 +82,8 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
       textarea.style.height = `${targetHeight}px`;
       textarea.style.overflowY = natural > midHeight ? "auto" : "hidden";
     }
-    textarea.scrollTop = prevScrollTop; // prevent scroll-to-top after height change
-  }, [input, manualExpanded, minHeight, midHeight, maxHeight, expandThreshold]);
+    textarea.scrollTop = prevScrollTop;
+  }, [input, manualExpanded, minHeight, midHeight, maxHeight, expandThreshold, containerWidth]);
 
   useEffect(() => {
     if (input) {
@@ -95,6 +100,23 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
       }
     };
   }, [sessionId]);
+
+  useEffect(() => {
+    const textarea = textareaRef.current;
+    if (textarea) textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+  }, []);
+
+  useEffect(() => {
+    if (loading) {
+      if (textareaFocusedRef.current) {
+        shouldFocusOnReadyRef.current = true;
+      }
+      return;
+    }
+    if (isTouchKeyboard || !shouldFocusOnReadyRef.current) return;
+    shouldFocusOnReadyRef.current = false;
+    textareaRef.current?.focus();
+  }, [loading, isTouchKeyboard]);
 
   const send = () => {
     const message = input.trim();
@@ -145,120 +167,107 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
     }
   };
 
-  useEffect(() => {
-    const textarea = textareaRef.current;
-    if (textarea) textarea.setSelectionRange(textarea.value.length, textarea.value.length);
-  }, []);
-
-  useEffect(() => {
-    if (!streaming && !loading) textareaRef.current?.focus();
-  }, [streaming, loading]);
-
   return (
     <div
-      className={cn(
-        "border-t border-border bg-background p-3",
-        isMobile &&
-          "border-t-0 bg-transparent ps-[calc(0.625rem+env(safe-area-inset-left))] pe-[calc(0.625rem+env(safe-area-inset-right))] pt-1.5 pb-[calc(1rem+env(safe-area-inset-bottom))]",
-      )}
+      ref={composerRef}
+      className="border-t-0 bg-transparent ps-[calc(0.625rem+env(safe-area-inset-left))] pe-[calc(0.625rem+env(safe-area-inset-right))] pt-1.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] @[560px]/chat:border-t @[560px]/chat:border-border @[560px]/chat:bg-background @[560px]/chat:ps-[calc(1rem+env(safe-area-inset-left))] @[560px]/chat:pe-[calc(1rem+env(safe-area-inset-right))] @[560px]/chat:pt-3 @[560px]/chat:pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
       data-chat-composer
     >
-      {(image || attachBusy) && (
-        <AttachmentBar image={image} status={attachStatus} onRemove={handleRemoveImage} />
-      )}
-      <div
-        className={cn(
-          "relative rounded-lg border border-input bg-background transition-colors focus-within:border-ring",
-          isMobile &&
-            "flex items-end gap-0.5 rounded-2xl px-1 pb-1 shadow-lg shadow-black/5",
-        )}
-        data-chat-composer-input
-      >
-        <Textarea
-          ref={textareaRef}
-          className={cn(
-            "min-h-0 w-full flex-1 min-w-0 resize-none border-none bg-transparent py-2 ps-3 pe-8 text-sm md:text-sm leading-5 shadow-none focus-visible:ring-0",
-            isMobile && "pe-2",
-          )}
-          style={{ height: `${minHeight}px`, overflowY: "hidden" }}
-          value={input}
-          onChange={(event) => setInput(event.target.value)}
-          onCompositionStart={() => {
-            composingRef.current = true;
-          }}
-          onCompositionEnd={() => {
-            composingRef.current = false;
-          }}
-          placeholder={t("chat.composerPlaceholder")}
-          enterKeyHint={isTouchKeyboard ? "enter" : "send"}
-          onKeyDown={(event) => {
-            if (
-              !isTouchKeyboard &&
-              event.key === "Enter" &&
-              !event.shiftKey &&
-              !event.nativeEvent.isComposing &&
-              !composingRef.current
-            ) {
-              event.preventDefault();
-              send();
-            }
-          }}
-          disabled={loading}
-        />
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/*"
-          className="hidden"
-          onChange={handleFileChange}
-        />
-        {contentExceeds3Lines && (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className="absolute top-1.5 end-2.5"
-            onClick={() => setManualExpanded((value) => !value)}
-            title={manualExpanded ? t("chat.collapse") : t("chat.expand")}
-          >
-            {manualExpanded ? <ChevronsDownIcon /> : <ChevronsUpIcon />}
-          </Button>
+      <div className="mx-auto w-full max-w-4xl">
+        {(image || attachBusy) && (
+          <AttachmentBar image={image} status={attachStatus} onRemove={handleRemoveImage} />
         )}
         <div
-          className={cn(
-            "flex items-center",
-            isMobile ? "shrink-0 gap-0.5 pe-1" : "justify-between px-2 pb-2 pt-0.5",
-          )}
+          className="relative flex items-end gap-0.5 rounded-2xl border border-input bg-background px-1 pb-1 shadow-lg shadow-foreground/5 transition-colors focus-within:border-ring @[560px]/chat:block @[560px]/chat:rounded-lg @[560px]/chat:p-0 @[560px]/chat:shadow-none"
+          data-chat-composer-input
         >
-          <Button
-            variant="ghost"
-            size="icon"
-            disabled={attachBusy}
-            onClick={handleAttachClick}
-            title={t("chat.attachImage")}
-          >
-            {attachBusy ? <Loader2Icon className="animate-spin" /> : <ImageIcon />}
-          </Button>
-          {streaming ? (
+          <Textarea
+            ref={textareaRef}
+            className="min-h-0 w-full flex-1 min-w-0 resize-none border-none bg-transparent py-2 ps-3 pe-2 @[560px]/chat:pe-8 text-sm md:text-sm leading-5 shadow-none focus-visible:ring-0"
+            value={input}
+            onChange={(event) => setInput(event.target.value)}
+            onFocus={() => {
+              textareaFocusedRef.current = true;
+            }}
+            onBlur={(event) => {
+              if (!event.currentTarget.disabled) {
+                textareaFocusedRef.current = false;
+              }
+            }}
+            onCompositionStart={() => {
+              composingRef.current = true;
+            }}
+            onCompositionEnd={() => {
+              composingRef.current = false;
+            }}
+            placeholder={t("chat.composerPlaceholder")}
+            enterKeyHint={isTouchKeyboard ? "enter" : "send"}
+            onKeyDown={(event) => {
+              if (
+                !isTouchKeyboard &&
+                event.key === "Enter" &&
+                !event.shiftKey &&
+                !event.nativeEvent.isComposing &&
+                !composingRef.current
+              ) {
+                event.preventDefault();
+                send();
+              }
+            }}
+            disabled={loading}
+          />
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={handleFileChange}
+          />
+          {contentExceeds3Lines && (
             <Button
-              variant="destructive"
-              size="icon-lg"
-              onClick={onAbort}
-              title={t("chat.stop")}
-              aria-label={t("chat.stop")}
+              variant="ghost"
+              size="icon-xs"
+              className="absolute top-1.5 end-2.5"
+              onClick={() => setManualExpanded((value) => !value)}
+              title={manualExpanded ? t("chat.collapse") : t("chat.expand")}
+              aria-label={manualExpanded ? t("chat.collapse") : t("chat.expand")}
             >
-              <SquareIcon />
-            </Button>
-          ) : (
-            <Button
-              size="icon-lg"
-              onClick={send}
-              disabled={!input.trim() || attachBusy}
-              title={t("chat.send")}
-              aria-label={t("chat.send")}
-            >
-              <SendIcon />
+              {manualExpanded ? <ChevronsDownIcon /> : <ChevronsUpIcon />}
             </Button>
           )}
+          <div className="flex shrink-0 items-center gap-0.5 pe-1 @[560px]/chat:justify-between @[560px]/chat:px-2 @[560px]/chat:pb-2 @[560px]/chat:pt-0.5">
+            <Button
+              variant="ghost"
+              size="icon"
+              disabled={attachBusy}
+              onClick={handleAttachClick}
+              title={t("chat.attachImage")}
+              aria-label={t("chat.attachImage")}
+            >
+              {attachBusy ? <Loader2Icon className="animate-spin" /> : <ImageIcon />}
+            </Button>
+            {streaming ? (
+              <Button
+                variant="destructive"
+                size="icon-lg"
+                onClick={onAbort}
+                title={t("chat.stop")}
+                aria-label={t("chat.stop")}
+              >
+                <SquareIcon />
+              </Button>
+            ) : (
+              <Button
+                size="icon-lg"
+                onClick={send}
+                disabled={!input.trim() || attachBusy}
+                title={t("chat.send")}
+                aria-label={t("chat.send")}
+              >
+                <SendIcon />
+              </Button>
+            )}
+          </div>
         </div>
       </div>
     </div>

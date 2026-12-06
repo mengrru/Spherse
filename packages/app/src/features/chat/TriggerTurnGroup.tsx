@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useState, type ReactNode } from "react";
 import { useI18n } from "@spherse/i18n/react";
 import type { Bubble, MessageGroup } from "./model/message-group";
 import type { UserEntry } from "./model/entry";
@@ -11,11 +11,17 @@ interface TriggerTurnGroupProps {
   group: MessageGroup;
   running?: boolean;
   forceOpen?: boolean;
-  renderUser: (user: UserEntry) => ReactNode;
-  renderBubble: (bubble: Bubble, index: number) => ReactNode;
+  renderUser: (group: MessageGroup, user: UserEntry) => ReactNode;
+  renderBubble: (group: MessageGroup, bubble: Bubble, index: number) => ReactNode;
 }
 
-export function TriggerTurnGroup({ group, running = false, forceOpen = false, renderUser, renderBubble }: TriggerTurnGroupProps) {
+export const TriggerTurnGroup = memo(function TriggerTurnGroup({
+  group,
+  running = false,
+  forceOpen = false,
+  renderUser,
+  renderBubble,
+}: TriggerTurnGroupProps) {
   const { t } = useI18n();
   const [userOpen, setUserOpen] = useState(false);
 
@@ -69,13 +75,13 @@ export function TriggerTurnGroup({ group, running = false, forceOpen = false, re
         </CollapsibleTrigger>
         <CollapsibleContent>
           <div className="flex flex-col gap-3 rounded-b-lg border border-t-0 border-border p-3">
-            {group.user && renderUser(group.user)}
+            {group.user && renderUser(group, group.user)}
             {group.bubbles.map((bubble, index) => (
-              <Fragment key={bubble.id}>{renderBubble(bubble, index)}</Fragment>
+              <Fragment key={bubble.id}>{renderBubble(group, bubble, index)}</Fragment>
             ))}
           </div>
         </CollapsibleContent>
       </Collapsible>
     </div>
   );
-}
+});

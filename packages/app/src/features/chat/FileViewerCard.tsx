@@ -71,7 +71,7 @@ export function FileViewerCard({
     <button
       type="button"
       onClick={() => onNavigateToPath(change.path)}
-      className="min-w-0 flex-1 shrink truncate text-left font-mono text-xs text-primary underline hover:opacity-80"
+      className="min-w-0 flex-1 shrink truncate text-start font-mono text-xs text-primary underline hover:opacity-80"
     >
       {change.path}
     </button>
@@ -100,7 +100,7 @@ export function FileViewerCard({
         </Badge>
         {pathNode}
         {change.ops.length > 1 && (
-          <span className="text-xs text-muted-foreground">
+          <span className="shrink-0 text-xs text-muted-foreground">
             {t("viewer-card.changeCount", { n: change.ops.length })}
           </span>
         )}

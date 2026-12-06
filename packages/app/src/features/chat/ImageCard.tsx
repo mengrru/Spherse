@@ -74,7 +74,7 @@ export function ImageCardRenderer({ card }: ImageCardRendererProps) {
 
   if (card.status === "error") {
     return (
-      <div className="my-2 flex min-h-32 items-center justify-center rounded-lg border border-destructive/50 bg-destructive/5">
+      <div className="my-2 flex min-h-32 items-center justify-center rounded-lg border border-destructive/50 bg-destructive/5 p-4 text-center">
         <div className="flex min-w-0 flex-col items-center gap-2 text-destructive">
           <AlertCircleIcon className="size-5" />
           <span className="max-w-full text-xs break-words">{card.errorMessage ?? t("chat.imageGenerateFailed")}</span>
@@ -84,14 +84,15 @@ export function ImageCardRenderer({ card }: ImageCardRendererProps) {
   }
 
   return (
-    <div className="my-2 overflow-hidden rounded-lg border border-border">
+    <div className="mx-auto my-2 w-fit max-w-full overflow-hidden rounded-lg border border-border">
       <div className="group/img relative">
-        <div className="absolute right-1.5 top-1.5 z-10 rounded-md bg-background/80 p-0.5 opacity-0 backdrop-blur-sm transition-opacity group-hover/img:opacity-100">
+        <div className="absolute end-1.5 top-1.5 z-10 rounded-md bg-background/80 p-0.5 opacity-100 backdrop-blur-sm transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/img:opacity-100 [@media(hover:hover)]:group-focus-within/img:opacity-100">
           <button
             type="button"
             onClick={handleExport}
             className="shrink-0 rounded-sm p-0.5 text-muted-foreground transition-colors hover:text-foreground"
             title={t("chat.exportImage")}
+            aria-label={t("chat.exportImage")}
           >
             <DownloadIcon className="size-3.5" />
           </button>
@@ -100,7 +101,7 @@ export function ImageCardRenderer({ card }: ImageCardRendererProps) {
           <img
             src={client.getPreviewUrl(card.path)}
             alt={card.prompt}
-            className="max-w-full rounded-md"
+            className="block max-w-full"
           />
         ) : undefined}
       </div>

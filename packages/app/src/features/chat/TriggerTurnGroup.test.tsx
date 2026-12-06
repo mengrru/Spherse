@@ -35,7 +35,7 @@ function renderGroup(
       running={props.running ?? false}
       forceOpen={props.forceOpen ?? false}
       renderUser={() => null}
-      renderBubble={(_bubble, index) => <div>rendered-{index}</div>}
+      renderBubble={(_group, _bubble, index) => <div>rendered-{index}</div>}
     />,
   );
   return {
@@ -47,7 +47,7 @@ function renderGroup(
           running={false}
           forceOpen={next.forceOpen ?? false}
           renderUser={() => null}
-          renderBubble={(_bubble, index) => <div>rendered-{index}</div>}
+          renderBubble={(_group, _bubble, index) => <div>rendered-{index}</div>}
         />,
       ),
   };

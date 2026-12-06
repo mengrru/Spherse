@@ -41,7 +41,7 @@ export function ErrorMessageSection({ error, errorCode, onRetry }: ErrorMessageS
           {t("chat.responseGenerationFailed")}
         </CollapsibleTrigger>
         <CollapsibleContent>
-          <div className="ml-4 mt-0.5 mb-1.5 text-xs text-destructive break-all">
+          <div className="ms-4 mt-0.5 mb-1.5 text-xs text-destructive break-all">
             {detail}
           </div>
         </CollapsibleContent>

@@ -422,6 +422,7 @@ export const en: Record<TranslationKey, string> = {
   "chat.questionNotDelivered": "Answer not delivered — check the connection and try again",
   "chat.questionToastMessage": "An agent is waiting for your answer",
   "chat.questionToastMessageWithName": "{name} is waiting for your answer",
+  "chat.scrollToBottom": "Scroll to bottom",
   "content-browser.conflictBannerText": "File has been modified externally",
   "content-browser.find.placeholder": "Find",
   "content-browser.find.noMatch": "No results",

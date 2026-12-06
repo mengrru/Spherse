@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { memo, useCallback } from "react";
 import type { ChatAttachment } from "./types";
 import { MarkdownContent } from "../../components/markdown-content/MarkdownContent";
 import { CopyButton } from "./CopyButton";
@@ -19,7 +19,7 @@ interface UserBubbleProps {
   onRetry?: () => void;
 }
 
-export function UserBubble({
+export const UserBubble = memo(function UserBubble({
   text,
   attachments,
   sendFailed,
@@ -48,12 +48,12 @@ export function UserBubble({
 
   return (
     <div
-      className="group max-w-[90%] min-w-0 flex items-start gap-1.5 self-end flex-row-reverse"
+      className="group max-w-[95%] @[560px]/chat:max-w-[85%] min-w-0 flex items-start gap-1.5 self-end flex-row-reverse"
       data-chat-message
       data-role="user"
       data-entry-seq={entrySeq}
     >
-      <div className="flex min-w-0 flex-col gap-1 items-end md:flex-row-reverse md:items-end md:gap-1.5">
+      <div className="flex max-w-full min-w-0 flex-col items-end gap-1">
         <div
           data-chat-bubble
           className="max-w-full min-w-0 overflow-hidden rounded-lg px-3.5 py-2.5 leading-7 break-words bg-primary text-primary-foreground"
@@ -66,7 +66,7 @@ export function UserBubble({
           )}
         </div>
         {sendFailed && <SendFailedBar onRetry={onRetry} />}
-        <div className="flex items-center gap-1 pb-1 opacity-100 md:opacity-0 md:transition-opacity md:group-hover:opacity-100 md:flex-row-reverse">
+        <div className="flex h-6 items-center gap-1">
           {onWithdraw && <WithdrawButton onWithdraw={onWithdraw} />}
           <CopyButton text={text} />
           {showTime && timestamp && (
@@ -78,4 +78,4 @@ export function UserBubble({
       </div>
     </div>
   );
-}
+});

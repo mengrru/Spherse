@@ -74,7 +74,9 @@ Composer.send
 - **`MessageGroup`（渲染单元，`message-group.ts`）**：`assembleGroups(entries)` 纯函数分区出 `turn` / `trigger-turn` 组与 `assistant` / `tool-result` / `error` 气泡；每个 entry 恰好归入一个渲染单元，tool call 与 result 按 `toolCallId` 合并，配不上宿主的结果降级为独立气泡——不丢孤儿 log；渲染 key 一律取 entry/group 身份
   - `tool-card.ts` 投影卡片（优先级：pending control > result > partial > resolved control）；`run-changes.ts` 聚合每轮 write_file/edit_file；`group-derivations.ts` 派生 superseded 卡片、撤回/重试目标、待批控制、thinking
 - **runtime 模块（`features/chat/runtime/`）**：`session-link`（接口：connect / reconnect / probe / send / dispose）与 `session-link-rpc`（chat scope 订阅 + `since` 游标、重连后重订阅、出站动作映射到 `chat.*` 方法）、`session-recovery`（首帧判定：`session_ready` → 游标重放，否则历史冷对账；事件缓冲 + 退避）、`event-queue`（rAF 批处理 + `setTimeout(200ms)` 兜底后台冻结）、`session-lifecycle`（引用计数、TTL 定时器、级联断开、link/recovery 生命周期）、`history-loader`（首页 / loadMore / refresh）、`outbound-actions`（发送 / 重试 / 撤回 / 中断 / 控制响应）、`decode`（wire → 帧分类：live event / session-ready / replay-events / replay-done，`replay_events` 逐条解析跳过未知事件）、`session-store`（Zustand 壳 + actions）、`selectors`（对外窄 selector）；transport 不进 Zustand
-- `useChatGroups` 组装视图模型（groups / superseded / thinking / 可撤回目标）；`useChatSession` 只做 attach/detach 与状态选择——切换页面不中断后台流式；正常断线保留 streaming 与未完成消息，`agent_end` / `error` 事件或服务端 `run_status: inactive` 结束运行态；连接状态只有 connecting / open / closed，关闭不打断 server 侧 run
+- `useChatGroups` 组装视图模型（groups / superseded / thinking / 可撤回目标），对源 entry 引用未变的历史 turn 经 `WeakMap` 复用 `MessageGroup` 引用，`computeSupersededToolCallIds` 无淘汰项返回稳定空 `Set`，配合气泡组件 `React.memo` 避免流式期间历史全量重渲染；`useChatSession` 只做 attach/detach、状态选择与稳定回调——切换页面不中断后台流式；正常断线保留 streaming 与未完成消息，`agent_end` / `error` 事件或服务端 `run_status: inactive` 结束运行态；连接状态只有 connecting / open / closed，关闭不打断 server 侧 run
+- **流式渐出渲染**：`AssistantBubble` 在 `streaming` 期间及流式结束后 `500ms` 收尾窗口（render-phase `settling`）内使用 `StreamingMarkdown`（`splitMarkdownBlocks` 按围栏/列表/引用边界切块并块级 `React.memo` + 纯只读 `rehypeStreamFade` 按正文词段 / `pre > code` 行段包裹 CSS `@keyframes sp-stream-fade` 350ms 柔和渐出，含基于源码 offset 的批次微错峰与 `>200` 字符中途挂载跳播），收尾后无缝切回单一 `MarkdownContent`（无 `|` 光标，原生遵循 `prefers-reduced-motion`）
+- **窄容器适配**：`[data-chat-root]` 建立 `@container/chat`（阈值 `560px`）解耦容器宽度、指针悬停能力（`@media (hover: hover)` / `useIsCoarsePointer`）与视口能力；宽容器内消息列与 Composer 按 `max-w-4xl` 居中，窄容器（浮窗 / 窄分栏 / 移动端）Composer 统一为单行圆角悬浮胶囊并通过 `useElementWidth` 同步重测高度；气泡与卡片操作栏/时间全宽度统一常驻于下方（流式期间等高 `h-6` 占位），消除流式结束时的宽度与高度跳变
 
 ## 错误与重试
 
@@ -115,7 +117,7 @@ Composer.send
 
 ## 滚动（column-reverse 方案）
 
-- 容器 `flex flex-col-reverse`、消息数组 reverse 渲染：DOM newest→oldest，`scrollTop = 0` 即底部——流式 token 到达时末条在底部增长，**原生逐帧贴底无需 JS 节流**
+- 容器 `[data-chat-messages]` 保持通栏 `flex flex-col-reverse`（滚动条贴合边缘），内层为 `mx-auto w-full max-w-4xl shrink-0 flex-col-reverse` 居中阅读列，消息数组 reverse 渲染：DOM newest→oldest，`scrollTop = 0` 即底部——流式 token 到达时末条在底部增长，**原生逐帧贴底无需 JS 节流**
 - JS 介入点共四处：load-more 前捕获 `scrollTop`、渲染后恢复（阅读位置不被 prepend 扰动）；用户发送时 `scrollToBottom("smooth")`（目标 `top:0`）；首次挂载时恢复保存位置或 instant 贴底；流式帧锚定补偿（见下）
 - **流式帧锚定补偿**：非贴底位置（`scrollTop < 0`）的视口稳定性不能依赖浏览器原生 scroll anchoring——WebKit（iOS 全部浏览器/PWA）未实现。容器显式 `[overflow-anchor:none]` 统一禁用原生锚定（避免与 JS 双重补偿），`useChatScroll` 在 entries 变化与 thinking indicator 出现的 `useLayoutEffect` 中按 `scrollHeight` 增量补偿 `scrollTop`（column-reverse 下底部增长 Δ，视口锁定需 `scrollTop -= Δ`）；贴底（`scrollTop === 0`）不补偿保留原生跟随，`scrollToBottom("smooth")` 动画期间跳过补偿（补偿写 `scrollTop` 会取消进行中的 smooth 动画；动画被手势打断后至多 700ms 黑窗内的流式位移不回补），load-more 与首挂载恢复路径不参与补偿
 - 「回到底部」FAB 显隐：`scrollTop >= -100px` 即视为贴底

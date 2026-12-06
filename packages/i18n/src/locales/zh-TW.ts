@@ -422,6 +422,7 @@ export const zhTW: Record<TranslationKey, string> = {
   "chat.questionNotDelivered": "回答未送達，請檢查連線後重試",
   "chat.questionToastMessage": "一個 Agent 正在等待你的回答",
   "chat.questionToastMessageWithName": "「{name}」正在等待你的回答",
+  "chat.scrollToBottom": "回到底部",
   "content-browser.conflictBannerText": "檔案已被外部修改",
   "content-browser.find.placeholder": "尋找",
   "content-browser.find.noMatch": "無符合結果",

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AgentSummary } from "../../lib/types";
 import { useNavigate } from "react-router";
 import { useProjectCtx } from "../../context/project-context";
@@ -30,6 +30,8 @@ export interface ChatProps {
   locateSeq?: number | null;
   onLocated?: () => void;
 }
+
+const NOOP = () => {};
 
 export function Chat({ sessionId, agent, onNavigateToPath, initialMessage, onClose, hideHeader, locateSeq = null, onLocated }: ChatProps) {
   const { projectId } = useProjectCtx();
@@ -81,24 +83,34 @@ export function Chat({ sessionId, agent, onNavigateToPath, initialMessage, onClo
     sessionId,
     agentId: agent.id,
     locateSeq,
-    onLocated: onLocated ?? (() => {}),
+    onLocated: onLocated ?? NOOP,
   });
   const themeHref = useAgentTheme(client, agent.id, agent.slug, projectId);
 
-  const handleClose = () => {
+  const handleClose = useCallback(() => {
     onClose?.();
-  };
+  }, [onClose]);
 
-  const handleRespondApproval = (requestId: string, approved: boolean) => {
-    const delivered = respondApproval(requestId, approved);
-    if (!delivered) toast.error(t("chat.approvalNotDelivered"));
-  };
+  const handleRespondApproval = useCallback(
+    (requestId: string, approved: boolean) => {
+      const delivered = respondApproval(requestId, approved);
+      if (!delivered) toast.error(t("chat.approvalNotDelivered"));
+    },
+    [respondApproval, t],
+  );
 
-  const handleRespondQuestion = (requestId: string, answer: string): boolean => {
-    const delivered = respondQuestion(requestId, answer);
-    if (!delivered) toast.error(t("chat.questionNotDelivered"));
-    return delivered;
-  };
+  const handleRespondQuestion = useCallback(
+    (requestId: string, answer: string): boolean => {
+      const delivered = respondQuestion(requestId, answer);
+      if (!delivered) toast.error(t("chat.questionNotDelivered"));
+      return delivered;
+    },
+    [respondQuestion, t],
+  );
+
+  const handleScrollToBottom = useCallback(() => {
+    scrollToBottom("smooth");
+  }, [scrollToBottom]);
 
   const agentScope = useMemo(() => ({ sessionId, agentId: agent.id }), [sessionId, agent.id]);
 
@@ -108,22 +120,25 @@ export function Chat({ sessionId, agent, onNavigateToPath, initialMessage, onClo
     }
   }, [quickLinks, activeQuickLink]);
 
-  const handleQuickLink = (path: string) => {
-    const action = resolveQuickLinkAction(isMobile, floatEnabled);
-    if (action === "panel") {
-      setActiveQuickLink((current) => (current === path ? null : path));
-      return;
-    }
-    if (action === "float") {
-      openFloat(projectId, path);
-      return;
-    }
-    navigate(`/project/${projectId}/content?path=${encodeURIComponent(path)}`);
-  };
+  const handleQuickLink = useCallback(
+    (path: string) => {
+      const action = resolveQuickLinkAction(isMobile, floatEnabled);
+      if (action === "panel") {
+        setActiveQuickLink((current) => (current === path ? null : path));
+        return;
+      }
+      if (action === "float") {
+        openFloat(projectId, path);
+        return;
+      }
+      navigate(`/project/${projectId}/content?path=${encodeURIComponent(path)}`);
+    },
+    [isMobile, floatEnabled, openFloat, projectId, navigate],
+  );
 
   return (
     <ChatAgentProvider agent={agentScope}>
-      <div className="flex flex-col h-full" data-chat-root>
+      <div className="relative overflow-hidden @container/chat flex flex-col h-full" data-chat-root>
         {themeHref && <link rel="stylesheet" href={themeHref} />}
         {!hideHeader && (
           <div className="relative shrink-0">
@@ -156,7 +171,7 @@ export function Chat({ sessionId, agent, onNavigateToPath, initialMessage, onClo
           loading={loading}
           containerRef={containerRef}
           isAtBottom={isAtBottom}
-          onScrollToBottom={() => scrollToBottom("smooth")}
+          onScrollToBottom={handleScrollToBottom}
           onNavigateToPath={onNavigateToPath}
           onRespondApproval={handleRespondApproval}
           onRespondQuestion={handleRespondQuestion}

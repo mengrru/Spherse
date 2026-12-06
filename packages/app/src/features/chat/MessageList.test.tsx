@@ -314,4 +314,22 @@ describe("MessageList", () => {
     await user.click(screen.getByRole("button", { name: "加载更多" }));
     expect(onLoadMore).toHaveBeenCalledTimes(1);
   });
+
+  it("renders the scroll-to-bottom button with an accessible name when scrolled up", async () => {
+    const user = userEvent.setup();
+    const onScrollToBottom = vi.fn();
+    renderList(
+      [{
+        id: "g1",
+        kind: "turn",
+        user: { kind: "user", id: "u1", text: "hi" },
+        hasError: false,
+        bubbles: [],
+      }],
+      { isAtBottom: false, onScrollToBottom },
+    );
+
+    await user.click(screen.getByRole("button", { name: "回到底部" }));
+    expect(onScrollToBottom).toHaveBeenCalledTimes(1);
+  });
 });

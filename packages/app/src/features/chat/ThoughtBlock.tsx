@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { useI18n } from "@spherse/i18n/react";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -22,7 +22,7 @@ interface ThoughtBlockProps {
   onNavigateToPath?: (path: string) => void;
 }
 
-export function ThoughtBlock({
+export const ThoughtBlock = memo(function ThoughtBlock({
   tools,
   awaiting = false,
   active = false,
@@ -76,7 +76,7 @@ export function ThoughtBlock({
             {tools.length > 0 && (
               <span className="text-muted-foreground/70">{t("chat.thoughtProcessCount", { count: tools.length })}</span>
             )}
-            {busy && <LoaderCircleIcon className="size-3 animate-spin text-accent" />}
+            {busy && <LoaderCircleIcon className="size-3 animate-spin text-muted-foreground" />}
             {errorCount > 0 && (
               <Badge variant="outline" className="gap-1 border-destructive/40 text-destructive">
                 <AlertTriangleIcon className="size-3" />
@@ -85,7 +85,7 @@ export function ThoughtBlock({
             )}
           </CollapsibleTrigger>
           <CollapsibleContent>
-            <div className="ml-4 mt-0.5">
+            <div className="ms-4 mt-0.5">
               {tools.map((tool) => (
                 <ToolItemView key={tool.toolCallId} tool={tool} onNavigateToPath={onNavigateToPath} />
               ))}
@@ -93,7 +93,7 @@ export function ThoughtBlock({
           </CollapsibleContent>
         </Collapsible>
         {showTime && timestamp && !busy && (
-          <time className="pt-0.5 text-[11px] text-muted-foreground whitespace-nowrap opacity-100 md:opacity-0 md:transition-opacity md:group-hover:opacity-100">
+          <time className="pt-0.5 text-[11px] text-muted-foreground whitespace-nowrap">
             {formatMessageTime(timestamp)}
           </time>
         )}
@@ -107,4 +107,4 @@ export function ThoughtBlock({
       )}
     </div>
   );
-}
+});

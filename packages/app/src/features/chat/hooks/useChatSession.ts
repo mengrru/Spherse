@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import type { ApiClient } from "../../../lib/api";
 import type { AttachedImage } from "../types";
 import { useChatSessionStore } from "../runtime/session-store";
@@ -58,6 +58,46 @@ export function useChatSession({
   );
   const loading = historyStatus !== "ready" || connection.state === "connecting";
 
+  const sendMessage = useCallback(
+    (text: string, image?: AttachedImage) =>
+      useChatSessionStore.getState().sendMessage(sessionId, text, image),
+    [sessionId],
+  );
+  const retry = useCallback(
+    () => useChatSessionStore.getState().retry(sessionId),
+    [sessionId],
+  );
+  const withdrawLastTurn = useCallback(
+    () => useChatSessionStore.getState().withdrawLastTurn(sessionId),
+    [sessionId],
+  );
+  const abort = useCallback(
+    () => useChatSessionStore.getState().abort(sessionId),
+    [sessionId],
+  );
+  const reconnect = useCallback(
+    () => useChatSessionStore.getState().reconnect(sessionId),
+    [sessionId],
+  );
+  const retryHistory = useCallback(
+    () => useChatSessionStore.getState().retryHistory(client, agentId, sessionId),
+    [client, agentId, sessionId],
+  );
+  const respondApproval = useCallback(
+    (requestId: string, approved: boolean) =>
+      useChatSessionStore.getState().respondApproval(sessionId, requestId, approved),
+    [sessionId],
+  );
+  const respondQuestion = useCallback(
+    (requestId: string, answer: string) =>
+      useChatSessionStore.getState().respondQuestion(sessionId, requestId, answer),
+    [sessionId],
+  );
+  const loadMore = useCallback(
+    () => useChatSessionStore.getState().loadMore(client, sessionId, agentId),
+    [client, sessionId, agentId],
+  );
+
   return {
     ...timeline,
     streaming,
@@ -66,17 +106,14 @@ export function useChatSession({
     historyError,
     hasMore,
     loadingMore,
-    sendMessage: (text: string, image?: AttachedImage) =>
-      useChatSessionStore.getState().sendMessage(sessionId, text, image),
-    retry: () => useChatSessionStore.getState().retry(sessionId),
-    withdrawLastTurn: () => useChatSessionStore.getState().withdrawLastTurn(sessionId),
-    abort: () => useChatSessionStore.getState().abort(sessionId),
-    reconnect: () => useChatSessionStore.getState().reconnect(sessionId),
-    retryHistory: () => useChatSessionStore.getState().retryHistory(client, agentId, sessionId),
-    respondApproval: (requestId: string, approved: boolean) =>
-      useChatSessionStore.getState().respondApproval(sessionId, requestId, approved),
-    respondQuestion: (requestId: string, answer: string) =>
-      useChatSessionStore.getState().respondQuestion(sessionId, requestId, answer),
-    loadMore: () => useChatSessionStore.getState().loadMore(client, sessionId, agentId),
+    sendMessage,
+    retry,
+    withdrawLastTurn,
+    abort,
+    reconnect,
+    retryHistory,
+    respondApproval,
+    respondQuestion,
+    loadMore,
   };
 }

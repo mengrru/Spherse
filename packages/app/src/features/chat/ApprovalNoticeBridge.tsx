@@ -4,9 +4,11 @@ import { useMatch, useNavigate } from "react-router";
 import { useI18n } from "@spherse/i18n/react";
 import { useChatSessionStore } from "./runtime/session-store";
 import { assembleGroups } from "./model/message-group";
-import { collectPendingControls } from "./model/group-derivations";
+import { collectPendingControls, type PendingControl } from "./model/group-derivations";
+import type { ChatEntry } from "./model/entry";
 import type { ChatSessionState } from "./runtime/session-state";
 import { getCachedAgents, getCachedSession } from "../../queries/project";
+import { useFloatingSessionId } from "../floating-chat";
 
 interface PendingApproval {
   kind: "approval" | "question";
@@ -17,12 +19,33 @@ interface PendingApproval {
   command?: string;
 }
 
+const NO_CONTROLS: PendingControl[] = [];
+const pendingControlsCache = new WeakMap<ChatEntry[], PendingControl[]>();
+
+function getSessionPendingControls(entries: ChatEntry[]): PendingControl[] {
+  const cached = pendingControlsCache.get(entries);
+  if (cached !== undefined) return cached;
+
+  const hasPending = entries.some(
+    (entry) => entry.kind === "tool-result" && entry.control?.status === "pending",
+  );
+  if (!hasPending) {
+    pendingControlsCache.set(entries, NO_CONTROLS);
+    return NO_CONTROLS;
+  }
+
+  const controls = collectPendingControls(assembleGroups(entries));
+  pendingControlsCache.set(entries, controls);
+  return controls;
+}
+
 function collectPendingApprovals(
   sessions: Record<string, ChatSessionState>,
 ): PendingApproval[] {
   const result: PendingApproval[] = [];
   for (const session of Object.values(sessions)) {
-    for (const control of collectPendingControls(assembleGroups(session.entries))) {
+    const controls = getSessionPendingControls(session.entries);
+    for (const control of controls) {
       result.push({
         ...control,
         sessionId: session.sessionId,
@@ -36,8 +59,11 @@ function collectPendingApprovals(
 export function ApprovalNoticeBridge() {
   const navigate = useNavigate();
   const { t } = useI18n();
-  const match = useMatch("/project/:projectId/chat/:sessionId");
-  const activeSessionId = match?.params.sessionId ?? null;
+  const chatMatch = useMatch("/project/:projectId/chat/:sessionId");
+  const projectMatch = useMatch("/project/:projectId/*");
+  const activeSessionId = chatMatch?.params.sessionId ?? null;
+  const activeProjectId = projectMatch?.params.projectId ?? "";
+  const floatingSessionId = useFloatingSessionId(activeProjectId);
 
   const notifiedRef = useRef<Set<string>>(new Set());
   const tRef = useRef(t);
@@ -53,6 +79,13 @@ export function ApprovalNoticeBridge() {
       for (const item of pending) {
         if (notifiedRef.current.has(item.requestId)) continue;
         if (item.sessionId === activeSessionId) continue;
+        if (
+          activeProjectId !== "" &&
+          item.projectId === activeProjectId &&
+          item.sessionId === floatingSessionId
+        ) {
+          continue;
+        }
         notifiedRef.current.add(item.requestId);
         const session = getCachedSession(item.projectId, item.sessionId);
         const agent = session
@@ -77,7 +110,7 @@ export function ApprovalNoticeBridge() {
     check();
     const unsubscribe = useChatSessionStore.subscribe(check);
     return unsubscribe;
-  }, [navigate, activeSessionId]);
+  }, [navigate, activeSessionId, activeProjectId, floatingSessionId]);
 
   return null;
 }

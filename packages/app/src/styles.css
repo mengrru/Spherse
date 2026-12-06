@@ -148,7 +148,9 @@
   }
 
   [data-app-root]::before,
-  [data-app-root]::after {
+  [data-app-root]::after,
+  [data-chat-root]::before,
+  [data-chat-root]::after {
     position: absolute;
     pointer-events: none;
   }
@@ -184,9 +186,12 @@
   }
 }
 
-@keyframes blink {
-  50% {
+@keyframes sp-stream-fade {
+  from {
     opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }
 

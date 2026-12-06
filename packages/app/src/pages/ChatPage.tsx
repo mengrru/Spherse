@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { useI18n } from "@spherse/i18n/react";
 import { Chat } from "../features/chat";
@@ -39,12 +39,28 @@ export function ChatPage() {
     }
   }, [navigate, projectId, sessionQuery.data, sessionQuery.isSuccess]);
 
-  const handleLocated = () => {
-    if (!searchParams.has("messageId")) return;
-    const next = new URLSearchParams(searchParams);
-    next.delete("messageId");
-    setSearchParams(next, { replace: true });
-  };
+  const handleLocated = useCallback(() => {
+    setSearchParams(
+      (prev) => {
+        if (!prev.has("messageId")) return prev;
+        const next = new URLSearchParams(prev);
+        next.delete("messageId");
+        return next;
+      },
+      { replace: true },
+    );
+  }, [setSearchParams]);
+
+  const handleNavigateToPath = useCallback(
+    (path: string) => {
+      navigate(`/project/${projectId}/content?path=${encodeURIComponent(path)}`);
+    },
+    [navigate, projectId],
+  );
+
+  const handleClose = useCallback(() => {
+    closeActiveTab(() => navigate(`/project/${projectId}`));
+  }, [closeActiveTab, navigate, projectId]);
 
   if (!session || !agent) {
     return (
@@ -59,9 +75,9 @@ export function ChatPage() {
       key={session.id}
       sessionId={session.id}
       agent={agent}
-      onNavigateToPath={(path) => navigate(`/project/${projectId}/content?path=${encodeURIComponent(path)}`)}
+      onNavigateToPath={handleNavigateToPath}
       initialMessage={initialMessage}
-      onClose={() => closeActiveTab(() => navigate(`/project/${projectId}`))}
+      onClose={handleClose}
       locateSeq={locateSeq}
       onLocated={handleLocated}
     />
