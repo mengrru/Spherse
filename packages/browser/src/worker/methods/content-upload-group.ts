@@ -39,13 +39,13 @@ export const contentUploadGroup = defineProjectGroup({
             throw fileTooLargeError();
           }
           const dirPath = params.dirPath ?? "";
-          await project.assertUploadDir(dirPath);
           const rawFilename =
             typeof params.filename === "string"
               ? params.filename
               : params.file instanceof File
                 ? params.file.name
                 : "";
+          await project.assertUploadDir(dirPath, rawFilename);
           const bytes = new Uint8Array(await params.file.arrayBuffer());
           if (bytes.byteLength > MAX_BROWSER_UPLOAD_BYTES) {
             throw fileTooLargeError();

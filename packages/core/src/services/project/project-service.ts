@@ -314,10 +314,13 @@ export class ProjectService extends Service {
     });
   }
 
-  async assertUploadDir(dirPath: string): Promise<string> {
+  async assertUploadDir(dirPath: string, filename?: string): Promise<string> {
     const relDir = this.toRel(dirPath);
     assertUploadTargetPath(relDir);
     this.policy().assertRead(relDir);
+    if (filename !== undefined) {
+      sanitizeUploadFilename(filename);
+    }
     const dirStat = await this.fsPort.stat(relDir);
     if (!dirStat) throw new NotFoundError("Target directory not found");
     if (!dirStat.isDirectory) throw new ValidationError("Target is not a directory");

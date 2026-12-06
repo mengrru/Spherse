@@ -153,15 +153,18 @@ test.describe("resource plane via SW", () => {
 
     const agentsRow = page.getByText("AGENTS.md", { exact: true });
     await expect(agentsRow).toBeVisible({ timeout: 20000 });
-    await agentsRow.click({ button: "right" });
-    await expect(page.getByRole("menuitem", { name: "上传文件" })).toBeVisible();
 
     const tinyPng = Buffer.from(
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
       "base64",
     );
-    const fileInput = page.locator('input[type="file"][multiple]');
-    await fileInput.setInputFiles([
+
+    await agentsRow.click({ button: "right" });
+    const [rootChooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      page.getByRole("menuitem", { name: "上传文件" }).click(),
+    ]);
+    await rootChooser.setFiles([
       { name: "hello.txt", mimeType: "text/plain", buffer: Buffer.from("hello opfs upload") },
       { name: "pixel.png", mimeType: "image/png", buffer: tinyPng },
     ]);
@@ -181,7 +184,12 @@ test.describe("resource plane via SW", () => {
       })
       .toBe(true);
 
-    await fileInput.setInputFiles([
+    await agentsRow.click({ button: "right" });
+    const [dupChooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      page.getByRole("menuitem", { name: "上传文件" }).click(),
+    ]);
+    await dupChooser.setFiles([
       { name: "hello.txt", mimeType: "text/plain", buffer: Buffer.from("second copy") },
     ]);
     await expect(page.getByText("hello (1).txt", { exact: true })).toBeVisible({ timeout: 15000 });
@@ -190,6 +198,23 @@ test.describe("resource plane via SW", () => {
     expect(projectId).toBeTruthy();
 
     await setupMiniRpc(page);
+    await rpcCall(page, "content.mkdir", { projectId, path: "assets" });
+    const assetsDir = page.getByText("assets", { exact: true });
+    await expect(assetsDir).toBeVisible({ timeout: 15000 });
+    await assetsDir.click({ button: "right" });
+    const [subChooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      page.getByRole("menuitem", { name: "上传文件" }).click(),
+    ]);
+    await subChooser.setFiles([
+      { name: "nested.txt", mimeType: "text/plain", buffer: Buffer.from("nested payload") },
+    ]);
+    await expect(page.getByText("nested.txt", { exact: true })).toBeVisible({ timeout: 15000 });
+    const nestedRead = await rpcCall<{ content: string }>(page, "content.read", {
+      projectId,
+      path: "assets/nested.txt",
+    });
+    expect(nestedRead.content).toBe("nested payload");
     await rpcCall(page, "content.save", {
       projectId,
       path: "sdk-upload.html",

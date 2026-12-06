@@ -475,15 +475,18 @@ describe("rpc-content-upload on a real core project", () => {
       errorOf(await project.dispatch("content.upload", { projectId: project.projectId, file: "nope", filename: "a.txt" })),
     ).toEqual({ code: -32602, message: "Invalid params for content.upload: file must be a Blob" });
 
+    const badNameBlob = new Blob(["x"]);
+    const badNameSpy = vi.spyOn(badNameBlob, "arrayBuffer");
     expect(
       errorOf(
         await project.dispatch("content.upload", {
           projectId: project.projectId,
-          file: new Blob(["x"]),
+          file: badNameBlob,
           filename: "a:b.txt",
         }),
       ),
     ).toEqual({ code: -32602, message: "Invalid file name" });
+    expect(badNameSpy).not.toHaveBeenCalled();
 
     expect(
       errorOf(

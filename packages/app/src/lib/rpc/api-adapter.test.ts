@@ -311,6 +311,42 @@ describe("rpc api adapter mapping", () => {
       const headers = (init.headers ?? {}) as Record<string, string>;
       expect(headers["Content-Type"]).toBe("application/json");
     });
+
+    it("uploads a file via HTTP multipart POST and forwards error code on failure", async () => {
+      const fetchMock = vi.fn().mockResolvedValueOnce(
+        jsonResponse({ path: "docs/a.txt", bytes: 5, renamed: false }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      const client = createRpcApiClient("http://localhost:1234", "p1", "tok-1", new FakeRpc() as never);
+      const file = new File(["hello"], "a.txt", { type: "text/plain" });
+
+      await expect(client.uploadFile("docs", file)).resolves.toEqual({
+        path: "docs/a.txt",
+        bytes: 5,
+        renamed: false,
+      });
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe("http://localhost:1234/api/projects/p1/upload/docs");
+      expect(init.method).toBe("POST");
+      expect(init.body).toBeInstanceOf(FormData);
+      expect((init.body as FormData).get("file")).toBeInstanceOf(File);
+
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse({ error: "File too large", code: UPLOAD_ERROR_CODES.FILE_TOO_LARGE }, { status: 400 }),
+      );
+      const tooLarge = await client.uploadFile("docs", file).catch((err: unknown) => err);
+      expect(tooLarge).toBeInstanceOf(ApiError);
+      expect(tooLarge).toMatchObject({
+        status: 400,
+        message: "File too large",
+        code: UPLOAD_ERROR_CODES.FILE_TOO_LARGE,
+      });
+
+      fetchMock.mockResolvedValueOnce(jsonResponse(null, { status: 502 }));
+      const nullBody = await client.uploadFile("docs", file).catch((err: unknown) => err);
+      expect(nullBody).toBeInstanceOf(ApiError);
+      expect(nullBody).toMatchObject({ status: 502, message: "request failed" });
+    });
   });
 
   it("maps rpc error codes to http statuses and preserves error data.code", async () => {

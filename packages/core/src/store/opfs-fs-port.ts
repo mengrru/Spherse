@@ -185,16 +185,17 @@ export class OpfsFsPort implements FsPort {
     existed: boolean,
   ): Promise<string[]> {
     const { handle, created } = await this.fileForWrite(segments, originalRel);
-    const writable = await handle.createWritable();
     const payload =
       data.buffer instanceof ArrayBuffer && data.byteOffset === 0 && data.byteLength === data.buffer.byteLength
         ? (data as Uint8Array<ArrayBuffer>)
         : new Uint8Array(data);
+    let writable: FileSystemWritableFileStream | undefined;
     try {
+      writable = await handle.createWritable();
       await writable.write(payload);
       await writable.close();
     } catch (err) {
-      await writable.abort().catch(() => {});
+      await writable?.abort().catch(() => {});
       if (!existed) {
         await this.rmInternal(segments, { recursive: false }).catch(() => {});
       }

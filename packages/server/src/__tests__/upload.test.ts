@@ -7,7 +7,7 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { resolveOsPath } from "@spherse/core/node";
 import multipart from "@fastify/multipart";
 import { registerUploadRoutes } from "../routes/upload.js";
-import { HttpError } from "../errors.js";
+import { createMultiProjectServer } from "../index.js";
 import type { ProjectRecord, ProjectRegistry } from "../registry.js";
 import { closeTestProject, openTestProject, type TestProject } from "./test-core.js";
 
@@ -173,35 +173,27 @@ describe("upload routes (real project service)", () => {
     expect(fs.existsSync(path.join(tmpDir, ".spherse/skills/x.txt"))).toBe(false);
   });
 
-  it("serializes code file_too_large on the wire through the server error handler", async () => {
-    const serverApp = Fastify();
-    await serverApp.register(multipart, { limits: { fileSize: 5 * 1024 * 1024 } });
-    serverApp.setErrorHandler((err, _req, reply) => {
-      if (err instanceof HttpError) {
-        return reply.code(err.statusCode).send(err.body ?? { error: err.message });
-      }
-      throw err;
-    });
-    serverApp.addHook("preHandler", async (req: FastifyRequest) => {
-      req.project = project;
-    });
-    registerUploadRoutes(serverApp, {} as ProjectRegistry);
-    await serverApp.ready();
+  it("serializes code file_too_large on the wire through createMultiProjectServer", async () => {
+    const wireDir = fs.mkdtempSync(path.join(os.tmpdir(), "spherse-upload-wire-"));
+    const server = await createMultiProjectServer({ port: 0 });
     try {
+      const record = await server.registry.register(wireDir);
       const tooBig = Buffer.alloc(100 * 1024 * 1024 + 1, 1);
       const { body, contentType } = buildMultipart([
         { name: "file", value: tooBig, filename: "wire-big.bin", contentType: "application/octet-stream" },
       ]);
-      const res = await serverApp.inject({
+      const res = await server.fastify.inject({
         method: "POST",
-        url: "/api/projects/p1/upload/",
-        headers: { "content-type": contentType },
+        url: `/api/projects/${record.projectId}/upload/`,
+        headers: { host: "localhost", "content-type": contentType },
         payload: body,
       });
       expect(res.statusCode).toBe(400);
       expect(res.json()).toEqual({ error: "File too large", code: "file_too_large" });
+      expect(fs.existsSync(path.join(wireDir, "wire-big.bin"))).toBe(false);
     } finally {
-      await serverApp.close();
+      await server.close();
+      fs.rmSync(wireDir, { recursive: true, force: true });
     }
   });
 

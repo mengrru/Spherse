@@ -502,7 +502,7 @@ export function createRpcApiClient(
       if (!res.ok) {
         const body = await res.json().catch(() => ({ error: "request failed" }));
         throw new ApiError(
-          body.error ?? "request failed",
+          body?.error ?? "request failed",
           res.status,
           typeof body?.code === "string" ? body.code : undefined,
         );
