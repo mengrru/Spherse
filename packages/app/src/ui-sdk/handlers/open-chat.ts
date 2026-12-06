@@ -8,8 +8,10 @@ export function openChat(
   sessionId: string,
   float: boolean | undefined,
 ): void {
-  const floatingEnabled = isFeatureEnabled("floating-chat", ctx.hostKind);
-  const currentFloating = useFloatingChatStore.getState().byProject[ctx.projectId]?.sessionId;
+  const floatingEnabled = isFeatureEnabled("floating-chat", ctx.featureEnv);
+  const currentFloating = floatingEnabled
+    ? useFloatingChatStore.getState().byProject[ctx.projectId]?.sessionId
+    : undefined;
   if (float && floatingEnabled) {
     if (currentFloating !== sessionId) {
       useFloatingChatStore.getState().setFloatingChat(ctx.projectId, getDefaultFloatingState(sessionId));

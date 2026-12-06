@@ -52,7 +52,7 @@ function makeCtx(overrides: Record<string, unknown> = {}) {
     navigate: mockNavigate,
     source: { postMessage: mockPostMessage } as any,
     requestId: "req-1",
-    hostKind: "electron" as const,
+    featureEnv: { surface: "desktop" as const, viewport: "wide" as const, pointer: "fine" as const },
     ...overrides,
   } as any;
 }
@@ -187,7 +187,11 @@ describe("sendMessage action", () => {
     await dispatchAction(
       "sendMessage",
       { sessionId: "s1", message: "hi" },
-      { projectId: "proj-1", navigate: mockNavigate } as any,
+      {
+        projectId: "proj-1",
+        navigate: mockNavigate,
+        featureEnv: { surface: "desktop", viewport: "wide", pointer: "fine" },
+      } as any,
     );
     expect(mockWsSend).not.toHaveBeenCalled();
     expect(mockPostMessage).not.toHaveBeenCalled();
@@ -244,7 +248,7 @@ describe("sendMessage action", () => {
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
-  it("downgrades float to chat page navigation on web", async () => {
+  it("downgrades float to chat page navigation on narrow viewports", async () => {
     mockWsSend.mockReturnValue(true);
     sessionsState.mockReturnValue({
       "s1": { streaming: false },
@@ -252,7 +256,7 @@ describe("sendMessage action", () => {
     await dispatchAction(
       "sendMessage",
       { sessionId: "s1", message: "hi", float: true },
-      makeCtx({ hostKind: "web" }),
+      makeCtx({ featureEnv: { surface: "web", viewport: "narrow", pointer: "coarse" } }),
     );
     expect(mockSetFloatingChat).not.toHaveBeenCalled();
     expect(mockNavigate).toHaveBeenCalledWith("/project/proj-1/chat/s1");

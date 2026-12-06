@@ -9,7 +9,8 @@ registerAction("openExternalLink", (params, ctx) => {
   if (isLoopbackUrl(trimmed)) {
     openExternalUrl(trimmed, {
       projectId: ctx.projectId,
-      hostKind: ctx.hostKind,
+      featureEnv: ctx.featureEnv,
+      navigate: ctx.navigate,
       openExternal: ctx.openExternal,
     });
     return;

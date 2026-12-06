@@ -3,6 +3,8 @@ import { userEvent } from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "../../test/render";
 import { createMockHostBridge } from "../../test/host-bridge";
+import { stubMatchMedia } from "../../test/match-media";
+import type { Surface } from "../../lib/host-bridge";
 import type { AgentSessionActions } from "./actions-context";
 import { AgentSessionActionsProvider } from "./actions-context";
 import type { SessionInfo } from "../../lib/types";
@@ -36,7 +38,7 @@ function makeActions(): AgentSessionActions {
   };
 }
 
-function open(overrides: { floating?: boolean; webBridge?: boolean } = {}) {
+function open(overrides: { floating?: boolean; surface?: Surface } = {}) {
   const actions = makeActions();
   renderWithProviders(
     <AgentSessionActionsProvider actions={actions}>
@@ -44,7 +46,7 @@ function open(overrides: { floating?: boolean; webBridge?: boolean } = {}) {
     </AgentSessionActionsProvider>,
     {
       locale: "en",
-      bridge: createMockHostBridge(overrides.webBridge ? { kind: "web" } : {}),
+      bridge: createMockHostBridge({ surface: overrides.surface ?? "desktop" }),
     },
   );
   fireEvent.contextMenu(screen.getByText("My session"));
@@ -72,16 +74,34 @@ describe("SessionRow context menu order", () => {
     expect(names[1]).toBe("Cancel Float");
   });
 
-  it("keeps Rename available when the float item is feature-gated off (web host)", async () => {
-    open({ webBridge: true });
+  it("shows Float on wide web surface", async () => {
+    open({ surface: "web" });
     const names = (await screen.findAllByRole("menuitem")).map((el) => el.textContent);
     expect(names).toEqual([
       "Rename",
+      "Float",
       "Copy session ID",
       "Export chat log",
       "Session status",
       "Delete",
     ]);
+  });
+
+  it("keeps Rename available when Float is gated off on narrow viewports", async () => {
+    const media = stubMatchMedia({ "(max-width: 767px)": true });
+    try {
+      open({ surface: "desktop" });
+      const names = (await screen.findAllByRole("menuitem")).map((el) => el.textContent);
+      expect(names).toEqual([
+        "Rename",
+        "Copy session ID",
+        "Export chat log",
+        "Session status",
+        "Delete",
+      ]);
+    } finally {
+      media.restore();
+    }
   });
 
   it("Rename enters inline editing and Float calls the action", async () => {

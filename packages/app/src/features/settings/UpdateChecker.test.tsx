@@ -84,7 +84,7 @@ describe("UpdateChecker", () => {
   it("offers cache clear and update on web host and shows busy state while clearing", async () => {
     mockHookState({ status: "idle" });
     const bridge = createMockHostBridge({
-      kind: "web",
+      surface: "web",
       getAppVersion: vi.fn(async () => "0.9.0-web"),
     });
     renderWithProviders(<UpdateChecker />, { bridge });
@@ -102,7 +102,7 @@ describe("UpdateChecker", () => {
   it("shows client and desktop versions without the update section when no updater channel exists (web host)", async () => {
     mockHookState({ status: "idle" });
     const bridge = createMockHostBridge({
-      kind: "web",
+      surface: "web",
       getAppVersion: vi.fn(async () => "0.9.0-web"),
     });
     renderWithProviders(<UpdateChecker />, { bridge });
@@ -110,6 +110,21 @@ describe("UpdateChecker", () => {
     expect(await screen.findByText("v0.9.0-web")).toBeInTheDocument();
     expect(await screen.findByText("桌面端版本：v3.4.5")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "检查更新" })).not.toBeInTheDocument();
+  });
+
+  it("shows only browser app version on browser surface without fetching remote connection info", async () => {
+    mockHookState({ status: "idle" });
+    const bridge = createMockHostBridge({
+      surface: "browser",
+      getAppVersion: vi.fn(async () => "0.1.0-browser"),
+    });
+    renderWithProviders(<UpdateChecker />, { bridge });
+
+    expect(await screen.findByText("v0.1.0-browser")).toBeInTheDocument();
+    expect(getConnectionInfo).not.toHaveBeenCalled();
+    expect(screen.queryByText(/桌面端版本/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "检查更新" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "清除缓存并更新" })).not.toBeInTheDocument();
   });
 
   it("shows a disabled checking button while checking", () => {

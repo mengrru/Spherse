@@ -2,6 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
+import type { Surface } from "../../lib/host-bridge";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { renderWithProviders } from "../../test/render";
 import { UnsupportedFileCard } from "./UnsupportedFileCard";
@@ -22,14 +23,15 @@ const desktopDownloadFile = vi.fn(async () => {});
 
 function renderCard(
   overrides: {
-    openFileExternalCapability?: boolean;
+    surface?: Surface;
     projectRoot?: string;
     mode?: "desktop" | "web" | "none";
   } = {},
 ) {
   const mode = overrides.mode ?? "desktop";
+  const surface = overrides.surface ?? (mode === "web" ? "web" : "desktop");
   const bridge = createMockHostBridge({
-    capabilities: { openFileExternal: overrides.openFileExternalCapability ?? false },
+    surface,
     ...(mode === "desktop"
       ? { project: { openFileExternal, downloadFile: desktopDownloadFile } as never }
       : {}),
@@ -38,7 +40,7 @@ function renderCard(
       : {}),
     ...(mode === "none" ? { project: { openFileExternal } as never } : {}),
   });
-  renderWithProviders(<UnsupportedFileCard filePath="docs/schema.bin" />, {
+  return renderWithProviders(<UnsupportedFileCard filePath="docs/schema.bin" />, {
     bridge,
     projectRoot: overrides.projectRoot ?? "/data/proj",
   });
@@ -55,14 +57,14 @@ beforeEach(() => {
 });
 
 describe("UnsupportedFileCard", () => {
-  it("gates the open-externally button on the openFileExternal capability", () => {
-    renderCard({ openFileExternalCapability: false, mode: "desktop" });
+  it("hides the open-externally button on non-desktop surfaces", () => {
+    renderCard({ surface: "web", mode: "web" });
     expect(screen.queryByRole("button", { name: "用默认应用打开" })).not.toBeInTheDocument();
   });
 
   it("opens the file via the project host api with an absolute path", async () => {
     const user = userEvent.setup();
-    renderCard({ openFileExternalCapability: true, mode: "desktop" });
+    renderCard({ surface: "desktop", mode: "desktop" });
 
     await user.click(screen.getByRole("button", { name: "用默认应用打开" }));
 
@@ -71,7 +73,7 @@ describe("UnsupportedFileCard", () => {
 
   it("normalizes separators when joining projectRoot with the relative path", async () => {
     const user = userEvent.setup();
-    renderCard({ openFileExternalCapability: true, mode: "desktop", projectRoot: "/data/proj/" });
+    renderCard({ surface: "desktop", mode: "desktop", projectRoot: "/data/proj/" });
 
     await user.click(screen.getByRole("button", { name: "用默认应用打开" }));
 
@@ -80,7 +82,7 @@ describe("UnsupportedFileCard", () => {
 
   it("downloads via the desktop project api with an absolute path and without fetching", async () => {
     const user = userEvent.setup();
-    renderCard({ openFileExternalCapability: false, mode: "desktop" });
+    renderCard({ surface: "desktop", mode: "desktop" });
 
     await user.click(screen.getByRole("button", { name: "下载" }));
 
@@ -88,11 +90,11 @@ describe("UnsupportedFileCard", () => {
     expect(downloadFileApi).not.toHaveBeenCalled();
   });
 
-  it("downloads via the api client and saveBlob on web bridges without open capability", async () => {
+  it("downloads via the api client and saveBlob on web surface without open button", async () => {
     const user = userEvent.setup();
     const saveBlob = vi.fn(async (_filename: string, _blob: Blob) => {});
     const bridge = createMockHostBridge({
-      capabilities: { openFileExternal: false },
+      surface: "web",
       project: { openFileExternal } as never,
       saveBlob,
     });
@@ -112,12 +114,20 @@ describe("UnsupportedFileCard", () => {
     expect(blob).toBeInstanceOf(Blob);
   });
 
+  it("hides both download and open-externally actions on browser surface without leaving an empty wrapper", () => {
+    const { container } = renderCard({ surface: "browser", mode: "web" });
+    expect(screen.queryByRole("button", { name: "下载" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "用默认应用打开" })).not.toBeInTheDocument();
+    expect(container.querySelectorAll("button")).toHaveLength(0);
+    expect(container.querySelector(".flex.items-center.gap-2")).toBeNull();
+  });
+
   it("surfaces a toast and does not save when the download api fails", async () => {
     const user = userEvent.setup();
     downloadFileApi.mockRejectedValue(new Error("HTTP 403"));
     const saveBlob = vi.fn(async (_filename: string, _blob: Blob) => {});
     const bridge = createMockHostBridge({
-      capabilities: { openFileExternal: false },
+      surface: "web",
       project: { openFileExternal } as never,
       saveBlob,
     });
@@ -136,7 +146,7 @@ describe("UnsupportedFileCard", () => {
   it("surfaces a toast when the desktop download ipc rejects", async () => {
     const user = userEvent.setup();
     desktopDownloadFile.mockRejectedValue(new Error("File is not inside an open project"));
-    renderCard({ openFileExternalCapability: false, mode: "desktop" });
+    renderCard({ surface: "desktop", mode: "desktop" });
 
     await user.click(screen.getByRole("button", { name: "下载" }));
 
@@ -147,7 +157,7 @@ describe("UnsupportedFileCard", () => {
   it("treats a cancelled desktop download as success without a toast", async () => {
     const user = userEvent.setup();
     desktopDownloadFile.mockResolvedValue(undefined);
-    renderCard({ openFileExternalCapability: false, mode: "desktop" });
+    renderCard({ surface: "desktop", mode: "desktop" });
 
     await user.click(screen.getByRole("button", { name: "下载" }));
 
@@ -156,7 +166,7 @@ describe("UnsupportedFileCard", () => {
   });
 
   it("hides the download button when no download channel exists", () => {
-    renderCard({ mode: "none" });
+    renderCard({ surface: "web", mode: "none" });
     expect(screen.queryByRole("button", { name: "下载" })).not.toBeInTheDocument();
   });
 });

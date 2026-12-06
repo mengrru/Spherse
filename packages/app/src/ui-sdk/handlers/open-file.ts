@@ -6,7 +6,7 @@ registerAction("openFile", (params, ctx) => {
   const { path, float } = params as { path: string; float?: boolean };
   if (!path || typeof path !== "string") return;
 
-  if (float && isFeatureEnabled("floating-content-browser", ctx.hostKind)) {
+  if (float && isFeatureEnabled("floating-content-browser", ctx.featureEnv)) {
     useFloatingContentBrowserStore.getState().openFloat(ctx.projectId, path);
     return;
   }

@@ -285,7 +285,7 @@ describe("TabBar", () => {
         ],
       },
     });
-    setup("/project/p1/chat/s1", createMockHostBridge({ kind: "web" }));
+    setup("/project/p1/chat/s1", createMockHostBridge({ surface: "web" }));
     expect(tabNames()).toEqual(["Welcome", "First chat", "a"]);
 
     await userEvent.click(screen.getByRole("button", { name: "Close First chat" }));

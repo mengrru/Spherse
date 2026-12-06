@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useLocation } from "react-router";
 import { useSidePanel } from "../../hooks/use-side-panel";
-import { useIsMobile } from "../../hooks/use-mobile";
+import { useViewport } from "../../hooks/use-viewport";
 import { ProjectPanel } from "../project-panel";
 import { Button } from "../../components/ui/button";
 import { ChevronRightIcon } from "lucide-react";
@@ -18,7 +18,7 @@ export function SidePanel() {
     showMobile,
     hideMobile,
   } = useSidePanel();
-  const isMobile = useIsMobile();
+  const isNarrow = useViewport() === "narrow";
   const { t } = useI18n();
 
   const location = useLocation();
@@ -30,7 +30,7 @@ export function SidePanel() {
     }
   }, [location.key, hideMobile]);
 
-  if (isMobile) {
+  if (isNarrow) {
     return (
       <>
         <Button

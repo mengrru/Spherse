@@ -50,6 +50,7 @@ function renderOnboarding() {
 function renderBrowserOnboarding() {
   const openProjectRpc = vi.fn(async (name: string) => ({ projectId: `p-${name}` }));
   const project: ProjectHostApi = {
+    openMode: "create-name",
     selectDirectory: vi.fn(async () => null),
     selectSkillZip: vi.fn(async () => null),
     openProject: openProjectRpc,
@@ -62,7 +63,7 @@ function renderBrowserOnboarding() {
     getLastActiveProject: vi.fn(async () => null),
   };
   renderWithProviders(<OnboardingPage />, {
-    bridge: createMockHostBridge({ kind: "browser", project }),
+    bridge: createMockHostBridge({ surface: "browser", project }),
     queryClient: createTestQueryClient(),
   });
   return openProjectRpc;

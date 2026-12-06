@@ -9,7 +9,7 @@ import { compressImage } from "./utils/compress-image";
 import { AttachmentBar, type AttachStatus } from "./AttachmentBar";
 import { useProjectCtx } from "../../context/project-context";
 import { useApiClient } from "../../lib/use-connection";
-import { useIsCoarsePointer } from "../../hooks/use-coarse-pointer";
+import { usePointer } from "../../hooks/use-pointer";
 import { useElementWidth } from "../../hooks/use-element-width";
 
 const CHAT_NARROW_BREAKPOINT = 560;
@@ -36,7 +36,7 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
   const { t } = useI18n();
   const { projectId } = useProjectCtx();
   const client = useApiClient(projectId);
-  const isTouchKeyboard = useIsCoarsePointer();
+  const isTouchKeyboard = usePointer() === "coarse";
   const composerRef = useRef<HTMLDivElement>(null);
   const containerWidth = useElementWidth(composerRef);
   const isCompact = containerWidth > 0 && containerWidth < CHAT_NARROW_BREAKPOINT;

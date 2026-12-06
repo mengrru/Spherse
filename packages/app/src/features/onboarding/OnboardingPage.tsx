@@ -24,12 +24,13 @@ export function OnboardingPage() {
   const globalClient = useGlobalApiClient();
   const settingsEnabled = useFeature("settings");
   const marketEnabled = useFeature("project-marketplace");
+  const showMarket = Boolean(globalClient && marketEnabled);
   const [marketOpen, setMarketOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const busyRef = useRef(false);
 
   const handleOpenOrCreate = () => {
-    if (bridge.kind === "browser") {
+    if (bridge.project?.openMode === "create-name") {
       setCreateOpen(true);
       return;
     }
@@ -69,13 +70,19 @@ export function OnboardingPage() {
         <h1 className="mb-2 text-3xl font-semibold">{t("onboarding.title")}</h1>
         <p className="text-sm text-muted-foreground">{t("onboarding.subtitle")}</p>
       </header>
-      <div className="grid w-full max-w-3xl grid-cols-2 gap-4">
+      <div
+        className={
+          showMarket
+            ? "grid w-full max-w-3xl grid-cols-1 gap-4 sm:grid-cols-2"
+            : "grid w-full max-w-md grid-cols-1 gap-4"
+        }
+      >
         <ActionCard
           title={t("onboarding.action.openOrCreate")}
           desc={t("onboarding.desc.openOrCreate")}
           onClick={handleOpenOrCreate}
         />
-        {globalClient && marketEnabled && (
+        {showMarket && (
           <ActionCard
             title={t("onboarding.action.openMarket")}
             desc={t("onboarding.desc.openMarket")}
@@ -83,7 +90,7 @@ export function OnboardingPage() {
           />
         )}
       </div>
-      {globalClient && marketEnabled && (
+      {showMarket && globalClient && (
         <ProjectMarketDialog
           open={marketOpen}
           onOpenChange={setMarketOpen}

@@ -1,6 +1,5 @@
 import type {
   HostBridge,
-  HostCapabilities,
   HostPrefsApi,
   ProjectHostApi,
   RestoredProject,
@@ -8,13 +7,6 @@ import type {
 import { MobileConnectPage } from "./pages/MobileConnectPage";
 
 declare const __SPHERSE_WEB_VERSION__: string;
-
-const WEB_CAPABILITIES: HostCapabilities = {
-  filePicker: false,
-  mobileAccess: false,
-  openFileExternal: false,
-  content: { editable: true },
-};
 
 const IS_DEV_DEPLOY =
   window.location.pathname.startsWith("/dev/web/") || window.location.pathname === "/dev/web";
@@ -180,8 +172,11 @@ function createWebProjectApi(
 
 export function createWebHostBridge(): HostBridge {
   const bridge: HostBridge = {
-    kind: "web",
-    capabilities: WEB_CAPABILITIES,
+    surface: "web",
+    startup: {
+      redirectMissingProjectToIndex: true,
+      restoreFailureNotice: "connect-failed",
+    },
     getServerBaseUrl: async () => {
       const conn = readWebConnection();
       return conn?.baseUrl?.replace(/\/+$/, "") ?? "";

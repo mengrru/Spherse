@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { FeatureEnv } from "../../lib/feature-registry";
 
 const mockSetFloatingChat = vi.fn();
 const mockNavigate = vi.fn();
@@ -34,11 +35,11 @@ vi.mock("../../stores/settings-store", () => ({
 const { dispatchAction } = await import("../registry");
 await import("./float-session");
 
-function makeCtx(hostKind: "electron" | "web" = "electron", withRespond = false) {
+function makeCtx(env: Partial<FeatureEnv> = {}, withRespond = false) {
   return {
     projectId: "proj-1",
     navigate: mockNavigate,
-    hostKind,
+    featureEnv: { surface: "desktop", viewport: "wide", pointer: "fine", ...env },
     client: {},
     ...(withRespond
       ? { source: { postMessage: mockPostMessage } as any, requestId: "req-1" }
@@ -67,24 +68,28 @@ describe("floatSession action", () => {
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
-  it("opens floating chat on electron", async () => {
-    await dispatchAction("floatSession", { sessionId: "s1" }, makeCtx("electron"));
-    expect(mockSetFloatingChat).toHaveBeenCalledWith("proj-1", { sessionId: "s1" });
-    expect(mockNavigate).not.toHaveBeenCalled();
+  it("opens floating chat on wide viewports across surfaces", async () => {
+    for (const surface of ["desktop", "web", "browser"] as const) {
+      mockSetFloatingChat.mockReset();
+      mockNavigate.mockReset();
+      await dispatchAction("floatSession", { sessionId: "s1" }, makeCtx({ surface, viewport: "wide" }));
+      expect(mockSetFloatingChat).toHaveBeenCalledWith("proj-1", { sessionId: "s1" });
+      expect(mockNavigate).not.toHaveBeenCalled();
+    }
   });
 
-  it("is idempotent on electron when session is already floating", async () => {
+  it("is idempotent on wide viewports when session is already floating", async () => {
     mockGetState.mockReturnValueOnce({
       byProject: { "proj-1": { sessionId: "s1" } },
       setFloatingChat: mockSetFloatingChat,
     });
-    await dispatchAction("floatSession", { sessionId: "s1" }, makeCtx("electron"));
+    await dispatchAction("floatSession", { sessionId: "s1" }, makeCtx({ surface: "desktop", viewport: "wide" }));
     expect(mockSetFloatingChat).not.toHaveBeenCalled();
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
-  it("downgrades to chat page navigation on web", async () => {
-    await dispatchAction("floatSession", { sessionId: "s1" }, makeCtx("web"));
+  it("downgrades to chat page navigation on narrow viewports", async () => {
+    await dispatchAction("floatSession", { sessionId: "s1" }, makeCtx({ surface: "desktop", viewport: "narrow" }));
     expect(mockSetFloatingChat).not.toHaveBeenCalled();
     expect(mockNavigate).toHaveBeenCalledWith("/project/proj-1/chat/s1");
   });
@@ -93,7 +98,7 @@ describe("floatSession action", () => {
     await dispatchAction(
       "floatSession",
       { sessionId: "nonexistent" },
-      makeCtx("electron", true),
+      makeCtx({}, true),
     );
     expect(mockToastError).toHaveBeenCalledTimes(1);
     expect(mockSetFloatingChat).not.toHaveBeenCalled();

@@ -5,6 +5,7 @@ import type { ProviderCatalogItem } from "@spherse/core";
 import { parseAgentMarkdown, buildAgentMarkdown } from "./agent-markdown";
 import type { AgentFormData } from "./agent-markdown";
 import { useGlobalApiClient } from "../../lib/use-connection";
+import { useFeature } from "../../lib/use-feature";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../../components/ui/tabs";
 import { Button } from "../../components/ui/button";
 import { DialogFooter } from "../../components/ui/dialog";
@@ -36,6 +37,8 @@ interface AgentDialogFormProps {
 export function AgentDialogForm({ initial, mode, onSubmit, onCancel }: AgentDialogFormProps) {
   const { t } = useI18n();
   const globalClient = useGlobalApiClient();
+  const promptMarketplaceEnabled = useFeature("prompt-marketplace");
+  const runCommandEnabled = useFeature("agent-tool-run-command");
   const parsed = useMemo(() => parseAgentMarkdown(initial.raw), [initial.raw]);
   const [formData, setFormData] = useState<AgentFormData>(parsed.formData);
   const [themeContent, setThemeContent] = useState(initial.theme);
@@ -104,12 +107,15 @@ export function AgentDialogForm({ initial, mode, onSubmit, onCancel }: AgentDial
     });
   };
 
-  const hasAdvancedTool = formData.tools.some((id) => ADVANCED_TOOL_IDS.includes(id));
+  const hasAnyAdvancedTool = formData.tools.some((id) => ADVANCED_TOOL_IDS.includes(id));
+  const hasVisibleAdvancedTool = formData.tools.some(
+    (id) => ADVANCED_TOOL_IDS.includes(id) && (runCommandEnabled || id !== "run_command"),
+  );
 
   const handleSubmit = async () => {
     if (!formData.name.trim()) { setError(t("agent-dialog.nameRequired")); return; }
     setSaving(true); setError(null);
-    const effectiveFormData = hasAdvancedTool ? formData : { ...formData, yolo: false };
+    const effectiveFormData = hasAnyAdvancedTool ? formData : { ...formData, yolo: false };
     const content = buildAgentMarkdown(effectiveFormData, parsed.extraFrontmatter, mode === "create");
     const slugBase = formData.name
       .trim()
@@ -149,7 +155,7 @@ export function AgentDialogForm({ initial, mode, onSubmit, onCancel }: AgentDial
               }
             />
             <ToolPicker selectedTools={formData.tools} onToggleGroup={toggleGroup} />
-            {hasAdvancedTool && (
+            {hasVisibleAdvancedTool && (
               <div className="flex items-center justify-between rounded-md border border-border px-3 py-2">
                 <div className="space-y-0.5 pe-3">
                   <Label>{t("agent-dialog.yoloLabel")}</Label>
@@ -178,17 +184,19 @@ export function AgentDialogForm({ initial, mode, onSubmit, onCancel }: AgentDial
                 placeholder={t("agent-dialog.promptPlaceholder")}
                 spellCheck={false}
               />
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setTemplatesOpen(true)}
-                  data-prompt-templates-entry
-                >
-                  {t("agent-dialog.templates.browse")}
-                </Button>
-              </div>
+              {promptMarketplaceEnabled && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setTemplatesOpen(true)}
+                    data-prompt-templates-entry
+                  >
+                    {t("agent-dialog.templates.browse")}
+                  </Button>
+                </div>
+              )}
             </Field>
             <TimePerceptionField
               value={formData.timePerception}
@@ -240,7 +248,9 @@ export function AgentDialogForm({ initial, mode, onSubmit, onCancel }: AgentDial
           {saving ? t("common.saving") : mode === "create" ? t("common.create") : t("common.save")}
         </Button>
       </DialogFooter>
-      <PromptTemplatesDialog open={templatesOpen} onOpenChange={setTemplatesOpen} />
+      {promptMarketplaceEnabled && (
+        <PromptTemplatesDialog open={templatesOpen} onOpenChange={setTemplatesOpen} />
+      )}
     </>
   );
 }

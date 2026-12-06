@@ -13,6 +13,7 @@ import { MarkdownContent } from "../../components/markdown-content/MarkdownConte
 import { SectionTitle } from "./SectionTitle";
 import { useUpdateChecker } from "./use-update-checker";
 import { useHostBridge } from "../../context/host-bridge-context";
+import { useFeature } from "../../lib/use-feature";
 import { useGlobalApiClient } from "../../lib/use-connection";
 import { DOWNLOAD_PAGE_URL } from "../../lib/urls";
 import { clearStaticCacheAndReload } from "../../lib/pwa-update";
@@ -33,32 +34,35 @@ export function UpdateChecker() {
   const [appVersion, setAppVersion] = useState("");
   const [desktopVersion, setDesktopVersion] = useState<string | null>(null);
   const [clearingCache, setClearingCache] = useState(false);
-  const hasUpdater = Boolean(bridge.updater);
+  const appUpdaterFeature = useFeature("app-updater");
+  const hasUpdater = appUpdaterFeature && Boolean(bridge.updater);
+  const pwaCacheUpdateEnabled = useFeature("pwa-cache-update");
+  const remoteConnectionEnabled = useFeature("remote-connection");
 
   useEffect(() => {
     void bridge.getAppVersion().then(setAppVersion).catch(() => setAppVersion(""));
   }, [bridge]);
 
   useEffect(() => {
-    if (hasUpdater) return;
+    if (!remoteConnectionEnabled) return;
     void globalClient
       ?.getConnectionInfo()
       .then((info) => setDesktopVersion(info.appVersion))
       .catch(() => setDesktopVersion(null));
-  }, [globalClient, hasUpdater]);
+  }, [globalClient, remoteConnectionEnabled]);
 
   return (
     <FieldGroup>
       <SectionTitle>{t("settings.about.version")}</SectionTitle>
       <p className="text-sm text-muted-foreground">v{appVersion}</p>
-      {!hasUpdater && (
+      {remoteConnectionEnabled && (
         <p className="text-sm text-muted-foreground">
-          {t(bridge.kind === "browser" ? "settings.browserVersion" : "settings.about.desktopVersion")}
+          {t("settings.about.desktopVersion")}
           {desktopVersion ? `v${desktopVersion}` : "—"}
         </p>
       )}
 
-      {bridge.kind === "web" && (
+      {pwaCacheUpdateEnabled && (
         <div className="mt-1">
           {clearingCache ? (
             <Button disabled>{t("settings.about.clearingCache")}</Button>

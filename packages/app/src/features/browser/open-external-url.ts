@@ -1,8 +1,8 @@
 import { useCallback } from "react";
-import type { HostKind } from "../../lib/host-bridge";
+import { useNavigate, type NavigateFunction } from "react-router";
 import { useHostBridge } from "../../context/host-bridge-context";
 import { useProjectCtx } from "../../context/project-context";
-import { isFeatureEnabled } from "../../lib/feature-registry";
+import { getFeatureEnv, isFeatureEnabled, type FeatureEnv } from "../../lib/feature-registry";
 import { useBrowserStore } from "./store";
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
@@ -18,28 +18,37 @@ export function isLoopbackUrl(url: string): boolean {
 
 export interface OpenExternalUrlOptions {
   projectId: string;
-  hostKind: HostKind;
+  featureEnv: FeatureEnv;
+  navigate: NavigateFunction;
   openExternal: (url: string) => Promise<void>;
 }
 
 export function openExternalUrl(url: string, opts: OpenExternalUrlOptions): void {
-  if (isFeatureEnabled("browser", opts.hostKind) && isLoopbackUrl(url)) {
-    useBrowserStore.getState().openFloat(opts.projectId, url);
-    return;
+  if (isLoopbackUrl(url)) {
+    if (isFeatureEnabled("floating-browser", opts.featureEnv)) {
+      useBrowserStore.getState().openFloat(opts.projectId, url);
+      return;
+    }
+    if (isFeatureEnabled("browser", opts.featureEnv)) {
+      opts.navigate(`/project/${opts.projectId}/browser?url=${encodeURIComponent(url)}`);
+      return;
+    }
   }
   void opts.openExternal(url);
 }
 
 export function useOpenExternalLink(): (url: string) => void {
   const bridge = useHostBridge();
+  const navigate = useNavigate();
   const { projectId } = useProjectCtx();
   return useCallback(
     (url: string) =>
       openExternalUrl(url, {
         projectId,
-        hostKind: bridge.kind,
+        featureEnv: getFeatureEnv(bridge.surface),
+        navigate,
         openExternal: bridge.openExternal,
       }),
-    [bridge.kind, bridge.openExternal, projectId],
+    [bridge.surface, bridge.openExternal, navigate, projectId],
   );
 }

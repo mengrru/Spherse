@@ -23,7 +23,6 @@ import { ThemeSettingsDialog } from "../project-settings/theme-settings";
 import { SidePanelSettingsDialog } from "../project-settings/side-panel-settings";
 import { ProjectMarketDialog } from "../project-market/ProjectMarketDialog";
 import { useFeature } from "../../lib/use-feature";
-import { useHostBridge } from "../../context/host-bridge-context";
 import { useApiClient, useGlobalApiClient } from "../../lib/use-connection";
 import { useCustomSidePanel } from "../../queries/custom-side-panel";
 import { useCustomSidePanelStore } from "../../stores/custom-side-panel-store";
@@ -40,10 +39,9 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
   const projects = useAppStore((state) => state.projects);
   const activeProjectId = useAppStore((state) => state.activeProjectId);
   const openProjectEnabled = useFeature("open-project");
+  const closeProjectEnabled = useFeature("close-project");
   const openProjectFolderEnabled = useFeature("open-project-folder");
   const marketEnabled = useFeature("project-marketplace");
-  const bridge = useHostBridge();
-  const canEditProject = bridge.capabilities.content.editable;
   const [marketOpen, setMarketOpen] = useState(false);
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const { handleAddProject, handleSelectProject, handleCloseProject, handleOpenProjectFolder } =
@@ -132,30 +130,30 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
                   ? t("project-panel.showDefaultSidePanel")
                   : t("project-panel.showCustomSidePanel")}
               </DropdownMenuItem>
-              {canEditProject && (
-                <DropdownMenuSub>
-                  <DropdownMenuSubTrigger>{t("project-panel.settings")}</DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent>
-                    <DropdownMenuItem onClick={() => setSettingsProjectId(activeProjectId)}>
-                      {t("project-panel.settings.welcomePage")}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => setThemeSettingsProjectId(activeProjectId)}>
-                      {t("project-panel.settings.theme")}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => setSidePanelSettingsProjectId(activeProjectId)}>
-                      {t("project-panel.settings.sidePanel")}
-                    </DropdownMenuItem>
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
-              )}
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>{t("project-panel.settings")}</DropdownMenuSubTrigger>
+                <DropdownMenuSubContent>
+                  <DropdownMenuItem onClick={() => setSettingsProjectId(activeProjectId)}>
+                    {t("project-panel.settings.welcomePage")}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setThemeSettingsProjectId(activeProjectId)}>
+                    {t("project-panel.settings.theme")}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setSidePanelSettingsProjectId(activeProjectId)}>
+                    {t("project-panel.settings.sidePanel")}
+                  </DropdownMenuItem>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
               {openProjectFolderEnabled && (
                 <DropdownMenuItem onClick={() => handleOpenProjectFolder(activeProjectId)}>
                   {t("project-panel.openProjectFolder")}
                 </DropdownMenuItem>
               )}
-              <DropdownMenuItem onClick={() => handleCloseProject(activeProjectId)}>
-                {t("project-panel.closeProject")}
-              </DropdownMenuItem>
+              {closeProjectEnabled && (
+                <DropdownMenuItem onClick={() => handleCloseProject(activeProjectId)}>
+                  {t("project-panel.closeProject")}
+                </DropdownMenuItem>
+              )}
             </>
           )}
           {openProjectEnabled && (

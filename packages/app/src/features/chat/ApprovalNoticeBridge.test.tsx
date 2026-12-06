@@ -1,6 +1,7 @@
 import { act, cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
+import { createMockHostBridge } from "../../test/host-bridge";
 import { renderWithProviders } from "../../test/render";
 import { ApprovalNoticeBridge } from "./ApprovalNoticeBridge";
 import { useChatSessionStore } from "./runtime/session-store";
@@ -66,7 +67,10 @@ describe("ApprovalNoticeBridge", () => {
     });
     setPendingApprovalSession("p1", "s1", "req-1");
 
-    renderWithProviders(<ApprovalNoticeBridge />, { route: "/project/p1/content?path=a.md" });
+    renderWithProviders(<ApprovalNoticeBridge />, {
+      route: "/project/p1/content?path=a.md",
+      bridge: createMockHostBridge(),
+    });
     expect(toast.success).not.toHaveBeenCalled();
   });
 
@@ -78,7 +82,10 @@ describe("ApprovalNoticeBridge", () => {
     });
     setPendingApprovalSession("p1", "s1", "req-close");
 
-    renderWithProviders(<ApprovalNoticeBridge />, { route: "/project/p1" });
+    renderWithProviders(<ApprovalNoticeBridge />, {
+      route: "/project/p1",
+      bridge: createMockHostBridge(),
+    });
     expect(toast.success).not.toHaveBeenCalled();
 
     act(() => {
@@ -95,12 +102,18 @@ describe("ApprovalNoticeBridge", () => {
     });
     setPendingApprovalSession("p2", "s2", "req-2");
 
-    renderWithProviders(<ApprovalNoticeBridge />, { route: "/project/p1/content?path=a.md" });
+    renderWithProviders(<ApprovalNoticeBridge />, {
+      route: "/project/p1/content?path=a.md",
+      bridge: createMockHostBridge(),
+    });
     expect(toast.success).toHaveBeenCalledTimes(1);
   });
 
   it("notifies once when a pending approval appears and ignores subsequent plain text updates", () => {
-    renderWithProviders(<ApprovalNoticeBridge />, { route: "/project/p1" });
+    renderWithProviders(<ApprovalNoticeBridge />, {
+      route: "/project/p1",
+      bridge: createMockHostBridge(),
+    });
     expect(toast.success).not.toHaveBeenCalled();
 
     act(() => {

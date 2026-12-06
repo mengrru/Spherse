@@ -26,16 +26,18 @@ vi.mock("../../features/floating-chat", () => ({
 const { dispatchAction } = await import("../registry");
 await import("./create-session");
 
+import type { FeatureEnv } from "../../lib/feature-registry";
+
 function makeClient(listAgents: () => Promise<any[]>) {
   return { listAgents: vi.fn(listAgents) } as any;
 }
 
-function makeCtx(client: any, projectId = "proj-1", hostKind: "electron" | "web" = "electron") {
+function makeCtx(client: any, projectId = "proj-1", env: Partial<FeatureEnv> = {}) {
   return {
     client,
     projectId,
     navigate: vi.fn(),
-    hostKind,
+    featureEnv: { surface: "desktop", viewport: "wide", pointer: "fine", ...env },
   } as any;
 }
 
@@ -191,29 +193,44 @@ describe("createSession action", () => {
     await dispatchAction(
       "createSession",
       { agentId: "agent-1" },
-      { client: makeClient(async () => []), projectId: "proj-1", navigate } as any,
+      {
+        client: makeClient(async () => []),
+        projectId: "proj-1",
+        navigate,
+        featureEnv: { surface: "desktop", viewport: "wide", pointer: "fine" },
+      } as any,
     );
     expect(navigate).toHaveBeenCalledWith("/project/proj-1/chat/session-1");
     expect(mockSetFloatingChat).not.toHaveBeenCalled();
   });
 
-  it("opens floating chat when float is true", async () => {
+  it("opens floating chat when float is true on wide viewport", async () => {
     const navigate = vi.fn();
     await dispatchAction(
       "createSession",
       { agentId: "agent-1", float: true },
-      { client: makeClient(async () => []), projectId: "proj-1", navigate, hostKind: "electron" } as any,
+      {
+        client: makeClient(async () => []),
+        projectId: "proj-1",
+        navigate,
+        featureEnv: { surface: "desktop", viewport: "wide", pointer: "fine" },
+      } as any,
     );
     expect(mockSetFloatingChat).toHaveBeenCalledWith("proj-1", { sessionId: "session-1" });
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it("downgrades float to chat page navigation on web", async () => {
+  it("downgrades float to chat page navigation on narrow viewports", async () => {
     const navigate = vi.fn();
     await dispatchAction(
       "createSession",
       { agentId: "agent-1", float: true },
-      { client: makeClient(async () => []), projectId: "proj-1", navigate, hostKind: "web" } as any,
+      {
+        client: makeClient(async () => []),
+        projectId: "proj-1",
+        navigate,
+        featureEnv: { surface: "web", viewport: "narrow", pointer: "coarse" },
+      } as any,
     );
     expect(mockSetFloatingChat).not.toHaveBeenCalled();
     expect(navigate).toHaveBeenCalledWith("/project/proj-1/chat/session-1");

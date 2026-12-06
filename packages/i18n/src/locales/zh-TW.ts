@@ -124,7 +124,6 @@ export const zhTW: Record<TranslationKey, string> = {
   "settings.help.openDocs": "查看文件",
   "settings.about.version": "目前版本",
   "settings.about.desktopVersion": "桌面端版本：",
-  "settings.browserVersion": "瀏覽器版本：",
   "settings.about.checkUpdate": "檢查更新",
   "settings.about.checking": "檢查中...",
   "settings.about.upToDate": "已是最新版本",

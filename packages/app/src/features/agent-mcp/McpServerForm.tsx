@@ -7,13 +7,18 @@ import { TRANSPORT_OPTIONS, type McpServerDraft } from "./mcp-form-helpers";
 
 interface McpServerFormProps {
   draft: McpServerDraft;
+  allowStdio?: boolean;
   onChange: (patch: Partial<McpServerDraft>) => void;
   onSave: () => void;
   onCancel: () => void;
 }
 
-export function McpServerForm({ draft, onChange, onSave, onCancel }: McpServerFormProps) {
+export function McpServerForm({ draft, allowStdio = true, onChange, onSave, onCancel }: McpServerFormProps) {
   const { t } = useI18n();
+  const visibleOptions =
+    allowStdio || draft.transport === "stdio"
+      ? TRANSPORT_OPTIONS
+      : TRANSPORT_OPTIONS.filter((opt) => opt !== "stdio");
 
   return (
     <div className="space-y-3 rounded-md border border-border p-3">
@@ -27,23 +32,25 @@ export function McpServerForm({ draft, onChange, onSave, onCancel }: McpServerFo
           />
         </Field>
 
-        <Field>
-          <FieldLabel>{t("agent-mcp.fieldTransport")}</FieldLabel>
-          <div className="flex gap-1">
-            {TRANSPORT_OPTIONS.map((opt) => (
-              <Button
-                key={opt}
-                type="button"
-                variant={draft.transport === opt ? "default" : "outline"}
-                size="sm"
-                className="flex-1"
-                onClick={() => onChange({ transport: opt })}
-              >
-                {t(`agent-mcp.transport-${opt}`)}
-              </Button>
-            ))}
-          </div>
-        </Field>
+        {visibleOptions.length > 1 && (
+          <Field>
+            <FieldLabel>{t("agent-mcp.fieldTransport")}</FieldLabel>
+            <div className="flex gap-1">
+              {visibleOptions.map((opt) => (
+                <Button
+                  key={opt}
+                  type="button"
+                  variant={draft.transport === opt ? "default" : "outline"}
+                  size="sm"
+                  className="flex-1"
+                  onClick={() => onChange({ transport: opt })}
+                >
+                  {t(`agent-mcp.transport-${opt}`)}
+                </Button>
+              ))}
+            </div>
+          </Field>
+        )}
 
         {draft.transport === "stdio" ? (
           <>

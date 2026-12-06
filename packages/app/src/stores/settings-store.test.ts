@@ -8,8 +8,7 @@ function createBridge(overrides: {
 } = {}): HostBridge {
   const defaultDesktop = { theme: "system" as const, debugToolsEnabled: false, closeToTray: true };
   return {
-    kind: "electron",
-    capabilities: { filePicker: true, mobileAccess: false, openFileExternal: true, content: { editable: true } },
+    surface: "desktop",
     getServerBaseUrl: vi.fn(async () => "http://localhost:5173"),
     getAppVersion: vi.fn(async () => "0.0.0-test"),
     prefs: {

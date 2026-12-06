@@ -16,13 +16,15 @@ function makeClient(uploadFile?: (dirPath: string, file: File) => Promise<unknow
   } as any;
 }
 
-function makeCtx(client: any, hostKind: "electron" | "web" = "electron") {
+import type { Surface } from "../../lib/host-bridge";
+
+function makeCtx(client: any, surface: Surface = "desktop") {
   const postMessage = vi.fn();
   return {
     client,
     projectId: "proj-1",
     navigate: vi.fn(),
-    hostKind,
+    featureEnv: { surface, viewport: "wide", pointer: "fine" },
     requestId: "req-1",
     source: { postMessage } as any,
   } as any;
@@ -191,6 +193,15 @@ describe("uploadFile action", () => {
     await dispatchAction("uploadFile", { data: file }, ctx);
     expect(client.uploadFile).toHaveBeenCalledWith("", file);
     expect(lastResponse(ctx)).toMatchObject({ ok: true });
+  });
+
+  it("rejects with not_supported on browser surface", async () => {
+    const client = makeClient();
+    const ctx = makeCtx(client, "browser");
+    const file = new File(["abc"], "a.png", { type: "image/png" });
+    await dispatchAction("uploadFile", { data: file }, ctx);
+    expect(client.uploadFile).not.toHaveBeenCalled();
+    expect(lastResponse(ctx)).toMatchObject({ ok: false, data: { error: "not_supported" } });
   });
 
   it("fails with bad_request when the client is missing", async () => {

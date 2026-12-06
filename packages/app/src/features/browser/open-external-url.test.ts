@@ -2,10 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isLoopbackUrl, openExternalUrl } from "./open-external-url";
 import { useBrowserStore } from "./store";
 
-vi.mock("../../lib/feature-registry", () => ({
-  isFeatureEnabled: () => true,
-}));
-
 describe("isLoopbackUrl", () => {
   it("matches localhost with and without ports/paths", () => {
     expect(isLoopbackUrl("http://localhost:3000")).toBe(true);
@@ -45,25 +41,62 @@ describe("openExternalUrl", () => {
     vi.unstubAllGlobals();
   });
 
-  it("routes loopback urls to the in-app browser float", () => {
+  it("routes loopback urls to the in-app browser float on wide desktop", () => {
     const openExternal = vi.fn().mockResolvedValue(undefined);
+    const navigate = vi.fn();
     openExternalUrl("http://localhost:3000", {
       projectId: "proj-1",
-      hostKind: "electron",
+      featureEnv: { surface: "desktop", viewport: "wide", pointer: "fine" },
+      navigate,
       openExternal,
     });
     expect(useBrowserStore.getState().byProject["proj-1"]?.["http://localhost:3000"]).toBeDefined();
+    expect(navigate).not.toHaveBeenCalled();
     expect(openExternal).not.toHaveBeenCalled();
+  });
+
+  it("routes loopback urls to the full browser page on narrow desktop", () => {
+    const openExternal = vi.fn().mockResolvedValue(undefined);
+    const navigate = vi.fn();
+    openExternalUrl("http://localhost:3000/app", {
+      projectId: "proj-1",
+      featureEnv: { surface: "desktop", viewport: "narrow", pointer: "fine" },
+      navigate,
+      openExternal,
+    });
+    expect(navigate).toHaveBeenCalledWith(
+      "/project/proj-1/browser?url=http%3A%2F%2Flocalhost%3A3000%2Fapp",
+    );
+    expect(useBrowserStore.getState().byProject["proj-1"]).toBeUndefined();
+    expect(openExternal).not.toHaveBeenCalled();
+  });
+
+  it("falls back to openExternal for loopback urls on web and browser surfaces", () => {
+    for (const surface of ["web", "browser"] as const) {
+      const openExternal = vi.fn().mockResolvedValue(undefined);
+      const navigate = vi.fn();
+      openExternalUrl("http://localhost:3000", {
+        projectId: "proj-1",
+        featureEnv: { surface, viewport: "wide", pointer: "fine" },
+        navigate,
+        openExternal,
+      });
+      expect(openExternal).toHaveBeenCalledWith("http://localhost:3000");
+      expect(navigate).not.toHaveBeenCalled();
+    }
   });
 
   it("falls back to openExternal for non-loopback urls", () => {
     const openExternal = vi.fn().mockResolvedValue(undefined);
+    const navigate = vi.fn();
     openExternalUrl("https://example.com", {
       projectId: "proj-1",
-      hostKind: "electron",
+      featureEnv: { surface: "desktop", viewport: "wide", pointer: "fine" },
+      navigate,
       openExternal,
     });
     expect(openExternal).toHaveBeenCalledWith("https://example.com");
+    expect(navigate).not.toHaveBeenCalled();
     expect(useBrowserStore.getState().byProject["proj-1"]).toBeUndefined();
   });
 });

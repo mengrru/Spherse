@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer } from "react";
 import type { UpdateState } from "../../lib/host-bridge";
 import { useHostBridge } from "../../context/host-bridge-context";
+import { useFeature } from "../../lib/use-feature";
 
 export type Action =
   | { type: "CHECK" }
@@ -60,10 +61,11 @@ export function reducer(state: UpdateState, action: Action): UpdateState {
 
 export function useUpdateChecker() {
   const bridge = useHostBridge();
+  const appUpdaterEnabled = useFeature("app-updater");
   const [state, dispatch] = useReducer(reducer, initialState);
 
   useEffect(() => {
-    const updater = bridge.updater;
+    const updater = appUpdaterEnabled ? bridge.updater : undefined;
     if (!updater) return;
 
     void (async () => {
@@ -101,7 +103,7 @@ export function useUpdateChecker() {
     });
 
     return unsubscribe;
-  }, [bridge]);
+  }, [bridge, appUpdaterEnabled]);
 
   const check = useCallback(async () => {
     dispatch({ type: "CHECK" });

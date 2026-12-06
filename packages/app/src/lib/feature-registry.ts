@@ -1,40 +1,117 @@
-import type { HostKind } from "./host-bridge";
+import { getPointer, type Pointer } from "../hooks/use-pointer";
+import { getViewport, type Viewport } from "../hooks/use-viewport";
+import type { Surface } from "./host-bridge";
 
 export type FeatureName =
   | "settings"
   | "agent-dialog"
   | "agent-trigger"
   | "agent-mcp"
+  | "agent-mcp-stdio"
   | "agent-memory"
+  | "agent-tool-run-command"
   | "floating-chat"
   | "floating-content-browser"
   | "content-split-pane"
-  | "browser"
   | "text-selection-session"
+  | "browser"
+  | "floating-browser"
   | "open-project"
+  | "close-project"
   | "open-project-folder"
-  | "project-marketplace";
+  | "project-marketplace"
+  | "skill-marketplace"
+  | "skill-local-install"
+  | "prompt-marketplace"
+  | "file-upload"
+  | "file-download"
+  | "open-file-external"
+  | "mobile-access"
+  | "desktop-prefs"
+  | "debug-tools"
+  | "app-updater"
+  | "pwa-cache-update"
+  | "remote-connection";
 
-const ELECTRON_ONLY: ReadonlySet<HostKind> = new Set(["electron"]);
-const DESKTOP_LIKE: ReadonlySet<HostKind> = new Set(["electron", "browser"]);
-const ALL_HOSTS: ReadonlySet<HostKind> = new Set(["electron", "web", "browser"]);
+export interface FeatureEnv {
+  surface: Surface;
+  viewport: Viewport;
+  pointer: Pointer;
+  runtimeCapabilities?: ReadonlySet<string> | null;
+}
 
-export const FEATURE_HOST_MATRIX: Record<FeatureName, ReadonlySet<HostKind>> = {
-  settings: ALL_HOSTS,
-  "agent-dialog": ALL_HOSTS,
-  "agent-trigger": ALL_HOSTS,
-  "agent-mcp": ALL_HOSTS,
-  "agent-memory": ALL_HOSTS,
-  "floating-chat": DESKTOP_LIKE,
-  "floating-content-browser": DESKTOP_LIKE,
-  "content-split-pane": DESKTOP_LIKE,
-  browser: ELECTRON_ONLY,
-  "text-selection-session": DESKTOP_LIKE,
-  "open-project": DESKTOP_LIKE,
-  "open-project-folder": ELECTRON_ONLY,
-  "project-marketplace": new Set<HostKind>(["electron"]),
+export interface FeatureRule {
+  readonly surfaces: ReadonlySet<Surface>;
+  readonly viewport?: Viewport;
+  readonly pointer?: Pointer;
+  readonly requiresRuntime?: readonly string[];
+}
+
+const DESKTOP_ONLY: ReadonlySet<Surface> = new Set<Surface>(["desktop"]);
+const WEB_ONLY: ReadonlySet<Surface> = new Set<Surface>(["web"]);
+const LOCAL_HOST: ReadonlySet<Surface> = new Set<Surface>(["desktop", "browser"]);
+const SERVER_BACKED: ReadonlySet<Surface> = new Set<Surface>(["desktop", "web"]);
+const ALL_SURFACES: ReadonlySet<Surface> = new Set<Surface>(["desktop", "web", "browser"]);
+
+export const FEATURE_RULES: Record<FeatureName, FeatureRule> = {
+  settings: { surfaces: ALL_SURFACES },
+  "agent-dialog": { surfaces: ALL_SURFACES },
+  "agent-trigger": { surfaces: ALL_SURFACES, requiresRuntime: ["triggers.listProject"] },
+  "agent-mcp": { surfaces: ALL_SURFACES },
+  "agent-mcp-stdio": { surfaces: SERVER_BACKED },
+  "agent-memory": { surfaces: ALL_SURFACES, requiresRuntime: ["agents.getMemoryConfig"] },
+  "agent-tool-run-command": { surfaces: SERVER_BACKED },
+  "floating-chat": { surfaces: ALL_SURFACES, viewport: "wide" },
+  "floating-content-browser": { surfaces: ALL_SURFACES, viewport: "wide" },
+  "content-split-pane": { surfaces: ALL_SURFACES, viewport: "wide" },
+  "text-selection-session": { surfaces: ALL_SURFACES, pointer: "fine" },
+  browser: { surfaces: DESKTOP_ONLY },
+  "floating-browser": { surfaces: DESKTOP_ONLY, viewport: "wide" },
+  "open-project": { surfaces: LOCAL_HOST },
+  "close-project": { surfaces: DESKTOP_ONLY },
+  "open-project-folder": { surfaces: DESKTOP_ONLY },
+  "project-marketplace": {
+    surfaces: DESKTOP_ONLY,
+    requiresRuntime: ["marketplace.projects", "marketplace.installProject"],
+  },
+  "skill-marketplace": {
+    surfaces: SERVER_BACKED,
+    requiresRuntime: ["skills.listMarketplace", "skills.installMarketplace"],
+  },
+  "skill-local-install": { surfaces: DESKTOP_ONLY, requiresRuntime: ["skills.install"] },
+  "prompt-marketplace": { surfaces: SERVER_BACKED, requiresRuntime: ["marketplace.prompts"] },
+  "file-upload": { surfaces: SERVER_BACKED },
+  "file-download": { surfaces: SERVER_BACKED },
+  "open-file-external": { surfaces: DESKTOP_ONLY },
+  "mobile-access": { surfaces: DESKTOP_ONLY },
+  "desktop-prefs": { surfaces: DESKTOP_ONLY },
+  "debug-tools": { surfaces: DESKTOP_ONLY },
+  "app-updater": { surfaces: DESKTOP_ONLY },
+  "pwa-cache-update": { surfaces: WEB_ONLY },
+  "remote-connection": { surfaces: WEB_ONLY },
 };
 
-export function isFeatureEnabled(feature: FeatureName, kind: HostKind): boolean {
-  return FEATURE_HOST_MATRIX[feature].has(kind);
+export function isFeatureEnabled(feature: FeatureName, env: FeatureEnv): boolean {
+  const rule = FEATURE_RULES[feature];
+  if (!rule.surfaces.has(env.surface)) return false;
+  if (rule.viewport !== undefined && env.viewport !== rule.viewport) return false;
+  if (rule.pointer !== undefined && env.pointer !== rule.pointer) return false;
+  if (env.runtimeCapabilities != null && rule.requiresRuntime) {
+    for (const cap of rule.requiresRuntime) {
+      if (!env.runtimeCapabilities.has(cap)) return false;
+    }
+  }
+  return true;
+}
+
+export function getFeatureEnv(
+  surface: Surface,
+  runtimeCapabilities?: ReadonlySet<string> | null,
+): FeatureEnv {
+  return {
+    surface,
+    viewport: getViewport(),
+    pointer: getPointer(),
+    ...(runtimeCapabilities !== undefined ? { runtimeCapabilities } : {}),
+  };
 }

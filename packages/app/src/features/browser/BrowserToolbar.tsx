@@ -13,7 +13,7 @@ interface BrowserToolbarProps {
   onNavigate: (url: string) => void;
   onRefresh: () => void;
   onOpenInSystem: () => void;
-  onToggleMode: () => void;
+  onToggleMode?: () => void;
   leading?: ReactNode;
 }
 
@@ -83,16 +83,18 @@ export function BrowserToolbar({
       >
         <ExternalLinkIcon />
       </Button>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        className="shrink-0"
-        onClick={onToggleMode}
-        title={mode === "float" ? t("browser.expandToPage") : t("browser.collapseToFloat")}
-        aria-label={mode === "float" ? t("browser.expandToPage") : t("browser.collapseToFloat")}
-      >
-        {mode === "float" ? <ExpandIcon /> : <PictureInPicture2Icon />}
-      </Button>
+      {onToggleMode && (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="shrink-0"
+          onClick={onToggleMode}
+          title={mode === "float" ? t("browser.expandToPage") : t("browser.collapseToFloat")}
+          aria-label={mode === "float" ? t("browser.expandToPage") : t("browser.collapseToFloat")}
+        >
+          {mode === "float" ? <ExpandIcon /> : <PictureInPicture2Icon />}
+        </Button>
+      )}
     </div>
   );
 }

@@ -48,7 +48,14 @@ export type UpdateEvent =
   | { type: "update-downloaded" }
   | { type: "update-error"; message: string; phase?: "check" | "download" };
 
-export type HostKind = "electron" | "web" | "browser";
+export type Surface = "desktop" | "web" | "browser";
+
+export type OpenProjectMode = "directory" | "create-name";
+
+export interface StartupPolicy {
+  readonly redirectMissingProjectToIndex?: boolean;
+  readonly restoreFailureNotice?: "connect-failed" | "unexpected";
+}
 
 export interface GeneralPrefs {
   locale: string;
@@ -107,14 +114,8 @@ export interface MobileAccessHostApi {
   onMobileAccessEvent(callback: (event: MobileAccessEvent) => void): () => void;
 }
 
-export interface HostCapabilities {
-  filePicker: boolean;
-  mobileAccess: boolean;
-  openFileExternal: boolean;
-  content: { editable: boolean };
-}
-
 export interface ProjectHostApi {
+  readonly openMode?: OpenProjectMode;
   selectDirectory(): Promise<string | null>;
   selectSkillZip(): Promise<string | null>;
   openProject(projectRoot: string): Promise<{ projectId: string } | null>;
@@ -148,12 +149,12 @@ export interface DevToolsHostApi {
 }
 
 export interface HostBridge {
-  readonly kind: HostKind;
+  readonly surface: Surface;
+  readonly startup?: StartupPolicy;
   getServerBaseUrl(): Promise<string>;
   getServerAccessToken?(): Promise<string | null>;
   clearConnection?(): Promise<void>;
   getAppVersion(): Promise<string>;
-  readonly capabilities: HostCapabilities;
   readonly prefs: HostPrefsApi;
   readonly desktopPrefs?: DesktopPrefsApi;
   openExternal(url: string): Promise<void>;

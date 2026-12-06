@@ -4,7 +4,7 @@ import { useNavigate } from "react-router";
 import { useProjectCtx } from "../../context/project-context";
 import { useApiClient, useConnection } from "../../lib/use-connection";
 import { useFeature } from "../../lib/use-feature";
-import { useIsMobile } from "../../hooks/use-mobile";
+import { useViewport } from "../../hooks/use-viewport";
 import { useProjectAgentProfile } from "../../queries/project";
 import { useFloatingContentBrowserStore } from "../floating-content-browser/store";
 import { toast } from "sonner";
@@ -39,7 +39,8 @@ export function Chat({ sessionId, agent, onNavigateToPath, initialMessage, onClo
   const { baseUrl, accessToken } = useConnection();
   const { t } = useI18n();
   const navigate = useNavigate();
-  const isMobile = useIsMobile();
+  const viewport = useViewport();
+  const isNarrow = viewport === "narrow";
   const floatEnabled = useFeature("floating-content-browser");
   const openFloat = useFloatingContentBrowserStore((s) => s.openFloat);
   const profileQuery = useProjectAgentProfile(projectId, client, agent.id, !hideHeader);
@@ -122,7 +123,7 @@ export function Chat({ sessionId, agent, onNavigateToPath, initialMessage, onClo
 
   const handleQuickLink = useCallback(
     (path: string) => {
-      const action = resolveQuickLinkAction(isMobile, floatEnabled);
+      const action = resolveQuickLinkAction(viewport, floatEnabled);
       if (action === "panel") {
         setActiveQuickLink((current) => (current === path ? null : path));
         return;
@@ -133,7 +134,7 @@ export function Chat({ sessionId, agent, onNavigateToPath, initialMessage, onClo
       }
       navigate(`/project/${projectId}/content?path=${encodeURIComponent(path)}`);
     },
-    [isMobile, floatEnabled, openFloat, projectId, navigate],
+    [viewport, floatEnabled, openFloat, projectId, navigate],
   );
 
   return (
@@ -145,11 +146,11 @@ export function Chat({ sessionId, agent, onNavigateToPath, initialMessage, onClo
             <Header
               agent={agent}
               quickLinks={quickLinks.length > 0 ? quickLinks : undefined}
-              activeQuickLink={isMobile ? activeQuickLink : null}
+              activeQuickLink={isNarrow ? activeQuickLink : null}
               onQuickLink={handleQuickLink}
               onClose={onClose ? handleClose : undefined}
             />
-            {isMobile && activeQuickLink !== null && (
+            {isNarrow && activeQuickLink !== null && (
               <QuickLinkPanel projectId={projectId} path={activeQuickLink} />
             )}
           </div>

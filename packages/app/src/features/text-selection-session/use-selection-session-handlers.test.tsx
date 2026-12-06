@@ -4,7 +4,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider } from "@spherse/i18n/react";
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
+import { HostBridgeProvider } from "../../context/host-bridge-context";
 import { ProjectProvider } from "../../context/project-context";
+import { createMockHostBridge } from "../../test/host-bridge";
 import { projectQueryKeys } from "../../queries/keys";
 import { useFloatingChatStore } from "../floating-chat/store";
 import { getDefaultFloatingState } from "../floating-chat";
@@ -27,18 +29,21 @@ function setup(route: string) {
     ],
     paging: {},
   });
+  const bridge = createMockHostBridge();
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <I18nProvider locale="en">
-      <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={[route]}>
-          <ProjectProvider projectId="p1" projectRoot="/tmp/p1">
-            <Routes>
-              <Route path="/project/:projectId/*" element={children} />
-            </Routes>
-          </ProjectProvider>
-        </MemoryRouter>
-      </QueryClientProvider>
-    </I18nProvider>
+    <HostBridgeProvider bridge={bridge}>
+      <I18nProvider locale="en">
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter initialEntries={[route]}>
+            <ProjectProvider projectId="p1" projectRoot="/tmp/p1">
+              <Routes>
+                <Route path="/project/:projectId/*" element={children} />
+              </Routes>
+            </ProjectProvider>
+          </MemoryRouter>
+        </QueryClientProvider>
+      </I18nProvider>
+    </HostBridgeProvider>
   );
   return renderHook(() => useSelectionSessionHandlers(), { wrapper });
 }

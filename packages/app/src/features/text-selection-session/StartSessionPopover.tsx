@@ -1,14 +1,11 @@
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate } from "react-router";
 import { useI18n } from "@spherse/i18n/react";
 import type { AgentSummary, ActiveSessionInfo } from "../../lib/types";
 import { Button } from "../../components/ui/button";
 import { Textarea } from "../../components/ui/textarea";
 import { useDismissable } from "../../hooks/useDismissable";
-import { dispatchAction } from "../../ui-sdk";
-import { useHostBridge } from "../../context/host-bridge-context";
-import { useApiClient } from "../../lib/use-connection";
+import { useDispatchAction } from "../../ui-sdk";
 import { buildSelectionPrompt } from "./use-selection-session-handlers";
 
 interface StartSessionPopoverProps {
@@ -58,7 +55,6 @@ export function StartSessionPopover({
   sourcePath,
   agents,
   position,
-  projectId,
   activeSessions,
   onSubmit,
   onClose,
@@ -66,9 +62,7 @@ export function StartSessionPopover({
   const [comment, setComment] = useState("");
   const ref = useRef<HTMLDivElement>(null);
   const { t } = useI18n();
-  const navigate = useNavigate();
-  const { kind: hostKind, openExternal } = useHostBridge();
-  const client = useApiClient(projectId);
+  const dispatchAction = useDispatchAction();
   useDismissable({ ref, onDismiss: onClose });
 
   const previewText =
@@ -79,7 +73,7 @@ export function StartSessionPopover({
 
   const handleSendToSession = (sessionId: string) => {
     const message = buildSelectionPrompt(t, selectedText, sourcePath, trimmedComment || undefined);
-    dispatchAction("sendMessage", { sessionId, message, open: false }, { navigate, projectId, hostKind, client, openExternal });
+    void dispatchAction("sendMessage", { sessionId, message, open: false });
     onClose();
   };
 

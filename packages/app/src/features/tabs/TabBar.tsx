@@ -2,7 +2,7 @@ import { useState, type DragEvent } from "react";
 import { useNavigate } from "react-router";
 import { useI18n } from "@spherse/i18n/react";
 import { useProjectCtx } from "../../context/project-context";
-import { useIsMobile } from "../../hooks/use-mobile";
+import { usePointer } from "../../hooks/use-pointer";
 import { projectHomeUrl, tabKey, tabUrl } from "../../lib/tab-target";
 import { useTabsStore } from "./store";
 import { TabContextMenu } from "./TabContextMenu";
@@ -51,11 +51,11 @@ export function TabBar() {
   const { projectId } = useProjectCtx();
   const navigate = useNavigate();
   const enabled = useTabsEnabled();
-  const isMobile = useIsMobile();
+  const pointer = usePointer();
   const visible = useVisibleTabs();
   const isWelcome = useIsWelcomeRoute();
   const { activeKey, closeTab, closeOtherTabs } = useTabActions();
-  const dragProps = useTabDrag(projectId, !isMobile);
+  const dragProps = useTabDrag(projectId, pointer === "fine");
 
   if (!enabled) return null;
 

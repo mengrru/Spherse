@@ -1,7 +1,6 @@
 import { useCallback } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useProjectCtx } from "../../context/project-context";
-import { useIsMobile } from "../../hooks/use-mobile";
 import type { NavState } from "../../lib/nav-state";
 import { projectHomeUrl, tabKey, tabUrl } from "../../lib/tab-target";
 import { useFeature } from "../../lib/use-feature";
@@ -10,9 +9,7 @@ import { useSplitPaneStore } from "./store";
 import { toSplitTarget, type SplitTarget } from "./target";
 
 export function useSplitPaneAvailable(): boolean {
-  const enabled = useFeature("content-split-pane");
-  const isMobile = useIsMobile();
-  return enabled && !isMobile;
+  return useFeature("content-split-pane");
 }
 
 export function useSplitTarget(): SplitTarget | null {

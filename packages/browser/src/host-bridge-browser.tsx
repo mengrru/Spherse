@@ -10,13 +10,6 @@ import { RpcSharedWorkerTransport } from "./client/runtime-transport";
 
 declare const __SPHERSE_BROWSER_VERSION__: string;
 
-const BROWSER_CAPABILITIES = {
-  filePicker: false,
-  mobileAccess: false,
-  openFileExternal: false,
-  content: { editable: true },
-} as const;
-
 function storageKeyScope(): string {
   const base = import.meta.env.BASE_URL;
   if (!base || base === "/" || base === "./") return "";
@@ -31,6 +24,7 @@ export function createBrowserHostBridge(): HostBridge {
   const typed = createTypedRpcClient(getSharedRpcClient(window.location.origin, () => null));
 
   const projectApi: ProjectHostApi = {
+    openMode: "create-name",
     async selectDirectory() {
       return null;
     },
@@ -96,11 +90,14 @@ export function createBrowserHostBridge(): HostBridge {
   };
 
   return {
-    kind: "browser",
+    surface: "browser",
+    startup: {
+      redirectMissingProjectToIndex: true,
+      restoreFailureNotice: "unexpected",
+    },
     getServerBaseUrl: async () => window.location.origin,
     getServerAccessToken: async () => null,
     getAppVersion: async () => __SPHERSE_BROWSER_VERSION__,
-    capabilities: BROWSER_CAPABILITIES,
     prefs: prefsApi,
     openExternal: async (url: string) => {
       window.open(url, "_blank", "noopener,noreferrer");

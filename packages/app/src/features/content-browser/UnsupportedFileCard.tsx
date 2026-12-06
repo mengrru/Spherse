@@ -5,6 +5,7 @@ import { FileWarningIcon, ExternalLinkIcon, DownloadIcon, Loader2Icon } from "lu
 import { Button } from "../../components/ui/button";
 import { useProjectCtx } from "../../context/project-context";
 import { useHostBridge } from "../../context/host-bridge-context";
+import { useFeature } from "../../lib/use-feature";
 import { useApiClient } from "../../lib/use-connection";
 
 function joinPath(root: string, rel: string): string {
@@ -23,7 +24,9 @@ export function UnsupportedFileCard({ filePath }: { filePath: string }) {
   const [downloading, setDownloading] = useState(false);
 
   const desktopDownload = bridge.project?.downloadFile;
-  const canDownload = Boolean(desktopDownload ?? bridge.saveBlob);
+  const downloadFeatureEnabled = useFeature("file-download");
+  const openExternalEnabled = useFeature("open-file-external");
+  const canDownload = downloadFeatureEnabled && Boolean(desktopDownload ?? bridge.saveBlob);
 
   const handleOpen = () => {
     const absolute = joinPath(projectRoot, filePath);
@@ -57,20 +60,22 @@ export function UnsupportedFileCard({ filePath }: { filePath: string }) {
         <p className="text-sm font-medium text-foreground">{t("content-browser.unsupported.title")}</p>
         <p className="max-w-sm text-sm text-muted-foreground">{t("content-browser.unsupported.description")}</p>
       </div>
-      <div className="flex items-center gap-2">
-        {canDownload && (
-          <Button variant="outline" size="sm" onClick={handleDownload} disabled={downloading}>
-            {downloading ? <Loader2Icon className="animate-spin" /> : <DownloadIcon />}
-            {t("content-browser.unsupported.download")}
-          </Button>
-        )}
-        {bridge.capabilities.openFileExternal && (
-          <Button variant="outline" size="sm" onClick={handleOpen}>
-            <ExternalLinkIcon />
-            {t("content-browser.unsupported.openExternally")}
-          </Button>
-        )}
-      </div>
+      {(canDownload || openExternalEnabled) && (
+        <div className="flex items-center gap-2">
+          {canDownload && (
+            <Button variant="outline" size="sm" onClick={handleDownload} disabled={downloading}>
+              {downloading ? <Loader2Icon className="animate-spin" /> : <DownloadIcon />}
+              {t("content-browser.unsupported.download")}
+            </Button>
+          )}
+          {openExternalEnabled && (
+            <Button variant="outline" size="sm" onClick={handleOpen}>
+              <ExternalLinkIcon />
+              {t("content-browser.unsupported.openExternally")}
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

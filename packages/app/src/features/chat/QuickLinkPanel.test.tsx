@@ -17,17 +17,17 @@ vi.mock("../content-browser/hooks/useContentFile", () => ({
 const bridge = createMockHostBridge();
 
 describe("resolveQuickLinkAction", () => {
-  it("opens the slide-out panel on mobile", () => {
-    expect(resolveQuickLinkAction(true, true)).toBe("panel");
-    expect(resolveQuickLinkAction(true, false)).toBe("panel");
+  it("opens the slide-out panel on narrow viewports", () => {
+    expect(resolveQuickLinkAction("narrow", true)).toBe("panel");
+    expect(resolveQuickLinkAction("narrow", false)).toBe("panel");
   });
 
-  it("opens a floating window on desktop when floats are available", () => {
-    expect(resolveQuickLinkAction(false, true)).toBe("float");
+  it("opens a floating window on wide viewports when floats are available", () => {
+    expect(resolveQuickLinkAction("wide", true)).toBe("float");
   });
 
-  it("falls back to page navigation on desktop hosts without floats", () => {
-    expect(resolveQuickLinkAction(false, false)).toBe("navigate");
+  it("falls back to page navigation on wide viewports without floats", () => {
+    expect(resolveQuickLinkAction("wide", false)).toBe("navigate");
   });
 });
 
