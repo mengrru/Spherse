@@ -25,6 +25,12 @@ Spherse 是本地运行的个人 Agent 运行时：多个拥有独立系统提�
 | `browser` | 浏览器本地版壳：`BrowserHostBridge`，无 server 进程——runtime 经 SharedWorker host 跑在本页 origin，存储 OPFS/IndexedDB，资源面走 SW 虚拟路由（`/dev/browser/` 部署经 `SPHERSE_BROWSER_BASE` 参数化） |
 | `landing` | GitHub Pages 项目介绍页（复用 `@spherse/i18n` 的类型与 locale 工具，自建 catalog） |
 
+### 独立云端服务（`services/`，非 npm workspace）
+
+| Service | 职责 |
+|---|---|
+| `services/cloud` | 独立 Go 平台控制面与网关（独立 `go.mod` 与 CI，决策见 [ADR-0021](../../dev/decisions/0021-go-cloud-platform-supabase-bff.md)）：一期承担 Supabase Auth GitHub OAuth BFF、ES256/RS256 JWKS 本地验签与 Postgres 独立 `cloud` schema 服务端 Session（`/v1/auth/*`），为后续云同步与自建 Tunnel 提供统一 `RequireAuth` 鉴权底座；跨语言契约经 `services/cloud/openapi.yaml` 与 `@spherse/contracts` 对齐 |
+
 依赖方向单向收窄：
 
 ```

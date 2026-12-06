@@ -1,0 +1,45 @@
+name: Cloud Service CI
+
+on:
+  pull_request:
+    paths:
+      - "services/cloud/**"
+      - ".github/workflows/cloud-ci.yml"
+  push:
+    branches: [dev, main]
+    paths:
+      - "services/cloud/**"
+      - ".github/workflows/cloud-ci.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: services/cloud
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: services/cloud/go.mod
+          cache-dependency-path: services/cloud/go.sum
+
+      - name: Go vet
+        run: go vet ./...
+
+      - name: Go test (race)
+        run: go test -race -count=1 ./...
+
+      - name: Build binary
+        run: go build ./...
+
+      - name: Verify Docker build
+        run: docker build -t spherse-cloud:ci .

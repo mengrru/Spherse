@@ -16,6 +16,7 @@ import * as bus from "./bus.js";
 import * as websocket from "./websocket.js";
 import * as rpc from "./rpc.js";
 import * as connection from "./connection.js";
+import * as cloudAuth from "./cloud-auth.js";
 
 export const schemas = {
   ...common.schemas,
@@ -36,6 +37,7 @@ export const schemas = {
   ...websocket.schemas,
   ...rpc.schemas,
   ...connection.schemas,
+  ...cloudAuth.schemas,
 } as const;
 
 export { parseContract, parseApiResponse } from "./common.js";
@@ -183,3 +185,11 @@ export type {
 } from "./bus.js";
 
 export { rpcMethodSchemas, type RpcMethodSchema } from "./rpc-methods.js";
+
+export { parseCloudAuthMeResponse } from "./cloud-auth.js";
+export type {
+  CloudAuthProvider,
+  CloudAuthUser,
+  CloudAuthMeResponse,
+  CloudAuthErrorResponse,
+} from "./cloud-auth.js";

@@ -1,0 +1,190 @@
+openapi: 3.1.0
+info:
+  title: Spherse Cloud Platform API
+  version: 0.1.0
+servers:
+  - url: https://api-dev.spherse.mengru.work
+    description: Development
+  - url: https://api.spherse.mengru.work
+    description: Production
+paths:
+  /healthz:
+    get:
+      summary: Process liveness probe
+      responses:
+        "200":
+          description: Alive
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    const: ok
+  /readyz:
+    get:
+      summary: Readiness probe (database and JWKS)
+      responses:
+        "200":
+          description: Ready
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    const: ready
+        "503":
+          description: Not ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
+  /v1/auth/login:
+    get:
+      summary: Initiate OAuth PKCE login flow via Supabase Auth
+      parameters:
+        - name: provider
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/CloudAuthProvider"
+        - name: return_to
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 2048
+      responses:
+        "302":
+          description: Redirects to Supabase Auth authorize endpoint
+        "400":
+          description: Invalid provider or return_to
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
+  /v1/auth/callback:
+    get:
+      summary: Handle Supabase OAuth PKCE callback and set session cookie
+      parameters:
+        - name: code
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: error
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "302":
+          description: Redirects back to validated frontend return_to with auth or auth_error query param
+  /v1/auth/me:
+    get:
+      summary: Resolve current authenticated user session
+      responses:
+        "200":
+          description: Session state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthMeResponse"
+        "503":
+          description: Upstream auth service temporarily unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
+  /v1/auth/logout:
+    post:
+      summary: Revoke current session and clear cookie
+      parameters:
+        - name: X-Spherse-Client
+          in: header
+          required: true
+          schema:
+            type: string
+            const: browser
+      responses:
+        "204":
+          description: Signed out
+        "403":
+          description: CSRF or origin validation failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
+components:
+  schemas:
+    CloudAuthProvider:
+      type: string
+      enum:
+        - github
+    CloudAuthUser:
+      type: object
+      required:
+        - id
+        - email
+        - displayName
+        - avatarUrl
+        - provider
+      properties:
+        id:
+          type: string
+          minLength: 1
+        email:
+          type:
+            - string
+            - "null"
+        displayName:
+          type:
+            - string
+            - "null"
+        avatarUrl:
+          type:
+            - string
+            - "null"
+        provider:
+          type: string
+          minLength: 1
+    CloudAuthMeResponse:
+      oneOf:
+        - type: object
+          required:
+            - authenticated
+          properties:
+            authenticated:
+              type: boolean
+              const: false
+        - type: object
+          required:
+            - authenticated
+            - user
+          properties:
+            authenticated:
+              type: boolean
+              const: true
+            user:
+              $ref: "#/components/schemas/CloudAuthUser"
+    CloudAuthErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - message
+          properties:
+            code:
+              type: string
+              minLength: 1
+            message:
+              type: string

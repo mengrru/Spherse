@@ -56,6 +56,7 @@ export function createElectronHostBridge(): HostBridge {
 
   return {
     surface: "desktop",
+    channel: import.meta.env.MODE === "development" ? "local" : "prod",
     getServerBaseUrl: async () => {
       const port = await api.getServerPort();
       return `http://localhost:${port}`;

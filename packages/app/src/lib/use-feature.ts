@@ -9,7 +9,7 @@ const DEFAULT_VIEWPORT = (): Viewport => "wide";
 const DEFAULT_POINTER = (): Pointer => "fine";
 
 export function useFeature(feature: FeatureName): boolean {
-  const { surface } = useHostBridge();
+  const { surface, channel } = useHostBridge();
   const rule = FEATURE_RULES[feature];
   const viewport = useSyncExternalStore(
     rule.viewport !== undefined ? subscribeViewport : NOOP_SUBSCRIBE,
@@ -21,5 +21,5 @@ export function useFeature(feature: FeatureName): boolean {
     rule.pointer !== undefined ? getPointer : DEFAULT_POINTER,
     DEFAULT_POINTER,
   );
-  return isFeatureEnabled(feature, { surface, viewport, pointer });
+  return isFeatureEnabled(feature, { surface, viewport, pointer, channel });
 }

@@ -64,7 +64,20 @@ spherse/
 │   │   │   │   └── SKILL.md
 │   │   │   └── spherse-create-skill/ # 自定义 skill 创建指南（两层 skill 体系与 SKILL.md 格式）
 │   │   │       └── SKILL.md
-│   │   ├── scripts/
+│   │   ├── services/
+│   └── cloud/                        # 独立 Go 云端平台服务（不进 npm workspaces；一期提供 Supabase Auth GitHub OAuth BFF + Postgres 服务端 Session）
+│       ├── cmd/cloud/main.go         # 服务装配入口、pgxpool 迁移、JWKS 验签初始化与优雅关停
+│       ├── internal/
+│       │   ├── config/               # 环境变量加载、启动强校验、TRUSTED_PROXY_CIDRS 与 return_to 防绕过白名单
+│       │   ├── crypto/               # AES-256-GCM 多 key 轮换 + AAD 域隔离 + PKCE/随机原语
+│       │   ├── db/                   # pgxpool（QueryExecModeExec 兼容 Supavisor 6543）、单事务 pg_advisory_xact_lock 迁移与 migrations/0001_init_cloud_sessions.sql（含 integration_test.go）
+│       │   ├── supabase/             # GoTrue REST 客户端（PKCE/Refresh/Logout + token 失效错误码分类）与 ES256/RS256 JWKS 本地验签（ErrJWKSUnavailable）
+│       │   ├── session/              # SessionStore 接口 + PostgresStore、SessionManager（singleflight.DoChan + 短事务租约/CAS 刷新 + 先删后通知登出 + 分批 GC）
+│       │   └── httpapi/              # Go 1.22+ ServeMux 路由、CORS/有界限流/CSRF/RequireAuth 中间件、/v1/auth/* 与 /healthz、/readyz
+│       ├── openapi.yaml              # 云端 HTTP 边界 OpenAPI 3.1 契约（与 @spherse/contracts cloud-auth 对齐）
+│       ├── Dockerfile                # 多阶段静态 Go 构建镜像
+│       └── go.mod / go.sum           # 独立 Go 模块定义
+├── scripts/
 │   │   │   └── sync-templates.mjs    # 模板与预置内容同步脚本（.md → .ts 常量 + presets.json → 预置常量 + skills/ → skill 源码常量）
 │   │   ├── __tests__/
 │   │   │   └── sync-templates.test.ts # sync-templates 输出验证测试
@@ -77,7 +90,20 @@ spherse/
 │   │       └── index.ts              # 公开导出：模板内容 + 预置 skill/agent 配置
 │   ├── i18n/                         # @spherse/i18n — 纯 TS i18n 基础设施
 │   │   ├── README.md                 # 包级守则：翻译基准、逐条注释规范、校验命令
-│   │   ├── scripts/
+│   │   ├── services/
+│   └── cloud/                        # 独立 Go 云端平台服务（不进 npm workspaces；一期提供 Supabase Auth GitHub OAuth BFF + Postgres 服务端 Session）
+│       ├── cmd/cloud/main.go         # 服务装配入口、pgxpool 迁移、JWKS 验签初始化与优雅关停
+│       ├── internal/
+│       │   ├── config/               # 环境变量加载、启动强校验、TRUSTED_PROXY_CIDRS 与 return_to 防绕过白名单
+│       │   ├── crypto/               # AES-256-GCM 多 key 轮换 + AAD 域隔离 + PKCE/随机原语
+│       │   ├── db/                   # pgxpool（QueryExecModeExec 兼容 Supavisor 6543）、单事务 pg_advisory_xact_lock 迁移与 migrations/0001_init_cloud_sessions.sql（含 integration_test.go）
+│       │   ├── supabase/             # GoTrue REST 客户端（PKCE/Refresh/Logout + token 失效错误码分类）与 ES256/RS256 JWKS 本地验签（ErrJWKSUnavailable）
+│       │   ├── session/              # SessionStore 接口 + PostgresStore、SessionManager（singleflight.DoChan + 短事务租约/CAS 刷新 + 先删后通知登出 + 分批 GC）
+│       │   └── httpapi/              # Go 1.22+ ServeMux 路由、CORS/有界限流/CSRF/RequireAuth 中间件、/v1/auth/* 与 /healthz、/readyz
+│       ├── openapi.yaml              # 云端 HTTP 边界 OpenAPI 3.1 契约（与 @spherse/contracts cloud-auth 对齐）
+│       ├── Dockerfile                # 多阶段静态 Go 构建镜像
+│       └── go.mod / go.sum           # 独立 Go 模块定义
+├── scripts/
 │   │   │   └── check-i18n.mjs        # locale key 一致性校验脚本
 │   │   └── src/
 │   │       ├── types.ts              # Locale, SUPPORTED_LOCALES, DEFAULT_LOCALE
@@ -92,7 +118,20 @@ spherse/
 │   │       ├── __tests__/            # Vitest 单元测试
 │   │       └── index.ts              # 主入口：纯函数 API
 │   ├── sdk/                          # @spherse/sdk — 注入到 iframe HTML 的 UI SDK 运行时
-│   │   ├── scripts/
+│   │   ├── services/
+│   └── cloud/                        # 独立 Go 云端平台服务（不进 npm workspaces；一期提供 Supabase Auth GitHub OAuth BFF + Postgres 服务端 Session）
+│       ├── cmd/cloud/main.go         # 服务装配入口、pgxpool 迁移、JWKS 验签初始化与优雅关停
+│       ├── internal/
+│       │   ├── config/               # 环境变量加载、启动强校验、TRUSTED_PROXY_CIDRS 与 return_to 防绕过白名单
+│       │   ├── crypto/               # AES-256-GCM 多 key 轮换 + AAD 域隔离 + PKCE/随机原语
+│       │   ├── db/                   # pgxpool（QueryExecModeExec 兼容 Supavisor 6543）、单事务 pg_advisory_xact_lock 迁移与 migrations/0001_init_cloud_sessions.sql（含 integration_test.go）
+│       │   ├── supabase/             # GoTrue REST 客户端（PKCE/Refresh/Logout + token 失效错误码分类）与 ES256/RS256 JWKS 本地验签（ErrJWKSUnavailable）
+│       │   ├── session/              # SessionStore 接口 + PostgresStore、SessionManager（singleflight.DoChan + 短事务租约/CAS 刷新 + 先删后通知登出 + 分批 GC）
+│       │   └── httpapi/              # Go 1.22+ ServeMux 路由、CORS/有界限流/CSRF/RequireAuth 中间件、/v1/auth/* 与 /healthz、/readyz
+│       ├── openapi.yaml              # 云端 HTTP 边界 OpenAPI 3.1 契约（与 @spherse/contracts cloud-auth 对齐）
+│       ├── Dockerfile                # 多阶段静态 Go 构建镜像
+│       └── go.mod / go.sum           # 独立 Go 模块定义
+├── scripts/
 │   │   │   ├── build.mjs             # esbuild 将 src/runtime 打包为单文件 IIFE（dist/browser.js），并据此生成 SDK_SOURCE 字符串（dist/source.js）
 │   │   │   └── dev.mjs               # watch：runtime 变动重建 browser.js/source.js + tsc --watch
 │   │   └── src/
@@ -152,6 +191,7 @@ spherse/
 │   │       ├── prompt-marketplace.ts # MarketplacePromptEntry（含 category 与 content 全文）、MarketplacePromptManifestResponse（含 language）
 │   │       ├── debug.ts              # TurnContextSnapshot、SessionEventLog（session 事件日志导出）
 │   │       ├── connection.ts         # ConnectionInfoResponse、ProjectListResponse、ProjectInfoResponse（connection 域）+ ProjectMethodCapabilities / ConnectionCapabilitiesResponse（connection.capabilities）
+│   │       ├── cloud-auth.ts         # 云端认证边界契约（CloudAuthProvider / CloudAuthUser / CloudAuthMeResponse / CloudAuthErrorResponse + parseCloudAuthMeResponse）
 │   │       ├── data.ts               # DataRead / DataMutate / DataWrite Response（RPC data.* 结果）
 │   │       ├── bus.ts                # bus scope 事件 payload（agent / session / fs-watch / debug / trigger）+ parseTriggerServerEvent
 │   │       ├── rpc.ts                # RPC frame envelope（call / sub / unsub / ping / close ↔ result / snapshot / event / pong）+ parser、chatScope / busScope 解析、RpcErrorCode、BUS_CHANNELS、GLOBAL_BUS_PROJECT_ID（进程级 bus scope 的 projectId 约定 `__global__`）
@@ -223,9 +263,9 @@ spherse/
 │   │       │   ├── urls.ts            # 官网域派生的集中 URL 常量（WEB_APP_URL/DOCS_URL/DOWNLOAD_PAGE_URL）
 │   │       │   ├── ws/                # 通用 WS 连接抽象：ws-connection.ts（WsConnection 状态机——idle/connecting/open/waiting-backoff/failed/fatal/closed、心跳 awaitingPongSince、退避重试、probe——发 ping 后 5s 内无任何帧即关闭；RPC 传输 lib/rpc/ws-transport.ts 的底层状态机）
 │   │       │   ├── rpc/               # RPC 客户端装配：shared.ts（getSharedRpcClient——共享 RpcClient + local runtime 判定与资源路径解析）、ws-transport.ts（RpcWsTransport：WS 版 RpcTransport，probe() 转发到 WsConnection）、api-adapter.ts（createRpcApiClient / createRpcGlobalApiClient：RPC 方法 → ApiClient，结果经 parseApiResponse）
-│   │       │   ├── feature-registry.ts # 四维 Feature Gate 规则表（29 项 FeatureName：surface × viewport × pointer × 预留 runtimeCapabilities）与 isFeatureEnabled / getFeatureEnv
+│   │       │   ├── feature-registry.ts # 四维 Feature Gate 规则表（30 项 FeatureName，含 browser 专属 cloud-auth：surface × viewport × pointer × 预留 runtimeCapabilities）与 isFeatureEnabled / getFeatureEnv
 │   │       │   ├── use-feature.ts     # React Feature Gate hook（按 rule.viewport / rule.pointer 按需 useSyncExternalStore 订阅）
-│   │       │   ├── host-bridge.ts     # HostBridge 契约（Surface = "desktop" | "web" | "browser"、StartupPolicy、ProjectHostApi.openMode 与各可选宿主子 API）
+│   │       │   ├── host-bridge.ts     # HostBridge 契约（Surface = "desktop" | "web" | "browser"、StartupPolicy、ProjectHostApi.openMode 与各可选宿主子 API，含 auth?: AuthHostApi）
 │   │       │   ├── feature-gate.structure.test.ts # 架构守卫：零死 Feature Flag + 禁止业务代码直接访问/解构 bridge.surface
 │   │       │   ├── utils.ts          # shadcn/ui cn() 工具
 │   │       │   └── localstorage/
@@ -303,7 +343,7 @@ spherse/
 │   │       │   ├── split-pane/           # 内容区分窗（由 content-split-pane 门控，全端宽屏可用）：target.ts（复用 TabTarget，声明可支持的 kind，当前仅 file）、store.ts（每项目 { target, ratio }，localStorage spherse:content-split）、SplitLayout（左栏恒在 + 分隔条 + 右栏）、SplitPaneView（按 kind 分发，file → ReadOnlyContentBrowser）、SplitRouteBridge（「移动」/「回到主窗口」导航到达后提交）、useOpenSplit / useReturnSplit 等命令 hook
 │   │       │   ├── tabs/                 # 内容区标签栏：store.ts（每项目 tab 列表，localStorage spherse:tabs）、TabBar（欢迎页固定首 tab、拖拽排序由 usePointer() === "fine" 门控）、TabContextMenu（右键菜单「关闭其他标签页」，含欢迎页）、TabRouteBridge（路由派生 upsert / 关闭 / 替换）、useCloseActiveTab / useCloseDeletedFileTabs / closeOtherTabs（feature 内部）
 │   │       │   ├── skill-panel/          # Skills section（三点菜单：技能市场由 skill-marketplace 门控 / 本地安装由 skill-local-install 门控 / 创建技能全端开放 + CreateSkillDialog + 条件渲染的 MarketplaceDialog + marketplace-state 卡片状态推导），复用 base components/file-tree（rootPath=".spherse/skills"）
-│   │       │   ├── settings/             # 设置弹窗（models/image/general/help/about 全平台 + mobile 由 mobile-access 门控；general 含 locale 与多标签页开关（通用偏好），theme/debugTools/closeToTray 由 desktop-prefs 与 bridge.desktopPrefs 双守显隐；about 中 UpdateChecker 按 app-updater / pwa-cache-update / remote-connection 分别展示对应端状态；模型配置经 RPC `settings.getModels` / `settings.updateModels`——write-only key：已配置条目输入框禁用、断开后解禁，configured 徽标，disconnect 显式清除；文本 tab 含默认模型 + 思考强度选择 ThinkingLevelField、高级采样参数、自定义 OpenAI 兼容供应商 CustomProviderDialog）、更新检查 hook（useUpdateChecker reducer + 挂载恢复归位，受 app-updater 门控）与 UpdateChecker 组件、UpdateNoticeBridge（自动检测发现新版 → 全局右下角 toast，App 根挂载）、类型与测试
+│   │       │   ├── settings/             # 设置弹窗（models/image/general/help/about 全平台 + mobile 由 mobile-access 门控 + account 由 cloud-auth 与 bridge.auth 双守门控；AccountPanel 展示 GitHub 登录/账号态/退出；AuthNoticeBridge 挂 App 根消费 OAuth 回调并先验真再提示；general 含 locale 与多标签页开关（通用偏好），theme/debugTools/closeToTray 由 desktop-prefs 与 bridge.desktopPrefs 双守显隐；about 中 UpdateChecker 按 app-updater / pwa-cache-update / remote-connection 分别展示对应端状态；模型配置经 RPC `settings.getModels` / `settings.updateModels`——write-only key：已配置条目输入框禁用、断开后解禁，configured 徽标，disconnect 显式清除；文本 tab 含默认模型 + 思考强度选择 ThinkingLevelField、高级采样参数、自定义 OpenAI 兼容供应商 CustomProviderDialog）、更新检查 hook（useUpdateChecker reducer + 挂载恢复归位，受 app-updater 门控）与 UpdateChecker 组件、UpdateNoticeBridge（自动检测发现新版 → 全局右下角 toast，App 根挂载）、类型与测试
 │   │       │   ├── welcome-page/         # 项目欢迎页渲染（HTML iframe / 图片）+ WelcomePageQueryBridge（project.yaml fs-watch/reconnect → welcome-page 查询失效，ProjectRuntimeBridges 挂载）
 │   │       │   ├── custom-side-panel/    # 自定义侧边面板：透明 iframe 占满 ProjectPanel（preview 路由 + fs-watch 防抖刷新）+ CustomSidePanelQueryBridge（project.yaml fs-watch/reconnect → custom-side-panel 查询失效，ProjectRuntimeBridges 挂载）
 │   │       │   ├── project-settings/     # 项目设置弹窗集合
@@ -398,13 +438,17 @@ spherse/
 │   │       ├── unsupported-file-download.spec.ts # 不支持文件占位卡 E2E（下载原始字节、保留「用默认应用打开」）
 │   │       └── ui-sdk-bridge.spec.ts   # 注入式 @spherse/sdk 桥接 E2E 测试（window.spherse.* 暴露面 / fire 导航 / call 往返 / api.* HTTP 桥接 resolve+reject / navigate 订阅回放）
 │   ├── browser/                      # @spherse/browser — 浏览器本地版壳（P3：SharedWorker 内跑完整 runtime，无 server 进程）
-│   │   ├── vite.config.ts            # Vite（react + tailwind；alias 仅 `@`→app/src 与 `@spherse/i18n` dist；worker 与 build 把 `@modelcontextprotocol/client/stdio` 和 `node:*` 标为 external；worker.format es；sw 独立入口固定输出 sw.js；base 由 SPHERSE_BROWSER_BASE 注入——默认 /，子路径部署（/dev/browser/）时 SW scope/资源面前缀/OPFS·IDB·localStorage 存储隔离前缀全部从 import.meta.env.BASE_URL 派生）
+│   │   ├── .env.example              # 本地开发环境变量示例（VITE_CLOUD_API_BASE_URL，复制为 .env.local 启用账号 Tab）
+│   │   ├── vite.config.ts            # Vite（react + tailwind + browserResourcePlanePlugin：dev/preview 对 /src/sw/index.ts 补 Service-Worker-Allowed 且对穿透的 api/projects/ 返 404 禁 SPA fallback；alias 仅 `@`→app/src 与 `@spherse/i18n` dist；worker 与 build 把 `@modelcontextprotocol/client/stdio` 和 `node:*` 标为 external；worker.format es；sw 独立入口固定输出 sw.js；base 由 SPHERSE_BROWSER_BASE 注入——默认 /，子路径部署（/dev/browser/）时 SW scope/资源面前缀/OPFS·IDB·localStorage 存储隔离前缀全部从 import.meta.env.BASE_URL 派生）
 │   │   ├── src/
 │   │   │   ├── main.tsx              # 注入 local transport 工厂 + BrowserHostBridge + createAppRoot + SW 注册（生产 /sw.js module）
-│   │   │   ├── host-bridge-browser.tsx # BrowserHostBridge（surface "browser"、project.openMode "create-name"、baseUrl=origin、project API 走 RPC browser.* / connection.*）
+│   │   │   ├── storage-scope.ts      # 从 import.meta.env.BASE_URL 派生 storageKeyScope 与归一化 assetBase（prefs / last-active-project / cloud-auth BroadcastChannel 共用）
+│   │   │   ├── channel.ts            # resolveBrowserChannel：根据 MODE / loopback / BROWSER_ENV / BASE_URL 判定 local / dev / prod 发布通道
+│   │   │   ├── auth/cloud-auth.ts    # createBrowserAuthApi：对接 services/cloud /v1/auth/*（credentials: include、@spherse/contracts 校验、初始化期剥离回调参数、BroadcastChannel 跨标签同步与静默刷新；未配 VITE_CLOUD_API_BASE_URL 返回 undefined）
+│   │   │   ├── host-bridge-browser.tsx # BrowserHostBridge（surface "browser"、channel、project.openMode "create-name"、baseUrl=origin、project API 走 RPC browser.* / connection.*、非 prod 时可选装配 auth）
 │   │   │   ├── client/runtime-transport.ts # RpcSharedWorkerTransport（postMessage 对象帧，structured clone 透传 Blob；页面真正卸载时向 worker 发 close 帧）
 │   │   │   ├── worker/               # SharedWorker 侧：index（onconnect → BrowserRpcApp.create）+ rpc-app（每 worker 一个 createAgentHost + 模型配置 store / 端口 + ChatSessionHub + @spherse/rpc/marketplace 三市场客户端注入 + attachAppRpc（含共享 marketplaceGroup） / assertDisjointMethodNames；每 port 一个连接处理器，共享一个带 store 屏障（beforeCall，只拦读项目 store 的方法）的 dispatcher）+ registry（BrowserProjectRegistry：OPFS 持久注册表，new + await load()；透传项目级 RPC config（挂载共享 skillsMarketplaceInstallGroup）；openProject → attachProjectRpc → 预热 → 等预热 → 串行 persist() 回写，全部成功才进 records、失败销毁项目 fiber，failedWarmupByDir 防止新项目与跳过预热项 ID 冲突；installFromZip 支持一键解压市场项目至 OPFS（跳过 sessions.db* / memory.db*，同名/孤儿目录 -2.. 自动避让，失败完整回滚）；移除走 closeProject 且不依赖落盘成功）+ store-barrier（StoreLoadTracker：按目录名跟踪 session store 的加载，带截止时间）+ lazy-stores（LazySessionStore / LazyMemoryStore，带 ready，打开失败后反复抛出原因）+ opfs-json + logger + polyfills（Buffer shim）+ methods/（browser 专属组：attachments-group 的 attachments.*、browser-projects-group 的 browser.*；index.ts 是 barrel）
-│   │   │   ├── __tests__/            # 单测：host-groups.node.test.ts（node project：rpc-attachments / rpc-browser-projects 对真实 core）、project-registry.node.test.ts（node project：打开回滚——attach 失败 / id 冲突重生失败时销毁项目 fiber；注册表条目 id 重复）、project-registry-lifecycle.node.test.ts（node project：remove 落盘失败仍关闭项目、store 屏障按项目隔离 / 快速失败 / 预热预算 / 移除后不继承；lazy store 打桩）、idb-connection-counter.ts（按数据库名数打开的 IDB 连接，泄漏探测用）、project-registry-test-support.ts（两份注册表测试共用的夹具）、marketplace.browser.test.ts（browser project：真实 OPFS + MessageChannel 三市场全链路、.db 跳过、同名避让、失败回滚与预热失败 ID 避让）、worker-rpc.browser.test.ts（browser project：直接起 BrowserRpcApp、经 MessageChannel 走 RPC 全链，store 屏障，项目移除，懒 store）、worker-rpc-lifecycle.browser.test.ts（browser project：store 加载超时端到端、close 帧、跨 agent 删会话被拒、懒 store 打开失败后反复抛出原因）、runtime-transport.browser.test.ts（pagehide 时的 close 帧）、project-registry.browser.test.ts（browser project：真实 OPFS 上预热失败的项目不列出、id 冲突重生成后持久化条目同步）
+│   │   │   ├── __tests__/            # 单测：cloud-auth.node.test.ts（云端认证桥与回调/静默刷新/BroadcastChannel）、host-groups.node.test.ts（node project：rpc-attachments / rpc-browser-projects 对真实 core）、project-registry.node.test.ts（node project：打开回滚——attach 失败 / id 冲突重生失败时销毁项目 fiber；注册表条目 id 重复）、project-registry-lifecycle.node.test.ts（node project：remove 落盘失败仍关闭项目、store 屏障按项目隔离 / 快速失败 / 预热预算 / 移除后不继承；lazy store 打桩）、idb-connection-counter.ts（按数据库名数打开的 IDB 连接，泄漏探测用）、project-registry-test-support.ts（两份注册表测试共用的夹具）、marketplace.browser.test.ts（browser project：真实 OPFS + MessageChannel 三市场全链路、.db 跳过、同名避让、失败回滚与预热失败 ID 避让）、worker-rpc.browser.test.ts（browser project：直接起 BrowserRpcApp、经 MessageChannel 走 RPC 全链，store 屏障，项目移除，懒 store）、worker-rpc-lifecycle.browser.test.ts（browser project：store 加载超时端到端、close 帧、跨 agent 删会话被拒、懒 store 打开失败后反复抛出原因）、runtime-transport.browser.test.ts（pagehide 时的 close 帧）、project-registry.browser.test.ts（browser project：真实 OPFS 上预热失败的项目不列出、id 冲突重生成后持久化条目同步）
 │   │   │   └── sw/index.ts           # 资源面 SW：拦截 /api/projects/:id/preview/*（__auth 剥离、SDK 保留路由、HTML 注入、Range/ETag、白名单 403、OPFS 读）
 │   │   ├── vitest.config.ts          # vitest 双 project：node（*.node.test.ts）与 browser（*.browser.test.ts，playwright chromium）；testTimeout 配在各 project 内
 │   │   └── e2e/                      # playwright chromium e2e（真实 SW/OPFS/SharedWorker：壳冒烟 + 资源面断言集）
@@ -443,6 +487,19 @@ spherse/
 │   │       ├── components/           # 页面组件（Hero、Carousel、FeatureCards、DownloadPage、DocsPage 文档列表、DocsArticlePage 文章页、DocMarkdown、FeatureModal、LanguageSwitcher 等）
 │   │       │   └── ui/              # 从 app 复制的 shadcn 组件（button、dialog）
 │   │       └── data/                # 轮播与 feature 配置数据
+├── services/
+│   └── cloud/                        # 独立 Go 云端平台服务（不进 npm workspaces；一期提供 Supabase Auth GitHub OAuth BFF + Postgres 服务端 Session）
+│       ├── cmd/cloud/main.go         # 服务装配入口、pgxpool 迁移、JWKS 验签初始化与优雅关停
+│       ├── internal/
+│       │   ├── config/               # 环境变量加载、启动强校验、TRUSTED_PROXY_CIDRS 与 return_to 防绕过白名单
+│       │   ├── crypto/               # AES-256-GCM 多 key 轮换 + AAD 域隔离 + PKCE/随机原语
+│       │   ├── db/                   # pgxpool（QueryExecModeExec 兼容 Supavisor 6543）、单事务 pg_advisory_xact_lock 迁移与 migrations/0001_init_cloud_sessions.sql（含 integration_test.go）
+│       │   ├── supabase/             # GoTrue REST 客户端（PKCE/Refresh/Logout + token 失效错误码分类）与 ES256/RS256 JWKS 本地验签（ErrJWKSUnavailable）
+│       │   ├── session/              # SessionStore 接口 + PostgresStore、SessionManager（singleflight.DoChan + 短事务租约/CAS 刷新 + 先删后通知登出 + 分批 GC）
+│       │   └── httpapi/              # Go 1.22+ ServeMux 路由、CORS/有界限流/CSRF/RequireAuth 中间件、/v1/auth/* 与 /healthz、/readyz
+│       ├── openapi.yaml              # 云端 HTTP 边界 OpenAPI 3.1 契约（与 @spherse/contracts cloud-auth 对齐）
+│       ├── Dockerfile                # 多阶段静态 Go 构建镜像
+│       └── go.mod / go.sum           # 独立 Go 模块定义
 ├── scripts/
 │   ├── rebuild-native.mjs            # Electron native dependency rebuild
 │   └── build-changelog.mjs           # 发版 CI 用：GitHub releases 全量拉取 → 筛选/结构化 → changelog.json（纯函数导出供 desktop 测试）
@@ -478,7 +535,9 @@ spherse/
 │       ├── pr-build.yml              # PR 触发的 CI：checkout + npm ci + npm run verify（lint/build/typecheck/单测/i18n check）
 │       ├── e2e.yml                   # PR 触发的 CI：macOS runner 跑 Electron E2E 全套（非 required，结果仅供参考；docs-only 跳过）
 │       ├── deploy-pages.yml          # main 分支 landing/web/i18n 变更或发版流水线 workflow_dispatch 触发的 CI：构建并部署到 GitHub Pages（include_web 全量部署前从 gh-pages 恢复 dev/web）
-│       └── deploy-web-dev.yml        # dev 分支 push / 手动触发：构建 web（WEB_ENV=dev）增量部署到 GitHub Pages 的 dev/web/；与 deploy-pages 共享 concurrency 串行写 gh-pages
+│       ├── deploy-web-dev.yml        # dev 分支 push / 手动触发：构建 web（WEB_ENV=dev）增量部署到 GitHub Pages 的 dev/web/；与 deploy-pages 共享 concurrency 串行写 gh-pages
+│       ├── deploy-browser-dev.yml    # dev 分支 push / 手动触发：构建 browser（SPHERSE_BROWSER_BASE=/dev/browser/，可选注入 CLOUD_API_BASE_URL_DEV）增量部署到 GitHub Pages 的 dev/browser/
+│       └── cloud-ci.yml              # services/cloud/** 变更触发的 Go CI：go vet / go test -race / go build / docker build
 ├── .husky/
 │   └── pre-commit                    # Husky pre-commit 钩子（执行 npm run lint）
 ├── AGENTS.md                         # agent/新成员入口：文档地图 + 命令 + 红线（细节单一权威来源 + 链接）

@@ -126,6 +126,15 @@ describe("feature-registry", () => {
     }
   });
 
+  it("gates cloud-auth to browser surface on local and dev channels only", () => {
+    expect(isFeatureEnabled("cloud-auth", { ...WIDE_FINE_BROWSER, channel: "local" })).toBe(true);
+    expect(isFeatureEnabled("cloud-auth", { ...WIDE_FINE_BROWSER, channel: "dev" })).toBe(true);
+    expect(isFeatureEnabled("cloud-auth", { ...WIDE_FINE_BROWSER, channel: "prod" })).toBe(false);
+    expect(isFeatureEnabled("cloud-auth", WIDE_FINE_BROWSER)).toBe(false);
+    expect(isFeatureEnabled("cloud-auth", { ...WIDE_FINE_DESKTOP, channel: "local" })).toBe(false);
+    expect(isFeatureEnabled("cloud-auth", { ...WIDE_FINE_WEB, channel: "dev" })).toBe(false);
+  });
+
   it("evaluates reserved runtimeCapabilities only when provided", () => {
     expect(
       isFeatureEnabled("agent-memory", { ...WIDE_FINE_DESKTOP, runtimeCapabilities: null }),

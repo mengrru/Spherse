@@ -1,0 +1,119 @@
+package config
+
+import (
+	"bytes"
+	"encoding/base64"
+	"strings"
+	"testing"
+)
+
+func baseEnv(overrides map[string]string) func(string) string {
+	key := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32))
+	env := map[string]string{
+		"CLOUD_ENV":                "dev",
+		"PORT":                     "8787",
+		"PUBLIC_BASE_URL":          "https://api-dev.spherse.mengru.work",
+		"SUPABASE_URL":             "https://xgqluspkzcacfaazuynl.supabase.co",
+		"SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test",
+		"DATABASE_URL":             "postgres://user:pass@localhost:6543/postgres",
+		"SESSION_ENC_KEYS":         "v1:" + key,
+		"ALLOWED_ORIGINS":          "https://spherse.mengru.work,http://localhost:5173",
+		"ALLOWED_RETURN_PREFIXES":  "https://spherse.mengru.work/dev/browser/,http://localhost:5173/",
+	}
+	for k, v := range overrides {
+		env[k] = v
+	}
+	return func(k string) string {
+		return env[k]
+	}
+}
+
+func TestLoadProdRejectsInsecureLocalDev(t *testing.T) {
+	_, err := Load(baseEnv(map[string]string{
+		"CLOUD_ENV":               "prod",
+		"INSECURE_LOCAL_DEV":      "true",
+		"ALLOWED_ORIGINS":         "https://spherse.mengru.work",
+		"ALLOWED_RETURN_PREFIXES": "https://spherse.mengru.work/browser/",
+	}))
+	if err == nil {
+		t.Fatal("expected error when INSECURE_LOCAL_DEV=true in prod")
+	}
+}
+
+func TestLoadProdRejectsHTTPOriginsAndReturnPrefixes(t *testing.T) {
+	if _, err := Load(baseEnv(map[string]string{
+		"CLOUD_ENV":               "prod",
+		"ALLOWED_ORIGINS":         "http://spherse.mengru.work",
+		"ALLOWED_RETURN_PREFIXES": "https://spherse.mengru.work/browser/",
+	})); err == nil {
+		t.Fatal("expected prod to reject http ALLOWED_ORIGINS")
+	}
+	if _, err := Load(baseEnv(map[string]string{
+		"CLOUD_ENV":               "prod",
+		"ALLOWED_ORIGINS":         "https://spherse.mengru.work",
+		"ALLOWED_RETURN_PREFIXES": "http://spherse.mengru.work/browser/",
+	})); err == nil {
+		t.Fatal("expected prod to reject http ALLOWED_RETURN_PREFIXES")
+	}
+}
+
+func TestValidateReturnToSecurityCases(t *testing.T) {
+	cfg, err := Load(baseEnv(map[string]string{
+		"CLOUD_ENV":               "prod",
+		"ALLOWED_ORIGINS":         "https://spherse.mengru.work",
+		"ALLOWED_RETURN_PREFIXES": "https://spherse.mengru.work/dev/browser/",
+	}))
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+
+	validCases := []string{
+		"",
+		"https://spherse.mengru.work/dev/browser",
+		"https://spherse.mengru.work/dev/browser/",
+		"https://spherse.mengru.work/dev/browser/#/project/abc",
+		"https://spherse.mengru.work/dev/browser/?foo=1#/project/abc",
+	}
+	for _, raw := range validCases {
+		if _, err := cfg.ValidateReturnTo(raw); err != nil {
+			t.Errorf("expected valid return_to %q, got err: %v", raw, err)
+		}
+	}
+
+	invalidCases := []string{
+		"https://evil.example/dev/browser/",
+		"https://spherse.mengru.work/dev/browser-evil/",
+		"https://spherse.mengru.work/dev/browser/../../evil",
+		"https://spherse.mengru.work/dev/browser/./evil",
+		"https://spherse.mengru.work/dev/browser/%2e%2e/evil",
+		"https://user:pass@spherse.mengru.work/dev/browser/",
+		"http://spherse.mengru.work/dev/browser/",
+		"javascript:alert(1)",
+		"//evil.example/dev/browser/",
+		"https://spherse.mengru.work/dev/browser/#evil-no-slash",
+		"https://spherse.mengru.work/dev/browser/\\evil",
+		"https://spherse.mengru.work/dev/browser/\r\nX-Inject: 1",
+		"https://spherse.mengru.work/dev/browser/#/" + strings.Repeat("a", MaxReturnToLength),
+	}
+	for _, raw := range invalidCases {
+		if _, err := cfg.ValidateReturnTo(raw); err == nil {
+			t.Errorf("expected invalid return_to %q to be rejected", raw)
+		}
+	}
+}
+
+func TestAppendQueryPreservesExistingQueryAndFragment(t *testing.T) {
+	cfg, err := Load(baseEnv(nil))
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	u, err := cfg.ValidateReturnTo("https://spherse.mengru.work/dev/browser/?tab=1#/project/p1")
+	if err != nil {
+		t.Fatalf("validate return_to: %v", err)
+	}
+	got := AppendQuery(u, "auth", "signed_in")
+	want := "https://spherse.mengru.work/dev/browser/?auth=signed_in&tab=1#/project/p1"
+	if got != want {
+		t.Fatalf("expected %q, got %q", want, got)
+	}
+}

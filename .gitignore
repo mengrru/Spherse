@@ -15,3 +15,7 @@ paseo.json
 
 __screenshots__/
 .vitest-attachments/
+.env
+.env.local
+.env.*.local
+!.env.example
