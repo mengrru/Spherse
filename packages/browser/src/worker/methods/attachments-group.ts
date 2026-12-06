@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import { parseContract, schemas } from "@spherse/contracts";
+import { parseContract, RpcErrorCode, schemas } from "@spherse/contracts";
 import {
   AccessDeniedError,
   assertInsideProject,
@@ -28,7 +28,7 @@ function requireInsideAttachments(root: string, relPath: string): string {
   assertInsideProject(root, targetAbs, relPath);
   const attachmentsRoot = resolveProjectPath(root, ATTACHMENTS_DIR);
   if (!isPathInside(attachmentsRoot, targetAbs)) {
-    throw new RpcAppError(101, "Access denied");
+    throw new RpcAppError(RpcErrorCode.AppAccessDenied, "Access denied");
   }
   return targetAbs;
 }
@@ -49,14 +49,17 @@ export const attachmentsGroup = defineProjectGroup({
         const project = ctx.project;
         return async (params) => {
           if (!(params.file instanceof Blob)) {
-            throw new RpcAppError(-32602, "Invalid params for attachments.upload: file must be a Blob");
+            throw new RpcAppError(
+              RpcErrorCode.InvalidParams,
+              "Invalid params for attachments.upload: file must be a Blob",
+            );
           }
           const mimeType = params.file.type;
           if (!(mimeType in MIME_TO_EXT)) {
-            throw new RpcAppError(400, "Unsupported media type");
+            throw new RpcAppError(RpcErrorCode.InvalidParams, "Unsupported media type");
           }
           if (params.file.size > MAX_BYTES) {
-            throw new RpcAppError(400, "File too large");
+            throw new RpcAppError(RpcErrorCode.InvalidParams, "File too large");
           }
           const bytes = new Uint8Array(await params.file.arrayBuffer());
           const ext = MIME_TO_EXT[mimeType];
@@ -90,7 +93,9 @@ export const attachmentsGroup = defineProjectGroup({
             requireInsideAttachments(root, params.path);
             await project.deletePath(params.path);
           } catch (err) {
-            if (err instanceof AccessDeniedError) throw new RpcAppError(101, "Access denied");
+            if (err instanceof AccessDeniedError) {
+              throw new RpcAppError(RpcErrorCode.AppAccessDenied, "Access denied");
+            }
             throw err;
           }
           return parseContract(schemas.okResponse, { ok: true });

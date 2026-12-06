@@ -76,6 +76,7 @@ const BROWSER_ENABLED: readonly FeatureName[] = [
   "agent-memory",
   "agent-trigger",
   "content-split-pane",
+  "file-upload",
   "floating-chat",
   "floating-content-browser",
   "open-project",

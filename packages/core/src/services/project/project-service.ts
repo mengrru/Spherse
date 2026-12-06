@@ -13,6 +13,12 @@ import { SkillStore } from "../../store/skill.js";
 import { isMissingFileError, type FsPort, type FsWatchEvent } from "../../store/fs-port.js";
 import type { ProjectStorageOptions } from "../../store/storage-port.js";
 import { ConflictError, NotFoundError, ProjectConfigNotFoundError, ValidationError } from "../../errors.js";
+import {
+  assertUploadTargetPath,
+  dedupeFileName,
+  sanitizeUploadFilename,
+  type UploadFileResult,
+} from "./upload.js";
 
 export interface ProjectServiceOptions {
   projectRoot: string;
@@ -305,6 +311,49 @@ export class ProjectService extends Service {
     await this.fileWriteMutex.run(rel, async () => {
       await this.fsPort.mkdirp(dirname(rel));
       await this.fsPort.writeBinaryFile(rel, data);
+    });
+  }
+
+  async assertUploadDir(dirPath: string): Promise<string> {
+    const relDir = this.toRel(dirPath);
+    assertUploadTargetPath(relDir);
+    this.policy().assertRead(relDir);
+    const dirStat = await this.fsPort.stat(relDir);
+    if (!dirStat) throw new NotFoundError("Target directory not found");
+    if (!dirStat.isDirectory) throw new ValidationError("Target is not a directory");
+    return relDir;
+  }
+
+  async uploadFile(dirPath: string, filename: string, data: Uint8Array): Promise<UploadFileResult> {
+    const relDir = this.toRel(dirPath);
+    assertUploadTargetPath(relDir);
+    this.policy().assertRead(relDir);
+    const safeName = sanitizeUploadFilename(filename);
+
+    return this.fileWriteMutex.run(`\0upload-dir:${relDir}`, async () => {
+      const dirStat = await this.fsPort.stat(relDir);
+      if (!dirStat) throw new NotFoundError("Target directory not found");
+      if (!dirStat.isDirectory) throw new ValidationError("Target is not a directory");
+
+      let entries;
+      try {
+        entries = await this.fsPort.readdir(relDir);
+      } catch (err) {
+        if (isMissingFileError(err)) throw new NotFoundError("Target directory not found");
+        throw err;
+      }
+
+      const finalName = dedupeFileName(
+        new Set(entries.map((entry) => entry.name)),
+        safeName,
+      );
+      const relPath = relDir ? `${relDir}/${finalName}` : finalName;
+      await this.writeBinaryFile(relPath, data);
+      return {
+        path: relPath,
+        bytes: data.byteLength,
+        renamed: finalName !== safeName,
+      };
     });
   }
 

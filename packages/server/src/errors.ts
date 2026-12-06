@@ -9,8 +9,8 @@ export class HttpError extends Error {
   }
 }
 
-export function badRequest(message: string): HttpError {
-  return new HttpError(400, message);
+export function badRequest(message: string, code?: string): HttpError {
+  return new HttpError(400, message, code ? { error: message, code } : undefined);
 }
 
 export function forbidden(message: string): HttpError {

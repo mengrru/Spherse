@@ -81,6 +81,7 @@ export type {
 export type { DataReadResponseContract } from "./data.js";
 
 export type { FileTreeResponse } from "./file-tree.js";
+export { UPLOAD_ERROR_CODES } from "./upload.js";
 export type { UploadResponse } from "./upload.js";
 
 export type {

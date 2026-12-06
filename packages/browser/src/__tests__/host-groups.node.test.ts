@@ -22,6 +22,7 @@ import {
 } from "@spherse/rpc/registry";
 import { attachmentsGroup } from "../worker/methods/attachments-group.js";
 import { browserProjectsGroup } from "../worker/methods/browser-projects-group.js";
+import { contentUploadGroup, MAX_BROWSER_UPLOAD_BYTES } from "../worker/methods/content-upload-group.js";
 
 const silentLogger: RpcLogger = {
   debug: () => {},
@@ -44,7 +45,7 @@ function pngBlob(bytes = PNG_BYTES): Blob {
   return new Blob([bytes], { type: "image/png" });
 }
 
-function errorOf(frame: RpcResultFrame): { code: number; message: string } {
+function errorOf(frame: RpcResultFrame): { code: number; message: string; data?: unknown } {
   expect(frame.ok).toBe(false);
   return frame.error!;
 }
@@ -190,7 +191,7 @@ describe("rpc-attachments on a real core project", () => {
           file: new Blob(["plain"], { type: "text/plain" }),
         }),
       ),
-    ).toEqual({ code: 400, message: "Unsupported media type" });
+    ).toEqual({ code: -32602, message: "Unsupported media type" });
     expect(
       errorOf(
         await project.dispatch("attachments.upload", {
@@ -198,7 +199,7 @@ describe("rpc-attachments on a real core project", () => {
           file: pngBlob(new Uint8Array(5 * 1024 * 1024 + 1)),
         }),
       ),
-    ).toEqual({ code: 400, message: "File too large" });
+    ).toEqual({ code: -32602, message: "File too large" });
     expect(fs.existsSync(path.join(project.root, ATTACHMENTS_DIR))).toBe(false);
   });
 
@@ -292,11 +293,19 @@ describe("rpc-browser-projects on a real agent host", () => {
     expectContractParity(browserProjectsGroup);
   });
 
-  it("together with rpc-attachments makes up exactly the four browser-only methods of the contract map", () => {
-    const browserOnly = [attachmentsGroup, browserProjectsGroup].flatMap((group) => [...group.methodSchemas.keys()]);
+  it("together with rpc-attachments and rpc-content-upload makes up exactly the five browser-only methods of the contract map", () => {
+    const browserOnly = [attachmentsGroup, contentUploadGroup, browserProjectsGroup].flatMap((group) => [
+      ...group.methodSchemas.keys(),
+    ]);
 
     expect([...browserOnly].sort()).toEqual(
-      ["attachments.delete", "attachments.upload", "browser.createProject", "browser.removeProject"].sort(),
+      [
+        "attachments.delete",
+        "attachments.upload",
+        "browser.createProject",
+        "browser.removeProject",
+        "content.upload",
+      ].sort(),
     );
   });
 
@@ -365,5 +374,177 @@ describe("rpc-browser-projects on a real agent host", () => {
     await harness.host.dispose();
 
     expect(harness.rpc.methods.size).toBe(0);
+  });
+});
+
+describe("rpc-content-upload on a real core project", () => {
+  const projects: Array<{ host: AgentHost; root: string }> = [];
+
+  afterEach(async () => {
+    for (const project of projects.splice(0)) {
+      await project.host.dispose();
+      fs.rmSync(project.root, { recursive: true, force: true });
+    }
+  });
+
+  async function open() {
+    const host = await createAgentHost();
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "spherse-browser-upload-"));
+    projects.push({ host, root });
+    const handle = await createProject(host.ctx, { projectRoot: root, projectName: "Upload" });
+    const rpc = await attachProjectRpc(handle, { chatHub: inertHub, groups: [contentUploadGroup] });
+    const projectId = handle.project.projectId;
+    const { dispatch } = createCaller({
+      projectMethods: projectMethodIndex([contentUploadGroup]),
+      resolveProject: (id) => (id === projectId ? rpc : undefined),
+    });
+    return { root, handle, rpc, projectId, dispatch };
+  }
+
+  it("is the project-level upload group with exact contract params", () => {
+    expect(contentUploadGroup.name).toBe("rpc-content-upload");
+    expect(contentUploadGroup.inject).toEqual(["project"]);
+    expect(contentUploadGroup.optional).toBe(false);
+    expect([...contentUploadGroup.methodSchemas.keys()]).toEqual(["content.upload"]);
+    expectContractParity(contentUploadGroup);
+  });
+
+  it("uploads to root and subdirectories, deduplicates conflicts, and resolves File.name", async () => {
+    const project = await open();
+    fs.mkdirSync(path.join(project.root, "docs"));
+
+    const first = dataOf<{ path: string; bytes: number; renamed: boolean }>(
+      await project.dispatch("content.upload", {
+        projectId: project.projectId,
+        file: new File(["hello"], "note.txt", { type: "text/plain" }),
+      }),
+    );
+    expect(first).toEqual({ path: "note.txt", bytes: 5, renamed: false });
+
+    const second = dataOf<{ path: string; bytes: number; renamed: boolean }>(
+      await project.dispatch("content.upload", {
+        projectId: project.projectId,
+        file: new Blob(["second"]),
+        filename: "NOTE.TXT",
+      }),
+    );
+    expect(second).toEqual({ path: "NOTE (1).TXT", bytes: 6, renamed: true });
+
+    const nested = dataOf<{ path: string; bytes: number; renamed: boolean }>(
+      await project.dispatch("content.upload", {
+        projectId: project.projectId,
+        dirPath: "docs",
+        file: new Blob([PNG_BYTES], { type: "image/png" }),
+        filename: "pic.png",
+      }),
+    );
+    expect(nested).toEqual({ path: "docs/pic.png", bytes: PNG_BYTES.byteLength, renamed: false });
+    expect([...fs.readFileSync(path.join(project.root, "docs/pic.png"))]).toEqual([...PNG_BYTES]);
+  });
+
+  it("rejects files over 20 MB with code file_too_large before reading arrayBuffer", async () => {
+    const project = await open();
+    const oversized = new Blob(["x"]);
+    Object.defineProperty(oversized, "size", { value: MAX_BROWSER_UPLOAD_BYTES + 1 });
+    const arrayBufferSpy = vi.spyOn(oversized, "arrayBuffer");
+
+    expect(
+      errorOf(
+        await project.dispatch("content.upload", {
+          projectId: project.projectId,
+          file: oversized,
+          filename: "big.bin",
+        }),
+      ),
+    ).toEqual({
+      code: -32602,
+      message: "File too large (max 20 MB)",
+      data: { code: "file_too_large" },
+    });
+    expect(arrayBufferSpy).not.toHaveBeenCalled();
+    expect(fs.existsSync(path.join(project.root, "big.bin"))).toBe(false);
+  });
+
+  it("rejects non-Blob, invalid filenames, missing dirs, file targets, .spherse, and unknown projects", async () => {
+    const project = await open();
+    fs.mkdirSync(path.join(project.root, ".spherse/attachments"), { recursive: true });
+    fs.mkdirSync(path.join(project.root, ".spherse/skills"), { recursive: true });
+    fs.writeFileSync(path.join(project.root, "existing.txt"), "x");
+
+    expect(
+      errorOf(await project.dispatch("content.upload", { projectId: project.projectId, file: "nope", filename: "a.txt" })),
+    ).toEqual({ code: -32602, message: "Invalid params for content.upload: file must be a Blob" });
+
+    expect(
+      errorOf(
+        await project.dispatch("content.upload", {
+          projectId: project.projectId,
+          file: new Blob(["x"]),
+          filename: "a:b.txt",
+        }),
+      ),
+    ).toEqual({ code: -32602, message: "Invalid file name" });
+
+    expect(
+      errorOf(
+        await project.dispatch("content.upload", {
+          projectId: project.projectId,
+          dirPath: "missing-dir",
+          file: new Blob(["x"]),
+          filename: "a.txt",
+        }),
+      ),
+    ).toEqual({ code: 100, message: "Target directory not found" });
+
+    expect(
+      errorOf(
+        await project.dispatch("content.upload", {
+          projectId: project.projectId,
+          dirPath: "existing.txt",
+          file: new Blob(["x"]),
+          filename: "a.txt",
+        }),
+      ),
+    ).toEqual({ code: -32602, message: "Target is not a directory" });
+
+    for (const dirPath of [".spherse", ".spherse/attachments", ".spherse/skills", ".Spherse/skills", "../outside"]) {
+      expect(
+        errorOf(
+          await project.dispatch("content.upload", {
+            projectId: project.projectId,
+            dirPath,
+            file: new Blob(["x"]),
+            filename: "x.txt",
+          }),
+        ),
+        dirPath,
+      ).toMatchObject({ code: 101 });
+    }
+
+    expect(
+      errorOf(
+        await project.dispatch("content.upload", {
+          projectId: "nobody",
+          file: new Blob(["x"]),
+          filename: "a.txt",
+        }),
+      ),
+    ).toEqual({ code: 100, message: "Unknown project: nobody" });
+  });
+
+  it("maps QuotaExceededError to AppInvalidState with a clear message", async () => {
+    const project = await open();
+    const quotaErr = Object.assign(new Error("quota full"), { name: "QuotaExceededError" });
+    vi.spyOn(project.handle.project, "uploadFile").mockRejectedValueOnce(quotaErr);
+
+    expect(
+      errorOf(
+        await project.dispatch("content.upload", {
+          projectId: project.projectId,
+          file: new Blob(["x"]),
+          filename: "quota.bin",
+        }),
+      ),
+    ).toEqual({ code: 102, message: "Browser storage quota exceeded" });
   });
 });

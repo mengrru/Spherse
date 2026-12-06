@@ -1,7 +1,9 @@
+import { UPLOAD_ERROR_CODES } from "@spherse/contracts";
 import { registerAction } from "../registry";
 import { respond } from "../respond";
 import { INVALID_NAME_RE } from "../../components/file-tree/tree-model";
 import { invalidateProjectFileQueries } from "../../queries/content";
+import { ApiError } from "../../lib/api";
 import { isFeatureEnabled } from "../../lib/feature-registry";
 
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
@@ -83,7 +85,10 @@ registerAction("uploadFile", async (params, ctx) => {
   let res;
   try {
     res = await ctx.client.uploadFile(dir.dirPath, file);
-  } catch {
+  } catch (err) {
+    if (err instanceof ApiError && err.code === UPLOAD_ERROR_CODES.FILE_TOO_LARGE) {
+      return fail("file_too_large");
+    }
     return fail("upload_failed");
   }
   respond(ctx, true, res);

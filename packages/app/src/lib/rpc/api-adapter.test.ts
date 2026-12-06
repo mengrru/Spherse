@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RpcErrorCode } from "@spherse/contracts";
+import { CONTENT_ERROR_CODES, RpcErrorCode, UPLOAD_ERROR_CODES } from "@spherse/contracts";
 import { ApiError } from "../api";
 import { RpcCallError } from "@spherse/rpc";
 import { createRpcApiClient, createRpcGlobalApiClient } from "./api-adapter";
+import { setLocalRuntimeTransportFactory } from "./shared";
 
 class FakeRpc {
   calls: Array<{ method: string; params: Record<string, unknown> | undefined }> = [];
@@ -312,7 +313,7 @@ describe("rpc api adapter mapping", () => {
     });
   });
 
-  it("maps rpc error codes to http statuses", async () => {
+  it("maps rpc error codes to http statuses and preserves error data.code", async () => {
     const rpc = new FakeRpc();
     const client = createRpcApiClient("http://x", "p1", null, rpc as never);
     const cases: Array<[code: number, status: number]> = [
@@ -331,6 +332,87 @@ describe("rpc api adapter mapping", () => {
       expect(error, `code ${code}`).toBeInstanceOf(ApiError);
       expect(error, `code ${code}`).toMatchObject({ status, message: "Session not found" });
     }
+
+    rpc.call = vi.fn(async () => {
+      throw new RpcCallError("Not found", RpcErrorCode.AppNotFound, { code: CONTENT_ERROR_CODES.FILE_NOT_FOUND });
+    });
+    const notFoundErr = await client.readContent("missing.md").catch((err: unknown) => err);
+    expect(notFoundErr).toBeInstanceOf(ApiError);
+    expect(notFoundErr).toMatchObject({ status: 404, code: CONTENT_ERROR_CODES.FILE_NOT_FOUND });
+  });
+
+  describe("local runtime RPC upload & attachments", () => {
+    afterEach(() => {
+      setLocalRuntimeTransportFactory(null);
+      vi.unstubAllGlobals();
+    });
+
+    it("routes uploadFile, uploadAttachedImage, and deleteAttachment over RPC and maps errors to ApiError", async () => {
+      setLocalRuntimeTransportFactory(() => ({}) as never);
+      const rpc = new FakeRpc();
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+      const client = createRpcApiClient(window.location.origin, "p1", null, rpc as never);
+
+      const file = new File(["hello"], "notes.txt", { type: "text/plain" });
+      rpc.respond("content.upload", { path: "docs/notes.txt", bytes: 5, renamed: false });
+      await expect(client.uploadFile("docs", file)).resolves.toEqual({
+        path: "docs/notes.txt",
+        bytes: 5,
+        renamed: false,
+      });
+      expect(rpc.lastOf("content.upload")?.params).toEqual({
+        projectId: "p1",
+        dirPath: "docs",
+        file,
+        filename: "notes.txt",
+      });
+
+      rpc.respond("content.upload", { path: "notes.txt", bytes: 5, renamed: false });
+      await client.uploadFile("", file);
+      expect(rpc.lastOf("content.upload")?.params).toEqual({
+        projectId: "p1",
+        file,
+        filename: "notes.txt",
+      });
+
+      const blob = new Blob([new Uint8Array(4)], { type: "image/jpeg" });
+      rpc.respond("attachments.upload", {
+        type: "image",
+        path: ".spherse/attachments/1-a.jpg",
+        width: 10,
+        height: 20,
+        bytes: 4,
+      });
+      await expect(client.uploadAttachedImage(blob, { width: 10, height: 20 })).resolves.toMatchObject({
+        path: ".spherse/attachments/1-a.jpg",
+      });
+
+      rpc.respond("attachments.delete", { ok: true });
+      await expect(client.deleteAttachment(".spherse/attachments/1-a.jpg")).resolves.toBeUndefined();
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      rpc.call = vi.fn(async () => {
+        throw new RpcCallError("File too large (max 20 MB)", RpcErrorCode.InvalidParams, {
+          code: UPLOAD_ERROR_CODES.FILE_TOO_LARGE,
+        });
+      });
+      const uploadErr = await client.uploadFile("", file).catch((err: unknown) => err);
+      expect(uploadErr).toBeInstanceOf(ApiError);
+      expect(uploadErr).toMatchObject({
+        status: 400,
+        message: "File too large (max 20 MB)",
+        code: UPLOAD_ERROR_CODES.FILE_TOO_LARGE,
+      });
+
+      const attachErr = await client.uploadAttachedImage(blob).catch((err: unknown) => err);
+      expect(attachErr).toBeInstanceOf(ApiError);
+      expect(attachErr).toMatchObject({ status: 400 });
+
+      const deleteErr = await client.deleteAttachment(".spherse/attachments/1-a.jpg").catch((err: unknown) => err);
+      expect(deleteErr).toBeInstanceOf(ApiError);
+      expect(deleteErr).toMatchObject({ status: 400 });
+    });
   });
 
   it("maps global methods", async () => {

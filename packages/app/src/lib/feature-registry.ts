@@ -85,7 +85,7 @@ export const FEATURE_RULES: Record<FeatureName, FeatureRule> = {
   },
   "skill-local-install": { surfaces: DESKTOP_ONLY, requiresRuntime: ["skills.install"] },
   "prompt-marketplace": { surfaces: ALL_SURFACES, requiresRuntime: ["marketplace.prompts"] },
-  "file-upload": { surfaces: SERVER_BACKED },
+  "file-upload": { surfaces: ALL_SURFACES },
   "file-download": { surfaces: SERVER_BACKED },
   "open-file-external": { surfaces: DESKTOP_ONLY },
   "mobile-access": { surfaces: DESKTOP_ONLY },

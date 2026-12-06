@@ -32,9 +32,9 @@ function renderPanel(surface: Surface) {
 }
 
 describe("UserFilePanel surface gating", () => {
-  it("disables file uploads on browser surface and enables them on desktop and web", () => {
+  it("enables file uploads on browser, desktop, and web surfaces", () => {
     renderPanel("browser");
-    expect(capturedProps.at(-1)?.uploadsEnabled).toBe(false);
+    expect(capturedProps.at(-1)?.uploadsEnabled).toBe(true);
 
     renderPanel("desktop");
     expect(capturedProps.at(-1)?.uploadsEnabled).toBe(true);

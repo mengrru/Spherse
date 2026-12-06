@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { UPLOAD_ERROR_CODES } from "@spherse/contracts";
+import { ApiError } from "../../lib/api";
 import { invalidateProjectFileQueries } from "../../queries/content";
 
 vi.mock("../../queries/content", () => ({
@@ -195,13 +197,24 @@ describe("uploadFile action", () => {
     expect(lastResponse(ctx)).toMatchObject({ ok: true });
   });
 
-  it("rejects with not_supported on browser surface", async () => {
+  it("uploads on browser surface as well", async () => {
     const client = makeClient();
     const ctx = makeCtx(client, "browser");
     const file = new File(["abc"], "a.png", { type: "image/png" });
     await dispatchAction("uploadFile", { data: file }, ctx);
-    expect(client.uploadFile).not.toHaveBeenCalled();
-    expect(lastResponse(ctx)).toMatchObject({ ok: false, data: { error: "not_supported" } });
+    expect(client.uploadFile).toHaveBeenCalledWith("", file);
+    expect(lastResponse(ctx)).toMatchObject({ ok: true });
+  });
+
+  it("maps backend FILE_TOO_LARGE ApiError to file_too_large (e.g. browser 20 MB cap)", async () => {
+    const client = makeClient(async () => {
+      throw new ApiError("File too large (max 20 MB)", 400, UPLOAD_ERROR_CODES.FILE_TOO_LARGE);
+    });
+    const ctx = makeCtx(client, "browser");
+    const file = new File(["abc"], "big.png", { type: "image/png" });
+    await dispatchAction("uploadFile", { data: file }, ctx);
+    expect(lastResponse(ctx)).toMatchObject({ ok: false, data: { error: "file_too_large" } });
+    expect(invalidateProjectFileQueries).not.toHaveBeenCalled();
   });
 
   it("fails with bad_request when the client is missing", async () => {
