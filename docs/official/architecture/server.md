@@ -104,16 +104,15 @@
   - `connection.capabilities`（`rpc-connection`）：参数 `{}`，返回 `{ app: string[], projects: [{ projectId, methods: string[] }] }`，读两级活表
   - 事件订阅：同连接上 `chat:{p}:{a}:{s}`（replayable，hub attach）与 `bus:{p}:{channel}`（live-only）scope；断线重连经 snapshot/replay 握手
     - chat scope 的 event payload 即 [chat.md](chat.md) 的 server → client 事件，由 `@spherse/rpc/chat` 的 `ChatSessionHub` 发布；连接的 `sub` 与 `sessions.sendMessage` 都以 `handle.sessions` 为 hub 句柄（见 [chat.md](chat.md)）
-    - bus scope 经 `createRpcBusSource` 路由到通道表：`agent` / `session` / `trigger` 由 `@spherse/rpc/bus` 的共享通道组件提供（直接订阅项目 ctx 的 `agent/*` 与 `session/updated` 事件；`trigger` 是可选通道）；`fs-watch`（项目级）与 `debug`（宿主级）是本包的宿主专属通道（`rpc/fs-watch-channel.ts`、`rpc/debug-channel.ts`）
+    - bus scope 经 `createRpcBusSource` 路由到通道表：`agent` / `session` / `trigger` / `fs-watch` 均由 `@spherse/rpc/bus` 的共享通道组件提供（直接订阅项目 ctx 的 `agent/*`、`session/updated`、`fs/changed` 事件；`trigger` 是可选通道）；`debug`（宿主级，`rpc/debug-channel.ts`）是本包唯一的宿主专属通道
       - 未知项目以 `AppNotFound` 错误结果应答，不支持的通道 -32000；退订与连接关闭释放全部订阅，`detach` 幂等
       - `debug` 只在 `GLOBAL_BUS_PROJECT_ID`（`"__global__"`，`@spherse/contracts` 导出）下可订阅
     - 模型配置端口 `createModelSettingsPort`（`@spherse/rpc/model-settings`）经配置交给 `rpc-settings-global`：`settings.getModels` → `sanitize()`；`settings.updateModels` → `apply()`（见上文「模型配置」）；`settings.supportedProviders` / `settings.imageProviders` 由该组直接读 `models`
 - **debug 日志流**：`createServerLogger` 用 pino multistream——pretty transport 之外，debug bus stream 把每行日志包成 debug 通道事件广播
   - Debug Tools 的 Streaming Log 无独立连接，即订阅 `/ws/rpc` 的 bus `debug` scope（`bus:__global__:debug`）
-- **fs-watcher**（`bus/fs-watcher.ts`）：按项目引用计数的共享 `fs.watch`（recursive），多订阅者共享 1 个 OS watcher，listeners 归零才 close
-  - 释放时机：`fs-watch` 通道每次订阅把「获取 watcher → 释放」登记为通道组件的 effect，退订或项目关闭都会释放，不在项目 fiber 上累积订阅
-  - 过滤决策基于 core `categorizePath` 的 watched-category 集合：userFiles / rootIndex / changelog / projectConfig / projectTheme / agentTheme / skills
-  - `node_modules` / `.git` 任意路径段降噪
+- **fs-watch 通道**（`@spherse/rpc/bus` 的 `busFsWatchChannel`，与 browser 本地版共用，见 [ADR-0019](../../dev/decisions/0019-unified-fs-watch-events.md)）：订阅项目 ctx 的 `fs/changed`（由 core `ProjectService` 按订阅者引用计数懒启停 `fsPort.watch`，0→1 启动、1→0 或项目关闭停止），退订或项目关闭自动释放；底层不支持或启动失败映为 `RpcAppError(100)`
+  - 路径 `\` 归一为 `/`；过滤决策基于 core `categorizePath` 的 watched-category 集合：userFiles / rootIndex / changelog / projectConfig / projectTheme / agentTheme / skills
+  - 过滤含 `node_modules` / `.git` 任意路径段与 `DataStore` 原子临时文件（`*.spdata.tmp`）；事件词汇映射 `add` / `unlink` → `rename`，`change` 保持 `change`
 
 ## preview 路由
 

@@ -12,7 +12,7 @@ RPC 协议运行时：JSON-RPC 2.0 + 事件通道的 client / 连接处理 / 两
 | `./host` | `RpcDispatcher` / `RpcConnectionHandler` / `RpcAppError`、`SERVER_VERSION` / `API_VERSION` 与配套类型（`RpcDispatcherOptions` / `RpcLogger` / `RpcProjectInfo` / `RpcSocket` / `RpcConnectionState` / `RpcHandlerEntry` / `ProjectMethodIndex`） | 宿主装配侧（server、SharedWorker） |
 | `./registry` | `attachAppRpc` / `attachProjectRpc` / `closeProject`、`defineProjectGroup` / `defineAppGroup` / `defineChannel` / `method`、`projectMethodIndex` / `assertDisjointMethodNames`、`createRpcBusSource`；类型 `RpcRegistry` / `RpcGroup` / `RpcChannel` / `AnyRpcGroup` / `AnyRpcChannel`、配置类型（`ProjectGroupConfig` / `AppGroupConfig` / `ChannelConfig` / `ChatStarter` / `ProjectChatHub`）、`RpcBusSource` / `RpcBusEvent`（另再导出 `./host` 的 `ProjectMethodIndex` / `RpcHandlerEntry`） | 宿主装配侧 |
 | `./methods` | 13 个基座方法组（9 个项目级 + 4 个宿主级）与三个宿主级组的配置类型 | 宿主（经 `./registry` 挂载） |
-| `./bus` | 共享通道组件：`busAgentSessionChannels`（`agent` / `session`）、`busTriggerChannel`（`trigger`，可选） | 宿主（经 `./registry` 挂载） |
+| `./bus` | 共享通道组件：`busAgentSessionChannels`（`agent` / `session`）、`busTriggerChannel`（`trigger`，可选）、`busFsWatchChannel`（`fs-watch`） | 宿主（经 `./registry` 挂载） |
 | `./model-settings` | `normalizeSettings` / `applyModelSettings`、`createModelSettingsStore`、`createModelSettingsPort`、`createRunConfigFanout`；类型 `ModelSettingsStore` / `RunConfigFanout` / `RunConfigChange` | 宿主组合根 |
 | `./chat` | 只导出 `ChatSessionHub`（channel / replay / projector 是包内实现，projector 另有 `./chat-wire-projector` 子路径） | 宿主组合根 |
 | `./testing` | `mountGroup` | 测试环境 |
@@ -47,7 +47,7 @@ RPC 协议运行时：JSON-RPC 2.0 + 事件通道的 client / 连接处理 / 两
 - `RpcDispatcher`（`./host`）的输入是 `{ appMethods, projectMethods, resolveProject, beforeCall?, logger }`：`beforeCall(frame)`（收到当前 call 帧，宿主可据此决定等什么）→ 方法名在项目级索引里则校验参数（-32602）→ 解析项目（未命中 100）→ 项目的方法表；否则查宿主级表（未命中 -32601）→ 校验参数 → `handler`。参数缺省按 `{}` 校验；`beforeCall` 抛错即以该错误回包（普通 Error → -32603），不再查表
 - `RpcBusSource`（`createRpcBusSource`）：`projectId === GLOBAL_BUS_PROJECT_ID`（`@spherse/contracts`）查宿主级通道表，否则经 `resolveProject` 查项目的表；未知项目抛 100，不支持的通道抛 -32000
 - 通道提供者契约：`attach(emit)` 成功只返回 `{ detach }`，失败抛错（带错误码的失败抛 `RpcAppError`，连接层经 `toAppError` 映射）；`detach` 必须幂等，且在提供者销毁之后调用也安全（连接的退订可能晚于项目的销毁）
-- 共享通道组件（`src/bus/`）只做「core 事件 → 通道」的映射：`agent` / `session` 在组件 ctx 上 `ctx.on` 订阅，`trigger` 调 `triggers.on` 并用其返回的 disposer 释放；宿主专属通道（server 的 `fs-watch` / `debug`）留在宿主包
+- 共享通道组件（`src/bus/`）只做「core 事件 → 通道」的映射：`agent` / `session` / `fs-watch` 在组件 ctx 上 `ctx.on` 订阅，`trigger` 调 `triggers.on` 并用其返回的 disposer 释放；宿主专属通道（server 的 `debug`）留在宿主包
 
 ## 模型配置（`src/model-settings/`）
 

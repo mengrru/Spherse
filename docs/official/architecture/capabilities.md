@@ -73,15 +73,18 @@ turn 钩子（`parallel`，每 turn 派发）：
 | `agent/tool/before` | `waterfall` | `scope`、`ToolCallView`、`next`；返回 `{ block: true, reason }` 即否决并短路 |
 | `agent/tool/after` | 观察 | `scope`、`ToolResultView` |
 
-项目级事件在 project fiber 的 ctx 上派发（thisArg = `project`），声明在 `services/agents/events.ts`，发起方均为 `agents`：
+项目级事件在 project fiber 的 ctx 上派发（thisArg = `project`）；`agent/*` 与 `session/updated` 声明在 `services/agents/events.ts`（发起方 `agents`），`fs/changed` 声明在 `services/project/events.ts`（发起方 `project`）：
 
-| 事件 | 派发 | 载荷 |
-|---|---|---|
-| `agent/created` / `agent/updated` | 观察 | `AgentProfile` |
-| `session/updated` | 观察 | `SessionChangePayload`（store 回调转播） |
-| `agent/deleted` | 广播 | `agentId`（在删除数据之前） |
-| `agent/delete-completed` | 观察 | `agentId`（在删除数据之后） |
-| `agent/config-changed` | 广播 | `agentId`、`kind`（`"mcp" \| "tools" \| "profile"`，当前生产只发 `"mcp"`） |
+| 事件 | 发起方 | 派发 | 载荷 |
+|---|---|---|---|
+| `agent/created` / `agent/updated` | `agents` | 观察 | `AgentProfile` |
+| `session/updated` | `agents` | 观察 | `SessionChangePayload`（store 回调转播） |
+| `agent/deleted` | `agents` | 广播 | `agentId`（在删除数据之前） |
+| `agent/delete-completed` | `agents` | 观察 | `agentId`（在删除数据之后） |
+| `agent/config-changed` | `agents` | 广播 | `agentId`、`kind`（`"mcp" \| "tools" \| "profile"`，当前生产只发 `"mcp"`） |
+| `fs/changed` | `project` | 观察（懒启停） | `FsWatchEvent`（`type: "add" \| "change" \| "unlink"`、`relPath`） |
+
+- `fs/changed` 由 `project` 经 cordis `internal/listener` + `project` 隔离域管理：首个监听器挂载时启动 `fsPort.watch("", …)`，最后一个卸载或项目关闭时停止；底层不支持或启动失败时在 `ctx.on` 处同步抛错；不支持 root `app.ctx` 或 `{ global: true }` 订阅（由来见 [ADR-0019](../../dev/decisions/0019-unified-fs-watch-events.md)）
 
 ## 合并规则
 
@@ -112,7 +115,7 @@ turn 钩子（`parallel`，每 turn 派发）：
 | turn 钩子（`turn/before`、`turn/after`） | 向上抛，turn 失败 |
 | 决策类（`tool/before`） | 向上抛，本次工具调用失败——否决出错不能静默放行 |
 | 广播类（`agent/deleted`、`agent/config-changed`） | 聚合为 `AggregateError` 后记 warn，逐个监听器全部执行 |
-| 观察类（`session/event`、`session/closed`、`agent/reload`、`tool/after`、`agent/created`、`agent/updated`、`session/updated`、`agent/delete-completed`） | 发起方捕获并记 error，不影响事实路径 |
+| 观察类（`session/event`、`session/closed`、`agent/reload`、`tool/after`、`agent/created`、`agent/updated`、`session/updated`、`agent/delete-completed`、`fs/changed`） | 发起方捕获并记 error，不影响事实路径 |
 
 - turn 钩子与决策类的异常由插件自行兜底；观察类监听器不得阻塞事件管线
 - 事件不标识监听器来源，发起方无法按插件整体回滚贡献

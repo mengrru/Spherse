@@ -32,3 +32,4 @@
 | [0016](0016-cordis-fiber-event-extension.md) | core 以 cordis fiber + 事件为唯一扩展机制，自研 kernel 退役，贡献与顺序无关 | accepted |
 | [0017](0017-project-path-canonicalization.md) | 项目内路径先规范化再裁决（唯一入口 `toProjectRelativePath`），OS 路径判断单独经 `/node` 导出 | accepted |
 | [0018](0018-rpc-method-group-components.md) | RPC 方法组是带 `inject` 的对象组件，两级注册，可选组由能力服务在场决定；RPC 层不 provide 服务，交给 hub 的句柄只认 `handle.sessions` | accepted |
+| [0019](0019-unified-fs-watch-events.md) | 文件变更事件统一进入 core 的 Cordis 事件体系（`ProjectService` 懒启停 `fs/changed`），Browser 走 `OpfsFsPort` 写拦截，两端共用 `@spherse/rpc/bus` 的 `busFsWatchChannel` | accepted |

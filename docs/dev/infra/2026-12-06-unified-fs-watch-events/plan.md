@@ -54,6 +54,6 @@
 - [x] **Task 7：Commit + Code Review + 反馈处理**
   - 提交代码，加载 `code-review` skill 派 subagent 审查，分级处理反馈并追加 commit。
 
-- [ ] **Task 8：Doc Sync（按 `doc-sync` skill 逐项同步文档）**
+- [x] **Task 8：Doc Sync（按 `doc-sync` skill 逐项同步文档）**
   - 更新 `docs/official/architecture/{core,capabilities,server,desktop,frontend}.md`、`docs/official/project-structure.md`、`packages/{core,rpc,server}/README.md`。
   - 复跑 `npm run verify` 确认最终全绿并同步状态给 `t4`。

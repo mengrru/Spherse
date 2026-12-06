@@ -28,7 +28,7 @@ app ctx（createAgentHost：logger / models）          一个进程一个
 | `logger` | app | `createAgentHost` | cordis 内置 logger；exporter 桥接宿主 `Logger` |
 | `models` | app | `ModelsService` | `ModelCatalog`：模型目录、chat stream、图片模型；`configure()` 原地更新 key / 自定义 provider / 图片配置 |
 | `fs`、`sessionStore`、`memoryStore` | project | `PlatformStorageComponent` | 三个平台端口：`FsPort` 与两个 store 工厂（Node：`NodeFsPort` + sqlite；browser：OPFS + IDB） |
-| `project` | project | `ProjectService` | 项目配置、skills、AGENTS.md / CHANGELOG、写门面；持有 storage 选项与 `FileWriteMutex` |
+| `project` | project | `ProjectService` | 项目配置、skills、AGENTS.md / CHANGELOG、写门面、`fs/changed` 文件变更事件懒监听；持有 storage 选项与 `FileWriteMutex` |
 | `access` | project | `AccessService` | `register(rule)` 返回 disposer；`forAgent(profile)` 与 `serverPolicy()` 两个策略视图 |
 | `agents` | project | `AgentsService` | `AgentStore` 聚合、agent CRUD；发 `agent/*` 与 `session/updated` |
 | `sessions` | project | `SessionsService` | 会话池、单飞 restore、会话目录查询、runConfig、`delete`（删会话）；发 `session/event` / `session/closed` |
@@ -102,12 +102,13 @@ app ctx（createAgentHost：logger / models）          一个进程一个
 ## 数据层
 
 - store 分两层：`store/` 是端口接口与 browser 实现（OPFS / IDB），`node/` 是 Node 实现（`NodeFsPort` + sqlite）；共享层不 import `node:*`
+  - `OpfsFsPort` 支持 `watch`（`capabilities.watch = true`，通过拦截写原语派发 `FsWatchEvent`，目录复合操作顶层收敛），与 `NodeFsPort.watch` 共用端口契约（为什么见 [ADR-0019](../../dev/decisions/0019-unified-fs-watch-events.md)）
   - IDB 连接一律经 `store/idb-util.ts` 的 `openDatabase` 打开：别的连接要求版本变更时自己关闭，此后该 store 拒绝对数据库的写入（读照常）；打开或删除被旧版本连接阻塞时从收到 `blocked` 起最多等 3s，再以明确的错误失败
 - `AgentsService` 持有 `Map<agentId, AgentStore>`，每个 `AgentStore` 聚合 profile / sessions / triggers / skills / mcp 子 store；记忆 store 不在其中，由 `MemoryService` 按 agent 惰性创建并持有；`ProjectService` 持 `ProjectConfigStore` 与 `SkillStore`
 - **store 只管存储**：不持有运行时状态（如活跃会话实例）；聚合根不逐个 wrap 子 store 方法，只暴露 getter
-- **变更事件**：agent CRUD 发 `agent/created` / `agent/updated` / `agent/deleted`（删除前广播）/ `agent/delete-completed`（删除后观察）；session 写库（创建 / 重命名 / 归档）经 `AgentStore` 的回调冒泡为 `session/updated`
-  - 消费方经 `ctx.on` 订阅：`@spherse/rpc/bus` 的通道组件把它们转成 RPC bus 的 `agent` / `session` 通道，browser 的 registry 用 `agent/created` / `agent/updated` 预热 session store
-  - `agent/delete-completed` 派发时 agent 已不存在
+- **变更事件**：agent CRUD 发 `agent/created` / `agent/updated` / `agent/deleted`（删除前广播）/ `agent/delete-completed`（删除后观察）；session 写库（创建 / 重命名 / 归档）经 `AgentStore` 的回调冒泡为 `session/updated`；文件变更由 `ProjectService` 提供 `fs/changed`（经 cordis `internal/listener` 按项目隔离域引用计数懒启停 `fsPort.watch("", …)`，0→1 启动、1→0 或项目关闭停止；底层不支持或启动失败时在 `ctx.on` 处同步抛错）
+  - 消费方经 `ctx.on` 订阅：`@spherse/rpc/bus` 的通道组件把它们转成 RPC bus 的 `agent` / `session` / `fs-watch` 通道，browser 的 registry 用 `agent/created` / `agent/updated` 预热 session store
+  - `agent/delete-completed` 派发时 agent 已不存在；`fs/changed` 仅支持项目作用域订阅，不支持 root `app.ctx` 或 `{ global: true }`
 
 ### 写门面（`project`）
 
