@@ -268,15 +268,17 @@ function SettingsTabs() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1">
-        <TabsList className="max-w-full overflow-x-auto">
-          <TabsTrigger value="models">{t("settings.tabs.text")}</TabsTrigger>
-          <TabsTrigger value="image">{t("settings.tabs.image")}</TabsTrigger>
-          <TabsTrigger value="general">{t("settings.tabs.general")}</TabsTrigger>
-          {mobileAccessEnabled && <TabsTrigger value="mobile">{t("settings.tabs.mobile")}</TabsTrigger>}
-          {cloudAuthEnabled && <TabsTrigger value="account">{t("settings.tabs.account")}</TabsTrigger>}
-          <TabsTrigger value="help">{t("settings.tabs.help")}</TabsTrigger>
-          <TabsTrigger value="about">{t("settings.tabs.about")}</TabsTrigger>
-        </TabsList>
+        <div className="flex w-full min-w-0 shrink-0 overflow-x-auto overflow-y-hidden">
+          <TabsList>
+            <TabsTrigger value="models">{t("settings.tabs.text")}</TabsTrigger>
+            <TabsTrigger value="image">{t("settings.tabs.image")}</TabsTrigger>
+            <TabsTrigger value="general">{t("settings.tabs.general")}</TabsTrigger>
+            {mobileAccessEnabled && <TabsTrigger value="mobile">{t("settings.tabs.mobile")}</TabsTrigger>}
+            {cloudAuthEnabled && <TabsTrigger value="account">{t("settings.tabs.account")}</TabsTrigger>}
+            <TabsTrigger value="help">{t("settings.tabs.help")}</TabsTrigger>
+            <TabsTrigger value="about">{t("settings.tabs.about")}</TabsTrigger>
+          </TabsList>
+        </div>
 
         <TabsContent value="models" className="mt-3 flex min-h-0 flex-col">
           <ModelGroupTab group={form.text} kind="text" loadError={form.loadError} />

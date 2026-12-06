@@ -131,3 +131,67 @@ test("settings modal saves a provider key through the server api and it survives
     await closeApp(app);
   }
 });
+
+test("settings tab strip keeps its height and avoids start-edge clipping across viewport sizes", async () => {
+  const { app, page } = await launch();
+  try {
+    await openSettings(page);
+    const dialog = page.getByRole("dialog");
+    const tablist = dialog.getByRole("tablist");
+
+    const measureTabStrip = () =>
+      tablist.evaluate((el) => {
+        const wrapper = el.parentElement!;
+        const firstTab = el.querySelector('[role="tab"]')!;
+        const allTabs = [...el.querySelectorAll('[role="tab"]')];
+        const wr = wrapper.getBoundingClientRect();
+        const lr = el.getBoundingClientRect();
+        const fr = firstTab.getBoundingClientRect();
+        return {
+          wrapper: {
+            left: wr.left,
+            width: wr.width,
+            height: wr.height,
+            scrollWidth: wrapper.scrollWidth,
+            clientWidth: wrapper.clientWidth,
+          },
+          tablist: { left: lr.left, width: lr.width, height: lr.height },
+          firstTab: { left: fr.left, width: fr.width, height: fr.height },
+          minTabHeight: Math.min(...allTabs.map((t) => t.getBoundingClientRect().height)),
+          tabCount: allTabs.length,
+        };
+      });
+
+    for (const viewport of [
+      { width: 1200, height: 800 },
+      { width: 1200, height: 550 },
+      { width: 375, height: 667 },
+      { width: 320, height: 568 },
+    ]) {
+      await page.setViewportSize(viewport);
+      const metrics = await measureTabStrip();
+      expect(metrics.tablist.height).toBeGreaterThanOrEqual(30);
+      expect(metrics.tabCount).toBeGreaterThanOrEqual(5);
+      expect(metrics.minTabHeight).toBeGreaterThanOrEqual(24);
+      expect(metrics.firstTab.left, JSON.stringify({ viewport, metrics })).toBeGreaterThanOrEqual(
+        metrics.wrapper.left - 0.5,
+      );
+    }
+
+    await page.setViewportSize({ width: 1200, height: 800 });
+    await tablist.getByRole("tab", { name: "通用" }).click();
+    await dialog.locator("select").first().selectOption("en");
+    const textModelsTab = tablist.getByRole("tab", { name: "Text Models" });
+    await expect(textModelsTab).toBeVisible();
+    await textModelsTab.click();
+
+    await page.setViewportSize({ width: 375, height: 667 });
+    const enNarrow = await measureTabStrip();
+    expect(enNarrow.wrapper.scrollWidth).toBeGreaterThan(enNarrow.wrapper.clientWidth);
+    expect(enNarrow.tablist.height).toBeGreaterThanOrEqual(30);
+    expect(enNarrow.minTabHeight).toBeGreaterThanOrEqual(24);
+    expect(enNarrow.firstTab.left).toBeGreaterThanOrEqual(enNarrow.wrapper.left - 0.5);
+  } finally {
+    await closeApp(app);
+  }
+});
