@@ -78,7 +78,7 @@ export interface ToolResultView {
   readonly toolCallId: string;
   readonly toolName: string;
   readonly args: unknown;
-  readonly result: AgentToolResult;
+  readonly result: AgentToolResult<any>;
   readonly isError: boolean;
 }
 

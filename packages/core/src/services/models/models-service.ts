@@ -96,7 +96,7 @@ export class ModelsService extends Service implements ModelsHandle {
     if (!model) return null;
     const forwarded =
       target.provider === "openrouter" && options !== undefined
-        ? { ...(options.signal ? { signal: options.signal } : {}) }
+        ? (({ size: _size, quality: _quality, ...rest }) => rest)(options)
         : options;
     return models.generateImages(model, context, {
       ...forwarded,

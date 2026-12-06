@@ -78,10 +78,10 @@ export async function constructAgent(input: AgentInput): Promise<Agent> {
   });
 }
 
-export function releaseSessionResources(sessionId: string, log?: { warn(err: unknown, message: string, ...args: unknown[]): void }): void {
+export function releaseSessionResources(sessionId: string, log?: { warn(message: string, ...args: unknown[]): void }): void {
   try {
     cleanupSessionResources(sessionId);
   } catch (err) {
-    log?.warn(err, "failed to cleanup pi-ai session resources: session=%s", sessionId);
+    log?.warn("failed to cleanup pi-ai session resources: session=%s %o", sessionId, err);
   }
 }

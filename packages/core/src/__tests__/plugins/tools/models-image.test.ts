@@ -92,9 +92,9 @@ describe("ModelsService image generation surface", () => {
     models.configure(imageSettings("zhipu/glm-image", { zhipu: "zhipu-key" }));
     const generateImages = vi.spyOn(models.getChatModels(), "generateImages").mockResolvedValue(IMAGE);
 
-    await models.generateImage("seedream/doubao-seedream-4-0-250828", { input: [] }, {});
+    await models.generateImage("seedream/doubao-seedream-4-0-250828", { input: [] }, { size: "1024x1024" });
 
-    expect(generateImages.mock.calls[0][2]).toMatchObject({ apiKey: undefined });
+    expect(generateImages.mock.calls[0][2]).toMatchObject({ apiKey: undefined, size: "1024x1024" });
   });
 
   it("generateImage returns null without calling the provider when the model cannot be resolved", async () => {
