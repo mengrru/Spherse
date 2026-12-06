@@ -1,19 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import os from "node:os";
 import path from "node:path";
-import { installMarketplaceProjectZip } from "@spherse/core/node";
+import { installMarketplaceProjectZipBytes } from "@spherse/core/node";
+import { skillsMarketplaceInstallGroup } from "@spherse/rpc/methods";
 import { marketplaceService, projectMarketplaceService } from "../marketplace.js";
 import { promptMarketplaceService } from "../prompt-marketplace.js";
-import { skillsInstallGroup } from "../rpc/skills-install-group.js";
 import { callMethod, mountProjectGroup } from "./rpc-test-support.js";
 import {
   PROMPT_MANIFEST,
   PROJECT_MANIFEST,
   PROJECT_ROOT,
-  PROJECT_ZIP_PATH,
+  PROJECT_ZIP_BYTES,
   SKILL,
   SKILL_MANIFEST,
-  SKILL_ZIP_PATH,
+  SKILL_ZIP_BYTES,
   createHarness,
   waitForFrames,
 } from "./rpc-marketplace-testing.js";
@@ -22,8 +22,8 @@ vi.mock("../marketplace.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../marketplace.js")>();
   return {
     ...actual,
-    marketplaceService: { getManifest: vi.fn(), downloadZip: vi.fn() },
-    projectMarketplaceService: { getManifest: vi.fn(), downloadZip: vi.fn() },
+    marketplaceService: { getManifest: vi.fn(), downloadZipBytes: vi.fn() },
+    projectMarketplaceService: { getManifest: vi.fn(), downloadZipBytes: vi.fn() },
   };
 });
 
@@ -34,17 +34,17 @@ vi.mock("../prompt-marketplace.js", async (importOriginal) => ({
 
 vi.mock("@spherse/core/node", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@spherse/core/node")>();
-  return { ...actual, installMarketplaceProjectZip: vi.fn() };
+  return { ...actual, installMarketplaceProjectZipBytes: vi.fn() };
 });
 
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(marketplaceService.getManifest).mockResolvedValue(SKILL_MANIFEST);
-  vi.mocked(marketplaceService.downloadZip).mockResolvedValue(SKILL_ZIP_PATH);
+  vi.mocked(marketplaceService.downloadZipBytes).mockResolvedValue(SKILL_ZIP_BYTES);
   vi.mocked(projectMarketplaceService.getManifest).mockResolvedValue(PROJECT_MANIFEST);
-  vi.mocked(projectMarketplaceService.downloadZip).mockResolvedValue(PROJECT_ZIP_PATH);
+  vi.mocked(projectMarketplaceService.downloadZipBytes).mockResolvedValue(PROJECT_ZIP_BYTES);
   vi.mocked(promptMarketplaceService.getPrompts).mockResolvedValue(PROMPT_MANIFEST);
-  vi.mocked(installMarketplaceProjectZip).mockResolvedValue({
+  vi.mocked(installMarketplaceProjectZipBytes).mockResolvedValue({
     projectRoot: PROJECT_ROOT,
     folderName: "demo-world",
   });
@@ -117,8 +117,8 @@ describe("skills rpc methods", () => {
     });
     const frames = await waitForFrames(harness);
     expect(marketplaceService.getManifest).toHaveBeenCalledTimes(1);
-    expect(marketplaceService.downloadZip).toHaveBeenCalledWith(SKILL_MANIFEST.skills[0]);
-    expect(harness.known.project.skill.installSkill).toHaveBeenCalledWith(SKILL_ZIP_PATH, {
+    expect(marketplaceService.downloadZipBytes).toHaveBeenCalledWith(SKILL_MANIFEST.skills[0]);
+    expect(harness.known.project.skill.installSkillBytes).toHaveBeenCalledWith(SKILL_ZIP_BYTES, {
       overwrite: true,
     });
     expect(frames[0]).toMatchObject({ type: "result", id: 4, ok: true, data: SKILL });
@@ -139,7 +139,7 @@ describe("skills rpc methods", () => {
       ok: false,
       error: { code: 102, message: "Marketplace manifest has been updated, please refresh and retry" },
     });
-    expect(marketplaceService.downloadZip).not.toHaveBeenCalled();
+    expect(marketplaceService.downloadZipBytes).not.toHaveBeenCalled();
   });
 
   it("skills.installMarketplace maps an unknown skill to app error 100", async () => {
@@ -154,18 +154,19 @@ describe("skills rpc methods", () => {
       ok: false,
       error: { code: 100, message: 'Skill "missing" is not available in the marketplace' },
     });
-    expect(marketplaceService.downloadZip).not.toHaveBeenCalled();
-    expect(harness.known.project.skill.installSkill).not.toHaveBeenCalled();
+    expect(marketplaceService.downloadZipBytes).not.toHaveBeenCalled();
+    expect(harness.known.project.skill.installSkillBytes).not.toHaveBeenCalled();
   });
 
   it("skills.installMarketplace reads the marketplace injected through the project config, not the module singleton", async () => {
+    const injectedBytes = new Uint8Array([9, 8, 7]);
     const injected = {
       getManifest: vi.fn().mockResolvedValue(SKILL_MANIFEST),
-      downloadZip: vi.fn().mockResolvedValue("/injected/demo-skill.zip"),
+      downloadZipBytes: vi.fn().mockResolvedValue(injectedBytes),
     };
-    const installSkill = vi.fn().mockResolvedValue(SKILL);
-    const harness = await mountProjectGroup(skillsInstallGroup, {
-      services: { project: { skill: { installSkill } } },
+    const installSkillBytes = vi.fn().mockResolvedValue(SKILL);
+    const harness = await mountProjectGroup(skillsMarketplaceInstallGroup, {
+      services: { project: { skill: { installSkillBytes } } },
       config: { skillsMarketplace: injected },
     });
 
@@ -175,10 +176,10 @@ describe("skills rpc methods", () => {
       data: SKILL,
     });
     expect(injected.getManifest).toHaveBeenCalledTimes(1);
-    expect(injected.downloadZip).toHaveBeenCalledWith(SKILL_MANIFEST.skills[0]);
-    expect(installSkill).toHaveBeenCalledWith("/injected/demo-skill.zip", { overwrite: true });
+    expect(injected.downloadZipBytes).toHaveBeenCalledWith(SKILL_MANIFEST.skills[0]);
+    expect(installSkillBytes).toHaveBeenCalledWith(injectedBytes, { overwrite: true });
     expect(marketplaceService.getManifest).not.toHaveBeenCalled();
-    expect(marketplaceService.downloadZip).not.toHaveBeenCalled();
+    expect(marketplaceService.downloadZipBytes).not.toHaveBeenCalled();
   });
 });
 
@@ -239,8 +240,8 @@ describe("marketplace rpc methods", () => {
       params: { name: "demo-world", version: "1.0.0", destDir: os.tmpdir() },
     });
     const frames = await waitForFrames(harness);
-    expect(projectMarketplaceService.downloadZip).toHaveBeenCalledWith(PROJECT_MANIFEST.projects[0]);
-    expect(installMarketplaceProjectZip).toHaveBeenCalledWith(PROJECT_ZIP_PATH, os.tmpdir());
+    expect(projectMarketplaceService.downloadZipBytes).toHaveBeenCalledWith(PROJECT_MANIFEST.projects[0]);
+    expect(installMarketplaceProjectZipBytes).toHaveBeenCalledWith(PROJECT_ZIP_BYTES, os.tmpdir());
     expect(frames[0]).toMatchObject({
       type: "result",
       id: 14,
@@ -267,8 +268,8 @@ describe("marketplace rpc methods", () => {
         message: 'Project "missing" is not available in the marketplace',
       },
     });
-    expect(projectMarketplaceService.downloadZip).not.toHaveBeenCalled();
-    expect(installMarketplaceProjectZip).not.toHaveBeenCalled();
+    expect(projectMarketplaceService.downloadZipBytes).not.toHaveBeenCalled();
+    expect(installMarketplaceProjectZipBytes).not.toHaveBeenCalled();
   });
 
   it("marketplace.installProject maps a version mismatch to app error 102", async () => {
@@ -286,7 +287,22 @@ describe("marketplace rpc methods", () => {
       ok: false,
       error: { code: 102 },
     });
-    expect(installMarketplaceProjectZip).not.toHaveBeenCalled();
+    expect(installMarketplaceProjectZipBytes).not.toHaveBeenCalled();
+  });
+
+  it("marketplace.installProject rejects a missing destDir on server with invalid params", async () => {
+    const harness = await createHarness();
+    const frame = await callMethod(harness, "marketplace.installProject", {
+      name: "demo-world",
+      version: "1.0.0",
+    });
+    expect(frame).toMatchObject({
+      type: "result",
+      ok: false,
+      error: { code: -32602, message: "destDir must be an absolute path" },
+    });
+    expect(projectMarketplaceService.downloadZipBytes).not.toHaveBeenCalled();
+    expect(installMarketplaceProjectZipBytes).not.toHaveBeenCalled();
   });
 
   it("marketplace.installProject rejects a relative destDir with invalid params", async () => {
@@ -304,7 +320,7 @@ describe("marketplace rpc methods", () => {
       ok: false,
       error: { code: -32602, message: "destDir must be an absolute path" },
     });
-    expect(projectMarketplaceService.downloadZip).not.toHaveBeenCalled();
+    expect(projectMarketplaceService.downloadZipBytes).not.toHaveBeenCalled();
   });
 
   it("marketplace.installProject rejects a destDir that is not a directory with invalid params", async () => {
@@ -320,7 +336,7 @@ describe("marketplace rpc methods", () => {
       ok: false,
       error: { code: -32602, message: `destDir is not a directory: ${missing}` },
     });
-    expect(projectMarketplaceService.downloadZip).not.toHaveBeenCalled();
-    expect(installMarketplaceProjectZip).not.toHaveBeenCalled();
+    expect(projectMarketplaceService.downloadZipBytes).not.toHaveBeenCalled();
+    expect(installMarketplaceProjectZipBytes).not.toHaveBeenCalled();
   });
 });

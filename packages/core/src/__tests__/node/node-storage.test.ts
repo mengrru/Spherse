@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import AdmZip from "adm-zip";
+import { strToU8, zipSync } from "fflate";
 import { createSilentLogger } from "../../logger.js";
 import { createNodeStorage } from "../../node/platform-storage.js";
 import { FileWriteMutex } from "../../utils/file-write-mutex.js";
@@ -26,11 +26,14 @@ describe("createNodeStorage", () => {
   });
 
   it("exposes a skill installer bound to the project root, keyed by the project-relative skill dir", async () => {
-    const zip = new AdmZip();
-    zip.addFile("myskill/", Buffer.alloc(0));
-    zip.addFile("myskill/SKILL.md", Buffer.from("---\nname: myskill\ndescription: A test skill\n---\n\nDo the thing.\n"));
     const zipPath = path.join(projectRoot, "myskill.zip");
-    zip.writeZip(zipPath);
+    fs.writeFileSync(
+      zipPath,
+      zipSync({
+        "myskill/": new Uint8Array(0),
+        "myskill/SKILL.md": strToU8("---\nname: myskill\ndescription: A test skill\n---\n\nDo the thing.\n"),
+      }),
+    );
 
     const folder = await createNodeStorage(projectRoot).installSkillZip!(zipPath, ".spherse/skills", new FileWriteMutex());
 

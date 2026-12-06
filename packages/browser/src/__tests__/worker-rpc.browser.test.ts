@@ -212,7 +212,7 @@ describe("browser worker rpc", () => {
     expect(capabilities.projects[0].methods).toEqual(
       expect.arrayContaining(["agents.list", "attachments.upload", "skills.create", "triggers.list"]),
     );
-    expect(capabilities.projects[0].methods).toHaveLength(62);
+    expect(capabilities.projects[0].methods).toHaveLength(63);
     for (const method of capabilities.projects[0].methods) {
       expect(capabilities.app, method).not.toContain(method);
     }
@@ -221,7 +221,7 @@ describe("browser worker rpc", () => {
     try {
       const grown = await client.call<ConnectionCapabilitiesResponse>("connection.capabilities");
       expect(grown.projects.map((project) => project.projectId).sort()).toEqual([projectId, secondId].sort());
-      expect(grown.projects.find((project) => project.projectId === secondId)!.methods).toHaveLength(62);
+      expect(grown.projects.find((project) => project.projectId === secondId)!.methods).toHaveLength(63);
     } finally {
       await app.registry.remove(secondId);
     }
@@ -566,6 +566,9 @@ describe("browser worker rpc", () => {
         "settings.supportedProviders",
         "settings.imageProviders",
         "skills.listMarketplace",
+        "marketplace.projects",
+        "marketplace.installProject",
+        "marketplace.prompts",
         "browser.createProject",
         "browser.removeProject",
       ]),
@@ -583,6 +586,7 @@ describe("browser worker rpc", () => {
         "settings.getTheme",
         "skills.create",
         "skills.list",
+        "skills.installMarketplace",
         "triggers.list",
         "bus.emitTriggerEvent",
       ]),
@@ -596,19 +600,13 @@ describe("browser worker rpc", () => {
     expect(app.appRpc.channels.size).toBe(0);
   });
 
-  it("serves the whole contract map except the five server-only methods", () => {
+  it("serves the whole contract map except the single server-only method", () => {
     const served = new Set([...app.appRpc.methods.keys(), ...app.projectMethods.keys()]);
 
-    expect(served.size).toBe(74 + 4);
-    expect(Object.keys(rpcMethodSchemas).filter((method) => !served.has(method)).sort()).toEqual(
-      [
-        "marketplace.installProject",
-        "marketplace.projects",
-        "marketplace.prompts",
-        "skills.install",
-        "skills.installMarketplace",
-      ].sort(),
-    );
+    expect(served.size).toBe(78 + 4);
+    expect(Object.keys(rpcMethodSchemas).filter((method) => !served.has(method)).sort()).toEqual([
+      "skills.install",
+    ]);
   });
 
   it("persists projects across app restarts", async () => {

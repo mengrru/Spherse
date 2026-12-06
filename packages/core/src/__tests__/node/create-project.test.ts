@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import AdmZip from "adm-zip";
+import { strToU8, zipSync } from "fflate";
 import { afterEach, describe, expect, it } from "vitest";
 import { FIBER_STATE_CODE, type Component, type Context } from "../../cordis.js";
 import { createAgentHost, type AgentHost } from "../../host/create-agent-host.js";
@@ -14,7 +14,6 @@ import { ConflictError, ValidationError } from "../../errors.js";
 import { createRecordingLogger, type LogEntry } from "../helpers.js";
 import { memoryService } from "../plugins/memory/memory-helpers.js";
 import { assistantMessage, stubModels, toolCallMessage } from "../host/sessions-helpers.js";
-import { setRawEntryName } from "../zip-helpers.js";
 
 const PROFILE = `---
 name: Writer
@@ -391,14 +390,14 @@ describe("installSkillZip (node)", () => {
   });
 
   const buildZip = (folder: string): string => {
-    const zip = new AdmZip();
-    zip.addFile(`${folder}/`, Buffer.alloc(0));
-    zip.addFile(
-      `${folder}/SKILL.md`,
-      Buffer.from(`---\nname: ${folder}\ndescription: A zipped skill\n---\n\nDo the thing.\n`),
-    );
     const zipPath = path.join(projectRoot, `${folder}.zip`);
-    zip.writeZip(zipPath);
+    fs.writeFileSync(
+      zipPath,
+      zipSync({
+        [`${folder}/`]: new Uint8Array(0),
+        [`${folder}/SKILL.md`]: strToU8(`---\nname: ${folder}\ndescription: A zipped skill\n---\n\nDo the thing.\n`),
+      }),
+    );
     return zipPath;
   };
 
@@ -419,17 +418,20 @@ describe("installSkillZip (node)", () => {
     expect(fs.existsSync(path.join(projectRoot, ".spherse", "skills", "zipped", "SKILL.md"))).toBe(true);
   });
 
-  it("rejects a `..` entry name that adm-zip normalizes into a loose top-level file", async () => {
+  it("rejects a `..` entry name before extracting anything", async () => {
     projectRoot = fs.mkdtempSync(path.join(os.tmpdir(), "wb-skill-zip-"));
-    const zip = new AdmZip();
-    zip.addFile("evil/", Buffer.alloc(0));
-    zip.addFile("evil/SKILL.md", Buffer.from("---\nname: evil\ndescription: Evil\n---\nBody."));
-    zip.addFile("evil/../../../escape.txt", Buffer.from("evil"));
     const zipPath = path.join(projectRoot, "evil.zip");
-    zip.writeZip(zipPath);
+    fs.writeFileSync(
+      zipPath,
+      zipSync({
+        "evil/": new Uint8Array(0),
+        "evil/SKILL.md": strToU8("---\nname: evil\ndescription: Evil\n---\nBody."),
+        "evil/../../../escape.txt": strToU8("evil"),
+      }),
+    );
 
     await expect(installSkillZip(zipPath, projectRoot, ".spherse/skills", new FileWriteMutex())).rejects.toThrow(
-      "skill package must contain a single top-level directory",
+      "zip entry escapes extraction directory: evil/../../../escape.txt",
     );
     expect(fs.existsSync(path.join(projectRoot, "escape.txt"))).toBe(false);
     expect(fs.existsSync(path.join(projectRoot, ".spherse", "skills", "evil"))).toBe(false);
@@ -437,14 +439,15 @@ describe("installSkillZip (node)", () => {
 
   it("rejects an entry that escapes the extraction directory before extracting anything", async () => {
     projectRoot = fs.mkdtempSync(path.join(os.tmpdir(), "wb-skill-zip-"));
-    const zip = new AdmZip();
-    zip.addFile("evil/", Buffer.alloc(0));
-    zip.addFile("evil/SKILL.md", Buffer.from("---\nname: evil\ndescription: Evil\n---\nBody."));
-    zip.addFile("evil/notes.txt", Buffer.from("evil"));
-    setRawEntryName(zip, "evil/notes.txt", "evil/../../escape.txt");
     const zipPath = path.join(projectRoot, "evil.zip");
-    zip.writeZip(zipPath);
-    expect(new AdmZip(zipPath).getEntries().map((entry) => entry.entryName)).toContain("evil/../../escape.txt");
+    fs.writeFileSync(
+      zipPath,
+      zipSync({
+        "evil/": new Uint8Array(0),
+        "evil/SKILL.md": strToU8("---\nname: evil\ndescription: Evil\n---\nBody."),
+        "evil/../../escape.txt": strToU8("evil"),
+      }),
+    );
 
     const failure = await installSkillZip(zipPath, projectRoot, ".spherse/skills", new FileWriteMutex()).then(
       () => "resolved",

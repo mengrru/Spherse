@@ -7,22 +7,32 @@ import {
 } from "@spherse/rpc/host";
 import { ChatSessionHub } from "@spherse/rpc/chat";
 import {
+  createProjectMarketplaceClient,
+  createPromptMarketplaceClient,
+  createSkillMarketplaceClient,
+  type MarketplaceFetch,
+} from "@spherse/rpc/marketplace";
+import {
   agentsGroup,
   chatGroup,
   connectionGroup,
   contentGroup,
   dataGroup,
   debugGroup,
+  marketplaceGroup,
   memoryGroup,
   sessionsGroup,
   settingsGlobalGroup,
   settingsProjectGroup,
   skillsGroup,
   skillsMarketplaceGroup,
+  skillsMarketplaceInstallGroup,
   triggersGroup,
   type ConnectionGroupConfig,
+  type MarketplaceGroupConfig,
   type SettingsGlobalGroupConfig,
   type SkillsMarketplaceGroupConfig,
+  type SkillsMarketplaceInstallGroupConfig,
 } from "@spherse/rpc/methods";
 import { busAgentSessionChannels, busFsWatchChannel, busTriggerChannel } from "@spherse/rpc/bus";
 import {
@@ -43,16 +53,23 @@ import {
   type RpcRegistry,
 } from "@spherse/rpc/registry";
 import { BrowserProjectRegistry } from "./registry.js";
-import { listMarketplace } from "./marketplace.js";
 import { attachmentsGroup, browserProjectsGroup, type BrowserProjectsGroupConfig } from "./methods/index.js";
 import { readOpfsJson, storageScope, writeOpfsJson } from "./opfs-json.js";
 import { consoleRpcLogger } from "./logger.js";
+
+export interface BrowserMarketplaceOptions {
+  fetchFn?: MarketplaceFetch;
+  skillManifestUrl?: string;
+  projectManifestUrl?: string;
+  promptBaseUrl?: string;
+}
 
 export interface BrowserRpcAppOptions {
   logger?: RpcLogger;
   appVersion?: string | null;
   storeLoadTimeoutMs?: number;
   warmupBudgetMs?: number;
+  marketplace?: BrowserMarketplaceOptions;
 }
 
 const MODEL_SETTINGS_FILE = `${storageScope()}spherse-model-settings.json`;
@@ -62,6 +79,7 @@ const APP_GROUPS: readonly AnyRpcGroup[] = [
   chatGroup,
   settingsGlobalGroup,
   skillsMarketplaceGroup,
+  marketplaceGroup,
   browserProjectsGroup,
 ];
 
@@ -75,6 +93,7 @@ const PROJECT_GROUPS: readonly AnyRpcGroup[] = [
   settingsProjectGroup,
   debugGroup,
   skillsGroup,
+  skillsMarketplaceInstallGroup,
   attachmentsGroup,
 ];
 
@@ -89,7 +108,10 @@ const STORE_READING_HOST_METHODS: ReadonlySet<string> = new Set(chatGroup.method
 type AppRpcConfig = ConnectionGroupConfig &
   SettingsGlobalGroupConfig &
   SkillsMarketplaceGroupConfig &
+  MarketplaceGroupConfig &
   BrowserProjectsGroupConfig;
+
+type ProjectRpcConfig = SkillsMarketplaceInstallGroupConfig;
 
 function toCoreLogger(logger: RpcLogger): Logger {
   const forward =
@@ -117,7 +139,7 @@ function projectIdOf(frame: RpcCallFrame): string | undefined {
 }
 
 export class BrowserRpcApp {
-  readonly registry: BrowserProjectRegistry;
+  readonly registry: BrowserProjectRegistry<ProjectRpcConfig>;
   readonly hub: ChatSessionHub;
   readonly appRpc: RpcRegistry;
   readonly projectMethods: ProjectMethodIndex;
@@ -126,7 +148,7 @@ export class BrowserRpcApp {
   private readonly logger: RpcLogger;
 
   private constructor(options: {
-    registry: BrowserProjectRegistry;
+    registry: BrowserProjectRegistry<ProjectRpcConfig>;
     hub: ChatSessionHub;
     appRpc: RpcRegistry;
     projectMethods: ProjectMethodIndex;
@@ -168,16 +190,29 @@ export class BrowserRpcApp {
       });
       applyModelSettings(host.models, modelSettings.get());
       const hub = new ChatSessionHub(logger);
-      let registry: BrowserProjectRegistry;
+      const skillMarketplace = createSkillMarketplaceClient({
+        fetchFn: options.marketplace?.fetchFn,
+        manifestUrl: options.marketplace?.skillManifestUrl,
+      });
+      const projectMarketplace = createProjectMarketplaceClient({
+        fetchFn: options.marketplace?.fetchFn,
+        manifestUrl: options.marketplace?.projectManifestUrl,
+      });
+      const promptMarketplace = createPromptMarketplaceClient({
+        fetchFn: options.marketplace?.fetchFn,
+        baseUrl: options.marketplace?.promptBaseUrl,
+      });
+      let registry: BrowserProjectRegistry<ProjectRpcConfig>;
       const fanout = createRunConfigFanout({
         listProjects: () => registry.listRecords().map((record) => record.handle),
         logger,
       });
-      registry = new BrowserProjectRegistry(coreLogger, host, {
+      registry = new BrowserProjectRegistry<ProjectRpcConfig>(coreLogger, host, {
         chatHub: hub,
         fanout,
         groups: PROJECT_GROUPS,
         channels: PROJECT_CHANNELS,
+        config: { skillsMarketplace: skillMarketplace },
         logger,
         storeLoadTimeoutMs: options.storeLoadTimeoutMs,
         warmupBudgetMs: options.warmupBudgetMs,
@@ -200,7 +235,10 @@ export class BrowserRpcApp {
           }),
           createProject: (name) => registry.create(name),
           removeProject: (projectId) => registry.remove(projectId),
-          listMarketplace,
+          listMarketplace: () => skillMarketplace.getManifest(),
+          projectMarketplace,
+          promptMarketplace,
+          installProject: ({ zipBytes }) => registry.installFromZip(zipBytes),
         },
       });
       assertDisjointMethodNames(appRpc.methods, projectMethods);

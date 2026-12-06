@@ -75,7 +75,10 @@ const BROWSER_ENABLED: readonly FeatureName[] = [
   "floating-chat",
   "floating-content-browser",
   "open-project",
+  "project-marketplace",
+  "prompt-marketplace",
   "settings",
+  "skill-marketplace",
   "text-selection-session",
 ];
 

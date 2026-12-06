@@ -478,7 +478,10 @@ export const RESULT_SAMPLES = {
       ],
     },
   ],
-  "marketplace.installProject": [{ projectRoot: "/Users/me/SpherseProjects/personal-space" }],
+  "marketplace.installProject": [
+    { projectRoot: "/Users/me/SpherseProjects/personal-space" },
+    { projectRoot: "/projects/personal-space", projectId: "a1b2c3d4" },
+  ],
   "marketplace.prompts": [
     {
       schemaVersion: 1,

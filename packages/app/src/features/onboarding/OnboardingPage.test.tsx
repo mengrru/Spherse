@@ -172,9 +172,9 @@ describe("OnboardingPage project switcher", () => {
 });
 
 describe("OnboardingPage browser host", () => {
-  it("does not render the market card on the browser host", () => {
+  it("renders both create project and market cards on the browser host", () => {
     renderBrowserOnboarding();
-    expect(screen.queryByRole("button", { name: /逛逛项目市场/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /逛逛项目市场/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /打开或创建项目/ })).toBeInTheDocument();
   });
 

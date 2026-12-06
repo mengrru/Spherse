@@ -71,15 +71,15 @@ export const FEATURE_RULES: Record<FeatureName, FeatureRule> = {
   "close-project": { surfaces: DESKTOP_ONLY },
   "open-project-folder": { surfaces: DESKTOP_ONLY },
   "project-marketplace": {
-    surfaces: DESKTOP_ONLY,
+    surfaces: LOCAL_HOST,
     requiresRuntime: ["marketplace.projects", "marketplace.installProject"],
   },
   "skill-marketplace": {
-    surfaces: SERVER_BACKED,
+    surfaces: ALL_SURFACES,
     requiresRuntime: ["skills.listMarketplace", "skills.installMarketplace"],
   },
   "skill-local-install": { surfaces: DESKTOP_ONLY, requiresRuntime: ["skills.install"] },
-  "prompt-marketplace": { surfaces: SERVER_BACKED, requiresRuntime: ["marketplace.prompts"] },
+  "prompt-marketplace": { surfaces: ALL_SURFACES, requiresRuntime: ["marketplace.prompts"] },
   "file-upload": { surfaces: SERVER_BACKED },
   "file-download": { surfaces: SERVER_BACKED },
   "open-file-external": { surfaces: DESKTOP_ONLY },

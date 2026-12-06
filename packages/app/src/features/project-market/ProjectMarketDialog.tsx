@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { DownloadIcon, LoaderCircleIcon } from "lucide-react";
 import { useI18n } from "@spherse/i18n/react";
+import type { ProjectMarketplaceInstallResponse } from "@spherse/contracts";
 import { toast } from "sonner";
 import { Button } from "../../components/ui/button";
 import {
@@ -38,14 +39,33 @@ export function ProjectMarketDialog({
   const marketQuery = useMarketplaceProjects(client, open);
   const [statuses, setStatuses] = useState<Record<string, CardStatus>>({});
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const openRef = useRef(open);
+  const openSessionRef = useRef(0);
+  const inFlightRef = useRef<Set<string>>(new Set());
+  const mountedRef = useRef(true);
 
   useEffect(() => {
+    openRef.current = open;
+    openSessionRef.current += 1;
     if (open) {
-      setStatuses({});
+      setStatuses((prev) => {
+        const next: Record<string, CardStatus> = {};
+        for (const [name, status] of Object.entries(prev)) {
+          if (status === "downloading") next[name] = status;
+        }
+        return next;
+      });
       setSelectedCategory(null);
       void invalidateMarketplaceProjectQueries();
     }
   }, [open]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const entries = useMemo(() => marketQuery.data?.projects ?? [], [marketQuery.data]);
   const categories = useMemo(() => deriveCategories(entries), [entries]);
@@ -53,19 +73,36 @@ export function ProjectMarketDialog({
     () => filterByCategory(entries, selectedCategory),
     [entries, selectedCategory],
   );
+  const isOneClickMode = bridge.project?.openMode === "create-name";
+  const anyDownloading = Object.values(statuses).some((status) => status === "downloading");
 
   const setStatus = (name: string, status: CardStatus) => {
+    if (!mountedRef.current) return;
     setStatuses((prev) => ({ ...prev, [name]: status }));
   };
 
+  const canNavigateForSession = (session: number): boolean =>
+    mountedRef.current && openRef.current && openSessionRef.current === session;
+
   const handleDownload = async (name: string, version: string) => {
-    const destDir = (await bridge.project?.selectDirectory()) ?? null;
-    if (!destDir) return;
+    if (inFlightRef.current.has(name)) return;
+    if (isOneClickMode && inFlightRef.current.size > 0) return;
+    const session = openSessionRef.current;
+    let destDir: string | undefined;
+    if (!isOneClickMode) {
+      const selected = (await bridge.project?.selectDirectory()) ?? null;
+      if (!selected) return;
+      destDir = selected;
+    }
+    inFlightRef.current.add(name);
     setStatus(name, "downloading");
-    let projectRoot: string;
+    let result: ProjectMarketplaceInstallResponse;
     try {
-      ({ projectRoot } = await client.installMarketplaceProject({ name, version, destDir }));
+      result = await client.installMarketplaceProject(
+        destDir !== undefined ? { name, version, destDir } : { name, version },
+      );
     } catch (err) {
+      inFlightRef.current.delete(name);
       if (err instanceof ApiError && err.status === 409) {
         toast.error(t("project-market.manifestChanged"));
         await invalidateMarketplaceProjectQueries();
@@ -79,18 +116,34 @@ export function ProjectMarketDialog({
       return;
     }
     try {
-      const projectId = await openProjectAtPath(bridge, projectRoot);
-      if (projectId) {
-        const project = useAppStore.getState().projects.get(projectId);
-        navigate(buildProjectRoute(projectId, project?.lastRoute));
+      if (result.projectId) {
+        await useAppStore.getState().refreshProjects(bridge);
+        const installed = useAppStore.getState().projects.get(result.projectId);
+        if (!installed) {
+          toast.error(t("project-market.openFailed", { name }));
+          return;
+        }
+        if (!canNavigateForSession(session)) return;
+        await useAppStore.getState().setActiveProject(bridge, result.projectId);
+        if (!canNavigateForSession(session)) return;
         onOpenChange(false);
+        navigate(buildProjectRoute(result.projectId, installed.lastRoute));
       } else {
-        toast.error(t("project-market.openFailed", { name }));
+        const projectId = await openProjectAtPath(bridge, result.projectRoot);
+        if (projectId) {
+          if (!canNavigateForSession(session)) return;
+          const project = useAppStore.getState().projects.get(projectId);
+          onOpenChange(false);
+          navigate(buildProjectRoute(projectId, project?.lastRoute));
+        } else {
+          toast.error(t("project-market.openFailed", { name }));
+        }
       }
     } catch (err) {
       console.error("[project-market] failed to open installed project:", err);
       toast.error(t("project-market.openFailed", { name }));
     } finally {
+      inFlightRef.current.delete(name);
       setStatus(name, "idle");
     }
   };
@@ -144,7 +197,7 @@ export function ProjectMarketDialog({
                 <Button
                   size="sm"
                   variant={status === "error" ? "destructive" : "outline"}
-                  disabled={busy}
+                  disabled={busy || (isOneClickMode && anyDownloading)}
                   onClick={() => handleDownload(entry.name, entry.version)}
                 >
                   {busy ? <LoaderCircleIcon className="animate-spin" /> : <DownloadIcon />}

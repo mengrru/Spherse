@@ -14,3 +14,7 @@ export { settingsGlobalGroup } from "./settings-global-group.js";
 export type { SettingsGlobalGroupConfig } from "./settings-global-group.js";
 export { skillsMarketplaceGroup } from "./skills-marketplace-group.js";
 export type { SkillsMarketplaceGroupConfig } from "./skills-marketplace-group.js";
+export { skillsMarketplaceInstallGroup } from "./skills-marketplace-install-group.js";
+export type { SkillsMarketplaceInstallGroupConfig } from "./skills-marketplace-install-group.js";
+export { marketplaceGroup } from "./marketplace-group.js";
+export type { MarketplaceGroupConfig, MarketplaceProjectInstallInput } from "./marketplace-group.js";

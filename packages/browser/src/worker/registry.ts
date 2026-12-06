@@ -1,6 +1,9 @@
 import {
-  OpfsFsPort,
+  ConflictError,
+  extractMarketplaceProjectArchive,
   openProject,
+  OpfsFsPort,
+  parseMarketplaceProjectZip,
   type AgentHost,
   type Logger,
   type OpenProjectHandle,
@@ -22,6 +25,9 @@ import { StoreLoadTracker } from "./store-barrier.js";
 const REGISTRY_FILE = `${storageScope()}spherse-registry.json`;
 const STORE_LOAD_TIMEOUT_MS = 10_000;
 const STORE_WARMUP_BUDGET_MS = 5_000;
+const MAX_INSTALL_NAME_ATTEMPTS = 100;
+const BROWSER_IGNORED_PROJECT_ENTRY_RE =
+  /^\.spherse\/agents\/[^/]+\/(?:sessions\.db.*|memory\/memory\.db.*)$/i;
 
 export interface RegistryEntry {
   id: string;
@@ -42,11 +48,12 @@ export interface ProjectRecord {
   rpc: RpcRegistry;
 }
 
-export interface BrowserProjectRegistryOptions {
+export interface BrowserProjectRegistryOptions<Extra extends object = object> {
   chatHub: ProjectChatHub;
   fanout: RunConfigFanout;
   groups: ReadonlyArray<AnyRpcGroup>;
   channels?: ReadonlyArray<AnyRpcChannel>;
+  config?: Extra;
   logger?: RpcLogger;
   storeLoadTimeoutMs?: number;
   warmupBudgetMs?: number;
@@ -61,11 +68,36 @@ function sanitizeName(name: string): string {
   return sanitized.length > 0 ? sanitized : "project";
 }
 
-export class BrowserProjectRegistry {
+async function opfsProjectDirExists(dirName: string): Promise<boolean> {
+  if (typeof navigator === "undefined" || !navigator.storage?.getDirectory) return false;
+  try {
+    let dir = await navigator.storage.getDirectory();
+    for (const part of `${storageScope()}projects/${dirName}`.split("/")) {
+      if (!part) continue;
+      dir = await dir.getDirectoryHandle(part, { create: false });
+    }
+    return true;
+  } catch (err) {
+    const name = (err as DOMException)?.name;
+    if (name === "NotFoundError" || name === "TypeMismatchError") return false;
+    throw err;
+  }
+}
+
+export function isBrowserIgnoredProjectEntry(relPath: string): boolean {
+  return BROWSER_IGNORED_PROJECT_ENTRY_RE.test(relPath);
+}
+
+export class BrowserProjectRegistry<Extra extends object = object> {
   private entries: RegistryEntry[] = [];
   private readonly records = new Map<string, ProjectRecord>();
   private readonly pendingOpens = new Map<string, Promise<ProjectRecord>>();
   private readonly removing = new Map<string, Promise<void>>();
+  private readonly reservedDirs = new Set<string>();
+  private readonly reservedNames = new Set<string>();
+  private readonly reservedProjectIds = new Set<string>();
+  private readonly failedWarmupByDir = new Map<string, string>();
+  private persistChain: Promise<void> = Promise.resolve();
   private readonly storeLoads: StoreLoadTracker;
   private readonly warmupBudgetMs: number;
   private readonly host: AgentHost;
@@ -75,14 +107,16 @@ export class BrowserProjectRegistry {
   private readonly fanout: RunConfigFanout;
   private readonly groups: ReadonlyArray<AnyRpcGroup>;
   private readonly channels: ReadonlyArray<AnyRpcChannel>;
+  private readonly config: Extra | undefined;
 
-  constructor(logger: Logger, host: AgentHost, options: BrowserProjectRegistryOptions) {
+  constructor(logger: Logger, host: AgentHost, options: BrowserProjectRegistryOptions<Extra>) {
     this.logger = logger;
     this.host = host;
     this.chatHub = options.chatHub;
     this.fanout = options.fanout;
     this.groups = options.groups;
     this.channels = options.channels ?? [];
+    this.config = options.config;
     this.rpcLogger = options.logger;
     this.storeLoads = new StoreLoadTracker(options.storeLoadTimeoutMs ?? STORE_LOAD_TIMEOUT_MS);
     this.warmupBudgetMs = options.warmupBudgetMs ?? STORE_WARMUP_BUDGET_MS;
@@ -100,13 +134,19 @@ export class BrowserProjectRegistry {
       try {
         await this.ensureOpen(entry, Math.max(0, deadline - Date.now()));
       } catch (err) {
+        if (entry.id) this.failedWarmupByDir.set(entry.dirName, entry.id);
         this.logger.warn({ err, dirName: entry.dirName }, "project warmup failed, skipping runtime");
       }
     }
   }
 
-  private async persist(): Promise<void> {
-    await writeOpfsJson(REGISTRY_FILE, { projects: this.entries });
+  private persist(beforeWrite?: () => void): Promise<void> {
+    const run = this.persistChain.then(() => {
+      beforeWrite?.();
+      return writeOpfsJson(REGISTRY_FILE, { projects: [...this.entries] });
+    });
+    this.persistChain = run.catch(() => {});
+    return run;
   }
 
   async storesReady(projectId: string): Promise<void> {
@@ -117,14 +157,50 @@ export class BrowserProjectRegistry {
     }
   }
 
+  private isDirNameTaken(dirName: string): boolean {
+    return (
+      this.entries.some((entry) => entry.dirName === dirName) ||
+      this.reservedDirs.has(dirName) ||
+      this.pendingOpens.has(dirName) ||
+      this.removing.has(dirName)
+    );
+  }
+
   private dirNameFor(name: string): string {
     const base = sanitizeName(name);
-    const taken = new Set(this.entries.map((entry) => entry.dirName));
-    if (!taken.has(base)) return base;
+    if (!this.isDirNameTaken(base)) return base;
     for (let i = 2; ; i += 1) {
       const candidate = `${base}-${i}`;
-      if (!taken.has(candidate)) return candidate;
+      if (!this.isDirNameTaken(candidate)) return candidate;
     }
+  }
+
+  private async reserveInstallTarget(baseName: string): Promise<{ displayName: string; dirName: string }> {
+    for (let i = 1; i <= MAX_INSTALL_NAME_ATTEMPTS; i += 1) {
+      const candidateName = i === 1 ? baseName : `${baseName}-${i}`;
+      const candidateDir = sanitizeName(candidateName);
+      if (
+        this.entries.some((entry) => entry.name === candidateName) ||
+        this.reservedNames.has(candidateName) ||
+        this.isDirNameTaken(candidateDir)
+      ) {
+        continue;
+      }
+      if (await opfsProjectDirExists(candidateDir)) {
+        continue;
+      }
+      if (
+        this.entries.some((entry) => entry.name === candidateName) ||
+        this.reservedNames.has(candidateName) ||
+        this.isDirNameTaken(candidateDir)
+      ) {
+        continue;
+      }
+      this.reservedNames.add(candidateName);
+      this.reservedDirs.add(candidateDir);
+      return { displayName: candidateName, dirName: candidateDir };
+    }
+    throw new ConflictError(`unable to find a free target name for "${baseName}"`);
   }
 
   async create(name: string): Promise<string> {
@@ -136,17 +212,67 @@ export class BrowserProjectRegistry {
       return record.projectId;
     }
     const dirName = this.dirNameFor(trimmed);
-    const entry: RegistryEntry = {
-      id: "",
-      name: trimmed,
-      dirName,
-      createdAt: Date.now(),
-      lastOpened: new Date().toISOString(),
-    };
-    const record = await this.ensureOpen(entry);
-    this.entries.push(record.entry);
-    await this.persist();
-    return record.projectId;
+    this.reservedDirs.add(dirName);
+    this.reservedNames.add(trimmed);
+    try {
+      const entry: RegistryEntry = {
+        id: "",
+        name: trimmed,
+        dirName,
+        createdAt: Date.now(),
+        lastOpened: new Date().toISOString(),
+      };
+      const record = await this.ensureOpen(entry);
+      await this.persist(() => {
+        this.entries.push(record.entry);
+      });
+      return record.projectId;
+    } finally {
+      this.reservedDirs.delete(dirName);
+      this.reservedNames.delete(trimmed);
+    }
+  }
+
+  async installFromZip(zipBytes: Uint8Array): Promise<{ projectRoot: string; projectId: string }> {
+    const archive = parseMarketplaceProjectZip(zipBytes, { skipEntry: isBrowserIgnoredProjectEntry });
+    const { displayName, dirName } = await this.reserveInstallTarget(archive.folderName);
+    const storeKeyPrefix = `${storageScope()}projects/${dirName}`;
+    let fsPort: OpfsFsPort | undefined;
+    let record: ProjectRecord | undefined;
+    try {
+      fsPort = await OpfsFsPort.open(storeKeyPrefix);
+      await extractMarketplaceProjectArchive(archive, fsPort);
+      const entry: RegistryEntry = {
+        id: "",
+        name: displayName,
+        dirName,
+        createdAt: Date.now(),
+        lastOpened: new Date().toISOString(),
+      };
+      record = await this.ensureOpen(entry);
+      await this.persist(() => {
+        this.entries.push(record!.entry);
+      });
+      return {
+        projectRoot: record.handle.project.rootPath,
+        projectId: record.projectId,
+      };
+    } catch (err) {
+      if (record) {
+        this.records.delete(record.projectId);
+        this.entries = this.entries.filter((candidate) => candidate.dirName !== dirName);
+        await closeProject(record.handle, this.chatHub, this.rpcLogger).catch(() => {});
+      }
+      this.storeLoads.forget(dirName);
+      await fsPort?.destroy().catch(() => {});
+      if (err instanceof DOMException && err.name === "QuotaExceededError") {
+        throw new Error("Browser storage quota exceeded while installing project");
+      }
+      throw err;
+    } finally {
+      this.reservedNames.delete(displayName);
+      this.reservedDirs.delete(dirName);
+    }
   }
 
   private ensureOpen(entry: RegistryEntry, waitBudgetMs?: number): Promise<ProjectRecord> {
@@ -172,6 +298,16 @@ export class BrowserProjectRegistry {
     );
     this.pendingOpens.set(entry.dirName, tracked);
     return tracked;
+  }
+
+  private isProjectIdConflict(projectId: string, selfDirName: string): boolean {
+    if (this.records.has(projectId) || this.reservedProjectIds.has(projectId)) {
+      return true;
+    }
+    for (const [dirName, id] of this.failedWarmupByDir) {
+      if (id === projectId && dirName !== selfDirName) return true;
+    }
+    return false;
   }
 
   private async doOpen(entry: RegistryEntry, waitBudgetMs?: number): Promise<ProjectRecord> {
@@ -200,20 +336,24 @@ export class BrowserProjectRegistry {
     });
     let rpc: RpcRegistry;
     let projectId: string;
+    let reservedId: string | undefined;
     let record: ProjectRecord;
     try {
-      rpc = await attachProjectRpc(handle, {
+      rpc = await attachProjectRpc<Extra>(handle, {
         chatHub: this.chatHub,
         groups: this.groups,
         channels: this.channels,
+        ...(this.config !== undefined ? { config: this.config } : {}),
       });
       projectId = handle.project.projectId;
-      if (this.records.has(projectId)) {
+      while (this.isProjectIdConflict(projectId, entry.dirName)) {
         const newId = crypto.randomUUID().replace(/-/g, "").slice(0, 8);
         await handle.project.regenerateProjectId(newId);
         this.logger.warn({ originalId: projectId, newId }, "project id conflict, regenerated");
         projectId = newId;
       }
+      this.reservedProjectIds.add(projectId);
+      reservedId = projectId;
       record = { projectId, entry: { ...entry, id: projectId }, handle, rpc };
 
       const prewarmSessionStore = (profile: { id: string }): void => {
@@ -232,11 +372,16 @@ export class BrowserProjectRegistry {
         this.entries[persistedIndex] = record.entry;
         await this.persist();
       }
+      this.failedWarmupByDir.delete(entry.dirName);
+      this.records.set(projectId, record);
     } catch (err) {
       await handle.fiber.dispose();
       throw err;
+    } finally {
+      if (reservedId !== undefined) {
+        this.reservedProjectIds.delete(reservedId);
+      }
     }
-    this.records.set(projectId, record);
     return record;
   }
 
@@ -279,6 +424,9 @@ export class BrowserProjectRegistry {
   async remove(projectId: string): Promise<void> {
     const record = this.records.get(projectId);
     if (!record) {
+      for (const [dirName, id] of this.failedWarmupByDir) {
+        if (id === projectId) this.failedWarmupByDir.delete(dirName);
+      }
       this.entries = this.entries.filter((entry) => entry.id !== projectId);
       await this.persist();
       return;

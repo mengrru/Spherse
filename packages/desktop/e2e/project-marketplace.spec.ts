@@ -4,7 +4,7 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import AdmZip from "adm-zip";
+import { strToU8, zipSync } from "fflate";
 
 import { closeApp } from "./helpers/electron";
 
@@ -16,11 +16,13 @@ const mainEntry = path.join(appRoot, "dist", "main", "index.js");
 test.setTimeout(120_000);
 
 async function startStubMarketplace(): Promise<{ manifestUrl: string; close: () => Promise<void> }> {
-  const zip = new AdmZip();
-  zip.addFile("e2e-world/", Buffer.alloc(0));
-  zip.addFile("e2e-world/AGENTS.md", Buffer.from("# E2E World\n"));
-  zip.addFile("e2e-world/notes.md", Buffer.from("hello from marketplace\n"));
-  const zipBuffer = zip.toBuffer();
+  const zipBuffer = Buffer.from(
+    zipSync({
+      "e2e-world/": new Uint8Array(0),
+      "e2e-world/AGENTS.md": strToU8("# E2E World\n"),
+      "e2e-world/notes.md": strToU8("hello from marketplace\n"),
+    }),
+  );
   const zipPath = "/spherse/projects/e2e-world/1.0.0/e2e-world-1.0.0.zip";
   const manifest = {
     schemaVersion: 1,
