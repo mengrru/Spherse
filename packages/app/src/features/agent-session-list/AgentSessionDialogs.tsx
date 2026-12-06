@@ -1,4 +1,6 @@
+import { useEffect, useRef } from "react";
 import { useI18n } from "@spherse/i18n/react";
+import { useFeature } from "../../lib/use-feature";
 import { AgentDialog } from "../agent-dialog";
 import { TriggerDialog } from "../agent-trigger";
 import { McpDialog } from "../agent-mcp";
@@ -47,6 +49,22 @@ export function AgentSessionDialogs({
   onDeleteSession,
 }: AgentSessionDialogsProps) {
   const { t } = useI18n();
+  const triggerEnabled = useFeature("agent-trigger");
+  const memoryEnabled = useFeature("agent-memory");
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    if (
+      (dialog.kind === "trigger" && !triggerEnabled) ||
+      (dialog.kind === "memory" && !memoryEnabled)
+    ) {
+      onCloseRef.current();
+    }
+  }, [dialog.kind, triggerEnabled, memoryEnabled]);
 
   return (
     <>
@@ -102,7 +120,7 @@ export function AgentSessionDialogs({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      {dialog.kind === "trigger" && (
+      {dialog.kind === "trigger" && triggerEnabled && (
         <TriggerDialog
           open={true}
           onOpenChange={(open) => { if (!open) onClose(); }}
@@ -118,7 +136,7 @@ export function AgentSessionDialogs({
           projectId={projectId}
         />
       )}
-      {dialog.kind === "memory" && (
+      {dialog.kind === "memory" && memoryEnabled && (
         <MemoryDialog
           open={true}
           onOpenChange={(open) => { if (!open) onClose(); }}

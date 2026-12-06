@@ -7,6 +7,7 @@ import { Toaster } from "./components/ui/sonner";
 import { ApprovalNoticeBridge } from "./features/chat/ApprovalNoticeBridge";
 import { UpdateNoticeBridge } from "./features/settings/UpdateNoticeBridge";
 import { AuthNoticeBridge } from "./features/settings/AuthNoticeBridge";
+import { ConnectionCapabilitiesBridge } from "./layouts/ConnectionCapabilitiesBridge";
 import { useAppStore } from "./stores/app-store";
 import { useAppUiStore } from "./stores/app-ui-store";
 import { useHostBridge } from "./context/host-bridge-context";
@@ -128,6 +129,7 @@ export function App() {
           <ApprovalNoticeBridge />
           <UpdateNoticeBridge />
           <AuthNoticeBridge />
+          <ConnectionCapabilitiesBridge />
         </div>
       </TooltipProvider>
     </I18nProvider>

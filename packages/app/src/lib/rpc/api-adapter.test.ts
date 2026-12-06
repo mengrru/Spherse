@@ -341,6 +341,10 @@ describe("rpc api adapter mapping", () => {
       apiVersion: "1",
       appVersion: null,
     });
+    rpc.respond("connection.capabilities", {
+      app: ["connection.capabilities", "marketplace.prompts"],
+      projects: [{ projectId: "p1", methods: ["triggers.listProject"] }],
+    });
     rpc.respond("marketplace.prompts", {
       schemaVersion: 1,
       generatedAt: "2026-01-01",
@@ -353,6 +357,13 @@ describe("rpc api adapter mapping", () => {
     await client.getConnectionInfo();
     expect(rpc.lastOf("connection.info")?.params).toEqual({});
 
+    const capabilities = await client.getConnectionCapabilities();
+    expect(rpc.lastOf("connection.capabilities")?.params).toEqual({});
+    expect(capabilities).toEqual({
+      app: ["connection.capabilities", "marketplace.prompts"],
+      projects: [{ projectId: "p1", methods: ["triggers.listProject"] }],
+    });
+
     await client.listMarketplacePrompts("en-us");
     expect(rpc.lastOf("marketplace.prompts")?.params).toEqual({ language: "en-us" });
 
@@ -362,5 +373,13 @@ describe("rpc api adapter mapping", () => {
       version: "1",
       destDir: "/tmp/x",
     });
+  });
+
+  it("rejects invalid connection.capabilities payloads via contract schema", async () => {
+    const rpc = new FakeRpc();
+    rpc.respond("connection.capabilities", { app: "not-an-array", projects: [] });
+    const client = createRpcGlobalApiClient("http://x", null, rpc as never);
+
+    await expect(client.getConnectionCapabilities()).rejects.toThrow();
   });
 });

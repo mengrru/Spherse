@@ -40,7 +40,7 @@ SDK 由两半组成，仅以 postMessage 协议耦合：
   - 配额为模块级单数组，跨全部 iframe 共享——高频写页面会耗尽配额
   - 对 call 型 action，静默丢弃在 SDK 侧表现为超时（默认 10s，`uploadFile` 为 60s）而非错误返回；参数校验失败的早退路径同样不 respond
 - `registry` 是 `Map<action, handler>`，handlers 文件以 import 副作用注册；新增 action = `handlers/` 新文件 + `registerAction` + 在 `ui-sdk/index.ts` barrel 补 import（无自动发现）
-- handler 一览（经 `ActionContext` 获得 navigate / projectId / client / featureEnv / requestId / source / openExternal；组件内统一经 `useDispatchAction()` 懒组装上下文）：
+- handler 一览（经 `ActionContext` 获得 navigate / projectId / client / featureEnv / requestId / source / openExternal；`useDispatchAction()` 与 `useSpherseMessageListener` 均经 `QueryClientContext` 读取运行期能力 `getRuntimeCapabilities(projectId, qc)` 拼入 `featureEnv`，无 Provider 时统一传 `null`）：
 
 | 族 | action 与语义 |
 |---|---|
@@ -48,7 +48,7 @@ SDK 由两半组成，仅以 postMessage 协议耦合：
 | 会话 | createSession、sendMessage、openSession（仅打开不发消息）、floatSession / unfloatSession |
 | 数据 | data.get / set / delete / keys / entries / mutate（见下节） |
 | 文件 | uploadFile（卡片内 Blob 落盘项目目录，见「uploadFile handler」） |
-| 其它 | showToast（sonner variant 分派）、api.call（只读白名单）、emitAgentTriggerEvent（经 RPC `bus.emitTriggerEvent`） |
+| 其它 | showToast（sonner variant 分派）、api.call（只读白名单）、emitAgentTriggerEvent（按 `agent-trigger` 门控，放行后经 RPC `bus.emitTriggerEvent`） |
 
 - 请求-响应：`respond` 仅在 ctx 带 requestId 与 source 时回 `spherse:response`；触发型 action 无 requestId，respond 短路为 no-op
 

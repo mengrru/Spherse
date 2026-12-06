@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useContext, useEffect } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { dispatchAction } from "./registry";
 import { checkRateLimit } from "./rate-limit";
@@ -6,6 +7,7 @@ import type { ActionContext } from "./types";
 import type { ApiClient } from "../lib/api";
 import { useHostBridge } from "../context/host-bridge-context";
 import { getFeatureEnv } from "../lib/feature-registry";
+import { getRuntimeCapabilities } from "../queries/capabilities";
 
 export function isAllowedOrigin(
   eventOrigin: string,
@@ -24,6 +26,7 @@ export function useSpherseMessageListener(
 ): void {
   const navigate = useNavigate();
   const bridge = useHostBridge();
+  const queryClient = useContext(QueryClientContext);
 
   useEffect(() => {
     if (!client) return;
@@ -41,7 +44,11 @@ export function useSpherseMessageListener(
         client,
         source: event.source,
         requestId: event.data.requestId,
-        featureEnv: getFeatureEnv(bridge.surface),
+        featureEnv: getFeatureEnv(
+          bridge.surface,
+          queryClient ? getRuntimeCapabilities(projectId, queryClient) : null,
+          bridge.channel,
+        ),
         openExternal: bridge.openExternal,
       };
       void dispatchAction(
@@ -53,5 +60,5 @@ export function useSpherseMessageListener(
 
     window.addEventListener("message", handler);
     return () => window.removeEventListener("message", handler);
-  }, [navigate, projectId, client, bridge.surface, bridge.openExternal]);
+  }, [navigate, projectId, client, queryClient, bridge.surface, bridge.channel, bridge.openExternal]);
 }

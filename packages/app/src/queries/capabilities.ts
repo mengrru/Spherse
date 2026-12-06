@@ -1,0 +1,111 @@
+import { useCallback, useContext, useSyncExternalStore } from "react";
+import { hashKey, QueryClientContext, type QueryClient } from "@tanstack/react-query";
+import type { ConnectionCapabilitiesResponse } from "@spherse/contracts";
+import { matchesRuntimeCapabilities } from "../lib/feature-registry";
+import { queryClient } from "./client";
+import { connectionQueryKeys } from "./keys";
+
+interface ParsedCapabilities {
+  readonly app: ReadonlySet<string>;
+  readonly byProject: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+const CAPABILITIES_QUERY_HASH = hashKey(connectionQueryKeys.capabilities());
+const parsedCache = new WeakMap<ConnectionCapabilitiesResponse, ParsedCapabilities>();
+
+const NOOP_SUBSCRIBE = () => () => {};
+const ALWAYS_TRUE = () => true;
+
+function ensureInfiniteGcTime(client: QueryClient): void {
+  const key = connectionQueryKeys.capabilities();
+  if (client.getQueryDefaults(key).gcTime !== Number.POSITIVE_INFINITY) {
+    client.setQueryDefaults(key, { gcTime: Number.POSITIVE_INFINITY });
+  }
+}
+
+function parseCapabilities(data: ConnectionCapabilitiesResponse): ParsedCapabilities {
+  const cached = parsedCache.get(data);
+  if (cached) return cached;
+  const app = new Set(data.app);
+  const byProject = new Map<string, ReadonlySet<string>>();
+  for (const project of data.projects) {
+    byProject.set(project.projectId, new Set([...data.app, ...project.methods]));
+  }
+  const parsed: ParsedCapabilities = { app, byProject };
+  parsedCache.set(data, parsed);
+  return parsed;
+}
+
+export function resolveRuntimeCapabilities(
+  data: ConnectionCapabilitiesResponse | undefined,
+  projectId?: string | null,
+): ReadonlySet<string> | null {
+  if (!data) return null;
+  const parsed = parseCapabilities(data);
+  if (!projectId) return parsed.app;
+  return parsed.byProject.get(projectId) ?? null;
+}
+
+export function hasProjectCapabilities(
+  data: ConnectionCapabilitiesResponse | undefined,
+  projectId: string,
+): boolean {
+  if (!data) return false;
+  return parseCapabilities(data).byProject.has(projectId);
+}
+
+export function setConnectionCapabilities(
+  client: QueryClient,
+  data: ConnectionCapabilitiesResponse,
+): void {
+  ensureInfiniteGcTime(client);
+  client.setQueryData(connectionQueryKeys.capabilities(), data);
+}
+
+export function clearConnectionCapabilities(client: QueryClient): void {
+  client.removeQueries({ queryKey: connectionQueryKeys.capabilities() });
+}
+
+export function getRuntimeCapabilities(
+  projectId?: string | null,
+  client: QueryClient = queryClient,
+): ReadonlySet<string> | null {
+  const data = client.getQueryData<ConnectionCapabilitiesResponse>(
+    connectionQueryKeys.capabilities(),
+  );
+  return resolveRuntimeCapabilities(data, projectId);
+}
+
+export function useHasRuntimeCapabilities(
+  required: readonly string[] | undefined,
+  projectId?: string | null,
+): boolean {
+  const client = useContext(QueryClientContext);
+  const active = required !== undefined && client != null;
+
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      if (!active || !client) return () => {};
+      ensureInfiniteGcTime(client);
+      return client.getQueryCache().subscribe((event) => {
+        if (event.query.queryHash !== CAPABILITIES_QUERY_HASH) return;
+        if (event.type === "added" || event.type === "updated" || event.type === "removed") {
+          onStoreChange();
+        }
+      });
+    },
+    [active, client],
+  );
+
+  const getSnapshot = useCallback((): boolean => {
+    if (!active || !client) return true;
+    const caps = getRuntimeCapabilities(projectId, client);
+    return matchesRuntimeCapabilities(required, caps);
+  }, [active, client, projectId, required]);
+
+  return useSyncExternalStore(
+    active ? subscribe : NOOP_SUBSCRIBE,
+    active ? getSnapshot : ALWAYS_TRUE,
+    ALWAYS_TRUE,
+  );
+}

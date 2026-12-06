@@ -97,18 +97,24 @@ export const FEATURE_RULES: Record<FeatureName, FeatureRule> = {
   "cloud-auth": { surfaces: BROWSER_ONLY, channels: NON_PROD_CHANNELS },
 };
 
+export function matchesRuntimeCapabilities(
+  required: readonly string[] | undefined,
+  runtimeCapabilities: ReadonlySet<string> | null | undefined,
+): boolean {
+  if (runtimeCapabilities == null || !required) return true;
+  for (const cap of required) {
+    if (!runtimeCapabilities.has(cap)) return false;
+  }
+  return true;
+}
+
 export function isFeatureEnabled(feature: FeatureName, env: FeatureEnv): boolean {
   const rule = FEATURE_RULES[feature];
   if (!rule.surfaces.has(env.surface)) return false;
   if (rule.channels !== undefined && !rule.channels.has(env.channel ?? "prod")) return false;
   if (rule.viewport !== undefined && env.viewport !== rule.viewport) return false;
   if (rule.pointer !== undefined && env.pointer !== rule.pointer) return false;
-  if (env.runtimeCapabilities != null && rule.requiresRuntime) {
-    for (const cap of rule.requiresRuntime) {
-      if (!env.runtimeCapabilities.has(cap)) return false;
-    }
-  }
-  return true;
+  return matchesRuntimeCapabilities(rule.requiresRuntime, env.runtimeCapabilities);
 }
 
 export function getFeatureEnv(

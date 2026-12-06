@@ -1,9 +1,13 @@
 import { createElement, type ReactNode } from "react";
 import { act, renderHook } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it } from "vitest";
 import { HostBridgeProvider } from "../context/host-bridge-context";
+import { ProjectProvider } from "../context/project-context";
+import { setConnectionCapabilities } from "../queries/capabilities";
 import { createMockHostBridge } from "../test/host-bridge";
 import { stubMatchMedia, type MatchMediaController } from "../test/match-media";
+import { createTestQueryClient } from "../test/render";
 import {
   FEATURE_RULES,
   isFeatureEnabled,
@@ -220,5 +224,139 @@ describe("useFeature on-demand subscription", () => {
       media!.setPointer("coarse");
     });
     expect(selectionHook.result.current).toBe(false);
+  });
+});
+
+describe("useFeature runtime capabilities integration", () => {
+  it("gates runtime-dependent features per project and updates reactively", () => {
+    const queryClient = createTestQueryClient();
+    const bridge = createMockHostBridge({ surface: "desktop" });
+
+    const makeWrapper =
+      (projectId: string) =>
+      ({ children }: { children: ReactNode }) =>
+        createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          createElement(HostBridgeProvider, {
+            bridge,
+            children: createElement(ProjectProvider, {
+              projectId,
+              projectRoot: `/tmp/${projectId}`,
+              children,
+            }),
+          }),
+        );
+
+    setConnectionCapabilities(queryClient, {
+      app: ["skills.listMarketplace", "marketplace.prompts"],
+      projects: [
+        { projectId: "p1", methods: ["triggers.listProject", "agents.getMemoryConfig"] },
+        { projectId: "p2", methods: ["agents.getMemoryConfig", "skills.installMarketplace"] },
+      ],
+    });
+
+    const p1Trigger = renderHook(() => useFeature("agent-trigger"), { wrapper: makeWrapper("p1") });
+    const p2Trigger = renderHook(() => useFeature("agent-trigger"), { wrapper: makeWrapper("p2") });
+    const p1SkillMarket = renderHook(() => useFeature("skill-marketplace"), {
+      wrapper: makeWrapper("p1"),
+    });
+    const p2SkillMarket = renderHook(() => useFeature("skill-marketplace"), {
+      wrapper: makeWrapper("p2"),
+    });
+
+    expect(p1Trigger.result.current).toBe(true);
+    expect(p2Trigger.result.current).toBe(false);
+    expect(p1SkillMarket.result.current).toBe(false);
+    expect(p2SkillMarket.result.current).toBe(true);
+
+    act(() => {
+      setConnectionCapabilities(queryClient, {
+        app: ["skills.listMarketplace", "marketplace.prompts"],
+        projects: [
+          { projectId: "p1", methods: ["agents.getMemoryConfig"] },
+          { projectId: "p2", methods: ["triggers.listProject", "agents.getMemoryConfig"] },
+        ],
+      });
+    });
+
+    expect(p1Trigger.result.current).toBe(false);
+    expect(p2Trigger.result.current).toBe(true);
+  });
+
+  it("does not re-render non-runtime features or unchanged runtime features on capability updates", () => {
+    const queryClient = createTestQueryClient();
+    const bridge = createMockHostBridge({ surface: "desktop" });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        createElement(HostBridgeProvider, {
+          bridge,
+          children: createElement(ProjectProvider, { projectId: "p1", projectRoot: "/tmp/p1", children }),
+        }),
+      );
+
+    let settingsRenders = 0;
+    let triggerRenders = 0;
+
+    const settingsHook = renderHook(
+      () => {
+        settingsRenders += 1;
+        return useFeature("settings");
+      },
+      { wrapper },
+    );
+    const triggerHook = renderHook(
+      () => {
+        triggerRenders += 1;
+        return useFeature("agent-trigger");
+      },
+      { wrapper },
+    );
+
+    expect(settingsHook.result.current).toBe(true);
+    expect(triggerHook.result.current).toBe(true);
+    expect(settingsRenders).toBe(1);
+    expect(triggerRenders).toBe(1);
+
+    act(() => {
+      setConnectionCapabilities(queryClient, {
+        app: ["connection.capabilities"],
+        projects: [{ projectId: "p1", methods: ["triggers.listProject"] }],
+      });
+    });
+    expect(settingsRenders).toBe(1);
+    expect(triggerRenders).toBe(1);
+
+    act(() => {
+      setConnectionCapabilities(queryClient, {
+        app: ["connection.capabilities"],
+        projects: [
+          { projectId: "p1", methods: ["triggers.listProject"] },
+          { projectId: "p2", methods: [] },
+        ],
+      });
+    });
+    expect(settingsRenders).toBe(1);
+    expect(triggerRenders).toBe(1);
+
+    act(() => {
+      setConnectionCapabilities(queryClient, {
+        app: ["connection.capabilities"],
+        projects: [{ projectId: "p1", methods: [] }],
+      });
+    });
+    expect(settingsRenders).toBe(1);
+    expect(triggerRenders).toBe(2);
+    expect(triggerHook.result.current).toBe(false);
+  });
+
+  it("fails open safely without QueryClientProvider", () => {
+    const bridge = createMockHostBridge({ surface: "desktop" });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(HostBridgeProvider, { bridge, children });
+    const { result } = renderHook(() => useFeature("agent-trigger"), { wrapper });
+    expect(result.current).toBe(true);
   });
 });
