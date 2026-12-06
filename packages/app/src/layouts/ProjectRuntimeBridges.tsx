@@ -24,7 +24,9 @@ export function ProjectRuntimeBridges() {
         <BrowserManager />
       </FeatureGate>
       <UiSdkBridge />
-      <TriggerEventBridge />
+      <FeatureGate feature="agent-trigger">
+        <TriggerEventBridge />
+      </FeatureGate>
       <ContentQueryBridge />
       <ThemeQueryBridge />
       <WelcomePageQueryBridge />

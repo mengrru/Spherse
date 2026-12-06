@@ -34,7 +34,9 @@ export function AgentRow({ agent, active }: AgentRowProps) {
   const triggerEnabled = useFeature("agent-trigger");
   const mcpEnabled = useFeature("agent-mcp");
   const memoryEnabled = useFeature("agent-memory");
-  const hasEnabled = useAgentHasEnabledTrigger(projectId, client, agent.id);
+  const hasEnabled = useAgentHasEnabledTrigger(projectId, client, agent.id, triggerEnabled);
+  const showTriggerIndicator = triggerEnabled && hasEnabled;
+  const showMemoryIndicator = memoryEnabled && Boolean(agent.memoryEnabled);
   return (
     <div className="group/agent-row relative" data-agent-id={agent.id}>
       <ContextMenu>
@@ -49,14 +51,14 @@ export function AgentRow({ agent, active }: AgentRowProps) {
           <span className="overflow-hidden text-ellipsis whitespace-nowrap">
             {agent.name}
           </span>
-          {(hasEnabled || agent.memoryEnabled) && (
+          {(showTriggerIndicator || showMemoryIndicator) && (
             <span className="ml-auto flex shrink-0 items-center gap-1 text-muted-foreground group-hover/agent-row:hidden">
-              {hasEnabled && (
+              {showTriggerIndicator && (
                 <Clock className="size-3.5" aria-label={t("agent-trigger.indicatorTooltip")}>
                   <title>{t("agent-trigger.indicatorTooltip")}</title>
                 </Clock>
               )}
-              {agent.memoryEnabled && (
+              {showMemoryIndicator && (
                 <BrainIcon
                   className="size-3.5"
                   aria-label={t("agent-memory.indicatorTooltip")}

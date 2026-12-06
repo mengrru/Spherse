@@ -39,9 +39,14 @@ export function useAgentTriggers(projectId: string, client: ApiClient, agentId: 
   };
 }
 
-export function useAgentHasEnabledTrigger(projectId: string, client: ApiClient, agentId: string) {
-  const query = useQuery(projectTriggersQueryOptions(projectId, client));
-  return selectAgentHasEnabledTrigger(query.data?.triggers, agentId);
+export function useAgentHasEnabledTrigger(
+  projectId: string,
+  client: ApiClient,
+  agentId: string,
+  enabled = true,
+) {
+  const query = useQuery({ ...projectTriggersQueryOptions(projectId, client), enabled });
+  return enabled && selectAgentHasEnabledTrigger(query.data?.triggers, agentId);
 }
 
 export async function invalidateProjectTriggers(projectId: string): Promise<void> {

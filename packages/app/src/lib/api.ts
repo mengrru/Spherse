@@ -41,6 +41,7 @@ import type {
   ModelSettingsRequest,
   ModelSettingsResponse,
   ConnectionInfoResponse,
+  ConnectionCapabilitiesResponse,
   TriggerCreateRequest,
   TriggerUpdateRequest,
 } from "@spherse/contracts";
@@ -196,6 +197,7 @@ export interface GlobalApiClient {
   getImageProviders(): Promise<ProviderCatalogContract>;
   getModelSettings(): Promise<ModelSettingsResponse>;
   getConnectionInfo(): Promise<ConnectionInfoResponse>;
+  getConnectionCapabilities(): Promise<ConnectionCapabilitiesResponse>;
   updateModelSettings(req: ModelSettingsRequest): Promise<ModelSettingsResponse>;
   listMarketplacePrompts(language: string): Promise<MarketplacePromptManifestResponse>;
 }

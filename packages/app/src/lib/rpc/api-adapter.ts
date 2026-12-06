@@ -514,6 +514,9 @@ export function createRpcGlobalApiClient(
     async getConnectionInfo() {
       return call("connection.info", {}, schemas.connectionInfoResponse);
     },
+    async getConnectionCapabilities() {
+      return call("connection.capabilities", {}, schemas.connectionCapabilitiesResponse);
+    },
     async updateModelSettings(req) {
       return call("settings.updateModels", { ...req }, schemas.modelSettingsResponse);
     },

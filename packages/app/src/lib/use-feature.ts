@@ -1,7 +1,9 @@
 import { useSyncExternalStore } from "react";
 import { useHostBridge } from "../context/host-bridge-context";
+import { useProjectCtxOrNull } from "../context/project-context";
 import { getPointer, subscribePointer, type Pointer } from "../hooks/use-pointer";
 import { getViewport, subscribeViewport, type Viewport } from "../hooks/use-viewport";
+import { useHasRuntimeCapabilities } from "../queries/capabilities";
 import { FEATURE_RULES, isFeatureEnabled, type FeatureName } from "./feature-registry";
 
 const NOOP_SUBSCRIBE = () => () => {};
@@ -10,6 +12,7 @@ const DEFAULT_POINTER = (): Pointer => "fine";
 
 export function useFeature(feature: FeatureName): boolean {
   const { surface, channel } = useHostBridge();
+  const projectCtx = useProjectCtxOrNull();
   const rule = FEATURE_RULES[feature];
   const viewport = useSyncExternalStore(
     rule.viewport !== undefined ? subscribeViewport : NOOP_SUBSCRIBE,
@@ -21,5 +24,9 @@ export function useFeature(feature: FeatureName): boolean {
     rule.pointer !== undefined ? getPointer : DEFAULT_POINTER,
     DEFAULT_POINTER,
   );
-  return isFeatureEnabled(feature, { surface, viewport, pointer, channel });
+  const runtimeAllowed = useHasRuntimeCapabilities(
+    rule.requiresRuntime,
+    projectCtx?.projectId ?? null,
+  );
+  return runtimeAllowed && isFeatureEnabled(feature, { surface, viewport, pointer, channel });
 }
