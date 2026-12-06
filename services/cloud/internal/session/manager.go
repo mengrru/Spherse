@@ -117,7 +117,7 @@ func SanitizeUserProfile(u supabase.User, provider string, allowHTTP bool) UserP
 }
 
 func (m *Manager) Create(ctx context.Context, tokenResp *supabase.TokenResponse, provider, previousRawSID string) (string, UserProfile, error) {
-	claims, err := m.verifier.Verify(tokenResp.AccessToken)
+	claims, err := m.verifier.Verify(ctx, tokenResp.AccessToken)
 	if err != nil {
 		return "", UserProfile{}, fmt.Errorf("verify access token: %w", err)
 	}
@@ -152,6 +152,7 @@ func (m *Manager) Create(ctx context.Context, tokenResp *supabase.TokenResponse,
 		AccessTokenEnc:   accessEnc,
 		RefreshTokenEnc:  refreshEnc,
 		AccessExpiresAt:  claims.ExpiresAt,
+		SessionTTL:       SessionTTL,
 		SessionExpiresAt: m.now().Add(SessionTTL),
 	}
 	if err := m.store.Insert(ctx, rec); err != nil {
@@ -184,7 +185,7 @@ func (m *Manager) Resolve(ctx context.Context, rawSID string) (ResolveResult, er
 	}
 
 	if rec.AccessExpiresAt.After(m.now().Add(RefreshSkew)) {
-		res, needRefresh, err := m.verifyFastPath(sidHash, sidHex, rec)
+		res, needRefresh, err := m.verifyFastPath(ctx, sidHash, sidHex, rec)
 		if err != nil {
 			return ResolveResult{}, err
 		}
@@ -196,7 +197,7 @@ func (m *Manager) Resolve(ctx context.Context, rawSID string) (ResolveResult, er
 	return m.refreshSingleflight(ctx, sidHash, sidHex)
 }
 
-func (m *Manager) verifyFastPath(sidHash []byte, sidHex string, rec *SessionRecord) (ResolveResult, bool, error) {
+func (m *Manager) verifyFastPath(ctx context.Context, sidHash []byte, sidHex string, rec *SessionRecord) (ResolveResult, bool, error) {
 	accessBytes, err := m.keys.Decrypt("access", sidHex, rec.AccessTokenEnc)
 	if err != nil {
 		m.logger.Warn("failed to decrypt access token, revoking session", "err", err)
@@ -204,10 +205,14 @@ func (m *Manager) verifyFastPath(sidHash []byte, sidHex string, rec *SessionReco
 		return ResolveResult{Authenticated: false, ClearCookie: true}, false, nil
 	}
 	accessToken := string(accessBytes)
-	claims, err := m.verifier.Verify(accessToken)
+	claims, err := m.verifier.Verify(ctx, accessToken)
 	if err != nil {
 		if errors.Is(err, jwt.ErrTokenExpired) {
 			return ResolveResult{}, true, nil
+		}
+		if errors.Is(err, supabase.ErrJWKSUnavailable) {
+			m.logger.Error("jwks unavailable during fast path verify, preserving session", "err", err)
+			return ResolveResult{}, false, ErrUpstreamUnavailable
 		}
 		m.logger.Warn("fast path jwt verify failed, revoking session", "err", err)
 		m.bestEffortDelete(sidHash)
@@ -279,25 +284,29 @@ func (m *Manager) doRefresh(ctx context.Context, sidHash []byte, sidHex string) 
 			return ResolveResult{Authenticated: false, ClearCookie: true}, nil
 		}
 		if getErr == nil && fresh.AccessExpiresAt.After(m.now().Add(RefreshSkew)) {
-			res, needRefresh, verifyErr := m.verifyFastPath(sidHash, sidHex, fresh)
+			res, needRefresh, verifyErr := m.verifyFastPath(ctx, sidHash, sidHex, fresh)
 			if verifyErr != nil {
 				return ResolveResult{}, verifyErr
 			}
 			if !needRefresh {
-				res.RenewCookie = true
+				if res.Authenticated {
+					res.RenewCookie = true
+				}
 				return res, nil
 			}
 		}
 	}
 
 	if rec.AccessExpiresAt.After(m.now().Add(RefreshSkew)) {
-		_ = m.store.ReleaseRefreshLease(ctx, sidHash)
-		res, needRefresh, verifyErr := m.verifyFastPath(sidHash, sidHex, rec)
+		m.bestEffortReleaseLease(sidHash)
+		res, needRefresh, verifyErr := m.verifyFastPath(ctx, sidHash, sidHex, rec)
 		if verifyErr != nil {
 			return ResolveResult{}, verifyErr
 		}
 		if !needRefresh {
-			res.RenewCookie = true
+			if res.Authenticated {
+				res.RenewCookie = true
+			}
 			return res, nil
 		}
 		rec, acquired, err = m.store.AcquireRefreshLease(ctx, sidHash, RefreshLeaseTTL)
@@ -326,40 +335,41 @@ func (m *Manager) doRefresh(ctx context.Context, sidHash []byte, sidHex string) 
 			m.bestEffortDelete(sidHash)
 			return ResolveResult{Authenticated: false, ClearCookie: true}, nil
 		}
-		_ = m.store.ReleaseRefreshLease(ctx, sidHash)
+		m.bestEffortReleaseLease(sidHash)
 		m.logger.Error("supabase refresh transient or config error, keeping session", "err", refreshErr)
 		return ResolveResult{}, ErrUpstreamUnavailable
 	}
 
-	claims, err := m.verifier.Verify(tokenResp.AccessToken)
+	claims, err := m.verifier.Verify(ctx, tokenResp.AccessToken)
 	if err != nil || claims.Subject != rec.UserID {
-		_ = m.store.ReleaseRefreshLease(ctx, sidHash)
+		m.bestEffortReleaseLease(sidHash)
 		m.logger.Error("refreshed jwt failed verification", "err", err)
 		return ResolveResult{}, ErrUpstreamUnavailable
 	}
 
 	newAccessEnc, err := m.keys.Encrypt("access", sidHex, []byte(tokenResp.AccessToken))
 	if err != nil {
-		_ = m.store.ReleaseRefreshLease(ctx, sidHash)
+		m.bestEffortReleaseLease(sidHash)
 		return ResolveResult{}, fmt.Errorf("encrypt refreshed access token: %w", err)
 	}
 	newRefreshEnc, err := m.keys.Encrypt("refresh", sidHex, []byte(tokenResp.RefreshToken))
 	if err != nil {
-		_ = m.store.ReleaseRefreshLease(ctx, sidHash)
+		m.bestEffortReleaseLease(sidHash)
 		return ResolveResult{}, fmt.Errorf("encrypt refreshed refresh token: %w", err)
 	}
 
 	profile := SanitizeUserProfile(tokenResp.User, rec.Provider, m.allowHTTPAvatar)
 	updated, err := m.store.UpdateRefreshed(ctx, sidHash, rec.RefreshTokenEnc, RefreshedUpdate{
-		AccessTokenEnc:   newAccessEnc,
-		RefreshTokenEnc:  newRefreshEnc,
-		AccessExpiresAt:  claims.ExpiresAt,
-		SessionExpiresAt: m.now().Add(SessionTTL),
-		Email:            profile.Email,
-		DisplayName:      profile.DisplayName,
-		AvatarURL:        profile.AvatarURL,
+		AccessTokenEnc:  newAccessEnc,
+		RefreshTokenEnc: newRefreshEnc,
+		AccessExpiresAt: claims.ExpiresAt,
+		SessionTTL:      SessionTTL,
+		Email:           profile.Email,
+		DisplayName:     profile.DisplayName,
+		AvatarURL:       profile.AvatarURL,
 	})
 	if err != nil {
+		m.bestEffortReleaseLease(sidHash)
 		return ResolveResult{}, fmt.Errorf("persist refreshed session: %w", err)
 	}
 	if !updated {
@@ -466,6 +476,14 @@ func (m *Manager) bestEffortDelete(sidHash []byte) {
 	defer cancel()
 	if _, err := m.store.DeleteReturning(delCtx, sidHash); err != nil && !errors.Is(err, ErrNotFound) {
 		m.logger.Warn("failed to delete invalid session", "err", err)
+	}
+}
+
+func (m *Manager) bestEffortReleaseLease(sidHash []byte) {
+	relCtx, cancel := context.WithTimeout(context.Background(), TouchTimeout)
+	defer cancel()
+	if err := m.store.ReleaseRefreshLease(relCtx, sidHash); err != nil {
+		m.logger.Warn("failed to release refresh lease", "err", err)
 	}
 }
 

@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
@@ -32,6 +33,7 @@ type Config struct {
 	KeyRing                *crypto.KeyRing
 	AllowedOrigins         map[string]struct{}
 	AllowedReturnPrefixes  []ReturnPrefix
+	TrustedProxyPrefixes   []netip.Prefix
 	DefaultReturnTo        *url.URL
 	InsecureLocalDev       bool
 	AutoMigrate            bool
@@ -109,6 +111,11 @@ func Load(getenv func(string) string) (*Config, error) {
 		return nil, fmt.Errorf("invalid ALLOWED_RETURN_PREFIXES: %w", err)
 	}
 
+	trustedProxies, err := parseTrustedProxies(getenv("TRUSTED_PROXY_CIDRS"))
+	if err != nil {
+		return nil, fmt.Errorf("invalid TRUSTED_PROXY_CIDRS: %w", err)
+	}
+
 	defaultReturn, err := url.Parse(returnPrefixes[0].Canonical)
 	if err != nil {
 		return nil, fmt.Errorf("parse default return_to: %w", err)
@@ -125,6 +132,7 @@ func Load(getenv func(string) string) (*Config, error) {
 		KeyRing:                keyRing,
 		AllowedOrigins:         allowedOrigins,
 		AllowedReturnPrefixes:  returnPrefixes,
+		TrustedProxyPrefixes:   trustedProxies,
 		DefaultReturnTo:        defaultReturn,
 		InsecureLocalDev:       insecureLocalDev,
 		AutoMigrate:            autoMigrate,
@@ -145,6 +153,19 @@ func (c *Config) OriginAllowed(origin string) bool {
 	}
 	_, ok := c.AllowedOrigins[origin]
 	return ok
+}
+
+func (c *Config) IsTrustedProxy(addr netip.Addr) bool {
+	if !addr.IsValid() {
+		return false
+	}
+	unmapped := addr.Unmap()
+	for _, prefix := range c.TrustedProxyPrefixes {
+		if prefix.Contains(unmapped) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Config) ValidateReturnTo(raw string) (*url.URL, error) {
@@ -354,4 +375,34 @@ func hasDotPathSegment(path string) bool {
 		}
 	}
 	return false
+}
+
+func parseTrustedProxies(raw string) ([]netip.Prefix, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, nil
+	}
+	parts := strings.Split(trimmed, ",")
+	prefixes := make([]netip.Prefix, 0, len(parts))
+	for _, part := range parts {
+		item := strings.TrimSpace(part)
+		if item == "" {
+			continue
+		}
+		if strings.Contains(item, "/") {
+			p, err := netip.ParsePrefix(item)
+			if err != nil {
+				return nil, fmt.Errorf("invalid CIDR %q: %w", item, err)
+			}
+			prefixes = append(prefixes, p)
+			continue
+		}
+		addr, err := netip.ParseAddr(item)
+		if err != nil {
+			return nil, fmt.Errorf("invalid IP %q: %w", item, err)
+		}
+		addr = addr.Unmap()
+		prefixes = append(prefixes, netip.PrefixFrom(addr, addr.BitLen()))
+	}
+	return prefixes, nil
 }

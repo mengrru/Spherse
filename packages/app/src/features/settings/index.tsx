@@ -42,12 +42,15 @@ const LOCALE_LABELS: Record<string, string> = {
   en: "English",
 };
 
+const VALID_SETTINGS_TABS = new Set(["models", "image", "general", "mobile", "account", "help", "about"]);
+
 function resolveSettingsTab(
   candidate: string | null,
   mobileAccessEnabled: boolean,
   cloudAuthEnabled: boolean,
 ): string {
   const next = candidate ?? "models";
+  if (!VALID_SETTINGS_TABS.has(next)) return "models";
   if (next === "mobile" && !mobileAccessEnabled) return "models";
   if (next === "account" && !cloudAuthEnabled) return "models";
   return next;
@@ -254,10 +257,13 @@ function SettingsTabs() {
     resolveSettingsTab(requestedTab, mobileAccessEnabled, cloudAuthEnabled),
   );
   useEffect(() => {
-    if (requestedTab !== null) {
-      setTab(resolveSettingsTab(requestedTab, mobileAccessEnabled, cloudAuthEnabled));
-    }
+    if (requestedTab === null) return;
+    setTab(resolveSettingsTab(requestedTab, mobileAccessEnabled, cloudAuthEnabled));
+    useAppUiStore.setState({ settingsModalTab: null });
   }, [requestedTab, mobileAccessEnabled, cloudAuthEnabled]);
+  useEffect(() => {
+    setTab((current) => resolveSettingsTab(current, mobileAccessEnabled, cloudAuthEnabled));
+  }, [mobileAccessEnabled, cloudAuthEnabled]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">

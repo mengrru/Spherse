@@ -56,6 +56,25 @@ describe("createBrowserAuthApi", () => {
     expect(navigated).toEqual([
       "https://api-dev.spherse.mengru.work/v1/auth/login?provider=github&return_to=https%3A%2F%2Fspherse.mengru.work%2Fdev%2Fbrowser%2F%23%2Fproject%2Fabc",
     ]);
+
+    const navigatedBadHash: string[] = [];
+    const apiBadHash = createBrowserAuthApi({
+      apiBaseUrl: "https://api-dev.spherse.mengru.work",
+      baseUrl: "/dev/browser/",
+      location: {
+        origin: "https://spherse.mengru.work",
+        pathname: "/dev/browser/",
+        search: "",
+        hash: "#non-router-anchor",
+      },
+      replaceUrl: vi.fn(),
+      fetchImpl: vi.fn(async () => jsonResponse({ authenticated: false })),
+      navigate: (url) => navigatedBadHash.push(url),
+    })!;
+    apiBadHash.signInWithOAuth("github");
+    expect(navigatedBadHash).toEqual([
+      "https://api-dev.spherse.mengru.work/v1/auth/login?provider=github&return_to=https%3A%2F%2Fspherse.mengru.work%2Fdev%2Fbrowser%2F",
+    ]);
   });
 
   it("fetches /v1/auth/me with credentials include, validates contract, and handles signOut + BroadcastChannel", async () => {
@@ -93,7 +112,7 @@ describe("createBrowserAuthApi", () => {
       location: {
         origin: "https://spherse.mengru.work",
         pathname: "/dev/browser/",
-        search: "",
+        search: "?auth=signed_in",
         hash: "#/",
       },
       replaceUrl: vi.fn(),
@@ -131,6 +150,10 @@ describe("createBrowserAuthApi", () => {
 
     await api.signOut();
     expect(await api.getAuthState()).toEqual({ status: "signed-out" });
+    expect(posted).toEqual([{ type: "sync" }, { type: "sync" }]);
+
+    onMessage?.(new MessageEvent("message", { data: { type: "sync" } }));
+    await new Promise((r) => setTimeout(r, 10));
     expect(posted).toEqual([{ type: "sync" }, { type: "sync" }]);
   });
 
@@ -184,5 +207,54 @@ describe("createBrowserAuthApi", () => {
 
     mode = "bad-json";
     expect(await api.refreshAuthState()).toEqual({ status: "error", code: "invalid_response" });
+  });
+
+  it("upgrades in-flight silent refresh to non-silent when refreshAuthState joins", async () => {
+    let onMessage: ((event: MessageEvent) => void) | null = null;
+    let rejectInFlight: ((err: unknown) => void) | null = null;
+    let callCount = 0;
+
+    const api = createBrowserAuthApi({
+      apiBaseUrl: "https://api-dev.spherse.mengru.work",
+      baseUrl: "/",
+      location: {
+        origin: "https://spherse.mengru.work",
+        pathname: "/",
+        search: "",
+        hash: "#/",
+      },
+      replaceUrl: vi.fn(),
+      navigate: vi.fn(),
+      createChannel: () => ({
+        postMessage: vi.fn(),
+        close: vi.fn(),
+        get onmessage() {
+          return onMessage;
+        },
+        set onmessage(fn) {
+          onMessage = fn;
+        },
+      }),
+      fetchImpl: vi.fn(async () => {
+        callCount += 1;
+        if (callCount === 1) {
+          return jsonResponse({
+            authenticated: true,
+            user: { id: "u-1", email: null, displayName: null, avatarUrl: null, provider: "github" },
+          });
+        }
+        return new Promise<Response>((_, reject) => {
+          rejectInFlight = reject;
+        });
+      }),
+    })!;
+
+    expect((await api.getAuthState()).status).toBe("signed-in");
+
+    onMessage?.(new MessageEvent("message", { data: { type: "sync" } }));
+    const explicit = api.refreshAuthState();
+    rejectInFlight?.(new TypeError("offline"));
+
+    expect(await explicit).toEqual({ status: "error", code: "network" });
   });
 });

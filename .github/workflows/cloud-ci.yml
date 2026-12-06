@@ -40,3 +40,6 @@ jobs:
 
       - name: Build binary
         run: go build ./...
+
+      - name: Verify Docker build
+        run: docker build -t spherse-cloud:ci .

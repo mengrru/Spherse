@@ -83,8 +83,10 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
   const normalizedBase = assetBase(options.baseUrl);
 
   let pendingNotice: CloudAuthCallbackNotice | null = parseAndStripCallbackNotice(loc, replaceUrl);
+  let pendingBroadcastOnSignIn = pendingNotice?.kind === "signed-in";
   let currentState: CloudAuthState = { status: "loading" };
   let pendingRefresh: Promise<CloudAuthState> | null = null;
+  let pendingSilent = true;
   let lastCheckedAt = 0;
   const listeners = new Set<(state: CloudAuthState) => void>();
 
@@ -107,7 +109,7 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
     }
   };
 
-  const fetchAuthState = async (silent: boolean): Promise<CloudAuthState> => {
+  const fetchAuthState = async (): Promise<CloudAuthState> => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), AUTH_REQUEST_TIMEOUT_MS);
     try {
@@ -119,7 +121,7 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
       });
       lastCheckedAt = now();
       if (!res.ok) {
-        if (silent && currentState.status === "signed-in") {
+        if (pendingSilent && currentState.status === "signed-in") {
           return currentState;
         }
         const errState: CloudAuthState = { status: "error", code: "server" };
@@ -130,7 +132,7 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
       try {
         json = await res.json();
       } catch {
-        if (silent && currentState.status === "signed-in") {
+        if (pendingSilent && currentState.status === "signed-in") {
           return currentState;
         }
         const errState: CloudAuthState = { status: "error", code: "invalid_response" };
@@ -141,7 +143,7 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
       try {
         parsed = parseCloudAuthMeResponse(json);
       } catch {
-        if (silent && currentState.status === "signed-in") {
+        if (pendingSilent && currentState.status === "signed-in") {
           return currentState;
         }
         const errState: CloudAuthState = { status: "error", code: "invalid_response" };
@@ -151,15 +153,15 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
       const next: CloudAuthState = parsed.authenticated
         ? { status: "signed-in", user: parsed.user }
         : { status: "signed-out" };
-      const wasSignedIn = currentState.status === "signed-in";
       emit(next);
-      if (!wasSignedIn && next.status === "signed-in") {
+      if (pendingBroadcastOnSignIn && next.status === "signed-in") {
+        pendingBroadcastOnSignIn = false;
         broadcastSync();
       }
       return next;
     } catch {
       lastCheckedAt = now();
-      if (silent && currentState.status === "signed-in") {
+      if (pendingSilent && currentState.status === "signed-in") {
         return currentState;
       }
       const errState: CloudAuthState = { status: "error", code: "network" };
@@ -172,9 +174,13 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
 
   const runRefresh = (silent: boolean): Promise<CloudAuthState> => {
     if (!pendingRefresh) {
-      pendingRefresh = fetchAuthState(silent).finally(() => {
+      pendingSilent = silent;
+      pendingRefresh = fetchAuthState().finally(() => {
         pendingRefresh = null;
+        pendingSilent = true;
       });
+    } else if (!silent) {
+      pendingSilent = false;
     }
     return pendingRefresh;
   };
@@ -222,7 +228,8 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
       };
     },
     signInWithOAuth(provider) {
-      const returnTo = `${loc.origin}${normalizedBase}${loc.hash}`;
+      const safeHash = loc.hash.startsWith("#/") ? loc.hash : "";
+      const returnTo = `${loc.origin}${normalizedBase}${safeHash}`;
       const loginUrl = `${apiBase}/v1/auth/login?provider=${encodeURIComponent(provider)}&return_to=${encodeURIComponent(returnTo)}`;
       navigate(loginUrl);
     },

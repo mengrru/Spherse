@@ -166,6 +166,10 @@ func (h *AuthHandlers) HandleMe(w http.ResponseWriter, r *http.Request) {
 	rawSID := readCookieValue(r, sessionCookieName)
 	res, err := h.sessions.Resolve(r.Context(), rawSID)
 	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			h.logger.Debug("resolve session canceled by client")
+			return
+		}
 		if errors.Is(err, session.ErrUpstreamUnavailable) {
 			writeError(w, http.StatusServiceUnavailable, "auth_upstream_unavailable", "Authentication service temporarily unavailable")
 			return

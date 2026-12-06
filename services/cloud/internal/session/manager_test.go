@@ -83,7 +83,11 @@ func (s *memoryStore) UpdateRefreshed(_ context.Context, idHash []byte, oldRefre
 	rec.AccessTokenEnc = u.AccessTokenEnc
 	rec.RefreshTokenEnc = u.RefreshTokenEnc
 	rec.AccessExpiresAt = u.AccessExpiresAt
-	rec.SessionExpiresAt = u.SessionExpiresAt
+	ttl := u.SessionTTL
+	if ttl <= 0 {
+		ttl = SessionTTL
+	}
+	rec.SessionExpiresAt = time.Now().Add(ttl)
 	rec.Email = u.Email
 	rec.DisplayName = u.DisplayName
 	rec.AvatarURL = u.AvatarURL
@@ -123,11 +127,15 @@ func (s *memoryStore) DeleteExpiredBatch(_ context.Context, _ int) (int64, error
 type fakeVerifier struct {
 	mu     sync.Mutex
 	tokens map[string]*supabase.VerifiedClaims
+	err    error
 }
 
-func (v *fakeVerifier) Verify(tok string) (*supabase.VerifiedClaims, error) {
+func (v *fakeVerifier) Verify(_ context.Context, tok string) (*supabase.VerifiedClaims, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if v.err != nil {
+		return nil, v.err
+	}
 	c, ok := v.tokens[tok]
 	if !ok {
 		return nil, errors.New("invalid token")
@@ -366,5 +374,40 @@ func TestRevokeSkipsUpstreamLogoutWhenAccessTokenExpired(t *testing.T) {
 	}
 	if client.logoutCnt.Load() != 0 {
 		t.Fatalf("expected expired access token to skip upstream logout, got %d calls", client.logoutCnt.Load())
+	}
+}
+
+func TestFastPathPreservesSessionOnJWKSUnavailable(t *testing.T) {
+	store := newMemoryStore()
+	verifier := &fakeVerifier{
+		tokens: map[string]*supabase.VerifiedClaims{
+			"at-valid": {Subject: "u-1", ExpiresAt: time.Now().Add(30 * time.Minute)},
+		},
+	}
+	mgr := NewManager(ManagerOptions{
+		Store:      store,
+		KeyRing:    testKeyRing(t),
+		AuthClient: &fakeAuthClient{},
+		Verifier:   verifier,
+	})
+	sid, _, err := mgr.Create(context.Background(), &supabase.TokenResponse{
+		AccessToken:  "at-valid",
+		RefreshToken: "rt-valid",
+		User:         supabase.User{ID: "u-1"},
+	}, "github", "")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	verifier.mu.Lock()
+	verifier.err = supabase.ErrJWKSUnavailable
+	verifier.mu.Unlock()
+
+	_, err = mgr.Resolve(context.Background(), sid)
+	if !errors.Is(err, ErrUpstreamUnavailable) {
+		t.Fatalf("expected ErrUpstreamUnavailable, got %v", err)
+	}
+	if _, err := store.Get(context.Background(), crypto.SHA256Bytes(sid)); err != nil {
+		t.Fatalf("session must NOT be deleted when JWKS is unavailable: %v", err)
 	}
 }

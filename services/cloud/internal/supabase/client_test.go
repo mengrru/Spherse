@@ -167,7 +167,7 @@ func TestJWKSVerifierAndAlgDowngradeRejection(t *testing.T) {
 
 	issuer := srv.URL + "/auth/v1"
 	validJWT := signTestJWT(t, priv1, "kid-1", issuer, "user-123", time.Now().Add(10*time.Minute))
-	claims, err := verifier.Verify(validJWT)
+	claims, err := verifier.Verify(ctx, validJWT)
 	if err != nil || claims.Subject != "user-123" {
 		t.Fatalf("verify valid jwt failed: claims=%+v err=%v", claims, err)
 	}
@@ -181,19 +181,24 @@ func TestJWKSVerifierAndAlgDowngradeRejection(t *testing.T) {
 		},
 	})
 	hsSigned, _ := hsTok.SignedString([]byte("secret"))
-	if _, err := verifier.Verify(hsSigned); err == nil {
+	if _, err := verifier.Verify(ctx, hsSigned); err == nil {
 		t.Fatal("expected HS256 downgrade token to be rejected")
 	}
 
 	expiredJWT := signTestJWT(t, priv1, "kid-1", issuer, "user-123", time.Now().Add(-2*time.Minute))
-	if _, err := verifier.Verify(expiredJWT); !errors.Is(err, jwt.ErrTokenExpired) {
+	if _, err := verifier.Verify(ctx, expiredJWT); !errors.Is(err, jwt.ErrTokenExpired) {
 		t.Fatalf("expected ErrTokenExpired, got %v", err)
 	}
 
 	rotated.Store(true)
 	rotatedJWT := signTestJWT(t, priv2, "kid-2", issuer, "user-456", time.Now().Add(10*time.Minute))
-	claims2, err := verifier.Verify(rotatedJWT)
+	claims2, err := verifier.Verify(ctx, rotatedJWT)
 	if err != nil || claims2.Subject != "user-456" {
 		t.Fatalf("verify rotated kid jwt failed: claims=%+v err=%v", claims2, err)
+	}
+
+	unknownKIDJWT := signTestJWT(t, priv2, "kid-missing", issuer, "user-456", time.Now().Add(10*time.Minute))
+	if _, err := verifier.Verify(ctx, unknownKIDJWT); !errors.Is(err, ErrJWKSUnavailable) {
+		t.Fatalf("expected ErrJWKSUnavailable for unknown kid, got %v", err)
 	}
 }

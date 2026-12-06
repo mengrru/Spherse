@@ -42,7 +42,7 @@ func NewRouter(opts RouterOptions) http.Handler {
 
 	var handler http.Handler = mux
 	handler = withCSRF(opts.Config, handler)
-	handler = withAuthRateLimit(newIPRateLimiter(rps, burst), handler)
+	handler = withAuthRateLimit(opts.Config, newIPRateLimiter(rps, burst), handler)
 	handler = withCORS(opts.Config, handler)
 	handler = withSecurityHeaders(handler)
 	handler = withLogging(logger, handler)

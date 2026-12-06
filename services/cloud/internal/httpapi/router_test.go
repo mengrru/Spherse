@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mengrru/Spherse/services/cloud/internal/config"
 	"github.com/mengrru/Spherse/services/cloud/internal/session"
@@ -270,5 +271,122 @@ func TestMeResponseContractAndCookieRenewal(t *testing.T) {
 	var errBody apiErrorBody
 	if err := json.Unmarshal(rec503.Body.Bytes(), &errBody); err != nil || errBody.Error.Code != "auth_upstream_unavailable" {
 		t.Fatalf("unexpected 503 body: %s", rec503.Body.String())
+	}
+}
+
+func TestRequireAuthMiddleware(t *testing.T) {
+	cfg := testConfig(t)
+	sess := &stubSessions{
+		resolveFn: func(_ context.Context, rawSID string) (session.ResolveResult, error) {
+			switch rawSID {
+			case "ok-sid":
+				return session.ResolveResult{
+					Authenticated: true,
+					User:          &session.UserProfile{ID: "u-9", Provider: "github"},
+					AccessToken:   "jwt-9",
+					SessionIDHash: []byte{1, 2, 3},
+					RenewCookie:   true,
+				}, nil
+			case "stale-sid":
+				return session.ResolveResult{Authenticated: false, ClearCookie: true}, nil
+			case "down-sid":
+				return session.ResolveResult{}, session.ErrUpstreamUnavailable
+			default:
+				return session.ResolveResult{Authenticated: false}, nil
+			}
+		},
+	}
+	h := NewAuthHandlers(cfg, &stubUpstream{}, sess, discardLogger())
+	var gotIdentity AuthIdentity
+	protected := h.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, ok := IdentityFromContext(r.Context())
+		if !ok {
+			t.Fatal("expected identity in context")
+		}
+		gotIdentity = id
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req401 := httptest.NewRequest(http.MethodGet, "/v1/sync/ping", nil)
+	req401.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "stale-sid"})
+	rec401 := httptest.NewRecorder()
+	protected.ServeHTTP(rec401, req401)
+	if rec401.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %d", rec401.Code)
+	}
+	if cleared := findCookie(rec401.Result().Cookies(), sessionCookieName); cleared == nil || cleared.MaxAge >= 0 {
+		t.Fatalf("expected cleared cookie on stale session, got %+v", cleared)
+	}
+
+	req503 := httptest.NewRequest(http.MethodGet, "/v1/sync/ping", nil)
+	req503.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "down-sid"})
+	rec503 := httptest.NewRecorder()
+	protected.ServeHTTP(rec503, req503)
+	if rec503.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503, got %d", rec503.Code)
+	}
+
+	req200 := httptest.NewRequest(http.MethodGet, "/v1/sync/ping", nil)
+	req200.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "ok-sid"})
+	rec200 := httptest.NewRecorder()
+	protected.ServeHTTP(rec200, req200)
+	if rec200.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec200.Code)
+	}
+	if gotIdentity.User.ID != "u-9" || gotIdentity.AccessToken != "jwt-9" || len(gotIdentity.SessionIDHash) != 3 {
+		t.Fatalf("unexpected identity: %+v", gotIdentity)
+	}
+	if renewed := findCookie(rec200.Result().Cookies(), sessionCookieName); renewed == nil || renewed.Value != "ok-sid" {
+		t.Fatalf("expected renewed cookie, got %+v", renewed)
+	}
+}
+
+func TestClientIPTrustedProxyAndRateLimiterBound(t *testing.T) {
+	cfgNoProxy := testConfig(t)
+	req := httptest.NewRequest(http.MethodGet, "/v1/auth/me", nil)
+	req.RemoteAddr = "203.0.113.10:54321"
+	req.Header.Set("X-Forwarded-For", "198.51.100.1, 198.51.100.2")
+	if got := clientIP(req, cfgNoProxy); got != "203.0.113.10" {
+		t.Fatalf("untrusted XFF must be ignored, got %q", got)
+	}
+
+	key := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{5}, 32))
+	env := map[string]string{
+		"CLOUD_ENV":                "dev",
+		"PUBLIC_BASE_URL":          "https://api-dev.spherse.mengru.work",
+		"SUPABASE_URL":             "https://xgqluspkzcacfaazuynl.supabase.co",
+		"SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test",
+		"DATABASE_URL":             "postgres://u:p@localhost:6543/postgres",
+		"SESSION_ENC_KEYS":         "v1:" + key,
+		"ALLOWED_ORIGINS":          "https://spherse.mengru.work",
+		"ALLOWED_RETURN_PREFIXES":  "https://spherse.mengru.work/dev/browser/",
+		"TRUSTED_PROXY_CIDRS":      "127.0.0.1/32,10.0.0.0/8",
+	}
+	cfgWithProxy, err := config.Load(func(k string) string { return env[k] })
+	if err != nil {
+		t.Fatalf("load config with trusted proxies: %v", err)
+	}
+	proxyReq := httptest.NewRequest(http.MethodGet, "/v1/auth/me", nil)
+	proxyReq.RemoteAddr = "127.0.0.1:12345"
+	proxyReq.Header.Set("X-Forwarded-For", "1.2.3.4, 198.51.100.9, 10.0.0.5")
+	if got := clientIP(proxyReq, cfgWithProxy); got != "198.51.100.9" {
+		t.Fatalf("expected rightmost untrusted IP 198.51.100.9, got %q", got)
+	}
+
+	limiter := &ipRateLimiter{
+		entries:    make(map[string]*ipLimiterEntry),
+		r:          10,
+		burst:      10,
+		maxEntries: 2,
+	}
+	now := time.Now()
+	if !limiter.allow("1.1.1.1", now) || !limiter.allow("2.2.2.2", now) {
+		t.Fatal("first two distinct IPs should be allowed")
+	}
+	if limiter.allow("3.3.3.3", now) {
+		t.Fatal("third distinct IP beyond maxEntries must be rejected")
+	}
+	if !limiter.allow("1.1.1.1", now) {
+		t.Fatal("existing IP should remain allowed when table is full")
 	}
 }

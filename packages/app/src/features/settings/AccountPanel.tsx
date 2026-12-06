@@ -65,6 +65,16 @@ export function AccountPanel() {
     };
   }, [auth]);
 
+  useEffect(() => {
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) setBusy(null);
+    };
+    window.addEventListener("pageshow", handlePageShow);
+    return () => {
+      window.removeEventListener("pageshow", handlePageShow);
+    };
+  }, []);
+
   if (!auth) return null;
 
   const handleGitHubSignIn = () => {
@@ -127,7 +137,7 @@ export function AccountPanel() {
               <p className="truncate text-sm font-medium text-foreground">
                 {state.user.displayName ?? state.user.email ?? t("settings.account.unnamedUser")}
               </p>
-              {state.user.email && state.user.displayName && (
+              {state.user.email && state.user.displayName && state.user.email !== state.user.displayName && (
                 <p className="truncate text-xs text-muted-foreground">{state.user.email}</p>
               )}
               <p className="mt-0.5 text-xs text-muted-foreground">

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -26,8 +27,9 @@ const (
 )
 
 type AuthIdentity struct {
-	User        session.UserProfile
-	AccessToken string
+	User          session.UserProfile
+	AccessToken   string
+	SessionIDHash []byte
 }
 
 func IdentityFromContext(ctx context.Context) (AuthIdentity, bool) {
@@ -154,64 +156,101 @@ func withCSRF(cfg *config.Config, next http.Handler) http.Handler {
 	})
 }
 
+const (
+	rateLimitMaxEntries     = 4096
+	rateLimitIdleTTL        = 10 * time.Minute
+	rateLimitSweepCooldown  = 1 * time.Minute
+)
+
 type ipLimiterEntry struct {
 	limiter  *rate.Limiter
 	lastSeen time.Time
 }
 
 type ipRateLimiter struct {
-	mu      sync.Mutex
-	entries map[string]*ipLimiterEntry
-	r       rate.Limit
-	burst   int
+	mu          sync.Mutex
+	entries     map[string]*ipLimiterEntry
+	r           rate.Limit
+	burst       int
+	maxEntries  int
+	lastCleanup time.Time
 }
 
 func newIPRateLimiter(r rate.Limit, burst int) *ipRateLimiter {
 	return &ipRateLimiter{
-		entries: make(map[string]*ipLimiterEntry),
-		r:       r,
-		burst:   burst,
+		entries:    make(map[string]*ipLimiterEntry),
+		r:          r,
+		burst:      burst,
+		maxEntries: rateLimitMaxEntries,
 	}
 }
 
 func (l *ipRateLimiter) allow(ip string, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if len(l.entries) > 4096 {
-		cutoff := now.Add(-10 * time.Minute)
+	if entry, ok := l.entries[ip]; ok {
+		entry.lastSeen = now
+		return entry.limiter.Allow()
+	}
+	if len(l.entries) >= l.maxEntries && now.Sub(l.lastCleanup) >= rateLimitSweepCooldown {
+		cutoff := now.Add(-rateLimitIdleTTL)
 		for k, v := range l.entries {
 			if v.lastSeen.Before(cutoff) {
 				delete(l.entries, k)
 			}
 		}
+		l.lastCleanup = now
 	}
-	entry, ok := l.entries[ip]
-	if !ok {
-		entry = &ipLimiterEntry{limiter: rate.NewLimiter(l.r, l.burst)}
-		l.entries[ip] = entry
+	if len(l.entries) >= l.maxEntries {
+		return false
 	}
-	entry.lastSeen = now
+	entry := &ipLimiterEntry{
+		limiter:  rate.NewLimiter(l.r, l.burst),
+		lastSeen: now,
+	}
+	l.entries[ip] = entry
 	return entry.limiter.Allow()
 }
 
-func clientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		first, _, _ := strings.Cut(xff, ",")
-		if trimmed := strings.TrimSpace(first); trimmed != "" {
-			return trimmed
+func clientIP(r *http.Request, cfg *config.Config) string {
+	remoteHost := r.RemoteAddr
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil && host != "" {
+		remoteHost = host
+	}
+	remoteAddr, err := netip.ParseAddr(strings.TrimSpace(remoteHost))
+	if err != nil {
+		return remoteHost
+	}
+	remoteAddr = remoteAddr.Unmap()
+	if cfg == nil || !cfg.IsTrustedProxy(remoteAddr) {
+		return remoteAddr.String()
+	}
+	xff := r.Header.Get("X-Forwarded-For")
+	if xff == "" {
+		return remoteAddr.String()
+	}
+	parts := strings.Split(xff, ",")
+	for i := len(parts) - 1; i >= 0; i-- {
+		candidate := strings.TrimSpace(parts[i])
+		if candidate == "" {
+			continue
+		}
+		addr, parseErr := netip.ParseAddr(candidate)
+		if parseErr != nil {
+			return remoteAddr.String()
+		}
+		addr = addr.Unmap()
+		if !cfg.IsTrustedProxy(addr) {
+			return addr.String()
 		}
 	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err == nil && host != "" {
-		return host
-	}
-	return r.RemoteAddr
+	return remoteAddr.String()
 }
 
-func withAuthRateLimit(limiter *ipRateLimiter, next http.Handler) http.Handler {
+func withAuthRateLimit(cfg *config.Config, limiter *ipRateLimiter, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if limiter != nil && strings.HasPrefix(r.URL.Path, "/v1/auth/") {
-			if !limiter.allow(clientIP(r), time.Now()) {
+			if !limiter.allow(clientIP(r, cfg), time.Now()) {
 				writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many authentication requests")
 				return
 			}
@@ -225,6 +264,10 @@ func (h *AuthHandlers) RequireAuth(next http.Handler) http.Handler {
 		rawSID := readCookieValue(r, sessionCookieName)
 		res, err := h.sessions.Resolve(r.Context(), rawSID)
 		if err != nil {
+			if errors.Is(err, context.Canceled) {
+				h.logger.Debug("require auth canceled by client")
+				return
+			}
 			if errors.Is(err, session.ErrUpstreamUnavailable) {
 				writeError(w, http.StatusServiceUnavailable, "auth_upstream_unavailable", "Authentication service temporarily unavailable")
 				return
@@ -244,8 +287,9 @@ func (h *AuthHandlers) RequireAuth(next http.Handler) http.Handler {
 			h.setSessionCookie(w, rawSID)
 		}
 		ctx := context.WithValue(r.Context(), ctxKeyIdentity, AuthIdentity{
-			User:        *res.User,
-			AccessToken: res.AccessToken,
+			User:          *res.User,
+			AccessToken:   res.AccessToken,
+			SessionIDHash: res.SessionIDHash,
 		})
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})

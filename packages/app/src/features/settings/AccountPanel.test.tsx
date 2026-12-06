@@ -123,6 +123,23 @@ describe("AccountPanel", () => {
     });
   });
 
+  it("does not duplicate email when displayName falls back to email", async () => {
+    const auth = createMockAuth({
+      status: "signed-in",
+      user: {
+        id: "u-2",
+        email: "only@example.com",
+        displayName: "only@example.com",
+        avatarUrl: null,
+        provider: "github",
+      },
+    });
+    const bridge = createMockHostBridge({ surface: "browser", auth: auth.api });
+
+    renderWithProviders(<AccountPanel />, { bridge });
+    expect(await screen.findAllByText("only@example.com")).toHaveLength(1);
+  });
+
   it("renders error state and retries via refreshAuthState", async () => {
     const user = userEvent.setup();
     const auth = createMockAuth({ status: "error", code: "network" });
@@ -159,6 +176,7 @@ describe("AccountPanel", () => {
     expect(screen.queryByRole("tab", { name: "账号" })).not.toBeInTheDocument();
     unmount2();
 
+    const user = userEvent.setup();
     const browserBridge = createMockHostBridge({ surface: "browser", auth: auth.api });
     const qc3 = createTestQueryClient();
     renderWithProviders(<SettingsModal onClose={vi.fn()} />, {
@@ -170,7 +188,14 @@ describe("AccountPanel", () => {
     act(() => {
       useAppUiStore.getState().openSettings("account");
     });
+    expect(await screen.findByRole("button", { name: "使用 GitHub 登录" })).toBeInTheDocument();
 
+    await user.click(screen.getByRole("tab", { name: "通用" }));
+    expect(screen.queryByRole("button", { name: "使用 GitHub 登录" })).not.toBeInTheDocument();
+
+    act(() => {
+      useAppUiStore.getState().openSettings("account");
+    });
     expect(await screen.findByRole("button", { name: "使用 GitHub 登录" })).toBeInTheDocument();
   });
 });

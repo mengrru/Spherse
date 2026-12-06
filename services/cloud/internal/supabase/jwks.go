@@ -14,6 +14,8 @@ import (
 	"golang.org/x/time/rate"
 )
 
+var ErrJWKSUnavailable = errors.New("jwks unavailable")
+
 type VerifiedClaims struct {
 	Subject   string
 	ExpiresAt time.Time
@@ -21,7 +23,7 @@ type VerifiedClaims struct {
 }
 
 type TokenVerifier interface {
-	Verify(tokenString string) (*VerifiedClaims, error)
+	Verify(ctx context.Context, tokenString string) (*VerifiedClaims, error)
 	Ready(ctx context.Context) error
 }
 
@@ -40,8 +42,9 @@ func NewJWKSVerifier(ctx context.Context, supabaseURL string, httpClient *http.C
 	jwksURL := base + "/auth/v1/.well-known/jwks.json"
 	override := keyfunc.Override{
 		Client:            httpClient,
-		HTTPTimeout:       10 * time.Second,
+		HTTPTimeout:       5 * time.Second,
 		RefreshInterval:   15 * time.Minute,
+		RateLimitWaitMax:  2 * time.Second,
 		RefreshUnknownKID: rate.NewLimiter(rate.Every(10*time.Second), 2),
 	}
 	kf, err := keyfunc.NewDefaultOverrideCtx(ctx, []string{jwksURL}, override)
@@ -65,15 +68,15 @@ func NewStaticJWKSVerifier(supabaseURL string, rawJWKS json.RawMessage) (*JWKSVe
 	}, nil
 }
 
-func (v *JWKSVerifier) Verify(tokenString string) (*VerifiedClaims, error) {
+func (v *JWKSVerifier) Verify(ctx context.Context, tokenString string) (*VerifiedClaims, error) {
 	if v == nil || v.kf == nil {
-		return nil, errors.New("jwks verifier not initialized")
+		return nil, fmt.Errorf("%w: verifier not initialized", ErrJWKSUnavailable)
 	}
 	claims := &jwtClaims{}
 	token, err := jwt.ParseWithClaims(
 		tokenString,
 		claims,
-		v.kf.Keyfunc,
+		v.kf.KeyfuncCtx(ctx),
 		jwt.WithValidMethods([]string{"ES256", "RS256"}),
 		jwt.WithIssuer(v.issuer),
 		jwt.WithAudience("authenticated"),
@@ -81,6 +84,9 @@ func (v *JWKSVerifier) Verify(tokenString string) (*VerifiedClaims, error) {
 		jwt.WithExpirationRequired(),
 	)
 	if err != nil {
+		if errors.Is(err, keyfunc.ErrKeyfunc) || errors.Is(err, context.DeadlineExceeded) {
+			return nil, fmt.Errorf("%w: %v", ErrJWKSUnavailable, err)
+		}
 		return nil, err
 	}
 	if !token.Valid {

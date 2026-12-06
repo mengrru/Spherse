@@ -33,18 +33,19 @@ type SessionRecord struct {
 	AccessTokenEnc   []byte
 	RefreshTokenEnc  []byte
 	AccessExpiresAt  time.Time
+	SessionTTL       time.Duration
 	SessionExpiresAt time.Time
 	LastSeenAt       time.Time
 }
 
 type RefreshedUpdate struct {
-	AccessTokenEnc   []byte
-	RefreshTokenEnc  []byte
-	AccessExpiresAt  time.Time
-	SessionExpiresAt time.Time
-	Email            *string
-	DisplayName      *string
-	AvatarURL        *string
+	AccessTokenEnc  []byte
+	RefreshTokenEnc []byte
+	AccessExpiresAt time.Time
+	SessionTTL      time.Duration
+	Email           *string
+	DisplayName     *string
+	AvatarURL       *string
 }
 
 type DeletedTokens struct {
@@ -72,11 +73,15 @@ func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
 }
 
 func (s *PostgresStore) Insert(ctx context.Context, rec SessionRecord) error {
+	ttlMs := rec.SessionTTL.Milliseconds()
+	if ttlMs <= 0 {
+		ttlMs = SessionTTL.Milliseconds()
+	}
 	_, err := s.pool.Exec(ctx, `
 		INSERT INTO cloud.sessions (
 			id, user_id, email, display_name, avatar_url, provider,
 			access_token_enc, refresh_token_enc, access_expires_at, session_expires_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + ($10::bigint * interval '1 millisecond'))
 	`,
 		rec.IDHash,
 		rec.UserID,
@@ -87,7 +92,7 @@ func (s *PostgresStore) Insert(ctx context.Context, rec SessionRecord) error {
 		rec.AccessTokenEnc,
 		rec.RefreshTokenEnc,
 		rec.AccessExpiresAt,
-		rec.SessionExpiresAt,
+		ttlMs,
 	)
 	if err != nil {
 		return fmt.Errorf("insert session: %w", err)
@@ -126,16 +131,15 @@ func (s *PostgresStore) Get(ctx context.Context, idHash []byte) (*SessionRecord,
 }
 
 func (s *PostgresStore) AcquireRefreshLease(ctx context.Context, idHash []byte, leaseDuration time.Duration) (*SessionRecord, bool, error) {
-	until := time.Now().Add(leaseDuration)
 	row := s.pool.QueryRow(ctx, `
 		UPDATE cloud.sessions
-		SET refreshing_until = $2
+		SET refreshing_until = now() + ($2::bigint * interval '1 millisecond')
 		WHERE id = $1
 		  AND session_expires_at > now()
 		  AND (refreshing_until IS NULL OR refreshing_until < now())
 		RETURNING id, user_id::text, email, display_name, avatar_url, provider,
 		          access_token_enc, refresh_token_enc, access_expires_at, session_expires_at, last_seen_at
-	`, idHash, until)
+	`, idHash, leaseDuration.Milliseconds())
 	var rec SessionRecord
 	err := row.Scan(
 		&rec.IDHash,
@@ -180,12 +184,16 @@ func (s *PostgresStore) ReleaseRefreshLease(ctx context.Context, idHash []byte) 
 }
 
 func (s *PostgresStore) UpdateRefreshed(ctx context.Context, idHash []byte, oldRefreshEnc []byte, update RefreshedUpdate) (bool, error) {
+	ttlMs := update.SessionTTL.Milliseconds()
+	if ttlMs <= 0 {
+		ttlMs = SessionTTL.Milliseconds()
+	}
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE cloud.sessions
 		SET access_token_enc = $2,
 		    refresh_token_enc = $3,
 		    access_expires_at = $4,
-		    session_expires_at = $5,
+		    session_expires_at = now() + ($5::bigint * interval '1 millisecond'),
 		    email = $6,
 		    display_name = $7,
 		    avatar_url = $8,
@@ -198,7 +206,7 @@ func (s *PostgresStore) UpdateRefreshed(ctx context.Context, idHash []byte, oldR
 		update.AccessTokenEnc,
 		update.RefreshTokenEnc,
 		update.AccessExpiresAt,
-		update.SessionExpiresAt,
+		ttlMs,
 		update.Email,
 		update.DisplayName,
 		update.AvatarURL,
