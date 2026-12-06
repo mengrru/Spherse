@@ -144,7 +144,7 @@ src/
 ## API 与 i18n
 
 - HTTP/WebSocket 边界复用 `@spherse/contracts` 的 schema/parser，不新增裸 `JSON.parse` 或仅靠 TypeScript 泛型的边界校验。
-- `ApiClient` 的业务方法经 RPC 实现（`lib/rpc/api-adapter.ts`），结果走 `parseApiResponse(schema, data)`；资源面（preview / download / upload / attachments）仍是 HTTP。
+- `ApiClient` 的业务方法经 RPC 实现（`lib/rpc/api-adapter.ts`），结果走 `parseApiResponse(schema, data)`；资源面（preview / download / upload / attachments）在 desktop / web 端仍走 HTTP，browser 本地版下 upload（`content.upload`）与 attachments（`attachments.upload` / `attachments.delete`）经 SharedWorker RPC 结构化克隆直传 `Blob` / `File`。
 - chat 的出站消息类型本地定义在 `features/chat/runtime/session-link.ts`（`SessionOutboundMessage`），由 `session-link-rpc` 映射为 `chat.*` 方法调用；入站 chat 事件复用 `@spherse/contracts` 的 schema 与 parser。
 - 连接恢复探测走共享 `RpcClient.probe()`（`lib/rpc/ws-transport.ts` → `lib/ws/ws-connection.ts`：发 ping 后 5s 内无帧即断开重连）；`lib/web-resume-probe.ts` 只由 web 壳挂载。
 - 用户可见文案必须进入 `@spherse/i18n`。

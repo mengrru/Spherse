@@ -23,7 +23,7 @@
   - 项目根、`process.execPath`、交给 `fs` 的 OS 绝对路径只用它们
 - 消费面：
   - 只用规范形：全部文件类 LLM 工具与 data 工具（`services/access/file-tool-deps.ts`、`plugins/data/path-guard.ts`）、access policy、`project` 写门面、rpc content 方法组
-  - 用 `/node` 的 OS 函数：server preview / download / upload 路由、desktop 易失区守卫与 `open-file` IPC
+  - 用 `/node` 的 OS 函数：server preview / download 路由、desktop 易失区守卫与 `open-file` IPC
 
 ## 路径分类（`services/access/path-category.ts`）
 
