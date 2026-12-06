@@ -60,8 +60,8 @@ Spherse 的 agent 运行时依赖两个上游包，固定在 `packages/core/pack
    - `TypeBoxAgentTool<T, D>` 结构上可直接赋值给 `AgentTool<any>`，零运行时包装开销。
    - 不与上游 `AgentTool` 重名，避免同名类型遮蔽；未来若有个别工具改用 `pi-schema`，可直接用上游 `AgentTool<typeof Params>` 并与 TypeBox 工具混存于同一 `AgentTool<any>[]`。
 2. `packages/core/src/plugins/**/tools/*.ts`、`plugins/trigger/*.ts`、`plugins/data/tools.ts`、`node/run-command/tool.ts` 共 24 个工具文件：返回类型从 `AgentTool<typeof XParams, ...>` 改为 `TypeBoxAgentTool<typeof XParams, ...>`。
-3. 异构工具容器与包装签名（9 个源码文件：`bridge/agent-construction.ts`、`plugins/mcp/mcp-client.ts`、`plugins/mcp/mcp-connection-manager.ts`、`services/session/assembly.ts`、`contributions.ts`、`events.ts`、`turn-runner.ts`、`turn.ts`、`with-approval.ts`）以及对应 9 个测试文件：`AgentTool` → `AgentTool<any>`（`withApproval<T extends AgentTool<any>>`）。
-   - `packages/core/src/index.ts` 导出的符号清单不变（`exports.test.ts` 快照无变化），但 `NamespaceToolSet`、`TurnStart` 与 `Events`（`"agent/tools"` / `"agent/feature-tools"`）中涉及的 `AgentTool` 签名按上述由裸 `AgentTool` 放宽为 `AgentTool<any>`，以同时兼容 TypeBox 与 `pi-schema` 插件。
+3. 异构工具容器与包装签名（9 个源码文件：`bridge/agent-construction.ts`、`plugins/mcp/mcp-client.ts`、`plugins/mcp/mcp-connection-manager.ts`、`services/session/assembly.ts`、`contributions.ts`、`events.ts`、`turn-runner.ts`、`turn.ts`、`with-approval.ts`）：`AgentTool` → `AgentTool<any>`（`withApproval<T extends AgentTool<any>>`）；同时 `events.ts` 中 `ToolResultView.result` 显式改为 `AgentToolResult<any>`（与上游 `AfterToolCallContext.result` 对齐，保持升级前契约）。
+   - `packages/core/src/index.ts` 导出的符号清单不变（`exports.test.ts` 快照无变化），`NamespaceToolSet`、`TurnStart`、`ToolResultView` 与 `Events`（`"agent/tools"` / `"agent/feature-tools"`）中的相关签名按上述对齐 `AgentTool<any>` / `AgentToolResult<any>`，以同时兼容 TypeBox 与 `pi-schema` 插件。
    - 新增文件 `services/session/tool-types.ts` 同步更新 `docs/official/project-structure.md`。
 
 ### B. 模型目录与图片 Provider 适配

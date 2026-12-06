@@ -114,6 +114,7 @@ createAgentHost()        app ctx：logger（exporter 桥接宿主 Logger）+ mod
 - **Runner 并发语义**：同一 session 并发 `sendMessage` / `retryLastTurn` 抛 `ValidationError`（in-flight guard）；新调用路径必须经 `SessionRunner` / `TurnRunner`，不得绕过
 - **access 裁决优先级**：deniedPaths > 插件注册的 PathRule > 内置类别白名单；PathRule 仅作用于 LLM 端
 - **导出面**：`index.ts` 显式清单，只导出外部实际消费的符号；类型源是各服务的 `events.ts`，不从别的再导出壳 import
+- **工具参数类型**：`@sinclair/typebox` 定义参数的工具返回 `services/session/tool-types.ts` 的 `TypeBoxAgentTool<typeof Params, TDetails>`（pi-agent-core 1.5+ 原生 `AgentTool` 仅从 `pi-schema` / TypeBox 1.x 推导 `params`），异构工具集合与包装签名使用 `AgentTool<any>`
 - **测试不伸私有**：直接构造被测对象（如 `SessionRunner.open(deps)`），不从服务里挖私有字段；修改已有模块后必须补对应测试
 
 ## Lint（根 `eslint.config.js`）
