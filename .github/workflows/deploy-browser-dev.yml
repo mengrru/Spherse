@@ -27,6 +27,7 @@ jobs:
       - name: Build browser app (dev deploy)
         env:
           SPHERSE_BROWSER_BASE: /dev/browser/
+          BROWSER_ENV: dev
           VITE_CLOUD_API_BASE_URL: ${{ vars.CLOUD_API_BASE_URL_DEV }}
         run: npm run build:browser
 

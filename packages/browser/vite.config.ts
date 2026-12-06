@@ -52,6 +52,7 @@ export default defineConfig({
   base: rawBase,
   define: {
     __SPHERSE_BROWSER_VERSION__: JSON.stringify(browserVersion),
+    __SPHERSE_BROWSER_ENV__: JSON.stringify(process.env.BROWSER_ENV ?? ""),
   },
   plugins: [browserResourcePlanePlugin(), react(), tailwindcss()],
   resolve: {

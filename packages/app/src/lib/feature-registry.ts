@@ -1,6 +1,6 @@
 import { getPointer, type Pointer } from "../hooks/use-pointer";
 import { getViewport, type Viewport } from "../hooks/use-viewport";
-import type { Surface } from "./host-bridge";
+import type { ReleaseChannel, Surface } from "./host-bridge";
 
 export type FeatureName =
   | "settings"
@@ -38,6 +38,7 @@ export interface FeatureEnv {
   surface: Surface;
   viewport: Viewport;
   pointer: Pointer;
+  channel?: ReleaseChannel;
   runtimeCapabilities?: ReadonlySet<string> | null;
 }
 
@@ -45,6 +46,7 @@ export interface FeatureRule {
   readonly surfaces: ReadonlySet<Surface>;
   readonly viewport?: Viewport;
   readonly pointer?: Pointer;
+  readonly channels?: ReadonlySet<ReleaseChannel>;
   readonly requiresRuntime?: readonly string[];
 }
 
@@ -54,6 +56,7 @@ const BROWSER_ONLY: ReadonlySet<Surface> = new Set<Surface>(["browser"]);
 const LOCAL_HOST: ReadonlySet<Surface> = new Set<Surface>(["desktop", "browser"]);
 const SERVER_BACKED: ReadonlySet<Surface> = new Set<Surface>(["desktop", "web"]);
 const ALL_SURFACES: ReadonlySet<Surface> = new Set<Surface>(["desktop", "web", "browser"]);
+const NON_PROD_CHANNELS: ReadonlySet<ReleaseChannel> = new Set<ReleaseChannel>(["local", "dev"]);
 
 export const FEATURE_RULES: Record<FeatureName, FeatureRule> = {
   settings: { surfaces: ALL_SURFACES },
@@ -91,12 +94,13 @@ export const FEATURE_RULES: Record<FeatureName, FeatureRule> = {
   "app-updater": { surfaces: DESKTOP_ONLY },
   "pwa-cache-update": { surfaces: WEB_ONLY },
   "remote-connection": { surfaces: WEB_ONLY },
-  "cloud-auth": { surfaces: BROWSER_ONLY },
+  "cloud-auth": { surfaces: BROWSER_ONLY, channels: NON_PROD_CHANNELS },
 };
 
 export function isFeatureEnabled(feature: FeatureName, env: FeatureEnv): boolean {
   const rule = FEATURE_RULES[feature];
   if (!rule.surfaces.has(env.surface)) return false;
+  if (rule.channels !== undefined && !rule.channels.has(env.channel ?? "prod")) return false;
   if (rule.viewport !== undefined && env.viewport !== rule.viewport) return false;
   if (rule.pointer !== undefined && env.pointer !== rule.pointer) return false;
   if (env.runtimeCapabilities != null && rule.requiresRuntime) {
@@ -110,11 +114,13 @@ export function isFeatureEnabled(feature: FeatureName, env: FeatureEnv): boolean
 export function getFeatureEnv(
   surface: Surface,
   runtimeCapabilities?: ReadonlySet<string> | null,
+  channel?: ReleaseChannel,
 ): FeatureEnv {
   return {
     surface,
     viewport: getViewport(),
     pointer: getPointer(),
+    ...(channel !== undefined ? { channel } : {}),
     ...(runtimeCapabilities !== undefined ? { runtimeCapabilities } : {}),
   };
 }

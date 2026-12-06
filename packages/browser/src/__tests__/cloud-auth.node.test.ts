@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createBrowserAuthApi } from "../auth/cloud-auth.js";
+import { resolveBrowserChannel } from "../channel.js";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -256,5 +257,24 @@ describe("createBrowserAuthApi", () => {
     rejectInFlight?.(new TypeError("offline"));
 
     expect(await explicit).toEqual({ status: "error", code: "network" });
+  });
+});
+
+describe("resolveBrowserChannel", () => {
+  it("classifies development mode and loopback hosts as local", () => {
+    expect(resolveBrowserChannel({ mode: "development", hostname: "spherse.mengru.work", baseUrl: "/", buildEnv: "" })).toBe("local");
+    expect(resolveBrowserChannel({ mode: "production", hostname: "localhost", baseUrl: "/", buildEnv: "" })).toBe("local");
+    expect(resolveBrowserChannel({ mode: "production", hostname: "127.0.0.1", baseUrl: "/", buildEnv: "" })).toBe("local");
+    expect(resolveBrowserChannel({ mode: "production", hostname: "[::1]", baseUrl: "/", buildEnv: "" })).toBe("local");
+  });
+
+  it("classifies dev build env and /dev/ base path as dev", () => {
+    expect(resolveBrowserChannel({ mode: "production", hostname: "spherse.mengru.work", baseUrl: "/browser/", buildEnv: "dev" })).toBe("dev");
+    expect(resolveBrowserChannel({ mode: "production", hostname: "spherse.mengru.work", baseUrl: "/dev/browser/", buildEnv: "" })).toBe("dev");
+  });
+
+  it("defaults hosted non-dev deployments to prod", () => {
+    expect(resolveBrowserChannel({ mode: "production", hostname: "spherse.mengru.work", baseUrl: "/browser/", buildEnv: "" })).toBe("prod");
+    expect(resolveBrowserChannel({ mode: "production", hostname: "spherse.org", baseUrl: "/", buildEnv: "" })).toBe("prod");
   });
 });

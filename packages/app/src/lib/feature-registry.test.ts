@@ -71,7 +71,6 @@ const BROWSER_ENABLED: readonly FeatureName[] = [
   "agent-mcp",
   "agent-memory",
   "agent-trigger",
-  "cloud-auth",
   "content-split-pane",
   "floating-chat",
   "floating-content-browser",
@@ -125,6 +124,15 @@ describe("feature-registry", () => {
         isFeatureEnabled("text-selection-session", { surface, viewport: "wide", pointer: "coarse" }),
       ).toBe(false);
     }
+  });
+
+  it("gates cloud-auth to browser surface on local and dev channels only", () => {
+    expect(isFeatureEnabled("cloud-auth", { ...WIDE_FINE_BROWSER, channel: "local" })).toBe(true);
+    expect(isFeatureEnabled("cloud-auth", { ...WIDE_FINE_BROWSER, channel: "dev" })).toBe(true);
+    expect(isFeatureEnabled("cloud-auth", { ...WIDE_FINE_BROWSER, channel: "prod" })).toBe(false);
+    expect(isFeatureEnabled("cloud-auth", WIDE_FINE_BROWSER)).toBe(false);
+    expect(isFeatureEnabled("cloud-auth", { ...WIDE_FINE_DESKTOP, channel: "local" })).toBe(false);
+    expect(isFeatureEnabled("cloud-auth", { ...WIDE_FINE_WEB, channel: "dev" })).toBe(false);
   });
 
   it("evaluates reserved runtimeCapabilities only when provided", () => {

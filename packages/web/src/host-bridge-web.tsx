@@ -10,6 +10,13 @@ declare const __SPHERSE_WEB_VERSION__: string;
 
 const IS_DEV_DEPLOY =
   window.location.pathname.startsWith("/dev/web/") || window.location.pathname === "/dev/web";
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+const WEB_CHANNEL =
+  import.meta.env.MODE === "development" || LOOPBACK_HOSTS.has(window.location.hostname.toLowerCase())
+    ? "local"
+    : IS_DEV_DEPLOY
+      ? "dev"
+      : "prod";
 
 function scopedStorageKey(key: string): string {
   return IS_DEV_DEPLOY ? `${key}:dev` : key;
@@ -173,6 +180,7 @@ function createWebProjectApi(
 export function createWebHostBridge(): HostBridge {
   const bridge: HostBridge = {
     surface: "web",
+    channel: WEB_CHANNEL,
     startup: {
       redirectMissingProjectToIndex: true,
       restoreFailureNotice: "connect-failed",

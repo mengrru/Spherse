@@ -8,6 +8,7 @@ import { getSharedRpcClient, isLocalRuntimeBaseUrl } from "@spherse/app/lib/rpc/
 import { createTypedRpcClient } from "@spherse/rpc";
 import { RpcSharedWorkerTransport } from "./client/runtime-transport";
 import { createBrowserAuthApi } from "./auth/cloud-auth.js";
+import { resolveBrowserChannel } from "./channel.js";
 import { storageKeyScope } from "./storage-scope.js";
 
 declare const __SPHERSE_BROWSER_VERSION__: string;
@@ -18,7 +19,8 @@ const PLACEHOLDER_LAST_OPENED = new Date(0).toISOString();
 
 export function createBrowserHostBridge(): HostBridge {
   const typed = createTypedRpcClient(getSharedRpcClient(window.location.origin, () => null));
-  const auth = createBrowserAuthApi();
+  const channel = resolveBrowserChannel();
+  const auth = channel === "prod" ? undefined : createBrowserAuthApi();
 
   const projectApi: ProjectHostApi = {
     openMode: "create-name",
@@ -88,6 +90,7 @@ export function createBrowserHostBridge(): HostBridge {
 
   return {
     surface: "browser",
+    channel,
     startup: {
       redirectMissingProjectToIndex: true,
       restoreFailureNotice: "unexpected",

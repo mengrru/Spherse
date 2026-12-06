@@ -48,7 +48,7 @@ describe("AuthNoticeBridge", () => {
         user: { id: "u-1", email: null, displayName: "Alice", avatarUrl: null, provider: "github" },
       },
     );
-    const bridge = createMockHostBridge({ surface: "browser", auth });
+    const bridge = createMockHostBridge({ surface: "browser", channel: "local", auth });
 
     renderWithProviders(<AuthNoticeBridge />, { bridge, locale: "en" });
 
@@ -69,7 +69,7 @@ describe("AuthNoticeBridge", () => {
   it("shows cookie-blocked error when signed-in callback verifies as signed-out", async () => {
     useSettingsStore.setState({ loaded: true });
     const auth = makeAuthApi({ kind: "signed-in" }, { status: "signed-out" });
-    const bridge = createMockHostBridge({ surface: "browser", auth });
+    const bridge = createMockHostBridge({ surface: "browser", channel: "local", auth });
 
     renderWithProviders(<AuthNoticeBridge />, { bridge, locale: "zh-CN" });
 
@@ -85,7 +85,7 @@ describe("AuthNoticeBridge", () => {
 
     const cancelledAuth = makeAuthApi({ kind: "error", code: "cancelled" }, { status: "signed-out" });
     const { unmount } = renderWithProviders(<AuthNoticeBridge />, {
-      bridge: createMockHostBridge({ surface: "browser", auth: cancelledAuth }),
+      bridge: createMockHostBridge({ surface: "browser", channel: "dev", auth: cancelledAuth }),
       locale: "zh-CN",
     });
     expect(toast.info).toHaveBeenCalledWith("已取消登录授权");
@@ -93,7 +93,7 @@ describe("AuthNoticeBridge", () => {
 
     const expiredAuth = makeAuthApi({ kind: "error", code: "session_expired" }, { status: "signed-out" });
     const { unmount: unmount2 } = renderWithProviders(<AuthNoticeBridge />, {
-      bridge: createMockHostBridge({ surface: "browser", auth: expiredAuth }),
+      bridge: createMockHostBridge({ surface: "browser", channel: "local", auth: expiredAuth }),
       locale: "zh-CN",
     });
     expect(toast.error).toHaveBeenCalledWith("登录会话已过期，请重新尝试");
@@ -101,19 +101,27 @@ describe("AuthNoticeBridge", () => {
 
     const failedAuth = makeAuthApi({ kind: "error", code: "oauth_failed" }, { status: "signed-out" });
     renderWithProviders(<AuthNoticeBridge />, {
-      bridge: createMockHostBridge({ surface: "browser", auth: failedAuth }),
+      bridge: createMockHostBridge({ surface: "browser", channel: "local", auth: failedAuth }),
       locale: "zh-CN",
     });
     expect(toast.error).toHaveBeenCalledWith("登录失败，请稍后重试");
   });
 
-  it("does nothing when cloud-auth feature gate is disabled on desktop", () => {
+  it("does nothing when cloud-auth feature gate is disabled on desktop or browser prod channel", () => {
     useSettingsStore.setState({ loaded: true });
-    const auth = makeAuthApi({ kind: "error", code: "oauth_failed" }, { status: "signed-out" });
-    renderWithProviders(<AuthNoticeBridge />, {
-      bridge: createMockHostBridge({ surface: "desktop", auth }),
+    const desktopAuth = makeAuthApi({ kind: "error", code: "oauth_failed" }, { status: "signed-out" });
+    const { unmount } = renderWithProviders(<AuthNoticeBridge />, {
+      bridge: createMockHostBridge({ surface: "desktop", channel: "local", auth: desktopAuth }),
     });
-    expect(auth.consumeCallbackNotice).not.toHaveBeenCalled();
+    expect(desktopAuth.consumeCallbackNotice).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+    unmount();
+
+    const prodAuth = makeAuthApi({ kind: "error", code: "oauth_failed" }, { status: "signed-out" });
+    renderWithProviders(<AuthNoticeBridge />, {
+      bridge: createMockHostBridge({ surface: "browser", channel: "prod", auth: prodAuth }),
+    });
+    expect(prodAuth.consumeCallbackNotice).not.toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalled();
   });
 });

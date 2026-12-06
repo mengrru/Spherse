@@ -53,6 +53,8 @@ export type UpdateEvent =
 
 export type Surface = "desktop" | "web" | "browser";
 
+export type ReleaseChannel = "local" | "dev" | "prod";
+
 export type OpenProjectMode = "directory" | "create-name";
 
 export interface StartupPolicy {
@@ -173,6 +175,7 @@ export interface AuthHostApi {
 
 export interface HostBridge {
   readonly surface: Surface;
+  readonly channel?: ReleaseChannel;
   readonly startup?: StartupPolicy;
   getServerBaseUrl(): Promise<string>;
   getServerAccessToken?(): Promise<string | null>;

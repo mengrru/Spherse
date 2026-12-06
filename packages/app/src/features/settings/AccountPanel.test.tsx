@@ -155,9 +155,9 @@ describe("AccountPanel", () => {
     expect(await screen.findByRole("button", { name: "使用 GitHub 登录" })).toBeInTheDocument();
   });
 
-  it("gates the Account tab in SettingsModal by cloud-auth feature gate and bridge.auth, and syncs openSettings('account')", async () => {
+  it("gates the Account tab in SettingsModal by cloud-auth feature gate (surface + channel) and bridge.auth, and syncs openSettings('account')", async () => {
     const auth = createMockAuth({ status: "signed-out" });
-    const desktopBridge = createMockHostBridge({ surface: "desktop", auth: auth.api });
+    const desktopBridge = createMockHostBridge({ surface: "desktop", channel: "local", auth: auth.api });
     const qc1 = createTestQueryClient();
 
     const { unmount } = renderWithProviders(<SettingsModal onClose={vi.fn()} />, {
@@ -167,7 +167,16 @@ describe("AccountPanel", () => {
     expect(screen.queryByRole("tab", { name: "账号" })).not.toBeInTheDocument();
     unmount();
 
-    const browserBridgeNoAuth = createMockHostBridge({ surface: "browser" });
+    const browserProdBridge = createMockHostBridge({ surface: "browser", channel: "prod", auth: auth.api });
+    const qcProd = createTestQueryClient();
+    const { unmount: unmountProd } = renderWithProviders(<SettingsModal onClose={vi.fn()} />, {
+      bridge: browserProdBridge,
+      queryClient: qcProd,
+    });
+    expect(screen.queryByRole("tab", { name: "账号" })).not.toBeInTheDocument();
+    unmountProd();
+
+    const browserBridgeNoAuth = createMockHostBridge({ surface: "browser", channel: "local" });
     const qc2 = createTestQueryClient();
     const { unmount: unmount2 } = renderWithProviders(<SettingsModal onClose={vi.fn()} />, {
       bridge: browserBridgeNoAuth,
@@ -177,7 +186,7 @@ describe("AccountPanel", () => {
     unmount2();
 
     const user = userEvent.setup();
-    const browserBridge = createMockHostBridge({ surface: "browser", auth: auth.api });
+    const browserBridge = createMockHostBridge({ surface: "browser", channel: "dev", auth: auth.api });
     const qc3 = createTestQueryClient();
     renderWithProviders(<SettingsModal onClose={vi.fn()} />, {
       bridge: browserBridge,

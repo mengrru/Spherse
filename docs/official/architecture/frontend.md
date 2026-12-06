@@ -18,13 +18,13 @@
 renderer 单份代码、宿主差异经 `HostBridge` 抽象的决策见 [ADR-0006](../../dev/decisions/0006-host-bridge-shells.md)；三端术语统一为 `Surface`、退役 `HostCapabilities` 并收口为四维 Feature Gate 的演进见 [ADR-0020](../../dev/decisions/0020-unified-surface-feature-gate.md)。
 
 - **`HostBridge` 职责（仅承载宿主通道与同功能实现策略，不再声明能力布尔表）**：
-  - 宿主身份 `surface: Surface`（`"desktop" | "web" | "browser"`，与 `packages/{desktop,web,browser}` 一一对齐）与可选启动策略 `startup?: StartupPolicy`（`redirectMissingProjectToIndex` / `restoreFailureNotice`，收敛 `App.tsx` 启动恢复差异）
+  - 宿主身份 `surface: Surface`（`"desktop" | "web" | "browser"`，与 `packages/{desktop,web,browser}` 一一对齐）、可选发布通道 `channel?: ReleaseChannel`（`"local" | "dev" | "prod"`，缺省按 `"prod"` fail-closed）与可选启动策略 `startup?: StartupPolicy`（`redirectMissingProjectToIndex` / `restoreFailureNotice`，收敛 `App.tsx` 启动恢复差异）
   - 宿主通道：server 连接信息、`getAppVersion()`、`openExternal`、偏好分区 `prefs`（必需，locale 与 tabsEnabled）/ `desktopPrefs`（可选，theme/debugToolsEnabled/closeToTray）、可选方法 `saveBlob` / `showSaveDialog` / `clearConnection` / `renderConnectPage`，以及可选子 API 对象 `project`（含 `openMode?: "directory" | "create-name"` 与可选 `downloadFile`）/ `updater` / `devTools` / `mobile` / `auth`（云端账号 BFF 通道，browser 壳按 `VITE_CLOUD_API_BASE_URL` 可选装配，决策见 [ADR-0021](../../dev/decisions/0021-go-cloud-platform-supabase-bff.md)）；模型配置不走 bridge——renderer 经 RPC `settings.getModels` / `settings.updateModels` 读写（见 [ADR-0015](../../dev/decisions/0015-settings-partitioned-persistence.md)）
 - **统一响应式与输入原语**（基于 `hooks/media-query-store.ts` 单例 `matchMedia` 订阅，首帧同步读取无闪烁）：
   - `hooks/use-viewport.ts`：`Viewport = "wide" | "narrow"`（`VIEWPORT_NARROW_BREAKPOINT = 768`），暴露 `useViewport()`、`getViewport()`、`subscribeViewport()`
   - `hooks/use-pointer.ts`：`Pointer = "fine" | "coarse"`（`(pointer: coarse)`），暴露 `usePointer()`、`getPointer()`、`subscribePointer()`
 - **四维 Feature Gate（`lib/feature-registry.ts` + `lib/use-feature.ts`）**：
-  - 所有功能开关统一声明在 `FEATURE_RULES`（当前 30 项 `FeatureName`，含 `browser` 专属 `cloud-auth`），按四维 `FeatureEnv` 求值：`surface`（静态运行形态）× `viewport`（空间类如浮窗/分窗要求 `"wide"`）× `pointer`（交互类如划词会话要求 `"fine"`）× `runtimeCapabilities?`（预留接入 `connection.capabilities` 的运行期扩展点，`requiresRuntime`）
+  - 所有功能开关统一声明在 `FEATURE_RULES`（当前 30 项 `FeatureName`，含 `browser` 专属且限定 `local` / `dev` 通道的 `cloud-auth`），按 `surface`（静态运行形态）× `viewport`（空间类如浮窗/分窗要求 `"wide"`）× `pointer`（交互类如划词会话要求 `"fine"`）× `runtimeCapabilities?`（预留接入 `connection.capabilities` 的运行期扩展点，`requiresRuntime`）求值，并支持可选 `channels`（按 `ReleaseChannel` 限制未上线生产的功能）
   - `useFeature(feature)` 静态查看 `rule.viewport` / `rule.pointer` 按需向 `useSyncExternalStore` 传真实订阅或 `NOOP_SUBSCRIBE`，纯 surface 特征在窗口缩放或指针切换时不触发重渲染；非 React 边界经 `getFeatureEnv(surface)` + `isFeatureEnabled(feature, env)` 求值；对可选子 API 通道（`updater`/`devTools`/`desktopPrefs`/`mobile`/`auth`/`clearConnection`/`downloadFile`）遵循 `useFeature(...) && Boolean(bridge.xxx)` 双守
   - 架构守卫 `lib/feature-gate.structure.test.ts` 强制两条不变量：① **零死 Feature Flag**（每项 `FeatureName` 必有生产消费点）；② **禁止业务代码直接访问或解构 `bridge.surface`**（仅 6 个门控基建文件在白名单内）
   - `content` 编辑能力在三端均开放（移动端视口下 HTML 文件的 Header 连同 Edit 入口按 `hideHeader` 隐藏，为预览腾空间；server 写 API 本就对所有持 token 客户端开放，UI gate 仅做交互约束不做安全边界）
