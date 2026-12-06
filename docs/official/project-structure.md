@@ -223,6 +223,10 @@ spherse/
 │   │       │   ├── urls.ts            # 官网域派生的集中 URL 常量（WEB_APP_URL/DOCS_URL/DOWNLOAD_PAGE_URL）
 │   │       │   ├── ws/                # 通用 WS 连接抽象：ws-connection.ts（WsConnection 状态机——idle/connecting/open/waiting-backoff/failed/fatal/closed、心跳 awaitingPongSince、退避重试、probe——发 ping 后 5s 内无任何帧即关闭；RPC 传输 lib/rpc/ws-transport.ts 的底层状态机）
 │   │       │   ├── rpc/               # RPC 客户端装配：shared.ts（getSharedRpcClient——共享 RpcClient + local runtime 判定与资源路径解析）、ws-transport.ts（RpcWsTransport：WS 版 RpcTransport，probe() 转发到 WsConnection）、api-adapter.ts（createRpcApiClient / createRpcGlobalApiClient：RPC 方法 → ApiClient，结果经 parseApiResponse）
+│   │       │   ├── feature-registry.ts # 四维 Feature Gate 规则表（29 项 FeatureName：surface × viewport × pointer × 预留 runtimeCapabilities）与 isFeatureEnabled / getFeatureEnv
+│   │       │   ├── use-feature.ts     # React Feature Gate hook（按 rule.viewport / rule.pointer 按需 useSyncExternalStore 订阅）
+│   │       │   ├── host-bridge.ts     # HostBridge 契约（Surface = "desktop" | "web" | "browser"、StartupPolicy、ProjectHostApi.openMode 与各可选宿主子 API）
+│   │       │   ├── feature-gate.structure.test.ts # 架构守卫：零死 Feature Flag + 禁止业务代码直接访问/解构 bridge.surface
 │   │       │   ├── utils.ts          # shadcn/ui cn() 工具
 │   │       │   └── localstorage/
 │   │       │       └── last-route.ts # per-project lastRoute localStorage helper（spherse:last-route:<projectId>）
@@ -245,8 +249,9 @@ spherse/
 │   │       │   ├── useSidePanel.ts       # side panel pinned/hover/mobileOpen 状态合并派生 + clickAway props
 │   │       │   ├── useCustomTheme.ts
 │   │       │   ├── useDismissable.ts
-│   │       │   ├── use-mobile.ts
-│   │       │   ├── use-coarse-pointer.ts # (pointer: coarse) 同步惰性探测触摸主输入（软键盘场景，chat Composer 回车换行与自动聚焦门控）
+│   │       │   ├── media-query-store.ts # 单例 matchMedia 订阅引擎（同步初值、boundMatchMedia 变更自动重绑、可选 addEventListener?.）
+│   │       │   ├── use-viewport.ts     # 统一视口原语：Viewport ("wide" | "narrow"，768px 断点)、useViewport / getViewport / subscribeViewport
+│   │       │   ├── use-pointer.ts      # 统一指针原语：Pointer ("fine" | "coarse")、usePointer / getPointer / subscribePointer
 │   │       │   ├── use-element-width.ts  # ResizeObserver + useLayoutEffect 同步测量容器宽度（SplitLayout 与 chat Composer 共用）
 │   │       │   ├── useAgentBusRefresh.ts # bus agent_updated 事件刷新 agent 列表；useSessionBusRefresh 订阅 session_updated 刷新会话列表（跨端同步）
 │   │       │   ├── useBusSubscription.ts # bus 事件订阅 hook
@@ -257,7 +262,8 @@ spherse/
 │   │       │   ├── registry.ts           # registerAction / dispatchAction
 │   │       │   ├── rate-limit.ts         # 外部调用频率限制（含白名单豁免）
 │   │       │   ├── respond.ts            # request-response 回复工具（requestId → spherse:response postMessage）
-│   │       │   ├── use-spherse-message-listener.ts # postMessage → dispatchAction 桥梁
+│   │       │   ├── use-spherse-message-listener.ts # postMessage → dispatchAction 桥梁（实时经 getFeatureEnv 构造 FeatureEnv）
+│   │       │   ├── use-dispatch-action.ts # 组件内调用 UI SDK action 的薄 hook（懒拼装 ActionContext，收敛手拼 ctx）
 │   │       │   ├── event/
 │   │       │   │   ├── use-event-bridge.ts      # event control listener + fs-watch 路由 + navigate 路由喂送
 │   │       │   │   ├── subscription-registry.ts # iframe 订阅、过滤与定向投递（含 navigate 订阅即回放）
@@ -266,16 +272,16 @@ spherse/
 │   │       │   │   └── file-update.ts           # 文件路径规范化、payload 校验与 300ms 去抖
 │   │       │   ├── index.ts              # barrel export + handler side-effect import
 │   │       │   └── handlers/
-│   │       │       ├── create-session.ts # 创建会话并导航，支持 float 参数直达浮窗（web 端降级为跳转 chat page）
-│   │       │       ├── float-content.ts  # 将指定文件以浮窗打开（web 端降级为跳转 content page）
-│   │       │       ├── float-session.ts  # 将指定会话移入浮窗（web 端降级为跳转 chat page）
-│   │       │       ├── open-chat.ts      # openChat 工具：按 hostKind 决定 setFloatingChat 或 navigate 到 chat page
-│   │       │       ├── open-file.ts      # 在 Content Browser 打开文件
-│   │       │       ├── send-message.ts   # 向已有会话发送消息并导航，支持 float 参数与 request-response（session_busy 反馈）；已浮窗会话不导航；web 端 float 降级为跳转
+│   │       │       ├── create-session.ts # 创建会话并导航，支持 float 参数直达浮窗（窄屏降级为跳转 chat page）
+│   │       │       ├── float-content.ts  # 将指定文件以浮窗打开（窄屏降级为跳转 content page）
+│   │       │       ├── float-session.ts  # 将指定会话移入浮窗（窄屏降级为跳转 chat page）
+│   │       │       ├── open-chat.ts      # openChat 工具：按 featureEnv 判定 floating-chat 决定 setFloatingChat 或 navigate 到 chat page
+│   │       │       ├── open-file.ts      # 在 Content Browser 打开文件（float 仅在 floating-content-browser 开启时生效）
+│   │       │       ├── send-message.ts   # 向已有会话发送消息并导航，支持 float 参数与 request-response（session_busy 反馈）；已浮窗会话不导航；窄屏 float 降级为跳转
 │   │       │       ├── unfloat-content.ts # 关闭指定文件的浮窗
 │   │       │       ├── unfloat-session.ts # 取消浮窗
 │   │       │       ├── data.ts           # data.get/set/delete key-value 持久化
-│   │       │       ├── upload-file.ts    # uploadFile：卡片 Blob 落盘项目目录（扩展名白名单、.spherse 拒绝、全部宿主可用）
+│   │       │       ├── upload-file.ts    # uploadFile：卡片 Blob 落盘项目目录（按 file-upload 门控，browser 返回 not_supported；扩展名白名单、.spherse 拒绝）
 │   │       │       └── api.ts            # api.call 只读 HTTP bridge（op 白名单转发 ApiClient，agents/sessions/content/fileTree）
 │   │       ├── features/
 │   │       │   ├── agent-trigger/        # Agent 触发器弹窗、表单、列表与运行日志，含 running 运行态 feature store 与 TriggerEventBridge（trigger 域唯一事件接线：查询失效 + 运行态 + 通知）
@@ -283,7 +289,7 @@ spherse/
 │   │       │   ├── agent-session-list/   # Agent/session 分组列表，含 SearchFileField 与折叠状态 feature store
 │   │       │   ├── agent-dialog/         # Agent 创建/编辑 Dialog（AgentDialogForm 双 tab 表单、ModelConfigField、ToolPicker、PathListField、TimePerceptionField、agent-markdown 序列化）+ PromptTemplatesDialog（提示词模板市场：分类 chips + 卡片网格 + 详情视图 + 一键复制，经全局 marketplace/prompts API 加载）
 │   │       │   ├── chat/                 # 对话 feature；model/ 放 Entry 归约、历史合并、MessageGroup 组装与卡片投影，runtime/ 放 session store、link/recovery/lifecycle/queue 等运行时模块，hooks/ 放 UI hooks，lib/ 放 diff/format-time 纯函数，utils/ 放图片压缩（compress-image）；根目录保留页面组件、气泡组件（UserBubble/AssistantBubble/ToolItemView/ThoughtBlock/ToolCards）、runtime context、chat 专属类型与附件 UI（AttachmentBar/MessageAttachments）
-│   │       │   ├── content-browser/      # 文件浏览、预览（HTML/markdown/image）、编辑（useLeaveGuard：useBlocker 未保存离开守卫）、复制路径/刷新、冲突提示，ContentQueryBridge 集中处理 fs-watch/reconnect 缓存失效；二进制文件拦截渲染占位卡 UnsupportedFileCard（桌面端经 HostCapabilities.openFileExternal 提供「用默认应用打开」，全端经 ProjectHostApi.downloadFile / saveBlob 提供「下载」）；ReadOnlyContentBrowser 供分窗只读复用（与 ContentBrowser 共用 Header / ContentBody / useContentViewState），find-scope + FindScopeRoot 限定 Cmd+F 作用域
+│   │       │   ├── content-browser/      # 文件浏览、预览（HTML/markdown/image）、编辑（useLeaveGuard：useBlocker 未保存离开守卫）、复制路径/刷新、冲突提示，ContentQueryBridge 集中处理 fs-watch/reconnect 缓存失效；二进制文件拦截渲染占位卡 UnsupportedFileCard（desktop 经 open-file-external 提供「用默认应用打开」，desktop/web 经 file-download 与 downloadFile/saveBlob 提供「下载」）；ReadOnlyContentBrowser 供分窗只读复用（与 ContentBrowser 共用 Header / ContentBody / useContentViewState），find-scope + FindScopeRoot 限定 Cmd+F 作用域
 │   │       │   ├── debug-tools/          # 调试菜单（开发模式或设置开启 debugToolsEnabled 时显示）+ Streaming Log 悬浮面板 + TurnContextDialog（session 事件日志查看器：类型搜索/展开/复制，附当前 turn context 下载）
 │   │       │   ├── floating-chat/         # 浮动聊天窗口（Portal overlay、主题隔离），复用 components/floating-frame；含 useFloatingSessionId
 │   │       │   ├── floating-content-browser/ # 浮窗内容浏览器（多窗口、复用 ContentView 只读渲染 + components/floating-frame），含 useFloatedFilePaths；从文件树右键「浮窗」触发
@@ -291,13 +297,13 @@ spherse/
 │   │       │   ├── onboarding/           # 新用户引导页（无项目时 `/` 路由）：打开或创建项目 / 打开项目市场（复用 project-market Dialog）；右上角工具条（有已打开项目时 ProjectSwitcher + 设置 + DebugTools）保留切换/关闭项目与非项目内设置入口
 │   │       │   ├── project-panel/         # 项目侧栏（AgentSessionList/UserFilePanel/SkillPanel 薄组合层 + 底部 ProjectPanelFooter 工具条：ProjectSwitcher 项目切换下拉（项目列表/当前项目操作/添加项目「市场/本地」，自治读 app-store 与 useProjectActions，挂各设置与市场 Dialog）+ DebugTools/WebDisconnectButton/pin/设置按钮，pin 经 pinToggle prop 可选注入；use-project-actions/ProjectAvatar 同目录），作为 SidePanel 的静态 flex child；激活自定义侧边面板时内容区整体替换为 CustomSidePanel（iframe），footer 始终可见；空白处右键唤出全局搜索
 │   │       │   ├── project-market/       # 项目市场 Dialog（顶部分类 chips「全部」+ 动态归并 + 卡片网格；下载 = selectDirectory → 全局 install API → openProjectAtPath → 导航打开），分类归并/过滤复用 lib/categories
-│   │       │   ├── side-panel/           # 项目工作区左侧滑动单元：桌面端渲染 ProjectPanel（含底部工具条）为同一 transform 容器（pinned/hover 滑入滑出，pin 状态经 pinToggle prop 传入）；移动端（useIsMobile 768px 断点）改为左下角浮动按钮 + 常驻 CSS 滑动面板（translate-x + backdrop，关闭态 inert），由解耦的 mobileOpen 状态控制
-│   │       │   ├── user-file-panel/      # Files section（SidebarGroup + AI 读取限制 dialog），复用 base components/file-tree
-│   │       │   ├── web-disconnect/       # web 断开连接按钮（icon/panel 两种形态 + AlertDialog 确认；内部按 bridge.kind==="web" 自 gating，断开 = clearConnection + reload；项目面板底部工具条与 web 壳连接页经 `@spherse/app/web-disconnect` 复用）
-│   │       │   ├── split-pane/           # 内容区分窗：target.ts（复用 TabTarget，声明可支持的 kind，当前仅 file）、store.ts（每项目 { target, ratio }，localStorage spherse:content-split）、SplitLayout（左栏恒在 + 分隔条 + 右栏）、SplitPaneView（按 kind 分发，file → ReadOnlyContentBrowser）、SplitRouteBridge（「移动」/「回到主窗口」导航到达后提交）、useOpenSplit / useReturnSplit 等命令 hook
-│   │       │   ├── tabs/                 # 内容区标签栏：store.ts（每项目 tab 列表，localStorage spherse:tabs）、TabBar（欢迎页固定首 tab、拖拽排序移动端禁用）、TabContextMenu（右键菜单「关闭其他标签页」，含欢迎页）、TabRouteBridge（路由派生 upsert / 关闭 / 替换）、useCloseActiveTab / useCloseDeletedFileTabs / closeOtherTabs（feature 内部）
-│   │       │   ├── skill-panel/          # Skills section（三点菜单：技能市场/创建/安装技能 + CreateSkillDialog + MarketplaceDialog + marketplace-state 卡片状态推导），复用 base components/file-tree（rootPath=".spherse/skills"）
-│   │       │   ├── settings/             # 设置弹窗（models/image/general/help/about 全平台 + mobile 按 capability 门控；general 含 locale 与多标签页开关（通用偏好），theme/debugTools/closeToTray 按 desktopPrefs 显隐；about 无 updater 通道时（web）显示 web 与桌面端版本；模型配置经 RPC `settings.getModels` / `settings.updateModels`——write-only key：已配置条目输入框禁用、断开后解禁，configured 徽标，disconnect 显式清除；文本 tab 含默认模型 + 思考强度选择 ThinkingLevelField、高级采样参数、自定义 OpenAI 兼容供应商 CustomProviderDialog）、更新检查 hook（useUpdateChecker reducer + 挂载恢复归位）与 UpdateChecker 组件、UpdateNoticeBridge（自动检测发现新版 → 全局右下角 toast，App 根挂载）、类型与测试
+│   │       │   ├── side-panel/           # 项目工作区左侧滑动单元：宽屏（useViewport() === "wide"）渲染 ProjectPanel（含底部工具条）为同一 transform 容器（pinned/hover 滑入滑出，pin 状态经 pinToggle prop 传入）；窄屏（viewport === "narrow"，768px 断点）改为左下角浮动按钮 + 常驻 CSS 滑动面板（translate-x + backdrop，关闭态 inert），由解耦的 mobileOpen 状态控制
+│   │       │   ├── user-file-panel/      # Files section（SidebarGroup + AI 读取限制 dialog），复用 base components/file-tree（uploadsEnabled 由 file-upload 门控）
+│   │       │   ├── web-disconnect/       # web 断开连接按钮（icon/panel 两种形态 + AlertDialog 确认；内部按 remote-connection && Boolean(bridge.clearConnection) 自门控，断开 = clearConnection + reload；项目面板底部工具条与 web 壳连接页经 `@spherse/app/web-disconnect` 复用）
+│   │       │   ├── split-pane/           # 内容区分窗（由 content-split-pane 门控，全端宽屏可用）：target.ts（复用 TabTarget，声明可支持的 kind，当前仅 file）、store.ts（每项目 { target, ratio }，localStorage spherse:content-split）、SplitLayout（左栏恒在 + 分隔条 + 右栏）、SplitPaneView（按 kind 分发，file → ReadOnlyContentBrowser）、SplitRouteBridge（「移动」/「回到主窗口」导航到达后提交）、useOpenSplit / useReturnSplit 等命令 hook
+│   │       │   ├── tabs/                 # 内容区标签栏：store.ts（每项目 tab 列表，localStorage spherse:tabs）、TabBar（欢迎页固定首 tab、拖拽排序由 usePointer() === "fine" 门控）、TabContextMenu（右键菜单「关闭其他标签页」，含欢迎页）、TabRouteBridge（路由派生 upsert / 关闭 / 替换）、useCloseActiveTab / useCloseDeletedFileTabs / closeOtherTabs（feature 内部）
+│   │       │   ├── skill-panel/          # Skills section（三点菜单：技能市场由 skill-marketplace 门控 / 本地安装由 skill-local-install 门控 / 创建技能全端开放 + CreateSkillDialog + 条件渲染的 MarketplaceDialog + marketplace-state 卡片状态推导），复用 base components/file-tree（rootPath=".spherse/skills"）
+│   │       │   ├── settings/             # 设置弹窗（models/image/general/help/about 全平台 + mobile 由 mobile-access 门控；general 含 locale 与多标签页开关（通用偏好），theme/debugTools/closeToTray 由 desktop-prefs 与 bridge.desktopPrefs 双守显隐；about 中 UpdateChecker 按 app-updater / pwa-cache-update / remote-connection 分别展示对应端状态；模型配置经 RPC `settings.getModels` / `settings.updateModels`——write-only key：已配置条目输入框禁用、断开后解禁，configured 徽标，disconnect 显式清除；文本 tab 含默认模型 + 思考强度选择 ThinkingLevelField、高级采样参数、自定义 OpenAI 兼容供应商 CustomProviderDialog）、更新检查 hook（useUpdateChecker reducer + 挂载恢复归位，受 app-updater 门控）与 UpdateChecker 组件、UpdateNoticeBridge（自动检测发现新版 → 全局右下角 toast，App 根挂载）、类型与测试
 │   │       │   ├── welcome-page/         # 项目欢迎页渲染（HTML iframe / 图片）+ WelcomePageQueryBridge（project.yaml fs-watch/reconnect → welcome-page 查询失效，ProjectRuntimeBridges 挂载）
 │   │       │   ├── custom-side-panel/    # 自定义侧边面板：透明 iframe 占满 ProjectPanel（preview 路由 + fs-watch 防抖刷新）+ CustomSidePanelQueryBridge（project.yaml fs-watch/reconnect → custom-side-panel 查询失效，ProjectRuntimeBridges 挂载）
 │   │       │   ├── project-settings/     # 项目设置弹窗集合
@@ -315,7 +321,7 @@ spherse/
 │   │       │   ├── file-tree/            # 可复用文件树基础组件（FileTree + 树模型 + controller hook + 通用 dialog），支持可选 rootPath/emptyLabel/onFloatFile/floatedFilePaths/uploadsEnabled（拖拽上传：目录行/文件行/空白区三处落点，dnd.ts 同步快照与文件夹过滤；右键菜单「上传文件」点击式入口：目录行→该目录、文件行→父目录，共享隐藏 input），被 user-file-panel 与 skill-panel 共用
 │   │       │   ├── floating-frame/       # 通用浮动窗口 chrome（拖拽/调整大小、titlebar、close），由 floating-chat 与 floating-content-browser 复用；hookPrefix 参数生成各自 data-*-float-* 主题钩子
 │   │       │   └── markdown-content/     # Markdown 渲染域：MarkdownContent（统一静态渲染组件，plain 模式用于用户消息）、StreamingMarkdown（流式块级 memo + 渐出渲染器）、markdown-components（共享插件与组件映射）、split-markdown-blocks（围栏/列表/引用安全块切分）、rehype-stream-fade（纯只读分词/代码行渐出 rehype 插件）、CodeBlock、markdown-code-text（代码块文本抽取）、remark-plain-structure（plain 模式 remark 插件：list/table/thematicBreak 还原为带字面标记的文本行，保序号/行结构）
-│   │       └── test/                    # 组件测试共享工具：render.tsx（renderWithProviders + createTestQueryClient）、host-bridge.ts（createMockHostBridge）、mock-web-socket.ts（createMockWebSocket）、rpc.ts（FakeRpcTransport + installFakeRpc / mockSharedRpcClient：经真实 RpcClient 回放 RPC 帧）、bus.ts（bus 事件 mock：stubMockBusSocket / connectMockBus / emitBusEvent / bumpBusResumedAt / teardownMockBus）、jest-dom.d.ts（vitest matcher 类型入口）
+│   │       └── test/                    # 组件测试共享工具：render.tsx（renderWithProviders + createTestQueryClient）、host-bridge.ts（createMockHostBridge）、match-media.ts（stubMatchMedia）、mock-web-socket.ts（createMockWebSocket）、rpc.ts（FakeRpcTransport + installFakeRpc / mockSharedRpcClient：经真实 RpcClient 回放 RPC 帧）、bus.ts（bus 事件 mock：stubMockBusSocket / connectMockBus / emitBusEvent / bumpBusResumedAt / teardownMockBus）、jest-dom.d.ts（vitest matcher 类型入口）
 │   ├── desktop/                      # @spherse/desktop — Electron 桌面壳（main/preload/electron 基础设施）
 │   │   ├── electron.vite.config.ts   # electron-vite 配置（main + preload + renderer，renderer root 指向 ../app）
 │   │   ├── electron-builder.yml      # electron-builder 打包配置（appId、DMG、NSIS、extraResources、publish GitHub Releases）
@@ -395,7 +401,7 @@ spherse/
 │   │   ├── vite.config.ts            # Vite（react + tailwind；alias 仅 `@`→app/src 与 `@spherse/i18n` dist；worker 与 build 把 `@modelcontextprotocol/client/stdio` 和 `node:*` 标为 external；worker.format es；sw 独立入口固定输出 sw.js；base 由 SPHERSE_BROWSER_BASE 注入——默认 /，子路径部署（/dev/browser/）时 SW scope/资源面前缀/OPFS·IDB·localStorage 存储隔离前缀全部从 import.meta.env.BASE_URL 派生）
 │   │   ├── src/
 │   │   │   ├── main.tsx              # 注入 local transport 工厂 + BrowserHostBridge + createAppRoot + SW 注册（生产 /sw.js module）
-│   │   │   ├── host-bridge-browser.tsx # BrowserHostBridge（kind browser、baseUrl=origin、project API 走 RPC browser.* / connection.*）
+│   │   │   ├── host-bridge-browser.tsx # BrowserHostBridge（surface "browser"、project.openMode "create-name"、baseUrl=origin、project API 走 RPC browser.* / connection.*）
 │   │   │   ├── client/runtime-transport.ts # RpcSharedWorkerTransport（postMessage 对象帧，structured clone 透传 Blob；页面真正卸载时向 worker 发 close 帧）
 │   │   │   ├── worker/               # SharedWorker 侧：index（onconnect → BrowserRpcApp.create）+ rpc-app（每 worker 一个 createAgentHost + 模型配置 store / 端口 + ChatSessionHub + attachAppRpc / assertDisjointMethodNames；每 port 一个连接处理器，共享一个带 store 屏障（beforeCall，只拦读项目 store 的方法）的 dispatcher）+ registry（BrowserProjectRegistry：OPFS 持久注册表，new + await load()；openProject → attachProjectRpc → 预热 → 等预热 → 注册表回写，全部成功才进 records、失败销毁项目 fiber，等预热超时只记 warn 并照常登记；移除走 closeProject 且不依赖落盘成功）+ store-barrier（StoreLoadTracker：按目录名跟踪 session store 的加载，带截止时间）+ lazy-stores（LazySessionStore / LazyMemoryStore，带 ready，打开失败后反复抛出原因）+ opfs-json + marketplace（skills.listMarketplace 的模块级 fetch 缓存）+ logger + polyfills（Buffer shim）+ methods/（browser 专属组：attachments-group 的 attachments.*、browser-projects-group 的 browser.*；index.ts 是 barrel）
 │   │   │   ├── __tests__/            # 单测：host-groups.node.test.ts（node project：rpc-attachments / rpc-browser-projects 对真实 core）、marketplace.node.test.ts（manifest fetch 缓存）、project-registry.node.test.ts（node project：打开回滚——attach 失败 / id 冲突重生失败时销毁项目 fiber；注册表条目 id 重复）、project-registry-lifecycle.node.test.ts（node project：remove 落盘失败仍关闭项目、store 屏障按项目隔离 / 快速失败 / 预热预算 / 移除后不继承；lazy store 打桩）、idb-connection-counter.ts（按数据库名数打开的 IDB 连接，泄漏探测用）、project-registry-test-support.ts（两份注册表测试共用的夹具）、worker-rpc.browser.test.ts（browser project：直接起 BrowserRpcApp、经 MessageChannel 走 RPC 全链，store 屏障，项目移除，懒 store）、worker-rpc-lifecycle.browser.test.ts（browser project：store 加载超时端到端、close 帧、跨 agent 删会话被拒、懒 store 打开失败后反复抛出原因）、runtime-transport.browser.test.ts（pagehide 时的 close 帧）、project-registry.browser.test.ts（browser project：真实 OPFS 上预热失败的项目不列出、id 冲突重生成后持久化条目同步）

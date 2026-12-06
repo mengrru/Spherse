@@ -44,6 +44,6 @@
 ### 5. 验证、Commit、Code Review 与 Doc-Sync
 - [x] 执行 `npm run verify` 全绿
 - [x] 按影响面执行受影响的 Electron E2E specs（58/58）及 Browser E2E（2/2）
-- [ ] Commit 实现并按 `code-review` skill 派 subagent 审查，处理反馈
-- [ ] 按 `doc-sync` skill 同步 `docs/official/*`、`packages/app/README.md`、`packages/presets/skills/spherse-use-ui-sdk/SKILL.md`（并 rebuild `@spherse/presets`）、新增 `ADR-0020` 及索引、更新 `docs/dev/backlog.md` 登记隐藏的 browser 功能清单
-- [ ] 复跑 `npm run verify`，通知 `t4` 并向用户汇报
+- [x] Commit 实现并按 `code-review` skill 派 subagent 审查，处理反馈
+- [x] 按 `doc-sync` skill 同步 `docs/official/*`、`packages/app/README.md`、`packages/presets/skills/spherse-use-ui-sdk/SKILL.md`（并 rebuild `@spherse/presets`）、新增 `ADR-0020` 及索引、更新 `docs/dev/backlog.md` 登记隐藏的 browser 功能清单
+- [x] 复跑 `npm run verify`，通知 `t4` 并向用户汇报

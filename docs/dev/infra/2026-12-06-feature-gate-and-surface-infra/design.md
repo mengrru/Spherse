@@ -1,7 +1,7 @@
 # Design: Feature Gate、Surface 术语统一与响应式基建收口
 
 - 日期：2026-12-06
-- 状态：design reviewed（已完成 1 轮 subagent review 并吸收全部反馈，待用户最终确认后进入实现）
+- 状态：implemented（已完成实现、code review 修复、doc-sync 与全量验证）
 - 分支：`feat/feature-gate-surface-c4a9`（基于 `origin/dev` `f1e9d06e`）
 - 关联：
   - [ADR-0006](../../decisions/0006-host-bridge-shells.md)（三壳共享 renderer，HostBridge 抽象）
@@ -387,7 +387,7 @@ export interface HostBridge {
 
 两条硬不变量：
 1. **零死 Feature Flag**：`FEATURE_RULES` 中声明的每一个 `FeatureName`，在生产源码（排除 `lib/feature-registry.ts`、`lib/use-feature.ts`）中必须存在至少一处消费（`useFeature("...")` / `isFeatureEnabled("...")` / `feature="..."`）。
-2. **禁止散落 `surface` 访问与硬判断**：生产源码中，除以下极简基建白名单（5 个文件）外，禁止匹配 `/\b\w+\??\.surface\b/` 或 `/\{\s*[^}]*\bsurface\b[^}]*\}\s*=\s*useHostBridge\b/`：
+2. **禁止散落 `surface` 访问与硬判断**：生产源码中，除以下极简基建白名单（6 个文件）外，禁止匹配 `/(?:\b\w+|\))\??\.surface\b|\[["']surface["']\]/` 或 `/\{\s*[^}]*\bsurface\b[^}]*\}\s*=/`：
    - `lib/host-bridge.ts`（类型定义）
    - `lib/feature-registry.ts`（规则求值）
    - `lib/use-feature.ts`（React 消费）
@@ -445,3 +445,17 @@ export interface HostBridge {
 | M3 | medium | §6 文档同步清单遗漏 `ui-sdk.md`、`spherse-use-ui-sdk/SKILL.md`、`data-conventions.md`、`chat.md`、`decisions/README.md` | 采纳：全部补齐至 §6 |
 | M4 | medium | `UnsupportedFileCard` 在 `browser` 隐藏两按钮后留下空容器 | 采纳：仅在 `canDownload \|\| openExternalEnabled` 时渲染按钮容器，并保留 `canDownload` 通道存在性检查（§4.2） |
 | m1–m5 | minor | §1.2 与 §2.1 `useIsCoarsePointer` 矛盾、移除死 i18n key `settings.browserVersion`、修正 E2E spec 真实文件名、4 处消费细节（`showMarket`、`AgentDialogForm` 外壳、`DebugTools` effect 依赖、`use-browsed-urls.ts`、`SkillPanel` 条件渲染弹窗） | 采纳：全部同步修订至对应章节 |
+
+---
+
+## 9. Code review 处理记录（commit `55606564` → `219061f6`）
+
+| # | 级别 | 问题 | 处理 |
+|---|---|---|---|
+| I1 | important | `McpServerForm` 在 `browser` 编辑历史 `stdio` server 时误点 HTTP 会导致传输类型切换栏消失、无法切回 | 已修：`McpDialog` 计算 `editingStdio` 并传 `allowStdio={stdioEnabled \|\| editingStdio}`，补充往返切换单测 |
+| M1 | medium | `feature-gate.structure.test.ts` 的正则可被 `useHostBridge().surface`、二次解构、下标访问绕过 | 已修：收紧为 `/(?:\b\w+\|\))\??\.surface\b\|\[["']surface["']\]/` 与 `/\{\s*[^}]*\bsurface\b[^}]*\}\s*=/` |
+| M2 | medium | `App.tsx` 将恢复失败重定向耦合在 `if (notice)` 块内 | 已修：将 `redirectMissingProjectToIndex` 判断移出 `if (notice)`，保持策略正交 |
+| M3 | medium | `useUpdateChecker` 操作回调未统一受 `app-updater` 门控 | 已修：顶层派生 `const updater = appUpdaterEnabled ? bridge.updater : undefined` 并在 effect 与全部回调复用 |
+| m1 | minor | `create-session.test.ts:293,304` 遗留旧 `hostKind: "electron"` 与缺失 `featureEnv` | 已修：改为传入合法 `featureEnv` |
+| m2 | minor | `ui-sdk/index.ts` 残留零消费 `dispatchAction` 导出、`StartSessionPopoverProps.projectId` 废弃透传 | 已修：移除多余导出与 prop 透传 |
+| m3 | minor | `TabBar` 指针切换、`UserFilePanel` 隐藏上传、`useFloatedFilePaths`/`floatContent` 窄屏降级缺独立单测 | 已修：补充对应 4 项行为回归测试 |

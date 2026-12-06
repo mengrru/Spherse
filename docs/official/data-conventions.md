@@ -278,7 +278,7 @@ Full skill instructions in Markdown...
 - 并发写：会写文件的 agent tools、DataStore 与 `project` 写门面共享 `project` 服务持有的 `FileWriteMutex`，锁 key 取规范形
   - `AGENTS.md` 更新（`updateIndex`）与 `CHANGELOG.md` 追加（`appendChangelog`）经写门面并持这把锁
 - **二进制处理**：`read_file` / `search_content` 以 null-byte 启发式（前 8KB 采样）检测二进制——`read_file` 拒绝读取并返回提示（图片引导 `render_card`），`search_content` 静默跳过；RPC content 方法同样嗅探，二进制返回 `binary: true` + 空 content
-  - 白名单文本格式（md / html / 图片含 ico）走专属 viewer，其余二进制渲染 `UnsupportedFileCard` 占位卡（桌面端经 `HostCapabilities.openFileExternal` 提供「用默认应用打开」；全端提供「下载」——桌面端 `download-file` IPC 另存、Web 端 download 路由取回原始字节，见 `architecture/server.md` download 路由）
+  - 白名单文本格式（md / html / 图片含 ico）走专属 viewer，其余二进制渲染 `UnsupportedFileCard` 占位卡（`desktop` 经 `open-file-external` 提供「用默认应用打开」；`desktop` / `web` 经 `file-download` 提供「下载」——桌面端 `download-file` IPC 另存、Web 端 download 路由取回原始字节，见 `architecture/server.md` download 路由；`browser` 壳暂未提供下载通道，按钮由门控隐藏）
 
 ## 活网页数据文件（`*.data.json`）
 
