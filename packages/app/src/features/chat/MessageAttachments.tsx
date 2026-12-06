@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { XIcon } from "lucide-react";
+import { useI18n } from "@spherse/i18n/react";
 import type { ChatAttachment } from "./types";
 import { useProjectCtx } from "../../context/project-context";
 import { useApiClient } from "../../lib/use-connection";
@@ -10,9 +11,19 @@ interface MessageAttachmentsProps {
 }
 
 export function MessageAttachments({ attachments }: MessageAttachmentsProps) {
+  const { t } = useI18n();
   const { projectId } = useProjectCtx();
   const client = useApiClient(projectId);
   const [openPath, setOpenPath] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!openPath) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpenPath(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [openPath]);
 
   if (!client) return null;
   const images = attachments.filter((a) => a.type === "image");
@@ -47,12 +58,14 @@ export function MessageAttachments({ attachments }: MessageAttachmentsProps) {
             <img
               src={client.getPreviewUrl(openPath)}
               alt=""
+              onClick={(event) => event.stopPropagation()}
               className="max-h-full max-w-full rounded-md object-contain"
             />
             <button
               type="button"
               onClick={() => setOpenPath(null)}
-              aria-label="close"
+              aria-label={t("common.close")}
+              title={t("common.close")}
               className="absolute end-4 top-4 rounded-full bg-background/80 p-2 text-foreground"
             >
               <XIcon />

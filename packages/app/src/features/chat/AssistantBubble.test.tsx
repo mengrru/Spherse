@@ -1,9 +1,10 @@
-import { screen } from "@testing-library/react";
+import { act, screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentSummary } from "../../lib/types";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { renderWithProviders } from "../../test/render";
+import { STREAM_FADE_CLASS } from "../../components/markdown-content/rehype-stream-fade";
 import { AssistantBubble } from "./AssistantBubble";
 
 vi.mock("../../lib/use-connection", () => ({
@@ -21,6 +22,10 @@ function renderBubble(props: Partial<Parameters<typeof AssistantBubble>[0]> = {}
     { bridge: createMockHostBridge() },
   );
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("AssistantBubble", () => {
   it("opens external links through the shared link resolver instead of navigating", async () => {
@@ -47,9 +52,44 @@ describe("AssistantBubble", () => {
     expect(openExternal).not.toHaveBeenCalled();
   });
 
-  it("hides the footer while streaming", () => {
-    renderBubble({ streaming: true });
+  it("hides the footer while streaming and renders fade-in segments without a blinking cursor", () => {
+    const { container } = renderBubble({ text: "流式渐出文本", streaming: true });
     expect(screen.queryByTitle("复制")).not.toBeInTheDocument();
+    expect(container.textContent).not.toContain("|");
+    const fadeSpans = container.querySelectorAll("p span");
+    expect(fadeSpans.length).toBeGreaterThan(0);
+    expect(fadeSpans[0].className).toContain(STREAM_FADE_CLASS);
+  });
+
+  it("keeps streaming fade spans alive during the settle window then switches cleanly to plain markdown", () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const view = renderBubble({ text: "hello world", streaming: true });
+    expect(view.container.querySelectorAll("p span").length).toBeGreaterThan(0);
+
+    view.rerender(<AssistantBubble agent={agent} text="hello world" streaming={false} />);
+    expect(view.container.querySelectorAll("p span").length).toBeGreaterThan(0);
+
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(view.container.querySelectorAll("p span")).toHaveLength(0);
+    expect(view.container.textContent).toContain("hello world");
+  });
+
+  it("cancels settling cleanly if streaming resumes on retry within the settle window", () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const view = renderBubble({ text: "first attempt", streaming: true });
+    view.rerender(<AssistantBubble agent={agent} text="first attempt" streaming={false} />);
+
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    view.rerender(<AssistantBubble agent={agent} text="first attempt continued" streaming={true} />);
+
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(view.container.querySelectorAll("p span").length).toBeGreaterThan(0);
   });
 
   it("renders single-tilde text literally in both streaming and loaded messages", () => {

@@ -36,42 +36,42 @@ export function ToolItemView({ tool, onNavigateToPath }: ToolItemViewProps) {
   return (
     <Collapsible open={expanded}>
       <CollapsibleTrigger
-        render={<Button variant="ghost" className="-mx-1 h-auto w-full justify-start px-1 py-0.5" />}
+        render={<Button variant="ghost" className="-mx-1 h-auto w-full min-w-0 justify-start px-1 py-0.5" />}
         onClick={() => setExpanded((value) => !value)}
       >
         <span
-          className="inline-flex size-3 items-center justify-center text-muted-foreground transition-transform"
+          className="inline-flex size-3 shrink-0 items-center justify-center text-muted-foreground transition-transform"
           style={{ transform: expanded ? "rotate(90deg)" : "rotate(0deg)" }}
         >
           <ChevronRightIcon className="size-3" />
         </span>
-        <Badge variant="outline" className="font-mono">
+        <Badge variant="outline" className="shrink-0 font-mono">
           {tool.toolName}
         </Badge>
         {summary && (
-          <span className="max-w-[200px] truncate text-xs text-muted-foreground">
+          <span className="min-w-0 flex-1 truncate text-start text-xs text-muted-foreground">
             → {summary}
           </span>
         )}
-        <span className="ml-auto shrink-0 text-xs">
-          {tool.status === "running" && <span className="text-accent">...</span>}
+        <span className="ms-auto shrink-0 text-xs">
+          {tool.status === "running" && <span className="text-muted-foreground">...</span>}
           {tool.status === "completed" && <CheckIcon className="size-3" />}
           {tool.status === "error" && <XIcon className="size-3 text-destructive" />}
         </span>
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <div className="ml-4 mt-0.5 mb-1.5 text-xs">
-          <table className="border-collapse">
+        <div className="ms-4 mt-0.5 mb-1.5 overflow-x-auto text-xs">
+          <table className="w-full border-collapse">
             <tbody>
               {Object.entries(tool.args).map(([key, value]) => (
                 <tr key={key}>
-                  <td className="py-0.5 pr-3 align-top font-mono whitespace-nowrap text-muted-foreground">
+                  <td className="py-0.5 pe-3 align-top font-mono whitespace-nowrap text-muted-foreground">
                     {key}
                   </td>
                   <td className="py-0.5">
                     {(key === "path" || key === "file_path") && typeof value === "string" && onNavigateToPath ? (
                       <button
-                        className="cursor-pointer border-none bg-transparent p-0 text-left font-mono text-xs break-all whitespace-pre-wrap text-primary underline hover:opacity-80"
+                        className="cursor-pointer border-none bg-transparent p-0 text-start font-mono text-xs break-all whitespace-pre-wrap text-primary underline hover:opacity-80"
                         onClick={() => onNavigateToPath(value)}
                       >
                         {value}

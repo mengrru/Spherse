@@ -17,11 +17,13 @@ export function Header({ agent, quickLinks, activeQuickLink, onQuickLink, onClos
   const { t } = useI18n();
   const links = quickLinks?.filter((p, i, arr) => arr.indexOf(p) === i) ?? [];
   return (
-    <div className="flex items-center gap-2 border-b border-border bg-background px-4 py-2" data-chat-header>
-      <span className="font-semibold text-[15px]">{agent.name}</span>
+    <div className="flex items-center gap-2 border-b border-border bg-background px-3 py-2 @[560px]/chat:px-4" data-chat-header>
+      <span className={cn("min-w-0 truncate font-semibold text-[15px]", links.length > 0 && "max-w-[50%] shrink-0")}>
+        {agent.name}
+      </span>
       {links.length > 0 && (
         <div
-          className="ml-1 flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+          className="ms-1 flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
           data-chat-quick-links
         >
           {links.map((path) => {
@@ -48,9 +50,10 @@ export function Header({ agent, quickLinks, activeQuickLink, onQuickLink, onClos
         <Button
           variant="ghost"
           size="icon-sm"
-          className={links.length > 0 ? "" : "ml-auto"}
+          className={cn("shrink-0", links.length === 0 && "ms-auto")}
           onClick={onClose}
           title={t("chat.close")}
+          aria-label={t("chat.close")}
         >
           <XIcon className="size-3.5" />
         </Button>

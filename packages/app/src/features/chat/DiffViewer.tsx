@@ -17,7 +17,7 @@ export function DiffViewer({ oldString, newString }: DiffViewerProps) {
   const lineBase = "w-full px-2 whitespace-pre"
 
   return (
-    <div className="my-1 grid grid-cols-2 gap-2">
+    <div className="my-1 grid grid-cols-1 gap-2 @[560px]/chat:grid-cols-2">
       <div className="min-w-0">
         <div className="mb-0.5 text-xs text-muted-foreground">
           {t("viewer-card.old")}

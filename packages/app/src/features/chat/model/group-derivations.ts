@@ -3,6 +3,8 @@ import type { ChatEntry, UserEntry } from "./entry";
 import type { Bubble, MessageGroup } from "./message-group";
 import type { ToolItem } from "./tool-item";
 
+const EMPTY_SUPERSEDED = new Set<string>();
+
 export function computeSupersededToolCallIds(groups: MessageGroup[]): Set<string> {
   const tools: ToolItem[] = [];
   const latestByPath = new Map<string, string>();
@@ -17,15 +19,16 @@ export function computeSupersededToolCallIds(groups: MessageGroup[]): Set<string
       }
     }
   }
-  const superseded = new Set<string>();
-  if (latestByPath.size === 0) return superseded;
+  if (latestByPath.size === 0) return EMPTY_SUPERSEDED;
+  let superseded: Set<string> | null = null;
   for (const tool of tools) {
     const card = tool.card;
     if (card?.type === "html" && card.file_path && latestByPath.get(card.file_path) !== tool.toolCallId) {
+      if (!superseded) superseded = new Set<string>();
       superseded.add(tool.toolCallId);
     }
   }
-  return superseded;
+  return superseded ?? EMPTY_SUPERSEDED;
 }
 
 export function lastWithdrawableUserEntry(entries: ChatEntry[]): UserEntry | undefined {

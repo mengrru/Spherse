@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 import type { AgentSummary } from "../../lib/types";
@@ -36,6 +37,13 @@ export function FloatingChatContainer({
     setFloatingChat(projectId, { ...floatingChat, position: pos, size });
   };
 
+  const handleNavigateToPath = useCallback(
+    (path: string) => {
+      navigate(`/project/${projectId}/content?path=${encodeURIComponent(path)}`);
+    },
+    [navigate, projectId],
+  );
+
   return createPortal(
     <div className="floating-chat-portal">
       <FloatingFrame
@@ -53,9 +61,7 @@ export function FloatingChatContainer({
           sessionId={floatingChat.sessionId}
           agent={agent}
           hideHeader
-          onNavigateToPath={(path) => {
-            navigate(`/project/${projectId}/content?path=${encodeURIComponent(path)}`);
-          }}
+          onNavigateToPath={handleNavigateToPath}
         />
       </FloatingFrame>
     </div>,

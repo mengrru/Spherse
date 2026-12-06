@@ -62,12 +62,14 @@ export function CommandCardRenderer({ card, onRespondApproval }: CommandCardRend
               type="button"
               className="shrink-0 text-muted-foreground hover:text-foreground"
               onClick={() => setExpanded(false)}
+              title={t("chat.collapse")}
+              aria-label={t("chat.collapse")}
             >
               <XIcon className="size-3" />
             </button>
           ) : null}
         </div>
-        <div className="flex w-16 shrink-0 flex-col items-end gap-1 text-[11px]">
+        <div className="flex shrink-0 flex-col items-end gap-1 whitespace-nowrap text-[11px]">
           {card.rejected ? (
             <span className="rounded bg-muted px-1.5 py-1 leading-none text-muted-foreground">{t("command.rejected")}</span>
           ) : null}

@@ -5,7 +5,7 @@ import { useSplitPaneAvailable } from "./hooks";
 import { clampRatio } from "./layout";
 import { SplitPaneView } from "./SplitPaneView";
 import { useSplitPaneStore, type SplitPaneState } from "./store";
-import { useElementWidth } from "./use-element-width";
+import { useElementWidth } from "../../hooks/use-element-width";
 import { useSplitDivider } from "./use-split-divider";
 
 export function SplitLayout({ children }: { children: ReactNode }) {

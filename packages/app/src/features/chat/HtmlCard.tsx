@@ -140,7 +140,7 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
   }
 
   const actionBtnClass =
-    "text-muted-foreground opacity-0 transition-opacity hover:bg-transparent hover:text-foreground group-hover/card:opacity-100 [.group-title_&]:opacity-100";
+    "text-muted-foreground opacity-100 transition-opacity hover:bg-transparent hover:text-foreground [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/card:opacity-100 [@media(hover:hover)]:group-focus-within/card:opacity-100 focus-visible:opacity-100 [.group-title_&]:opacity-100";
 
   const saveButton = card.html ? (
     <Button
@@ -165,6 +165,7 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
       }}
       className={actionBtnClass}
       title={t("chat.htmlCard.collapse")}
+      aria-label={t("chat.htmlCard.collapse")}
     >
       <ChevronDownIcon className="size-3.5" />
     </Button>
@@ -177,6 +178,7 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
       onClick={() => setExpanded(true)}
       className={actionBtnClass}
       title={t("chat.htmlCard.expand")}
+      aria-label={t("chat.htmlCard.expand")}
     >
       <Maximize2Icon className="size-3.5" />
     </Button>
@@ -310,11 +312,15 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
       ) : undefined}
       <div className="relative">
         {!card.title && (
-          <div className="absolute right-1.5 top-1.5 z-10 rounded-md bg-background/80 p-0.5 backdrop-blur-sm">
+          <div className="absolute end-1.5 top-1.5 z-10 rounded-md bg-background/80 p-0.5 backdrop-blur-sm">
             {headerActions}
           </div>
         )}
-        {renderIframe()}
+        {expanded ? (
+          <div className="bg-muted/40" style={{ height: `${height}px` }} aria-hidden="true" />
+        ) : (
+          renderIframe()
+        )}
       </div>
       {expanded &&
         createPortal(
@@ -328,6 +334,7 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
                 size="icon-sm"
                 onClick={() => setExpanded(false)}
                 title={t("chat.close")}
+                aria-label={t("chat.close")}
               >
                 <XIcon className="size-3.5" />
               </Button>

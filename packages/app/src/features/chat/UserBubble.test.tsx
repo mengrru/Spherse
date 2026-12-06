@@ -48,6 +48,14 @@ describe("UserBubble", () => {
     await user.click(thumbnail!.closest("button")!);
     const dialog = screen.getByRole("dialog");
     expect(dialog.parentElement).toBe(document.body);
+    expect(screen.getByRole("button", { name: "关闭" })).toBeInTheDocument();
+
+    const fullImg = dialog.querySelector("img")!;
+    await user.click(fullImg);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("renders the send failed bar with a retry action", async () => {

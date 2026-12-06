@@ -35,7 +35,7 @@ describe("CodeBlock", () => {
     const pre = container.querySelector("pre[data-md-code]")!;
     expect(pre).not.toBeNull();
     expect(pre.textContent).toContain("const x = 1;");
-    expect(container.querySelector("div.group.relative")).not.toBeNull();
+    expect(pre.parentElement).toHaveClass("relative");
   });
 
   it("renders a copy button with the copy-code accessible label", () => {
