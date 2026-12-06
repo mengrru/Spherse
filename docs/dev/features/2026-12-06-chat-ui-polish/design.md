@@ -272,3 +272,4 @@
 ## PR 实测跟进
 
 - **消除流式结束气泡宽度跳变**：宽容器下气泡操作栏/时间原排布在侧边（`@[560px]/chat:flex-row`），流式结束插入操作栏会把气泡挤窄导致正文重排。已改为全宽度统一放在气泡/卡片下方并常驻，流式期间以等高 `h-6` 空占位保位，实现横向 0px 跳变 + 纵向 0px 跳动，并同步更新 `chat.md` 与 `spherse-create-agent-chat-theme` skill。
+- **卡片居中展示**：在 `max-w-4xl` 阅读列内，为 `HtmlCard` 增加 `mx-auto`、为 `ImageCard` 增加 `mx-auto w-fit max-w-full`（图片 `block`），并将 `ToolCards` 容器及时间改为 `items-center`，使指定宽度的 HTML 卡片与图片卡片不再偏左停靠。

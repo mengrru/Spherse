@@ -299,7 +299,7 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
 
   return (
     <div
-      className="group/card my-2 overflow-hidden rounded-lg border border-border"
+      className="group/card mx-auto my-2 overflow-hidden rounded-lg border border-border"
       style={{ maxWidth: "100%", width }}
     >
       {card.title ? (

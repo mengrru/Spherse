@@ -25,7 +25,7 @@ export const ToolCards = memo(function ToolCards({
   onRespondQuestion,
 }: ToolCardsProps) {
   return (
-    <div className="group flex w-full min-w-0 flex-col items-start gap-1" data-chat-cards>
+    <div className="group flex w-full min-w-0 flex-col items-center gap-1" data-chat-cards>
       <div className="flex w-full min-w-0 flex-col gap-1">
         {tools.map((tool) => {
           const card = tool.card;

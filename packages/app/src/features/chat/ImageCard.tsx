@@ -84,7 +84,7 @@ export function ImageCardRenderer({ card }: ImageCardRendererProps) {
   }
 
   return (
-    <div className="my-2 overflow-hidden rounded-lg border border-border">
+    <div className="mx-auto my-2 w-fit max-w-full overflow-hidden rounded-lg border border-border">
       <div className="group/img relative">
         <div className="absolute end-1.5 top-1.5 z-10 rounded-md bg-background/80 p-0.5 opacity-100 backdrop-blur-sm transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/img:opacity-100 [@media(hover:hover)]:group-focus-within/img:opacity-100">
           <button
@@ -101,7 +101,7 @@ export function ImageCardRenderer({ card }: ImageCardRendererProps) {
           <img
             src={client.getPreviewUrl(card.path)}
             alt={card.prompt}
-            className="max-w-full rounded-md"
+            className="block max-w-full"
           />
         ) : undefined}
       </div>
