@@ -139,11 +139,18 @@ test("settings tab strip keeps its height and avoids start-edge clipping across 
     const dialog = page.getByRole("dialog");
     const tablist = dialog.getByRole("tablist");
 
+    await expect(dialog.getByText("DeepSeek")).toBeVisible();
+    await dialog.evaluate((el) =>
+      Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)),
+    );
+
     const measureTabStrip = () =>
       tablist.evaluate((el) => {
         const wrapper = el.parentElement!;
         const firstTab = el.querySelector('[role="tab"]')!;
         const allTabs = [...el.querySelectorAll('[role="tab"]')];
+        const panel = el.closest('[data-slot="tabs"]')?.querySelector('[role="tabpanel"]');
+        const providerScroller = panel?.querySelector(".overflow-y-auto");
         const wr = wrapper.getBoundingClientRect();
         const lr = el.getBoundingClientRect();
         const fr = firstTab.getBoundingClientRect();
@@ -154,11 +161,15 @@ test("settings tab strip keeps its height and avoids start-edge clipping across 
             height: wr.height,
             scrollWidth: wrapper.scrollWidth,
             clientWidth: wrapper.clientWidth,
+            clientHeight: wrapper.clientHeight,
           },
           tablist: { left: lr.left, width: lr.width, height: lr.height },
           firstTab: { left: fr.left, width: fr.width, height: fr.height },
           minTabHeight: Math.min(...allTabs.map((t) => t.getBoundingClientRect().height)),
           tabCount: allTabs.length,
+          providerListOverflows: providerScroller
+            ? providerScroller.scrollHeight > providerScroller.clientHeight
+            : false,
         };
       });
 
@@ -170,7 +181,9 @@ test("settings tab strip keeps its height and avoids start-edge clipping across 
     ]) {
       await page.setViewportSize(viewport);
       const metrics = await measureTabStrip();
+      expect(metrics.providerListOverflows).toBe(true);
       expect(metrics.tablist.height).toBeGreaterThanOrEqual(30);
+      expect(metrics.wrapper.clientHeight).toBeGreaterThanOrEqual(metrics.tablist.height - 0.5);
       expect(metrics.tabCount).toBeGreaterThanOrEqual(5);
       expect(metrics.minTabHeight).toBeGreaterThanOrEqual(24);
       expect(metrics.firstTab.left, JSON.stringify({ viewport, metrics })).toBeGreaterThanOrEqual(
@@ -180,17 +193,24 @@ test("settings tab strip keeps its height and avoids start-edge clipping across 
 
     await page.setViewportSize({ width: 1200, height: 800 });
     await tablist.getByRole("tab", { name: "通用" }).click();
-    await dialog.locator("select").first().selectOption("en");
+    await dialog.locator('[data-slot="field"]', { hasText: "语言" }).locator("select").selectOption("en");
     const textModelsTab = tablist.getByRole("tab", { name: "Text Models" });
     await expect(textModelsTab).toBeVisible();
     await textModelsTab.click();
 
     await page.setViewportSize({ width: 375, height: 667 });
     const enNarrow = await measureTabStrip();
+    expect(enNarrow.providerListOverflows).toBe(true);
     expect(enNarrow.wrapper.scrollWidth).toBeGreaterThan(enNarrow.wrapper.clientWidth);
     expect(enNarrow.tablist.height).toBeGreaterThanOrEqual(30);
+    expect(enNarrow.wrapper.clientHeight).toBeGreaterThanOrEqual(enNarrow.tablist.height - 0.5);
     expect(enNarrow.minTabHeight).toBeGreaterThanOrEqual(24);
     expect(enNarrow.firstTab.left).toBeGreaterThanOrEqual(enNarrow.wrapper.left - 0.5);
+
+    const aboutTab = tablist.getByRole("tab", { name: "About" });
+    await aboutTab.scrollIntoViewIfNeeded();
+    await aboutTab.click();
+    await expect(aboutTab).toHaveAttribute("aria-selected", "true");
   } finally {
     await closeApp(app);
   }
