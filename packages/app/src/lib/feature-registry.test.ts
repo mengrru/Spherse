@@ -71,6 +71,7 @@ const BROWSER_ENABLED: readonly FeatureName[] = [
   "agent-mcp",
   "agent-memory",
   "agent-trigger",
+  "cloud-auth",
   "content-split-pane",
   "floating-chat",
   "floating-content-browser",

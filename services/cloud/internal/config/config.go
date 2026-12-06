@@ -1,0 +1,357 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/mengrru/Spherse/services/cloud/internal/crypto"
+)
+
+const MaxReturnToLength = 2048
+
+type ReturnPrefix struct {
+	Scheme    string
+	Host      string
+	PathSlash string
+	PathExact string
+	Canonical string
+}
+
+type Config struct {
+	CloudEnv               string
+	Port                   int
+	PublicBaseURL          string
+	SupabaseURL            string
+	SupabasePublishableKey string
+	DatabaseURL            string
+	MigrationDatabaseURL   string
+	KeyRing                *crypto.KeyRing
+	AllowedOrigins         map[string]struct{}
+	AllowedReturnPrefixes  []ReturnPrefix
+	DefaultReturnTo        *url.URL
+	InsecureLocalDev       bool
+	AutoMigrate            bool
+}
+
+func LoadFromEnv() (*Config, error) {
+	return Load(os.Getenv)
+}
+
+func Load(getenv func(string) string) (*Config, error) {
+	cloudEnv := strings.TrimSpace(getenv("CLOUD_ENV"))
+	if cloudEnv != "dev" && cloudEnv != "prod" {
+		return nil, fmt.Errorf("CLOUD_ENV must be 'dev' or 'prod', got %q", cloudEnv)
+	}
+
+	port := 8787
+	if rawPort := strings.TrimSpace(getenv("PORT")); rawPort != "" {
+		parsed, err := strconv.Atoi(rawPort)
+		if err != nil || parsed <= 0 || parsed > 65535 {
+			return nil, fmt.Errorf("invalid PORT %q", rawPort)
+		}
+		port = parsed
+	}
+
+	insecureLocalDev, err := parseBoolDefault(getenv("INSECURE_LOCAL_DEV"), false)
+	if err != nil {
+		return nil, fmt.Errorf("invalid INSECURE_LOCAL_DEV: %w", err)
+	}
+	if cloudEnv == "prod" && insecureLocalDev {
+		return nil, errors.New("INSECURE_LOCAL_DEV=true is forbidden when CLOUD_ENV=prod")
+	}
+
+	autoMigrate, err := parseBoolDefault(getenv("CLOUD_AUTO_MIGRATE"), true)
+	if err != nil {
+		return nil, fmt.Errorf("invalid CLOUD_AUTO_MIGRATE: %w", err)
+	}
+
+	publicBaseURL, err := parseStrictBaseURL(getenv("PUBLIC_BASE_URL"), cloudEnv == "prod")
+	if err != nil {
+		return nil, fmt.Errorf("invalid PUBLIC_BASE_URL: %w", err)
+	}
+
+	supabaseURL, err := parseStrictBaseURL(getenv("SUPABASE_URL"), true)
+	if err != nil {
+		return nil, fmt.Errorf("invalid SUPABASE_URL: %w", err)
+	}
+
+	supabaseKey := strings.TrimSpace(getenv("SUPABASE_PUBLISHABLE_KEY"))
+	if supabaseKey == "" {
+		return nil, errors.New("SUPABASE_PUBLISHABLE_KEY is required")
+	}
+
+	dbURL := strings.TrimSpace(getenv("DATABASE_URL"))
+	if dbURL == "" {
+		return nil, errors.New("DATABASE_URL is required")
+	}
+
+	migrationDBURL := strings.TrimSpace(getenv("MIGRATION_DATABASE_URL"))
+	if migrationDBURL == "" {
+		migrationDBURL = dbURL
+	}
+
+	keyRing, err := crypto.ParseKeyRing(getenv("SESSION_ENC_KEYS"))
+	if err != nil {
+		return nil, fmt.Errorf("invalid SESSION_ENC_KEYS: %w", err)
+	}
+
+	allowedOrigins, err := parseOrigins(getenv("ALLOWED_ORIGINS"), cloudEnv == "prod")
+	if err != nil {
+		return nil, fmt.Errorf("invalid ALLOWED_ORIGINS: %w", err)
+	}
+
+	returnPrefixes, err := parseReturnPrefixes(getenv("ALLOWED_RETURN_PREFIXES"), cloudEnv == "prod")
+	if err != nil {
+		return nil, fmt.Errorf("invalid ALLOWED_RETURN_PREFIXES: %w", err)
+	}
+
+	defaultReturn, err := url.Parse(returnPrefixes[0].Canonical)
+	if err != nil {
+		return nil, fmt.Errorf("parse default return_to: %w", err)
+	}
+
+	return &Config{
+		CloudEnv:               cloudEnv,
+		Port:                   port,
+		PublicBaseURL:          publicBaseURL,
+		SupabaseURL:            supabaseURL,
+		SupabasePublishableKey: supabaseKey,
+		DatabaseURL:            dbURL,
+		MigrationDatabaseURL:   migrationDBURL,
+		KeyRing:                keyRing,
+		AllowedOrigins:         allowedOrigins,
+		AllowedReturnPrefixes:  returnPrefixes,
+		DefaultReturnTo:        defaultReturn,
+		InsecureLocalDev:       insecureLocalDev,
+		AutoMigrate:            autoMigrate,
+	}, nil
+}
+
+func (c *Config) SecureCookies() bool {
+	return !c.InsecureLocalDev
+}
+
+func (c *Config) CallbackURL() string {
+	return c.PublicBaseURL + "/v1/auth/callback"
+}
+
+func (c *Config) OriginAllowed(origin string) bool {
+	if origin == "" {
+		return false
+	}
+	_, ok := c.AllowedOrigins[origin]
+	return ok
+}
+
+func (c *Config) ValidateReturnTo(raw string) (*url.URL, error) {
+	if strings.TrimSpace(raw) == "" {
+		copied := *c.DefaultReturnTo
+		return &copied, nil
+	}
+	if len(raw) > MaxReturnToLength {
+		return nil, errors.New("return_to exceeds max length")
+	}
+	if containsDisallowedChars(raw) {
+		return nil, errors.New("return_to contains disallowed characters")
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil, errors.New("return_to is not a valid URL")
+	}
+	if !u.IsAbs() || u.Host == "" || u.User != nil {
+		return nil, errors.New("return_to must be an absolute URL without credentials")
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if c.CloudEnv == "prod" {
+		if scheme != "https" {
+			return nil, errors.New("return_to must use https in production")
+		}
+	} else if scheme != "https" && scheme != "http" {
+		return nil, errors.New("return_to must use http or https")
+	}
+	if u.RawPath != "" {
+		return nil, errors.New("return_to must not contain encoded path segments")
+	}
+	if hasDotPathSegment(u.Path) {
+		return nil, errors.New("return_to must not contain dot segments")
+	}
+	if u.Fragment != "" && !strings.HasPrefix(u.Fragment, "/") {
+		return nil, errors.New("return_to fragment must be empty or start with '/'")
+	}
+
+	reqHost := strings.ToLower(u.Host)
+	reqPath := u.Path
+	if reqPath == "" {
+		reqPath = "/"
+	}
+	matched := false
+	for _, prefix := range c.AllowedReturnPrefixes {
+		if scheme != prefix.Scheme || reqHost != prefix.Host {
+			continue
+		}
+		if reqPath == prefix.PathExact || strings.HasPrefix(reqPath, prefix.PathSlash) {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		return nil, errors.New("return_to is not in allowlist")
+	}
+
+	u.Scheme = scheme
+	u.Host = reqHost
+	if u.Path == "" {
+		u.Path = "/"
+	}
+	return u, nil
+}
+
+func AppendQuery(base *url.URL, key, value string) string {
+	copied := *base
+	q := copied.Query()
+	q.Set(key, value)
+	copied.RawQuery = q.Encode()
+	return copied.String()
+}
+
+func parseBoolDefault(raw string, fallback bool) (bool, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return fallback, nil
+	}
+	return strconv.ParseBool(trimmed)
+}
+
+func parseStrictBaseURL(raw string, requireHTTPS bool) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", errors.New("value is required")
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || !u.IsAbs() || u.Host == "" || u.User != nil {
+		return "", errors.New("must be an absolute URL without credentials")
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if requireHTTPS {
+		if scheme != "https" {
+			return "", errors.New("must use https")
+		}
+	} else if scheme != "https" && scheme != "http" {
+		return "", errors.New("must use http or https")
+	}
+	if u.RawQuery != "" || u.Fragment != "" {
+		return "", errors.New("must not contain query or fragment")
+	}
+	u.Scheme = scheme
+	u.Host = strings.ToLower(u.Host)
+	u.Path = strings.TrimRight(u.Path, "/")
+	return u.String(), nil
+}
+
+func parseOrigins(raw string, requireHTTPS bool) (map[string]struct{}, error) {
+	parts := strings.Split(raw, ",")
+	origins := make(map[string]struct{}, len(parts))
+	for _, part := range parts {
+		item := strings.TrimSpace(part)
+		if item == "" {
+			continue
+		}
+		u, err := url.Parse(item)
+		if err != nil || !u.IsAbs() || u.Host == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+			return nil, fmt.Errorf("invalid origin %q", item)
+		}
+		scheme := strings.ToLower(u.Scheme)
+		if requireHTTPS {
+			if scheme != "https" {
+				return nil, fmt.Errorf("origin %q must use https in production", item)
+			}
+		} else if scheme != "https" && scheme != "http" {
+			return nil, fmt.Errorf("origin %q must use http or https", item)
+		}
+		canonical := scheme + "://" + strings.ToLower(u.Host)
+		origins[canonical] = struct{}{}
+	}
+	if len(origins) == 0 {
+		return nil, errors.New("at least one allowed origin is required")
+	}
+	return origins, nil
+}
+
+func parseReturnPrefixes(raw string, requireHTTPS bool) ([]ReturnPrefix, error) {
+	parts := strings.Split(raw, ",")
+	prefixes := make([]ReturnPrefix, 0, len(parts))
+	for _, part := range parts {
+		item := strings.TrimSpace(part)
+		if item == "" {
+			continue
+		}
+		if containsDisallowedChars(item) {
+			return nil, fmt.Errorf("invalid return prefix %q", item)
+		}
+		u, err := url.Parse(item)
+		if err != nil || !u.IsAbs() || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.RawPath != "" {
+			return nil, fmt.Errorf("invalid return prefix %q", item)
+		}
+		if hasDotPathSegment(u.Path) {
+			return nil, fmt.Errorf("return prefix %q contains dot segment", item)
+		}
+		scheme := strings.ToLower(u.Scheme)
+		if requireHTTPS {
+			if scheme != "https" {
+				return nil, fmt.Errorf("return prefix %q must use https in production", item)
+			}
+		} else if scheme != "https" && scheme != "http" {
+			return nil, fmt.Errorf("return prefix %q must use http or https", item)
+		}
+		path := u.Path
+		if path == "" {
+			path = "/"
+		}
+		pathSlash := path
+		if !strings.HasSuffix(pathSlash, "/") {
+			pathSlash += "/"
+		}
+		pathExact := strings.TrimRight(pathSlash, "/")
+		if pathExact == "" {
+			pathExact = "/"
+		}
+		host := strings.ToLower(u.Host)
+		prefixes = append(prefixes, ReturnPrefix{
+			Scheme:    scheme,
+			Host:      host,
+			PathSlash: pathSlash,
+			PathExact: pathExact,
+			Canonical: scheme + "://" + host + pathSlash,
+		})
+	}
+	if len(prefixes) == 0 {
+		return nil, errors.New("at least one allowed return prefix is required")
+	}
+	return prefixes, nil
+}
+
+func containsDisallowedChars(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < 0x20 || c == 0x7f || c == '\\' {
+			return true
+		}
+	}
+	return false
+}
+
+func hasDotPathSegment(path string) bool {
+	if path == "" {
+		return false
+	}
+	for _, seg := range strings.Split(path, "/") {
+		if seg == "." || seg == ".." {
+			return true
+		}
+	}
+	return false
+}

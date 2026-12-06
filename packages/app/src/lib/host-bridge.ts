@@ -1,4 +1,7 @@
 import type { ReactNode } from "react";
+import type { CloudAuthProvider, CloudAuthUser } from "@spherse/contracts";
+
+export type { CloudAuthProvider, CloudAuthUser };
 
 export interface RestoredProject {
   id: string;
@@ -148,6 +151,26 @@ export interface DevToolsHostApi {
   resetAppData(): Promise<void>;
 }
 
+export type CloudAuthState =
+  | { status: "loading" }
+  | { status: "signed-out" }
+  | { status: "signed-in"; user: CloudAuthUser }
+  | { status: "error"; code: "network" | "server" | "invalid_response" };
+
+export type CloudAuthCallbackNotice =
+  | { kind: "signed-in" }
+  | { kind: "error"; code: "cancelled" | "session_expired" | "oauth_failed" };
+
+export interface AuthHostApi {
+  readonly providers: readonly CloudAuthProvider[];
+  getAuthState(): Promise<CloudAuthState>;
+  refreshAuthState(): Promise<CloudAuthState>;
+  onAuthStateChange(callback: (state: CloudAuthState) => void): () => void;
+  signInWithOAuth(provider: CloudAuthProvider): void;
+  signOut(): Promise<void>;
+  consumeCallbackNotice(): CloudAuthCallbackNotice | null;
+}
+
 export interface HostBridge {
   readonly surface: Surface;
   readonly startup?: StartupPolicy;
@@ -164,5 +187,6 @@ export interface HostBridge {
   readonly updater?: UpdaterHostApi;
   readonly devTools?: DevToolsHostApi;
   readonly mobile?: MobileAccessHostApi;
+  readonly auth?: AuthHostApi;
   readonly renderConnectPage?: () => ReactNode;
 }

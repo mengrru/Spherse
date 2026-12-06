@@ -7,14 +7,10 @@ import type {
 import { getSharedRpcClient, isLocalRuntimeBaseUrl } from "@spherse/app/lib/rpc/shared";
 import { createTypedRpcClient } from "@spherse/rpc";
 import { RpcSharedWorkerTransport } from "./client/runtime-transport";
+import { createBrowserAuthApi } from "./auth/cloud-auth.js";
+import { storageKeyScope } from "./storage-scope.js";
 
 declare const __SPHERSE_BROWSER_VERSION__: string;
-
-function storageKeyScope(): string {
-  const base = import.meta.env.BASE_URL;
-  if (!base || base === "/" || base === "./") return "";
-  return `:${base.split("/").filter(Boolean).join("-")}`;
-}
 
 const PREFS_STORAGE_KEY = `spherse:prefs${storageKeyScope()}`;
 const LAST_ACTIVE_PROJECT_KEY = `spherse:last-active-project${storageKeyScope()}`;
@@ -22,6 +18,7 @@ const PLACEHOLDER_LAST_OPENED = new Date(0).toISOString();
 
 export function createBrowserHostBridge(): HostBridge {
   const typed = createTypedRpcClient(getSharedRpcClient(window.location.origin, () => null));
+  const auth = createBrowserAuthApi();
 
   const projectApi: ProjectHostApi = {
     openMode: "create-name",
@@ -111,6 +108,7 @@ export function createBrowserHostBridge(): HostBridge {
       setTimeout(() => URL.revokeObjectURL(url), 5000);
     },
     project: projectApi,
+    ...(auth ? { auth } : {}),
   };
 }
 

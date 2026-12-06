@@ -31,7 +31,8 @@ export type FeatureName =
   | "debug-tools"
   | "app-updater"
   | "pwa-cache-update"
-  | "remote-connection";
+  | "remote-connection"
+  | "cloud-auth";
 
 export interface FeatureEnv {
   surface: Surface;
@@ -49,6 +50,7 @@ export interface FeatureRule {
 
 const DESKTOP_ONLY: ReadonlySet<Surface> = new Set<Surface>(["desktop"]);
 const WEB_ONLY: ReadonlySet<Surface> = new Set<Surface>(["web"]);
+const BROWSER_ONLY: ReadonlySet<Surface> = new Set<Surface>(["browser"]);
 const LOCAL_HOST: ReadonlySet<Surface> = new Set<Surface>(["desktop", "browser"]);
 const SERVER_BACKED: ReadonlySet<Surface> = new Set<Surface>(["desktop", "web"]);
 const ALL_SURFACES: ReadonlySet<Surface> = new Set<Surface>(["desktop", "web", "browser"]);
@@ -89,6 +91,7 @@ export const FEATURE_RULES: Record<FeatureName, FeatureRule> = {
   "app-updater": { surfaces: DESKTOP_ONLY },
   "pwa-cache-update": { surfaces: WEB_ONLY },
   "remote-connection": { surfaces: WEB_ONLY },
+  "cloud-auth": { surfaces: BROWSER_ONLY },
 };
 
 export function isFeatureEnabled(feature: FeatureName, env: FeatureEnv): boolean {

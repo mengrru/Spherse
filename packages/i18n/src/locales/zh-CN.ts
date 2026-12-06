@@ -233,6 +233,47 @@ export const zhCN = {
   // 移动端 tab → 复制公网地址成功后的 toast
   "settings.mobile.urlCopied": "地址已复制到剪贴板",
 
+  // 设置弹窗「账号」tab 标签（browser 云端账号）
+  "settings.tabs.account": "账号",
+  // 账号 tab 标题
+  "settings.account.title": "云端账号",
+  // 账号 tab 正在拉取登录态时的加载提示
+  "settings.account.loading": "正在检查登录状态…",
+  // 账号 tab 未登录态说明文案
+  "settings.account.signedOutDesc": "本地数据可离线使用；登录账号以启用后续云端同步等平台服务。",
+  // 账号 tab 使用 GitHub 登录按钮
+  "settings.account.signInGitHub": "使用 GitHub 登录",
+  // 账号 tab 点击登录后跳转中的按钮文案
+  "settings.account.redirecting": "正在跳转…",
+  // 账号 tab 已登录态的第三方来源标识，{provider} 为提供商名称
+  "settings.account.signedInVia": "通过 {provider} 登录",
+  // 账号 tab 用户未设置显示名与邮箱时的兜底称呼
+  "settings.account.unnamedUser": "未命名用户",
+  // 账号 tab 退出登录按钮
+  "settings.account.signOut": "退出登录",
+  // 账号 tab 退出登录请求中的按钮文案
+  "settings.account.signingOut": "正在退出…",
+  // 账号 tab 退出登录失败时的 toast
+  "settings.account.signOutFailed": "退出登录失败，请稍后重试",
+  // 账号 tab 网络不可达时的错误说明
+  "settings.account.errorNetwork": "无法连接云端服务，请检查网络后重试（本地数据不受影响）。",
+  // 账号 tab 服务端异常或响应非法时的错误说明
+  "settings.account.errorServer": "云端服务暂时不可用，请稍后重试（本地数据不受影响）。",
+  // 账号 tab 错误态重试按钮
+  "settings.account.retry": "重试",
+  // OAuth 回调验真成功后的 toast
+  "settings.account.signInSuccess": "登录成功",
+  // OAuth 回调用户主动取消授权时的 toast
+  "settings.account.cancelled": "已取消登录授权",
+  // OAuth 回调临时会话过期时的 toast
+  "settings.account.sessionExpired": "登录会话已过期，请重新尝试",
+  // OAuth 回调其他失败时的 toast
+  "settings.account.oauthFailed": "登录失败，请稍后重试",
+  // OAuth 回调完成但未能读取到会话 Cookie 时的 toast
+  "settings.account.cookieBlocked": "未能保存登录状态，请检查浏览器是否拦截了 Cookie",
+  // OAuth 回调完成但拉取 /v1/auth/me 失败时的 toast
+  "settings.account.signInVerifyFailed": "登录完成但暂时无法验证状态，请稍后在设置中重试",
+
   // 设置弹窗「关于」tab 标签
   "settings.tabs.about": "关于",
   // 设置弹窗「帮助」tab 标签

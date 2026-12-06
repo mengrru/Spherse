@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useEffect, useState, useMemo } from "react";
 import {
   Dialog,
   DialogContent,
@@ -24,6 +24,7 @@ import { SectionTitle } from "./SectionTitle";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { UpdateChecker } from "./UpdateChecker";
 import { MobileAccessPanel } from "./MobileAccessPanel";
+import { AccountPanel } from "./AccountPanel";
 import { HelpPanel } from "./HelpPanel";
 import { SUPPORTED_LOCALES, normalizeLocale } from "@spherse/i18n";
 import { useI18n } from "@spherse/i18n/react";
@@ -41,6 +42,17 @@ const LOCALE_LABELS: Record<string, string> = {
   en: "English",
 };
 
+function resolveSettingsTab(
+  candidate: string | null,
+  mobileAccessEnabled: boolean,
+  cloudAuthEnabled: boolean,
+): string {
+  const next = candidate ?? "models";
+  if (next === "mobile" && !mobileAccessEnabled) return "models";
+  if (next === "account" && !cloudAuthEnabled) return "models";
+  return next;
+}
+
 interface SettingsModalProps {
   onClose: () => void;
 }
@@ -49,7 +61,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
   const { t } = useI18n();
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="flex max-h-[80vh] flex-col sm:max-w-[480px]">
+      <DialogContent className="flex max-h-[80vh] flex-col sm:max-w-[520px]">
         <DialogHeader>
           <DialogTitle>{t("settings.title")}</DialogTitle>
         </DialogHeader>
@@ -226,8 +238,10 @@ function SettingsTabs() {
   const setCloseToTray = useSettingsStore((s) => s.setCloseToTray);
   const mobileAccessFeature = useFeature("mobile-access");
   const desktopPrefsFeature = useFeature("desktop-prefs");
+  const cloudAuthFeature = useFeature("cloud-auth");
   const mobileAccessEnabled = mobileAccessFeature && Boolean(bridge.mobile);
   const desktopPrefsEnabled = desktopPrefsFeature && Boolean(bridge.desktopPrefs);
+  const cloudAuthEnabled = cloudAuthFeature && Boolean(bridge.auth);
   const modelSettingsApi = useMemo<ModelSettingsApi | null>(() => (globalClient ? {
     getModelSettings: globalClient.getModelSettings,
     updateModelSettings: globalClient.updateModelSettings,
@@ -235,17 +249,25 @@ function SettingsTabs() {
     getImageProviders: globalClient.getImageProviders,
   } : null), [globalClient]);
   const form = useSettingsForm(modelSettingsApi);
-  const initialTab = useAppUiStore((s) => s.settingsModalTab) ?? "models";
-  const [tab, setTab] = useState(initialTab);
+  const requestedTab = useAppUiStore((s) => s.settingsModalTab);
+  const [tab, setTab] = useState(() =>
+    resolveSettingsTab(requestedTab, mobileAccessEnabled, cloudAuthEnabled),
+  );
+  useEffect(() => {
+    if (requestedTab !== null) {
+      setTab(resolveSettingsTab(requestedTab, mobileAccessEnabled, cloudAuthEnabled));
+    }
+  }, [requestedTab, mobileAccessEnabled, cloudAuthEnabled]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1">
-        <TabsList>
+        <TabsList className="max-w-full overflow-x-auto">
           <TabsTrigger value="models">{t("settings.tabs.text")}</TabsTrigger>
           <TabsTrigger value="image">{t("settings.tabs.image")}</TabsTrigger>
           <TabsTrigger value="general">{t("settings.tabs.general")}</TabsTrigger>
           {mobileAccessEnabled && <TabsTrigger value="mobile">{t("settings.tabs.mobile")}</TabsTrigger>}
+          {cloudAuthEnabled && <TabsTrigger value="account">{t("settings.tabs.account")}</TabsTrigger>}
           <TabsTrigger value="help">{t("settings.tabs.help")}</TabsTrigger>
           <TabsTrigger value="about">{t("settings.tabs.about")}</TabsTrigger>
         </TabsList>
@@ -324,6 +346,12 @@ function SettingsTabs() {
         {mobileAccessEnabled && (
           <TabsContent value="mobile" className="mt-3 min-h-0 overflow-y-auto">
             <MobileAccessPanel />
+          </TabsContent>
+        )}
+
+        {cloudAuthEnabled && (
+          <TabsContent value="account" className="mt-3 min-h-0 overflow-y-auto">
+            <AccountPanel />
           </TabsContent>
         )}
 
