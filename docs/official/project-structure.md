@@ -263,8 +263,8 @@ spherse/
 │   │       │   ├── urls.ts            # 官网域派生的集中 URL 常量（WEB_APP_URL/DOCS_URL/DOWNLOAD_PAGE_URL）
 │   │       │   ├── ws/                # 通用 WS 连接抽象：ws-connection.ts（WsConnection 状态机——idle/connecting/open/waiting-backoff/failed/fatal/closed、心跳 awaitingPongSince、退避重试、probe——发 ping 后 5s 内无任何帧即关闭；RPC 传输 lib/rpc/ws-transport.ts 的底层状态机）
 │   │       │   ├── rpc/               # RPC 客户端装配：shared.ts（getSharedRpcClient——共享 RpcClient + local runtime 判定与资源路径解析）、ws-transport.ts（RpcWsTransport：WS 版 RpcTransport，probe() 转发到 WsConnection）、api-adapter.ts（createRpcApiClient / createRpcGlobalApiClient：RPC 方法 → ApiClient，结果经 parseApiResponse）
-│   │       │   ├── feature-registry.ts # 四维 Feature Gate 规则表（30 项 FeatureName，含 browser 专属 cloud-auth：surface × viewport × pointer × 预留 runtimeCapabilities）与 isFeatureEnabled / getFeatureEnv
-│   │       │   ├── use-feature.ts     # React Feature Gate hook（按 rule.viewport / rule.pointer 按需 useSyncExternalStore 订阅）
+│   │       │   ├── feature-registry.ts # 四维 Feature Gate 规则表（30 项 FeatureName，含 browser 专属 cloud-auth：surface × viewport × pointer × runtimeCapabilities，另支持可选 channels）与 isFeatureEnabled / matchesRuntimeCapabilities / getFeatureEnv
+│   │       │   ├── use-feature.ts     # React Feature Gate hook（按 rule.viewport / rule.pointer / rule.requiresRuntime 按需 useSyncExternalStore 订阅）
 │   │       │   ├── host-bridge.ts     # HostBridge 契约（Surface = "desktop" | "web" | "browser"、StartupPolicy、ProjectHostApi.openMode 与各可选宿主子 API，含 auth?: AuthHostApi）
 │   │       │   ├── feature-gate.structure.test.ts # 架构守卫：零死 Feature Flag + 禁止业务代码直接访问/解构 bridge.surface
 │   │       │   ├── utils.ts          # shadcn/ui cn() 工具
@@ -272,7 +272,7 @@ spherse/
 │   │       │       └── last-route.ts # per-project lastRoute localStorage helper（spherse:last-route:<projectId>）
 │   │       ├── context/
 │   │       │   └── project-context.tsx # ProjectProvider / useProjectCtx — project scope 的 ctx 注入（projectId/projectRoot）
-│   │       ├── queries/                 # TanStack Query 基础设施：client、key factory（projectQueryKeys 项目级 + marketplaceQueryKeys 全局）、project/content/skills/marketplace-projects/marketplace-prompts（含 promptLanguageFromLocale locale→资产语言码映射）/welcome-page/custom-side-panel/theme-settings/triggers 服务端状态
+│   │       ├── queries/                 # TanStack Query 基础设施：client、key factory（projectQueryKeys 项目级 + marketplaceQueryKeys / connectionQueryKeys 全局）、capabilities（connection.capabilities WeakMap 两级合并解析、set/clear facade 与 QueryCache 按需布尔快照 hook）、project/content/skills/marketplace-projects/marketplace-prompts（含 promptLanguageFromLocale locale→资产语言码映射）/welcome-page/custom-side-panel/theme-settings/triggers 服务端状态
 │   │       ├── stores/
 │   │       │   ├── app-store.ts          # 打开项目集合、当前项目（含 lastOpened 排序）、Electron IPC 动作
 │   │       │   ├── project-data-store.ts # 前端运行时投影（当前仅 initialMessage 交接）
@@ -282,6 +282,7 @@ spherse/
 │   │       │   ├── custom-side-panel-store.ts # 自定义侧边面板激活态（per-project，缺省显示，localStorage spherse:custom-side-panel:active-by-project 仅存显式关闭）
 │   │       │   └── bus-store.ts          # bus 域 store：经共享 RPC client 订阅 bus scope，按 (projectId, channel) 派发
 │   │       ├── layouts/
+│   │       │   ├── ConnectionCapabilitiesBridge.tsx # App 级运行期能力同步桥：监听连接/项目集合/真实断线重连拉取 connection.capabilities 写入全局 QueryCache
 │   │       │   ├── ProjectScope.tsx      # 项目工作区 layout route（真嵌套路由），挂 ProjectProvider + Outlet 与项目级 hook；注册 Cmd/Ctrl+P 全局搜索快捷键并渲染 GlobalSearchDialog
 │   │       │   ├── ProjectRuntimeBridges.tsx # 项目级桥纯挂载 fragment（FeatureGate manager + 各自治 bridge）
 │   │       │   └── project-lifecycle.ts  # closeProjectCascade：项目关闭级联清理单一入口（structure test 强制清理面完整）
@@ -302,8 +303,8 @@ spherse/
 │   │       │   ├── registry.ts           # registerAction / dispatchAction
 │   │       │   ├── rate-limit.ts         # 外部调用频率限制（含白名单豁免）
 │   │       │   ├── respond.ts            # request-response 回复工具（requestId → spherse:response postMessage）
-│   │       │   ├── use-spherse-message-listener.ts # postMessage → dispatchAction 桥梁（实时经 getFeatureEnv 构造 FeatureEnv）
-│   │       │   ├── use-dispatch-action.ts # 组件内调用 UI SDK action 的薄 hook（懒拼装 ActionContext，收敛手拼 ctx）
+│   │       │   ├── use-spherse-message-listener.ts # postMessage → dispatchAction 桥梁（实时经 getFeatureEnv + QueryClientContext 运行期能力构造 FeatureEnv）
+│   │       │   ├── use-dispatch-action.ts # 组件内调用 UI SDK action 的薄 hook（懒拼装 ActionContext 与运行期能力，收敛手拼 ctx）
 │   │       │   ├── event/
 │   │       │   │   ├── use-event-bridge.ts      # event control listener + fs-watch 路由 + navigate 路由喂送
 │   │       │   │   ├── subscription-registry.ts # iframe 订阅、过滤与定向投递（含 navigate 订阅即回放）
@@ -322,6 +323,7 @@ spherse/
 │   │       │       ├── unfloat-session.ts # 取消浮窗
 │   │       │       ├── data.ts           # data.get/set/delete key-value 持久化
 │   │       │       ├── upload-file.ts    # uploadFile：卡片 Blob 落盘项目目录（按 file-upload 门控，browser 返回 not_supported；扩展名白名单、.spherse 拒绝）
+│   │       │       ├── emit-agent-trigger-event.ts # emitAgentTriggerEvent：按 agent-trigger 门控后经 RPC bus.emitTriggerEvent 派发
 │   │       │       └── api.ts            # api.call 只读 HTTP bridge（op 白名单转发 ApiClient，agents/sessions/content/fileTree）
 │   │       ├── features/
 │   │       │   ├── agent-trigger/        # Agent 触发器弹窗、表单、列表与运行日志，含 running 运行态 feature store 与 TriggerEventBridge（trigger 域唯一事件接线：查询失效 + 运行态 + 通知）

@@ -23,9 +23,10 @@ renderer 单份代码、宿主差异经 `HostBridge` 抽象的决策见 [ADR-000
 - **统一响应式与输入原语**（基于 `hooks/media-query-store.ts` 单例 `matchMedia` 订阅，首帧同步读取无闪烁）：
   - `hooks/use-viewport.ts`：`Viewport = "wide" | "narrow"`（`VIEWPORT_NARROW_BREAKPOINT = 768`），暴露 `useViewport()`、`getViewport()`、`subscribeViewport()`
   - `hooks/use-pointer.ts`：`Pointer = "fine" | "coarse"`（`(pointer: coarse)`），暴露 `usePointer()`、`getPointer()`、`subscribePointer()`
-- **四维 Feature Gate（`lib/feature-registry.ts` + `lib/use-feature.ts`）**：
-  - 所有功能开关统一声明在 `FEATURE_RULES`（当前 30 项 `FeatureName`，含 `browser` 专属且限定 `local` / `dev` 通道的 `cloud-auth`），按 `surface`（静态运行形态）× `viewport`（空间类如浮窗/分窗要求 `"wide"`）× `pointer`（交互类如划词会话要求 `"fine"`）× `runtimeCapabilities?`（预留接入 `connection.capabilities` 的运行期扩展点，`requiresRuntime`）求值，并支持可选 `channels`（按 `ReleaseChannel` 限制未上线生产的功能）
-  - `useFeature(feature)` 静态查看 `rule.viewport` / `rule.pointer` 按需向 `useSyncExternalStore` 传真实订阅或 `NOOP_SUBSCRIBE`，纯 surface 特征在窗口缩放或指针切换时不触发重渲染；非 React 边界经 `getFeatureEnv(surface)` + `isFeatureEnabled(feature, env)` 求值；对可选子 API 通道（`updater`/`devTools`/`desktopPrefs`/`mobile`/`auth`/`clearConnection`/`downloadFile`）遵循 `useFeature(...) && Boolean(bridge.xxx)` 双守
+- **四维 Feature Gate（`lib/feature-registry.ts` + `lib/use-feature.ts` + `queries/capabilities.ts`）**：
+  - 所有功能开关统一声明在 `FEATURE_RULES`（当前 30 项 `FeatureName`，含 `browser` 专属且限定 `local` / `dev` 通道的 `cloud-auth`），按四维 `FeatureEnv` 求值：`surface`（静态运行形态）× `viewport`（空间类如浮窗/分窗要求 `"wide"`）× `pointer`（交互类如划词会话要求 `"fine"`）× `runtimeCapabilities?`（运行期能力集，由宿主级 RPC `connection.capabilities` 驱动，规则以 `requiresRuntime` 声明所需方法名；静态 `surfaces` 作为下界、`requiresRuntime` 叠加收窄），并支持可选 `channels`（按 `ReleaseChannel` 限制未上线生产的功能）
+  - 运行期能力缓存与两级合并（`queries/capabilities.ts` + App 级 `layouts/ConnectionCapabilitiesBridge.tsx`）：全局 key `["connection", "capabilities"]`（`gcTime: Infinity`），仅由 `setConnectionCapabilities` / `clearConnectionCapabilities` 写清；响应经 `WeakMap` 预合并 `app` 与各项目 `app ∪ project.methods`。四态语义：未加载 / 断连 / 旧 server（`-32601`）→ `null`（fail-open 回退静态规则）；`ProjectProvider` 外 → `app`；项目命中快照 → `app ∪ project.methods`；新开项目尚未进快照 → `null`（fail-open 防首帧闪烁）。刷新由单互斥 effect 覆盖连接切换（先递增请求序号并清缓存）、项目集合变更、兜底缺失 `activeProjectId`，另以独立 effect 在真实 bus 断线重连（跳过首连 `null → ts`）时刷新；乱序响应按递增请求序号丢弃
+  - `useFeature(feature)` 按 `rule.viewport` / `rule.pointer` / `rule.requiresRuntime` 按需向 `useSyncExternalStore` 传真实订阅或 `NOOP_SUBSCRIBE`——运行期维度仅对声明 `requiresRuntime` 的特征经 `QueryCache` 按 queryHash 精准过滤订阅并返回原始 `boolean` 快照，非运行期特征及结果未翻转的运行期特征均零无效重渲染；非 React 边界经 `getFeatureEnv(surface, runtimeCapabilities, channel)` + `isFeatureEnabled(feature, env)` 求值；对可选子 API 通道（`updater`/`devTools`/`desktopPrefs`/`mobile`/`auth`/`clearConnection`/`downloadFile`）遵循 `useFeature(...) && Boolean(bridge.xxx)` 双守
   - 架构守卫 `lib/feature-gate.structure.test.ts` 强制两条不变量：① **零死 Feature Flag**（每项 `FeatureName` 必有生产消费点）；② **禁止业务代码直接访问或解构 `bridge.surface`**（仅 6 个门控基建文件在白名单内）
   - `content` 编辑能力在三端均开放（移动端视口下 HTML 文件的 Header 连同 Edit 入口按 `hideHeader` 隐藏，为预览腾空间；server 写 API 本就对所有持 token 客户端开放，UI gate 仅做交互约束不做安全边界）
 
@@ -65,7 +66,7 @@ renderer 单份代码、宿主差异经 `HostBridge` 抽象的决策见 [ADR-000
 |---|---|---|
 | app-store | connection、打开项目集合、activeProjectId | 项目集合与 lastActive 经 bridge.project 子 API（desktop 落 electron settings，web 走 HTTP + localStorage）；lastRoute 在 localStorage |
 | settings-store | locale 与 tabsEnabled（bridge.prefs）/ theme / debugTools / closeToTray（bridge.desktopPrefs，仅 desktop；`loaded` 标记区分未加载与默认值） | desktop 落 electron-store hostPrefs，web 落 localStorage `spherse:prefs`（locale 与 tabsEnabled） |
-| TanStack Query | agents / sessions / content / directories / fileTree / skills / marketplace-skills / marketplace-projects（全局 key，不随项目关闭清理）/ marketplace-prompts（全局 key，随 app 语言分桶）/ triggers / welcome-page / custom-side-panel / theme-settings | 内存 cache，项目关闭清除 |
+| TanStack Query | agents / sessions / content / directories / fileTree / skills / marketplace-skills / marketplace-projects（全局 key，不随项目关闭清理）/ marketplace-prompts（全局 key，随 app 语言分桶）/ connection-capabilities（全局 key `["connection", "capabilities"]`，`gcTime: Infinity`，随连接变更清理、不随单项目关闭清理）/ triggers / welcome-page / custom-side-panel / theme-settings | 内存 cache，项目级随项目关闭清除 |
 | project-data-store | 只保存 initialMessage 一个运行时投影 | 内存 |
 | feature stores | 折叠、浮窗、内容区 tab 列表、分窗、trigger 运行态、chat 会话运行时（连接/entries/分页） | 见下 |
 
@@ -90,7 +91,7 @@ renderer 单份代码、宿主差异经 `HostBridge` 抽象的决策见 [ADR-000
 | useSessionBusRefresh（hook） | session | session_updated 刷 sessions（跨端同步：另一客户端建/删/改名 session 时失效本地列表缓存） |
 | UiSdkBridge（event 桥） | fs-watch | 变更事件 debounce 后定向转发给订阅的 iframe（见 [ui-sdk.md](ui-sdk.md)） |
 
-- 项目级桥统一挂 `ProjectRuntimeBridges`（ProjectScope 内的纯挂载 fragment：3 个 FeatureGate manager + 8 个 bridge，其中 SplitRouteBridge 经 FeatureGate）；带运行态的域（trigger）用专属桥；跨会话 toast（ApprovalNoticeBridge，订阅 chat session store）、自动更新 toast（UpdateNoticeBridge，订阅 host-bridge updater 事件）与云端 OAuth 回调验真提示（AuthNoticeBridge，按 `cloud-auth` 与 `bridge.auth` 双守）挂 App 级
+- 项目级桥统一挂 `ProjectRuntimeBridges`（ProjectScope 内的纯挂载 fragment：3 个 FeatureGate manager + 8 个 bridge，其中 `SplitRouteBridge` 与 `TriggerEventBridge` 经 FeatureGate）；带运行态的域（trigger）用专属桥；跨会话 toast（ApprovalNoticeBridge，订阅 chat session store）、自动更新 toast（UpdateNoticeBridge，订阅 host-bridge updater 事件）、云端 OAuth 回调验真提示（AuthNoticeBridge，按 `cloud-auth` 与 `bridge.auth` 双守）与运行期能力同步桥（ConnectionCapabilitiesBridge，拉取 `connection.capabilities` 写入全局 QueryCache）挂 App 级
 - **重连补偿**：bus 重连置 `resumedAt`，各桥经 `useReconnectedSync` 批量失效缓存——错过的事件不重放，靠失效重拉对齐
 - App 级补偿：重连后 refreshProjects；路由指向已消失项目时重定向
 
@@ -108,7 +109,7 @@ renderer 单份代码、宿主差异经 `HostBridge` 抽象的决策见 [ADR-000
   - 内容与浏览：content-browser、browser、welcome-page、text-selection-session、tabs、split-pane
   - 会话：chat、floating-chat、floating-content-browser
   - 应用级：settings、project-settings、onboarding、debug-tools
-- `layouts/`：`ProjectScope`（项目工作区 layout route）+ `ProjectRuntimeBridges`（项目级桥挂载）+ `project-lifecycle.ts`（项目关闭级联清理）；跨 feature 编排放 layout 或自治 bridge
+- `layouts/`：`ProjectScope`（项目工作区 layout route）+ `ProjectRuntimeBridges`（项目级桥挂载）+ `ConnectionCapabilitiesBridge`（App 级运行期能力拉取桥）+ `project-lifecycle.ts`（项目关闭级联清理）；跨 feature 编排放 layout 或自治 bridge
 - `components/` 收 shadcn/ui 与跨 feature 复用组件；两个可复用子系统：
   - `file-tree/`：`FileTree` 支持 rootPath / emptyLabel，user-file-panel 与 skill-panel 共用；目录数据全走 directory query（每个目录节点组件自持 `useProjectDirectory`，`enabled: expanded`），controller 只保存交互状态（expandedPaths / creating / deleteTarget / renaming）
   - `floating-frame/`：拖拽 / resize chrome，`hookPrefix` 生成 `data-*-float-*` 主题钩子，三个浮窗 feature 复用

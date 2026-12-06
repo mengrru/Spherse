@@ -1,7 +1,7 @@
 # Design: 前端消费 `connection.capabilities` 接入四维 Feature Gate
 
 - 日期：2026-12-06
-- 状态：design reviewed（已完成 1 轮 subagent design review 并吸收全部反馈，进入实现）
+- 状态：implemented（已完成实现、独立 code review 及全部反馈修复与文档同步）
 - 分支：`feat/runtime-capabilities-gate-7f3b`（基于 `origin/dev` `cead2774`）
 - 关联：
   - [ADR-0018](../../decisions/0018-rpc-method-group-components.md)（RPC 方法组组件化与可选组）
@@ -105,11 +105,11 @@ flowchart LR
    | `data != null` 且 `projectId != null` 且 `!parsed.byProject.has(projectId)`（新打开项目，capabilities 正在 refetch 窗口） | `null` | **fail-open**：避免新开项目进入前几十毫秒触发器/记忆入口短暂消失再弹出，待 refetch 落地后平滑收敛 |
 
 4. **布尔快照按需订阅 Hook 与同步读取**：
-   - `setConnectionCapabilities(client, data)`：在 `setQueryData` 前同步设置 `client.setQueryDefaults(connectionQueryKeys.capabilities(), { gcTime: Number.POSITIVE_INFINITY })`，防止 TanStack Query 默认 5 分钟 GC 在无消费者挂起时误删全局能力缓存；
+   - `setConnectionCapabilities(client, data)` / `clearConnectionCapabilities(client)`：成对封装写/清操作，写入前经 `setQueryDefaults(connectionQueryKeys.capabilities(), { gcTime: Number.POSITIVE_INFINITY })` 防止全局能力缓存被 GC 误删；
    - `useHasRuntimeCapabilities(required: readonly string[] | undefined, projectId?: string | null): boolean`：
      - 用 `useContext(QueryClientContext)` 取当前树的 `QueryClient`（无 `QueryClientProvider` 的轻量单测拿到 `undefined`，回退 `true` 不抛错）；
-     - `enabled = required !== undefined && client != null`；
-     - `subscribe` 用 `useCallback(..., [enabled, client])` 稳定化：仅在 `enabled` 为真时基于 `new QueryObserver(client, { queryKey: connectionQueryKeys.capabilities(), enabled: false, gcTime: Number.POSITIVE_INFINITY })` 订阅（既仅感知 `["connection", "capabilities"]` 变更，又在有任意消费者挂载期间保持活跃 observer、防止 GC，卸载时 `unsubscribe()` + `observer.destroy()`）；`!enabled` 时传模块级 `NOOP_SUBSCRIBE`；
+     - `active = required !== undefined && client != null`；
+     - `subscribe` 用 `useCallback(..., [active, client])` 稳定化：仅在 `active` 为真时订阅 `client.getQueryCache()` 并按 `hashKey(connectionQueryKeys.capabilities())` 精准过滤 `added | updated | removed` 事件（避免 `QueryObserver` 在 `removeQueries` 销毁原 `Query` 实例后永久孤立）；同时确保 `gcTime: Infinity` 默认值已设置；`!active` 时传模块级 `NOOP_SUBSCRIBE`；
      - `getSnapshot` 读取 `client.getQueryData<ConnectionCapabilitiesResponse>(connectionQueryKeys.capabilities())`，经 `resolveRuntimeCapabilities(data, projectId)` + `matchesRuntimeCapabilities(required, caps)` 返回原始 **`boolean`**；
      - 因快照是原始 `boolean`，冷启动 `true → true` 以及打开/关闭其他项目导致顶层响应对象引用变化时（本项结果仍为 `true`），均满足 `Object.is` 零无效重渲染；仅当该 feature 的能力真实翻转时才触发重渲染。
    - `getRuntimeCapabilities(projectId?: string | null, client: QueryClient = queryClient): ReadonlySet<string> | null`：
@@ -248,3 +248,17 @@ flowchart LR
 | M3 | medium | §3 未区分首帧 1-RTT fail-open 瞬态窗口与快照就绪后的稳态行为 | 采纳：§3 明确区分瞬态与稳态 |
 | M4 | medium | §4 测试计划与 §5 文档同步清单存在具体缺口 | 采纳：全部补齐至 §4、§5 |
 | m1–m2 | minor | 明确 `ToolPicker` `emit_trigger_event` 非目标与 app 级 1-RTT fail-open 取舍 | 采纳：补充至 §1.2 与 §3 |
+
+---
+
+## 7. Code review 处理记录
+
+对实现 commit `18633fb9` 派发独立 subagent 审查后共发现 1 critical / 0 important / 3 medium / 1 minor，全部采纳并在 commit `a676cc39` 修复：
+
+| # | 级别 | 问题 | 处理 |
+|---|---|---|---|
+| C1 | critical | `useHasRuntimeCapabilities` 使用一次性 `QueryObserver` 绑定旧 `Query` 实例，在 `App.tsx` 首启动（`<Outlet />` 先于 `<ConnectionCapabilitiesBridge />` 挂载）及运行期 `connKey` 变更调用 `removeQueries` 后永久孤立，无法收到后续能力更新 | **已修**：改用 `client.getQueryCache().subscribe` 按 `hashKey(connectionQueryKeys.capabilities())` 过滤 `added \| updated \| removed`，保留 `gcTime: Infinity` 默认保活；回归测试按真实 `App.tsx` 顺序将 `<Probe />` 置于桥之前并验证断连→重连双向更新 |
+| M1 | medium | `ConnectionCapabilitiesBridge` 卸载 cleanup 未重置 `prevConnKeyRef` / `prevProjectsKeyRef`，在 `<StrictMode>` 双调用下会令重挂跳过拉取 | **已修**：cleanup 同步重置两个 ref，并补 `<StrictMode>` 回归测试 |
+| M2 | medium | `emit-agent-trigger-event.test.ts` 覆写全局 `useBusStore.emitAgentTriggerEvent` 未还原，且缺少 `useSpherseMessageListener` 无 `QueryClientProvider` 隔离用例 | **已修**：`afterEach` 恢复原始方法，补齐 `useSpherseMessageListener` 无 Provider fail-open 断言 |
+| M3 | medium | `AgentRow.capabilities.test.tsx` 漏测 `memory` 弹窗跌落与单侧能力缺席并使用 `.ml-auto` 类选择器；`triggers.test.ts` 缺 `useAgentHasEnabledTrigger(..., false)` 单测 | **已修**：补齐 `memory` 弹窗复位、单侧能力、语义断言（去 `.ml-auto`）及 `useAgentHasEnabledTrigger` 已有缓存下 `enabled = false` 单测 |
+| m1 | minor | `capabilities.ts` 仅封装写 helper，清缓存散落在桥组件 | **已修**：成对导出 `clearConnectionCapabilities(client)` 供 `ConnectionCapabilitiesBridge` 与测试复用 |
