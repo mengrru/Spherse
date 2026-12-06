@@ -250,6 +250,7 @@ export function withOpenaiImages(base: Provider): Provider {
     getModels: () => base.getModels(),
     getAllModels: () => [...(base.getAllModels?.() ?? base.getModels()), ...imageModels],
     refreshModels: base.refreshModels?.bind(base),
+    refreshModelsAuth: base.refreshModelsAuth,
     filterModels: base.filterModels?.bind(base),
     filterAllModels: base.filterAllModels?.bind(base),
     stream: (model, context, options) => base.stream(model, context, options),

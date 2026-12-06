@@ -19,8 +19,8 @@ spherse/
 │   │       │   ├── access/           # AccessService（register(rule) 返回 disposer、forAgent / serverPolicy）+ path-category / access-policy / denied-paths 纯函数 + file-tool-deps（文件工具的共享依赖与 toProjectRelative）
 │   │       │   ├── agents/           # AgentsService（inject project / sessionStore）：AgentStore 聚合、agent CRUD（delete 先跑 beforeDelete 登记的步骤）；events.ts 声明 agent/*（含删除前广播的 agent/deleted 与删除后观察的 agent/delete-completed）与 session/updated 事件
 │   │       │   ├── sessions/         # SessionsService（inject agents / models）：会话池、单飞 restore、会话目录查询、runConfig、delete（删会话：不等排空、立即归档）；event-log / fold / search / legacy-migrate；cordis-events.ts 声明 session/event 与 session/closed
-│   │       │   └── session/          # SessionComponent + SessionRunner（pi Agent 唯一持有者）：events.ts（会话级事件契约）、assembly.ts（贡献派发与合并）、dispatch.ts（agent/* 事件派发入口 SessionEvents）、turn-runner.ts（turn 编排）、turn.ts（命名空间工具集 / 上下文区）、with-approval / gates / control-bus、prompt-blocks、status、attachments/
-│   │       ├── bridge/               # pi 桥：唯一接触 pi agent loop 的层——agent-construction（构造 Agent、pi 钩子 → 事件）、delta-pipeline（log → sanitizer → persist → sink）、stream、summarize、agent-events
+│   │       │   └── session/          # SessionComponent + SessionRunner（pi Agent 唯一持有者）：events.ts（会话级事件契约）、tool-types.ts（TypeBoxAgentTool 桥接类型）、assembly.ts（贡献派发与合并）、dispatch.ts（agent/* 事件派发入口 SessionEvents）、turn-runner.ts（turn 编排）、turn.ts（命名空间工具集 / 上下文区）、with-approval / gates / control-bus、prompt-blocks、status、attachments/
+│   │       ├── bridge/               # pi 桥：唯一接触 pi agent loop 的层——agent-construction（构造 Agent、pi 钩子 → 事件、releaseSessionResources）、delta-pipeline（log → sanitizer → persist → sink）、stream、summarize、agent-events
 │   │       ├── plugins/              # 15 个能力组件（cordis Component：name / inject / apply）；group-tools.ts 与 group-services.ts 给出内置清单
 │   │       │   ├── fs/               # read/write/edit/list/search/move/copy_file + generate_image
 │   │       │   ├── skill/            # load_skill + skill-catalog block

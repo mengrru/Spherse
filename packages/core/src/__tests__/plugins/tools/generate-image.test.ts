@@ -10,7 +10,7 @@ const IMAGE_MODEL = "openrouter/google/test-image";
 
 function mockAssistantImages() {
   return {
-    api: "openrouter-images",
+    api: "openrouter-chat-images",
     provider: "openrouter",
     model: "test-model",
     output: [{ type: "image" as const, data: MOCK_B64, mimeType: "image/png" }],

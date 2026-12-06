@@ -40,6 +40,7 @@ export function createSummarizer(input: SummarizerInput): Summarizer {
     try {
       const stream = await streamFn(current, context, {
         sessionId,
+        disableContinuation: true,
         maxTokens: request.maxTokens,
         signal: controller.signal,
       });

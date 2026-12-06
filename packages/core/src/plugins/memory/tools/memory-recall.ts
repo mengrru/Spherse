@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { TypeBoxAgentTool } from "../../../services/session/tool-types.js";
 import { RECALL_LIMIT } from "../../../store/memory-port.js";
 import type { MemoryStorePort, MemoryEntry } from "../../../store/memory-port.js";
 
@@ -14,7 +14,7 @@ function formatEntry(entry: MemoryEntry): string {
 
 export function createMemoryRecallTool(
   getStore: () => Promise<MemoryStorePort | undefined>,
-): AgentTool<typeof MemoryRecallParams> {
+): TypeBoxAgentTool<typeof MemoryRecallParams> {
   return {
     name: "memory_recall",
     label: "Recall Memory",

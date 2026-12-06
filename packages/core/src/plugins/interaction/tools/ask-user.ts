@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { TypeBoxAgentTool } from "../../../services/session/tool-types.js";
 import type { AskGate, AskOutcome } from "../../../services/session/gates.js";
 import { uuid } from "../../../utils/random.js";
 
@@ -77,7 +77,7 @@ function unrecordedResult(
   };
 }
 
-export function createAskUserTool(askGate?: AskGate): AgentTool<typeof AskUserParams, AskUserDetails> {
+export function createAskUserTool(askGate?: AskGate): TypeBoxAgentTool<typeof AskUserParams, AskUserDetails> {
   return {
     name: "ask_user",
     label: "Ask User",

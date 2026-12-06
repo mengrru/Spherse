@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { registerSessionResourceCleanup } from "@earendil-works/pi-ai/session-resources";
 import { FIBER_STATE_CODE, symbols, type Context as Ctx } from "../../cordis.js";
 import { NotFoundError } from "../../errors.js";
 import { closeProject, openTempProject, type OpenedProject } from "../helpers.js";
@@ -409,5 +410,19 @@ describe("session drain", () => {
     expect(closed).toEqual([cold]);
     expect(facts).toEqual([]);
     expect(sessionFibers(opened)).toEqual([]);
+  });
+
+  it("releases pi-ai session resources when a session fiber disposes", async () => {
+    const cleaned: (string | undefined)[] = [];
+    const unregister = registerSessionResourceCleanup((id) => {
+      cleaned.push(id);
+    });
+    try {
+      const sessionId = await sessions().createSession(agentId);
+      await opened.handle.fiber.dispose();
+      expect(cleaned).toContain(sessionId);
+    } finally {
+      unregister();
+    }
   });
 });

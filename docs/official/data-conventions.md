@@ -314,5 +314,5 @@ Full skill instructions in Markdown...
 `generate_image` 接收 prompt（及可选 `size` / `quality`），经 pi-ai 图片生成 provider（OpenRouter / 智谱 / OpenAI / Seedream；模型与 provider key 取自模型配置的图片分组 `models.image`，由宿主经 `models.configure({ image })` 原地写入 `models` 服务，不再读 env）生成图片。
 
 - 保存到 `.spherse/generated-images/{yyyyMMddHHmmss-UTC}-{4hex}.{ext}`——UTC 时间戳 + 随机 hex 避免并发冲突、重名重试，不使用 `FileWriteMutex`；成功返回 content 含存储路径，自动以卡片展示（无需再调 `render_card`）
-- 参数按 provider 透传：OpenAI 写入 size 与 quality；智谱与 Seedream 仅写入 size；OpenRouter（pi-ai 内置）忽略未知字段；留空用模型默认值
+- 参数按 provider 透传：OpenAI 写入 size 与 quality；智谱与 Seedream 仅写入 size；OpenRouter 由 `ModelsService` 剥离 `size` 与 `quality`（pi-ai 1.8 起 OpenRouter 已消费 `"1K"/"2K"/"4K"` 格式的 `size`，暂不把像素尺寸透传过去）；留空用模型默认值
 - 卡片三态 generating / done / error：done 经 preview URL 加载，右上角导出按钮（`POST .../images/export` 复制到用户选择的项目内路径）；未配置模型或模型解析失败落 error 态

@@ -2,7 +2,7 @@ import cp from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import os from "node:os";
 import { Type } from "@sinclair/typebox";
-import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { TypeBoxAgentTool } from "../../services/session/tool-types.js";
 import { bytesToUtf8 } from "../../utils/bytes.js";
 import { DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, clampTimeout, resolveCommandCwd } from "./cwd.js";
 import { KILL_GRACE_MS, buildSpawnTarget, killProcessTree, resolveWindowsShell } from "./spawn.js";
@@ -112,7 +112,7 @@ export interface RunCommandToolOptions {
 export function createRunCommandTool(
   projectRoot: string,
   options: RunCommandToolOptions = {},
-): AgentTool<typeof RunCommandParams, CommandCardDetails> {
+): TypeBoxAgentTool<typeof RunCommandParams, CommandCardDetails> {
   const killGraceMs = options.killGraceMs ?? KILL_GRACE_MS;
   const isWindows = process.platform === "win32";
   const shellHint = isWindows

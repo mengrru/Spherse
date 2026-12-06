@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { TypeBoxAgentTool } from "../../../services/session/tool-types.js";
 import { extname } from "../../../utils/paths.js";
 import { checkJson } from "./json-check.js";
 import { toProjectRelative, type FileWriteToolDeps } from "../../../services/access/file-tool-deps.js";
@@ -11,7 +11,7 @@ const EditFileParams = Type.Object({
   replace_all: Type.Optional(Type.Boolean({ description: "Replace all occurrences of old_string. Default false.", default: false })),
 });
 
-export function createEditFileTool(deps: FileWriteToolDeps): AgentTool<typeof EditFileParams> {
+export function createEditFileTool(deps: FileWriteToolDeps): TypeBoxAgentTool<typeof EditFileParams> {
   const { projectRoot, fsPort, mutex, policy } = deps;
   const toRel = toProjectRelative(projectRoot);
 

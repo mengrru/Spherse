@@ -131,6 +131,7 @@
 - [ ] **思考强度 composer 会话级覆盖（二期）**：全局默认已落地（settings → RunConfig 传播链）；二期在聊天输入框加快捷档位切换，仅当前会话生效。要点：RPC `chat.send` params 加 `thinkingLevel?` 字段（`rpc-methods.ts` + 方法组 schema + 契约测试）、`SessionRunner.sendMessage` turn 前一次性覆盖 `agent.state.thinkingLevel`、composer 按 sessionId sticky 状态（同 draft 键控模式）、档位按当前生效模型 `getSupportedThinkingLevels` 动态显示。参见 `docs/dev/features/2026-08-28-model-thinking-intensity/design.md` 二期草图
 - [ ] **渲染 ThinkingContent 到执行过程折叠区**：chat 目前完全丢弃 `ThinkingContent` part（`chat-tool-projection.ts` 的 `extractMessageText`/`extractToolCalls` 只取 text 与 toolCall，live 与 history 两条入口相同）；工具调用折叠区（`ToolProcessSection`）落地后，可把 thinking part 提取为 assistant entry 的一等内容渲染进同一折叠区。需动 `entry-reducer`/`history-entries` 两条入口与 `AssistantEntry` 结构。参见 `docs/dev/features/2026-09-27-chat-tool-process-collapse/design.md`
 - [ ] **Presets i18n**：为 `@spherse/presets` 剩余内置内容（AGENT_TEMPLATE、预置 agent、builtin skills）增加多语言支持。提示词模板部分已随 2026-10-11 迁移至 spherse-assets 提示词模板市场（按语言发布，见 `docs/dev/features/2026-10-11-prompt-template-marketplace/design.md`），不再属于 presets
+- [ ] **OpenRouter 图片生成支持 `aspectRatio` 与 `"1K"/"2K"/"4K"` 分辨率**：pi-ai 1.7/1.8 起 OpenRouter 图片接口已支持 `aspectRatio` 与 `"1K"/"2K"/"4K"` 格式的 `size`；当前为保持与 `generate_image` 像素尺寸提示词兼容，在 `ModelsService.generateImage` 对 `openrouter` 剥离了 `size` / `quality`。后续可在 `generate_image` 工具层按 provider/参数格式适配并透传。参见 `docs/dev/infra/2026-12-06-pi-deps-upgrade-180/design.md` §B-2 / §E
 
 ## 基础设施
 

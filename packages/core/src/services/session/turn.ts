@@ -5,18 +5,18 @@ import type { NamespaceToolSet } from "./events.js";
 const SAME_NAMESPACE = "same-namespace";
 
 export class ToolNamespaces implements NamespaceToolSet {
-  private base: readonly AgentTool[] = [];
-  private readonly registry = new Map<string, readonly AgentTool[]>();
+  private base: readonly AgentTool<any>[] = [];
+  private readonly registry = new Map<string, readonly AgentTool<any>[]>();
 
-  constructor(private readonly commit: (tools: AgentTool[]) => void) {}
+  constructor(private readonly commit: (tools: AgentTool<any>[]) => void) {}
 
-  reset(base: readonly AgentTool[]): void {
+  reset(base: readonly AgentTool<any>[]): void {
     this.base = [...base];
     this.registry.clear();
     this.commit([...this.base]);
   }
 
-  replaceNamespace(namespace: string, tools: readonly AgentTool[]): void {
+  replaceNamespace(namespace: string, tools: readonly AgentTool<any>[]): void {
     const next = [...tools];
     const owners = new Map<string, string>();
     for (const tool of this.base) owners.set(tool.name, "a mounted tool");
@@ -40,7 +40,7 @@ export class ToolNamespaces implements NamespaceToolSet {
     this.commit([...this.base, ...[...this.registry.values()].flat()]);
   }
 
-  toolsOf(namespace: string): readonly AgentTool[] {
+  toolsOf(namespace: string): readonly AgentTool<any>[] {
     return this.registry.get(namespace) ?? [];
   }
 

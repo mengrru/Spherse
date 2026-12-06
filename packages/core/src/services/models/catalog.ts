@@ -85,6 +85,13 @@ export function providerEnvKey(provider: string): string | undefined {
   return PROVIDER_ENV_KEYS[provider]?.[0];
 }
 
+export const ENABLED_IMAGE_PROVIDERS = [
+  "openrouter",
+  "zhipu",
+  "openai",
+  "seedream",
+] as const;
+
 const IMAGE_PROVIDER_DISPLAY_NAMES: Record<string, string> = {
   openrouter: "OpenRouter",
   zhipu: "智谱",
@@ -325,9 +332,11 @@ export class ModelCatalog {
   }
 
   getImageSupportedProviders(): ProviderCatalog {
+    const enabledSet = new Set<string>(ENABLED_IMAGE_PROVIDERS);
     const catalog: ProviderCatalog = {};
 
     for (const provider of this.models.getProviders()) {
+      if (!enabledSet.has(provider.id)) continue;
       const providerModels = this.models.getModelsOfType("image", provider.id);
       if (providerModels.length === 0) continue;
       const items: ProviderModelItem[] = providerModels.map((m) => ({

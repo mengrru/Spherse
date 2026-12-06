@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { TypeBoxAgentTool } from "../../../services/session/tool-types.js";
 import type { SkillStore } from "../../../store/skill.js";
 import { dirname } from "../../../utils/paths.js";
 
@@ -10,7 +10,7 @@ const LoadSkillParams = Type.Object({
 export function createLoadSkillTool(
   skillStore: SkillStore,
   agentSkillStore?: SkillStore,
-): AgentTool<typeof LoadSkillParams> {
+): TypeBoxAgentTool<typeof LoadSkillParams> {
   return {
     name: "load_skill",
     label: "Load Skill",

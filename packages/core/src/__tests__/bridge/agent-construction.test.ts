@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { Agent } from "@earendil-works/pi-agent-core";
 import type { AgentMessage, AgentTool, StreamFn } from "@earendil-works/pi-agent-core";
-import { constructAgent, wireToolHooks, type ToolHooks } from "../../bridge/agent-construction.js";
+import { registerSessionResourceCleanup } from "@earendil-works/pi-ai/session-resources";
+import { constructAgent, releaseSessionResources, wireToolHooks, type ToolHooks } from "../../bridge/agent-construction.js";
 import type { ModelsService } from "../../services/models/models-service.js";
 import type { AgentProfile } from "../../types.js";
 import { createSilentLogger, type Logger } from "../../logger.js";
@@ -47,6 +48,7 @@ describe("constructAgent", () => {
     expect(stubs.getChatStreamFn).not.toHaveBeenCalled();
     expect(agent.streamFunction).toBe(streamFn);
     expect(agent.sessionId).toBe("s-4");
+    expect(agent.identity).toEqual({ attribution: null });
     expect(agent.state.systemPrompt).toContain("You are a prompt probe.");
     expect(agent.state.model.id).toBe("m-1");
     expect(agent.state.thinkingLevel).toBe("low");
@@ -260,5 +262,33 @@ describe("wireToolHooks", () => {
 
     expect(await agent.afterToolCall!(afterContext({ content: [], details: {} }, true))).toBeUndefined();
     expect(logger.error).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("releaseSessionResources", () => {
+  it("invokes registered pi-ai session cleanup callbacks for the sessionId", () => {
+    const seen: (string | undefined)[] = [];
+    const unregister = registerSessionResourceCleanup((sessionId) => {
+      seen.push(sessionId);
+    });
+    try {
+      releaseSessionResources("s-cleanup");
+      expect(seen).toEqual(["s-cleanup"]);
+    } finally {
+      unregister();
+    }
+  });
+
+  it("swallows cleanup errors and logs a warning", () => {
+    const warn = vi.fn();
+    const unregister = registerSessionResourceCleanup(() => {
+      throw new Error("cleanup boom");
+    });
+    try {
+      expect(() => releaseSessionResources("s-fail", { warn })).not.toThrow();
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      unregister();
+    }
   });
 });

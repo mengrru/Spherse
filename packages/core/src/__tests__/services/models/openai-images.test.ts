@@ -271,4 +271,10 @@ describe("withOpenaiImages", () => {
     expect(imageModels.map((m) => m.id)).toContain("gpt-image-2");
     expect(imageModels.every((m) => (m as { type?: string }).type === "image")).toBe(true);
   });
+
+  it("forwards refreshModelsAuth from the base provider", () => {
+    const base = { ...openaiProvider(), refreshModelsAuth: "configured" as const };
+    const wrapped = withOpenaiImages(base);
+    expect(wrapped.refreshModelsAuth).toBe("configured");
+  });
 });

@@ -13,7 +13,7 @@ const NO_TRUSTED_TOOLS: ReadonlySet<string> = new Set();
 interface ServerEntry {
   config: McpServerConfig;
   connection?: McpConnection;
-  tools: AgentTool[];
+  tools: AgentTool<any>[];
   info?: McpServerInfo;
   lastError?: string;
   attempts: number;
@@ -24,12 +24,12 @@ export type McpConnectFn = (
   server: McpServerConfig,
   logger: Logger,
   opts: ConnectServerOptions,
-) => Promise<{ tools: AgentTool[]; connection: McpConnection; info: McpServerInfo }>;
+) => Promise<{ tools: AgentTool<any>[]; connection: McpConnection; info: McpServerInfo }>;
 
 export type McpLoadServersFn = (agentId: string) => Promise<McpServerConfig[]>;
 
 export interface McpLoadResult {
-  tools: AgentTool[];
+  tools: AgentTool<any>[];
   info: McpServerInfo[];
   revision: number;
   trustedTools: ReadonlySet<string>;
@@ -71,7 +71,7 @@ export class McpConnectionManager {
 
     const servers = this.entries.get(agentId);
     if (!servers) return { tools: [], info: [], revision: this.revision(agentId), trustedTools: NO_TRUSTED_TOOLS };
-    const tools: AgentTool[] = [];
+    const tools: AgentTool<any>[] = [];
     const info: McpServerInfo[] = [];
     const trustedTools = new Set<string>();
     for (const [id, entry] of servers) {

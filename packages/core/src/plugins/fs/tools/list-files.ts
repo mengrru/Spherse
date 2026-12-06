@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { TypeBoxAgentTool } from "../../../services/session/tool-types.js";
 import type { AccessPolicy } from "../../../services/access/access-policy.js";
 import type { FsPort } from "../../../store/fs-port.js";
 import { PROJECT_META_DIR } from "../../../types.js";
@@ -67,7 +67,7 @@ async function listFlat(
   }
 }
 
-export function createListFilesTool(deps: FileToolDeps): AgentTool<typeof ListFilesParams> {
+export function createListFilesTool(deps: FileToolDeps): TypeBoxAgentTool<typeof ListFilesParams> {
   const { projectRoot, fsPort, policy } = deps;
   const toRel = toProjectRelative(projectRoot);
 

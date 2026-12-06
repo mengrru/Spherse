@@ -11,7 +11,7 @@ type Execute = (
   onUpdate?: never,
 ) => Promise<AgentToolResult<unknown>>;
 
-export function withApproval<T extends AgentTool>(
+export function withApproval<T extends AgentTool<any>>(
   tool: T,
   gate: ApprovalGate,
   shouldApprove?: (params: unknown) => boolean,

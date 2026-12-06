@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { TypeBoxAgentTool } from "../../../services/session/tool-types.js";
 import { MAX_CORE_CHARS } from "../../../store/memory-port.js";
 import type { MemoryStorePort } from "../../../store/memory-port.js";
 
@@ -9,7 +9,7 @@ const MemoryCoreReplaceParams = Type.Object({
 
 export function createMemoryCoreReplaceTool(
   getStore: () => Promise<MemoryStorePort | undefined>,
-): AgentTool<typeof MemoryCoreReplaceParams> {
+): TypeBoxAgentTool<typeof MemoryCoreReplaceParams> {
   return {
     name: "memory_core_replace",
     label: "Replace Core Memory",

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { Type } from "@sinclair/typebox";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { TypeBoxAgentTool } from "../../../services/session/tool-types.js";
 import { withApproval, type ApprovalDecision, type ApprovalGate, type ApprovalRequest } from "../../../services/session/with-approval.js";
 
 const Params = { type: "object", properties: { value: { type: "string" } }, required: ["value"] };
@@ -122,5 +124,28 @@ describe("withApproval", () => {
 
     await expect(withApproval(tool, failing).execute("tc1", { value: "x" })).rejects.toThrow("session aborted");
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("preserves typed params and details for TypeBoxAgentTool and remains assignable to AgentTool<any>", async () => {
+    const Schema = Type.Object({ path: Type.String(), count: Type.Optional(Type.Number()) });
+    const typed: TypeBoxAgentTool<typeof Schema, { path: string }> = {
+      name: "tb_tool",
+      label: "TB Tool",
+      description: "typed tool",
+      parameters: Schema,
+      async execute(_toolCallId, params) {
+        return {
+          content: [{ type: "text", text: `${params.path}:${params.count ?? 0}` }],
+          details: { path: params.path },
+        };
+      },
+    };
+    const wrapped = withApproval(typed, gate({ approved: true }));
+    const list: AgentTool<any>[] = [wrapped];
+    expect(list).toHaveLength(1);
+
+    const res = await wrapped.execute("tc-tb", { path: "a.txt", count: 2 });
+    expect(res.content).toEqual([{ type: "text", text: "a.txt:2" }]);
+    expect(res.details).toEqual({ path: "a.txt" });
   });
 });

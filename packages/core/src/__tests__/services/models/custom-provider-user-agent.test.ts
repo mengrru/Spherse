@@ -1,5 +1,8 @@
 import { describe, it, expect, afterEach, beforeAll } from "vitest";
 import type { ModelsService } from "../../../services/models/models-service.js";
+import { constructAgent } from "../../../bridge/agent-construction.js";
+import { createSilentLogger } from "../../../logger.js";
+import type { AgentProfile } from "../../../types.js";
 import { createModels } from "./helpers.js";
 
 let catalog: ModelsService;
@@ -89,7 +92,7 @@ describe("custom provider user-agent", () => {
     const requestHeaders = await captureRequestHeaders(builtinModels[0], { apiKey: "sk-test" });
 
     expect(requestHeaders).toHaveLength(1);
-    expect(requestHeaders[0].get("user-agent")).toMatch(/^pi \(/);
+    expect(requestHeaders[0].get("user-agent")).toMatch(/^pi\/[\d.]+(?:-[\w.]+)? \(/);
   });
 
   it("prefers an explicitly provided user-agent over suppression", async () => {
@@ -143,6 +146,68 @@ describe("custom provider user-agent", () => {
     );
 
     expect(requestHeaders).toHaveLength(1);
-    expect(requestHeaders[0].get("user-agent")).toMatch(/^pi \(/);
+    expect(requestHeaders[0].get("user-agent")).toMatch(/^pi\/[\d.]+(?:-[\w.]+)? \(/);
+  });
+
+  it("suppresses pi attribution headers on openrouter and opencode-go when driven through constructAgent", async () => {
+    const captureViaAgent = async (modelId: string, apiKey: string) => {
+      const requestHeaders: Headers[] = [];
+      const mockFetch = async (_input: unknown, init?: RequestInit) => {
+        requestHeaders.push(new Headers(init?.headers));
+        return new Response(sseBody(), {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      };
+      const baseStreamFn = catalog.getChatStreamFn();
+      const profile: AgentProfile = {
+        id: "agent-id-test",
+        name: "Identity Probe",
+        slug: "identity-probe",
+        systemPrompt: "probe",
+        tools: [],
+        model: modelId,
+        filePath: ".spherse/agents/identity-probe/profile.md",
+      };
+      const agent = await constructAgent({
+        profile,
+        sessionId: "s-identity",
+        systemPrompt: "probe",
+        tools: [],
+        contextProjectors: [],
+        streamFn: (model, context, options) =>
+          baseStreamFn(model, context, { ...options, apiKey, fetch: mockFetch as typeof globalThis.fetch }),
+        models: catalog,
+        runConfig: { current: () => ({}) },
+        logger: createSilentLogger(),
+      });
+      await agent.prompt({ role: "user", content: "hi", timestamp: Date.now() });
+      return requestHeaders;
+    };
+
+    const openrouterModel = catalog
+      .getChatModels()
+      .getModels("openrouter")
+      .find((m) => m.api === "openai-completions");
+    expect(openrouterModel).toBeDefined();
+    const orHeaders = await captureViaAgent(`openrouter/${openrouterModel!.id}`, "sk-or-test");
+    expect(orHeaders).toHaveLength(1);
+    expect(orHeaders[0].has("http-referer")).toBe(false);
+    expect(orHeaders[0].has("x-openrouter-title")).toBe(false);
+    expect(orHeaders[0].has("x-openrouter-categories")).toBe(false);
+
+    const opencodeModel = catalog
+      .getChatModels()
+      .getModels("opencode-go")
+      .find((m) => m.api === "openai-completions");
+    expect(opencodeModel).toBeDefined();
+    const ocHeaders = await captureViaAgent(`opencode-go/${opencodeModel!.id}`, "sk-oc-test");
+    expect(ocHeaders).toHaveLength(1);
+    expect(ocHeaders[0].has("x-opencode-client")).toBe(false);
+
+    registerCustomProvider();
+    const customHeaders = await captureViaAgent("custom-ua/model-a", "sk-test");
+    expect(customHeaders).toHaveLength(1);
+    expect(customHeaders[0].has("user-agent")).toBe(false);
   });
 });

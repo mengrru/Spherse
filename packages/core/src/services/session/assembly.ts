@@ -71,7 +71,7 @@ export interface AssemblyInput {
 export interface AssemblyResult {
   readonly contributions: Contributions;
   readonly systemPrompt: string;
-  readonly tools: readonly AgentTool[];
+  readonly tools: readonly AgentTool<any>[];
 }
 
 type ContributionEvent =
@@ -104,7 +104,7 @@ function findDuplicate(names: Iterable<string>): string | undefined {
   return undefined;
 }
 
-function mountTools(contributed: readonly AgentTool[], whitelist: readonly string[]): AgentTool[] {
+function mountTools(contributed: readonly AgentTool<any>[], whitelist: readonly string[]): AgentTool<any>[] {
   const duplicate = findDuplicate(contributed.map((tool) => tool.name));
   if (duplicate !== undefined) {
     throw new ConflictError(`Tool "${duplicate}" is contributed more than once by agent/tools`);
@@ -117,10 +117,10 @@ function mountTools(contributed: readonly AgentTool[], whitelist: readonly strin
 }
 
 function mergeFeatureTools(
-  contributed: readonly AgentTool[],
-  mounted: readonly AgentTool[],
+  contributed: readonly AgentTool<any>[],
+  mounted: readonly AgentTool<any>[],
   log: Context["logger"],
-): AgentTool[] {
+): AgentTool<any>[] {
   const duplicate = findDuplicate(contributed.map((tool) => tool.name));
   if (duplicate !== undefined) {
     throw new ConflictError(`Feature tool "${duplicate}" is contributed more than once by agent/feature-tools`);
@@ -159,12 +159,12 @@ export async function assembleSession(input: AssemblyInput): Promise<AssemblyRes
     }
   };
 
-  const contributedTools: AgentTool[] = [];
+  const contributedTools: AgentTool<any>[] = [];
   await dispatch("agent/tools", () => ctx.parallel(sessions, "agent/tools", scope, contributedTools));
   resolveToolNames(contributedTools.map((tool) => tool.name));
   const mounted = mountTools(contributedTools, profile.tools ?? []);
 
-  const contributedFeatures: AgentTool[] = [];
+  const contributedFeatures: AgentTool<any>[] = [];
   await dispatch("agent/feature-tools", () =>
     ctx.parallel(sessions, "agent/feature-tools", scope, contributedFeatures),
   );

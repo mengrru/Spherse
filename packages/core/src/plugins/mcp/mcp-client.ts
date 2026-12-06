@@ -104,7 +104,7 @@ export function adaptMcpTool(
   serverId: string,
   tool: McpToolDescriptor,
   callTool: CallToolFn,
-): AgentTool {
+): AgentTool<any> {
   const parameters = jsonSchemaToTypebox(tool.inputSchema);
   const name = makeMcpToolName(serverName, serverId, tool.name);
   const description =
@@ -149,7 +149,7 @@ export function adaptMcpReadResourceTool(
   serverName: string,
   serverId: string,
   readResource: ReadResourceFn,
-): AgentTool {
+): AgentTool<any> {
   const name = makeMcpToolName(serverName, serverId, "read_resource");
   return {
     name,
@@ -203,7 +203,7 @@ export function adaptMcpGetPromptTool(
   serverName: string,
   serverId: string,
   getPrompt: GetPromptFn,
-): AgentTool {
+): AgentTool<any> {
   const name = makeMcpToolName(serverName, serverId, "get_prompt");
   return {
     name,
@@ -299,7 +299,7 @@ async function buildTransport(config: McpServerConfig): Promise<McpTransport> {
 
 export interface ConnectResult {
   connection: McpConnection;
-  tools: AgentTool[];
+  tools: AgentTool<any>[];
   info: McpServerInfo;
 }
 
@@ -476,7 +476,7 @@ export async function connectMcpServer(
   try {
     const collect = async () => {
       const toolDescriptors = await tryListTools(client, config.name, log, signal);
-      const tools: AgentTool[] = toolDescriptors.map((tool) =>
+      const tools: AgentTool<any>[] = toolDescriptors.map((tool) =>
         adaptMcpTool(config.name, config.id, tool, (params, toolSignal) =>
           client.callTool(params, toolSignal ? { signal: toolSignal } : undefined) as Promise<McpCallToolResult>,
         ),

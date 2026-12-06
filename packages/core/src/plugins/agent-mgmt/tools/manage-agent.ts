@@ -1,6 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import matter from "gray-matter";
-import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { TypeBoxAgentTool } from "../../../services/session/tool-types.js";
 import type { AgentProfile } from "../../../types.js";
 import { NotFoundError, ValidationError } from "../../../errors.js";
 
@@ -194,7 +194,7 @@ export function createManageAgentTool(
   agents: ManageAgentAgents,
   knownTools: KnownToolsRef,
   currentAgentId?: string,
-): AgentTool<typeof ManageAgentParams, ManageAgentDetails> {
+): TypeBoxAgentTool<typeof ManageAgentParams, ManageAgentDetails> {
   return {
     name: "manage_agent",
     label: "Manage Agent",
