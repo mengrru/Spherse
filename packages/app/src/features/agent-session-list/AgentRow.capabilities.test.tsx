@@ -1,8 +1,7 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ConnectionCapabilitiesResponse } from "@spherse/contracts";
 import { Collapsible } from "../../components/ui/collapsible";
-import { connectionQueryKeys } from "../../queries/keys";
+import { setConnectionCapabilities } from "../../queries/capabilities";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { createTestQueryClient, renderWithProviders } from "../../test/render";
 import { AgentSessionActionsProvider, type AgentSessionActions } from "./actions-context";
@@ -62,12 +61,12 @@ beforeEach(() => {
 describe("AgentRow and AgentSessionDialogs runtime capabilities gating", () => {
   it("skips listProjectTriggers and hides trigger/memory indicators and menu items when capabilities are absent", async () => {
     const queryClient = createTestQueryClient();
-    queryClient.setQueryData<ConnectionCapabilitiesResponse>(connectionQueryKeys.capabilities(), {
+    setConnectionCapabilities(queryClient, {
       app: ["connection.capabilities"],
       projects: [{ projectId: "p1", methods: [] }],
     });
 
-    const { container } = renderWithProviders(
+    renderWithProviders(
       <AgentSessionActionsProvider actions={noopActions}>
         <Collapsible open={false}>
           <AgentRow
@@ -83,8 +82,10 @@ describe("AgentRow and AgentSessionDialogs runtime capabilities gating", () => {
     );
 
     expect(listProjectTriggers).not.toHaveBeenCalled();
-    expect(container.querySelector("svg[aria-label]")).toBeNull();
-    expect(container.querySelector(".ml-auto")).toBeNull();
+    expect(screen.queryByLabelText(/trigger/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/memory/i)).not.toBeInTheDocument();
+    const rowTrigger = screen.getByRole("button", { name: "Helper" });
+    expect(rowTrigger.querySelectorAll("span")).toHaveLength(1);
 
     fireEvent.contextMenu(screen.getByText("Helper"));
     expect(await screen.findByRole("menuitem", { name: "New Session" })).toBeInTheDocument();
@@ -92,19 +93,50 @@ describe("AgentRow and AgentSessionDialogs runtime capabilities gating", () => {
     expect(screen.queryByRole("menuitem", { name: /Memory/ })).not.toBeInTheDocument();
   });
 
+  it("shows memory indicator and menu item when only memory capability is present", async () => {
+    const queryClient = createTestQueryClient();
+    setConnectionCapabilities(queryClient, {
+      app: ["connection.capabilities"],
+      projects: [{ projectId: "p1", methods: ["agents.getMemoryConfig"] }],
+    });
+
+    renderWithProviders(
+      <AgentSessionActionsProvider actions={noopActions}>
+        <Collapsible open={false}>
+          <AgentRow
+            agent={{ id: "a1", slug: "helper", name: "Helper", memoryEnabled: true }}
+          />
+        </Collapsible>
+      </AgentSessionActionsProvider>,
+      {
+        bridge: createMockHostBridge({ surface: "desktop" }),
+        queryClient,
+        locale: "en",
+      },
+    );
+
+    expect(listProjectTriggers).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText(/trigger/i)).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/memory/i)).toBeInTheDocument();
+
+    fireEvent.contextMenu(screen.getByText("Helper"));
+    expect(await screen.findByRole("menuitem", { name: /Memory/ })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /Triggers/ })).not.toBeInTheDocument();
+  });
+
   it("closes active trigger and memory dialogs via onClose when capabilities drop", async () => {
     const queryClient = createTestQueryClient();
-    queryClient.setQueryData<ConnectionCapabilitiesResponse>(connectionQueryKeys.capabilities(), {
+    setConnectionCapabilities(queryClient, {
       app: ["connection.capabilities"],
       projects: [{ projectId: "p1", methods: ["triggers.listProject", "agents.getMemoryConfig"] }],
     });
 
-    const onClose = vi.fn();
-    renderWithProviders(
+    const onTriggerClose = vi.fn();
+    const triggerView = renderWithProviders(
       <AgentSessionDialogs
         dialog={{ kind: "trigger", agent: { id: "a1", slug: "helper", name: "Helper", memoryEnabled: true } }}
         projectId="p1"
-        onClose={onClose}
+        onClose={onTriggerClose}
         onCreateAgent={vi.fn(async () => {})}
         onEditAgent={vi.fn(async () => {})}
         onDeleteAgent={vi.fn(async () => {})}
@@ -118,18 +150,52 @@ describe("AgentRow and AgentSessionDialogs runtime capabilities gating", () => {
     );
 
     expect(screen.getByTestId("trigger-dialog")).toBeInTheDocument();
-    expect(onClose).not.toHaveBeenCalled();
+    expect(onTriggerClose).not.toHaveBeenCalled();
 
     act(() => {
-      queryClient.setQueryData<ConnectionCapabilitiesResponse>(connectionQueryKeys.capabilities(), {
+      setConnectionCapabilities(queryClient, {
+        app: ["connection.capabilities"],
+        projects: [{ projectId: "p1", methods: ["agents.getMemoryConfig"] }],
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByTestId("trigger-dialog")).not.toBeInTheDocument();
+      expect(onTriggerClose).toHaveBeenCalledTimes(1);
+    });
+    triggerView.unmount();
+
+    const onMemoryClose = vi.fn();
+    renderWithProviders(
+      <AgentSessionDialogs
+        dialog={{ kind: "memory", agent: { id: "a1", slug: "helper", name: "Helper", memoryEnabled: true } }}
+        projectId="p1"
+        onClose={onMemoryClose}
+        onCreateAgent={vi.fn(async () => {})}
+        onEditAgent={vi.fn(async () => {})}
+        onDeleteAgent={vi.fn(async () => {})}
+        onDeleteSession={vi.fn(async () => {})}
+      />,
+      {
+        bridge: createMockHostBridge({ surface: "desktop" }),
+        queryClient,
+        locale: "en",
+      },
+    );
+
+    expect(screen.getByTestId("memory-dialog")).toBeInTheDocument();
+    expect(onMemoryClose).not.toHaveBeenCalled();
+
+    act(() => {
+      setConnectionCapabilities(queryClient, {
         app: ["connection.capabilities"],
         projects: [{ projectId: "p1", methods: [] }],
       });
     });
 
     await waitFor(() => {
-      expect(screen.queryByTestId("trigger-dialog")).not.toBeInTheDocument();
-      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId("memory-dialog")).not.toBeInTheDocument();
+      expect(onMemoryClose).toHaveBeenCalledTimes(1);
     });
   });
 });

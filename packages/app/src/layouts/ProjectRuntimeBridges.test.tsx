@@ -1,7 +1,6 @@
 import { act, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { ConnectionCapabilitiesResponse } from "@spherse/contracts";
-import { connectionQueryKeys } from "../queries/keys";
+import { setConnectionCapabilities } from "../queries/capabilities";
 import { createMockHostBridge } from "../test/host-bridge";
 import { createTestQueryClient, renderWithProviders } from "../test/render";
 import { ProjectRuntimeBridges } from "./ProjectRuntimeBridges";
@@ -25,7 +24,7 @@ vi.mock("../features/split-pane", () => ({ SplitRouteBridge: () => null }));
 describe("ProjectRuntimeBridges runtime capabilities gating", () => {
   it("mounts TriggerEventBridge only when agent-trigger capability is present", () => {
     const queryClient = createTestQueryClient();
-    queryClient.setQueryData<ConnectionCapabilitiesResponse>(connectionQueryKeys.capabilities(), {
+    setConnectionCapabilities(queryClient, {
       app: ["connection.capabilities"],
       projects: [{ projectId: "p1", methods: [] }],
     });
@@ -38,7 +37,7 @@ describe("ProjectRuntimeBridges runtime capabilities gating", () => {
     expect(screen.queryByTestId("trigger-event-bridge")).not.toBeInTheDocument();
 
     act(() => {
-      queryClient.setQueryData<ConnectionCapabilitiesResponse>(connectionQueryKeys.capabilities(), {
+      setConnectionCapabilities(queryClient, {
         app: ["connection.capabilities"],
         projects: [{ projectId: "p1", methods: ["triggers.listProject"] }],
       });

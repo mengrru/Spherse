@@ -3,11 +3,13 @@ import { act, renderHook } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ConnectionCapabilitiesResponse } from "@spherse/contracts";
 import { HostBridgeProvider } from "../../context/host-bridge-context";
 import { ProjectProvider } from "../../context/project-context";
+import {
+  clearConnectionCapabilities,
+  setConnectionCapabilities,
+} from "../../queries/capabilities";
 import { queryClient as singletonQueryClient } from "../../queries/client";
-import { connectionQueryKeys } from "../../queries/keys";
 import { useBusStore } from "../../stores/bus-store";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { createTestQueryClient } from "../../test/render";
@@ -17,6 +19,7 @@ import { useDispatchAction } from "../use-dispatch-action";
 import { useSpherseMessageListener } from "../use-spherse-message-listener";
 import "./emit-agent-trigger-event";
 
+const originalEmitAgentTriggerEvent = useBusStore.getState().emitAgentTriggerEvent;
 const emitAgentTriggerEvent = vi.fn();
 
 vi.mock("../../lib/use-connection", () => ({
@@ -41,7 +44,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  singletonQueryClient.removeQueries({ queryKey: connectionQueryKeys.capabilities() });
+  useBusStore.setState({ emitAgentTriggerEvent: originalEmitAgentTriggerEvent });
+  clearConnectionCapabilities(singletonQueryClient);
 });
 
 describe("emitAgentTriggerEvent action and UI SDK runtime capability wiring", () => {
@@ -76,13 +80,10 @@ describe("emitAgentTriggerEvent action and UI SDK runtime capability wiring", ()
   });
 
   it("feeds QueryClientContext capabilities through useDispatchAction and fails open without provider", async () => {
-    singletonQueryClient.setQueryData<ConnectionCapabilitiesResponse>(
-      connectionQueryKeys.capabilities(),
-      {
-        app: [],
-        projects: [{ projectId: "p1", methods: [] }],
-      },
-    );
+    setConnectionCapabilities(singletonQueryClient, {
+      app: [],
+      projects: [{ projectId: "p1", methods: [] }],
+    });
 
     const bridge = createMockHostBridge({ surface: "desktop" });
     const noQueryWrapper = ({ children }: { children: ReactNode }) =>
@@ -103,7 +104,7 @@ describe("emitAgentTriggerEvent action and UI SDK runtime capability wiring", ()
 
     emitAgentTriggerEvent.mockClear();
     const testQc = createTestQueryClient();
-    testQc.setQueryData<ConnectionCapabilitiesResponse>(connectionQueryKeys.capabilities(), {
+    setConnectionCapabilities(testQc, {
       app: [],
       projects: [{ projectId: "p1", methods: [] }],
     });
@@ -128,10 +129,41 @@ describe("emitAgentTriggerEvent action and UI SDK runtime capability wiring", ()
     expect(emitAgentTriggerEvent).not.toHaveBeenCalled();
   });
 
-  it("feeds QueryClientContext capabilities through useSpherseMessageListener", () => {
+  it("feeds QueryClientContext capabilities through useSpherseMessageListener and fails open without provider", () => {
+    setConnectionCapabilities(singletonQueryClient, {
+      app: [],
+      projects: [{ projectId: "p1", methods: [] }],
+    });
+
     const bridge = createMockHostBridge({ surface: "desktop" });
+    const fakeClient = { baseUrl: "http://localhost:53972" } as never;
+
+    const noQueryWrapper = ({ children }: { children: ReactNode }) =>
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(HostBridgeProvider, { bridge, children }),
+      );
+    const withoutQc = renderHook(() => useSpherseMessageListener("p1", fakeClient), {
+      wrapper: noQueryWrapper,
+    });
+
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        origin: window.location.origin,
+        data: {
+          type: "spherse:action",
+          action: "emitAgentTriggerEvent",
+          params: { eventName: "from-no-qc-msg" },
+        },
+      }),
+    );
+    expect(emitAgentTriggerEvent).toHaveBeenCalledWith("p1", "from-no-qc-msg", undefined);
+    withoutQc.unmount();
+
+    emitAgentTriggerEvent.mockClear();
     const testQc = createTestQueryClient();
-    testQc.setQueryData<ConnectionCapabilitiesResponse>(connectionQueryKeys.capabilities(), {
+    setConnectionCapabilities(testQc, {
       app: [],
       projects: [{ projectId: "p1", methods: [] }],
     });
@@ -147,7 +179,6 @@ describe("emitAgentTriggerEvent action and UI SDK runtime capability wiring", ()
         ),
       );
 
-    const fakeClient = { baseUrl: "http://localhost:53972" } as never;
     const { unmount } = renderHook(() => useSpherseMessageListener("p1", fakeClient), { wrapper });
 
     window.dispatchEvent(
@@ -162,7 +193,7 @@ describe("emitAgentTriggerEvent action and UI SDK runtime capability wiring", ()
     );
     expect(emitAgentTriggerEvent).not.toHaveBeenCalled();
 
-    testQc.setQueryData<ConnectionCapabilitiesResponse>(connectionQueryKeys.capabilities(), {
+    setConnectionCapabilities(testQc, {
       app: [],
       projects: [{ projectId: "p1", methods: ["triggers.listProject"] }],
     });

@@ -5,7 +5,11 @@ import { useGlobalApiClient } from "../lib/use-connection";
 import { useAppStore } from "../stores/app-store";
 import { useBusStore } from "../stores/bus-store";
 import { connectionQueryKeys } from "../queries/keys";
-import { hasProjectCapabilities, setConnectionCapabilities } from "../queries/capabilities";
+import {
+  clearConnectionCapabilities,
+  hasProjectCapabilities,
+  setConnectionCapabilities,
+} from "../queries/capabilities";
 
 export function ConnectionCapabilitiesBridge() {
   const baseUrl = useAppStore((s) => s.connection.baseUrl);
@@ -37,6 +41,8 @@ export function ConnectionCapabilitiesBridge() {
   useEffect(() => {
     return () => {
       requestIdRef.current += 1;
+      prevConnKeyRef.current = null;
+      prevProjectsKeyRef.current = null;
     };
   }, []);
 
@@ -45,7 +51,7 @@ export function ConnectionCapabilitiesBridge() {
       prevConnKeyRef.current = connKey;
       prevProjectsKeyRef.current = projectsKey;
       requestIdRef.current += 1;
-      queryClient.removeQueries({ queryKey: connectionQueryKeys.capabilities() });
+      clearConnectionCapabilities(queryClient);
       fetchCapabilities();
       return;
     }

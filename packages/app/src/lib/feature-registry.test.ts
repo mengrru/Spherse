@@ -2,10 +2,9 @@ import { createElement, type ReactNode } from "react";
 import { act, renderHook } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it } from "vitest";
-import type { ConnectionCapabilitiesResponse } from "@spherse/contracts";
 import { HostBridgeProvider } from "../context/host-bridge-context";
 import { ProjectProvider } from "../context/project-context";
-import { connectionQueryKeys } from "../queries/keys";
+import { setConnectionCapabilities } from "../queries/capabilities";
 import { createMockHostBridge } from "../test/host-bridge";
 import { stubMatchMedia, type MatchMediaController } from "../test/match-media";
 import { createTestQueryClient } from "../test/render";
@@ -249,7 +248,7 @@ describe("useFeature runtime capabilities integration", () => {
           }),
         );
 
-    queryClient.setQueryData<ConnectionCapabilitiesResponse>(connectionQueryKeys.capabilities(), {
+    setConnectionCapabilities(queryClient, {
       app: ["skills.listMarketplace", "marketplace.prompts"],
       projects: [
         { projectId: "p1", methods: ["triggers.listProject", "agents.getMemoryConfig"] },
@@ -272,7 +271,7 @@ describe("useFeature runtime capabilities integration", () => {
     expect(p2SkillMarket.result.current).toBe(true);
 
     act(() => {
-      queryClient.setQueryData<ConnectionCapabilitiesResponse>(connectionQueryKeys.capabilities(), {
+      setConnectionCapabilities(queryClient, {
         app: ["skills.listMarketplace", "marketplace.prompts"],
         projects: [
           { projectId: "p1", methods: ["agents.getMemoryConfig"] },
@@ -322,7 +321,7 @@ describe("useFeature runtime capabilities integration", () => {
     expect(triggerRenders).toBe(1);
 
     act(() => {
-      queryClient.setQueryData<ConnectionCapabilitiesResponse>(connectionQueryKeys.capabilities(), {
+      setConnectionCapabilities(queryClient, {
         app: ["connection.capabilities"],
         projects: [{ projectId: "p1", methods: ["triggers.listProject"] }],
       });
@@ -331,7 +330,7 @@ describe("useFeature runtime capabilities integration", () => {
     expect(triggerRenders).toBe(1);
 
     act(() => {
-      queryClient.setQueryData<ConnectionCapabilitiesResponse>(connectionQueryKeys.capabilities(), {
+      setConnectionCapabilities(queryClient, {
         app: ["connection.capabilities"],
         projects: [
           { projectId: "p1", methods: ["triggers.listProject"] },
@@ -343,7 +342,7 @@ describe("useFeature runtime capabilities integration", () => {
     expect(triggerRenders).toBe(1);
 
     act(() => {
-      queryClient.setQueryData<ConnectionCapabilitiesResponse>(connectionQueryKeys.capabilities(), {
+      setConnectionCapabilities(queryClient, {
         app: ["connection.capabilities"],
         projects: [{ projectId: "p1", methods: [] }],
       });

@@ -1,3 +1,6 @@
+import { createElement, type ReactNode } from "react";
+import { renderHook, waitFor } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiClient } from "../lib/api";
 import { queryClient } from "./client";
@@ -11,6 +14,7 @@ import {
   resetAgentTriggerBinding,
   selectAgentHasEnabledTrigger,
   selectAgentTriggers,
+  useAgentHasEnabledTrigger,
 } from "./triggers";
 import type { ProjectTriggerListResponse } from "../lib/types";
 
@@ -127,5 +131,34 @@ describe("triggers query", () => {
 
     expect(a.triggers).toHaveLength(2);
     expect(b.triggers).toEqual([]);
+  });
+
+  it("returns false and skips fetching in useAgentHasEnabledTrigger when disabled, even with cached triggers", async () => {
+    const client = fakeClient();
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: queryClient }, children);
+
+    const disabledHook = renderHook(
+      () => useAgentHasEnabledTrigger("p1", client, "agent-1", false),
+      { wrapper },
+    );
+    expect(disabledHook.result.current).toBe(false);
+    expect(client.listProjectTriggers).not.toHaveBeenCalled();
+    disabledHook.unmount();
+
+    queryClient.setQueryData(projectQueryKeys.triggers("p1"), { ok: true, triggers: TRIGGERS });
+
+    const { result, rerender } = renderHook(
+      ({ enabled }: { enabled: boolean }) =>
+        useAgentHasEnabledTrigger("p1", client, "agent-1", enabled),
+      { wrapper, initialProps: { enabled: false } },
+    );
+    expect(result.current).toBe(false);
+    expect(client.listProjectTriggers).not.toHaveBeenCalled();
+
+    rerender({ enabled: true });
+    await waitFor(() => {
+      expect(result.current).toBe(true);
+    });
   });
 });

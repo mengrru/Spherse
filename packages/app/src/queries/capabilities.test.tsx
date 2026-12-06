@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -118,10 +119,10 @@ describe("ConnectionCapabilitiesBridge", () => {
     render(
       <QueryClientProvider client={queryClient}>
         <HostBridgeProvider bridge={bridge}>
-          <ConnectionCapabilitiesBridge />
           <ProjectProvider projectId="p1" projectRoot="/tmp/p1">
             <Probe />
           </ProjectProvider>
+          <ConnectionCapabilitiesBridge />
         </HostBridgeProvider>
       </QueryClientProvider>,
     );
@@ -145,6 +146,95 @@ describe("ConnectionCapabilitiesBridge", () => {
 
     await waitFor(() => {
       expect(observed.at(-1)).toEqual({ trigger: false, memory: true });
+    });
+
+    act(() => {
+      useAppStore.setState({
+        connection: { baseUrl: "", accessToken: null },
+      });
+    });
+
+    await waitFor(() => {
+      expect(observed.at(-1)).toEqual({ trigger: true, memory: true });
+    });
+
+    act(() => {
+      useAppStore.setState({
+        connection: { baseUrl: "http://localhost:53972", accessToken: "tok-2" },
+      });
+    });
+    await flushMicrotasks();
+
+    const reconnectCalls = capabilityCalls(rpc.transport);
+    expect(reconnectCalls).toHaveLength(2);
+
+    act(() => {
+      rpc.transport.emit({
+        type: "result",
+        id: reconnectCalls[1].id!,
+        ok: true,
+        data: {
+          app: ["connection.capabilities"],
+          projects: [{ projectId: "p1", methods: ["triggers.listProject"] }],
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(observed.at(-1)).toEqual({ trigger: true, memory: false });
+    });
+  });
+
+  it("populates capabilities cleanly under React StrictMode double-invoke", async () => {
+    const rpc = installFakeRpc();
+    await rpc.client.connect();
+    const queryClient = createTestQueryClient();
+    const bridge = createMockHostBridge({ surface: "desktop" });
+
+    useAppStore.setState({
+      connection: { baseUrl: "http://localhost:53972", accessToken: "tok" },
+      projects: new Map([["p1", makeProject("p1")]]),
+      activeProjectId: "p1",
+    });
+
+    const observed: boolean[] = [];
+    function Probe() {
+      observed.push(useFeature("agent-trigger"));
+      return null;
+    }
+
+    render(
+      <StrictMode>
+        <QueryClientProvider client={queryClient}>
+          <HostBridgeProvider bridge={bridge}>
+            <ProjectProvider projectId="p1" projectRoot="/tmp/p1">
+              <Probe />
+            </ProjectProvider>
+            <ConnectionCapabilitiesBridge />
+          </HostBridgeProvider>
+        </QueryClientProvider>
+      </StrictMode>,
+    );
+    await flushMicrotasks();
+
+    const calls = capabilityCalls(rpc.transport);
+    expect(calls.length).toBeGreaterThanOrEqual(2);
+    const latestId = calls.at(-1)!.id!;
+
+    act(() => {
+      rpc.transport.emit({
+        type: "result",
+        id: latestId,
+        ok: true,
+        data: {
+          app: ["connection.capabilities"],
+          projects: [{ projectId: "p1", methods: [] }],
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(observed.at(-1)).toBe(false);
     });
   });
 

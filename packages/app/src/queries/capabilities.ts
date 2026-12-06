@@ -1,5 +1,5 @@
 import { useCallback, useContext, useSyncExternalStore } from "react";
-import { QueryClientContext, QueryObserver, type QueryClient } from "@tanstack/react-query";
+import { hashKey, QueryClientContext, type QueryClient } from "@tanstack/react-query";
 import type { ConnectionCapabilitiesResponse } from "@spherse/contracts";
 import { matchesRuntimeCapabilities } from "../lib/feature-registry";
 import { queryClient } from "./client";
@@ -10,10 +10,18 @@ interface ParsedCapabilities {
   readonly byProject: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
+const CAPABILITIES_QUERY_HASH = hashKey(connectionQueryKeys.capabilities());
 const parsedCache = new WeakMap<ConnectionCapabilitiesResponse, ParsedCapabilities>();
 
 const NOOP_SUBSCRIBE = () => () => {};
 const ALWAYS_TRUE = () => true;
+
+function ensureInfiniteGcTime(client: QueryClient): void {
+  const key = connectionQueryKeys.capabilities();
+  if (client.getQueryDefaults(key).gcTime !== Number.POSITIVE_INFINITY) {
+    client.setQueryDefaults(key, { gcTime: Number.POSITIVE_INFINITY });
+  }
+}
 
 function parseCapabilities(data: ConnectionCapabilitiesResponse): ParsedCapabilities {
   const cached = parsedCache.get(data);
@@ -50,10 +58,12 @@ export function setConnectionCapabilities(
   client: QueryClient,
   data: ConnectionCapabilitiesResponse,
 ): void {
-  client.setQueryDefaults(connectionQueryKeys.capabilities(), {
-    gcTime: Number.POSITIVE_INFINITY,
-  });
+  ensureInfiniteGcTime(client);
   client.setQueryData(connectionQueryKeys.capabilities(), data);
+}
+
+export function clearConnectionCapabilities(client: QueryClient): void {
+  client.removeQueries({ queryKey: connectionQueryKeys.capabilities() });
 }
 
 export function getRuntimeCapabilities(
@@ -76,18 +86,13 @@ export function useHasRuntimeCapabilities(
   const subscribe = useCallback(
     (onStoreChange: () => void) => {
       if (!active || !client) return () => {};
-      const observer = new QueryObserver<ConnectionCapabilitiesResponse>(client, {
-        queryKey: connectionQueryKeys.capabilities(),
-        enabled: false,
-        gcTime: Number.POSITIVE_INFINITY,
+      ensureInfiniteGcTime(client);
+      return client.getQueryCache().subscribe((event) => {
+        if (event.query.queryHash !== CAPABILITIES_QUERY_HASH) return;
+        if (event.type === "added" || event.type === "updated" || event.type === "removed") {
+          onStoreChange();
+        }
       });
-      const unsubscribe = observer.subscribe(() => {
-        onStoreChange();
-      });
-      return () => {
-        unsubscribe();
-        observer.destroy();
-      };
     },
     [active, client],
   );
