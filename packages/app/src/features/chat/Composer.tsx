@@ -183,7 +183,7 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
         >
           <Textarea
             ref={textareaRef}
-            className="min-h-0 w-full flex-1 min-w-0 resize-none border-none bg-transparent py-2 ps-3 pe-2 @[560px]/chat:pe-8 text-sm md:text-sm leading-5 shadow-none focus-visible:ring-0"
+            className="min-h-0 w-full flex-1 min-w-0 resize-none border-none bg-transparent py-2 ps-3 pe-2 @[560px]/chat:pe-8 text-sm leading-5 shadow-none focus-visible:ring-0"
             value={input}
             onChange={(event) => setInput(event.target.value)}
             onFocus={() => {
