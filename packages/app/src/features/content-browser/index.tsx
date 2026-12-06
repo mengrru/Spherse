@@ -1,8 +1,7 @@
 import { useI18n } from "@spherse/i18n/react";
 import { useProjectCtx } from "../../context/project-context";
 import { useApiClient } from "../../lib/use-connection";
-import { useHostBridge } from "../../context/host-bridge-context";
-import { useIsMobile } from "../../hooks/use-mobile";
+import { useViewport } from "../../hooks/use-viewport";
 import { useTabsEnabled } from "../tabs";
 import { ConflictBanner } from "./ConflictBanner";
 import { ConfirmDialogs } from "./ConfirmDialogs";
@@ -28,8 +27,7 @@ export function ContentBrowser({ filePath, onBack, onClose, onSplit }: ContentBr
   const { t } = useI18n();
   const { projectId } = useProjectCtx();
   const client = useApiClient(projectId);
-  const bridge = useHostBridge();
-  const isMobile = useIsMobile();
+  const viewport = useViewport();
   const tabsEnabled = useTabsEnabled();
   const file = useContentFile(projectId, client, filePath);
   const view = useContentViewState({ filePath, ...file });
@@ -42,10 +40,8 @@ export function ContentBrowser({ filePath, onBack, onClose, onSplit }: ContentBr
   });
   const leaveGuard = useLeaveGuard(editor.isDirty);
 
-  const isEditable = !view.isImage && !file.binary && !file.loading && bridge.capabilities.content.editable;
-  // 移动端屏幕高度有限：HTML 文件多为自带完整界面的页面，开启标签页时由 tab 承担切换/关闭，
-  // 因此隐藏 content browser header，把纵向空间全部留给 HTML 预览。
-  const hideHeader = isMobile && tabsEnabled && view.isHtml;
+  const isEditable = !view.isImage && !file.binary && !file.loading;
+  const hideHeader = viewport === "narrow" && tabsEnabled && view.isHtml;
 
   return (
     <FindScopeRoot data-content-browser className="flex flex-col h-full">

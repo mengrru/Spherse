@@ -1,7 +1,9 @@
 import { screen } from "@testing-library/react";
+import { userEvent } from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentDialogForm } from "./AgentDialogForm";
 import type { LoadedAgentData } from "./AgentDialog";
+import type { Surface } from "../../lib/host-bridge";
 import { renderWithProviders, createTestQueryClient } from "../../test/render";
 import { createMockHostBridge } from "../../test/host-bridge";
 
@@ -27,16 +29,19 @@ vi.mock("../../lib/use-connection", () => ({
 
 const initial: LoadedAgentData = { raw: "---\nname: Test\n---\n\nprompt", theme: "" };
 
-function renderForm(bridgeKind?: "web") {
+function renderForm(
+  surface: Surface = "desktop",
+  opts: { initial?: LoadedAgentData; mode?: "create" | "edit"; onSubmit?: (slug: string, content: string, theme: string) => Promise<void> } = {},
+) {
   return renderWithProviders(
     <AgentDialogForm
-      initial={initial}
-      mode="create"
-      onSubmit={vi.fn(async () => {})}
+      initial={opts.initial ?? initial}
+      mode={opts.mode ?? "create"}
+      onSubmit={opts.onSubmit ?? vi.fn(async () => {})}
       onCancel={vi.fn()}
     />,
     {
-      bridge: createMockHostBridge(bridgeKind === "web" ? { kind: "web" } : {}),
+      bridge: createMockHostBridge({ surface }),
       queryClient: createTestQueryClient(),
     },
   );
@@ -48,17 +53,44 @@ describe("AgentDialogForm", () => {
     getModelSettings.mockClear();
   });
 
-  it("renders model and thinking level config on electron host", () => {
-    renderForm();
+  it("renders model and thinking level config on desktop surface", () => {
+    renderForm("desktop");
 
     expect(screen.getByText("模型")).toBeVisible();
     expect(screen.getByText("思考强度")).toBeVisible();
+    expect(document.querySelector("[data-prompt-templates-entry]")).not.toBeNull();
   });
 
-  it("renders model config on web host and fetches provider state from the server", () => {
+  it("renders model config on web surface and fetches provider state from the server", () => {
     renderForm("web");
 
     expect(screen.getByText("模型")).toBeVisible();
     expect(screen.getByText("思考强度")).toBeVisible();
+    expect(document.querySelector("[data-prompt-templates-entry]")).not.toBeNull();
+  });
+
+  it("hides prompt templates and run_command tool on browser surface", async () => {
+    const user = userEvent.setup();
+    renderForm("browser");
+
+    expect(document.querySelector("[data-prompt-templates-entry]")).toBeNull();
+    await user.click(screen.getByRole("button", { name: /高级操作/ }));
+    expect(screen.queryByRole("button", { name: "运行命令" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "管理项目" })).toBeInTheDocument();
+  });
+
+  it("hides isolated YOLO switch while preserving yolo: true when editing a run_command agent on browser", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn<(slug: string, content: string, theme: string) => Promise<void>>(async () => {});
+    const legacyRaw = "---\nname: Runner\ntools:\n  - read_file\n  - run_command\nyolo: true\n---\n\nprompt";
+    renderForm("browser", { initial: { raw: legacyRaw, theme: "" }, mode: "edit", onSubmit });
+
+    expect(screen.queryByText("自动执行")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    const [, savedContent] = onSubmit.mock.calls[0];
+    expect(savedContent).toContain("run_command");
+    expect(savedContent).toContain("yolo: true");
   });
 });

@@ -103,7 +103,7 @@ describe("web save degradation: ImageCard", () => {
 
 describe("web degradation: BrowserPage redirect", () => {
   it("renders null instead of the browser view when the feature is disabled", () => {
-    const webBridge = createMockHostBridge({ kind: "web" });
+    const webBridge = createMockHostBridge({ surface: "web" });
     renderWithProviders(
       <BrowserPage />,
       {

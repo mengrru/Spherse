@@ -32,6 +32,7 @@ import type { ThemeMode } from "../../lib/host-bridge";
 import { InfoIcon, Plus, SearchIcon } from "lucide-react";
 import { Tooltip, TooltipTrigger, TooltipContent } from "../../components/ui/tooltip";
 import { useHostBridge } from "../../context/host-bridge-context";
+import { useFeature } from "../../lib/use-feature";
 import { useGlobalApiClient } from "../../lib/use-connection";
 
 const LOCALE_LABELS: Record<string, string> = {
@@ -223,8 +224,10 @@ function SettingsTabs() {
   const setTabsEnabled = useSettingsStore((s) => s.setTabsEnabled);
   const closeToTray = useSettingsStore((s) => s.closeToTray);
   const setCloseToTray = useSettingsStore((s) => s.setCloseToTray);
-  const mobileAccessEnabled = bridge.capabilities.mobileAccess;
-  const desktopPrefsEnabled = Boolean(bridge.desktopPrefs);
+  const mobileAccessFeature = useFeature("mobile-access");
+  const desktopPrefsFeature = useFeature("desktop-prefs");
+  const mobileAccessEnabled = mobileAccessFeature && Boolean(bridge.mobile);
+  const desktopPrefsEnabled = desktopPrefsFeature && Boolean(bridge.desktopPrefs);
   const modelSettingsApi = useMemo<ModelSettingsApi | null>(() => (globalClient ? {
     getModelSettings: globalClient.getModelSettings,
     updateModelSettings: globalClient.updateModelSettings,

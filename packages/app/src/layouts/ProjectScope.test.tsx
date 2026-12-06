@@ -14,7 +14,7 @@ function LocationProbe() {
   return <p data-testid="location">{location.pathname}</p>;
 }
 
-function setup(bridge = createMockHostBridge({ kind: "web" })) {
+function setup(bridge = createMockHostBridge({ surface: "web" })) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });

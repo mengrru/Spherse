@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ChevronDownIcon, AlertTriangleIcon } from "lucide-react";
 import { useI18n } from "@spherse/i18n/react";
 import { TOOL_GROUPS, type ToolGroup } from "./tool-registry";
+import { useFeature } from "../../lib/use-feature";
 import { Button } from "../../components/ui/button";
 import { Field } from "../../components/ui/field";
 import { HintLabel } from "./HintLabel";
@@ -45,9 +46,13 @@ export function ToolPicker({
   onToggleGroup: (groupToolIds: string[]) => void;
 }) {
   const { t } = useI18n();
+  const runCommandEnabled = useFeature("agent-tool-run-command");
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const normalGroups = TOOL_GROUPS.filter((g) => !g.advanced);
-  const advancedGroups = TOOL_GROUPS.filter((g) => g.advanced);
+  const visibleGroups = runCommandEnabled
+    ? TOOL_GROUPS
+    : TOOL_GROUPS.filter((g) => !g.toolIds.includes("run_command"));
+  const normalGroups = visibleGroups.filter((g) => !g.advanced);
+  const advancedGroups = visibleGroups.filter((g) => g.advanced);
   const anyAdvancedSelected = advancedGroups.some((g) => g.toolIds.every((id) => selectedTools.includes(id)));
 
   return (

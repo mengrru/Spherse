@@ -30,7 +30,7 @@ function makeCtx(client: any) {
     client,
     projectId: "proj-1",
     navigate: vi.fn(),
-    hostKind: "electron" as const,
+    featureEnv: { surface: "desktop" as const, viewport: "wide" as const, pointer: "fine" as const },
     requestId: "req-1",
     source: { postMessage } as any,
   } as any;

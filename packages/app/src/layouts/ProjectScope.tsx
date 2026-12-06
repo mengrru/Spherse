@@ -15,6 +15,7 @@ import { useProjectNavHistory } from "../lib/use-project-navigation";
 import { stripMessageId } from "../lib/route-params";
 import { ProjectProvider } from "../context/project-context";
 import { useHostBridge } from "../context/host-bridge-context";
+import { useFeature } from "../lib/use-feature";
 import { useApiClient } from "../lib/use-connection";
 import { useConnection } from "../lib/use-connection";
 import { ProjectRuntimeBridges } from "./ProjectRuntimeBridges";
@@ -25,6 +26,7 @@ export function ProjectScope() {
   const navigate = useNavigate();
   const { t } = useI18n();
   const bridge = useHostBridge();
+  const remoteConnection = useFeature("remote-connection");
   const project = useAppStore((s) => (projectId ? s.projects.get(projectId) : undefined));
   const client = useApiClient(projectId);
   const connection = useConnection();
@@ -78,7 +80,7 @@ export function ProjectScope() {
     return (
       <div className="flex h-full flex-1 flex-col items-center justify-center gap-4 text-muted-foreground">
         <p>{initializing ? t("common.loading") : t("pages.projectNotFound")}</p>
-        {!initializing && projectId && bridge.kind === "web" && (
+        {!initializing && projectId && remoteConnection && (
           <Button variant="outline" onClick={() => navigate("/", { replace: true })}>
             {t("pages.projectNotFoundBackToConnect")}
           </Button>

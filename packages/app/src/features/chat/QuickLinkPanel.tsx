@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { Viewport } from "../../hooks/use-viewport";
 import { ContentView } from "../content-browser/ContentView";
 import { classifyFileKind } from "../content-browser/file-kind";
 import { useContentFile } from "../content-browser/hooks/useContentFile";
@@ -6,8 +7,8 @@ import { useApiClient } from "../../lib/use-connection";
 
 export type QuickLinkAction = "panel" | "float" | "navigate";
 
-export function resolveQuickLinkAction(isMobile: boolean, floatEnabled: boolean): QuickLinkAction {
-  if (isMobile) return "panel";
+export function resolveQuickLinkAction(viewport: Viewport, floatEnabled: boolean): QuickLinkAction {
+  if (viewport === "narrow") return "panel";
   if (floatEnabled) return "float";
   return "navigate";
 }

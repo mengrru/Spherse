@@ -1,6 +1,6 @@
 import type { NavigateFunction } from "react-router";
 import type { ApiClient } from "../lib/api";
-import type { HostKind } from "../lib/host-bridge";
+import type { FeatureEnv } from "../lib/feature-registry";
 
 export interface ActionContext {
   navigate: NavigateFunction;
@@ -8,7 +8,7 @@ export interface ActionContext {
   client: ApiClient | null;
   source?: MessageEventSource | null;
   requestId?: string;
-  hostKind: HostKind;
+  featureEnv: FeatureEnv;
   openExternal: (url: string) => Promise<void>;
 }
 

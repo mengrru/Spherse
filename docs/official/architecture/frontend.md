@@ -7,22 +7,27 @@
 ## Provider 栈与壳复用
 
 - `createAppRoot(bridge)` 构建渲染树：QueryClientProvider → HostBridgeProvider → RouterProvider
-- desktop 壳注入 `createElectronHostBridge()`；web 壳注入 `createWebHostBridge()` 外加恢复探针与版本守卫；browser 壳（本地版，无 server）注入 `createBrowserHostBridge()`（kind `browser`，baseUrl=origin，RPC 走 SharedWorker transport）——renderer 代码单份复用，宿主差异全部收敛在 bridge
-- browser 本地版首页复用桌面版 OnboardingPage（`DESKTOP_LIKE` feature 集对 browser 开放 floating/split-pane/text-selection/open-project；`project-marketplace` 为 electron 专属，市场 card 与 "+" 菜单市场项据此关闭）；创建项目经名称输入对话框 → RPC `browser.createProject`
+- desktop 壳注入 `createElectronHostBridge()`（surface `"desktop"`，`project.openMode: "directory"`）；web 壳注入 `createWebHostBridge()`（surface `"web"`）外加恢复探针与版本守卫；browser 壳（本地版，无 server）注入 `createBrowserHostBridge()`（surface `"browser"`，`project.openMode: "create-name"`，baseUrl=origin，RPC 走 SharedWorker transport）——renderer 代码单份复用，宿主差异全部收敛在 bridge 与 Feature Gate（决策见 [ADR-0020](../../dev/decisions/0020-unified-surface-feature-gate.md)）
+- browser 本地版首页复用桌面版 OnboardingPage（`open-project` 开放，`project.openMode === "create-name"` 驱动名称输入对话框 → RPC `browser.createProject`；`project-marketplace` 为 `desktop` 专属，市场 card 与 "+" 菜单市场项据此关闭；`floating-chat` / `floating-content-browser` / `content-split-pane` 与 `text-selection-session` 按视口与指针维度全端开放）
 - 壳只经 `@spherse/app` package.json `exports` 白名单入口导入（决策见 [ADR-0009](../../dev/decisions/0009-app-exports-whitelist.md)）；ESLint 禁止壳源码经 `@/` alias 深度导入 app 内部模块
 - web 壳首启的连接引导：index 路由经 `bridge.renderConnectPage()` 渲染连接页（应用内扫码 / 二维码图片识别 / 手动输入；扫码 payload 编解码在 `app/src/lib/connect-payload.ts`），连接信息（baseUrl / token）存 localStorage `spherse:connection`，`getServerBaseUrl` / token 从它读取；断开连接（项目面板底部工具条与连接页入口，`clearConnection` + reload）清除该 key 并整页重载清空内存态；启动 restore 失败或无恢复项目时，非 index 路由回退连接页（`isIndexRoute` 判定，index 路由携带的 `?base=&token=` 深链参数保留给连接页自动连接消费），项目路由 not-found 时提供返回连接页按钮，防止失效连接下卡死无出口；`/web/` 与 `/dev/web/` 同 origin，web 壳三个持久化 key（connection / prefs / last-active-project）在 `/dev/web` 前缀下加 `:dev` 后缀隔离，避免 dev/prod 连接互踩
 - TanStack Query 全局配置（`queries/client.ts`）：`staleTime: Infinity`、`retry: 1`，模块级单例；个别域显式覆盖 gcTime，marketplace-skills、marketplace-projects 与 marketplace-prompts 是仅有的三个 `staleTime: 0` 域（每次打开市场拉新）；marketplace-projects 挂全局 key `["marketplace", "projects"]`、marketplace-prompts 挂 `["marketplace", "prompts", language]`（非 project-scoped，零项目可用）
 
-## HostBridge 抽象
+## HostBridge、Surface 与四维 Feature Gate
 
-renderer 单份代码、宿主差异经此接口抽象的决策见 [ADR-0006](../../dev/decisions/0006-host-bridge-shells.md)。
+renderer 单份代码、宿主差异经 `HostBridge` 抽象的决策见 [ADR-0006](../../dev/decisions/0006-host-bridge-shells.md)；三端术语统一为 `Surface`、退役 `HostCapabilities` 并收口为四维 Feature Gate 的演进见 [ADR-0020](../../dev/decisions/0020-unified-surface-feature-gate.md)。
 
-- 接口定义宿主能力：server 连接信息、`getAppVersion()`（各宿主自身构建版本：desktop 为 app 版本，web 为 web 构建版本）、`openExternal`、偏好分区 `prefs`（必需，locale 与 tabsEnabled 通用偏好）/ `desktopPrefs`（可选，theme/debugToolsEnabled/closeToTray 桌面专属），可选方法 `saveBlob` / `showSaveDialog`（filePicker 能力配套）/ `clearConnection`（清除已存连接，web 壳断开入口配套），以及可选子 API 对象 `project`（含可选 `downloadFile`，桌面「另存为」下载通道，web 不实现走 `saveBlob`）/ `updater` / `devTools` / `mobile`；模型配置不走 bridge——renderer 经 RPC `settings.getModels` / `settings.updateModels` 读写 server（见 [ADR-0015](../../dev/decisions/0015-settings-partitioned-persistence.md)）
-- `HostCapabilities` 声明能力**程度**（同功能在各宿主的差异，如可编辑与否），renderer 据此条件渲染；feature 级整块开关不在这里，走 feature-registry。字段清单由 `host-capabilities.structure.test.ts` 钉住：**声明即必须被消费**（加字段必须带消费点，零消费字段删除）
-  - 布尔项：`filePicker` / `mobileAccess` / `openFileExternal`
-  - 对象项：`content.editable`
-- desktop 实现全开（prefs 与 desktopPrefs 走 IPC）；web 实现 `content` 可写（文件树右键菜单、内容编辑、skill 写入、AI 读取黑名单入口已开放；例外：移动端视口下 HTML 文件的 Header 连同 Edit 入口仍按 `hideHeader` 隐藏，为预览腾空间，HTML 在移动端只读。server 写 API 本就对所有持 token 客户端开放，UI gate 仅做交互约束不做安全边界）、其余 false、prefs 走 localStorage，project API 走 HTTP
-- 消费经 `useHostBridge()`；feature 可见性经 `useFeature` + `FeatureGate` 按 hostKind 查 `feature-registry.ts` 矩阵（改动需同步 `feature-registry.test.ts`）
+- **`HostBridge` 职责（仅承载宿主通道与同功能实现策略，不再声明能力布尔表）**：
+  - 宿主身份 `surface: Surface`（`"desktop" | "web" | "browser"`，与 `packages/{desktop,web,browser}` 一一对齐）与可选启动策略 `startup?: StartupPolicy`（`redirectMissingProjectToIndex` / `restoreFailureNotice`，收敛 `App.tsx` 启动恢复差异）
+  - 宿主通道：server 连接信息、`getAppVersion()`、`openExternal`、偏好分区 `prefs`（必需，locale 与 tabsEnabled）/ `desktopPrefs`（可选，theme/debugToolsEnabled/closeToTray）、可选方法 `saveBlob` / `showSaveDialog` / `clearConnection` / `renderConnectPage`，以及可选子 API 对象 `project`（含 `openMode?: "directory" | "create-name"` 与可选 `downloadFile`）/ `updater` / `devTools` / `mobile`；模型配置不走 bridge——renderer 经 RPC `settings.getModels` / `settings.updateModels` 读写（见 [ADR-0015](../../dev/decisions/0015-settings-partitioned-persistence.md)）
+- **统一响应式与输入原语**（基于 `hooks/media-query-store.ts` 单例 `matchMedia` 订阅，首帧同步读取无闪烁）：
+  - `hooks/use-viewport.ts`：`Viewport = "wide" | "narrow"`（`VIEWPORT_NARROW_BREAKPOINT = 768`），暴露 `useViewport()`、`getViewport()`、`subscribeViewport()`
+  - `hooks/use-pointer.ts`：`Pointer = "fine" | "coarse"`（`(pointer: coarse)`），暴露 `usePointer()`、`getPointer()`、`subscribePointer()`
+- **四维 Feature Gate（`lib/feature-registry.ts` + `lib/use-feature.ts`）**：
+  - 所有功能开关统一声明在 `FEATURE_RULES`（当前 29 项 `FeatureName`），按四维 `FeatureEnv` 求值：`surface`（静态运行形态）× `viewport`（空间类如浮窗/分窗要求 `"wide"`）× `pointer`（交互类如划词会话要求 `"fine"`）× `runtimeCapabilities?`（预留接入 `connection.capabilities` 的运行期扩展点，`requiresRuntime`）
+  - `useFeature(feature)` 静态查看 `rule.viewport` / `rule.pointer` 按需向 `useSyncExternalStore` 传真实订阅或 `NOOP_SUBSCRIBE`，纯 surface 特征在窗口缩放或指针切换时不触发重渲染；非 React 边界经 `getFeatureEnv(surface)` + `isFeatureEnabled(feature, env)` 求值；对可选子 API 通道（`updater`/`devTools`/`desktopPrefs`/`clearConnection`/`downloadFile`）遵循 `useFeature(...) && Boolean(bridge.xxx)` 双守
+  - 架构守卫 `lib/feature-gate.structure.test.ts` 强制两条不变量：① **零死 Feature Flag**（每项 `FeatureName` 必有生产消费点）；② **禁止业务代码直接访问或解构 `bridge.surface`**（仅 6 个门控基建文件在白名单内）
+  - `content` 编辑能力在三端均开放（移动端视口下 HTML 文件的 Header 连同 Edit 入口按 `hideHeader` 隐藏，为预览腾空间；server 写 API 本就对所有持 token 客户端开放，UI gate 仅做交互约束不做安全边界）
 
 ## 路由模型
 
@@ -42,7 +47,7 @@ renderer 单份代码、宿主差异经此接口抽象的决策见 [ADR-0006](..
   - 右键菜单「关闭其他标签页」（`TabContextMenu`，含欢迎页）：保留目标 = 被右键的标签（欢迎页菜单则保留目标为欢迎页、关闭全部内容标签）；非活跃标签直接从 store 删除（按 store 全量，含 browser feature 隐藏标签），活跃标签属「其他」时经 `navigate(keepUrl, { state: { closeTab } })` 走离开守卫（取消不静默丢编辑、已关的非活跃标签不回滚）；完成后导航到保留目标（当前视图为浮窗 session 等非内容标签视图时不强制导航），被关标签的 URL 经 `sameNavUrl` 规范化匹配清出 nav 栈
   - 文件 tab 名为去扩展名的文件名（`lib/file-name.ts`，与 chat 快捷链接按钮同规则），`title` 为全路径
   - 移动端 + 标签页开启 + HTML 文件：ContentBrowser 隐藏 header，纵向空间留给预览，切换 / 关闭由 tab 承担
-- **内容区分窗**（`features/split-pane/`，Electron only，移动端宽度不渲染）：`ProjectScope` 的 `<main>` 内容由 `SplitLayout` 包裹——左栏 `data-split-main`（TabBar + `<Outlet/>`）恒定存在，开关分窗只增减其后的分隔条与右栏，避免左侧页面重挂载；右栏与路由解耦，显示一个 target
+- **内容区分窗**（`features/split-pane/`，由 `content-split-pane` 门控：全端宽屏 `viewport: "wide"` 开放，窄屏不渲染）：`ProjectScope` 的 `<main>` 内容由 `SplitLayout` 包裹——左栏 `data-split-main`（TabBar + `<Outlet/>`）恒定存在，开关分窗只增减其后的分隔条与右栏，避免左侧页面重挂载；右栏与路由解耦，显示一个 target
   - target 复用内容区 tab 词汇 `TabTarget`（`lib/tab-target.ts`，同一套 key / 归一化 / 校验）；当前只支持 `file`（`ReadOnlyContentBrowser`：无返回 / 编辑，md 内链替换右栏文件，原分窗按钮位置为「回到主窗口」），可支持的 kind 集中在 `features/split-pane/target.ts`，`SplitPaneView` 按 kind 分发渲染
   - 状态：feature-local store（每项目 `{ target, ratio }`），外部只经 `useOpenSplit` / `useCloseSplit` / `useSplitTarget` / `useCloseDeletedSplit` / `useSplitPaneAvailable` 访问（`useReturnSplit` 仅为右栏视图内部使用）
   - 「移动」语义：分窗的 target 正是左侧当前路由 target（按 `tabKey` 比较）时，走关闭当前 tab 的导航并附 `state.openSplit`，导航实际到达后由 `SplitRouteBridge` 提交，离开守卫取消时分窗不打开
@@ -107,7 +112,7 @@ renderer 单份代码、宿主差异经此接口抽象的决策见 [ADR-0006](..
 - `components/` 收 shadcn/ui 与跨 feature 复用组件；两个可复用子系统：
   - `file-tree/`：`FileTree` 支持 rootPath / emptyLabel，user-file-panel 与 skill-panel 共用；目录数据全走 directory query（每个目录节点组件自持 `useProjectDirectory`，`enabled: expanded`），controller 只保存交互状态（expandedPaths / creating / deleteTarget / renaming）
   - `floating-frame/`：拖拽 / resize chrome，`hookPrefix` 生成 `data-*-float-*` 主题钩子，三个浮窗 feature 复用
-- side-panel 双形态：桌面 pinned 常驻或 hover 展开（clickAway 收起）；移动端（768px 断点）浮动按钮 + transform 滑出面板 + backdrop，关闭态 `inert` 防焦点泄漏
+- side-panel 双形态：宽屏（`useViewport() === "wide"`）pinned 常驻或 hover 展开（clickAway 收起）；窄屏（`viewport === "narrow"`，768px 断点）浮动按钮 + transform 滑出面板 + backdrop，关闭态 `inert` 防焦点泄漏
 
 ## 杂项机制
 

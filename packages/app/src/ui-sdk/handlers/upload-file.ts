@@ -2,6 +2,7 @@ import { registerAction } from "../registry";
 import { respond } from "../respond";
 import { INVALID_NAME_RE } from "../../components/file-tree/tree-model";
 import { invalidateProjectFileQueries } from "../../queries/content";
+import { isFeatureEnabled } from "../../lib/feature-registry";
 
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 
@@ -59,6 +60,7 @@ registerAction("uploadFile", async (params, ctx) => {
   const { dirPath, name, data } = params as { dirPath?: unknown; name?: unknown; data?: unknown };
   const fail = (error: string) => respond(ctx, false, { error });
 
+  if (!isFeatureEnabled("file-upload", ctx.featureEnv)) return fail("not_supported");
   if (!ctx.client) return fail("bad_request");
   if (!(data instanceof Blob)) return fail("bad_request");
 

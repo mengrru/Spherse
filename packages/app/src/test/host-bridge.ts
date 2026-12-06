@@ -1,21 +1,11 @@
 import { vi } from "vitest";
-import type { HostBridge, HostCapabilities } from "../lib/host-bridge";
+import type { HostBridge } from "../lib/host-bridge";
 
-export type HostBridgeOverrides = Partial<Omit<HostBridge, "capabilities">> & {
-  capabilities?: Partial<HostCapabilities>;
-};
+export type HostBridgeOverrides = Partial<HostBridge>;
 
 export function createMockHostBridge(overrides: HostBridgeOverrides = {}): HostBridge {
-  const { capabilities, ...rest } = overrides;
   const base: HostBridge = {
-    kind: "electron",
-    capabilities: {
-      filePicker: true,
-      mobileAccess: false,
-      openFileExternal: true,
-      content: { editable: true },
-      ...capabilities,
-    },
+    surface: "desktop",
     getServerBaseUrl: vi.fn(async () => "http://localhost:5173"),
     getAppVersion: vi.fn(async () => "0.0.0-test"),
     prefs: {
@@ -24,5 +14,5 @@ export function createMockHostBridge(overrides: HostBridgeOverrides = {}): HostB
     },
     openExternal: vi.fn(async () => {}),
   };
-  return { ...base, ...rest };
+  return { ...base, ...overrides };
 }

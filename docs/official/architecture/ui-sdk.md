@@ -40,11 +40,11 @@ SDK 由两半组成，仅以 postMessage 协议耦合：
   - 配额为模块级单数组，跨全部 iframe 共享——高频写页面会耗尽配额
   - 对 call 型 action，静默丢弃在 SDK 侧表现为超时（默认 10s，`uploadFile` 为 60s）而非错误返回；参数校验失败的早退路径同样不 respond
 - `registry` 是 `Map<action, handler>`，handlers 文件以 import 副作用注册；新增 action = `handlers/` 新文件 + `registerAction` + 在 `ui-sdk/index.ts` barrel 补 import（无自动发现）
-- handler 一览（经 `ActionContext` 获得 navigate / projectId / client / hostKind / requestId / source / openExternal）：
+- handler 一览（经 `ActionContext` 获得 navigate / projectId / client / featureEnv / requestId / source / openExternal；组件内统一经 `useDispatchAction()` 懒组装上下文）：
 
 | 族 | action 与语义 |
 |---|---|
-| 导航 | openFile（可 float 浮窗）、openExternalLink（loopback 且 browser feature 开启时走内置浏览器，否则 openExternal）、floatContent / unfloatContent |
+| 导航 | openFile（可 float 浮窗）、openExternalLink（loopback 且 browser feature 开启时宽屏走内置浮窗、窄屏直跳 BrowserPage，否则 openExternal）、floatContent / unfloatContent |
 | 会话 | createSession、sendMessage、openSession（仅打开不发消息）、floatSession / unfloatSession |
 | 数据 | data.get / set / delete / keys / entries / mutate（见下节） |
 | 文件 | uploadFile（卡片内 Blob 落盘项目目录，见「uploadFile handler」） |
@@ -61,8 +61,8 @@ SDK 由两半组成，仅以 postMessage 协议耦合：
 ## uploadFile handler
 
 - 专用写 action：把卡片 postMessage 结构化克隆传来的 `Blob` / `File` 经 `client.uploadFile` 落盘既有 upload 路由（server / core 零改动），成功后 `invalidateProjectFileQueries` 刷新文件树
-- host 侧约束（server 约束之上的收窄）：扩展名白名单（图片 / 音频 / 视频 / txt·json·md，大小写不敏感）；`name` 为 reject 语义（trim 后非空且不含 `/` `\` `:`，显式 `name` 优先于 `File.name` 并以之为最终上传名）；`dirPath` 禁绝对路径 / 反斜杠 / `..`·`.` 段并大小写不敏感拒绝 `.spherse` 子树（server 端 `SRV_WRITE` 含 skills 等类别，需 host 自行封死）；预检 100MB；全部宿主可用（web 端 `content.editable` 已开放，与文件树上传行为对齐）
-- 错误码：`bad_request` / `unsupported_type` / `file_too_large` / `forbidden` / `upload_failed`
+- host 侧约束（server 约束之上的收窄）：入口先经 `isFeatureEnabled("file-upload", ctx.featureEnv)` 门控（`browser` 壳尚无上传通道，返回 `not_supported`）；扩展名白名单（图片 / 音频 / 视频 / txt·json·md，大小写不敏感）；`name` 为 reject 语义（trim 后非空且不含 `/` `\` `:`，显式 `name` 优先于 `File.name` 并以之为最终上传名）；`dirPath` 禁绝对路径 / 反斜杠 / `..`·`.` 段并大小写不敏感拒绝 `.spherse` 子树（server 端 `SRV_WRITE` 含 skills 等类别，需 host 自行封死）；预检 100MB；`desktop` 与 `web` 宿主可用（与文件树上传行为对齐）
+- 错误码：`not_supported` / `bad_request` / `unsupported_type` / `file_too_large` / `forbidden` / `upload_failed`
 
 ## data handler 与 `$manifest`
 
@@ -104,4 +104,4 @@ SDK 由两半组成，仅以 postMessage 协议耦合：
 
 - **createSession**：agentId 或 agentSlug 解析 agent；可选 `name` 作为会话标题；resolve `{ sessionId }`，失败 `agent_not_found` / `create_failed`；`open: false` 只创建不跳转
 - **sendMessage**：目标会话 streaming 中 → `session_busy`；会话已在 renderer 附着（chat session store 持有连接）时走 `chat.send` 快路径，否则经 RPC `sessions.sendMessage` 静默发送（conflict 映射 `session_busy`）；`open: false` 发完不跳转；`open: false` 与 `float` 同给时前者优先
-- **float 降级**：float 类 action 在不支持浮窗的宿主（web / 移动端，经 feature-registry 判定）自动降级为跳转对应主面板页面
+- **float 降级**：float 类 action 经 `feature-registry` 按 `viewport: "wide"` 门控——全端窄屏（`<768px`）自动降级为跳转对应主面板页面，宽屏（含宽屏 `web` / `browser`）打开浮窗

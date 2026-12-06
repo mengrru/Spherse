@@ -36,7 +36,7 @@ desktop → server → rpc → contracts / core；browser 的 SharedWorker 直�
 
 ## 前端三壳复用
 
-renderer 单份代码经 `HostBridge` 抽象在桌面与 Web 复用：desktop 提供 `ElectronHostBridge`（IPC 全能力），web 提供 `WebHostBridge`（HTTP 子集）；`HostCapabilities` 声明能力开关，renderer 据此条件渲染宿主专属 UI。机制见 [frontend.md](frontend.md)。
+renderer 单份代码经 `HostBridge` 抽象在 `desktop`、`web`、`browser` 三个 `Surface` 上复用：`desktop` 提供 `ElectronHostBridge`（IPC 全能力），`web` 提供 `WebHostBridge`（HTTP/WS 远端连接），`browser` 提供 `BrowserHostBridge`（SharedWorker 本地运行时）；功能可见性统一由四维 `feature-registry`（`surface × viewport × pointer × runtimeCapabilities`）裁决。机制见 [frontend.md](frontend.md) 与 [ADR-0020](../../dev/decisions/0020-unified-surface-feature-gate.md)。
 
 ## 组合根链
 

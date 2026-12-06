@@ -2,6 +2,7 @@ import { useState } from "react";
 import { LogOutIcon } from "lucide-react";
 import { useI18n } from "@spherse/i18n/react";
 import { useHostBridge } from "../../context/host-bridge-context";
+import { useFeature } from "../../lib/use-feature";
 import { Button } from "../../components/ui/button";
 import {
   AlertDialog,
@@ -23,9 +24,10 @@ export function WebDisconnectButton({
 }) {
   const { t } = useI18n();
   const bridge = useHostBridge();
+  const remoteConnection = useFeature("remote-connection");
   const [confirmOpen, setConfirmOpen] = useState(false);
 
-  if (bridge.kind !== "web") return null;
+  if (!remoteConnection || !bridge.clearConnection) return null;
 
   const handleDisconnect = () => {
     void Promise.resolve(bridge.clearConnection?.())

@@ -1,23 +1,16 @@
 import type {
   HostBridge,
-  HostCapabilities,
   ProjectHostApi,
   UpdaterHostApi,
   DevToolsHostApi,
   MobileAccessHostApi,
 } from "@spherse/app/host-bridge";
 
-const ELECTRON_CAPABILITIES: HostCapabilities = {
-  filePicker: true,
-  mobileAccess: true,
-  openFileExternal: true,
-  content: { editable: true },
-};
-
 export function createElectronHostBridge(): HostBridge {
   const api = window.electronAPI;
 
   const project: ProjectHostApi = {
+    openMode: "directory",
     selectDirectory: api.selectDirectory,
     selectSkillZip: api.selectSkillZip,
     openProject: api.openProject,
@@ -62,8 +55,7 @@ export function createElectronHostBridge(): HostBridge {
   };
 
   return {
-    kind: "electron",
-    capabilities: ELECTRON_CAPABILITIES,
+    surface: "desktop",
     getServerBaseUrl: async () => {
       const port = await api.getServerPort();
       return `http://localhost:${port}`;

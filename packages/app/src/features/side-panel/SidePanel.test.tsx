@@ -6,8 +6,8 @@ import { renderWithProviders } from "../../test/render";
 import { useSidePanelStore } from "../../stores/side-panel-store";
 import { SidePanel } from "./index";
 
-vi.mock("../../hooks/use-mobile", () => ({
-  useIsMobile: vi.fn(),
+vi.mock("../../hooks/use-viewport", () => ({
+  useViewport: vi.fn(),
 }));
 
 const projectPanelState = vi.hoisted(() => ({
@@ -21,7 +21,7 @@ vi.mock("../project-panel", () => ({
   },
 }));
 
-import { useIsMobile } from "../../hooks/use-mobile";
+import { useViewport } from "../../hooks/use-viewport";
 
 function mobileDrawer(): HTMLElement {
   const drawer = document.querySelector("[data-side-panel-drawer]") as HTMLElement | null;
@@ -36,7 +36,7 @@ function desktopPanel(): HTMLElement {
 }
 
 function setMobile(mobile: boolean) {
-  vi.mocked(useIsMobile).mockReturnValue(mobile);
+  vi.mocked(useViewport).mockReturnValue(mobile ? "narrow" : "wide");
 }
 
 beforeEach(() => {

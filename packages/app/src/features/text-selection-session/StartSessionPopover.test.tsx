@@ -8,7 +8,7 @@ import { StartSessionPopover } from "./StartSessionPopover";
 const dispatchAction = vi.fn();
 
 vi.mock("../../ui-sdk", () => ({
-  dispatchAction: (...args: unknown[]) => dispatchAction(...args),
+  useDispatchAction: () => dispatchAction,
 }));
 
 vi.mock("../../lib/use-connection", () => ({
@@ -25,7 +25,6 @@ describe("StartSessionPopover", () => {
         sourcePath="a.md"
         agents={[]}
         position={{ x: 0, y: 0 }}
-        projectId="p1"
         activeSessions={[{ sessionId: "s1", agentName: "Agent One", sessionTitle: "Chat", floating: false }]}
         onSubmit={vi.fn()}
         onClose={onClose}
@@ -37,7 +36,6 @@ describe("StartSessionPopover", () => {
     expect(dispatchAction).toHaveBeenCalledWith(
       "sendMessage",
       expect.objectContaining({ sessionId: "s1", open: false, message: expect.stringContaining("> hello") }),
-      expect.anything(),
     );
     expect(onClose).toHaveBeenCalled();
   });

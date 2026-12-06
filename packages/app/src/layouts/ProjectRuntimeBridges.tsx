@@ -20,7 +20,7 @@ export function ProjectRuntimeBridges() {
       <FeatureGate feature="floating-content-browser">
         <FloatingContentBrowserManager />
       </FeatureGate>
-      <FeatureGate feature="browser">
+      <FeatureGate feature="floating-browser">
         <BrowserManager />
       </FeatureGate>
       <UiSdkBridge />

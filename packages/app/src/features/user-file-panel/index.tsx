@@ -10,23 +10,22 @@ import {
   SidebarGroupContent,
   SidebarGroupLabel,
 } from "../../components/ui/sidebar";
-import { useHostBridge } from "../../context/host-bridge-context";
 import { useProjectCtx } from "../../context/project-context";
 import { useCloseDeletedFileTabs } from "../tabs";
 import { useFeature } from "../../lib/use-feature";
-import { dispatchAction } from "../../ui-sdk";
+import { useDispatchAction } from "../../ui-sdk";
 import { useFloatedFilePaths } from "../floating-content-browser";
 import { useCloseDeletedSplit, useCloseSplit, useOpenSplit, useSplitPaneAvailable, useSplitTarget } from "../split-pane";
 
 export function UserFilePanel() {
   const { projectId } = useProjectCtx();
-  const bridge = useHostBridge();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const dispatchAction = useDispatchAction();
   const [aiDenylistOpen, setAiDenylistOpen] = useState(false);
   const { t } = useI18n();
   const contentPath = searchParams.get("path") ?? undefined;
-  const canMutate = bridge.capabilities.content.editable;
+  const uploadEnabled = useFeature("file-upload");
   const floatEnabled = useFeature("floating-content-browser");
   const floatedFilePaths = useFloatedFilePaths(projectId);
 
@@ -65,15 +64,13 @@ export function UserFilePanel() {
           <SidebarGroupLabel className="h-7 px-0 text-[11px] font-semibold tracking-wide uppercase">
             {t("project-panel.files")}
           </SidebarGroupLabel>
-          {canMutate && (
-            <SidebarGroupAction
-              className="top-1 right-0"
-              onClick={() => setAiDenylistOpen(true)}
-              title={t("project-panel.aiReadDenylistTooltip")}
-            >
-              <FolderCogIcon />
-            </SidebarGroupAction>
-          )}
+          <SidebarGroupAction
+            className="top-1 right-0"
+            onClick={() => setAiDenylistOpen(true)}
+            title={t("project-panel.aiReadDenylistTooltip")}
+          >
+            <FolderCogIcon />
+          </SidebarGroupAction>
           <SidebarGroupContent>
             <FileTree
               selectedFilePath={contentPath}
@@ -84,21 +81,19 @@ export function UserFilePanel() {
               onFloatFile={
                 floatEnabled
                   ? (path) => {
-                      const ctx = { navigate, projectId, hostKind: bridge.kind, client: null, openExternal: bridge.openExternal };
-                      if (floatedFilePaths.has(path)) dispatchAction("unfloatContent", { path }, ctx);
-                      else dispatchAction("floatContent", { path }, ctx);
+                      if (floatedFilePaths.has(path)) void dispatchAction("unfloatContent", { path });
+                      else void dispatchAction("floatContent", { path });
                     }
                   : undefined
               }
               onSplitFile={splitAvailable ? handleSplitFile : undefined}
               splitFilePath={splitAvailable ? splitFilePath : undefined}
-              readOnly={!canMutate}
-              uploadsEnabled={canMutate}
+              uploadsEnabled={uploadEnabled}
             />
           </SidebarGroupContent>
         </SidebarGroup>
       </div>
-      {canMutate && <AiReadDenylistDialog open={aiDenylistOpen} onOpenChange={setAiDenylistOpen} />}
+      <AiReadDenylistDialog open={aiDenylistOpen} onOpenChange={setAiDenylistOpen} />
     </>
   );
 }

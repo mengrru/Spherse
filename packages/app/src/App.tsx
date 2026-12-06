@@ -67,7 +67,7 @@ export function App() {
           // connect page instead of stranding on "project not found".
           // A deep link into the index route (?base=&token=...) is preserved:
           // the connect page consumes those params itself.
-          if (bridge.kind !== "electron" && !isIndexRoute(hash)) {
+          if (bridge.startup?.redirectMissingProjectToIndex && !isIndexRoute(hash)) {
             navigate("/", { replace: true });
           }
           return;
@@ -81,20 +81,18 @@ export function App() {
       .catch((err: unknown) => {
         if (cancelled) return;
         console.warn("[app] startup project restore failed:", err);
-        if (bridge.kind === "web") {
+        const notice = bridge.startup?.restoreFailureNotice;
+        if (notice) {
           const locale = useSettingsStore.getState().locale ?? DEFAULT_LOCALE;
-          toast.error(translate(locale, "mobile-connect.connectFailed", { error: (err as Error).message }));
-          const hash = window.location.hash.replace(/^#/, "") || "/";
-          if (!isIndexRoute(hash)) {
-            navigate("/", { replace: true });
+          if (notice === "connect-failed") {
+            toast.error(translate(locale, "mobile-connect.connectFailed", { error: (err as Error).message }));
+          } else {
+            toast.error(translate(locale, "onboarding.error.unexpected"));
           }
-        } else if (bridge.kind === "browser") {
-          const locale = useSettingsStore.getState().locale ?? DEFAULT_LOCALE;
-          toast.error(translate(locale, "onboarding.error.unexpected"));
-          const hash = window.location.hash.replace(/^#/, "") || "/";
-          if (!isIndexRoute(hash)) {
-            navigate("/", { replace: true });
-          }
+        }
+        const hash = window.location.hash.replace(/^#/, "") || "/";
+        if (bridge.startup?.redirectMissingProjectToIndex && !isIndexRoute(hash)) {
+          navigate("/", { replace: true });
         }
       });
     void useBusStore.getState().init(bridge);

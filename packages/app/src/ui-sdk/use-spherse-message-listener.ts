@@ -5,6 +5,7 @@ import { checkRateLimit } from "./rate-limit";
 import type { ActionContext } from "./types";
 import type { ApiClient } from "../lib/api";
 import { useHostBridge } from "../context/host-bridge-context";
+import { getFeatureEnv } from "../lib/feature-registry";
 
 export function isAllowedOrigin(
   eventOrigin: string,
@@ -40,7 +41,7 @@ export function useSpherseMessageListener(
         client,
         source: event.source,
         requestId: event.data.requestId,
-        hostKind: bridge.kind,
+        featureEnv: getFeatureEnv(bridge.surface),
         openExternal: bridge.openExternal,
       };
       void dispatchAction(
@@ -52,5 +53,5 @@ export function useSpherseMessageListener(
 
     window.addEventListener("message", handler);
     return () => window.removeEventListener("message", handler);
-  }, [navigate, projectId, client, bridge.kind, bridge.openExternal]);
+  }, [navigate, projectId, client, bridge.surface, bridge.openExternal]);
 }

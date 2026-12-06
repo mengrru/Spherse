@@ -2,12 +2,14 @@ import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { useI18n } from "@spherse/i18n/react";
 import { useHostBridge } from "../../context/host-bridge-context";
+import { useFeature } from "../../lib/use-feature";
 import { DOWNLOAD_PAGE_URL } from "../../lib/urls";
 
 const UPDATE_TOAST_DURATION_MS = 10_000;
 
 export function UpdateNoticeBridge() {
   const bridge = useHostBridge();
+  const appUpdaterEnabled = useFeature("app-updater");
   const { t } = useI18n();
   const tRef = useRef(t);
   useEffect(() => {
@@ -15,7 +17,7 @@ export function UpdateNoticeBridge() {
   }, [t]);
 
   useEffect(() => {
-    const updater = bridge.updater;
+    const updater = appUpdaterEnabled ? bridge.updater : undefined;
     if (!updater) return;
     const unsubscribe = updater.onUpdateEvent((event) => {
       if (event.type === "update-available") {
@@ -63,7 +65,7 @@ export function UpdateNoticeBridge() {
       }
     });
     return unsubscribe;
-  }, [bridge]);
+  }, [bridge, appUpdaterEnabled]);
 
   return null;
 }

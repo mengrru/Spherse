@@ -31,6 +31,7 @@ import {
   type McpServerDraft,
 } from "./mcp-form-helpers";
 import { McpServerForm } from "./McpServerForm";
+import { useFeature } from "../../lib/use-feature";
 import { useProjectAgents } from "../../queries/project";
 
 interface McpDialogProps {
@@ -42,6 +43,7 @@ interface McpDialogProps {
 
 export function McpDialog({ open, onOpenChange, agentId, projectId }: McpDialogProps) {
   const { t } = useI18n();
+  const stdioEnabled = useFeature("agent-mcp-stdio");
   const client = useApiClient(projectId);
   const { agents } = useProjectAgents(projectId, client);
   const agentName = agents.find((agent) => agent.id === agentId)?.name ?? "";
@@ -51,6 +53,8 @@ export function McpDialog({ open, onOpenChange, agentId, projectId }: McpDialogP
   const [draft, setDraft] = useState<McpServerDraft | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<McpServerConfig | null>(null);
+  const editingStdio =
+    editingId !== null && servers.some((s) => s.id === editingId && s.transport === "stdio");
 
   useEffect(() => {
     if (!open) return;
@@ -92,7 +96,7 @@ export function McpDialog({ open, onOpenChange, agentId, projectId }: McpDialogP
   }
 
   function handleStartCreate() {
-    setDraft(emptyMcpDraft());
+    setDraft(emptyMcpDraft(stdioEnabled ? "stdio" : "http"));
     setEditingId(null);
   }
 
@@ -148,6 +152,7 @@ export function McpDialog({ open, onOpenChange, agentId, projectId }: McpDialogP
                 <McpServerForm
                   key={draft.id}
                   draft={draft}
+                  allowStdio={stdioEnabled || editingStdio}
                   onChange={patchDraft}
                   onSave={handleSaveDraft}
                   onCancel={() => {

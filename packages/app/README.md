@@ -1,6 +1,6 @@
 # @spherse/app
 
-Spherse 的共享 React renderer。desktop 与 web 壳均复用本 package；这里负责路由、页面与 feature UI、服务端状态缓存、客户端状态和 UI SDK host bridge，不包含 Electron main/preload 或 Fastify 服务端实现。
+Spherse 的共享 React renderer。`desktop`、`web`、`browser` 三个 `Surface` 壳均复用本 package；这里负责路由、页面与 feature UI、服务端状态缓存、客户端状态、四维 Feature Gate 和 UI SDK host bridge，不包含 Electron main/preload 或 Fastify 服务端实现。
 
 对壳的公共 API 面是 package.json `exports` 白名单（`./main`、`./host-bridge`、`./stores/*`、`./ui/*` 等）：壳只从这些入口导入，禁止 `@/` 或 `@spherse/app/src` 深度导入（ESLint 在壳侧强制）；新增壳消费入口需同步维护白名单。
 
@@ -14,6 +14,7 @@ Spherse 的共享 React renderer。desktop 与 web 壳均复用本 package；这
 flowchart TB
   Desktop["@spherse/desktop"] --> Root["createAppRoot"]
   Web["@spherse/web"] --> Root
+  Browser["@spherse/browser"] --> Root
   Root --> QueryProvider["QueryClientProvider"]
   QueryProvider --> HostProvider["HostBridgeProvider"]
   HostProvider --> Router["React Router"]
@@ -117,7 +118,8 @@ src/
 
 - `ProjectProvider` 在 `ProjectScope` 挂载，提供稳定的 `projectId` 与 `projectRoot`。
 - 深层组件直接通过 `useProjectCtx()` 获取项目环境，不经 props 逐层透传。
-- `HostBridgeProvider` 提供 desktop/web host 能力。
+- `HostBridgeProvider` 提供 `desktop` / `web` / `browser` 三壳宿主能力与策略；功能开关统一走 `useFeature` / `<FeatureGate>`（`lib/feature-registry.ts` 四维规则表：`surface × viewport × pointer × runtimeCapabilities`），禁止在业务代码中直接访问或解构 `bridge.surface`（由 `lib/feature-gate.structure.test.ts` 强制守卫）。
+- 视口宽窄统一走 `hooks/use-viewport.ts`（`useViewport()`，768px 断点），指针精度统一走 `hooks/use-pointer.ts`（`usePointer()`）；组件内调用 UI SDK action 统一走 `useDispatchAction()`（`ui-sdk/use-dispatch-action.ts`）。
 - Context 只注入生命周期内稳定、只读的依赖；响应式业务状态使用 Query 或 store。
 
 ## Effect 规则
@@ -166,7 +168,7 @@ npm run build --workspace=packages/desktop
 组件/hook 的渲染与交互测试使用 Testing Library（`@testing-library/react` + `user-event` + `jest-dom`，jsdom 环境）：
 
 1. 新组件/hook 测试一律 `render` / `renderHook` / `screen` / `userEvent`，禁止新增 `createRoot` 手写样板。
-2. Provider 搭建走 `src/test/render.tsx` 的 `renderWithProviders`（ProjectProvider + MemoryRouter + 可选 QueryClient/HostBridge/I18n）；host bridge mock 一律走 `src/test/host-bridge.ts` 的 `createMockHostBridge`；bus 事件测试走 `src/test/bus.ts`（基于 `src/test/rpc.ts` 的 FakeTransport，经真实 `RpcClient` 回放 RPC 事件：`stubMockBusSocket`/`connectMockBus`/`emitBusEvent`/`bumpBusResumedAt`/`teardownMockBus`），不自建 mock 副本。
+2. Provider 搭建走 `src/test/render.tsx` 的 `renderWithProviders`（ProjectProvider + MemoryRouter + 可选 QueryClient/HostBridge/I18n）；host bridge mock 一律走 `src/test/host-bridge.ts` 的 `createMockHostBridge`；视口与指针模拟走 `src/test/match-media.ts` 的 `stubMatchMedia`；bus 事件测试走 `src/test/bus.ts`（基于 `src/test/rpc.ts` 的 FakeTransport，经真实 `RpcClient` 回放 RPC 事件：`stubMockBusSocket`/`connectMockBus`/`emitBusEvent`/`bumpBusResumedAt`/`teardownMockBus`），不自建 mock 副本。
 3. 查询优先级：`getByRole` / `getByLabelText` / `getByDisplayValue`；`data-testid` 仅在无语义属性可用时使用；禁止图标类名查询。图标按钮必须有 `title`/`aria-label` 提供可访问名。
 4. fake timers 场景使用 `vi.useFakeTimers({ shouldAdvanceTime: true })`，否则 userEvent 内部调度会挂起。
 5. 组件卸载副作用会写状态（如 Composer 卸载回写草稿 localStorage）时，测试需在自身 `afterEach` 先显式 `cleanup()` 再清理 storage——vitest afterEach 按注册逆序执行，setup 级 cleanup 在测试文件 afterEach 之后才运行。

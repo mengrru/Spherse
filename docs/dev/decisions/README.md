@@ -19,7 +19,7 @@
 | [0003](0003-single-assembly-point.md) | 唯一装配点（组合根），运行期不做缝合（2026-12-03 修订：core 内组合根改为 `createAgentHost` / `openProject`，激活顺序由 inject 决定） | accepted |
 | [0004](0004-persist-before-callback.md) | 事件先持久化再广播（persist-before-callback） | accepted |
 | [0005](0005-path-access-policy.md) | 路径访问权限集中为 category 白名单 | accepted |
-| [0006](0006-host-bridge-shells.md) | 三壳共享 renderer，宿主差异经 HostBridge 抽象 | accepted |
+| [0006](0006-host-bridge-shells.md) | 三壳共享 renderer，宿主差异经 HostBridge 抽象（2026-12-06 演进见 ADR-0020：`HostCapabilities` 退役并入四维 Feature Gate） | accepted |
 | [0007](0007-contracts-in-code.md) | API 契约 schema 进代码（contracts + parseContract） | accepted |
 | [0008](0008-no-frontend-auto-retry.md) | chat turn 失败不做前端自动重试，仅手动重试 | accepted |
 | [0009](0009-app-exports-whitelist.md) | 壳消费 app 仅经 exports 白名单 | accepted |
@@ -33,3 +33,4 @@
 | [0017](0017-project-path-canonicalization.md) | 项目内路径先规范化再裁决（唯一入口 `toProjectRelativePath`），OS 路径判断单独经 `/node` 导出 | accepted |
 | [0018](0018-rpc-method-group-components.md) | RPC 方法组是带 `inject` 的对象组件，两级注册，可选组由能力服务在场决定；RPC 层不 provide 服务，交给 hub 的句柄只认 `handle.sessions` | accepted |
 | [0019](0019-unified-fs-watch-events.md) | 文件变更事件统一进入 core 的 Cordis 事件体系（`ProjectService` 懒启停 `fs/changed`），Browser 走 `OpfsFsPort` 写拦截，两端共用 `@spherse/rpc/bus` 的 `busFsWatchChannel` | accepted |
+| [0020](0020-unified-surface-feature-gate.md) | 三端术语统一为 `Surface`（`desktop`/`web`/`browser`），退役 `HostCapabilities`，收口为四维声明式 Feature Gate（`surface × viewport × pointer × runtimeCapabilities`）与统一 `useViewport`/`usePointer` 原语 | accepted |

@@ -15,7 +15,7 @@ function makeCtx(openExternal: ReturnType<typeof vi.fn>) {
   return {
     projectId: "proj-1",
     navigate: vi.fn(),
-    hostKind: "electron" as const,
+    featureEnv: { surface: "desktop" as const, viewport: "wide" as const, pointer: "fine" as const },
     openExternal,
   } as any;
 }
@@ -36,9 +36,17 @@ describe("openExternalLink action", () => {
   });
 
   it("routes loopback urls through the in-app browser resolver", async () => {
-    dispatchAction("openExternalLink", { url: "http://localhost:3000" }, makeCtx(openExternal));
+    const ctx = makeCtx(openExternal);
+    dispatchAction("openExternalLink", { url: "http://localhost:3000" }, ctx);
     await Promise.resolve();
-    expect(openExternalUrlMock).toHaveBeenCalledWith("http://localhost:3000", expect.objectContaining({ projectId: "proj-1" }));
+    expect(openExternalUrlMock).toHaveBeenCalledWith(
+      "http://localhost:3000",
+      expect.objectContaining({
+        projectId: "proj-1",
+        navigate: ctx.navigate,
+        featureEnv: ctx.featureEnv,
+      }),
+    );
     expect(openExternal).not.toHaveBeenCalled();
   });
 

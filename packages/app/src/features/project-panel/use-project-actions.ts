@@ -20,7 +20,7 @@ export function useProjectActions(options: { onCreateProjectOpenChange: (open: b
   const openProjectFolder = useAppStore((s) => s.openProjectFolder);
 
   const handleAddProject = async () => {
-    if (bridge.kind === "browser") {
+    if (bridge.project?.openMode === "create-name") {
       setCreateOpen(true);
       return;
     }

@@ -4,14 +4,7 @@ import type { HostBridge } from "../lib/host-bridge";
 
 function createMockHostBridge(overrides: Partial<HostBridge> = {}): HostBridge {
   return {
-    kind: "electron",
-    capabilities: {
-      filePicker: true,
-      mobileAccess: false,
-      openFileExternal: false,
-      tray: false,
-      content: { editable: true },
-    },
+    surface: "desktop",
     getServerBaseUrl: vi.fn().mockResolvedValue("http://localhost:5173"),
     getSettings: vi.fn().mockResolvedValue(null),
     saveSettings: vi.fn().mockResolvedValue({ success: true }),

@@ -28,9 +28,8 @@ import {
 } from "./lib/export-session";
 import { EllipsisIcon } from "lucide-react";
 import { useI18n } from "@spherse/i18n/react";
-import { dispatchAction } from "../../ui-sdk";
+import { useDispatchAction } from "../../ui-sdk";
 import { useFeature } from "../../lib/use-feature";
-import { useHostBridge } from "../../context/host-bridge-context";
 import {
   createProjectAgent,
   createProjectSession,
@@ -46,7 +45,7 @@ export function AgentSessionList() {
   const { t } = useI18n();
   const { sessionId: activeSessionId = null } = useParams();
   const navigate = useNavigate();
-  const { kind: hostKind, openExternal } = useHostBridge();
+  const dispatchAction = useDispatchAction();
   const { projectId } = useProjectCtx();
   const client = useApiClient(projectId);
   const agentDialogEnabled = useFeature("agent-dialog");
@@ -138,10 +137,10 @@ export function AgentSessionList() {
     deleteSession: (session) => setDialog({ kind: "delete-session", session }),
     renameSession: handleRenameSession,
     floatSession: (s) => {
-      dispatchAction("floatSession", { sessionId: s.id }, { navigate, projectId, hostKind, client, openExternal });
+      void dispatchAction("floatSession", { sessionId: s.id });
     },
     cancelFloat: () => {
-      dispatchAction("unfloatSession", {}, { navigate, projectId, hostKind, client, openExternal });
+      void dispatchAction("unfloatSession", {});
     },
     exportSession: handleExportSession,
     showSessionStatus: (session) => setDialog({ kind: "session-status", session }),

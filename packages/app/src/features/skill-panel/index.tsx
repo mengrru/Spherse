@@ -20,6 +20,7 @@ import { useProjectCtx } from "../../context/project-context";
 import { useCloseDeletedFileTabs } from "../tabs";
 import { useApiClient } from "../../lib/use-connection";
 import { useHostBridge } from "../../context/host-bridge-context";
+import { useFeature } from "../../lib/use-feature";
 import { CreateSkillDialog } from "./CreateSkillDialog";
 import { MarketplaceDialog } from "./MarketplaceDialog";
 
@@ -57,8 +58,8 @@ export function SkillPanel() {
     }
   };
 
-  const canInstall = bridge.capabilities.filePicker;
-  const canCreate = bridge.capabilities.content.editable;
+  const canMarketplace = useFeature("skill-marketplace");
+  const canInstall = useFeature("skill-local-install");
 
   return (
     <>
@@ -74,14 +75,14 @@ export function SkillPanel() {
               <MoreHorizontalIcon />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" side="bottom">
-              <DropdownMenuItem onClick={() => setMarketplaceOpen(true)}>
-                {t("skill-panel.marketplace")}
-              </DropdownMenuItem>
-              {canCreate && (
-                <DropdownMenuItem onClick={() => setCreateOpen(true)}>
-                  {t("skill-panel.create")}
+              {canMarketplace && (
+                <DropdownMenuItem onClick={() => setMarketplaceOpen(true)}>
+                  {t("skill-panel.marketplace")}
                 </DropdownMenuItem>
               )}
+              <DropdownMenuItem onClick={() => setCreateOpen(true)}>
+                {t("skill-panel.create")}
+              </DropdownMenuItem>
               {canInstall && (
                 <DropdownMenuItem onClick={handleInstallClick}>
                   {t("skill-panel.install")}
@@ -98,7 +99,6 @@ export function SkillPanel() {
               onDeleted={handleFileDeleted}
               onRenamed={(from) => handleFileDeleted(from)}
               emptyLabel={t("skill-panel.empty")}
-              readOnly={!canCreate}
             />
           </SidebarGroupContent>
         </SidebarGroup>
@@ -108,11 +108,13 @@ export function SkillPanel() {
         onOpenChange={setCreateOpen}
         client={client}
       />
-      <MarketplaceDialog
-        open={marketplaceOpen}
-        onOpenChange={setMarketplaceOpen}
-        client={client}
-      />
+      {canMarketplace && (
+        <MarketplaceDialog
+          open={marketplaceOpen}
+          onOpenChange={setMarketplaceOpen}
+          client={client}
+        />
+      )}
     </>
   );
 }

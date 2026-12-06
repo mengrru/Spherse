@@ -6,7 +6,7 @@ registerAction("floatContent", (params, ctx) => {
   const { path } = params as { path?: string };
   if (!path || typeof path !== "string") return;
 
-  if (!isFeatureEnabled("floating-content-browser", ctx.hostKind)) {
+  if (!isFeatureEnabled("floating-content-browser", ctx.featureEnv)) {
     ctx.navigate(`/project/${ctx.projectId}/content?path=${encodeURIComponent(path)}`);
     return;
   }

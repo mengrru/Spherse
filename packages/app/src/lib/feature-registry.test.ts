@@ -1,9 +1,72 @@
-import { describe, expect, it } from "vitest";
-import { FEATURE_HOST_MATRIX, isFeatureEnabled } from "./feature-registry";
+import { createElement, type ReactNode } from "react";
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { HostBridgeProvider } from "../context/host-bridge-context";
+import { createMockHostBridge } from "../test/host-bridge";
+import { stubMatchMedia, type MatchMediaController } from "../test/match-media";
+import {
+  FEATURE_RULES,
+  isFeatureEnabled,
+  type FeatureEnv,
+  type FeatureName,
+} from "./feature-registry";
+import { useFeature } from "./use-feature";
 
-const WEB_ENABLED_FEATURES = ["agent-dialog", "agent-mcp", "agent-memory", "agent-trigger", "settings"] as const;
+const WIDE_FINE_DESKTOP: FeatureEnv = { surface: "desktop", viewport: "wide", pointer: "fine" };
+const WIDE_FINE_WEB: FeatureEnv = { surface: "web", viewport: "wide", pointer: "fine" };
+const WIDE_FINE_BROWSER: FeatureEnv = { surface: "browser", viewport: "wide", pointer: "fine" };
 
-const BROWSER_ENABLED_FEATURES = [
+const DESKTOP_ENABLED: readonly FeatureName[] = [
+  "agent-dialog",
+  "agent-mcp",
+  "agent-mcp-stdio",
+  "agent-memory",
+  "agent-tool-run-command",
+  "agent-trigger",
+  "app-updater",
+  "browser",
+  "close-project",
+  "content-split-pane",
+  "debug-tools",
+  "desktop-prefs",
+  "file-download",
+  "file-upload",
+  "floating-browser",
+  "floating-chat",
+  "floating-content-browser",
+  "mobile-access",
+  "open-file-external",
+  "open-project",
+  "open-project-folder",
+  "project-marketplace",
+  "prompt-marketplace",
+  "settings",
+  "skill-local-install",
+  "skill-marketplace",
+  "text-selection-session",
+];
+
+const WEB_ENABLED: readonly FeatureName[] = [
+  "agent-dialog",
+  "agent-mcp",
+  "agent-mcp-stdio",
+  "agent-memory",
+  "agent-tool-run-command",
+  "agent-trigger",
+  "content-split-pane",
+  "file-download",
+  "file-upload",
+  "floating-chat",
+  "floating-content-browser",
+  "prompt-marketplace",
+  "pwa-cache-update",
+  "remote-connection",
+  "settings",
+  "skill-marketplace",
+  "text-selection-session",
+];
+
+const BROWSER_ENABLED: readonly FeatureName[] = [
   "agent-dialog",
   "agent-mcp",
   "agent-memory",
@@ -14,65 +77,136 @@ const BROWSER_ENABLED_FEATURES = [
   "open-project",
   "settings",
   "text-selection-session",
-] as const;
+];
 
 describe("feature-registry", () => {
-  it("declares the full gated feature set in the current matrix", () => {
-    const allFeatures = Object.keys(FEATURE_HOST_MATRIX) as Array<keyof typeof FEATURE_HOST_MATRIX>;
-    expect(allFeatures.sort()).toEqual(
-      [
-        "agent-dialog",
-        "agent-mcp",
-        "agent-memory",
-        "agent-trigger",
-        "browser",
-        "content-split-pane",
-        "floating-chat",
-        "floating-content-browser",
-        "open-project",
-        "open-project-folder",
-        "project-marketplace",
-        "settings",
-        "text-selection-session",
-      ].sort(),
+  const allFeatures = Object.keys(FEATURE_RULES) as FeatureName[];
+
+  it("enables the exact expected feature set on wide fine desktop", () => {
+    const actual = allFeatures.filter((f) => isFeatureEnabled(f, WIDE_FINE_DESKTOP)).sort();
+    expect(actual).toEqual([...DESKTOP_ENABLED].sort());
+  });
+
+  it("enables the exact expected feature set on wide fine web", () => {
+    const actual = allFeatures.filter((f) => isFeatureEnabled(f, WIDE_FINE_WEB)).sort();
+    expect(actual).toEqual([...WEB_ENABLED].sort());
+  });
+
+  it("enables the exact expected feature set on wide fine browser", () => {
+    const actual = allFeatures.filter((f) => isFeatureEnabled(f, WIDE_FINE_BROWSER)).sort();
+    expect(actual).toEqual([...BROWSER_ENABLED].sort());
+  });
+
+  it("gates wide-only spatial features off on narrow viewports across all surfaces", () => {
+    const wideOnly: FeatureName[] = [
+      "floating-chat",
+      "floating-content-browser",
+      "content-split-pane",
+      "floating-browser",
+    ];
+    for (const surface of ["desktop", "web", "browser"] as const) {
+      for (const feature of wideOnly) {
+        expect(isFeatureEnabled(feature, { surface, viewport: "narrow", pointer: "fine" })).toBe(false);
+      }
+    }
+    expect(isFeatureEnabled("browser", { surface: "desktop", viewport: "narrow", pointer: "fine" })).toBe(true);
+  });
+
+  it("gates text-selection-session off on coarse pointers across all surfaces", () => {
+    for (const surface of ["desktop", "web", "browser"] as const) {
+      expect(
+        isFeatureEnabled("text-selection-session", { surface, viewport: "wide", pointer: "fine" }),
+      ).toBe(true);
+      expect(
+        isFeatureEnabled("text-selection-session", { surface, viewport: "wide", pointer: "coarse" }),
+      ).toBe(false);
+    }
+  });
+
+  it("evaluates reserved runtimeCapabilities only when provided", () => {
+    expect(
+      isFeatureEnabled("agent-memory", { ...WIDE_FINE_DESKTOP, runtimeCapabilities: null }),
+    ).toBe(true);
+    expect(
+      isFeatureEnabled("agent-memory", { ...WIDE_FINE_DESKTOP, runtimeCapabilities: new Set() }),
+    ).toBe(false);
+    expect(
+      isFeatureEnabled("agent-memory", {
+        ...WIDE_FINE_DESKTOP,
+        runtimeCapabilities: new Set(["agents.getMemoryConfig"]),
+      }),
+    ).toBe(true);
+    expect(
+      isFeatureEnabled("skill-marketplace", {
+        ...WIDE_FINE_DESKTOP,
+        runtimeCapabilities: new Set(["skills.listMarketplace"]),
+      }),
+    ).toBe(false);
+    expect(
+      isFeatureEnabled("skill-marketplace", {
+        ...WIDE_FINE_DESKTOP,
+        runtimeCapabilities: new Set(["skills.listMarketplace", "skills.installMarketplace"]),
+      }),
+    ).toBe(true);
+  });
+});
+
+describe("useFeature on-demand subscription", () => {
+  let media: MatchMediaController | null = null;
+
+  afterEach(() => {
+    media?.restore();
+    media = null;
+  });
+
+  it("does not re-render surface-only consumers when viewport or pointer changes", () => {
+    media = stubMatchMedia({ "(max-width: 767px)": false, "(pointer: coarse)": false });
+    const bridge = createMockHostBridge({ surface: "desktop" });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(HostBridgeProvider, { bridge, children });
+
+    let renders = 0;
+    const { result } = renderHook(
+      () => {
+        renders += 1;
+        return useFeature("settings");
+      },
+      { wrapper },
     );
-    for (const feature of allFeatures) {
-      expect(FEATURE_HOST_MATRIX[feature].has("electron")).toBe(true);
-    }
+
+    expect(result.current).toBe(true);
+    expect(renders).toBe(1);
+    expect(media.listenerCount()).toBe(0);
+
+    act(() => {
+      media!.setViewport("narrow");
+      media!.setPointer("coarse");
+    });
+
+    expect(renders).toBe(1);
   });
 
-  it("enables every gated feature on the electron host", () => {
-    const allFeatures = Object.keys(FEATURE_HOST_MATRIX) as Array<keyof typeof FEATURE_HOST_MATRIX>;
-    for (const feature of allFeatures) {
-      expect(isFeatureEnabled(feature, "electron")).toBe(true);
-    }
-  });
+  it("re-renders viewport-gated and pointer-gated consumers reactively", () => {
+    media = stubMatchMedia({ "(max-width: 767px)": false, "(pointer: coarse)": false });
+    const bridge = createMockHostBridge({ surface: "web" });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(HostBridgeProvider, { bridge, children });
 
-  it("enables agent management features on the web host", () => {
-    for (const feature of WEB_ENABLED_FEATURES) {
-      expect(isFeatureEnabled(feature, "web")).toBe(true);
-    }
-  });
+    const splitHook = renderHook(() => useFeature("content-split-pane"), { wrapper });
+    const selectionHook = renderHook(() => useFeature("text-selection-session"), { wrapper });
 
-  it("keeps host-dependent features disabled on the web host", () => {
-    const allFeatures = Object.keys(FEATURE_HOST_MATRIX) as Array<keyof typeof FEATURE_HOST_MATRIX>;
-    for (const feature of allFeatures) {
-      if ((WEB_ENABLED_FEATURES as readonly string[]).includes(feature)) continue;
-      expect(isFeatureEnabled(feature, "web")).toBe(false);
-    }
-  });
+    expect(splitHook.result.current).toBe(true);
+    expect(selectionHook.result.current).toBe(true);
 
-  it("enables desktop-like features on the browser host", () => {
-    for (const feature of BROWSER_ENABLED_FEATURES) {
-      expect(isFeatureEnabled(feature, "browser")).toBe(true);
-    }
-  });
+    act(() => {
+      media!.setViewport("narrow");
+    });
+    expect(splitHook.result.current).toBe(false);
+    expect(selectionHook.result.current).toBe(true);
 
-  it("keeps electron-only features disabled on the browser host", () => {
-    const allFeatures = Object.keys(FEATURE_HOST_MATRIX) as Array<keyof typeof FEATURE_HOST_MATRIX>;
-    for (const feature of allFeatures) {
-      if ((BROWSER_ENABLED_FEATURES as readonly string[]).includes(feature)) continue;
-      expect(isFeatureEnabled(feature, "browser")).toBe(false);
-    }
+    act(() => {
+      media!.setPointer("coarse");
+    });
+    expect(selectionHook.result.current).toBe(false);
   });
 });

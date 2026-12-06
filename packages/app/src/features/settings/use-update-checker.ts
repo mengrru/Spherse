@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer } from "react";
 import type { UpdateState } from "../../lib/host-bridge";
 import { useHostBridge } from "../../context/host-bridge-context";
+import { useFeature } from "../../lib/use-feature";
 
 export type Action =
   | { type: "CHECK" }
@@ -60,10 +61,11 @@ export function reducer(state: UpdateState, action: Action): UpdateState {
 
 export function useUpdateChecker() {
   const bridge = useHostBridge();
+  const appUpdaterEnabled = useFeature("app-updater");
+  const updater = appUpdaterEnabled ? bridge.updater : undefined;
   const [state, dispatch] = useReducer(reducer, initialState);
 
   useEffect(() => {
-    const updater = bridge.updater;
     if (!updater) return;
 
     void (async () => {
@@ -101,35 +103,35 @@ export function useUpdateChecker() {
     });
 
     return unsubscribe;
-  }, [bridge]);
+  }, [updater]);
 
   const check = useCallback(async () => {
+    if (!updater) return;
     dispatch({ type: "CHECK" });
-    await bridge.updater?.checkForUpdates({ silent: false });
-  }, [bridge]);
+    await updater.checkForUpdates({ silent: false });
+  }, [updater]);
 
   const acceptDownload = useCallback(() => {
+    if (!updater) return;
     dispatch({ type: "DOWNLOADING" });
-    void bridge.updater?.downloadUpdate();
-  }, [bridge]);
+    void updater.downloadUpdate();
+  }, [updater]);
 
   const dismissUpdate = useCallback(() => {
     dispatch({ type: "RESET" });
   }, []);
 
   const cancelDownload = useCallback(async () => {
-    // 主进程取消后回到 available（保留版本信息），回填主进程状态而非本地 RESET，
-    // 避免与 getUpdateState 不一致
-    await bridge.updater?.cancelUpdate();
-    const current = await bridge.updater?.getUpdateState();
-    if (current) {
-      dispatch({ type: "SET_STATE", state: restoreMountedState(current) });
-    }
-  }, [bridge]);
+    if (!updater) return;
+    await updater.cancelUpdate();
+    const current = await updater.getUpdateState();
+    dispatch({ type: "SET_STATE", state: restoreMountedState(current) });
+  }, [updater]);
 
   const acceptRestart = useCallback(() => {
-    void bridge.updater?.installUpdate();
-  }, [bridge]);
+    if (!updater) return;
+    void updater.installUpdate();
+  }, [updater]);
 
   const dismissRestart = useCallback(() => {
     dispatch({ type: "RESET" });

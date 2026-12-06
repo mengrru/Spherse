@@ -10,6 +10,7 @@ import { ProjectProvider } from "../../context/project-context";
 import { CONTENT_ERROR_CODES } from "@spherse/contracts";
 import { ApiError } from "../../lib/api";
 import { createMockHostBridge } from "../../test/host-bridge";
+import { stubMatchMedia } from "../../test/match-media";
 import { projectQueryKeys } from "../../queries/keys";
 import { useSettingsStore } from "../../stores/settings-store";
 import { TabBar, TabRouteBridge } from "../tabs";
@@ -164,16 +165,15 @@ describe("SplitLayout", () => {
     await waitFor(() => expect(split()).toBeUndefined());
   });
 
-  it("does not render the split on mobile widths", () => {
-    const original = window.innerWidth;
-    Object.defineProperty(window, "innerWidth", { configurable: true, value: 500 });
+  it("does not render the split on narrow viewports", () => {
+    const media = stubMatchMedia({ "(max-width: 767px)": true });
     try {
       setup();
       act(() => useSplitPaneStore.getState().openSplit("p1", { kind: "file", path: "a.md" }));
       expect(document.querySelector("[data-split-pane]")).toBeNull();
       expect(split()).toBeDefined();
     } finally {
-      Object.defineProperty(window, "innerWidth", { configurable: true, value: original });
+      media.restore();
     }
   });
 

@@ -16,12 +16,12 @@ export interface McpServerDraft {
 
 export const TRANSPORT_OPTIONS: McpTransportType[] = ["stdio", "http"];
 
-export function emptyMcpDraft(): McpServerDraft {
+export function emptyMcpDraft(transport: McpTransportType = "stdio"): McpServerDraft {
   return {
     id: crypto.randomUUID(),
     name: "",
     enabled: true,
-    transport: "stdio",
+    transport,
     command: "",
     args: "",
     env: "",
