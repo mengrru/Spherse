@@ -34,3 +34,4 @@
 | [0018](0018-rpc-method-group-components.md) | RPC 方法组是带 `inject` 的对象组件，两级注册，可选组由能力服务在场决定；RPC 层不 provide 服务，交给 hub 的句柄只认 `handle.sessions` | accepted |
 | [0019](0019-unified-fs-watch-events.md) | 文件变更事件统一进入 core 的 Cordis 事件体系（`ProjectService` 懒启停 `fs/changed`），Browser 走 `OpfsFsPort` 写拦截，两端共用 `@spherse/rpc/bus` 的 `busFsWatchChannel` | accepted |
 | [0020](0020-unified-surface-feature-gate.md) | 三端术语统一为 `Surface`（`desktop`/`web`/`browser`），退役 `HostCapabilities`，收口为四维声明式 Feature Gate（`surface × viewport × pointer × runtimeCapabilities`）与统一 `useViewport`/`usePointer` 原语 | accepted |
+| [0021](0021-go-cloud-platform-supabase-bff.md) | 顶层独立 Go 平台服务（`services/cloud/`）+ Supabase Auth BFF + Postgres 独立 `cloud` schema 服务端 Session，前端零 Supabase 依赖 | accepted |

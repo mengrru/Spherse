@@ -24,5 +24,5 @@
 ## Phase 3：全量验证、Commit、Code Review 与文档同步
 
 - [x] 3.1 运行 `cd services/cloud && go vet ./... && go test -race ./...` 与全仓 `lint` / `build` / `typecheck` / 受影响单测 / `check:i18n`
-- [ ] 3.2 Commit 实现，加载 `code-review` skill 派 sub-agent 审查并处理反馈
-- [ ] 3.3 加载 `doc-sync` skill 同步 `docs/official/`、ADR 与 `docs/dev/backlog.md`
+- [x] 3.2 Commit 实现，加载 `code-review` skill 派 sub-agent 审查并处理反馈
+- [x] 3.3 加载 `doc-sync` skill 同步 `docs/official/`、ADR 与 `docs/dev/backlog.md`
