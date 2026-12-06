@@ -2,7 +2,8 @@ const TOP_BACKTICK_FENCE = /^ {0,3}(`{3,})[^`]*$/;
 const TOP_TILDE_FENCE = /^ {0,3}(~{3,}).*$/;
 const LIST_BACKTICK_FENCE = /^ *(`{3,})[^`]*$/;
 const LIST_TILDE_FENCE = /^ *(~{3,}).*$/;
-const CLOSE_FENCE = /^ *(`{3,}|~{3,})[ \t]*$/;
+const TOP_CLOSE_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
+const LIST_CLOSE_FENCE = /^ *(`{3,}|~{3,})[ \t]*$/;
 const LIST_ITEM_START = /^ {0,3}(?:[-*+]|\d+[.)])\s/;
 const INCOMPLETE_LIST_PREFIX = /^ {0,3}(?:[-*+]|\d+[.)]?)$/;
 const INDENTED_CONTINUATION = /^(?: {2,}|\t)/;
@@ -39,7 +40,7 @@ export function splitMarkdownBlocks(markdown: string): string[] {
         pendingBlankLines = [];
       }
       currentLines.push(line);
-      const closeMatch = line.match(CLOSE_FENCE);
+      const closeMatch = line.match(inListContext ? LIST_CLOSE_FENCE : TOP_CLOSE_FENCE);
       if (closeMatch && closeMatch[1][0] === fenceChar && closeMatch[1].length >= fenceLen) {
         fenceChar = null;
         fenceLen = 0;

@@ -12,7 +12,7 @@ import { useApiClient } from "../../lib/use-connection";
 import { useIsCoarsePointer } from "../../hooks/use-coarse-pointer";
 import { useElementWidth } from "../../hooks/use-element-width";
 
-export const CHAT_NARROW_BREAKPOINT = 560;
+const CHAT_NARROW_BREAKPOINT = 560;
 
 const LINE_HEIGHT = 20;
 const PADDING_Y = 16;
@@ -53,6 +53,8 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composingRef = useRef(false);
+  const shouldFocusOnReadyRef = useRef(true);
+  const textareaFocusedRef = useRef(false);
   const inputRef = useRef(input);
   useEffect(() => {
     inputRef.current = input;
@@ -105,7 +107,15 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
   }, []);
 
   useEffect(() => {
-    if (!loading && !isTouchKeyboard) textareaRef.current?.focus();
+    if (loading) {
+      if (textareaFocusedRef.current) {
+        shouldFocusOnReadyRef.current = true;
+      }
+      return;
+    }
+    if (isTouchKeyboard || !shouldFocusOnReadyRef.current) return;
+    shouldFocusOnReadyRef.current = false;
+    textareaRef.current?.focus();
   }, [loading, isTouchKeyboard]);
 
   const send = () => {
@@ -176,6 +186,14 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
             className="min-h-0 w-full flex-1 min-w-0 resize-none border-none bg-transparent py-2 ps-3 pe-2 @[560px]/chat:pe-8 text-sm md:text-sm leading-5 shadow-none focus-visible:ring-0"
             value={input}
             onChange={(event) => setInput(event.target.value)}
+            onFocus={() => {
+              textareaFocusedRef.current = true;
+            }}
+            onBlur={(event) => {
+              if (!event.currentTarget.disabled) {
+                textareaFocusedRef.current = false;
+              }
+            }}
             onCompositionStart={() => {
               composingRef.current = true;
             }}

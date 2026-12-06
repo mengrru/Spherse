@@ -54,6 +54,17 @@ describe("group derivations", () => {
     expect(superseded.has("tc3")).toBe(false);
   });
 
+  it("returns the same stable empty Set reference when no html cards are superseded", () => {
+    const first = computeSupersededToolCallIds([
+      groupWithTools([tool({ toolCallId: "tc1", card: { type: "html", file_path: "a.html" } })], "g1"),
+    ]);
+    const second = computeSupersededToolCallIds([
+      groupWithTools([tool({ toolCallId: "tc2", card: { type: "html", file_path: "b.html" } })], "g2"),
+    ]);
+    expect(first.size).toBe(0);
+    expect(first).toBe(second);
+  });
+
   it("finds the last withdrawable user entry", () => {
     expect(lastWithdrawableUserEntry([user({ id: "u1" }), assistant()])?.id).toBe("u1");
     expect(lastWithdrawableUserEntry([user({ id: "u1", sendFailed: true })])).toBeUndefined();

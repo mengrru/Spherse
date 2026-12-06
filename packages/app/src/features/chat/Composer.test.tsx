@@ -200,7 +200,7 @@ describe("Composer draft caret and focus", () => {
     expect(textarea).toHaveValue(`${draft} appended`);
   });
 
-  it("keeps the restored caret at the end when autofocus waits for initial loading", () => {
+  it("restores focus across a loading toggle while focused, but does not steal focus on reconnect after explicit blur", () => {
     const draft = "Saved draft";
     localStorage.setItem("spherse:draft:session-1", draft);
     const { view, onSend, onAbort } = renderComposer({ loading: true });
@@ -215,6 +215,12 @@ describe("Composer draft caret and focus", () => {
     expect(textarea).toBeDisabled();
     rerenderComposer(view, { loading: false }, onSend, onAbort);
     expect(textarea).toHaveFocus();
+
+    textarea.blur();
+    expect(textarea).not.toHaveFocus();
+    rerenderComposer(view, { loading: true }, onSend, onAbort);
+    rerenderComposer(view, { loading: false }, onSend, onAbort);
+    expect(textarea).not.toHaveFocus();
   });
 
   it("does not steal focus when streaming finishes", () => {

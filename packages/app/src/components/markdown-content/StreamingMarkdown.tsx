@@ -71,10 +71,11 @@ const StreamingMarkdownBlock = memo(function StreamingMarkdownBlock({
         {
           skipBeforeOffset: current.skipBeforeOffset,
           cutOffsets: current.cutOffsets,
+          sourceText: block,
         },
       ],
     ],
-    [current.skipBeforeOffset, current.cutOffsets],
+    [current.skipBeforeOffset, current.cutOffsets, block],
   );
 
   return (

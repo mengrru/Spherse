@@ -4,6 +4,7 @@ export const STREAM_FADE_CLASS =
 export interface StreamFadeOptions {
   skipBeforeOffset: number;
   cutOffsets: readonly number[];
+  sourceText?: string;
 }
 
 export interface TextSegment {
@@ -49,7 +50,6 @@ const PHRASING_CONTAINERS = new Set([
   "h4",
   "h5",
   "h6",
-  "blockquote",
   "strong",
   "em",
   "del",
@@ -61,6 +61,8 @@ const PHRASING_CONTAINERS = new Set([
 ]);
 
 const HORIZONTAL_WHITESPACE = /^[ \t]+$/;
+const WHITESPACE_ONLY = /^\s+$/;
+const FENCE_OPEN_PREFIX = /^ *(?:`{3,}|~{3,})/;
 const FALLBACK_TOKEN_RE = /[A-Za-z0-9_]+[ \t]*|[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]{1,2}[ \t]*|\n|[^\s\n]+[ \t]*|[ \t]+/g;
 
 const wordSegmenter =
@@ -138,6 +140,20 @@ export function computeBatchDelay(offset: number, cutOffsets: readonly number[])
   return Math.min(Math.floor(charsInBatch / 6) * 20, 120);
 }
 
+function resolveCodeBodyStartOffset(
+  parentStartOffset: number | undefined,
+  sourceText: string | undefined,
+): number | undefined {
+  if (parentStartOffset === undefined) return undefined;
+  if (sourceText === undefined) return parentStartOffset;
+  const slice = sourceText.slice(parentStartOffset);
+  if (FENCE_OPEN_PREFIX.test(slice)) {
+    const newlineIndex = sourceText.indexOf("\n", parentStartOffset);
+    if (newlineIndex >= 0) return newlineIndex + 1;
+  }
+  return parentStartOffset;
+}
+
 function isElement(node: HastChild): node is HastElement {
   return node.type === "element" && typeof (node as HastElement).tagName === "string";
 }
@@ -150,6 +166,7 @@ function transformChildren(
   children: HastChild[],
   parentTag: string | null,
   grandParentTag: string | null,
+  parentStartOffset: number | undefined,
   options: StreamFadeOptions,
 ): HastChild[] {
   const canWrapText = parentTag !== null && PHRASING_CONTAINERS.has(parentTag);
@@ -159,14 +176,28 @@ function transformChildren(
   for (const child of children) {
     if (isElement(child)) {
       if (child.children && child.children.length > 0) {
-        child.children = transformChildren(child.children, child.tagName, parentTag, options);
+        const childStartOffset = child.position?.start?.offset ?? parentStartOffset;
+        child.children = transformChildren(
+          child.children,
+          child.tagName,
+          parentTag,
+          childStartOffset,
+          options,
+        );
       }
       next.push(child);
       continue;
     }
 
     if (canWrapText && isText(child) && child.value.length > 0) {
-      const baseOffset = child.position?.start?.offset;
+      if (!inPreCode && child.position === undefined && WHITESPACE_ONLY.test(child.value)) {
+        next.push(child);
+        continue;
+      }
+
+      const baseOffset =
+        child.position?.start?.offset ??
+        (inPreCode ? resolveCodeBodyStartOffset(parentStartOffset, options.sourceText) : undefined);
       const segments = inPreCode ? segmentLines(child.value) : segmentProse(child.value);
 
       for (const seg of segments) {
@@ -205,6 +236,6 @@ function transformChildren(
 export function rehypeStreamFade(options: StreamFadeOptions) {
   return (tree: HastRoot) => {
     if (!tree.children || tree.children.length === 0) return;
-    tree.children = transformChildren(tree.children, null, null, options);
+    tree.children = transformChildren(tree.children, null, null, undefined, options);
   };
 }

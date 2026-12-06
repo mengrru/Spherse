@@ -30,7 +30,7 @@
 
 位置：`packages/app/src/components/markdown-content/split-markdown-blocks.ts`（纯函数）。
 
-- **何时启用**：仅在流式期间及流式结束后的短暂收尾窗口（`FADE_SETTLE_MS = 450ms`）启用；历史消息与收尾完成后的消息走单一 `React.memo(MarkdownContent)`，保证 100% 完整 CommonMark/GFM 语义（引用式链接、脚注、`rehypeSlug` 重复标题编号等）且零额外 `<span>` 节点。
+- **何时启用**：仅在流式期间及流式结束后的短暂收尾窗口（`FADE_SETTLE_MS = 500ms`）启用；历史消息与收尾完成后的消息走单一 `React.memo(MarkdownContent)`，保证 100% 完整 CommonMark/GFM 语义（引用式链接、脚注、`rehypeSlug` 重复标题编号等）且零额外 `<span>` 节点。
 - **切分规则**：按行扫描（兼容 `\r\n` 与 `\n`），仅在顶层空行处切分，并遵守以下保护不变量：
   - **围栏代码块保护**：反引号开启围栏匹配 `` /^ {0,3}(`{3,})[^`]*\r?$/ ``（排除单行三反引号行内代码），波浪线匹配 `/^ {0,3}(~{3,}).*\r?$/`；列表上下文内允许前导缩进围栏（如 `  ```ts`）；闭合围栏要求同类字符、长度 ≥ 开启长度且行尾仅空白（`\r?$`）。围栏内部永不切分。
   - **列表连续性保护**：仅当当前块已处于列表上下文时，若空行后紧跟无序/有序列表项（`/^ {0,3}(?:[-*+]|\d+[.)])\s/`）、缩进续行（`/^(?: {2,}|\t)/`）或文末半截列表前缀（`/^ {0,3}(?:[-*+]|\d+[.)]?)$/`），不切分，避免松散列表拆断、`<ol>` 序号重置或半截 token 先拆后合闪烁；普通引导段落后跟列表仍正常切分，保留前置段落的 memoization。
@@ -39,7 +39,7 @@
 - **扁平 DOM 契约（防 `last:mb-0` 间距坍塌）**：
   - `StreamingMarkdown` **只在最外层渲染唯一一个 `<div className="break-words text-sm leading-6">`**；
   - 每个 `React.memo(StreamingMarkdownBlock)` 直接返回 `<Markdown ...>{block}</Markdown>`（无额外包装 `<div>`），复用 `MarkdownContent.tsx` 导出的共享 `CHAT_REMARK_PLUGINS`（保留 `singleTilde: false`）与 memoized `components`。
-  - 流式态与收尾态 DOM 结构完全一致，450ms 切换回纯 `MarkdownContent` 时零高度变化、零滚动跳动。
+  - 流式态与收尾态 DOM 结构完全一致，500ms 切换回纯 `MarkdownContent` 时零高度变化、零滚动跳动。
 
 ### 1.2 纯函数分段渐出（`rehypeStreamFade`，无 render 期 ref）
 
@@ -84,7 +84,7 @@
       return () => clearTimeout(timer);
     }, [settling]);
     ```
-  - 结束首帧即同步处于 `settling = true`，`<StreamingMarkdown>` 持续挂载 `450ms` 待尾段自然完成 `350ms + ≤120ms` 渐出后平滑换回纯 `MarkdownContent`；窗口内若触发 `retry`（`streaming` 重回 `true`），同步清 `settling` 并取消定时器。
+  - 结束首帧即同步处于 `settling = true`，`<StreamingMarkdown>` 持续挂载 `500ms` 待尾段自然完成 `350ms + ≤120ms` 渐出后平滑换回纯 `MarkdownContent`；窗口内若触发 `retry`（`streaming` 重回 `true`），同步清 `settling` 并取消定时器。
 - **样式与无障碍**：
   - `styles.css` 删除 `@keyframes blink`，新增 `@keyframes sp-stream-fade { from { opacity: 0; } to { opacity: 1; } }`。
   - `rehype-stream-fade.ts` 使用完整静态字面量类名 `"animate-[sp-stream-fade_350ms_ease-out_both] motion-reduce:animate-none"`，确保 Tailwind v4 `@source "."` 准确扫描，无新增业务原生 CSS class，原生遵循 `prefers-reduced-motion: reduce`。
@@ -167,7 +167,7 @@
      - **移除 `<Textarea>` 上的 inline `style={{ height, overflowY }}`**，全部交由 `useLayoutEffect` 管理（根治 `streaming`/`attachStatus` 等无关重渲染把多行高度重置回 `minHeight` 的既有隐患）。
      - 通过 `useElementWidth(composerRef)` 读取实测宽度 `containerWidth`：`isCompact = containerWidth > 0 && containerWidth < CHAT_NARROW_BREAKPOINT`，并将 `containerWidth` 纳入高度 `useLayoutEffect` 依赖，缩放分栏/浮窗自动重测折行高度。
    - 聚焦策略：
-     - 移除对 `streaming` 的聚焦触发；使用 `initialFocusedRef` 仅在首次 `!loading && !isTouchKeyboard` 时聚焦并将光标置末尾。
+     - 移除对 `streaming` 的聚焦触发；使用 `shouldFocusOnReadyRef` + `textareaFocusedRef` 在首次就绪（含初始建连瞬时 `loading` 翻转恢复）且非触屏时聚焦，用户主动 blur 后即使后续 WS 重连也不再抢焦点。
 
 4. **Header / Cards / Banner 窄容器适配与缺陷修复**：
    - `Header.tsx`：遵循 `agent-dialog.aliasHint` 既有产品契约继续显示 `agent.name`（仅 `AssistantBubble` 用 `alias || name`），加 `min-w-0 truncate`（有快捷链接时配 `max-w-[50%]` 防挤压），关闭按钮补 `shrink-0`，窄容器 `px-3 @[560px]/chat:px-4`，`ml-*` → `ms-*`。
@@ -228,7 +228,7 @@
 
 ## 六、风险与已知取舍
 
-1. **流式期间的 `rehypeSlug` 标题去重**：极少数情况下同一条流式消息中出现两个完全同名的 Markdown 标题，块切分期间两者各自生成相同 slug，流式结束 `450ms` 切回单一 `<Markdown>` 后自动恢复 `-1` 去重编号。可接受。
+1. **流式期间的 `rehypeSlug` 标题去重**：极少数情况下同一条流式消息中出现两个完全同名的 Markdown 标题，块切分期间两者各自生成相同 slug，流式结束 `500ms` 切回单一 `<Markdown>` 后自动恢复 `-1` 去重编号。可接受。
 2. **`StreamingMarkdown` 中途行内语法闭合**：如 `**加粗` 补全为 `**加粗**` 时，HAST 树由文本变为 `<strong>`，`<strong>` 内分段作为新元素淡入一次，视觉表现为轻微强调过渡，可接受。
 3. **`HtmlCard` 全屏切换重载 iframe**：因全屏浮层必须 Portal 至 `document.body`（主题 `transform/filter` 防护红线），且浏览器中 reparent iframe 亦会重载，单挂载方案在展开与关闭全屏时会重载 iframe（卡片内易失内存态重置；需持久化的卡片使用 `spherse.data`）。相较旧实现双挂载双执行脚本与 ref 覆盖，此为正确取舍。
 4. **`@container/chat` 与既有用户 `theme.css`**：旧主题若按旧文档写了 `@media (min-width: 768px) { [data-chat-composer] { background: ... } }`，在桌面 420px 浮窗中会把透明胶囊底容器染成实心条；更新 skill 与模板推荐 `@container chat (min-width: 560px)` 演进。
@@ -256,3 +256,15 @@
 | M4 | medium | `>80` 中途阈值偏小、缺 per-block `skipInitialFade` 约束、HAST `style` 需字符串 | 采纳：阈值调至 `200`，按 `blockIndex < initialBlockCount` 控制，使用 CSS 字符串 `style` |
 | M5 | medium | `Composer.test.tsx` 既有断言与 `agent-quick-links.spec.ts` 影响清单遗漏 | 采纳：补全至测试与 E2E 验证清单 |
 | m1–m3 | minor | Tailwind 静态字面量要求、`Header` 关闭按钮 `shrink-0`、`HtmlCard` `aria-label`、`CopyButton` 判空、`ApprovalNoticeBridge` 优先查 `WeakMap`、主题文档补充 | 采纳：全部写入对应实现与文档同步章节 |
+
+## Code review 处理
+
+| # | 级别 | 问题 | 处理 |
+|---|---|---|---|
+| I1 | important | `rehypeStreamFade` 在 `<pre><code>` 文本节点上 `position` 为 `undefined`，导致中途挂载代码块重播渐出且微错峰失效 | 已修：透传 `parentStartOffset` 与 `sourceText`（`block`），对 `pre > code` 从围栏首行 `\n + 1` 推算精确代码正文偏移，并补真实 `<StreamingMarkdown>` 单测 |
+| I2 | important | `rehypeStreamFade` 把 `<blockquote>` 与松散 `<li>` 内的结构换行包成 `<span>\n</span>`，破坏 `p.last:mb-0` 并在 500ms 切换时跳动 8px | 已修：从 `PHRASING_CONTAINERS` 移除 `blockquote`，并跳过非 `pre > code` 下无 `position` 的纯空白文本节点；补 `<StreamingMarkdown>` 单测验证 `lastElementChild === "P"` |
+| M1 | medium | `Composer` 移除 `initialFocusedRef` 后，WS 重连触发 `loading` 翻转会在用户主动 blur 后抢焦点 | 已修：引入 `shouldFocusOnReadyRef` + `textareaFocusedRef`（区分 `disabled` 触发的 blur 与用户主动 blur），既保障初始建连 E2E 恢复焦点，又确保主动 blur 后重连绝不抢焦点；同步补单测 |
+| m1 | minor | `splitMarkdownBlocks` 对顶层闭合围栏未限制 0–3 空格缩进 | 已修：拆为 `TOP_CLOSE_FENCE`（0–3 空格）与 `LIST_CLOSE_FENCE` 并补单测 |
+| m2 | minor | `FADE_SETTLE_MS`（500ms）与 design doc（450ms）不一致，且 `CHAT_NARROW_BREAKPOINT` / `MarkdownContentProps` 有多余 export | 已修：回写 design doc 对齐 500ms，移除两处多余 export |
+| m3 | minor | `useChatGroups` turn 缓存、`computeSupersededToolCallIds` 稳定空 `Set`、`ApprovalNoticeBridge` 关浮窗与欢迎页路径缺单测 | 已修：新增 `useChatGroups.test.ts` 并补齐上述用例 |
+| 疑点 | — | 多同路径 HTML 卡片存在时 `computeSupersededToolCallIds` 每次创建新 `Set` | 接受：罕见场景且不影响正文性能，保持纯函数简洁 |

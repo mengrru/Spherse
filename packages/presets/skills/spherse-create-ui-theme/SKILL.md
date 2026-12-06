@@ -509,7 +509,7 @@ Popover 默认使用 `--sp-popover` / `--sp-popover-foreground`；Tooltip 则使
 }
 ```
 
-> 单个 agent 想覆盖这些默认样式时，在 `agents/{agent-slug}/theme.css` 里写更高优先级或相同特异性的规则即可覆盖（agent theme 在 DOM 中更靠后注入，相同特异性下胜出）。详见 `spherse-create-agent-chat-theme` skill 的「层叠关系」章节。
+> 单个 agent 想覆盖这些默认样式时，在 `agents/{agent-slug}/theme.css` 里写更高优先级或相同特异性的规则即可覆盖（agent theme 在 DOM 中更靠后注入，相同特异性下胜出）。`[data-chat-root]` 已内置 `position: relative; overflow: hidden` 与 CSS 命名容器 `chat`（`560px` 断点，浮窗与窄分栏自动进入窄容器布局），其 `::before`/`::after` 默认 `position: absolute; pointer-events: none`。详见 `spherse-create-agent-chat-theme` skill。
 
 ## 文档视图 Markdown 样式
 

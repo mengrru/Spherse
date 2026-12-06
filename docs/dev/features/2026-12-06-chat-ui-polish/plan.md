@@ -36,5 +36,5 @@
 ### 5. 测试补齐、全量验证、Code Review 与文档同步
 - [x] 更新并补齐组件/单测：`AssistantBubble.test.tsx`、`Composer.test.tsx`、`UserBubble.test.tsx`、`MessageList.test.tsx`、`HtmlCardRenderer.test.tsx`、`ApprovalNoticeBridge.test.tsx`、`SplitLayout.test.tsx` 等
 - [x] 运行 `npm run verify` 与影响面 Electron E2E（10 个 spec 共 32 条全部通过）
-- [ ] Commit 实现并加载 `code-review` skill 派 subagent 审查，处理反馈
-- [ ] 加载 `doc-sync` skill 同步 theme skills / template / `docs/official/` / `docs/dev/backlog.md` 并重建 `@spherse/presets`，最终验证通过后汇报用户并通知 `t4`
+- [x] Commit 实现并加载 `code-review` skill 派 subagent 审查，处理反馈
+- [x] 加载 `doc-sync` skill 同步 theme skills / template / `docs/official/` / `docs/dev/backlog.md` 并重建 `@spherse/presets`，最终验证通过后汇报用户并通知 `t4`

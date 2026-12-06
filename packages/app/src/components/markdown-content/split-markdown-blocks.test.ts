@@ -59,6 +59,14 @@ describe("splitMarkdownBlocks", () => {
     expect(splitMarkdownBlocks("1. first\n\n2. second")).toEqual(["1. first\n\n2. second"]);
   });
 
+  it("does not prematurely close a top-level fence on a 4-space indented fence line", () => {
+    const md = "```md\n    ```\n\nstill inside\n```\n\nafter";
+    expect(splitMarkdownBlocks(md)).toEqual([
+      "```md\n    ```\n\nstill inside\n```",
+      "after",
+    ]);
+  });
+
   it("keeps multi-paragraph blockquotes together including 0-3 space indentation", () => {
     const md = " > quote one\n\n > quote two\n\noutside";
     expect(splitMarkdownBlocks(md)).toEqual([

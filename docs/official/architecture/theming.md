@@ -28,7 +28,7 @@
 - `useCustomTheme`（挂 ProjectScope）：`<link id="custom-theme-link">` 挂 head，`?t=` 时间戳破缓存；重载 = 移除旧 link 再 append
 - fs-watch 严格匹配 `.spherse/theme.css` → remount `<link>`——UI 保存、外部编辑器、LLM 工具修改三种来源统一生效；重连补偿重挂
 - `ThemeQueryBridge` 独立负责把同一事件失效为设置 dialog 的 query 缓存（与 `<link>` 无关）
-- `data-app-root`（整窗根容器）：base 层把 `::before` / `::after` 预设为 `position: absolute` + `pointer-events: none`，供项目主题叠全局装饰（背景纹理、角标、水印）
+- `data-app-root`（整窗根容器）与 `data-chat-root`（聊天窗口根容器，自带 `position: relative; overflow: hidden; container: chat / inline-size`）：base 层把两者的 `::before` / `::after` 预设为 `position: absolute` + `pointer-events: none`，供主题叠装饰（背景纹理、角标、水印）而不挤压 flex 布局
 
 ## agent theme 注入链
 
@@ -43,8 +43,8 @@
 | 钩子 | 定义位置 | 用途 |
 |---|---|---|
 | `data-app-root` | `App.tsx` / GlobalErrorBoundary | 整窗根，全局装饰锚点 |
-| `data-chat-root` | `features/chat/index.tsx` | 聊天窗口根（agent theme 作用域） |
-| `data-chat-header` / `-messages` / `-message[data-role]` / `-bubble` | Header / MessageList / UserBubble·AssistantBubble | 聊天结构四层 |
+| `data-chat-root` | `features/chat/index.tsx` | 聊天窗口根（agent theme 作用域，`@container/chat` 560px 容器查询根与 `::before`/`::after` 定位锚点） |
+| `data-chat-header` / `-messages` / `-message[data-role]` / `-bubble` | Header / MessageList / UserBubble·AssistantBubble | 聊天结构四层（`-messages` 为通栏滚动容器，内层含 `max-w-4xl` 居中阅读列 wrapper） |
 | `data-chat-thought` | ThoughtBlock | turn 级「思考过程」折叠块（无卡片工具调用，位于文本气泡之前） |
 | `data-chat-cards` | ToolCards | 卡片组容器（按所属消息时序与文本气泡交错的 html/image/command/approval/question 卡） |
 | `data-chat-quick-links` / `data-chat-quick-link-panel` | Header / QuickLinkPanel | header 快捷链接按钮行与移动端滑出面板 |

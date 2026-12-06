@@ -6,7 +6,7 @@ import rehypeSlug from "rehype-slug";
 import { CHAT_REMARK_PLUGINS, useMarkdownComponents } from "./markdown-components";
 import { remarkPlainStructure } from "./remark-plain-structure";
 
-export interface MarkdownContentProps {
+interface MarkdownContentProps {
   children: string;
   variant?: "chat" | "document";
   plain?: boolean;
