@@ -37,4 +37,4 @@
 ### 阶段 F：验证、Review 与文档同步
 - [x] F1. 运行 `npm run verify`（lint + build + typecheck + 全包测试 + i18n check）与受影响 E2E
 - [x] F2. 提交 commit，加载 `code-review` skill 派 subagent 审查实现并处理反馈
-- [ ] F3. 加载 `doc-sync` skill 同步 `docs/official/`、各包 README 与 `docs/dev/backlog.md`
+- [x] F3. 加载 `doc-sync` skill 同步 `docs/official/`、各包 README 与 `docs/dev/backlog.md`

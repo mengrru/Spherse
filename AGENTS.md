@@ -15,7 +15,7 @@
 |---|---|---|
 | `packages/core` | Agent 运行时核心逻辑（cordis 4.x：服务 + 事件契约 + 能力组件；根入口 browser-safe，`/node` 子路径放 Node 专属实现） | [README](packages/core/README.md) |
 | `packages/contracts` | 跨进程边界 wire 协议（HTTP/WS schema + parser，server 与 renderer 共同依赖） | [README](packages/contracts/README.md) |
-| `packages/rpc` | RPC 协议运行时：client / transport、连接处理与两级派发、browser-safe 方法组基座（带 `inject` 的对象组件）、bus 通道组件、模型配置 store / 端口、chat hub | [README](packages/rpc/README.md) |
+| `packages/rpc` | RPC 协议运行时：client / transport、连接处理与两级派发、browser-safe 方法组基座（带 `inject` 的对象组件）、bus 通道组件、模型配置 store / 端口、marketplace 客户端、chat hub | [README](packages/rpc/README.md) |
 | `packages/presets` | 内置模板与预置静态内容 | [README](packages/presets/README.md) |
 | `packages/sdk` | Agent Workspace UI SDK（注入 HTML 卡片的 bridge 脚本与宿主类型） | 遵循 `docs/official/` |
 | `packages/i18n` | i18n 基础设施与翻译资源 | [README](packages/i18n/README.md) |

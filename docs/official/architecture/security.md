@@ -111,7 +111,7 @@
 ## 已知边界与例外
 
 - **打开项目即执行项目内代码**：Node 形态打开项目时会 import 并启动 `.spherse/plugins/<dir>/` 下的外部插件（进程内全权、无沙箱，契约见 [capabilities.md](capabilities.md)「外部插件」）
-  - marketplace 项目 zip 安装只校验目录结构后原样落盘，不过滤 `.spherse/plugins`；带插件的包在下次打开项目时执行
+  - marketplace 项目 zip 安装统一经 core `fflate` 安全解压层校验目录结构、路径边界、EOCD 完整性与资源上限（`PROJECT_ZIP_LIMITS`）后落盘，不过滤 `.spherse/plugins`；带插件的包在 Node 端下次打开项目时执行，browser 端不加载外部插件且安装时跳过 `.spherse/agents/*/sessions.db*` 与 `memory/memory.db*`
 - **类别判断是纯词法匹配**（`categorizePath` 对规范形做 glob 匹配）：符号链接不做 realpath，指向项目外的链接经文件工具按其项目内路径裁决
   - 除 `rootIndex` 外大小写敏感：大小写不敏感文件系统（macOS / Windows 默认）上把 `.spherse` 改写成其他大小写（如 `.SPHERSE/…`）会落入 `userFiles`，绕过保护
 - **move source 收紧仅覆盖 rootIndex**：其余 16 个可读类别今天即可被 move 搬走；目录级 move 可在一次 rename 中搬走 `agentSessions` / `agentMcp` 等 LLM 读都被拒的子树（如 source=`.spherse/agents`）。存量缺口待整体决策

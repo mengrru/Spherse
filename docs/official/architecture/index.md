@@ -14,7 +14,7 @@ Spherse 是本地运行的个人 Agent 运行时：多个拥有独立系统提�
 |---|---|
 | `core` | 纯 TS 核心逻辑（cordis fiber + 事件的 Agent 运行时）：项目数据、agent、session、skill、tool、运行时；根入口 browser-safe，Node 专属能力经 `/node` 子路径；零 Electron / Fastify 依赖 |
 | `contracts` | 跨进程边界 wire 协议：HTTP / WS 的 typebox schema + parser，server 与 renderer 共同依赖 |
-| `rpc` | RPC 协议运行时（依赖 contracts 与 core）：client / transport、连接处理与两级派发、browser-safe 方法组基座（带 `inject` 的对象组件）、bus 通道组件、模型配置 store / 端口、chat hub；整包 browser-safe，被 server / browser / app 消费 |
+| `rpc` | RPC 协议运行时（依赖 contracts 与 core）：client / transport、连接处理与两级派发、browser-safe 方法组基座（带 `inject` 的对象组件）、bus 通道组件、模型配置 store / 端口、marketplace HTTP 客户端与 chat hub；整包 browser-safe，被 server / browser / app 消费 |
 | `presets` | 预置模板与静态内容，构建期经 sync 脚本生成可导入常量（builtin skill 源码、预置 agent；提示词模板已迁往 spherse-assets 提示词模板市场，经 OSS 下发） |
 | `i18n` | locale catalog 与翻译纯函数（`.`）+ React 绑定（`./react`） |
 | `server` | Fastify API 层：`/ws/rpc` 业务主通道（挂载 `@spherse/rpc` 的方法组、模型配置与 hub）+ REST 资源面（preview/download/upload/attachments/images；业务面 REST 路由已删除）、ProjectRegistry 与鉴权/host 防护 |

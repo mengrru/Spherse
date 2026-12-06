@@ -20,9 +20,9 @@ createAgentHost()        app ctx：logger（exporter 桥接宿主 Logger）+ mod
 - **`services/`**：核心聚合服务 `models` / `project` / `access` / `agents` / `sessions` / `session`；事件契约跟着发起方走（`services/session/events.ts`、`services/sessions/cordis-events.ts`、`services/agents/events.ts`、`services/project/events.ts`）；文件工具的共享依赖在 `services/access/file-tool-deps.ts`
 - **`plugins/`**：15 个能力组件，只依赖 cordis 的 ctx、服务与事件；`group-tools.ts` / `group-services.ts` 给出内置清单；能力插件自带的数据服务由插件自己 provide（`mcp` / `triggers` / `data` / `memory`，各在 `plugins/<name>/` 的 `*-service.ts`）；data 错误类定义在根 `errors.ts`，`plugins/data/types.ts` re-export
 - **`bridge/`**：唯一接触 pi agent loop 的层（构造 `Agent`、delta 直连管线、pi 钩子 → 事件、摘要请求）
-- **`store/`**：端口接口与 browser 实现（OPFS / IDB）；**`node/`**：Node 实现（`NodeFsPort` / sqlite / 外部插件 loader / `run_command` / `createProject` / OS 路径函数）
+- **`store/`**：端口接口与 browser 实现（OPFS / IDB）及基于 `FsPort` 的安全 ZIP 安装（`skill-zip` / `project-zip`）；**`node/`**：Node 实现（`NodeFsPort` / sqlite / 外部插件 loader / `run_command` / `createProject` / OS 路径函数）
   - IDB 连接一律经 `store/idb-util.ts` 的 `openDatabase` 打开、经 `deleteDatabase` 删除：别的连接要求版本变更时自己关闭，此后该 store 拒绝对数据库的写入（读照常，避免写入只落在内存里）；被旧版本连接阻塞时从收到 `blocked` 起最多等 3s，升级一旦开始就不再计时，到期以明确的错误失败。升 schema 版本号之前确认所有连接都走这一个入口
-- **`utils/`**：`paths`（POSIX）、`path-safety`（项目内路径规范化与边界校验）、`assert-active`（装配后校验 fiber ACTIVE）、`file-write-mutex`、`token-estimate`、`settle-within` 等纯函数
+- **`utils/`**：`paths`（POSIX）、`path-safety`（项目内路径规范化与边界校验）、`zip`（基于 `fflate` 的 browser-safe 分片解压、EOCD 完整性与 zip bomb 限额防护）、`assert-active`（装配后校验 fiber ACTIVE）、`file-write-mutex`、`token-estimate`、`settle-within` 等纯函数
 
 依赖方向：`plugins → services ← bridge`，`host` 在顶层装配，`node` 只被 `/node` 子路径的消费者引用。`plugins/*` 之间不互相 import；服务之间只经 `inject` 声明依赖。
 
@@ -30,8 +30,8 @@ createAgentHost()        app ctx：logger（exporter 桥接宿主 Logger）+ mod
 
 | 子路径 | 内容 | 使用方 |
 |---|---|---|
-| `.` | browser-safe 值导出（错误类、`openProject` / `createAgentHost` / `assertActive`、路径安全函数、`serverAccessPolicy` / `categorizePath`、browser store 实现等）与全部公开类型（`AgentHost` / `ModelsHandle` / `SessionsService` / `TriggerService` / `MemoryService`、`Context` / `Service` 等） | 全部消费方 |
-| `/node` | `NodeFsPort`、`SqliteMemoryStore`、`createProject`、`installMarketplaceProjectZip`、`isPathInside`、`resolveOsPath`（类型 `CreateProjectOptions` / `OpenProjectHandle` / `OsPathImpl`） | 仅 server / desktop 组合根 |
+| `.` | browser-safe 值导出（错误类、`openProject` / `createAgentHost` / `assertActive`、路径安全函数、`serverAccessPolicy` / `categorizePath`、browser store 实现、`parseMarketplaceProjectZip` / `extractMarketplaceProjectArchive`、`SKILL_ZIP_LIMITS` / `PROJECT_ZIP_LIMITS` 等）与全部公开类型（`AgentHost` / `ModelsHandle` / `SessionsService` / `TriggerService` / `MemoryService` / `SafeZipArchive`、`Context` / `Service` 等） | 全部消费方 |
+| `/node` | `NodeFsPort`、`SqliteMemoryStore`、`createProject`、`installMarketplaceProjectZip`、`installMarketplaceProjectZipBytes`、`isPathInside`、`resolveOsPath`（类型 `CreateProjectOptions` / `OpenProjectHandle` / `OsPathImpl`） | 仅 server / desktop 组合根 |
 | `/errors` | 根错误类 + project-config 与 data 错误 | rpc 方法组 |
 | `/paths` | POSIX 路径函数 | browser 壳 |
 | `/trigger/validation` | cron 与事件名校验 | rpc 方法组 |
@@ -144,7 +144,7 @@ npm run test:cov --workspace=packages/core
 ```
 
 - **cordis rc.14 语义探针**（`src/__tests__/cordis/`）：`rc14-semantics.test.ts` 是调研篇 18 项断言各一条用例，另含「disposer 内解析服务会抛错」、「不 await 子组件时 init 失败静默」与「`internal/listener` + `symbols.isolate` 懒监听隔离」；`late-mount-optional-groups.test.ts` 钉住项目打开后在 `handle.ctx` 上直接挂载组件、可选组随能力服务装卸而启停、项目间事件隔离与级联销毁；rc 升级时最先变红
-- **browser-mode 测试**：vitest project `browser`（playwright chromium）只收 `*.browser.test.ts`——`openProject` 冒烟、工具插件组接线、data 服务插件、写门面（`host/project-service.browser.test.ts`：OPFS 上的 `updateIndex` / `appendChangelog` 与规范形）、store 端口契约（fs / session / memory 与 node 侧共用同一套契约套件）
+- **browser-mode 测试**：vitest project `browser`（playwright chromium）只收 `*.browser.test.ts`——`openProject` 冒烟、工具插件组接线、data 服务插件、写门面（`host/project-service.browser.test.ts`：OPFS 上的 `updateIndex` / `appendChangelog` 与规范形）、store 端口契约（fs / session / memory 与 node 侧共用同一套契约套件）与 OPFS 技能 zip 安装（`store/skill-zip.browser.test.ts`）
 - **装配契约**：`src/__tests__/host/session-assembly.test.ts`（合并规则、顺序无关、SessionScope）、`session-turn-hooks.test.ts`（turn 钩子与工具否决）、`open-project.test.ts`（init 失败 reject、关闭顺序、子组件未激活报错）、`session-drain-timeout.test.ts`，同目录 `open-project.browser.test.ts` 为 browser 形态冒烟
 - **路径与写门面**：`utils/path-safety.test.ts`（规范形与拒绝规则）、`node/os-path.test.ts`（注入 `path.win32` 验证 OS 版 `isPathInside` / `resolveOsPath`）、`plugins/tools/canonical-paths.test.ts`（文件工具按规范形寻址、裁决与取锁）、`plugins/data/tools-policy.test.ts`、`host/project-service.test.ts`（写门面的策略、rename、`updateIndex` / `appendChangelog` 持锁）
 - **装配校验**：`utils/assert-active.test.ts`——`assertActive` 只报未就绪的依赖

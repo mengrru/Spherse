@@ -237,25 +237,26 @@ frontmatter 必需字段 `name`、`description`，可选 `version`。`SkillDefin
 写入口径（三种均只以 `.spherse/skills` 为目标；`.agents/skills` 仅作兼容发现源，不在 SkillPanel 展示或管理；写逻辑在 `SkillStore`，经 `project` 服务暴露）：
 
 - **UI 创建**：RPC `skills.create`（params：projectId / name / description / instructions）；name 非空、不含 `/ \ :`、不以 `.` 开头
-- **本地 zip 安装**：RPC `skills.install`（params：projectId / zipPath 绝对路径）；zip 顶层有且仅有一个技能文件夹、内含合法 `SKILL.md`、frontmatter name 与文件夹名一致、含 zip-slip 防护；同名冲突抛 `ConflictError`、不覆盖
-- **市场安装**：RPC `skills.listMarketplace` 拉取远端 manifest（30s 缓存），`skills.installMarketplace`（params：projectId / name / version，版本不匹配报错提示刷新）；强制 overwrite——备份后原子替换、失败回滚
+- **本地 zip 安装**：RPC `skills.install`（Node 专属，params：projectId / zipPath 绝对路径）；统一经 core `fflate` 解压层校验（单一顶层目录、zip-slip、EOCD 完整性、`SKILL_ZIP_LIMITS` zip bomb 限额、合法 `SKILL.md` 且 frontmatter name 与文件夹名一致）；同名冲突抛 `ConflictError`、不覆盖
+- **市场安装**：RPC `skills.listMarketplace` 拉取远端 manifest（30s 缓存），`skills.installMarketplace`（全端共用，params：projectId / name / version，版本不匹配报错提示刷新）；强制 overwrite——基于 `FsPort` 在同父目录暂存/备份替换、失败回滚，兼容 Node 与 Browser OPFS
 
 ## 项目市场
 
-项目市场（Project Marketplace）的浏览与安装走**全局 RPC 方法组**（无 `projectId`，零项目时可用）：
+项目市场（Project Marketplace）的浏览与安装走**全局共享 RPC 方法组**（无 `projectId`，零项目时可用，`desktop` 与 `browser` 开放）：
 
-- `marketplace.projects` 拉取远端 manifest（`spherse/projects/manifest.json`，30s 缓存；发布侧为独立仓库 spherse-assets 的 `projects/` 目录，项目源根 `meta.json` 定义 name/description/version/category，打包 zip 时排除顶层 meta.json）
-- `marketplace.installProject`（params：name / version / destDir；版本不匹配或 destDir 非法报错）：server 下载 zip（同源 SSRF 校验、100MB 上限）→ core `installMarketplaceProjectZip` 校验（单一顶层目录、zip-slip、顶层名规则）→ tmp 解压 → destDir 下同名自动重命名（`{name}`、`{name}-2`…）→ 原子移入，返回 `{ projectRoot }`
-- 项目注册不在 install 方法内完成：renderer 拿到 projectRoot 后复用 `open-project` IPC（含易失区确认）注册并打开
-- 落盘后的项目与手动打开的本地项目无区别（无市场来源标记，v1 不做已安装/更新判断）
+- `marketplace.projects` 拉取远端 manifest（`spherse/projects/manifest.json`，30s 缓存，客户端实现在 `@spherse/rpc/marketplace`；发布侧为独立仓库 spherse-assets 的 `projects/` 目录，项目源根 `meta.json` 定义 name/description/version/category，打包 zip 时排除顶层 meta.json）
+- `marketplace.installProject`（params：`{ name, version, destDir? }`；版本不匹配报错）：统一经 `@spherse/rpc/marketplace` 下载 zip（同源 SSRF 校验、流式 100MB 上限）与 core `fflate` 安全解压（单一顶层目录、zip-slip、EOCD 完整性、`PROJECT_ZIP_LIMITS` 限额）
+  - **desktop（server）**：`destDir` 必填 → tmp 解压 → `destDir` 下同名自动重命名（`{name}`、`{name}-2`…）→ 原子移入，返回 `{ projectRoot }`；renderer 拿到 `projectRoot` 后复用 `open-project` IPC（含易失区确认）注册并打开
+  - **browser（SharedWorker）**：忽略 `destDir`，直接解压至 OPFS 项目目录（跳过 `.spherse/agents/*/sessions.db*` 与 `memory/memory.db*`，不迁移旧聊天/记忆 SQLite）、同名或孤儿目录自动避让加 `-2`..`-100` 后缀、注册并打开后返回 `{ projectRoot, projectId }`；renderer 经 `refreshProjects` + `setActiveProject` 一键打开
+- 落盘后的项目与手动打开/创建的本地项目无区别（无市场来源标记，v1 不做已安装/更新判断）
 
 ## 提示词模板市场
 
-提示词模板市场（Prompt Template Marketplace）供 Agent dialog 浏览/复制预制提示词，走**全局 RPC 方法**，无安装步骤（内容全量内联）：
+提示词模板市场（Prompt Template Marketplace）供 Agent dialog 浏览/复制预制提示词，走**全局共享 RPC 方法**（三端开放，实现在 `@spherse/rpc/marketplace`），无安装步骤（内容全量内联）：
 
 - `marketplace.prompts`（params：可选 `language`，小写资产语言码如 `zh-cn`、`en-us`，须匹配 `^[a-z]{2}(-[a-z]{2})?$`，缺省 `en-us`），由 renderer 从 app locale 映射（`zh-CN→zh-cn`、`zh-TW→zh-tw`、`en→en-us`）
 - OSS 路径 `spherse/prompts/{lang}.json`，每语言一个大 JSON：`{ schemaVersion, generatedAt, language, prompts: [{ id, title, description, category, content }] }`，只包含拥有该语言版本的模板（整包回退）
-- service 侧语言回退链：`zh-cn → [zh-cn, en-us]`；其它 `zh-*`（zh-TW 用户）→ `[L, zh-cn, en-us]`；其余 → `[L, en-us, zh-cn]`（en-us 缺省默认、zh-cn 兜底）；整链 404 → 404（客户端展示空态），上游故障 → 502
+- 客户端侧语言回退链：`zh-cn → [zh-cn, en-us]`；其它 `zh-*`（zh-TW 用户）→ `[L, zh-cn, en-us]`；其余 → `[L, en-us, zh-cn]`（en-us 缺省默认、zh-cn 兜底）；整链 404 → `AppNotFound`（100，客户端展示空态），上游故障 → `InternalError`（-32603）
 - 发布侧为独立仓库 spherse-assets 的 `prompts/` 目录：每个模板一个目录（`{lang}.md` 正文 + `meta.{lang}.json` 标题/简介/类别，语言码同上）；构建时语言并集各生成一个大 JSON 全量覆盖上传；meta 按条目回退（zh 系 `L → zh-cn → en-us`，其余 `L → en-us → zh-cn`），链耗尽构建报错
 
 ```markdown
