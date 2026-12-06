@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { rpcMethodSchemas } from "@spherse/contracts";
+import { busFsWatchChannel } from "@spherse/rpc/bus";
 import { appRpcGroups, projectRpcChannels, projectRpcGroups, projectRpcConfig } from "../rpc/groups.js";
-import { fsWatchChannel } from "../rpc/fs-watch-channel.js";
 import { marketplaceGroup } from "../rpc/marketplace-group.js";
 import { skillsInstallGroup } from "../rpc/skills-install-group.js";
 
@@ -81,11 +81,10 @@ describe("server rpc method map guard", () => {
   });
 
   it("wires the project-level host components through the shared project config", () => {
-    expect(projectRpcChannels).toContain(fsWatchChannel);
-    expect(fsWatchChannel).toMatchObject({ name: "rpc-fs-watch", inject: ["project"], optional: false, channelNames: ["fs-watch"] });
+    expect(projectRpcChannels).toContain(busFsWatchChannel);
+    expect(busFsWatchChannel).toMatchObject({ name: "bus-fs-watch-channel", inject: ["project"], optional: false, channelNames: ["fs-watch"] });
     expect(projectRpcConfig).toEqual({
       skillsMarketplace: expect.objectContaining({ getManifest: expect.any(Function), downloadZip: expect.any(Function) }),
-      fsWatch: { acquireFsWatch: expect.any(Function), releaseFsWatch: expect.any(Function) },
     });
   });
 });

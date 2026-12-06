@@ -70,7 +70,7 @@ renderer 单份代码、宿主差异经此接口抽象的决策见 [ADR-0006](..
   - 纯内存（关项目即清）：agent-session-list 折叠、agent-trigger 运行态
 - **query key 一律 `["projects", projectId, ...]`**（`queries/keys.ts` factory）；文件内容 query 定义在 `features/content-browser/hooks/useContentFile.ts`——域 key 统一，定义位置按消费方就近
 - **项目关闭清缓存**：`clearProjectQueries` 三步——generation++ → cancelQueries → removeQueries；generation 递增使迟到异步结果拒绝写入已清缓存
-- 总线层 `bus-store`：经共享 RPC client（`lib/rpc/shared.ts`，`/ws/rpc`）订阅 `bus:{projectId}:{channel}` scope（trigger / agent / session / fs-watch / debug；debug 固定为 `bus:__global__:debug`），按 `(projectId, channel)` 派发给 handler；用户事件触发经 RPC `bus.emitTriggerEvent`；store 只保留 status、resumedAt 与订阅派发。browser 本地版不提供 `fs-watch` / `debug` 两个通道——订阅得 -32000，`bus-store` 对订阅失败一律吞掉（`.catch(() => {})`），依赖这两个通道的桥在该宿主只是收不到事件
+- 总线层 `bus-store`：经共享 RPC client（`lib/rpc/shared.ts`，`/ws/rpc`）订阅 `bus:{projectId}:{channel}` scope（trigger / agent / session / fs-watch / debug；debug 固定为 `bus:__global__:debug`），按 `(projectId, channel)` 派发给 handler；用户事件触发经 RPC `bus.emitTriggerEvent`；store 只保留 status、resumedAt 与订阅派发。browser 本地版不提供 `debug` 通道——订阅得 -32000，`bus-store` 对订阅失败一律吞掉（`.catch(() => {})`）；`fs-watch` 通道在 desktop 与 browser 两端均可用
 
 ## 失效桥（bus → query invalidation）
 

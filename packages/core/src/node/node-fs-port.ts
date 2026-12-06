@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import fsSync from "node:fs";
 import path from "node:path";
-import type { FsEntry, FsPort, FsStat, FsWatchEvent } from "../store/fs-port.js";
+import { isMissingFileError, type FsEntry, type FsPort, type FsStat, type FsWatchEvent } from "../store/fs-port.js";
 
 function toPosix(rel: string): string {
   return rel.split(path.sep).join("/");
@@ -111,9 +111,20 @@ export class NodeFsPort implements FsPort {
     const seen = new Map<string, "file" | "dir" | null>();
     let ready = false;
     let closed = false;
+    const rawPrefix = toPosix(path.relative(this.root, absRoot));
+    const rootPrefix = rawPrefix === "." ? "" : rawPrefix;
+    const invoke = (event: FsWatchEvent): void => {
+      try {
+        onChange(event);
+      } catch {
+        return;
+      }
+    };
     const scan = async (dir: string, prefix: string): Promise<void> => {
+      if (closed) return;
       const dirents = await fs.readdir(dir, { withFileTypes: true });
       for (const dirent of dirents) {
+        if (closed) return;
         const relPath = prefix === "" ? dirent.name : `${prefix}/${dirent.name}`;
         seen.set(relPath, dirent.isDirectory() ? "dir" : "file");
         if (dirent.isDirectory()) {
@@ -121,34 +132,55 @@ export class NodeFsPort implements FsPort {
         }
       }
     };
-    void scan(absRoot, "")
-      .catch(() => undefined)
-      .then(() => {
-        ready = true;
-      });
     const watcher = fsSync.watch(absRoot, { recursive: true }, (_eventType, filename) => {
       if (!ready || closed || !filename) return;
       const abs = path.join(absRoot, String(filename));
       const relPath = toPosix(path.relative(this.root, abs));
-      fs.stat(abs)
-        .then((s) => {
-          const previous = seen.get(relPath);
-          const current = s.isFile() ? "file" : "dir";
-          const kind: FsWatchEvent["kind"] = previous === null || previous === undefined ? "add" : "change";
-          seen.set(relPath, current);
-          onChange({ relPath, kind });
-        })
-        .catch(() => {
+      if (relPath === "" || relPath === ".." || relPath.startsWith("../") || path.isAbsolute(relPath)) {
+        return;
+      }
+      void (async () => {
+        let s: fsSync.Stats;
+        try {
+          s = await fs.stat(abs);
+        } catch (err) {
+          if (closed || !isMissingFileError(err)) return;
           const previous = seen.get(relPath);
           seen.set(relPath, null);
-          if (previous !== null && previous !== undefined) {
-            onChange({ relPath, kind: "unlink" });
+          if (previous === "dir") {
+            const childPrefix = `${relPath}/`;
+            for (const key of [...seen.keys()]) {
+              if (key.startsWith(childPrefix)) seen.delete(key);
+            }
           }
-        });
+          if (previous !== null && previous !== undefined) {
+            invoke({ relPath, kind: "unlink" });
+          }
+          return;
+        }
+        if (closed) return;
+        const previous = seen.get(relPath);
+        const current = s.isFile() ? "file" : "dir";
+        const kind: FsWatchEvent["kind"] = previous === null || previous === undefined ? "add" : "change";
+        seen.set(relPath, current);
+        invoke({ relPath, kind });
+      })();
     });
-    return () => {
+    const stop = (): void => {
+      if (closed) return;
       closed = true;
-      watcher.close();
+      try {
+        watcher.close();
+      } catch {
+        return;
+      }
     };
+    watcher.on("error", stop);
+    void scan(absRoot, rootPrefix)
+      .catch(() => undefined)
+      .then(() => {
+        ready = true;
+      });
+    return stop;
   }
 }

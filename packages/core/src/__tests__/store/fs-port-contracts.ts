@@ -58,10 +58,12 @@ export function runFsPortContract(
       await port.writeFile("gone.txt", "x");
       await port.unlink("gone.txt");
       await port.unlink("gone.txt");
+      await port.unlink("missing-dir/gone.txt");
       await port.mkdirp("tree/sub");
       await port.writeFile("tree/sub/f.txt", "x");
       await port.rm("tree", { recursive: true });
       await port.rm("tree", { recursive: true });
+      await port.rm("missing-dir/sub", { recursive: true });
       expect(await port.stat("tree")).toBeNull();
     });
 
@@ -98,10 +100,75 @@ export function runFsPortContract(
       await port.unlink("watched.txt");
       await new Promise((resolve) => setTimeout(resolve, 200));
       close();
+      close();
+      const countAfterClose = events.length;
+      await port.writeFile("after-close.txt", "v3");
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect(events.length).toBe(countAfterClose);
       const kinds = events.filter((event) => event.relPath === "watched.txt").map((event) => event.kind);
       expect(kinds).toContain("add");
       expect(kinds).toContain("change");
       expect(kinds[kinds.length - 1]).toBe("unlink");
+    });
+
+    it("watches a subdirectory with project-relative paths and filters out siblings", async () => {
+      const port = subject.port;
+      if (!port.capabilities.watch || !port.watch) return;
+      await port.mkdirp("sub");
+      await port.writeFile("sub/existing.txt", "v0");
+      const events: FsWatchEvent[] = [];
+      const close = port.watch("sub", (event) => events.push(event));
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      await port.writeFile("outside.txt", "ignore");
+      await port.writeFile("sub/existing.txt", "v1");
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await port.unlink("sub/existing.txt");
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      close();
+      expect(events.some((event) => event.relPath === "outside.txt")).toBe(false);
+      const kinds = events.filter((event) => event.relPath === "sub/existing.txt").map((event) => event.kind);
+      expect(kinds).toContain("change");
+      expect(kinds[kinds.length - 1]).toBe("unlink");
+    });
+
+    it("emits watch events for rename and copy without emitting on no-op writes or deletes", async () => {
+      const port = subject.port;
+      if (!port.capabilities.watch || !port.watch) return;
+      await port.writeFile("keep.txt", "v0");
+      await port.writeFile("src.txt", "data");
+      const events: FsWatchEvent[] = [];
+      const close = port.watch("", (event) => events.push(event));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      events.length = 0;
+      expect(await port.writeFileIfMissing("keep.txt", "ignored")).toBe(false);
+      await port.unlink("never-existed.txt");
+      await port.rm("never-existed-dir", { recursive: true });
+      await port.copyFile("src.txt", "copied.txt");
+      await port.rename("src.txt", "moved.txt");
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      close();
+      expect(events.some((event) => event.relPath === "keep.txt")).toBe(false);
+      expect(events.some((event) => event.relPath === "never-existed.txt")).toBe(false);
+      expect(events.some((event) => event.relPath === "copied.txt" && event.kind === "add")).toBe(true);
+      expect(events.some((event) => event.relPath === "moved.txt" && event.kind === "add")).toBe(true);
+      expect(events.some((event) => event.relPath === "src.txt" && event.kind === "unlink")).toBe(true);
+    });
+
+    it("isolates watcher callback errors from writes and avoids bogus unlink events", async () => {
+      const port = subject.port;
+      if (!port.capabilities.watch || !port.watch) return;
+      const seen: FsWatchEvent[] = [];
+      const close = port.watch("", (event) => {
+        seen.push(event);
+        throw new Error("listener boom");
+      });
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      await expect(port.writeFile("boom.txt", "ok")).resolves.toBeUndefined();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      close();
+      const kinds = seen.filter((event) => event.relPath === "boom.txt").map((event) => event.kind);
+      expect(kinds).toContain("add");
+      expect(kinds).not.toContain("unlink");
     });
 
     it("rejects absolute and escaping paths", async () => {

@@ -1,7 +1,10 @@
-import { describe } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import path from "node:path";
 import os from "node:os";
 import fs from "node:fs";
+import fsPromises from "node:fs/promises";
+import { EventEmitter } from "node:events";
+import type { FsWatchEvent } from "../../store/fs-port.js";
 import { NodeFsPort } from "../../node/node-fs-port.js";
 import { runFsPortContract } from "../store/fs-port-contracts.js";
 
@@ -12,5 +15,91 @@ describe("NodeFsPort", () => {
       port: new NodeFsPort(tmpDir),
       close: () => fs.rmSync(tmpDir, { recursive: true, force: true }),
     };
+  });
+
+  it("handles FSWatcher error events without crashing and closes cleanly", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "node-fs-port-err-"));
+    const fakeWatcher = Object.assign(new EventEmitter(), { close: vi.fn() });
+    const spy = vi.spyOn(fs, "watch").mockReturnValue(fakeWatcher as unknown as fs.FSWatcher);
+    try {
+      const port = new NodeFsPort(tmpDir);
+      const stop = port.watch("", () => {});
+      expect(() => fakeWatcher.emit("error", new Error("EPERM"))).not.toThrow();
+      expect(fakeWatcher.close).toHaveBeenCalledTimes(1);
+      expect(() => stop()).not.toThrow();
+      expect(fakeWatcher.close).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("ignores in-flight stat callbacks that resolve after watch is closed", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "node-fs-port-inflight-"));
+    fs.writeFileSync(path.join(tmpDir, "a.txt"), "v1");
+    let listener: fs.WatchListener<string> | undefined;
+    const fakeWatcher = Object.assign(new EventEmitter(), { close: vi.fn() });
+    const watchSpy = vi.spyOn(fs, "watch").mockImplementation(((_p: unknown, _o: unknown, cb: unknown) => {
+      listener = cb as fs.WatchListener<string>;
+      return fakeWatcher as unknown as fs.FSWatcher;
+    }) as typeof fs.watch);
+    let releaseStat!: () => void;
+    const statGate = new Promise<void>((resolve) => {
+      releaseStat = resolve;
+    });
+    const realStat = fsPromises.stat.bind(fsPromises);
+    const statSpy = vi.spyOn(fsPromises, "stat").mockImplementation(async (target, ...rest) => {
+      await statGate;
+      return realStat(target, ...(rest as []));
+    });
+    try {
+      const port = new NodeFsPort(tmpDir);
+      const events: FsWatchEvent[] = [];
+      const stop = port.watch("", (event) => events.push(event));
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      listener!("change", "a.txt");
+      stop();
+      releaseStat();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(events).toEqual([]);
+    } finally {
+      releaseStat();
+      statSpy.mockRestore();
+      watchSpy.mockRestore();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("clears descendant seen keys when a directory is unlinked so recreated files emit add", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "node-fs-port-dir-unlink-"));
+    fs.mkdirSync(path.join(tmpDir, "dir"));
+    fs.writeFileSync(path.join(tmpDir, "dir", "f.txt"), "v1");
+    let listener: fs.WatchListener<string> | undefined;
+    const fakeWatcher = Object.assign(new EventEmitter(), { close: vi.fn() });
+    const watchSpy = vi.spyOn(fs, "watch").mockImplementation(((_p: unknown, _o: unknown, cb: unknown) => {
+      listener = cb as fs.WatchListener<string>;
+      return fakeWatcher as unknown as fs.FSWatcher;
+    }) as typeof fs.watch);
+    try {
+      const port = new NodeFsPort(tmpDir);
+      const events: FsWatchEvent[] = [];
+      const stop = port.watch("", (event) => events.push(event));
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      fs.rmSync(path.join(tmpDir, "dir"), { recursive: true, force: true });
+      listener!("rename", "dir");
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      fs.mkdirSync(path.join(tmpDir, "dir"));
+      fs.writeFileSync(path.join(tmpDir, "dir", "f.txt"), "v2");
+      listener!("rename", path.join("dir", "f.txt"));
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      stop();
+      expect(events).toEqual([
+        { relPath: "dir", kind: "unlink" },
+        { relPath: "dir/f.txt", kind: "add" },
+      ]);
+    } finally {
+      watchSpy.mockRestore();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

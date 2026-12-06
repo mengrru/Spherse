@@ -17,7 +17,7 @@ createAgentHost()        app ctx：logger（exporter 桥接宿主 Logger）+ mod
 
 - **`cordis.ts`**：全仓库唯一的 cordis 运行时 import 点；插件作者 `import type { Context, Service, Component } from "@spherse/core"`，不直接依赖 cordis 包
 - **`host/`**：装配层。`createAgentHost` 建 app ctx 与 `models`；`openProject` 的 `ProjectComponent.apply` 逐个 `await ctx.use(子组件)` 并校验 ACTIVE
-- **`services/`**：核心聚合服务 `models` / `project` / `access` / `agents` / `sessions` / `session`；事件契约跟着发起方走（`services/session/events.ts`、`services/sessions/cordis-events.ts`、`services/agents/events.ts`）；文件工具的共享依赖在 `services/access/file-tool-deps.ts`
+- **`services/`**：核心聚合服务 `models` / `project` / `access` / `agents` / `sessions` / `session`；事件契约跟着发起方走（`services/session/events.ts`、`services/sessions/cordis-events.ts`、`services/agents/events.ts`、`services/project/events.ts`）；文件工具的共享依赖在 `services/access/file-tool-deps.ts`
 - **`plugins/`**：15 个能力组件，只依赖 cordis 的 ctx、服务与事件；`group-tools.ts` / `group-services.ts` 给出内置清单；能力插件自带的数据服务由插件自己 provide（`mcp` / `triggers` / `data` / `memory`，各在 `plugins/<name>/` 的 `*-service.ts`）；data 错误类定义在根 `errors.ts`，`plugins/data/types.ts` re-export
 - **`bridge/`**：唯一接触 pi agent loop 的层（构造 `Agent`、delta 直连管线、pi 钩子 → 事件、摘要请求）
 - **`store/`**：端口接口与 browser 实现（OPFS / IDB）；**`node/`**：Node 实现（`NodeFsPort` / sqlite / 外部插件 loader / `run_command` / `createProject` / OS 路径函数）
@@ -70,6 +70,7 @@ createAgentHost()        app ctx：logger（exporter 桥接宿主 Logger）+ mod
    | 工具调用否决 | `agent/tool/before`（`waterfall`，必须 `return next()`） |
    | agent 删除前的级联清理（仍能读到配置）/ 配置变更的级联清理 | `agent/deleted` / `agent/config-changed` |
    | agent 删除完成后的观察（如刷新列表） | `agent/delete-completed`（数据删除之后才派发） |
+   | 项目文件变更观察 | `fs/changed`（由 `project` 按订阅懒启停 `fsPort.watch`，仅项目作用域，不支持 `global`） |
 
 4. **inject 只声明白名单内的服务**：`models` 与 `PROJECT_SERVICES`（fs / sessionStore / memoryStore / project / access / agents / sessions / mcp / triggers / data / memory）；项目级依赖经 `ctx.<service>` 读，不用 `ctx.get`
 5. **priority**：block / decorator / projector / previewTransform 需要确定先后就声明不同的 `priority`（内置分段见 capabilities.md），未声明取 100
@@ -142,7 +143,7 @@ npm run test:watch --workspace=packages/core
 npm run test:cov --workspace=packages/core
 ```
 
-- **cordis rc.14 语义探针**（`src/__tests__/cordis/`）：`rc14-semantics.test.ts` 是调研篇 18 项断言各一条用例，另含「disposer 内解析服务会抛错」与「不 await 子组件时 init 失败静默」；`late-mount-optional-groups.test.ts` 钉住项目打开后在 `handle.ctx` 上直接挂载组件、可选组随能力服务装卸而启停、项目间事件隔离与级联销毁；rc 升级时最先变红
+- **cordis rc.14 语义探针**（`src/__tests__/cordis/`）：`rc14-semantics.test.ts` 是调研篇 18 项断言各一条用例，另含「disposer 内解析服务会抛错」、「不 await 子组件时 init 失败静默」与「`internal/listener` + `symbols.isolate` 懒监听隔离」；`late-mount-optional-groups.test.ts` 钉住项目打开后在 `handle.ctx` 上直接挂载组件、可选组随能力服务装卸而启停、项目间事件隔离与级联销毁；rc 升级时最先变红
 - **browser-mode 测试**：vitest project `browser`（playwright chromium）只收 `*.browser.test.ts`——`openProject` 冒烟、工具插件组接线、data 服务插件、写门面（`host/project-service.browser.test.ts`：OPFS 上的 `updateIndex` / `appendChangelog` 与规范形）、store 端口契约（fs / session / memory 与 node 侧共用同一套契约套件）
 - **装配契约**：`src/__tests__/host/session-assembly.test.ts`（合并规则、顺序无关、SessionScope）、`session-turn-hooks.test.ts`（turn 钩子与工具否决）、`open-project.test.ts`（init 失败 reject、关闭顺序、子组件未激活报错）、`session-drain-timeout.test.ts`，同目录 `open-project.browser.test.ts` 为 browser 形态冒烟
 - **路径与写门面**：`utils/path-safety.test.ts`（规范形与拒绝规则）、`node/os-path.test.ts`（注入 `path.win32` 验证 OS 版 `isPathInside` / `resolveOsPath`）、`plugins/tools/canonical-paths.test.ts`（文件工具按规范形寻址、裁决与取锁）、`plugins/data/tools-policy.test.ts`、`host/project-service.test.ts`（写门面的策略、rename、`updateIndex` / `appendChangelog` 持锁）

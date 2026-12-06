@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createAgentHost, type AgentHost } from "../../host/create-agent-host.js";
 import { openProject, type OpenProjectHandle } from "../../host/open-project.js";
 import { llmAccessPolicy } from "../../services/access/access-policy.js";
+import type { FsWatchEvent } from "../../store/fs-port.js";
 import { installBrowserPolyfills } from "./browser-polyfills.js";
 import { createBrowserStorage, type BrowserStorage } from "./browser-storage.js";
 
@@ -71,5 +72,32 @@ describe("ProjectService write facade (browser mode, OPFS)", () => {
     expect(policy.canRead("notes\\a.md")).toBe(false);
     expect(policy.canRead(`${root}/docs/a.md`)).toBe(true);
     expect(policy.canWrite(`${root}/.spherse/agents/ghost/mcp.json`)).toBe(false);
+  });
+
+  it("emits fs/changed cordis events from OPFS facade operations and cleans up on unsubscribe", async () => {
+    const opened = await open();
+    const events: FsWatchEvent[] = [];
+    const off = opened.ctx.on("fs/changed", (event) => events.push(event));
+
+    await opened.project.writeFile("docs/hello.md", "v1");
+    await opened.project.writeFile("docs/hello.md", "v2");
+    await opened.project.createEntry("docs/empty-dir", "mkdir");
+    await opened.project.renamePath("docs/hello.md", "docs/world.md");
+    await opened.project.deletePath("docs/world.md");
+
+    expect(events).toEqual([
+      { relPath: "docs", kind: "add" },
+      { relPath: "docs/hello.md", kind: "add" },
+      { relPath: "docs/hello.md", kind: "change" },
+      { relPath: "docs/empty-dir", kind: "add" },
+      { relPath: "docs/hello.md", kind: "unlink" },
+      { relPath: "docs/world.md", kind: "add" },
+      { relPath: "docs/world.md", kind: "unlink" },
+    ]);
+
+    off();
+    events.length = 0;
+    await opened.project.writeFile("docs/silent.md", "after-unsub");
+    expect(events).toEqual([]);
   });
 });

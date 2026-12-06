@@ -105,7 +105,7 @@ const ENTRIES: Record<string, EntrySnapshot> = {
   "/bus": {
     load: () => import("../bus/index.js"),
     source: new URL("../bus/index.ts", import.meta.url),
-    values: ["busAgentSessionChannels", "busTriggerChannel"],
+    values: ["busAgentSessionChannels", "busFsWatchChannel", "busTriggerChannel"],
     types: [],
   },
   "/model-settings": {

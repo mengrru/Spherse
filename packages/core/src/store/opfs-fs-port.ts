@@ -1,9 +1,19 @@
-import type { FsEntry, FsPort, FsStat } from "./fs-port.js";
+import type { FsEntry, FsPort, FsStat, FsWatchEvent, FsWatchEventKind } from "./fs-port.js";
+
+const DRIVE_RE = /^[a-zA-Z]:/;
+
+interface OpfsWatcher {
+  readonly prefix: string;
+  readonly onChange: (event: FsWatchEvent) => void;
+}
 
 function assertRelInside(rel: string): string[] {
-  if (rel.startsWith("/")) throw new Error(`FsPort rejects absolute path: ${rel}`);
+  const normalized = rel.replace(/\\/g, "/");
+  if (normalized.startsWith("/") || DRIVE_RE.test(normalized)) {
+    throw new Error(`FsPort rejects absolute path: ${rel}`);
+  }
   const segments: string[] = [];
-  for (const part of rel.split("/")) {
+  for (const part of normalized.split("/")) {
     if (part === "" || part === ".") continue;
     if (part === "..") {
       if (segments.length === 0) throw new Error(`FsPort rejects escaping path: ${rel}`);
@@ -12,7 +22,6 @@ function assertRelInside(rel: string): string[] {
     }
     segments.push(part);
   }
-  if (segments.some((part) => part === "..")) throw new Error(`FsPort rejects escaping path: ${rel}`);
   return segments;
 }
 
@@ -21,9 +30,10 @@ function dirnameSegments(segments: string[]): string[] {
 }
 
 export class OpfsFsPort implements FsPort {
-  readonly capabilities = { atomicRename: false, watch: false };
+  readonly capabilities = { atomicRename: false, watch: true };
   private readonly root: FileSystemDirectoryHandle;
   private readonly rootName: string;
+  private readonly watchers = new Set<OpfsWatcher>();
 
   private constructor(root: FileSystemDirectoryHandle, rootName: string) {
     this.root = root;
@@ -41,6 +51,7 @@ export class OpfsFsPort implements FsPort {
   }
 
   async destroy(): Promise<void> {
+    this.watchers.clear();
     const segments = this.rootName.split("/").filter((part) => part !== "");
     if (segments.length === 0) return;
     const opfsRoot = await navigator.storage.getDirectory();
@@ -51,6 +62,27 @@ export class OpfsFsPort implements FsPort {
     await parent.removeEntry(segments[segments.length - 1], { recursive: true });
   }
 
+  private emitWatch(relPath: string, kind: FsWatchEventKind): void {
+    if (relPath === "" || this.watchers.size === 0) return;
+    const event: FsWatchEvent = { relPath, kind };
+    for (const watcher of [...this.watchers]) {
+      if (watcher.prefix !== "" && relPath !== watcher.prefix && !relPath.startsWith(`${watcher.prefix}/`)) {
+        continue;
+      }
+      try {
+        watcher.onChange(event);
+      } catch {
+        continue;
+      }
+    }
+  }
+
+  private emitCreatedDirs(created: readonly string[]): void {
+    for (const rel of created) {
+      this.emitWatch(rel, "add");
+    }
+  }
+
   private async dirFor(segments: string[], create: boolean): Promise<FileSystemDirectoryHandle> {
     let dir = this.root;
     for (const part of segments) {
@@ -59,78 +91,43 @@ export class OpfsFsPort implements FsPort {
     return dir;
   }
 
-  private async fileFor(rel: string, create: boolean): Promise<FileSystemFileHandle> {
-    const segments = assertRelInside(rel);
-    const dir = await this.dirFor(dirnameSegments(segments), create);
-    return dir.getFileHandle(segments[segments.length - 1], { create });
-  }
-
-  async readFile(relPath: string): Promise<string> {
-    const handle = await this.fileFor(relPath, false);
-    return (await handle.getFile()).text();
-  }
-
-  async readBinaryFile(relPath: string): Promise<Uint8Array> {
-    const handle = await this.fileFor(relPath, false);
-    const file = await handle.getFile();
-    return new Uint8Array(await file.arrayBuffer());
-  }
-
-  async writeFile(relPath: string, content: string): Promise<void> {
-    const handle = await this.fileFor(relPath, true);
-    const writable = await handle.createWritable();
-    await writable.write(content);
-    await writable.close();
-  }
-
-  async writeBinaryFile(relPath: string, data: Uint8Array): Promise<void> {
-    const handle = await this.fileFor(relPath, true);
-    const writable = await handle.createWritable();
-    const copy = new Uint8Array(data.byteLength);
-    copy.set(data);
-    await writable.write(copy);
-    await writable.close();
-  }
-
-  async writeFileIfMissing(relPath: string, content: string): Promise<boolean> {
-    try {
-      await this.fileFor(relPath, false);
-      return false;
-    } catch (err) {
-      if ((err as DOMException)?.name !== "NotFoundError") throw err;
+  private async ensureDir(segments: string[]): Promise<{ dir: FileSystemDirectoryHandle; created: string[] }> {
+    if (this.watchers.size === 0) {
+      return { dir: await this.dirFor(segments, true), created: [] };
     }
-    await this.writeFile(relPath, content);
-    return true;
-  }
-
-  async appendFile(relPath: string, content: string): Promise<void> {
-    const handle = await this.fileFor(relPath, true);
-    let size = 0;
-    try {
-      size = (await handle.getFile()).size;
-    } catch (err) {
-      if ((err as DOMException)?.name !== "NotFoundError") throw err;
+    let dir = this.root;
+    const created: string[] = [];
+    const acc: string[] = [];
+    for (const part of segments) {
+      acc.push(part);
+      try {
+        dir = await dir.getDirectoryHandle(part, { create: false });
+      } catch (err) {
+        if ((err as DOMException)?.name !== "NotFoundError") throw err;
+        dir = await dir.getDirectoryHandle(part, { create: true });
+        created.push(acc.join("/"));
+      }
     }
-    const writable = await handle.createWritable({ keepExistingData: true });
-    await writable.write({ type: "write", position: size, data: content });
-    await writable.close();
+    return { dir, created };
   }
 
-  async mkdirp(relPath: string): Promise<void> {
-    await this.dirFor(assertRelInside(relPath), true);
+  private async fileForRead(segments: string[], originalRel: string): Promise<FileSystemFileHandle> {
+    if (segments.length === 0) throw new Error(`FsPort rejects empty file path: ${originalRel}`);
+    const dir = await this.dirFor(dirnameSegments(segments), false);
+    return dir.getFileHandle(segments[segments.length - 1], { create: false });
   }
 
-  async readdir(relPath: string): Promise<FsEntry[]> {
-    const dir = relPath === "" ? this.root : await this.dirFor(assertRelInside(relPath), false);
-    const entries: FsEntry[] = [];
-    for await (const handle of dir.values()) {
-      entries.push({ name: handle.name, isDirectory: handle.kind === "directory" });
-    }
-    return entries;
+  private async fileForWrite(
+    segments: string[],
+    originalRel: string,
+  ): Promise<{ handle: FileSystemFileHandle; created: string[] }> {
+    if (segments.length === 0) throw new Error(`FsPort rejects empty file path: ${originalRel}`);
+    const { dir, created } = await this.ensureDir(dirnameSegments(segments));
+    const handle = await dir.getFileHandle(segments[segments.length - 1], { create: true });
+    return { handle, created };
   }
 
-  async stat(relPath: string): Promise<FsStat | null> {
-    const segments = assertRelInside(relPath);
+  private async statSegments(segments: string[]): Promise<FsStat | null> {
     if (segments.length === 0) {
       return { isFile: false, isDirectory: true, size: 0, mtime: 0 };
     }
@@ -160,50 +157,247 @@ export class OpfsFsPort implements FsPort {
     }
   }
 
-  async unlink(relPath: string): Promise<void> {
-    const segments = assertRelInside(relPath);
-    const dir = await this.dirFor(dirnameSegments(segments), false);
+  private async pathExists(segments: string[]): Promise<boolean> {
+    return (await this.statSegments(segments)) !== null;
+  }
+
+  private async readdirSegments(segments: string[]): Promise<FsEntry[]> {
+    const dir = segments.length === 0 ? this.root : await this.dirFor(segments, false);
+    const entries: FsEntry[] = [];
+    for await (const handle of dir.values()) {
+      entries.push({ name: handle.name, isDirectory: handle.kind === "directory" });
+    }
+    return entries;
+  }
+
+  private async writeTextInternal(segments: string[], content: string, originalRel: string): Promise<string[]> {
+    const { handle, created } = await this.fileForWrite(segments, originalRel);
+    const writable = await handle.createWritable();
+    await writable.write(content);
+    await writable.close();
+    return created;
+  }
+
+  private async writeBinaryInternal(segments: string[], data: Uint8Array, originalRel: string): Promise<string[]> {
+    const { handle, created } = await this.fileForWrite(segments, originalRel);
+    const writable = await handle.createWritable();
+    const copy = new Uint8Array(data.byteLength);
+    copy.set(data);
+    await writable.write(copy);
+    await writable.close();
+    return created;
+  }
+
+  private async rmInternal(segments: string[], options: { recursive: boolean }): Promise<boolean> {
+    if (segments.length === 0) return false;
     try {
-      await dir.removeEntry(segments[segments.length - 1]);
+      const dir = await this.dirFor(dirnameSegments(segments), false);
+      await dir.removeEntry(segments[segments.length - 1], { recursive: options.recursive });
+      return true;
     } catch (err) {
       if ((err as DOMException)?.name !== "NotFoundError") throw err;
+      return false;
+    }
+  }
+
+  private async copyFileInternal(
+    fromSegments: string[],
+    toSegments: string[],
+    originalFrom: string,
+    originalTo: string,
+  ): Promise<string[]> {
+    const handle = await this.fileForRead(fromSegments, originalFrom);
+    const file = await handle.getFile();
+    const data = new Uint8Array(await file.arrayBuffer());
+    return this.writeBinaryInternal(toSegments, data, originalTo);
+  }
+
+  private async copyTreeInternal(
+    fromSegments: string[],
+    toSegments: string[],
+    originalFrom: string,
+    originalTo: string,
+    knownFromStat?: FsStat,
+  ): Promise<void> {
+    const fromStat = knownFromStat ?? (await this.statSegments(fromSegments));
+    if (!fromStat) throw new Error(`FsPort copyTree source missing: ${originalFrom}`);
+    if (fromStat.isFile) {
+      await this.copyFileInternal(fromSegments, toSegments, originalFrom, originalTo);
+      return;
+    }
+    const entries = await this.readdirSegments(fromSegments);
+    await this.dirFor(toSegments, true);
+    for (const entry of entries) {
+      await this.copyTreeInternal(
+        [...fromSegments, entry.name],
+        [...toSegments, entry.name],
+        originalFrom,
+        originalTo,
+      );
+    }
+  }
+
+  async readFile(relPath: string): Promise<string> {
+    const handle = await this.fileForRead(assertRelInside(relPath), relPath);
+    return (await handle.getFile()).text();
+  }
+
+  async readBinaryFile(relPath: string): Promise<Uint8Array> {
+    const handle = await this.fileForRead(assertRelInside(relPath), relPath);
+    const file = await handle.getFile();
+    return new Uint8Array(await file.arrayBuffer());
+  }
+
+  async writeFile(relPath: string, content: string): Promise<void> {
+    const segments = assertRelInside(relPath);
+    if (segments.length === 0) throw new Error(`FsPort rejects empty file path: ${relPath}`);
+    const existed = this.watchers.size > 0 ? await this.pathExists(segments) : false;
+    const created = await this.writeTextInternal(segments, content, relPath);
+    this.emitCreatedDirs(created);
+    this.emitWatch(segments.join("/"), existed ? "change" : "add");
+  }
+
+  async writeBinaryFile(relPath: string, data: Uint8Array): Promise<void> {
+    const segments = assertRelInside(relPath);
+    if (segments.length === 0) throw new Error(`FsPort rejects empty file path: ${relPath}`);
+    const existed = this.watchers.size > 0 ? await this.pathExists(segments) : false;
+    const created = await this.writeBinaryInternal(segments, data, relPath);
+    this.emitCreatedDirs(created);
+    this.emitWatch(segments.join("/"), existed ? "change" : "add");
+  }
+
+  async writeFileIfMissing(relPath: string, content: string): Promise<boolean> {
+    const segments = assertRelInside(relPath);
+    if (segments.length === 0) throw new Error(`FsPort rejects empty file path: ${relPath}`);
+    try {
+      await this.fileForRead(segments, relPath);
+      return false;
+    } catch (err) {
+      if ((err as DOMException)?.name !== "NotFoundError") throw err;
+    }
+    const created = await this.writeTextInternal(segments, content, relPath);
+    this.emitCreatedDirs(created);
+    this.emitWatch(segments.join("/"), "add");
+    return true;
+  }
+
+  async appendFile(relPath: string, content: string): Promise<void> {
+    const segments = assertRelInside(relPath);
+    if (segments.length === 0) throw new Error(`FsPort rejects empty file path: ${relPath}`);
+    const existed = this.watchers.size > 0 ? await this.pathExists(segments) : false;
+    const { handle, created } = await this.fileForWrite(segments, relPath);
+    let size = 0;
+    try {
+      size = (await handle.getFile()).size;
+    } catch (err) {
+      if ((err as DOMException)?.name !== "NotFoundError") throw err;
+    }
+    const writable = await handle.createWritable({ keepExistingData: true });
+    await writable.write({ type: "write", position: size, data: content });
+    await writable.close();
+    this.emitCreatedDirs(created);
+    this.emitWatch(segments.join("/"), existed ? "change" : "add");
+  }
+
+  async mkdirp(relPath: string): Promise<void> {
+    const segments = assertRelInside(relPath);
+    if (segments.length === 0) return;
+    const { created } = await this.ensureDir(segments);
+    this.emitCreatedDirs(created);
+  }
+
+  async readdir(relPath: string): Promise<FsEntry[]> {
+    return this.readdirSegments(assertRelInside(relPath));
+  }
+
+  async stat(relPath: string): Promise<FsStat | null> {
+    return this.statSegments(assertRelInside(relPath));
+  }
+
+  async unlink(relPath: string): Promise<void> {
+    const segments = assertRelInside(relPath);
+    if (segments.length === 0) return;
+    let removed = false;
+    try {
+      const dir = await this.dirFor(dirnameSegments(segments), false);
+      await dir.removeEntry(segments[segments.length - 1]);
+      removed = true;
+    } catch (err) {
+      if ((err as DOMException)?.name !== "NotFoundError") throw err;
+    }
+    if (removed) {
+      this.emitWatch(segments.join("/"), "unlink");
     }
   }
 
   async rm(relPath: string, options: { recursive: boolean }): Promise<void> {
     const segments = assertRelInside(relPath);
-    if (segments.length === 0) return;
-    const dir = await this.dirFor(dirnameSegments(segments), false);
-    try {
-      await dir.removeEntry(segments[segments.length - 1], { recursive: options.recursive });
-    } catch (err) {
-      if ((err as DOMException)?.name !== "NotFoundError") throw err;
+    const removed = await this.rmInternal(segments, options);
+    if (removed) {
+      this.emitWatch(segments.join("/"), "unlink");
     }
   }
 
   async rename(from: string, to: string): Promise<void> {
-    await this.copyTree(from, to);
-    await this.rm(from, { recursive: true });
+    const fromSegments = assertRelInside(from);
+    const toSegments = assertRelInside(to);
+    const relFrom = fromSegments.join("/");
+    const relTo = toSegments.join("/");
+    if (relFrom === "" || relTo === "") {
+      throw new Error(`FsPort rejects empty rename path: ${from} -> ${to}`);
+    }
+    if (relTo.startsWith(`${relFrom}/`)) {
+      throw new Error(`FsPort cannot move directory into itself: ${from} -> ${to}`);
+    }
+    const fromStat = await this.statSegments(fromSegments);
+    if (!fromStat) throw new Error(`FsPort rename source missing: ${from}`);
+    if (relFrom === relTo) return;
+    const toExisted = this.watchers.size > 0 ? await this.pathExists(toSegments) : false;
+    const { created } = await this.ensureDir(dirnameSegments(toSegments));
+    await this.copyTreeInternal(fromSegments, toSegments, from, to, fromStat);
+    await this.rmInternal(fromSegments, { recursive: true });
+    this.emitCreatedDirs(created);
+    this.emitWatch(relFrom, "unlink");
+    this.emitWatch(relTo, toExisted ? "change" : "add");
   }
 
   async copyFile(from: string, to: string): Promise<void> {
-    const data = await this.readBinaryFile(from);
-    await this.writeBinaryFile(to, data);
+    const fromSegments = assertRelInside(from);
+    const toSegments = assertRelInside(to);
+    if (fromSegments.length === 0) throw new Error(`FsPort rejects empty file path: ${from}`);
+    if (toSegments.length === 0) throw new Error(`FsPort rejects empty file path: ${to}`);
+    const existed = this.watchers.size > 0 ? await this.pathExists(toSegments) : false;
+    const created = await this.copyFileInternal(fromSegments, toSegments, from, to);
+    this.emitCreatedDirs(created);
+    this.emitWatch(toSegments.join("/"), existed ? "change" : "add");
   }
 
   async copyTree(from: string, to: string): Promise<void> {
-    const fromStat = await this.stat(from);
-    if (!fromStat) throw new Error(`FsPort copyTree source missing: ${from}`);
-    if (fromStat.isFile) {
-      await this.copyFile(from, to);
-      return;
+    const fromSegments = assertRelInside(from);
+    const toSegments = assertRelInside(to);
+    const relFrom = fromSegments.join("/");
+    const relTo = toSegments.join("/");
+    if (relFrom === "" || relTo === "") {
+      throw new Error(`FsPort rejects empty copyTree path: ${from} -> ${to}`);
     }
-    const entries = await this.readdir(from);
-    await this.mkdirp(to);
-    const prefix = from === "" ? "" : `${from}/`;
-    const toPrefix = to === "" ? "" : `${to}/`;
-    for (const entry of entries) {
-      await this.copyTree(`${prefix}${entry.name}`, `${toPrefix}${entry.name}`);
+    if (relFrom === relTo || relTo.startsWith(`${relFrom}/`)) {
+      throw new Error(`FsPort cannot copy directory into itself: ${from} -> ${to}`);
     }
+    const fromStat = await this.statSegments(fromSegments);
+    if (!fromStat) throw new Error(`FsPort rename source missing: ${from}`);
+    const existed = this.watchers.size > 0 ? await this.pathExists(toSegments) : false;
+    const { created } = await this.ensureDir(dirnameSegments(toSegments));
+    await this.copyTreeInternal(fromSegments, toSegments, from, to, fromStat);
+    this.emitCreatedDirs(created);
+    this.emitWatch(relTo, existed ? "change" : "add");
+  }
+
+  watch(relPath: string, onChange: (event: FsWatchEvent) => void): () => void {
+    const prefix = assertRelInside(relPath).join("/");
+    const watcher: OpfsWatcher = { prefix, onChange };
+    this.watchers.add(watcher);
+    return () => {
+      this.watchers.delete(watcher);
+    };
   }
 }

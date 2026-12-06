@@ -24,7 +24,7 @@ import {
   type SettingsGlobalGroupConfig,
   type SkillsMarketplaceGroupConfig,
 } from "@spherse/rpc/methods";
-import { busAgentSessionChannels, busTriggerChannel } from "@spherse/rpc/bus";
+import { busAgentSessionChannels, busFsWatchChannel, busTriggerChannel } from "@spherse/rpc/bus";
 import {
   applyModelSettings,
   createModelSettingsPort,
@@ -78,7 +78,11 @@ const PROJECT_GROUPS: readonly AnyRpcGroup[] = [
   attachmentsGroup,
 ];
 
-const PROJECT_CHANNELS: readonly AnyRpcChannel[] = [busAgentSessionChannels, busTriggerChannel];
+const PROJECT_CHANNELS: readonly AnyRpcChannel[] = [
+  busAgentSessionChannels,
+  busTriggerChannel,
+  busFsWatchChannel,
+];
 
 const STORE_READING_HOST_METHODS: ReadonlySet<string> = new Set(chatGroup.methodSchemas.keys());
 

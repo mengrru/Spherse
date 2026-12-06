@@ -186,7 +186,7 @@ describe("browser worker rpc", () => {
     expect(record.handle.project.projectId).toBe(projectId);
     expect(record.handle.project.rootPath).toBe("/projects/demo");
     expect([...record.rpc.methods.keys()].sort()).toEqual([...app.projectMethods.keys()].sort());
-    expect([...record.rpc.channels.keys()].sort()).toEqual(["agent", "session", "trigger"]);
+    expect([...record.rpc.channels.keys()].sort()).toEqual(["agent", "fs-watch", "session", "trigger"]);
     expect(app.registry.list()).toEqual([projectId]);
     expect(app.registry.has(projectId)).toBe(true);
     expect(app.registry.getInfo(projectId)).toEqual({
@@ -394,12 +394,71 @@ describe("browser worker rpc", () => {
     client.unsubscribe(agentScope);
   });
 
+  it("publishes fs-watch bus events on OPFS mutations, filters .spdata.tmp, and broadcasts across ports", async () => {
+    const scope = busScope(projectId, "fs-watch");
+    const eventsA: RpcEventFrame[] = [];
+    const removeA = client.onEvent(scope, (event) => eventsA.push(event));
+    await client.subscribe(scope);
+
+    const peerChannel = new MessageChannel();
+    app.attachPort(peerChannel.port1);
+    const peerTransport = new MessagePortTransport(peerChannel.port2);
+    const peerClient = new RpcClient(peerTransport);
+    await peerClient.connect();
+    const eventsB: RpcEventFrame[] = [];
+    const removeB = peerClient.onEvent(scope, (event) => eventsB.push(event));
+    await peerClient.subscribe(scope);
+
+    await client.call("content.save", { projectId, path: "docs/live.md", content: "v1" });
+    await client.call("content.save", { projectId, path: "docs/live.md", content: "v2" });
+    await client.call("content.mkdir", { projectId, path: "docs/folder" });
+    await client.call("content.rename", { projectId, path: "docs/live.md", to: "docs/renamed.md" });
+    await client.call("content.delete", { projectId, path: "docs/renamed.md" });
+    await client.call("settings.updateTheme", { projectId, content: ":root { --accent: red; }" });
+    await client.call("data.rawSet", { projectId, file: "docs/app.data.json", key: "count", value: 1 });
+
+    const expectedPayloads = [
+      { eventType: "rename", path: "docs" },
+      { eventType: "rename", path: "docs/live.md" },
+      { eventType: "change", path: "docs/live.md" },
+      { eventType: "rename", path: "docs/folder" },
+      { eventType: "rename", path: "docs/live.md" },
+      { eventType: "rename", path: "docs/renamed.md" },
+      { eventType: "rename", path: "docs/renamed.md" },
+      { eventType: "rename", path: ".spherse/theme.css" },
+      { eventType: "rename", path: "docs/app.data.json" },
+    ];
+
+    await vi.waitFor(() => {
+      expect(eventsA.map((event) => event.payload)).toEqual(expectedPayloads);
+      expect(eventsB.map((event) => event.payload)).toEqual(expectedPayloads);
+    });
+    expect(eventsA.every((event) => event.event === "change")).toBe(true);
+    expect(eventsA.some((event) => String((event.payload as { path?: string }).path).includes(".spdata.tmp"))).toBe(false);
+
+    peerTransport.send({ type: "close" });
+    eventsA.length = 0;
+    eventsB.length = 0;
+
+    await client.call("content.save", { projectId, path: "docs/after-peer-close.md", content: "only-a" });
+    await vi.waitFor(() => {
+      expect(eventsA.map((event) => event.payload)).toEqual([{ eventType: "rename", path: "docs/after-peer-close.md" }]);
+    });
+    expect(eventsB).toEqual([]);
+
+    removeB();
+    peerClient.dispose();
+    client.unsubscribe(scope);
+    eventsA.length = 0;
+    await client.call("content.save", { projectId, path: "docs/after-unsub.md", content: "silent" });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(eventsA).toEqual([]);
+    removeA();
+  });
+
   it("answers unsupported bus channels with -32000 and unknown projects with 100", async () => {
     const raw = attachRawPort(app);
 
-    expect(
-      await raw.request((id) => ({ type: "sub", id, scope: busScope(projectId, "fs-watch") })),
-    ).toMatchObject({ type: "result", ok: false, error: { code: -32000, message: "Unsupported bus channel: fs-watch" } });
     expect(
       await raw.request((id) => ({ type: "sub", id, scope: busScope(GLOBAL_BUS_PROJECT_ID, "debug") })),
     ).toMatchObject({ type: "result", ok: false, error: { code: -32000, message: "Unsupported bus channel: debug" } });
@@ -802,6 +861,7 @@ describe("browser rpc project removal", () => {
     const chat = chatScope(projectId, agent.id, sessionId);
     await client.subscribe(chat);
     await client.subscribe(busScope(projectId, "session"));
+    await client.subscribe(busScope(projectId, "fs-watch"));
 
     await client.call("browser.removeProject", { projectId });
 
@@ -812,6 +872,7 @@ describe("browser rpc project removal", () => {
     await expect(client.call("agents.list", { projectId })).rejects.toMatchObject({ code: 100 });
     await expect(client.subscribe(chat)).rejects.toThrow("Unknown project");
     await expect(client.subscribe(busScope(projectId, "session"))).rejects.toThrow("Unknown project");
+    await expect(client.subscribe(busScope(projectId, "fs-watch"))).rejects.toThrow("Unknown project");
   });
 
   it("keeps the project directory so the project can be reopened with its content", async () => {

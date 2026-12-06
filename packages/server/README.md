@@ -7,7 +7,7 @@ Fastify API 层，为 Spherse 桌面应用提供多项目 HTTP + WebSocket 服�
 `/ws/rpc`：server 唯一的 WebSocket 入口——单一 WS 连接上的 JSON-RPC 2.0 + 事件通道（envelope 契约在 `@spherse/contracts`），装配链与通道语义见 [architecture/server.md](../../docs/official/architecture/server.md) 的 WebSocket 节。
 
 - 方法组分两级挂载（机制与放置判据见 [rpc README](../rpc/README.md)）：宿主级组在组合根经 `attachAppRpc` 挂到 `createAgentHost().ctx`——`@spherse/rpc/methods` 的 connection / chat / settings-global / skills-marketplace + 本包 `rpc/marketplace-group.ts`；项目级组在 `ProjectRegistry.register` 经 `attachProjectRpc` 挂到 `handle.ctx`——`@spherse/rpc/methods` 的 9 个基座组（含可选的 memory / triggers / data）+ 本包 `rpc/skills-install-group.ts`
-- 平台专属机制（marketplace service、Node fs、fs-watcher、debug sink）不进基座：写成宿主专属组 / 通道，依赖经组配置注入；组与通道清单在 `rpc/groups.ts`
+- 平台专属机制（marketplace service、Node fs、debug sink）不进基座：写成宿主专属组 / 通道，依赖经组配置注入；组与通道清单在 `rpc/groups.ts`
 - 契约测试不 mock 被测方法：`__tests__/test-core.ts` 的 `openTestProject` 打开真实 core 项目并挂上 server 的项目级组；单组用例用 `@spherse/rpc/testing` 的 `mountGroup`
 - 业务面 REST 路由已删除（业务 API 全部经 RPC，不新增 REST 业务路由）；保留的路由只有资源面（preview/download/upload/attachments/images）与连接信息（connection），继续按下方 Route 绑定规范维护
 
@@ -17,7 +17,7 @@ Fastify API 层，为 Spherse 桌面应用提供多项目 HTTP + WebSocket 服�
 
 `@spherse/contracts` 的 `src/` 按业务域拆分 schema，供 RPC 方法组（`@spherse/rpc/methods`、本包 `rpc/` 的宿主专属组）与本包 `routes/` 的资源面路由共同消费；新增域时在 contracts `src/index.ts` 追加 import / spread / type re-export。schema 定义规范（命名、`Type.Optional`、`Type.Unknown` 约束等）见 [`packages/contracts/README.md`](../contracts/README.md)。
 
-`src/` 目录按域而非按层组织：`rpc/`——业务 API 主通道：`groups.ts` 汇总本包挂载的组与通道（宿主专属组 `skills-install-group.ts` / `marketplace-group.ts`，宿主专属通道 `fs-watch-channel.ts` / `debug-channel.ts`，其余来自 `@spherse/rpc`），`dispatch-inputs.ts` 把 registry 与两级方法表汇成 dispatcher 输入，`ws-rpc.ts` 装配连接层，`debug-gateway.ts` 是 `/api/rpc-debug` HTTP 直调入口（仅 `CreateServerOptions.rpcDebug === true` 时注册，desktop 传 `!app.isPackaged`）；chat 七件套（hub/channel/replay/projector 等）与模型配置的 store / 端口实现在 `@spherse/rpc`，本包不设 `chat/` 目录——组合根 `index.ts` 直接创建 `ChatSessionHub`（hub 生命周期仍由 `MultiProjectServer.close()` 统一驱动，见 [ADR-0012](../../docs/dev/decisions/0012-chat-hub-lifecycle-ownership.md)），`model-settings.ts` 只是模型配置的 Node 文件适配器；`bus/`——只剩 `fs-watcher.ts`（共享通道组件在 `@spherse/rpc/bus`），由 `rpc/fs-watch-channel.ts` 引用；唯一按角色分组的例外是 `middlewares/`（auth/cors/host-guard 三件套——Fastify onRequest 请求边界防护，仅由 `index.ts` 装配点引用）。不设 `services/`、`ws/` 等其余通用层目录：跨域共享的有状态编排留顶层（`registry.ts`、`model-settings.ts`、`shutdown.ts`、`marketplace.ts`、`prompt-marketplace.ts`），无依赖纯工具进 `lib/`（`debug-sink.ts`），单文件域不开目录、长胖再升级为域目录。
+`src/` 目录按域而非按层组织：`rpc/`——业务 API 主通道：`groups.ts` 汇总本包挂载的组与通道（宿主专属组 `skills-install-group.ts` / `marketplace-group.ts`，宿主专属通道 `debug-channel.ts`，其余组与通道均来自 `@spherse/rpc`），`dispatch-inputs.ts` 把 registry 与两级方法表汇成 dispatcher 输入，`ws-rpc.ts` 装配连接层，`debug-gateway.ts` 是 `/api/rpc-debug` HTTP 直调入口（仅 `CreateServerOptions.rpcDebug === true` 时注册，desktop 传 `!app.isPackaged`）；chat 七件套（hub/channel/replay/projector 等）与模型配置的 store / 端口实现在 `@spherse/rpc`，本包不设 `chat/` 目录——组合根 `index.ts` 直接创建 `ChatSessionHub`（hub 生命周期仍由 `MultiProjectServer.close()` 统一驱动，见 [ADR-0012](../../docs/dev/decisions/0012-chat-hub-lifecycle-ownership.md)），`model-settings.ts` 只是模型配置的 Node 文件适配器；唯一按角色分组的例外是 `middlewares/`（auth/cors/host-guard 三件套——Fastify onRequest 请求边界防护，仅由 `index.ts` 装配点引用）。不设 `services/`、`ws/` 等其余通用层目录：跨域共享的有状态编排留顶层（`registry.ts`、`model-settings.ts`、`shutdown.ts`、`marketplace.ts`、`prompt-marketplace.ts`），无依赖纯工具进 `lib/`（`debug-sink.ts`），单文件域不开目录、长胖再升级为域目录。
 
 ### Route 绑定规范
 

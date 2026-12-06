@@ -15,7 +15,7 @@ spherse/
 │   │       ├── host/                 # 装配层：create-agent-host（app ctx + models + logger 桥）、open-project（ProjectComponent：async apply 逐个 await 子组件并校验 ACTIVE）、platform-storage（fs / sessionStore / memoryStore 三个平台服务）、presets（新项目预置 agent）
 │   │       ├── services/             # 核心聚合服务
 │   │       │   ├── models/           # ModelsService（app 级）：ModelCatalog + configure()（key / 自定义 provider / 图片模型原地更新）+ openai / zhipu / seedream 图片 provider
-│   │       │   ├── project/          # ProjectService：ProjectConfigStore + SkillStore + 写门面（writeFile / writeBinaryFile / appendFile / createEntry / deletePath / renamePath / copyFileWithin）+ AGENTS.md / CHANGELOG；持有 storage 与 FileWriteMutex
+│   │       │   ├── project/          # ProjectService：ProjectConfigStore + SkillStore + 写门面（writeFile / writeBinaryFile / appendFile / createEntry / deletePath / renamePath / copyFileWithin）+ AGENTS.md / CHANGELOG；持有 storage 与 FileWriteMutex；events.ts 声明 fs/changed 事件（按订阅懒启停 fsPort.watch）
 │   │       │   ├── access/           # AccessService（register(rule) 返回 disposer、forAgent / serverPolicy）+ path-category / access-policy / denied-paths 纯函数 + file-tool-deps（文件工具的共享依赖与 toProjectRelative）
 │   │       │   ├── agents/           # AgentsService（inject project / sessionStore）：AgentStore 聚合、agent CRUD（delete 先跑 beforeDelete 登记的步骤）；events.ts 声明 agent/*（含删除前广播的 agent/deleted 与删除后观察的 agent/delete-completed）与 session/updated 事件
 │   │       │   ├── sessions/         # SessionsService（inject agents / models）：会话池、单飞 restore、会话目录查询、runConfig、delete（删会话：不等排空、立即归档）；event-log / fold / search / legacy-migrate；cordis-events.ts 声明 session/event 与 session/closed
@@ -37,7 +37,7 @@ spherse/
 │   │       │   ├── trigger/          # TriggerService：TriggerManager / scheduler / executor / TimerService；validation.ts（/trigger/validation 子路径）
 │   │       │   ├── data/             # DataService（*.data.json 读写）+ read / query / mutate_data 工具；data 错误类定义在根 errors.ts，types.ts 与 index.ts re-export
 │   │       │   └── compaction/       # agent/turn/after 后的上下文压缩（plan / digest / summarize / transform）
-│   │       ├── store/                # 端口与 browser 实现：fs-port / session-port / memory-port（含可选 ready）/ storage-port + opfs-fs-port / idb-util（openDatabase / deleteDatabase：阻塞超时、versionchange 自关）/ idb-session-store / idb-memory-store；project-config / agent-profile / agent-slug / agent-store / skill / trigger / mcp-config
+│   │       ├── store/                # 端口与 browser 实现：fs-port / session-port / memory-port（含可选 ready）/ storage-port + opfs-fs-port（支持写原语拦截 watch）/ idb-util（openDatabase / deleteDatabase：阻塞超时、versionchange 自关）/ idb-session-store / idb-memory-store；project-config / agent-profile / agent-slug / agent-store / skill / trigger / mcp-config
 │   │       ├── node/                 # /node 子路径（仅 server / desktop 组合根使用）：node-fs-port、sqlite-session-store、sqlite-memory-store、platform-storage（createNodeStorage）、create-project、plugin-loader（外部插件）、marketplace-project、node-skill-install、run-command-plugin + run-command/、fs-move、os-path（OS 语义的 isPathInside / resolveOsPath，可注入 OsPathImpl）
 │   │       ├── utils/                # paths（POSIX）/ path-safety（toProjectRelativePath 规范化入口 + POSIX 边界函数）/ assert-active（assertActive：装配后校验 fiber ACTIVE）/ file-write-mutex / token-estimate / settle-within / fs-walk / binary-detect / xml-escape / bytes / random / sha256
 │   │       └── __tests__/            # Vitest：cordis/（rc.14 语义探针 + 事后挂载 / 可选组随服务启停）、host/（装配契约与写门面，含 *.browser.test.ts）、services/、plugins/（含 memory/ 的 memory-service 契约）、bridge/、utils/、store/（端口契约，node + browser 双 project；idb-util 的阻塞与版本变更）、node/、exports.test.ts（运行时导出清单 + 类型导出 AST 快照）
@@ -121,7 +121,7 @@ spherse/
 │   │       ├── registry/            # → ./registry（两级注册与挂载）：registry（RpcRegistry 的 methods / channels 两张表，登记是登记方 fiber 的 effect）、define（defineProjectGroup / defineAppGroup / defineChannel / defineChannels / method / projectMethodIndex / assertDisjointMethodNames / assertRpcMountable；子路径只导出其中的 defineProjectGroup / defineAppGroup / defineChannel / method / projectMethodIndex / assertDisjointMethodNames）、attach（attachAppRpc / attachProjectRpc / closeProject）、bus-source（createRpcBusSource）
 │   │       ├── methods/             # → ./methods（browser-safe 方法组基座）：项目级 sessions-group / agents-group / content-group / settings-project-group / debug-group / skills-group + 可选 memory-group / triggers-group / data-group；宿主级 connection-group / chat-group / settings-global-group / skills-marketplace-group
 │   │       │   └── shared/          # 组间共享辅助：errors（invalidParams / mapMemoryError / toDataAppError 错误映射）、file-content（readFileContent / walkDir）
-│   │       ├── bus/                 # → ./bus（共享通道组件）：agent-session-channels（agent / session 两通道合一个组件）、trigger-channel（可选）、disposers
+│   │       ├── bus/                 # → ./bus（共享通道组件）：agent-session-channels（agent / session 两通道合一个组件）、trigger-channel（可选）、fs-watch-channel（订阅 fs/changed，过滤与映射到 fs-watch 通道）、disposers
 │   │       ├── model-settings/      # → ./model-settings（模型配置单实现）：normalize（归一化 / key 合并 / applyModelSettings）、store（createModelSettingsStore：applyUpdate 异步且串行）、port（createModelSettingsPort）、run-config-fanout（createRunConfigFanout）
 │   │       ├── chat/                # → ./chat（只导出 ChatSessionHub）与 ./chat-wire-projector
 │   │       │   ├── index.ts         # ./chat 入口：只导出 ChatSessionHub
@@ -182,16 +182,13 @@ spherse/
 │   │       │   └── upload.ts         # 通用文件上传 API（POST /api/projects/:projectId/upload/*，multipart 单文件 → 目标目录，per-route 100MB 上限，同名大小写不敏感自动重命名，落盘走 project 写门面的 writeBinaryFile）
 │   │       ├── rpc/                  # 业务 API 主通道（/ws/rpc：JSON-RPC + 事件双通道；dispatcher / 连接处理器 / 挂载函数与基座组来自 @spherse/rpc，本目录只放宿主专属组、通道与装配）
 │   │       │   ├── index.ts          # 域门面：只再导出 handleRpcWebSocket
-│   │       │   ├── groups.ts         # server 的 RPC 组与通道清单：projectRpcGroups（基座项目级 9 组 + rpc-skills-install）、projectRpcChannels（agent+session / trigger / fs-watch）、appRpcGroups（基座宿主级 4 组 + rpc-marketplace）、appRpcChannels（debug）与项目级配置
+│   │       │   ├── groups.ts         # server 的 RPC 组与通道清单：projectRpcGroups（基座项目级 9 组 + rpc-skills-install）、projectRpcChannels（均来自 @spherse/rpc/bus：agent+session / trigger / fs-watch）、appRpcGroups（基座宿主级 4 组 + rpc-marketplace）、appRpcChannels（debug）与项目级配置
 │   │       │   ├── dispatch-inputs.ts # createDispatchInputs：把 registry 与两级方法表汇成 dispatcher 输入（appMethods / projectMethods / resolveProject），/ws/rpc 与调试网关共用
 │   │       │   ├── ws-rpc.ts         # 装配：createRpcCore（dispatch 输入 + RpcBusSource + hub）→ rpcDebug 为真时注册调试网关 → /ws/rpc 每连接 RpcDispatcher + RpcConnectionHandler
 │   │       │   ├── debug-gateway.ts   # POST /api/rpc-debug：HTTP 直调全部 RPC 方法；仅 CreateServerOptions.rpcDebug === true 时注册（desktop 传 !app.isPackaged），供 curl/Postman、E2E 与契约测试调试
 │   │       │   ├── skills-install-group.ts # rpc-skills-install（项目级，inject project）：skills.install / skills.installMarketplace（zip 下载流、Node fs 清理；marketplace service 经配置注入）
 │   │       │   ├── marketplace-group.ts   # rpc-marketplace（宿主级）：marketplace.projects / installProject / prompts（项目 zip 下载安装，marketplace service 经配置注入）
-│   │       │   ├── fs-watch-channel.ts    # rpc-fs-watch（项目级通道，inject project）：订阅时获取 watcher，退订或项目关闭时释放；获取失败抛 100
 │   │       │   └── debug-channel.ts       # rpc-debug-channel（宿主级 debug 通道）：接入 lib/debug-sink 的 debug 订阅表
-│   │       ├── bus/                  # bus 域：只剩 fs-watcher.ts（trigger / agent / session 通道在 @spherse/rpc/bus，debug / fs-watch 通道在 rpc/）
-│   │       │   └── fs-watcher.ts       # 按项目引用计数的共享 fs.watch（多订阅者共享 1 个 OS watcher）；过滤决策基于 core categorizePath 的 watched-category 集合 + node_modules/.git 段级降噪
 │   │       ├── lib/
 │   │       │   └── debug-sink.ts     # debug 订阅注册表 + createDebugBusStream（pino multistream 的 debug 订阅广播流，无 Fastify/ws 依赖；logger 与 rpc/debug-channel.ts 共同消费）
 │   │       └── __tests__/            # server 单测：路由与 RPC 方法组契约（write-facade-contract / rpc-session-change-events / registry-contract / rpc-channels / ws-rpc 等，不 mock 被测方法）、组合根（create-server：端口绑定回退、启动时按已存模型配置扇出 runConfig）、hub 关停、回滚、鉴权、rpc-debug 网关；测试辅助 test-core.ts（openTestProject：真实 core 项目 + 项目级 RPC）与 rpc-test-support.ts（mountProjectGroup / mountAppGroup / createDispatcher / callMethod）；不在本包 tsc 范围内

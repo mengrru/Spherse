@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Component, TriggerEventPayload, TriggerService } from "@spherse/core";
-import { busAgentSessionChannels, busTriggerChannel } from "../bus/index.js";
+import type { Component, FsWatchEvent, TriggerEventPayload, TriggerService } from "@spherse/core";
+import { busAgentSessionChannels, busFsWatchChannel, busTriggerChannel } from "../bus/index.js";
 import { RpcAppError } from "../host/index.js";
 import {
   attachProjectRpc,
@@ -26,7 +26,7 @@ interface Subscription {
   detach(): void;
 }
 
-const ALL_CHANNELS = [busAgentSessionChannels, busTriggerChannel] as const;
+const ALL_CHANNELS = [busAgentSessionChannels, busTriggerChannel, busFsWatchChannel] as const;
 
 const types = (subscription: Subscription): string[] => subscription.events.map((event) => event.type);
 const keys = (subscription: Subscription): string[][] =>
@@ -157,7 +157,7 @@ describe("bus agent / session channels on a real core project", () => {
     const { project, rpc, subscribe } = await wire(await pool.open());
     const agentBus = subscribe("agent");
     const sessionBus = subscribe("session");
-    expect([...rpc.channels.keys()]).toEqual(["agent", "session", "trigger"]);
+    expect([...rpc.channels.keys()]).toEqual(["agent", "session", "trigger", "fs-watch"]);
 
     await project.handle.fiber.dispose();
 
@@ -309,7 +309,7 @@ describe("bus trigger channel on a real core project", () => {
     const { rpc, subscribe } = await wire(project);
     expect(busTriggerChannel.optional).toBe(true);
 
-    expect([...rpc.channels.keys()]).toEqual(["agent", "session"]);
+    expect([...rpc.channels.keys()]).toEqual(["agent", "session", "fs-watch"]);
     expect(() => subscribe("trigger")).toThrow(
       expect.objectContaining({ code: -32000, message: "Unsupported bus channel: trigger" }),
     );
@@ -340,5 +340,125 @@ describe("bus trigger channel on a real core project", () => {
 
     expect(caught).toBeInstanceOf(RpcAppError);
     expect(caught).toMatchObject({ code: 100, message: "Unknown project: nobody" });
+  });
+});
+
+describe("bus fs-watch channel on a real core project", () => {
+  const pool = projectPool();
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await pool.closeAll();
+  });
+
+  function spyFsWatch(project: RealProject) {
+    const handlers: Array<(event: FsWatchEvent) => void> = [];
+    const closers: Array<ReturnType<typeof vi.fn>> = [];
+    const watchSpy = vi.spyOn(project.handle.project.fsPort, "watch").mockImplementation((_rel, onChange) => {
+      handlers.push(onChange);
+      const closer = vi.fn();
+      closers.push(closer);
+      return closer;
+    });
+    return { handlers, closers, watchSpy };
+  }
+
+  it("is a required project-level channel named bus-fs-watch-channel", () => {
+    expect(busFsWatchChannel).toMatchObject({
+      name: "bus-fs-watch-channel",
+      inject: ["project"],
+      optional: false,
+      channelNames: ["fs-watch"],
+    });
+  });
+
+  it("filters watched categories, noise segments and .spdata.tmp, normalizes slashes and maps vocabulary", async () => {
+    const project = await pool.open();
+    const { handlers, closers, watchSpy } = spyFsWatch(project);
+    const { subscribe } = await wire(project);
+
+    const sub = subscribe("fs-watch");
+    expect(watchSpy).toHaveBeenCalledTimes(1);
+
+    handlers[0]({ relPath: "AGENTS.md", kind: "change" });
+    handlers[0]({ relPath: "notes\\new.md", kind: "add" });
+    handlers[0]({ relPath: ".spherse/theme.css", kind: "change" });
+    handlers[0]({ relPath: ".spherse/project.yaml", kind: "change" });
+    handlers[0]({ relPath: ".spherse/agents/bot/theme.css", kind: "change" });
+    handlers[0]({ relPath: ".spherse/skills/demo/SKILL.md", kind: "unlink" });
+    handlers[0]({ relPath: "node_modules/pkg/index.js", kind: "change" });
+    handlers[0]({ relPath: ".git/HEAD", kind: "change" });
+    handlers[0]({ relPath: "data/.app.data.json.spdata.tmp", kind: "add" });
+    handlers[0]({ relPath: ".app.data.json.spdata.tmp", kind: "unlink" });
+    handlers[0]({ relPath: ".spherse/agents/bot/profile.md", kind: "change" });
+    handlers[0]({ relPath: ".spherse/agents/bot/sessions.db-wal", kind: "change" });
+
+    expect(sub.events).toEqual([
+      { type: "change", payload: { eventType: "change", path: "AGENTS.md" } },
+      { type: "change", payload: { eventType: "rename", path: "notes/new.md" } },
+      { type: "change", payload: { eventType: "change", path: ".spherse/theme.css" } },
+      { type: "change", payload: { eventType: "change", path: ".spherse/project.yaml" } },
+      { type: "change", payload: { eventType: "change", path: ".spherse/agents/bot/theme.css" } },
+      { type: "change", payload: { eventType: "rename", path: ".spherse/skills/demo/SKILL.md" } },
+    ]);
+
+    sub.detach();
+    expect(closers[0]).toHaveBeenCalledTimes(1);
+  });
+
+  it("shares one watcher across subscribers, isolates projects, and releases effects on detach or dispose", async () => {
+    const first = await pool.open();
+    const second = await pool.open();
+    const spyA = spyFsWatch(first);
+    const spyB = spyFsWatch(second);
+    const rpcA = createRpcRegistry();
+    const fiberA = first.handle.ctx.use(busFsWatchChannel, { rpc: rpcA });
+    await fiberA;
+    const baseline = fiberA.getEffects().length;
+    const busA = busOf(first, rpcA);
+    const busB = await wire(second);
+
+    const subA1 = busA.subscribe("fs-watch");
+    const subA2 = busA.subscribe("fs-watch");
+    const subB = busB.subscribe("fs-watch");
+    expect(spyA.watchSpy).toHaveBeenCalledTimes(1);
+    expect(spyB.watchSpy).toHaveBeenCalledTimes(1);
+    expect(fiberA.getEffects().length).toBe(baseline + 2);
+
+    spyA.handlers[0]({ relPath: "a.md", kind: "change" });
+    spyB.handlers[0]({ relPath: "b.md", kind: "add" });
+    expect(subA1.events).toEqual([{ type: "change", payload: { eventType: "change", path: "a.md" } }]);
+    expect(subA2.events).toEqual([{ type: "change", payload: { eventType: "change", path: "a.md" } }]);
+    expect(subB.events).toEqual([{ type: "change", payload: { eventType: "rename", path: "b.md" } }]);
+
+    subA1.detach();
+    subA1.detach();
+    expect(spyA.closers[0]).not.toHaveBeenCalled();
+    expect(fiberA.getEffects().length).toBe(baseline + 1);
+
+    subA2.detach();
+    expect(spyA.closers[0]).toHaveBeenCalledTimes(1);
+    expect(fiberA.getEffects().length).toBe(baseline);
+
+    await second.handle.fiber.dispose();
+    expect(spyB.closers[0]).toHaveBeenCalledTimes(1);
+    expect(() => subB.detach()).not.toThrow();
+  });
+
+  it("maps watch acquisition failures to RpcAppError 100 without leaking listeners", async () => {
+    const project = await pool.open();
+    const { handlers, watchSpy } = spyFsWatch(project);
+    watchSpy.mockImplementationOnce(() => {
+      throw new Error("watch boom");
+    });
+    const { subscribe } = await wire(project);
+
+    expect(() => subscribe("fs-watch")).toThrow(expect.objectContaining({ code: 100, message: "watch boom" }));
+
+    const recovered = subscribe("fs-watch");
+    expect(handlers).toHaveLength(1);
+    handlers[0]({ relPath: "AGENTS.md", kind: "change" });
+    expect(recovered.events).toEqual([{ type: "change", payload: { eventType: "change", path: "AGENTS.md" } }]);
+    recovered.detach();
   });
 });
