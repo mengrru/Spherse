@@ -1,11 +1,3 @@
-@media (pointer: coarse) {
-  input,
-  textarea,
-  select {
-    font-size: max(16px, 1em);
-  }
-}
-
 html {
   -webkit-text-size-adjust: 100%;
   touch-action: manipulation;

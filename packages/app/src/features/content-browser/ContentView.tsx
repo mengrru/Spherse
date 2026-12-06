@@ -162,7 +162,7 @@ export function ContentView({
   if (isEditing) {
     return (
       <Textarea
-        className="min-h-0 flex-1 resize-none rounded-none border-none bg-background p-4 font-mono !text-base leading-relaxed shadow-none focus-visible:ring-0"
+        className="min-h-0 flex-1 resize-none rounded-none border-none bg-background p-4 font-mono text-base leading-relaxed shadow-none focus-visible:ring-0"
         value={editedContent}
         onChange={(event) => onEditedContentChange(event.target.value)}
         spellCheck={false}

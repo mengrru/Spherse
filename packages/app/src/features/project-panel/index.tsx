@@ -30,7 +30,7 @@ export function ProjectPanel({ pinToggle }: { pinToggle?: PinToggle }) {
         render={
           <aside
             data-project-panel
-            className="flex h-full w-65 shrink-0 flex-col overflow-hidden border-r border-sidebar-border bg-sidebar"
+            className="flex h-full w-80 max-w-[85vw] shrink-0 flex-col overflow-hidden border-r border-sidebar-border bg-sidebar md:w-65 md:max-w-none"
           />
         }
       >
