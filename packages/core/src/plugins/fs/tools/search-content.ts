@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { TypeBoxAgentTool } from "../../../services/session/tool-types.js";
 import type { AccessPolicy } from "../../../services/access/access-policy.js";
 import type { FsPort } from "../../../store/fs-port.js";
 import { PROJECT_META_DIR } from "../../../types.js";
@@ -109,7 +109,7 @@ async function searchDir(
   }
 }
 
-export function createSearchContentTool(deps: FileToolDeps): AgentTool<typeof SearchContentParams> {
+export function createSearchContentTool(deps: FileToolDeps): TypeBoxAgentTool<typeof SearchContentParams> {
   const { projectRoot, fsPort, policy } = deps;
   const toRel = toProjectRelative(projectRoot);
 

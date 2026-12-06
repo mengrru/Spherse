@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { TypeBoxAgentTool } from "../../../services/session/tool-types.js";
 import type { MemoryStorePort } from "../../../store/memory-port.js";
 
 const MemorySaveParams = Type.Object({
@@ -13,7 +13,7 @@ const MemorySaveParams = Type.Object({
 
 export function createMemorySaveTool(
   getStore: () => Promise<MemoryStorePort | undefined>,
-): AgentTool<typeof MemorySaveParams> {
+): TypeBoxAgentTool<typeof MemorySaveParams> {
   return {
     name: "memory_save",
     label: "Save Memory",

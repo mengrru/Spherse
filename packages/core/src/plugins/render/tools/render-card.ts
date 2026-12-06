@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { TypeBoxAgentTool } from "../../../services/session/tool-types.js";
 import { extname } from "../../../utils/paths.js";
 import { toProjectRelative, type FileToolDeps } from "../../../services/access/file-tool-deps.js";
 
@@ -43,7 +43,7 @@ const RenderCardParams = Type.Object({
   max_height: Type.Optional(Type.Number({ description: "Maximum height in pixels (default 600)" })),
 });
 
-export function createRenderCardTool(deps: FileToolDeps): AgentTool<typeof RenderCardParams> {
+export function createRenderCardTool(deps: FileToolDeps): TypeBoxAgentTool<typeof RenderCardParams> {
   const { projectRoot, fsPort, policy } = deps;
   const toRel = toProjectRelative(projectRoot);
 

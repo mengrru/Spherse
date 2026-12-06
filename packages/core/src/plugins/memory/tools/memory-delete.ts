@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { TypeBoxAgentTool } from "../../../services/session/tool-types.js";
 import type { MemoryStorePort } from "../../../store/memory-port.js";
 
 const MemoryDeleteParams = Type.Object({
@@ -8,7 +8,7 @@ const MemoryDeleteParams = Type.Object({
 
 export function createMemoryDeleteTool(
   getStore: () => Promise<MemoryStorePort | undefined>,
-): AgentTool<typeof MemoryDeleteParams> {
+): TypeBoxAgentTool<typeof MemoryDeleteParams> {
   return {
     name: "memory_delete",
     label: "Delete Memory",

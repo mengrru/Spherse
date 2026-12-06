@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll } from "vitest";
-import { ENABLED_PROVIDERS } from "../../../services/models/catalog.js";
+import { ENABLED_IMAGE_PROVIDERS, ENABLED_PROVIDERS } from "../../../services/models/catalog.js";
 import type { ProviderCatalog } from "../../../types.js";
 import { createModels } from "./helpers.js";
 
@@ -69,6 +69,11 @@ describe("getImageSupportedProviders catalog", () => {
     expect(imageCatalog["openai"]).toBeDefined();
     expect(imageCatalog["openrouter"]).toBeDefined();
     expect(imageCatalog["seedream"]).toBeDefined();
+  });
+
+  it("exposes only ENABLED_IMAGE_PROVIDERS and does not leak builtin providers like radius", () => {
+    expect(Object.keys(imageCatalog).sort()).toEqual([...ENABLED_IMAGE_PROVIDERS].sort());
+    expect(imageCatalog["radius"]).toBeUndefined();
   });
 
   it("registers seedream with 5 models, display name and shared env key", () => {

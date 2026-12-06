@@ -5,7 +5,7 @@ import { NotFoundError } from "../../errors.js";
 import { loggerOf, type Logger } from "../../logger.js";
 import { estimateTokens, readCurrentTokens } from "../../utils/token-estimate.js";
 import { settleWithin } from "../../utils/settle-within.js";
-import { constructAgent, wireToolHooks } from "../../bridge/agent-construction.js";
+import { constructAgent, releaseSessionResources, wireToolHooks } from "../../bridge/agent-construction.js";
 import { createSummarizer, type Summarizer } from "../../bridge/summarize.js";
 import type { AccessService } from "../access/access-service.js";
 import type { AgentsService } from "../agents/agents-service.js";
@@ -239,6 +239,7 @@ export class SessionRunner {
     });
     this.deps.observer.closed(this.live.scope);
     this.controlBus.setEventSink(null);
+    releaseSessionResources(this.deps.sessionId, this.log);
   }
 
   resolveControlRequest(requestId: string, decision: unknown): void {

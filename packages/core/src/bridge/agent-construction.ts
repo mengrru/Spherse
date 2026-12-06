@@ -1,5 +1,6 @@
 import { Agent, type AgentMessage, type AgentTool, type StreamFn } from "@earendil-works/pi-agent-core";
 import type { Message } from "@earendil-works/pi-ai";
+import { cleanupSessionResources } from "@earendil-works/pi-ai/session-resources";
 import type { Logger } from "../logger.js";
 import type { AgentProfile } from "../types.js";
 import type { ModelsService } from "../services/models/models-service.js";
@@ -41,7 +42,7 @@ export interface AgentInput {
   readonly profile: AgentProfile;
   readonly sessionId: string;
   readonly systemPrompt: string;
-  readonly tools: readonly AgentTool[];
+  readonly tools: readonly AgentTool<any>[];
   readonly contextProjectors: readonly ContextProjector[];
   readonly streamFn: StreamFn;
   readonly models: ModelsService;
@@ -64,6 +65,7 @@ export async function constructAgent(input: AgentInput): Promise<Agent> {
     },
     sessionId,
     streamFn,
+    identity: { attribution: null },
     convertToLlm(messages) {
       let projected: AgentMessage[] = messages;
       for (const projector of contextProjectors) {
@@ -74,4 +76,12 @@ export async function constructAgent(input: AgentInput): Promise<Agent> {
       ) as Message[];
     },
   });
+}
+
+export function releaseSessionResources(sessionId: string, log?: { warn(err: unknown, message: string, ...args: unknown[]): void }): void {
+  try {
+    cleanupSessionResources(sessionId);
+  } catch (err) {
+    log?.warn(err, "failed to cleanup pi-ai session resources: session=%s", sessionId);
+  }
 }

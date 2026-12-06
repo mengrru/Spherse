@@ -1,6 +1,6 @@
 import type { AssistantImages, ImageContent } from "@earendil-works/pi-ai";
 import { Type } from "@sinclair/typebox";
-import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { TypeBoxAgentTool } from "../../../services/session/tool-types.js";
 import type { FsPort } from "../../../store/fs-port.js";
 import { base64ToBytes } from "../../../utils/bytes.js";
 import { randomBytes } from "../../../utils/random.js";
@@ -76,7 +76,7 @@ function failure(prompt: string, message: string): ImageResult {
   };
 }
 
-export function createGenerateImageTool(deps: GenerateImageToolDeps): AgentTool<typeof GenerateImageParams, ImageDetails> {
+export function createGenerateImageTool(deps: GenerateImageToolDeps): TypeBoxAgentTool<typeof GenerateImageParams, ImageDetails> {
   const { projectRoot, fsPort, models } = deps;
 
   return {

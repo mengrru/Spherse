@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { TypeBoxAgentTool } from "../../../services/session/tool-types.js";
 
 export const WEB_SEARCH_TOOL_NAME = "web_search";
 
@@ -155,7 +155,7 @@ export function buildWebSearchRequest(query: string, now: Date) {
   };
 }
 
-export function createWebSearchTool(deps: WebSearchDeps): AgentTool<typeof WebSearchParams, WebSearchDetails> {
+export function createWebSearchTool(deps: WebSearchDeps): TypeBoxAgentTool<typeof WebSearchParams, WebSearchDetails> {
   const doFetch = deps.fetch ?? fetch;
   const getApiKey = deps.getApiKey;
   const now = deps.now ?? (() => new Date());

@@ -66,6 +66,27 @@ describe("ModelsService image generation surface", () => {
     expect(options).toMatchObject({ apiKey: "openai-key", size: "1024x1024", quality: "high", signal: controller.signal });
   });
 
+  it("generateImage strips size and quality when targeting openrouter image models", async () => {
+    models = await createModels();
+    const openrouterModels = models.getImageSupportedProviders()["openrouter"].models;
+    expect(openrouterModels.length).toBeGreaterThan(0);
+    const targetId = `openrouter/${openrouterModels[0].id}`;
+    models.configure(imageSettings(targetId, { openrouter: "or-key" }));
+    const generateImages = vi.spyOn(models.getChatModels(), "generateImages").mockResolvedValue(IMAGE);
+    const controller = new AbortController();
+
+    const result = await models.generateImage(targetId, { input: [{ type: "text", text: "a cat" }] }, {
+      size: "1024x1024",
+      quality: "high",
+      signal: controller.signal,
+    });
+
+    expect(result).toBe(IMAGE);
+    expect(generateImages).toHaveBeenCalledTimes(1);
+    const [, , options] = generateImages.mock.calls[0];
+    expect(options).toEqual({ apiKey: "or-key", signal: controller.signal });
+  });
+
   it("generateImage hands the provider an undefined key when that provider has none", async () => {
     models = await createModels();
     models.configure(imageSettings("zhipu/glm-image", { zhipu: "zhipu-key" }));

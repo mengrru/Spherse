@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { TypeBoxAgentTool } from "../../../services/session/tool-types.js";
 import { dirname } from "../../../utils/paths.js";
 import { toProjectRelative, type FileWriteToolDeps } from "../../../services/access/file-tool-deps.js";
 
@@ -8,7 +8,7 @@ const CopyFileParams = Type.Object({
   destination: Type.String({ description: "Destination file path relative to project root" }),
 });
 
-export function createCopyFileTool(deps: FileWriteToolDeps): AgentTool<typeof CopyFileParams> {
+export function createCopyFileTool(deps: FileWriteToolDeps): TypeBoxAgentTool<typeof CopyFileParams> {
   const { projectRoot, fsPort, mutex, policy } = deps;
   const toRel = toProjectRelative(projectRoot);
 

@@ -32,8 +32,8 @@ export type ContextProjector = (messages: readonly AgentMessage[]) => AgentMessa
 export type PreviewTransform = (messages: readonly AgentMessage[]) => AgentMessage[];
 
 export interface NamespaceToolSet {
-  replaceNamespace(namespace: string, tools: readonly AgentTool[]): void;
-  toolsOf(namespace: string): readonly AgentTool[];
+  replaceNamespace(namespace: string, tools: readonly AgentTool<any>[]): void;
+  toolsOf(namespace: string): readonly AgentTool<any>[];
   namespaces(): readonly string[];
 }
 
@@ -91,8 +91,8 @@ export type ToolVetoNext = () => Promise<ToolVeto | undefined>;
 
 declare module "cordis" {
   interface Events {
-    "agent/tools"(this: SessionsService, scope: SessionScope, tools: AgentTool[]): Promise<void> | void;
-    "agent/feature-tools"(this: SessionsService, scope: SessionScope, tools: AgentTool[]): Promise<void> | void;
+    "agent/tools"(this: SessionsService, scope: SessionScope, tools: AgentTool<any>[]): Promise<void> | void;
+    "agent/feature-tools"(this: SessionsService, scope: SessionScope, tools: AgentTool<any>[]): Promise<void> | void;
     "agent/context-blocks"(this: SessionsService, scope: SessionScope, blocks: ContextBlock[]): Promise<void> | void;
     "agent/attachment-processors"(this: SessionsService, scope: SessionScope, list: AttachmentProcessor[]): Promise<void> | void;
     "agent/stream-decorators"(this: SessionsService, scope: SessionScope, list: Prioritized<StreamDecorator>[]): Promise<void> | void;

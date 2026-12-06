@@ -1,6 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import { nanoid } from "nanoid";
-import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { TypeBoxAgentTool } from "../../services/session/tool-types.js";
 import type { AgentsService } from "../../services/agents/agents-service.js";
 import type { TriggerEntry } from "../../types.js";
 import type { TriggerManager } from "./trigger-manager.js";
@@ -131,7 +131,7 @@ export function createManageTriggerTool(
   triggerManager: ManageTriggerPort,
   agents: Pick<AgentsService, "get">,
   currentAgentId?: string,
-): AgentTool<typeof ManageTriggerParams, ManageTriggerDetails> {
+): TypeBoxAgentTool<typeof ManageTriggerParams, ManageTriggerDetails> {
   return {
     name: "manage_trigger",
     label: "Manage Triggers",

@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { TypeBoxAgentTool } from "../../../services/session/tool-types.js";
 import { ValidationError } from "../../../errors.js";
 
 const ManageProjectConfigParams = Type.Object({
@@ -54,7 +54,7 @@ function fail(action: string, text: string): ManageProjectConfigResult {
 
 export function createManageProjectConfigTool(
   project: ProjectWelcomePageSettings,
-): AgentTool<typeof ManageProjectConfigParams, ManageProjectConfigDetails> {
+): TypeBoxAgentTool<typeof ManageProjectConfigParams, ManageProjectConfigDetails> {
   return {
     name: "manage_project_config",
     label: "Manage Project Config",

@@ -3,7 +3,7 @@ import type { AttachmentProcessor } from "./attachments/index.js";
 import type { ContextProjector, PreviewTransform, StreamDecorator } from "./events.js";
 
 export interface Contributions {
-  readonly tools: readonly AgentTool[];
+  readonly tools: readonly AgentTool<any>[];
   readonly attachmentProcessors: readonly AttachmentProcessor[];
   readonly streamDecorators: readonly StreamDecorator[];
   readonly contextProjectors: readonly ContextProjector[];

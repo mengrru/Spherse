@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { TypeBoxAgentTool } from "../../../services/session/tool-types.js";
 import type { ChangelogEntry } from "../../../types.js";
 
 const AppendChangelogParams = Type.Object({
@@ -11,7 +11,7 @@ const AppendChangelogParams = Type.Object({
 
 export function createAppendChangelogTool(
   append: (entry: ChangelogEntry) => Promise<void>,
-): AgentTool<typeof AppendChangelogParams> {
+): TypeBoxAgentTool<typeof AppendChangelogParams> {
   return {
     name: "append_changelog",
     label: "Append Changelog",

@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { TypeBoxAgentTool } from "../../../services/session/tool-types.js";
 import type { MemoryStorePort } from "../../../store/memory-port.js";
 
 const MemoryCoreAppendParams = Type.Object({
@@ -8,7 +8,7 @@ const MemoryCoreAppendParams = Type.Object({
 
 export function createMemoryCoreAppendTool(
   getStore: () => Promise<MemoryStorePort | undefined>,
-): AgentTool<typeof MemoryCoreAppendParams> {
+): TypeBoxAgentTool<typeof MemoryCoreAppendParams> {
   return {
     name: "memory_core_append",
     label: "Append Core Memory",

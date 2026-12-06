@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { TypeBoxAgentTool } from "../../services/session/tool-types.js";
 import type { TriggerManager } from "./trigger-manager.js";
 import { isReservedEventName } from "./validation.js";
 
@@ -18,7 +18,7 @@ const EmitTriggerEventParams = Type.Object({
 
 export function createEmitTriggerEventTool(
   triggerManager: Pick<TriggerManager, "onUserEvent">,
-): AgentTool<typeof EmitTriggerEventParams> {
+): TypeBoxAgentTool<typeof EmitTriggerEventParams> {
   return {
     name: "emit_trigger_event",
     label: "Emit Trigger Event",

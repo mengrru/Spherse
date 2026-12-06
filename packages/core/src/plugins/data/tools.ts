@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { TypeBoxAgentTool } from "../../services/session/tool-types.js";
 import type { AccessPolicyProvider } from "../../services/access/access-policy.js";
 import type { DataStore } from "./types.js";
 import {
@@ -52,7 +52,7 @@ const ReadDataParams = Type.Object({
   ifVersion: Type.Optional(Type.String({ description: "Version you previously saw. If unchanged, returns { unchanged: true } without the data" })),
 });
 
-export function createReadDataTool(dataStore: DataStore, getPolicy: AccessPolicyProvider): AgentTool<typeof ReadDataParams> {
+export function createReadDataTool(dataStore: DataStore, getPolicy: AccessPolicyProvider): TypeBoxAgentTool<typeof ReadDataParams> {
   return {
     name: "read_data",
     label: "Read Data",
@@ -85,7 +85,7 @@ const QueryDataParams = Type.Object({
   after: Type.Optional(Type.String({ description: "Cursor from a previous result's nextAfter for stable pagination" })),
 });
 
-export function createQueryDataTool(dataStore: DataStore, getPolicy: AccessPolicyProvider): AgentTool<typeof QueryDataParams> {
+export function createQueryDataTool(dataStore: DataStore, getPolicy: AccessPolicyProvider): TypeBoxAgentTool<typeof QueryDataParams> {
   return {
     name: "query_data",
     label: "Query Data",
@@ -121,7 +121,7 @@ const MutateDataParams = Type.Object({
   idempotencyKey: Type.Optional(Type.String({ description: "Unique key to make retries safe: same key returns the original result instead of executing again (e.g. session:run:n)" })),
 });
 
-export function createMutateDataTool(dataStore: DataStore, getPolicy: AccessPolicyProvider): AgentTool<typeof MutateDataParams> {
+export function createMutateDataTool(dataStore: DataStore, getPolicy: AccessPolicyProvider): TypeBoxAgentTool<typeof MutateDataParams> {
   return {
     name: "mutate_data",
     label: "Mutate Data",

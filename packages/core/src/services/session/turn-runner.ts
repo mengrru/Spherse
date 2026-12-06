@@ -187,7 +187,7 @@ export class TurnRunner {
       capturedAt: new Date().toISOString(),
       systemPrompt: agent.state.systemPrompt,
       messages: llmMessages,
-      tools: agent.state.tools.map((tool: AgentTool) => ({
+      tools: agent.state.tools.map((tool: AgentTool<any>) => ({
         name: tool.name,
         description: tool.description ?? "",
         parameters: structuredClone(tool.parameters),

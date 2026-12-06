@@ -84,7 +84,7 @@ describe("createSummarizer — request construction", () => {
     expect(stream).toHaveBeenCalledTimes(1);
     const [model, context, options] = (stream as unknown as { mock: { calls: unknown[][] } }).mock.calls[0];
     expect(model).toMatchObject({ id: "m-1", provider: "p" });
-    expect(options).toMatchObject({ sessionId: "session-1", maxTokens: 4321 });
+    expect(options).toMatchObject({ sessionId: "session-1", disableContinuation: true, maxTokens: 4321 });
     expect((options as { signal: AbortSignal }).signal).toBeInstanceOf(AbortSignal);
     const wire = (context as { messages: Array<Record<string, unknown>> }).messages;
     expect(wire.map((entry) => entry.role)).toEqual(["system", "user", "assistant", "user"]);

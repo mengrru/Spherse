@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { TypeBoxAgentTool } from "../../../services/session/tool-types.js";
 import { dirname, extname } from "../../../utils/paths.js";
 import { checkJson } from "./json-check.js";
 import { toProjectRelative, type FileWriteToolDeps } from "../../../services/access/file-tool-deps.js";
@@ -10,7 +10,7 @@ const WriteFileParams = Type.Object({
   createDirs: Type.Optional(Type.Boolean({ description: "Create parent directories if they don't exist", default: true })),
 });
 
-export function createWriteFileTool(deps: FileWriteToolDeps): AgentTool<typeof WriteFileParams> {
+export function createWriteFileTool(deps: FileWriteToolDeps): TypeBoxAgentTool<typeof WriteFileParams> {
   const { projectRoot, fsPort, mutex, policy } = deps;
   const toRel = toProjectRelative(projectRoot);
 

@@ -94,8 +94,12 @@ export class ModelsService extends Service implements ModelsHandle {
     const models = this.catalog.getChatModels();
     const model = models.getModelOfType("image", target.provider, target.modelId);
     if (!model) return null;
+    const forwarded =
+      target.provider === "openrouter" && options !== undefined
+        ? { ...(options.signal ? { signal: options.signal } : {}) }
+        : options;
     return models.generateImages(model, context, {
-      ...options,
+      ...forwarded,
       apiKey: this.imageProviderKeys.get(target.provider),
     });
   }

@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { TypeBoxAgentTool } from "../../../services/session/tool-types.js";
 import { isBinaryBuffer } from "../../../utils/binary-detect.js";
 import { extname } from "../../../utils/paths.js";
 import { toProjectRelative, type FileToolDeps } from "../../../services/access/file-tool-deps.js";
@@ -21,7 +21,7 @@ const ReadFileParams = Type.Object({
   path: Type.String({ description: "Path relative to project root" }),
 });
 
-export function createReadFileTool(deps: FileToolDeps): AgentTool<typeof ReadFileParams> {
+export function createReadFileTool(deps: FileToolDeps): TypeBoxAgentTool<typeof ReadFileParams> {
   const { projectRoot, fsPort, policy } = deps;
   const toRel = toProjectRelative(projectRoot);
   const utf8Decoder = new TextDecoder();
