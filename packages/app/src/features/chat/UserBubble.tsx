@@ -53,22 +53,20 @@ export const UserBubble = memo(function UserBubble({
       data-role="user"
       data-entry-seq={entrySeq}
     >
-      <div className="flex min-w-0 flex-col gap-1 items-end @[560px]/chat:flex-row-reverse @[560px]/chat:items-end @[560px]/chat:gap-1.5">
-        <div className="flex max-w-full min-w-0 flex-col items-end">
-          <div
-            data-chat-bubble
-            className="max-w-full min-w-0 overflow-hidden rounded-lg px-3.5 py-2.5 leading-7 break-words bg-primary text-primary-foreground"
-          >
-            <div className="text-sm">
-              <MarkdownContent variant="chat" plain linkClassName="text-inherit" onLinkClick={handleLinkClick}>{text}</MarkdownContent>
-            </div>
-            {attachments && attachments.length > 0 && (
-              <MessageAttachments attachments={attachments} />
-            )}
+      <div className="flex max-w-full min-w-0 flex-col items-end gap-1">
+        <div
+          data-chat-bubble
+          className="max-w-full min-w-0 overflow-hidden rounded-lg px-3.5 py-2.5 leading-7 break-words bg-primary text-primary-foreground"
+        >
+          <div className="text-sm">
+            <MarkdownContent variant="chat" plain linkClassName="text-inherit" onLinkClick={handleLinkClick}>{text}</MarkdownContent>
           </div>
-          {sendFailed && <SendFailedBar onRetry={onRetry} />}
+          {attachments && attachments.length > 0 && (
+            <MessageAttachments attachments={attachments} />
+          )}
         </div>
-        <div className="flex items-center gap-1 pb-1 opacity-100 [@media(hover:hover)]:@[560px]/chat:opacity-0 [@media(hover:hover)]:@[560px]/chat:transition-opacity [@media(hover:hover)]:@[560px]/chat:group-hover:opacity-100 [@media(hover:hover)]:@[560px]/chat:group-focus-within:opacity-100 @[560px]/chat:flex-row-reverse">
+        {sendFailed && <SendFailedBar onRetry={onRetry} />}
+        <div className="flex h-6 items-center gap-1">
           {onWithdraw && <WithdrawButton onWithdraw={onWithdraw} />}
           <CopyButton text={text} />
           {showTime && timestamp && (

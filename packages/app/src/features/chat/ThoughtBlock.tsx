@@ -93,7 +93,7 @@ export const ThoughtBlock = memo(function ThoughtBlock({
           </CollapsibleContent>
         </Collapsible>
         {showTime && timestamp && !busy && (
-          <time className="pt-0.5 text-[11px] text-muted-foreground whitespace-nowrap opacity-100 [@media(hover:hover)]:@[560px]/chat:opacity-0 [@media(hover:hover)]:@[560px]/chat:transition-opacity [@media(hover:hover)]:@[560px]/chat:group-hover:opacity-100 [@media(hover:hover)]:@[560px]/chat:group-focus-within:opacity-100">
+          <time className="pt-0.5 text-[11px] text-muted-foreground whitespace-nowrap">
             {formatMessageTime(timestamp)}
           </time>
         )}

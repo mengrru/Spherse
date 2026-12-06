@@ -108,8 +108,9 @@ Agent chat themes live in the agent directory as `theme.css` (`.spherse/agents/{
 
 `[data-chat-root]` 建立了 CSS 命名容器 `chat`（`container-type: inline-size`，自带 `position: relative; overflow: hidden`，其 `::before`/`::after` 默认 `position: absolute; pointer-events: none`，可直接叠聊天区纹理/装饰而不会挤压 flex 布局）。聊天布局按**容器自身宽度 `560px`**（而非视口宽度）切换，浮动聊天窗、窄分栏与移动端均自动进入窄容器布局：
 
-- **宽容器（`≥560px`）**：消息列与输入框内核按 `max-w-4xl`（`896px`）居中，`[data-chat-composer]` 是贴底通栏（背景 + 上边框），`[data-chat-composer-input]` 是其中的输入框外框，附件与发送按钮位于输入框下方一行；消息操作栏位于气泡侧边。
-- **窄容器（`<560px`）**：`[data-chat-composer]` 是**透明 padding 容器**（无背景、无边框、含安全区留白），`[data-chat-composer-input]` 变为带阴影的圆角胶囊卡片，附件与发送按钮与输入框同行，整体更扁；消息操作栏常驻于气泡下方。
+- **宽容器（`≥560px`）**：消息列与输入框内核按 `max-w-4xl`（`896px`）居中，`[data-chat-composer]` 是贴底通栏（背景 + 上边框），`[data-chat-composer-input]` 是其中的输入框外框，附件与发送按钮位于输入框下方一行。
+- **窄容器（`<560px`）**：`[data-chat-composer]` 是**透明 padding 容器**（无背景、无边框、含安全区留白），`[data-chat-composer-input]` 变为带阴影的圆角胶囊卡片，附件与发送按钮与输入框同行，整体更扁。
+- **消息操作栏与时间**：全宽度统一常驻于气泡 / 卡片下方（流式期间保留等高占位），避免流式结束时侧边操作区出现导致气泡宽度跳变。
 
 因此定制输入区背景/边框/圆角时**写在 `[data-chat-composer-input]` 上**，宽/窄两种布局下都正确；对 `[data-chat-composer]` 设置 `background` / `border-top` 只适合宽容器通栏效果，确需时请包裹 `@container chat (min-width: 560px)`，避免在浮窗或窄分栏中把透明容器染成实心条。消息列表 `[data-chat-messages]` 保持通栏承载滚动条，内部有一层 `max-w-4xl` 居中阅读列 wrapper；若需调整消息间 `gap`，应作用于 `[data-chat-messages] > div`。
 

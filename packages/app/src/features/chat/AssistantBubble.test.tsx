@@ -52,9 +52,10 @@ describe("AssistantBubble", () => {
     expect(openExternal).not.toHaveBeenCalled();
   });
 
-  it("hides the footer while streaming and renders fade-in segments without a blinking cursor", () => {
+  it("hides the footer while streaming, reserves footer height, and renders fade-in segments without a blinking cursor", () => {
     const { container } = renderBubble({ text: "流式渐出文本", streaming: true });
     expect(screen.queryByTitle("复制")).not.toBeInTheDocument();
+    expect(container.querySelector('[aria-hidden="true"].h-6')).not.toBeNull();
     expect(container.textContent).not.toContain("|");
     const fadeSpans = container.querySelectorAll("p span");
     expect(fadeSpans.length).toBeGreaterThan(0);

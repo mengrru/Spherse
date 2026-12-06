@@ -81,7 +81,7 @@ export const AssistantBubble = memo(function AssistantBubble({
       data-role="assistant"
       data-entry-seq={entrySeq}
     >
-      <div className="flex min-w-0 flex-col gap-1 items-start @[560px]/chat:flex-row @[560px]/chat:items-end @[560px]/chat:gap-1.5">
+      <div className="flex max-w-full min-w-0 flex-col items-start gap-1">
         <div
           data-chat-bubble
           className="max-w-full min-w-0 overflow-hidden rounded-lg px-3.5 py-2.5 leading-7 break-words border border-border bg-card text-card-foreground"
@@ -115,8 +115,10 @@ export const AssistantBubble = memo(function AssistantBubble({
             </div>
           )}
         </div>
-        {!isStreaming && (
-          <div className="flex items-center gap-1 pb-1 opacity-100 [@media(hover:hover)]:@[560px]/chat:opacity-0 [@media(hover:hover)]:@[560px]/chat:transition-opacity [@media(hover:hover)]:@[560px]/chat:group-hover:opacity-100 [@media(hover:hover)]:@[560px]/chat:group-focus-within:opacity-100">
+        {isStreaming ? (
+          <div className="h-6" aria-hidden="true" />
+        ) : (
+          <div className="flex h-6 items-center gap-1">
             <CopyButton text={text} />
             {showTime && timestamp && (
               <time className="text-[11px] text-muted-foreground whitespace-nowrap">
