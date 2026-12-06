@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -6,13 +6,11 @@ import type { Writable } from "node:stream";
 import { GLOBAL_BUS_PROJECT_ID } from "@spherse/contracts";
 import type { FsWatchEvent } from "@spherse/core";
 import { createAgentHost, type AgentHost } from "@spherse/core";
+import { busFsWatchChannel } from "@spherse/rpc/bus";
 import { RpcAppError } from "@spherse/rpc/host";
 import { attachAppRpc, createRpcBusSource, type RpcBusEvent, type RpcRegistry } from "@spherse/rpc/registry";
-import { mountGroup } from "@spherse/rpc/testing";
-import { acquireFsWatch, releaseFsWatch, type FsWatchListener } from "../bus/fs-watcher.js";
 import { addDebugSubscriber, createDebugBusStream, removeDebugSubscriber, type DebugSubscriber } from "../lib/debug-sink.js";
 import { debugChannel } from "../rpc/debug-channel.js";
-import { fsWatchChannel } from "../rpc/fs-watch-channel.js";
 import { closeTestProject, openTestProject, type TestProject } from "./test-core.js";
 
 vi.mock("../lib/debug-sink.js", async (importOriginal) => {
@@ -38,7 +36,7 @@ interface Subscription {
   detach(): void;
 }
 
-describe("fs-watch channel", () => {
+describe("fs-watch channel on server project", () => {
   let tmpDir: string;
   let project: TestProject;
   let watchers: Array<(event: FsWatchEvent) => void>;
@@ -71,60 +69,27 @@ describe("fs-watch channel", () => {
     return { events, detach };
   }
 
-  it("is a required project-level channel that injects the project service", () => {
-    expect(fsWatchChannel).toMatchObject({
-      name: "rpc-fs-watch",
+  it("mounts the shared busFsWatchChannel and forwards filtered fs events", () => {
+    expect(busFsWatchChannel).toMatchObject({
+      name: "bus-fs-watch-channel",
       inject: ["project"],
       optional: false,
       channelNames: ["fs-watch"],
     });
-  });
 
-  it("acquires one watcher on the project fs port and forwards change events", () => {
-    const { events } = subscribe();
-
-    expect(project.handle.project.fsPort.watch).toHaveBeenCalledTimes(1);
-    expect(project.handle.project.fsPort.watch).toHaveBeenCalledWith("", expect.any(Function));
+    const { events, detach } = subscribe();
+    expect(watchers).toHaveLength(1);
 
     watchers[0]({ relPath: "AGENTS.md", kind: "change" });
-    expect(events).toEqual([{ type: "change", payload: { eventType: "change", path: "AGENTS.md" } }]);
-
     watchers[0]({ relPath: "notes/new.md", kind: "add" });
-    expect(events.at(-1)).toEqual({ type: "change", payload: { eventType: "rename", path: "notes/new.md" } });
-  });
+    watchers[0]({ relPath: ".notes.data.json.spdata.tmp", kind: "add" });
+    expect(events).toEqual([
+      { type: "change", payload: { eventType: "change", path: "AGENTS.md" } },
+      { type: "change", payload: { eventType: "rename", path: "notes/new.md" } },
+    ]);
 
-  it("shares one watcher between subscribers and closes it only after the last detach", () => {
-    const first = subscribe();
-    const second = subscribe();
-    expect(watchers).toHaveLength(1);
-
-    watchers[0]({ relPath: "AGENTS.md", kind: "change" });
-    expect(first.events).toHaveLength(1);
-    expect(second.events).toHaveLength(1);
-
-    first.detach();
-    first.detach();
-    expect(closers[0]).not.toHaveBeenCalled();
-
-    watchers[0]({ relPath: "AGENTS.md", kind: "change" });
-    expect(first.events).toHaveLength(1);
-    expect(second.events).toHaveLength(2);
-
-    second.detach();
+    detach();
     expect(closers[0]).toHaveBeenCalledTimes(1);
-  });
-
-  it("throws 100 when the fs port cannot be watched and does not register the listener", () => {
-    vi.mocked(project.handle.project.fsPort.watch!).mockImplementationOnce(() => {
-      throw new Error("watch boom");
-    });
-
-    expect(() => subscribe()).toThrow(expect.objectContaining({ code: 100, message: "watch boom" }));
-
-    const { events } = subscribe();
-    expect(watchers).toHaveLength(1);
-    watchers[0]({ relPath: "AGENTS.md", kind: "change" });
-    expect(events).toHaveLength(1);
   });
 
   it("reports an unknown project as 100 and a missing channel as -32000 through the shared bus source", () => {
@@ -139,7 +104,9 @@ describe("fs-watch channel", () => {
     expect(() => source.attach(project.projectId, "debug", () => {})).toThrow(
       expect.objectContaining({ code: -32000, message: "Unsupported bus channel: debug" }),
     );
-    expect(source.attach(project.projectId, "fs-watch", () => {})).toEqual({ detach: expect.any(Function) });
+    const attached = source.attach(project.projectId, "fs-watch", () => {});
+    expect(attached).toEqual({ detach: expect.any(Function) });
+    attached.detach();
   });
 
   it("releases the project watcher when the project closes and leaves a stale detach harmless", async () => {
@@ -150,76 +117,6 @@ describe("fs-watch channel", () => {
 
     expect(closers[0]).toHaveBeenCalledTimes(1);
     expect(() => detach()).not.toThrow();
-
-    const late = vi.fn();
-    expect(acquireFsWatch(project.handle.project.fsPort, project.projectId, late)).toEqual({ ok: true });
-    expect(watchers).toHaveLength(2);
-    releaseFsWatch(project.projectId, late);
-    expect(closers[1]).toHaveBeenCalledTimes(1);
-  });
-});
-
-type AcquireFsWatch = (
-  fsPort: unknown,
-  projectId: string,
-  listener: FsWatchListener,
-) => { ok: true } | { ok: false; error: Error };
-
-function fakePool(acquireFsWatch = vi.fn<AcquireFsWatch>(() => ({ ok: true }))) {
-  const releaseFsWatch = vi.fn();
-  return { acquireFsWatch, releaseFsWatch, fsWatch: { acquireFsWatch, releaseFsWatch } };
-}
-
-async function mountWired(pool: ReturnType<typeof fakePool>) {
-  const mounted = await mountGroup(fsWatchChannel, {
-    services: { project: { projectId: "p-wired", fsPort: { name: "wired" } } },
-    config: { fsWatch: pool.fsWatch },
-  });
-  onTestFinished(() => mounted.dispose());
-  const provider = mounted.channels.get("fs-watch");
-  if (!provider) throw new Error("fs-watch channel is not registered by mountGroup");
-  return { mounted, provider };
-}
-
-describe("fs-watch channel wiring", () => {
-  it("exposes the channel through mountGroup and resolves its watcher from the project config", async () => {
-    const pool = fakePool();
-    const { mounted, provider } = await mountWired(pool);
-    const events: RpcBusEvent[] = [];
-
-    const detach = provider.attach((event) => events.push(event));
-    const listener = pool.acquireFsWatch.mock.calls[0][2];
-
-    expect([...mounted.channels.keys()]).toEqual(["fs-watch"]);
-    expect(pool.acquireFsWatch).toHaveBeenCalledWith({ name: "wired" }, "p-wired", expect.any(Function));
-    listener("p-wired", { eventType: "change", path: "AGENTS.md" });
-    expect(events).toEqual([{ type: "change", payload: { eventType: "change", path: "AGENTS.md" } }]);
-
-    detach();
-    detach();
-
-    expect(pool.releaseFsWatch).toHaveBeenCalledTimes(1);
-    expect(pool.releaseFsWatch).toHaveBeenCalledWith("p-wired", listener);
-  });
-
-  it("maps a failed acquisition to 100 without registering a release", async () => {
-    const pool = fakePool(vi.fn<AcquireFsWatch>(() => ({ ok: false, error: new Error("watch boom") })));
-    const { provider } = await mountWired(pool);
-
-    expect(() => provider.attach(() => {})).toThrow(expect.objectContaining({ code: 100, message: "watch boom" }));
-
-    expect(pool.releaseFsWatch).not.toHaveBeenCalled();
-  });
-
-  it("releases an attached watcher when the channel is disposed without a detach", async () => {
-    const pool = fakePool();
-    const { mounted, provider } = await mountWired(pool);
-    provider.attach(() => {});
-
-    await mounted.dispose();
-
-    expect(pool.releaseFsWatch).toHaveBeenCalledTimes(1);
-    expect(pool.releaseFsWatch).toHaveBeenCalledWith("p-wired", pool.acquireFsWatch.mock.calls[0][2]);
   });
 });
 

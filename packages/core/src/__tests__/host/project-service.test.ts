@@ -3,6 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAgentHost, type AgentHost } from "../../host/create-agent-host.js";
+import type { Context } from "../../cordis.js";
+import type { FsWatchEvent } from "../../store/fs-port.js";
 import { ProjectService } from "../../services/project/project-service.js";
 import { ProjectConfigStore } from "../../store/project-config.js";
 import { FileWriteMutex } from "../../utils/file-write-mutex.js";
@@ -778,5 +780,178 @@ describe("ProjectService mutex keys", () => {
     expect(calls.indexOf("rm:.spherse/skills/shared")).toBeGreaterThan(
       calls.indexOf("written:.spherse/skills/shared/SKILL.md"),
     );
+  });
+});
+
+describe("ProjectService — fs/changed cordis event", () => {
+  let host: AgentHost;
+  let rootA: string;
+  let rootB: string;
+  const disposers: Array<() => Promise<void>> = [];
+
+  beforeEach(async () => {
+    host = await createAgentHost();
+    rootA = await createTempProject();
+    rootB = await createTempProject();
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    for (const dispose of disposers.reverse()) await dispose();
+    disposers.length = 0;
+    await host.dispose();
+    await cleanupDir(rootA);
+    await cleanupDir(rootB);
+  });
+
+  async function openWithSpy(root: string) {
+    const opened = await useProjectService(host, { projectRoot: root, storage: makeStorage(root) });
+    disposers.push(() => opened.fiber.dispose());
+    const handlers: Array<(event: FsWatchEvent) => void> = [];
+    const closers: Array<ReturnType<typeof vi.fn>> = [];
+    const watchSpy = vi.spyOn(opened.project.fsPort, "watch").mockImplementation((_rel, onChange) => {
+      handlers.push(onChange);
+      const closer = vi.fn();
+      closers.push(closer);
+      return closer;
+    });
+    return { opened, handlers, closers, watchSpy };
+  }
+
+  it("lazily starts one shared fsPort.watch on first subscriber and stops when count drops to zero", async () => {
+    const { opened, handlers, closers, watchSpy } = await openWithSpy(rootA);
+    expect(watchSpy).not.toHaveBeenCalled();
+
+    const seen1: FsWatchEvent[] = [];
+    const seen2: FsWatchEvent[] = [];
+    const off1 = opened.fiber.ctx.on("fs/changed", (e) => seen1.push(e));
+    const off2 = opened.fiber.ctx.on("fs/changed", (e) => seen2.push(e));
+    expect(watchSpy).toHaveBeenCalledTimes(1);
+    expect(watchSpy).toHaveBeenCalledWith("", expect.any(Function));
+
+    handlers[0]({ relPath: "AGENTS.md", kind: "change" });
+    expect(seen1).toEqual([{ relPath: "AGENTS.md", kind: "change" }]);
+    expect(seen2).toEqual([{ relPath: "AGENTS.md", kind: "change" }]);
+
+    off1();
+    off1();
+    expect(closers[0]).not.toHaveBeenCalled();
+
+    handlers[0]({ relPath: "notes.md", kind: "add" });
+    expect(seen1).toHaveLength(1);
+    expect(seen2).toHaveLength(2);
+
+    off2();
+    expect(closers[0]).toHaveBeenCalledTimes(1);
+
+    const off3 = opened.fiber.ctx.on("fs/changed", () => {});
+    expect(watchSpy).toHaveBeenCalledTimes(2);
+    off3();
+    expect(closers[1]).toHaveBeenCalledTimes(1);
+  });
+
+  it("isolates fs/changed events across projects on the same host and supports ctx.once", async () => {
+    const a = await openWithSpy(rootA);
+    const b = await openWithSpy(rootB);
+    const seenA: FsWatchEvent[] = [];
+    const seenB: FsWatchEvent[] = [];
+
+    const offA = a.opened.fiber.ctx.on("fs/changed", (e) => seenA.push(e));
+    b.opened.fiber.ctx.once("fs/changed", (e) => seenB.push(e));
+
+    expect(a.watchSpy).toHaveBeenCalledTimes(1);
+    expect(b.watchSpy).toHaveBeenCalledTimes(1);
+
+    a.handlers[0]({ relPath: "a.md", kind: "add" });
+    b.handlers[0]({ relPath: "b.md", kind: "change" });
+
+    expect(seenA).toEqual([{ relPath: "a.md", kind: "add" }]);
+    expect(seenB).toEqual([{ relPath: "b.md", kind: "change" }]);
+    expect(b.closers[0]).toHaveBeenCalledTimes(1);
+    expect(a.closers[0]).not.toHaveBeenCalled();
+
+    offA();
+    expect(a.closers[0]).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes watcher when child component or project fiber disposes and keeps stale disposer harmless", async () => {
+    const { opened, closers } = await openWithSpy(rootA);
+    const child = opened.fiber.ctx.use({
+      name: "fs-consumer",
+      inject: ["project"],
+      apply(ctx: Context) {
+        ctx.on("fs/changed", () => {});
+      },
+    });
+    await child;
+    expect(closers).toHaveLength(1);
+    expect(closers[0]).not.toHaveBeenCalled();
+
+    await child.dispose();
+    expect(closers[0]).toHaveBeenCalledTimes(1);
+
+    const off = opened.fiber.ctx.on("fs/changed", () => {});
+    expect(closers).toHaveLength(2);
+    await opened.fiber.dispose();
+    expect(closers[1]).toHaveBeenCalledTimes(1);
+    expect(() => off()).not.toThrow();
+  });
+
+  it("throws synchronously when watch is unsupported or fails without leaving dirty state", async () => {
+    const storage = makeStorage(rootA);
+    storage.fsPort.capabilities = { atomicRename: true, watch: false };
+    const unsupported = await useProjectService(host, { projectRoot: rootA, storage });
+    disposers.push(() => unsupported.fiber.dispose());
+    expect(() => unsupported.fiber.ctx.on("fs/changed", () => {})).toThrow(/not supported/);
+
+    const { opened, handlers, watchSpy } = await openWithSpy(rootB);
+    watchSpy.mockImplementationOnce(() => {
+      throw new Error("watch boom");
+    });
+    expect(() => opened.fiber.ctx.on("fs/changed", () => {})).toThrow("watch boom");
+
+    const seen: FsWatchEvent[] = [];
+    const off = opened.fiber.ctx.on("fs/changed", (e) => seen.push(e));
+    expect(handlers).toHaveLength(1);
+    handlers[0]({ relPath: "ok.md", kind: "add" });
+    expect(seen).toEqual([{ relPath: "ok.md", kind: "add" }]);
+    off();
+  });
+
+  it("isolates sync errors, PromiseLike rejections and closer failures", async () => {
+    const { opened, handlers, closers } = await openWithSpy(rootA);
+    const rejections: unknown[] = [];
+    const onUnhandled = (reason: unknown) => rejections.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const seen: FsWatchEvent[] = [];
+      const offSync = opened.fiber.ctx.on("fs/changed", () => {
+        throw new Error("sync boom");
+      });
+      const offThenable = opened.fiber.ctx.on("fs/changed", () => {
+        const thenable: PromiseLike<void> = {
+          then(_onFulfilled, onRejected) {
+            onRejected?.(new Error("thenable boom"));
+            return Promise.resolve();
+          },
+        };
+        return thenable as unknown as void;
+      });
+      const offOk = opened.fiber.ctx.on("fs/changed", (e) => seen.push(e));
+
+      handlers[0]({ relPath: "safe.md", kind: "change" });
+      await wait(20);
+      expect(seen).toEqual([{ relPath: "safe.md", kind: "change" }]);
+      expect(rejections).toHaveLength(0);
+
+      closers[0].mockImplementationOnce(() => {
+        throw new Error("close boom");
+      });
+      offSync();
+      offThenable();
+      expect(() => offOk()).not.toThrow();
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 });

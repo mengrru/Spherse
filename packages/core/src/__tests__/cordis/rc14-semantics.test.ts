@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { Context, FIBER_STATE, Service, fiberStateName, type Component, type Fiber } from "../../cordis.js";
+import { Context, FIBER_STATE, Service, fiberStateName, symbols, type Component, type Fiber } from "../../cordis.js";
 
 const packageRoot = fileURLToPath(new URL("../..", import.meta.url));
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -157,6 +157,7 @@ declare module "cordis" {
     "agent/turn/before"(this: unknown, ...args: unknown[]): unknown;
     "agent/assemble"(this: unknown, out: string[]): void;
     "agent/deleted"(this: unknown, id: string): void;
+    "lazy/changed"(this: unknown, payload: string): void;
   }
   interface Context {
     models: { version: number };
@@ -456,5 +457,91 @@ describe("cordis 4.0.0-rc.14 运行时语义（调研篇 18 项断言）", () =>
     await fiber;
     expect(stateOf(fiber)).toBe("ACTIVE");
     await vi.waitFor(() => expect(stateOf(runtimeNamed(app, "Child"))).toBe("FAILED"));
+  });
+
+  it("internal/listener 按 symbols.isolate 隔离项目并经 this.effect 驱动懒启停与同步失败", async () => {
+    const app = new Context();
+    class LazySource extends Service {
+      readonly home: Context;
+      readonly label: string;
+      readonly fail: boolean;
+      readonly listeners: Array<(payload: string) => void> = [];
+      opens = 0;
+      closes = 0;
+      constructor(ctx: Context, cfg: { label: string; fail?: boolean }) {
+        super(ctx, "project");
+        this.home = ctx;
+        this.label = cfg.label;
+        this.fail = cfg.fail ?? false;
+        const slot = ctx[symbols.isolate].project;
+        const attach = (subscriber: Context, fn: (payload: string) => void) =>
+          subscriber.effect(() => {
+            if (this.listeners.length === 0) {
+              if (this.fail) throw new Error(`unavailable:${this.label}`);
+              this.opens += 1;
+            }
+            this.listeners.push(fn);
+            return () => {
+              const idx = this.listeners.indexOf(fn);
+              if (idx >= 0) this.listeners.splice(idx, 1);
+              if (this.listeners.length === 0) this.closes += 1;
+            };
+          });
+        ctx.on("internal/listener", function (this: Context, name, listener) {
+          if (name !== "lazy/changed") return;
+          if (this[symbols.isolate].project !== slot) return;
+          return attach(this, listener as (payload: string) => void);
+        });
+      }
+      fire(payload: string) {
+        for (const fn of [...this.listeners]) fn(payload);
+      }
+    }
+
+    const fa = use(app.isolate("project"), LazySource, { label: "A" });
+    const fb = use(app.isolate("project"), LazySource, { label: "B" });
+    const ff = use(app.isolate("project"), LazySource, { label: "F", fail: true });
+    await Promise.all([fa, fb, ff]);
+    const a = fa.ctx.project as unknown as LazySource;
+    const b = fb.ctx.project as unknown as LazySource;
+    const f = ff.ctx.project as unknown as LazySource;
+
+    expect([a.opens, b.opens]).toEqual([0, 0]);
+
+    const off1 = fa.ctx.on("lazy/changed", (p) => note(`A1:${p}`));
+    const off2 = fa.ctx.on("lazy/changed", (p) => note(`A2:${p}`));
+    expect(a.opens).toBe(1);
+    expect(b.opens).toBe(0);
+    a.fire("x");
+    b.fire("y");
+    expect(log).toEqual(["A1:x", "A2:x"]);
+
+    off1();
+    off1();
+    expect(a.closes).toBe(0);
+    off2();
+    expect(a.closes).toBe(1);
+
+    fb.ctx.once("lazy/changed", (p) => note(`B-once:${p}`));
+    expect(b.opens).toBe(1);
+    b.fire("once");
+    expect(log).toContain("B-once:once");
+    expect(b.closes).toBe(1);
+
+    const child = use(fb.ctx, {
+      name: "child-sub",
+      inject: ["project"],
+      apply(ctx: Context) {
+        ctx.on("lazy/changed", (p) => note(`B-child:${p}`));
+      },
+    });
+    await child;
+    expect(b.opens).toBe(2);
+    await child.dispose();
+    expect(b.closes).toBe(2);
+
+    expect(() => ff.ctx.on("lazy/changed", () => {})).toThrow("unavailable:F");
+    expect(f.listeners).toHaveLength(0);
+    expect(f.closes).toBe(0);
   });
 });

@@ -1,6 +1,7 @@
 import { nanoid } from "nanoid";
 import { AGENTS_INDEX_TEMPLATE, PRESET_SKILL_SOURCES } from "@spherse/presets";
-import { Service, type Context } from "../../cordis.js";
+import { Service, symbols, type Context } from "../../cordis.js";
+import "./events.js";
 import { PROJECT_META_DIR, type ChangelogEntry } from "../../types.js";
 import { loggerOf, type Logger } from "../../logger.js";
 import { basename, dirname, join } from "../../utils/paths.js";
@@ -9,7 +10,7 @@ import { resolveProjectPath, toProjectRelativePath } from "../../utils/path-safe
 import { serverAccessPolicy, type AccessPolicy } from "../access/access-policy.js";
 import { ProjectConfigStore } from "../../store/project-config.js";
 import { SkillStore } from "../../store/skill.js";
-import { isMissingFileError, type FsPort } from "../../store/fs-port.js";
+import { isMissingFileError, type FsPort, type FsWatchEvent } from "../../store/fs-port.js";
 import type { ProjectStorageOptions } from "../../store/storage-port.js";
 import { ConflictError, NotFoundError, ProjectConfigNotFoundError, ValidationError } from "../../errors.js";
 
@@ -17,6 +18,11 @@ export interface ProjectServiceOptions {
   projectRoot: string;
   projectName?: string;
   storage: ProjectStorageOptions;
+}
+
+interface FsChangeHook {
+  readonly callback: (event: FsWatchEvent) => unknown;
+  removed: boolean;
 }
 
 export class ProjectService extends Service {
@@ -33,6 +39,9 @@ export class ProjectService extends Service {
   private configStore: ProjectConfigStore | null = null;
   private skillStore: SkillStore | null = null;
   private cachedServerPolicy: AccessPolicy | undefined;
+  private readonly fsChangeHooks: FsChangeHook[] = [];
+  private fsWatchCloser: (() => void) | null = null;
+  private closed = false;
   isNewProject = false;
 
   constructor(ctx: Context, options: ProjectServiceOptions) {
@@ -49,7 +58,95 @@ export class ProjectService extends Service {
 
   async [Service.init](): Promise<void> {
     await this.open();
+    this.registerFsWatchHook();
     this.home.effect(() => () => this.close());
+  }
+
+  private registerFsWatchHook(): void {
+    const projectIsolate = this.home[symbols.isolate].project;
+    const attach = (
+      subscriber: Context,
+      listener: (event: FsWatchEvent) => unknown,
+      prepend: boolean,
+    ) => this.attachFsChangeListener(subscriber, listener, prepend);
+    this.home.on("internal/listener", function (this: Context, name, listener, options) {
+      if (name !== "fs/changed") return;
+      if (this[symbols.isolate].project !== projectIsolate) return;
+      return attach(this, listener as (event: FsWatchEvent) => unknown, Boolean(options.prepend));
+    });
+  }
+
+  private attachFsChangeListener(
+    subscriber: Context,
+    listener: (event: FsWatchEvent) => unknown,
+    prepend: boolean,
+  ) {
+    return subscriber.effect(() => {
+      if (this.closed) {
+        throw new Error("Project is not open");
+      }
+      if (this.fsChangeHooks.length === 0) {
+        this.startFsWatch();
+      }
+      const hook: FsChangeHook = {
+        callback: listener,
+        removed: false,
+      };
+      if (prepend) this.fsChangeHooks.unshift(hook);
+      else this.fsChangeHooks.push(hook);
+      return () => {
+        if (hook.removed) return;
+        hook.removed = true;
+        const idx = this.fsChangeHooks.indexOf(hook);
+        if (idx >= 0) this.fsChangeHooks.splice(idx, 1);
+        if (this.fsChangeHooks.length === 0) {
+          this.stopFsWatch();
+        }
+      };
+    }, 'ctx.on("fs/changed")');
+  }
+
+  private startFsWatch(): void {
+    if (this.fsWatchCloser) return;
+    if (!this.fsPort.capabilities.watch || typeof this.fsPort.watch !== "function") {
+      throw new Error("fs watch is not supported by the storage backend");
+    }
+    this.fsWatchCloser = this.fsPort.watch("", (event) => {
+      this.dispatchFsChange(event);
+    });
+  }
+
+  private stopFsWatch(): void {
+    const closer = this.fsWatchCloser;
+    this.fsWatchCloser = null;
+    if (!closer) return;
+    try {
+      closer();
+    } catch (err) {
+      this.home.logger.error(err);
+    }
+  }
+
+  private dispatchFsChange(event: FsWatchEvent): void {
+    if (this.closed) return;
+    const hooks = [...this.fsChangeHooks];
+    for (const hook of hooks) {
+      if (hook.removed) continue;
+      try {
+        const result = hook.callback.call(this, event);
+        if (
+          result !== null &&
+          (typeof result === "object" || typeof result === "function") &&
+          typeof (result as PromiseLike<unknown>).then === "function"
+        ) {
+          Promise.resolve(result).catch((err: unknown) => {
+            this.home.logger.error(err);
+          });
+        }
+      } catch (err) {
+        this.home.logger.error(err);
+      }
+    }
   }
 
   private async open(): Promise<void> {
@@ -91,6 +188,10 @@ export class ProjectService extends Service {
   }
 
   private close(): void {
+    this.closed = true;
+    this.stopFsWatch();
+    for (const hook of this.fsChangeHooks) hook.removed = true;
+    this.fsChangeHooks.length = 0;
     this.configStore = null;
     this.skillStore = null;
   }

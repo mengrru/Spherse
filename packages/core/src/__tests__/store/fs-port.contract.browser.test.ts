@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
+import type { FsWatchEvent } from "../../store/fs-port.js";
 import { OpfsFsPort } from "../../store/opfs-fs-port.js";
 import { runFsPortContract } from "./fs-port-contracts.js";
 
+function randomRoot(prefix: string): string {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
 describe("OpfsFsPort", () => {
   runFsPortContract("OpfsFsPort", async () => {
-    const rootName = `fs-port-contract-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const port = await OpfsFsPort.open(rootName);
+    const port = await OpfsFsPort.open(randomRoot("fs-port-contract"));
     return {
       port,
       close: () => port.destroy(),
@@ -30,5 +34,128 @@ describe("OpfsFsPort", () => {
     expect(await sibling.readFile("file.txt")).toBe("sibling");
     await sibling.destroy();
     await root.removeEntry(`fs-port-nested-${stamp}`, { recursive: true });
+  });
+
+  it("normalizes backslash paths and rejects drive letters and empty file paths", async () => {
+    const port = await OpfsFsPort.open(randomRoot("opfs-paths"));
+    const events: FsWatchEvent[] = [];
+    const close = port.watch("", (event) => events.push(event));
+    try {
+      await port.writeFile("notes\\sub\\a.md", "hello");
+      expect(await port.readFile("notes/sub/a.md")).toBe("hello");
+      expect(events).toEqual([
+        { relPath: "notes", kind: "add" },
+        { relPath: "notes/sub", kind: "add" },
+        { relPath: "notes/sub/a.md", kind: "add" },
+      ]);
+      await expect(port.writeFile("C:relative.txt", "x")).rejects.toThrow(/absolute path/);
+      await expect(port.writeFile("C:\\abs.txt", "x")).rejects.toThrow(/absolute path/);
+      await expect(port.writeFile("", "x")).rejects.toThrow(/empty file path/);
+      await expect(port.writeFile(".", "x")).rejects.toThrow(/empty file path/);
+      await expect(port.rename("", "a.txt")).rejects.toThrow(/empty rename path/);
+    } finally {
+      close();
+      await port.destroy();
+    }
+  });
+
+  it("emits exact add events only for newly created directories in mkdirp and implicit parents", async () => {
+    const port = await OpfsFsPort.open(randomRoot("opfs-mkdirp"));
+    const events: FsWatchEvent[] = [];
+    const close = port.watch("", (event) => events.push(event));
+    try {
+      await port.mkdirp("");
+      await port.mkdirp(".");
+      expect(events).toEqual([]);
+
+      await port.mkdirp("a/b/c");
+      expect(events).toEqual([
+        { relPath: "a", kind: "add" },
+        { relPath: "a/b", kind: "add" },
+        { relPath: "a/b/c", kind: "add" },
+      ]);
+
+      events.length = 0;
+      await port.mkdirp("a/b/c");
+      expect(events).toEqual([]);
+
+      await port.mkdirp("a/b/d");
+      expect(events).toEqual([{ relPath: "a/b/d", kind: "add" }]);
+
+      events.length = 0;
+      await port.appendFile("fresh/log.jsonl", "line1\n");
+      await port.appendFile("fresh/log.jsonl", "line2\n");
+      expect(events).toEqual([
+        { relPath: "fresh", kind: "add" },
+        { relPath: "fresh/log.jsonl", kind: "add" },
+        { relPath: "fresh/log.jsonl", kind: "change" },
+      ]);
+
+      events.length = 0;
+      expect(await port.writeFileIfMissing("once/file.txt", "v1")).toBe(true);
+      expect(await port.writeFileIfMissing("once/file.txt", "v2")).toBe(false);
+      expect(events).toEqual([
+        { relPath: "once", kind: "add" },
+        { relPath: "once/file.txt", kind: "add" },
+      ]);
+    } finally {
+      close();
+      await port.destroy();
+    }
+  });
+
+  it("converges directory rm, rename and copyTree to top-level events and guards self-nesting", async () => {
+    const port = await OpfsFsPort.open(randomRoot("opfs-tree"));
+    await port.writeFile("dirA/nested/f1.txt", "1");
+    await port.writeFile("dirA/nested/f2.txt", "2");
+    const events: FsWatchEvent[] = [];
+    const close = port.watch("", (event) => events.push(event));
+    try {
+      await port.copyTree("dirA", "copies/dirCopy");
+      expect(events).toEqual([
+        { relPath: "copies", kind: "add" },
+        { relPath: "copies/dirCopy", kind: "add" },
+      ]);
+
+      events.length = 0;
+      await port.rename("dirA", "dirB");
+      expect(events).toEqual([
+        { relPath: "dirA", kind: "unlink" },
+        { relPath: "dirB", kind: "add" },
+      ]);
+
+      events.length = 0;
+      await port.rename("dirB", "dirB");
+      expect(events).toEqual([]);
+      expect(await port.readFile("dirB/nested/f1.txt")).toBe("1");
+
+      await port.writeFile("target.json", '{"v":1}');
+      await port.writeFile(".target.json.spdata.tmp", '{"v":2}');
+      events.length = 0;
+      await port.rename(".target.json.spdata.tmp", "target.json");
+      expect(events).toEqual([
+        { relPath: ".target.json.spdata.tmp", kind: "unlink" },
+        { relPath: "target.json", kind: "change" },
+      ]);
+
+      events.length = 0;
+      await port.rm("dirB", { recursive: true });
+      expect(events).toEqual([{ relPath: "dirB", kind: "unlink" }]);
+
+      await expect(port.rename("copies", "copies/inner")).rejects.toThrow(/into itself/);
+      await expect(port.copyTree("copies", "copies/inner")).rejects.toThrow(/into itself/);
+      await expect(port.copyTree("copies", "copies")).rejects.toThrow(/into itself/);
+    } finally {
+      close();
+      await port.destroy();
+    }
+  });
+
+  it("clears watchers on destroy", async () => {
+    const port = await OpfsFsPort.open(randomRoot("opfs-destroy"));
+    const events: FsWatchEvent[] = [];
+    port.watch("", (event) => events.push(event));
+    await port.destroy();
+    expect(events).toEqual([]);
   });
 });
