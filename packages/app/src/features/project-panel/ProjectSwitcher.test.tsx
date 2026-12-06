@@ -47,12 +47,13 @@ describe("ProjectSwitcher surface gating", () => {
     expect(screen.getByRole("menuitem", { name: "Open Project Folder" })).toBeInTheDocument();
   });
 
-  it("hides Close Project and Open Project Folder on browser while keeping Add Project", async () => {
+  it("hides Close Project and Open Project Folder on browser while showing Marketplace and Local", async () => {
     const user = userEvent.setup();
     renderSwitcher("browser");
 
     await user.click(screen.getByRole("button", { name: /Alpha/ }));
-    expect(await screen.findByRole("menuitem", { name: "Local" })).toBeInTheDocument();
+    expect(await screen.findByRole("menuitem", { name: "Market" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Local" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Close Project" })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Open Project Folder" })).not.toBeInTheDocument();
   });

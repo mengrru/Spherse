@@ -20,10 +20,11 @@ export const schemas = {
   projectMarketplaceInstallRequest: Type.Object({
     name: Type.String(),
     version: Type.String(),
-    destDir: Type.String(),
+    destDir: Type.Optional(Type.String()),
   }),
   projectMarketplaceInstallResponse: Type.Object({
     projectRoot: Type.String(),
+    projectId: Type.Optional(Type.String()),
   }),
 } as const;
 

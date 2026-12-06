@@ -1,13 +1,13 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import AdmZip from "adm-zip";
 import { nanoid } from "nanoid";
-import { isPathInside } from "./os-path.js";
 import { moveDirAtomic } from "./fs-move.js";
+import { NodeFsPort } from "./node-fs-port.js";
+import { extractMarketplaceProjectArchive, parseMarketplaceProjectZip } from "../store/project-zip.js";
+import { PROJECT_ZIP_LIMITS } from "../utils/zip.js";
 import { ConflictError, ValidationError } from "../errors.js";
 
-const INVALID_FOLDER_NAME_RE = /[/\\:]/;
 const MAX_TARGET_ATTEMPTS = 100;
 
 export interface MarketplaceProjectInstallResult {
@@ -21,17 +21,6 @@ async function pathExists(target: string): Promise<boolean> {
     return true;
   } catch {
     return false;
-  }
-}
-
-function assertValidFolderName(name: string): void {
-  const trimmed = name.trim();
-  if (!trimmed) throw new ValidationError("marketplace project folder name is required");
-  if (INVALID_FOLDER_NAME_RE.test(trimmed)) {
-    throw new ValidationError("marketplace project folder name must not contain '/', '\\', or ':'");
-  }
-  if (trimmed.startsWith(".")) {
-    throw new ValidationError("marketplace project folder name must not start with '.'");
   }
 }
 
@@ -50,31 +39,12 @@ function isTargetOccupiedError(err: unknown): boolean {
   return code === "ENOTEMPTY" || code === "EEXIST" || code === "EPERM";
 }
 
-export async function installMarketplaceProjectZip(
-  zipPath: string,
+export async function installMarketplaceProjectZipBytes(
+  zipBytes: Uint8Array,
   destDir: string,
 ): Promise<MarketplaceProjectInstallResult> {
-  const zip = new AdmZip(zipPath);
-  const entries = zip.getEntries();
-  if (entries.length === 0) {
-    throw new ValidationError("marketplace project package is empty");
-  }
-
-  const topLevelNames = new Set<string>();
-  for (const entry of entries) {
-    const parts = entry.entryName.split("/");
-    const top = parts[0];
-    if (!top) continue;
-    if (!entry.isDirectory && parts.length === 1) {
-      throw new ValidationError("marketplace project package must contain a single top-level directory");
-    }
-    topLevelNames.add(top);
-  }
-  if (topLevelNames.size !== 1) {
-    throw new ValidationError("marketplace project package must contain a single top-level directory");
-  }
-  const folderName = [...topLevelNames][0];
-  assertValidFolderName(folderName);
+  const archive = parseMarketplaceProjectZip(zipBytes);
+  const folderName = archive.folderName;
 
   const destStat = await fs.stat(destDir).catch(() => null);
   if (!destStat?.isDirectory()) {
@@ -82,20 +52,10 @@ export async function installMarketplaceProjectZip(
   }
 
   const extractRoot = path.join(os.tmpdir(), `marketplace-project-${nanoid()}`);
-  await fs.mkdir(extractRoot, { recursive: true });
+  const extractedDir = path.join(extractRoot, folderName);
+  await fs.mkdir(extractedDir, { recursive: true });
   try {
-    for (const entry of entries) {
-      const resolved = path.resolve(extractRoot, entry.entryName);
-      if (!isPathInside(extractRoot, resolved)) {
-        throw new ValidationError(`zip entry escapes extraction directory: ${entry.entryName}`);
-      }
-    }
-    zip.extractAllTo(extractRoot, true);
-
-    const extractedDir = path.join(extractRoot, folderName);
-    if (!(await pathExists(extractedDir))) {
-      throw new ValidationError("marketplace project package did not extract the expected directory");
-    }
+    await extractMarketplaceProjectArchive(archive, new NodeFsPort(extractedDir));
 
     const targetDir = await resolveTargetDir(destDir, folderName);
     try {
@@ -110,4 +70,17 @@ export async function installMarketplaceProjectZip(
   } finally {
     await fs.rm(extractRoot, { recursive: true, force: true });
   }
+}
+
+export async function installMarketplaceProjectZip(
+  zipPath: string,
+  destDir: string,
+): Promise<MarketplaceProjectInstallResult> {
+  const stat = await fs.stat(zipPath);
+  if (stat.size > PROJECT_ZIP_LIMITS.maxZipBytes) {
+    throw new ValidationError(`marketplace project package exceeds size limit (${stat.size} bytes)`);
+  }
+  const buffer = await fs.readFile(zipPath);
+  const bytes = new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+  return installMarketplaceProjectZipBytes(bytes, destDir);
 }

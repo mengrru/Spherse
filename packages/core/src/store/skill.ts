@@ -7,6 +7,7 @@ import { join } from "../utils/paths.js";
 import { isPathInside } from "../utils/path-safety.js";
 import type { FileWriteMutex } from "../utils/file-write-mutex.js";
 import { ConflictError, ValidationError } from "../errors.js";
+import { installSkillZipBytes } from "./skill-zip.js";
 
 type PresetSkillSource = {
   dir: string;
@@ -108,6 +109,22 @@ export class SkillStore {
       throw new Error("skill zip install is not supported on this host");
     }
     const skillFolder = await this.zipInstaller(zipPath, this.relSkillDir, this.fileWriteMutex, options);
+
+    const installed = await this.get(skillFolder);
+    if (!installed) {
+      throw new Error(`skill "${skillFolder}" not found after install`);
+    }
+    return installed;
+  }
+
+  async installSkillBytes(zipBytes: Uint8Array, options?: { overwrite?: boolean }): Promise<SkillDefinition> {
+    const skillFolder = await installSkillZipBytes(
+      zipBytes,
+      this.fsPort,
+      this.relSkillDir,
+      this.fileWriteMutex,
+      options,
+    );
 
     const installed = await this.get(skillFolder);
     if (!installed) {

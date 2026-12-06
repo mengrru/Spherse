@@ -5,30 +5,33 @@ import {
   contentGroup,
   dataGroup,
   debugGroup,
+  marketplaceGroup,
   memoryGroup,
   sessionsGroup,
   settingsGlobalGroup,
   settingsProjectGroup,
   skillsGroup,
   skillsMarketplaceGroup,
+  skillsMarketplaceInstallGroup,
   triggersGroup,
   type ConnectionGroupConfig,
+  type MarketplaceGroupConfig,
   type SettingsGlobalGroupConfig,
   type SkillsMarketplaceGroupConfig,
+  type SkillsMarketplaceInstallGroupConfig,
 } from "@spherse/rpc/methods";
 import { busAgentSessionChannels, busFsWatchChannel, busTriggerChannel } from "@spherse/rpc/bus";
 import type { AnyRpcChannel, AnyRpcGroup } from "@spherse/rpc/registry";
 import { marketplaceService } from "../marketplace.js";
 import { debugChannel } from "./debug-channel.js";
-import { marketplaceGroup, type MarketplaceGroupConfig } from "./marketplace-group.js";
-import { skillsInstallGroup, type SkillsInstallGroupConfig } from "./skills-install-group.js";
+import { skillsInstallGroup } from "./skills-install-group.js";
 
 export type AppRpcConfig = ConnectionGroupConfig &
   SettingsGlobalGroupConfig &
   SkillsMarketplaceGroupConfig &
   MarketplaceGroupConfig;
 
-export type ProjectRpcConfig = SkillsInstallGroupConfig;
+export type ProjectRpcConfig = SkillsMarketplaceInstallGroupConfig;
 
 export const projectRpcConfig: ProjectRpcConfig = {
   skillsMarketplace: marketplaceService,
@@ -44,6 +47,7 @@ export const projectRpcGroups: readonly AnyRpcGroup[] = [
   settingsProjectGroup,
   debugGroup,
   skillsGroup,
+  skillsMarketplaceInstallGroup,
   skillsInstallGroup,
 ];
 

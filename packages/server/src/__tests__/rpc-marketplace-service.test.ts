@@ -24,8 +24,8 @@ vi.mock("../marketplace.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../marketplace.js")>();
   return {
     ...actual,
-    marketplaceService: { getManifest: vi.fn(), downloadZip: vi.fn() },
-    projectMarketplaceService: { getManifest: vi.fn(), downloadZip: vi.fn() },
+    marketplaceService: { getManifest: vi.fn(), downloadZipBytes: vi.fn() },
+    projectMarketplaceService: { getManifest: vi.fn(), downloadZipBytes: vi.fn() },
   };
 });
 
@@ -179,7 +179,7 @@ describe("skills marketplace service through rpc", () => {
       ok: false,
       error: { code: -32603, message: "Marketplace zip URL origin mismatch: https://evil.test" },
     });
-    expect(harness.known.project.skill.installSkill).not.toHaveBeenCalled();
+    expect(harness.known.project.skill.installSkillBytes).not.toHaveBeenCalled();
   });
 
   it("skills.installMarketplace maps a redirecting zip response to internal error", async () => {
@@ -203,7 +203,7 @@ describe("skills marketplace service through rpc", () => {
       ok: false,
       error: { code: -32603, message: "Marketplace zip download failed: HTTP 302" },
     });
-    expect(harness.known.project.skill.installSkill).not.toHaveBeenCalled();
+    expect(harness.known.project.skill.installSkillBytes).not.toHaveBeenCalled();
   });
 
   it("skills.installMarketplace leaves no tmp zip behind when the zip download fails", async () => {
@@ -226,7 +226,7 @@ describe("skills marketplace service through rpc", () => {
       error: { code: -32603, message: "Marketplace zip download failed: HTTP 500" },
     });
     expect(countTmpZips("marketplace-skill-")).toBe(before);
-    expect(harness.known.project.skill.installSkill).not.toHaveBeenCalled();
+    expect(harness.known.project.skill.installSkillBytes).not.toHaveBeenCalled();
   });
 });
 

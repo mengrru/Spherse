@@ -416,7 +416,10 @@ export const rpcMethodSchemas = {
     result: schemas.marketplaceProjectManifestResponse,
   },
   "marketplace.installProject": {
-    params: Type.Object({ name: Type.String(), version: Type.String(), destDir: Type.String() }, { additionalProperties: false }),
+    params: Type.Object(
+      { name: Type.String(), version: Type.String(), destDir: Type.Optional(Type.String()) },
+      { additionalProperties: false },
+    ),
     result: schemas.projectMarketplaceInstallResponse,
   },
   "marketplace.prompts": {

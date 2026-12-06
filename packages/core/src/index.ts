@@ -31,6 +31,12 @@ export { settleWithin } from "./utils/settle-within.js";
 export { OpfsFsPort } from "./store/opfs-fs-port.js";
 export { IdbSessionStore } from "./store/idb-session-store.js";
 export { IdbMemoryStore } from "./store/idb-memory-store.js";
+export {
+  parseMarketplaceProjectZip,
+  extractMarketplaceProjectArchive,
+} from "./store/project-zip.js";
+export { SKILL_ZIP_LIMITS, PROJECT_ZIP_LIMITS } from "./utils/zip.js";
+export type { SafeZipArchive, SafeZipFileEntry, ZipExtractLimits } from "./utils/zip.js";
 
 export type {
   TimePerceptionConfig,

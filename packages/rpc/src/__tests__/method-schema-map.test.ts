@@ -6,12 +6,14 @@ import { connectionGroup } from "../methods/connection-group.js";
 import { contentGroup } from "../methods/content-group.js";
 import { dataGroup } from "../methods/data-group.js";
 import { debugGroup } from "../methods/debug-group.js";
+import { marketplaceGroup } from "../methods/marketplace-group.js";
 import { memoryGroup } from "../methods/memory-group.js";
 import { sessionsGroup } from "../methods/sessions-group.js";
 import { settingsGlobalGroup } from "../methods/settings-global-group.js";
 import { settingsProjectGroup } from "../methods/settings-project-group.js";
 import { skillsGroup } from "../methods/skills-group.js";
 import { skillsMarketplaceGroup } from "../methods/skills-marketplace-group.js";
+import { skillsMarketplaceInstallGroup } from "../methods/skills-marketplace-install-group.js";
 import { triggersGroup } from "../methods/triggers-group.js";
 import { RESULT_SAMPLES } from "./method-result-samples.js";
 
@@ -25,18 +27,16 @@ const BASE_GROUPS = [
   settingsProjectGroup,
   debugGroup,
   skillsGroup,
+  skillsMarketplaceInstallGroup,
   chatGroup,
   connectionGroup,
   settingsGlobalGroup,
   skillsMarketplaceGroup,
+  marketplaceGroup,
 ];
 
 const SERVER_ONLY = [
   "skills.install",
-  "skills.installMarketplace",
-  "marketplace.projects",
-  "marketplace.installProject",
-  "marketplace.prompts",
 ];
 
 const BROWSER_ONLY = [
@@ -62,11 +62,11 @@ describe("rpc method schema map", () => {
     }
   });
 
-  it("partitions into 74 base, 5 server-only and 4 browser-only methods with no key left over", () => {
+  it("partitions into 78 base, 1 server-only and 4 browser-only methods with no key left over", () => {
     const base = baseMethods();
     const owners = [base, new Set(SERVER_ONLY), new Set(BROWSER_ONLY)];
 
-    expect([base.size, SERVER_ONLY.length, BROWSER_ONLY.length]).toEqual([74, 5, 4]);
+    expect([base.size, SERVER_ONLY.length, BROWSER_ONLY.length]).toEqual([78, 1, 4]);
 
     for (const method of Object.keys(rpcMethodSchemas)) {
       expect(

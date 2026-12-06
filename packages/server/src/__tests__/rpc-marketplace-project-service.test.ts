@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { installMarketplaceProjectZip } from "@spherse/core/node";
+import { installMarketplaceProjectZipBytes } from "@spherse/core/node";
 import { callMethod } from "./rpc-test-support.js";
 import {
   PROJECT_MANIFEST_URL,
@@ -24,14 +24,14 @@ vi.mock("../marketplace.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../marketplace.js")>();
   return {
     ...actual,
-    marketplaceService: { getManifest: vi.fn(), downloadZip: vi.fn() },
-    projectMarketplaceService: { getManifest: vi.fn(), downloadZip: vi.fn() },
+    marketplaceService: { getManifest: vi.fn(), downloadZipBytes: vi.fn() },
+    projectMarketplaceService: { getManifest: vi.fn(), downloadZipBytes: vi.fn() },
   };
 });
 
 vi.mock("@spherse/core/node", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@spherse/core/node")>();
-  return { ...actual, installMarketplaceProjectZip: vi.fn() };
+  return { ...actual, installMarketplaceProjectZipBytes: vi.fn() };
 });
 
 beforeEach(() => {
@@ -128,7 +128,7 @@ describe("project marketplace service through rpc", () => {
       ok: false,
       error: { code: -32603, message: "Marketplace zip URL origin mismatch: https://evil.test" },
     });
-    expect(installMarketplaceProjectZip).not.toHaveBeenCalled();
+    expect(installMarketplaceProjectZipBytes).not.toHaveBeenCalled();
   });
 
   it("marketplace.installProject installs a marketplace project onto disk through the real core facade", async () => {

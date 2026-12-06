@@ -1,14 +1,14 @@
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import AdmZip from "adm-zip";
+import { strToU8, zipSync } from "fflate";
 import { nanoid } from "nanoid";
 import { SkillStore } from "../../store/skill.js";
 import { NodeFsPort } from "../../node/node-fs-port.js";
 import { FileWriteMutex } from "../../utils/file-write-mutex.js";
 import { ConflictError, ValidationError } from "../../errors.js";
 import { createTempProject, cleanupDir, writeFile, pathExists } from "../helpers.js";
-import { setRawEntryName } from "../zip-helpers.js";
 
 type BuiltinSource = {
   dir: string;
@@ -399,17 +399,13 @@ interface ZipEntrySpec {
 }
 
 function buildZip(specs: ZipEntrySpec[]): string {
-  const zip = new AdmZip();
+  const entries: Record<string, Uint8Array> = {};
   for (const spec of specs) {
-    if (spec.entryName.endsWith("/")) {
-      zip.addFile(spec.entryName, Buffer.alloc(0));
-    } else {
-      zip.addFile(spec.entryName, Buffer.from(spec.content ?? "", "utf-8"));
-    }
-    if (spec.rawEntryName !== undefined) setRawEntryName(zip, spec.entryName, spec.rawEntryName);
+    const key = spec.rawEntryName ?? spec.entryName;
+    entries[key] = key.endsWith("/") ? new Uint8Array(0) : strToU8(spec.content ?? "");
   }
   const zipPath = path.join(os.tmpdir(), `skill-test-${nanoid()}.zip`);
-  zip.writeZip(zipPath);
+  fs.writeFileSync(zipPath, zipSync(entries));
   return zipPath;
 }
 
@@ -557,7 +553,7 @@ describe("SkillStore installSkill", () => {
     await expect(store.installSkill(zipPath)).rejects.toBeInstanceOf(ValidationError);
   });
 
-  it("rejects a `..` entry name that adm-zip normalizes into a loose top-level file", async () => {
+  it("rejects a `..` entry name before extracting anything", async () => {
     const zipPath = buildZip([
       { entryName: "myskill/" },
       { entryName: "myskill/SKILL.md", content: skillMd("myskill") },
@@ -565,7 +561,7 @@ describe("SkillStore installSkill", () => {
     ]);
 
     await expect(store.installSkill(zipPath)).rejects.toThrow(
-      "skill package must contain a single top-level directory",
+      "zip entry escapes extraction directory: myskill/../../../escape.txt",
     );
     expect(pathExists(skillDir, "myskill")).toBe(false);
   });
@@ -576,7 +572,6 @@ describe("SkillStore installSkill", () => {
       { entryName: "myskill/SKILL.md", content: skillMd("myskill") },
       { entryName: "myskill/notes.txt", content: "evil", rawEntryName: "myskill/../../escape.txt" },
     ]);
-    expect(new AdmZip(zipPath).getEntries().map((entry) => entry.entryName)).toContain("myskill/../../escape.txt");
 
     const failure = await store.installSkill(zipPath).then(() => "resolved", (err: unknown) => err);
 

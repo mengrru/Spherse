@@ -69,11 +69,11 @@ describe("AgentDialogForm", () => {
     expect(document.querySelector("[data-prompt-templates-entry]")).not.toBeNull();
   });
 
-  it("hides prompt templates and run_command tool on browser surface", async () => {
+  it("shows prompt templates while hiding run_command tool on browser surface", async () => {
     const user = userEvent.setup();
     renderForm("browser");
 
-    expect(document.querySelector("[data-prompt-templates-entry]")).toBeNull();
+    expect(document.querySelector("[data-prompt-templates-entry]")).not.toBeNull();
     await user.click(screen.getByRole("button", { name: /高级操作/ }));
     expect(screen.queryByRole("button", { name: "运行命令" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "管理项目" })).toBeInTheDocument();

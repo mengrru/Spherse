@@ -1,9 +1,9 @@
 import { onTestFinished, vi } from "vitest";
-import AdmZip from "adm-zip";
+import { strToU8, zipSync } from "fflate";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { installMarketplaceProjectZip } from "@spherse/core/node";
+import { installMarketplaceProjectZipBytes } from "@spherse/core/node";
 import type {
   MarketplaceManifestResponse,
   MarketplaceProjectEntry,
@@ -13,15 +13,22 @@ import type {
   MarketplaceSkillEntry,
   SkillDefinitionContract,
 } from "@spherse/contracts";
-import { skillsGroup, skillsMarketplaceGroup } from "@spherse/rpc/methods";
+import {
+  marketplaceGroup,
+  skillsGroup,
+  skillsMarketplaceGroup,
+  skillsMarketplaceInstallGroup,
+} from "@spherse/rpc/methods";
+import type { MarketplaceFetch } from "@spherse/rpc/marketplace";
 import { mountGroup } from "@spherse/rpc/testing";
-import { marketplaceGroup } from "../rpc/marketplace-group.js";
 import { skillsInstallGroup } from "../rpc/skills-install-group.js";
 import {
   createMarketplaceService,
   createProjectMarketplaceService,
+  installServerMarketplaceProject,
   marketplaceService,
   projectMarketplaceService,
+  validateServerProjectInstallParams,
 } from "../marketplace.js";
 import { createPromptMarketplaceService, promptMarketplaceService } from "../prompt-marketplace.js";
 import { createProjectDispatcher, flush, type DispatcherHarness } from "./rpc-test-support.js";
@@ -51,7 +58,7 @@ export const SKILL_MANIFEST: MarketplaceManifestResponse = {
   ],
 };
 
-export const SKILL_ZIP_PATH = "/tmp/marketplace-skill-test.zip";
+export const SKILL_ZIP_BYTES = new Uint8Array([0x50, 0x4b, 0x05, 0x06]);
 
 export const PROJECT_MANIFEST: MarketplaceProjectManifestResponse = {
   schemaVersion: 1,
@@ -69,7 +76,7 @@ export const PROJECT_MANIFEST: MarketplaceProjectManifestResponse = {
   ],
 };
 
-export const PROJECT_ZIP_PATH = "/tmp/marketplace-project-test.zip";
+export const PROJECT_ZIP_BYTES = new Uint8Array([0x50, 0x4b, 0x05, 0x06]);
 export const PROJECT_ROOT = path.join(os.tmpdir(), "demo-world");
 
 export const PROMPT_MANIFEST: MarketplacePromptManifestResponse = {
@@ -91,7 +98,7 @@ export const SKILL_MANIFEST_URL = "https://marketplace.test/spherse/skills/manif
 export const PROJECT_MANIFEST_URL = "https://marketplace.test/spherse/projects/manifest.json";
 const PROMPTS_BASE_URL = "https://prompts.test/spherse/prompts";
 
-export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+export type FetchLike = MarketplaceFetch;
 
 export interface FetchCall {
   url: string;
@@ -142,19 +149,20 @@ export function buildSkillZip(name: string, description: string, version?: strin
   const frontmatter = version
     ? `---\nname: ${name}\ndescription: ${description}\nversion: ${version}\n---\n\nBody.\n`
     : `---\nname: ${name}\ndescription: ${description}\n---\n\nBody.\n`;
-  const zip = new AdmZip();
-  zip.addFile(`${name}/`, Buffer.alloc(0));
-  zip.addFile(`${name}/SKILL.md`, Buffer.from(frontmatter, "utf-8"));
-  return zip.toBuffer();
+  return Buffer.from(
+    zipSync({
+      [`${name}/`]: new Uint8Array(0),
+      [`${name}/SKILL.md`]: strToU8(frontmatter),
+    }),
+  );
 }
 
 export function buildProjectZip(name: string, files: Record<string, string> = {}): Buffer {
-  const zip = new AdmZip();
-  zip.addFile(`${name}/`, Buffer.alloc(0));
+  const entries: Record<string, Uint8Array> = { [`${name}/`]: new Uint8Array(0) };
   for (const [rel, content] of Object.entries(files)) {
-    zip.addFile(`${name}/${rel}`, Buffer.from(content, "utf-8"));
+    entries[`${name}/${rel}`] = strToU8(content);
   }
-  return zip.toBuffer();
+  return Buffer.from(zipSync(entries));
 }
 
 export function skillEntry(
@@ -215,12 +223,12 @@ export function promptService(fetchFn: FetchLike, cacheTtlMs = 60_000) {
 
 export function useSkillService(service: ReturnType<typeof skillService>) {
   vi.mocked(marketplaceService.getManifest).mockImplementation(() => service.getManifest());
-  vi.mocked(marketplaceService.downloadZip).mockImplementation((entry) => service.downloadZip(entry));
+  vi.mocked(marketplaceService.downloadZipBytes).mockImplementation((entry) => service.downloadZipBytes(entry));
 }
 
 export function useProjectService(service: ReturnType<typeof projectService>) {
   vi.mocked(projectMarketplaceService.getManifest).mockImplementation(() => service.getManifest());
-  vi.mocked(projectMarketplaceService.downloadZip).mockImplementation((entry) => service.downloadZip(entry));
+  vi.mocked(projectMarketplaceService.downloadZipBytes).mockImplementation((entry) => service.downloadZipBytes(entry));
 }
 
 export function usePromptService(service: ReturnType<typeof promptService>) {
@@ -231,7 +239,7 @@ export function usePromptService(service: ReturnType<typeof promptService>) {
 
 export async function useRealProjectInstall() {
   const actual = await vi.importActual<typeof import("@spherse/core/node")>("@spherse/core/node");
-  vi.mocked(installMarketplaceProjectZip).mockImplementation(actual.installMarketplaceProjectZip);
+  vi.mocked(installMarketplaceProjectZipBytes).mockImplementation(actual.installMarketplaceProjectZipBytes);
 }
 
 export const countTmpZips = (prefix: string): number =>
@@ -245,6 +253,7 @@ export interface FakeSkillStore {
   list: ReturnType<typeof vi.fn>;
   createSkill: ReturnType<typeof vi.fn>;
   installSkill: ReturnType<typeof vi.fn>;
+  installSkillBytes: ReturnType<typeof vi.fn>;
 }
 
 export async function createHarness(): Promise<MarketplaceHarness> {
@@ -252,9 +261,11 @@ export async function createHarness(): Promise<MarketplaceHarness> {
     list: vi.fn().mockResolvedValue([SKILL]),
     createSkill: vi.fn().mockResolvedValue(SKILL),
     installSkill: vi.fn().mockResolvedValue(SKILL),
+    installSkillBytes: vi.fn().mockResolvedValue(SKILL),
   };
   const base = await mountGroup(skillsGroup, { services: { project: { skill } } });
-  const install = await mountGroup(skillsInstallGroup, {
+  const localInstall = await mountGroup(skillsInstallGroup, { services: { project: { skill } } });
+  const marketInstall = await mountGroup(skillsMarketplaceInstallGroup, {
     services: { project: { skill } },
     config: { skillsMarketplace: marketplaceService },
   });
@@ -262,14 +273,24 @@ export async function createHarness(): Promise<MarketplaceHarness> {
     config: { listMarketplace: () => marketplaceService.getManifest() },
   });
   const marketplace = await mountGroup(marketplaceGroup, {
-    config: { projectMarketplace: projectMarketplaceService, promptMarketplace: promptMarketplaceService },
+    config: {
+      projectMarketplace: projectMarketplaceService,
+      promptMarketplace: promptMarketplaceService,
+      validateInstallProjectParams: validateServerProjectInstallParams,
+      installProject: installServerMarketplaceProject,
+    },
   });
   onTestFinished(async () => {
-    await Promise.all([base, install, skillMarketplace, marketplace].map((mounted) => mounted.dispose()));
+    await Promise.all(
+      [base, localInstall, marketInstall, skillMarketplace, marketplace].map((mounted) => mounted.dispose()),
+    );
   });
-  const harness = createProjectDispatcher(new Map([...base.methods, ...install.methods]), {
-    appMethods: new Map([...skillMarketplace.methods, ...marketplace.methods]),
-  });
+  const harness = createProjectDispatcher(
+    new Map([...base.methods, ...localInstall.methods, ...marketInstall.methods]),
+    {
+      appMethods: new Map([...skillMarketplace.methods, ...marketplace.methods]),
+    },
+  );
   return Object.assign(harness, { known: { project: { skill } } });
 }
 

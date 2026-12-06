@@ -723,15 +723,15 @@ describe("ProjectService mutex keys", () => {
     const { project } = opened.handle;
     const { gate, release } = createGate();
     const holding = project.fileWriteMutex.run(".spherse/skills/zipped", () => gate);
-    const AdmZip = (await import("adm-zip")).default;
-    const zip = new AdmZip();
-    zip.addFile("zipped/", Buffer.alloc(0));
-    zip.addFile(
-      "zipped/SKILL.md",
-      Buffer.from("---\nname: zipped\ndescription: A zipped skill\n---\n\nDo the thing.\n"),
-    );
+    const { strToU8, zipSync } = await import("fflate");
     const zipPath = path.join(opened.root, "zipped.zip");
-    zip.writeZip(zipPath);
+    fs.writeFileSync(
+      zipPath,
+      zipSync({
+        "zipped/": new Uint8Array(0),
+        "zipped/SKILL.md": strToU8("---\nname: zipped\ndescription: A zipped skill\n---\n\nDo the thing.\n"),
+      }),
+    );
     const installing = project.skill.installSkill(zipPath);
 
     await wait(40);

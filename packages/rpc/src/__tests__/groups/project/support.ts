@@ -43,6 +43,7 @@ export interface GroupedProject extends RealProject {
 export interface OpenGroupedProjectOptions {
   groups: ReadonlyArray<AnyRpcGroup>;
   chatHub?: ProjectChatHub;
+  config?: object;
   plugins?: Component[] | ((builtin: readonly Component[]) => Component[]);
   scripted?: boolean;
 }
@@ -57,6 +58,7 @@ export async function openGroupedProject(options: OpenGroupedProjectOptions): Pr
     rpc = await attachProjectRpc(project.handle, {
       chatHub: options.chatHub ?? inertHub,
       groups: options.groups,
+      ...(options.config !== undefined ? { config: options.config } : {}),
     });
   } catch (err) {
     await closeRealProject(project);

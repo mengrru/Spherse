@@ -6,8 +6,8 @@ vi.mock("../marketplace.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../marketplace.js")>();
   return {
     ...actual,
-    marketplaceService: { getManifest: vi.fn(), downloadZip: vi.fn() },
-    projectMarketplaceService: { getManifest: vi.fn(), downloadZip: vi.fn() },
+    marketplaceService: { getManifest: vi.fn(), downloadZipBytes: vi.fn() },
+    projectMarketplaceService: { getManifest: vi.fn(), downloadZipBytes: vi.fn() },
   };
 });
 

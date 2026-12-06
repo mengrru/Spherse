@@ -36,7 +36,12 @@ import {
   projectRpcConfig,
   type AppRpcConfig,
 } from "./rpc/groups.js";
-import { marketplaceService, projectMarketplaceService } from "./marketplace.js";
+import {
+  installServerMarketplaceProject,
+  marketplaceService,
+  projectMarketplaceService,
+  validateServerProjectInstallParams,
+} from "./marketplace.js";
 import { promptMarketplaceService } from "./prompt-marketplace.js";
 import {
   closeMultiProjectServer,
@@ -174,6 +179,8 @@ export async function createMultiProjectServer(
       listMarketplace: () => marketplaceService.getManifest(),
       projectMarketplace: projectMarketplaceService,
       promptMarketplace: promptMarketplaceService,
+      validateInstallProjectParams: validateServerProjectInstallParams,
+      installProject: installServerMarketplaceProject,
     };
     const appRpc = await attachAppRpc(host.ctx, {
       groups: appRpcGroups,

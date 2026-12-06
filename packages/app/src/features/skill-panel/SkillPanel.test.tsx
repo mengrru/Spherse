@@ -52,13 +52,13 @@ describe("SkillPanel surface gating", () => {
     expect(screen.queryByRole("menuitem", { name: /Install/i })).not.toBeInTheDocument();
   });
 
-  it("hides both marketplace and local zip install on browser while keeping create", async () => {
+  it("shows marketplace and create while hiding local zip install on browser", async () => {
     const user = userEvent.setup();
     renderSkillPanel("browser");
 
     await user.click(screen.getByRole("button"));
-    expect(await screen.findByRole("menuitem", { name: /Create/i })).toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: /Marketplace/i })).not.toBeInTheDocument();
+    expect(await screen.findByRole("menuitem", { name: /Marketplace/i })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /Create/i })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: /Install/i })).not.toBeInTheDocument();
   });
 });

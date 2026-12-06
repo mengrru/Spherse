@@ -28,6 +28,7 @@
   "devDependencies": {
     "@vitest/browser": "^4.1.6",
     "@vitest/browser-playwright": "^4.1.6",
+    "fflate": "^0.8.2",
     "typescript": "^5.7.0",
     "vitest": "^4.1.6",
     "@tailwindcss/vite": "^4.2.4",
