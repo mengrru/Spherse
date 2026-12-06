@@ -438,7 +438,8 @@ spherse/
 │   │       ├── unsupported-file-download.spec.ts # 不支持文件占位卡 E2E（下载原始字节、保留「用默认应用打开」）
 │   │       └── ui-sdk-bridge.spec.ts   # 注入式 @spherse/sdk 桥接 E2E 测试（window.spherse.* 暴露面 / fire 导航 / call 往返 / api.* HTTP 桥接 resolve+reject / navigate 订阅回放）
 │   ├── browser/                      # @spherse/browser — 浏览器本地版壳（P3：SharedWorker 内跑完整 runtime，无 server 进程）
-│   │   ├── vite.config.ts            # Vite（react + tailwind；alias 仅 `@`→app/src 与 `@spherse/i18n` dist；worker 与 build 把 `@modelcontextprotocol/client/stdio` 和 `node:*` 标为 external；worker.format es；sw 独立入口固定输出 sw.js；base 由 SPHERSE_BROWSER_BASE 注入——默认 /，子路径部署（/dev/browser/）时 SW scope/资源面前缀/OPFS·IDB·localStorage 存储隔离前缀全部从 import.meta.env.BASE_URL 派生）
+│   │   ├── .env.example              # 本地开发环境变量示例（VITE_CLOUD_API_BASE_URL，复制为 .env.local 启用账号 Tab）
+│   │   ├── vite.config.ts            # Vite（react + tailwind + browserResourcePlanePlugin：dev/preview 对 /src/sw/index.ts 补 Service-Worker-Allowed 且对穿透的 api/projects/ 返 404 禁 SPA fallback；alias 仅 `@`→app/src 与 `@spherse/i18n` dist；worker 与 build 把 `@modelcontextprotocol/client/stdio` 和 `node:*` 标为 external；worker.format es；sw 独立入口固定输出 sw.js；base 由 SPHERSE_BROWSER_BASE 注入——默认 /，子路径部署（/dev/browser/）时 SW scope/资源面前缀/OPFS·IDB·localStorage 存储隔离前缀全部从 import.meta.env.BASE_URL 派生）
 │   │   ├── src/
 │   │   │   ├── main.tsx              # 注入 local transport 工厂 + BrowserHostBridge + createAppRoot + SW 注册（生产 /sw.js module）
 │   │   │   ├── storage-scope.ts      # 从 import.meta.env.BASE_URL 派生 storageKeyScope 与归一化 assetBase（prefs / last-active-project / cloud-auth BroadcastChannel 共用）
