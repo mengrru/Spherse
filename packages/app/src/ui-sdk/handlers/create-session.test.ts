@@ -290,7 +290,12 @@ describe("createSession action", () => {
     await dispatchAction(
       "createSession",
       { agentId: "agent-1", open: false },
-      { client: makeClient(async () => []), projectId: "proj-1", navigate } as any,
+      {
+        client: makeClient(async () => []),
+        projectId: "proj-1",
+        navigate,
+        featureEnv: { surface: "desktop", viewport: "wide", pointer: "fine" },
+      } as any,
     );
     expect(navigate).not.toHaveBeenCalled();
     expect(mockSetFloatingChat).not.toHaveBeenCalled();
@@ -301,7 +306,12 @@ describe("createSession action", () => {
     await dispatchAction(
       "createSession",
       { agentId: "agent-1", open: false, float: true },
-      { client: makeClient(async () => []), projectId: "proj-1", navigate, hostKind: "electron" } as any,
+      {
+        client: makeClient(async () => []),
+        projectId: "proj-1",
+        navigate,
+        featureEnv: { surface: "desktop", viewport: "wide", pointer: "fine" },
+      } as any,
     );
     expect(navigate).not.toHaveBeenCalled();
     expect(mockSetFloatingChat).not.toHaveBeenCalled();

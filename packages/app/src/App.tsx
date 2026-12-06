@@ -89,10 +89,10 @@ export function App() {
           } else {
             toast.error(translate(locale, "onboarding.error.unexpected"));
           }
-          const hash = window.location.hash.replace(/^#/, "") || "/";
-          if (bridge.startup?.redirectMissingProjectToIndex && !isIndexRoute(hash)) {
-            navigate("/", { replace: true });
-          }
+        }
+        const hash = window.location.hash.replace(/^#/, "") || "/";
+        if (bridge.startup?.redirectMissingProjectToIndex && !isIndexRoute(hash)) {
+          navigate("/", { replace: true });
         }
       });
     void useBusStore.getState().init(bridge);

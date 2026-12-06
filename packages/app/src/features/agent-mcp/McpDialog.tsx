@@ -53,6 +53,8 @@ export function McpDialog({ open, onOpenChange, agentId, projectId }: McpDialogP
   const [draft, setDraft] = useState<McpServerDraft | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<McpServerConfig | null>(null);
+  const editingStdio =
+    editingId !== null && servers.some((s) => s.id === editingId && s.transport === "stdio");
 
   useEffect(() => {
     if (!open) return;
@@ -150,7 +152,7 @@ export function McpDialog({ open, onOpenChange, agentId, projectId }: McpDialogP
                 <McpServerForm
                   key={draft.id}
                   draft={draft}
-                  allowStdio={stdioEnabled}
+                  allowStdio={stdioEnabled || editingStdio}
                   onChange={patchDraft}
                   onSave={handleSaveDraft}
                   onCancel={() => {

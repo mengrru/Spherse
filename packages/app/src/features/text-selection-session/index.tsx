@@ -1,5 +1,4 @@
 import { useEffect, useState, type ReactNode, type RefObject } from "react";
-import { useProjectCtx } from "../../context/project-context";
 import { SelectionHighlightOverlay } from "./SelectionHighlightOverlay";
 import { TextSelectionToolbar } from "./TextSelectionToolbar";
 import { StartSessionPopover } from "./StartSessionPopover";
@@ -17,7 +16,6 @@ export function TextSelectionSession({
   disabled,
   sourcePath,
 }: TextSelectionSessionProps) {
-  const { projectId } = useProjectCtx();
   const { agents, activeSessions, onStartSession } = useSelectionSessionHandlers();
   const [showStartPopover, setShowStartPopover] = useState(false);
   const { contentRef, selectionState, setSelectionState } = useTextSelection({
@@ -53,7 +51,6 @@ export function TextSelectionSession({
           sourcePath={sourcePath}
           agents={agents}
           position={selectionState.position}
-          projectId={projectId}
           activeSessions={activeSessions}
           onSubmit={(agentId, comment) => {
             void onStartSession(agentId, selectionState.text, sourcePath, comment);

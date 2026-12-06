@@ -7,6 +7,7 @@ import { Outlet, RouterProvider, createMemoryRouter, useLocation, useParams } fr
 import { HostBridgeProvider } from "../../context/host-bridge-context";
 import { ProjectProvider } from "../../context/project-context";
 import { createMockHostBridge } from "../../test/host-bridge";
+import { stubMatchMedia } from "../../test/match-media";
 import { projectQueryKeys } from "../../queries/keys";
 import { useSettingsStore } from "../../stores/settings-store";
 import { useTabsStore } from "./store";
@@ -380,5 +381,28 @@ describe("TabBar", () => {
     fireEvent.drop(tabOf("First chat"), { dataTransfer });
     expect(tabNames()).toEqual(["Welcome", "Second chat", "First chat"]);
     expect(document.querySelector("[data-tab-drop-indicator]")).toBeNull();
+  });
+
+  it("enables tab dragging on fine pointer and disables it on coarse pointer", async () => {
+    const media = stubMatchMedia({ "(pointer: coarse)": false });
+    try {
+      const { go } = setup();
+      await go("/project/p1/chat/s1");
+      const tabWrapper = () => screen.getByRole("tab", { name: "First chat" }).parentElement as HTMLElement;
+
+      expect(tabWrapper()).toHaveAttribute("draggable", "true");
+
+      act(() => {
+        media.setPointer("coarse");
+      });
+      expect(tabWrapper()).toHaveAttribute("draggable", "false");
+
+      act(() => {
+        media.setPointer("fine");
+      });
+      expect(tabWrapper()).toHaveAttribute("draggable", "true");
+    } finally {
+      media.restore();
+    }
   });
 });

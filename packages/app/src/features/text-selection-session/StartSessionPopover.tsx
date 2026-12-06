@@ -13,7 +13,6 @@ interface StartSessionPopoverProps {
   sourcePath: string;
   agents: AgentSummary[];
   position: { x: number; y: number };
-  projectId: string;
   activeSessions?: ActiveSessionInfo[];
   onSubmit: (agentId: string, comment?: string) => void;
   onClose: () => void;

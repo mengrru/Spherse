@@ -63,6 +63,13 @@ describe("McpDialog surface gating", () => {
     await user.click(await screen.findByRole("button", { name: "Edit" }));
     expect(screen.getByRole("button", { name: "Local process" })).toBeInTheDocument();
     expect(screen.getByDisplayValue("npx")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "HTTP" }));
+    expect(screen.getByPlaceholderText(/http:\/\//)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Local process" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Local process" }));
+    expect(screen.getByDisplayValue("npx")).toBeInTheDocument();
   });
 
   it("offers both Stdio and HTTP transports on desktop surface", async () => {

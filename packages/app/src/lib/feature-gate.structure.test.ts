@@ -54,8 +54,8 @@ describe("feature gate architecture invariants", () => {
   });
 
   it("forbids direct bridge.surface access or destructuring outside gate infrastructure", () => {
-    const dotSurface = /\b\w+\??\.surface\b/;
-    const destructureSurface = /\{\s*[^}]*\bsurface\b[^}]*\}\s*=\s*useHostBridge\b/;
+    const dotSurface = /(?:\b\w+|\))\??\.surface\b|\[["']surface["']\]/;
+    const destructureSurface = /\{\s*[^}]*\bsurface\b[^}]*\}\s*=/;
 
     const violations: string[] = [];
     for (const file of productionFiles) {

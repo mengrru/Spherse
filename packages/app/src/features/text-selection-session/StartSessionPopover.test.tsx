@@ -25,7 +25,6 @@ describe("StartSessionPopover", () => {
         sourcePath="a.md"
         agents={[]}
         position={{ x: 0, y: 0 }}
-        projectId="p1"
         activeSessions={[{ sessionId: "s1", agentName: "Agent One", sessionTitle: "Chat", floating: false }]}
         onSubmit={vi.fn()}
         onClose={onClose}

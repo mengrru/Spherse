@@ -13,6 +13,5 @@ import "./handlers/unfloat-content";
 import "./handlers/unfloat-session";
 import "./handlers/upload-file";
 
-export { dispatchAction } from "./registry";
 export { useDispatchAction } from "./use-dispatch-action";
 export { UiSdkBridge } from "./UiSdkBridge";
