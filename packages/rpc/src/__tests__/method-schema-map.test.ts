@@ -42,6 +42,7 @@ const SERVER_ONLY = [
 const BROWSER_ONLY = [
   "attachments.upload",
   "attachments.delete",
+  "content.upload",
   "browser.createProject",
   "browser.removeProject",
 ];
@@ -62,11 +63,11 @@ describe("rpc method schema map", () => {
     }
   });
 
-  it("partitions into 78 base, 1 server-only and 4 browser-only methods with no key left over", () => {
+  it("partitions into 78 base, 1 server-only and 5 browser-only methods with no key left over", () => {
     const base = baseMethods();
     const owners = [base, new Set(SERVER_ONLY), new Set(BROWSER_ONLY)];
 
-    expect([base.size, SERVER_ONLY.length, BROWSER_ONLY.length]).toEqual([78, 1, 4]);
+    expect([base.size, SERVER_ONLY.length, BROWSER_ONLY.length]).toEqual([78, 1, 5]);
 
     for (const method of Object.keys(rpcMethodSchemas)) {
       expect(
@@ -74,7 +75,7 @@ describe("rpc method schema map", () => {
         `${method} must belong to exactly one of the base groups, the server-only list or the browser-only list`,
       ).toHaveLength(1);
     }
-    expect(Object.keys(rpcMethodSchemas)).toHaveLength(83);
+    expect(Object.keys(rpcMethodSchemas)).toHaveLength(84);
   });
 });
 

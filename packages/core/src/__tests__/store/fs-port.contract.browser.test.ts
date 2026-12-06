@@ -162,4 +162,88 @@ describe("OpfsFsPort", () => {
     expect(events).toEqual([]);
     expect(() => close()).not.toThrow();
   });
+
+  it("aborts and removes newly created orphan files when writeBinaryFile fails mid-write", async () => {
+    const port = await OpfsFsPort.open(randomRoot("opfs-abort"));
+    try {
+      await port.writeBinaryFile("existing.bin", new Uint8Array([9, 8, 7]));
+
+      const origCreateWritable = FileSystemFileHandle.prototype.createWritable;
+      const abort = async () => {};
+      let abortCalls = 0;
+      FileSystemFileHandle.prototype.createWritable = async function () {
+        return {
+          write: async () => {
+            throw new DOMException("quota exceeded", "QuotaExceededError");
+          },
+          close: async () => {},
+          abort: async () => {
+            abortCalls += 1;
+            await abort();
+          },
+        } as unknown as FileSystemWritableFileStream;
+      };
+      try {
+        await expect(port.writeBinaryFile("fresh.bin", new Uint8Array([1, 2]))).rejects.toMatchObject({
+          name: "QuotaExceededError",
+        });
+        await expect(port.writeBinaryFile("existing.bin", new Uint8Array([3, 4]))).rejects.toMatchObject({
+          name: "QuotaExceededError",
+        });
+      } finally {
+        FileSystemFileHandle.prototype.createWritable = origCreateWritable;
+      }
+
+      expect(abortCalls).toBe(2);
+      expect(await port.stat("fresh.bin")).toBeNull();
+      expect([...(await port.readBinaryFile("existing.bin"))]).toEqual([9, 8, 7]);
+
+      const createWritableOrig = FileSystemFileHandle.prototype.createWritable;
+      FileSystemFileHandle.prototype.createWritable = async function () {
+        throw new DOMException("quota exceeded", "QuotaExceededError");
+      };
+      try {
+        await expect(port.writeBinaryFile("create-fail.bin", new Uint8Array([5]))).rejects.toMatchObject({
+          name: "QuotaExceededError",
+        });
+      } finally {
+        FileSystemFileHandle.prototype.createWritable = createWritableOrig;
+      }
+      expect(await port.stat("create-fail.bin")).toBeNull();
+    } finally {
+      await port.destroy();
+    }
+  });
+
+  it("writes full-buffer Uint8Array without copying and slices subarrays accurately", async () => {
+    const port = await OpfsFsPort.open(randomRoot("opfs-zerocopy"));
+    try {
+      const observed: unknown[] = [];
+      const origCreateWritable = FileSystemFileHandle.prototype.createWritable;
+      FileSystemFileHandle.prototype.createWritable = async function (options) {
+        const stream = await origCreateWritable.call(this, options);
+        const origWrite = stream.write.bind(stream);
+        stream.write = (async (chunk: FileSystemWriteChunkType) => {
+          observed.push(chunk);
+          return origWrite(chunk);
+        }) as typeof stream.write;
+        return stream;
+      };
+      const full = new Uint8Array([10, 20, 30, 40]);
+      const slice = full.subarray(1, 3);
+      try {
+        await port.writeBinaryFile("full.bin", full);
+        await port.writeBinaryFile("slice.bin", slice);
+      } finally {
+        FileSystemFileHandle.prototype.createWritable = origCreateWritable;
+      }
+
+      expect(observed[0]).toBe(full);
+      expect(observed[1]).not.toBe(slice);
+      expect([...(await port.readBinaryFile("full.bin"))]).toEqual([10, 20, 30, 40]);
+      expect([...(await port.readBinaryFile("slice.bin"))]).toEqual([20, 30]);
+    } finally {
+      await port.destroy();
+    }
+  });
 });

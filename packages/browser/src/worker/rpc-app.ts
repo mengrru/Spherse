@@ -53,7 +53,12 @@ import {
   type RpcRegistry,
 } from "@spherse/rpc/registry";
 import { BrowserProjectRegistry } from "./registry.js";
-import { attachmentsGroup, browserProjectsGroup, type BrowserProjectsGroupConfig } from "./methods/index.js";
+import {
+  attachmentsGroup,
+  browserProjectsGroup,
+  contentUploadGroup,
+  type BrowserProjectsGroupConfig,
+} from "./methods/index.js";
 import { readOpfsJson, storageScope, writeOpfsJson } from "./opfs-json.js";
 import { consoleRpcLogger } from "./logger.js";
 
@@ -95,6 +100,7 @@ const PROJECT_GROUPS: readonly AnyRpcGroup[] = [
   skillsGroup,
   skillsMarketplaceInstallGroup,
   attachmentsGroup,
+  contentUploadGroup,
 ];
 
 const PROJECT_CHANNELS: readonly AnyRpcChannel[] = [

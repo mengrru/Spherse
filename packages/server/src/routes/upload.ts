@@ -1,26 +1,16 @@
-import fs from "node:fs/promises";
-import path from "node:path";
 import type { FastifyInstance } from "fastify";
-import { serverAccessPolicy, AccessDeniedError } from "@spherse/core";
-import { resolveOsPath } from "@spherse/core/node";
-import { parseContract, schemas } from "@spherse/contracts";
+import { AccessDeniedError, NotFoundError, ValidationError } from "@spherse/core";
+import { parseContract, schemas, UPLOAD_ERROR_CODES } from "@spherse/contracts";
 import type { ProjectRegistry } from "../registry.js";
 import { badRequest, forbidden, notFound } from "../errors.js";
 
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
-const INVALID_NAME_RE = /[/\\:]/;
 
-export function dedupeFileName(existing: ReadonlySet<string>, filename: string): string {
-  const taken = new Set<string>();
-  for (const name of existing) taken.add(name.toLowerCase());
-  if (!taken.has(filename.toLowerCase())) return filename;
-  const dot = filename.lastIndexOf(".");
-  const base = dot > 0 ? filename.slice(0, dot) : filename;
-  const ext = dot > 0 ? filename.slice(dot) : "";
-  for (let i = 1; ; i++) {
-    const candidate = `${base} (${i})${ext}`;
-    if (!taken.has(candidate.toLowerCase())) return candidate;
-  }
+function mapUploadError(err: unknown): never {
+  if (err instanceof AccessDeniedError) throw forbidden("Access denied");
+  if (err instanceof NotFoundError) throw notFound(err.message);
+  if (err instanceof ValidationError) throw badRequest(err.message);
+  throw err;
 }
 
 export function registerUploadRoutes(
@@ -32,25 +22,11 @@ export function registerUploadRoutes(
     async (req) => {
       const dirPath = req.params["*"];
       const project = req.project!.handle.project;
-      const root = project.rootPath;
-      const policy = serverAccessPolicy(root);
 
       try {
-        policy.assertRead(dirPath);
+        await project.assertUploadDir(dirPath);
       } catch (err) {
-        if (err instanceof AccessDeniedError) throw forbidden("Access denied");
-        throw err;
-      }
-
-      const dirAbs = resolveOsPath(root, dirPath);
-      let stat;
-      try {
-        stat = await fs.stat(dirAbs);
-      } catch {
-        throw notFound("Target directory not found");
-      }
-      if (!stat.isDirectory()) {
-        throw badRequest("Target is not a directory");
+        mapUploadError(err);
       }
 
       let filename: string | undefined;
@@ -66,7 +42,7 @@ export function registerUploadRoutes(
           err instanceof Error &&
           (err as { code?: string }).code === "FST_REQ_FILE_TOO_LARGE"
         ) {
-          throw badRequest("File too large");
+          throw badRequest("File too large", UPLOAD_ERROR_CODES.FILE_TOO_LARGE);
         }
         throw err;
       }
@@ -74,35 +50,16 @@ export function registerUploadRoutes(
       if (!fileBuffer || filename === undefined) {
         throw badRequest("Missing file");
       }
-      const safeName = path.basename(filename.trim());
-      if (!safeName || safeName === "." || safeName === ".." || INVALID_NAME_RE.test(safeName)) {
-        throw badRequest("Invalid file name");
-      }
       if (fileBuffer.byteLength > MAX_UPLOAD_BYTES) {
-        throw badRequest("File too large");
+        throw badRequest("File too large", UPLOAD_ERROR_CODES.FILE_TOO_LARGE);
       }
 
-      let entries: string[];
       try {
-        entries = await fs.readdir(dirAbs);
-      } catch {
-        throw notFound("Target directory not found");
-      }
-      const finalName = dedupeFileName(new Set(entries), safeName);
-      const relPath = dirPath ? `${dirPath}/${finalName}` : finalName;
-
-      try {
-        await project.writeBinaryFile(relPath, fileBuffer);
+        const result = await project.uploadFile(dirPath, filename, fileBuffer);
+        return parseContract(schemas.uploadResponse, result);
       } catch (err) {
-        if (err instanceof AccessDeniedError) throw forbidden("Access denied");
-        throw err;
+        mapUploadError(err);
       }
-
-      return parseContract(schemas.uploadResponse, {
-        path: relPath,
-        bytes: fileBuffer.byteLength,
-        renamed: finalName !== safeName,
-      });
     },
   );
 }

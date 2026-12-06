@@ -178,13 +178,29 @@ export class OpfsFsPort implements FsPort {
     return created;
   }
 
-  private async writeBinaryInternal(segments: string[], data: Uint8Array, originalRel: string): Promise<string[]> {
+  private async writeBinaryInternal(
+    segments: string[],
+    data: Uint8Array,
+    originalRel: string,
+    existed: boolean,
+  ): Promise<string[]> {
     const { handle, created } = await this.fileForWrite(segments, originalRel);
-    const writable = await handle.createWritable();
-    const copy = new Uint8Array(data.byteLength);
-    copy.set(data);
-    await writable.write(copy);
-    await writable.close();
+    const payload =
+      data.buffer instanceof ArrayBuffer && data.byteOffset === 0 && data.byteLength === data.buffer.byteLength
+        ? (data as Uint8Array<ArrayBuffer>)
+        : new Uint8Array(data);
+    let writable: FileSystemWritableFileStream | undefined;
+    try {
+      writable = await handle.createWritable();
+      await writable.write(payload);
+      await writable.close();
+    } catch (err) {
+      await writable?.abort().catch(() => {});
+      if (!existed) {
+        await this.rmInternal(segments, { recursive: false }).catch(() => {});
+      }
+      throw err;
+    }
     return created;
   }
 
@@ -209,7 +225,8 @@ export class OpfsFsPort implements FsPort {
     const handle = await this.fileForRead(fromSegments, originalFrom);
     const file = await handle.getFile();
     const data = new Uint8Array(await file.arrayBuffer());
-    return this.writeBinaryInternal(toSegments, data, originalTo);
+    const existed = await this.pathExists(toSegments);
+    return this.writeBinaryInternal(toSegments, data, originalTo, existed);
   }
 
   private async copyTreeInternal(
@@ -260,8 +277,8 @@ export class OpfsFsPort implements FsPort {
   async writeBinaryFile(relPath: string, data: Uint8Array): Promise<void> {
     const segments = assertRelInside(relPath);
     if (segments.length === 0) throw new Error(`FsPort rejects empty file path: ${relPath}`);
-    const existed = this.watchers.size > 0 ? await this.pathExists(segments) : false;
-    const created = await this.writeBinaryInternal(segments, data, relPath);
+    const existed = await this.pathExists(segments);
+    const created = await this.writeBinaryInternal(segments, data, relPath, existed);
     this.emitCreatedDirs(created);
     this.emitWatch(segments.join("/"), existed ? "change" : "add");
   }

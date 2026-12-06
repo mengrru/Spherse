@@ -61,7 +61,7 @@ RPC 协议运行时：JSON-RPC 2.0 + 事件通道的 client / 连接处理 / 两
 
 - 每个基座组都有对真实 core 的契约测试（`src/__tests__/groups/{project,app}/`：项目级组走 `createProject` + `attachProjectRpc`，宿主级组走 `createAgentHost` + `attachAppRpc`，都经真实 dispatcher 调用，不 mock 被测的服务）；注册机制、可选组生命周期与 hub 身份契约在 `src/__tests__/registry-*.test.ts`
 - handler 级用例用 `mountGroup(group, { services, config })`（`./testing`）：在真实 `createAgentHost().ctx` 上 provide 桩服务、只挂一个组或通道，返回它的方法表 / 通道表；`models` 用 host 自带的真服务，不能用桩替换
-- `method-schema-map.test.ts` 按真实基座组算基座，钉住契约图 78（基座）/ 1（server 专属）/ 4（browser 专属）的划分；新增方法必须同步 `@spherse/contracts` 的 `rpcMethodSchemas` 与结果样本
+- `method-schema-map.test.ts` 按真实基座组算基座，钉住契约图 78（基座）/ 1（server 专属）/ 5（browser 专属）的划分；新增方法必须同步 `@spherse/contracts` 的 `rpcMethodSchemas` 与结果样本
 - 双实现面（如 store、transport）共用同一组语义测试；transport 两实现（WS / postMessage）行为分叉是仓库红线测试项
 - 导出面由 `src/__tests__/exports.test.ts` 钉住：核对 `package.json` `exports` 的全部子路径（10 个），逐入口快照运行时导出、入口文件声明的导出名与类型导出；增删导出或子路径必须同步该测试与 `package.json`，新增导出先查消费面
 - 测试目录不在本包 tsc 范围内（`tsconfig.json` 的 `exclude`）

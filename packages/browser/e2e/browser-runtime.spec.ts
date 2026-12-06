@@ -141,4 +141,111 @@ test.describe("resource plane via SW", () => {
     expect(iframeRendered.sdkScript).toBe(true);
 
   });
+
+  test("uploads files from the file tree and UI SDK into OPFS and previews them", async ({ page }) => {
+    await page.goto("/");
+    await page.waitForSelector("text=打开或创建项目", { timeout: 20000 });
+    await page.click("text=打开或创建项目");
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("项目名称").fill(`upload-e2e-${Date.now()}`);
+    await dialog.getByRole("button", { name: "创建", exact: true }).click();
+    await page.waitForURL(/#\/project\/.+/, { timeout: 30000 });
+
+    const agentsRow = page.getByText("AGENTS.md", { exact: true });
+    await expect(agentsRow).toBeVisible({ timeout: 20000 });
+
+    const tinyPng = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+      "base64",
+    );
+
+    await agentsRow.click({ button: "right" });
+    const [rootChooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      page.getByRole("menuitem", { name: "上传文件" }).click(),
+    ]);
+    await rootChooser.setFiles([
+      { name: "hello.txt", mimeType: "text/plain", buffer: Buffer.from("hello opfs upload") },
+      { name: "pixel.png", mimeType: "image/png", buffer: tinyPng },
+    ]);
+
+    await expect(page.getByText("hello.txt", { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText("pixel.png", { exact: true })).toBeVisible({ timeout: 15000 });
+
+    await page.getByText("hello.txt", { exact: true }).click();
+    await expect(page.getByText("hello opfs upload")).toBeVisible({ timeout: 10000 });
+
+    await page.getByText("pixel.png", { exact: true }).click();
+    const previewImg = page.locator('img[alt="pixel.png"]');
+    await expect(previewImg).toBeVisible({ timeout: 10000 });
+    await expect
+      .poll(() => previewImg.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0), {
+        timeout: 10000,
+      })
+      .toBe(true);
+
+    await agentsRow.click({ button: "right" });
+    const [dupChooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      page.getByRole("menuitem", { name: "上传文件" }).click(),
+    ]);
+    await dupChooser.setFiles([
+      { name: "hello.txt", mimeType: "text/plain", buffer: Buffer.from("second copy") },
+    ]);
+    await expect(page.getByText("hello (1).txt", { exact: true })).toBeVisible({ timeout: 15000 });
+
+    const projectId = page.url().match(/#\/project\/([^/?#]+)/)?.[1];
+    expect(projectId).toBeTruthy();
+
+    await setupMiniRpc(page);
+    await rpcCall(page, "content.mkdir", { projectId, path: "assets" });
+    const assetsDir = page.getByText("assets", { exact: true });
+    await expect(assetsDir).toBeVisible({ timeout: 15000 });
+    await assetsDir.click({ button: "right" });
+    const [subChooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      page.getByRole("menuitem", { name: "上传文件" }).click(),
+    ]);
+    await subChooser.setFiles([
+      { name: "nested.txt", mimeType: "text/plain", buffer: Buffer.from("nested payload") },
+    ]);
+    await expect(page.getByText("nested.txt", { exact: true })).toBeVisible({ timeout: 15000 });
+    const nestedRead = await rpcCall<{ content: string }>(page, "content.read", {
+      projectId,
+      path: "assets/nested.txt",
+    });
+    expect(nestedRead.content).toBe("nested payload");
+    await rpcCall(page, "content.save", {
+      projectId,
+      path: "sdk-upload.html",
+      content: `<!doctype html><html><head></head><body>
+        <button id="go">upload</button>
+        <pre id="out">pending</pre>
+        <script>
+          function ready() {
+            document.getElementById("go").addEventListener("click", async () => {
+              try {
+                const res = await window.spherse.uploadFile({
+                  name: "from-card.txt",
+                  data: new Blob(["card payload"], { type: "text/plain" }),
+                });
+                document.getElementById("out").textContent = JSON.stringify(res);
+              } catch (err) {
+                document.getElementById("out").textContent = "ERR:" + (err && err.message ? err.message : String(err));
+              }
+            });
+          }
+          if (window.spherse) ready();
+          else window.addEventListener("load", ready);
+        </script>
+      </body></html>`,
+    });
+
+    await page.goto(`/#/project/${projectId}/content?path=sdk-upload.html`);
+    const cardFrame = page.frameLocator('iframe[title="HTML Preview"]');
+    await expect(cardFrame.locator("#go")).toBeVisible({ timeout: 15000 });
+    await cardFrame.locator("#go").click();
+    await expect(cardFrame.locator("#out")).toContainText('"path":"from-card.txt"', { timeout: 15000 });
+    await expect(page.getByText("from-card.txt", { exact: true })).toBeVisible({ timeout: 15000 });
+  });
 });

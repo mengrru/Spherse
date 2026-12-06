@@ -6,7 +6,8 @@ import path from "node:path";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { resolveOsPath } from "@spherse/core/node";
 import multipart from "@fastify/multipart";
-import { registerUploadRoutes, dedupeFileName } from "../routes/upload.js";
+import { registerUploadRoutes } from "../routes/upload.js";
+import { createMultiProjectServer } from "../index.js";
 import type { ProjectRecord, ProjectRegistry } from "../registry.js";
 import { closeTestProject, openTestProject, type TestProject } from "./test-core.js";
 
@@ -37,26 +38,6 @@ function buildMultipart(
     contentType: `multipart/form-data; boundary=${boundary}`,
   };
 }
-
-describe("dedupeFileName", () => {
-  it("returns the original name when there is no conflict", () => {
-    expect(dedupeFileName(new Set(["b.txt"]), "a.txt")).toBe("a.txt");
-  });
-
-  it("appends a counter on conflict, keeping the extension", () => {
-    expect(dedupeFileName(new Set(["a.txt"]), "a.txt")).toBe("a (1).txt");
-    expect(dedupeFileName(new Set(["a.txt", "a (1).txt"]), "a.txt")).toBe("a (2).txt");
-  });
-
-  it("handles files without extension and dotfiles", () => {
-    expect(dedupeFileName(new Set(["README"]), "README")).toBe("README (1)");
-    expect(dedupeFileName(new Set([".env"]), ".env")).toBe(".env (1)");
-  });
-
-  it("compares case-insensitively to avoid silent overwrite on case-insensitive fs", () => {
-    expect(dedupeFileName(new Set(["A.TXT"]), "a.txt")).toBe("a (1).txt");
-  });
-});
 
 describe("upload routes (real project service)", () => {
   let tmpDir: string;
@@ -181,9 +162,39 @@ describe("upload routes (real project service)", () => {
   });
 
   it("denies engine-internal target directories with 403", async () => {
-    const res = await injectUpload(".spherse", "x.txt", Buffer.from("x"));
-    expect(res.statusCode).toBe(403);
+    fs.mkdirSync(path.join(tmpDir, ".spherse/attachments"), { recursive: true });
+    fs.mkdirSync(path.join(tmpDir, ".spherse/skills"), { recursive: true });
+    for (const dir of [".spherse", ".spherse/attachments", ".spherse/skills", ".Spherse/skills"]) {
+      const res = await injectUpload(dir, "x.txt", Buffer.from("x"));
+      expect(res.statusCode, dir).toBe(403);
+    }
     expect(fs.existsSync(path.join(tmpDir, ".spherse/x.txt"))).toBe(false);
+    expect(fs.existsSync(path.join(tmpDir, ".spherse/attachments/x.txt"))).toBe(false);
+    expect(fs.existsSync(path.join(tmpDir, ".spherse/skills/x.txt"))).toBe(false);
+  });
+
+  it("serializes code file_too_large on the wire through createMultiProjectServer", async () => {
+    const wireDir = fs.mkdtempSync(path.join(os.tmpdir(), "spherse-upload-wire-"));
+    const server = await createMultiProjectServer({ port: 0 });
+    try {
+      const record = await server.registry.register(wireDir);
+      const tooBig = Buffer.alloc(100 * 1024 * 1024 + 1, 1);
+      const { body, contentType } = buildMultipart([
+        { name: "file", value: tooBig, filename: "wire-big.bin", contentType: "application/octet-stream" },
+      ]);
+      const res = await server.fastify.inject({
+        method: "POST",
+        url: `/api/projects/${record.projectId}/upload/`,
+        headers: { host: "localhost", "content-type": contentType },
+        payload: body,
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toEqual({ error: "File too large", code: "file_too_large" });
+      expect(fs.existsSync(path.join(wireDir, "wire-big.bin"))).toBe(false);
+    } finally {
+      await server.close();
+      fs.rmSync(wireDir, { recursive: true, force: true });
+    }
   });
 
   it("accepts files larger than the global 5MB multipart limit via per-route limits", async () => {

@@ -210,9 +210,9 @@ describe("browser worker rpc", () => {
       { projectId, methods: [...app.registry.get(projectId)!.rpc.methods.keys()] },
     ]);
     expect(capabilities.projects[0].methods).toEqual(
-      expect.arrayContaining(["agents.list", "attachments.upload", "skills.create", "triggers.list"]),
+      expect.arrayContaining(["agents.list", "attachments.upload", "content.upload", "skills.create", "triggers.list"]),
     );
-    expect(capabilities.projects[0].methods).toHaveLength(63);
+    expect(capabilities.projects[0].methods).toHaveLength(64);
     for (const method of capabilities.projects[0].methods) {
       expect(capabilities.app, method).not.toContain(method);
     }
@@ -221,7 +221,7 @@ describe("browser worker rpc", () => {
     try {
       const grown = await client.call<ConnectionCapabilitiesResponse>("connection.capabilities");
       expect(grown.projects.map((project) => project.projectId).sort()).toEqual([projectId, secondId].sort());
-      expect(grown.projects.find((project) => project.projectId === secondId)!.methods).toHaveLength(63);
+      expect(grown.projects.find((project) => project.projectId === secondId)!.methods).toHaveLength(64);
     } finally {
       await app.registry.remove(secondId);
     }
@@ -306,6 +306,68 @@ describe("browser worker rpc", () => {
     await expect(
       client.call("attachments.upload", { projectId, file: blob }),
     ).rejects.toThrow("Unsupported media type");
+  });
+
+  it("uploads general files via content.upload, emits fs-watch events, deduplicates, and enforces 20 MB cap", async () => {
+    const scope = busScope(projectId, "fs-watch");
+    const watchEvents: RpcEventFrame[] = [];
+    const removeWatch = client.onEvent(scope, (event) => watchEvents.push(event));
+    await client.subscribe(scope);
+    try {
+      await client.call("content.mkdir", { projectId, path: "uploads" });
+      watchEvents.length = 0;
+
+      const file1 = new File(["hello from browser upload"], "report.txt", { type: "text/plain" });
+      const first = await client.call<{ path: string; bytes: number; renamed: boolean }>("content.upload", {
+        projectId,
+        dirPath: "uploads",
+        file: file1,
+        filename: file1.name,
+      });
+      expect(first).toEqual({
+        path: "uploads/report.txt",
+        bytes: file1.size,
+        renamed: false,
+      });
+
+      const file2 = new File(["second version"], "REPORT.txt", { type: "text/plain" });
+      const second = await client.call<{ path: string; bytes: number; renamed: boolean }>("content.upload", {
+        projectId,
+        dirPath: "uploads",
+        file: file2,
+        filename: file2.name,
+      });
+      expect(second).toEqual({
+        path: "uploads/REPORT (1).txt",
+        bytes: file2.size,
+        renamed: true,
+      });
+
+      const readBack = await client.call<{ content: string; binary: boolean }>("content.read", {
+        projectId,
+        path: "uploads/report.txt",
+      });
+      expect(readBack).toMatchObject({ content: "hello from browser upload", binary: false });
+
+      await vi.waitFor(() => {
+        expect(watchEvents.map((event) => event.payload)).toEqual([
+          { eventType: "rename", path: "uploads/report.txt" },
+          { eventType: "rename", path: "uploads/REPORT (1).txt" },
+        ]);
+      });
+
+      const tooBig = new Blob([new Uint8Array(20 * 1024 * 1024 + 1)]);
+      await expect(
+        client.call("content.upload", { projectId, dirPath: "uploads", file: tooBig, filename: "huge.bin" }),
+      ).rejects.toMatchObject({
+        code: -32602,
+        message: "File too large (max 20 MB)",
+        data: { code: "file_too_large" },
+      });
+    } finally {
+      client.unsubscribe(scope);
+      removeWatch();
+    }
   });
 
   it("reads and updates model settings", async () => {
@@ -580,6 +642,7 @@ describe("browser worker rpc", () => {
         "attachments.upload",
         "attachments.delete",
         "content.read",
+        "content.upload",
         "data.read",
         "debug.sessionEvents",
         "sessions.sendMessage",
@@ -603,7 +666,7 @@ describe("browser worker rpc", () => {
   it("serves the whole contract map except the single server-only method", () => {
     const served = new Set([...app.appRpc.methods.keys(), ...app.projectMethods.keys()]);
 
-    expect(served.size).toBe(78 + 4);
+    expect(served.size).toBe(78 + 5);
     expect(Object.keys(rpcMethodSchemas).filter((method) => !served.has(method)).sort()).toEqual([
       "skills.install",
     ]);

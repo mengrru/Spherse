@@ -5,6 +5,7 @@ import * as sessions from "./sessions.js";
 import * as content from "./content.js";
 import * as data from "./data.js";
 import * as fileTree from "./file-tree.js";
+import * as upload from "./upload.js";
 import * as settings from "./settings.js";
 import * as schedules from "./trigger.js";
 import * as skills from "./skills.js";
@@ -22,6 +23,7 @@ const schemas = {
   ...content.schemas,
   ...data.schemas,
   ...fileTree.schemas,
+  ...upload.schemas,
   ...settings.schemas,
   ...schedules.schemas,
   ...skills.schemas,
@@ -31,7 +33,7 @@ const schemas = {
   ...debug.schemas,
   ...bus.schemas,
   ...connection.schemas,
-} as typeof common.schemas & typeof agents.schemas & typeof sessions.schemas & typeof content.schemas & typeof data.schemas & typeof fileTree.schemas & typeof settings.schemas & typeof schedules.schemas & typeof skills.schemas & typeof marketplace.schemas & typeof projectMarketplace.schemas & typeof promptMarketplace.schemas & typeof debug.schemas & typeof bus.schemas & typeof connection.schemas;
+} as typeof common.schemas & typeof agents.schemas & typeof sessions.schemas & typeof content.schemas & typeof data.schemas & typeof fileTree.schemas & typeof upload.schemas & typeof settings.schemas & typeof schedules.schemas & typeof skills.schemas & typeof marketplace.schemas & typeof projectMarketplace.schemas & typeof promptMarketplace.schemas & typeof debug.schemas & typeof bus.schemas & typeof connection.schemas;
 
 export interface RpcMethodSchema {
   params: TSchema;
@@ -439,6 +441,15 @@ export const rpcMethodSchemas = {
   "attachments.delete": {
     params: Type.Object({ projectId: Type.String(), path: Type.String({ minLength: 1 }) }),
     result: schemas.okResponse,
+  },
+  "content.upload": {
+    params: Type.Object({
+      projectId: Type.String(),
+      dirPath: Type.Optional(Type.String()),
+      file: Type.Unknown(),
+      filename: Type.Optional(Type.String()),
+    }),
+    result: schemas.uploadResponse,
   },
   "browser.createProject": {
     params: Type.Object({ name: Type.String({ minLength: 1, maxLength: 64 }) }),

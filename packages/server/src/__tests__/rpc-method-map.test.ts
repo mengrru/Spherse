@@ -11,6 +11,7 @@ const SERVER_ONLY_METHODS = SERVER_ONLY_GROUPS.flatMap((group) => [...group.meth
 const BROWSER_ONLY = [
   "attachments.upload",
   "attachments.delete",
+  "content.upload",
   "browser.createProject",
   "browser.removeProject",
 ];
@@ -71,7 +72,7 @@ describe("server rpc method map guard", () => {
     }
   });
 
-  it("leaves exactly the four browser-only methods out of the server's method map", () => {
+  it("leaves exactly the five browser-only methods out of the server's method map", () => {
     const served = new Set(SERVER_METHODS);
     const unserved = Object.keys(rpcMethodSchemas).filter((method) => !served.has(method));
 

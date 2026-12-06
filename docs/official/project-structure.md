@@ -15,7 +15,7 @@ spherse/
 │   │       ├── host/                 # 装配层：create-agent-host（app ctx + models + logger 桥）、open-project（ProjectComponent：async apply 逐个 await 子组件并校验 ACTIVE）、platform-storage（fs / sessionStore / memoryStore 三个平台服务）、presets（新项目预置 agent）
 │   │       ├── services/             # 核心聚合服务
 │   │       │   ├── models/           # ModelsService（app 级）：ModelCatalog + configure()（key / 自定义 provider / 图片模型原地更新）+ openai / zhipu / seedream 图片 provider
-│   │       │   ├── project/          # ProjectService：ProjectConfigStore + SkillStore + 写门面（writeFile / writeBinaryFile / appendFile / createEntry / deletePath / renamePath / copyFileWithin）+ AGENTS.md / CHANGELOG；持有 storage 与 FileWriteMutex；events.ts 声明 fs/changed 事件（按订阅懒启停 fsPort.watch）
+│   │       │   ├── project/          # ProjectService：ProjectConfigStore + SkillStore + 写门面（writeFile / writeBinaryFile / appendFile / createEntry / deletePath / renamePath / copyFileWithin / assertUploadDir / uploadFile）+ upload.ts（文件名清洗 / .spherse 拒绝 / 大小写不敏感去重）+ AGENTS.md / CHANGELOG；持有 storage 与 FileWriteMutex；events.ts 声明 fs/changed 事件（按订阅懒启停 fsPort.watch）
 │   │       │   ├── access/           # AccessService（register(rule) 返回 disposer、forAgent / serverPolicy）+ path-category / access-policy / denied-paths 纯函数 + file-tool-deps（文件工具的共享依赖与 toProjectRelative）
 │   │       │   ├── agents/           # AgentsService（inject project / sessionStore）：AgentStore 聚合、agent CRUD（delete 先跑 beforeDelete 登记的步骤）；events.ts 声明 agent/*（含删除前广播的 agent/deleted 与删除后观察的 agent/delete-completed）与 session/updated 事件
 │   │       │   ├── sessions/         # SessionsService（inject agents / models）：会话池、单飞 restore、会话目录查询、runConfig、delete（删会话：不等排空、立即归档）；event-log / fold / search / legacy-migrate；cordis-events.ts 声明 session/event 与 session/closed
@@ -173,7 +173,7 @@ spherse/
 │   │       │   ├── chat-errors.ts       # RuntimeClosedError / ChannelClosedError
 │   │       │   └── classify-run-error.ts # run 错误分类（MODEL_NOT_CONFIGURED / AUTH_ERROR / PERMANENT / TRANSIENT）
 │   │       ├── testing.ts           # ./testing 子路径：mountGroup（单组 + 桩服务的挂载辅助；handler 级测试，server 测试也用）
-│   │       └── __tests__/           # groups/{project,app}/（每个基座组对真实 core 的契约测试）、marketplace/（marketplace-client 单测）、registry-*.test.ts（注册机制 / 可选组生命周期 / hub 身份）、host/（dispatcher 路由与错误码、连接层帧与订阅）、client/、chat/、model-settings/、bus-channels、method-schema-map（基座 78 / server 专属 1 / browser 专属 4）、exports.test.ts（导出面快照：10 个子路径的运行时导出与类型导出）；不在本包 tsc 范围内
+│   │       └── __tests__/           # groups/{project,app}/（每个基座组对真实 core 的契约测试）、marketplace/（marketplace-client 单测）、registry-*.test.ts（注册机制 / 可选组生命周期 / hub 身份）、host/（dispatcher 路由与错误码、连接层帧与订阅）、client/、chat/、model-settings/、bus-channels、method-schema-map（基座 78 / server 专属 1 / browser 专属 5）、exports.test.ts（导出面快照：10 个子路径的运行时导出与类型导出）；不在本包 tsc 范围内
 │   ├── contracts/                   # @spherse/contracts — 跨进程边界 wire 协议（HTTP/WS schema + parser）
 │   │   └── src/
 │   │       ├── index.ts              # 聚合 schemas 与类型 re-export，包唯一入口
@@ -182,7 +182,7 @@ spherse/
 │   │       ├── sessions.ts           # SessionInfo、SessionList/Messages Response、SessionMessagesPage（分页信封）、SessionSearch（消息搜索命中）
 │   │       ├── content.ts            # FileEntry、FileEntries、ContentResponse、StatResponse
 │   │       ├── file-tree.ts          # FileTreeResponse
-│   │       ├── upload.ts             # UploadResponse（{ path, bytes, renamed }）
+│   │       ├── upload.ts             # UploadResponse（{ path, bytes, renamed }）与 UPLOAD_ERROR_CODES（FILE_TOO_LARGE）
 │   │       ├── settings.ts           # ProviderCatalog、ModelSettingsRequest/Response（write-only key）、AiAccess/WelcomePage/Theme Request/Response
 │   │       ├── trigger.ts            # TriggerEntry、TriggerCreate/Update 请求、List/Log Response
 │   │       ├── skills.ts             # SkillDefinition（含可选 version）、SkillSummary、SkillListResponse
@@ -220,7 +220,7 @@ spherse/
 │   │       │   ├── download.ts       # 任意类型文件下载（GET /api/projects/:projectId/download/*，octet-stream + Content-Disposition attachment，流式；.git/node_modules 段 403）
 │   │       │   ├── images.ts         # 图片导出 API（POST /api/projects/:projectId/images/export，将生成的图片复制到项目目标路径）
 │   │       │   ├── attachments.ts    # 通用附件上传/删除 API（POST/DELETE /api/projects/:projectId/attachments，图片落盘 .spherse/attachments/）
-│   │       │   └── upload.ts         # 通用文件上传 API（POST /api/projects/:projectId/upload/*，multipart 单文件 → 目标目录，per-route 100MB 上限，同名大小写不敏感自动重命名，落盘走 project 写门面的 writeBinaryFile）
+│   │       │   └── upload.ts         # 通用文件上传 API（POST /api/projects/:projectId/upload/*，multipart 单文件 → 目标目录，per-route 100MB 上限，经 project 写门面 assertUploadDir / uploadFile 落盘）
 │   │       ├── rpc/                  # 业务 API 主通道（/ws/rpc：JSON-RPC + 事件双通道；dispatcher / 连接处理器 / 挂载函数与基座组来自 @spherse/rpc，本目录只放宿主专属组、通道与装配）
 │   │       │   ├── index.ts          # 域门面：只再导出 handleRpcWebSocket
 │   │       │   ├── groups.ts         # server 的 RPC 组与通道清单：projectRpcGroups（基座项目级 10 组 + rpc-skills-install）、projectRpcChannels（均来自 @spherse/rpc/bus：agent+session / trigger / fs-watch）、appRpcGroups（基座宿主级 5 组）、appRpcChannels（debug）与项目级配置
@@ -322,7 +322,7 @@ spherse/
 │   │       │       ├── unfloat-content.ts # 关闭指定文件的浮窗
 │   │       │       ├── unfloat-session.ts # 取消浮窗
 │   │       │       ├── data.ts           # data.get/set/delete key-value 持久化
-│   │       │       ├── upload-file.ts    # uploadFile：卡片 Blob 落盘项目目录（按 file-upload 门控，browser 返回 not_supported；扩展名白名单、.spherse 拒绝）
+│   │       │       ├── upload-file.ts    # uploadFile：卡片 Blob 落盘项目目录（按 file-upload 门控，三端开放；扩展名白名单、.spherse 拒绝、后端 file_too_large 透传）
 │   │       │       ├── emit-agent-trigger-event.ts # emitAgentTriggerEvent：按 agent-trigger 门控后经 RPC bus.emitTriggerEvent 派发
 │   │       │       └── api.ts            # api.call 只读 HTTP bridge（op 白名单转发 ApiClient，agents/sessions/content/fileTree）
 │   │       ├── features/
@@ -449,8 +449,8 @@ spherse/
 │   │   │   ├── auth/cloud-auth.ts    # createBrowserAuthApi：对接 services/cloud /v1/auth/*（credentials: include、@spherse/contracts 校验、初始化期剥离回调参数、BroadcastChannel 跨标签同步与静默刷新；未配 VITE_CLOUD_API_BASE_URL 返回 undefined）
 │   │   │   ├── host-bridge-browser.tsx # BrowserHostBridge（surface "browser"、channel、project.openMode "create-name"、baseUrl=origin、project API 走 RPC browser.* / connection.*、非 prod 时可选装配 auth）
 │   │   │   ├── client/runtime-transport.ts # RpcSharedWorkerTransport（postMessage 对象帧，structured clone 透传 Blob；页面真正卸载时向 worker 发 close 帧）
-│   │   │   ├── worker/               # SharedWorker 侧：index（onconnect → BrowserRpcApp.create）+ rpc-app（每 worker 一个 createAgentHost + 模型配置 store / 端口 + ChatSessionHub + @spherse/rpc/marketplace 三市场客户端注入 + attachAppRpc（含共享 marketplaceGroup） / assertDisjointMethodNames；每 port 一个连接处理器，共享一个带 store 屏障（beforeCall，只拦读项目 store 的方法）的 dispatcher）+ registry（BrowserProjectRegistry：OPFS 持久注册表，new + await load()；透传项目级 RPC config（挂载共享 skillsMarketplaceInstallGroup）；openProject → attachProjectRpc → 预热 → 等预热 → 串行 persist() 回写，全部成功才进 records、失败销毁项目 fiber，failedWarmupByDir 防止新项目与跳过预热项 ID 冲突；installFromZip 支持一键解压市场项目至 OPFS（跳过 sessions.db* / memory.db*，同名/孤儿目录 -2.. 自动避让，失败完整回滚）；移除走 closeProject 且不依赖落盘成功）+ store-barrier（StoreLoadTracker：按目录名跟踪 session store 的加载，带截止时间）+ lazy-stores（LazySessionStore / LazyMemoryStore，带 ready，打开失败后反复抛出原因）+ opfs-json + logger + polyfills（Buffer shim）+ methods/（browser 专属组：attachments-group 的 attachments.*、browser-projects-group 的 browser.*；index.ts 是 barrel）
-│   │   │   ├── __tests__/            # 单测：cloud-auth.node.test.ts（云端认证桥与回调/静默刷新/BroadcastChannel）、host-groups.node.test.ts（node project：rpc-attachments / rpc-browser-projects 对真实 core）、project-registry.node.test.ts（node project：打开回滚——attach 失败 / id 冲突重生失败时销毁项目 fiber；注册表条目 id 重复）、project-registry-lifecycle.node.test.ts（node project：remove 落盘失败仍关闭项目、store 屏障按项目隔离 / 快速失败 / 预热预算 / 移除后不继承；lazy store 打桩）、idb-connection-counter.ts（按数据库名数打开的 IDB 连接，泄漏探测用）、project-registry-test-support.ts（两份注册表测试共用的夹具）、marketplace.browser.test.ts（browser project：真实 OPFS + MessageChannel 三市场全链路、.db 跳过、同名避让、失败回滚与预热失败 ID 避让）、worker-rpc.browser.test.ts（browser project：直接起 BrowserRpcApp、经 MessageChannel 走 RPC 全链，store 屏障，项目移除，懒 store）、worker-rpc-lifecycle.browser.test.ts（browser project：store 加载超时端到端、close 帧、跨 agent 删会话被拒、懒 store 打开失败后反复抛出原因）、runtime-transport.browser.test.ts（pagehide 时的 close 帧）、project-registry.browser.test.ts（browser project：真实 OPFS 上预热失败的项目不列出、id 冲突重生成后持久化条目同步）
+│   │   │   ├── worker/               # SharedWorker 侧：index（onconnect → BrowserRpcApp.create）+ rpc-app（每 worker 一个 createAgentHost + 模型配置 store / 端口 + ChatSessionHub + @spherse/rpc/marketplace 三市场客户端注入 + attachAppRpc（含共享 marketplaceGroup） / assertDisjointMethodNames；每 port 一个连接处理器，共享一个带 store 屏障（beforeCall，只拦读项目 store 的方法）的 dispatcher）+ registry（BrowserProjectRegistry：OPFS 持久注册表，new + await load()；透传项目级 RPC config（挂载共享 skillsMarketplaceInstallGroup）；openProject → attachProjectRpc → 预热 → 等预热 → 串行 persist() 回写，全部成功才进 records、失败销毁项目 fiber，failedWarmupByDir 防止新项目与跳过预热项 ID 冲突；installFromZip 支持一键解压市场项目至 OPFS（跳过 sessions.db* / memory.db*，同名/孤儿目录 -2.. 自动避让，失败完整回滚）；移除走 closeProject 且不依赖落盘成功）+ store-barrier（StoreLoadTracker：按目录名跟踪 session store 的加载，带截止时间）+ lazy-stores（LazySessionStore / LazyMemoryStore，带 ready，打开失败后反复抛出原因）+ opfs-json + logger + polyfills（Buffer shim）+ methods/（browser 专属组：attachments-group 的 attachments.*、content-upload-group 的 content.upload（20MB 上限 + QuotaExceededError 映射）、browser-projects-group 的 browser.*；index.ts 是 barrel）
+│   │   │   ├── __tests__/            # 单测：cloud-auth.node.test.ts（云端认证桥与回调/静默刷新/BroadcastChannel）、host-groups.node.test.ts（node project：rpc-attachments / rpc-content-upload / rpc-browser-projects 对真实 core）、project-registry.node.test.ts（node project：打开回滚——attach 失败 / id 冲突重生失败时销毁项目 fiber；注册表条目 id 重复）、project-registry-lifecycle.node.test.ts（node project：remove 落盘失败仍关闭项目、store 屏障按项目隔离 / 快速失败 / 预热预算 / 移除后不继承；lazy store 打桩）、idb-connection-counter.ts（按数据库名数打开的 IDB 连接，泄漏探测用）、project-registry-test-support.ts（两份注册表测试共用的夹具）、marketplace.browser.test.ts（browser project：真实 OPFS + MessageChannel 三市场全链路、.db 跳过、同名避让、失败回滚与预热失败 ID 避让）、worker-rpc.browser.test.ts（browser project：直接起 BrowserRpcApp、经 MessageChannel 走 RPC 全链，含 content.upload / fs-watch、store 屏障、项目移除、懒 store）、worker-rpc-lifecycle.browser.test.ts（browser project：store 加载超时端到端、close 帧、跨 agent 删会话被拒、懒 store 打开失败后反复抛出原因）、runtime-transport.browser.test.ts（pagehide 时的 close 帧）、project-registry.browser.test.ts（browser project：真实 OPFS 上预热失败的项目不列出、id 冲突重生成后持久化条目同步）
 │   │   │   └── sw/index.ts           # 资源面 SW：拦截 /api/projects/:id/preview/*（__auth 剥离、SDK 保留路由、HTML 注入、Range/ETag、白名单 403、OPFS 读）
 │   │   ├── vitest.config.ts          # vitest 双 project：node（*.node.test.ts）与 browser（*.browser.test.ts，playwright chromium）；testTimeout 配在各 project 内
 │   │   └── e2e/                      # playwright chromium e2e（真实 SW/OPFS/SharedWorker：壳冒烟 + 资源面断言集）

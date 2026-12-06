@@ -510,6 +510,10 @@ export const RESULT_SAMPLES = {
     { type: "image", path: ".spherse/attachments/1796324170363-ab12cd34.jpg", bytes: 2048 },
   ],
   "attachments.delete": [OK],
+  "content.upload": [
+    { path: "hello.txt", bytes: 12, renamed: false },
+    { path: "docs/note (1).txt", bytes: 2048, renamed: true },
+  ],
   "browser.createProject": [{ projectId: "a1b2c3d4" }],
   "browser.removeProject": [OK],
 } satisfies Record<keyof typeof rpcMethodSchemas, readonly unknown[]>;

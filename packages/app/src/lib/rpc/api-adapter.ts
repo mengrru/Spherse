@@ -35,9 +35,15 @@ const STATUS_BY_CODE: Record<number, number> = {
   [RpcErrorCode.InvalidParams]: 400,
 };
 
+function extractErrorCode(data: unknown): string | undefined {
+  if (typeof data !== "object" || data === null) return undefined;
+  const code = (data as { code?: unknown }).code;
+  return typeof code === "string" ? code : undefined;
+}
+
 function toApiError(err: unknown): ApiError {
   if (err instanceof RpcCallError) {
-    return new ApiError(err.message, STATUS_BY_CODE[err.code] ?? 500);
+    return new ApiError(err.message, STATUS_BY_CODE[err.code] ?? 500, extractErrorCode(err.data));
   }
   return new ApiError(err instanceof Error ? err.message : "rpc failed", 500);
 }
@@ -437,13 +443,16 @@ export function createRpcApiClient(
     },
     async uploadAttachedImage(blob: Blob, meta?: { width?: number; height?: number }) {
       if (isLocalRuntimeBaseUrl(baseUrl)) {
-        const result = await rpcClient.call<AttachmentUploadResponse>("attachments.upload", {
-          projectId,
-          file: blob,
-          ...(meta?.width !== undefined ? { width: meta.width } : {}),
-          ...(meta?.height !== undefined ? { height: meta.height } : {}),
-        });
-        return parseApiResponse(attachmentUploadResponse, result) as AttachmentUploadResponse;
+        return call<AttachmentUploadResponse>(
+          "attachments.upload",
+          {
+            projectId,
+            file: blob,
+            ...(meta?.width !== undefined ? { width: meta.width } : {}),
+            ...(meta?.height !== undefined ? { height: meta.height } : {}),
+          },
+          attachmentUploadResponse,
+        );
       }
       const form = new FormData();
       form.append("file", blob);
@@ -458,7 +467,7 @@ export function createRpcApiClient(
     },
     async deleteAttachment(path: string) {
       if (isLocalRuntimeBaseUrl(baseUrl)) {
-        await rpcClient.call("attachments.delete", { projectId, path });
+        await call("attachments.delete", { projectId, path }, schemas.okResponse);
         return;
       }
       const res = await authedFetch(`${apiBase}/attachments`, {
@@ -472,6 +481,18 @@ export function createRpcApiClient(
       }
     },
     async uploadFile(dirPath: string, file: File) {
+      if (isLocalRuntimeBaseUrl(baseUrl)) {
+        return call(
+          "content.upload",
+          {
+            projectId,
+            ...(dirPath ? { dirPath } : {}),
+            file,
+            filename: file.name,
+          },
+          schemas.uploadResponse,
+        );
+      }
       const form = new FormData();
       form.append("file", file);
       const res = await authedFetch(`${apiBase}/upload/${encodeURIComponent(dirPath)}`, {
@@ -480,7 +501,11 @@ export function createRpcApiClient(
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({ error: "request failed" }));
-        throw new ApiError(body.error ?? "request failed", res.status);
+        throw new ApiError(
+          body?.error ?? "request failed",
+          res.status,
+          typeof body?.code === "string" ? body.code : undefined,
+        );
       }
       return parseApiResponse(schemas.uploadResponse, await res.json());
     },
