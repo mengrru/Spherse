@@ -51,7 +51,7 @@
   - 运行 `npm run verify`（lint + build + typecheck + 全部 unit/browser 测试 + i18n check）。
   - 按影响面选跑相关 Desktop E2E（如 `file-tree.spec.ts`、`ui-sdk-bridge.spec.ts`）。
 
-- [ ] **Task 7：Commit + Code Review + 反馈处理**
+- [x] **Task 7：Commit + Code Review + 反馈处理**
   - 提交代码，加载 `code-review` skill 派 subagent 审查，分级处理反馈并追加 commit。
 
 - [ ] **Task 8：Doc Sync（按 `doc-sync` skill 逐项同步文档）**

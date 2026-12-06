@@ -120,6 +120,47 @@ describe("fs-watch channel on server project", () => {
   });
 });
 
+describe("fs-watch channel contract over real NodeFsPort", () => {
+  let tmpDir: string;
+  let project: TestProject;
+
+  beforeEach(async () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "rpc-fs-watch-real-"));
+    project = await openTestProject(tmpDir, { projectName: "RealFsWatch" });
+  });
+
+  afterEach(async () => {
+    await closeTestProject(project);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("delivers real NodeFsPort file updates through ProjectService and filters noise", async () => {
+    const events: RpcBusEvent[] = [];
+    const provider = project.rpc.channels.get("fs-watch");
+    if (!provider) throw new Error("fs-watch channel is not registered on the project");
+    const detach = provider.attach((event) => events.push(event));
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      events.length = 0;
+
+      await project.handle.project.writeFile("docs/real.md", "v1");
+      await project.handle.project.writeFile("docs/.data.json.spdata.tmp", "tmp");
+
+      await vi.waitFor(() => {
+        expect(events).toContainEqual({
+          type: "change",
+          payload: { eventType: "rename", path: "docs/real.md" },
+        });
+      });
+      expect(
+        events.some((event) => String((event.payload as { path?: string }).path).endsWith(".spdata.tmp")),
+      ).toBe(false);
+    } finally {
+      detach();
+    }
+  });
+});
+
 describe("debug channel", () => {
   let host: AgentHost;
   let appRpc: RpcRegistry;

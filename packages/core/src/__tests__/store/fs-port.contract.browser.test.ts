@@ -145,17 +145,21 @@ describe("OpfsFsPort", () => {
       await expect(port.rename("copies", "copies/inner")).rejects.toThrow(/into itself/);
       await expect(port.copyTree("copies", "copies/inner")).rejects.toThrow(/into itself/);
       await expect(port.copyTree("copies", "copies")).rejects.toThrow(/into itself/);
+      await expect(port.copyTree("", "backup")).rejects.toThrow(/empty copyTree path/);
+      await expect(port.copyTree("copies", "")).rejects.toThrow(/empty copyTree path/);
     } finally {
       close();
       await port.destroy();
     }
   });
 
-  it("clears watchers on destroy", async () => {
+  it("keeps closing watchers after destroy safe without emitting spurious events", async () => {
     const port = await OpfsFsPort.open(randomRoot("opfs-destroy"));
+    await port.writeFile("item.txt", "v1");
     const events: FsWatchEvent[] = [];
-    port.watch("", (event) => events.push(event));
+    const close = port.watch("", (event) => events.push(event));
     await port.destroy();
     expect(events).toEqual([]);
+    expect(() => close()).not.toThrow();
   });
 });

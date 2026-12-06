@@ -449,6 +449,10 @@ describe("browser worker rpc", () => {
     removeB();
     peerClient.dispose();
     client.unsubscribe(scope);
+    eventsA.length = 0;
+    await client.call("content.save", { projectId, path: "docs/after-unsub.md", content: "silent" });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(eventsA).toEqual([]);
     removeA();
   });
 
@@ -857,6 +861,7 @@ describe("browser rpc project removal", () => {
     const chat = chatScope(projectId, agent.id, sessionId);
     await client.subscribe(chat);
     await client.subscribe(busScope(projectId, "session"));
+    await client.subscribe(busScope(projectId, "fs-watch"));
 
     await client.call("browser.removeProject", { projectId });
 
@@ -867,6 +872,7 @@ describe("browser rpc project removal", () => {
     await expect(client.call("agents.list", { projectId })).rejects.toMatchObject({ code: 100 });
     await expect(client.subscribe(chat)).rejects.toThrow("Unknown project");
     await expect(client.subscribe(busScope(projectId, "session"))).rejects.toThrow("Unknown project");
+    await expect(client.subscribe(busScope(projectId, "fs-watch"))).rejects.toThrow("Unknown project");
   });
 
   it("keeps the project directory so the project can be reopened with its content", async () => {

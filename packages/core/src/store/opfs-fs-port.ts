@@ -22,7 +22,6 @@ function assertRelInside(rel: string): string[] {
     }
     segments.push(part);
   }
-  if (segments.some((part) => part === "..")) throw new Error(`FsPort rejects escaping path: ${rel}`);
   return segments;
 }
 
@@ -351,7 +350,7 @@ export class OpfsFsPort implements FsPort {
       throw new Error(`FsPort cannot move directory into itself: ${from} -> ${to}`);
     }
     const fromStat = await this.statSegments(fromSegments);
-    if (!fromStat) throw new Error(`FsPort copyTree source missing: ${from}`);
+    if (!fromStat) throw new Error(`FsPort rename source missing: ${from}`);
     if (relFrom === relTo) return;
     const toExisted = this.watchers.size > 0 ? await this.pathExists(toSegments) : false;
     const { created } = await this.ensureDir(dirnameSegments(toSegments));
@@ -378,11 +377,14 @@ export class OpfsFsPort implements FsPort {
     const toSegments = assertRelInside(to);
     const relFrom = fromSegments.join("/");
     const relTo = toSegments.join("/");
-    if (relFrom === relTo || (relFrom !== "" && relTo.startsWith(`${relFrom}/`))) {
+    if (relFrom === "" || relTo === "") {
+      throw new Error(`FsPort rejects empty copyTree path: ${from} -> ${to}`);
+    }
+    if (relFrom === relTo || relTo.startsWith(`${relFrom}/`)) {
       throw new Error(`FsPort cannot copy directory into itself: ${from} -> ${to}`);
     }
     const fromStat = await this.statSegments(fromSegments);
-    if (!fromStat) throw new Error(`FsPort copyTree source missing: ${from}`);
+    if (!fromStat) throw new Error(`FsPort rename source missing: ${from}`);
     const existed = this.watchers.size > 0 ? await this.pathExists(toSegments) : false;
     const { created } = await this.ensureDir(dirnameSegments(toSegments));
     await this.copyTreeInternal(fromSegments, toSegments, from, to, fromStat);

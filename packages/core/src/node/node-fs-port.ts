@@ -132,11 +132,6 @@ export class NodeFsPort implements FsPort {
         }
       }
     };
-    void scan(absRoot, rootPrefix)
-      .catch(() => undefined)
-      .then(() => {
-        ready = true;
-      });
     const watcher = fsSync.watch(absRoot, { recursive: true }, (_eventType, filename) => {
       if (!ready || closed || !filename) return;
       const abs = path.join(absRoot, String(filename));
@@ -181,6 +176,11 @@ export class NodeFsPort implements FsPort {
       }
     };
     watcher.on("error", stop);
+    void scan(absRoot, rootPrefix)
+      .catch(() => undefined)
+      .then(() => {
+        ready = true;
+      });
     return stop;
   }
 }
