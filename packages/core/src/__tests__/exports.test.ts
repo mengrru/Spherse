@@ -176,7 +176,6 @@ describe("package entries", () => {
         "RenderCardDetails",
         "RenderCardResultDetails",
         "SafeZipArchive",
-        "SafeZipFileEntry",
         "SamplingParams",
         "Service",
         "SessionChangePayload",
@@ -208,7 +207,6 @@ describe("package entries", () => {
         "TurnStart",
         "UserMessage",
         "WriteResult",
-        "ZipExtractLimits",
       ]),
     );
   });

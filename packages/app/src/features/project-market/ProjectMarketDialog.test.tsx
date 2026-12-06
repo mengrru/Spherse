@@ -267,4 +267,54 @@ describe("ProjectMarketDialog", () => {
     expect(setActiveProject).not.toHaveBeenCalled();
     expect(navigate).not.toHaveBeenCalled();
   });
+
+  it("disables sibling cards while installing and ignores stale navigation after close-then-reopen", async () => {
+    let releaseInstall!: (res: { projectRoot: string; projectId: string }) => void;
+    const installMarketplaceProject = vi.fn(
+      () =>
+        new Promise<{ projectRoot: string; projectId: string }>((resolve) => {
+          releaseInstall = resolve;
+        }),
+    );
+    const setActiveProject = vi.fn(async () => {});
+    const refreshProjects = vi.fn(async () => {
+      useAppStore.setState({
+        projects: new Map([
+          ["p-stale", { id: "p-stale", path: "/projects/personal-space", name: "personal-space", lastOpened: "2026-12-06T00:00:00Z" }],
+        ]),
+      } as never);
+    });
+    useAppStore.setState({ refreshProjects, setActiveProject } as never);
+
+    const bridge = createMockHostBridge({
+      surface: "browser",
+      project: makeProjectHostApi({ openMode: "create-name" }),
+    });
+    const client = createClient(installMarketplaceProject);
+    const queryClient = createTestQueryClient();
+    const onOpenChange = vi.fn();
+
+    const user = userEvent.setup();
+    const { rerender } = renderWithProviders(
+      <ProjectMarketDialog open={true} onOpenChange={onOpenChange} client={client} />,
+      { bridge, queryClient, locale: "en" },
+    );
+
+    const firstCard = (await screen.findByText("personal-space")).closest("[data-market-project]")!;
+    const secondCard = screen.getByText("virtual-phone").closest("[data-market-project]")!;
+    await user.click(firstCard.querySelector("button")!);
+    await vi.waitFor(() => expect(secondCard.querySelector("button")).toBeDisabled());
+
+    rerender(<ProjectMarketDialog open={false} onOpenChange={onOpenChange} client={client} />);
+    rerender(<ProjectMarketDialog open={true} onOpenChange={onOpenChange} client={client} />);
+
+    const reopenedSecond = (await screen.findByText("virtual-phone")).closest("[data-market-project]")!;
+    expect(reopenedSecond.querySelector("button")).toBeDisabled();
+
+    releaseInstall({ projectRoot: "/projects/personal-space", projectId: "p-stale" });
+    await vi.waitFor(() => expect(refreshProjects).toHaveBeenCalledTimes(1));
+    expect(setActiveProject).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
 });

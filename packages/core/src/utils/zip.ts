@@ -4,9 +4,39 @@ import { ValidationError } from "../errors.js";
 import type { FsPort } from "../store/fs-port.js";
 
 const PUSH_CHUNK_BYTES = 16 * 1024;
+const EOCD_SIGNATURE = 0x06054b50;
+const EOCD_MIN_BYTES = 22;
+const EOCD_MAX_COMMENT = 65_535;
 const INVALID_FOLDER_NAME_RE = /[/\\:]/;
 const DRIVE_PREFIX_RE = /^[a-zA-Z]:/;
 const NOOP = () => {};
+
+function readEocdEntryCount(zipBytes: Uint8Array, limits: ZipExtractLimits, label: string): number {
+  if (zipBytes.byteLength < EOCD_MIN_BYTES) {
+    throw new ValidationError(`${label} package is truncated or corrupted`);
+  }
+  const view = new DataView(zipBytes.buffer, zipBytes.byteOffset, zipBytes.byteLength);
+  const minOffset = Math.max(0, zipBytes.byteLength - EOCD_MIN_BYTES - EOCD_MAX_COMMENT);
+  for (let offset = zipBytes.byteLength - EOCD_MIN_BYTES; offset >= minOffset; offset -= 1) {
+    if (view.getUint32(offset, true) !== EOCD_SIGNATURE) continue;
+    const commentLen = view.getUint16(offset + 20, true);
+    if (offset + EOCD_MIN_BYTES + commentLen !== zipBytes.byteLength) continue;
+    const totalEntries = view.getUint16(offset + 10, true);
+    const cdSize = view.getUint32(offset + 12, true);
+    const cdOffset = view.getUint32(offset + 16, true);
+    if (totalEntries === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) {
+      throw new ValidationError(`${label} package exceeds entry limit (${limits.maxEntries})`);
+    }
+    if (cdOffset + cdSize > offset) {
+      throw new ValidationError(`${label} package is truncated or corrupted`);
+    }
+    if (totalEntries > limits.maxEntries) {
+      throw new ValidationError(`${label} package exceeds entry limit (${limits.maxEntries})`);
+    }
+    return totalEntries;
+  }
+  throw new ValidationError(`${label} package is truncated or corrupted`);
+}
 
 export interface ZipExtractLimits {
   readonly maxZipBytes: number;
@@ -90,6 +120,10 @@ export function parseSingleRootZip(
   }
   if (zipBytes.byteLength > limits.maxZipBytes) {
     throw new ValidationError(`${label} package exceeds size limit (${zipBytes.byteLength} bytes)`);
+  }
+  const expectedEntries = readEocdEntryCount(zipBytes, limits, label);
+  if (expectedEntries === 0) {
+    throw new ValidationError(`${label} package is empty`);
   }
 
   let abortError: Error | null = null;
@@ -287,7 +321,7 @@ export function parseSingleRootZip(
   }
 
   if (abortError) throw abortError;
-  if (pendingEntries !== 0) {
+  if (pendingEntries !== 0 || entryCount !== expectedEntries) {
     throw new ValidationError(`${label} package is truncated or corrupted`);
   }
   if (entryCount === 0 || topLevelNames.size !== 1) {

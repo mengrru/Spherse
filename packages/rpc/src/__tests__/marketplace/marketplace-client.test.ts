@@ -98,6 +98,41 @@ describe("marketplace clients (@spherse/rpc/marketplace)", () => {
 
     await client.getManifest();
     expect(fetchFn.mock.calls[0][1]?.headers).toEqual({ "User-Agent": "spherse-marketplace/1.0" });
+
+    const emptyHeadersFetch = vi.fn<MarketplaceFetch>(async () =>
+      jsonResponse(SKILL_MANIFEST, { headers: { "content-length": "" } }),
+    );
+    const noHeadersClient = createSkillMarketplaceClient({
+      fetchFn: emptyHeadersFetch,
+      manifestUrl: "https://cdn.example.com/spherse/skills/manifest.json",
+      headers: () => ({}),
+    });
+    expect(await noHeadersClient.getManifest()).toEqual(SKILL_MANIFEST);
+    expect("headers" in (emptyHeadersFetch.mock.calls[0][1] ?? {})).toBe(false);
+  });
+
+  it("refetches after TTL expiry and does not cache failed responses", async () => {
+    let now = 1_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const fetchFn = vi
+      .fn<MarketplaceFetch>()
+      .mockResolvedValueOnce(new Response("down", { status: 503 }))
+      .mockResolvedValueOnce(jsonResponse(SKILL_MANIFEST))
+      .mockResolvedValueOnce(jsonResponse(SKILL_MANIFEST));
+    const client = createSkillMarketplaceClient({
+      fetchFn,
+      manifestUrl: "https://cdn.example.com/spherse/skills/manifest.json",
+      cacheTtlMs: 5_000,
+    });
+
+    await expect(client.getManifest()).rejects.toMatchObject({ code: RpcErrorCode.InternalError });
+    expect(await client.getManifest()).toEqual(SKILL_MANIFEST);
+    now += 4_999;
+    expect(await client.getManifest()).toEqual(SKILL_MANIFEST);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+    now += 1;
+    expect(await client.getManifest()).toEqual(SKILL_MANIFEST);
+    expect(fetchFn).toHaveBeenCalledTimes(3);
   });
 
   it("enforces streaming byte limit on manifest even without content-length header", async () => {

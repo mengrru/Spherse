@@ -1,7 +1,7 @@
 # Design: Browser Surface 开放 Skill / Prompt / Project Marketplace 与跨端实现统一
 
 - 日期：2026-12-06
-- 状态：reviewed（已完成 subagent design review 并收敛全部 Critical / Important / Medium / Minor 反馈，待用户最终确认进入实现）
+- 状态：implemented（已完成全部实现、subagent code review 及 7 项反馈修复、全量 verify 与受影响 E2E 验证）
 - 分支：`feat/browser-marketplace-4c2f`（基于 `origin/dev` `cead2774`）
 - 关联：
   - [ADR-0018](../../decisions/0018-rpc-method-group-components.md)（RPC 方法组组件化与两级挂载）

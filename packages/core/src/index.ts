@@ -36,7 +36,7 @@ export {
   extractMarketplaceProjectArchive,
 } from "./store/project-zip.js";
 export { SKILL_ZIP_LIMITS, PROJECT_ZIP_LIMITS } from "./utils/zip.js";
-export type { SafeZipArchive, SafeZipFileEntry, ZipExtractLimits } from "./utils/zip.js";
+export type { SafeZipArchive } from "./utils/zip.js";
 
 export type {
   TimePerceptionConfig,

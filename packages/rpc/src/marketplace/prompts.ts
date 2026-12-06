@@ -56,8 +56,12 @@ export function createPromptMarketplaceClient(
         `Prompt marketplace fetch failed: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
-    if (res.status === 404) return null;
+    if (res.status === 404) {
+      await res.body?.cancel().catch(() => {});
+      return null;
+    }
     if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
       throw new RpcAppError(RpcErrorCode.InternalError, `Prompt marketplace fetch failed: HTTP ${res.status}`);
     }
 

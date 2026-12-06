@@ -307,4 +307,77 @@ describe("BrowserRpcApp marketplaces (OPFS + real runtime)", () => {
     ).rejects.toThrow();
     expect(await listOpfsProjectDirs()).toEqual(dirsBeforeFail);
   });
+
+  it("regenerates projectId when a warmup-failed registry entry already claims that id", async () => {
+    client.dispose();
+    transport.close();
+    await app.registry.removeAll();
+    await clearOpfs();
+
+    const brokenPort = await OpfsFsPort.open("projects/failed-world");
+    await brokenPort.writeFile(".spherse/project.yaml", "id: [broken");
+    const root = await navigator.storage.getDirectory();
+    const regHandle = await root.getFileHandle("spherse-registry.json", { create: true });
+    const writable = await regHandle.createWritable();
+    await writable.write(
+      JSON.stringify({
+        projects: [
+          {
+            id: "FIXED123",
+            name: "failed-world",
+            dirName: "failed-world",
+            createdAt: 1,
+            lastOpened: "2026-12-06T00:00:00Z",
+          },
+        ],
+      }),
+    );
+    await writable.close();
+
+    const zipUrl = "https://market.test/spherse/projects/demo-world-1.0.0.zip";
+    routes = {
+      [PROJECT_MANIFEST_URL]: () =>
+        new Response(
+          JSON.stringify({
+            schemaVersion: 1,
+            generatedAt: "2026-12-06T00:00:00Z",
+            projects: [
+              {
+                name: "demo-world",
+                description: "Demo",
+                version: "1.0.0",
+                category: "示例",
+                zipUrl,
+                size: 1024,
+                updatedAt: "2026-12-06T00:00:00Z",
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      [zipUrl]: () => new Response(new Uint8Array(buildProjectZip("demo-world")), { status: 200 }),
+    };
+
+    app = await BrowserRpcApp.create({
+      logger: silentLogger,
+      marketplace: {
+        fetchFn: async (url) => (routes[url] ? routes[url]() : new Response("not found", { status: 404 })),
+        skillManifestUrl: SKILL_MANIFEST_URL,
+        projectManifestUrl: PROJECT_MANIFEST_URL,
+        promptBaseUrl: PROMPTS_BASE_URL,
+      },
+    });
+    const channel = new MessageChannel();
+    app.attachPort(channel.port1);
+    transport = new MessagePortTransport(channel.port2);
+    client = new RpcClient(transport);
+    await client.connect();
+
+    const installed = await client.call<{ projectRoot: string; projectId?: string }>(
+      "marketplace.installProject",
+      { name: "demo-world", version: "1.0.0" },
+    );
+    expect(installed.projectId).toBeTruthy();
+    expect(installed.projectId).not.toBe("FIXED123");
+  });
 });

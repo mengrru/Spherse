@@ -96,6 +96,7 @@ export class BrowserProjectRegistry<Extra extends object = object> {
   private readonly reservedDirs = new Set<string>();
   private readonly reservedNames = new Set<string>();
   private readonly reservedProjectIds = new Set<string>();
+  private readonly failedWarmupByDir = new Map<string, string>();
   private persistChain: Promise<void> = Promise.resolve();
   private readonly storeLoads: StoreLoadTracker;
   private readonly warmupBudgetMs: number;
@@ -133,15 +134,17 @@ export class BrowserProjectRegistry<Extra extends object = object> {
       try {
         await this.ensureOpen(entry, Math.max(0, deadline - Date.now()));
       } catch (err) {
+        if (entry.id) this.failedWarmupByDir.set(entry.dirName, entry.id);
         this.logger.warn({ err, dirName: entry.dirName }, "project warmup failed, skipping runtime");
       }
     }
   }
 
-  private persist(): Promise<void> {
-    const run = this.persistChain.then(() =>
-      writeOpfsJson(REGISTRY_FILE, { projects: [...this.entries] }),
-    );
+  private persist(beforeWrite?: () => void): Promise<void> {
+    const run = this.persistChain.then(() => {
+      beforeWrite?.();
+      return writeOpfsJson(REGISTRY_FILE, { projects: [...this.entries] });
+    });
     this.persistChain = run.catch(() => {});
     return run;
   }
@@ -220,8 +223,9 @@ export class BrowserProjectRegistry<Extra extends object = object> {
         lastOpened: new Date().toISOString(),
       };
       const record = await this.ensureOpen(entry);
-      this.entries.push(record.entry);
-      await this.persist();
+      await this.persist(() => {
+        this.entries.push(record.entry);
+      });
       return record.projectId;
     } finally {
       this.reservedDirs.delete(dirName);
@@ -246,8 +250,9 @@ export class BrowserProjectRegistry<Extra extends object = object> {
         lastOpened: new Date().toISOString(),
       };
       record = await this.ensureOpen(entry);
-      this.entries.push(record.entry);
-      await this.persist();
+      await this.persist(() => {
+        this.entries.push(record!.entry);
+      });
       return {
         projectRoot: record.handle.project.rootPath,
         projectId: record.projectId,
@@ -295,8 +300,14 @@ export class BrowserProjectRegistry<Extra extends object = object> {
     return tracked;
   }
 
-  private isProjectIdConflict(projectId: string): boolean {
-    return this.records.has(projectId) || this.reservedProjectIds.has(projectId);
+  private isProjectIdConflict(projectId: string, selfDirName: string): boolean {
+    if (this.records.has(projectId) || this.reservedProjectIds.has(projectId)) {
+      return true;
+    }
+    for (const [dirName, id] of this.failedWarmupByDir) {
+      if (id === projectId && dirName !== selfDirName) return true;
+    }
+    return false;
   }
 
   private async doOpen(entry: RegistryEntry, waitBudgetMs?: number): Promise<ProjectRecord> {
@@ -335,7 +346,7 @@ export class BrowserProjectRegistry<Extra extends object = object> {
         ...(this.config !== undefined ? { config: this.config } : {}),
       });
       projectId = handle.project.projectId;
-      while (this.isProjectIdConflict(projectId)) {
+      while (this.isProjectIdConflict(projectId, entry.dirName)) {
         const newId = crypto.randomUUID().replace(/-/g, "").slice(0, 8);
         await handle.project.regenerateProjectId(newId);
         this.logger.warn({ originalId: projectId, newId }, "project id conflict, regenerated");
@@ -361,6 +372,7 @@ export class BrowserProjectRegistry<Extra extends object = object> {
         this.entries[persistedIndex] = record.entry;
         await this.persist();
       }
+      this.failedWarmupByDir.delete(entry.dirName);
       this.records.set(projectId, record);
     } catch (err) {
       await handle.fiber.dispose();
@@ -412,6 +424,9 @@ export class BrowserProjectRegistry<Extra extends object = object> {
   async remove(projectId: string): Promise<void> {
     const record = this.records.get(projectId);
     if (!record) {
+      for (const [dirName, id] of this.failedWarmupByDir) {
+        if (id === projectId) this.failedWarmupByDir.delete(dirName);
+      }
       this.entries = this.entries.filter((entry) => entry.id !== projectId);
       await this.persist();
       return;

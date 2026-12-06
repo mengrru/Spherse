@@ -166,13 +166,50 @@ describe("parseSingleRootZip", () => {
     );
   });
 
-  it("rejects truncated zip archives", () => {
+  it("rejects truncated zip archives including entry-boundary, LFH, and central-directory truncations", () => {
     const payload = new Uint8Array(40 * 1024);
     for (let i = 0; i < payload.length; i += 1) payload[i] = (i * 31) & 0xff;
     const valid = zipSync({ "pkg/data.bin": [payload, { level: 6 }] });
     const truncated = valid.subarray(0, Math.floor(valid.byteLength / 2));
-
     expect(() => parseSingleRootZip(truncated, SKILL_ZIP_LIMITS, { label: "skill" })).toThrow(ValidationError);
+
+    const multi = zipSync({
+      "proj/a.txt": [strToU8("alpha"), { level: 0 }],
+      "proj/b.txt": [strToU8("beta"), { level: 0 }],
+    });
+    const secondLfhOffset = multi.findIndex(
+      (_, idx) =>
+        idx > 0 &&
+        multi[idx] === 0x50 &&
+        multi[idx + 1] === 0x4b &&
+        multi[idx + 2] === 0x03 &&
+        multi[idx + 3] === 0x04,
+    );
+    expect(secondLfhOffset).toBeGreaterThan(0);
+    expect(() => parseSingleRootZip(multi.subarray(0, secondLfhOffset), SMALL_LIMITS, { label: "project" })).toThrow(
+      /truncated or corrupted/,
+    );
+    expect(() => parseSingleRootZip(multi.subarray(0, secondLfhOffset + 10), SMALL_LIMITS, { label: "project" })).toThrow(
+      /truncated or corrupted/,
+    );
+    expect(() => parseSingleRootZip(multi.subarray(0, multi.byteLength - 10), SMALL_LIMITS, { label: "project" })).toThrow(
+      /truncated or corrupted/,
+    );
+  });
+
+  it("supports a valid archive containing only an empty top-level directory", () => {
+    const bytes = zipSync({ "empty-world/": new Uint8Array(0) });
+    const archive = parseSingleRootZip(bytes, SMALL_LIMITS, { label: "project" });
+    expect(archive).toEqual({ folderName: "empty-world", dirs: [], files: [] });
+  });
+
+  it("rejects unsupported zip compression methods", () => {
+    const bytes = new Uint8Array(zipSync({ "pkg/a.txt": [strToU8("hello"), { level: 0 }] }));
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    view.setUint16(8, 12, true);
+    expect(() => parseSingleRootZip(bytes, SMALL_LIMITS, { label: "skill" })).toThrow(
+      /unsupported zip compression method/,
+    );
   });
 
   it("skips filtered entries without decompressing or including them", () => {

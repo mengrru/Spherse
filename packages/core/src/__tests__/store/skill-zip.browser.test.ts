@@ -104,6 +104,16 @@ describe("SkillStore.installSkillBytes (browser OPFS)", () => {
     expect(restored?.version).toBe("1.0.0");
   });
 
+  it("cleans up partial target directory when a fresh install rename fails on OPFS", async () => {
+    vi.spyOn(fsPort, "rename").mockImplementation(async () => {
+      await fsPort.writeFile(".spherse/skills/fresh-fail/partial.md", "half-written");
+      throw new DOMException("quota exceeded", "QuotaExceededError");
+    });
+
+    await expect(store.installSkillBytes(makeSkillZip("fresh-fail"))).rejects.toThrow(/quota exceeded/);
+    expect(await fsPort.stat(".spherse/skills/fresh-fail")).toBeNull();
+  });
+
   it("wraps malformed YAML frontmatter into ValidationError without touching OPFS", async () => {
     const bad = makeSkillZip("bad-yaml", {}, "---\nname: [unclosed\n---\nbody");
 

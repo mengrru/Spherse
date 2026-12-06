@@ -8,6 +8,7 @@ import {
   type MarketplaceProjectManifestResponse,
   type MarketplaceSkillEntry,
 } from "@spherse/contracts";
+import { PROJECT_ZIP_LIMITS, SKILL_ZIP_LIMITS } from "@spherse/core";
 import { RpcAppError } from "../host/errors.js";
 
 export const OSS_BUCKET_BASE_URL =
@@ -21,8 +22,6 @@ const MANIFEST_CACHE_TTL_MS = 30_000;
 const MANIFEST_FETCH_TIMEOUT_MS = 10_000;
 const SKILL_ZIP_DOWNLOAD_TIMEOUT_MS = 60_000;
 const PROJECT_ZIP_DOWNLOAD_TIMEOUT_MS = 300_000;
-const MAX_SKILL_ZIP_BYTES = 50 * 1024 * 1024;
-const MAX_PROJECT_ZIP_BYTES = 100 * 1024 * 1024;
 const MAX_MANIFEST_BYTES = 1024 * 1024;
 
 export interface MarketplaceFetchInit {
@@ -85,6 +84,7 @@ export async function readBytesWithLimit(
 ): Promise<Uint8Array> {
   const declared = parseDeclaredContentLength(res);
   if (declared !== null && declared > maxBytes) {
+    await res.body?.cancel().catch(() => {});
     throw new RpcAppError(RpcErrorCode.InternalError, messages.tooLarge(declared));
   }
   if (!res.body) {
@@ -160,6 +160,7 @@ function createMarketplaceClientImpl<T extends TSchema, TEntry extends Marketpla
       );
     }
     if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
       throw new RpcAppError(RpcErrorCode.InternalError, `Marketplace manifest fetch failed: HTTP ${res.status}`);
     }
 
@@ -230,6 +231,7 @@ function createMarketplaceClientImpl<T extends TSchema, TEntry extends Marketpla
         );
       }
       if (!res.ok) {
+        await res.body?.cancel().catch(() => {});
         throw new RpcAppError(RpcErrorCode.InternalError, `Marketplace zip download failed: HTTP ${res.status}`);
       }
 
@@ -257,7 +259,7 @@ export function createSkillMarketplaceClient(
     fetchFn: options?.fetchFn,
     manifestUrl: options?.manifestUrl ?? DEFAULT_SKILL_MARKETPLACE_MANIFEST_URL,
     manifestResponseSchema: schemas.marketplaceManifestResponse,
-    maxZipBytes: MAX_SKILL_ZIP_BYTES,
+    maxZipBytes: SKILL_ZIP_LIMITS.maxZipBytes,
     zipDownloadTimeoutMs: SKILL_ZIP_DOWNLOAD_TIMEOUT_MS,
     cacheTtlMs: options?.cacheTtlMs,
     headers: options?.headers,
@@ -271,7 +273,7 @@ export function createProjectMarketplaceClient(
     fetchFn: options?.fetchFn,
     manifestUrl: options?.manifestUrl ?? DEFAULT_PROJECT_MARKETPLACE_MANIFEST_URL,
     manifestResponseSchema: schemas.marketplaceProjectManifestResponse,
-    maxZipBytes: MAX_PROJECT_ZIP_BYTES,
+    maxZipBytes: PROJECT_ZIP_LIMITS.maxZipBytes,
     zipDownloadTimeoutMs: PROJECT_ZIP_DOWNLOAD_TIMEOUT_MS,
     cacheTtlMs: options?.cacheTtlMs,
     headers: options?.headers,
