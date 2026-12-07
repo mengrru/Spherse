@@ -3,6 +3,13 @@ import fsSync from "node:fs";
 import path from "node:path";
 import { isMissingFileError, type FsEntry, type FsPort, type FsStat, type FsWatchEvent } from "../store/fs-port.js";
 
+const WIN_RENAME_RETRY_DELAYS_MS = [20, 50, 100, 200] as const;
+
+function isWinTransientRenameError(err: unknown): boolean {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  return code === "EPERM" || code === "EBUSY";
+}
+
 function toPosix(rel: string): string {
   return rel.split(path.sep).join("/");
 }
@@ -95,7 +102,23 @@ export class NodeFsPort implements FsPort {
   }
 
   async rename(from: string, to: string): Promise<void> {
-    await fs.rename(this.abs(from), this.abs(to));
+    const fromAbs = this.abs(from);
+    const toAbs = this.abs(to);
+    if (process.platform !== "win32") {
+      await fs.rename(fromAbs, toAbs);
+      return;
+    }
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        await fs.rename(fromAbs, toAbs);
+        return;
+      } catch (err) {
+        if (!isWinTransientRenameError(err) || attempt >= WIN_RENAME_RETRY_DELAYS_MS.length) {
+          throw err;
+        }
+        await new Promise((resolve) => setTimeout(resolve, WIN_RENAME_RETRY_DELAYS_MS[attempt]));
+      }
+    }
   }
 
   async copyFile(from: string, to: string): Promise<void> {

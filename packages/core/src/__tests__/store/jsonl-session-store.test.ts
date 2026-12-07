@@ -315,4 +315,26 @@ describe("JsonlSessionStore invariants", () => {
     expect(persistedMeta.updatedAt).toBe(futureTime);
     await reopened.close();
   });
+
+  it("reads CRLF chunks and repairs trailing CRLF blank lines cleanly", async () => {
+    const store = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    const id = await store.createSession("crlf");
+    await store.appendEvents(id, [{ type: "turn/start", seq: 0, time: 100, data: {} }], 1);
+    await store.close();
+
+    const chunkPath = path.join(tmpDir, relAgentDir, "sessions", id, "00000000.jsonl");
+    const firstLine = fs.readFileSync(chunkPath, "utf-8").trim();
+    fs.writeFileSync(chunkPath, `${firstLine}\r\n\r\n`, "utf-8");
+
+    const reopened = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    expect((await reopened.readEvents(id)).map((e) => e.seq)).toEqual([0]);
+    expect(fs.readFileSync(chunkPath, "utf-8")).toBe(`${firstLine}\n`);
+
+    await reopened.appendEvents(id, [{ type: "turn/end", seq: 1, time: 200, data: { reason: "completed" } }], 1);
+    await reopened.close();
+
+    const third = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    expect((await third.readEvents(id)).map((e) => e.seq)).toEqual([0, 1]);
+    await third.close();
+  });
 });

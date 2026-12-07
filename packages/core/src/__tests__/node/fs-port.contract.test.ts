@@ -102,4 +102,39 @@ describe("NodeFsPort", () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("retries transient EPERM/EBUSY errors on win32 rename and fails fast on non-win32", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "node-fs-port-win-rename-"));
+    const port = new NodeFsPort(tmpDir);
+    await port.writeFile("src.tmp", "next");
+    await port.writeFile("dst.json", "prev");
+    const originalPlatform = process.platform;
+    const realRename = fsPromises.rename.bind(fsPromises);
+    let calls = 0;
+    const renameSpy = vi.spyOn(fsPromises, "rename").mockImplementation(async (from, to) => {
+      calls += 1;
+      if (calls <= 2) {
+        const err = new Error("busy") as NodeJS.ErrnoException;
+        err.code = calls === 1 ? "EBUSY" : "EPERM";
+        throw err;
+      }
+      return realRename(from, to);
+    });
+    try {
+      Object.defineProperty(process, "platform", { value: "win32" });
+      await port.rename("src.tmp", "dst.json");
+      expect(calls).toBe(3);
+      expect(await port.readFile("dst.json")).toBe("next");
+
+      await port.writeFile("src2.tmp", "v2");
+      calls = 0;
+      Object.defineProperty(process, "platform", { value: "darwin" });
+      await expect(port.rename("src2.tmp", "dst.json")).rejects.toThrow("busy");
+      expect(calls).toBe(1);
+    } finally {
+      Object.defineProperty(process, "platform", { value: originalPlatform });
+      renameSpy.mockRestore();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

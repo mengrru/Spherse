@@ -67,6 +67,7 @@ async function discoverExecutable(): Promise<string> {
 test("packaged app launches, mounts renderer and serves /health", async () => {
   const executable = await discoverExecutable();
   const userDataDir = await mkdtemp(path.join(tmpdir(), "spherse-smoke-user-"));
+  let legacyRoot: string | undefined;
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined;
 
   try {
@@ -104,39 +105,39 @@ test("packaged app launches, mounts renderer and serves /health", async () => {
       expect(version).toBe(expectedVersion);
     }
 
-    const legacyRoot = await mkdtemp(path.join(tmpdir(), "spherse-smoke-legacy-"));
-    try {
-      const agentDir = path.join(legacyRoot, ".spherse", "agents", "assistant");
-      mkdirSync(agentDir, { recursive: true });
-      writeFileSync(
-        path.join(legacyRoot, ".spherse", "project.yaml"),
-        "id: smoke-legacy\nname: Smoke Legacy\ncreated: 1700000000000\n",
-        "utf-8",
-      );
-      writeFileSync(
-        path.join(agentDir, "profile.md"),
-        "---\nid: smoke-agent-1\nname: Smoke Assistant\n---\nPrompt.\n",
-        "utf-8",
-      );
-      const db = new DatabaseSync(path.join(agentDir, "sessions.db"));
-      db.exec(`
-        CREATE TABLE sessions (id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, title TEXT, created_at INTEGER, updated_at INTEGER, status TEXT, source TEXT);
-        CREATE TABLE events (session_id TEXT NOT NULL, seq INTEGER NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL, time INTEGER NOT NULL, schema_version INTEGER DEFAULT 1);
-      `);
-      db.prepare("INSERT INTO sessions VALUES ('smoke-s1', 'smoke-agent-1', 'Migrated Smoke', 100, 200, 'active', 'manual')").run();
-      db.prepare("INSERT INTO events VALUES ('smoke-s1', 0, 'user/message', ?, 150, 1)").run(
-        JSON.stringify({ message: { role: "user", content: "hello sqlite", timestamp: 150 } }),
-      );
-      db.close();
+    legacyRoot = await mkdtemp(path.join(tmpdir(), "spherse-smoke-legacy-"));
+    const agentDir = path.join(legacyRoot, ".spherse", "agents", "assistant");
+    mkdirSync(agentDir, { recursive: true });
+    writeFileSync(
+      path.join(legacyRoot, ".spherse", "project.yaml"),
+      "id: smoke-legacy\nname: Smoke Legacy\ncreated: 1700000000000\n",
+      "utf-8",
+    );
+    writeFileSync(
+      path.join(agentDir, "profile.md"),
+      "---\nid: smoke-agent-1\nname: Smoke Assistant\n---\nPrompt.\n",
+      "utf-8",
+    );
+    const db = new DatabaseSync(path.join(agentDir, "sessions.db"));
+    db.exec(`
+      CREATE TABLE sessions (id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, title TEXT, created_at INTEGER, updated_at INTEGER, status TEXT, source TEXT);
+      CREATE TABLE events (session_id TEXT NOT NULL, seq INTEGER NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL, time INTEGER NOT NULL, schema_version INTEGER DEFAULT 1);
+    `);
+    db.prepare("INSERT INTO sessions VALUES ('smoke-s1', 'smoke-agent-1', 'Migrated Smoke', 100, 200, 'active', 'manual')").run();
+    db.prepare("INSERT INTO events VALUES ('smoke-s1', 0, 'user/message', ?, 150, 1)").run(
+      JSON.stringify({ message: { role: "user", content: "hello sqlite", timestamp: 150 } }),
+    );
+    db.close();
 
-      await page.evaluate((rootPath) => window.electronAPI.openProject(rootPath), legacyRoot);
-      expect(existsSync(path.join(agentDir, "sessions", "smoke-s1", "meta.json"))).toBe(true);
-      expect(existsSync(path.join(agentDir, "sessions", "smoke-s1", "00000000.jsonl"))).toBe(true);
-      expect(existsSync(path.join(agentDir, "sessions.db"))).toBe(true);
-    } finally {
-      await rm(legacyRoot, { recursive: true, force: true });
-    }
+    await page.evaluate((rootPath) => window.electronAPI.openProject(rootPath), legacyRoot);
+    expect(existsSync(path.join(agentDir, "sessions", "smoke-s1", "meta.json"))).toBe(true);
+    expect(existsSync(path.join(agentDir, "sessions", "smoke-s1", "00000000.jsonl"))).toBe(true);
+    expect(existsSync(path.join(agentDir, "sessions.db"))).toBe(true);
   } finally {
     await closeApp(app);
+    if (legacyRoot) {
+      await rm(legacyRoot, { recursive: true, force: true }).catch(() => undefined);
+    }
+    await rm(userDataDir, { recursive: true, force: true }).catch(() => undefined);
   }
 });

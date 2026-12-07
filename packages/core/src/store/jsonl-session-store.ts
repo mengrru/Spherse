@@ -185,7 +185,8 @@ function parseChunkText(
   let hadTrailingEmptyLine = false;
 
   for (let i = 0; i < split.length; i += 1) {
-    const line = split[i];
+    const rawLine = split[i];
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
     if (line.length === 0) {
       if (isLastChunk && i === split.length - 1) {
         hadTrailingEmptyLine = true;
