@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PROJECT_ZIP_ERROR_CODES } from "@spherse/contracts";
+import { MAX_PROJECT_ZIP_BYTES, PROJECT_ZIP_ERROR_CODES } from "@spherse/contracts";
 import type { ProjectHostApi, Surface } from "../../lib/host-bridge";
 import { useAppStore } from "../../stores/app-store";
 import { createMockHostBridge } from "../../test/host-bridge";
@@ -155,6 +155,51 @@ describe("ProjectSwitcher surface gating", () => {
         "ZIP archive is missing .spherse/project.yaml and is not a valid Spherse project",
         { id: "toast-id" },
       ),
+    );
+  });
+
+  it("blocks oversized zips client-side and surfaces quota, server size-limit, and export failures", async () => {
+    const user = userEvent.setup();
+    const importProjectZip = vi.fn();
+    const exportProjectZip = vi.fn(async () => {
+      throw new Error("OPFS read failed");
+    });
+    renderSwitcher("browser", { importProjectZip, exportProjectZip });
+
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const hugeFile = new File(["x"], "huge.zip", { type: "application/zip" });
+    Object.defineProperty(hugeFile, "size", { value: MAX_PROJECT_ZIP_BYTES + 1 });
+    fireEvent.change(fileInput, { target: { files: [hugeFile] } });
+
+    expect(importProjectZip).not.toHaveBeenCalled();
+    expect(toastMocks.error).toHaveBeenCalledWith("ZIP file exceeds the 100 MB limit");
+
+    importProjectZip.mockRejectedValueOnce(
+      Object.assign(new Error("quota"), { data: { code: PROJECT_ZIP_ERROR_CODES.QUOTA_EXCEEDED } }),
+    );
+    const okZip = new File([new Uint8Array([0x50, 0x4b])], "ok.zip", { type: "application/zip" });
+    fireEvent.change(fileInput, { target: { files: [okZip] } });
+    await waitFor(() =>
+      expect(toastMocks.error).toHaveBeenCalledWith(
+        "Browser storage quota exceeded while importing project",
+        { id: "toast-id" },
+      ),
+    );
+
+    importProjectZip.mockRejectedValueOnce(
+      Object.assign(new Error("too big"), { data: { code: PROJECT_ZIP_ERROR_CODES.FILE_TOO_LARGE } }),
+    );
+    fireEvent.change(fileInput, { target: { files: [okZip] } });
+    await waitFor(() =>
+      expect(toastMocks.error).toHaveBeenCalledWith("ZIP file exceeds the 100 MB limit", { id: "toast-id" }),
+    );
+
+    await user.click(screen.getByRole("button", { name: /Alpha/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Export Project" }));
+    await waitFor(() =>
+      expect(toastMocks.error).toHaveBeenCalledWith("Failed to export project: OPFS read failed", {
+        id: "toast-id",
+      }),
     );
   });
 });

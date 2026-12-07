@@ -1,5 +1,5 @@
 import YAML from "yaml";
-import { ValidationError } from "../errors.js";
+import { ProjectConfigNotFoundError, ValidationError } from "../errors.js";
 import type { FsPort } from "./fs-port.js";
 import {
   extractArchiveToFsPort,
@@ -45,7 +45,7 @@ export function parseLocalProjectZip(
   });
   const configFile = archive.files.find((entry) => entry.relPath === ".spherse/project.yaml");
   if (!configFile) {
-    throw new ValidationError("project package is missing .spherse/project.yaml");
+    throw new ProjectConfigNotFoundError("project package is missing .spherse/project.yaml");
   }
   let parsed: unknown;
   try {

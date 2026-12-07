@@ -12,6 +12,7 @@ import {
 } from "../../store/project-zip.js";
 import {
   packFsPortToZip,
+  parseProjectZipArchive,
   parseSingleRootZip,
   sanitizeZipRootFolderName,
   SKILL_ZIP_LIMITS,
@@ -337,6 +338,42 @@ describe("parseLocalProjectZip", () => {
     });
     expect(() => parseLocalProjectZip(arrayYaml)).toThrow(ValidationError);
   });
+
+  it("enforces path conflicts, drive segments, compression whitelist, truncation, and zip-bomb limits", () => {
+    const driveInner = zipSync({
+      "proj/C:/evil.txt": strToU8("nope"),
+      "proj/.spherse/project.yaml": strToU8("id: p1\nname: P1\ncreated: 1\n"),
+    });
+    expect(() => parseLocalProjectZip(driveInner)).toThrow(ValidationError);
+
+    const conflict = zipSync({
+      "proj/.spherse/project.yaml": strToU8("id: p1\nname: P1\ncreated: 1\n"),
+      "proj/foo": strToU8("file"),
+      "proj/foo/bar.txt": strToU8("nested"),
+    });
+    expect(() => parseLocalProjectZip(conflict)).toThrow(/path conflict/);
+
+    const truncated = zipSync({
+      "proj/.spherse/project.yaml": strToU8("id: p1\nname: P1\ncreated: 1\n"),
+    });
+    expect(() => parseLocalProjectZip(truncated.subarray(0, truncated.byteLength - 10))).toThrow(
+      /truncated or corrupted/,
+    );
+
+    const badCompression = new Uint8Array(
+      zipSync({ "proj/.spherse/project.yaml": [strToU8("id: p1\n"), { level: 0 }] }),
+    );
+    new DataView(badCompression.buffer, badCompression.byteOffset, badCompression.byteLength).setUint16(8, 12, true);
+    expect(() => parseLocalProjectZip(badCompression)).toThrow(/unsupported zip compression method/);
+
+    const bombBytes = zipSync({
+      "proj/.spherse/project.yaml": strToU8("id: p1\nname: P1\ncreated: 1\n"),
+      "proj/big.txt": [new Uint8Array(200 * 1024), { level: 9 }],
+    });
+    expect(() =>
+      parseProjectZipArchive(bombBytes, SMALL_LIMITS, { label: "project" }),
+    ).toThrow(/exceeds/);
+  });
 });
 
 describe("sanitizeZipRootFolderName & exportProjectZip", () => {
@@ -426,6 +463,35 @@ describe("sanitizeZipRootFolderName & exportProjectZip", () => {
     try {
       const fsPort = new NodeFsPort(tmpDir);
       await expect(packFsPortToZip(fsPort, { rootFolderName: ".hidden" })).rejects.toThrow(ValidationError);
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("does not emit ghost directory entries when a subdirectory vanishes concurrently during walk", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "spherse-zip-vanish-"));
+    try {
+      const realPort = new NodeFsPort(tmpDir);
+      await realPort.mkdirp(".spherse");
+      await realPort.writeFile(".spherse/project.yaml", "id: v1\nname: Vanish\ncreated: 1\n");
+      const proxyPort = Object.assign(Object.create(Object.getPrototypeOf(realPort)), realPort, {
+        async readdir(relPath: string) {
+          if (relPath === "") {
+            const entries = await realPort.readdir("");
+            return [...entries, { name: "vanished-dir", isDirectory: true }];
+          }
+          if (relPath === "vanished-dir") {
+            const err = new Error("missing") as NodeJS.ErrnoException;
+            err.code = "ENOENT";
+            throw err;
+          }
+          return realPort.readdir(relPath);
+        },
+      });
+
+      const zipBytes = await exportProjectZip(proxyPort, { rootFolderName: "Vanish" });
+      const parsed = parseLocalProjectZip(zipBytes);
+      expect(parsed.dirs).not.toContain("vanished-dir");
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true });
     }

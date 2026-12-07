@@ -103,4 +103,18 @@ describe("BrowserProjectRegistry remove", () => {
     );
     expect(state.opened[0].isClosed()).toBe(false);
   });
+
+  it("serializes concurrent create and remove without resurrecting the removed project", async () => {
+    await boot();
+
+    const [createdId] = await Promise.all([
+      registry!.create("beta"),
+      registry!.remove("p-alpha"),
+    ]);
+
+    expect(registry!.list()).toEqual([createdId]);
+    expect(opfsFiles.get(REGISTRY_FILE)).toEqual({
+      projects: [expect.objectContaining({ id: createdId, name: "beta" })],
+    });
+  });
 });

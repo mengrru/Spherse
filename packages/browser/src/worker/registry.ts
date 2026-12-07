@@ -160,18 +160,12 @@ export class BrowserProjectRegistry<Extra extends object = object> {
     }
   }
 
-  private persist(beforeWrite?: () => void): Promise<void> {
-    const run = this.persistChain.then(() => {
-      beforeWrite?.();
-      return writeOpfsJson(REGISTRY_FILE, { projects: [...this.entries] });
-    });
-    this.persistChain = run.catch(() => {});
-    return run;
-  }
-
-  private persistAppend(entry: RegistryEntry): Promise<void> {
+  private persistUpdate(
+    updater: (current: readonly RegistryEntry[]) => RegistryEntry[] | null,
+  ): Promise<void> {
     const run = this.persistChain.then(async () => {
-      const next = [...this.entries, entry];
+      const next = updater(this.entries);
+      if (next === null) return;
       await writeOpfsJson(REGISTRY_FILE, { projects: next });
       this.entries = next;
     });
@@ -262,7 +256,7 @@ export class BrowserProjectRegistry<Extra extends object = object> {
         lastOpened: new Date().toISOString(),
       };
       const record = await this.ensureOpen(entry);
-      await this.persistAppend(record.entry);
+      await this.persistUpdate((current) => [...current, record.entry]);
       return record.projectId;
     } finally {
       this.reservedDirs.delete(dirName);
@@ -296,7 +290,7 @@ export class BrowserProjectRegistry<Extra extends object = object> {
           await record.handle.project.config.write({ ...currentConfig, name: displayName });
         }
       }
-      await this.persistAppend(record.entry);
+      await this.persistUpdate((current) => [...current, record!.entry]);
       return {
         projectRoot: record.handle.project.rootPath,
         projectId: record.projectId,
@@ -305,7 +299,6 @@ export class BrowserProjectRegistry<Extra extends object = object> {
     } catch (err) {
       if (record) {
         this.records.delete(record.projectId);
-        this.entries = this.entries.filter((candidate) => candidate.dirName !== dirName);
         await closeProject(record.handle, this.chatHub, this.rpcLogger).catch(() => {});
       }
       await fsPort?.destroy().catch(() => {});
@@ -415,11 +408,13 @@ export class BrowserProjectRegistry<Extra extends object = object> {
       record = { projectId, entry: { ...entry, id: projectId }, handle, rpc };
 
       record.entry.lastOpened = new Date().toISOString();
-      const persistedIndex = this.entries.findIndex((candidate) => candidate.dirName === entry.dirName);
-      if (persistedIndex >= 0) {
-        this.entries[persistedIndex] = record.entry;
-        await this.persist();
-      }
+      await this.persistUpdate((current) => {
+        const persistedIndex = current.findIndex((candidate) => candidate.dirName === entry.dirName);
+        if (persistedIndex < 0) return null;
+        const next = [...current];
+        next[persistedIndex] = record.entry;
+        return next;
+      });
       this.failedWarmupByDir.delete(entry.dirName);
       this.records.set(projectId, record);
     } catch (err) {
@@ -475,8 +470,7 @@ export class BrowserProjectRegistry<Extra extends object = object> {
       for (const [dirName, id] of this.failedWarmupByDir) {
         if (id === projectId) this.failedWarmupByDir.delete(dirName);
       }
-      this.entries = this.entries.filter((entry) => entry.id !== projectId);
-      await this.persist();
+      await this.persistUpdate((current) => current.filter((entry) => entry.id !== projectId));
       return;
     }
     const { dirName } = record.entry;
@@ -489,8 +483,9 @@ export class BrowserProjectRegistry<Extra extends object = object> {
     this.removing.set(dirName, barrier);
     try {
       this.records.delete(projectId);
-      this.entries = this.entries.filter((entry) => entry.id !== projectId);
-      const write = await this.persist().then(
+      const write = await this.persistUpdate((current) =>
+        current.filter((entry) => entry.id !== projectId),
+      ).then(
         () => ({ ok: true as const, err: undefined }),
         (err: unknown) => ({ ok: false as const, err }),
       );

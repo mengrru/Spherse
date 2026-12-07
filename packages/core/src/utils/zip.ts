@@ -481,7 +481,7 @@ export function parseProjectZipArchive(
 
     const parts = trimmedPath.split("/");
     for (const seg of parts) {
-      if (seg === "..") {
+      if (seg === ".." || DRIVE_PREFIX_RE.test(seg)) {
         fail(new ValidationError(`zip entry escapes extraction directory: ${rawName}`));
         return;
       }
@@ -731,12 +731,14 @@ export async function packFsPortToZip(
 
   addDirEntry(`${root}/`);
 
-  const walk = async (relDir: string): Promise<boolean> => {
+  type WalkStatus = "missing" | "empty" | "non-empty";
+
+  const walk = async (relDir: string): Promise<WalkStatus> => {
     let entries;
     try {
       entries = await fsPort.readdir(relDir);
     } catch (err) {
-      if (relDir !== "" && isMissingFileError(err)) return false;
+      if (relDir !== "" && isMissingFileError(err)) return "missing";
       throw err;
     }
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
@@ -749,8 +751,11 @@ export async function packFsPortToZip(
         continue;
       }
       if (entry.isDirectory) {
-        const hasChildren = await walk(relPath);
-        if (!hasChildren) {
+        const status = await walk(relPath);
+        if (status === "missing") {
+          continue;
+        }
+        if (status === "empty") {
           addDirEntry(`${root}/${relPath}/`);
         }
         keptAny = true;
@@ -771,7 +776,7 @@ export async function packFsPortToZip(
         keptAny = true;
       }
     }
-    return keptAny;
+    return keptAny ? "non-empty" : "empty";
   };
 
   await walk("");

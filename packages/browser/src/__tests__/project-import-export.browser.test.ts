@@ -286,4 +286,29 @@ describe("Browser project zip import and export (OPFS + real runtime)", () => {
 
     expect(await listOpfsProjectDirs()).toEqual(dirsBefore);
   });
+
+  it("rejects invalid or out-of-scope export rootPaths and missing OPFS dirs without creating directories", async () => {
+    const dirsBefore = await listOpfsProjectDirs();
+
+    for (const badRoot of [
+      "/projects/../escape",
+      "/projects/a\\b",
+      "/projects/",
+      "/projects/a/nested",
+      "/other/world",
+    ]) {
+      await expect(
+        exportBrowserProjectZip("p1", async () => ({ name: "Bad", rootPath: badRoot })),
+      ).rejects.toThrow();
+    }
+
+    await expect(
+      exportBrowserProjectZip("missing-id", async () => ({
+        name: "Missing",
+        rootPath: "/projects/does-not-exist",
+      })),
+    ).rejects.toThrow();
+
+    expect(await listOpfsProjectDirs()).toEqual(dirsBefore);
+  });
 });
