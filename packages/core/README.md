@@ -20,8 +20,8 @@ createAgentHost()        app ctx：logger（exporter 桥接宿主 Logger）+ mod
 - **`services/`**：核心聚合服务 `models` / `project` / `access` / `agents` / `sessions` / `session`；事件契约跟着发起方走（`services/session/events.ts`、`services/sessions/cordis-events.ts`、`services/agents/events.ts`、`services/project/events.ts`）；文件工具的共享依赖在 `services/access/file-tool-deps.ts`
 - **`plugins/`**：15 个能力组件，只依赖 cordis 的 ctx、服务与事件；`group-tools.ts` / `group-services.ts` 给出内置清单；能力插件自带的数据服务由插件自己 provide（`mcp` / `triggers` / `data` / `memory`，各在 `plugins/<name>/` 的 `*-service.ts`）；data 错误类定义在根 `errors.ts`，`plugins/data/types.ts` re-export
 - **`bridge/`**：唯一接触 pi agent loop 的层（构造 `Agent`、delta 直连管线、pi 钩子 → 事件、摘要请求）
-- **`store/`**：端口接口（全异步 `SessionStorePort` / `MemoryStorePort`）、全端共享的 JSONL 实现（`JsonlSessionStore` / `JsonlMemoryStore`）、browser `OpfsFsPort`（写流异常 `abort()` 防锁死）及基于 `FsPort` 的安全 ZIP 安装（`skill-zip` / `project-zip`）；**`node/`**：Node 实现（`NodeFsPort` / 存量 `.db` 的 `node:sqlite` 一次性迁移器 `sqlite-migrator` / 外部插件 loader / `run_command` / `createProject` / OS 路径函数）
-- **`utils/`**：`paths`（POSIX）、`path-safety`（项目内路径规范化与边界校验）、`zip`（基于 `fflate` 的 browser-safe 分片解压、EOCD 完整性与 zip bomb 限额防护）、`assert-active`（装配后校验 fiber ACTIVE）、`file-write-mutex`、`token-estimate`、`settle-within` 等纯函数
+- **`store/`**：端口接口（全异步 `SessionStorePort` / `MemoryStorePort`）、全端共享的 JSONL 实现（`JsonlSessionStore` / `JsonlMemoryStore`）、browser `OpfsFsPort`（写流异常 `abort()` 防锁死）及基于 `FsPort` 的安全 ZIP 安装与导出（`skill-zip` / `project-zip`）；**`node/`**：Node 实现（`NodeFsPort` / 存量 `.db` 的 `node:sqlite` 一次性迁移器 `sqlite-migrator` / 外部插件 loader / `run_command` / `createProject` / OS 路径函数）
+- **`utils/`**：`paths`（POSIX）、`path-safety`（项目内路径规范化与边界校验）、`zip`（基于 `fflate` 的 browser-safe 分片解压、流式打包、EOCD 完整性与 zip bomb 限额防护）、`assert-active`（装配后校验 fiber ACTIVE）、`file-write-mutex`、`token-estimate`、`settle-within` 等纯函数
 
 依赖方向：`plugins → services ← bridge`，`host` 在顶层装配，`node` 只被 `/node` 子路径的消费者引用。`plugins/*` 之间不互相 import；服务之间只经 `inject` 声明依赖。
 
@@ -29,7 +29,7 @@ createAgentHost()        app ctx：logger（exporter 桥接宿主 Logger）+ mod
 
 | 子路径 | 内容 | 使用方 |
 |---|---|---|
-| `.` | browser-safe 值导出（错误类含 `StoreClosedError`、`openProject` / `createAgentHost` / `assertActive`、路径安全函数、`serverAccessPolicy` / `categorizePath`、`OpfsFsPort` / `JsonlSessionStore` / `JsonlMemoryStore`、`parseMarketplaceProjectZip` / `extractMarketplaceProjectArchive`、`SKILL_ZIP_LIMITS` / `PROJECT_ZIP_LIMITS` 等）与全部公开类型（`AgentHost` / `ModelsHandle` / `SessionsService` / `TriggerService` / `MemoryService` / `SafeZipArchive`、`Context` / `Service` 等） | 全部消费方 |
+| `.` | browser-safe 值导出（错误类含 `StoreClosedError`、`openProject` / `createAgentHost` / `assertActive`、路径安全函数、`serverAccessPolicy` / `categorizePath`、`OpfsFsPort` / `JsonlSessionStore` / `JsonlMemoryStore`、`parseMarketplaceProjectZip` / `parseLocalProjectZip` / `extractMarketplaceProjectArchive` / `exportProjectZip` / `sanitizeZipRootFolderName`、`SKILL_ZIP_LIMITS` / `PROJECT_ZIP_LIMITS` 等）与全部公开类型（`AgentHost` / `ModelsHandle` / `SessionsService` / `TriggerService` / `MemoryService` / `SafeZipArchive`、`Context` / `Service` 等） | 全部消费方 |
 | `/node` | `NodeFsPort`、`createProject`、`installMarketplaceProjectZip`、`installMarketplaceProjectZipBytes`、`isPathInside`、`resolveOsPath`（类型 `CreateProjectOptions` / `OpenProjectHandle` / `OsPathImpl`） | 仅 server / desktop 组合根 |
 | `/errors` | 根错误类 + project-config 与 data 错误 | rpc 方法组 |
 | `/paths` | POSIX 路径函数 | browser 壳 |

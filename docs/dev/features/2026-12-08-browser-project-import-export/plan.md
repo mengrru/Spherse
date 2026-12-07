@@ -6,5 +6,5 @@
 - [x] 4. `@spherse/browser`：修复 `reserveInstallTarget` 中文名目录耦合、实现 `importFromZip`、`browser.importProject` RPC、`exportBrowserProjectZip` 与 `BrowserHostBridge` 接入，补充 node + browser 集成测试
 - [x] 5. `@spherse/i18n` & `@spherse/app`：补齐三语文案、4D Feature Gate、`HostBridge` 类型、`useProjectZipActions`、`ProjectSwitcher` 与 `OnboardingPage` UI，补充组件与门控测试
 - [x] 6. 全量验证与 E2E：`npm run verify` + `packages/browser` Playwright E2E
-- [ ] 7. Commit + `code-review` subagent 审查 + 处理反馈 + `doc-sync` 同步文档
+- [x] 7. Commit + `code-review` subagent 审查 + 处理反馈 + `doc-sync` 同步文档
 - [ ] 8. Push 分支、创建 PR 并在评论区贴出分级 review report，通知 `t4`

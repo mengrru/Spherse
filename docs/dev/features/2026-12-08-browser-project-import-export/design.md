@@ -1,7 +1,7 @@
 # Design: Browser Surface 项目导入与导出（ZIP）
 
 - 日期：2026-12-08
-- 状态：approved（已通过 subagent design review 并收口全部 Critical / Important / Medium / Minor 意见）
+- 状态：implemented（已完成全部实现、subagent code review 及反馈修复、全量 verify 与 Browser Playwright E2E 验证）
 - 分支：`feat/browser-project-import-export-8d3e`（基于 `origin/dev` `4fb90e2d`）
 - 关联：
   - [ADR-0020](../../decisions/0020-unified-surface-feature-gate.md)（三端术语统一为 `Surface` 与四维 Feature Gate）
