@@ -26,10 +26,11 @@ export function createMemorySaveTool(
         return { content: [{ type: "text" as const, text: "Error: memory store unavailable." }], details: { error: true } };
       }
       try {
-        const entry = store.save(params.content, params.tags);
+        const entry = await store.save(params.content, params.tags);
+        const total = await store.count();
         return {
           content: [
-            { type: "text" as const, text: `Memory saved (${entry.id}). Total entries: ${store.count()}.` },
+            { type: "text" as const, text: `Memory saved (${entry.id}). Total entries: ${total}.` },
           ],
           details: { id: entry.id, tags: entry.tags },
         };

@@ -10,6 +10,7 @@ import { loggerOf } from "../logger.js";
 import { loadExternalPlugins } from "./plugin-loader.js";
 import { createNodeStorage } from "./platform-storage.js";
 import { runCommandPlugin } from "./run-command-plugin.js";
+import { migrateProjectSqliteStores } from "./sqlite-migrator.js";
 
 export interface CreateProjectOptions {
   projectName?: string;
@@ -33,6 +34,7 @@ export async function createProject(
   app: Context,
   options: { projectRoot: string } & CreateProjectOptions,
 ): Promise<OpenProjectHandle> {
+  await migrateProjectSqliteStores(options.projectRoot, loggerOf(app));
   const storage = createNodeStorage(options.projectRoot);
   let external: Component[] = [];
   let pluginLoadReport: PluginLoadReport | undefined;

@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { SqliteMemoryStore } from "@spherse/core/node";
 import { closeTestProject, openTestProject, type TestProject } from "./test-core.js";
 
 describe("agent memory contract: real project services through rpc methods", () => {
@@ -58,13 +57,8 @@ describe("agent memory contract: real project services through rpc methods", () 
   });
 
   it("entries CRUD through the rpc methods", async () => {
-    const profile = project.handle.agents.getProfile(agentId)!;
-    const seeding = new SqliteMemoryStore(
-      path.join(tmpDir, path.dirname(profile.filePath)),
-      project.handle.project.fsPort,
-    );
-    const created = seeding.save("用户喜欢绿茶", ["偏好"]);
-    seeding.close();
+    const memoryStore = await project.handle.ctx.get("memory")!.store(agentId);
+    const created = await memoryStore.save("用户喜欢绿茶", ["偏好"]);
 
     const list = await project.call("agents.listMemoryEntries", { id: agentId });
     expect(list).toMatchObject({ type: "result", ok: true });

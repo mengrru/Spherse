@@ -1,13 +1,14 @@
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Context, FIBER_STATE_CODE, symbols, type Component, type Context as Ctx, type Fiber } from "../../cordis.js";
+import { StoreClosedError } from "../../errors.js";
 import { createAgentHost, type AgentHost } from "../../host/create-agent-host.js";
 import { PROJECT_SERVICES, openProject, type OpenProjectHandle } from "../../host/open-project.js";
 import { TOOL_PLUGINS } from "../../plugins/group-tools.js";
 import { SERVICE_PLUGINS } from "../../plugins/group-services.js";
 import { memoryPlugin } from "../../plugins/memory/index.js";
 import { memoryService } from "../plugins/memory/memory-helpers.js";
-import { PLATFORM_SERVICES } from "../../host/platform-storage.js";
+import { PLATFORM_SERVICES, resolveProjectStorage } from "../../host/platform-storage.js";
 import { AccessService } from "../../services/access/access-service.js";
 import { AgentsService } from "../../services/agents/agents-service.js";
 import { ProjectService } from "../../services/project/project-service.js";
@@ -31,8 +32,13 @@ const raw = (service: object): unknown => Reflect.get(service, symbols.original)
 const registeredNames = (ctx: Context): string[] =>
   [...ctx.registry.values()].map((runtime) => runtime.name ?? "");
 const APP_ONLY = ["agent-host", "ModelsService"];
-const isOpen = (store: SessionStorePort | MemoryStorePort): boolean =>
-  Boolean(Reflect.get(Reflect.get(store, "db"), "open"));
+const isClosed = (store: SessionStorePort | MemoryStorePort): Promise<boolean> => {
+  const probe = "count" in store ? store.count() : store.listSessions();
+  return probe.then(
+    () => false,
+    (err) => err instanceof StoreClosedError,
+  );
+};
 
 interface TrackedStorage {
   storage: ProjectStorageOptions;
@@ -40,7 +46,7 @@ interface TrackedStorage {
 }
 
 function createTrackingStorage(root: string): TrackedStorage {
-  const base = makeStorage(root);
+  const base = resolveProjectStorage(makeStorage(root));
   const opened: Array<SessionStorePort | MemoryStorePort> = [];
   return {
     opened,
@@ -268,13 +274,13 @@ describe("openProject — assembly", () => {
     const agent = handle.agents.list()[0];
     const sessionStore = handle.agents.get(agent.id)!.sessions;
     const memoryStore = await memoryService(handle).store(agent.id);
-    expect(isOpen(sessionStore)).toBe(true);
-    expect(isOpen(memoryStore)).toBe(true);
+    expect(await isClosed(sessionStore)).toBe(false);
+    expect(await isClosed(memoryStore)).toBe(false);
     const order: string[] = [];
-    vi.spyOn(sessionStore, "close").mockImplementation(() => {
+    vi.spyOn(sessionStore, "close").mockImplementation(async () => {
       order.push("session store closed");
     });
-    vi.spyOn(memoryStore, "close").mockImplementation(() => {
+    vi.spyOn(memoryStore, "close").mockImplementation(async () => {
       order.push("memory store closed");
     });
     opened.host.ctx.on("internal/status", (fiber) => {
@@ -392,7 +398,7 @@ describe("openProject — failure safety", () => {
     await expect(openProject(host.ctx, { projectRoot, storage: tracked.storage, plugins })).rejects.toThrow("plugin boom");
 
     expect(tracked.opened.length).toBeGreaterThan(0);
-    expect(tracked.opened.every((store) => !isOpen(store))).toBe(true);
+    expect((await Promise.all(tracked.opened.map((store) => isClosed(store)))).every(Boolean)).toBe(true);
     expect(cleaned).toEqual(["opener cleaned"]);
     expect(registeredNames(host.ctx)).toEqual(APP_ONLY);
 
@@ -423,7 +429,7 @@ describe("openProject — failure safety", () => {
     );
 
     expect(tracked.opened.length).toBeGreaterThan(0);
-    expect(tracked.opened.every((store) => !isOpen(store))).toBe(true);
+    expect((await Promise.all(tracked.opened.map((store) => isClosed(store)))).every(Boolean)).toBe(true);
     expect(registeredNames(host.ctx)).toEqual(APP_ONLY);
     expect(pathExists(projectRoot, ".spherse/project.yaml")).toBe(true);
   });

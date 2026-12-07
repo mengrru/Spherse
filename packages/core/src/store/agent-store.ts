@@ -4,7 +4,7 @@ import { AgentProfileStore } from "./agent-profile.js";
 import { TriggerStore } from "./trigger.js";
 import { SkillStore } from "./skill.js";
 import { McpConfigStore } from "./mcp-config.js";
-import type { ProjectStorageOptions } from "./storage-port.js";
+import type { SessionStoreFactory } from "./storage-port.js";
 import type { FsPort } from "./fs-port.js";
 import type { FileWriteMutex } from "../utils/file-write-mutex.js";
 import { basename, join } from "../utils/paths.js";
@@ -27,7 +27,7 @@ export class AgentStore {
     agentId: string,
     fsPort: FsPort,
     relAgentDir: string,
-    storage: ProjectStorageOptions,
+    sessionStoreFactory: SessionStoreFactory,
     fileWriteMutex: FileWriteMutex,
     logger?: Logger,
     onSessionChange?: (payload: SessionChangePayload) => void,
@@ -38,7 +38,7 @@ export class AgentStore {
     this.logger = logger ?? createSilentLogger();
     this.fileWriteMutex = fileWriteMutex;
     this.onSessionChange = onSessionChange;
-    this.storage = storage;
+    this.sessionStoreFactory = sessionStoreFactory;
     this._profileStore = new AgentProfileStore(
       fsPort,
       join(relAgentDir, "profile.md"),
@@ -47,7 +47,7 @@ export class AgentStore {
     this._triggerStore = new TriggerStore(fsPort, relAgentDir, logger);
   }
 
-  private readonly storage: ProjectStorageOptions;
+  private readonly sessionStoreFactory: SessionStoreFactory;
   private fileWriteMutex: FileWriteMutex;
   private readonly onSessionChange?: (payload: SessionChangePayload) => void;
 
@@ -105,7 +105,7 @@ export class AgentStore {
 
   get sessions(): SessionStorePort {
     if (!this._sessionStore) {
-      this._sessionStore = this.storage.sessionStoreFactory({
+      this._sessionStore = this.sessionStoreFactory({
         agentId: this.agentId,
         relAgentDir: this.relAgentDir,
         logger: this.logger,
@@ -141,7 +141,7 @@ export class AgentStore {
     return this._mcpStore;
   }
 
-  close(): void {
-    this._sessionStore?.close();
+  async close(): Promise<void> {
+    await this._sessionStore?.close();
   }
 }

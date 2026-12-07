@@ -10,7 +10,7 @@ import { AgentProfileStore, assertSafeSlug } from "../../store/agent-profile.js"
 import { buildAgentDirName, deriveAgentSlugBase } from "../../store/agent-slug.js";
 import type { AgentMcpConfig } from "../../store/mcp-config.js";
 import type { SessionChangePayload } from "../../store/session-port.js";
-import type { ProjectStorageOptions } from "../../store/storage-port.js";
+import type { SessionStoreFactory } from "../../store/storage-port.js";
 import type { FsPort } from "../../store/fs-port.js";
 import type { FileWriteMutex } from "../../utils/file-write-mutex.js";
 import type { ProjectService } from "../project/project-service.js";
@@ -29,7 +29,7 @@ export class AgentsService extends Service {
   private readonly home: Context;
   private readonly project: ProjectService;
   private readonly fsPort: FsPort;
-  private readonly storage: ProjectStorageOptions;
+  private readonly sessionStoreFactory: SessionStoreFactory;
   private readonly fileWriteMutex: FileWriteMutex;
   private readonly logger: Logger;
   private readonly stores: Map<string, AgentStore> = new Map();
@@ -43,7 +43,7 @@ export class AgentsService extends Service {
     this.home = ctx;
     this.project = ctx.project;
     this.fsPort = ctx.project.fsPort;
-    this.storage = ctx.project.storage;
+    this.sessionStoreFactory = ctx.sessionStore;
     this.fileWriteMutex = ctx.project.fileWriteMutex;
     this.logger = loggerOf(ctx);
   }
@@ -76,7 +76,7 @@ export class AgentsService extends Service {
         profile.id,
         this.fsPort,
         relAgentDir,
-        this.storage,
+        this.sessionStoreFactory,
         this.fileWriteMutex,
         this.logger,
         this.forwardSessionChange,
@@ -88,11 +88,10 @@ export class AgentsService extends Service {
     this.home.logger.info("agents loaded: %d", this.stores.size);
   }
 
-  private closeAll(): void {
-    for (const store of this.stores.values()) {
-      store.close();
-    }
+  private async closeAll(): Promise<void> {
+    const stores = [...this.stores.values()];
     this.stores.clear();
+    await Promise.allSettled(stores.map((store) => store.close()));
   }
 
   private require(agentId: string): AgentStore {
@@ -170,7 +169,7 @@ export class AgentsService extends Service {
       id,
       this.fsPort,
       relAgentDir,
-      this.storage,
+      this.sessionStoreFactory,
       this.fileWriteMutex,
       this.logger,
       this.forwardSessionChange,
@@ -233,7 +232,7 @@ export class AgentsService extends Service {
       await drain(agentId);
     }
     await this.broadcast("agent/deleted", agentId);
-    store.close();
+    await store.close();
     await this.fsPort.rm(store.getRelAgentDir(), { recursive: true });
     this.stores.delete(agentId);
     this.home.logger.info("agent deleted: %s", agentId);

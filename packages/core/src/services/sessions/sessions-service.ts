@@ -1,6 +1,6 @@
 import { FIBER_STATE_CODE, Service, type Context, type Fiber } from "../../cordis.js";
 import type { SessionInfo } from "../../types.js";
-import { NotFoundError, ValidationError } from "../../errors.js";
+import { NotFoundError, StoreClosedError, ValidationError } from "../../errors.js";
 import type { AgentStore } from "../../store/agent-store.js";
 import type { AgentsService } from "../agents/agents-service.js";
 import type { ModelsService } from "../models/models-service.js";
@@ -12,7 +12,6 @@ import { computeSessionStatus, type SessionStatus } from "../session/status.js";
 import type { SessionObserver } from "./cordis-events.js";
 import type { SessionEvent, SendMessageMeta } from "./events.js";
 import { deriveHistoryEntries, deriveMessages, type DerivedMessageEntry } from "./fold.js";
-import { migrateLegacySession } from "./legacy-migrate.js";
 import { RunConfigHolder, type RunConfig, type RunConfigSource } from "./run-config.js";
 import type { ProjectMessageSearchHit } from "./search.js";
 import type { TurnContextSnapshot } from "./types.js";
@@ -42,7 +41,7 @@ const HISTORY_CACHE_LIMIT = 32;
 const SEARCH_PREFETCH_LIMIT = 400;
 
 function isStoreClosedError(err: unknown): boolean {
-  return err instanceof Error && /database connection is not open/i.test(err.message);
+  return err instanceof StoreClosedError;
 }
 
 export class SessionsService extends Service {
@@ -97,7 +96,7 @@ export class SessionsService extends Service {
   async createSession(agentId: string, source?: string, title?: string): Promise<string> {
     const store = this.agents.get(agentId);
     if (!store) throw new NotFoundError(`Agent profile "${agentId}" not found`);
-    const sessionId = store.sessions.createSession(title, source);
+    const sessionId = await store.sessions.createSession(title, source);
     const entry = await this.openEntry(agentId, sessionId);
     this.sessions.set(sessionId, entry);
     this.home.logger.info("session created: %s (agent %s)", sessionId, agentId);
@@ -130,8 +129,7 @@ export class SessionsService extends Service {
   }
 
   private async restoreEntry(agentId: string, sessionId: string, record: PendingRestore): Promise<string> {
-    this.assertRestorable(agentId, sessionId);
-    this.ensureMigrated(agentId, sessionId);
+    await this.assertRestorable(agentId, sessionId);
     let entry: SessionEntry;
     try {
       entry = await this.openEntry(agentId, sessionId);
@@ -146,7 +144,7 @@ export class SessionsService extends Service {
       throw new NotFoundError(`Session "${sessionId}" is not available`);
     }
     try {
-      this.assertRestorable(agentId, sessionId);
+      await this.assertRestorable(agentId, sessionId);
     } catch (err) {
       await this.closeEntry(entry);
       throw err;
@@ -200,11 +198,11 @@ export class SessionsService extends Service {
     return store;
   }
 
-  private assertRestorable(agentId: string, sessionId: string): void {
+  private async assertRestorable(agentId: string, sessionId: string): Promise<void> {
     try {
       const store = this.agents.get(agentId);
       if (!store) throw new NotFoundError(`Agent "${agentId}" not found`);
-      const session = store.sessions.getSession(sessionId);
+      const session = await store.sessions.getSession(sessionId);
       if (!session || session.status !== "active") {
         throw new NotFoundError(`Session "${sessionId}" is not active`);
       }
@@ -217,16 +215,18 @@ export class SessionsService extends Service {
     }
   }
 
-  private ensureMigrated(agentId: string, sessionId: string): void {
-    const store = this.agents.get(agentId);
-    if (!store) throw new NotFoundError(`Agent "${agentId}" not found`);
-    migrateLegacySession(store.sessions, sessionId);
-  }
-
   private markReloadPending(agentId: string): void {
     for (const entry of this.sessions.values()) {
       if (entry.agentId === agentId) entry.runner.markReloadPending();
     }
+  }
+
+  private async evictIfDiverged(sessionId: string, entry: SessionEntry): Promise<void> {
+    if (!entry.runner.hasWriteError) return;
+    if (this.sessions.get(sessionId) === entry) {
+      this.sessions.delete(sessionId);
+    }
+    await this.closeEntry(entry);
   }
 
   async sendMessage(
@@ -236,7 +236,12 @@ export class SessionsService extends Service {
     onEvent: RunnerEventHandler,
     meta?: SendMessageMeta,
   ): Promise<void> {
-    return this.activeEntry(sessionId).runner.sendMessage(message, attachments, onEvent, meta);
+    const entry = this.activeEntry(sessionId);
+    try {
+      await entry.runner.sendMessage(message, attachments, onEvent, meta);
+    } finally {
+      await this.evictIfDiverged(sessionId, entry);
+    }
   }
 
   abortSession(sessionId: string): void {
@@ -244,15 +249,20 @@ export class SessionsService extends Service {
   }
 
   async retryLastTurn(sessionId: string, onEvent: RunnerEventHandler): Promise<void> {
-    return this.activeEntry(sessionId).runner.retryLastTurn(onEvent);
+    const entry = this.activeEntry(sessionId);
+    try {
+      await entry.runner.retryLastTurn(onEvent);
+    } finally {
+      await this.evictIfDiverged(sessionId, entry);
+    }
   }
 
   async withdrawLastTurn(sessionId: string): Promise<number> {
     return this.activeEntry(sessionId).runner.withdrawLastTurn();
   }
 
-  resolveControlRequest(sessionId: string, requestId: string, decision: unknown): void {
-    this.sessions.get(sessionId)?.runner.resolveControlRequest(requestId, decision);
+  async resolveControlRequest(sessionId: string, requestId: string, decision: unknown): Promise<void> {
+    await this.sessions.get(sessionId)?.runner.resolveControlRequest(requestId, decision);
   }
 
   getTurnContext(sessionId: string): TurnContextSnapshot {
@@ -266,7 +276,16 @@ export class SessionsService extends Service {
     return this.sessions.get(sessionId)?.runner.subscribeEvents(listener) ?? null;
   }
 
-  readSessionEventsAfter(agentId: string, sessionId: string, sinceSeq: number, limit: number): SessionEvent[] {
+  getActiveSessionEvents(sessionId: string): readonly SessionEvent[] | null {
+    return this.sessions.get(sessionId)?.runner.currentEvents ?? null;
+  }
+
+  async readSessionEventsAfter(
+    agentId: string,
+    sessionId: string,
+    sinceSeq: number,
+    limit: number,
+  ): Promise<SessionEvent[]> {
     const entry = this.sessions.get(sessionId);
     if (entry) {
       const start = Math.max(0, sinceSeq + 1);
@@ -275,25 +294,23 @@ export class SessionsService extends Service {
     return this.requireAgentStore(agentId).sessions.readEventsAfter(sessionId, sinceSeq, limit);
   }
 
-  getSessionLastSeq(agentId: string, sessionId: string): number {
+  async getSessionLastSeq(agentId: string, sessionId: string): Promise<number> {
     const entry = this.sessions.get(sessionId);
     if (entry) {
       const events = entry.runner.currentEvents;
       return events.length > 0 ? events[events.length - 1].seq : -1;
     }
-    return this.requireAgentStore(agentId).sessions.maxSeq(sessionId) ?? -1;
+    return (await this.requireAgentStore(agentId).sessions.maxSeq(sessionId)) ?? -1;
   }
 
-  getSessionStatus(agentId: string, sessionId: string): SessionStatus {
+  async getSessionStatus(agentId: string, sessionId: string): Promise<SessionStatus> {
     const entry = this.sessions.get(sessionId);
     if (entry) return entry.runner.getStatus();
     const store = this.requireAgentStore(agentId);
-    if (!store.sessions.getSession(sessionId)) {
+    if (!(await store.sessions.getSession(sessionId))) {
       throw new NotFoundError(`Session "${sessionId}" not found`);
     }
-    const messages = store.sessions.sessionNeedsMigration(sessionId)
-      ? store.sessions.getSessionMessages(sessionId)
-      : deriveMessages(store.sessions.readEvents(sessionId));
+    const messages = deriveMessages(await store.sessions.readEvents(sessionId));
     return computeSessionStatus(
       messages,
       store.getProfile(),
@@ -310,7 +327,7 @@ export class SessionsService extends Service {
     return entry ? this.closeEntry(entry) : Promise.resolve();
   }
 
-  delete(agentId: string, sessionId: string): void {
+  async delete(agentId: string, sessionId: string): Promise<void> {
     const store = this.agents.get(agentId);
     if (!store) return;
     const owner = this.sessions.get(sessionId)?.agentId ?? this.pendingRestores.get(sessionId)?.agentId;
@@ -320,7 +337,7 @@ export class SessionsService extends Service {
     this.destroySession(sessionId).catch((err: unknown) => {
       this.home.logger.error(err);
     });
-    store.sessions.archiveSession(sessionId);
+    await store.sessions.archiveSession(sessionId);
   }
 
   releaseSession(sessionId: string): boolean {
@@ -376,39 +393,39 @@ export class SessionsService extends Service {
     }
   }
 
-  getSession(agentId: string, sessionId: string): SessionInfo | null {
+  async getSession(agentId: string, sessionId: string): Promise<SessionInfo | null> {
     const store = this.agents.get(agentId);
     if (!store) return null;
     return store.sessions.getSession(sessionId);
   }
 
-  listSessions(agentId: string): SessionInfo[] {
+  async listSessions(agentId: string): Promise<SessionInfo[]> {
     const store = this.agents.get(agentId);
     if (!store) return [];
     return store.sessions.listSessions();
   }
 
-  listSessionsPage(
+  async listSessionsPage(
     agentId: string,
     limit: number,
     offset: number,
-  ): { items: SessionInfo[]; hasMore: boolean } {
+  ): Promise<{ items: SessionInfo[]; hasMore: boolean }> {
     const store = this.agents.get(agentId);
     if (!store) return { items: [], hasMore: false };
     return store.sessions.listSessionsPage(limit, offset);
   }
 
-  listProjectSessions(perPage: number): {
+  async listProjectSessions(perPage: number): Promise<{
     sessions: SessionInfo[];
     byAgent: Record<string, { hasMore: boolean; loaded: number }>;
-  } {
+  }> {
     const effectivePerPage = Math.max(1, perPage);
     const sessions: SessionInfo[] = [];
     const byAgent: Record<string, { hasMore: boolean; loaded: number }> = {};
     for (const profile of this.agents.list()) {
       const store = this.agents.get(profile.id);
       if (!store) continue;
-      const page = store.sessions.listSessionsPage(effectivePerPage, 0);
+      const page = await store.sessions.listSessionsPage(effectivePerPage, 0);
       if (page.items.length === 0 && !page.hasMore) continue;
       sessions.push(...page.items);
       byAgent[profile.id] = { hasMore: page.hasMore, loaded: page.items.length };
@@ -417,7 +434,7 @@ export class SessionsService extends Service {
     return { sessions, byAgent };
   }
 
-  renameSession(agentId: string, sessionId: string, title: string): SessionInfo {
+  async renameSession(agentId: string, sessionId: string, title: string): Promise<SessionInfo> {
     const trimmedTitle = title.trim();
     if (!trimmedTitle) throw new ValidationError("title is required");
     if (trimmedTitle.length > 80) {
@@ -426,48 +443,35 @@ export class SessionsService extends Service {
 
     const store = this.requireAgentStore(agentId);
 
-    const session = store.sessions.getSession(sessionId);
+    const session = await store.sessions.getSession(sessionId);
     if (!session) throw new NotFoundError(`Session "${sessionId}" not found`);
 
-    store.sessions.updateSessionTitle(sessionId, trimmedTitle);
+    await store.sessions.updateSessionTitle(sessionId, trimmedTitle);
     return {
       ...session,
       title: trimmedTitle,
     };
   }
 
-  getSessionHistory(agentId: string, sessionId: string): unknown[] {
+  async getSessionHistory(agentId: string, sessionId: string): Promise<unknown[]> {
     const store = this.agents.get(agentId);
     if (!store) return [];
-    const sessions = store.sessions;
-    if (sessions.sessionNeedsMigration(sessionId)) {
-      return sessions.getSessionMessages(sessionId);
-    }
-    return deriveHistoryEntries(sessions.readEvents(sessionId)).map((entry) => entry.message);
+    return deriveHistoryEntries(await store.sessions.readEvents(sessionId)).map((entry) => entry.message);
   }
 
-  getRecentSessionHistory(
+  async getRecentSessionHistory(
     agentId: string,
     sessionId: string,
     limit: number,
     beforeId?: number,
-  ): {
+  ): Promise<{
     entries: Array<{ id: number; message: unknown; source?: "triggered"; triggerName?: string }>;
     hasMore: boolean;
     oldestId: number | null;
-  } {
+  }> {
     const store = this.agents.get(agentId);
     if (!store) return { entries: [], hasMore: false, oldestId: null };
-    const sessions = store.sessions;
-    if (sessions.sessionNeedsMigration(sessionId)) {
-      const result = sessions.getRecentMessages(sessionId, limit, beforeId);
-      return {
-        entries: result.entries,
-        hasMore: result.hasMore,
-        oldestId: result.oldestId,
-      };
-    }
-    const projected = this.derivedHistoryEntries(agentId, sessionId);
+    const projected = await this.derivedHistoryEntries(agentId, sessionId);
     const before = beforeId ?? Number.POSITIVE_INFINITY;
     const eligible = projected.filter((entry) => entry.seq < before);
     let start = Math.max(0, eligible.length - limit);
@@ -487,14 +491,14 @@ export class SessionsService extends Service {
     };
   }
 
-  searchProjectMessages(query: string, limit: number): ProjectMessageSearchHit[] {
+  async searchProjectMessages(query: string, limit: number): Promise<ProjectMessageSearchHit[]> {
     const trimmed = query.trim();
     if (!trimmed) return [];
     const hits: ProjectMessageSearchHit[] = [];
     for (const profile of this.agents.list()) {
       const store = this.agents.get(profile.id);
       if (!store) continue;
-      for (const hit of store.sessions.searchMessages(trimmed, SEARCH_PREFETCH_LIMIT)) {
+      for (const hit of await store.sessions.searchMessages(trimmed, SEARCH_PREFETCH_LIMIT)) {
         hits.push({ ...hit, agentId: profile.id });
       }
     }
@@ -502,25 +506,26 @@ export class SessionsService extends Service {
     return hits.slice(0, limit);
   }
 
-  private derivedHistoryEntries(agentId: string, sessionId: string): DerivedMessageEntry[] {
+  private async derivedHistoryEntries(agentId: string, sessionId: string): Promise<DerivedMessageEntry[]> {
     const store = this.agents.get(agentId);
     if (!store) return [];
     const key = `${agentId}:${sessionId}`;
-    const version = store.sessions.readEventCount(sessionId);
+    const currentCount = await store.sessions.readEventCount(sessionId);
     const cached = this.historyCache.get(key);
-    if (cached && cached.version === version) {
+    if (cached && cached.version === currentCount) {
       this.historyCache.delete(key);
       this.historyCache.set(key, cached);
       return cached.entries;
     }
-    const entries = deriveHistoryEntries(store.sessions.readEvents(sessionId));
+    const events = await store.sessions.readEvents(sessionId);
+    const entries = deriveHistoryEntries(events);
     this.historyCache.delete(key);
     while (this.historyCache.size >= HISTORY_CACHE_LIMIT) {
       const oldest = this.historyCache.keys().next().value;
       if (oldest === undefined) break;
       this.historyCache.delete(oldest);
     }
-    this.historyCache.set(key, { version, entries });
+    this.historyCache.set(key, { version: events.length, entries });
     return entries;
   }
 }

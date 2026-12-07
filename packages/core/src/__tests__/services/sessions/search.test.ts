@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
   buildSnippet,
-  escapeLikePattern,
   extractSearchableText,
   matchMessageData,
 } from "../../../services/sessions/search.js";
@@ -25,12 +24,6 @@ describe("extractSearchableText", () => {
     expect(extractSearchableText(null)).toBe("");
     expect(extractSearchableText(42)).toBe("");
     expect(extractSearchableText([{ type: "image", url: "x" }])).toBe("");
-  });
-});
-
-describe("escapeLikePattern", () => {
-  it("escapes LIKE wildcards and the escape char", () => {
-    expect(escapeLikePattern("100%_\\")).toBe("100\\%\\_\\\\");
   });
 });
 

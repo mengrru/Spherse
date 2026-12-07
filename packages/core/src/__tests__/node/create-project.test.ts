@@ -72,7 +72,7 @@ describe("createProject", () => {
     expect(entry.createProject).toBe(createProject);
   });
 
-  it("opens a project with the Node storage and sqlite stores under the agent dir", async () => {
+  it("opens a project with the Node storage and JSONL stores under the agent dir", async () => {
     projectRoot = fs.mkdtempSync(path.join(os.tmpdir(), "wb-create-project-"));
     host = await createAgentHost();
     const handle = await create({ projectRoot, projectName: "Node" });
@@ -84,11 +84,12 @@ describe("createProject", () => {
     const agentDir = path.join(projectRoot, ".spherse", "agents", agent.slug);
     expect(agent.filePath).toBe(`.spherse/agents/${agent.slug}/profile.md`);
     const store = handle.agents.get(agent.id)!.sessions;
-    const sessionId = store.createSession("first");
-    expect(store.getSession(sessionId)!.title).toBe("first");
-    expect(fs.existsSync(path.join(agentDir, "sessions.db"))).toBe(true);
+    const sessionId = await store.createSession("first");
+    expect((await store.getSession(sessionId))!.title).toBe("first");
+    expect(fs.existsSync(path.join(agentDir, "sessions", sessionId, "meta.json"))).toBe(true);
     expect(await memoryService(handle).listEntries(agent.id)).toEqual([]);
-    expect(fs.existsSync(path.join(agentDir, "memory", "memory.db"))).toBe(true);
+    await (await memoryService(handle).store(agent.id)).save("remembered");
+    expect(fs.existsSync(path.join(agentDir, "memory", "entries.jsonl"))).toBe(true);
 
     await handle.project.writeFile("notes.txt", "hi");
     expect(fs.readFileSync(path.join(projectRoot, "notes.txt"), "utf-8")).toBe("hi");
@@ -239,7 +240,7 @@ You write.`;
       ]);
       await handle.sessions.sendMessage(sessionId, "say hello", [], () => {});
 
-      expect(JSON.stringify(handle.sessions.getSessionHistory(profile.id, sessionId))).toContain(
+      expect(JSON.stringify(await handle.sessions.getSessionHistory(profile.id, sessionId))).toContain(
         "hello from plugin",
       );
     } finally {

@@ -173,8 +173,13 @@ export class OpfsFsPort implements FsPort {
   private async writeTextInternal(segments: string[], content: string, originalRel: string): Promise<string[]> {
     const { handle, created } = await this.fileForWrite(segments, originalRel);
     const writable = await handle.createWritable();
-    await writable.write(content);
-    await writable.close();
+    try {
+      await writable.write(content);
+      await writable.close();
+    } catch (err) {
+      await writable.abort().catch(() => {});
+      throw err;
+    }
     return created;
   }
 
@@ -310,8 +315,13 @@ export class OpfsFsPort implements FsPort {
       if ((err as DOMException)?.name !== "NotFoundError") throw err;
     }
     const writable = await handle.createWritable({ keepExistingData: true });
-    await writable.write({ type: "write", position: size, data: content });
-    await writable.close();
+    try {
+      await writable.write({ type: "write", position: size, data: content });
+      await writable.close();
+    } catch (err) {
+      await writable.abort().catch(() => {});
+      throw err;
+    }
     this.emitCreatedDirs(created);
     this.emitWatch(segments.join("/"), existed ? "change" : "add");
   }

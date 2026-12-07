@@ -89,9 +89,9 @@ describe("SERVICE_PLUGINS", () => {
     ]);
     expect(await h.opened.handle.ctx.get("data")?.read("board.data.json", { path: "count" })).toMatchObject({ value: 1 });
     expect(await h.opened.handle.ctx.get("triggers")?.list(h.agentId)).toEqual([]);
-    expect(h.sessions().readSessionEventsAfter(h.agentId, sessionId, -1, 100).map((event) => event.type)).not.toContain(
-      "compaction/applied",
-    );
+    expect(
+      (await h.sessions().readSessionEventsAfter(h.agentId, sessionId, -1, 100)).map((event) => event.type),
+    ).not.toContain("compaction/applied");
     expect(warnings(h.entries)).toEqual([]);
   });
 

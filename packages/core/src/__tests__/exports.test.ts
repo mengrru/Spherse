@@ -74,8 +74,6 @@ describe("package entries", () => {
         "DataFileCorruptedError",
         "DataValidationError",
         "ForbiddenKeyError",
-        "IdbMemoryStore",
-        "IdbSessionStore",
         "ManifestStaleError",
         "MigrationRequiredError",
         "ModelCatalog",
@@ -84,6 +82,7 @@ describe("package entries", () => {
         "OpfsFsPort",
         "PROJECT_ZIP_LIMITS",
         "SKILL_ZIP_LIMITS",
+        "StoreClosedError",
         "UnknownEntryError",
         "ValidationError",
         "VersionConflictError",
@@ -227,6 +226,7 @@ describe("package entries", () => {
         "NotFoundError",
         "ProjectConfigNotFoundError",
         "ProjectConfigParseError",
+        "StoreClosedError",
         "UnknownEntryError",
         "ValidationError",
         "VersionConflictError",
@@ -241,7 +241,6 @@ describe("package entries", () => {
     expect(Object.keys(node).sort()).toEqual(
       sorted([
         "NodeFsPort",
-        "SqliteMemoryStore",
         "createProject",
         "installMarketplaceProjectZip",
         "installMarketplaceProjectZipBytes",

@@ -125,7 +125,7 @@ describe("agentMgmtPlugin", () => {
       }
     });
 
-    const history = h.sessions().getSessionHistory(h.agentId, sessionId) as AgentMessage[];
+    const history = (await h.sessions().getSessionHistory(h.agentId, sessionId)) as AgentMessage[];
     const results = history.filter((message) => message.role === "toolResult");
     expect(approved).toEqual(["manage_agent", "manage_agent"]);
     expect(texts(results[0].content)).toContain("unknown tool name(s): nope. Known tools: manage_agent, read_file");

@@ -46,8 +46,8 @@ export interface SeedEvent {
   data: SessionEventMap[SessionEventType];
 }
 
-export function seedEvents(store: SessionStorePort, sessionId: string, events: ReadonlyArray<SeedEvent>): void {
-  store.appendEvents(
+export async function seedEvents(store: SessionStorePort, sessionId: string, events: ReadonlyArray<SeedEvent>): Promise<void> {
+  await store.appendEvents(
     sessionId,
     events.map((event, seq) => ({ type: event.type, seq, time: seq + 1, data: event.data })),
     EVENT_SCHEMA_VERSION,

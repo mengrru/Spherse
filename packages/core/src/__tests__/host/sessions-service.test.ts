@@ -1,4 +1,3 @@
-import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ModelNotConfiguredError, NotFoundError } from "../../errors.js";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
@@ -17,7 +16,6 @@ import {
 } from "../helpers.js";
 import {
   TEST_AGENT_PROFILE,
-  agentDbPath,
   agentStore,
   assistantEvent,
   assistantMessage,
@@ -101,7 +99,7 @@ describe("SessionsService — run config propagation", () => {
     expect(swapped.calls()).toHaveLength(2);
     expect(before.calls()).toHaveLength(0);
     for (const sessionId of [first, second]) {
-      expect(sessions.getSessionHistory(agentId, sessionId)).toEqual([
+      expect(await sessions.getSessionHistory(agentId, sessionId)).toEqual([
         expect.objectContaining({ role: "user" }),
         expect.objectContaining({ role: "assistant", content: [{ type: "text", text: "swapped" }] }),
       ]);
@@ -158,7 +156,7 @@ describe("SessionsService — run config propagation", () => {
     const sessionId = await sessions.createSession(agentId);
 
     await expect(send(sessionId)).rejects.toBeInstanceOf(ModelNotConfiguredError);
-    expect(sessions.getSessionLastSeq(agentId, sessionId)).toBe(-1);
+    expect(await sessions.getSessionLastSeq(agentId, sessionId)).toBe(-1);
 
     sessions.setDefaultModel("openai/gpt-4o");
     const stream = stubs.scripted([assistantMessage("configured now")]);
@@ -275,7 +273,7 @@ describe("SessionsService — lifecycle", () => {
     const sessionId = await sessions().createSession(agentId);
 
     await expect(sessions().restoreSession(otherAgentId, sessionId)).rejects.toBeInstanceOf(NotFoundError);
-    expect(sessions().getSession(agentId, sessionId)?.status).toBe("active");
+    expect((await sessions().getSession(agentId, sessionId))?.status).toBe("active");
   });
 
   it("releaseSession removes an idle runner and refuses one with a turn in flight", async () => {
@@ -298,14 +296,14 @@ describe("SessionsService — lifecycle", () => {
   it("restoreSession refuses an archived session", async () => {
     const sessionId = await sessions().createSession(agentId);
     await sessions().destroySession(sessionId);
-    store().archiveSession(sessionId);
+    await store().archiveSession(sessionId);
 
     await expect(sessions().restoreSession(agentId, sessionId)).rejects.toBeInstanceOf(NotFoundError);
     expect(sessions().hasActiveSession(sessionId)).toBe(false);
   });
 
   it("does not resurrect a session archived while the restore is still initializing", async () => {
-    const sessionId = store().createSession();
+    const sessionId = await store().createSession();
     const readIndex = vi.spyOn(rawService(opened.handle.project), "readIndex");
     let release!: () => void;
     const holding = new Promise<void>((resolve) => {
@@ -318,7 +316,7 @@ describe("SessionsService — lifecycle", () => {
 
     const pending = sessions().restoreSession(agentId, sessionId);
     await vi.waitFor(() => expect(readIndex).toHaveBeenCalledTimes(1));
-    store().archiveSession(sessionId);
+    await store().archiveSession(sessionId);
     release();
 
     await expect(pending).rejects.toBeInstanceOf(NotFoundError);
@@ -326,8 +324,8 @@ describe("SessionsService — lifecycle", () => {
   });
 
   it("restoreSession maps a closed agent store to NotFoundError", async () => {
-    const sessionId = store().createSession();
-    store().close();
+    const sessionId = await store().createSession();
+    await store().close();
 
     await expect(sessions().restoreSession(agentId, sessionId)).rejects.toBeInstanceOf(NotFoundError);
     expect(sessions().hasActiveSession(sessionId)).toBe(false);
@@ -339,32 +337,13 @@ describe("SessionsService — lifecycle", () => {
   });
 
   it("restores a session created directly in the store without touching a consistent log", async () => {
-    const sessionId = store().createSession();
-    seedEvents(store(), sessionId, [userEvent("q1"), assistantEvent("a1"), { type: "turn/end", data: { reason: "completed" } }]);
+    const sessionId = await store().createSession();
+    await seedEvents(store(), sessionId, [userEvent("q1"), assistantEvent("a1"), { type: "turn/end", data: { reason: "completed" } }]);
 
     await expect(sessions().restoreSession(agentId, sessionId)).resolves.toBe(sessionId);
 
     expect(sessions().hasActiveSession(sessionId)).toBe(true);
-    expect(store().readEvents(sessionId)).toHaveLength(3);
-  });
-
-  it("automatically migrates legacy history before restoring a writable session", async () => {
-    const sessionId = store().createSession();
-    const db = new Database(agentDbPath(opened, agentId));
-    db.prepare(
-      "INSERT INTO messages (session_id, role, content, timestamp, message_content_schema_version) VALUES (?, ?, ?, ?, 1)",
-    ).run(sessionId, "user", JSON.stringify({ role: "user", content: "legacy question", timestamp: 1 }), 1);
-    db.close();
-    expect(store().sessionNeedsMigration(sessionId)).toBe(true);
-
-    await sessions().restoreSession(agentId, sessionId);
-
-    expect(store().sessionNeedsMigration(sessionId)).toBe(false);
-    expect(store().readEvents(sessionId).map((event) => event.type)).toEqual(["user/message"]);
-    expect(sessions().getTurnContext(sessionId).messages).toEqual([
-      expect.objectContaining({ role: "system" }),
-      expect.objectContaining({ role: "user", content: "legacy question" }),
-    ]);
+    expect(await store().readEvents(sessionId)).toHaveLength(3);
   });
 
   it("evictAgent removes all sessions for that agent and keeps the others", async () => {
@@ -378,13 +357,13 @@ describe("SessionsService — lifecycle", () => {
   });
 
   it("withdrawLastTurn delegates to the active session runner", async () => {
-    const sessionId = store().createSession();
-    seedEvents(store(), sessionId, [userEvent("q1"), assistantEvent("a1")]);
+    const sessionId = await store().createSession();
+    await seedEvents(store(), sessionId, [userEvent("q1"), assistantEvent("a1")]);
     await sessions().restoreSession(agentId, sessionId);
 
     await expect(sessions().withdrawLastTurn(sessionId)).resolves.toBe(0);
 
-    expect(store().readEvents(sessionId).at(-1)).toMatchObject({ type: "turn/withdrawn", data: { seq: 0 } });
+    expect((await store().readEvents(sessionId)).at(-1)).toMatchObject({ type: "turn/withdrawn", data: { seq: 0 } });
     expect(sessions().getTurnContext(sessionId).messages).toEqual([expect.objectContaining({ role: "system" })]);
   });
 
@@ -411,13 +390,13 @@ describe("SessionsService — lifecycle", () => {
     ]);
     expect(sessions().getTurnContext(first).sessionId).toBe(first);
     expect(sessions().getTurnContext(second).sessionId).toBe(second);
-    expect(sessions().getSessionHistory(agentId, second)).toEqual([]);
+    expect(await sessions().getSessionHistory(agentId, second)).toEqual([]);
     expect(stream.calls()).toHaveLength(1);
 
     await expect(sessions().sendMessage("missing", "hi", [], () => {})).rejects.toThrow(/No active session/);
     await expect(sessions().retryLastTurn("missing", () => {})).rejects.toThrow(/No active session/);
     expect(() => sessions().getTurnContext("missing")).toThrow(/No active session/);
-    expect(() => sessions().resolveControlRequest("missing", "r1", {})).not.toThrow();
+    await expect(sessions().resolveControlRequest("missing", "r1", {})).resolves.toBeUndefined();
     expect(() => sessions().abortSession("missing")).not.toThrow();
   });
 
@@ -449,12 +428,12 @@ describe("SessionsService — lifecycle", () => {
     await expect(sessions().sendMessage(sessionId, "second", [], () => {})).rejects.toThrow(/turn in progress/);
     await expect(sessions().retryLastTurn(sessionId, () => {})).rejects.toThrow(/turn in progress/);
     await expect(sessions().withdrawLastTurn(sessionId)).rejects.toThrow(/turn in progress/);
-    expect(store().readEvents(sessionId).filter((event) => event.type === "user/message")).toHaveLength(1);
+    expect((await store().readEvents(sessionId)).filter((event) => event.type === "user/message")).toHaveLength(1);
 
     await sessions().abortSession(sessionId);
     await run;
-    expect(store().readEvents(sessionId).filter((event) => event.type === "user/message")).toHaveLength(1);
-    expect(store().readEvents(sessionId).at(-1)).toMatchObject({ type: "turn/end", data: { reason: "aborted" } });
+    expect((await store().readEvents(sessionId)).filter((event) => event.type === "user/message")).toHaveLength(1);
+    expect((await store().readEvents(sessionId)).at(-1)).toMatchObject({ type: "turn/end", data: { reason: "aborted" } });
   });
 
   it("releases ownership when the event sink fails the run so the next send can proceed", async () => {
@@ -465,11 +444,11 @@ describe("SessionsService — lifecycle", () => {
       throw new Error("ws notify boom");
     };
     await expect(sessions().sendMessage(sessionId, "boom", [], failing)).rejects.toThrow("ws notify boom");
-    expect(store().readEvents(sessionId).map((event) => event.type)).toEqual(["user/message", "turn/start"]);
+    expect((await store().readEvents(sessionId)).map((event) => event.type)).toEqual(["user/message", "turn/start"]);
 
     await expect(sessions().sendMessage(sessionId, "ok", [], () => {})).resolves.toBeUndefined();
     expect(stream.calls()).toHaveLength(1);
-    expect(store().readEvents(sessionId).at(-1)).toMatchObject({ type: "turn/end", data: { reason: "completed" } });
+    expect((await store().readEvents(sessionId)).at(-1)).toMatchObject({ type: "turn/end", data: { reason: "completed" } });
   });
 
   it("keeps serving the session when the provider stream fails inside pi, so a retry is possible", async () => {
@@ -479,14 +458,37 @@ describe("SessionsService — lifecycle", () => {
     const sessionId = await sessions().createSession(agentId);
 
     await expect(sessions().sendMessage(sessionId, "boom", [], () => {})).resolves.toBeUndefined();
-    expect(store().readEvents(sessionId).at(-1)).toMatchObject({ type: "turn/end", data: { reason: "error" } });
+    expect((await store().readEvents(sessionId)).at(-1)).toMatchObject({ type: "turn/end", data: { reason: "error" } });
 
     stubs.scripted([assistantMessage("retried")]);
     await sessions().retryLastTurn(sessionId, () => {});
-    expect(store().readEvents(sessionId).at(-1)).toMatchObject({ type: "turn/end", data: { reason: "completed" } });
-    expect(sessions().getSessionHistory(agentId, sessionId)).toEqual([
+    expect((await store().readEvents(sessionId)).at(-1)).toMatchObject({ type: "turn/end", data: { reason: "completed" } });
+    expect(await sessions().getSessionHistory(agentId, sessionId)).toEqual([
       expect.objectContaining({ role: "user" }),
       expect.objectContaining({ role: "assistant", content: [{ type: "text", text: "retried" }] }),
+    ]);
+  });
+
+  it("evicts the live runner when a streaming event persist fails so subsequent restore reloads clean disk state", async () => {
+    const sessionId = await sessions().createSession(agentId);
+    const realAppend = store().appendEvents.bind(store());
+    const spy = vi.spyOn(store(), "appendEvents").mockImplementation(async (id, events, version) => {
+      if (events.some((event) => event.type === "assistant/message")) {
+        throw new Error("EIO: disk full");
+      }
+      await realAppend(id, events, version);
+    });
+
+    await expect(sessions().sendMessage(sessionId, "hi", [], () => {})).rejects.toThrow(/EIO: disk full/);
+    expect(sessions().hasActiveSession(sessionId)).toBe(false);
+
+    spy.mockRestore();
+    await sessions().restoreSession(agentId, sessionId);
+    expect(sessions().hasActiveSession(sessionId)).toBe(true);
+    expect((await store().readEvents(sessionId)).map((event) => event.type)).toEqual([
+      "user/message",
+      "turn/start",
+      "turn/end",
     ]);
   });
 });
@@ -511,54 +513,54 @@ describe("SessionsService — event facade and status", () => {
   const sessions = () => opened.handle.sessions;
   const store = () => agentStore(opened, agentId).sessions;
 
-  const seedSession = (): { sessionId: string } => {
-    const sessionId = store().createSession();
-    seedEvents(store(), sessionId, [userEvent("q1"), assistantEvent("a1"), { type: "turn/end", data: { reason: "completed" } }]);
+  const seedSession = async (): Promise<{ sessionId: string }> => {
+    const sessionId = await store().createSession();
+    await seedEvents(store(), sessionId, [userEvent("q1"), assistantEvent("a1"), { type: "turn/end", data: { reason: "completed" } }]);
     return { sessionId };
   };
 
   it("reads the event tail from memory while the session is active", async () => {
-    const { sessionId } = seedSession();
+    const { sessionId } = await seedSession();
     await sessions().restoreSession(agentId, sessionId);
 
-    const tail = sessions().readSessionEventsAfter(agentId, sessionId, 0, 10);
+    const tail = await sessions().readSessionEventsAfter(agentId, sessionId, 0, 10);
     expect(tail.map((e) => [e.type, e.seq])).toEqual([
       ["assistant/message", 1],
       ["turn/end", 2],
     ]);
-    expect(sessions().getSessionLastSeq(agentId, sessionId)).toBe(2);
+    expect(await sessions().getSessionLastSeq(agentId, sessionId)).toBe(2);
   });
 
   it("falls back to the store after the session is destroyed", async () => {
-    const { sessionId } = seedSession();
+    const { sessionId } = await seedSession();
     await sessions().restoreSession(agentId, sessionId);
     await sessions().destroySession(sessionId);
 
-    const tail = sessions().readSessionEventsAfter(agentId, sessionId, 0, 10);
+    const tail = await sessions().readSessionEventsAfter(agentId, sessionId, 0, 10);
     expect(tail.map((e) => e.seq)).toEqual([1, 2]);
-    expect(sessions().getSessionLastSeq(agentId, sessionId)).toBe(2);
+    expect(await sessions().getSessionLastSeq(agentId, sessionId)).toBe(2);
   });
 
   it("reports -1 for a session with no events and the live tail once a turn ran", async () => {
     const sessionId = await sessions().createSession(agentId);
-    expect(sessions().getSessionLastSeq(agentId, sessionId)).toBe(-1);
+    expect(await sessions().getSessionLastSeq(agentId, sessionId)).toBe(-1);
 
     await sessions().sendMessage(sessionId, "hi", [], () => {});
 
-    expect(sessions().getSessionLastSeq(agentId, sessionId)).toBe(3);
-    expect(sessions().readSessionEventsAfter(agentId, sessionId, 1, 10).map((e) => e.type)).toEqual([
+    expect(await sessions().getSessionLastSeq(agentId, sessionId)).toBe(3);
+    expect((await sessions().readSessionEventsAfter(agentId, sessionId, 1, 10)).map((e) => e.type)).toEqual([
       "assistant/message",
       "turn/end",
     ]);
   });
 
-  it("throws NotFoundError on reads for an unknown agent when the session is not live", () => {
-    expect(() => sessions().readSessionEventsAfter("nobody", "sid", 0, 10)).toThrow('Agent "nobody" not found');
-    expect(() => sessions().getSessionLastSeq("nobody", "sid")).toThrow('Agent "nobody" not found');
+  it("throws NotFoundError on reads for an unknown agent when the session is not live", async () => {
+    await expect(sessions().readSessionEventsAfter("nobody", "sid", 0, 10)).rejects.toThrow('Agent "nobody" not found');
+    await expect(sessions().getSessionLastSeq("nobody", "sid")).rejects.toThrow('Agent "nobody" not found');
   });
 
   it("delivers appended events to multiple subscribers", async () => {
-    const { sessionId } = seedSession();
+    const { sessionId } = await seedSession();
     await sessions().restoreSession(agentId, sessionId);
 
     const first: Array<{ type: string; seq: number }> = [];
@@ -587,7 +589,7 @@ describe("SessionsService — event facade and status", () => {
     const sessionId = await sessions().createSession(agentId);
     await sessions().sendMessage(sessionId, "hi", [], () => {});
 
-    expect(sessions().getSessionStatus(agentId, sessionId)).toEqual({
+    expect(await sessions().getSessionStatus(agentId, sessionId)).toEqual({
       currentTokens: 15,
       contextWindowLimit: CONTEXT_WINDOW,
       cacheHitRate: 0,
@@ -603,11 +605,11 @@ describe("SessionsService — event facade and status", () => {
   it("computes status from persisted history for a non-live session", async () => {
     const sessionId = await sessions().createSession(agentId);
     await sessions().destroySession(sessionId);
-    seedEvents(store(), sessionId, [assistantEvent("hi", { usage: { totalTokens: 999 } })]);
+    await seedEvents(store(), sessionId, [assistantEvent("hi", { usage: { totalTokens: 999 } })]);
     expect(sessions().hasActiveSession(sessionId)).toBe(false);
 
     sessions().setDefaultModel("p/m");
-    const status = sessions().getSessionStatus(agentId, sessionId);
+    const status = await sessions().getSessionStatus(agentId, sessionId);
 
     expect(status).toEqual({
       currentTokens: 999,
@@ -622,20 +624,19 @@ describe("SessionsService — event facade and status", () => {
     });
   });
 
-  it("throws NotFoundError for an unknown agent or session on the non-live path", () => {
-    expect(() => sessions().getSessionStatus("nope", "sid")).toThrow(/Agent "nope" not found/);
-    expect(() => sessions().getSessionStatus(agentId, "missing-sid")).toThrow(/Session "missing-sid" not found/);
+  it("throws NotFoundError for an unknown agent or session on the non-live path", async () => {
+    await expect(sessions().getSessionStatus("nope", "sid")).rejects.toThrow(/Agent "nope" not found/);
+    await expect(sessions().getSessionStatus(agentId, "missing-sid")).rejects.toThrow(/Session "missing-sid" not found/);
   });
 
-  it("dispatches session/event only after a successful persist, scoped to the session and with the service as thisArg", async () => {
+  it("dispatches session/event scoped to the session with the service as thisArg and persists every event", async () => {
     const service = sessions();
     const sessionId = await service.createSession(agentId);
-    const observed: Array<{ type: string; seq: number; persisted: number; thisIsService: boolean }> = [];
-    opened.handle.ctx.on("session/event", function (this: unknown, scope, event) {
+    const observed: Array<{ type: string; seq: number; thisIsService: boolean }> = [];
+    opened.handle.ctx.on("session/event", function (this: unknown, _scope, event) {
       observed.push({
         type: event.type,
         seq: event.seq,
-        persisted: store().readEvents(sessionId).length,
         thisIsService: unwrap(this) === unwrap(service),
       });
     });
@@ -644,14 +645,20 @@ describe("SessionsService — event facade and status", () => {
 
     await service.sendMessage(sessionId, "hi", [], () => {});
 
-    expect(observed.map((entry) => `${entry.seq}:${entry.type}:${entry.persisted}`)).toEqual([
-      "0:user/message:2",
-      "1:turn/start:2",
-      "2:assistant/message:3",
-      "3:turn/end:4",
+    expect(observed.map((entry) => `${entry.seq}:${entry.type}`)).toEqual([
+      "0:user/message",
+      "1:turn/start",
+      "2:assistant/message",
+      "3:turn/end",
     ]);
     expect(observed.every((entry) => entry.thisIsService)).toBe(true);
     expect(scopes).toEqual(Array.from({ length: 4 }, () => ({ agentId, sessionId })));
+    expect((await store().readEvents(sessionId)).map((event) => `${event.seq}:${event.type}`)).toEqual([
+      "0:user/message",
+      "1:turn/start",
+      "2:assistant/message",
+      "3:turn/end",
+    ]);
   });
 
   it("does not dispatch session/event for a write the store rejects", async () => {
@@ -661,13 +668,13 @@ describe("SessionsService — event facade and status", () => {
     await sessions().sendMessage(sessionId, "hi", [], () => {});
 
     const appendEvents = store().appendEvents.bind(store());
-    const appendSpy = vi.spyOn(store(), "appendEvents").mockImplementation((id, events, version) => {
+    const appendSpy = vi.spyOn(store(), "appendEvents").mockImplementation(async (id, events, version) => {
       if (events.some((event) => event.type === "turn/withdrawn")) throw new Error("EIO: disk full");
-      appendEvents(id, events, version);
+      await appendEvents(id, events, version);
     });
     await expect(sessions().withdrawLastTurn(sessionId)).rejects.toThrow(/EIO/);
     expect(observed).toEqual(["0:user/message", "1:turn/start", "2:assistant/message", "3:turn/end"]);
-    expect(sessions().getSessionLastSeq(agentId, sessionId)).toBe(3);
+    expect(await sessions().getSessionLastSeq(agentId, sessionId)).toBe(3);
 
     appendSpy.mockRestore();
     await expect(sessions().withdrawLastTurn(sessionId)).resolves.toBe(0);
@@ -696,7 +703,7 @@ describe("SessionsService — event facade and status", () => {
     await expect(handle.sessions.sendMessage(sessionId, "hi", [], () => {})).resolves.toBeUndefined();
 
     expect(observed).toEqual(["user/message", "turn/start", "assistant/message", "turn/end"]);
-    expect(handle.sessions.getSessionLastSeq(agent.id, sessionId)).toBe(3);
+    expect(await handle.sessions.getSessionLastSeq(agent.id, sessionId)).toBe(3);
     await vi.waitFor(() =>
       expect(entries.some((entry) => entry.level === "error" && entry.text.includes("observer boom"))).toBe(true),
     );
@@ -814,28 +821,28 @@ describe("SessionsService — createSession title", () => {
     await closeProject(opened);
   });
 
-  const find = (agentId: string, sessionId: string) =>
-    opened.handle.sessions.listSessions(agentId).find((s) => s.id === sessionId);
+  const find = async (agentId: string, sessionId: string) =>
+    (await opened.handle.sessions.listSessions(agentId)).find((s) => s.id === sessionId);
 
   it("persists the title on the created session", async () => {
     const agent = await createTestAgent(opened);
     const sessionId = await opened.handle.sessions.createSession(agent.id, undefined, "Trip Plan");
 
-    expect(find(agent.id, sessionId)).toMatchObject({ title: "Trip Plan", source: "manual" });
+    expect(await find(agent.id, sessionId)).toMatchObject({ title: "Trip Plan", source: "manual" });
   });
 
   it("keeps the title unset when not provided", async () => {
     const agent = await createTestAgent(opened);
     const sessionId = await opened.handle.sessions.createSession(agent.id);
 
-    expect(find(agent.id, sessionId)?.title).toBeUndefined();
+    expect((await find(agent.id, sessionId))?.title).toBeUndefined();
   });
 
   it("keeps source and title independent", async () => {
     const agent = await createTestAgent(opened);
     const sessionId = await opened.handle.sessions.createSession(agent.id, "triggered", "Named");
 
-    expect(find(agent.id, sessionId)).toMatchObject({ title: "Named", source: "triggered" });
+    expect(await find(agent.id, sessionId)).toMatchObject({ title: "Named", source: "triggered" });
   });
 });
 
@@ -864,7 +871,7 @@ describe("SessionsService — concurrent restore (single-flight)", () => {
   });
 
   const sessions = () => opened.handle.sessions;
-  const seedColdSession = (id = agentId): string => agentStore(opened, id).sessions.createSession();
+  const seedColdSession = (id = agentId): Promise<string> => agentStore(opened, id).sessions.createSession();
 
   const holdReads = (hold: (call: number) => boolean = () => true): void => {
     holding = new Promise<void>((resolve) => {
@@ -879,7 +886,7 @@ describe("SessionsService — concurrent restore (single-flight)", () => {
   };
 
   it("concurrent restores of a cold session share one initialization and publish one runner", async () => {
-    const sessionId = seedColdSession();
+    const sessionId = await seedColdSession();
     holdReads();
 
     const first = sessions().restoreSession(agentId, sessionId);
@@ -896,7 +903,7 @@ describe("SessionsService — concurrent restore (single-flight)", () => {
   });
 
   it("rejects every waiter with the same failure when initialization fails, and a retry initializes fresh", async () => {
-    const sessionId = seedColdSession();
+    const sessionId = await seedColdSession();
     readIndex.mockRejectedValueOnce(new Error("EISDIR: illegal operation on a directory"));
 
     const first = sessions().restoreSession(agentId, sessionId);
@@ -922,8 +929,8 @@ describe("SessionsService — concurrent restore (single-flight)", () => {
   });
 
   it("restores independent sessions in parallel without global serialization", async () => {
-    const heldSession = seedColdSession();
-    const freeSession = seedColdSession();
+    const heldSession = await seedColdSession();
+    const freeSession = await seedColdSession();
     holdReads((call) => call === 1);
 
     const held = sessions().restoreSession(agentId, heldSession);
@@ -938,7 +945,7 @@ describe("SessionsService — concurrent restore (single-flight)", () => {
   });
 
   it("destroySession during initialization discards the runner and fails all waiters; a later retry can publish", async () => {
-    const sessionId = seedColdSession();
+    const sessionId = await seedColdSession();
     holdReads();
 
     const first = sessions().restoreSession(agentId, sessionId);
@@ -959,8 +966,8 @@ describe("SessionsService — concurrent restore (single-flight)", () => {
   });
 
   it("evictAgent during initialization discards pending restores of that agent only", async () => {
-    const evictedSession = seedColdSession();
-    const otherSession = seedColdSession(otherAgentId);
+    const evictedSession = await seedColdSession();
+    const otherSession = await seedColdSession(otherAgentId);
     holdReads();
 
     const evicted = sessions().restoreSession(agentId, evictedSession);
@@ -977,7 +984,7 @@ describe("SessionsService — concurrent restore (single-flight)", () => {
   });
 
   it("a restore for a different agent neither joins nor disturbs an in-flight restore", async () => {
-    const sessionId = seedColdSession();
+    const sessionId = await seedColdSession();
     holdReads();
 
     const owner = sessions().restoreSession(agentId, sessionId);
@@ -991,13 +998,13 @@ describe("SessionsService — concurrent restore (single-flight)", () => {
   });
 
   it("archiving the session during initialization rejects all joined waiters", async () => {
-    const sessionId = seedColdSession();
+    const sessionId = await seedColdSession();
     holdReads();
 
     const first = sessions().restoreSession(agentId, sessionId);
     const second = sessions().restoreSession(agentId, sessionId);
     await vi.waitFor(() => expect(readIndex).toHaveBeenCalledTimes(1));
-    agentStore(opened, agentId).sessions.archiveSession(sessionId);
+    await agentStore(opened, agentId).sessions.archiveSession(sessionId);
     release();
 
     await expect(first).rejects.toBeInstanceOf(NotFoundError);
@@ -1011,10 +1018,10 @@ describe("SessionsService — session catalog", () => {
   let agentA: AgentProfile;
   let agentB: AgentProfile;
 
-  const seed = (agentId: string, count: number): string[] => {
+  const seed = async (agentId: string, count: number): Promise<string[]> => {
     const ids: string[] = [];
     for (let i = 0; i < count; i++) {
-      ids.push(agentStore(opened, agentId).sessions.createSession(`s-${agentId}-${i}`));
+      ids.push(await agentStore(opened, agentId).sessions.createSession(`s-${agentId}-${i}`));
     }
     return ids;
   };
@@ -1031,20 +1038,23 @@ describe("SessionsService — session catalog", () => {
 
   const sessions = () => opened.handle.sessions;
 
-  it("returns an empty catalog for a project without sessions", () => {
-    const result = sessions().listProjectSessions(10);
+  it("returns an empty catalog for a project without sessions", async () => {
+    const result = await sessions().listProjectSessions(10);
     expect(result.sessions).toEqual([]);
     expect(result.byAgent).toEqual({});
   });
 
-  it("merges sessions across agents ordered by updatedAt DESC then id DESC", () => {
-    const aIds = seed(agentA.id, 2);
-    const bIds = seed(agentB.id, 2);
-    const all = [...aIds, ...bIds]
-      .map((id) => sessions().getSession(agentA.id, id) ?? sessions().getSession(agentB.id, id)!)
-      .sort((x, y) => y.updatedAt - x.updatedAt || (y.id < x.id ? -1 : y.id > x.id ? 1 : 0));
+  it("merges sessions across agents ordered by updatedAt DESC then id DESC", async () => {
+    const aIds = await seed(agentA.id, 2);
+    const bIds = await seed(agentB.id, 2);
+    const fetched = await Promise.all(
+      [...aIds, ...bIds].map(
+        async (id) => (await sessions().getSession(agentA.id, id)) ?? (await sessions().getSession(agentB.id, id))!,
+      ),
+    );
+    const all = fetched.sort((x, y) => y.updatedAt - x.updatedAt || (y.id < x.id ? -1 : y.id > x.id ? 1 : 0));
 
-    const result = sessions().listProjectSessions(10);
+    const result = await sessions().listProjectSessions(10);
 
     expect(result.sessions).toHaveLength(4);
     expect(result.sessions.map((session) => session.id)).toEqual(all.map((session) => session.id));
@@ -1055,41 +1065,41 @@ describe("SessionsService — session catalog", () => {
     });
   });
 
-  it("caps each agent at perPage and reports hasMore with loaded counts", () => {
-    seed(agentA.id, 3);
-    seed(agentB.id, 1);
+  it("caps each agent at perPage and reports hasMore with loaded counts", async () => {
+    await seed(agentA.id, 3);
+    await seed(agentB.id, 1);
 
-    const result = sessions().listProjectSessions(2);
+    const result = await sessions().listProjectSessions(2);
 
     expect(result.sessions).toHaveLength(3);
     expect(result.byAgent[agentA.id]).toEqual({ hasMore: true, loaded: 2 });
     expect(result.byAgent[agentB.id]).toEqual({ hasMore: false, loaded: 1 });
   });
 
-  it("omits agents without sessions from byAgent", () => {
-    seed(agentA.id, 1);
+  it("omits agents without sessions from byAgent", async () => {
+    await seed(agentA.id, 1);
 
-    const result = sessions().listProjectSessions(10);
+    const result = await sessions().listProjectSessions(10);
 
     expect(result.byAgent[agentA.id]).toEqual({ hasMore: false, loaded: 1 });
     expect(Object.keys(result.byAgent)).toEqual([agentA.id]);
   });
 
-  it("clamps perPage below one to one", () => {
-    seed(agentA.id, 2);
+  it("clamps perPage below one to one", async () => {
+    await seed(agentA.id, 2);
 
-    const result = sessions().listProjectSessions(0);
+    const result = await sessions().listProjectSessions(0);
 
     expect(result.byAgent[agentA.id]).toEqual({ hasMore: true, loaded: 1 });
   });
 
-  it("does not leak sessions of unknown agents", () => {
-    const result = sessions().listProjectSessions(10);
-    expect(sessions().listSessions("no-such-agent")).toEqual([]);
-    expect(sessions().listSessionsPage("no-such-agent", 10, 0)).toEqual({ items: [], hasMore: false });
-    expect(sessions().getSession("no-such-agent", "sid")).toBeNull();
-    expect(sessions().getSessionHistory("no-such-agent", "sid")).toEqual([]);
-    expect(sessions().getRecentSessionHistory("no-such-agent", "sid", 10)).toEqual({ entries: [], hasMore: false, oldestId: null });
+  it("does not leak sessions of unknown agents", async () => {
+    const result = await sessions().listProjectSessions(10);
+    expect(await sessions().listSessions("no-such-agent")).toEqual([]);
+    expect(await sessions().listSessionsPage("no-such-agent", 10, 0)).toEqual({ items: [], hasMore: false });
+    expect(await sessions().getSession("no-such-agent", "sid")).toBeNull();
+    expect(await sessions().getSessionHistory("no-such-agent", "sid")).toEqual([]);
+    expect(await sessions().getRecentSessionHistory("no-such-agent", "sid", 10)).toEqual({ entries: [], hasMore: false, oldestId: null });
     expect(result.byAgent["no-such-agent"]).toBeUndefined();
   });
 
@@ -1097,31 +1107,31 @@ describe("SessionsService — session catalog", () => {
     const ids: string[] = [];
     for (let i = 0; i < 3; i++) ids.push(await sessions().createSession(agentA.id));
 
-    expect(sessions().listSessions(agentA.id).map((session) => session.id).sort()).toEqual([...ids].sort());
-    expect(sessions().listSessionsPage(agentA.id, 2, 0)).toMatchObject({ hasMore: true });
-    expect(sessions().listSessionsPage(agentA.id, 2, 0).items).toHaveLength(2);
-    expect(sessions().listSessionsPage(agentA.id, 2, 2).hasMore).toBe(false);
-    expect(sessions().getSession(agentA.id, ids[0])).toMatchObject({ id: ids[0], agentId: agentA.id, status: "active" });
-    expect(sessions().getSession(agentB.id, ids[0])).toBeNull();
+    expect((await sessions().listSessions(agentA.id)).map((session) => session.id).sort()).toEqual([...ids].sort());
+    expect(await sessions().listSessionsPage(agentA.id, 2, 0)).toMatchObject({ hasMore: true });
+    expect((await sessions().listSessionsPage(agentA.id, 2, 0)).items).toHaveLength(2);
+    expect((await sessions().listSessionsPage(agentA.id, 2, 2)).hasMore).toBe(false);
+    expect(await sessions().getSession(agentA.id, ids[0])).toMatchObject({ id: ids[0], agentId: agentA.id, status: "active" });
+    expect(await sessions().getSession(agentB.id, ids[0])).toBeNull();
   });
 
   it("renames an existing session and returns the updated session", async () => {
     const sessionId = await sessions().createSession(agentA.id, undefined, "Old");
-    const before = sessions().getSession(agentA.id, sessionId)!;
+    const before = (await sessions().getSession(agentA.id, sessionId))!;
 
-    const updated = sessions().renameSession(agentA.id, sessionId, "  New Title  ");
+    const updated = await sessions().renameSession(agentA.id, sessionId, "  New Title  ");
 
-    expect(sessions().getSession(agentA.id, sessionId)?.title).toBe("New Title");
+    expect((await sessions().getSession(agentA.id, sessionId))?.title).toBe("New Title");
     expect(updated).toEqual({ ...before, title: "New Title" });
   });
 
   it("rejects rename with an empty or oversized title, or for a missing agent or session", async () => {
     const sessionId = await sessions().createSession(agentA.id);
 
-    expect(() => sessions().renameSession(agentA.id, sessionId, "   ")).toThrow("title is required");
-    expect(() => sessions().renameSession(agentA.id, sessionId, "a".repeat(81))).toThrow("title must be 80 characters or less");
-    expect(() => sessions().renameSession("ghost", sessionId, "t")).toThrow('Agent "ghost" not found');
-    expect(() => sessions().renameSession(agentA.id, "missing", "t")).toThrow('Session "missing" not found');
+    await expect(sessions().renameSession(agentA.id, sessionId, "   ")).rejects.toThrow("title is required");
+    await expect(sessions().renameSession(agentA.id, sessionId, "a".repeat(81))).rejects.toThrow("title must be 80 characters or less");
+    await expect(sessions().renameSession("ghost", sessionId, "t")).rejects.toThrow('Agent "ghost" not found');
+    await expect(sessions().renameSession(agentA.id, "missing", "t")).rejects.toThrow('Session "missing" not found');
   });
 
   it("forwards session store changes as session/updated", async () => {
@@ -1129,8 +1139,8 @@ describe("SessionsService — session catalog", () => {
     opened.handle.ctx.on("session/updated", (change) => seen.push(change));
 
     const sessionId = await sessions().createSession(agentA.id, undefined, "Named");
-    sessions().renameSession(agentA.id, sessionId, "Renamed");
-    agentStore(opened, agentA.id).sessions.archiveSession(sessionId);
+    await sessions().renameSession(agentA.id, sessionId, "Renamed");
+    await agentStore(opened, agentA.id).sessions.archiveSession(sessionId);
 
     expect(seen).toEqual([
       { agentId: agentA.id, sessionId, action: "created" },
@@ -1139,26 +1149,26 @@ describe("SessionsService — session catalog", () => {
     ]);
   });
 
-  it("merges search hits across agents sorted by time desc, attaches agentId and slices to limit", () => {
-    const seedMessage = (agentId: string, time: number, text: string): void => {
-      const sessionId = agentStore(opened, agentId).sessions.createSession(`s-${time}`);
-      agentStore(opened, agentId).sessions.appendEvents(
+  it("merges search hits across agents sorted by time desc, attaches agentId and slices to limit", async () => {
+    const seedMessage = async (agentId: string, time: number, text: string): Promise<void> => {
+      const sessionId = await agentStore(opened, agentId).sessions.createSession(`s-${time}`);
+      await agentStore(opened, agentId).sessions.appendEvents(
         sessionId,
         [{ type: "user/message", seq: 0, time, data: { message: { role: "user", content: text, timestamp: time } } }],
         1,
       );
     };
-    seedMessage(agentA.id, 100, "needle from A");
-    seedMessage(agentB.id, 200, "needle from B");
-    seedMessage(agentA.id, 300, "unrelated");
+    await seedMessage(agentA.id, 100, "needle from A");
+    await seedMessage(agentB.id, 200, "needle from B");
+    await seedMessage(agentA.id, 300, "unrelated");
 
-    const hits = sessions().searchProjectMessages("needle", 50);
+    const hits = await sessions().searchProjectMessages("needle", 50);
     expect(hits.map((hit) => [hit.agentId, hit.snippet])).toEqual([
       [agentB.id, "needle from B"],
       [agentA.id, "needle from A"],
     ]);
-    expect(sessions().searchProjectMessages("   ", 50)).toEqual([]);
-    expect(sessions().searchProjectMessages("needle", 1)).toHaveLength(1);
+    expect(await sessions().searchProjectMessages("   ", 50)).toEqual([]);
+    expect(await sessions().searchProjectMessages("needle", 1)).toHaveLength(1);
   });
 });
 
@@ -1177,15 +1187,15 @@ describe("SessionsService — event-backed session reads", () => {
 
   const setup = async (events: ReadonlyArray<SeedEvent>): Promise<string> => {
     const store = agentStore(opened, agent.id).sessions;
-    const sessionId = store.createSession();
-    seedEvents(store, sessionId, events);
+    const sessionId = await store.createSession();
+    await seedEvents(store, sessionId, events);
     return sessionId;
   };
 
   it("pages only folded message entries", async () => {
     const sessionId = await setup([userEvent("q"), { type: "turn/start", data: {} }, assistantEvent("a"), { type: "turn/end", data: { reason: "completed" } }]);
 
-    expect(opened.handle.sessions.getRecentSessionHistory(agent.id, sessionId, 10)).toEqual({
+    expect(await opened.handle.sessions.getRecentSessionHistory(agent.id, sessionId, 10)).toEqual({
       entries: [
         { id: 0, message: expect.objectContaining({ role: "user" }) },
         { id: 2, message: expect.objectContaining({ role: "assistant" }) },
@@ -1204,21 +1214,21 @@ describe("SessionsService — event-backed session reads", () => {
     ): ReturnType<OpenedProject["handle"]["sessions"]["getRecentSessionHistory"]> =>
       opened.handle.sessions.getRecentSessionHistory(agent.id, sessionId, limit, beforeId);
 
-    const firstPage = history(sessionId, 2);
+    const firstPage = await history(sessionId, 2);
     expect(firstPage.entries.map((e) => e.id)).toEqual([3, 4]);
     expect(firstPage.hasMore).toBe(true);
     expect(firstPage.oldestId).toBe(3);
 
-    const nextPage = history(sessionId, 2, firstPage.oldestId!);
+    const nextPage = await history(sessionId, 2, firstPage.oldestId!);
     expect(nextPage.entries.map((e) => e.id)).toEqual([1, 2]);
     expect(nextPage.hasMore).toBe(true);
 
-    const thirdPage = history(sessionId, 2, nextPage.oldestId!);
+    const thirdPage = await history(sessionId, 2, nextPage.oldestId!);
     expect(thirdPage.entries.map((e) => e.id)).toEqual([0]);
     expect(thirdPage.hasMore).toBe(false);
     expect(thirdPage.oldestId).toBe(0);
 
-    const lastPage = history(sessionId, 2, thirdPage.oldestId!);
+    const lastPage = await history(sessionId, 2, thirdPage.oldestId!);
     expect(lastPage).toEqual({ entries: [], hasMore: false, oldestId: null });
   });
 
@@ -1228,7 +1238,7 @@ describe("SessionsService — event-backed session reads", () => {
       assistantEvent("a"),
     ]);
 
-    expect(opened.handle.sessions.getRecentSessionHistory(agent.id, sessionId, 10).entries).toEqual([
+    expect((await opened.handle.sessions.getRecentSessionHistory(agent.id, sessionId, 10)).entries).toEqual([
       { id: 0, message: expect.objectContaining({ role: "user" }), source: "triggered", triggerName: "daily" },
       { id: 1, message: expect.objectContaining({ role: "assistant" }) },
     ]);
@@ -1248,7 +1258,7 @@ describe("SessionsService — event-backed session reads", () => {
       },
     ]);
 
-    const result = opened.handle.sessions.getRecentSessionHistory(agent.id, sessionId, 2);
+    const result = await opened.handle.sessions.getRecentSessionHistory(agent.id, sessionId, 2);
     expect(result.entries.map((e) => (e.message as { role: string }).role)).toEqual(["assistant", "toolResult", "toolResult"]);
     expect(result.hasMore).toBe(true);
     expect(result.oldestId).toBe(1);
@@ -1257,39 +1267,39 @@ describe("SessionsService — event-backed session reads", () => {
   it("returns the full history as folded messages and an empty list for unknown agents", async () => {
     const sessionId = await setup([userEvent("q"), assistantEvent("a")]);
 
-    expect(opened.handle.sessions.getSessionHistory(agent.id, sessionId)).toEqual([
+    expect(await opened.handle.sessions.getSessionHistory(agent.id, sessionId)).toEqual([
       expect.objectContaining({ role: "user" }),
       expect.objectContaining({ role: "assistant" }),
     ]);
-    expect(opened.handle.sessions.getSessionHistory("ghost", sessionId)).toEqual([]);
+    expect(await opened.handle.sessions.getSessionHistory("ghost", sessionId)).toEqual([]);
   });
 
   it("invalidates the fold cache on event count change and keeps cached pagination equal to a fresh fold", async () => {
     const store = agentStore(opened, agent.id).sessions;
-    const sessionId = store.createSession();
+    const sessionId = await store.createSession();
     const history = (
       sessionId: string,
       limit: number,
       beforeId?: number,
     ): ReturnType<OpenedProject["handle"]["sessions"]["getRecentSessionHistory"]> =>
       opened.handle.sessions.getRecentSessionHistory(agent.id, sessionId, limit, beforeId);
-    seedEvents(store, sessionId, [userEvent("q0"), assistantEvent("a0")]);
-    expect(history(sessionId, 10).entries).toHaveLength(2);
+    await seedEvents(store, sessionId, [userEvent("q0"), assistantEvent("a0")]);
+    expect((await history(sessionId, 10)).entries).toHaveLength(2);
 
     const tail = Array.from({ length: 38 }, (_, i) => (i % 2 === 0 ? userEvent(`q${i}`) : assistantEvent(`a${i}`)));
-    store.appendEvents(
+    await store.appendEvents(
       sessionId,
       tail.map((event, index) => ({ type: event.type, seq: index + 2, time: index + 3, data: event.data })),
       1,
     );
-    const after = history(sessionId, 10);
+    const after = await history(sessionId, 10);
     expect(after.entries).toHaveLength(10);
     expect(after.hasMore).toBe(true);
 
     const seen: number[] = [];
     let cursor: number | undefined;
     for (;;) {
-      const page = history(sessionId, 3, cursor);
+      const page = await history(sessionId, 3, cursor);
       seen.push(...page.entries.map((e) => e.id));
       if (!page.hasMore || page.oldestId === null) break;
       cursor = page.oldestId;
@@ -1311,14 +1321,14 @@ describe("SessionsService — event-backed session reads", () => {
       opened.handle.sessions.getRecentSessionHistory(agent.id, sessionId, limit, beforeId);
     const sessionIds: string[] = [];
     for (let i = 0; i < 34; i++) {
-      const sessionId = store.createSession();
-      seedEvents(store, sessionId, [userEvent(`q${i}`)]);
+      const sessionId = await store.createSession();
+      await seedEvents(store, sessionId, [userEvent(`q${i}`)]);
       sessionIds.push(sessionId);
-      history(sessionId, 10);
+      await history(sessionId, 10);
     }
 
-    expect(history(sessionIds[0], 10).entries).toHaveLength(1);
-    expect(history(sessionIds[33], 10).entries).toHaveLength(1);
+    expect((await history(sessionIds[0], 10)).entries).toHaveLength(1);
+    expect((await history(sessionIds[33], 10)).entries).toHaveLength(1);
   });
 });
 
@@ -1351,20 +1361,20 @@ describe("SessionsService — delete", () => {
     await boot();
     const destroy = vi.spyOn(rawService(sessions()), "destroySession");
 
-    sessions().delete("nobody", "s1");
+    await sessions().delete("nobody", "s1");
 
     expect(destroy).not.toHaveBeenCalled();
-    expect(sessions().listSessions("nobody")).toEqual([]);
+    expect(await sessions().listSessions("nobody")).toEqual([]);
   });
 
   it("archives the session record immediately", async () => {
     await boot();
     const sessionId = await sessions().createSession(agentId);
-    expect(sessions().getSession(agentId, sessionId)?.status).toBe("active");
+    expect((await sessions().getSession(agentId, sessionId))?.status).toBe("active");
 
-    sessions().delete(agentId, sessionId);
+    await sessions().delete(agentId, sessionId);
 
-    expect(sessions().getSession(agentId, sessionId)?.status).toBe("archived");
+    expect((await sessions().getSession(agentId, sessionId))?.status).toBe("archived");
     expect(sessions().hasActiveSession(sessionId)).toBe(false);
     expect(() => sessions().getTurnContext(sessionId)).toThrow(/No active session/);
     await expect(sessions().restoreSession(agentId, sessionId)).rejects.toBeInstanceOf(NotFoundError);
@@ -1387,11 +1397,11 @@ describe("SessionsService — delete", () => {
       return drain.then(() => realDestroy(id));
     });
 
-    sessions().delete(agentId, sessionId);
+    await sessions().delete(agentId, sessionId);
 
     expect(draining).toEqual([sessionId]);
     expect(closed).toEqual([]);
-    expect(sessions().getSession(agentId, sessionId)?.status).toBe("archived");
+    expect((await sessions().getSession(agentId, sessionId))?.status).toBe("archived");
 
     release();
     await vi.waitFor(() => expect(closed).toEqual([sessionId]));
@@ -1404,9 +1414,9 @@ describe("SessionsService — delete", () => {
     const sessionId = await sessions().createSession(agentId);
     vi.spyOn(rawService(sessions()), "destroySession").mockRejectedValue(new Error("drain boom"));
 
-    sessions().delete(agentId, sessionId);
+    await sessions().delete(agentId, sessionId);
 
-    expect(sessions().getSession(agentId, sessionId)?.status).toBe("archived");
+    expect((await sessions().getSession(agentId, sessionId))?.status).toBe("archived");
     await vi.waitFor(() =>
       expect(entries.some((entry) => entry.level === "error" && entry.text.includes("drain boom"))).toBe(true),
     );
@@ -1420,18 +1430,18 @@ describe("SessionsService — delete", () => {
     const otherSessions = agentStore(opened!, otherAgentId).sessions;
     const destroy = vi.spyOn(rawService(sessions()), "destroySession");
 
-    expect(() => sessions().delete(otherAgentId, sessionId)).toThrow(NotFoundError);
+    await expect(sessions().delete(otherAgentId, sessionId)).rejects.toThrow(NotFoundError);
 
     expect(destroy).not.toHaveBeenCalled();
     expect(sessions().hasActiveSession(sessionId)).toBe(true);
-    expect(sessions().getSession(agentId, sessionId)?.status).toBe("active");
-    expect(otherSessions.listSessions()).toEqual([]);
+    expect((await sessions().getSession(agentId, sessionId))?.status).toBe("active");
+    expect(await otherSessions.listSessions()).toEqual([]);
   });
 
   it("refuses to delete a session that another agent is restoring", async () => {
     await boot();
     const otherAgentId = (await createTestAgent(opened!, OTHER_PROFILE)).id;
-    const sessionId = agentStore(opened!, agentId).sessions.createSession();
+    const sessionId = await agentStore(opened!, agentId).sessions.createSession();
     const readIndex = vi.spyOn(rawService(opened!.handle.project), "readIndex");
     let release!: () => void;
     const holding = new Promise<void>((resolve) => {
@@ -1444,21 +1454,21 @@ describe("SessionsService — delete", () => {
     const pending = sessions().restoreSession(agentId, sessionId);
     await vi.waitFor(() => expect(readIndex).toHaveBeenCalledTimes(1));
 
-    expect(() => sessions().delete(otherAgentId, sessionId)).toThrow(NotFoundError);
+    await expect(sessions().delete(otherAgentId, sessionId)).rejects.toThrow(NotFoundError);
 
     release();
     await expect(pending).resolves.toBe(sessionId);
     expect(sessions().hasActiveSession(sessionId)).toBe(true);
-    expect(sessions().getSession(agentId, sessionId)?.status).toBe("active");
+    expect((await sessions().getSession(agentId, sessionId))?.status).toBe("active");
   });
 
   it("still archives a cold session of the given agent and stays silent for an unknown session id", async () => {
     await boot();
-    const coldId = agentStore(opened!, agentId).sessions.createSession();
+    const coldId = await agentStore(opened!, agentId).sessions.createSession();
 
-    sessions().delete(agentId, coldId);
-    expect(() => sessions().delete(agentId, "missing")).not.toThrow();
+    await sessions().delete(agentId, coldId);
+    await expect(sessions().delete(agentId, "missing")).resolves.toBeUndefined();
 
-    expect(sessions().getSession(agentId, coldId)?.status).toBe("archived");
+    expect((await sessions().getSession(agentId, coldId))?.status).toBe("archived");
   });
 });

@@ -199,11 +199,11 @@ describe("rpc-triggers on a real core project", () => {
 
     const log = await latestLog(project, agent.id);
     expect(log).toMatchObject({ triggerId: morning.id, triggerName: "0 9 * * *", sessionId: expect.any(String) });
-    expect(project.handle.sessions.getSession(agent.id, log.sessionId)).toMatchObject({
+    expect(await project.handle.sessions.getSession(agent.id, log.sessionId)).toMatchObject({
       source: "triggered",
       status: "active",
     });
-    const events = project.handle.agents.get(agent.id)!.sessions.readEvents(log.sessionId);
+    const events = await project.handle.agents.get(agent.id)!.sessions.readEvents(log.sessionId);
     expect(events[0]).toMatchObject({
       type: "user/message",
       data: {
@@ -228,7 +228,7 @@ describe("rpc-triggers on a real core project", () => {
     });
     const log = await latestLog(project, agent.id);
     expect(log).toMatchObject({ triggerId: ping.id, triggerName: "user:ping" });
-    const events = project.handle.agents.get(agent.id)!.sessions.readEvents(log.sessionId);
+    const events = await project.handle.agents.get(agent.id)!.sessions.readEvents(log.sessionId);
     expect(events[0]).toMatchObject({
       type: "user/message",
       data: {
@@ -242,7 +242,7 @@ describe("rpc-triggers on a real core project", () => {
       expect(dataOf(await project.call("bus.emitTriggerEvent", { eventName }))).toEqual({ ok: true });
     }
     expect(triggered).toEqual([ping.id]);
-    expect(project.handle.sessions.listSessions(agent.id)).toHaveLength(1);
+    expect(await project.handle.sessions.listSessions(agent.id)).toHaveLength(1);
     expect(await project.call("bus.emitTriggerEvent", { eventName: "" })).toMatchObject({
       ok: false,
       error: { code: -32602, message: "Invalid params for bus.emitTriggerEvent" },

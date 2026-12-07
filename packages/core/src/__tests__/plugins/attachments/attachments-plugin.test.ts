@@ -191,7 +191,7 @@ describe("SessionRunner with attachmentsPlugin", () => {
     expect(wireUser.content.some((block) => block.type === "image" && block.data === BASE64 && block.mimeType === "image/png")).toBe(true);
     expect(wireUser.content.find((block) => block.type === "text")).toMatchObject({ text: "describe this" });
 
-    const persisted = opened!.handle.sessions.getSessionHistory(agentId, sessionId) as Array<{ role: string; content: unknown[]; _attachments?: unknown }>;
+    const persisted = (await opened!.handle.sessions.getSessionHistory(agentId, sessionId)) as Array<{ role: string; content: unknown[]; _attachments?: unknown }>;
     const persistedUser = persisted.find((message) => message.role === "user")!;
     expect(persistedUser._attachments).toEqual([attachment]);
     expect(persistedUser.content).toEqual([{ type: "text", text: "describe this" }]);
@@ -211,6 +211,6 @@ describe("SessionRunner with attachmentsPlugin", () => {
       ),
     ).rejects.toThrow(/Path traversal denied/);
 
-    expect(opened!.handle.sessions.getSessionLastSeq(agentId, sessionId)).toBe(-1);
+    expect(await opened!.handle.sessions.getSessionLastSeq(agentId, sessionId)).toBe(-1);
   });
 });

@@ -16,15 +16,17 @@ interface PendingRequest {
   timer: ReturnType<typeof setTimeout>;
 }
 
+export type ControlEventSink = (e: SessionControlEvent) => Promise<void> | void;
+
 export class SessionControlBus {
   private readonly pending = new Map<string, PendingRequest>();
-  private eventSink: ((e: SessionControlEvent) => void) | null = null;
+  private eventSink: ControlEventSink | null = null;
 
-  setEventSink(sink: ((e: SessionControlEvent) => void) | null): void {
+  setEventSink(sink: ControlEventSink | null): void {
     this.eventSink = sink;
   }
 
-  swapEventSink(sink: ((e: SessionControlEvent) => void) | null): ((e: SessionControlEvent) => void) | null {
+  swapEventSink(sink: ControlEventSink | null): ControlEventSink | null {
     const previous = this.eventSink;
     this.eventSink = sink;
     return previous;
@@ -38,7 +40,7 @@ export class SessionControlBus {
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         if (!this.pending.delete(req.requestId)) return;
-        this.emitFaultTolerant(() => this.emitResolved(req.requestId, req.kind, timeoutDecision));
+        void this.emitFaultTolerant(() => this.emitResolved(req.requestId, req.kind, timeoutDecision));
         (resolve as (d: unknown) => void)(timeoutDecision);
       }, timeoutMs);
       this.pending.set(req.requestId, {
@@ -48,8 +50,13 @@ export class SessionControlBus {
         reject,
         timer,
       });
+      const fail = (error: unknown): void => {
+        clearTimeout(timer);
+        if (!this.pending.delete(req.requestId)) return;
+        reject(error instanceof Error ? error : new Error(String(error)));
+      };
       try {
-        this.emit({
+        const result = this.emit({
           type: "control_request",
           requestId: req.requestId,
           kind: req.kind,
@@ -57,21 +64,22 @@ export class SessionControlBus {
           toolName: req.toolName,
           args: req.args,
         });
+        if (result && typeof result.then === "function") {
+          void result.then(undefined, fail);
+        }
       } catch (error) {
-        clearTimeout(timer);
-        this.pending.delete(req.requestId);
-        reject(error instanceof Error ? error : new Error(String(error)));
+        fail(error);
       }
     });
   }
 
-  resolve(requestId: string, decision: unknown): void {
+  async resolve(requestId: string, decision: unknown): Promise<void> {
     const entry = this.pending.get(requestId);
     if (!entry) return;
     clearTimeout(entry.timer);
     this.pending.delete(requestId);
     try {
-      this.emitResolved(requestId, entry.kind, decision);
+      await this.emitResolved(requestId, entry.kind, decision);
     } catch (error) {
       entry.reject(error instanceof Error ? error : new Error(String(error)));
       return;
@@ -85,26 +93,26 @@ export class SessionControlBus {
     for (const entry of entries) {
       clearTimeout(entry.timer);
       entry.reject(new Error(reason));
-      this.emitFaultTolerant(() => this.emitAborted(entry.requestId, entry.kind));
+      void this.emitFaultTolerant(() => this.emitAborted(entry.requestId, entry.kind));
     }
   }
 
-  private emitFaultTolerant(emit: () => void): void {
+  private async emitFaultTolerant(emit: () => Promise<void> | void): Promise<void> {
     try {
-      emit();
+      await emit();
     } catch {
       return;
     }
   }
 
-  private emit(e: SessionControlEvent): void {
-    this.eventSink?.(e);
+  private emit(e: SessionControlEvent): Promise<void> | void {
+    return this.eventSink?.(e);
   }
 
-  private emitResolved(requestId: string, kind: ControlRequestKind, decision: unknown): void {
+  private emitResolved(requestId: string, kind: ControlRequestKind, decision: unknown): Promise<void> | void {
     if (kind === "approval") {
       const d = decision as { approved: boolean; reason?: string };
-      this.emit({
+      return this.emit({
         type: "control_resolved",
         requestId,
         kind,
@@ -114,7 +122,7 @@ export class SessionControlBus {
     }
     if (kind === "question") {
       const d = decision as { answer?: string; timedOut: boolean };
-      this.emit({
+      return this.emit({
         type: "control_resolved",
         requestId,
         kind,
@@ -122,25 +130,25 @@ export class SessionControlBus {
         timedOut: d.timedOut,
       });
     }
+    return undefined;
   }
 
-  private emitAborted(requestId: string, kind: ControlRequestKind): void {
+  private emitAborted(requestId: string, kind: ControlRequestKind): Promise<void> | void {
     if (kind === "approval") {
-      this.emit({
+      return this.emit({
         type: "control_resolved",
         requestId,
         kind,
         approved: false,
         aborted: true,
       });
-    } else {
-      this.emit({
-        type: "control_resolved",
-        requestId,
-        kind,
-        timedOut: false,
-        aborted: true,
-      });
     }
+    return this.emit({
+      type: "control_resolved",
+      requestId,
+      kind,
+      timedOut: false,
+      aborted: true,
+    });
   }
 }

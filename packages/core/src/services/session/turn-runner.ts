@@ -76,7 +76,7 @@ export class TurnRunner {
       const userMessage = await this.prepareUserMessage(message, attachments);
       const sanitizedUserMessage = sanitizer ? stripUserAttachments(userMessage, attachments) : userMessage;
       this.ensureNotClosing();
-      this.input.eventLog.appendBatch([
+      await this.input.eventLog.appendBatchAndFlush([
         {
           type: "user/message",
           data: {
@@ -91,8 +91,15 @@ export class TurnRunner {
       unsubscribe = wired.unsubscribe;
       restoreSink = wired.restore;
 
-      await this.input.agent.prompt(userMessage);
+      let promptError: unknown;
+      try {
+        await this.input.agent.prompt(userMessage);
+      } catch (err) {
+        promptError = err;
+      }
+      await this.flushAfterAgent(promptError);
       await this.applyTurnEnd();
+      await this.input.eventLog.flush();
     } finally {
       this.settleTurn(finish, sanitizer, unsubscribe, restoreSink);
     }
@@ -107,7 +114,7 @@ export class TurnRunner {
       const lastEvent = this.lastRetryableEvent();
       await this.input.lifecycle.prepareTurn();
       this.ensureNotClosing();
-      this.input.eventLog.appendBatch([
+      await this.input.eventLog.appendBatchAndFlush([
         { type: "turn/retried", data: { abandonedSeqs: [lastEvent.seq] } },
         { type: "turn/start", data: {} },
       ]);
@@ -116,8 +123,15 @@ export class TurnRunner {
       unsubscribe = wired.unsubscribe;
       restoreSink = wired.restore;
 
-      await this.input.agent.continue();
+      let promptError: unknown;
+      try {
+        await this.input.agent.continue();
+      } catch (err) {
+        promptError = err;
+      }
+      await this.flushAfterAgent(promptError);
       await this.applyTurnEnd();
+      await this.input.eventLog.flush();
     } finally {
       this.settleTurn(finish, null, unsubscribe, restoreSink);
     }
@@ -136,7 +150,7 @@ export class TurnRunner {
         `Session "${this.input.sessionId}" last turn is already compacted into a digest and cannot be withdrawn`,
       );
     }
-    this.input.eventLog.append("turn/withdrawn", { seq: lastUserEvent.seq });
+    await this.input.eventLog.appendAndFlush("turn/withdrawn", { seq: lastUserEvent.seq });
     this.syncBufferFromLog();
     return lastUserEvent.seq;
   }
@@ -208,6 +222,18 @@ export class TurnRunner {
     const unsubscribe = createAgentDispatch(agent, { eventLogger, eventLog, sanitizer, onEvent });
     const previousSink = controlBus.swapEventSink(persistingControlSink(eventLog, onEvent, this.input.log));
     return { unsubscribe, restore: () => controlBus.swapEventSink(previousSink) };
+  }
+
+  private async flushAfterAgent(promptError: unknown): Promise<void> {
+    if (promptError !== undefined) {
+      try {
+        await this.input.eventLog.flush();
+      } catch (flushErr) {
+        this.input.log.error(flushErr, "event log flush failed after agent error: %s", this.input.sessionId);
+      }
+      throw promptError;
+    }
+    await this.input.eventLog.flush();
   }
 
   private async applyTurnEnd(): Promise<void> {

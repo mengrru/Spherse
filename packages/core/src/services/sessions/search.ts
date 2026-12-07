@@ -19,10 +19,6 @@ export interface ProjectMessageSearchHit extends MessageSearchHit {
 const SNIPPET_BEFORE = 30;
 const SNIPPET_AFTER = 90;
 
-export function escapeLikePattern(query: string): string {
-  return query.replace(/[\\%_]/g, (ch) => `\\${ch}`);
-}
-
 export function extractSearchableText(content: unknown): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";

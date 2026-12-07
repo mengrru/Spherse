@@ -10,14 +10,9 @@ import {
   type RpcEventFrame,
   type RpcServerFrame,
 } from "@spherse/contracts";
-import { OpfsFsPort } from "@spherse/core";
 import { RpcClient, type RpcTransport } from "@spherse/rpc";
 import type { RpcLogger } from "@spherse/rpc/host";
 import { BrowserRpcApp } from "../worker/rpc-app.js";
-import { LazyMemoryStore, LazySessionStore } from "../worker/lazy-stores.js";
-import { installIdbConnectionCounter } from "./idb-connection-counter.js";
-
-const openConnections = installIdbConnectionCounter();
 
 const AGENT_PROFILE = `---
 name: Fresh Agent
@@ -108,18 +103,6 @@ function recordingLogger() {
   };
   const logger: RpcLogger = { debug: () => {}, info: record, warn: record, error: record };
   return { logger, entries };
-}
-
-function removeDatabase(name: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.deleteDatabase(name);
-    request.onsuccess = () => resolve();
-    request.onerror = () => reject(request.error);
-  });
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function wipeOpfs(): Promise<void> {
@@ -229,7 +212,7 @@ describe("browser worker rpc", () => {
     expect(app.registry.list()).toEqual([projectId]);
   });
 
-  it("creates a session through the real idb session store", async () => {
+  it("creates a session through the real OPFS JSONL session store", async () => {
     const agents = await client.call<Array<{ id: string; name: string }>>("agents.list", {
       projectId,
     });
@@ -254,6 +237,12 @@ describe("browser worker rpc", () => {
       sessionId: created.sessionId,
     });
     expect(Array.isArray(events.events)).toBe(true);
+    const record = app.registry.get(projectId)!;
+    const relAgentDir = record.handle.agents.get(agentId)!.getRelAgentDir();
+    const meta = JSON.parse(
+      await record.handle.project.fsPort.readFile(`${relAgentDir}/sessions/${created.sessionId}/meta.json`),
+    ) as { title?: string };
+    expect(meta.title).toBe("renamed session");
   });
 
   it("saves and reads content through the real opfs port", async () => {
@@ -552,22 +541,16 @@ describe("browser worker rpc", () => {
     });
   });
 
-  it("serves memory methods right after an agent is created, without a memory warm-up", async () => {
-    const openDatabase = vi.spyOn(IDBFactory.prototype, "open");
-    const memoryDatabases = () =>
-      openDatabase.mock.calls.map(([name]) => String(name)).filter((name) => name.startsWith("spherse-memory:"));
+  it("serves memory methods right after an agent is created", async () => {
     const created = await client.call<{ ok: boolean; id: string }>("agents.create", {
       projectId,
       slugBase: "fresh-memory",
       content: AGENT_PROFILE,
     });
 
-    expect(memoryDatabases()).toEqual([]);
-
     await expect(
       client.call("agents.listMemoryEntries", { projectId, id: created.id }),
     ).resolves.toEqual({ entries: [] });
-    expect(memoryDatabases()).toHaveLength(1);
     await expect(
       client.call("agents.getMemoryConfig", { projectId, id: created.id }),
     ).resolves.toEqual({ enabled: false, core: "", coreLimit: 4000 });
@@ -583,18 +566,6 @@ describe("browser worker rpc", () => {
     await expect(client.call("agents.listMemoryEntries", { projectId, id: created.id })).resolves.toEqual({
       entries: [],
     });
-  });
-
-  it("lets the memory group wait for a lazily opened store on its own, without the dispatcher barrier", async () => {
-    const record = app.registry.get(projectId)!;
-    const profile = await record.handle.agents.create("direct-memory", AGENT_PROFILE);
-    const conn = { chatAttachment: () => undefined };
-    const listEntries = record.rpc.methods.get("agents.listMemoryEntries")!.handler;
-    const updateConfig = record.rpc.methods.get("agents.updateMemoryConfig")!.handler;
-
-    expect(await listEntries({ projectId, id: profile.id }, conn)).toEqual({ entries: [] });
-    expect(await updateConfig({ projectId, id: profile.id, core: "direct" }, conn)).toMatchObject({ core: "direct" });
-    expect(await listEntries({ projectId, id: profile.id }, conn)).toEqual({ entries: [] });
   });
 
   it("routes host-level methods that carry a projectId without resolving a project", async () => {
@@ -747,114 +718,6 @@ describe("browser worker rpc", () => {
   });
 });
 
-describe("browser rpc store barrier", () => {
-  let app: BrowserRpcApp;
-  let client: RpcClient;
-  let projectId: string;
-
-  beforeAll(async () => {
-    await wipeOpfs();
-    app = await BrowserRpcApp.create({ appVersion: "test" });
-    client = await connect(app);
-    projectId = await app.registry.create("barrier");
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  afterAll(async () => {
-    client.dispose();
-    await app.registry.removeAll();
-    await wipeOpfs();
-  });
-
-  it("holds project-level and chat calls until that project's stores are ready, and nothing else", async () => {
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const storesReady = vi
-      .spyOn(app.registry, "storesReady")
-      .mockImplementation((id: string) => (id === projectId ? gate : Promise.resolve()));
-    const settle = (call: Promise<unknown>) => call.then(() => "settled", (err) => `rejected:${err.code}`);
-    const pending = Promise.all([
-      settle(client.call("agents.list", { projectId })),
-      settle(client.call("chat.send", { projectId, agentId: "nobody", sessionId: "none", content: "hi" })),
-    ]);
-
-    await vi.waitFor(() => expect(storesReady).toHaveBeenCalledTimes(2));
-    expect(await Promise.race([pending, sleep(100).then(() => "pending")])).toBe("pending");
-
-    expect(await settle(client.call("connection.info"))).toBe("settled");
-    expect(await settle(client.call("connection.projectInfo", { projectId }))).toBe("settled");
-    expect(await settle(client.call("nope.call"))).toBe("rejected:-32601");
-    expect(await settle(client.call("nope.call", { projectId }))).toBe("rejected:-32601");
-    expect(await settle(client.call("agents.list", { projectId: 42 }))).toBe("rejected:-32602");
-    expect(storesReady).toHaveBeenCalledTimes(2);
-
-    release();
-
-    expect(await pending).toEqual(["settled", expect.stringMatching(/^rejected:\d+$/)]);
-    expect(await client.call("agents.list", { projectId })).toBeInstanceOf(Array);
-    expect(storesReady).toHaveBeenCalledTimes(3);
-  });
-
-  it("answers -32603 when the barrier rejects and recovers afterwards", async () => {
-    const failure = new Error("session store not ready");
-    vi.spyOn(app.registry, "storesReady").mockImplementation((id: string) =>
-      id === projectId ? Promise.reject(failure) : Promise.resolve(),
-    );
-
-    await expect(client.call("agents.list", { projectId })).rejects.toMatchObject({
-      code: -32603,
-      message: failure.message,
-    });
-    await expect(client.call("chat.send", { projectId, agentId: "nobody", sessionId: "none", content: "hi" })).rejects.toMatchObject({
-      code: -32603,
-      message: failure.message,
-    });
-    await expect(client.call("connection.projectInfo", { projectId })).resolves.toBeInstanceOf(Object);
-    await expect(client.call("nope.call")).rejects.toMatchObject({ code: -32601 });
-
-    vi.restoreAllMocks();
-
-    await expect(client.call("nope.call")).rejects.toMatchObject({ code: -32601 });
-    await expect(client.call("agents.list", { projectId })).resolves.toBeInstanceOf(Array);
-  });
-
-  it("opens a new agent's session database on agent/created, before any session call needs it", async () => {
-    const openDatabase = vi.spyOn(IDBFactory.prototype, "open");
-    const sessionDatabases = () =>
-      openDatabase.mock.calls.map(([name]) => String(name)).filter((name) => name.startsWith("spherse-sessions:"));
-
-    const created = await client.call<{ id: string }>("agents.create", {
-      projectId,
-      slugBase: "late-agent",
-      content: AGENT_PROFILE,
-    });
-
-    expect(sessionDatabases()).toHaveLength(1);
-    await client.call("sessions.create", { projectId, agentId: created.id, title: "immediately" });
-    expect(sessionDatabases()).toHaveLength(1);
-  });
-
-  it("reuses that database across agent/updated instead of opening a second connection", async () => {
-    const openDatabase = vi.spyOn(IDBFactory.prototype, "open");
-    const [first] = await client.call<Array<{ id: string }>>("agents.list", { projectId });
-
-    const renamed = await client.call<{ id: string }>("agents.update", {
-      projectId,
-      id: first.id,
-      content: `---\nname: Renamed Agent\n---\nrenamed at ${Date.now()}`,
-    });
-    await client.call("sessions.listByAgent", { projectId, agentId: first.id });
-
-    expect(renamed.id).toBe(first.id);
-    expect(openDatabase.mock.calls.map(([name]) => String(name)).filter((name) => name.startsWith("spherse-sessions:"))).toHaveLength(0);
-  });
-});
-
 describe("browser rpc project removal", () => {
   let app: BrowserRpcApp;
   let client: RpcClient;
@@ -948,64 +811,5 @@ describe("browser rpc project removal", () => {
     await expect(client.call("connection.projects")).resolves.toEqual([
       expect.objectContaining({ id: projectId, name: "ephemeral" }),
     ]);
-  });
-});
-
-describe("browser lazy stores", () => {
-  it("serve synchronous reads only once the database finished opening", async () => {
-    const key = `lazy-stores/session-ready-${crypto.randomUUID()}`;
-    const store = new LazySessionStore(key, "agent-1");
-
-    expect(() => store.listSessions()).toThrow("session store not ready");
-    await store.ready;
-    const sessionId = store.createSession("hello");
-    expect(store.listSessions().map((session) => session.id)).toEqual([sessionId]);
-
-    store.close();
-    expect(openConnections(`spherse-sessions:${key}`)).toBe(0);
-    await removeDatabase(`spherse-sessions:${key}`);
-  });
-
-  it("do not leak a memory database when closed before it finished opening", async () => {
-    const root = `lazy-stores/memory-leak-${crypto.randomUUID()}`;
-    const fsPort = await OpfsFsPort.open(root);
-    const key = `${root}/.spherse/agents/agent`;
-
-    const store = new LazyMemoryStore(key, fsPort);
-    store.close();
-    await store.ready;
-
-    expect(openConnections(`spherse-memory:${key}`)).toBe(0);
-    expect(() => store.count()).toThrow("memory store not ready");
-    await removeDatabase(`spherse-memory:${key}`);
-    await fsPort.destroy();
-  });
-
-  it("do not leak a session database when closed before it finished opening", async () => {
-    const key = `lazy-stores/session-leak-${crypto.randomUUID()}`;
-
-    const store = new LazySessionStore(key, "agent-1");
-    store.close();
-    await store.ready;
-
-    expect(openConnections(`spherse-sessions:${key}`)).toBe(0);
-    expect(() => store.listSessions()).toThrow("session store not ready");
-    await removeDatabase(`spherse-sessions:${key}`);
-  });
-
-  it("are counted while left open and released on close", async () => {
-    const root = `lazy-stores/memory-open-${crypto.randomUUID()}`;
-    const fsPort = await OpfsFsPort.open(root);
-    const key = `${root}/.spherse/agents/agent`;
-    const store = new LazyMemoryStore(key, fsPort);
-    await store.ready;
-
-    expect(openConnections(`spherse-memory:${key}`)).toBe(1);
-
-    store.close();
-
-    expect(openConnections(`spherse-memory:${key}`)).toBe(0);
-    await removeDatabase(`spherse-memory:${key}`);
-    await fsPort.destroy();
   });
 });

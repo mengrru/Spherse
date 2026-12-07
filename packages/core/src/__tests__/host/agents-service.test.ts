@@ -177,8 +177,8 @@ describe("AgentsService — agent management", () => {
     const created = await agents().create("world-builder", VALID_PROFILE);
     const agentStore = agents().get(created.id)!;
 
-    const sessionId = agentStore.sessions.createSession("Test");
-    expect(agentStore.sessions.getSession(sessionId)).not.toBeNull();
+    const sessionId = await agentStore.sessions.createSession("Test");
+    expect(await agentStore.sessions.getSession(sessionId)).not.toBeNull();
 
     await agentStore.triggers.create({
       id: "trig-1",
@@ -305,7 +305,7 @@ describe("AgentsService — events", () => {
     opened.handle.ctx.on("session/updated", (change) => seen.push(change));
     const created = await agents().create("world-builder", VALID_PROFILE);
 
-    const sessionId = agents().get(created.id)!.sessions.createSession("Test");
+    const sessionId = await agents().get(created.id)!.sessions.createSession("Test");
 
     expect(seen).toEqual([{ agentId: created.id, sessionId, action: "created" }]);
   });

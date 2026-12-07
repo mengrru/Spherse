@@ -21,10 +21,10 @@ export const debugGroup = defineProjectGroup({
       }),
       (ctx) => {
         const sessions = ctx.sessions;
-        return (params) =>
+        return async (params) =>
           parseContract(schemas.sessionEventLog, {
             sessionId: params.sessionId,
-            events: sessions.readSessionEventsAfter(
+            events: await sessions.readSessionEventsAfter(
               params.agentId,
               params.sessionId,
               -1,

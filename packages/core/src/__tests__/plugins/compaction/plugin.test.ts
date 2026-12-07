@@ -53,8 +53,8 @@ async function boot(options: {
     };
   });
   const store = agentStore(h.opened, h.agentId).sessions;
-  const sessionId = store.createSession();
-  seedEvents(
+  const sessionId = await store.createSession();
+  await seedEvents(
     store,
     sessionId,
     Array.from({ length: 25 }, (_, i) => [userEvent(`turn ${i} with some text`), assistantEvent(`reply ${i} with some text`)]).flat(),
@@ -64,13 +64,13 @@ async function boot(options: {
   return Object.assign(h, { sessionId });
 }
 
-const eventTypes = (h: Harness, sessionId: string) =>
-  h.sessions().readSessionEventsAfter(h.agentId, sessionId, -1, 500).map((event) => event.type);
+const eventTypes = async (h: Harness, sessionId: string) =>
+  (await h.sessions().readSessionEventsAfter(h.agentId, sessionId, -1, 500)).map((event) => event.type);
 
-const compactionEvent = (h: Harness, sessionId: string) =>
-  h.sessions()
-    .readSessionEventsAfter(h.agentId, sessionId, -1, 500)
-    .find((event) => event.type === "compaction/applied");
+const compactionEvent = async (h: Harness, sessionId: string) =>
+  (await h.sessions().readSessionEventsAfter(h.agentId, sessionId, -1, 500)).find(
+    (event) => event.type === "compaction/applied",
+  );
 
 describe("compactionPlugin on agent/turn/after", () => {
   it("applies an LLM digest requested through turn.summarize and restarts the context from it", async () => {
@@ -78,20 +78,20 @@ describe("compactionPlugin on agent/turn/after", () => {
 
     await h.sessions().sendMessage(h.sessionId, "hello", [], () => {});
 
-    const applied = compactionEvent(h, h.sessionId);
+    const applied = await compactionEvent(h, h.sessionId);
     expect(applied?.type).toBe("compaction/applied");
     if (applied?.type !== "compaction/applied") throw new Error("missing compaction event");
     expect(applied.data.digestSource).toBe("llm");
     expect(applied.data.digestContent).toBe(SUMMARY);
     expect(applied.data.excludedSeqs).toEqual([]);
-    expect(eventTypes(h, h.sessionId).slice(-5)).toEqual([
+    expect((await eventTypes(h, h.sessionId)).slice(-5)).toEqual([
       "user/message",
       "turn/start",
       "assistant/message",
       "turn/end",
       "compaction/applied",
     ]);
-    expect(h.sessions().getSessionHistory(h.agentId, h.sessionId)).toHaveLength(52);
+    expect(await h.sessions().getSessionHistory(h.agentId, h.sessionId)).toHaveLength(52);
   });
 
   it("sends the summary through the base stream function with the computed budget", async () => {
@@ -132,8 +132,12 @@ describe("compactionPlugin on agent/turn/after", () => {
     expect(JSON.stringify(calls[2].messages.at(-1))).toContain("again");
     expect(JSON.stringify(calls[2].messages[1])).toContain("<compaction-digest");
     expect(JSON.stringify(calls[2].messages[1])).toContain(SUMMARY);
-    expect(h.sessions().getSessionHistory(h.agentId, h.sessionId)).toHaveLength(54);
-    expect(h.sessions().readSessionEventsAfter(h.agentId, h.sessionId, -1, 500).filter((event) => event.type === "compaction/applied")).toHaveLength(2);
+    expect(await h.sessions().getSessionHistory(h.agentId, h.sessionId)).toHaveLength(54);
+    expect(
+      (await h.sessions().readSessionEventsAfter(h.agentId, h.sessionId, -1, 500)).filter(
+        (event) => event.type === "compaction/applied",
+      ),
+    ).toHaveLength(2);
   });
 
   it("falls back to the mechanical digest at the hard limit when the summary is unavailable", async () => {
@@ -141,7 +145,7 @@ describe("compactionPlugin on agent/turn/after", () => {
 
     await h.sessions().sendMessage(h.sessionId, "hello", [], () => {});
 
-    const applied = compactionEvent(h, h.sessionId);
+    const applied = await compactionEvent(h, h.sessionId);
     expect(applied?.type).toBe("compaction/applied");
     if (applied?.type !== "compaction/applied") throw new Error("missing compaction event");
     expect(applied.data.digestSource).toBe("mechanical");
@@ -155,9 +159,9 @@ describe("compactionPlugin on agent/turn/after", () => {
 
     await h.sessions().sendMessage(h.sessionId, "hello", [], () => {});
 
-    expect(compactionEvent(h, h.sessionId)).toBeUndefined();
+    expect(await compactionEvent(h, h.sessionId)).toBeUndefined();
     expect(warnings(h.entries).some((text) => text.includes("llm summary unavailable"))).toBe(true);
-    expect(h.sessions().getSessionHistory(h.agentId, h.sessionId)).toHaveLength(52);
+    expect(await h.sessions().getSessionHistory(h.agentId, h.sessionId)).toHaveLength(52);
   });
 
   it("does nothing under the threshold", async () => {
@@ -166,7 +170,7 @@ describe("compactionPlugin on agent/turn/after", () => {
 
     await h.sessions().sendMessage(h.sessionId, "hello", [], () => {});
 
-    expect(compactionEvent(h, h.sessionId)).toBeUndefined();
+    expect(await compactionEvent(h, h.sessionId)).toBeUndefined();
     expect(recording.calls()).toHaveLength(1);
     expect(warnings(h.entries)).toEqual([]);
   });
@@ -177,7 +181,7 @@ describe("compactionPlugin on agent/turn/after", () => {
 
     await quiet.sessions().sendMessage(quiet.sessionId, "hello", [], () => {});
 
-    expect(compactionEvent(quiet, quiet.sessionId)).toBeUndefined();
+    expect(await compactionEvent(quiet, quiet.sessionId)).toBeUndefined();
     expect(recording.calls()).toHaveLength(1);
     await quiet.close();
     harness = undefined;
@@ -185,11 +189,11 @@ describe("compactionPlugin on agent/turn/after", () => {
     const busy = await boot({ window: null, totalTokens: 30_000, responses: [assistantMessage(SUMMARY)] });
     await busy.sessions().sendMessage(busy.sessionId, "hello", [], () => {});
 
-    const applied = compactionEvent(busy, busy.sessionId);
+    const applied = await compactionEvent(busy, busy.sessionId);
     expect(applied?.type).toBe("compaction/applied");
     if (applied?.type !== "compaction/applied") throw new Error("missing compaction event");
     expect(applied.data.digestSource).toBe("llm");
-    expect(busy.sessions().getSessionStatus(busy.agentId, busy.sessionId).contextWindowLimit).toBeNull();
+    expect((await busy.sessions().getSessionStatus(busy.agentId, busy.sessionId)).contextWindowLimit).toBeNull();
   });
 
   it("without the plugin a long session over the threshold is simply not compacted", async () => {
@@ -198,8 +202,8 @@ describe("compactionPlugin on agent/turn/after", () => {
 
     await h.sessions().sendMessage(h.sessionId, "hello", [], () => {});
 
-    expect(compactionEvent(h, h.sessionId)).toBeUndefined();
+    expect(await compactionEvent(h, h.sessionId)).toBeUndefined();
     expect(recording.calls()).toHaveLength(1);
-    expect(h.sessions().getSessionHistory(h.agentId, h.sessionId)).toHaveLength(52);
+    expect(await h.sessions().getSessionHistory(h.agentId, h.sessionId)).toHaveLength(52);
   });
 });

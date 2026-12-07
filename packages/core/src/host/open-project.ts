@@ -6,7 +6,7 @@ import { SessionsService } from "../services/sessions/sessions-service.js";
 import type { RunConfig } from "../services/sessions/run-config.js";
 import type { ProjectStorageOptions } from "../store/storage-port.js";
 import { assertActive } from "../utils/assert-active.js";
-import { PLATFORM_SERVICES, PlatformStorageComponent } from "./platform-storage.js";
+import { PLATFORM_SERVICES, PlatformStorageComponent, resolveProjectStorage } from "./platform-storage.js";
 import { initPresets } from "./presets.js";
 import { TOOL_PLUGINS } from "../plugins/group-tools.js";
 import { SERVICE_PLUGINS } from "../plugins/group-services.js";
@@ -80,14 +80,15 @@ export interface OpenProjectHandle {
 export const ProjectComponent = {
   name: "project",
   async apply(ctx: Context, options: ProjectComponentConfig) {
-    const storage = ctx.use(PlatformStorageComponent, options.storage);
+    const resolvedStorage = resolveProjectStorage(options.storage);
+    const storage = ctx.use(PlatformStorageComponent, resolvedStorage);
     await storage;
     assertActive(storage);
 
     const projectFiber = ctx.use(ProjectService, {
       projectRoot: options.projectRoot,
       projectName: options.projectName,
-      storage: options.storage,
+      storage: resolvedStorage,
     });
     await projectFiber;
     assertActive(projectFiber);

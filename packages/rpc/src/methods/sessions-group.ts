@@ -14,10 +14,10 @@ export const sessionsGroup = defineProjectGroup({
       }),
       (ctx) => {
         const sessions = ctx.sessions;
-        return (params) =>
+        return async (params) =>
           parseContract(schemas.projectSessionListResponse, {
             ok: true,
-            ...sessions.listProjectSessions(params.perPage ?? 10),
+            ...(await sessions.listProjectSessions(params.perPage ?? 10)),
           });
       },
     ),
@@ -29,11 +29,11 @@ export const sessionsGroup = defineProjectGroup({
       }),
       (ctx) => {
         const sessions = ctx.sessions;
-        return (params) => {
+        return async (params) => {
           const q = params.q.trim();
           if (!q) return parseContract(schemas.sessionSearchResponse, { results: [] });
           return parseContract(schemas.sessionSearchResponse, {
-            results: sessions.searchProjectMessages(q, params.limit ?? 50),
+            results: await sessions.searchProjectMessages(q, params.limit ?? 50),
           });
         };
       },
@@ -47,14 +47,14 @@ export const sessionsGroup = defineProjectGroup({
       }),
       (ctx) => {
         const sessions = ctx.sessions;
-        return (params) => {
+        return async (params) => {
           if (params.limit !== undefined) {
             return parseContract(
               schemas.sessionListPageResponse,
-              sessions.listSessionsPage(params.agentId, params.limit, params.offset ?? 0),
+              await sessions.listSessionsPage(params.agentId, params.limit, params.offset ?? 0),
             );
           }
-          return parseContract(schemas.sessionListResponse, sessions.listSessions(params.agentId));
+          return parseContract(schemas.sessionListResponse, await sessions.listSessions(params.agentId));
         };
       },
     ),
@@ -62,8 +62,8 @@ export const sessionsGroup = defineProjectGroup({
       Type.Object({ projectId: Type.String(), agentId: Type.String(), sessionId: Type.String() }),
       (ctx) => {
         const sessions = ctx.sessions;
-        return (params) => {
-          const session = sessions.getSession(params.agentId, params.sessionId);
+        return async (params) => {
+          const session = await sessions.getSession(params.agentId, params.sessionId);
           if (!session) throw new RpcAppError(100, "Session not found");
           return parseContract(schemas.sessionInfo, session);
         };
@@ -87,10 +87,10 @@ export const sessionsGroup = defineProjectGroup({
       Type.Object({ projectId: Type.String(), agentId: Type.String(), sessionId: Type.String() }),
       (ctx) => {
         const sessions = ctx.sessions;
-        return (params) =>
+        return async (params) =>
           parseContract(
             schemas.sessionMessagesResponse,
-            sessions.getSessionHistory(params.agentId, params.sessionId),
+            await sessions.getSessionHistory(params.agentId, params.sessionId),
           );
       },
     ),
@@ -104,10 +104,10 @@ export const sessionsGroup = defineProjectGroup({
       }),
       (ctx) => {
         const sessions = ctx.sessions;
-        return (params) =>
+        return async (params) =>
           parseContract(
             schemas.sessionMessagesPageResponse,
-            sessions.getRecentSessionHistory(
+            await sessions.getRecentSessionHistory(
               params.agentId,
               params.sessionId,
               params.limit ?? 20,
@@ -125,10 +125,10 @@ export const sessionsGroup = defineProjectGroup({
       }),
       (ctx) => {
         const sessions = ctx.sessions;
-        return (params) =>
+        return async (params) =>
           parseContract(
             schemas.sessionInfo,
-            sessions.renameSession(params.agentId, params.sessionId, params.title),
+            await sessions.renameSession(params.agentId, params.sessionId, params.title),
           );
       },
     ),
@@ -136,8 +136,8 @@ export const sessionsGroup = defineProjectGroup({
       Type.Object({ projectId: Type.String(), agentId: Type.String(), sessionId: Type.String() }),
       (ctx) => {
         const sessions = ctx.sessions;
-        return (params) => {
-          sessions.delete(params.agentId, params.sessionId);
+        return async (params) => {
+          await sessions.delete(params.agentId, params.sessionId);
           return parseContract(schemas.okResponse, { ok: true });
         };
       },
@@ -146,10 +146,10 @@ export const sessionsGroup = defineProjectGroup({
       Type.Object({ projectId: Type.String(), agentId: Type.String(), sessionId: Type.String() }),
       (ctx) => {
         const sessions = ctx.sessions;
-        return (params) =>
+        return async (params) =>
           parseContract(
             schemas.sessionStatus,
-            sessions.getSessionStatus(params.agentId, params.sessionId),
+            await sessions.getSessionStatus(params.agentId, params.sessionId),
           );
       },
     ),

@@ -63,7 +63,7 @@ describe("session drain timeout", () => {
     await h.sessions().destroySession(sessionId);
     await send;
 
-    expect(h.sessions().getSessionLastSeq(h.agentId, sessionId)).toBe(3);
+    expect(await h.sessions().getSessionLastSeq(h.agentId, sessionId)).toBe(3);
     expect(sessionFiberOf(h.opened, sessionId)).toBeUndefined();
     expect(errors(h.entries).filter((text) => text.includes("did not settle"))).toEqual([]);
   });
@@ -105,6 +105,6 @@ describe("session drain timeout", () => {
 
     release?.();
     await expect(send).resolves.toBe(`rejected:Session "${sessionId}" is not available`);
-    expect(h.sessions().getSessionLastSeq(h.agentId, sessionId)).toBe(-1);
+    expect(await h.sessions().getSessionLastSeq(h.agentId, sessionId)).toBe(-1);
   });
 });

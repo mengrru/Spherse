@@ -27,8 +27,8 @@ const toolsPlugin = (execute?: AgentTool["execute"]) =>
     });
   });
 
-const toolResultOf = (h: Harness, sessionId: string, toolName = "read_file") =>
-  h.sessions().getSessionHistory(h.agentId, sessionId).find(
+const toolResultOf = async (h: Harness, sessionId: string, toolName = "read_file") =>
+  (await h.sessions().getSessionHistory(h.agentId, sessionId)).find(
     (message) => message.role === "toolResult" && (message as { toolName?: string }).toolName === toolName,
   ) as { isError?: boolean; content: unknown; details: unknown };
 
@@ -166,7 +166,7 @@ describe("agent/turn/before", () => {
 
     expect(ran).toEqual(["first", "second", "first", "second"]);
     expect(stream.calls()).toHaveLength(0);
-    expect(h.sessions().getSessionLastSeq(h.agentId, sessionId)).toBe(-1);
+    expect(await h.sessions().getSessionLastSeq(h.agentId, sessionId)).toBe(-1);
   });
 
   it("runs before a retried turn too", async () => {
@@ -179,15 +179,15 @@ describe("agent/turn/before", () => {
       }),
     ]);
     const store = agentStore(h.opened, h.agentId).sessions;
-    const sessionId = store.createSession();
-    seedEvents(store, sessionId, [userEvent("hi"), assistantEvent("", { stopReason: "error", errorMessage: "boom" })]);
+    const sessionId = await store.createSession();
+    await seedEvents(store, sessionId, [userEvent("hi"), assistantEvent("", { stopReason: "error", errorMessage: "boom" })]);
     await h.sessions().restoreSession(h.agentId, sessionId);
     h.stubs.scripted([assistantMessage("recovered")]);
 
     await h.sessions().retryLastTurn(sessionId, () => {});
 
     expect(starts).toBe(1);
-    expect(h.sessions().getSessionHistory(h.agentId, sessionId)).toEqual([
+    expect(await h.sessions().getSessionHistory(h.agentId, sessionId)).toEqual([
       expect.objectContaining({ role: "user" }),
       expect.objectContaining({ role: "assistant", content: [{ type: "text", text: "recovered" }] }),
     ]);
@@ -278,7 +278,7 @@ describe("agent/turn/after", () => {
     ]);
     expect(outcomes).toEqual([{ text: "the summary" }]);
     expect(JSON.stringify(h.sessions().getTurnContext(sessionId).messages[1])).toContain("digest of the question");
-    expect(h.sessions().readSessionEventsAfter(h.agentId, sessionId, -1, 100).map((event) => event.type)).toEqual([
+    expect((await h.sessions().readSessionEventsAfter(h.agentId, sessionId, -1, 100)).map((event) => event.type)).toEqual([
       "user/message",
       "turn/start",
       "assistant/message",
@@ -346,7 +346,7 @@ describe("agent/turn/after", () => {
     expect(failure).toBeInstanceOf(AggregateError);
     expect((failure as AggregateError).errors.map((err: Error) => err.message)).toEqual(["after hook boom"]);
     expect(ran).toEqual(["first", "second"]);
-    expect(h.sessions().readSessionEventsAfter(h.agentId, sessionId, -1, 100).map((event) => event.type)).toEqual([
+    expect((await h.sessions().readSessionEventsAfter(h.agentId, sessionId, -1, 100)).map((event) => event.type)).toEqual([
       "user/message",
       "turn/start",
       "assistant/message",
@@ -374,7 +374,7 @@ describe("agent/turn/after", () => {
     await expect(send).resolves.toBeUndefined();
 
     expect(seen).toEqual([]);
-    expect(h.sessions().readSessionEventsAfter(h.agentId, sessionId, -1, 100).map((event) => event.type)).toEqual([
+    expect((await h.sessions().readSessionEventsAfter(h.agentId, sessionId, -1, 100)).map((event) => event.type)).toEqual([
       "user/message",
       "turn/start",
       "assistant/message",
@@ -386,8 +386,8 @@ describe("agent/turn/after", () => {
     const seen: string[] = [];
     const h = await boot(countingAfterHook(seen));
     const store = agentStore(h.opened, h.agentId).sessions;
-    const sessionId = store.createSession();
-    seedEvents(store, sessionId, [userEvent("hi"), assistantEvent("", { stopReason: "error", errorMessage: "boom" })]);
+    const sessionId = await store.createSession();
+    await seedEvents(store, sessionId, [userEvent("hi"), assistantEvent("", { stopReason: "error", errorMessage: "boom" })]);
     await h.sessions().restoreSession(h.agentId, sessionId);
     const gate = h.stubs.gated();
     const retry = h.sessions().retryLastTurn(sessionId, () => {});
@@ -397,7 +397,7 @@ describe("agent/turn/after", () => {
     await expect(retry).resolves.toBeUndefined();
 
     expect(seen).toEqual([]);
-    expect(h.sessions().readSessionEventsAfter(h.agentId, sessionId, -1, 100).map((event) => event.type)).toEqual([
+    expect((await h.sessions().readSessionEventsAfter(h.agentId, sessionId, -1, 100)).map((event) => event.type)).toEqual([
       "user/message",
       "assistant/message",
       "turn/retried",
@@ -419,7 +419,7 @@ describe("agent/turn/after", () => {
     await expect(send).resolves.toBeUndefined();
 
     expect(seen).toEqual([`${sessionId}:turn/end`]);
-    expect(h.sessions().getSessionHistory(h.agentId, sessionId)).toHaveLength(2);
+    expect(await h.sessions().getSessionHistory(h.agentId, sessionId)).toHaveLength(2);
   });
 });
 
@@ -473,8 +473,8 @@ describe("agent/tool/before and agent/tool/after", () => {
     expect(ran).toEqual(["a:read_file:{}:tc-1", "b"]);
     expect(nextResults).toEqual([{ block: true, reason: "blocked by policy" }]);
     expect(execute).not.toHaveBeenCalled();
-    expect(toolResultOf(h, sessionId)).toMatchObject({ isError: true });
-    expect(texts(toolResultOf(h, sessionId).content)).toBe("blocked by policy");
+    expect(await toolResultOf(h, sessionId)).toMatchObject({ isError: true });
+    expect(texts((await toolResultOf(h, sessionId)).content)).toBe("blocked by policy");
   });
 
   it("runs every listener and executes the tool when nobody vetoes", async () => {
@@ -503,8 +503,8 @@ describe("agent/tool/before and agent/tool/after", () => {
 
     expect(ran).toEqual(["a", "b"]);
     expect(execute).toHaveBeenCalledTimes(1);
-    expect(toolResultOf(h, sessionId)).toMatchObject({ isError: false });
-    expect(texts(toolResultOf(h, sessionId).content)).toBe("ran read_file");
+    expect(await toolResultOf(h, sessionId)).toMatchObject({ isError: false });
+    expect(texts((await toolResultOf(h, sessionId)).content)).toBe("ran read_file");
   });
 
   it("fails the tool call, without executing the tool, when a listener throws", async () => {
@@ -523,8 +523,8 @@ describe("agent/tool/before and agent/tool/after", () => {
     await h.sessions().sendMessage(sessionId, "hi", [], () => {});
 
     expect(execute).not.toHaveBeenCalled();
-    expect(toolResultOf(h, sessionId)).toMatchObject({ isError: true });
-    expect(texts(toolResultOf(h, sessionId).content)).toBe("policy check failed");
+    expect(await toolResultOf(h, sessionId)).toMatchObject({ isError: true });
+    expect(texts((await toolResultOf(h, sessionId)).content)).toBe("policy check failed");
   });
 
   it("observes every executed result on agent/tool/after; failing observers are logged and the tool result is kept", async () => {
@@ -551,7 +551,7 @@ describe("agent/tool/before and agent/tool/after", () => {
     await expect(h.sessions().sendMessage(sessionId, "hi", [], () => {})).resolves.toBeUndefined();
 
     expect(observed).toEqual([{ toolName: "read_file", toolCallId: "tc-1", isError: false, text: "ran read_file" }]);
-    expect(toolResultOf(h, sessionId)).toMatchObject({ isError: false });
+    expect(await toolResultOf(h, sessionId)).toMatchObject({ isError: false });
     await vi.waitFor(() =>
       expect(errors(h.entries).filter((text) => /observer boom/.test(text))).toHaveLength(2),
     );
@@ -583,11 +583,11 @@ describe("agent/tool/before and agent/tool/after", () => {
 
     await h.sessions().sendMessage(sessionId, "hi", [], (event) => {
       if (event.type === "control_request") {
-        h.sessions().resolveControlRequest(sessionId, event.requestId, { approved: false, reason: "nope" });
+        void h.sessions().resolveControlRequest(sessionId, event.requestId, { approved: false, reason: "nope" });
       }
     });
 
-    const rejected = toolResultOf(h, sessionId, "approved_tool");
+    const rejected = await toolResultOf(h, sessionId, "approved_tool");
     expect(texts(rejected.content)).toBe("Execution rejected by user: nope.");
     expect(rejected.details).toEqual({ rejected: true, reason: "nope" });
     expect(observed).toEqual(["veto-seen:approved_tool", "after:true"]);

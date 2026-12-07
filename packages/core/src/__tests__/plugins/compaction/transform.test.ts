@@ -15,6 +15,10 @@ class MemoryLog implements TurnEventAppender {
     return event;
   }
 
+  async appendAndFlush<T extends SessionEventType>(type: T, data: SessionEventMap[T]): Promise<SessionEvent> {
+    return this.append(type, data);
+  }
+
   get events(): readonly SessionEvent[] {
     return this.entries;
   }

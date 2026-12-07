@@ -52,7 +52,7 @@ export async function maybeCompactLog(turn: TurnEnd, sessionId: string, log: Con
 
     const postEstimate = systemPromptTokens + estimateTokens(sanitized.messages);
 
-    turn.log.append("compaction/applied", {
+    await turn.log.appendAndFlush("compaction/applied", {
       anchorSeq,
       digestContent,
       excludedSeqs,

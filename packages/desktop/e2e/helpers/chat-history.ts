@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
@@ -158,6 +158,40 @@ export function buildHistoryFixture(sessionId: string): HistoryFixture {
 }
 
 export function seedHistorySession(project: ChatProject, fixture: HistoryFixture): string {
+  const sessionDir = path.join(project.root, ".spherse", "agents", AGENT_DIR, "sessions", fixture.sessionId);
+  mkdirSync(sessionDir, { recursive: true });
+  const now = Date.now();
+  const meta = {
+    formatVersion: 1,
+    id: fixture.sessionId,
+    agentId: AGENT_ID,
+    title: "History Fixture",
+    titleUpdatedAt: now,
+    status: "active",
+    statusUpdatedAt: now,
+    source: "manual",
+    createdAt: now,
+    updatedAt: now,
+    parentSessionId: null,
+    forkSeq: null,
+  };
+  writeFileSync(path.join(sessionDir, "meta.json"), `${JSON.stringify(meta, null, 2)}\n`, "utf-8");
+  if (fixture.events.length > 0) {
+    const lines = fixture.events.map((event) =>
+      JSON.stringify({
+        schemaVersion: 1,
+        seq: event.seq,
+        type: event.type,
+        time: event.time,
+        data: event.data,
+      }),
+    );
+    writeFileSync(path.join(sessionDir, "00000000.jsonl"), `${lines.join("\n")}\n`, "utf-8");
+  }
+  return fixture.sessionId;
+}
+
+export function seedLegacySqliteHistorySession(project: ChatProject, fixture: HistoryFixture): string {
   const agentDir = path.join(project.root, ".spherse", "agents", AGENT_DIR);
   mkdirSync(agentDir, { recursive: true });
   const db = new DatabaseSync(path.join(agentDir, "sessions.db"));

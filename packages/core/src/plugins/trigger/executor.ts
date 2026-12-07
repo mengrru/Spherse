@@ -22,8 +22,12 @@ export type TriggerSessions = Pick<
   "createSession" | "restoreSession" | "sendMessage" | "getSession"
 >;
 
-export function sessionExists(sessions: TriggerSessions, agentId: string, sessionId: string): boolean {
-  return sessions.getSession(agentId, sessionId)?.status === "active";
+export async function sessionExists(
+  sessions: TriggerSessions,
+  agentId: string,
+  sessionId: string,
+): Promise<boolean> {
+  return (await sessions.getSession(agentId, sessionId))?.status === "active";
 }
 
 interface TurnMessage {
@@ -113,7 +117,7 @@ export class TriggerExecutor extends Emitter<TriggerExecutorEventName, TriggerEv
             this.logger.error({ triggerId: entry.id }, err);
             throw new Error(err);
           }
-          if (!sessionExists(sessions, agentId, entry.targetSessionId)) {
+          if (!(await sessionExists(sessions, agentId, entry.targetSessionId))) {
             const err = `existing_session target "${entry.targetSessionId}" is not an active session`;
             this.logger.error({ triggerId: entry.id }, err);
             throw new Error(err);
@@ -124,7 +128,7 @@ export class TriggerExecutor extends Emitter<TriggerExecutorEventName, TriggerEv
         }
         case "reusable_session": {
           const bound = entry.boundSessionId;
-          if (bound && sessionExists(sessions, agentId, bound)) {
+          if (bound && (await sessionExists(sessions, agentId, bound))) {
             sessionId = bound;
             await sessions.restoreSession(agentId, sessionId);
           } else {

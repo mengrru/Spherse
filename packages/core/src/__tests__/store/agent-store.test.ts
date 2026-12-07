@@ -3,6 +3,7 @@ import path from "node:path";
 import { createSilentLogger } from "../../logger.js";
 import { AgentStore } from "../../store/agent-store.js";
 import { FileWriteMutex } from "../../utils/file-write-mutex.js";
+import { resolveProjectStorage } from "../../host/platform-storage.js";
 import { createTempProject, cleanupDir, ensureDir, writeFile, makeStorage } from "../helpers.js";
 
 const VALID_PROFILE = `---
@@ -25,13 +26,13 @@ describe("AgentStore", () => {
     agentDir = path.join(tmpRoot, "agents", "test-agent-a1b2c3");
     await ensureDir(tmpRoot, "agents/test-agent-a1b2c3");
     await writeFile(agentDir, "profile.md", VALID_PROFILE);
-    const storage = makeStorage(tmpRoot);
-    store = new AgentStore(agentId, storage.fsPort, "agents/test-agent-a1b2c3", storage, new FileWriteMutex(), createSilentLogger());
+    const storage = resolveProjectStorage(makeStorage(tmpRoot));
+    store = new AgentStore(agentId, storage.fsPort, "agents/test-agent-a1b2c3", storage.sessionStoreFactory, new FileWriteMutex(), createSilentLogger());
     await store.open();
   });
 
   afterEach(async () => {
-    store.close();
+    await store.close();
     await cleanupDir(tmpRoot);
   });
 
@@ -50,9 +51,9 @@ describe("AgentStore", () => {
     expect(raw).toContain("World Builder");
   });
 
-  it("sessions getter provides SessionStore", () => {
-    const id = store.sessions.createSession("Test");
-    expect(store.sessions.getSession(id)).not.toBeNull();
+  it("sessions getter provides SessionStore", async () => {
+    const id = await store.sessions.createSession("Test");
+    expect(await store.sessions.getSession(id)).not.toBeNull();
   });
 
   it("triggers getter provides TriggerStore", async () => {
@@ -82,9 +83,9 @@ describe("AgentStore", () => {
     expect(skills).toEqual([]);
   });
 
-  it("close closes session db", () => {
-    store.sessions.createSession();
-    expect(() => store.close()).not.toThrow();
+  it("close closes session store", async () => {
+    await store.sessions.createSession();
+    await expect(store.close()).resolves.toBeUndefined();
   });
 
   it("refreshes cached profile after saveProfile so getProfile returns updated tools", async () => {

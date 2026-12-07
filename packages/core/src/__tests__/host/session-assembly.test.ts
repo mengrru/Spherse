@@ -89,7 +89,7 @@ describe("session assembly — merge rules", () => {
 
     await expect(h.sessions().createSession(h.agentId)).rejects.toBeInstanceOf(ConflictError);
     await expect(h.sessions().createSession(h.agentId)).rejects.toThrow(/Tool "a" is contributed more than once/);
-    for (const session of h.sessions().listSessions(h.agentId)) {
+    for (const session of await h.sessions().listSessions(h.agentId)) {
       expect(h.sessions().hasActiveSession(session.id)).toBe(false);
     }
   });

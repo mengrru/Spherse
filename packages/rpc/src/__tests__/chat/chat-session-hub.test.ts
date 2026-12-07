@@ -33,7 +33,7 @@ function createRuntime() {
       return Promise.resolve(4);
     }),
     abortSession: vi.fn(),
-    resolveControlRequest: vi.fn(),
+    resolveControlRequest: vi.fn().mockResolvedValue(undefined),
     releaseSession: vi.fn(() => true),
     subscribeSessionEvents: vi.fn(
       (_sessionId: string, listener: (event: any) => void) => {
@@ -43,8 +43,7 @@ function createRuntime() {
         };
       },
     ),
-    readSessionEventsAfter: vi.fn(() => []),
-    getSessionLastSeq: vi.fn(() => -1),
+    getActiveSessionEvents: vi.fn((): any[] | null => []),
   };
   return {
     runtime,
@@ -382,8 +381,7 @@ describe("ChatSessionHub", () => {
 
   it("sends session_ready, since replay, replay_done, then run_status", async () => {
     const mock = createRuntime();
-    mock.runtime.getSessionLastSeq.mockReturnValue(9);
-    mock.runtime.readSessionEventsAfter.mockReturnValue([
+    mock.runtime.getActiveSessionEvents.mockReturnValue([
       { type: "user/message", seq: 8, time: 1, data: { message: { role: "user", content: "hi" } } },
       { type: "turn/start", seq: 9, time: 1, data: {} },
     ]);
@@ -398,12 +396,7 @@ describe("ChatSessionHub", () => {
     );
     await attachment.ready;
 
-    expect(mock.runtime.readSessionEventsAfter).toHaveBeenCalledWith(
-      "a1",
-      "s1",
-      7,
-      expect.any(Number),
-    );
+    expect(mock.runtime.getActiveSessionEvents).toHaveBeenCalledWith("s1");
     expect(events.map((event) => event.type)).toEqual([
       "session_ready",
       "replay_events",
@@ -425,14 +418,13 @@ describe("ChatSessionHub", () => {
     );
     await attachment.ready;
 
-    expect(mock.runtime.readSessionEventsAfter).not.toHaveBeenCalled();
     expect(events.map((event) => event.type)).toEqual(["session_ready", "run_status"]);
     attachment.close();
   });
 
   it("batches replay events in chunks of 200", async () => {
     const mock = createRuntime();
-    mock.runtime.readSessionEventsAfter.mockReturnValue(
+    mock.runtime.getActiveSessionEvents.mockReturnValue(
       Array.from({ length: 250 }, (_, i) => ({
         type: "turn/start",
         seq: i,
@@ -692,8 +684,7 @@ describe("ChatSessionHub", () => {
 
   it("sends the full handshake sequence when attaching mid-run with a since cursor", async () => {
     const mock = createRuntime();
-    mock.runtime.getSessionLastSeq.mockReturnValue(11);
-    mock.runtime.readSessionEventsAfter.mockReturnValue([
+    mock.runtime.getActiveSessionEvents.mockReturnValue([
       { type: "user/message", seq: 10, time: 1, data: { message: { role: "user", content: "hi" } } },
       { type: "turn/start", seq: 11, time: 1, data: {} },
     ]);
