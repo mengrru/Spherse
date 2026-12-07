@@ -345,6 +345,187 @@ describe("SessionControlBus timer and emit fault paths", () => {
       bus.setEventSink(null);
     }
   });
+
+  it("does not start timeout timer until async control_request emit finishes", async () => {
+    vi.useFakeTimers();
+    const bus = new SessionControlBus();
+    let resolveEmit!: () => void;
+    const events: string[] = [];
+    bus.setEventSink((e) => {
+      events.push(e.type);
+      if (e.type === "control_request") {
+        return new Promise<void>((resolve) => {
+          resolveEmit = resolve;
+        });
+      }
+      return Promise.resolve();
+    });
+    try {
+      const gate = bus.request(
+        { requestId: "async-t1", kind: "approval", toolCallId: "tc", toolName: "run_command", args: {} },
+        50,
+        { approved: false, reason: "approval timeout" },
+      );
+
+      vi.advanceTimersByTime(500);
+      expect(events).toEqual(["control_request"]);
+      expect(bus.pendingCount).toBe(1);
+
+      resolveEmit();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      vi.advanceTimersByTime(50);
+      await expect(gate).resolves.toEqual({ approved: false, reason: "approval timeout" });
+      expect(events).toEqual(["control_request", "control_resolved"]);
+      expect(bus.pendingCount).toBe(0);
+    } finally {
+      bus.setEventSink(null);
+      vi.useRealTimers();
+    }
+  });
+
+  it("rejects gate without orphan resolved emit when async control_request fails", async () => {
+    vi.useFakeTimers();
+    const bus = new SessionControlBus();
+    let rejectEmit!: (err: Error) => void;
+    const resolved: SessionControlEvent[] = [];
+    bus.setEventSink((e) => {
+      if (e.type === "control_request") {
+        return new Promise<void>((_resolve, reject) => {
+          rejectEmit = reject;
+        });
+      }
+      resolved.push(e);
+      return Promise.resolve();
+    });
+    try {
+      const gate = bus.request(
+        { requestId: "async-fail", kind: "approval", toolCallId: "tc", toolName: "run_command", args: {} },
+        50,
+        { approved: false, reason: "approval timeout" },
+      );
+      rejectEmit(new Error("EIO: async persist failed"));
+
+      await expect(gate).rejects.toThrow(/EIO: async persist failed/);
+      expect(bus.pendingCount).toBe(0);
+      vi.advanceTimersByTime(200);
+      expect(resolved).toEqual([]);
+    } finally {
+      bus.setEventSink(null);
+      vi.useRealTimers();
+    }
+  });
+
+  it("rejectAll during in-flight async control_request avoids orphan resolved if request fails and emits abort only if request succeeds", async () => {
+    const bus = new SessionControlBus();
+    let rejectA!: (err: Error) => void;
+    let resolveB!: () => void;
+    const emitted: Array<{ type: string; requestId: string; aborted?: boolean }> = [];
+    bus.setEventSink((e) => {
+      emitted.push({
+        type: e.type,
+        requestId: e.requestId,
+        ...(e.type === "control_resolved" && e.aborted !== undefined ? { aborted: e.aborted } : {}),
+      });
+      if (e.type === "control_request" && e.requestId === "ra") {
+        return new Promise<void>((_resolve, reject) => {
+          rejectA = reject;
+        });
+      }
+      if (e.type === "control_request" && e.requestId === "rb") {
+        return new Promise<void>((resolve) => {
+          resolveB = resolve;
+        });
+      }
+      return Promise.resolve();
+    });
+
+    const gateA = bus.request(
+      { requestId: "ra", kind: "approval", toolCallId: "t1", toolName: "run_command", args: {} },
+      60_000,
+      { approved: false },
+    );
+    const gateB = bus.request(
+      { requestId: "rb", kind: "approval", toolCallId: "t2", toolName: "run_command", args: {} },
+      60_000,
+      { approved: false },
+    );
+
+    bus.rejectAll("aborted while opening");
+    await expect(gateA).rejects.toThrow("aborted while opening");
+    await expect(gateB).rejects.toThrow("aborted while opening");
+    expect(emitted).toEqual([
+      { type: "control_request", requestId: "ra" },
+      { type: "control_request", requestId: "rb" },
+    ]);
+
+    rejectA(new Error("EIO"));
+    resolveB();
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(emitted).toEqual([
+      { type: "control_request", requestId: "ra" },
+      { type: "control_request", requestId: "rb" },
+      { type: "control_resolved", requestId: "rb", aborted: true },
+    ]);
+    expect(bus.pendingCount).toBe(0);
+  });
+
+  it("serializes early resolve() behind in-flight async control_request and propagates async resolve persist failure", async () => {
+    const bus = new SessionControlBus();
+    let resolveReq!: () => void;
+    const order: string[] = [];
+    bus.setEventSink((e) => {
+      order.push(`start:${e.type}`);
+      if (e.type === "control_request") {
+        return new Promise<void>((resolve) => {
+          resolveReq = () => {
+            order.push("done:control_request");
+            resolve();
+          };
+        });
+      }
+      return Promise.resolve().then(() => {
+        order.push("done:control_resolved");
+      });
+    });
+
+    const gate = bus.request(
+      { requestId: "early-r1", kind: "approval", toolCallId: "tc", toolName: "run_command", args: {} },
+      60_000,
+      { approved: false },
+    );
+    const resolveCall = bus.resolve("early-r1", { approved: true });
+    await Promise.resolve();
+    expect(order).toEqual(["start:control_request"]);
+
+    resolveReq();
+    await resolveCall;
+    await expect(gate).resolves.toEqual({ approved: true });
+    expect(order).toEqual([
+      "start:control_request",
+      "done:control_request",
+      "start:control_resolved",
+      "done:control_resolved",
+    ]);
+
+    bus.setEventSink((e) => {
+      if (e.type === "control_resolved") {
+        return Promise.reject(new Error("EIO: async resolve failed"));
+      }
+      return Promise.resolve();
+    });
+    const gate2 = bus.request(
+      { requestId: "fail-r2", kind: "approval", toolCallId: "tc2", toolName: "run_command", args: {} },
+      60_000,
+      { approved: false },
+    );
+    await Promise.resolve();
+    await bus.resolve("fail-r2", { approved: true });
+    await expect(gate2).rejects.toThrow(/EIO: async resolve failed/);
+    expect(bus.pendingCount).toBe(0);
+  });
 });
 
 function captureUncaught(fn: () => void): { run: () => void; caught: unknown[] } {

@@ -241,4 +241,91 @@ describe("SessionEventLog", () => {
     const rawLine = JSON.parse(fs.readFileSync(chunkPath, "utf-8").trim()) as { schemaVersion: number };
     expect(rawLine.schemaVersion).toBe(EVENT_SCHEMA_VERSION);
   });
+
+  it("preserves contiguous seq when streaming append interleaves with an in-flight appendAndFlush", async () => {
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const gated = Object.create(store) as JsonlSessionStore;
+    let calls = 0;
+    gated.appendEvents = async (id, events, version) => {
+      calls += 1;
+      if (calls === 1) await firstGate;
+      await store.appendEvents(id, events, version);
+    };
+
+    const log = await SessionEventLog.open(gated, sessionId);
+    const pendingA = log.appendAndFlush("control/requested", {
+      requestId: "r1",
+      kind: "approval",
+      toolCallId: "tc1",
+      toolName: "run_command",
+      args: {},
+    });
+    const streamedB = log.append("turn/end", { reason: "completed" });
+    expect(streamedB.seq).toBe(1);
+
+    releaseFirst();
+    const committedA = await pendingA;
+    await log.flush();
+
+    expect(committedA.seq).toBe(0);
+    expect(log.events.map((e) => [e.type, e.seq])).toEqual([
+      ["control/requested", 0],
+      ["turn/end", 1],
+    ]);
+    expect((await store.readEvents(sessionId)).map((e) => [e.type, e.seq])).toEqual([
+      ["control/requested", 0],
+      ["turn/end", 1],
+    ]);
+  });
+
+  it("marks write error and short-circuits streamed write when an earlier in-flight appendAndFlush fails", async () => {
+    let rejectFirst!: (err: Error) => void;
+    const firstGate = new Promise<void>((_resolve, reject) => {
+      rejectFirst = reject;
+    });
+    const gated = Object.create(store) as JsonlSessionStore;
+    let calls = 0;
+    gated.appendEvents = async (id, events, version) => {
+      calls += 1;
+      if (calls === 1) {
+        await firstGate;
+      }
+      await store.appendEvents(id, events, version);
+    };
+
+    const onPersistError = vi.fn();
+    const log = await SessionEventLog.open(gated, sessionId, { onPersistError });
+    const pendingA = log.appendAndFlush("control/requested", {
+      requestId: "r1",
+      kind: "approval",
+      toolCallId: "tc1",
+      toolName: "run_command",
+      args: {},
+    });
+    const streamedB = log.append("turn/end", { reason: "completed" });
+    expect(streamedB.seq).toBe(1);
+
+    rejectFirst(new Error("EIO: transactional write failed"));
+    await expect(pendingA).rejects.toThrow(/EIO: transactional write failed/);
+    await expect(log.flush()).rejects.toThrow(/EIO: transactional write failed/);
+    expect(log.hasWriteError).toBe(true);
+    expect(onPersistError).toHaveBeenCalledTimes(1);
+    expect(await store.readEvents(sessionId)).toEqual([]);
+  });
+
+  it("rolls back seqCursor and shifts queued appendAndFlush when an earlier transactional write fails with no streaming after", async () => {
+    const failing = await SessionEventLog.open(failingAfter(store, 0, "EIO: first fails"), sessionId);
+    const first = failing.appendAndFlush("turn/start", {});
+    const second = failing.appendAndFlush("turn/end", { reason: "completed" });
+
+    await expect(first).rejects.toThrow(/EIO: first fails/);
+    const committedSecond = await second;
+    expect(committedSecond.seq).toBe(0);
+    expect(failing.hasWriteError).toBe(false);
+    expect(failing.events.map((e) => [e.type, e.seq])).toEqual([["turn/end", 0]]);
+    expect((await store.readEvents(sessionId)).map((e) => [e.type, e.seq])).toEqual([["turn/end", 0]]);
+  });
 });

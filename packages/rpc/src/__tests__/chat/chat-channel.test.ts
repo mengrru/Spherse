@@ -264,6 +264,26 @@ describe("ChatChannel lifecycle", () => {
     await expect(attachment.ready).rejects.toMatchObject({ name: "ChannelClosedError" });
     expect(mock.runtime.subscribeSessionEvents).not.toHaveBeenCalled();
   });
+
+  it("closes and disposes the channel after a run if the session runner was evicted mid-turn", async () => {
+    const mock = createRuntime();
+    mock.runtime.sendMessage.mockImplementationOnce(async () => {
+      mock.runtime.getActiveSessionEvents.mockReturnValue(null);
+      throw new Error("EIO: persist failed and runner evicted");
+    });
+    const hub = new ChatSessionHub(logger);
+    const attachment = hub.attach(mock.runtime as never, "a1", "s1", () => {});
+    await attachment.ready;
+
+    await expect(attachment.sendMessage("hi")).rejects.toThrow(/EIO: persist failed/);
+    await expect(attachment.sendMessage("again")).rejects.toMatchObject({ name: "ChannelClosedError" });
+
+    mock.runtime.getActiveSessionEvents.mockReturnValue([]);
+    const next = hub.attach(mock.runtime as never, "a1", "s1", () => {});
+    await next.ready;
+    expect(mock.runtime.restoreSession).toHaveBeenCalledTimes(2);
+    next.close();
+  });
 });
 
 describe("ChatChannel unit seams", () => {

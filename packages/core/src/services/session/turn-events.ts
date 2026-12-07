@@ -84,11 +84,6 @@ export function persistingControlSink(
         : {}),
       ...(event.aborted !== undefined ? { aborted: event.aborted } : {}),
     };
-    if (event.aborted === true) {
-      const persisted = eventLog.append("control/resolved", payload);
-      notify({ ...event, seq: persisted.seq });
-      return;
-    }
     return eventLog.appendAndFlush("control/resolved", payload).then((persisted) => {
       notify({ ...event, seq: persisted.seq });
     });

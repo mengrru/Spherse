@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { FsPort } from "../../store/fs-port.js";
 import { NodeFsPort } from "../../node/node-fs-port.js";
 import { JsonlMemoryStore } from "../../store/jsonl-memory-store.js";
 
@@ -89,6 +90,125 @@ describe("JsonlMemoryStore invariants", () => {
     await store.save("plain text", ["alpha", "beta"]);
     expect(await store.search('["alpha"]')).toEqual([]);
     expect((await store.search("alpha beta")).length).toBe(1);
+    await store.close();
+  });
+
+  it("keeps save succeeding and warns when compaction write fails", async () => {
+    const warn = vi.fn();
+    const flakyFs: FsPort = Object.create(fsPort) as FsPort;
+    flakyFs.writeFile = async (relPath, content) => {
+      if (relPath.endsWith(".spmem.tmp")) {
+        throw new Error("ENOSPC: compaction write failed");
+      }
+      return fsPort.writeFile(relPath, content);
+    };
+
+    const store = new JsonlMemoryStore(flakyFs, relAgentDir, {
+      compactMinLines: 2,
+      compactMinBytes: 50,
+      logger: {
+        level: "warn",
+        info: vi.fn(),
+        warn,
+        error: vi.fn(),
+        debug: vi.fn(),
+        trace: vi.fn(),
+        fatal: vi.fn(),
+        child: () => ({} as never),
+      },
+    });
+    const entry = await store.save("first value");
+    await store.update(entry.id, { content: "second value" });
+    await store.update(entry.id, { content: "third value" });
+    await store.update(entry.id, { content: "fourth value" });
+    const fifth = await store.update(entry.id, { content: "fifth value" });
+    expect(fifth.content).toBe("fifth value");
+    expect(warn).toHaveBeenCalled();
+    await store.close();
+
+    const reopened = new JsonlMemoryStore(fsPort, relAgentDir);
+    expect((await reopened.list())[0].content).toBe("fifth value");
+    await reopened.close();
+  });
+
+  it("throws without polluting in-memory state when encountering an unsupported op version", async () => {
+    const entriesDir = path.join(tmpDir, relAgentDir, "memory");
+    fs.mkdirSync(entriesDir, { recursive: true });
+    const entriesPath = path.join(entriesDir, "entries.jsonl");
+    const validOp = JSON.stringify({
+      v: 1,
+      op: "upsert",
+      opId: "op-1",
+      id: "m1",
+      time: 100,
+      content: "valid entry",
+      tags: [],
+      kind: "fact",
+      source: null,
+      createdAt: 100,
+      updatedAt: 100,
+    });
+    const futureOp = JSON.stringify({
+      v: 99,
+      op: "upsert",
+      opId: "op-2",
+      id: "m2",
+      time: 200,
+      content: "future entry",
+      tags: [],
+      kind: "fact",
+      source: null,
+      createdAt: 200,
+      updatedAt: 200,
+    });
+    fs.writeFileSync(entriesPath, `${validOp}\n${futureOp}\n`, "utf-8");
+
+    const store = new JsonlMemoryStore(fsPort, relAgentDir);
+    await expect(store.list()).rejects.toThrow(/version=99/);
+
+    fs.writeFileSync(entriesPath, `${validOp}\n`, "utf-8");
+    const entries = await store.list();
+    expect(entries).toHaveLength(1);
+    expect(entries[0].id).toBe("m1");
+    await store.close();
+  });
+
+  it("propagates readFile error without unlinking entries.jsonl when backup rename also fails", async () => {
+    const entriesDir = path.join(tmpDir, relAgentDir, "memory");
+    fs.mkdirSync(entriesDir, { recursive: true });
+    const entriesPath = path.join(entriesDir, "entries.jsonl");
+    fs.writeFileSync(entriesPath, "important data\n", "utf-8");
+
+    const errorSpy = vi.fn();
+    const unlinkSpy = vi.fn();
+    const brokenFs: FsPort = Object.create(fsPort) as FsPort;
+    brokenFs.readFile = async () => {
+      throw new Error("EIO: transient read error");
+    };
+    brokenFs.rename = async () => {
+      throw new Error("EROFS: cannot rename");
+    };
+    brokenFs.unlink = async (relPath) => {
+      unlinkSpy(relPath);
+      return fsPort.unlink(relPath);
+    };
+
+    const store = new JsonlMemoryStore(brokenFs, relAgentDir, {
+      logger: {
+        level: "error",
+        info: vi.fn(),
+        warn: vi.fn(),
+        error: errorSpy,
+        debug: vi.fn(),
+        trace: vi.fn(),
+        fatal: vi.fn(),
+        child: () => ({} as never),
+      },
+    });
+    await expect(store.list()).rejects.toThrow(/EIO: transient read error/);
+    expect(unlinkSpy).not.toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalled();
+    expect(fs.readFileSync(entriesPath, "utf-8")).toBe("important data\n");
     await store.close();
   });
 });

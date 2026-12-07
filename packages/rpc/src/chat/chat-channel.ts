@@ -310,7 +310,11 @@ export class ChatChannel {
       this.snapshot.reset();
       this.projector.setOwnRun(false);
       this.projector.clearPendingEcho();
-      this.cleanupIfIdle();
+      if (this.state === "open" && this.runtime.getActiveSessionEvents(this.sessionId) === null) {
+        this.close("runtime-closed");
+      } else {
+        this.cleanupIfIdle();
+      }
     }
   }
 

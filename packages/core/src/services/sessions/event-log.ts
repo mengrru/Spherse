@@ -14,6 +14,12 @@ export interface SessionEventLogOptions {
 
 type Listener = (event: SessionEvent) => void;
 
+interface PendingTransactionalOp {
+  startSeq: number;
+  count: number;
+  streamedAfter: boolean;
+}
+
 function deliver(listener: (event: SessionEvent) => void, event: SessionEvent): void {
   try {
     listener(event);
@@ -29,8 +35,10 @@ function toError(err: unknown): Error {
 export class SessionEventLog implements SessionEventWriter {
   private readonly entries: SessionEvent[] = [];
   private readonly listeners = new Set<Listener>();
+  private readonly pendingTransactionalOps: PendingTransactionalOp[] = [];
   private readonly onCommit: ((event: SessionEvent) => void) | undefined;
   private readonly onPersistError: ((err: Error) => void) | undefined;
+  private seqCursor = 0;
   private writeChain: Promise<void> = Promise.resolve();
   private persistError: Error | null = null;
 
@@ -51,17 +59,14 @@ export class SessionEventLog implements SessionEventWriter {
     return this.persistError;
   }
 
-  private nextSeq(): number {
-    return this.entries.length > 0 ? this.entries[this.entries.length - 1].seq + 1 : 0;
-  }
-
-  private buildEvents(
+  private buildEventsFrom(
+    startSeq: number,
     items: ReadonlyArray<{
       type: SessionEventType;
       data: SessionEventMap[SessionEventType];
     }>,
   ): SessionEvent[] {
-    let seq = this.nextSeq();
+    let seq = startSeq;
     const time = Date.now();
     return items.map(
       (item): SessionEvent =>
@@ -72,6 +77,40 @@ export class SessionEventLog implements SessionEventWriter {
           data: item.data,
         }) as SessionEvent,
     );
+  }
+
+  private insertOrdered(events: ReadonlyArray<SessionEvent>): void {
+    if (events.length === 0) return;
+    const firstSeq = events[0].seq;
+    const idx = this.entries.findIndex((entry) => entry.seq > firstSeq);
+    if (idx === -1) {
+      this.entries.push(...events);
+    } else {
+      this.entries.splice(idx, 0, ...events);
+    }
+  }
+
+  private failPersist(err: unknown): Error {
+    const error = toError(err);
+    if (!this.persistError) {
+      this.persistError = error;
+      if (this.onPersistError) {
+        try {
+          this.onPersistError(error);
+        } catch {
+          return error;
+        }
+      }
+    }
+    return error;
+  }
+
+  private rollbackPendingOp(op: PendingTransactionalOp, opIndex: number): void {
+    if (op.streamedAfter) return;
+    this.seqCursor -= op.count;
+    for (let i = opIndex; i < this.pendingTransactionalOps.length; i += 1) {
+      this.pendingTransactionalOps[i].startSeq -= op.count;
+    }
   }
 
   private notifyAll(events: ReadonlyArray<SessionEvent>): void {
@@ -93,22 +132,19 @@ export class SessionEventLog implements SessionEventWriter {
   ): SessionEvent[] {
     if (items.length === 0) return [];
     if (this.persistError) throw this.persistError;
-    const events = this.buildEvents(items);
+    for (const pending of this.pendingTransactionalOps) {
+      pending.streamedAfter = true;
+    }
+    const startSeq = this.seqCursor;
+    this.seqCursor += items.length;
+    const events = this.buildEventsFrom(startSeq, items);
     this.entries.push(...events);
     this.writeChain = this.writeChain.then(async () => {
       if (this.persistError) return;
       try {
         await this.store.appendEvents(this.sessionId, events, EVENT_SCHEMA_VERSION);
       } catch (err) {
-        const error = toError(err);
-        this.persistError = error;
-        if (this.onPersistError) {
-          try {
-            this.onPersistError(error);
-          } catch {
-            return;
-          }
-        }
+        this.failPersist(err);
       }
     });
     this.notifyAll(events);
@@ -130,12 +166,42 @@ export class SessionEventLog implements SessionEventWriter {
     }>,
   ): Promise<SessionEvent[]> {
     if (items.length === 0) return [];
+    if (this.persistError) throw this.persistError;
+    const op: PendingTransactionalOp = {
+      startSeq: this.seqCursor,
+      count: items.length,
+      streamedAfter: false,
+    };
+    this.seqCursor += items.length;
+    this.pendingTransactionalOps.push(op);
+
+    const removeOp = (): number => {
+      const idx = this.pendingTransactionalOps.indexOf(op);
+      if (idx !== -1) this.pendingTransactionalOps.splice(idx, 1);
+      return idx;
+    };
+
     let committed: SessionEvent[] = [];
     const task = this.writeChain.then(async () => {
-      if (this.persistError) throw this.persistError;
-      const events = this.buildEvents(items);
-      await this.store.appendEvents(this.sessionId, events, EVENT_SCHEMA_VERSION);
-      this.entries.push(...events);
+      if (this.persistError) {
+        const opIndex = removeOp();
+        this.rollbackPendingOp(op, opIndex);
+        throw this.persistError;
+      }
+      const events = this.buildEventsFrom(op.startSeq, items);
+      try {
+        await this.store.appendEvents(this.sessionId, events, EVENT_SCHEMA_VERSION);
+      } catch (err) {
+        const opIndex = removeOp();
+        if (op.streamedAfter) {
+          this.failPersist(err);
+        } else {
+          this.rollbackPendingOp(op, opIndex);
+        }
+        throw err;
+      }
+      removeOp();
+      this.insertOrdered(events);
       this.notifyAll(events);
       committed = events;
     });
@@ -173,6 +239,7 @@ export class SessionEventLog implements SessionEventWriter {
       );
     }
     log.entries.push(...existing);
+    log.seqCursor = existing.length;
     return log;
   }
 }

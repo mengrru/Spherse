@@ -230,4 +230,89 @@ describe("JsonlSessionStore invariants", () => {
     expect(warn).toHaveBeenCalled();
     await reopened.close();
   });
+
+  it("rewrites trailing empty line in the last chunk so subsequent appends do not corrupt the file", async () => {
+    const store = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    const id = await store.createSession("trailing-blank");
+    await store.appendEvents(id, [{ type: "turn/start", seq: 0, time: 100, data: {} }], 1);
+    await store.close();
+
+    const chunkPath = path.join(tmpDir, relAgentDir, "sessions", id, "00000000.jsonl");
+    fs.appendFileSync(chunkPath, "\n", "utf-8");
+
+    const reopened = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    expect((await reopened.readEvents(id)).map((e) => e.seq)).toEqual([0]);
+    expect(fs.readFileSync(chunkPath, "utf-8").endsWith("\n\n")).toBe(false);
+
+    await reopened.appendEvents(id, [{ type: "turn/end", seq: 1, time: 200, data: { reason: "completed" } }], 1);
+    await reopened.close();
+
+    const third = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    expect((await third.readEvents(id)).map((e) => e.seq)).toEqual([0, 1]);
+    await third.close();
+  });
+
+  it("skips session directories whose meta.id does not match the directory name", async () => {
+    const store = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    const validId = await store.createSession("valid");
+    await store.close();
+
+    const badDir = path.join(tmpDir, relAgentDir, "sessions", "dir-name-a");
+    fs.mkdirSync(badDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(badDir, "meta.json"),
+      JSON.stringify({
+        formatVersion: 1,
+        id: "different-id-b",
+        agentId: "agent-1",
+        title: "spoofed",
+        titleUpdatedAt: 10,
+        status: "active",
+        statusUpdatedAt: 10,
+        source: "manual",
+        createdAt: 10,
+        updatedAt: 10,
+        parentSessionId: null,
+        forkSeq: null,
+      }),
+    );
+
+    const warn = vi.fn();
+    const reopened = new JsonlSessionStore(fsPort, relAgentDir, "agent-1", {
+      logger: {
+        level: "warn",
+        info: vi.fn(),
+        warn,
+        error: vi.fn(),
+        debug: vi.fn(),
+        trace: vi.fn(),
+        fatal: vi.fn(),
+        child: () => ({} as never),
+      },
+    });
+    expect((await reopened.listSessions()).map((s) => s.id)).toEqual([validId]);
+    expect(warn).toHaveBeenCalled();
+    await reopened.close();
+  });
+
+  it("lazily repairs stale meta.updatedAt when last event time is newer", async () => {
+    const store = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    const id = await store.createSession("stale-meta");
+    const futureTime = Date.now() + 60_000;
+    await store.appendEvents(id, [{ type: "turn/start", seq: 0, time: futureTime, data: {} }], 1);
+    await store.close();
+
+    const metaPath = path.join(tmpDir, relAgentDir, "sessions", id, "meta.json");
+    const meta = JSON.parse(fs.readFileSync(metaPath, "utf-8")) as { updatedAt: number };
+    meta.updatedAt = 1000;
+    fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2));
+
+    const reopened = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    expect((await reopened.getSession(id))?.updatedAt).toBe(1000);
+    await reopened.readEvents(id);
+    expect((await reopened.getSession(id))?.updatedAt).toBe(futureTime);
+    const persistedMeta = JSON.parse(fs.readFileSync(metaPath, "utf-8")) as { updatedAt: number };
+    expect(persistedMeta.updatedAt).toBe(futureTime);
+    await reopened.close();
+  });
 });

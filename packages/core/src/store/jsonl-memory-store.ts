@@ -253,8 +253,12 @@ export class JsonlMemoryStore implements MemoryStorePort {
       const backup = `${this.relEntriesPath}.corrupt-${Date.now()}`;
       try {
         await this.fsPort.rename(this.relEntriesPath, backup);
-      } catch {
-        await this.fsPort.unlink(this.relEntriesPath).catch(() => undefined);
+      } catch (renameErr) {
+        this.logger.error(
+          { err, renameErr, path: this.relEntriesPath },
+          "failed to isolate unreadable memory entries; keeping file untouched",
+        );
+        throw err;
       }
       this.logger.warn({ err, path: this.relEntriesPath, backup }, "memory entries unreadable, isolated and reset");
       this.loaded = true;
@@ -267,6 +271,7 @@ export class JsonlMemoryStore implements MemoryStorePort {
 
     const seenOpIds = new Set<string>();
     const validLines: string[] = [];
+    const parsedOps: MemoryOpRecord[] = [];
     let needsTrimRewrite = false;
 
     for (let i = 0; i < lines.length; i += 1) {
@@ -290,22 +295,30 @@ export class JsonlMemoryStore implements MemoryStorePort {
       validLines.push(line);
       if (seenOpIds.has(parsed.record.opId)) continue;
       seenOpIds.add(parsed.record.opId);
-      this.applyOp(parsed.record);
+      parsedOps.push(parsed.record);
     }
 
     if (!hasTrailingNewline && validLines.length > 0) {
       needsTrimRewrite = true;
     }
 
+    let finalBytes: number;
     if (needsTrimRewrite) {
       const clean = validLines.length > 0 ? `${validLines.join("\n")}\n` : "";
       await this.writeEntriesAtomic(clean);
-      this.totalLines = validLines.length;
-      this.fileBytes = utf8Bytes(clean);
+      finalBytes = utf8Bytes(clean);
     } else {
-      this.totalLines = validLines.length;
-      this.fileBytes = utf8Bytes(raw);
+      finalBytes = utf8Bytes(raw);
     }
+
+    this.entries.clear();
+    this.tombstones.clear();
+    this.nextOrder = 1;
+    for (const op of parsedOps) {
+      this.applyOp(op);
+    }
+    this.totalLines = validLines.length;
+    this.fileBytes = finalBytes;
     this.loaded = true;
   }
 

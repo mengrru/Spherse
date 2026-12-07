@@ -518,4 +518,35 @@ describe("migrateProjectSqliteStores", () => {
       await host.dispose();
     }
   });
+
+  it("migrates a read-only (0444) sessions.db via readOnly fallback", async () => {
+    const agentDir = setupAgentDir(root, "ro-agent", "---\nid: agent-ro\nname: ReadOnly\n---\nBody.");
+    const dbPath = path.join(agentDir, "sessions.db");
+    const db = new DatabaseSync(dbPath);
+    db.exec(`
+      CREATE TABLE sessions (id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, title TEXT, created_at INTEGER, updated_at INTEGER);
+      CREATE TABLE events (session_id TEXT NOT NULL, seq INTEGER NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL, time INTEGER NOT NULL, schema_version INTEGER DEFAULT 1);
+    `);
+    db.prepare("INSERT INTO sessions VALUES ('s-ro', 'agent-ro', 'ReadOnly Session', 10, 20)").run();
+    db.prepare("INSERT INTO events VALUES ('s-ro', 0, 'user/message', ?, 15, 1)").run(
+      JSON.stringify({ message: { role: "user", content: "from readonly db", timestamp: 15 } }),
+    );
+    db.close();
+
+    fs.chmodSync(dbPath, 0o444);
+    try {
+      await migrateProjectSqliteStores(root, createRecordingLogger(entries));
+      const store = new JsonlSessionStore(new NodeFsPort(root), ".spherse/agents/ro-agent", "agent-ro");
+      try {
+        expect(await store.getSession("s-ro")).toMatchObject({ title: "ReadOnly Session" });
+        const events = await store.readEvents("s-ro");
+        expect(events).toHaveLength(1);
+        expect(JSON.stringify(events[0])).toContain("from readonly db");
+      } finally {
+        await store.close();
+      }
+    } finally {
+      fs.chmodSync(dbPath, 0o644);
+    }
+  });
 });

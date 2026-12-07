@@ -182,11 +182,15 @@ function parseChunkText(
   const events: SessionEvent[] = [];
   const validLines: string[] = [];
   let discardedBytes = 0;
+  let hadTrailingEmptyLine = false;
 
   for (let i = 0; i < split.length; i += 1) {
     const line = split[i];
     if (line.length === 0) {
-      if (isLastChunk && i === split.length - 1) continue;
+      if (isLastChunk && i === split.length - 1) {
+        hadTrailingEmptyLine = true;
+        continue;
+      }
       throw new Error(`Corrupt empty line in ${chunkRelPath} for session ${sessionId}`);
     }
     const parsed = parseEventEnvelope(line);
@@ -207,7 +211,9 @@ function parseChunkText(
   }
 
   const cleanContent = validLines.length > 0 ? `${validLines.join("\n")}\n` : "";
-  const needsRewrite = isLastChunk && (discardedBytes > 0 || (!hasTrailingNewline && validLines.length > 0));
+  const needsRewrite =
+    isLastChunk &&
+    (discardedBytes > 0 || hadTrailingEmptyLine || (!hasTrailingNewline && validLines.length > 0));
   return { events, needsRewrite, cleanContent, discardedBytes };
 }
 
@@ -220,6 +226,7 @@ export class JsonlSessionStore implements SessionStorePort {
   private readonly maxChunkBytes: number;
   private readonly sessions = new Map<string, SessionMetaRecord>();
   private readonly chunkCache = new Map<string, ChunkRef[]>();
+  private readonly lastSeqCache = new Map<string, number>();
   private readonly sessionQueues = new Map<string, Promise<unknown>>();
   private metaLoaded = false;
   private metaLoadPromise: Promise<void> | null = null;
@@ -295,6 +302,13 @@ export class JsonlSessionStore implements SessionStorePort {
       try {
         const raw = await this.fsPort.readFile(this.metaPath(entry.name));
         const meta = parseMetaRecord(raw, this.agentId);
+        if (meta.id !== entry.name) {
+          this.logger.warn(
+            { sessionDir: entry.name, metaId: meta.id },
+            "skipping session metadata with mismatched directory id",
+          );
+          continue;
+        }
         this.sessions.set(meta.id, meta);
       } catch (err) {
         this.logger.warn({ err, sessionDir: entry.name }, "skipping unreadable session metadata");
@@ -402,19 +416,27 @@ export class JsonlSessionStore implements SessionStorePort {
   }
 
   private async maxSeqUnlocked(sessionId: string): Promise<number | null> {
+    const cached = this.lastSeqCache.get(sessionId);
+    if (cached !== undefined) return cached < 0 ? null : cached;
     const chunks = await this.listChunksUnlocked(sessionId);
     for (let i = chunks.length - 1; i >= 0; i -= 1) {
       const events = await this.readChunkUnlocked(sessionId, chunks[i], i === chunks.length - 1);
       if (events.length > 0) {
-        return events[events.length - 1].seq;
+        const lastSeq = events[events.length - 1].seq;
+        this.lastSeqCache.set(sessionId, lastSeq);
+        return lastSeq;
       }
     }
+    this.lastSeqCache.set(sessionId, -1);
     return null;
   }
 
   private async readAllEventsUnlocked(sessionId: string): Promise<SessionEvent[]> {
     const chunks = await this.listChunksUnlocked(sessionId);
-    if (chunks.length === 0) return [];
+    if (chunks.length === 0) {
+      this.lastSeqCache.set(sessionId, -1);
+      return [];
+    }
     const all: SessionEvent[] = [];
     for (let i = 0; i < chunks.length; i += 1) {
       const chunkEvents = await this.readChunkUnlocked(sessionId, chunks[i], i === chunks.length - 1);
@@ -425,6 +447,20 @@ export class JsonlSessionStore implements SessionStorePort {
           );
         }
         all.push(event);
+      }
+    }
+    this.lastSeqCache.set(sessionId, all.length > 0 ? all[all.length - 1].seq : -1);
+    if (all.length > 0) {
+      const lastTime = all[all.length - 1].time;
+      const session = this.sessions.get(sessionId);
+      if (session && lastTime > session.updatedAt) {
+        const next: SessionMetaRecord = { ...session, updatedAt: lastTime };
+        this.sessions.set(sessionId, next);
+        try {
+          await this.writeMeta(sessionId, next);
+        } catch (err) {
+          this.logger.warn({ err, sessionId }, "failed to persist repaired session updatedAt");
+        }
       }
     }
     return all;
@@ -460,6 +496,7 @@ export class JsonlSessionStore implements SessionStorePort {
       await this.writeMeta(id, record);
       this.sessions.set(id, record);
       this.chunkCache.set(id, []);
+      this.lastSeqCache.set(id, -1);
       this.emitSessionChange(id, "created");
       return id;
     });
@@ -548,21 +585,28 @@ export class JsonlSessionStore implements SessionStorePort {
       await this.fsPort.mkdirp(dir);
 
       const chunks = await this.listChunksUnlocked(sessionId);
-      if (chunks.length === 0) {
-        const relPath = join(dir, formatSessionChunkName(events[0].seq));
-        await this.fsPort.writeFile(relPath, payload);
-        chunks.push({ startSeq: events[0].seq, relPath, bytes: payloadBytes });
-      } else {
-        const last = chunks[chunks.length - 1];
-        if (last.bytes >= this.maxChunkBytes) {
+      try {
+        if (chunks.length === 0) {
           const relPath = join(dir, formatSessionChunkName(events[0].seq));
           await this.fsPort.writeFile(relPath, payload);
           chunks.push({ startSeq: events[0].seq, relPath, bytes: payloadBytes });
         } else {
-          await this.fsPort.appendFile(last.relPath, payload);
-          last.bytes += payloadBytes;
+          const last = chunks[chunks.length - 1];
+          if (last.bytes >= this.maxChunkBytes) {
+            const relPath = join(dir, formatSessionChunkName(events[0].seq));
+            await this.fsPort.writeFile(relPath, payload);
+            chunks.push({ startSeq: events[0].seq, relPath, bytes: payloadBytes });
+          } else {
+            await this.fsPort.appendFile(last.relPath, payload);
+            last.bytes += payloadBytes;
+          }
         }
+      } catch (err) {
+        this.chunkCache.delete(sessionId);
+        this.lastSeqCache.delete(sessionId);
+        throw err;
       }
+      this.lastSeqCache.set(sessionId, events[events.length - 1].seq);
 
       const session = this.sessions.get(sessionId);
       if (session) {

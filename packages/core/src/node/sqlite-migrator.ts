@@ -116,26 +116,60 @@ async function pathExists(osPath: string): Promise<boolean> {
   }
 }
 
+async function isReadableFile(osPath: string): Promise<boolean> {
+  try {
+    await fs.access(osPath, fs.constants.R_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function isReadOnlySqliteError(err: unknown): boolean {
   if (!(err instanceof Error)) return false;
   const code = (err as { code?: string; errcode?: number }).code;
   return (
     code === "EACCES" ||
     code === "EROFS" ||
-    code === "ERR_SQLITE_ERROR" && /readonly|read-only|attempt to write/i.test(err.message) ||
-    /SQLITE_READONLY|readonly database|attempt to write a readonly/i.test(err.message)
+    (code === "ERR_SQLITE_ERROR" &&
+      /readonly|read-only|attempt to write|unable to open database file/i.test(err.message)) ||
+    /SQLITE_READONLY|SQLITE_CANTOPEN|readonly database|attempt to write a readonly|unable to open database file/i.test(
+      err.message,
+    )
   );
 }
 
-function openSqlite(
+async function openAndProbeSqlite(
   DatabaseSync: DatabaseSyncConstructor,
   dbPath: string,
-): SqliteDatabaseLike {
+): Promise<{ db: SqliteDatabaseLike; tables: Set<string> }> {
+  let db: SqliteDatabaseLike | null = null;
   try {
-    return new DatabaseSync(dbPath);
+    db = new DatabaseSync(dbPath);
+    const tables = listTables(db);
+    return { db, tables };
   } catch (err) {
-    if (isReadOnlySqliteError(err)) {
-      return new DatabaseSync(dbPath, { readOnly: true });
+    if (db) {
+      try {
+        db.close();
+      } catch {
+        void 0;
+      }
+      db = null;
+    }
+    if (isReadOnlySqliteError(err) && (await isReadableFile(dbPath))) {
+      const roDb = new DatabaseSync(dbPath, { readOnly: true });
+      try {
+        const tables = listTables(roDb);
+        return { db: roDb, tables };
+      } catch (roErr) {
+        try {
+          roDb.close();
+        } catch {
+          void 0;
+        }
+        throw roErr;
+      }
     }
     throw err;
   }
@@ -341,8 +375,9 @@ async function migrateAgentSessions(
 
   let db: SqliteDatabaseLike | null = null;
   try {
-    db = openSqlite(DatabaseSync, dbPath);
-    const tables = listTables(db);
+    const opened = await openAndProbeSqlite(DatabaseSync, dbPath);
+    db = opened.db;
+    const { tables } = opened;
     await fs.mkdir(migratingDir, { recursive: true });
 
     if (!tables.has("sessions")) {
@@ -550,8 +585,9 @@ async function migrateAgentMemory(
   let db: SqliteDatabaseLike | null = null;
   let rows: RawMemoryRow[] = [];
   try {
-    db = openSqlite(DatabaseSync, dbPath);
-    const tables = listTables(db);
+    const opened = await openAndProbeSqlite(DatabaseSync, dbPath);
+    db = opened.db;
+    const { tables } = opened;
     if (tables.has("entries")) {
       rows = db
         .prepare("SELECT * FROM entries ORDER BY created_at ASC, rowid ASC")
