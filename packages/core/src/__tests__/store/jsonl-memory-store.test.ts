@@ -211,4 +211,19 @@ describe("JsonlMemoryStore invariants", () => {
     expect(fs.readFileSync(entriesPath, "utf-8")).toBe("important data\n");
     await store.close();
   });
+
+  it("reads CRLF entries.jsonl and normalizes to LF on torn-line repair", async () => {
+    const store = new JsonlMemoryStore(fsPort, relAgentDir);
+    const saved = await store.save("crlf fact", ["win"]);
+    await store.close();
+
+    const entriesPath = path.join(tmpDir, relAgentDir, "memory", "entries.jsonl");
+    const rawLine = fs.readFileSync(entriesPath, "utf-8").trim();
+    fs.writeFileSync(entriesPath, `${rawLine}\r\n\r\n{"v":1,"op":"torn`, "utf-8");
+
+    const reopened = new JsonlMemoryStore(fsPort, relAgentDir);
+    expect((await reopened.list()).map((e) => e.id)).toEqual([saved.id]);
+    expect(fs.readFileSync(entriesPath, "utf-8")).toBe(`${rawLine}\n`);
+    await reopened.close();
+  });
 });

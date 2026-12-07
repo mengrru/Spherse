@@ -275,7 +275,8 @@ export class JsonlMemoryStore implements MemoryStorePort {
     let needsTrimRewrite = false;
 
     for (let i = 0; i < lines.length; i += 1) {
-      const line = lines[i];
+      const rawLine = lines[i];
+      const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
       if (line.trim().length === 0) continue;
       const parsed = parseOpLine(line);
       if (!parsed.ok) {

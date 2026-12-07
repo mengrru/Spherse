@@ -130,6 +130,7 @@ function isReadOnlySqliteError(err: unknown): boolean {
   const code = (err as { code?: string; errcode?: number }).code;
   return (
     code === "EACCES" ||
+    code === "EPERM" ||
     code === "EROFS" ||
     (code === "ERR_SQLITE_ERROR" &&
       /readonly|read-only|attempt to write|unable to open database file/i.test(err.message)) ||
