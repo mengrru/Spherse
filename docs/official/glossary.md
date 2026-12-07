@@ -12,8 +12,8 @@
 | agent slug | agent 目录名 = `slugBase`（name 派生）+ `shortId`（UUID 前缀），创建后不变 | [data-conventions.md](data-conventions.md) |
 | profile.md | agent 定义文件：YAML frontmatter（name / tools / context / yolo 等）+ system prompt 正文 | [data-conventions.md](data-conventions.md) |
 | yolo | agent frontmatter 的自动放行开关：true 时危险工具跳过审批门，文件访问策略不受影响 | [architecture/security.md](architecture/security.md) |
-| Session（会话） | agent 的对话单元，存于该 agent 的 `sessions.db`；status 为 active / archived | [data-conventions.md](data-conventions.md) |
-| restore | 会话恢复：事件日志校验 + 未闭合 turn 修复 + legacy 迁移 + fold 重建 | [architecture/core.md](architecture/core.md) |
+| Session（会话） | agent 的对话单元，存于该 agent 的 `sessions/{id}/`（`meta.json` + 分片 `.jsonl`）；status 为 active / archived | [data-conventions.md](data-conventions.md) |
+| restore | 会话恢复：事件日志校验 + 未闭合 turn 修复 + fold 重建 | [architecture/core.md](architecture/core.md) |
 | ChatSessionHub | 宿主侧的 channel 注册表（server 与 browser 本地版各一个）：按 `sessions` 服务句柄（规范句柄 `handle.sessions`）的对象身份 + sessionId 索引，提供 closeRuntime / close 收口与 admission（详见 [ADR-0012](../dev/decisions/0012-chat-hub-lifecycle-ownership.md)） | [architecture/chat.md](architecture/chat.md) |
 | ChatChannel | 单 session 生命周期对象：opening/open/closed 状态机、lazy restore、lease 计数、run 序列化、快照压缩、握手重放、fanout、空闲 release；多个 RPC 订阅连接共享 | [architecture/chat.md](architecture/chat.md) |
 | ChatWireProjector | persist→wire 翻译纯状态机：echo、seq 引用配对、run 级 messageId | [architecture/chat.md](architecture/chat.md) |
@@ -23,7 +23,7 @@
 
 | 术语 | 定义 | 详见 |
 |---|---|---|
-| Event Log（events 表） | 消息唯一真相：per-session append-only 事件日志，主键 `(session_id, seq)` | [data-conventions.md](data-conventions.md) |
+| Event Log（分片 JSONL） | 消息唯一真相：per-session append-only 事件日志，1 MiB UTF-8 滚动不可变分片（`00000000.jsonl`…），单会话内 `seq` 从 0 连续 | [data-conventions.md](data-conventions.md) |
 | fold（投影） | 从事件日志推导内存消息数组的纯函数过程；内存只是可重建缓存 | [architecture/core.md](architecture/core.md) |
 | 控制事件（重启点） | `turn/retried` / `turn/withdrawn` / `compaction/applied` 三类事件，restore 时按语义重建 | [architecture/core.md](architecture/core.md) |
 | control gate 事件 | `control/requested` / `control/resolved` 审批/问答门事件（区别于上面的重启点控制事件），落库并附 seq；pending = requested 未配对 resolved 且无 turn/end 隔断 | [architecture/core.md](architecture/core.md) |
@@ -123,4 +123,4 @@
 | 自定义侧边面板（custom side panel） | ProjectPanel 的可切换视图：按项目配置的 HTML（`project.yaml` 的 `sidePanel.path`）经透明 iframe 占满项目面板内容区（底部工具条仍保留）；与指整个左侧栏的 side panel（ProjectPanel 含底部工具条）无关 | [data-conventions.md](data-conventions.md) |
 | chat session store | chat 的 Zustand store（`useChatSessionStore`），持有 Entry 状态、连接投影、分页与 actions | [architecture/chat.md](architecture/chat.md) |
 | timePerception | agent 时间感知配置：感知时间 = 真实时间经锚点 / 流速变换 | [data-conventions.md](data-conventions.md) |
-| memory | per-agent 跨会话记忆：核心记忆（core.md 常驻注入）+ 长期记忆（memory.db，FTS5 词法检索），`memory.*` 工具读写，`profile.md` 的 `memory.enabled` 门控 | [architecture/capabilities.md](architecture/capabilities.md) |
+| memory | per-agent 跨会话记忆：核心记忆（`core.md` 常驻注入）+ 长期记忆（`entries.jsonl` op-log + 内存检索），`memory.*` 工具读写，`profile.md` 的 `memory.enabled` 门控 | [architecture/capabilities.md](architecture/capabilities.md) |

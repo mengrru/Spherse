@@ -20,8 +20,7 @@ createAgentHost()        app ctx：logger（exporter 桥接宿主 Logger）+ mod
 - **`services/`**：核心聚合服务 `models` / `project` / `access` / `agents` / `sessions` / `session`；事件契约跟着发起方走（`services/session/events.ts`、`services/sessions/cordis-events.ts`、`services/agents/events.ts`、`services/project/events.ts`）；文件工具的共享依赖在 `services/access/file-tool-deps.ts`
 - **`plugins/`**：15 个能力组件，只依赖 cordis 的 ctx、服务与事件；`group-tools.ts` / `group-services.ts` 给出内置清单；能力插件自带的数据服务由插件自己 provide（`mcp` / `triggers` / `data` / `memory`，各在 `plugins/<name>/` 的 `*-service.ts`）；data 错误类定义在根 `errors.ts`，`plugins/data/types.ts` re-export
 - **`bridge/`**：唯一接触 pi agent loop 的层（构造 `Agent`、delta 直连管线、pi 钩子 → 事件、摘要请求）
-- **`store/`**：端口接口与 browser 实现（OPFS / IDB）及基于 `FsPort` 的安全 ZIP 安装（`skill-zip` / `project-zip`）；**`node/`**：Node 实现（`NodeFsPort` / sqlite / 外部插件 loader / `run_command` / `createProject` / OS 路径函数）
-  - IDB 连接一律经 `store/idb-util.ts` 的 `openDatabase` 打开、经 `deleteDatabase` 删除：别的连接要求版本变更时自己关闭，此后该 store 拒绝对数据库的写入（读照常，避免写入只落在内存里）；被旧版本连接阻塞时从收到 `blocked` 起最多等 3s，升级一旦开始就不再计时，到期以明确的错误失败。升 schema 版本号之前确认所有连接都走这一个入口
+- **`store/`**：端口接口（全异步 `SessionStorePort` / `MemoryStorePort`）、全端共享的 JSONL 实现（`JsonlSessionStore` / `JsonlMemoryStore`）、browser `OpfsFsPort`（写流异常 `abort()` 防锁死）及基于 `FsPort` 的安全 ZIP 安装（`skill-zip` / `project-zip`）；**`node/`**：Node 实现（`NodeFsPort` / 存量 `.db` 的 `node:sqlite` 一次性迁移器 `sqlite-migrator` / 外部插件 loader / `run_command` / `createProject` / OS 路径函数）
 - **`utils/`**：`paths`（POSIX）、`path-safety`（项目内路径规范化与边界校验）、`zip`（基于 `fflate` 的 browser-safe 分片解压、EOCD 完整性与 zip bomb 限额防护）、`assert-active`（装配后校验 fiber ACTIVE）、`file-write-mutex`、`token-estimate`、`settle-within` 等纯函数
 
 依赖方向：`plugins → services ← bridge`，`host` 在顶层装配，`node` 只被 `/node` 子路径的消费者引用。`plugins/*` 之间不互相 import；服务之间只经 `inject` 声明依赖。
@@ -30,8 +29,8 @@ createAgentHost()        app ctx：logger（exporter 桥接宿主 Logger）+ mod
 
 | 子路径 | 内容 | 使用方 |
 |---|---|---|
-| `.` | browser-safe 值导出（错误类、`openProject` / `createAgentHost` / `assertActive`、路径安全函数、`serverAccessPolicy` / `categorizePath`、browser store 实现、`parseMarketplaceProjectZip` / `extractMarketplaceProjectArchive`、`SKILL_ZIP_LIMITS` / `PROJECT_ZIP_LIMITS` 等）与全部公开类型（`AgentHost` / `ModelsHandle` / `SessionsService` / `TriggerService` / `MemoryService` / `SafeZipArchive`、`Context` / `Service` 等） | 全部消费方 |
-| `/node` | `NodeFsPort`、`SqliteMemoryStore`、`createProject`、`installMarketplaceProjectZip`、`installMarketplaceProjectZipBytes`、`isPathInside`、`resolveOsPath`（类型 `CreateProjectOptions` / `OpenProjectHandle` / `OsPathImpl`） | 仅 server / desktop 组合根 |
+| `.` | browser-safe 值导出（错误类含 `StoreClosedError`、`openProject` / `createAgentHost` / `assertActive`、路径安全函数、`serverAccessPolicy` / `categorizePath`、`OpfsFsPort` / `JsonlSessionStore` / `JsonlMemoryStore`、`parseMarketplaceProjectZip` / `extractMarketplaceProjectArchive`、`SKILL_ZIP_LIMITS` / `PROJECT_ZIP_LIMITS` 等）与全部公开类型（`AgentHost` / `ModelsHandle` / `SessionsService` / `TriggerService` / `MemoryService` / `SafeZipArchive`、`Context` / `Service` 等） | 全部消费方 |
+| `/node` | `NodeFsPort`、`createProject`、`installMarketplaceProjectZip`、`installMarketplaceProjectZipBytes`、`isPathInside`、`resolveOsPath`（类型 `CreateProjectOptions` / `OpenProjectHandle` / `OsPathImpl`） | 仅 server / desktop 组合根 |
 | `/errors` | 根错误类 + project-config 与 data 错误 | rpc 方法组 |
 | `/paths` | POSIX 路径函数 | browser 壳 |
 | `/trigger/validation` | cron 与事件名校验 | rpc 方法组 |
@@ -110,7 +109,7 @@ createAgentHost()        app ctx：logger（exporter 桥接宿主 Logger）+ mod
   - 同样直写 `fsPort` 的还有 `DataStore`（持锁做 tmp + rename 原子写）、store 层与 `AgentsService` / `ProjectService`（`.spherse/` 下由代码拼出的固定布局文件：profile / mcp.json / triggers / project.yaml / skills / 新项目骨架；profile 与 skill 写入持锁）
 - **`FileWriteMutex` 全链路一把**：由 `project` 服务创建唯一实例注入；任何构造器都不得默认 `new FileWriteMutex()`
 - **models 是稳定服务**：运行期禁止 re-provide；key 与自定义 provider 经 `models.configure()` 原地更新；core 不得新增模块级可变导出
-- **会话持久化语义**：业务代码只通过 `SessionEventLog.append` / `appendBatch` 追加事实，不直接改写 events；fold、repair、retry、compaction 的控制事件语义统一维护在 `services/sessions` 与 compaction 插件，不得在 server / app 重复实现
+- **会话持久化语义**：业务代码只通过 `SessionEventLog` 的事务型 `appendAndFlush` / `appendBatchAndFlush` 或流式 `append` / `appendBatch` 追加事实，不直接改写分片；fold、repair、retry、compaction 的控制事件语义统一维护在 `services/sessions` 与 compaction 插件，不得在 server / app 重复实现
 - **Runner 并发语义**：同一 session 并发 `sendMessage` / `retryLastTurn` 抛 `ValidationError`（in-flight guard）；新调用路径必须经 `SessionRunner` / `TurnRunner`，不得绕过
 - **access 裁决优先级**：deniedPaths > 插件注册的 PathRule > 内置类别白名单；PathRule 仅作用于 LLM 端
 - **导出面**：`index.ts` 显式清单，只导出外部实际消费的符号；类型源是各服务的 `events.ts`，不从别的再导出壳 import
@@ -149,7 +148,7 @@ npm run test:cov --workspace=packages/core
 - **装配契约**：`src/__tests__/host/session-assembly.test.ts`（合并规则、顺序无关、SessionScope）、`session-turn-hooks.test.ts`（turn 钩子与工具否决）、`open-project.test.ts`（init 失败 reject、关闭顺序、子组件未激活报错）、`session-drain-timeout.test.ts`，同目录 `open-project.browser.test.ts` 为 browser 形态冒烟
 - **路径与写门面**：`utils/path-safety.test.ts`（规范形与拒绝规则）、`node/os-path.test.ts`（注入 `path.win32` 验证 OS 版 `isPathInside` / `resolveOsPath`）、`plugins/tools/canonical-paths.test.ts`（文件工具按规范形寻址、裁决与取锁）、`plugins/data/tools-policy.test.ts`、`host/project-service.test.ts`（写门面的策略、rename、`updateIndex` / `appendChangelog` 持锁）、`services/project/upload.test.ts`（上传文件名清洗、大小写不敏感去重、`.spherse` 拒绝与同目录并发上传互斥）
 - **装配校验**：`utils/assert-active.test.ts`——`assertActive` 只报未就绪的依赖
-- **能力服务**：`plugins/memory/memory-service.test.ts`（per-agent 惰性 store、等 `ready`、删 agent 时在会话排空之后关 store、项目关闭时关全部 store；agent 删除进行中与服务卸载后两种情形下所有入口拒绝——抛 `NotFoundError`、不新建 store）
+- **能力服务**：`plugins/memory/memory-service.test.ts`（per-agent 惰性 store、删 agent 时在会话排空之后异步关 store、项目关闭时关全部 store；agent 删除进行中与服务卸载后两种情形下所有入口拒绝——抛 `NotFoundError`、不新建 store）
 - **导出面**：`exports.test.ts` 钉住各子路径的运行时导出清单、用 AST 快照类型导出并核对 `package.json`
 
 ## 验证

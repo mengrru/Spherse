@@ -39,5 +39,5 @@
 
 - [x] 5.1 运行 `npm run verify`（lint + build + typecheck + 全包单测含 browser Vitest + i18n）
 - [x] 5.2 运行受影响的 Desktop E2E、`packaged-smoke`（验证打包 Electron 内 `node:sqlite` 迁移）与 Browser Playwright E2E
-- [ ] 5.3 Commit 并加载 `code-review` skill 派 subagent 审查实现，处理反馈追加 commit
-- [ ] 5.4 加载 `doc-sync` skill 同步 `docs/official/`、`packages/core/README.md`、新增 ADR、清理 `docs/dev/backlog.md` 3 条 IDB 项，勾选完成 `plan.md`
+- [x] 5.3 Commit 并加载 `code-review` skill 派 subagent 审查实现，处理反馈追加 commit
+- [x] 5.4 加载 `doc-sync` skill 同步 `docs/official/`、`packages/core/README.md`、新增 ADR、清理 `docs/dev/backlog.md` 3 条 IDB 项，勾选完成 `plan.md`

@@ -22,7 +22,7 @@
 | `packages/server` | Fastify API 层 | [README](packages/server/README.md) |
 | `packages/app` | 共享 React renderer | [README](packages/app/README.md)（必读） |
 | `packages/desktop` | Electron 桌面壳（main/preload/基础设施） | 遵循 `docs/official/` |
-| `packages/browser` | 浏览器本地版壳（SharedWorker 内跑完整 runtime，OPFS / IDB 存储） | 遵循 `docs/official/` |
+| `packages/browser` | 浏览器本地版壳（SharedWorker 内跑完整 runtime，OPFS 存储） | 遵循 `docs/official/` |
 | `packages/web` | Web 版本壳（移动端 PWA） | 遵循 `docs/official/` |
 | `packages/landing` | GitHub Pages 项目介绍页 | [README](packages/landing/README.md)（文案分层：UI chrome 走 i18n catalog，长文走三语 md） |
 
@@ -69,7 +69,7 @@ npm run dev -w @spherse/presets # presets 监听
 npm run dev -w @spherse/i18n    # i18n 监听
 npm run dev -w @spherse/server  # server 监听
 
-# 启动桌面应用（会先执行 native dependency rebuild）
+# 启动桌面应用
 npm run dev
 ```
 
@@ -155,7 +155,7 @@ npm run build:landing   # 构建 landing page（含 @spherse/i18n 依赖构建�
 - **路径安全**：项目内路径先经 `@spherse/core` 的 `toProjectRelativePath` 规范化为项目内相对 POSIX 路径（绝对路径折回相对、`\` 视为分隔符、根外拒绝），策略裁决 / 互斥锁 key / FsPort 只用规范形；项目根、`process.execPath`、交给 `fs` 的 OS 绝对路径用 `@spherse/core/node` 的 `resolveOsPath` / `isPathInside`，不得把 POSIX 版 `resolveProjectPath` 的返回值当 OS 路径；禁止 `startsWith` 前缀判断
 - **API contract**：边界 schema 统一在独立包 `@spherse/contracts` 并复用同一套 parser，规则见 [server README](packages/server/README.md) 与 [contracts README](packages/contracts/README.md)
 - **契约测试（跨层接缝）**：对 core 的 `project` 写门面与 `sessions` 服务方法，消费方包（rpc / server / desktop / browser）至少各有一条不 mock 被测方法本身的契约测试——层间解耦越彻底，mock 拼接缝的盲区越大
-- **持久化格式兼容只针对已发布数据**：项目文件、sessions.db、localStorage、electron settings 等格式变更，只为已随 release 发布、可能存在于用户环境中的格式写迁移 / 兼容读取；尚未发布的格式直接改、不留兼容分支，因为没有用户数据需要迁移，兼容代码只增加长期维护面
+- **持久化格式兼容只针对已发布数据**：项目文件、会话/记忆存储格式、localStorage、electron settings 等格式变更，只为已随 release 发布、可能存在于用户环境中的格式写迁移 / 兼容读取；尚未发布的格式直接改、不留兼容分支，因为没有用户数据需要迁移，兼容代码只增加长期维护面
 - **不添加注释**：除非用户明确要求
 - **Lint**：ESLint 9 flat config 在 root `eslint.config.js`；pre-commit 钩子自动执行 `npm run lint`
 - **Git**：commit message 用 `feat:` / `fix:` / `chore:` 前缀
