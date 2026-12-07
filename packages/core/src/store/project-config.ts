@@ -58,7 +58,7 @@ export class ProjectConfigStore {
     }
     this.config = parsed as ProjectConfig;
 
-    if (!this.config.id) {
+    if (typeof this.config.id !== "string" || !this.config.id.trim()) {
       this.config.id = nanoid(8);
       await this.fsPort.writeFile(this.relConfigPath, YAML.stringify(this.config));
       this.logger.info({ id: this.config.id }, "project id generated for legacy project");

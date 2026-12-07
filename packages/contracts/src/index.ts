@@ -83,6 +83,8 @@ export type { DataReadResponseContract } from "./data.js";
 export type { FileTreeResponse } from "./file-tree.js";
 export { UPLOAD_ERROR_CODES } from "./upload.js";
 export type { UploadResponse } from "./upload.js";
+export { MAX_PROJECT_ZIP_BYTES, PROJECT_ZIP_ERROR_CODES } from "./project-zip.js";
+export type { ProjectZipErrorCode } from "./project-zip.js";
 
 export type {
   ProviderCatalogItemContract,

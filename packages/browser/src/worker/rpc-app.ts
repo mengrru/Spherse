@@ -221,6 +221,7 @@ export class BrowserRpcApp {
             logger,
           }),
           createProject: (name) => registry.create(name),
+          importProject: (zipBytes, options) => registry.importFromZip(zipBytes, options),
           removeProject: (projectId) => registry.remove(projectId),
           listMarketplace: () => skillMarketplace.getManifest(),
           projectMarketplace,

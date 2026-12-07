@@ -3,12 +3,15 @@ import {
   extractMarketplaceProjectArchive,
   openProject,
   OpfsFsPort,
+  parseLocalProjectZip,
   parseMarketplaceProjectZip,
   type AgentHost,
   type Logger,
   type OpenProjectHandle,
+  type SafeZipArchive,
 } from "@spherse/core";
-import type { RpcLogger, RpcProjectInfo } from "@spherse/rpc/host";
+import { GLOBAL_BUS_PROJECT_ID, PROJECT_ZIP_ERROR_CODES, RpcErrorCode } from "@spherse/contracts";
+import { RpcAppError, type RpcLogger, type RpcProjectInfo } from "@spherse/rpc/host";
 import type { RunConfigFanout } from "@spherse/rpc/model-settings";
 import {
   attachProjectRpc,
@@ -22,6 +25,8 @@ import { readOpfsJson, storageScope, writeOpfsJson } from "./opfs-json.js";
 
 const REGISTRY_FILE = `${storageScope()}spherse-registry.json`;
 const MAX_INSTALL_NAME_ATTEMPTS = 100;
+const MAX_DISPLAY_NAME_CODE_POINTS = 64;
+const VALID_PROJECT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const BROWSER_IGNORED_PROJECT_ENTRY_RE =
   /^\.spherse\/agents\/[^/]+\/(?:sessions\.db.*|memory\/memory\.db.*)$/i;
 
@@ -60,6 +65,32 @@ function sanitizeName(name: string): string {
     .replace(/[^a-z0-9-_]+/g, "-")
     .replace(/^-+|-+$/g, "");
   return sanitized.length > 0 ? sanitized : "project";
+}
+
+function normalizeProjectDisplayName(raw: string): string {
+  let stripped = "";
+  for (const ch of raw) {
+    const code = ch.charCodeAt(0);
+    stripped += code <= 0x1f || code === 0x7f ? " " : ch;
+  }
+  const cleaned = stripped.replace(/\s+/g, " ").trim();
+  const truncated = Array.from(cleaned).slice(0, MAX_DISPLAY_NAME_CODE_POINTS).join("").trim();
+  return truncated;
+}
+
+function deriveNameFromZipFilename(filename?: string): string {
+  if (!filename) return "";
+  const base = filename.split(/[/\\]/).pop() ?? "";
+  const withoutExt = base.replace(/\.zip$/i, "");
+  return normalizeProjectDisplayName(withoutExt);
+}
+
+function isValidProjectId(id: unknown): id is string {
+  return typeof id === "string" && VALID_PROJECT_ID_RE.test(id) && id !== GLOBAL_BUS_PROJECT_ID;
+}
+
+function isQuotaExceededError(err: unknown): boolean {
+  return (err as { name?: unknown } | null)?.name === "QuotaExceededError";
 }
 
 async function opfsProjectDirExists(dirName: string): Promise<boolean> {
@@ -138,6 +169,16 @@ export class BrowserProjectRegistry<Extra extends object = object> {
     return run;
   }
 
+  private persistAppend(entry: RegistryEntry): Promise<void> {
+    const run = this.persistChain.then(async () => {
+      const next = [...this.entries, entry];
+      await writeOpfsJson(REGISTRY_FILE, { projects: next });
+      this.entries = next;
+    });
+    this.persistChain = run.catch(() => {});
+    return run;
+  }
+
   private isDirNameTaken(dirName: string): boolean {
     return (
       this.entries.some((entry) => entry.dirName === dirName) ||
@@ -156,32 +197,49 @@ export class BrowserProjectRegistry<Extra extends object = object> {
     }
   }
 
-  private async reserveInstallTarget(baseName: string): Promise<{ displayName: string; dirName: string }> {
+  private reserveDisplayName(baseName: string): string {
     for (let i = 1; i <= MAX_INSTALL_NAME_ATTEMPTS; i += 1) {
-      const candidateName = i === 1 ? baseName : `${baseName}-${i}`;
-      const candidateDir = sanitizeName(candidateName);
+      const candidate = i === 1 ? baseName : `${baseName}-${i}`;
       if (
-        this.entries.some((entry) => entry.name === candidateName) ||
-        this.reservedNames.has(candidateName) ||
-        this.isDirNameTaken(candidateDir)
+        this.entries.some((entry) => entry.name === candidate) ||
+        this.reservedNames.has(candidate)
       ) {
+        continue;
+      }
+      this.reservedNames.add(candidate);
+      return candidate;
+    }
+    throw new ConflictError(`unable to find a free target name for "${baseName}"`);
+  }
+
+  private async reserveFreeDirName(baseName: string): Promise<string> {
+    const baseDir = sanitizeName(baseName);
+    for (let i = 1; i <= MAX_INSTALL_NAME_ATTEMPTS; i += 1) {
+      const candidateDir = i === 1 ? baseDir : `${baseDir}-${i}`;
+      if (this.isDirNameTaken(candidateDir)) {
         continue;
       }
       if (await opfsProjectDirExists(candidateDir)) {
         continue;
       }
-      if (
-        this.entries.some((entry) => entry.name === candidateName) ||
-        this.reservedNames.has(candidateName) ||
-        this.isDirNameTaken(candidateDir)
-      ) {
+      if (this.isDirNameTaken(candidateDir)) {
         continue;
       }
-      this.reservedNames.add(candidateName);
       this.reservedDirs.add(candidateDir);
-      return { displayName: candidateName, dirName: candidateDir };
+      return candidateDir;
     }
-    throw new ConflictError(`unable to find a free target name for "${baseName}"`);
+    throw new ConflictError(`unable to find a free target directory for "${baseName}"`);
+  }
+
+  private async reserveInstallTarget(baseName: string): Promise<{ displayName: string; dirName: string }> {
+    const displayName = this.reserveDisplayName(baseName);
+    try {
+      const dirName = await this.reserveFreeDirName(baseName);
+      return { displayName, dirName };
+    } catch (err) {
+      this.reservedNames.delete(displayName);
+      throw err;
+    }
   }
 
   async create(name: string): Promise<string> {
@@ -204,9 +262,7 @@ export class BrowserProjectRegistry<Extra extends object = object> {
         lastOpened: new Date().toISOString(),
       };
       const record = await this.ensureOpen(entry);
-      await this.persist(() => {
-        this.entries.push(record.entry);
-      });
+      await this.persistAppend(record.entry);
       return record.projectId;
     } finally {
       this.reservedDirs.delete(dirName);
@@ -214,9 +270,12 @@ export class BrowserProjectRegistry<Extra extends object = object> {
     }
   }
 
-  async installFromZip(zipBytes: Uint8Array): Promise<{ projectRoot: string; projectId: string }> {
-    const archive = parseMarketplaceProjectZip(zipBytes, { skipEntry: isBrowserIgnoredProjectEntry });
-    const { displayName, dirName } = await this.reserveInstallTarget(archive.folderName);
+  private async installArchive(
+    archive: SafeZipArchive,
+    baseName: string,
+    options?: { syncConfigName?: boolean },
+  ): Promise<{ projectRoot: string; projectId: string; name: string }> {
+    const { displayName, dirName } = await this.reserveInstallTarget(baseName);
     const storeKeyPrefix = `${storageScope()}projects/${dirName}`;
     let fsPort: OpfsFsPort | undefined;
     let record: ProjectRecord | undefined;
@@ -231,12 +290,17 @@ export class BrowserProjectRegistry<Extra extends object = object> {
         lastOpened: new Date().toISOString(),
       };
       record = await this.ensureOpen(entry);
-      await this.persist(() => {
-        this.entries.push(record!.entry);
-      });
+      if (options?.syncConfigName) {
+        const currentConfig = record.handle.project.config.get();
+        if (currentConfig.name !== displayName) {
+          await record.handle.project.config.write({ ...currentConfig, name: displayName });
+        }
+      }
+      await this.persistAppend(record.entry);
       return {
         projectRoot: record.handle.project.rootPath,
         projectId: record.projectId,
+        name: displayName,
       };
     } catch (err) {
       if (record) {
@@ -245,14 +309,38 @@ export class BrowserProjectRegistry<Extra extends object = object> {
         await closeProject(record.handle, this.chatHub, this.rpcLogger).catch(() => {});
       }
       await fsPort?.destroy().catch(() => {});
-      if (err instanceof DOMException && err.name === "QuotaExceededError") {
-        throw new Error("Browser storage quota exceeded while installing project");
+      if (isQuotaExceededError(err)) {
+        throw new RpcAppError(
+          RpcErrorCode.AppInvalidState,
+          "Browser storage quota exceeded while installing project",
+          { code: PROJECT_ZIP_ERROR_CODES.QUOTA_EXCEEDED },
+        );
       }
       throw err;
     } finally {
       this.reservedNames.delete(displayName);
       this.reservedDirs.delete(dirName);
     }
+  }
+
+  async installFromZip(zipBytes: Uint8Array): Promise<{ projectRoot: string; projectId: string }> {
+    const archive = parseMarketplaceProjectZip(zipBytes, { skipEntry: isBrowserIgnoredProjectEntry });
+    const baseName = normalizeProjectDisplayName(archive.folderName) || "project";
+    const { projectRoot, projectId } = await this.installArchive(archive, baseName);
+    return { projectRoot, projectId };
+  }
+
+  async importFromZip(
+    zipBytes: Uint8Array,
+    options?: { filename?: string },
+  ): Promise<{ projectRoot: string; projectId: string; name: string }> {
+    const archive = parseLocalProjectZip(zipBytes, { skipEntry: isBrowserIgnoredProjectEntry });
+    const baseName =
+      normalizeProjectDisplayName(archive.projectName ?? "") ||
+      normalizeProjectDisplayName(archive.folderName) ||
+      deriveNameFromZipFilename(options?.filename) ||
+      "project";
+    return this.installArchive(archive, baseName, { syncConfigName: true });
   }
 
   private ensureOpen(entry: RegistryEntry): Promise<ProjectRecord> {
@@ -312,10 +400,14 @@ export class BrowserProjectRegistry<Extra extends object = object> {
         ...(this.config !== undefined ? { config: this.config } : {}),
       });
       projectId = handle.project.projectId;
-      while (this.isProjectIdConflict(projectId, entry.dirName)) {
+      while (!isValidProjectId(projectId) || this.isProjectIdConflict(projectId, entry.dirName)) {
+        const invalid = !isValidProjectId(projectId);
         const newId = crypto.randomUUID().replace(/-/g, "").slice(0, 8);
         await handle.project.regenerateProjectId(newId);
-        this.logger.warn({ originalId: projectId, newId }, "project id conflict, regenerated");
+        this.logger.warn(
+          { originalId: projectId, newId },
+          invalid ? "project id invalid, regenerated" : "project id conflict, regenerated",
+        );
         projectId = newId;
       }
       this.reservedProjectIds.add(projectId);

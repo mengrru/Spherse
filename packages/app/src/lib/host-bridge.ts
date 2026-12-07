@@ -124,6 +124,8 @@ export interface ProjectHostApi {
   selectDirectory(): Promise<string | null>;
   selectSkillZip(): Promise<string | null>;
   openProject(projectRoot: string): Promise<{ projectId: string } | null>;
+  importProjectZip?(file: File): Promise<{ projectId: string }>;
+  exportProjectZip?(projectId: string): Promise<{ filename: string }>;
   restoreProjects(): Promise<RestoredProject[]>;
   addOpenProject(projectId: string, projectRoot: string): Promise<void>;
   closeProject(projectId: string, projectPath: string): Promise<void>;

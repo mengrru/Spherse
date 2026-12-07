@@ -406,8 +406,30 @@ export const zhCN = {
   "project-panel.pinSidePanelTooltip": "固定项目面板",
   // 添加项目菜单：市场（打开项目市场弹窗）
   "project-panel.openProjectMenu.market": "市场",
+  // 项目切换下拉菜单：导出当前项目为 .zip 压缩包（仅 browser surface，位于「设置」下方）
+  "project-panel.exportProject": "导出项目",
+  // 导出项目进行中的加载提示 toast
+  "project-panel.exportProjectLoading": "正在导出项目…",
+  // 导出项目成功提示 toast（{filename} 为导出的压缩包文件名）
+  "project-panel.exportProjectSuccess": "项目已导出：{filename}",
+  // 导出项目失败提示 toast（{message} 为错误详情）
+  "project-panel.exportProjectFailed": "导出项目失败：{message}",
   // 添加项目菜单：本地（弹出系统文件管理器选择本地项目目录）
   "project-panel.openProjectMenu.local": "本地",
+  // 添加项目菜单：从本地 .zip 压缩包导入项目（仅 browser surface）
+  "project-panel.openProjectMenu.importZip": "从 zip 导入",
+  // 从 zip 导入项目进行中的加载提示 toast
+  "project-panel.importZipLoading": "正在导入项目…",
+  // 从 zip 导入项目成功提示 toast
+  "project-panel.importZipSuccess": "项目导入成功",
+  // 从 zip 导入项目体积超过 100 MB 上限时弹出的错误 toast
+  "project-panel.importZipTooLarge": "压缩包体积超过 100 MB 限制",
+  // 从 zip 导入项目缺少 .spherse/project.yaml 时弹出的错误 toast
+  "project-panel.importZipMissingConfig": "压缩包内缺少 .spherse/project.yaml，不是有效的 Spherse 项目",
+  // 从 zip 导入项目因浏览器 OPFS 配额不足失败时弹出的错误 toast
+  "project-panel.importZipQuotaExceeded": "浏览器本地存储空间不足，无法导入该项目",
+  // 从 zip 导入项目失败时的通用错误 toast（{message} 为错误详情）
+  "project-panel.importZipFailed": "导入项目失败：{message}",
   // 移动端（窄屏）左下角浮动按钮的悬停提示与无障碍标签：点击后项目面板从左侧滑出
   "side-panel.openTooltip": "打开项目面板",
 
@@ -1486,10 +1508,14 @@ export const zhCN = {
   "onboarding.action.openOrCreate": "打开或创建项目",
   // 引导卡片2按钮：打开项目市场（弹窗浏览并下载市场项目），口语化邀请 + emoji，引导新用户优先尝试
   "onboarding.action.openMarket": "🛍️ 逛逛项目市场",
+  // 引导卡片3按钮：从本地 .zip 压缩包导入项目（仅 browser surface 可见）
+  "onboarding.action.importZip": "从 zip 导入项目",
   // 引导卡片1描述：以提问区分两类用户（已有项目 / 从零开始）
   "onboarding.desc.openOrCreate": "手头已有项目文件夹？直接打开它；或新建一个文件夹，从零开始搭建",
   // 引导卡片2描述：面向不知从何下手的新用户，强调下载即玩
   "onboarding.desc.openMarket": "不知道从哪儿开始？挑一个现成的世界，下载打开就能玩",
+  // 引导卡片3描述：面向已有项目压缩包的浏览器端用户
+  "onboarding.desc.importZip": "选择本地 Spherse 项目 .zip 压缩包并导入到浏览器",
   // 引导页操作（打开/创建）发生未预期异常时的通用错误提示
   "onboarding.error.unexpected": "操作失败，请重试",
   "onboarding.browser.createProject": "创建项目",

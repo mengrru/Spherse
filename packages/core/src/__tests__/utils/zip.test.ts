@@ -1,8 +1,19 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { strToU8, Zip, ZipDeflate, zipSync } from "fflate";
-import { ValidationError } from "../../errors.js";
+import { ProjectConfigNotFoundError, ValidationError } from "../../errors.js";
+import { NodeFsPort } from "../../node/node-fs-port.js";
 import {
+  exportProjectZip,
+  isProjectExportSkippedEntry,
+  parseLocalProjectZip,
+} from "../../store/project-zip.js";
+import {
+  packFsPortToZip,
   parseSingleRootZip,
+  sanitizeZipRootFolderName,
   SKILL_ZIP_LIMITS,
   type ZipExtractLimits,
 } from "../../utils/zip.js";
@@ -225,5 +236,198 @@ describe("parseSingleRootZip", () => {
     });
 
     expect(archive.files.map((f) => f.relPath)).toEqual([".spherse/agents/a/profile.md"]);
+  });
+});
+
+describe("parseLocalProjectZip", () => {
+  it("strips single top-level directory, ignores macOS junk, and extracts projectName", () => {
+    const bytes = zipSync({
+      "MyWorld/": new Uint8Array(0),
+      "MyWorld/.spherse/project.yaml": strToU8("id: abc12345\nname: 我的世界\ncreated: 1\n"),
+      "MyWorld/.spherse/agents/a/sessions/s1/meta.json": strToU8('{"id":"s1"}'),
+      "MyWorld/.DS_Store": strToU8("junk"),
+      "MyWorld/notes/.DS_Store": strToU8("junk"),
+      "MyWorld/notes/Thumbs.db": strToU8("junk"),
+      "MyWorld/notes/hello.md": strToU8("# Hi"),
+      "__MACOSX/": new Uint8Array(0),
+      "__MACOSX/MyWorld/._hello.md": strToU8("appledouble"),
+    });
+
+    const archive = parseLocalProjectZip(bytes);
+
+    expect(archive.folderName).toBe("MyWorld");
+    expect(archive.projectName).toBe("我的世界");
+    expect(archive.files.map((f) => f.relPath).sort()).toEqual([
+      ".spherse/agents/a/sessions/s1/meta.json",
+      ".spherse/project.yaml",
+      "notes/hello.md",
+    ]);
+  });
+
+  it("supports flat project zips including archives containing only .spherse/", () => {
+    const flatBytes = zipSync({
+      ".spherse/project.yaml": strToU8("id: flat01\nname: Flat World\ncreated: 1\n"),
+      "AGENTS.md": strToU8("# Agents"),
+      "__MACOSX/._AGENTS.md": strToU8("junk"),
+    });
+
+    const flat = parseLocalProjectZip(flatBytes);
+    expect(flat.folderName).toBe("");
+    expect(flat.projectName).toBe("Flat World");
+    expect(flat.files.map((f) => f.relPath).sort()).toEqual([".spherse/project.yaml", "AGENTS.md"]);
+
+    const onlyMetaBytes = zipSync({
+      ".spherse/project.yaml": strToU8("id: flat02\ncreated: 1\n"),
+    });
+    const onlyMeta = parseLocalProjectZip(onlyMetaBytes);
+    expect(onlyMeta.folderName).toBe("");
+    expect(onlyMeta.projectName).toBeUndefined();
+    expect(onlyMeta.files.map((f) => f.relPath)).toEqual([".spherse/project.yaml"]);
+  });
+
+  it("normalizes Windows backslash separators while rejecting traversal", () => {
+    const validWin = zipSync({
+      "WinWorld\\.spherse\\project.yaml": strToU8("id: win1\nname: Win\ncreated: 1\n"),
+      "WinWorld\\docs\\readme.md": strToU8("hello"),
+    });
+    const parsed = parseLocalProjectZip(validWin);
+    expect(parsed.folderName).toBe("WinWorld");
+    expect(parsed.files.map((f) => f.relPath).sort()).toEqual([
+      ".spherse/project.yaml",
+      "docs/readme.md",
+    ]);
+
+    const escapeWin = zipSync({
+      "WinWorld\\..\\evil.txt": strToU8("nope"),
+    });
+    expect(() => parseLocalProjectZip(escapeWin)).toThrow(ValidationError);
+  });
+
+  it("throws ProjectConfigNotFoundError when .spherse/project.yaml is missing (including .spherse-only zips)", () => {
+    const skillZip = zipSync({
+      "my-skill/SKILL.md": strToU8("---\nname: my-skill\n---\n"),
+    });
+    expect(() => parseLocalProjectZip(skillZip)).toThrow(ProjectConfigNotFoundError);
+
+    const metaWithoutConfig = zipSync({
+      ".spherse/agents/a/profile.md": strToU8("---\nname: A\n---\n"),
+    });
+    expect(() => parseLocalProjectZip(metaWithoutConfig)).toThrow(ProjectConfigNotFoundError);
+  });
+
+  it("handles dot-prefixed wrapper folders safely by stripping without exposing invalid folderName", () => {
+    const bytes = zipSync({
+      ".backup-world/.spherse/project.yaml": strToU8("id: dot1\ncreated: 1\n"),
+      ".backup-world/index.html": strToU8("<h1>Hi</h1>"),
+    });
+
+    const parsed = parseLocalProjectZip(bytes);
+    expect(parsed.folderName).toBe("");
+    expect(parsed.files.map((f) => f.relPath).sort()).toEqual([".spherse/project.yaml", "index.html"]);
+  });
+
+  it("rejects malformed or non-object project.yaml before extraction", () => {
+    const badYaml = zipSync({
+      "bad/.spherse/project.yaml": strToU8("id: [broken"),
+    });
+    expect(() => parseLocalProjectZip(badYaml)).toThrow(ValidationError);
+
+    const arrayYaml = zipSync({
+      "bad/.spherse/project.yaml": strToU8("- a\n- b\n"),
+    });
+    expect(() => parseLocalProjectZip(arrayYaml)).toThrow(ValidationError);
+  });
+});
+
+describe("sanitizeZipRootFolderName & exportProjectZip", () => {
+  it("sanitizes unsafe characters, truncation boundaries, surrogate pairs, and Windows reserved names", () => {
+    expect(sanitizeZipRootFolderName("我的世界 🪄")).toBe("我的世界 🪄");
+    expect(sanitizeZipRootFolderName("a/b\\c:d*e?f")).toBe("a-b-c-d-e-f");
+    expect(sanitizeZipRootFolderName("...hidden...")).toBe("hidden");
+    expect(sanitizeZipRootFolderName("   ")).toBe("project");
+    expect(sanitizeZipRootFolderName("CON")).toBe("project");
+    expect(sanitizeZipRootFolderName("nul.txt")).toBe("project");
+    const longWithEmoji = `${"a".repeat(79)}🪄extra`;
+    const truncated = sanitizeZipRootFolderName(longWithEmoji);
+    expect(Array.from(truncated)).toHaveLength(80);
+    expect(truncated.endsWith("🪄")).toBe(true);
+    const trailingSpacesAfterTruncate = `${"a".repeat(79)}   b`;
+    expect(sanitizeZipRootFolderName(trailingSpacesAfterTruncate)).toBe("a".repeat(79));
+  });
+
+  it("identifies transient export temp files and skill staging dirs", () => {
+    expect(isProjectExportSkippedEntry(".game.data.json.spdata.tmp", false)).toBe(true);
+    expect(isProjectExportSkippedEntry(".spherse/agents/a/sessions/s1/meta.json.spmeta.tmp", false)).toBe(true);
+    expect(isProjectExportSkippedEntry(".spherse/agents/a/sessions/s1/00000000.jsonl.sptrim.tmp", false)).toBe(true);
+    expect(isProjectExportSkippedEntry(".spherse/agents/a/memory/entries.jsonl.spmem.tmp", false)).toBe(true);
+    expect(isProjectExportSkippedEntry(".spherse/.tmp-skill-install-abc", true)).toBe(true);
+    expect(isProjectExportSkippedEntry(".spherse/.tmp-skill-backup-abc", true)).toBe(true);
+    expect(isProjectExportSkippedEntry(".spherse/agents/a/sessions/s1/00000000.jsonl", false)).toBe(false);
+    expect(isProjectExportSkippedEntry(".spherse/agents/a/memory/entries.jsonl", false)).toBe(false);
+  });
+
+  it("packs FsPort recursively with sessions, memory, unicode, binary, empty dirs while skipping temp files", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "spherse-zip-export-"));
+    try {
+      const fsPort = new NodeFsPort(tmpDir);
+      await fsPort.mkdirp(".spherse/skills");
+      await fsPort.mkdirp(".spherse/.tmp-skill-install-123");
+      await fsPort.mkdirp(".spherse/agents/hero-123456/sessions/s1");
+      await fsPort.mkdirp(".spherse/agents/hero-123456/memory");
+      await fsPort.mkdirp("assets");
+      await fsPort.writeFile(".spherse/.tmp-skill-install-123/SKILL.md", "tmp");
+      await fsPort.writeFile(".spherse/project.yaml", "id: exp12345\nname: 导出测试\ncreated: 1\n");
+      await fsPort.writeFile(
+        ".spherse/agents/hero-123456/sessions/s1/meta.json",
+        JSON.stringify({ formatVersion: 1, id: "s1" }),
+      );
+      await fsPort.writeFile(
+        ".spherse/agents/hero-123456/sessions/s1/meta.json.spmeta.tmp",
+        "temp-meta",
+      );
+      await fsPort.writeFile(
+        ".spherse/agents/hero-123456/sessions/s1/00000000.jsonl",
+        '{"seq":0,"type":"turn/start"}\n',
+      );
+      await fsPort.writeFile(".spherse/agents/hero-123456/memory/core.md", "Core facts");
+      await fsPort.writeFile(".spherse/agents/hero-123456/memory/entries.jsonl", '{"op":"upsert"}\n');
+      await fsPort.writeFile(".spherse/agents/hero-123456/memory/entries.jsonl.spmem.tmp", "tmp");
+      await fsPort.writeFile("🪄 卡片.html", "<h1>Card</h1>");
+      const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
+      await fsPort.writeBinaryFile("assets/icon.png", pngBytes);
+      await fsPort.mkdirp("empty-folder");
+
+      const zipBytes = await exportProjectZip(fsPort, { rootFolderName: "导出测试" });
+      const parsed = parseLocalProjectZip(zipBytes);
+
+      expect(parsed.folderName).toBe("导出测试");
+      expect(parsed.projectName).toBe("导出测试");
+      expect(parsed.dirs).toContain(".spherse/skills");
+      expect(parsed.dirs).toContain("empty-folder");
+      const relPaths = parsed.files.map((f) => f.relPath).sort();
+      expect(relPaths).toEqual([
+        ".spherse/agents/hero-123456/memory/core.md",
+        ".spherse/agents/hero-123456/memory/entries.jsonl",
+        ".spherse/agents/hero-123456/sessions/s1/00000000.jsonl",
+        ".spherse/agents/hero-123456/sessions/s1/meta.json",
+        ".spherse/project.yaml",
+        "assets/icon.png",
+        "🪄 卡片.html",
+      ]);
+      const unpackedPng = parsed.files.find((f) => f.relPath === "assets/icon.png");
+      expect([...unpackedPng!.data]).toEqual([...pngBytes]);
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects invalid rootFolderName in packFsPortToZip", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "spherse-zip-invalid-root-"));
+    try {
+      const fsPort = new NodeFsPort(tmpDir);
+      await expect(packFsPortToZip(fsPort, { rootFolderName: ".hidden" })).rejects.toThrow(ValidationError);
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
   });
 });

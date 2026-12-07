@@ -455,6 +455,17 @@ export const rpcMethodSchemas = {
     params: Type.Object({ name: Type.String({ minLength: 1, maxLength: 64 }) }),
     result: Type.Object({ projectId: Type.String() }),
   },
+  "browser.importProject": {
+    params: Type.Object({
+      file: Type.Unknown(),
+      filename: Type.Optional(Type.String()),
+    }),
+    result: Type.Object({
+      projectId: Type.String(),
+      projectRoot: Type.String(),
+      name: Type.String(),
+    }),
+  },
   "browser.removeProject": {
     params: Type.Object({ projectId: Type.String() }),
     result: Type.Object({ ok: Type.Boolean() }),

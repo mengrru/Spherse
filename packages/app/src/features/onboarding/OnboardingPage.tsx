@@ -11,6 +11,7 @@ import { useFeature } from "../../lib/use-feature";
 import { ProjectMarketDialog } from "../project-market/ProjectMarketDialog";
 import { BrowserCreateProjectDialog } from "./BrowserCreateProjectDialog";
 import { ProjectSwitcher } from "../project-panel/ProjectSwitcher";
+import { useProjectZipActions } from "../project-panel/use-project-zip-actions";
 import { DebugTools } from "../debug-tools";
 import { Button } from "../../components/ui/button";
 
@@ -24,10 +25,20 @@ export function OnboardingPage() {
   const globalClient = useGlobalApiClient();
   const settingsEnabled = useFeature("settings");
   const marketEnabled = useFeature("project-marketplace");
+  const zipImportEnabled = useFeature("project-zip-import");
   const showMarket = Boolean(globalClient && marketEnabled);
   const [marketOpen, setMarketOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const zipInputRef = useRef<HTMLInputElement>(null);
+  const { importing, handleImportZipFile } = useProjectZipActions();
   const busyRef = useRef(false);
+  const cardCount = 1 + (showMarket ? 1 : 0) + (zipImportEnabled ? 1 : 0);
+  const gridClassName =
+    cardCount >= 3
+      ? "grid w-full max-w-4xl grid-cols-1 gap-4 sm:grid-cols-3"
+      : cardCount === 2
+        ? "grid w-full max-w-3xl grid-cols-1 gap-4 sm:grid-cols-2"
+        : "grid w-full max-w-md grid-cols-1 gap-4";
 
   const handleOpenOrCreate = () => {
     if (bridge.project?.openMode === "create-name") {
@@ -70,13 +81,7 @@ export function OnboardingPage() {
         <h1 className="mb-2 text-3xl font-semibold">{t("onboarding.title")}</h1>
         <p className="text-sm text-muted-foreground">{t("onboarding.subtitle")}</p>
       </header>
-      <div
-        className={
-          showMarket
-            ? "grid w-full max-w-3xl grid-cols-1 gap-4 sm:grid-cols-2"
-            : "grid w-full max-w-md grid-cols-1 gap-4"
-        }
-      >
+      <div className={gridClassName}>
         <ActionCard
           title={t("onboarding.action.openOrCreate")}
           desc={t("onboarding.desc.openOrCreate")}
@@ -89,7 +94,28 @@ export function OnboardingPage() {
             onClick={() => setMarketOpen(true)}
           />
         )}
+        {zipImportEnabled && (
+          <ActionCard
+            title={t("onboarding.action.importZip")}
+            desc={t("onboarding.desc.importZip")}
+            disabled={importing}
+            onClick={() => zipInputRef.current?.click()}
+          />
+        )}
       </div>
+      {zipImportEnabled && (
+        <input
+          ref={zipInputRef}
+          type="file"
+          accept=".zip,application/zip,application/x-zip-compressed"
+          className="hidden"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) void handleImportZipFile(file);
+          }}
+        />
+      )}
       {showMarket && globalClient && (
         <ProjectMarketDialog
           open={marketOpen}
@@ -105,17 +131,20 @@ export function OnboardingPage() {
 function ActionCard({
   title,
   desc,
+  disabled = false,
   onClick,
 }: {
   title: string;
   desc: string;
+  disabled?: boolean;
   onClick: () => void;
 }) {
   return (
     <button
       type="button"
+      disabled={disabled}
       onClick={onClick}
-      className="flex w-full flex-col items-start gap-2 rounded-md border border-border bg-card p-5 text-start transition-colors hover:bg-accent focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none"
+      className="flex w-full flex-col items-start gap-2 rounded-md border border-border bg-card p-5 text-start transition-colors hover:bg-accent focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
     >
       <span className="font-medium text-foreground">{title}</span>
       <span className="text-sm text-muted-foreground">{desc}</span>

@@ -13,6 +13,7 @@ const BROWSER_ONLY = [
   "attachments.delete",
   "content.upload",
   "browser.createProject",
+  "browser.importProject",
   "browser.removeProject",
 ];
 
@@ -72,7 +73,7 @@ describe("server rpc method map guard", () => {
     }
   });
 
-  it("leaves exactly the five browser-only methods out of the server's method map", () => {
+  it("leaves exactly the six browser-only methods out of the server's method map", () => {
     const served = new Set(SERVER_METHODS);
     const unserved = Object.keys(rpcMethodSchemas).filter((method) => !served.has(method));
 
