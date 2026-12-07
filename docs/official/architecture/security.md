@@ -37,7 +37,7 @@
 | agentsRoot | `M/agents` |
 | agentProfile / agentTheme / agentMcp | `M/agents/*/profile.md` / `theme.css` / `mcp.json` |
 | agentMemory | `M/agents/*/memory/**` |
-| agentSessions | `M/agents/*/sessions.db*` |
+| agentSessions | `M/agents/*/sessions/**`、`M/agents/*/sessions.migrating/**`、`M/agents/*/sessions.db*` |
 | agentSkills / agentAssets / agentTriggers / agentTriggerLogs | `M/agents/*/skills/**` / `assets/**` / `triggers/index.yml` / `triggers/logs.jsonl` |
 | spherseMetaDir / spherseOther | `M` / `M/**`（兜底，最后） |
 
@@ -69,7 +69,7 @@
 - **LLM write**（7 类 + 规则授权）：userFiles、**rootIndex**、projectTheme、skills、agentTheme、agentSkills、agentAssets（agent 私有静态资源，如 theme 配图/字体）——AI 可直接创建/修改项目与 agent 级 skill 及 assets；`rootIndex`（`AGENTS.md`）仅指 `write_file` / `edit_file` 的直接写入，copy/move 转入/搬出走 transfer 白名单（不含 rootIndex）
 - **LLM transfer dest / move source**（6 / 16 类）：transfer dest = userFiles、projectTheme、skills、agentTheme、agentSkills、agentAssets（= LLM write 减 rootIndex）；move source = LLM read 减 rootIndex（其余可读类别维持「可被搬走」的既有行为，见已知边界）
 - **server read / write**：见 [server.md](server.md)「访问策略白名单」
-- **agentMcp 与 agentSessions 不在任何白名单**：mcp.json（含 headers/env 明文）与 sessions.db 对 LLM 和 server 通用路由均不可读写，只经专用门面（McpConfigStore / SessionStore）
+- **agentMcp 与 agentSessions 不在任何白名单**：`mcp.json`（含 headers/env 明文）与 `sessions/**`、`sessions.migrating/**`、`sessions.db*` 对 LLM 和 server 通用路由均不可读写，只经专用门面（`McpConfigStore` / `SessionStore`）
 
 ### deniedPaths
 

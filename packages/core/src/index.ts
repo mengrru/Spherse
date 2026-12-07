@@ -15,6 +15,7 @@ export {
   DataValidationError,
   DataFileCorruptedError,
   ForbiddenKeyError,
+  StoreClosedError,
 } from "./errors.js";
 export { ModelCatalog, CUSTOM_PROVIDER_DEFAULTS } from "./services/models/catalog.js";
 export { serverAccessPolicy } from "./services/access/access-policy.js";
@@ -29,8 +30,6 @@ export { shouldSkipDirEntry } from "./utils/fs-walk.js";
 export { isBinaryBuffer, BINARY_SAMPLE_SIZE } from "./utils/binary-detect.js";
 export { settleWithin } from "./utils/settle-within.js";
 export { OpfsFsPort } from "./store/opfs-fs-port.js";
-export { IdbSessionStore } from "./store/idb-session-store.js";
-export { IdbMemoryStore } from "./store/idb-memory-store.js";
 export {
   parseMarketplaceProjectZip,
   extractMarketplaceProjectArchive,

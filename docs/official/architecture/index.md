@@ -22,7 +22,7 @@ Spherse 是本地运行的个人 Agent 运行时：多个拥有独立系统提�
 | `app` | 共享 React renderer：路由、feature UI、查询缓存、UI SDK host 桥 |
 | `desktop` | Electron 桌面壳：main / preload / 生命周期，最终组合根所在 |
 | `web` | 移动端 PWA 壳：`WebHostBridge`，经公网地址连接桌面 server（quick 模式 tunnel 或 manual 自填域名） |
-| `browser` | 浏览器本地版壳：`BrowserHostBridge`，无 server 进程——runtime 经 SharedWorker host 跑在本页 origin，存储 OPFS/IndexedDB，资源面走 SW 虚拟路由（`/dev/browser/` 部署经 `SPHERSE_BROWSER_BASE` 参数化） |
+| `browser` | 浏览器本地版壳：`BrowserHostBridge`，无 server 进程——runtime 经 SharedWorker host 跑在本页 origin，全部项目/会话/记忆统一经 OPFS 存储（JSONL），资源面走 SW 虚拟路由（`/dev/browser/` 部署经 `SPHERSE_BROWSER_BASE` 参数化） |
 | `landing` | GitHub Pages 项目介绍页（复用 `@spherse/i18n` 的类型与 locale 工具，自建 catalog） |
 
 ### 独立云端服务（`services/`，非 npm workspace）
@@ -61,5 +61,5 @@ desktop main
 
 - models 服务与模型配置所有权在 server（desktop 只注入 `modelSettingsPath` 与 token）；见 [ADR-0015](../../dev/decisions/0015-settings-partitioned-persistence.md)
 - 方法组分两级挂载（项目级随项目打开、宿主级随宿主启动），由来见 [ADR-0018](../../dev/decisions/0018-rpc-method-group-components.md)；派发与通道见 [server.md](server.md)
-- browser 壳是另一个组合根：SharedWorker 内一个 `createAgentHost()`，每个项目经 `openProject` 以 OPFS / IDB storage 装配同一套组件，RPC 同样经 `attachAppRpc` / `attachProjectRpc` 两级挂载（装配链见 [desktop.md](desktop.md)）
+- browser 壳是另一个组合根：SharedWorker 内一个 `createAgentHost()`，每个项目经 `openProject` 以 OPFS storage（默认 JSONL store）装配同一套组件，RPC 同样经 `attachAppRpc` / `attachProjectRpc` 两级挂载（装配链见 [desktop.md](desktop.md)）
 - web 壳不是组合根：它经 HTTP / WS 连接桌面 server，本地只持有连接信息与 locale 偏好

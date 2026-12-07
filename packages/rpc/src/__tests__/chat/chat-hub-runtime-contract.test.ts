@@ -107,8 +107,8 @@ describe("chat hub ↔ real SessionsService contract", () => {
     return project;
   };
 
-  const persistedLog = (store: SessionStorePort, sessionId: string): Array<[string, number]> =>
-    store.readEvents(sessionId).map((event) => [event.type, event.seq]);
+  const persistedLog = async (store: SessionStorePort, sessionId: string): Promise<Array<[string, number]>> =>
+    (await store.readEvents(sessionId)).map((event) => [event.type, event.seq]);
 
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "spherse-hub-contract-"));
@@ -171,7 +171,7 @@ describe("chat hub ↔ real SessionsService contract", () => {
       expect.objectContaining({ type: "message_end", messageId: expect.any(String), seq: 2 }),
     );
     expect(events).toContainEqual(expect.objectContaining({ type: "agent_end", seq: 3 }));
-    expect(persistedLog(store, sessionId)).toEqual([
+    expect(await persistedLog(store, sessionId)).toEqual([
       ["user/message", 0],
       ["turn/start", 1],
       ["assistant/message", 2],
@@ -189,7 +189,7 @@ describe("chat hub ↔ real SessionsService contract", () => {
       expect.objectContaining({ type: "message_end", messageId: expect.any(String), seq: 6 }),
     );
     expect(events).toContainEqual(expect.objectContaining({ type: "agent_end", seq: 7 }));
-    expect(persistedLog(store, sessionId)).toEqual([
+    expect(await persistedLog(store, sessionId)).toEqual([
       ["user/message", 0],
       ["turn/start", 1],
       ["assistant/message", 2],
@@ -199,7 +199,7 @@ describe("chat hub ↔ real SessionsService contract", () => {
       ["assistant/message", 6],
       ["turn/end", 7],
     ]);
-    expect(store.readEvents(sessionId)[6]).toMatchObject({
+    expect((await store.readEvents(sessionId))[6]).toMatchObject({
       type: "assistant/message",
       seq: 6,
       data: {
@@ -224,7 +224,7 @@ describe("chat hub ↔ real SessionsService contract", () => {
     await replayAttachment.ready;
 
     expect(replayEvents[0]).toEqual({ type: "session_ready", lastSeq: 7, replay: true });
-    const expected = store.readEvents(sessionId).filter((event) => event.seq > 5);
+    const expected = (await store.readEvents(sessionId)).filter((event) => event.seq > 5);
     const replayBatches = replayEvents.filter((event) => event.type === "replay_events");
     expect(replayBatches.flatMap((batch) => batch.events as unknown[])).toEqual(expected);
     expect(replayEvents.at(-1)).toEqual({ type: "run_status", active: false });

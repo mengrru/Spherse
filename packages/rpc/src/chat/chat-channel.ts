@@ -29,7 +29,7 @@ export interface ChatSessionAttachment {
   resolveControlRequest(
     requestId: string,
     decision: ControlRequestDecision,
-  ): void;
+  ): Promise<void>;
   close(): void;
 }
 
@@ -132,9 +132,9 @@ export class ChatChannel {
       abort: () => {
         if (active && this.state !== "closed") this.runtime.abortSession(this.sessionId);
       },
-      resolveControlRequest: (requestId, decision) => {
+      resolveControlRequest: async (requestId, decision) => {
         if (active && this.state !== "closed") {
-          this.runtime.resolveControlRequest(this.sessionId, requestId, decision);
+          await this.runtime.resolveControlRequest(this.sessionId, requestId, decision);
         }
       },
       close: () => {
@@ -235,7 +235,10 @@ export class ChatChannel {
     }
     if (this.state === "closed") return;
     this.state = "open";
-    this.subscribeLog();
+    if (!this.subscribeLog()) {
+      this.close("runtime-closed");
+      throw new ChannelClosedError(`Chat channel for session "${this.sessionId}" is closed`);
+    }
     this.logger.debug(
       { sessionId: this.sessionId, leases: this.leases, running: this.running },
       "chat channel opened",
@@ -248,11 +251,13 @@ export class ChatChannel {
     this.logUnsubscribe = undefined;
   }
 
-  private subscribeLog(): void {
-    if (detectOpenTurn(this.runtime, this.agentId, this.sessionId)) {
+  private subscribeLog(): boolean {
+    const openTurn = detectOpenTurn(this.runtime, this.sessionId);
+    if (openTurn === null) return false;
+    if (openTurn) {
       this.projector.markRunActive();
     }
-    this.logUnsubscribe = this.runtime.subscribeSessionEvents(this.sessionId, (event) => {
+    const unsub = this.runtime.subscribeSessionEvents(this.sessionId, (event) => {
       if (this.state !== "open") return;
       const wireEvent = this.projector.consumeLogEvent(event);
       if (wireEvent !== undefined) {
@@ -261,20 +266,26 @@ export class ChatChannel {
       if (wireEvent?.type === "run_status" && wireEvent.active === false) {
         this.cleanupIfIdle();
       }
-    }) ?? undefined;
+    });
+    if (!unsub) return false;
+    this.logUnsubscribe = unsub;
+    return true;
   }
 
   private handshake(subscriber: Subscriber, since: number | undefined): void {
     if (this.state !== "open") return;
-    replayHandshake({
+    const ok = replayHandshake({
       source: this.runtime,
-      agentId: this.agentId,
       sessionId: this.sessionId,
       since,
       snapshot: this.snapshot.inFlight,
       runActive: this.projector.isRunActive(),
       notify: (event) => this.notify(subscriber, event),
     });
+    if (!ok) {
+      this.close("runtime-closed");
+      throw new ChannelClosedError(`Chat channel for session "${this.sessionId}" is closed`);
+    }
   }
 
   private async startRun(
@@ -299,7 +310,11 @@ export class ChatChannel {
       this.snapshot.reset();
       this.projector.setOwnRun(false);
       this.projector.clearPendingEcho();
-      this.cleanupIfIdle();
+      if (this.state === "open" && this.runtime.getActiveSessionEvents(this.sessionId) === null) {
+        this.close("runtime-closed");
+      } else {
+        this.cleanupIfIdle();
+      }
     }
   }
 

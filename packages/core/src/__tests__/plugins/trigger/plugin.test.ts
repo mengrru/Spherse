@@ -25,19 +25,17 @@ afterEach(async () => {
   harness = undefined;
 });
 
-const toolResultOf = (h: Harness, sessionId: string, toolName: string) =>
-  h.sessions()
-    .getSessionHistory(h.agentId, sessionId)
-    .find(
-      (message) =>
-        (message as { role?: string }).role === "toolResult" &&
-        (message as { toolName?: string }).toolName === toolName,
-    ) as unknown as { isError?: boolean; content: unknown; details: unknown };
+const toolResultOf = async (h: Harness, sessionId: string, toolName: string) =>
+  (await h.sessions().getSessionHistory(h.agentId, sessionId)).find(
+    (message) =>
+      (message as { role?: string }).role === "toolResult" &&
+      (message as { toolName?: string }).toolName === toolName,
+  ) as unknown as { isError?: boolean; content: unknown; details: unknown };
 
 const recentLogs = (h: TriggerHarness, agentId: string) => h.triggers.getRecentLogs(agentId, 10);
 
-const triggeredSessions = (h: TriggerHarness, agentId: string) =>
-  h.sessions().listSessions(agentId).filter((session) => session.source === "triggered");
+const triggeredSessions = async (h: TriggerHarness, agentId: string) =>
+  (await h.sessions().listSessions(agentId)).filter((session) => session.source === "triggered");
 
 describe("triggerPlugin lifecycle", () => {
   it("starts the scheduler timer when the service initializes and stops it on dispose", async () => {
@@ -105,7 +103,7 @@ describe("trigger tools", () => {
     const onEvent = (decision: unknown) => (event: { type: string; requestId?: string; toolName?: string }) => {
       if (event.type !== "control_request") return;
       asked.push(event.toolName ?? "");
-      h.sessions().resolveControlRequest(sessionId, event.requestId!, decision);
+      void h.sessions().resolveControlRequest(sessionId, event.requestId!, decision);
     };
 
     h.stubs.scripted([
@@ -115,7 +113,7 @@ describe("trigger tools", () => {
     await h.sessions().sendMessage(sessionId, "list them", [], onEvent({ approved: true }));
 
     expect(asked).toEqual([]);
-    expect(texts(toolResultOf(h, sessionId, "manage_trigger").content)).toContain("has no triggers");
+    expect(texts((await toolResultOf(h, sessionId, "manage_trigger")).content)).toContain("has no triggers");
 
     h.stubs.scripted([
       toolCallMessage([
@@ -141,9 +139,9 @@ describe("trigger tools", () => {
     await h.sessions().sendMessage(sessionId, "delete it", [], onEvent({ approved: false, reason: "nope" }));
 
     expect(asked).toEqual(["manage_trigger", "manage_trigger"]);
-    const results = h.sessions()
-      .getSessionHistory(h.agentId, sessionId)
-      .filter((message) => (message as { role?: string }).role === "toolResult") as unknown as Array<{
+    const results = (await h.sessions().getSessionHistory(h.agentId, sessionId)).filter(
+      (message) => (message as { role?: string }).role === "toolResult",
+    ) as unknown as Array<{
       content: unknown;
       details: unknown;
     }>;
@@ -166,13 +164,13 @@ describe("trigger tools", () => {
 
     await h.sessions().sendMessage(sessionId, "hand off", [], () => {});
 
-    expect(texts(toolResultOf(h, sessionId, "emit_trigger_event").content)).toContain("1 trigger(s) fired");
+    expect(texts((await toolResultOf(h, sessionId, "emit_trigger_event")).content)).toContain("1 trigger(s) fired");
     await vi.waitFor(async () => {
       expect((await recentLogs(h, h.otherAgentId)).at(-1)).toMatchObject({ triggerId: target.id, status: "success" });
     });
-    const triggered = triggeredSessions(h, h.otherAgentId);
+    const triggered = await triggeredSessions(h, h.otherAgentId);
     expect(triggered).toHaveLength(1);
-    const history = h.sessions().getRecentSessionHistory(h.otherAgentId, triggered[0].id, 10);
+    const history = await h.sessions().getRecentSessionHistory(h.otherAgentId, triggered[0].id, 10);
     const first = history.entries[0] as unknown as { message: { role: string; content: unknown }; source?: string };
     expect(first).toMatchObject({ source: "triggered", triggerName: "chapter-done" });
     expect(first.message.role).toBe("user");
@@ -197,10 +195,10 @@ describe("event trigger end to end", () => {
     await vi.waitFor(async () => {
       expect((await recentLogs(h, h.agentId)).at(-1)).toMatchObject({ triggerId: entry.id, status: "success" });
     });
-    const sessions = triggeredSessions(h, h.agentId);
+    const sessions = await triggeredSessions(h, h.agentId);
     expect(sessions).toHaveLength(1);
     expect(seen).toEqual(["triggered:ping", `completed:${sessions[0].id}`]);
-    const history = h.sessions().getRecentSessionHistory(h.agentId, sessions[0].id, 10);
+    const history = await h.sessions().getRecentSessionHistory(h.agentId, sessions[0].id, 10);
     const entries = history.entries as unknown as Array<{ message: { role: string; content: unknown }; source?: string }>;
     expect(entries.map((item) => item.message.role)).toEqual(["user", "assistant"]);
     expect(entries[0]).toMatchObject({ source: "triggered", triggerName: "ping" });
@@ -239,9 +237,9 @@ describe("event trigger end to end", () => {
 
     expect(await h.triggers.onUserEvent("ping", "one")).toBe(1);
     await vi.waitFor(() => expect(gate.started()).toBe(1));
-    const [running] = triggeredSessions(h, h.agentId);
+    const [running] = await triggeredSessions(h, h.agentId);
     expect(await h.triggers.onUserEvent("ping", "two")).toBe(0);
-    expect(triggeredSessions(h, h.agentId)).toHaveLength(1);
+    expect(await triggeredSessions(h, h.agentId)).toHaveLength(1);
 
     h.sessions().abortSession(running.id);
     await vi.waitFor(async () => {

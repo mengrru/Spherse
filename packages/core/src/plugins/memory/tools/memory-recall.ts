@@ -26,11 +26,12 @@ export function createMemoryRecallTool(
       if (!store) {
         return { content: [{ type: "text" as const, text: "Error: memory store unavailable." }], details: { error: true } };
       }
-      const entries = store.search(params.query, RECALL_LIMIT);
+      const entries = await store.search(params.query, RECALL_LIMIT);
+      const total = await store.count();
       if (entries.length === 0) {
         return {
           content: [
-            { type: "text" as const, text: `No memories matching "${params.query}". Total entries: ${store.count()}.` },
+            { type: "text" as const, text: `No memories matching "${params.query}". Total entries: ${total}.` },
           ],
           details: { ids: [] },
         };
@@ -40,7 +41,7 @@ export function createMemoryRecallTool(
         content: [
           {
             type: "text" as const,
-            text: `${entries.length} of ${store.count()} entries matching "${params.query}":\n${lines.join("\n")}`,
+            text: `${entries.length} of ${total} entries matching "${params.query}":\n${lines.join("\n")}`,
           },
         ],
         details: { ids: entries.map((e) => e.id) },

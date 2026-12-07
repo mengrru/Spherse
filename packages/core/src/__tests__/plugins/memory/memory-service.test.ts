@@ -1,11 +1,12 @@
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FIBER_STATE_CODE, type Component } from "../../../cordis.js";
-import { NotFoundError } from "../../../errors.js";
+import { NotFoundError, StoreClosedError } from "../../../errors.js";
 import { openProject } from "../../../host/open-project.js";
 import { memoryPlugin } from "../../../plugins/memory/index.js";
 import type { MemoryService } from "../../../plugins/memory/memory-service.js";
 import type { MemoryStorePort } from "../../../store/memory-port.js";
+import { resolveProjectStorage } from "../../../host/platform-storage.js";
 import type { MemoryStoreFactoryContext, ProjectStorageOptions } from "../../../store/storage-port.js";
 import {
   cleanupDir,
@@ -28,12 +29,16 @@ name: Mem Agent
 
 Memory-disabled agent.`;
 
-const isOpen = (store: object): boolean => Boolean(Reflect.get(Reflect.get(store, "db"), "open"));
+const isClosed = (store: MemoryStorePort): Promise<boolean> =>
+  store.count().then(
+    () => false,
+    (err) => err instanceof StoreClosedError,
+  );
 
 const tracingStorage =
   (created: MemoryStorePort[]) =>
   (root: string): ProjectStorageOptions => {
-    const base = makeStorage(root);
+    const base = resolveProjectStorage(makeStorage(root));
     return {
       ...base,
       memoryStoreFactory: (ctx) => {
@@ -111,10 +116,10 @@ describe("MemoryService — agent memory", () => {
   it("lists, updates and deletes memory entries", async () => {
     await open();
     const created = await agents().create("mem-agent", PROFILE_MEMORY_OFF);
-    const saved = (await memory().store(created.id)).save("a fact", ["tag"]);
+    const saved = await (await memory().store(created.id)).save("a fact", ["tag"]);
 
     expect((await memory().listEntries(created.id)).map((e) => e.id)).toEqual([saved.id]);
-    (await memory().store(created.id)).save("another note");
+    await (await memory().store(created.id)).save("another note");
 
     expect((await memory().listEntries(created.id, "another")).map((e) => e.content)).toEqual(["another note"]);
     const updated = await memory().updateEntry(created.id, saved.id, { content: "edited" });
@@ -130,7 +135,7 @@ describe("MemoryService — agent memory", () => {
     const contexts: MemoryStoreFactoryContext[] = [];
     await open({
       storage: (root) => {
-        const base = makeStorage(root);
+        const base = resolveProjectStorage(makeStorage(root));
         return {
           ...base,
           memoryStoreFactory: (ctx) => {
@@ -165,7 +170,7 @@ describe("MemoryService — agent memory", () => {
     await open({
       entries,
       storage: (root) => {
-        const base = makeStorage(root);
+        const base = resolveProjectStorage(makeStorage(root));
         return {
           ...base,
           memoryStoreFactory: (ctx) => {
@@ -208,15 +213,15 @@ describe("MemoryService — agent memory", () => {
 
       expect(rawService(memoryService(other))).not.toBe(rawService(memory()));
       expect(theirs).not.toBe(mine);
-      expect(isOpen(mine)).toBe(true);
+      expect(await isClosed(mine)).toBe(false);
     } finally {
       await other.fiber.dispose();
       await cleanupDir(otherRoot);
     }
-    expect(isOpen(mine)).toBe(true);
+    expect(await isClosed(mine)).toBe(false);
   });
 
-  it("waits for ready before touching the store", async () => {
+  it("awaits async store operations", async () => {
     const fake = createFakeMemoryPort();
     await open({ storage: (root) => ({ ...makeStorage(root), memoryStoreFactory: () => fake }) });
     const created = await agents().create("mem-agent", PROFILE_MEMORY_OFF);
@@ -231,24 +236,22 @@ describe("MemoryService — agent memory", () => {
       track("list", service.listEntries(created.id)),
       track("update", service.updateEntry(created.id, "fake-1", { content: "x" })),
       track("delete", service.deleteEntry(created.id, "fake-1")),
-      track("store", service.store(created.id)),
     ];
     await new Promise((resolve) => setTimeout(resolve, 10));
 
     expect(settled).toEqual([]);
-    expect(() => fake.list()).toThrow("memory store not ready");
 
     fake.gate.resolve();
     await Promise.all(calls);
 
-    expect(settled.sort()).toEqual(["delete", "list", "store", "update"]);
+    expect(settled.sort()).toEqual(["delete", "list", "update"]);
     expect(await service.store(created.id)).toBe(fake);
     await expect(service.updateEntry(created.id, "fake-1", { content: "x" })).rejects.toThrow(
       'memory entry "fake-1" not found',
     );
   });
 
-  it("returns a rejected ready as the rejection of that call, without poisoning other agents", async () => {
+  it("propagates store load failures without poisoning other agents", async () => {
     const broken = createFakeMemoryPort();
     const healthy = createFakeMemoryPort();
     healthy.gate.resolve();
@@ -258,21 +261,18 @@ describe("MemoryService — agent memory", () => {
         memoryStoreFactory: (ctx) => (ctx.relAgentDir.includes("/broken-agent") ? broken : healthy),
       }),
     });
-    const failure = new Error("idb open failed");
+    const failure = new Error("store load failed");
     const service = memory();
     const [first, second] = await Promise.all([
       agents().create("broken-agent", PROFILE_MEMORY_OFF),
       agents().create("healthy-agent", PROFILE_MEMORY_OFF),
     ]);
-    const opening = service.store(first.id);
     broken.gate.reject(failure);
-    await expect(opening).rejects.toBe(failure);
 
     await expect(service.get(first.id)).rejects.toBe(failure);
     await expect(service.listEntries(first.id)).rejects.toBe(failure);
     await expect(service.updateEntry(first.id, "fake-1", { content: "x" })).rejects.toBe(failure);
     await expect(service.deleteEntry(first.id, "fake-1")).rejects.toBe(failure);
-    await expect(service.store(first.id)).rejects.toBe(failure);
 
     expect(await service.get(second.id)).toEqual({ enabled: false, core: "", coreLimit: 4000 });
     expect(await service.listEntries(second.id)).toEqual([]);
@@ -285,9 +285,9 @@ describe("MemoryService — agent memory", () => {
     const store = await memory().store(created.id);
     const order: string[] = [];
     const realClose = store.close.bind(store);
-    const close = vi.spyOn(store, "close").mockImplementation(() => {
+    const close = vi.spyOn(store, "close").mockImplementation(async () => {
       order.push("memory store closed");
-      realClose();
+      await realClose();
     });
     opened!.handle.ctx.on("session/closed", () => order.push("session closed"));
     opened!.handle.ctx.on("agent/deleted", () => {
@@ -300,8 +300,8 @@ describe("MemoryService — agent memory", () => {
     await agents().delete(created.id);
 
     expect(order).toEqual(["session closed", "memory store closed", "agent/deleted", "agent/delete-completed"]);
-    expect(isOpen(store)).toBe(false);
-    expect(opened!.handle.sessions.getSession(created.id, sessionId)).toBeNull();
+    expect(await isClosed(store)).toBe(true);
+    expect(await opened!.handle.sessions.getSession(created.id, sessionId)).toBeNull();
 
     await opened!.handle.fiber.dispose();
 
@@ -358,7 +358,7 @@ describe("MemoryService — agent memory", () => {
     expect(attempts).toHaveLength(entryPointsOf(service, created.id).length + 1);
     expect(await Promise.all(attempts)).toEqual(attempts.map(() => expect.any(NotFoundError)));
     expect(createdStores).toEqual([store]);
-    expect(isOpen(store)).toBe(false);
+    expect(await isClosed(store)).toBe(true);
     expect(pathExists(opened!.root, path.posix.dirname(created.filePath))).toBe(false);
   });
 
@@ -398,8 +398,8 @@ describe("MemoryService — agent memory", () => {
 
     expect(closeFirst).toHaveBeenCalledTimes(1);
     expect(closeSecond).toHaveBeenCalledTimes(1);
-    expect(isOpen(firstStore)).toBe(false);
-    expect(isOpen(secondStore)).toBe(false);
+    expect(await isClosed(firstStore)).toBe(true);
+    expect(await isClosed(secondStore)).toBe(true);
     expect(opened!.handle.fiber.state).toBe(FIBER_STATE_CODE.DISPOSED);
   });
 
@@ -415,7 +415,7 @@ describe("MemoryService — agent memory", () => {
 
     expect(opened!.handle.ctx.get("memory")).toBeUndefined();
     expect(close).toHaveBeenCalledTimes(1);
-    expect(isOpen(store)).toBe(false);
+    expect(await isClosed(store)).toBe(true);
     expect(agents().get(created.id)).toBeDefined();
     await expect(agents().delete(created.id)).resolves.toBeUndefined();
   });
@@ -441,7 +441,7 @@ describe("MemoryService — agent memory", () => {
       }
     }
     expect(createdStores).toEqual([store]);
-    expect(isOpen(store)).toBe(false);
+    expect(await isClosed(store)).toBe(true);
     expect(agents().get(untouchedAgent.id)).toBeDefined();
   });
 });

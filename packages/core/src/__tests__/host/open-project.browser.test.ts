@@ -39,7 +39,7 @@ describe("openProject (browser mode)", () => {
     return handle;
   };
 
-  it("opens a project on OPFS + IndexedDB, creates an agent and a session with an empty event log", async () => {
+  it("opens a project on OPFS + JSONL, creates an agent and a session with an empty event log", async () => {
     const project = await open();
 
     expect(project.fiber.state).toBe(FIBER_STATE_CODE.ACTIVE);
@@ -48,32 +48,28 @@ describe("openProject (browser mode)", () => {
     expect(await project.project.readIndex()).toBe("");
 
     const agent = await project.agents.create("browser-agent", PROFILE);
-    void project.agents.get(agent.id)!.sessions;
-    await browser!.ready();
 
     const sessionId = await project.sessions.createSession(agent.id, undefined, "Browser smoke");
 
-    expect(project.sessions.getSession(agent.id, sessionId)).toMatchObject({
+    expect(await project.sessions.getSession(agent.id, sessionId)).toMatchObject({
       id: sessionId,
       agentId: agent.id,
       status: "active",
       source: "manual",
       title: "Browser smoke",
     });
-    expect(project.sessions.readSessionEventsAfter(agent.id, sessionId, -1, 10)).toEqual([]);
-    expect(project.sessions.getSessionLastSeq(agent.id, sessionId)).toBe(-1);
-    expect(project.sessions.getSessionStatus(agent.id, sessionId).messageCount).toBe(0);
+    expect(await project.sessions.readSessionEventsAfter(agent.id, sessionId, -1, 10)).toEqual([]);
+    expect(await project.sessions.getSessionLastSeq(agent.id, sessionId)).toBe(-1);
+    expect(await project.sessions.getSessionStatus(agent.id, sessionId)).toMatchObject({ messageCount: 0 });
     expect(project.sessions.hasActiveSession(sessionId)).toBe(true);
-    expect(project.sessions.listProjectSessions(5).sessions.map((session) => session.id)).toEqual([sessionId]);
+    expect((await project.sessions.listProjectSessions(5)).sessions.map((session) => session.id)).toEqual([sessionId]);
     expect(await browser!.storage.fsPort.readFile(`.spherse/agents/${agent.slug}/profile.md`)).toContain("name: Browser Agent");
   });
 
-  it("restores a released browser session from IndexedDB", async () => {
+  it("restores a released browser session from OPFS", async () => {
     const project = await open();
     await browser!.storage.fsPort.writeFile("AGENTS.md", "# Browser project");
     const agent = await project.agents.create("browser-agent", PROFILE);
-    void project.agents.get(agent.id)!.sessions;
-    await browser!.ready();
     const sessionId = await project.sessions.createSession(agent.id);
 
     expect(project.sessions.releaseSession(sessionId)).toBe(true);
@@ -88,8 +84,6 @@ describe("openProject (browser mode)", () => {
   it("disposes the browser project cleanly with a live session", async () => {
     const project = await open();
     const agent = await project.agents.create("browser-agent", PROFILE);
-    void project.agents.get(agent.id)!.sessions;
-    await browser!.ready();
     await project.sessions.createSession(agent.id);
 
     await project.fiber.dispose();

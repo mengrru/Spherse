@@ -408,7 +408,7 @@ describe("TriggerService session modes", () => {
     const h = await boot();
     const sessions = sessionsOf(h);
     const targetId = await h.sessions().createSession(h.agentId);
-    agentStore(h.opened, h.agentId).sessions.archiveSession(targetId);
+    await agentStore(h.opened, h.agentId).sessions.archiveSession(targetId);
     await h.sessions().destroySession(targetId);
 
     const sendMessage = vi.spyOn(sessions, "sendMessage").mockResolvedValue(undefined);
@@ -510,7 +510,7 @@ describe("TriggerService session modes", () => {
     const h = await boot();
     const sessions = sessionsOf(h);
     const gone = await h.sessions().createSession(h.agentId);
-    agentStore(h.opened, h.agentId).sessions.archiveSession(gone);
+    await agentStore(h.opened, h.agentId).sessions.archiveSession(gone);
     await h.sessions().destroySession(gone);
     const createSession = vi.spyOn(sessions, "createSession").mockResolvedValue("fresh-sess");
     vi.spyOn(sessions, "restoreSession").mockResolvedValue("fresh-sess");
@@ -521,7 +521,9 @@ describe("TriggerService session modes", () => {
 
     await h.triggers.onUserEvent("test-event", "data");
 
-    expect(createSession).toHaveBeenCalledWith(h.agentId, "triggered");
+    await vi.waitFor(() => {
+      expect(createSession).toHaveBeenCalledWith(h.agentId, "triggered");
+    });
     await vi.waitFor(async () => {
       expect((await h.triggers.get(h.agentId, entry.id))?.boundSessionId).toBe("fresh-sess");
     });

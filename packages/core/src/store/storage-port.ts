@@ -29,7 +29,12 @@ export type SkillZipInstaller = (
 
 export interface ProjectStorageOptions {
   fsPort: FsPort;
+  sessionStoreFactory?: SessionStoreFactory;
+  memoryStoreFactory?: MemoryStoreFactory;
+  installSkillZip?: SkillZipInstaller;
+}
+
+export interface ResolvedProjectStorageOptions extends ProjectStorageOptions {
   sessionStoreFactory: SessionStoreFactory;
   memoryStoreFactory: MemoryStoreFactory;
-  installSkillZip?: SkillZipInstaller;
 }

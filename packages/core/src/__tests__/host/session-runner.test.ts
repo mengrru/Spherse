@@ -134,14 +134,14 @@ describe("SessionRunner — context engineering", () => {
   it("message log starts empty on create", async () => {
     const sessionId = await sessions().createSession(agentId);
 
-    expect(sessions().readSessionEventsAfter(agentId, sessionId, -1, 100)).toEqual([]);
-    expect(sessions().getSessionLastSeq(agentId, sessionId)).toBe(-1);
-    expect(store().readEvents(sessionId)).toEqual([]);
+    expect(await sessions().readSessionEventsAfter(agentId, sessionId, -1, 100)).toEqual([]);
+    expect(await sessions().getSessionLastSeq(agentId, sessionId)).toBe(-1);
+    expect(await store().readEvents(sessionId)).toEqual([]);
   });
 
   it("restore without restarts restores all message events", async () => {
-    const sessionId = store().createSession();
-    seedEvents(store(), sessionId, [
+    const sessionId = await store().createSession();
+    await seedEvents(store(), sessionId, [
       { type: "turn/start", data: {} },
       userEvent("hello world"),
       assistantEvent("hi"),
@@ -153,12 +153,12 @@ describe("SessionRunner — context engineering", () => {
     expect(rolesOf(sessionId)).toEqual(["system", "user", "assistant"]);
     const user = sessions().getTurnContext(sessionId).messages[1] as { content: { text: string }[] };
     expect(user.content[0].text).toBe("hello world");
-    expect(store().readEvents(sessionId)).toHaveLength(4);
+    expect(await store().readEvents(sessionId)).toHaveLength(4);
   });
 
   it("restore synthesizes toolResult for interrupted tool calls, persists the repair and stays idempotent", async () => {
-    const sessionId = store().createSession();
-    seedEvents(store(), sessionId, [
+    const sessionId = await store().createSession();
+    await seedEvents(store(), sessionId, [
       { type: "turn/start", data: {} },
       userEvent("run the tools"),
       toolCallAssistant([
@@ -176,7 +176,7 @@ describe("SessionRunner — context engineering", () => {
     const synthesized = messages.find((m) => m.role === "toolResult" && m.toolCallId === "tc-2");
     expect(synthesized).toMatchObject({ isError: true });
     expect(synthesized!.content[0].text).toContain("interrupted");
-    const persisted = store().readEvents(sessionId);
+    const persisted = await store().readEvents(sessionId);
     expect(persisted.map((event) => event.type)).toEqual([
       "turn/start",
       "user/message",
@@ -190,7 +190,7 @@ describe("SessionRunner — context engineering", () => {
 
     await sessions().destroySession(sessionId);
     await sessions().restoreSession(agentId, sessionId);
-    expect(store().readEvents(sessionId)).toHaveLength(6);
+    expect(await store().readEvents(sessionId)).toHaveLength(6);
     expect(
       (sessions().getTurnContext(sessionId).messages as Array<{ role: string; toolCallId?: string }>).filter(
         (m) => m.role === "toolResult" && m.toolCallId === "tc-2",
@@ -199,8 +199,8 @@ describe("SessionRunner — context engineering", () => {
   });
 
   it("restore leaves fully answered tool calls untouched", async () => {
-    const sessionId = store().createSession();
-    seedEvents(store(), sessionId, [
+    const sessionId = await store().createSession();
+    await seedEvents(store(), sessionId, [
       { type: "turn/start", data: {} },
       userEvent("run the tool"),
       toolCallAssistant([{ id: "tc-1", name: "read_file" }]),
@@ -211,12 +211,12 @@ describe("SessionRunner — context engineering", () => {
     await sessions().restoreSession(agentId, sessionId);
 
     expect(rolesOf(sessionId)).toEqual(["system", "user", "assistant", "toolResult"]);
-    expect(store().readEvents(sessionId)).toHaveLength(5);
+    expect(await store().readEvents(sessionId)).toHaveLength(5);
   });
 
   it("restore with compaction restart restores digest + tail", async () => {
-    const sessionId = store().createSession();
-    seedEvents(store(), sessionId, [
+    const sessionId = await store().createSession();
+    await seedEvents(store(), sessionId, [
       userEvent("early q"),
       assistantEvent("early a"),
       { type: "compaction/applied", data: { anchorSeq: 1, digestContent: "[user]: early q", excludedSeqs: [] } },
@@ -268,7 +268,9 @@ describe("SessionRunner — context engineering", () => {
     await sessions().sendMessage(sessionId, "from trigger", [], () => {}, { source: "triggered", triggerName: "daily" });
     await sessions().sendMessage(sessionId, "from user", [], () => {});
 
-    const userEvents = sessions().readSessionEventsAfter(agentId, sessionId, -1, 100).filter((event) => event.type === "user/message");
+    const userEvents = (await sessions().readSessionEventsAfter(agentId, sessionId, -1, 100)).filter(
+      (event) => event.type === "user/message",
+    );
     expect(userEvents[0].data).toMatchObject({ source: "triggered", triggerName: "daily" });
     expect((userEvents[1].data as { source?: string }).source).toBeUndefined();
     expect((userEvents[1].data as { triggerName?: string }).triggerName).toBeUndefined();
@@ -288,7 +290,7 @@ describe("SessionRunner — context engineering", () => {
       sessions().sendMessage(sessionId, "hi", [{ type: "pdf", path: "x", mimeType: "application/pdf" }], () => {}),
     ).rejects.toThrow(/Unsupported attachment type: pdf/);
 
-    expect(sessions().getSessionLastSeq(agentId, sessionId)).toBe(-1);
+    expect(await sessions().getSessionLastSeq(agentId, sessionId)).toBe(-1);
     await expect(sessions().sendMessage(sessionId, "still usable", [], () => {})).resolves.toBeUndefined();
   });
 });
@@ -322,13 +324,13 @@ describe("SessionRunner — retry, withdraw and reload", () => {
   const sessions = () => opened.handle.sessions;
   const store = () => agentStore(opened, agentId).sessions;
   const promptOf = (sessionId: string) => sessions().getTurnContext(sessionId).systemPrompt;
-  const typesOf = (sessionId: string) => store().readEvents(sessionId).map((event) => event.type);
+  const typesOf = async (sessionId: string) => (await store().readEvents(sessionId)).map((event) => event.type);
   const roles = (sessionId: string): string[] =>
     sessions().getTurnContext(sessionId).messages.map((message) => (message as { role: string }).role);
 
   const restoreWith = async (events: Parameters<typeof seedEvents>[2]): Promise<string> => {
-    const sessionId = store().createSession();
-    seedEvents(store(), sessionId, events);
+    const sessionId = await store().createSession();
+    await seedEvents(store(), sessionId, events);
     await sessions().restoreSession(agentId, sessionId);
     return sessionId;
   };
@@ -343,7 +345,7 @@ describe("SessionRunner — retry, withdraw and reload", () => {
     expect(stream.calls()).toHaveLength(1);
     expect(stream.calls()[0].messages.map((message) => (message as { role: string }).role)).toEqual(["system", "user"]);
     expect(deltas).toEqual(["agent_start", "turn_start", "message_start", "message_end", "turn_end", "agent_end"]);
-    expect(typesOf(sessionId)).toEqual([
+    expect(await typesOf(sessionId)).toEqual([
       "user/message",
       "assistant/message",
       "turn/retried",
@@ -351,8 +353,8 @@ describe("SessionRunner — retry, withdraw and reload", () => {
       "assistant/message",
       "turn/end",
     ]);
-    expect(store().readEvents(sessionId)[2]).toMatchObject({ type: "turn/retried", data: { abandonedSeqs: [1] } });
-    expect(sessions().getSessionHistory(agentId, sessionId)).toEqual([
+    expect((await store().readEvents(sessionId))[2]).toMatchObject({ type: "turn/retried", data: { abandonedSeqs: [1] } });
+    expect(await sessions().getSessionHistory(agentId, sessionId)).toEqual([
       expect.objectContaining({ role: "user", content: [{ type: "text", text: "hi" }] }),
       expect.objectContaining({ role: "assistant", content: [{ type: "text", text: "recovered" }] }),
     ]);
@@ -363,7 +365,7 @@ describe("SessionRunner — retry, withdraw and reload", () => {
     const sessionId = await restoreWith([userEvent("hi"), assistantEvent("ok")]);
 
     await expect(sessions().retryLastTurn(sessionId, () => {})).rejects.toThrow(/no failed assistant turn/);
-    expect(typesOf(sessionId)).toEqual(["user/message", "assistant/message"]);
+    expect(await typesOf(sessionId)).toEqual(["user/message", "assistant/message"]);
   });
 
   it("retryLastTurn rejects when the buffer no longer ends with the failed assistant message", async () => {
@@ -388,13 +390,13 @@ describe("SessionRunner — retry, withdraw and reload", () => {
 
     await expect(sessions().withdrawLastTurn(sessionId)).resolves.toBe(2);
 
-    expect(store().readEvents(sessionId).at(-1)).toMatchObject({ type: "turn/withdrawn", data: { seq: 2 } });
-    expect(sessions().getSessionHistory(agentId, sessionId)).toEqual([
+    expect((await store().readEvents(sessionId)).at(-1)).toMatchObject({ type: "turn/withdrawn", data: { seq: 2 } });
+    expect(await sessions().getSessionHistory(agentId, sessionId)).toEqual([
       expect.objectContaining({ role: "user", content: [{ type: "text", text: "q1" }] }),
       expect.objectContaining({ role: "assistant" }),
     ]);
     expect(roles(sessionId)).toEqual(["system", "user", "assistant"]);
-    expect(store().readEvents(sessionId)).toHaveLength(5);
+    expect(await store().readEvents(sessionId)).toHaveLength(5);
   });
 
   it("withdrawLastTurn restores an empty buffer when it withdraws the only turn", async () => {
@@ -403,11 +405,11 @@ describe("SessionRunner — retry, withdraw and reload", () => {
     await expect(sessions().withdrawLastTurn(sessionId)).resolves.toBe(0);
 
     expect(roles(sessionId)).toEqual(["system"]);
-    expect(sessions().getSessionHistory(agentId, sessionId)).toEqual([]);
+    expect(await sessions().getSessionHistory(agentId, sessionId)).toEqual([]);
   });
 
   it("withdrawLastTurn rejects when the log has no user message", async () => {
-    const sessionId = store().createSession();
+    const sessionId = await store().createSession();
     await sessions().restoreSession(agentId, sessionId);
 
     await expect(sessions().withdrawLastTurn(sessionId)).rejects.toThrow(/no user message to withdraw/);
@@ -418,7 +420,7 @@ describe("SessionRunner — retry, withdraw and reload", () => {
     await sessions().withdrawLastTurn(sessionId);
 
     await expect(sessions().withdrawLastTurn(sessionId)).rejects.toThrow(/no user message to withdraw/);
-    expect(store().readEvents(sessionId).filter((event) => event.type === "turn/withdrawn")).toHaveLength(1);
+    expect((await store().readEvents(sessionId)).filter((event) => event.type === "turn/withdrawn")).toHaveLength(1);
   });
 
   it("withdrawLastTurn rejects when the last turn is already covered by a compaction digest", async () => {
@@ -432,7 +434,7 @@ describe("SessionRunner — retry, withdraw and reload", () => {
     ]);
 
     await expect(sessions().withdrawLastTurn(sessionId)).rejects.toThrow(/already compacted/);
-    expect(store().readEvents(sessionId).filter((event) => event.type === "turn/withdrawn")).toHaveLength(0);
+    expect((await store().readEvents(sessionId)).filter((event) => event.type === "turn/withdrawn")).toHaveLength(0);
   });
 
   it("withdrawLastTurn succeeds when compaction only covers earlier turns", async () => {
@@ -460,7 +462,7 @@ describe("SessionRunner — retry, withdraw and reload", () => {
     await expect(sessions().sendMessage(sessionId, "hi", [], () => {})).resolves.toBeUndefined();
 
     expect(promptOf(sessionId)).toBe(before);
-    expect(typesOf(sessionId).at(-1)).toBe("turn/end");
+    expect((await typesOf(sessionId)).at(-1)).toBe("turn/end");
   });
 
   it("a reload is skipped once the agent store is gone, without failing the turn", async () => {
@@ -473,7 +475,7 @@ describe("SessionRunner — retry, withdraw and reload", () => {
     await expect(sessions().sendMessage(sessionId, "hi", [], () => {})).resolves.toBeUndefined();
 
     expect(promptOf(sessionId)).toBe(before);
-    expect(typesOf(sessionId).at(-1)).toBe("turn/end");
+    expect((await typesOf(sessionId)).at(-1)).toBe("turn/end");
   });
 
   it("re-applying the run config after a reload follows the fresh profile", async () => {

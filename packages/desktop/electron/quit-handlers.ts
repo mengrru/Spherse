@@ -33,7 +33,7 @@ async function gracefulShutdown(): Promise<void> {
 
 // 更新安装退走快路径：NSIS --updated 安装器约 1s 后开始收进程、约 3.3s 强杀，
 // 常规 gracefulShutdown（隧道 5s + server 分阶段关闭）必然被截断。
-// 跳过 server 优雅关闭（better-sqlite3 WAL 崩溃安全），隧道停止收敛 1s 内后直接退出。
+// 跳过 server 优雅关闭（JSONL 原子写 + 尾部半行截断恢复崩溃安全），隧道停止收敛 1s 内后直接退出。
 async function fastShutdownForUpdate(): Promise<void> {
   await settleWithin(getTunnelManager().stop(), UPDATE_QUIT_TUNNEL_STOP_TIMEOUT_MS, (outcome, detail) => {
     if (outcome === "error") {

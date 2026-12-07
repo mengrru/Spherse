@@ -165,9 +165,9 @@ describe("direct trigger run is visible through the session event log (log-deriv
       }),
       seq: expect.any(Number),
     });
-    const persisted = project.handle.sessions
-      .readSessionEventsAfter(agentId, sessionId, -1, 1000)
-      .find((event) => event.type === "user/message");
+    const persisted = (
+      await project.handle.sessions.readSessionEventsAfter(agentId, sessionId, -1, 1000)
+    ).find((event) => event.type === "user/message");
     expect(persisted).toMatchObject({
       type: "user/message",
       data: { source: "triggered", triggerName: "log-vis-trigger" },

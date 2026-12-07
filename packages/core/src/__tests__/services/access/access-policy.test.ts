@@ -33,6 +33,8 @@ const MATRIX: MatrixRow[] = [
   { category: "agentSessions", path: ".spherse/agents/bot-abc123/sessions.db", llmRead: false, llmWrite: false, srvRead: false, srvWrite: false },
   { category: "agentSessions", path: ".spherse/agents/bot-abc123/sessions.db-wal", llmRead: false, llmWrite: false, srvRead: false, srvWrite: false },
   { category: "agentSessions", path: ".spherse/agents/bot-abc123/sessions.db-shm", llmRead: false, llmWrite: false, srvRead: false, srvWrite: false },
+  { category: "agentSessions", path: ".spherse/agents/bot-abc123/sessions/s1/00000000.jsonl", llmRead: false, llmWrite: false, srvRead: false, srvWrite: false },
+  { category: "agentSessions", path: ".spherse/agents/bot-abc123/sessions.migrating/s1/meta.json", llmRead: false, llmWrite: false, srvRead: false, srvWrite: false },
   { category: "agentSkills", path: ".spherse/agents/bot-abc123/skills/my-skill/SKILL.md", llmRead: true, llmWrite: true, srvRead: true, srvWrite: true },
   { category: "agentAssets", path: ".spherse/agents/bot-abc123/assets/bg.png", llmRead: true, llmWrite: true, srvRead: true, srvWrite: false },
   { category: "agentAssets", path: ".spherse/agents/bot-abc123/assets", llmRead: true, llmWrite: true, srvRead: true, srvWrite: false },

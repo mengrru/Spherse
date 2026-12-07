@@ -15,7 +15,7 @@ function createRuntime() {
     retryLastTurn: vi.fn().mockResolvedValue(undefined),
     withdrawLastTurn: vi.fn().mockResolvedValue(1),
     abortSession: vi.fn(),
-    resolveControlRequest: vi.fn(),
+    resolveControlRequest: vi.fn().mockResolvedValue(undefined),
     releaseSession: vi.fn(() => true),
     subscribeSessionEvents: vi.fn((_sessionId: string, listener: (event: any) => void) => {
       logListener = listener;
@@ -23,8 +23,7 @@ function createRuntime() {
         logListener = undefined;
       };
     }),
-    readSessionEventsAfter: vi.fn(() => []),
-    getSessionLastSeq: vi.fn(() => -1),
+    getActiveSessionEvents: vi.fn((): any[] | null => []),
   };
   return {
     runtime,
@@ -127,7 +126,7 @@ describe("ChatChannel lifecycle", () => {
     await expect(attachment.retryLastTurn()).rejects.toThrow(/closed/);
     await expect(attachment.withdrawLastTurn()).rejects.toThrow(/closed/);
     expect(() => attachment.abort()).not.toThrow();
-    expect(() => attachment.resolveControlRequest("r1", { approved: true })).not.toThrow();
+    await expect(attachment.resolveControlRequest("r1", { approved: true })).resolves.toBeUndefined();
     expect(() => attachment.close()).not.toThrow();
     expect(mock.runtime.sendMessage).not.toHaveBeenCalled();
     expect(mock.runtime.abortSession).not.toHaveBeenCalled();
@@ -252,6 +251,36 @@ describe("ChatChannel lifecycle", () => {
     mock.runtime.restoreSession.mockResolvedValue(undefined);
     const next = hub.attach(mock.runtime as never, "a1", "s1", () => {});
     await expect(next.ready).resolves.toBeUndefined();
+    expect(mock.runtime.restoreSession).toHaveBeenCalledTimes(2);
+    next.close();
+  });
+
+  it("closes channel and rejects ready with ChannelClosedError when session is evicted before subscribeLog", async () => {
+    const mock = createRuntime();
+    mock.runtime.getActiveSessionEvents.mockReturnValue(null);
+    const hub = new ChatSessionHub(logger);
+    const attachment = hub.attach(mock.runtime as never, "a1", "s1", () => {});
+
+    await expect(attachment.ready).rejects.toMatchObject({ name: "ChannelClosedError" });
+    expect(mock.runtime.subscribeSessionEvents).not.toHaveBeenCalled();
+  });
+
+  it("closes and disposes the channel after a run if the session runner was evicted mid-turn", async () => {
+    const mock = createRuntime();
+    mock.runtime.sendMessage.mockImplementationOnce(async () => {
+      mock.runtime.getActiveSessionEvents.mockReturnValue(null);
+      throw new Error("EIO: persist failed and runner evicted");
+    });
+    const hub = new ChatSessionHub(logger);
+    const attachment = hub.attach(mock.runtime as never, "a1", "s1", () => {});
+    await attachment.ready;
+
+    await expect(attachment.sendMessage("hi")).rejects.toThrow(/EIO: persist failed/);
+    await expect(attachment.sendMessage("again")).rejects.toMatchObject({ name: "ChannelClosedError" });
+
+    mock.runtime.getActiveSessionEvents.mockReturnValue([]);
+    const next = hub.attach(mock.runtime as never, "a1", "s1", () => {});
+    await next.ready;
     expect(mock.runtime.restoreSession).toHaveBeenCalledTimes(2);
     next.close();
   });

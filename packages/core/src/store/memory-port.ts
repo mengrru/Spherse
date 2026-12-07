@@ -17,7 +17,7 @@ export interface MemoryEntryPatch {
 
 export const MEMORY_DIR = "memory";
 export const CORE_FILE = "core.md";
-export const DB_FILE = "memory.db";
+export const ENTRIES_FILE = "entries.jsonl";
 export const MAX_CORE_CHARS = 4000;
 export const MAX_ENTRY_CONTENT_CHARS = 2000;
 export const MAX_TAGS = 8;
@@ -27,17 +27,16 @@ export const LIST_LIMIT = 200;
 export const SEARCH_LIMIT = 50;
 
 export interface MemoryStorePort {
-  ready?: Promise<void>;
-  close(): void;
+  close(): Promise<void>;
   getCore(): Promise<string>;
   saveCore(content: string): Promise<void>;
   appendCore(content: string): Promise<string>;
-  count(): number;
-  list(limit?: number): MemoryEntry[];
-  save(content: string, tags?: string[]): MemoryEntry;
-  update(id: string, patch: MemoryEntryPatch): MemoryEntry;
-  deleteEntry(id: string): void;
-  search(query: string, limit?: number): MemoryEntry[];
+  count(): Promise<number>;
+  list(limit?: number): Promise<MemoryEntry[]>;
+  save(content: string, tags?: string[]): Promise<MemoryEntry>;
+  update(id: string, patch: MemoryEntryPatch): Promise<MemoryEntry>;
+  deleteEntry(id: string): Promise<void>;
+  search(query: string, limit?: number): Promise<MemoryEntry[]>;
 }
 
 export function normalizeTags(tags: string[] | undefined): string[] | undefined {

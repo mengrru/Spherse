@@ -32,29 +32,19 @@ export function deferred<T = void>(): Deferred<T> {
 }
 
 export interface FakeMemoryPort extends MemoryStorePort {
-  readonly ready: Promise<void>;
   readonly gate: Deferred<void>;
-  readonly close: Mock<() => void>;
+  readonly close: Mock<() => Promise<void>>;
 }
 
 export function createFakeMemoryPort(): FakeMemoryPort {
   let core = "";
-  let isOpen = false;
   const entries = new Map<string, MemoryEntry>();
   const gate = deferred<void>();
-  const ready = gate.promise.then(() => {
-    isOpen = true;
-  });
   gate.promise.catch(() => undefined);
-  ready.catch(() => undefined);
-  const assertReady = (): void => {
-    if (!isOpen) throw new Error("memory store not ready");
-  };
   const all = (): MemoryEntry[] => [...entries.values()];
   return {
     gate,
-    ready,
-    close: vi.fn(),
+    close: vi.fn(async () => {}),
     async getCore() {
       await gate.promise;
       return core;
@@ -68,34 +58,34 @@ export function createFakeMemoryPort(): FakeMemoryPort {
       core = core.length === 0 ? content : `${core}\n${content}`;
       return core;
     },
-    count() {
-      assertReady();
+    async count() {
+      await gate.promise;
       return entries.size;
     },
-    list(limit = LIST_LIMIT) {
-      assertReady();
+    async list(limit = LIST_LIMIT) {
+      await gate.promise;
       return all().slice(0, limit);
     },
-    save(content, tags) {
-      assertReady();
+    async save(content, tags) {
+      await gate.promise;
       const entry: MemoryEntry = { id: `fake-${entries.size + 1}`, content, tags, kind: "fact", createdAt: 1, updatedAt: 1 };
       entries.set(entry.id, entry);
       return entry;
     },
-    update(id, patch) {
-      assertReady();
+    async update(id, patch) {
+      await gate.promise;
       const current = entries.get(id);
       if (!current) throw new NotFoundError(`memory entry "${id}" not found`);
       const next = { ...current, ...patch, updatedAt: 2 };
       entries.set(id, next);
       return next;
     },
-    deleteEntry(id) {
-      assertReady();
+    async deleteEntry(id) {
+      await gate.promise;
       if (!entries.delete(id)) throw new NotFoundError(`memory entry "${id}" not found`);
     },
-    search(query, limit = SEARCH_LIMIT) {
-      assertReady();
+    async search(query, limit = SEARCH_LIMIT) {
+      await gate.promise;
       const q = query.trim();
       return (q ? all().filter((entry) => entry.content.includes(q)) : all()).slice(0, limit);
     },

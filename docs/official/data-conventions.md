@@ -1,6 +1,6 @@
 # 数据约定
 
-> 覆盖：项目内数据文件的路径布局、格式与存储不变量——`.spherse/` 树、project.yaml、agent / trigger / skill 定义、sessions.db 与数据文件；以及应用级数据（模型配置、host prefs）的分区归属。
+> 覆盖：项目内数据文件的路径布局、格式与存储不变量——`.spherse/` 树、project.yaml、agent / trigger / skill 定义、分 Chunk JSONL 会话与记忆数据文件；以及应用级数据（模型配置、host prefs）的分区归属。
 > 运行机制（事件投影、compaction、MCP 连接生命周期、触发器调度）见 `architecture/` 对应域文件；本文只记录「什么数据、放在哪、什么格式、什么不变量」。
 > 预置模板与 presets.json 见 `packages/presets/README.md`；访问控制 category 语义见 `architecture/security.md`。
 
@@ -34,10 +34,13 @@ project-root/
 │   │       ├── profile.md
 │   │       ├── theme.css          # 可选：agent 聊天窗口主题
 │   │       ├── mcp.json           # 可选：MCP 连接器配置
-│   │       ├── sessions.db        # 惰性：首次访问会话时创建
+│   │       ├── sessions/          # 惰性：首次创建会话时创建，每会话一目录
+│   │       │   └── {session-id}/
+│   │       │       ├── meta.json      # 会话元数据（原子写，字段含 formatVersion / title / status / updatedAt 等）
+│   │       │       └── 00000000.jsonl # 1 MiB UTF-8 滚动不可变 seq 分片（00000000.jsonl、00000412.jsonl…）
 │   │       ├── memory/            # 惰性：开启记忆并首次读写时创建
 │   │       │   ├── core.md        # 核心记忆：常驻注入，上限 4000 字符
-│   │       │   └── memory.db      # 长期记忆：SQLite + FTS5(trigram)，损坏时隔离为 memory.db.corrupt-{ts} 后重建
+│   │       │   └── entries.jsonl  # 长期记忆：append-only op-log（upsert/delete tombstone + 双阈值压缩），无法读取时尝试隔离为 entries.jsonl.corrupt-{ts} 后重建
 │   │       ├── triggers/          # 惰性：首次保存触发器时创建
 │   │       │   ├── index.yml
 │   │       │   └── logs.jsonl
@@ -55,8 +58,8 @@ project-root/
 
 - `AGENTS.md` 缺失时 `readIndex()` 返回空串，agent system prompt 仅由 profile 与 skill / context 组成
 - `theme.css`（项目级与 agent 级）均按需写入；不存在时读取为空串、UI 用默认样式
-- `mcp.json`、`triggers/`、`sessions.db`、`memory/` 均为惰性创建：首次写入或首次访问才落盘
-- `memory/`：profile.md frontmatter `memory.enabled: true` 时 agent 获得记忆工具；`core.md` 与 `memory.db` 只经记忆工具与 RPC agents 方法读写，LLM 文件工具经 `agentMemory` 类别拒绝（读写均禁）
+- `mcp.json`、`triggers/`、`sessions/`、`memory/` 均为惰性创建：首次写入或首次访问才落盘
+- `memory/`：profile.md frontmatter `memory.enabled: true` 时 agent 获得记忆工具；`core.md` 与 `entries.jsonl` 只经记忆工具与 RPC `memory.*` 方法读写，LLM 文件工具经 `agentMemory` 类别拒绝（读写均禁）
 - `attachments/`：`POST /api/projects/:projectId/attachments` 上传，仅 png / jpg / webp、≤5MB，命名 `{epoch-ms}-{8hex}.{ext}`；多模态 base64 仅在本轮 LLM 调用瞬间存在，持久化前被 sanitizer 剥离
 - `generated-images/`：`generate_image` 自动保存，命名 `{yyyyMMddHHmmss-UTC}-{4hex}.{ext}`，重名冲突时重试
 - builtin skill 随 app 内置、`SkillStore` 内存合并，不写入磁盘（见「Skill 定义格式」）
@@ -171,13 +174,14 @@ frontmatter 字段：
 
 调度语义：`time` 型由 TimerService 每 10 分钟轮询 cron 命中（实际执行可延迟数分钟），`event` 型收到用户事件即时触发；磁盘是唯一真相源，每 tick / 事件都重新读取配置。机制见 `architecture/capabilities.md`。
 
-## Session 数据（sessions.db）
+## Session 数据（`sessions/`）
 
-每个 agent 一个 SQLite 文件（WAL 模式），位于 agent 目录下。
+每个 agent 的会话存放在 `.spherse/agents/{agent-slug}/sessions/{session-id}/` 下，Desktop 与 Browser 统一基于 `FsPort` 读写（决策见 [ADR-0022](../dev/decisions/0022-jsonl-session-memory-storage.md)）：
 
-- `sessions` 表（列表元数据）：`id`、`agent_id`、`title`、`created_at`、`updated_at`、`status`（active / archived）、`source`、`parent_session_id` / `fork_seq`（会话分支预留）、`migrated_at`（legacy 迁移标记）
-  - `title` 是可选用户可编辑标题——重命名只更新 title 不动 `updated_at`，列表按 `updated_at DESC, id DESC` 排序，保持「最近活动」语义
-- `events` 表（append-only，主键 `(session_id, seq)`）：信封为 `{ type, seq, time, data, schema_version }`。当前事件词汇表：
+- `meta.json`（列表元数据，支持原子 rename 时 tmp+rename 原子落盘）：`formatVersion`（当前 `1`）、`id`（须匹配目录名）、`agentId`、`title`、`titleUpdatedAt`、`status`（`active` / `archived`）、`statusUpdatedAt`、`source`（`manual` / `triggered`）、`createdAt`、`updatedAt`、`parentSessionId` / `forkSeq`（会话分支预留）
+  - `title` 是可选用户可编辑标题——重命名只更新 `title` 与 `titleUpdatedAt` 不动 `updatedAt`，列表按 `updatedAt DESC, id DESC` 排序，保持「最近活动」语义
+  - 读事件时若发现最后一条事件的 `time > meta.updatedAt`，惰性修复并回写 `meta.json`；单个损坏或 `meta.id !== 目录名` 的会话目录仅记 warn 跳过，不阻断 `listSessions`
+- `{startSeq:08d}.jsonl`（append-only 事件分片，每行一个 JSON 信封 `{ schemaVersion, seq, type, time, data }`）：单分片达到 1 MiB UTF-8 后下一次写入滚动开启以首事件 `seq` 命名的新分片（如 `00000000.jsonl` → `00000412.jsonl`）；已写满的历史分片不可变，按 `sinceSeq` 游标重放时二分定位起始分片。当前事件词汇表：
   - `turn/start`、`turn/end`（reason: completed / aborted / error）
   - `user/message`（data 可选 `source: "triggered"` + `triggerName`，trigger 发送标记；absent = 手动发送）、`assistant/message`、`tool/result`
   - `compaction/applied`（anchorSeq、digestContent、digestSource、excludedSeqs）
@@ -186,15 +190,26 @@ frontmatter 字段：
 
 存储不变量（fold 投影与控制事件语义见 `architecture/core.md`「会话运行时」）：
 
-- **append-only**：消息与控制事件只追加；compaction、retry、withdraw 均以重启点事件表达，不修改或删除历史
-- **seq 连续**：session log 内从 0 连续，`open` 校验损坏即抛；`appendBatch` 落库失败回滚内存追加
+- **append-only**：消息与控制事件只追加；compaction、retry、withdraw 均以重启点事件表达，不修改或删除历史分片
+- **seq 连续**：session log 内从 0 连续，`open` 校验损坏即抛；事务型写（`appendAndFlush` / `appendBatchAndFlush`）落盘失败不改内存；流式写（`append` / `appendBatch`）异步串行落盘，落盘失败短路后续写入、触发 abort 并在结算后驱逐分叉 runner
+- **尾部半行容错与强版本守卫**：仅最后一个分片的末尾半行或尾随空行允许在读取时自动截断重写修复（记 warn）；非末行损坏或空行立即抛错；遇到高于当前 `EVENT_SCHEMA_VERSION` / `SESSION_META_FORMAT_VERSION` 的文件拒绝读取并提示升级
 - **可重建**：运行时消息数组是 fold 投影缓存，可随时丢弃重建；分页读取（`getRecentSessionHistory`）另有 `sessions` 服务的 fold-on-write 缓存（按 session 键控、事件数版本号失效、LRU 上限，覆盖未激活 session），缓存条目视为不可变
 - **正向兼容**：未知事件类型被 fold 白名单过滤跳过；additive 事件不升 schema version
 - **崩溃恢复幂等**：restore 为未闭合 turn 持久化补写合成 error toolResult 与 aborted `turn/end`，二次恢复不再追加
 
-legacy 迁移：升级前的 `messages` / `compactions` 表保留只读，用于迁移前历史展示；首次 restore（打开聊天、静默发送、trigger 复用）在单个 SQLite 事务内把旧历史转换为 events 并标记 `migrated_at`。迁移幂等、完全属 core 内部实现，不暴露迁移 API 或状态字段。
+存量 SQLite 一次性自动迁移（仅 Desktop / Node）：`createProject()` 打开项目前经 `node/sqlite-migrator.ts` 扫描各 agent 目录——存在旧 `sessions.db` 且尚无 `sessions/`、或存在旧 `memory/memory.db` 且尚无 `memory/entries.jsonl` 时，按需动态 `import("node:sqlite")` 将数据（含更早 `messages`/`compactions` 历史表、未 checkpoint 的 `-wal` 事务及 `profile.md` 缺 `id` 对齐）写入 `.migrating` 临时路径后原子 `rename` 切换；旧 `.db` 文件保留只读不删除。`sessions.db` 损坏强报错不静默丢历史；`memory.db` 损坏隔离为 `memory.db.corrupt-{ts}` 并生成空 `entries.jsonl`。
 
-删除 agent 时关闭该 agent 的 DB 连接并删除整个 agent 目录，`sessions.db` 随 profile、theme、mcp 配置一起移除。
+删除 agent 时先异步排空并关闭该 agent 的 `JsonlSessionStore` / `JsonlMemoryStore`，再删除整个 agent 目录，`sessions/`、`memory/` 与 profile、theme、mcp 配置一起移除。
+
+## 长期记忆数据（`memory/entries.jsonl`）
+
+每个 agent 的长期记忆与核心记忆同置于 `.spherse/agents/{agent-slug}/memory/`：
+
+- `core.md`：核心记忆，上限 4000 字符，经 `coreWriteChain` 串行写盘
+- `entries.jsonl`：append-only 操作日志，每行 JSON 为 `upsert`（`{ v, op: "upsert", opId, id, time, content, tags, kind, source, createdAt, updatedAt }`）或 `delete`（`{ v, op: "delete", opId, id, time }`）
+  - 重放语义：按 `opId` 幂等去重，按条目单调时间戳归约（同毫秒内 `update` / `delete` 保证 `max(now, prevUpdatedAt + 1)`），保留首次插入序 `order`；遇到高于 `MEMORY_OP_VERSION` 的行强失败且不污染内存状态
+  - 自动压缩：同时满足 `totalLines > max(200, liveCount * 4)` 与 `fileBytes > 256 KiB` 时重写为当前存活条目 + 90 天内 tombstone 的精简快照；压缩写入失败仅记 warn 降级保留原日志
+  - 检索：内存中按 `content` 与空格拼接的 `tags` 做多词小写包含匹配（不匹配 JSON 语法字符）
 
 ## System Prompt XML 约定
 
@@ -273,7 +288,7 @@ Full skill instructions in Markdown...
 - 创作内容使用项目根目录下的普通文件，优先 Markdown / YAML / HTML 等人类可读格式
 - 可见性过滤：文件树方法（RPC `content.fileTree`）恒过滤 dotfile / dotdir（含 `.spherse`，无开关）；`list_files` / `search_content` 默认过滤 `.spherse`（参数 `include_meta`，默认 false）与 `node_modules` / `.git`
 - 读写权限语义（category 白名单、LLM 与 server 两套 policy、插件 `PathRule` 优先裁决）见 `architecture/security.md`
-- 可读性边界：`spherseOther`（`.spherse/**` 兜底）对 LLM 可读；`agentSessions`（`sessions.db*` 含 WAL / SHM）与 `agentMcp`（`mcp.json`）永不可读
+- 可读性边界：`spherseOther`（`.spherse/**` 兜底）对 LLM 可读；`agentSessions`（`sessions/**`、`sessions.migrating/**`、`sessions.db*`）、`agentMemory`（`memory/**`）与 `agentMcp`（`mcp.json`）永不可读
 - 路径规范形：项目内路径先经 `@spherse/core` 的 `toProjectRelativePath` 规范化——项目内绝对路径折回相对、`\` 视为分隔符、`.` / `..` 归一，根外与盘符绝对路径拒绝；策略裁决、互斥锁 key 与 `FsPort` 入参只用规范形。OS 路径判断另用 `@spherse/core/node` 的 `resolveOsPath` / `isPathInside`（规则与消费面见 `architecture/security.md`「路径安全原语」）
 - **相对路径约定**：core 对外的 `filePath` 字段（`AgentProfile`、`SkillDefinition`）与 `search_content` 结果里的 `file` 一律是项目内相对 POSIX 路径（规范形），不带项目根、不用反斜杠；browser 形态没有绝对路径概念，共享层不构造 OS 绝对路径
 - 并发写：会写文件的 agent tools、DataStore 与 `project` 写门面共享 `project` 服务持有的 `FileWriteMutex`，锁 key 取规范形

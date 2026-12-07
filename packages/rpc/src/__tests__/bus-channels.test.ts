@@ -107,13 +107,13 @@ describe("bus agent / session channels on a real core project", () => {
       { type: "session_updated", payload: { agentId: agent.id, sessionId, action: "created" } },
     ]);
 
-    handle.sessions.renameSession(agent.id, sessionId, "Renamed");
+    await handle.sessions.renameSession(agent.id, sessionId, "Renamed");
     expect(sessionBus.events.at(-1)).toEqual({
       type: "session_updated",
       payload: { agentId: agent.id, sessionId, action: "updated" },
     });
 
-    handle.sessions.delete(agent.id, sessionId);
+    await handle.sessions.delete(agent.id, sessionId);
     expect(sessionBus.events.at(-1)).toEqual({
       type: "session_updated",
       payload: { agentId: agent.id, sessionId, action: "deleted" },
@@ -392,6 +392,10 @@ describe("bus fs-watch channel on a real core project", () => {
     handlers[0]({ relPath: ".app.data.json.spdata.tmp", kind: "unlink" });
     handlers[0]({ relPath: ".spherse/agents/bot/profile.md", kind: "change" });
     handlers[0]({ relPath: ".spherse/agents/bot/sessions.db-wal", kind: "change" });
+    handlers[0]({ relPath: ".spherse/agents/bot/sessions/s1/meta.json", kind: "change" });
+    handlers[0]({ relPath: ".spherse/agents/bot/sessions/s1/00000000.jsonl", kind: "change" });
+    handlers[0]({ relPath: ".spherse/agents/bot/sessions/s1/.meta.json.spmeta.tmp", kind: "add" });
+    handlers[0]({ relPath: ".spherse/agents/bot/memory/entries.jsonl", kind: "change" });
 
     expect(sub.events).toEqual([
       { type: "change", payload: { eventType: "change", path: "AGENTS.md" } },

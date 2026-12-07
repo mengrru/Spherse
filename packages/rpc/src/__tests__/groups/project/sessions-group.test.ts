@@ -51,7 +51,7 @@ async function seedPersistedConversation(project: GroupedProject) {
   const conversation = seededConversation("find the needle here");
   const store = project.handle.agents.get(agent.id);
   if (!store) throw new Error("agent store missing after create");
-  store.sessions.appendEvents(sessionId, conversation.events, 1);
+  await store.sessions.appendEvents(sessionId, conversation.events, 1);
   await project.handle.sessions.destroySession(sessionId);
   return { agentId: agent.id, sessionId, ...conversation };
 }
@@ -77,7 +77,7 @@ describe("rpc-sessions on a real core project", () => {
 
     const created = await project.call("sessions.create", { agentId: agent.id, title: "Trip Plan" });
     const sessionId = dataOf<{ sessionId: string }>(created).sessionId;
-    const stored = project.handle.sessions.getSession(agent.id, sessionId);
+    const stored = await project.handle.sessions.getSession(agent.id, sessionId);
 
     expect(stored).toMatchObject({ id: sessionId, agentId: agent.id, title: "Trip Plan", status: "active" });
     expect(project.handle.sessions.hasActiveSession(sessionId)).toBe(true);
@@ -120,7 +120,7 @@ describe("rpc-sessions on a real core project", () => {
         error: { code: -32602, message: `Invalid params for ${method}` },
       });
     }
-    expect(project.handle.sessions.listSessions(agent.id)).toEqual([]);
+    expect(await project.handle.sessions.listSessions(agent.id)).toEqual([]);
   });
 
   it("sessions.rename trims the title on the real store and surfaces blank titles as -32602", async () => {
@@ -131,7 +131,7 @@ describe("rpc-sessions on a real core project", () => {
     expect(dataOf(await project.call("sessions.rename", { agentId: agent.id, sessionId, title: "  Renamed  " }))).toEqual(
       expect.objectContaining({ id: sessionId, title: "Renamed" }),
     );
-    expect(project.handle.sessions.getSession(agent.id, sessionId)?.title).toBe("Renamed");
+    expect((await project.handle.sessions.getSession(agent.id, sessionId))?.title).toBe("Renamed");
 
     expect(await project.call("sessions.rename", { agentId: agent.id, sessionId, title: "   " })).toMatchObject({
       ok: false,
@@ -154,7 +154,7 @@ describe("rpc-sessions on a real core project", () => {
       data: { ok: true },
     });
 
-    expect(project.handle.sessions.getSession(agent.id, sessionId)).toMatchObject({ status: "archived" });
+    expect(await project.handle.sessions.getSession(agent.id, sessionId)).toMatchObject({ status: "archived" });
     expect(project.handle.sessions.hasActiveSession(sessionId)).toBe(false);
     expect(await project.call("sessions.delete", { agentId: agent.id, sessionId })).toMatchObject({ ok: true });
   });
@@ -171,7 +171,7 @@ describe("rpc-sessions on a real core project", () => {
     });
 
     expect(project.handle.sessions.hasActiveSession(sessionId)).toBe(true);
-    expect(project.handle.sessions.getSession(owner.id, sessionId)).toMatchObject({ status: "active" });
+    expect(await project.handle.sessions.getSession(owner.id, sessionId)).toMatchObject({ status: "active" });
     expect(await project.call("sessions.listByAgent", { agentId: other.id })).toMatchObject({ ok: true, data: [] });
   });
 

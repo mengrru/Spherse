@@ -30,7 +30,7 @@ export type PathCategory =
   | "spherseOther"
   | (string & {});
 
-const PATH_PATTERNS: Record<string, string> = {
+const PATH_PATTERNS: Record<string, string | readonly string[]> = {
   rootIndex: "AGENTS.md",
   changelog: "CHANGELOG.md",
   projectConfig: `${PROJECT_META_DIR}/project.yaml`,
@@ -43,7 +43,11 @@ const PATH_PATTERNS: Record<string, string> = {
   agentTheme: `${PROJECT_META_DIR}/agents/*/theme.css`,
   agentMcp: `${PROJECT_META_DIR}/agents/*/mcp.json`,
   agentMemory: `${PROJECT_META_DIR}/agents/*/memory/**`,
-  agentSessions: `${PROJECT_META_DIR}/agents/*/sessions.db*`,
+  agentSessions: [
+    `${PROJECT_META_DIR}/agents/*/sessions/**`,
+    `${PROJECT_META_DIR}/agents/*/sessions.migrating/**`,
+    `${PROJECT_META_DIR}/agents/*/sessions.db*`,
+  ],
   agentSkills: `${PROJECT_META_DIR}/agents/*/skills/**`,
   agentAssets: `${PROJECT_META_DIR}/agents/*/assets/**`,
   agentTriggers: `${PROJECT_META_DIR}/agents/*/triggers/index.yml`,
@@ -64,8 +68,14 @@ export function categorizePath(relativePath: string, extraRules?: ReadonlyArray<
     }
   }
   for (const category of CATEGORY_ORDER) {
-    if (globToRegex(PATH_PATTERNS[category], CASE_INSENSITIVE_CATEGORIES.has(category)).test(p)) {
-      return category;
+    const pattern = PATH_PATTERNS[category];
+    const caseInsensitive = CASE_INSENSITIVE_CATEGORIES.has(category);
+    if (typeof pattern === "string") {
+      if (globToRegex(pattern, caseInsensitive).test(p)) return category;
+    } else {
+      for (const candidate of pattern) {
+        if (globToRegex(candidate, caseInsensitive).test(p)) return category;
+      }
     }
   }
   return "userFiles";

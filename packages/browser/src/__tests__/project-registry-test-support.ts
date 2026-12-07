@@ -9,7 +9,6 @@ import type { AnyRpcGroup, ProjectChatHub } from "@spherse/rpc/registry";
 import { BrowserProjectRegistry, type RegistryEntry } from "../worker/registry.js";
 
 export const WARMUP_FAILED = "project warmup failed, skipping runtime";
-export const STILL_LOADING = "project stores are still loading, opening the project anyway";
 export const AGENT_PROFILE = "---\nname: Barrier Agent\n---\nUsed by the browser registry tests.";
 
 export class ProjectFsPort extends NodeFsPort {
@@ -64,7 +63,7 @@ export const pendingGroup: AnyRpcGroup = {
 
 export function createRegistry(
   host: AgentHost,
-  options: { groups: ReadonlyArray<AnyRpcGroup>; storeLoadTimeoutMs?: number },
+  options: { groups: ReadonlyArray<AnyRpcGroup> },
 ): { registry: BrowserProjectRegistry; warn: Mock; error: Mock } {
   const warn = vi.fn();
   const error = vi.fn();

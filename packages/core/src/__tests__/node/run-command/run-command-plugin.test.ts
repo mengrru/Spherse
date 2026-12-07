@@ -29,8 +29,8 @@ const run = (id: string, command: string, extra: Record<string, unknown> = {}) =
   arguments: { command, ...extra },
 });
 
-const resultsOf = (h: Harness, sessionId: string) =>
-  (h.sessions().getSessionHistory(h.agentId, sessionId) as AgentMessage[]).filter((message) => message.role === "toolResult") as Array<{
+const resultsOf = async (h: Harness, sessionId: string) =>
+  ((await h.sessions().getSessionHistory(h.agentId, sessionId)) as AgentMessage[]).filter((message) => message.role === "toolResult") as Array<{
     toolName: string;
     isError?: boolean;
     content: unknown;
@@ -84,7 +84,7 @@ describe("runCommandPlugin", () => {
       toolName: "run_command",
       args: { command: "printf hello > ran.txt; printf hello" },
     });
-    const [result] = resultsOf(h, sessionId);
+    const [result] = await resultsOf(h, sessionId);
     expect(result.isError).toBe(false);
     expect(texts(result.content)).toContain("hello");
     expect(result.details).toMatchObject({ cardType: "command", status: "completed", exitCode: 0, stdout: "hello", cwd: "." });
@@ -101,7 +101,7 @@ describe("runCommandPlugin", () => {
       }
     });
 
-    const [result] = resultsOf(h, sessionId);
+    const [result] = await resultsOf(h, sessionId);
     expect(texts(result.content)).toBe("Execution rejected by user: nope.");
     expect(result.details).toEqual({ rejected: true, reason: "nope" });
     expect(fs.existsSync(path.join(root, "declined-ran.txt"))).toBe(false);
@@ -115,7 +115,7 @@ describe("runCommandPlugin", () => {
 
     expect(requests).toEqual([]);
     expect(fs.readFileSync(path.join(root, "yolo-ran.txt"), "utf-8")).toBe("yolo");
-    const [result] = resultsOf(h, sessionId);
+    const [result] = await resultsOf(h, sessionId);
     expect(result.details).toMatchObject({ status: "completed", exitCode: 0 });
   });
 
@@ -124,7 +124,7 @@ describe("runCommandPlugin", () => {
 
     await runTurn([run("tc-1", "echo oops 1>&2; exit 3")], approveAll([]));
 
-    const [result] = resultsOf(h, sessionId);
+    const [result] = await resultsOf(h, sessionId);
     expect(result.details).toMatchObject({ status: "error", exitCode: 3 });
     expect(result.details.stderr).toContain("oops");
   });

@@ -50,7 +50,7 @@ describe("TOOL_PLUGINS (browser mode)", () => {
     await browser?.destroy();
   });
 
-  it("loads the shared tool plugins on OPFS + IndexedDB and runs the file, skill and memory tools", async () => {
+  it("loads the shared tool plugins on OPFS + JSONL and runs the file, skill and memory tools", async () => {
     host = await createAgentHost();
     const rootName = `tool-plugins-smoke-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     browser = await createBrowserStorage(rootName);
@@ -61,15 +61,11 @@ describe("TOOL_PLUGINS (browser mode)", () => {
       plugins: [...TOOL_PLUGINS],
     });
     const agent = await handle.agents.create("browser-agent", PROFILE);
-    const store = handle.agents.get(agent.id)!;
-    void store.sessions;
     const scope = fakeScope(handle.agents.getProfile(agent.id)!);
 
     const featureTools = await collectFeatureTools(handle, scope);
     const saved = await toolByName(featureTools, "memory_save").execute("tc-5", { content: "remembered in the browser" }, undefined);
     expect(saved.content[0].text).toContain("Memory saved");
-
-    await browser.ready();
 
     const sessionId = await handle.sessions.createSession(agent.id);
     const context = handle.sessions.getTurnContext(sessionId);
@@ -90,7 +86,7 @@ describe("TOOL_PLUGINS (browser mode)", () => {
     const skill = await toolByName(tools, "load_skill").execute("tc-4", { skill_name: "spherse-guide" }, undefined);
     expect(skill.content[0].text).toContain('<skill-content name="spherse-guide">');
 
-    expect((await memoryService(handle).store(agent.id)).count()).toBe(1);
+    expect(await (await memoryService(handle).store(agent.id)).count()).toBe(1);
 
     const blocks = await collectBlocks(handle, scope);
     expect(blocks.map((block) => block.kind).sort()).toEqual(["memory-guide", "skill-catalog"]);

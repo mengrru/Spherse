@@ -9,6 +9,7 @@ export default defineConfig({
     build: {
       outDir: "dist/main",
       rollupOptions: {
+        external: [/^node:/],
         input: {
           index: resolve(__dirname, "electron/bootstrap.ts"),
         },

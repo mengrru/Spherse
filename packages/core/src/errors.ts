@@ -106,3 +106,10 @@ export class ForbiddenKeyError extends Error {
     this.name = "ForbiddenKeyError";
   }
 }
+
+export class StoreClosedError extends Error {
+  constructor(message = "Store is closed") {
+    super(message);
+    this.name = "StoreClosedError";
+  }
+}

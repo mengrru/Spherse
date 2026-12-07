@@ -78,8 +78,7 @@ describe("interactionPlugin", () => {
 
     expect(questions).toHaveLength(1);
     expect(questions[0]).toMatchObject({ toolCallId: "tc-1", toolName: "ask_user" });
-    const answer = h.sessions()
-      .getSessionHistory(h.agentId, sessionId)
+    const answer = (await h.sessions().getSessionHistory(h.agentId, sessionId))
       .find((message) => (message as { role?: string }).role === "toolResult") as { content: unknown };
     expect(texts(answer.content)).toBe("User's answer:\na");
   });

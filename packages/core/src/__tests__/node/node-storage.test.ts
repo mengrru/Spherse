@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { strToU8, zipSync } from "fflate";
 import { createSilentLogger } from "../../logger.js";
 import { createNodeStorage } from "../../node/platform-storage.js";
+import { resolveProjectStorage } from "../../host/platform-storage.js";
 import { FileWriteMutex } from "../../utils/file-write-mutex.js";
 import { EVENT_SCHEMA_VERSION, type SessionEvent } from "../../services/sessions/events.js";
 
@@ -52,22 +53,22 @@ describe("createNodeStorage", () => {
     await expect(fsPort.writeFile("../outside.txt", "x")).rejects.toThrow(/escaping/);
   });
 
-  it("creates the session store at <agentDir>/sessions.db with logger and change notifications threaded", () => {
+  it("resolves a JSONL session store under <agentDir>/sessions with change notifications threaded", async () => {
     const onSessionChange = vi.fn();
-    const { sessionStoreFactory } = createNodeStorage(projectRoot);
-    const store = sessionStoreFactory({ agentId: "agent-1", relAgentDir: ".spherse/agents/writer", logger, onSessionChange });
+    const storage = resolveProjectStorage(createNodeStorage(projectRoot));
+    const store = storage.sessionStoreFactory({
+      agentId: "agent-1",
+      relAgentDir: ".spherse/agents/writer",
+      logger,
+      onSessionChange,
+    });
 
     try {
-      expect(logger.info).toHaveBeenCalledWith(
-        { agentId: "agent-1", dbPath: path.join(agentDir, "sessions.db") },
-        "session db opened for agent",
-      );
-      expect(fs.existsSync(path.join(agentDir, "sessions.db"))).toBe(true);
-
-      const sessionId = store.createSession("first");
+      const sessionId = await store.createSession("first");
       expect(onSessionChange).toHaveBeenCalledWith({ agentId: "agent-1", sessionId, action: "created" });
+      expect(fs.existsSync(path.join(agentDir, "sessions", sessionId, "meta.json"))).toBe(true);
 
-      store.appendEvents(
+      await store.appendEvents(
         sessionId,
         [
           { type: "turn/start", seq: 0, time: 1, data: {} },
@@ -76,25 +77,30 @@ describe("createNodeStorage", () => {
         EVENT_SCHEMA_VERSION,
       );
 
-      expect(store.readEvents(sessionId).map((event) => [event.type, event.seq])).toEqual([
+      expect(fs.existsSync(path.join(agentDir, "sessions", sessionId, "00000000.jsonl"))).toBe(true);
+      expect((await store.readEvents(sessionId)).map((event) => [event.type, event.seq])).toEqual([
         ["turn/start", 0],
         ["turn/end", 1],
       ]);
-      expect(store.listSessions().map((session) => [session.id, session.title])).toEqual([[sessionId, "first"]]);
+      expect((await store.listSessions()).map((session) => [session.id, session.title])).toEqual([[sessionId, "first"]]);
     } finally {
-      store.close();
+      await store.close();
     }
   });
 
-  it("creates the memory store under the agent dir and writes core memory through the fs port", async () => {
-    const storage = createNodeStorage(projectRoot);
-    const memory = storage.memoryStoreFactory({ relAgentDir: ".spherse/agents/writer", logger, fsPort: storage.fsPort });
+  it("resolves a JSONL memory store under the agent dir and writes core memory through the fs port", async () => {
+    const storage = resolveProjectStorage(createNodeStorage(projectRoot));
+    const memory = storage.memoryStoreFactory({
+      relAgentDir: ".spherse/agents/writer",
+      logger,
+      fsPort: storage.fsPort,
+    });
 
     try {
-      const entry = memory.save("a fact", ["tag"]);
+      const entry = await memory.save("a fact", ["tag"]);
 
-      expect(memory.list().map((item) => [item.id, item.content])).toEqual([[entry.id, "a fact"]]);
-      expect(fs.existsSync(path.join(agentDir, "memory", "memory.db"))).toBe(true);
+      expect((await memory.list()).map((item) => [item.id, item.content])).toEqual([[entry.id, "a fact"]]);
+      expect(fs.existsSync(path.join(agentDir, "memory", "entries.jsonl"))).toBe(true);
 
       await memory.saveCore("user prefers concise answers");
 
@@ -102,7 +108,7 @@ describe("createNodeStorage", () => {
       expect(fs.readFileSync(path.join(agentDir, "memory", "core.md"), "utf-8")).toBe("user prefers concise answers");
       expect(fs.existsSync(path.join(projectRoot, "memory"))).toBe(false);
     } finally {
-      memory.close();
+      await memory.close();
     }
   });
 });

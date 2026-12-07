@@ -28,7 +28,7 @@ function createRuntime() {
       },
     ),
     abortSession: vi.fn(),
-    resolveControlRequest: vi.fn(),
+    resolveControlRequest: vi.fn().mockResolvedValue(undefined),
     releaseSession: vi.fn(() => true),
     subscribeSessionEvents: vi.fn((_sessionId: string, listener: (event: any) => void) => {
       logListener = listener;
@@ -36,8 +36,7 @@ function createRuntime() {
         logListener = undefined;
       };
     }),
-    readSessionEventsAfter: vi.fn(() => []),
-    getSessionLastSeq: vi.fn(() => -1),
+    getActiveSessionEvents: vi.fn((): any[] | null => []),
   };
   return {
     runtime,

@@ -2,14 +2,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
+import { StoreClosedError } from "../../../errors.js";
 import type { ProjectStorageOptions } from "../../../store/storage-port.js";
 import { memoryPlugin } from "../../../plugins/memory/index.js";
 import { MemoryService } from "../../../plugins/memory/memory-service.js";
-import { DB_FILE, MEMORY_DIR, type MemoryStorePort } from "../../../store/memory-port.js";
-import { SqliteMemoryStore } from "../../../node/sqlite-memory-store.js";
-import { NodeFsPort } from "../../../node/node-fs-port.js";
+import { ENTRIES_FILE, MEMORY_DIR, type MemoryStorePort } from "../../../store/memory-port.js";
 import { llmAccessPolicy } from "../../../services/access/access-policy.js";
-import { closeProject, cleanupDir, createTempProject, makeStorage, openTempProject, type OpenedProject } from "../../helpers.js";
+import { closeProject, makeStorage, openTempProject, type OpenedProject } from "../../helpers.js";
 import { agentStore, assistantMessage, rawService } from "../../host/sessions-helpers.js";
 import { openHarness, toolNames, warnings, type Harness } from "../../host/plugins-helpers.js";
 import { blockKinds, collectBlocks, collectFeatureTools, fakeScope, toolByName } from "../helpers.js";
@@ -40,7 +39,11 @@ const MEMORY_TOOLS = [
   "memory_save",
 ];
 
-const isOpen = (store: object): boolean => Boolean(Reflect.get(Reflect.get(store, "db"), "open"));
+const isClosed = (store: MemoryStorePort): Promise<boolean> =>
+  store.count().then(
+    () => false,
+    (err) => err instanceof StoreClosedError,
+  );
 const textOf = (result: AgentToolResult): string | undefined => (result.content[0] as { text?: string }).text;
 const withMemoryStore = (base: ProjectStorageOptions, factory: ProjectStorageOptions["memoryStoreFactory"]): ProjectStorageOptions => ({
   ...base,
@@ -105,15 +108,15 @@ describe("memoryPlugin", () => {
     expect(tools.map((tool) => tool.name).sort()).toEqual(MEMORY_TOOLS);
   });
 
-  it("tools persist entries into the agent memory db", async () => {
+  it("tools persist entries into the agent memory entries file", async () => {
     const { profile, root, handle } = await setup(PROFILE_MEMORY_ON);
     const tools = await collectFeatureTools(handle, fakeScope(profile));
 
     await toolByName(tools, "memory_save").execute("tc1", { content: "remembered fact" }, undefined);
 
     const agent = agentStore(opened!, profile.id);
-    expect(fs.existsSync(path.join(root, agent.getRelAgentDir(), MEMORY_DIR, DB_FILE))).toBe(true);
-    expect((await storeOf(profile.id)).count()).toBe(1);
+    expect(fs.existsSync(path.join(root, agent.getRelAgentDir(), MEMORY_DIR, ENTRIES_FILE))).toBe(true);
+    expect(await (await storeOf(profile.id)).count()).toBe(1);
   });
 
   it("recall and delete operate on saved entries", async () => {
@@ -127,7 +130,7 @@ describe("memoryPlugin", () => {
     const id = (recall.details as { ids: string[] }).ids[0];
     await toolByName(tools, "memory_delete").execute("tc3", { id }, undefined);
 
-    expect((await storeOf(profile.id)).count()).toBe(0);
+    expect(await (await storeOf(profile.id)).count()).toBe(0);
   });
 
   it("core append tool enforces the limit with a helpful error", async () => {
@@ -158,7 +161,7 @@ describe("memoryPlugin", () => {
     }
   });
 
-  it("tools wait for the store to become ready instead of failing on first use", async () => {
+  it("tools wait for async store operations to settle", async () => {
     const fake = createFakeMemoryPort();
     const { profile, handle } = await setup(PROFILE_MEMORY_ON, withFakeStore(fake));
     const tools = await collectFeatureTools(handle, fakeScope(profile));
@@ -172,7 +175,6 @@ describe("memoryPlugin", () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
 
     expect(settled).toBe(false);
-    expect(() => fake.list()).toThrow("memory store not ready");
 
     fake.gate.resolve();
     const saved = await saving;
@@ -182,28 +184,24 @@ describe("memoryPlugin", () => {
     expect((recall.details as { ids: string[] }).ids).toEqual(["fake-1"]);
   });
 
-  it("a store that never becomes ready fails that tool call instead of reporting the store as unavailable", async () => {
+  it("a store whose load fails rejects tool calls instead of reporting the store as unavailable", async () => {
     const fake = createFakeMemoryPort();
     const { profile, handle } = await setup(PROFILE_MEMORY_ON, withFakeStore(fake));
     const tools = await collectFeatureTools(handle, fakeScope(profile));
-    const opening = memory().store(profile.id);
-    fake.gate.reject(new Error("idb open failed"));
-    await expect(opening).rejects.toThrow("idb open failed");
+    fake.gate.reject(new Error("store load failed"));
 
     await expect(toolByName(tools, "memory_save").execute("tc1", { content: "x" }, undefined)).rejects.toThrow(
-      "idb open failed",
+      "store load failed",
     );
     await expect(toolByName(tools, "memory_recall").execute("tc2", { query: "x" }, undefined)).rejects.toThrow(
-      "idb open failed",
+      "store load failed",
     );
   });
 
-  it("degrades to guide-only when the memory store never becomes ready", async () => {
+  it("degrades to guide-only when the memory store fails to load", async () => {
     const fake = createFakeMemoryPort();
     const { profile, handle } = await setup(PROFILE_MEMORY_ON, withFakeStore(fake));
-    const opening = memory().store(profile.id);
-    fake.gate.reject(new Error("idb open failed"));
-    await expect(opening).rejects.toThrow("idb open failed");
+    fake.gate.reject(new Error("store load failed"));
 
     const blocks = await collectBlocks(handle, fakeScope(profile));
 
@@ -233,7 +231,7 @@ describe("memoryPlugin", () => {
     harness = await openHarness({ plugins: [memoryPlugin], profile: PROFILE_MEMORY_ON });
     const h = harness;
     const memoryStore = await memoryService(h.opened.handle).store(h.agentId);
-    memoryStore.save("entry one");
+    await memoryStore.save("entry one");
     vi.spyOn(memoryStore, "getCore").mockRejectedValue(new Error("store failure"));
     const profile = h.opened.handle.agents.getProfile(h.agentId)!;
 
@@ -260,21 +258,21 @@ describe("memoryPlugin", () => {
 
     expect(policy.canRead(path.join(agentDir, MEMORY_DIR, "core.md"))).toBe(false);
     expect(policy.canWrite(path.join(agentDir, MEMORY_DIR, "core.md"))).toBe(false);
-    expect(policy.canRead(path.join(agentDir, MEMORY_DIR, DB_FILE))).toBe(false);
+    expect(policy.canRead(path.join(agentDir, MEMORY_DIR, ENTRIES_FILE))).toBe(false);
   });
 
-  it("disposing the project closes the memory db behind the plugin", async () => {
+  it("disposing the project closes the memory store behind the plugin", async () => {
     const { profile } = await setup(PROFILE_MEMORY_ON);
     const agent = agentStore(opened!, profile.id);
     const store = await storeOf(profile.id);
-    store.save("persisted");
-    const dbPath = path.join(opened!.root, agent.getRelAgentDir(), MEMORY_DIR, DB_FILE);
-    expect(isOpen(store)).toBe(true);
+    await store.save("persisted");
+    const entriesPath = path.join(opened!.root, agent.getRelAgentDir(), MEMORY_DIR, ENTRIES_FILE);
+    expect(await isClosed(store)).toBe(false);
 
     await opened!.handle.fiber.dispose();
 
-    expect(isOpen(store)).toBe(false);
-    expect(() => fs.rmSync(dbPath)).not.toThrow();
+    expect(await isClosed(store)).toBe(true);
+    expect(() => fs.rmSync(entriesPath)).not.toThrow();
   });
 
   it("in an assembled session the memory tools ride along without the whitelist and follow the profile switch", async () => {
@@ -293,22 +291,5 @@ describe("memoryPlugin", () => {
     expect(context.systemPrompt.indexOf("<session-context>")).toBeLessThan(context.systemPrompt.indexOf("<memory-guide>"));
     expect(context.systemPrompt.indexOf("<memory-guide>")).toBeLessThan(context.systemPrompt.indexOf("<memory-core>"));
     expect(context.systemPrompt).toContain("core fact");
-  });
-});
-
-describe("memory store reopening within the agent dir", () => {
-  it("shares one connection per AgentStore instance", async () => {
-    const dir = await createTempProject();
-    const fsPort = new NodeFsPort(dir);
-    const store = new SqliteMemoryStore(dir, fsPort);
-    const store2 = new SqliteMemoryStore(dir, fsPort);
-    try {
-      store.save("shared wal write");
-      expect(store2.list().map((entry) => entry.content)).toEqual(["shared wal write"]);
-    } finally {
-      store.close();
-      store2.close();
-      await cleanupDir(dir);
-    }
   });
 });

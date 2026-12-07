@@ -56,7 +56,7 @@ describe("session change event contract: real project services through rpc", () 
 
     expect(frame).toMatchObject({ ok: false, error: { code: 100, message: `Session "${sessionId}" is not available` } });
     expect(events).toHaveLength(before);
-    expect(project.handle.sessions.getSession(agentId, sessionId)?.status).toBe("active");
+    expect((await project.handle.sessions.getSession(agentId, sessionId))?.status).toBe("active");
   });
 
   it("sessions.delete broadcasts session_updated deleted", async () => {

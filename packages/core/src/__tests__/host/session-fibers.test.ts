@@ -174,7 +174,7 @@ describe("session drain", () => {
     ]);
     expect(closed).toEqual([sessionId]);
     expect(sessions().hasActiveSession(sessionId)).toBe(false);
-    expect(sessions().getSessionHistory(agentId, sessionId)).toHaveLength(2);
+    expect(await sessions().getSessionHistory(agentId, sessionId)).toHaveLength(2);
   });
 
   it("does not start a provider request for a turn whose session is destroyed during its preflight", async () => {
@@ -200,7 +200,7 @@ describe("session drain", () => {
     expect(gate.calls()).toHaveLength(0);
     expect(facts).toEqual([]);
     expect(closed).toEqual([sessionId]);
-    expect(sessions().getSessionLastSeq(agentId, sessionId)).toBe(-1);
+    expect(await sessions().getSessionLastSeq(agentId, sessionId)).toBe(-1);
   });
 
   it("refuses new turns once the session is closing", async () => {
@@ -347,7 +347,7 @@ describe("session drain", () => {
       if (fiber.state === FIBER_STATE_CODE.DISPOSED) order.push(`${fiber.name} disposed`);
     });
     const sessionStore = opened.handle.agents.get(agentId)!.sessions;
-    vi.spyOn(sessionStore, "close").mockImplementation(() => {
+    vi.spyOn(sessionStore, "close").mockImplementation(async () => {
       order.push("session store closed");
     });
     opened.host.ctx.on(
@@ -375,7 +375,7 @@ describe("session drain", () => {
     const busy = await sessions().createSession(agentId);
     void sessions().sendMessage(busy, "hi", [], () => {}).catch(() => undefined);
     await vi.waitFor(() => expect(gate.started()).toBe(1));
-    const cold = opened.handle.agents.get(agentId)!.sessions.createSession();
+    const cold = await opened.handle.agents.get(agentId)!.sessions.createSession();
 
     const disposing = opened.handle.fiber.dispose();
     await expect(sessions().restoreSession(agentId, cold)).rejects.toBeInstanceOf(NotFoundError);
@@ -394,7 +394,7 @@ describe("session drain", () => {
           release = () => resolve("");
         }),
     );
-    const cold = opened.handle.agents.get(agentId)!.sessions.createSession();
+    const cold = await opened.handle.agents.get(agentId)!.sessions.createSession();
     const restore = sessions().restoreSession(agentId, cold);
     await vi.waitFor(() => expect(readIndex).toHaveBeenCalledTimes(1));
 

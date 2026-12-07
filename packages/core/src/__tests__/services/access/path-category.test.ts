@@ -66,6 +66,25 @@ describe("categorizePath", () => {
     );
   });
 
+  it("classifies JSONL session directories, chunks, meta, and migrating dirs as agentSessions", () => {
+    expect(categorizePath(".spherse/agents/historian-abc123/sessions")).toBe("agentSessions");
+    expect(categorizePath(".spherse/agents/historian-abc123/sessions/s1/meta.json")).toBe(
+      "agentSessions",
+    );
+    expect(categorizePath(".spherse/agents/historian-abc123/sessions/s1/00000000.jsonl")).toBe(
+      "agentSessions",
+    );
+    expect(categorizePath(".spherse/agents/historian-abc123/sessions/s1/meta.json.spmeta.tmp")).toBe(
+      "agentSessions",
+    );
+    expect(categorizePath(".spherse/agents/historian-abc123/sessions.migrating/s1/meta.json")).toBe(
+      "agentSessions",
+    );
+    expect(categorizePath(".spherse/agents/historian-abc123/sessionsy/notes.md")).toBe(
+      "spherseOther",
+    );
+  });
+
   it("classifies both agent trigger filenames", () => {
     expect(categorizePath(".spherse/agents/historian-abc123/triggers/index.yml")).toBe(
       "agentTriggers",

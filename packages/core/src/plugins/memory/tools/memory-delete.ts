@@ -21,7 +21,7 @@ export function createMemoryDeleteTool(
         return { content: [{ type: "text" as const, text: "Error: memory store unavailable." }], details: { error: true } };
       }
       try {
-        store.deleteEntry(params.id);
+        await store.deleteEntry(params.id);
         return {
           content: [{ type: "text" as const, text: `Memory entry ${params.id} deleted.` }],
           details: { id: params.id },

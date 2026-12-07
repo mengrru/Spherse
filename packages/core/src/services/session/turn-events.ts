@@ -6,6 +6,7 @@ import { dispatchDelta, type DeltaStages } from "../../bridge/delta-pipeline.js"
 import type { SessionEventLog } from "../sessions/event-log.js";
 import type { SessionControlEvent } from "../sessions/types.js";
 import type { AttachmentSanitizer } from "./attachments/sanitizer.js";
+import type { ControlEventSink } from "./control-bus.js";
 
 export type RunnerEventHandler = (event: AgentEvent | SessionControlEvent) => void;
 
@@ -46,7 +47,7 @@ export function persistingControlSink(
   eventLog: SessionEventLog,
   onEvent: RunnerEventHandler,
   log: Context["logger"],
-): RunnerEventHandler {
+): ControlEventSink {
   const notify = (event: AgentEvent | SessionControlEvent): void => {
     try {
       onEvent(event);
@@ -60,17 +61,19 @@ export function persistingControlSink(
       return;
     }
     if (event.type === "control_request") {
-      const persisted = eventLog.append("control/requested", {
-        requestId: event.requestId,
-        kind: event.kind,
-        toolCallId: event.toolCallId,
-        toolName: event.toolName,
-        args: event.args,
-      });
-      notify({ ...event, seq: persisted.seq });
-      return;
+      return eventLog
+        .appendAndFlush("control/requested", {
+          requestId: event.requestId,
+          kind: event.kind,
+          toolCallId: event.toolCallId,
+          toolName: event.toolName,
+          args: event.args,
+        })
+        .then((persisted) => {
+          notify({ ...event, seq: persisted.seq });
+        });
     }
-    const persisted = eventLog.append("control/resolved", {
+    const payload = {
       requestId: event.requestId,
       kind: event.kind,
       ...(event.kind === "approval"
@@ -80,8 +83,10 @@ export function persistingControlSink(
         ? { ...(event.answer !== undefined ? { answer: event.answer } : {}), timedOut: event.timedOut }
         : {}),
       ...(event.aborted !== undefined ? { aborted: event.aborted } : {}),
+    };
+    return eventLog.appendAndFlush("control/resolved", payload).then((persisted) => {
+      notify({ ...event, seq: persisted.seq });
     });
-    notify({ ...event, seq: persisted.seq });
   };
 }
 

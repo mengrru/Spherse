@@ -246,4 +246,33 @@ describe("OpfsFsPort", () => {
       await port.destroy();
     }
   });
+
+  it("aborts OPFS writable stream on write error so subsequent writes still succeed", async () => {
+    const port = await OpfsFsPort.open(randomRoot("opfs-append-abort"));
+    try {
+      await port.writeFile("log.jsonl", "seed\n");
+      const originalWrite = FileSystemWritableFileStream.prototype.write;
+      let aborted = false;
+      const originalAbort = FileSystemWritableFileStream.prototype.abort;
+      FileSystemWritableFileStream.prototype.write = async function () {
+        throw new Error("QuotaExceededError: simulated write failure");
+      };
+      FileSystemWritableFileStream.prototype.abort = async function (reason?: unknown) {
+        aborted = true;
+        return originalAbort.call(this, reason);
+      };
+      try {
+        await expect(port.appendFile("log.jsonl", "bad\n")).rejects.toThrow(/QuotaExceededError/);
+      } finally {
+        FileSystemWritableFileStream.prototype.write = originalWrite;
+        FileSystemWritableFileStream.prototype.abort = originalAbort;
+      }
+      expect(aborted).toBe(true);
+      expect(await port.readFile("log.jsonl")).toBe("seed\n");
+      await port.appendFile("log.jsonl", "recovered\n");
+      expect(await port.readFile("log.jsonl")).toBe("seed\nrecovered\n");
+    } finally {
+      await port.destroy();
+    }
+  });
 });

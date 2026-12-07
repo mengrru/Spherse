@@ -3,8 +3,6 @@ import fsSync from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { NodeFsPort } from "../node/node-fs-port.js";
-import { SqliteSessionStore } from "../node/sqlite-session-store.js";
-import { SqliteMemoryStore } from "../node/sqlite-memory-store.js";
 import { installSkillZip } from "../node/node-skill-install.js";
 import type { ProjectStorageOptions } from "../store/storage-port.js";
 import type { Fiber } from "../cordis.js";
@@ -15,17 +13,8 @@ import { PLATFORM_SERVICES, PlatformStorageComponent } from "../host/platform-st
 import { ProjectService, type ProjectServiceOptions } from "../services/project/project-service.js";
 
 export function makeStorage(root: string): ProjectStorageOptions {
-  const absolute = (relPath: string): string => path.join(root, relPath);
   return {
     fsPort: new NodeFsPort(root),
-    sessionStoreFactory: (ctx) =>
-      new SqliteSessionStore(
-        absolute(path.posix.join(ctx.relAgentDir, "sessions.db")),
-        ctx.agentId,
-        ctx.logger,
-        ctx.onSessionChange,
-      ),
-    memoryStoreFactory: (ctx) => new SqliteMemoryStore(absolute(ctx.relAgentDir), ctx.fsPort),
     installSkillZip: (zipPath, relSkillDir, fileWriteMutex, options) =>
       installSkillZip(zipPath, root, relSkillDir, fileWriteMutex, options),
   };

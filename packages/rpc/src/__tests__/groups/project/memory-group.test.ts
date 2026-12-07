@@ -86,8 +86,8 @@ describe("rpc-memory on a real core project", () => {
     const agent = await createAgent(project);
     const ref = { id: agent.id };
     const store = await memoryOf(project).store(agent.id);
-    const saved = store.save("用户喜欢绿茶", ["偏好"]);
-    store.save("用户养了一只猫", ["生活"]);
+    const saved = await store.save("用户喜欢绿茶", ["偏好"]);
+    await store.save("用户养了一只猫", ["生活"]);
 
     expect(dataOf<{ entries: unknown[] }>(await project.call("agents.listMemoryEntries", ref)).entries).toHaveLength(2);
     const hits = dataOf<{ entries: Array<{ id: string; content: string; tags?: string[] }> }>(
@@ -98,7 +98,7 @@ describe("rpc-memory on a real core project", () => {
     expect(
       dataOf(await project.call("agents.updateMemoryEntry", { ...ref, entryId: saved.id, content: "用户改喝红茶了", tags: ["偏好"] })),
     ).toMatchObject({ id: saved.id, content: "用户改喝红茶了", tags: ["偏好"] });
-    expect(store.list().find((entry) => entry.id === saved.id)?.content).toBe("用户改喝红茶了");
+    expect((await store.list()).find((entry) => entry.id === saved.id)?.content).toBe("用户改喝红茶了");
 
     expect(await project.call("agents.updateMemoryEntry", { ...ref, entryId: "no-such-id", content: "x" })).toMatchObject({
       ok: false,

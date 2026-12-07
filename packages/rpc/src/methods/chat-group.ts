@@ -71,15 +71,15 @@ export const chatGroup = defineAppGroup({
           Type.Object({ kind: Type.Literal("question"), answer: Type.String({ minLength: 1 }) }),
         ]),
       ]),
-      () => (params, conn) => {
+      () => async (params, conn) => {
         const attachment = requireAttachment(conn, params);
         if (params.kind === "approval") {
-          attachment.resolveControlRequest(params.requestId, {
+          await attachment.resolveControlRequest(params.requestId, {
             approved: params.approved,
             reason: params.reason,
           });
         } else {
-          attachment.resolveControlRequest(params.requestId, {
+          await attachment.resolveControlRequest(params.requestId, {
             answer: params.answer,
             timedOut: false,
           });

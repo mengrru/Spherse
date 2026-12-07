@@ -46,9 +46,8 @@ const dataOf = (h: Harness): DataService => {
 const readDoc = async (h: Harness, file: string): Promise<Record<string, unknown>> =>
   JSON.parse(await readFile(h.opened.root, file)) as Record<string, unknown>;
 
-const toolResults = (h: Harness, sessionId: string) =>
-  h.sessions()
-    .getSessionHistory(h.agentId, sessionId)
+const toolResults = async (h: Harness, sessionId: string) =>
+  (await h.sessions().getSessionHistory(h.agentId, sessionId))
     .filter((message) => (message as { role?: string }).role === "toolResult") as unknown as Array<{
     toolName: string;
     content: unknown;
@@ -58,7 +57,7 @@ const toolResults = (h: Harness, sessionId: string) =>
 async function runTool(h: Harness, sessionId: string, name: string, args: Record<string, unknown>) {
   h.stubs.scripted([toolCallMessage([{ id: `tc-${name}`, name, arguments: args }]), assistantMessage("done")]);
   await h.sessions().sendMessage(sessionId, `call ${name}`, [], () => {});
-  const result = toolResults(h, sessionId).at(-1);
+  const result = (await toolResults(h, sessionId)).at(-1);
   expect(result?.toolName).toBe(name);
   return { text: texts(result?.content), details: result?.details };
 }

@@ -74,12 +74,16 @@ describe("SessionRunner attachment handling", () => {
   it("persists the stripped user message and never lets base64 reach onEvent or the event log", async () => {
     const { sessionId, deltas } = await send(stubs.scripted([reply]));
 
-    const persisted = opened.handle.sessions.getSessionHistory(agentId, sessionId) as Array<{ role: string; content: unknown[]; _attachments?: unknown }>;
+    const persisted = (await opened.handle.sessions.getSessionHistory(agentId, sessionId)) as Array<{
+      role: string;
+      content: unknown[];
+      _attachments?: unknown;
+    }>;
     const persistedUser = persisted.find((message) => message.role === "user")!;
     expect(persistedUser._attachments).toEqual([attachment]);
     expect(persistedUser.content).toEqual([{ type: "text", text: "describe this" }]);
     expect(JSON.stringify(persisted)).not.toContain(BASE64);
-    expect(JSON.stringify(opened.handle.agents.get(agentId)!.sessions.readEvents(sessionId))).not.toContain(BASE64);
+    expect(JSON.stringify(await opened.handle.agents.get(agentId)!.sessions.readEvents(sessionId))).not.toContain(BASE64);
 
     const userMsgEnd = deltas.find((event) => event.type === "message_end" && event.message.role === "user");
     expect(userMsgEnd).toBeDefined();
@@ -108,6 +112,6 @@ describe("SessionRunner attachment handling", () => {
       ),
     ).rejects.toThrow(/Path traversal denied/);
 
-    expect(opened.handle.sessions.getSessionLastSeq(agentId, sessionId)).toBe(-1);
+    expect(await opened.handle.sessions.getSessionLastSeq(agentId, sessionId)).toBe(-1);
   });
 });

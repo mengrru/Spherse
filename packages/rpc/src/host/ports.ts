@@ -24,7 +24,7 @@ export interface ChatAttachment {
   retryLastTurn(): Promise<void>;
   withdrawLastTurn(): Promise<void>;
   abort(): void;
-  resolveControlRequest(requestId: string, decision: ControlRequestDecision): void;
+  resolveControlRequest(requestId: string, decision: ControlRequestDecision): Promise<void> | void;
   close(): void;
 }
 

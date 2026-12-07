@@ -147,11 +147,16 @@ export class SessionRunner {
     const controlBus = new SessionControlBus();
     const scoped = createSessionScope({ agentId: deps.agentId, sessionId: deps.sessionId, profile, controlBus });
     const live: ScopeSlot = { scope: scoped.scope };
-    const eventLog = SessionEventLog.open(store.sessions, deps.sessionId, {
+    let abortRunner: (() => void) | null = null;
+    const eventLog = await SessionEventLog.open(store.sessions, deps.sessionId, {
       onCommit: (event) => deps.observer.event(live.scope, event),
+      onPersistError: (err) => {
+        deps.ctx.logger.error(err, "session event persist failed, aborting active turn: %s", deps.sessionId);
+        abortRunner?.();
+      },
     });
     const repairs = repairLog(eventLog.events);
-    eventLog.appendBatch(repairs.map((repair) => ({ type: repair.type, data: repair.data })));
+    await eventLog.appendBatchAndFlush(repairs.map((repair) => ({ type: repair.type, data: repair.data })));
 
     const assembled = await assembleSession(assemblyInput(deps, scoped, profile, deps.ctx.logger));
     const stream = composeSessionStream(deps.models, deps.runConfig.current().sampling, assembled.contributions);
@@ -177,6 +182,7 @@ export class SessionRunner {
       stream,
       eventLogger,
     });
+    abortRunner = () => runner.abort();
     if (eventLog.events.length > 0) {
       runner.turns.syncBufferFromLog();
     }
@@ -189,6 +195,10 @@ export class SessionRunner {
 
   get currentEvents(): readonly SessionEvent[] {
     return this.eventLog.events;
+  }
+
+  get hasWriteError(): boolean {
+    return this.eventLog.hasWriteError;
   }
 
   subscribeEvents(listener: (event: SessionEvent) => void): () => void {
@@ -237,13 +247,16 @@ export class SessionRunner {
         );
       }
     });
+    await this.eventLog.flush().catch((err: unknown) => {
+      this.log.error(err, "session %s event log flush failed during dispose", this.deps.sessionId);
+    });
     this.deps.observer.closed(this.live.scope);
     this.controlBus.setEventSink(null);
     releaseSessionResources(this.deps.sessionId, this.log);
   }
 
-  resolveControlRequest(requestId: string, decision: unknown): void {
-    this.controlBus.resolve(requestId, decision);
+  resolveControlRequest(requestId: string, decision: unknown): Promise<void> {
+    return this.controlBus.resolve(requestId, decision);
   }
 
   getTurnContext(): TurnContextSnapshot {

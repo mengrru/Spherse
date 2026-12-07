@@ -1,0 +1,734 @@
+import type { SessionInfo } from "../types.js";
+import type { SessionEvent } from "../services/sessions/events.js";
+import { EVENT_SCHEMA_VERSION } from "../services/sessions/events.js";
+import { collectAbandonedSeqs } from "../services/sessions/fold.js";
+import { matchMessageData, type MessageSearchHit } from "../services/sessions/search.js";
+import { StoreClosedError, ValidationError } from "../errors.js";
+import { createSilentLogger, type Logger } from "../logger.js";
+import { join } from "../utils/paths.js";
+import { uuid } from "../utils/random.js";
+import { isMissingFileError, type FsPort } from "./fs-port.js";
+import type { SessionChangeAction, SessionChangePayload, SessionStorePort } from "./session-port.js";
+
+export const SESSIONS_DIR = "sessions";
+export const SESSION_META_FILE = "meta.json";
+export const SESSION_META_FORMAT_VERSION = 1;
+export const SESSION_CHUNK_MAX_BYTES = 1024 * 1024;
+export const SESSION_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+
+const CHUNK_FILE_RE = /^(\d+)\.jsonl$/;
+const SEARCH_CONCURRENCY = 6;
+const textEncoder = new TextEncoder();
+
+export interface SessionMetaRecord {
+  formatVersion: number;
+  id: string;
+  agentId: string;
+  title: string | null;
+  titleUpdatedAt: number;
+  status: "active" | "archived";
+  statusUpdatedAt: number;
+  source: "manual" | "triggered";
+  createdAt: number;
+  updatedAt: number;
+  parentSessionId: string | null;
+  forkSeq: number | null;
+}
+
+interface EventLineEnvelope {
+  schemaVersion: number;
+  seq: number;
+  type: string;
+  time: number;
+  data: unknown;
+}
+
+interface ChunkRef {
+  startSeq: number;
+  relPath: string;
+  bytes: number;
+}
+
+export interface JsonlSessionStoreOptions {
+  logger?: Logger;
+  onSessionChange?: (payload: SessionChangePayload) => void;
+  maxChunkBytes?: number;
+}
+
+export function formatSessionChunkName(startSeq: number): string {
+  return `${String(startSeq).padStart(8, "0")}.jsonl`;
+}
+
+export function serializeSessionEventLine(event: SessionEvent, schemaVersion: number): string {
+  return JSON.stringify({
+    schemaVersion,
+    seq: event.seq,
+    type: event.type,
+    time: event.time,
+    data: event.data,
+  });
+}
+
+function utf8Bytes(text: string): number {
+  return textEncoder.encode(text).byteLength;
+}
+
+function assertValidSessionId(sessionId: string): void {
+  if (!SESSION_ID_RE.test(sessionId)) {
+    throw new ValidationError(`Invalid session id: "${sessionId}"`);
+  }
+}
+
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseMetaRecord(raw: string, fallbackAgentId: string): SessionMetaRecord {
+  const parsed: unknown = JSON.parse(raw);
+  if (!isObjectRecord(parsed)) {
+    throw new Error("Session meta.json must be an object");
+  }
+  const formatVersion = typeof parsed.formatVersion === "number" ? parsed.formatVersion : 1;
+  if (!Number.isInteger(formatVersion) || formatVersion < 1) {
+    throw new Error(`Invalid session meta formatVersion: ${String(parsed.formatVersion)}`);
+  }
+  if (formatVersion > SESSION_META_FORMAT_VERSION) {
+    throw new Error(
+      `Cannot read session metadata with formatVersion=${formatVersion}; current code supports up to ${SESSION_META_FORMAT_VERSION}. Please upgrade the app.`,
+    );
+  }
+  if (
+    typeof parsed.id !== "string" ||
+    !SESSION_ID_RE.test(parsed.id) ||
+    typeof parsed.createdAt !== "number" ||
+    typeof parsed.updatedAt !== "number"
+  ) {
+    throw new Error("Session meta.json is missing required fields");
+  }
+  const status = parsed.status === "archived" ? "archived" : "active";
+  const source = parsed.source === "triggered" ? "triggered" : "manual";
+  return {
+    formatVersion,
+    id: parsed.id,
+    agentId: typeof parsed.agentId === "string" && parsed.agentId.length > 0 ? parsed.agentId : fallbackAgentId,
+    title: typeof parsed.title === "string" ? parsed.title : null,
+    titleUpdatedAt: typeof parsed.titleUpdatedAt === "number" ? parsed.titleUpdatedAt : parsed.updatedAt,
+    status,
+    statusUpdatedAt: typeof parsed.statusUpdatedAt === "number" ? parsed.statusUpdatedAt : parsed.updatedAt,
+    source,
+    createdAt: parsed.createdAt,
+    updatedAt: parsed.updatedAt,
+    parentSessionId: typeof parsed.parentSessionId === "string" ? parsed.parentSessionId : null,
+    forkSeq: typeof parsed.forkSeq === "number" ? parsed.forkSeq : null,
+  };
+}
+
+function parseEventEnvelope(line: string): { ok: true; event: SessionEvent } | { ok: false; unsupportedVersion?: number } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line);
+  } catch {
+    return { ok: false };
+  }
+  if (!isObjectRecord(parsed)) return { ok: false };
+  const schemaVersion = typeof parsed.schemaVersion === "number" ? parsed.schemaVersion : 1;
+  if (!Number.isInteger(schemaVersion) || schemaVersion < 1) return { ok: false };
+  if (schemaVersion > EVENT_SCHEMA_VERSION) {
+    return { ok: false, unsupportedVersion: schemaVersion };
+  }
+  if (
+    typeof parsed.seq !== "number" ||
+    !Number.isInteger(parsed.seq) ||
+    parsed.seq < 0 ||
+    typeof parsed.type !== "string" ||
+    parsed.type.length === 0 ||
+    typeof parsed.time !== "number" ||
+    !("data" in parsed)
+  ) {
+    return { ok: false };
+  }
+  const envelope = parsed as unknown as EventLineEnvelope;
+  return {
+    ok: true,
+    event: {
+      type: envelope.type as SessionEvent["type"],
+      seq: envelope.seq,
+      time: envelope.time,
+      data: envelope.data,
+    } as SessionEvent,
+  };
+}
+
+interface ParsedChunkResult {
+  events: SessionEvent[];
+  needsRewrite: boolean;
+  cleanContent: string;
+  discardedBytes: number;
+}
+
+function parseChunkText(
+  raw: string,
+  isLastChunk: boolean,
+  sessionId: string,
+  chunkRelPath: string,
+): ParsedChunkResult {
+  if (raw.length === 0) {
+    return { events: [], needsRewrite: false, cleanContent: "", discardedBytes: 0 };
+  }
+  const hasTrailingNewline = raw.endsWith("\n");
+  const split = raw.split("\n");
+  if (hasTrailingNewline) split.pop();
+
+  const events: SessionEvent[] = [];
+  const validLines: string[] = [];
+  let discardedBytes = 0;
+  let hadTrailingEmptyLine = false;
+
+  for (let i = 0; i < split.length; i += 1) {
+    const line = split[i];
+    if (line.length === 0) {
+      if (isLastChunk && i === split.length - 1) {
+        hadTrailingEmptyLine = true;
+        continue;
+      }
+      throw new Error(`Corrupt empty line in ${chunkRelPath} for session ${sessionId}`);
+    }
+    const parsed = parseEventEnvelope(line);
+    if (!parsed.ok) {
+      if (parsed.unsupportedVersion !== undefined) {
+        throw new Error(
+          `Cannot read event with schema_version=${parsed.unsupportedVersion}; current code supports up to ${EVENT_SCHEMA_VERSION}. Please upgrade the app.`,
+        );
+      }
+      if (isLastChunk && i === split.length - 1) {
+        discardedBytes = utf8Bytes(line);
+        break;
+      }
+      throw new Error(`Corrupt event log line in ${chunkRelPath} for session ${sessionId}`);
+    }
+    events.push(parsed.event);
+    validLines.push(line);
+  }
+
+  const cleanContent = validLines.length > 0 ? `${validLines.join("\n")}\n` : "";
+  const needsRewrite =
+    isLastChunk &&
+    (discardedBytes > 0 || hadTrailingEmptyLine || (!hasTrailingNewline && validLines.length > 0));
+  return { events, needsRewrite, cleanContent, discardedBytes };
+}
+
+export class JsonlSessionStore implements SessionStorePort {
+  private readonly fsPort: FsPort;
+  private readonly relSessionsRoot: string;
+  private readonly agentId: string;
+  private readonly logger: Logger;
+  private readonly onSessionChange?: (payload: SessionChangePayload) => void;
+  private readonly maxChunkBytes: number;
+  private readonly sessions = new Map<string, SessionMetaRecord>();
+  private readonly chunkCache = new Map<string, ChunkRef[]>();
+  private readonly lastSeqCache = new Map<string, number>();
+  private readonly sessionQueues = new Map<string, Promise<unknown>>();
+  private metaLoaded = false;
+  private metaLoadPromise: Promise<void> | null = null;
+  private closed = false;
+
+  constructor(
+    fsPort: FsPort,
+    relAgentDir: string,
+    agentId: string,
+    options: JsonlSessionStoreOptions = {},
+  ) {
+    this.fsPort = fsPort;
+    this.relSessionsRoot = join(relAgentDir, SESSIONS_DIR);
+    this.agentId = agentId;
+    this.logger = options.logger ?? createSilentLogger();
+    this.onSessionChange = options.onSessionChange;
+    this.maxChunkBytes = options.maxChunkBytes ?? SESSION_CHUNK_MAX_BYTES;
+  }
+
+  private assertOpen(): void {
+    if (this.closed) {
+      throw new StoreClosedError(`Session store for agent "${this.agentId}" is closed`);
+    }
+  }
+
+  private sessionDir(sessionId: string): string {
+    return join(this.relSessionsRoot, sessionId);
+  }
+
+  private metaPath(sessionId: string): string {
+    return join(this.sessionDir(sessionId), SESSION_META_FILE);
+  }
+
+  private enqueueSession<T>(sessionId: string, fn: () => Promise<T>): Promise<T> {
+    const previous = this.sessionQueues.get(sessionId) ?? Promise.resolve();
+    const task = previous.then(fn, fn);
+    const cleanup = (): void => {
+      if (this.sessionQueues.get(sessionId) === task) {
+        this.sessionQueues.delete(sessionId);
+      }
+    };
+    task.then(cleanup, cleanup);
+    this.sessionQueues.set(sessionId, task);
+    return task;
+  }
+
+  private async ensureMetaLoaded(): Promise<void> {
+    this.assertOpen();
+    if (this.metaLoaded) return;
+    if (!this.metaLoadPromise) {
+      this.metaLoadPromise = this.loadAllMeta().finally(() => {
+        this.metaLoadPromise = null;
+      });
+    }
+    await this.metaLoadPromise;
+    this.assertOpen();
+  }
+
+  private async loadAllMeta(): Promise<void> {
+    let entries;
+    try {
+      entries = await this.fsPort.readdir(this.relSessionsRoot);
+    } catch (err) {
+      if (isMissingFileError(err)) {
+        this.metaLoaded = true;
+        return;
+      }
+      throw err;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory || !SESSION_ID_RE.test(entry.name)) continue;
+      if (this.sessions.has(entry.name)) continue;
+      try {
+        const raw = await this.fsPort.readFile(this.metaPath(entry.name));
+        const meta = parseMetaRecord(raw, this.agentId);
+        if (meta.id !== entry.name) {
+          this.logger.warn(
+            { sessionDir: entry.name, metaId: meta.id },
+            "skipping session metadata with mismatched directory id",
+          );
+          continue;
+        }
+        this.sessions.set(meta.id, meta);
+      } catch (err) {
+        this.logger.warn({ err, sessionDir: entry.name }, "skipping unreadable session metadata");
+      }
+    }
+    this.metaLoaded = true;
+  }
+
+  private emitSessionChange(sessionId: string, action: SessionChangeAction): void {
+    this.onSessionChange?.({ agentId: this.agentId, sessionId, action });
+  }
+
+  private toSessionInfo(meta: SessionMetaRecord): SessionInfo {
+    return {
+      id: meta.id,
+      agentId: this.agentId,
+      title: meta.title ?? undefined,
+      createdAt: meta.createdAt,
+      updatedAt: meta.updatedAt,
+      status: meta.status,
+      source: meta.source,
+    };
+  }
+
+  private activeSessionsSorted(): SessionMetaRecord[] {
+    return [...this.sessions.values()]
+      .filter((row) => row.status === "active")
+      .sort((a, b) => (b.updatedAt - a.updatedAt) || (b.id < a.id ? -1 : b.id > a.id ? 1 : 0));
+  }
+
+  private async writeTextAtomic(relPath: string, content: string, tmpSuffix: string): Promise<void> {
+    if (this.fsPort.capabilities.atomicRename) {
+      const tmpPath = `${relPath}${tmpSuffix}`;
+      await this.fsPort.writeFile(tmpPath, content);
+      await this.fsPort.rename(tmpPath, relPath);
+      return;
+    }
+    await this.fsPort.writeFile(relPath, content);
+  }
+
+  private async writeMeta(sessionId: string, meta: SessionMetaRecord): Promise<void> {
+    await this.fsPort.mkdirp(this.sessionDir(sessionId));
+    const serialized = `${JSON.stringify({ ...meta, agentId: this.agentId }, null, 2)}\n`;
+    await this.writeTextAtomic(this.metaPath(sessionId), serialized, ".spmeta.tmp");
+  }
+
+  private async listChunksUnlocked(sessionId: string): Promise<ChunkRef[]> {
+    const cached = this.chunkCache.get(sessionId);
+    if (cached) return cached;
+    const dir = this.sessionDir(sessionId);
+    let entries;
+    try {
+      entries = await this.fsPort.readdir(dir);
+    } catch (err) {
+      if (isMissingFileError(err)) {
+        const empty: ChunkRef[] = [];
+        this.chunkCache.set(sessionId, empty);
+        return empty;
+      }
+      throw err;
+    }
+    const chunks: ChunkRef[] = [];
+    for (const entry of entries) {
+      if (entry.isDirectory) continue;
+      const match = CHUNK_FILE_RE.exec(entry.name);
+      if (!match) continue;
+      chunks.push({
+        startSeq: Number(match[1]),
+        relPath: join(dir, entry.name),
+        bytes: 0,
+      });
+    }
+    chunks.sort((a, b) => a.startSeq - b.startSeq);
+    if (chunks.length > 0) {
+      const last = chunks[chunks.length - 1];
+      const st = await this.fsPort.stat(last.relPath);
+      last.bytes = st?.size ?? 0;
+    }
+    this.chunkCache.set(sessionId, chunks);
+    return chunks;
+  }
+
+  private async readChunkUnlocked(
+    sessionId: string,
+    chunk: ChunkRef,
+    isLastChunk: boolean,
+  ): Promise<SessionEvent[]> {
+    let raw: string;
+    try {
+      raw = await this.fsPort.readFile(chunk.relPath);
+    } catch (err) {
+      if (isMissingFileError(err)) return [];
+      throw err;
+    }
+    const parsed = parseChunkText(raw, isLastChunk, sessionId, chunk.relPath);
+    if (parsed.needsRewrite) {
+      this.logger.warn(
+        { sessionId, chunk: chunk.relPath, discardedBytes: parsed.discardedBytes },
+        "repaired torn trailing line in session chunk",
+      );
+      await this.writeTextAtomic(chunk.relPath, parsed.cleanContent, ".sptrim.tmp");
+      chunk.bytes = utf8Bytes(parsed.cleanContent);
+    }
+    return parsed.events;
+  }
+
+  private async maxSeqUnlocked(sessionId: string): Promise<number | null> {
+    const cached = this.lastSeqCache.get(sessionId);
+    if (cached !== undefined) return cached < 0 ? null : cached;
+    const chunks = await this.listChunksUnlocked(sessionId);
+    for (let i = chunks.length - 1; i >= 0; i -= 1) {
+      const events = await this.readChunkUnlocked(sessionId, chunks[i], i === chunks.length - 1);
+      if (events.length > 0) {
+        const lastSeq = events[events.length - 1].seq;
+        this.lastSeqCache.set(sessionId, lastSeq);
+        return lastSeq;
+      }
+    }
+    this.lastSeqCache.set(sessionId, -1);
+    return null;
+  }
+
+  private async readAllEventsUnlocked(sessionId: string): Promise<SessionEvent[]> {
+    const chunks = await this.listChunksUnlocked(sessionId);
+    if (chunks.length === 0) {
+      this.lastSeqCache.set(sessionId, -1);
+      return [];
+    }
+    const all: SessionEvent[] = [];
+    for (let i = 0; i < chunks.length; i += 1) {
+      const chunkEvents = await this.readChunkUnlocked(sessionId, chunks[i], i === chunks.length - 1);
+      for (const event of chunkEvents) {
+        if (event.seq !== all.length) {
+          throw new Error(
+            `Corrupt event log for session ${sessionId}: expected seq ${all.length} got ${event.seq}`,
+          );
+        }
+        all.push(event);
+      }
+    }
+    this.lastSeqCache.set(sessionId, all.length > 0 ? all[all.length - 1].seq : -1);
+    if (all.length > 0) {
+      const lastTime = all[all.length - 1].time;
+      const session = this.sessions.get(sessionId);
+      if (session && lastTime > session.updatedAt) {
+        const next: SessionMetaRecord = { ...session, updatedAt: lastTime };
+        this.sessions.set(sessionId, next);
+        try {
+          await this.writeMeta(sessionId, next);
+        } catch (err) {
+          this.logger.warn({ err, sessionId }, "failed to persist repaired session updatedAt");
+        }
+      }
+    }
+    return all;
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+    const inflight: Promise<unknown>[] = [...this.sessionQueues.values()];
+    if (this.metaLoadPromise) inflight.push(this.metaLoadPromise);
+    await Promise.allSettled(inflight);
+  }
+
+  async createSession(title?: string, source?: string): Promise<string> {
+    await this.ensureMetaLoaded();
+    const id = uuid();
+    return this.enqueueSession(id, async () => {
+      this.assertOpen();
+      const now = Date.now();
+      const record: SessionMetaRecord = {
+        formatVersion: SESSION_META_FORMAT_VERSION,
+        id,
+        agentId: this.agentId,
+        title: title ?? null,
+        titleUpdatedAt: now,
+        status: "active",
+        statusUpdatedAt: now,
+        source: source === "triggered" ? "triggered" : "manual",
+        createdAt: now,
+        updatedAt: now,
+        parentSessionId: null,
+        forkSeq: null,
+      };
+      await this.writeMeta(id, record);
+      this.sessions.set(id, record);
+      this.chunkCache.set(id, []);
+      this.lastSeqCache.set(id, -1);
+      this.emitSessionChange(id, "created");
+      return id;
+    });
+  }
+
+  async getSession(id: string): Promise<SessionInfo | null> {
+    await this.ensureMetaLoaded();
+    const row = this.sessions.get(id);
+    return row ? this.toSessionInfo(row) : null;
+  }
+
+  async listSessions(): Promise<SessionInfo[]> {
+    await this.ensureMetaLoaded();
+    return this.activeSessionsSorted().map((row) => this.toSessionInfo(row));
+  }
+
+  async listSessionsPage(limit: number, offset: number): Promise<{ items: SessionInfo[]; hasMore: boolean }> {
+    await this.ensureMetaLoaded();
+    const rows = this.activeSessionsSorted().slice(offset, offset + limit + 1);
+    const hasMore = rows.length > limit;
+    const sliced = hasMore ? rows.slice(0, limit) : rows;
+    return { items: sliced.map((row) => this.toSessionInfo(row)), hasMore };
+  }
+
+  async updateSessionTitle(sessionId: string, title: string): Promise<void> {
+    await this.ensureMetaLoaded();
+    if (!SESSION_ID_RE.test(sessionId)) return;
+    await this.enqueueSession(sessionId, async () => {
+      this.assertOpen();
+      const row = this.sessions.get(sessionId);
+      if (!row) return;
+      const next: SessionMetaRecord = {
+        ...row,
+        title,
+        titleUpdatedAt: Date.now(),
+      };
+      await this.writeMeta(sessionId, next);
+      this.sessions.set(sessionId, next);
+      this.emitSessionChange(sessionId, "updated");
+    });
+  }
+
+  async archiveSession(sessionId: string): Promise<void> {
+    await this.ensureMetaLoaded();
+    if (!SESSION_ID_RE.test(sessionId)) return;
+    await this.enqueueSession(sessionId, async () => {
+      this.assertOpen();
+      const row = this.sessions.get(sessionId);
+      if (!row) return;
+      const next: SessionMetaRecord = {
+        ...row,
+        status: "archived",
+        statusUpdatedAt: Date.now(),
+      };
+      await this.writeMeta(sessionId, next);
+      this.sessions.set(sessionId, next);
+      this.emitSessionChange(sessionId, "deleted");
+    });
+  }
+
+  async appendEvents(
+    sessionId: string,
+    events: ReadonlyArray<SessionEvent>,
+    schemaVersion: number,
+  ): Promise<void> {
+    this.assertOpen();
+    if (events.length === 0) return;
+    assertValidSessionId(sessionId);
+    await this.ensureMetaLoaded();
+    await this.enqueueSession(sessionId, async () => {
+      this.assertOpen();
+      const currentMax = await this.maxSeqUnlocked(sessionId);
+      const expectedFirstSeq = currentMax === null ? 0 : currentMax + 1;
+      if (events[0].seq !== expectedFirstSeq) {
+        throw new Error(`Event seq must continue at ${expectedFirstSeq} for session ${sessionId}`);
+      }
+      for (const [index, event] of events.entries()) {
+        if (event.seq !== expectedFirstSeq + index) {
+          throw new Error(`Event batch contains a seq gap for session ${sessionId}`);
+        }
+      }
+
+      const payload = `${events.map((event) => serializeSessionEventLine(event, schemaVersion)).join("\n")}\n`;
+      const payloadBytes = utf8Bytes(payload);
+      const dir = this.sessionDir(sessionId);
+      await this.fsPort.mkdirp(dir);
+
+      const chunks = await this.listChunksUnlocked(sessionId);
+      try {
+        if (chunks.length === 0) {
+          const relPath = join(dir, formatSessionChunkName(events[0].seq));
+          await this.fsPort.writeFile(relPath, payload);
+          chunks.push({ startSeq: events[0].seq, relPath, bytes: payloadBytes });
+        } else {
+          const last = chunks[chunks.length - 1];
+          if (last.bytes >= this.maxChunkBytes) {
+            const relPath = join(dir, formatSessionChunkName(events[0].seq));
+            await this.fsPort.writeFile(relPath, payload);
+            chunks.push({ startSeq: events[0].seq, relPath, bytes: payloadBytes });
+          } else {
+            await this.fsPort.appendFile(last.relPath, payload);
+            last.bytes += payloadBytes;
+          }
+        }
+      } catch (err) {
+        this.chunkCache.delete(sessionId);
+        this.lastSeqCache.delete(sessionId);
+        throw err;
+      }
+      this.lastSeqCache.set(sessionId, events[events.length - 1].seq);
+
+      const session = this.sessions.get(sessionId);
+      if (session) {
+        const next: SessionMetaRecord = { ...session, updatedAt: Date.now() };
+        await this.writeMeta(sessionId, next);
+        this.sessions.set(sessionId, next);
+      }
+      this.logger.debug({ sessionId, count: events.length }, "events appended");
+    });
+  }
+
+  async readEvents(sessionId: string): Promise<SessionEvent[]> {
+    this.assertOpen();
+    if (!SESSION_ID_RE.test(sessionId)) return [];
+    return this.enqueueSession(sessionId, async () => {
+      this.assertOpen();
+      return this.readAllEventsUnlocked(sessionId);
+    });
+  }
+
+  async readEventsAfter(sessionId: string, sinceSeq: number, limit: number): Promise<SessionEvent[]> {
+    this.assertOpen();
+    if (limit <= 0 || !SESSION_ID_RE.test(sessionId)) return [];
+    return this.enqueueSession(sessionId, async () => {
+      this.assertOpen();
+      const chunks = await this.listChunksUnlocked(sessionId);
+      if (chunks.length === 0) return [];
+
+      let startIdx = 0;
+      let lo = 0;
+      let hi = chunks.length - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (chunks[mid].startSeq <= sinceSeq) {
+          startIdx = mid;
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
+        }
+      }
+
+      const collected: SessionEvent[] = [];
+      for (let i = startIdx; i < chunks.length && collected.length < limit; i += 1) {
+        const chunkEvents = await this.readChunkUnlocked(sessionId, chunks[i], i === chunks.length - 1);
+        for (const event of chunkEvents) {
+          if (event.seq > sinceSeq) {
+            collected.push(event);
+            if (collected.length >= limit) break;
+          }
+        }
+      }
+      return collected;
+    });
+  }
+
+  async readEventCount(sessionId: string): Promise<number> {
+    const last = await this.maxSeq(sessionId);
+    return last === null ? 0 : last + 1;
+  }
+
+  async maxSeq(sessionId: string): Promise<number | null> {
+    this.assertOpen();
+    if (!SESSION_ID_RE.test(sessionId)) return null;
+    return this.enqueueSession(sessionId, async () => {
+      this.assertOpen();
+      return this.maxSeqUnlocked(sessionId);
+    });
+  }
+
+  async searchMessages(query: string, prefetchLimit: number): Promise<MessageSearchHit[]> {
+    this.assertOpen();
+    const trimmed = query.trim();
+    if (!trimmed || prefetchLimit <= 0) return [];
+    await this.ensureMetaLoaded();
+
+    const active = this.activeSessionsSorted();
+    if (active.length === 0) return [];
+
+    const allHits: MessageSearchHit[] = [];
+    let cursor = 0;
+
+    const worker = async (): Promise<void> => {
+      while (cursor < active.length) {
+        this.assertOpen();
+        const session = active[cursor++];
+        const events = await this.readEvents(session.id);
+        if (events.length === 0) continue;
+
+        const sessionHits: MessageSearchHit[] = [];
+        const abandonedControlEvents: SessionEvent[] = [];
+        for (const event of events) {
+          if (event.type === "turn/retried" || event.type === "turn/withdrawn") {
+            abandonedControlEvents.push(event);
+            continue;
+          }
+          if (event.type !== "user/message" && event.type !== "assistant/message") continue;
+          const match = matchMessageData(trimmed, JSON.stringify(event.data));
+          if (!match) continue;
+          sessionHits.push({
+            sessionId: session.id,
+            ...(session.title != null ? { sessionTitle: session.title } : {}),
+            seq: event.seq,
+            role: match.role,
+            snippet: match.snippet,
+            time: event.time,
+          });
+        }
+        if (sessionHits.length === 0) continue;
+        const abandoned =
+          abandonedControlEvents.length > 0 ? collectAbandonedSeqs(abandonedControlEvents) : null;
+        for (const hit of sessionHits) {
+          if (!abandoned?.has(hit.seq)) {
+            allHits.push(hit);
+          }
+        }
+      }
+    };
+
+    const workers = Array.from({ length: Math.min(SEARCH_CONCURRENCY, active.length) }, () => worker());
+    await Promise.all(workers);
+
+    allHits.sort((a, b) => (b.time - a.time) || (b.seq - a.seq));
+    return allHits.slice(0, prefetchLimit);
+  }
+}

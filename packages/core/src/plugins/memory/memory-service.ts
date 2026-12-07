@@ -66,27 +66,21 @@ export class MemoryService extends Service {
     return store;
   }
 
-  private async readyStore(agentId: string): Promise<MemoryStorePort> {
-    const store = this.storeOf(agentId);
-    if (store.ready) await store.ready;
-    return store;
-  }
-
-  private discard(agentId: string): void {
+  private async discard(agentId: string): Promise<void> {
     this.retiring.add(agentId);
     const store = this.stores.get(agentId);
     if (!store) return;
     this.stores.delete(agentId);
     try {
-      store.close();
+      await store.close();
     } catch (err) {
       this.home.logger.error(err, "failed to close the memory store of agent %s", agentId);
     }
   }
 
-  private closeAll(): void {
+  private async closeAll(): Promise<void> {
     this.disposed = true;
-    for (const agentId of [...this.stores.keys()]) this.discard(agentId);
+    await Promise.allSettled([...this.stores.keys()].map((agentId) => this.discard(agentId)));
   }
 
   async get(agentId: string): Promise<AgentMemoryView> {
@@ -126,23 +120,23 @@ export class MemoryService extends Service {
   }
 
   async listEntries(agentId: string, query?: string): Promise<MemoryEntry[]> {
-    const store = await this.readyStore(agentId);
+    const store = this.storeOf(agentId);
     const q = query?.trim();
     return q ? store.search(q, SEARCH_LIMIT) : store.list(LIST_LIMIT);
   }
 
   async updateEntry(agentId: string, entryId: string, patch: MemoryEntryPatch): Promise<MemoryEntry> {
-    const store = await this.readyStore(agentId);
+    const store = this.storeOf(agentId);
     return store.update(entryId, patch);
   }
 
   async deleteEntry(agentId: string, entryId: string): Promise<void> {
-    const store = await this.readyStore(agentId);
-    store.deleteEntry(entryId);
+    const store = this.storeOf(agentId);
+    await store.deleteEntry(entryId);
   }
 
-  store(agentId: string): Promise<MemoryStorePort> {
-    return this.readyStore(agentId);
+  async store(agentId: string): Promise<MemoryStorePort> {
+    return this.storeOf(agentId);
   }
 }
 

@@ -242,7 +242,7 @@ describe("mcpPlugin on agent/turn/before", () => {
     expect(toolNames(h.sessions().getTurnContext(h.sessionId).tools)).toEqual(["builtin_tool"]);
     expect(h.sessions().getTurnContext(h.sessionId).systemPrompt).not.toContain("mcp-context");
     expect(stream.calls()).toHaveLength(1);
-    expect(h.sessions().getSessionHistory(h.agentId, h.sessionId)).toHaveLength(2);
+    expect(await h.sessions().getSessionHistory(h.agentId, h.sessionId)).toHaveLength(2);
   });
 
   it("a tool colliding with a mounted tool raises ConflictError inside the hook; it is warned, the turn continues and the merge is retried", async () => {
@@ -327,9 +327,8 @@ describe("mcp tools through the approval gate", () => {
     return { h, execute };
   }
 
-  const toolResults = (h: McpHarness) =>
-    h.sessions()
-      .getSessionHistory(h.agentId, h.sessionId)
+  const toolResults = async (h: McpHarness) =>
+    (await h.sessions().getSessionHistory(h.agentId, h.sessionId))
       .filter((message) => (message as { role?: string }).role === "toolResult") as unknown as Array<{
       content: unknown;
       details: unknown;
@@ -354,7 +353,7 @@ describe("mcp tools through the approval gate", () => {
 
     expect(asked).toEqual([`approval:${UNTRUSTED}`]);
     expect(execute).toHaveBeenCalledTimes(2);
-    expect(toolResults(h).map((result) => texts(result.content))).toEqual(["pong", "pong"]);
+    expect((await toolResults(h)).map((result) => texts(result.content))).toEqual(["pong", "pong"]);
   });
 
   it("a rejected approval returns the details.rejected result shape without executing the tool", async () => {
@@ -368,7 +367,7 @@ describe("mcp tools through the approval gate", () => {
     });
 
     expect(execute).not.toHaveBeenCalled();
-    const [rejected] = toolResults(h);
+    const [rejected] = await toolResults(h);
     expect(texts(rejected.content)).toBe("Execution rejected by user: nope.");
     expect(rejected.details).toEqual({ rejected: true, reason: "nope" });
   });

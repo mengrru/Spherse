@@ -1,0 +1,318 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { NodeFsPort } from "../../node/node-fs-port.js";
+import type { SessionEvent } from "../../services/sessions/events.js";
+import { JsonlSessionStore } from "../../store/jsonl-session-store.js";
+import type { SessionChangePayload } from "../../store/session-port.js";
+
+function userMsg(text: string, timestamp: number): AgentMessage {
+  return { role: "user", content: text, timestamp } as AgentMessage;
+}
+
+describe("JsonlSessionStore invariants", () => {
+  let tmpDir: string;
+  let fsPort: NodeFsPort;
+  const relAgentDir = ".spherse/agents/writer-a1b2c3";
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "jsonl-session-test-"));
+    fsPort = new NodeFsPort(tmpDir);
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("rolls over into immutable start-seq chunks using UTF-8 byte thresholds without splitting batches", async () => {
+    const store = new JsonlSessionStore(fsPort, relAgentDir, "agent-1", { maxChunkBytes: 220 });
+    const sessionId = await store.createSession("chunked");
+
+    await store.appendEvents(
+      sessionId,
+      [
+        { seq: 0, type: "user/message", time: 100, data: { message: userMsg("你好世界".repeat(15), 100) } },
+        { seq: 1, type: "turn/start", time: 101, data: {} },
+      ],
+      1,
+    );
+    await store.appendEvents(
+      sessionId,
+      [
+        { seq: 2, type: "user/message", time: 102, data: { message: userMsg("second chunk ".repeat(15), 102) } },
+        { seq: 3, type: "turn/end", time: 103, data: { reason: "completed" } },
+      ],
+      1,
+    );
+    await store.appendEvents(
+      sessionId,
+      [{ seq: 4, type: "turn/start", time: 104, data: {} }],
+      1,
+    );
+
+    const sessionDir = path.join(tmpDir, relAgentDir, "sessions", sessionId);
+    const chunkFiles = fs
+      .readdirSync(sessionDir)
+      .filter((name) => name.endsWith(".jsonl"))
+      .sort();
+    expect(chunkFiles).toEqual(["00000000.jsonl", "00000002.jsonl", "00000004.jsonl"]);
+
+    const afterOne = await store.readEventsAfter(sessionId, 1, 10);
+    expect(afterOne.map((e) => e.seq)).toEqual([2, 3, 4]);
+
+    const afterTwoLimited = await store.readEventsAfter(sessionId, 2, 1);
+    expect(afterTwoLimited.map((e) => e.seq)).toEqual([3]);
+
+    expect(await store.maxSeq(sessionId)).toBe(4);
+    expect(await store.readEventCount(sessionId)).toBe(5);
+
+    const reopened = new JsonlSessionStore(fsPort, relAgentDir, "agent-1", { maxChunkBytes: 220 });
+    expect((await reopened.readEvents(sessionId)).map((e) => e.seq)).toEqual([0, 1, 2, 3, 4]);
+    await store.close();
+    await reopened.close();
+  });
+
+  it("repairs a torn trailing line on the last chunk and allows subsequent clean appends", async () => {
+    const store = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    const sessionId = await store.createSession("crash");
+    await store.appendEvents(
+      sessionId,
+      [
+        { seq: 0, type: "turn/start", time: 1, data: {} },
+        { seq: 1, type: "user/message", time: 2, data: { message: userMsg("saved", 2) } },
+      ],
+      1,
+    );
+    await store.close();
+
+    const chunkPath = path.join(tmpDir, relAgentDir, "sessions", sessionId, "00000000.jsonl");
+    fs.appendFileSync(chunkPath, '{"schemaVersion":1,"seq":2,"type":"turn/end"');
+
+    const reopened = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    const events = await reopened.readEvents(sessionId);
+    expect(events.map((e) => e.seq)).toEqual([0, 1]);
+
+    await reopened.appendEvents(sessionId, [{ seq: 2, type: "turn/end", time: 3, data: { reason: "aborted" } }], 1);
+    const afterAppend = await reopened.readEvents(sessionId);
+    expect(afterAppend.map((e) => e.seq)).toEqual([0, 1, 2]);
+    await reopened.close();
+  });
+
+  it("throws on corrupt middle line or unsupported future schemaVersion instead of silently truncating", async () => {
+    const store = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    const sessionId = await store.createSession("corrupt");
+    await store.appendEvents(
+      sessionId,
+      [
+        { seq: 0, type: "turn/start", time: 1, data: {} },
+        { seq: 1, type: "turn/end", time: 2, data: { reason: "completed" } },
+      ],
+      1,
+    );
+    await store.close();
+
+    const chunkPath = path.join(tmpDir, relAgentDir, "sessions", sessionId, "00000000.jsonl");
+    const lines = fs.readFileSync(chunkPath, "utf-8").trim().split("\n");
+    fs.writeFileSync(chunkPath, `${lines[0]}\n{broken\n${lines[1]}\n`);
+
+    const reopened = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    await expect(reopened.readEvents(sessionId)).rejects.toThrow(/Corrupt/i);
+    await reopened.close();
+
+    fs.writeFileSync(
+      chunkPath,
+      `${lines[0]}\n${JSON.stringify({ schemaVersion: 99, seq: 1, type: "turn/end", time: 2, data: { reason: "completed" } })}\n`,
+    );
+    const futureReader = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    await expect(futureReader.readEvents(sessionId)).rejects.toThrow(/schema_version=99/);
+    await futureReader.close();
+  });
+
+  it("filters out abandoned seqs and archived sessions in searchMessages and orders hits by time desc", async () => {
+    const store = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    const s1 = await store.createSession("older");
+    const s2 = await store.createSession("newer");
+    const archived = await store.createSession("archived");
+
+    await store.appendEvents(
+      s1,
+      [
+        { seq: 0, type: "user/message", time: 100, data: { message: userMsg("alpha beta", 100) } },
+        { seq: 1, type: "user/message", time: 200, data: { message: userMsg("alpha withdrawn", 200) } },
+        { seq: 2, type: "turn/withdrawn", time: 201, data: { seq: 1 } },
+      ],
+      1,
+    );
+    await store.appendEvents(
+      s2,
+      [{ seq: 0, type: "user/message", time: 300, data: { message: userMsg("alpha latest", 300) } }],
+      1,
+    );
+    await store.appendEvents(
+      archived,
+      [{ seq: 0, type: "user/message", time: 400, data: { message: userMsg("alpha hidden", 400) } }],
+      1,
+    );
+    await store.archiveSession(archived);
+
+    const hits = await store.searchMessages("alpha", 10);
+    expect(hits.map((h) => ({ id: h.sessionId, seq: h.seq }))).toEqual([
+      { id: s2, seq: 0 },
+      { id: s1, seq: 0 },
+    ]);
+    await store.close();
+  });
+
+  it("treats constructor agentId as authoritative regardless of meta.agentId and only fires onSessionChange for existing sessions", async () => {
+    const changes: SessionChangePayload[] = [];
+    const store = new JsonlSessionStore(fsPort, relAgentDir, "agent-current", {
+      onSessionChange: (p) => changes.push(p),
+    });
+
+    await store.updateSessionTitle("missing-id", "noop");
+    await store.archiveSession("missing-id");
+    expect(changes).toEqual([]);
+
+    const id = await store.createSession("hello");
+    await store.close();
+
+    const metaPath = path.join(tmpDir, relAgentDir, "sessions", id, "meta.json");
+    const raw = JSON.parse(fs.readFileSync(metaPath, "utf-8")) as Record<string, unknown>;
+    raw.agentId = "different-legacy-agent-id";
+    fs.writeFileSync(metaPath, JSON.stringify(raw));
+
+    const reopened = new JsonlSessionStore(fsPort, relAgentDir, "agent-current");
+    const list = await reopened.listSessions();
+    expect(list).toHaveLength(1);
+    expect(list[0].agentId).toBe("agent-current");
+    await reopened.close();
+  });
+
+  it("serializes concurrent appends on the same session cleanly", async () => {
+    const store = new JsonlSessionStore(fsPort, relAgentDir, "agent-1", { maxChunkBytes: 120 });
+    const id = await store.createSession("concurrent");
+    const ops: Array<Promise<void>> = [];
+    for (let i = 0; i < 10; i += 1) {
+      const event: SessionEvent = { seq: i, type: "user/message", time: 100 + i, data: { message: userMsg(`m-${i}`, 100 + i) } };
+      ops.push(store.appendEvents(id, [event], 1));
+    }
+    await Promise.all(ops);
+    expect((await store.readEvents(id)).map((e) => e.seq)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    await store.close();
+  });
+
+  it("skips corrupt session metadata directories without breaking listSessions", async () => {
+    const store = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    const validId = await store.createSession("valid");
+    await store.close();
+
+    const badDir = path.join(tmpDir, relAgentDir, "sessions", "broken-session");
+    fs.mkdirSync(badDir, { recursive: true });
+    fs.writeFileSync(path.join(badDir, "meta.json"), "{not-valid-json");
+
+    const warn = vi.fn();
+    const reopened = new JsonlSessionStore(fsPort, relAgentDir, "agent-1", {
+      logger: {
+        level: "warn",
+        info: vi.fn(),
+        warn,
+        error: vi.fn(),
+        debug: vi.fn(),
+        trace: vi.fn(),
+        fatal: vi.fn(),
+        child: () => ({} as never),
+      },
+    });
+    const list = await reopened.listSessions();
+    expect(list.map((s) => s.id)).toEqual([validId]);
+    expect(warn).toHaveBeenCalled();
+    await reopened.close();
+  });
+
+  it("rewrites trailing empty line in the last chunk so subsequent appends do not corrupt the file", async () => {
+    const store = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    const id = await store.createSession("trailing-blank");
+    await store.appendEvents(id, [{ type: "turn/start", seq: 0, time: 100, data: {} }], 1);
+    await store.close();
+
+    const chunkPath = path.join(tmpDir, relAgentDir, "sessions", id, "00000000.jsonl");
+    fs.appendFileSync(chunkPath, "\n", "utf-8");
+
+    const reopened = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    expect((await reopened.readEvents(id)).map((e) => e.seq)).toEqual([0]);
+    expect(fs.readFileSync(chunkPath, "utf-8").endsWith("\n\n")).toBe(false);
+
+    await reopened.appendEvents(id, [{ type: "turn/end", seq: 1, time: 200, data: { reason: "completed" } }], 1);
+    await reopened.close();
+
+    const third = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    expect((await third.readEvents(id)).map((e) => e.seq)).toEqual([0, 1]);
+    await third.close();
+  });
+
+  it("skips session directories whose meta.id does not match the directory name", async () => {
+    const store = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    const validId = await store.createSession("valid");
+    await store.close();
+
+    const badDir = path.join(tmpDir, relAgentDir, "sessions", "dir-name-a");
+    fs.mkdirSync(badDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(badDir, "meta.json"),
+      JSON.stringify({
+        formatVersion: 1,
+        id: "different-id-b",
+        agentId: "agent-1",
+        title: "spoofed",
+        titleUpdatedAt: 10,
+        status: "active",
+        statusUpdatedAt: 10,
+        source: "manual",
+        createdAt: 10,
+        updatedAt: 10,
+        parentSessionId: null,
+        forkSeq: null,
+      }),
+    );
+
+    const warn = vi.fn();
+    const reopened = new JsonlSessionStore(fsPort, relAgentDir, "agent-1", {
+      logger: {
+        level: "warn",
+        info: vi.fn(),
+        warn,
+        error: vi.fn(),
+        debug: vi.fn(),
+        trace: vi.fn(),
+        fatal: vi.fn(),
+        child: () => ({} as never),
+      },
+    });
+    expect((await reopened.listSessions()).map((s) => s.id)).toEqual([validId]);
+    expect(warn).toHaveBeenCalled();
+    await reopened.close();
+  });
+
+  it("lazily repairs stale meta.updatedAt when last event time is newer", async () => {
+    const store = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    const id = await store.createSession("stale-meta");
+    const futureTime = Date.now() + 60_000;
+    await store.appendEvents(id, [{ type: "turn/start", seq: 0, time: futureTime, data: {} }], 1);
+    await store.close();
+
+    const metaPath = path.join(tmpDir, relAgentDir, "sessions", id, "meta.json");
+    const meta = JSON.parse(fs.readFileSync(metaPath, "utf-8")) as { updatedAt: number };
+    meta.updatedAt = 1000;
+    fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2));
+
+    const reopened = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    expect((await reopened.getSession(id))?.updatedAt).toBe(1000);
+    await reopened.readEvents(id);
+    expect((await reopened.getSession(id))?.updatedAt).toBe(futureTime);
+    const persistedMeta = JSON.parse(fs.readFileSync(metaPath, "utf-8")) as { updatedAt: number };
+    expect(persistedMeta.updatedAt).toBe(futureTime);
+    await reopened.close();
+  });
+});
