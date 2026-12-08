@@ -1,12 +1,20 @@
-import { Unzip, UnzipInflate, Zip, ZipDeflate, ZipPassThrough, type UnzipFile } from "fflate";
+import { strFromU8, Unzip, UnzipInflate, Zip, ZipDeflate, ZipPassThrough, type UnzipFile } from "fflate";
 import { dirname, join } from "./paths.js";
+import { toProjectRelativePath } from "./path-safety.js";
 import { ProjectConfigNotFoundError, ValidationError } from "../errors.js";
 import { isMissingFileError, type FsPort } from "../store/fs-port.js";
 
 const PUSH_CHUNK_BYTES = 16 * 1024;
+const LFH_SIGNATURE = 0x04034b50;
+const CDH_SIGNATURE = 0x02014b50;
 const EOCD_SIGNATURE = 0x06054b50;
+const LFH_FIXED_BYTES = 30;
+const CDH_FIXED_BYTES = 46;
 const EOCD_MIN_BYTES = 22;
 const EOCD_MAX_COMMENT = 65_535;
+const GPB_UTF8_FLAG = 0x0800;
+const INFOZIP_UNICODE_PATH_EXTRA_ID = 0x7075;
+const ZIP_VIRTUAL_ROOT = "/__zip_root__";
 const INVALID_FOLDER_NAME_RE = /[/\\:]/;
 const DRIVE_PREFIX_RE = /^[a-zA-Z]:/;
 const SANITIZE_ZIP_NAME_RE = /[/\\:*?"<>|]+/g;
@@ -36,31 +44,288 @@ const PRECOMPRESSED_EXTENSIONS = new Set([
 ]);
 const NOOP = () => {};
 
-function readEocdEntryCount(zipBytes: Uint8Array, limits: ZipExtractLimits, label: string): number {
+function createDecoder(encoding: string, options?: TextDecoderOptions): TextDecoder | null {
+  try {
+    return new TextDecoder(encoding, options);
+  } catch {
+    return null;
+  }
+}
+
+const utf8FatalDecoder = new TextDecoder("utf-8", { fatal: true });
+const gb18030FatalDecoder = createDecoder("gb18030", { fatal: true });
+const windows1252Decoder = createDecoder("windows-1252");
+
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i += 1) {
+    let crc = i;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc & 1) !== 0 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
+    }
+    table[i] = crc >>> 0;
+  }
+  return table;
+})();
+
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.byteLength; i += 1) {
+    crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function tryDecode(decoder: TextDecoder | null, bytes: Uint8Array): string | null {
+  if (!decoder) return null;
+  try {
+    return decoder.decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
+function isAsciiBytes(bytes: Uint8Array): boolean {
+  for (let i = 0; i < bytes.byteLength; i += 1) {
+    if (bytes[i] >= 0x80) return false;
+  }
+  return true;
+}
+
+function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.byteLength !== b.byteLength) return false;
+  for (let i = 0; i < a.byteLength; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function parseUnicodePathExtraField(extraBytes: Uint8Array, rawNameBytes: Uint8Array): string | null {
+  const view = new DataView(extraBytes.buffer, extraBytes.byteOffset, extraBytes.byteLength);
+  let pos = 0;
+  let expectedCrc: number | null = null;
+  while (pos + 4 <= extraBytes.byteLength) {
+    const headerId = view.getUint16(pos, true);
+    const dataSize = view.getUint16(pos + 2, true);
+    const dataStart = pos + 4;
+    const dataEnd = dataStart + dataSize;
+    if (dataEnd > extraBytes.byteLength) break;
+    if (headerId === INFOZIP_UNICODE_PATH_EXTRA_ID && dataSize > 5) {
+      if (extraBytes[dataStart] === 1) {
+        const nameCrc32 = view.getUint32(dataStart + 1, true);
+        if (expectedCrc === null) expectedCrc = crc32(rawNameBytes);
+        if (nameCrc32 === expectedCrc) {
+          const decoded = tryDecode(utf8FatalDecoder, extraBytes.subarray(dataStart + 5, dataEnd));
+          if (decoded !== null) return decoded;
+        }
+      }
+    }
+    pos = dataEnd;
+  }
+  return null;
+}
+
+interface RawDirectoryEntry {
+  readonly localHeaderOffset: number;
+  readonly cdFlags: number;
+  readonly lfhFlags: number;
+  readonly rawNameBytes: Uint8Array;
+  readonly cdExtraBytes: Uint8Array;
+  readonly lfhExtraBytes: Uint8Array;
+}
+
+interface DecodedDirectoryEntry {
+  readonly expectedFflateName: string;
+  readonly decodedName: string;
+}
+
+function tryDecodeAll(decoder: TextDecoder | null, entries: readonly RawDirectoryEntry[]): string[] | null {
+  if (!decoder) return null;
+  const decodedList: string[] = [];
+  for (const entry of entries) {
+    const decoded = tryDecode(decoder, entry.rawNameBytes);
+    if (decoded === null) return null;
+    decodedList.push(decoded);
+  }
+  return decodedList;
+}
+
+function decodeLegacyEntryFallback(bytes: Uint8Array): string {
+  const utf8 = tryDecode(utf8FatalDecoder, bytes);
+  if (utf8 !== null) return utf8;
+  const gb18030 = tryDecode(gb18030FatalDecoder, bytes);
+  if (gb18030 !== null) return gb18030;
+  if (windows1252Decoder) return windows1252Decoder.decode(bytes);
+  return strFromU8(bytes, true);
+}
+
+function decodeDirectoryEntries(rawEntries: readonly RawDirectoryEntry[]): DecodedDirectoryEntry[] {
+  const resolvedNames: Array<string | null> = new Array(rawEntries.length).fill(null);
+  const legacyIndices: number[] = [];
+
+  for (let i = 0; i < rawEntries.length; i += 1) {
+    const entry = rawEntries[i];
+    let resolved: string | null = null;
+    if (((entry.cdFlags | entry.lfhFlags) & GPB_UTF8_FLAG) !== 0) {
+      resolved = tryDecode(utf8FatalDecoder, entry.rawNameBytes);
+    }
+    if (resolved === null) {
+      resolved =
+        parseUnicodePathExtraField(entry.cdExtraBytes, entry.rawNameBytes) ??
+        parseUnicodePathExtraField(entry.lfhExtraBytes, entry.rawNameBytes);
+    }
+    if (resolved === null && isAsciiBytes(entry.rawNameBytes)) {
+      resolved = strFromU8(entry.rawNameBytes, true);
+    }
+    if (resolved !== null) {
+      resolvedNames[i] = resolved;
+    } else {
+      legacyIndices.push(i);
+    }
+  }
+
+  if (legacyIndices.length > 0) {
+    const legacyEntries = legacyIndices.map((idx) => rawEntries[idx]);
+    const uniformDecoded =
+      tryDecodeAll(utf8FatalDecoder, legacyEntries) ??
+      tryDecodeAll(gb18030FatalDecoder, legacyEntries);
+    if (uniformDecoded !== null) {
+      for (let i = 0; i < legacyIndices.length; i += 1) {
+        resolvedNames[legacyIndices[i]] = uniformDecoded[i];
+      }
+    } else {
+      for (const idx of legacyIndices) {
+        resolvedNames[idx] = decodeLegacyEntryFallback(rawEntries[idx].rawNameBytes);
+      }
+    }
+  }
+
+  return rawEntries.map((entry, idx) => ({
+    expectedFflateName: strFromU8(entry.rawNameBytes, (entry.lfhFlags & GPB_UTF8_FLAG) === 0),
+    decodedName: resolvedNames[idx]!.normalize("NFC"),
+  }));
+}
+
+function readZipDirectoryEntries(
+  zipBytes: Uint8Array,
+  limits: ZipExtractLimits,
+  label: string,
+): DecodedDirectoryEntry[] {
   if (zipBytes.byteLength < EOCD_MIN_BYTES) {
     throw new ValidationError(`${label} package is truncated or corrupted`);
   }
   const view = new DataView(zipBytes.buffer, zipBytes.byteOffset, zipBytes.byteLength);
   const minOffset = Math.max(0, zipBytes.byteLength - EOCD_MIN_BYTES - EOCD_MAX_COMMENT);
+  let eocdOffset = -1;
+  let totalEntries = 0;
+  let cdSize = 0;
+  let cdOffset = 0;
   for (let offset = zipBytes.byteLength - EOCD_MIN_BYTES; offset >= minOffset; offset -= 1) {
     if (view.getUint32(offset, true) !== EOCD_SIGNATURE) continue;
     const commentLen = view.getUint16(offset + 20, true);
     if (offset + EOCD_MIN_BYTES + commentLen !== zipBytes.byteLength) continue;
-    const totalEntries = view.getUint16(offset + 10, true);
-    const cdSize = view.getUint32(offset + 12, true);
-    const cdOffset = view.getUint32(offset + 16, true);
-    if (totalEntries === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) {
-      throw new ValidationError(`${label} package exceeds entry limit (${limits.maxEntries})`);
-    }
-    if (cdOffset + cdSize > offset) {
+    totalEntries = view.getUint16(offset + 10, true);
+    cdSize = view.getUint32(offset + 12, true);
+    cdOffset = view.getUint32(offset + 16, true);
+    eocdOffset = offset;
+    break;
+  }
+  if (eocdOffset === -1) {
+    throw new ValidationError(`${label} package is truncated or corrupted`);
+  }
+  if (totalEntries === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) {
+    throw new ValidationError(`${label} package exceeds entry limit (${limits.maxEntries})`);
+  }
+  const cdEnd = cdOffset + cdSize;
+  if (cdEnd > eocdOffset) {
+    throw new ValidationError(`${label} package is truncated or corrupted`);
+  }
+  if (totalEntries > limits.maxEntries) {
+    throw new ValidationError(`${label} package exceeds entry limit (${limits.maxEntries})`);
+  }
+  if (totalEntries === 0) {
+    return [];
+  }
+
+  const rawEntries: RawDirectoryEntry[] = [];
+  let pos = cdOffset;
+  for (let i = 0; i < totalEntries; i += 1) {
+    if (pos + CDH_FIXED_BYTES > cdEnd || view.getUint32(pos, true) !== CDH_SIGNATURE) {
       throw new ValidationError(`${label} package is truncated or corrupted`);
     }
-    if (totalEntries > limits.maxEntries) {
-      throw new ValidationError(`${label} package exceeds entry limit (${limits.maxEntries})`);
+    const cdFlags = view.getUint16(pos + 8, true);
+    const nameLen = view.getUint16(pos + 28, true);
+    const extraLen = view.getUint16(pos + 30, true);
+    const commentLen = view.getUint16(pos + 32, true);
+    const localHeaderOffset = view.getUint32(pos + 42, true);
+    const entryEnd = pos + CDH_FIXED_BYTES + nameLen + extraLen + commentLen;
+    if (entryEnd > cdEnd) {
+      throw new ValidationError(`${label} package is truncated or corrupted`);
     }
-    return totalEntries;
+    const cdNameBytes = zipBytes.subarray(pos + CDH_FIXED_BYTES, pos + CDH_FIXED_BYTES + nameLen);
+    const cdExtraBytes = zipBytes.subarray(
+      pos + CDH_FIXED_BYTES + nameLen,
+      pos + CDH_FIXED_BYTES + nameLen + extraLen,
+    );
+    pos = entryEnd;
+
+    if (
+      localHeaderOffset + LFH_FIXED_BYTES > cdOffset ||
+      view.getUint32(localHeaderOffset, true) !== LFH_SIGNATURE
+    ) {
+      throw new ValidationError(`${label} package is truncated or corrupted`);
+    }
+    const lfhFlags = view.getUint16(localHeaderOffset + 6, true);
+    const lfhNameLen = view.getUint16(localHeaderOffset + 26, true);
+    const lfhExtraLen = view.getUint16(localHeaderOffset + 28, true);
+    const lfhHeaderEnd = localHeaderOffset + LFH_FIXED_BYTES + lfhNameLen + lfhExtraLen;
+    if (lfhHeaderEnd > cdOffset) {
+      throw new ValidationError(`${label} package is truncated or corrupted`);
+    }
+    const lfhNameBytes = zipBytes.subarray(
+      localHeaderOffset + LFH_FIXED_BYTES,
+      localHeaderOffset + LFH_FIXED_BYTES + lfhNameLen,
+    );
+    if (!bytesEqual(cdNameBytes, lfhNameBytes)) {
+      throw new ValidationError(`${label} package is truncated or corrupted`);
+    }
+    const lfhExtraBytes = zipBytes.subarray(
+      localHeaderOffset + LFH_FIXED_BYTES + lfhNameLen,
+      lfhHeaderEnd,
+    );
+    rawEntries.push({
+      localHeaderOffset,
+      cdFlags,
+      lfhFlags,
+      rawNameBytes: cdNameBytes,
+      cdExtraBytes,
+      lfhExtraBytes,
+    });
   }
-  throw new ValidationError(`${label} package is truncated or corrupted`);
+  if (pos !== cdEnd) {
+    throw new ValidationError(`${label} package is truncated or corrupted`);
+  }
+
+  rawEntries.sort((a, b) => a.localHeaderOffset - b.localHeaderOffset);
+  for (let i = 1; i < rawEntries.length; i += 1) {
+    if (rawEntries[i].localHeaderOffset === rawEntries[i - 1].localHeaderOffset) {
+      throw new ValidationError(`${label} package is truncated or corrupted`);
+    }
+  }
+
+  return decodeDirectoryEntries(rawEntries);
+}
+
+function assertCanonicalZipPath(relPath: string, rawName: string): void {
+  try {
+    const canonical = toProjectRelativePath(ZIP_VIRTUAL_ROOT, relPath);
+    if (canonical !== relPath) {
+      throw new ValidationError(`zip entry escapes extraction directory: ${rawName}`);
+    }
+  } catch (err) {
+    if (err instanceof ValidationError) throw err;
+    throw new ValidationError(`zip entry escapes extraction directory: ${rawName}`);
+  }
 }
 
 export interface ZipExtractLimits {
@@ -146,7 +411,8 @@ export function parseSingleRootZip(
   if (zipBytes.byteLength > limits.maxZipBytes) {
     throw new ValidationError(`${label} package exceeds size limit (${zipBytes.byteLength} bytes)`);
   }
-  const expectedEntries = readEocdEntryCount(zipBytes, limits, label);
+  const directoryEntries = readZipDirectoryEntries(zipBytes, limits, label);
+  const expectedEntries = directoryEntries.length;
   if (expectedEntries === 0) {
     throw new ValidationError(`${label} package is empty`);
   }
@@ -168,13 +434,18 @@ export function parseSingleRootZip(
 
   const handleFile = (file: UnzipFile): void => {
     if (abortError) return;
+    const entryMeta = directoryEntries[entryCount];
     entryCount += 1;
     if (entryCount > limits.maxEntries) {
       fail(new ValidationError(`${label} package exceeds entry limit (${limits.maxEntries})`));
       return;
     }
+    if (!entryMeta || file.name !== entryMeta.expectedFflateName) {
+      fail(new ValidationError(`${label} package is truncated or corrupted`));
+      return;
+    }
 
-    const rawName = file.name;
+    const rawName = entryMeta.decodedName;
     if (
       rawName.length === 0 ||
       rawName.includes("\0") ||
@@ -229,6 +500,14 @@ export function parseSingleRootZip(
     }
 
     const relInside = subParts.join("/");
+    if (relInside !== "") {
+      try {
+        assertCanonicalZipPath(relInside, rawName);
+      } catch (err) {
+        fail(err instanceof Error ? err : new ValidationError(String(err)));
+        return;
+      }
+    }
     if (relInside !== "" && skipEntry?.(relInside)) {
       return;
     }
@@ -430,7 +709,8 @@ export function parseProjectZipArchive(
   if (zipBytes.byteLength > limits.maxZipBytes) {
     throw new ValidationError(`${label} package exceeds size limit (${zipBytes.byteLength} bytes)`);
   }
-  const expectedEntries = readEocdEntryCount(zipBytes, limits, label);
+  const directoryEntries = readZipDirectoryEntries(zipBytes, limits, label);
+  const expectedEntries = directoryEntries.length;
   if (expectedEntries === 0) {
     throw new ValidationError(`${label} package is empty`);
   }
@@ -453,13 +733,18 @@ export function parseProjectZipArchive(
 
   const handleFile = (file: UnzipFile): void => {
     if (abortError) return;
+    const entryMeta = directoryEntries[entryCount];
     entryCount += 1;
     if (entryCount > limits.maxEntries) {
       fail(new ValidationError(`${label} package exceeds entry limit (${limits.maxEntries})`));
       return;
     }
+    if (!entryMeta || file.name !== entryMeta.expectedFflateName) {
+      fail(new ValidationError(`${label} package is truncated or corrupted`));
+      return;
+    }
 
-    const rawName = file.name;
+    const rawName = entryMeta.decodedName;
     if (
       rawName.length === 0 ||
       rawName.includes("\0") ||
@@ -492,6 +777,12 @@ export function parseProjectZipArchive(
     }
 
     const normalizedPath = parts.join("/");
+    try {
+      assertCanonicalZipPath(normalizedPath, rawName);
+    } catch (err) {
+      fail(err instanceof Error ? err : new ValidationError(String(err)));
+      return;
+    }
     if (isOsJunkZipPath(normalizedPath)) {
       return;
     }
@@ -677,7 +968,7 @@ function replaceControlChars(input: string, replacement: string): string {
 }
 
 export function sanitizeZipRootFolderName(name: string): string {
-  const replaced = replaceControlChars(name, "-")
+  const replaced = replaceControlChars(name.normalize("NFC"), "-")
     .replace(SANITIZE_ZIP_NAME_RE, "-")
     .replace(/\s+/g, " ");
   const truncated = Array.from(replaced).slice(0, 80).join("");

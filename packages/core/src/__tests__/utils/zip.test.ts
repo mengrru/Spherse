@@ -56,6 +56,163 @@ function forgeLocalHeaderOriginalSize(zipBytes: Uint8Array, forgedSize: number):
   return copy;
 }
 
+const TEST_CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i += 1) {
+    let crc = i;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc & 1) !== 0 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
+    }
+    table[i] = crc >>> 0;
+  }
+  return table;
+})();
+
+function testCrc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.byteLength; i += 1) {
+    crc = TEST_CRC32_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function buildInfoZipUnicodePathExtra(unicodeName: string, rawNameCrc32: number): Uint8Array {
+  const nameBytes = new TextEncoder().encode(unicodeName);
+  const dataSize = 5 + nameBytes.byteLength;
+  const out = new Uint8Array(4 + dataSize);
+  const view = new DataView(out.buffer);
+  view.setUint16(0, 0x7075, true);
+  view.setUint16(2, dataSize, true);
+  out[4] = 1;
+  view.setUint32(5, rawNameCrc32, true);
+  out.set(nameBytes, 9);
+  return out;
+}
+
+interface RawZipSpecEntry {
+  readonly nameBytes: Uint8Array;
+  readonly lfhNameBytes?: Uint8Array;
+  readonly data?: Uint8Array;
+  readonly lfhFlags?: number;
+  readonly cdFlags?: number;
+  readonly lfhExtra?: Uint8Array;
+  readonly cdExtra?: Uint8Array;
+}
+
+function buildRawStoredZip(entries: readonly RawZipSpecEntry[]): Uint8Array {
+  const localParts: Uint8Array[] = [];
+  const cdParts: Uint8Array[] = [];
+  let localOffset = 0;
+
+  for (const entry of entries) {
+    const data = entry.data ?? new Uint8Array(0);
+    const lfhName = entry.lfhNameBytes ?? entry.nameBytes;
+    const cdName = entry.nameBytes;
+    const lfhExtra = entry.lfhExtra ?? new Uint8Array(0);
+    const cdExtra = entry.cdExtra ?? new Uint8Array(0);
+    const lfhFlags = entry.lfhFlags ?? 0;
+    const cdFlags = entry.cdFlags ?? lfhFlags;
+    const dataCrc = testCrc32(data);
+
+    const lfh = new Uint8Array(30 + lfhName.byteLength + lfhExtra.byteLength + data.byteLength);
+    const lv = new DataView(lfh.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(6, lfhFlags, true);
+    lv.setUint16(8, 0, true);
+    lv.setUint32(14, dataCrc, true);
+    lv.setUint32(18, data.byteLength, true);
+    lv.setUint32(22, data.byteLength, true);
+    lv.setUint16(26, lfhName.byteLength, true);
+    lv.setUint16(28, lfhExtra.byteLength, true);
+    lfh.set(lfhName, 30);
+    lfh.set(lfhExtra, 30 + lfhName.byteLength);
+    lfh.set(data, 30 + lfhName.byteLength + lfhExtra.byteLength);
+    localParts.push(lfh);
+
+    const cdh = new Uint8Array(46 + cdName.byteLength + cdExtra.byteLength);
+    const cv = new DataView(cdh.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 0x0314, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(8, cdFlags, true);
+    cv.setUint16(10, 0, true);
+    cv.setUint32(16, dataCrc, true);
+    cv.setUint32(20, data.byteLength, true);
+    cv.setUint32(24, data.byteLength, true);
+    cv.setUint16(28, cdName.byteLength, true);
+    cv.setUint16(30, cdExtra.byteLength, true);
+    cv.setUint32(42, localOffset, true);
+    cdh.set(cdName, 46);
+    cdh.set(cdExtra, 46 + cdName.byteLength);
+    cdParts.push(cdh);
+
+    localOffset += lfh.byteLength;
+  }
+
+  const cdSize = cdParts.reduce((sum, part) => sum + part.byteLength, 0);
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, entries.length, true);
+  ev.setUint16(10, entries.length, true);
+  ev.setUint32(12, cdSize, true);
+  ev.setUint32(16, localOffset, true);
+
+  const totalSize = localOffset + cdSize + eocd.byteLength;
+  const out = new Uint8Array(totalSize);
+  let offset = 0;
+  for (const part of [...localParts, ...cdParts, eocd]) {
+    out.set(part, offset);
+    offset += part.byteLength;
+  }
+  return out;
+}
+
+function hexToBytes(hex: string): Uint8Array {
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < bytes.length; i += 1) {
+    bytes[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+function inspectZipHeaderFlags(zipBytes: Uint8Array): Array<{
+  name: string;
+  cdBit11: boolean;
+  lfhBit11: boolean;
+}> {
+  const view = new DataView(zipBytes.buffer, zipBytes.byteOffset, zipBytes.byteLength);
+  let eocdOffset = -1;
+  for (let i = zipBytes.byteLength - 22; i >= Math.max(0, zipBytes.byteLength - 65557); i -= 1) {
+    if (view.getUint32(i, true) === 0x06054b50 && i + 22 + view.getUint16(i + 20, true) === zipBytes.byteLength) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset === -1) throw new Error("missing EOCD");
+  const count = view.getUint16(eocdOffset + 10, true);
+  let pos = view.getUint32(eocdOffset + 16, true);
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const results: Array<{ name: string; cdBit11: boolean; lfhBit11: boolean }> = [];
+  for (let i = 0; i < count; i += 1) {
+    const cdFlags = view.getUint16(pos + 8, true);
+    const nameLen = view.getUint16(pos + 28, true);
+    const extraLen = view.getUint16(pos + 30, true);
+    const commentLen = view.getUint16(pos + 32, true);
+    const lfhOffset = view.getUint32(pos + 42, true);
+    const lfhFlags = view.getUint16(lfhOffset + 6, true);
+    const name = decoder.decode(zipBytes.subarray(pos + 46, pos + 46 + nameLen));
+    results.push({
+      name,
+      cdBit11: (cdFlags & 0x0800) !== 0,
+      lfhBit11: (lfhFlags & 0x0800) !== 0,
+    });
+    pos += 46 + nameLen + extraLen + commentLen;
+  }
+  return results;
+}
+
 describe("parseSingleRootZip", () => {
   it("parses valid archives including Chinese/Emoji filenames and empty files", () => {
     const bytes = zipSync({
@@ -495,5 +652,293 @@ describe("sanitizeZipRootFolderName & exportProjectZip", () => {
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it("sets GPB UTF-8 bit 11 in both LFH and CDH for non-ASCII exported entries", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "spherse-zip-utf8-flag-"));
+    try {
+      const fsPort = new NodeFsPort(tmpDir);
+      await fsPort.mkdirp(".spherse");
+      await fsPort.mkdirp("故事碎片");
+      await fsPort.mkdirp("空目录");
+      await fsPort.mkdirp("assets");
+      await fsPort.writeFile(".spherse/project.yaml", "id: utf8flag\nname: 导出测试\ncreated: 1\n");
+      await fsPort.writeFile("故事碎片/0001-隔窗的瞬时频率.md", "# 故事");
+      await fsPort.writeFile("🪄 卡片.html", "<h1>Card</h1>");
+      await fsPort.writeBinaryFile("assets/图标.png", new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+
+      const zipBytes = await exportProjectZip(fsPort, { rootFolderName: "导出测试" });
+      const flags = inspectZipHeaderFlags(zipBytes);
+      expect(flags.length).toBeGreaterThanOrEqual(6);
+      for (const entry of flags) {
+        expect(entry.cdBit11).toBe(true);
+        expect(entry.lfhBit11).toBe(true);
+      }
+
+      const asciiRootZip = await exportProjectZip(fsPort, { rootFolderName: "ascii-root" });
+      const asciiFlags = inspectZipHeaderFlags(asciiRootZip);
+      const nonAsciiEntries = asciiFlags.filter((e) => Array.from(e.name).some((ch) => ch.charCodeAt(0) >= 0x80));
+      expect(nonAsciiEntries.map((e) => e.name).sort()).toEqual([
+        "ascii-root/assets/图标.png",
+        "ascii-root/故事碎片/0001-隔窗的瞬时频率.md",
+        "ascii-root/空目录/",
+        "ascii-root/🪄 卡片.html",
+      ]);
+      for (const entry of nonAsciiEntries) {
+        expect(entry.cdBit11).toBe(true);
+        expect(entry.lfhBit11).toBe(true);
+      }
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("normalizes NFD root folder names to NFC before truncating", () => {
+    const nfdName = `${"a".repeat(79)}e\u0301extra`;
+    const sanitized = sanitizeZipRootFolderName(nfdName);
+    expect(sanitized).toBe(`${"a".repeat(79)}é`);
+    expect(sanitized).toBe(sanitized.normalize("NFC"));
+  });
+});
+
+describe("cross-platform ZIP filename encoding and normalization", () => {
+  it("decodes macOS-style UTF-8 filenames without bit 11 in both parseSingleRootZip and parseLocalProjectZip", () => {
+    const macProjectZip = buildRawStoredZip([
+      { nameBytes: strToU8("discrete-example-main/"), lfhFlags: 0, cdFlags: 0 },
+      {
+        nameBytes: strToU8("discrete-example-main/.spherse/project.yaml"),
+        data: strToU8("id: mac01\nname: 离散样本\ncreated: 1\n"),
+        lfhFlags: 0,
+        cdFlags: 0,
+      },
+      { nameBytes: strToU8("discrete-example-main/故事碎片/"), lfhFlags: 0, cdFlags: 0 },
+      {
+        nameBytes: strToU8("discrete-example-main/故事碎片/0001-隔窗的瞬时频率.md"),
+        data: strToU8("# 故事"),
+        lfhFlags: 0,
+        cdFlags: 0,
+      },
+      {
+        nameBytes: strToU8("__MACOSX/discrete-example-main/故事碎片/._0001-隔窗的瞬时频率.md"),
+        data: strToU8("appledouble"),
+        lfhFlags: 0,
+        cdFlags: 0,
+      },
+    ]);
+
+    const parsedProject = parseLocalProjectZip(macProjectZip);
+    expect(parsedProject.folderName).toBe("discrete-example-main");
+    expect(parsedProject.projectName).toBe("离散样本");
+    expect(parsedProject.dirs).toEqual(["故事碎片"]);
+    expect(parsedProject.files.map((f) => f.relPath).sort()).toEqual([
+      ".spherse/project.yaml",
+      "故事碎片/0001-隔窗的瞬时频率.md",
+    ]);
+
+    const macSkillZip = buildRawStoredZip([
+      { nameBytes: strToU8("中文技能/"), lfhFlags: 0, cdFlags: 0 },
+      { nameBytes: strToU8("中文技能/SKILL.md"), data: strToU8("ok"), lfhFlags: 0, cdFlags: 0 },
+      { nameBytes: strToU8("中文技能/参考资料/说明.md"), data: strToU8("doc"), lfhFlags: 0, cdFlags: 0 },
+    ]);
+    const parsedSkill = parseSingleRootZip(macSkillZip, SMALL_LIMITS, { label: "skill" });
+    expect(parsedSkill.folderName).toBe("中文技能");
+    expect(parsedSkill.files.map((f) => f.relPath).sort()).toEqual([
+      "SKILL.md",
+      "参考资料/说明.md",
+    ]);
+  });
+
+  it("decodes Windows GBK/GB18030 filenames without bit 11 including 0x5c trail bytes and UTF-8-colliding GBK chars", () => {
+    const winProjectZip = buildRawStoredZip([
+      { nameBytes: hexToBytes("cfeec4bf2f"), lfhFlags: 0, cdFlags: 0 },
+      {
+        nameBytes: hexToBytes("cfeec4bf2f2e737068657273652f70726f6a6563742e79616d6c"),
+        data: strToU8("id: win01\nname: 视窗项目\ncreated: 1\n"),
+        lfhFlags: 0,
+        cdFlags: 0,
+      },
+      {
+        nameBytes: hexToBytes("cfeec4bf5cb9cacac2cbe9c6ac5c303030312db8f4b4b0b5c4cbb2cab1c6b5c2ca2e6d64"),
+        data: strToU8("story"),
+        lfhFlags: 0,
+        cdFlags: 0,
+      },
+      {
+        nameBytes: hexToBytes("cfeec4bf5c9c5ccbae5cb1cabcc72e6d64"),
+        data: strToU8("shallow"),
+        lfhFlags: 0,
+        cdFlags: 0,
+      },
+    ]);
+
+    const parsedProject = parseLocalProjectZip(winProjectZip);
+    expect(parsedProject.folderName).toBe("项目");
+    expect(parsedProject.projectName).toBe("视窗项目");
+    expect(parsedProject.files.map((f) => f.relPath).sort()).toEqual([
+      ".spherse/project.yaml",
+      "故事碎片/0001-隔窗的瞬时频率.md",
+      "淺水/笔记.md",
+    ]);
+
+    const flatGbkWithUtf8Collision = buildRawStoredZip([
+      {
+        nameBytes: strToU8(".spherse/project.yaml"),
+        data: strToU8("id: win02\nname: FlatGBK\ncreated: 1\n"),
+        lfhFlags: 0,
+        cdFlags: 0,
+      },
+      {
+        nameBytes: hexToBytes("b9cacac2cbe9c6ac2fb1cabcc72e6d64"),
+        data: strToU8("notes"),
+        lfhFlags: 0,
+        cdFlags: 0,
+      },
+      {
+        nameBytes: hexToBytes("c2a52e6d64"),
+        data: strToU8("tower"),
+        lfhFlags: 0,
+        cdFlags: 0,
+      },
+    ]);
+    const parsedFlat = parseLocalProjectZip(flatGbkWithUtf8Collision);
+    expect(parsedFlat.files.map((f) => f.relPath).sort()).toEqual([
+      ".spherse/project.yaml",
+      "故事碎片/笔记.md",
+      "楼.md",
+    ]);
+
+    const gbkSingleRoot = buildRawStoredZip([
+      { nameBytes: hexToBytes("d6d0cec4cac0bde72fcac0bde7c9e8b6a82fbdc7c9ab2e6d64"), data: strToU8("role") },
+      { nameBytes: hexToBytes("d6d0cec4cac0bde72f9c5c2e747874"), data: strToU8("5c-trail") },
+    ]);
+    const parsedSingle = parseSingleRootZip(gbkSingleRoot, SMALL_LIMITS, { label: "project" });
+    expect(parsedSingle.folderName).toBe("中文世界");
+    expect(parsedSingle.files.map((f) => f.relPath).sort()).toEqual([
+      "世界设定/角色.md",
+      "淺.txt",
+    ]);
+  });
+
+  it("decodes standard UTF-8 bit 11 entries cleanly", () => {
+    const utf8Bit11Zip = buildRawStoredZip([
+      {
+        nameBytes: strToU8("世界/.spherse/project.yaml"),
+        data: strToU8("id: u11\nname: 标准世界\ncreated: 1\n"),
+        lfhFlags: 0x0800,
+        cdFlags: 0x0800,
+      },
+      {
+        nameBytes: strToU8("世界/故事碎片/café.md"),
+        data: strToU8("ok"),
+        lfhFlags: 0x0800,
+        cdFlags: 0x0800,
+      },
+    ]);
+    const parsed = parseLocalProjectZip(utf8Bit11Zip);
+    expect(parsed.folderName).toBe("世界");
+    expect(parsed.files.map((f) => f.relPath).sort()).toEqual([
+      ".spherse/project.yaml",
+      "故事碎片/café.md",
+    ]);
+  });
+
+  it("honors Info-ZIP 0x7075 Unicode Path extra field when CRC-32 matches, ignores mismatched CRC, and enforces path safety", () => {
+    const placeholder = strToU8("world/____.md");
+    const validExtra = buildInfoZipUnicodePathExtra("world/故事碎片/星海.md", testCrc32(placeholder));
+    const badCrcPlaceholder = strToU8("world/fallback.md");
+    const invalidExtra = buildInfoZipUnicodePathExtra("world/ignored.md", testCrc32(badCrcPlaceholder) ^ 1);
+
+    const zipWith7075 = buildRawStoredZip([
+      { nameBytes: strToU8("world/"), lfhFlags: 0, cdFlags: 0 },
+      { nameBytes: placeholder, data: strToU8("stars"), cdExtra: validExtra },
+      { nameBytes: badCrcPlaceholder, data: strToU8("keep"), lfhExtra: invalidExtra },
+    ]);
+    const parsed = parseSingleRootZip(zipWith7075, SMALL_LIMITS, { label: "project" });
+    expect(parsed.files.map((f) => f.relPath).sort()).toEqual([
+      "fallback.md",
+      "故事碎片/星海.md",
+    ]);
+
+    const safeHeader = strToU8("world/safe.txt");
+    const evilExtra = buildInfoZipUnicodePathExtra("world/../../evil.txt", testCrc32(safeHeader));
+    const traversalZip = buildRawStoredZip([
+      { nameBytes: safeHeader, data: strToU8("evil"), cdExtra: evilExtra },
+    ]);
+    expect(() => parseSingleRootZip(traversalZip, SMALL_LIMITS, { label: "project" })).toThrow(
+      /zip entry escapes extraction directory/,
+    );
+  });
+
+  it("falls back to windows-1252 for Western European legacy entries and supports mixed-encoding fallback", () => {
+    const latin1Name = new Uint8Array([
+      ...strToU8("world/caf"),
+      0xe9,
+      ...strToU8(".md"),
+    ]);
+    const latinZip = buildRawStoredZip([
+      { nameBytes: strToU8("world/.spherse/project.yaml"), data: strToU8("id: w1\nname: Cafe\ncreated: 1\n") },
+      { nameBytes: latin1Name, data: strToU8("coffee") },
+      { nameBytes: strToU8("__MACOSX/world/._故事.md"), data: strToU8("junk") },
+    ]);
+    const parsed = parseLocalProjectZip(latinZip);
+    expect(parsed.files.map((f) => f.relPath).sort()).toEqual([
+      ".spherse/project.yaml",
+      "café.md",
+    ]);
+  });
+
+  it("normalizes macOS NFD filenames to NFC and rejects NFD/NFC duplicate path conflicts", () => {
+    const nfdFolder = "cafe\u0301";
+    const nfdHangul = "\u1112\u1161\u11ab\u1100\u1173\u11af.md";
+    const nfdZip = buildRawStoredZip([
+      {
+        nameBytes: strToU8(`${nfdFolder}/.spherse/project.yaml`),
+        data: strToU8("id: nfd1\nname: NFD\ncreated: 1\n"),
+        lfhFlags: 0,
+        cdFlags: 0,
+      },
+      {
+        nameBytes: strToU8(`${nfdFolder}/${nfdHangul}`),
+        data: strToU8("hangul"),
+        lfhFlags: 0,
+        cdFlags: 0,
+      },
+      {
+        nameBytes: strToU8(`${nfdFolder}/re\u0301sume\u0301.md`),
+        data: strToU8("cv"),
+        lfhFlags: 0x0800,
+        cdFlags: 0x0800,
+      },
+    ]);
+
+    const parsed = parseLocalProjectZip(nfdZip);
+    expect(parsed.folderName).toBe("café");
+    expect(parsed.files.map((f) => f.relPath).sort()).toEqual([
+      ".spherse/project.yaml",
+      "résumé.md",
+      "한글.md",
+    ]);
+    for (const file of parsed.files) {
+      expect(file.relPath).toBe(file.relPath.normalize("NFC"));
+    }
+
+    const collisionZip = buildRawStoredZip([
+      { nameBytes: strToU8("world/cafe\u0301.md"), data: strToU8("nfd") },
+      { nameBytes: strToU8("world/caf\u00e9.md"), data: strToU8("nfc") },
+    ]);
+    expect(() => parseSingleRootZip(collisionZip, SMALL_LIMITS, { label: "project" })).toThrow(/path conflict/);
+  });
+
+  it("rejects archives with mismatched LFH and CDH filenames", () => {
+    const tampered = buildRawStoredZip([
+      {
+        nameBytes: strToU8("world/good.txt"),
+        lfhNameBytes: strToU8("world/evil.txt"),
+        data: strToU8("x"),
+      },
+    ]);
+    expect(() => parseSingleRootZip(tampered, SMALL_LIMITS, { label: "project" })).toThrow(
+      /truncated or corrupted/,
+    );
   });
 });
