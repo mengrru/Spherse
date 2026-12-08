@@ -10,7 +10,6 @@ tools:
   - read_data
   - query_data
   - mutate_data
-  - append_changelog
   - load_skill
   - render_card
   - generate_image

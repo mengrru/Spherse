@@ -633,8 +633,6 @@ export const en: Record<TranslationKey, string> = {
   "pages.projectNotFoundBackToConnect": "Back to connect page",
 "tool.data_access": "Data File Access",
   "tool.data_access_hint": "Allows the agent to read and write page data files (*.data.json) entry-wise: inspect the structure outline, query and mutate via named entries, and interact with page data without loading whole files",
-    "tool.append_log": "Append Log",
-  "tool.append_log_hint": "Allows the agent to append entries to the project changelog (CHANGELOG.md)",
   "tool.load_skill": "Use Skill",
   "tool.load_skill_hint": "Allows the agent to load and activate the full instructions of a skill",
   "tool.render_card": "Render Card",

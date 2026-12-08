@@ -14,7 +14,6 @@ tools:
   - query_data
   - mutate_data
   - load_skill
-  - append_changelog
   - render_card
   - ask_user
   - manage_agent

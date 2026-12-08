@@ -81,7 +81,7 @@ describe("ProjectService — lifecycle", () => {
     expect(pathExists(projectRoot, ".spherse/project.yaml")).toBe(true);
     expect(pathExists(projectRoot, ".spherse/agents")).toBe(true);
     expect(pathExists(projectRoot, "AGENTS.md")).toBe(true);
-    expect(pathExists(projectRoot, "CHANGELOG.md")).toBe(true);
+    expect(pathExists(projectRoot, "CHANGELOG.md")).toBe(false);
     expect(project.isNewProject).toBe(true);
   });
 
@@ -190,18 +190,6 @@ describe("ProjectService — config delegation", () => {
     fs.rmSync(path.join(projectRoot, "AGENTS.md"));
     expect(pathExists(projectRoot, "AGENTS.md")).toBe(false);
     expect(await project.readIndex()).toBe("");
-  });
-
-  it("appends changelog entries", async () => {
-    await project.appendChangelog({
-      agent: "writer",
-      action: "create",
-      target: "ch1.md",
-      description: "Created chapter 1",
-    });
-    const content = await readFile(projectRoot, "CHANGELOG.md");
-    expect(content).toContain("writer / create / `ch1.md`");
-    expect(content).toContain("Created chapter 1");
   });
 
   it("regenerates the project id", async () => {
@@ -329,7 +317,7 @@ describe("ProjectService write facade policy regression", () => {
   });
 });
 
-describe("ProjectService updateIndex / appendChangelog write facade", () => {
+describe("ProjectService updateIndex / appendFile write facade", () => {
   let tmpDir: string;
   let host: AgentHost;
   let project: ProjectService;
@@ -401,7 +389,7 @@ describe("ProjectService updateIndex / appendChangelog write facade", () => {
     expect(await project.readIndex()).toBe("# From UI");
   });
 
-  it("appendChangelog serializes concurrent read-modify-write appends without losing lines", async () => {
+  it("appendFile serializes concurrent read-modify-write appends without losing lines", async () => {
     const fsPort = project.fsPort;
     vi.spyOn(fsPort, "appendFile").mockImplementation(async (relPath: string, content: string) => {
       const current = await fsPort.readFile(relPath).catch(() => "");
@@ -410,48 +398,38 @@ describe("ProjectService updateIndex / appendChangelog write facade", () => {
     });
 
     const total = 8;
-    const entries = Array.from({ length: total }, (_, i) => ({
-      agent: `writer-${i}`,
-      action: "create" as const,
-      target: `ch${i}.md`,
-      description: `Created chapter ${i}`,
-    }));
     const order: number[] = [];
     await Promise.all(
-      entries.map((entry, i) =>
-        project.appendChangelog(entry).then(() => {
+      Array.from({ length: total }, (_, i) =>
+        project.appendFile("notes.log", `entry-${i}\n`).then(() => {
           order.push(i);
         }),
       ),
     );
 
-    const lines = (await readFile(tmpDir, "CHANGELOG.md")).split("\n").filter(Boolean);
+    const lines = (await readFile(tmpDir, "notes.log")).split("\n").filter(Boolean);
     expect(lines).toHaveLength(total);
-    expect(lines.map((line) => /writer-(\d)/.exec(line)![1])).toEqual(
-      Array.from({ length: total }, (_, i) => String(i)),
-    );
+    expect(lines).toEqual(Array.from({ length: total }, (_, i) => `entry-${i}`));
     expect(order).toEqual(Array.from({ length: total }, (_, i) => i));
   });
 
-  it("appendChangelog waits for a write_file of CHANGELOG.md that holds the same lock", async () => {
+  it("appendFile waits for a write_file on the same path that holds the lock", async () => {
     const originalWrite = project.fsPort.writeFile.bind(project.fsPort);
     const { gate, release } = createGate();
     let toolHoldsLock = false;
     vi.spyOn(project.fsPort, "writeFile").mockImplementation(async (relPath: string, content: string) => {
-      if (relPath === "CHANGELOG.md") {
+      if (relPath === "notes.log") {
         toolHoldsLock = true;
         await gate;
       }
       await originalWrite(relPath, content);
     });
 
-    const toolWrite = writeTool().execute("tc-tool", { path: "CHANGELOG.md", content: "base\n" }, undefined);
+    const toolWrite = writeTool().execute("tc-tool", { path: "notes.log", content: "base\n" }, undefined);
     let appended = false;
-    const appending = project
-      .appendChangelog({ agent: "writer", action: "create", target: "ch1.md", description: "Created chapter 1" })
-      .then(() => {
-        appended = true;
-      });
+    const appending = project.appendFile("notes.log", "appended\n").then(() => {
+      appended = true;
+    });
     await vi.waitFor(() => expect(toolHoldsLock).toBe(true));
     await wait(20);
     expect(appended).toBe(false);
@@ -459,27 +437,20 @@ describe("ProjectService updateIndex / appendChangelog write facade", () => {
     release();
     await toolWrite;
     await appending;
-    const content = await readFile(tmpDir, "CHANGELOG.md");
-    expect(content.startsWith("base\n- **[")).toBe(true);
-    expect(content).toContain("writer / create / `ch1.md`");
+    expect(await readFile(tmpDir, "notes.log")).toBe("base\nappended\n");
   });
 
-  it("write_file waits for an appendChangelog that holds the lock on CHANGELOG.md", async () => {
+  it("write_file waits for an appendFile that holds the lock on the canonical path", async () => {
     const { gate, release } = createGate();
     vi.spyOn(project.fsPort, "appendFile").mockImplementation(async () => {
       await gate;
     });
 
-    const appending = project.appendChangelog({
-      agent: "writer",
-      action: "create",
-      target: "ch1.md",
-      description: "Created chapter 1",
-    });
+    const appending = project.appendFile("notes.log", "line\n");
     await vi.waitFor(() => expect(project.fsPort.appendFile).toHaveBeenCalled());
     let wrote = false;
     const toolWrite = writeTool()
-      .execute("tc-tool", { path: "./CHANGELOG.md", content: "overwritten\n" }, undefined)
+      .execute("tc-tool", { path: "./notes.log", content: "overwritten\n" }, undefined)
       .then(() => {
         wrote = true;
       });
@@ -489,14 +460,14 @@ describe("ProjectService updateIndex / appendChangelog write facade", () => {
     release();
     await appending;
     await toolWrite;
-    expect(await readFile(tmpDir, "CHANGELOG.md")).toBe("overwritten\n");
+    expect(await readFile(tmpDir, "notes.log")).toBe("overwritten\n");
   });
 
-  it("updateIndex and appendChangelog are host-initiated writes judged by the server policy", async () => {
-    expect(llmAccessPolicy(tmpDir, []).canWrite("CHANGELOG.md")).toBe(false);
+  it("updateIndex and appendFile are host-initiated writes judged by the server policy", async () => {
+    expect(llmAccessPolicy(tmpDir, []).canWrite(".spherse/attachments/host.txt")).toBe(false);
 
-    await project.appendChangelog({ agent: "writer", action: "create", target: "ch1.md", description: "d" });
-    expect(await readFile(tmpDir, "CHANGELOG.md")).toContain("writer / create / `ch1.md`");
+    await project.appendFile(".spherse/attachments/host.txt", "host-line\n");
+    expect(await readFile(tmpDir, ".spherse/attachments/host.txt")).toBe("host-line\n");
 
     await project.updateIndex("# Host");
     expect(await project.readIndex()).toBe("# Host");

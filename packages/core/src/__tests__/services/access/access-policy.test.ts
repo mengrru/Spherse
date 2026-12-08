@@ -21,7 +21,6 @@ interface MatrixRow {
 const MATRIX: MatrixRow[] = [
   { category: "userFiles", path: "lore/timeline.md", llmRead: true, llmWrite: true, srvRead: true, srvWrite: true },
   { category: "rootIndex", path: "AGENTS.md", llmRead: true, llmWrite: true, srvRead: true, srvWrite: true },
-  { category: "changelog", path: "CHANGELOG.md", llmRead: true, llmWrite: false, srvRead: true, srvWrite: true },
   { category: "projectConfig", path: ".spherse/project.yaml", llmRead: true, llmWrite: false, srvRead: false, srvWrite: false },
   { category: "projectTheme", path: ".spherse/theme.css", llmRead: true, llmWrite: true, srvRead: true, srvWrite: true },
   { category: "generatedImages", path: ".spherse/generated-images/img.png", llmRead: true, llmWrite: false, srvRead: true, srvWrite: false },
@@ -153,8 +152,8 @@ describe("throwing vs non-throwing behavior", () => {
   });
 
   it("write() throws AccessDeniedError on a category not permitted for write", () => {
-    expect(() => llm.assertWrite("CHANGELOG.md")).toThrow(AccessDeniedError);
-    expect(llm.canWrite("CHANGELOG.md")).toBe(false);
+    expect(() => llm.assertWrite(".spherse/project.yaml")).toThrow(AccessDeniedError);
+    expect(llm.canWrite(".spherse/project.yaml")).toBe(false);
   });
 
   it("read() does not throw for an allowed path", () => {
@@ -183,6 +182,7 @@ describe("llmAccessPolicy transfer destinations (copy/move dest)", () => {
 
   it("allows userFiles and other direct-write categories as transfer destination", () => {
     expect(llm.canTransferDest("lore/timeline.md")).toBe(true);
+    expect(llm.canTransferDest("CHANGELOG.md")).toBe(true);
     expect(llm.canTransferDest(".spherse/theme.css")).toBe(true);
     expect(llm.canTransferDest(".spherse/skills/my-skill/SKILL.md")).toBe(true);
   });
@@ -190,7 +190,6 @@ describe("llmAccessPolicy transfer destinations (copy/move dest)", () => {
   it("still rejects protected .spherse paths as transfer destination", () => {
     expect(llm.canTransferDest(".spherse/project.yaml")).toBe(false);
     expect(llm.canTransferDest(".spherse/agents/bot-abc123/profile.md")).toBe(false);
-    expect(llm.canTransferDest("CHANGELOG.md")).toBe(false);
   });
 });
 
@@ -206,11 +205,12 @@ describe("llmAccessPolicy move sources", () => {
   it("allows userFiles as move source", () => {
     expect(llm.canMoveSource("lore/timeline.md")).toBe(true);
     expect(llm.canMoveSource("lore")).toBe(true);
+    expect(llm.canMoveSource("CHANGELOG.md")).toBe(true);
   });
 
   it("keeps non-rootIndex readable categories as move source (existing behavior)", () => {
     expect(llm.canMoveSource(".spherse/attachments/img.png")).toBe(true);
-    expect(llm.canMoveSource("CHANGELOG.md")).toBe(true);
+    expect(llm.canMoveSource(".spherse/project.yaml")).toBe(true);
   });
 
   it("still rejects unreadable categories as move source", () => {
@@ -280,7 +280,6 @@ describe("access policy judges the canonical form (absolute in-root spellings)",
     ".spherse/project.yaml",
     ".spherse/agents/bot-abc123/profile.md",
     ".spherse/agents/bot-abc123/memory/core.md",
-    "CHANGELOG.md",
   ])("denies LLM write of meta path %s given as an absolute path", (relativePath) => {
     const p = ABSOLUTE(relativePath);
     expect(() => llm.assertWrite(p)).toThrow(AccessDeniedError);
@@ -297,12 +296,15 @@ describe("access policy judges the canonical form (absolute in-root spellings)",
     expect(() => llm.assertRead(ABSOLUTE(".spherse/agents/bot-abc123/mcp.json"))).toThrow(
       /read of ".*\/\.spherse\/agents\/bot-abc123\/mcp\.json" \(category "agentMcp"\) is not permitted/,
     );
-    expect(() => llm.assertWrite(ABSOLUTE("CHANGELOG.md"))).toThrow(/category "changelog"/);
+    expect(() => llm.assertWrite(ABSOLUTE(".spherse/agents/bot-abc123/profile.md"))).toThrow(
+      /category "agentProfile"/,
+    );
     expect(() => srv.assertWrite(ABSOLUTE(".spherse/project.yaml"))).toThrow(/category "projectConfig"/);
   });
 
   it("allows the absolute spelling of LLM-writable categories", () => {
     expect(() => llm.assertWrite(ABSOLUTE("docs/a.md"))).not.toThrow();
+    expect(() => llm.assertWrite(ABSOLUTE("CHANGELOG.md"))).not.toThrow();
     expect(() => llm.assertWrite(ABSOLUTE("AGENTS.md"))).not.toThrow();
     expect(() => llm.assertWrite(ABSOLUTE(".spherse/agents/bot-abc123/skills/s/SKILL.md"))).not.toThrow();
   });

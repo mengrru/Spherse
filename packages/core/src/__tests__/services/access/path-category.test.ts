@@ -3,9 +3,8 @@ import { categorizePath } from "../../../services/access/path-category.js";
 
 
 describe("categorizePath", () => {
-  it("classifies the root index and changelog by exact match", () => {
+  it("classifies the root index by exact match", () => {
     expect(categorizePath("AGENTS.md")).toBe("rootIndex");
-    expect(categorizePath("CHANGELOG.md")).toBe("changelog");
   });
 
   it("matches rootIndex case-insensitively for case-insensitive filesystems", () => {
@@ -15,9 +14,8 @@ describe("categorizePath", () => {
   });
 
   it("keeps other builtin categories case-sensitive (known platform edge)", () => {
-    expect(categorizePath("CHANGELOG.MD")).toBe("userFiles");
-    expect(categorizePath("changelog.md")).toBe("userFiles");
     expect(categorizePath(".SPHERSE/project.yaml")).toBe("userFiles");
+    expect(categorizePath(".spherse/PROJECT.YAML")).toBe("spherseOther");
   });
 
   it("classifies project config and theme", () => {
@@ -135,6 +133,7 @@ describe("categorizePath", () => {
     expect(categorizePath("docs/guide.md")).toBe("userFiles");
     expect(categorizePath("notes/secret.md")).toBe("userFiles");
     expect(categorizePath("README.md")).toBe("userFiles");
+    expect(categorizePath("CHANGELOG.md")).toBe("userFiles");
   });
 
   it("does not treat index lookalikes as rootIndex", () => {

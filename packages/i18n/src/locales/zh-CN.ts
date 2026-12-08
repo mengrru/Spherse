@@ -1296,10 +1296,6 @@ export const zhCN = {
   // 独立工具 tooltip：数据文件读写的作用说明——按 $manifest 入口/outline 局部读写，避免整文件进上下文
   "tool.data_access_hint":
     "允许智能体按入口读写页面数据文件（*.data.json）：查看结构大纲、按业务入口查询与变更，与页面数据联动而无需读取整个文件",
-  // 独立工具标签：追加日志
-  "tool.append_log": "追加日志",
-  // 独立工具 tooltip：追加日志的作用说明
-  "tool.append_log_hint": "允许智能体向项目变更日志（CHANGELOG.md）追加操作记录",
   // 独立工具标签：使用技能
   "tool.load_skill": "使用技能",
   // 独立工具 tooltip：使用技能的作用说明

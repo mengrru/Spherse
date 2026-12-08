@@ -18,7 +18,7 @@ createAgentHost()        app ctx：logger（exporter 桥接宿主 Logger）+ mod
 - **`cordis.ts`**：全仓库唯一的 cordis 运行时 import 点；插件作者 `import type { Context, Service, Component } from "@spherse/core"`，不直接依赖 cordis 包
 - **`host/`**：装配层。`createAgentHost` 建 app ctx 与 `models`；`openProject` 的 `ProjectComponent.apply` 逐个 `await ctx.use(子组件)` 并校验 ACTIVE
 - **`services/`**：核心聚合服务 `models` / `project` / `access` / `agents` / `sessions` / `session`；事件契约跟着发起方走（`services/session/events.ts`、`services/sessions/cordis-events.ts`、`services/agents/events.ts`、`services/project/events.ts`）；文件工具的共享依赖在 `services/access/file-tool-deps.ts`
-- **`plugins/`**：15 个能力组件，只依赖 cordis 的 ctx、服务与事件；`group-tools.ts` / `group-services.ts` 给出内置清单；能力插件自带的数据服务由插件自己 provide（`mcp` / `triggers` / `data` / `memory`，各在 `plugins/<name>/` 的 `*-service.ts`）；data 错误类定义在根 `errors.ts`，`plugins/data/types.ts` re-export
+- **`plugins/`**：14 个能力组件，只依赖 cordis 的 ctx、服务与事件；`group-tools.ts` / `group-services.ts` 给出内置清单；能力插件自带的数据服务由插件自己 provide（`mcp` / `triggers` / `data` / `memory`，各在 `plugins/<name>/` 的 `*-service.ts`）；data 错误类定义在根 `errors.ts`，`plugins/data/types.ts` re-export
 - **`bridge/`**：唯一接触 pi agent loop 的层（构造 `Agent`、delta 直连管线、pi 钩子 → 事件、摘要请求）
 - **`store/`**：端口接口（全异步 `SessionStorePort` / `MemoryStorePort`）、全端共享的 JSONL 实现（`JsonlSessionStore` / `JsonlMemoryStore`）、browser `OpfsFsPort`（写流异常 `abort()` 防锁死）及基于 `FsPort` 的安全 ZIP 安装（`skill-zip` / `project-zip`）；**`node/`**：Node 实现（`NodeFsPort` / 存量 `.db` 的 `node:sqlite` 一次性迁移器 `sqlite-migrator` / 外部插件 loader / `run_command` / `createProject` / OS 路径函数）
 - **`utils/`**：`paths`（POSIX）、`path-safety`（项目内路径规范化与边界校验）、`zip`（基于 `fflate` 的 browser-safe 分片解压、EOCD 完整性与 zip bomb 限额防护）、`assert-active`（装配后校验 fiber ACTIVE）、`file-write-mutex`、`token-estimate`、`settle-within` 等纯函数
@@ -104,7 +104,7 @@ createAgentHost()        app ctx：logger（exporter 桥接宿主 Logger）+ mod
   - 互斥锁 key 与 `filePath` 字段（`AgentProfile`、`SkillDefinition`）统一用规范形，因为互斥锁每 project 一把、browser 形态没有绝对路径概念
   - 边界判断禁止 `startsWith` 前缀写法
 - **写项目文件的两条路径**（共用一把 `FileWriteMutex`、同一套 policy）：
-  - `project` 写门面：`writeFile` / `writeBinaryFile` / `appendFile` / `createEntry` / `deletePath` / `renamePath` / `copyFileWithin` / `assertUploadDir` / `uploadFile`，每条 = 规范化 + `serverAccessPolicy` 断言 + per-path 锁 + `fsPort`（上传门面额外显式大小写不敏感拒绝 `.spherse` 子树，并在目录互斥锁内串行查重落盘）；`updateIndex`（`AGENTS.md`）与 `appendChangelog`（追加 `CHANGELOG.md`）经它落盘。消费方是宿主侧写入：server 资源面路由（upload / attachments / images）、rpc 的 content 方法组与 browser 的 `attachments.*` / `content.upload` 方法组
+  - `project` 写门面：`writeFile` / `writeBinaryFile` / `appendFile` / `createEntry` / `deletePath` / `renamePath` / `copyFileWithin` / `assertUploadDir` / `uploadFile`，每条 = 规范化 + `serverAccessPolicy` 断言 + per-path 锁 + `fsPort`（上传门面额外显式大小写不敏感拒绝 `.spherse` 子树，并在目录互斥锁内串行查重落盘）；`updateIndex`（`AGENTS.md`）经它落盘。消费方是宿主侧写入：server 资源面路由（upload / attachments / images）、rpc 的 content 方法组与 browser 的 `attachments.*` / `content.upload` 方法组
   - 直接经 `fsPort`：LLM 文件工具（`plugins/fs/tools/*`）用 `services/access/file-tool-deps.ts` 的 `FileToolDeps` / `FileWriteToolDeps`（`projectRoot` / `fsPort` / agent policy / `mutex`）自行规范化、断言后直写——`write_file` / `edit_file` / `move_file` / `copy_file` 持锁，`generate_image` 写二进制且不持锁（时间戳文件名）
   - 同样直写 `fsPort` 的还有 `DataStore`（持锁做 tmp + rename 原子写）、store 层与 `AgentsService` / `ProjectService`（`.spherse/` 下由代码拼出的固定布局文件：profile / mcp.json / triggers / project.yaml / skills / 新项目骨架；profile 与 skill 写入持锁）
 - **`FileWriteMutex` 全链路一把**：由 `project` 服务创建唯一实例注入；任何构造器都不得默认 `new FileWriteMutex()`
@@ -144,9 +144,9 @@ npm run test:cov --workspace=packages/core
 ```
 
 - **cordis rc.14 语义探针**（`src/__tests__/cordis/`）：`rc14-semantics.test.ts` 是调研篇 18 项断言各一条用例，另含「disposer 内解析服务会抛错」、「不 await 子组件时 init 失败静默」与「`internal/listener` + `symbols.isolate` 懒监听隔离」；`late-mount-optional-groups.test.ts` 钉住项目打开后在 `handle.ctx` 上直接挂载组件、可选组随能力服务装卸而启停、项目间事件隔离与级联销毁；rc 升级时最先变红
-- **browser-mode 测试**：vitest project `browser`（playwright chromium）只收 `*.browser.test.ts`——`openProject` 冒烟、工具插件组接线、data 服务插件、写门面（`host/project-service.browser.test.ts`：OPFS 上的 `updateIndex` / `appendChangelog` 与规范形）、store 端口契约（fs / session / memory 与 node 侧共用同一套契约套件）与 OPFS 技能 zip 安装（`store/skill-zip.browser.test.ts`）
+- **browser-mode 测试**：vitest project `browser`（playwright chromium）只收 `*.browser.test.ts`——`openProject` 冒烟、工具插件组接线、data 服务插件、写门面（`host/project-service.browser.test.ts`：OPFS 上的 `updateIndex` / `appendFile` 与规范形）、store 端口契约（fs / session / memory 与 node 侧共用同一套契约套件）与 OPFS 技能 zip 安装（`store/skill-zip.browser.test.ts`）
 - **装配契约**：`src/__tests__/host/session-assembly.test.ts`（合并规则、顺序无关、SessionScope）、`session-turn-hooks.test.ts`（turn 钩子与工具否决）、`open-project.test.ts`（init 失败 reject、关闭顺序、子组件未激活报错）、`session-drain-timeout.test.ts`，同目录 `open-project.browser.test.ts` 为 browser 形态冒烟
-- **路径与写门面**：`utils/path-safety.test.ts`（规范形与拒绝规则）、`node/os-path.test.ts`（注入 `path.win32` 验证 OS 版 `isPathInside` / `resolveOsPath`）、`plugins/tools/canonical-paths.test.ts`（文件工具按规范形寻址、裁决与取锁）、`plugins/data/tools-policy.test.ts`、`host/project-service.test.ts`（写门面的策略、rename、`updateIndex` / `appendChangelog` 持锁）、`services/project/upload.test.ts`（上传文件名清洗、大小写不敏感去重、`.spherse` 拒绝与同目录并发上传互斥）
+- **路径与写门面**：`utils/path-safety.test.ts`（规范形与拒绝规则）、`node/os-path.test.ts`（注入 `path.win32` 验证 OS 版 `isPathInside` / `resolveOsPath`）、`plugins/tools/canonical-paths.test.ts`（文件工具按规范形寻址、裁决与取锁）、`plugins/data/tools-policy.test.ts`、`host/project-service.test.ts`（写门面的策略、rename、`updateIndex` / `appendFile` 持锁）、`services/project/upload.test.ts`（上传文件名清洗、大小写不敏感去重、`.spherse` 拒绝与同目录并发上传互斥）
 - **装配校验**：`utils/assert-active.test.ts`——`assertActive` 只报未就绪的依赖
 - **能力服务**：`plugins/memory/memory-service.test.ts`（per-agent 惰性 store、删 agent 时在会话排空之后异步关 store、项目关闭时关全部 store；agent 删除进行中与服务卸载后两种情形下所有入口拒绝——抛 `NotFoundError`、不新建 store）
 - **导出面**：`exports.test.ts` 钉住各子路径的运行时导出清单、用 AST 快照类型导出并核对 `package.json`

@@ -381,6 +381,7 @@ describe("bus fs-watch channel on a real core project", () => {
     expect(watchSpy).toHaveBeenCalledTimes(1);
 
     handlers[0]({ relPath: "AGENTS.md", kind: "change" });
+    handlers[0]({ relPath: "CHANGELOG.md", kind: "change" });
     handlers[0]({ relPath: "notes\\new.md", kind: "add" });
     handlers[0]({ relPath: ".spherse/theme.css", kind: "change" });
     handlers[0]({ relPath: ".spherse/project.yaml", kind: "change" });
@@ -399,6 +400,7 @@ describe("bus fs-watch channel on a real core project", () => {
 
     expect(sub.events).toEqual([
       { type: "change", payload: { eventType: "change", path: "AGENTS.md" } },
+      { type: "change", payload: { eventType: "change", path: "CHANGELOG.md" } },
       { type: "change", payload: { eventType: "rename", path: "notes/new.md" } },
       { type: "change", payload: { eventType: "change", path: ".spherse/theme.css" } },
       { type: "change", payload: { eventType: "change", path: ".spherse/project.yaml" } },

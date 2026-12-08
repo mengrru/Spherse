@@ -18,7 +18,6 @@ const WHITELISTED = [
   "copy_file",
   "generate_image",
   "load_skill",
-  "append_changelog",
   "render_card",
   "manage_agent",
   "ask_user",
@@ -64,11 +63,10 @@ describe("TOOL_PLUGINS", () => {
     harness = undefined;
   });
 
-  it("lists the eleven shared-layer tool plugins, run_command excluded", () => {
+  it("lists the ten shared-layer tool plugins, run_command excluded", () => {
     expect(TOOL_PLUGINS.map(pluginName)).toEqual([
       "fs",
       "skill",
-      "changelog",
       "render",
       "agent-mgmt",
       "interaction",

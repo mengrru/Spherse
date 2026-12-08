@@ -88,12 +88,17 @@ describe("AccessService", () => {
     expect(policy.canRead("secret/x.md")).toBe(false);
     expect(policy.canRead("secret")).toBe(false);
     expect(policy.canWrite("docs/a.md")).toBe(true);
+    expect(policy.canWrite("CHANGELOG.md")).toBe(true);
     expect(policy.canWrite(".spherse/skills/x/SKILL.md")).toBe(true);
     expect(policy.canWrite(".spherse/project.yaml")).toBe(false);
     expect(policy.canRead(".spherse/agents/a/profile.md")).toBe(true);
     expect(() => policy.assertWrite(".spherse/agents/a/profile.md")).toThrow(/not permitted/);
     expect(() => policy.assertRead("secret/x.md")).toThrow(/blocked by denied path "secret"/);
     expect(policy.canRead("../escape.md")).toBe(false);
+
+    await opened.handle.project.updateAiAccessSettings(["CHANGELOG.md"]);
+    expect(policy.canRead("CHANGELOG.md")).toBe(false);
+    expect(policy.canWrite("CHANGELOG.md")).toBe(false);
   });
 
   it("forAgent honors registered rules", () => {

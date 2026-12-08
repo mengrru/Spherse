@@ -33,7 +33,7 @@ describe("ProjectService write facade (browser mode, OPFS)", () => {
     return handle;
   };
 
-  it("updateIndex and appendChangelog go through the facade on OPFS without losing lines", async () => {
+  it("updateIndex and appendFile go through the facade on OPFS without losing lines", async () => {
     const { project } = await open();
 
     await project.updateIndex("# Browser index");
@@ -42,17 +42,13 @@ describe("ProjectService write facade (browser mode, OPFS)", () => {
 
     const total = 12;
     await Promise.all(
-      Array.from({ length: total }, (_, i) =>
-        project.appendChangelog({ agent: `writer-${i}`, action: "create", target: `ch${i}.md`, description: `d${i}` }),
-      ),
+      Array.from({ length: total }, (_, i) => project.appendFile("notes.log", `entry-${i}\n`)),
     );
 
-    const changelog = await browser!.storage.fsPort.readFile("CHANGELOG.md");
-    const lines = changelog.split("\n").filter(Boolean);
+    const log = await browser!.storage.fsPort.readFile("notes.log");
+    const lines = log.split("\n").filter(Boolean);
     expect(lines).toHaveLength(total);
-    expect(lines.map((line) => /writer-(\d+) \/ create/.exec(line)![1])).toEqual(
-      Array.from({ length: total }, (_, i) => String(i)),
-    );
+    expect(lines).toEqual(Array.from({ length: total }, (_, i) => `entry-${i}`));
   });
 
   it("resolves backslash and absolute spellings to one canonical OPFS path and policy verdict", async () => {

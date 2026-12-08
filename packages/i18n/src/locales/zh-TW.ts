@@ -633,8 +633,6 @@ export const zhTW: Record<TranslationKey, string> = {
   "pages.projectNotFoundBackToConnect": "返回連接頁",
 "tool.data_access": "資料檔案讀寫",
   "tool.data_access_hint": "允許智慧代理人按入口讀寫頁面資料檔案（*.data.json）：查看結構大綱、按業務入口查詢與變更，與頁面資料連動而無需讀取整個檔案",
-    "tool.append_log": "附加日誌",
-  "tool.append_log_hint": "允許智能體向專案變更日誌（CHANGELOG.md）附加操作記錄",
   "tool.load_skill": "使用技能",
   "tool.load_skill_hint": "允許智能體載入並啟用技能（Skill）的完整指令",
   "tool.render_card": "渲染卡片",

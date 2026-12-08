@@ -28,7 +28,7 @@ app ctx（createAgentHost：logger / models）          一个进程一个
 | `logger` | app | `createAgentHost` | cordis 内置 logger；exporter 桥接宿主 `Logger` |
 | `models` | app | `ModelsService` | `ModelCatalog`：模型目录、chat stream、图片模型；`configure()` 原地更新 key / 自定义 provider / 图片配置 |
 | `fs`、`sessionStore`、`memoryStore` | project | `PlatformStorageComponent` | 三个平台端口：`FsPort`（Node：`NodeFsPort`；browser：`OpfsFsPort`）与两个 store 工厂（默认均为基于 `FsPort` 的 `JsonlSessionStore` / `JsonlMemoryStore`，见 [ADR-0022](../../dev/decisions/0022-jsonl-session-memory-storage.md)） |
-| `project` | project | `ProjectService` | 项目配置、skills、AGENTS.md / CHANGELOG、写门面、`fs/changed` 文件变更事件懒监听；持有 storage 选项与 `FileWriteMutex` |
+| `project` | project | `ProjectService` | 项目配置、skills、AGENTS.md、写门面、`fs/changed` 文件变更事件懒监听；持有 storage 选项与 `FileWriteMutex` |
 | `access` | project | `AccessService` | `register(rule)` 返回 disposer；`forAgent(profile)` 与 `serverPolicy()` 两个策略视图 |
 | `agents` | project | `AgentsService` | `AgentStore` 聚合、agent CRUD；发 `agent/*` 与 `session/updated` |
 | `sessions` | project | `SessionsService` | 会话池、单飞 restore、会话目录查询、runConfig、`delete`（删会话）；发 `session/event` / `session/closed` |
@@ -116,7 +116,7 @@ app ctx（createAgentHost：logger / models）          一个进程一个
 写入门面 = 规范化（`toProjectRelativePath`）+ `serverAccessPolicy` 断言 + per-path `FileWriteMutex` + `fsPort` 写；锁 key 与传给 `fsPort` 的路径都是规范形（项目内相对 POSIX 路径）：
 
 - `writeFile` / `writeBinaryFile` / `appendFile`：编辑保存、主题、附件上传、追加类写入
-- `updateIndex`（`AGENTS.md`，经 `writeFile`）与 `appendChangelog`（追加 `CHANGELOG.md`，经 `appendFile`）：同样过策略与锁
+- `updateIndex`（`AGENTS.md`，经 `writeFile`）：同样过策略与锁
 - `createEntry`（mkdir | touch）、`deletePath`（缺文件 no-op）、`renamePath`（同目录；同实体仅大小写变更放行）
 - `copyFileWithin`：图片导出；源端 `assertRead`、目标端 `assertWrite`
 

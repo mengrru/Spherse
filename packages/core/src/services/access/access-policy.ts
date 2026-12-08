@@ -29,7 +29,6 @@ const ACTION_LABELS: Record<ActionKind, string> = {
 const LLM_READ: ReadonlySet<PathCategory> = new Set<PathCategory>([
   "userFiles",
   "rootIndex",
-  "changelog",
   "projectConfig",
   "projectTheme",
   "generatedImages",
@@ -67,7 +66,6 @@ const LLM_TRANSFER_DEST: ReadonlySet<PathCategory> = new Set<PathCategory>([
 
 const LLM_MOVE_SOURCE: ReadonlySet<PathCategory> = new Set<PathCategory>([
   "userFiles",
-  "changelog",
   "projectConfig",
   "projectTheme",
   "generatedImages",
@@ -87,7 +85,6 @@ const LLM_MOVE_SOURCE: ReadonlySet<PathCategory> = new Set<PathCategory>([
 const SRV_READ: ReadonlySet<PathCategory> = new Set<PathCategory>([
   "userFiles",
   "rootIndex",
-  "changelog",
   "projectTheme",
   "generatedImages",
   "attachments",
@@ -100,7 +97,6 @@ const SRV_READ: ReadonlySet<PathCategory> = new Set<PathCategory>([
 const SRV_WRITE: ReadonlySet<PathCategory> = new Set<PathCategory>([
   "userFiles",
   "rootIndex",
-  "changelog",
   "projectTheme",
   "attachments",
   "skills",

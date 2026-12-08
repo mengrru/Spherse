@@ -16,7 +16,6 @@ Spherse 是一个本地运行、开箱即用的个人 Agent 运行时。一个�
 ```text
 project-root/
 ├── AGENTS.md
-├── CHANGELOG.md
 ├── 用户文件...
 └── .spherse/
     ├── project.yaml
@@ -27,7 +26,6 @@ project-root/
 
 - 普通文件是项目主体，可继续使用外部编辑器和版本控制管理。
 - `AGENTS.md` 是所有 Agent 共享的项目指令，用户与启用了文件写入工具（`write_file` / `edit_file`）的 Agent 都可以编辑；Agent 不可移动或经复制覆盖它。
-- `CHANGELOG.md` 可由启用了 `append_changelog` 的 Agent 追加记录。
 - `.spherse` 保存项目 ID、Agent、会话、主题、Skill、MCP、触发器等平台元数据。
 - 桌面端可以同时打开多个项目，并从左侧项目头像切换。
 
@@ -111,7 +109,7 @@ Content Browser 支持：
 | 结构化数据 | `read_data`、`query_data`、`mutate_data` |
 | 交互与展示 | `ask_user`、`render_card`、`generate_image` |
 | 网页搜索 | `web_search`（需在设置中配置 DeepSeek API Key，搜索词发送给 DeepSeek 并额外计费；未配置时该工具对模型不可见） |
-| 项目协作 | `append_changelog`、`load_skill`、`emit_trigger_event` |
+| 项目协作 | `load_skill`、`emit_trigger_event` |
 | 记忆 | `memory_save`、`memory_recall`、`memory_delete`、`memory_core_append`、`memory_core_replace`（在 Agent 右键菜单「记忆」中开启后自动获得，无需在工具列表勾选） |
 | 高级操作 | `run_command`、`manage_agent`、`manage_trigger`、`manage_project_config`（Agent 配置界面中三个 `manage_*` 合并为单一「管理项目」选项，勾选即同时启用） |
 

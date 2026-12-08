@@ -5,7 +5,7 @@ import { useProjectCtx } from "../../context/project-context";
 import { useApiClient } from "../../lib/use-connection";
 import { useProjectFileTree } from "../../queries/content";
 
-const FILE_TREE_EXCLUDE = new Set(["AGENTS.md", "CHANGELOG.md", "changelog.md"]);
+const FILE_TREE_EXCLUDE = new Set(["AGENTS.md"]);
 
 function fuzzyMatch(filePath: string, query: string): boolean {
   const lower = filePath.toLowerCase();

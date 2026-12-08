@@ -5,6 +5,7 @@ describe("normalizeAiDeniedPath", () => {
   it("normalizes valid relative paths", () => {
     expect(normalizeAiDeniedPath(" secrets\\key.md ")).toBe("secrets/key.md");
     expect(normalizeAiDeniedPath("./notes/private.md")).toBe("notes/private.md");
+    expect(normalizeAiDeniedPath("CHANGELOG.md")).toBe("CHANGELOG.md");
   });
 
   it("rejects empty input", () => {
@@ -27,7 +28,6 @@ describe("normalizeAiDeniedPath", () => {
 
   it("rejects reserved paths", () => {
     expect(normalizeAiDeniedPath("AGENTS.md")).toBeNull();
-    expect(normalizeAiDeniedPath("CHANGELOG.md")).toBeNull();
     expect(normalizeAiDeniedPath(".spherse")).toBeNull();
     expect(normalizeAiDeniedPath(".spherse/project.yaml")).toBeNull();
   });

@@ -10,7 +10,6 @@ export function normalizeAiDeniedPath(input: string): string | null {
   if (!normalized) return null;
   if (
     normalized === "AGENTS.md" ||
-    normalized === "CHANGELOG.md" ||
     normalized === ".spherse" ||
     normalized.startsWith(".spherse/")
   ) {

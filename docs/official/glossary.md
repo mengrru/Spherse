@@ -38,7 +38,7 @@
 | 术语 | 定义 | 详见 |
 |---|---|---|
 | fiber | cordis 的组件实例与生命周期单元：`ctx.use(component)` 产生，dispose 时级联销毁依赖方与子组件 | [architecture/core.md](architecture/core.md) |
-| 能力插件（Component） | 订阅事件贡献工具 / block / 钩子的 cordis 组件（`name` / `inject` / `apply`）：fs / skill / mcp / trigger / memory 等 15 个 | [architecture/capabilities.md](architecture/capabilities.md) |
+| 能力插件（Component） | 订阅事件贡献工具 / block / 钩子的 cordis 组件（`name` / `inject` / `apply`）：fs / skill / mcp / trigger / memory 等 14 个 | [architecture/capabilities.md](architecture/capabilities.md) |
 | 事件契约 | 扩展面：每种贡献一个事件，载荷是 `scope` 加单一类型数组；没有自研 kernel 接口 | [architecture/capabilities.md](architecture/capabilities.md) |
 | SessionScope | 贡献事件载荷里的会话级环境：agentId / sessionId / profile / approval / ask / `toolNames()` | [architecture/capabilities.md](architecture/capabilities.md) |
 | priority | block 与 decorator 的显式排序权重，取代插件排列顺序；同 priority 的 block 按 kind 字典序 | [architecture/capabilities.md](architecture/capabilities.md) |
@@ -65,7 +65,7 @@
 | Tool（AgentTool） | agent 可调用的操作，工厂函数模式 `createXxxTool(deps)`，由插件在 `agent/tools` 监听器内构造 | [architecture/capabilities.md](architecture/capabilities.md) |
 | 审批门（ApprovalGate） | 危险工具 execute 前的人工确认（`withApproval` 包装） | [architecture/security.md](architecture/security.md) |
 | 问答门（askGate） | `ask_user` 工具向用户提问的同步等待机制 | [architecture/capabilities.md](architecture/capabilities.md) |
-| category（PATH_PATTERNS） | 路径语义分类（19 类 + `userFiles` 兜底），access policy 的裁决基础 | [architecture/security.md](architecture/security.md) |
+| category（PATH_PATTERNS） | 路径语义分类（18 类 + `userFiles` 兜底），access policy 的裁决基础 | [architecture/security.md](architecture/security.md) |
 | llmAccessPolicy / serverAccessPolicy | LLM 工具与 server 路由各自的白名单裁决器，基于 category | [architecture/security.md](architecture/security.md) |
 | 规范形（canonical path） | `toProjectRelativePath(projectRoot, input)` 的输出——项目内相对 POSIX 路径（绝对路径折回相对、`\` 视为分隔符、`.` / `..` 归一）；策略裁决、锁 key 与 FsPort 入参只用它 | [architecture/security.md](architecture/security.md) |
 | FileWriteMutex | `project` 服务持有、全链路注入的共享文件写互斥（防并发写撕裂）；锁 key 取规范形 | [architecture/core.md](architecture/core.md) |
