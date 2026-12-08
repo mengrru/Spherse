@@ -17,7 +17,7 @@ test("boot queries flow over rpc", async () => {
     await expect
       .poll(() => frames.received.filter((x) => x.includes('"type":"result"')).length)
       .toBeGreaterThan(3);
-    expect(restRequests.filter((x) => !x.includes("/upload") && !x.includes("/attachments")).length).toBe(0);
+    expect(restRequests.filter((x) => !x.includes("/upload") && !x.includes("/attachments"))).toEqual([]);
   } finally {
     await closeApp(app);
     await cleanup();
