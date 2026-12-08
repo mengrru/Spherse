@@ -93,4 +93,18 @@ describe("AgentDialogForm", () => {
     expect(savedContent).toContain("run_command");
     expect(savedContent).toContain("yolo: true");
   });
+
+  it("preserves unknown or legacy tool ids when editing and saving an existing agent", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn<(slug: string, content: string, theme: string) => Promise<void>>(async () => {});
+    const legacyRaw = "---\nname: Legacy\ntools:\n  - read_file\n  - append_changelog\n---\n\nprompt";
+    renderForm("desktop", { initial: { raw: legacyRaw, theme: "" }, mode: "edit", onSubmit });
+
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    const [, savedContent] = onSubmit.mock.calls[0];
+    expect(savedContent).toContain("read_file");
+    expect(savedContent).toContain("append_changelog");
+  });
 });

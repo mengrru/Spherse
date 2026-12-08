@@ -44,6 +44,23 @@ describe("session assembly — merge rules", () => {
     expect(toolNames(h.sessions().getTurnContext(sessionId).tools)).toEqual(["a", "b", "c"]);
   });
 
+  it("silently ignores unknown or removed tool names in profile.tools while mounting known tools", async () => {
+    const legacyProfile = "---\nname: Legacy\ntools:\n  - a\n  - append_changelog\n  - b\n---\n\nLegacy prompt.";
+    const h = await boot(
+      [
+        pluginOf("tools", (ctx: Ctx) => {
+          ctx.on("agent/tools", (_scope, tools) => {
+            tools.push(fakeTool("a"), fakeTool("b"));
+          });
+        }),
+      ],
+      legacyProfile,
+    );
+    const sessionId = await h.sessions().createSession(h.agentId);
+
+    expect(toolNames(h.sessions().getTurnContext(sessionId).tools)).toEqual(["a", "b"]);
+  });
+
   it("appends feature tools after the whitelist, sorted by name, skipping one that collides with a mounted tool", async () => {
     const h = await boot([
       pluginOf("tools", (ctx: Ctx) => {
