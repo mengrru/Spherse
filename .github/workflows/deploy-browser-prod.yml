@@ -1,0 +1,83 @@
+name: Deploy Browser Prod
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.19
+
+      - run: npm ci
+
+      - name: Sync browser version from tag
+        shell: bash
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version --workspace=packages/browser
+          else
+            echo "Not on a tag ref; keeping packages/browser package.json version"
+          fi
+
+      - name: Build browser app (prod)
+        env:
+          BROWSER_ENV: prod
+          VITE_CLOUD_API_BASE_URL: ${{ vars.CLOUD_API_BASE_URL_PROD }}
+          VITE_SANDBOX_ORIGIN: https://htmlsandbox.spherse.app
+          VITE_SANDBOX_ALLOWED_HOST_ORIGINS: https://spherse.app
+        run: npm run build:browser
+
+      - name: Stage Browser & HTML Sandbox outputs
+        run: |
+          set -e
+          test -f packages/browser/dist/sandbox/bridge.html
+          test -f packages/browser/dist/sandbox/sandbox-sw.js
+
+          mkdir -p ./sandbox-publish
+          cp packages/browser/dist/sandbox/bridge.html ./sandbox-publish/
+          cp packages/browser/dist/sandbox/sandbox-sw.js ./sandbox-publish/
+          printf 'htmlsandbox.spherse.app\n' > ./sandbox-publish/CNAME
+          touch ./sandbox-publish/.nojekyll
+
+          mkdir -p ./browser-publish
+          cp -r packages/browser/dist/. ./browser-publish/
+          rm -rf ./browser-publish/sandbox
+          cat > ./browser-publish/_headers <<'EOF'
+          /sw.js
+            Cache-Control: no-cache, no-store, must-revalidate
+
+          /index.html
+            Cache-Control: no-cache
+
+          /assets/*
+            Cache-Control: public, max-age=31536000, immutable
+          EOF
+          printf '<!doctype html><meta charset="utf-8"><title>404</title><p>Not found</p>\n' > ./browser-publish/404.html
+
+      - name: Deploy HTML sandbox (prod)
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          deploy_key: ${{ secrets.HTML_SANDBOX_DEPLOY_KEY }}
+          external_repository: mengrru/spherse-html-sandbox
+          publish_branch: gh-pages
+          publish_dir: ./sandbox-publish
+          keep_files: true
+
+      - name: Deploy Browser Prod to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy ./browser-publish --project-name=spherse-app --branch=main
