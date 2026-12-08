@@ -104,8 +104,8 @@ describe("TabBar", () => {
 
   it("shows only the welcome tab, without a close button, on a fresh project", () => {
     setup();
-    expect(tabNames()).toEqual(["Welcome"]);
-    expect(screen.getByRole("tab", { name: "Welcome" })).toHaveAttribute("aria-selected", "true");
+    expect(tabNames()).toEqual(["Home"]);
+    expect(screen.getByRole("tab", { name: "Home" })).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByRole("button", { name: /Close/ })).toBeNull();
   });
 
@@ -116,7 +116,7 @@ describe("TabBar", () => {
     await go("/project/p1/browser?url=http%3A%2F%2Flocalhost%3A3000%2F");
     await go("/project/p1/chat/s1");
 
-    expect(tabNames()).toEqual(["Welcome", "First chat", "a", "localhost:3000"]);
+    expect(tabNames()).toEqual(["Home", "First chat", "a", "localhost:3000"]);
     expect(screen.getByRole("tab", { name: "First chat" })).toHaveAttribute("aria-selected", "true");
   });
 
@@ -125,7 +125,7 @@ describe("TabBar", () => {
     await go("/project/p1/chat/s1");
     const scroller = screen.getByRole("tablist").querySelector("[data-tab-scroll]") as HTMLElement;
 
-    expect(scroller).not.toContainElement(screen.getByRole("tab", { name: "Welcome" }));
+    expect(scroller).not.toContainElement(screen.getByRole("tab", { name: "Home" }));
     expect(scroller).toContainElement(screen.getByRole("tab", { name: "First chat" }));
   });
 
@@ -136,7 +136,7 @@ describe("TabBar", () => {
     await userEvent.click(screen.getByRole("tab", { name: "First chat" }));
 
     expect(screen.getByTestId("page")).toHaveTextContent("chat:/project/p1/chat/s1");
-    await userEvent.click(screen.getByRole("tab", { name: "Welcome" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Home" }));
     expect(screen.getByTestId("page")).toHaveTextContent("welcome:/project/p1");
   });
 
@@ -149,7 +149,7 @@ describe("TabBar", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Close First chat" }));
     expect(screen.getByTestId("page")).toHaveTextContent("chat:/project/p1/chat/s2");
-    expect(tabNames()).toEqual(["Welcome", "Second chat", "a"]);
+    expect(tabNames()).toEqual(["Home", "Second chat", "a"]);
 
     await userEvent.click(screen.getByRole("tab", { name: "a" }));
     await userEvent.click(screen.getByRole("button", { name: "Close a" }));
@@ -157,7 +157,7 @@ describe("TabBar", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Close Second chat" }));
     expect(screen.getByTestId("page")).toHaveTextContent("welcome:/project/p1");
-    expect(tabNames()).toEqual(["Welcome"]);
+    expect(tabNames()).toEqual(["Home"]);
   });
 
   it("closing an inactive tab keeps the current page", async () => {
@@ -167,7 +167,7 @@ describe("TabBar", () => {
     await userEvent.click(screen.getByRole("button", { name: "Close First chat" }));
 
     expect(screen.getByTestId("page")).toHaveTextContent("chat:/project/p1/chat/s2");
-    expect(tabNames()).toEqual(["Welcome", "Second chat"]);
+    expect(tabNames()).toEqual(["Home", "Second chat"]);
   });
 
   it("closing other tabs from an inactive tab closes the rest and navigates to the keep target", async () => {
@@ -181,7 +181,7 @@ describe("TabBar", () => {
 
     await userEvent.click(await openCloseOthersMenu("First chat"));
 
-    expect(tabNames()).toEqual(["Welcome", "First chat"]);
+    expect(tabNames()).toEqual(["Home", "First chat"]);
     expect(screen.getByTestId("page")).toHaveTextContent("chat:/project/p1/chat/s1");
     expect(useTabsStore.getState().byProject.p1).toEqual([{ kind: "chat", sessionId: "s1" }]);
     expect(getProjectNavStack("p1")).toEqual(["/project/p1/chat/s1"]);
@@ -195,7 +195,7 @@ describe("TabBar", () => {
 
     await userEvent.click(await openCloseOthersMenu("a"));
 
-    expect(tabNames()).toEqual(["Welcome", "a"]);
+    expect(tabNames()).toEqual(["Home", "a"]);
     expect(screen.getByTestId("page")).toHaveTextContent("content:/project/p1/content?path=a.md");
     expect(useTabsStore.getState().byProject.p1).toEqual([{ kind: "file", path: "a.md" }]);
   });
@@ -205,9 +205,9 @@ describe("TabBar", () => {
     await go("/project/p1/chat/s1");
     await go("/project/p1/chat/s2");
 
-    await userEvent.click(await openCloseOthersMenu("Welcome"));
+    await userEvent.click(await openCloseOthersMenu("Home"));
 
-    expect(tabNames()).toEqual(["Welcome"]);
+    expect(tabNames()).toEqual(["Home"]);
     expect(screen.getByTestId("page")).toHaveTextContent("welcome:/project/p1");
     expect(useTabsStore.getState().byProject).toEqual({});
   });
@@ -218,9 +218,9 @@ describe("TabBar", () => {
     await go("/project/p1/chat/s2");
     await go("/project/p1");
 
-    await userEvent.click(await openCloseOthersMenu("Welcome"));
+    await userEvent.click(await openCloseOthersMenu("Home"));
 
-    expect(tabNames()).toEqual(["Welcome"]);
+    expect(tabNames()).toEqual(["Home"]);
     expect(screen.getByTestId("page")).toHaveTextContent("welcome:/project/p1");
     expect(useTabsStore.getState().byProject).toEqual({});
   });
@@ -233,7 +233,7 @@ describe("TabBar", () => {
 
     await userEvent.click(await openCloseOthersMenu("Second chat"));
 
-    expect(tabNames()).toEqual(["Welcome", "Second chat"]);
+    expect(tabNames()).toEqual(["Home", "Second chat"]);
     expect(screen.getByTestId("page")).toHaveTextContent("chat:/project/p1/chat/s2");
     expect(useTabsStore.getState().byProject.p1).toEqual([{ kind: "chat", sessionId: "s2" }]);
   });
@@ -244,12 +244,12 @@ describe("TabBar", () => {
 
     expect(await openCloseOthersMenu("First chat")).toHaveAttribute("data-disabled");
     fireEvent.keyDown(document.body, { key: "Escape" });
-    expect(await openCloseOthersMenu("Welcome")).not.toHaveAttribute("data-disabled");
+    expect(await openCloseOthersMenu("Home")).not.toHaveAttribute("data-disabled");
   });
 
   it("disables close others on the welcome tab when no tabs are open", async () => {
     setup();
-    expect(await openCloseOthersMenu("Welcome")).toHaveAttribute("data-disabled");
+    expect(await openCloseOthersMenu("Home")).toHaveAttribute("data-disabled");
   });
 
   it("header close closes the active tab", async () => {
@@ -259,7 +259,7 @@ describe("TabBar", () => {
     await userEvent.click(screen.getByRole("button", { name: "header-close" }));
 
     expect(screen.getByTestId("page")).toHaveTextContent("chat:/project/p1/chat/s1");
-    expect(tabNames()).toEqual(["Welcome", "First chat"]);
+    expect(tabNames()).toEqual(["Home", "First chat"]);
   });
 
   it("replaces the current browser tab on in-page navigation and forgets the old url", async () => {
@@ -272,7 +272,7 @@ describe("TabBar", () => {
       state: { replaceTab: "browser:http://localhost:1/", closedUrl: oldUrl },
     }));
 
-    expect(tabNames()).toEqual(["Welcome", "localhost:2"]);
+    expect(tabNames()).toEqual(["Home", "localhost:2"]);
     expect(getProjectNavStack("p1")).not.toContain(oldUrl);
   });
 
@@ -287,7 +287,7 @@ describe("TabBar", () => {
       },
     });
     setup("/project/p1/chat/s1", createMockHostBridge({ surface: "web" }));
-    expect(tabNames()).toEqual(["Welcome", "First chat", "a"]);
+    expect(tabNames()).toEqual(["Home", "First chat", "a"]);
 
     await userEvent.click(screen.getByRole("button", { name: "Close First chat" }));
     expect(screen.getByTestId("page")).toHaveTextContent("content:/project/p1/content?path=a.md");
@@ -299,7 +299,7 @@ describe("TabBar", () => {
     await go("/project/p1/browser?url=https%3A%2F%2Fexample.com%2F");
     await go("/project/p1/chat/s2");
 
-    expect(tabNames()).toEqual(["Welcome"]);
+    expect(tabNames()).toEqual(["Home"]);
   });
 
   it("restores tabs of each project from the store", async () => {
@@ -310,20 +310,20 @@ describe("TabBar", () => {
       },
     });
     const { go } = setup();
-    expect(tabNames()).toEqual(["Welcome", "a"]);
+    expect(tabNames()).toEqual(["Home", "a"]);
     await go("/project/p2");
-    expect(tabNames()).toEqual(["Welcome", "b"]);
+    expect(tabNames()).toEqual(["Home", "b"]);
   });
 
   it("drops chat tabs whose session is gone", async () => {
     useTabsStore.setState({ byProject: { p1: [{ kind: "chat", sessionId: "s1" }] } });
     const { queryClient } = setup();
-    expect(tabNames()).toEqual(["Welcome", "First chat"]);
+    expect(tabNames()).toEqual(["Home", "First chat"]);
 
     act(() => {
       queryClient.setQueryData(projectQueryKeys.agents("p1"), []);
     });
-    await waitFor(() => expect(tabNames()).toEqual(["Welcome"]));
+    await waitFor(() => expect(tabNames()).toEqual(["Home"]));
     expect(useTabsStore.getState().byProject.p1).toBeUndefined();
   });
 
@@ -337,7 +337,7 @@ describe("TabBar", () => {
     expect(useTabsStore.getState().byProject.p1).toEqual([{ kind: "file", path: "a.md" }]);
 
     act(() => useSettingsStore.setState({ tabsEnabled: true }));
-    expect(tabNames()).toEqual(["Welcome", "a", "First chat"]);
+    expect(tabNames()).toEqual(["Home", "a", "First chat"]);
   });
 
   it("waits for settings to load before recording", async () => {
@@ -360,7 +360,7 @@ describe("TabBar", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "delete-notes" }));
 
-    expect(tabNames()).toEqual(["Welcome", "First chat", "other"]);
+    expect(tabNames()).toEqual(["Home", "First chat", "other"]);
     expect(screen.getByTestId("page")).toHaveTextContent("content:/project/p1/content?path=other.md");
     expect(getProjectNavStack("p1").some((url) => url.includes("notes%2F"))).toBe(false);
   });
@@ -379,7 +379,7 @@ describe("TabBar", () => {
     expect(indicator).toHaveAttribute("aria-hidden");
 
     fireEvent.drop(tabOf("First chat"), { dataTransfer });
-    expect(tabNames()).toEqual(["Welcome", "Second chat", "First chat"]);
+    expect(tabNames()).toEqual(["Home", "Second chat", "First chat"]);
     expect(document.querySelector("[data-tab-drop-indicator]")).toBeNull();
   });
 

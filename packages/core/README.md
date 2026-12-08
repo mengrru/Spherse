@@ -106,7 +106,7 @@ createAgentHost()        app ctx：logger（exporter 桥接宿主 Logger）+ mod
 - **写项目文件的两条路径**（共用一把 `FileWriteMutex`、同一套 policy）：
   - `project` 写门面：`writeFile` / `writeBinaryFile` / `appendFile` / `createEntry` / `deletePath` / `renamePath` / `copyFileWithin` / `assertUploadDir` / `uploadFile`，每条 = 规范化 + `serverAccessPolicy` 断言 + per-path 锁 + `fsPort`（上传门面额外显式大小写不敏感拒绝 `.spherse` 子树，并在目录互斥锁内串行查重落盘）；`updateIndex`（`AGENTS.md`）经它落盘。消费方是宿主侧写入：server 资源面路由（upload / attachments / images）、rpc 的 content 方法组与 browser 的 `attachments.*` / `content.upload` 方法组
   - 直接经 `fsPort`：LLM 文件工具（`plugins/fs/tools/*`）用 `services/access/file-tool-deps.ts` 的 `FileToolDeps` / `FileWriteToolDeps`（`projectRoot` / `fsPort` / agent policy / `mutex`）自行规范化、断言后直写——`write_file` / `edit_file` / `move_file` / `copy_file` 持锁，`generate_image` 写二进制且不持锁（时间戳文件名）
-  - 同样直写 `fsPort` 的还有 `DataStore`（持锁做 tmp + rename 原子写）、store 层与 `AgentsService` / `ProjectService`（`.spherse/` 下由代码拼出的固定布局文件：profile / mcp.json / triggers / project.yaml / skills / 新项目骨架；profile 与 skill 写入持锁）
+  - 同样直写 `fsPort` 的还有 `DataStore`（持锁做 tmp + rename 原子写）、store 层与 `AgentsService` / `ProjectService`（`.spherse/` 下由代码拼出的固定布局文件：profile / mcp.json / triggers / project.yaml / skills / 新项目骨架；profile、skill 与 `project.yaml` 写入持锁）
 - **`FileWriteMutex` 全链路一把**：由 `project` 服务创建唯一实例注入；任何构造器都不得默认 `new FileWriteMutex()`
 - **models 是稳定服务**：运行期禁止 re-provide；key 与自定义 provider 经 `models.configure()` 原地更新；core 不得新增模块级可变导出
 - **会话持久化语义**：业务代码只通过 `SessionEventLog` 的事务型 `appendAndFlush` / `appendBatchAndFlush` 或流式 `append` / `appendBatch` 追加事实，不直接改写分片；fold、repair、retry、compaction 的控制事件语义统一维护在 `services/sessions` 与 compaction 插件，不得在 server / app 重复实现

@@ -47,17 +47,17 @@ describe("WelcomePage reload", () => {
     const view = renderWithProviders(<WelcomePage fallback={<div>fallback</div>} />);
     await connectMockBus();
 
-    const iframeBefore = screen.getByTitle("Welcome Page");
+    const iframeBefore = screen.getByTitle("首页");
     emitFsWatch("welcome/index.html");
     emitFsWatch("welcome/index.html");
     act(() => vi.advanceTimersByTime(200));
     emitFsWatch("welcome/index.html");
     act(() => vi.advanceTimersByTime(299));
-    expect(screen.getByTitle("Welcome Page")).toBe(iframeBefore);
+    expect(screen.getByTitle("首页")).toBe(iframeBefore);
 
     act(() => vi.advanceTimersByTime(1));
 
-    const iframeAfter = screen.getByTitle("Welcome Page");
+    const iframeAfter = screen.getByTitle("首页");
     expect(iframeAfter).not.toBe(iframeBefore);
     expect(iframeBefore.isConnected).toBe(false);
     expect(iframeAfter).toHaveAttribute("src", "http://localhost:5173/api/projects/p1/preview/welcome/index.html");
@@ -72,11 +72,11 @@ describe("WelcomePage reload", () => {
     const view = renderWithProviders(<WelcomePage fallback={<div>fallback</div>} />);
     await connectMockBus();
 
-    const imgBefore = screen.getByAltText("Welcome Page");
+    const imgBefore = screen.getByAltText("首页");
     emitFsWatch("welcome\\poster.png");
     act(() => vi.advanceTimersByTime(300));
 
-    const imgAfter = screen.getByAltText("Welcome Page");
+    const imgAfter = screen.getByAltText("首页");
     expect(imgAfter).not.toBe(imgBefore);
     view.unmount();
   });

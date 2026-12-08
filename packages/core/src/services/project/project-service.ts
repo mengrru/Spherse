@@ -159,6 +159,7 @@ export class ProjectService extends Service {
     const configStore = new ProjectConfigStore(
       this.fsPort,
       join(PROJECT_META_DIR, "project.yaml"),
+      this.fileWriteMutex,
       this.logger,
     );
     try {

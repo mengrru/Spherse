@@ -390,8 +390,8 @@ export const zhCN = {
   "project-panel.openProjectFolder": "打开项目文件夹",
   // 项目切换下拉菜单：设置（二级菜单容器，hover 展开子菜单）
   "project-panel.settings": "设置",
-  // 项目切换下拉菜单 → 设置 → 欢迎页（二级菜单项，打开欢迎页设置弹窗）
-  "project-panel.settings.welcomePage": "欢迎页",
+  // 项目切换下拉菜单 → 设置 → 首页（二级菜单项，打开首页设置弹窗）
+  "project-panel.settings.welcomePage": "首页",
   // 项目切换下拉菜单 → 设置 → 主题（二级菜单项，打开主题 CSS 编辑弹窗）
   "project-panel.settings.theme": "主题",
   // 项目切换下拉菜单 → 设置 → 侧边面板（二级菜单项，打开侧边面板设置弹窗）
@@ -1262,25 +1262,25 @@ export const zhCN = {
   // 图片生成设置中默认模型下拉框的标签
   "settings.image.defaultModel": "默认生图模型",
 
-  // --- Welcome Page Settings ---
-  // 欢迎页设置弹窗标题
-  "welcome-page-settings.title": "设置欢迎页",
-  // 欢迎页设置弹窗的说明文案
-  "welcome-page-settings.description": "选择项目内 HTML 文件或图片作为项目欢迎页。",
+  // --- Home Page Settings ---
+  // 首页设置弹窗标题
+  "welcome-page-settings.title": "设置首页",
+  // 首页设置弹窗的说明文案
+  "welcome-page-settings.description": "选择项目内 HTML 文件或图片作为项目首页。",
   // 文件路径输入框标签
   "welcome-page-settings.pathLabel": "文件路径",
   // 文件路径输入框占位提示
-  "welcome-page-settings.pathPlaceholder": "例如 welcome.html 或 assets/banner.png",
-  // 清除欢迎页路径按钮
+  "welcome-page-settings.pathPlaceholder": "例如 index.html 或 assets/banner.png",
+  // 清除首页路径按钮
   "welcome-page-settings.clear": "清除",
   // 路径校验失败提示
   "welcome-page-settings.invalidPath": "路径无效，请使用项目内相对路径并确保文件扩展名为 HTML 或图片格式",
-  // 欢迎页保存成功提示
-  "welcome-page-settings.saved": "欢迎页已保存",
-  // 欢迎页保存失败提示，{message} 为错误信息
+  // 首页保存成功提示
+  "welcome-page-settings.saved": "首页已保存",
+  // 首页保存失败提示，{message} 为错误信息
   "welcome-page-settings.saveFailed": "保存失败：{message}",
-  // 读取欢迎页设置失败提示，{message} 为错误信息
-  "welcome-page-settings.loadFailed": "读取欢迎页设置失败：{message}",
+  // 读取首页设置失败提示，{message} 为错误信息
+  "welcome-page-settings.loadFailed": "读取首页设置失败：{message}",
 
   // --- Side Panel Settings ---
   // 侧边面板设置弹窗标题
@@ -1350,7 +1350,7 @@ export const zhCN = {
   "tool.manage_agent": "管理智能体",
   // 独立工具标签：管理触发器（manage_trigger，agent 可查看/新建/修改/删除定时与事件触发器，高危，写操作需人工确认）
   "tool.manage_trigger": "管理触发器",
-  // 复合工具标签：管理项目（agent 配置界面将 manage_agent / manage_trigger / manage_project_config 三个管理工具合并为单一选项，高危，写操作需人工确认）
+  // 复合工具标签：管理项目（agent 配置界面将 manage_agent / manage_trigger / manage_project_config 三个管理工具合并为单一选项，前两者写操作需人工确认）
   "tool.manage_project": "管理项目",
   // 复合工具 tooltip：管理项目的作用说明
   "tool.manage_project_hint": "允许智能体管理本项目：查看、创建和修改其它智能体的配置，管理其定时/事件触发器，以及查看和修改项目级配置",
@@ -1451,21 +1451,23 @@ export const zhCN = {
   // Turn Context 弹窗：单条事件一键复制按钮的提示
   "debug.eventLogCopy": "Copy",
 
-  // 欢迎页文件缺失时的错误提示，{path} 为文件路径
-  "welcome-page.fileMissing": "欢迎页文件不存在：{path}",
-  // 欢迎页加载失败的错误提示
-  "welcome-page.loadFailed": "欢迎页加载失败",
-  // 项目欢迎页未配置自定义内容时的空状态提示文案
+  // 项目首页 iframe 的 title 与图片 alt 文本
+  "welcome-page.title": "首页",
+  // 首页文件缺失时的错误提示，{path} 为文件路径
+  "welcome-page.fileMissing": "首页文件不存在：{path}",
+  // 首页加载失败的错误提示
+  "welcome-page.loadFailed": "首页加载失败",
+  // 项目首页未配置自定义内容时的空状态提示文案
   "welcome-page.emptyState": "Spherse",
-  // 内容区标签栏：固定的欢迎页标签名（不可关闭）
-  "tabs.welcome": "欢迎页",
+  // 内容区标签栏：固定的首页标签名（不可关闭）
+  "tabs.welcome": "首页",
   // 内容区标签栏：单个标签上关闭按钮的提示，{name} 为标签名
   "tabs.close": "关闭 {name}",
   // 内容区标签栏：会话标签在标题加载完成前的占位文字
   "tabs.loading": "加载中…",
   // 内容区标签栏：整个标签栏的无障碍名称
   "tabs.label": "已打开的标签页",
-  // 内容区标签栏：右键菜单项，关闭除被右键标签外的所有标签（欢迎页固定保留）
+  // 内容区标签栏：右键菜单项，关闭除被右键标签外的所有标签（首页固定保留）
   "tabs.closeOthers": "关闭其他标签页",
   // 内容区左右分窗之间的分隔条（可拖拽 / 方向键调整宽度）的无障碍名称
   "split-pane.resize": "调整分窗宽度",
@@ -1479,7 +1481,7 @@ export const zhCN = {
   "error.unexpectedMessage": "发生了未预期的错误。请尝试重新加载。",
   // 全局错误边界「重新加载应用」按钮文案
   "error.reload": "重新加载",
-  // 全局错误边界「返回项目列表」按钮文案（回到欢迎页/项目入口）
+  // 全局错误边界「返回项目列表」按钮文案（回到项目入口）
   "error.goHome": "返回项目",
 
   // --- Theme Settings Dialog ---

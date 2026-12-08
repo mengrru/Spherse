@@ -4,7 +4,9 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { createSilentLogger } from "../../logger.js";
 import { ProjectConfigStore } from "../../store/project-config.js";
 import { NodeFsPort } from "../../node/node-fs-port.js";
+import type { FsPort } from "../../store/fs-port.js";
 import type { ProjectConfig } from "../../types.js";
+import { FileWriteMutex } from "../../utils/file-write-mutex.js";
 import { createTempProject, cleanupDir, ensureDir, readFile, pathExists } from "../helpers.js";
 
 describe("ProjectConfigStore", () => {
@@ -16,7 +18,7 @@ describe("ProjectConfigStore", () => {
     tmpRoot = await createTempProject();
     await ensureDir(tmpRoot, ".spherse");
     configPath = path.join(tmpRoot, ".spherse", "project.yaml");
-    store = new ProjectConfigStore(new NodeFsPort(tmpRoot), ".spherse/project.yaml", createSilentLogger());
+    store = new ProjectConfigStore(new NodeFsPort(tmpRoot), ".spherse/project.yaml", new FileWriteMutex(), createSilentLogger());
   });
 
   afterEach(async () => {
@@ -33,7 +35,7 @@ describe("ProjectConfigStore", () => {
     await store.write(VALID_CONFIG);
     expect(pathExists(tmpRoot, ".spherse/project.yaml")).toBe(true);
 
-    const store2 = new ProjectConfigStore(new NodeFsPort(tmpRoot), ".spherse/project.yaml", createSilentLogger());
+    const store2 = new ProjectConfigStore(new NodeFsPort(tmpRoot), ".spherse/project.yaml", new FileWriteMutex(), createSilentLogger());
     const config = await store2.read();
     expect(config.name).toBe("TestProject");
     expect(config.id).toBe("test-id-01");
@@ -45,7 +47,7 @@ describe("ProjectConfigStore", () => {
 
   it("get() returns config after read", async () => {
     await store.write(VALID_CONFIG);
-    const store2 = new ProjectConfigStore(new NodeFsPort(tmpRoot), ".spherse/project.yaml", createSilentLogger());
+    const store2 = new ProjectConfigStore(new NodeFsPort(tmpRoot), ".spherse/project.yaml", new FileWriteMutex(), createSilentLogger());
     await store2.read();
     expect(store2.get().name).toBe("TestProject");
   });
@@ -72,7 +74,7 @@ describe("ProjectConfigStore", () => {
       "utf-8",
     );
 
-    const store2 = new ProjectConfigStore(new NodeFsPort(tmpRoot), ".spherse/project.yaml", createSilentLogger());
+    const store2 = new ProjectConfigStore(new NodeFsPort(tmpRoot), ".spherse/project.yaml", new FileWriteMutex(), createSilentLogger());
     const config = await store2.read();
     expect(config.id).toBeDefined();
     expect(config.id).toHaveLength(8);
@@ -84,7 +86,12 @@ describe("ProjectConfigStore", () => {
   it("regenerates id when project.yaml has a non-string or blank id", async () => {
     await fs.writeFile(configPath, `id: 12345\nname: NumericId\ncreated: 0\n`, "utf-8");
 
-    const store2 = new ProjectConfigStore(new NodeFsPort(tmpRoot), ".spherse/project.yaml", createSilentLogger());
+    const store2 = new ProjectConfigStore(
+      new NodeFsPort(tmpRoot),
+      ".spherse/project.yaml",
+      new FileWriteMutex(),
+      createSilentLogger(),
+    );
     const config = await store2.read();
     expect(typeof config.id).toBe("string");
     expect(config.id).toHaveLength(8);
@@ -97,7 +104,7 @@ describe("ProjectConfigStore", () => {
       "utf-8",
     );
 
-    const store2 = new ProjectConfigStore(new NodeFsPort(tmpRoot), ".spherse/project.yaml", createSilentLogger());
+    const store2 = new ProjectConfigStore(new NodeFsPort(tmpRoot), ".spherse/project.yaml", new FileWriteMutex(), createSilentLogger());
     const config = await store2.read();
     expect(config.name).toBe("LegacyProject");
     expect(config.id).toBe("legacy-id-02");
@@ -216,9 +223,17 @@ describe("ProjectConfigStore", () => {
       expect(result).toEqual({ path: "panel/index.htm" });
       expect(store.getSidePanelSettings()).toEqual({ path: "panel/index.htm" });
 
-      const store2 = new ProjectConfigStore(new NodeFsPort(tmpRoot), ".spherse/project.yaml", createSilentLogger());
+      const store2 = new ProjectConfigStore(new NodeFsPort(tmpRoot), ".spherse/project.yaml", new FileWriteMutex(), createSilentLogger());
       await store2.read();
       expect(store2.getSidePanelSettings()).toEqual({ path: "panel/index.htm" });
+    });
+
+    it("normalizes redundant dot segments and separators", async () => {
+      expect(await store.updateSidePanelSettings("././panel/./index.html")).toEqual({ path: "panel/index.html" });
+      expect(await store.updateSidePanelSettings(".//abs.html")).toEqual({ path: "abs.html" });
+      await expect(store.updateSidePanelSettings(".\\sub\\..\\sub\\panel.html")).rejects.toThrow(
+        "Invalid side panel path",
+      );
     });
 
     it("clears side panel with null", async () => {
@@ -229,7 +244,28 @@ describe("ProjectConfigStore", () => {
     });
 
     it("rejects invalid paths", async () => {
-      for (const invalidPath of ["", ".", "../evil.html", "/absolute.html", ".spherse/x.html"]) {
+      for (const invalidPath of [
+        "",
+        ".",
+        "./",
+        "../evil.html",
+        "/absolute.html",
+        "//host/share/panel.html",
+        "\\\\host\\share\\panel.html",
+        "C:/panel.html",
+        "C:\\panel.html",
+        "C:panel.html",
+        "./C:/panel.html",
+        "./C:panel.html",
+        ".spherse/x.html",
+        ".SPHERSE/x.html",
+        ".//.spherse/x.html",
+        "././.spherse/x.html",
+        ".html",
+        "html",
+        "panel/index.html/",
+        "index.html\\",
+      ]) {
         await expect(store.updateSidePanelSettings(invalidPath)).rejects.toThrow(
           `Invalid side panel path: ${invalidPath}`,
         );
@@ -242,6 +278,92 @@ describe("ProjectConfigStore", () => {
           `Invalid side panel path: ${invalidPath}`,
         );
       }
+    });
+  });
+
+  describe("Concurrent writes and failure isolation", () => {
+    it("serializes concurrent welcomePage and sidePanel updates without losing either field", async () => {
+      const realPort = new NodeFsPort(tmpRoot);
+      const slowPort: FsPort = {
+        capabilities: realPort.capabilities,
+        readFile: (rel) => realPort.readFile(rel),
+        readBinaryFile: (rel) => realPort.readBinaryFile(rel),
+        writeFile: async (rel, content) => {
+          await new Promise((resolve) => setTimeout(resolve, 15));
+          await realPort.writeFile(rel, content);
+        },
+        writeBinaryFile: (rel, data) => realPort.writeBinaryFile(rel, data),
+        writeFileIfMissing: (rel, content) => realPort.writeFileIfMissing(rel, content),
+        appendFile: (rel, content) => realPort.appendFile(rel, content),
+        mkdirp: (rel) => realPort.mkdirp(rel),
+        readdir: (rel) => realPort.readdir(rel),
+        stat: (rel) => realPort.stat(rel),
+        unlink: (rel) => realPort.unlink(rel),
+        rm: (rel, options) => realPort.rm(rel, options),
+        rename: (from, to) => realPort.rename(from, to),
+        copyFile: (from, to) => realPort.copyFile(from, to),
+      };
+      const sharedStore = new ProjectConfigStore(
+        slowPort,
+        ".spherse/project.yaml",
+        new FileWriteMutex(),
+        createSilentLogger(),
+      );
+      await sharedStore.write(VALID_CONFIG);
+
+      await Promise.all([
+        sharedStore.updateWelcomePageSettings("index.html"),
+        sharedStore.updateSidePanelSettings("panel/index.html"),
+      ]);
+
+      expect(sharedStore.getWelcomePageSettings()).toEqual({ path: "index.html" });
+      expect(sharedStore.getSidePanelSettings()).toEqual({ path: "panel/index.html" });
+
+      const reader = new ProjectConfigStore(
+        new NodeFsPort(tmpRoot),
+        ".spherse/project.yaml",
+        new FileWriteMutex(),
+        createSilentLogger(),
+      );
+      await reader.read();
+      expect(reader.getWelcomePageSettings()).toEqual({ path: "index.html" });
+      expect(reader.getSidePanelSettings()).toEqual({ path: "panel/index.html" });
+    });
+
+    it("keeps in-memory config unchanged when writeFile fails", async () => {
+      const realPort = new NodeFsPort(tmpRoot);
+      let failWrites = false;
+      const flakyPort: FsPort = {
+        capabilities: realPort.capabilities,
+        readFile: (rel) => realPort.readFile(rel),
+        readBinaryFile: (rel) => realPort.readBinaryFile(rel),
+        writeFile: async (rel, content) => {
+          if (failWrites) throw new Error("disk full");
+          await realPort.writeFile(rel, content);
+        },
+        writeBinaryFile: (rel, data) => realPort.writeBinaryFile(rel, data),
+        writeFileIfMissing: (rel, content) => realPort.writeFileIfMissing(rel, content),
+        appendFile: (rel, content) => realPort.appendFile(rel, content),
+        mkdirp: (rel) => realPort.mkdirp(rel),
+        readdir: (rel) => realPort.readdir(rel),
+        stat: (rel) => realPort.stat(rel),
+        unlink: (rel) => realPort.unlink(rel),
+        rm: (rel, options) => realPort.rm(rel, options),
+        rename: (from, to) => realPort.rename(from, to),
+        copyFile: (from, to) => realPort.copyFile(from, to),
+      };
+      const flakyStore = new ProjectConfigStore(
+        flakyPort,
+        ".spherse/project.yaml",
+        new FileWriteMutex(),
+        createSilentLogger(),
+      );
+      await flakyStore.write(VALID_CONFIG);
+      await flakyStore.updateSidePanelSettings("panel.html");
+
+      failWrites = true;
+      await expect(flakyStore.updateSidePanelSettings("next.html")).rejects.toThrow("disk full");
+      expect(flakyStore.getSidePanelSettings()).toEqual({ path: "panel.html" });
     });
   });
 });

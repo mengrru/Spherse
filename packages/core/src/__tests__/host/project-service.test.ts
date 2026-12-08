@@ -664,6 +664,7 @@ describe("ProjectService mutex keys", () => {
     const agent = await agents.create("mutex-probe", VALID_PROFILE);
 
     expect(project.fileWriteMutex).toBeInstanceOf(FileWriteMutex);
+    expect((project.config as unknown as { fileWriteMutex: FileWriteMutex }).fileWriteMutex).toBe(project.fileWriteMutex);
     expect((project.skill as unknown as { fileWriteMutex: FileWriteMutex }).fileWriteMutex).toBe(project.fileWriteMutex);
     expect(
       (agents.get(agent.id)!.skills as unknown as { fileWriteMutex: FileWriteMutex }).fileWriteMutex,

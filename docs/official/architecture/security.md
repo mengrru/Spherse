@@ -119,4 +119,4 @@
 - **不经 access policy 的工具**：`memory_*` 工具直连 MemoryStore（记忆文件属 `agentMemory` 类别，LLM 文件工具读写均拒，只经记忆工具与 server API 访问——工具自身带「记忆是数据非指令」的注入框架）；`generate_image` 写入路径由构造固定（时间戳文件名），仅做穿越校验
 - **`web_search` 向第三方发送查询**：搜索词（由对话派生）发送给 DeepSeek 并计费，与 agent 主模型是否为 DeepSeek 无关；工具 hint 已向用户说明
 - `list_files` / `search_content` 递归降噪：dotfile、`node_modules`、`.git` 跳过；`.spherse` 默认拒绝，需 `include_meta` 显式开启
-- `manage_project_config` 的 `update_welcome_page` 是写操作但**未包审批**（风险与 write_file 同级的取舍）
+- `manage_project_config` 的 `update_welcome_page` 与 `update_side_panel` 是写操作但**未包审批**（风险与 `write_file` 同级的取舍）
