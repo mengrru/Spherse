@@ -22,6 +22,7 @@ export interface ServerCloseDeps {
   fastify: FastifyInstance;
   logger: Logger;
   host: { dispose(): Promise<void> };
+  previewTickets?: { clear(): void };
 }
 
 export interface ServerStartupRollbackDeps {
@@ -73,6 +74,12 @@ export async function closeMultiProjectServer(
         "server close stage did not complete",
       );
     });
+
+  try {
+    deps.previewTickets?.clear();
+  } catch (err) {
+    deps.logger.error({ err }, "preview tickets clear failed");
+  }
 
   try {
     deps.hub.close();

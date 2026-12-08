@@ -1,16 +1,17 @@
-import { ipcMain, app } from "electron";
+import { app } from "electron";
 import type { BrowserWindow } from "electron";
 import { updater } from "../updater.js";
+import { handleMainFrameIpc } from "./guard.js";
 
 export function registerUpdaterIpc(
-  _getWindow: () => BrowserWindow | null,
+  getWindow: () => BrowserWindow | null,
 ): void {
-  ipcMain.handle("check-for-updates", (_event, opts: { silent: boolean }) => {
+  handleMainFrameIpc("check-for-updates", getWindow, (_event, opts: { silent: boolean }) => {
     return updater.checkForUpdates(opts);
   });
-  ipcMain.handle("download-update", () => updater.downloadUpdate());
-  ipcMain.handle("install-update", () => updater.installUpdate());
-  ipcMain.handle("cancel-update", () => updater.cancelUpdate());
-  ipcMain.handle("get-update-state", () => updater.getState());
-  ipcMain.handle("get-app-version", () => app.getVersion());
+  handleMainFrameIpc("download-update", getWindow, () => updater.downloadUpdate());
+  handleMainFrameIpc("install-update", getWindow, () => updater.installUpdate());
+  handleMainFrameIpc("cancel-update", getWindow, () => updater.cancelUpdate());
+  handleMainFrameIpc("get-update-state", getWindow, () => updater.getState());
+  handleMainFrameIpc("get-app-version", getWindow, () => app.getVersion());
 }

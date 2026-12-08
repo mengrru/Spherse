@@ -32,6 +32,7 @@ describe("ProjectRuntimeBridges structure", () => {
       "FloatingContentBrowserManager",
       "BrowserManager",
       "UiSdkBridge",
+      "PreviewTicketBridge",
       "TriggerEventBridge",
       "ContentQueryBridge",
       "ThemeQueryBridge",

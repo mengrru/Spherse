@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@spherse/i18n/react";
+import { SandboxedHtmlFrame } from "../../components/SandboxedHtmlFrame";
 import { useProjectCtx } from "../../context/project-context";
 import { useApiClient } from "../../lib/use-connection";
 import { useWelcomePage } from "../../queries/welcome-page";
 import { useBusSubscription } from "../../hooks/useBusSubscription";
+import { usePreviewTicketStatus } from "../../stores/preview-ticket-store";
 
 const HTML_EXTENSIONS = new Set(["html", "htm"]);
 
@@ -24,6 +26,8 @@ export function WelcomePage({
   const { t } = useI18n();
   const { projectId } = useProjectCtx();
   const client = useApiClient(projectId);
+  const { readyEpoch } = usePreviewTicketStatus(projectId);
+  void readyEpoch;
   const { data, isError } = useWelcomePage(projectId, client);
   const [loadError, setLoadError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
@@ -68,20 +72,22 @@ export function WelcomePage({
 
   const ext = getFileExtension(path);
   const isHtml = HTML_EXTENSIONS.has(ext);
-  const previewUrl = client.getPreviewUrl(path);
 
   if (isHtml) {
     return (
-      <iframe
-        key={reloadKey}
-        src={previewUrl}
+      <SandboxedHtmlFrame
+        projectId={projectId}
+        filePath={path}
+        reloadKey={reloadKey}
         className="flex-1 w-full border-0"
         title={t("welcome-page.title")}
-        sandbox="allow-scripts allow-same-origin"
         onError={() => setLoadError(true)}
       />
     );
   }
+
+  const previewUrl = client.getPreviewUrl(path);
+  if (!previewUrl) return null;
 
   return (
     <div className="flex h-full items-center justify-center p-8">

@@ -189,17 +189,19 @@ describe("rpc api adapter mapping", () => {
     expect(rpc.lastOf("triggers.logs")?.params).toEqual({ projectId: "p1", agentId: "a1", limit: 5 });
   });
 
-  it("keeps preview and resource plane URLs on HTTP", async () => {
+  it("keeps preview and resource plane URLs on HTTP using scoped preview tickets", async () => {
     const rpc = new FakeRpc();
-    const client = createRpcApiClient("http://x", "p1", "tok", rpc as never);
+    const client = createRpcApiClient("http://x", "p1", "tok", rpc as never, () => "tkt-1");
     expect(client.getPreviewUrl("a/b.md", 3)).toBe(
-      "http://x/api/projects/p1/preview/__auth/tok/a/b.md?v=3",
+      "http://x/api/projects/p1/preview/__ticket/tkt-1/a/b.md?v=3",
     );
+    const noTicket = createRpcApiClient("http://x", "p1", "tok", rpc as never, () => null);
+    expect(noTicket.getPreviewUrl("a/b.md")).toBe("");
     const anon = createRpcApiClient("http://x", "p1", null, rpc as never);
     expect(anon.getPreviewUrl("a.md")).toBe("http://x/api/projects/p1/preview/a.md");
 
-    expect(client.getPreviewUrl("a b/c.svg", 7)).toBe("http://x/api/projects/p1/preview/__auth/tok/a%20b/c.svg?v=7");
-    expect(client.getPreviewUrl("a/b.png", 0)).toBe("http://x/api/projects/p1/preview/__auth/tok/a/b.png?v=0");
+    expect(client.getPreviewUrl("a b/c.svg", 7)).toBe("http://x/api/projects/p1/preview/__ticket/tkt-1/a%20b/c.svg?v=7");
+    expect(client.getPreviewUrl("a/b.png", 0)).toBe("http://x/api/projects/p1/preview/__ticket/tkt-1/a/b.png?v=0");
 
     const fetchMock = vi.fn(async () => new Response(JSON.stringify(ok()), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
@@ -216,10 +218,16 @@ describe("rpc api adapter mapping", () => {
       vi.unstubAllGlobals();
     });
 
-    it("URL-encodes special characters in the preview path token", () => {
-      const client = createRpcApiClient("http://localhost:1234", "project-1", "tok+abc/x", new FakeRpc() as never);
+    it("URL-encodes special characters in the scoped preview ticket", () => {
+      const client = createRpcApiClient(
+        "http://localhost:1234",
+        "project-1",
+        "master-tok",
+        new FakeRpc() as never,
+        () => "tkt+abc/x",
+      );
       expect(client.getPreviewUrl("a/b.png")).toBe(
-        "http://localhost:1234/api/projects/project-1/preview/__auth/tok%2Babc%2Fx/a/b.png",
+        "http://localhost:1234/api/projects/project-1/preview/__ticket/tkt%2Babc%2Fx/a/b.png",
       );
     });
 

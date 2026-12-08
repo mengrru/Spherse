@@ -176,33 +176,59 @@ test.describe("resource plane via SW", () => {
     expect(themeChain.link).toBe("present");
     expect(themeChain.validShape).toBe(true);
 
-    const iframeRendered = await page.evaluate(async (projectId) => {
+    const sameOriginBlocked = await page.evaluate(async (projectId) => {
       const iframe = document.createElement("iframe");
       iframe.src = `/api/projects/${projectId}/preview/cards/demo.html`;
       document.body.appendChild(iframe);
-      const loaded = await new Promise<boolean>((resolve) => {
-        iframe.addEventListener("load", () => resolve(true), { once: true });
-        setTimeout(() => resolve(false), 8000);
+      await new Promise<void>((resolve) => {
+        iframe.addEventListener("load", () => resolve(), { once: true });
+        setTimeout(() => resolve(), 5000);
       });
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      const doc = iframe.contentDocument;
-      const h1 = doc?.querySelector("h1")?.textContent;
-      let imgLoaded = false;
-      const img = doc?.querySelector("img") as (HTMLImageElement & { complete: boolean; naturalWidth: number }) | null | undefined;
-      if (img) {
-        for (let i = 0; i < 40 && !(img.complete && img.naturalWidth > 0); i += 1) {
-          await new Promise((resolve) => setTimeout(resolve, 50));
-        }
-        imgLoaded = Boolean(img.complete && img.naturalWidth > 0);
-      }
-      const sdkScript = doc?.querySelector("script[data-spherse-sdk], script[src='__spherse-sdk.js']") !== null;
+      const text = iframe.contentDocument?.body?.textContent ?? "";
       iframe.remove();
-      return { loaded, h1, imgLoaded, sdkScript };
+      return text;
     }, projectId);
-    expect(iframeRendered.loaded).toBe(true);
-    expect(iframeRendered.h1).toBe("Card OK");
-    expect(iframeRendered.imgLoaded).toBe(true);
-    expect(iframeRendered.sdkScript).toBe(true);
+    expect(sameOriginBlocked).toContain("isolated sandbox origin");
+
+    await page.goto(`/#/project/${projectId}/content?path=${encodeURIComponent("cards/demo.html")}`);
+    const sandboxIframe = page.locator('iframe[title="HTML Preview"]');
+    await expect(sandboxIframe).toBeVisible({ timeout: 15000 });
+    const iframeSrc = await sandboxIframe.getAttribute("src");
+    expect(iframeSrc).toContain("http://127.0.0.1:5199/sandbox/__host/");
+
+    const sandboxFrame = page.frameLocator('iframe[title="HTML Preview"]');
+    await expect(sandboxFrame.locator("h1")).toHaveText("Card OK", { timeout: 15000 });
+    await expect
+      .poll(
+        () =>
+          sandboxFrame.locator("img").evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0),
+        { timeout: 15000 },
+      )
+      .toBe(true);
+
+    const isolation = await sandboxFrame.locator("body").evaluate(async () => {
+      let parentDomBlocked = false;
+      try {
+        void window.parent.document.title;
+      } catch {
+        parentDomBlocked = true;
+      }
+      let hostOpfsIsolated = false;
+      try {
+        const root = await navigator.storage.getDirectory();
+        const names: string[] = [];
+        for await (const [name] of (root as unknown as { entries(): AsyncIterable<[string, unknown]> }).entries()) {
+          names.push(name);
+        }
+        hostOpfsIsolated = !names.includes("spherse-registry.json");
+      } catch {
+        hostOpfsIsolated = true;
+      }
+      return { origin: window.location.origin, parentDomBlocked, hostOpfsIsolated };
+    });
+    expect(isolation.origin).toBe("http://127.0.0.1:5199");
+    expect(isolation.parentDomBlocked).toBe(true);
+    expect(isolation.hostOpfsIsolated).toBe(true);
 
   });
 

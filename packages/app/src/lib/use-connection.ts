@@ -1,6 +1,7 @@
 /* eslint-disable no-redeclare */
 import { useMemo } from "react";
 import { useAppStore } from "../stores/app-store";
+import { getPreviewTicket } from "../stores/preview-ticket-store";
 import type { ApiClient, GlobalApiClient } from "./api";
 import { createRpcApiClient, createRpcGlobalApiClient } from "./rpc/api-adapter";
 import { getSharedRpcClient } from "./rpc/shared";
@@ -15,7 +16,13 @@ export function useApiClient(projectId: string | null | undefined): ApiClient | 
   return useMemo(
     () =>
       projectId
-        ? createRpcApiClient(baseUrl, projectId, accessToken, getSharedRpcClient(baseUrl, rpcAccessToken))
+        ? createRpcApiClient(
+            baseUrl,
+            projectId,
+            accessToken,
+            getSharedRpcClient(baseUrl, rpcAccessToken),
+            () => getPreviewTicket(baseUrl, projectId),
+          )
         : null,
     [baseUrl, accessToken, projectId],
   );

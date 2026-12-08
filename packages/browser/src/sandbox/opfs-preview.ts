@@ -1,0 +1,316 @@
+import { serverAccessPolicy, toProjectRelativePath } from "@spherse/core";
+import { injectHeadScript, SDK_FILENAME, SDK_MARK } from "@spherse/sdk";
+import { SDK_SOURCE } from "@spherse/sdk/source";
+
+export const PREVIEW_CONTENT_TYPES: Record<string, string> = {
+  html: "text/html",
+  htm: "text/html",
+  css: "text/css",
+  js: "application/javascript",
+  json: "application/json",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  svg: "image/svg+xml",
+  ico: "image/x-icon",
+  webp: "image/webp",
+  woff: "font/woff",
+  woff2: "font/woff2",
+  ttf: "font/ttf",
+  eot: "application/vnd.ms-fontobject",
+  mp3: "audio/mpeg",
+  wav: "audio/wav",
+  ogg: "audio/ogg",
+  oga: "audio/ogg",
+  flac: "audio/flac",
+  m4a: "audio/mp4",
+  aac: "audio/aac",
+  opus: "audio/opus",
+  mp4: "video/mp4",
+  m4v: "video/mp4",
+  webm: "video/webm",
+  mov: "video/quicktime",
+  ogv: "video/ogg",
+  avi: "video/x-msvideo",
+  mkv: "video/x-matroska",
+};
+
+const ALLOWED_EXTENSIONS = new Set(Object.keys(PREVIEW_CONTENT_TYPES));
+const encoder = new TextEncoder();
+
+interface RegistryFile {
+  projects: Array<{ id: string; name: string; dirName: string; createdAt: string; lastOpened?: string }>;
+}
+
+export interface OpfsPreviewResponse {
+  status: number;
+  contentType: string;
+  body: ArrayBuffer;
+  headers: Record<string, string>;
+}
+
+export interface ReadOpfsPreviewOptions {
+  range?: string | null;
+  ifNoneMatch?: string | null;
+  storageScopePrefix?: string;
+}
+
+function defaultStorageScope(): string {
+  const base = import.meta.env.BASE_URL;
+  if (base === "/" || base === "" || base === "./") return "";
+  return `${base.split("/").filter(Boolean).join("-")}/`;
+}
+
+let registryCache: { scope: string; data: RegistryFile } | null = null;
+let registryLoad: Promise<RegistryFile | null> | null = null;
+
+async function loadRegistry(scope: string): Promise<RegistryFile | null> {
+  if (registryCache && registryCache.scope === scope) return registryCache.data;
+  if (!registryLoad) {
+    registryLoad = (async () => {
+      try {
+        const root = await navigator.storage.getDirectory();
+        const segments = `${scope}spherse-registry.json`.split("/").filter((s) => s.length > 0);
+        let dir = root;
+        for (const segment of segments.slice(0, -1)) {
+          dir = await dir.getDirectoryHandle(segment);
+        }
+        const handle = await dir.getFileHandle(segments[segments.length - 1]);
+        const file = await handle.getFile();
+        const parsed = JSON.parse(await file.text()) as RegistryFile;
+        registryCache = { scope, data: parsed };
+        return parsed;
+      } catch {
+        return null;
+      } finally {
+        registryLoad = null;
+      }
+    })();
+  }
+  return registryLoad;
+}
+
+export function invalidateOpfsPreviewRegistry(): void {
+  registryCache = null;
+  registryLoad = null;
+}
+
+async function findProjectDirName(projectId: string, scope: string): Promise<string | null> {
+  const registry = await loadRegistry(scope);
+  if (!registry) return null;
+  const entry = registry.projects.find((project) => project.id === projectId);
+  return entry?.dirName ?? null;
+}
+
+async function openProjectFile(projectId: string, canonicalRelPath: string, scope: string): Promise<File | null> {
+  const dirName = await findProjectDirName(projectId, scope);
+  if (!dirName) return null;
+  const root = await navigator.storage.getDirectory();
+  let dir: FileSystemDirectoryHandle = root;
+  for (const segment of `${scope}projects/${dirName}`.split("/")) {
+    if (!segment) continue;
+    dir = await dir.getDirectoryHandle(segment);
+  }
+  const segments = canonicalRelPath.split("/").filter((segment) => segment.length > 0 && segment !== ".");
+  if (segments.length === 0) return null;
+  for (const segment of segments) {
+    if (segment === "..") return null;
+  }
+  const fileName = segments[segments.length - 1];
+  for (const segment of segments.slice(0, -1)) {
+    dir = await dir.getDirectoryHandle(segment);
+  }
+  const handle = await dir.getFileHandle(fileName);
+  return handle.getFile();
+}
+
+export function parseByteRange(rangeHeader: string, fileSize: number): { start: number; end: number } | null {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader);
+  if (!match) return null;
+  const [, startStr, endStr] = match;
+  let start: number;
+  let end: number;
+  if (startStr && endStr) {
+    start = parseInt(startStr, 10);
+    end = parseInt(endStr, 10);
+  } else if (startStr) {
+    start = parseInt(startStr, 10);
+    end = fileSize - 1;
+  } else if (endStr) {
+    const suffix = parseInt(endStr, 10);
+    start = Math.max(0, fileSize - suffix);
+    end = fileSize - 1;
+  } else {
+    return null;
+  }
+  if (start > end || start < 0 || start >= fileSize) return null;
+  return { start, end: Math.min(end, fileSize - 1) };
+}
+
+function encodeFreshBuffer(text: string): ArrayBuffer {
+  const bytes = encoder.encode(text);
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy.buffer;
+}
+
+function textError(status: number, message: string): OpfsPreviewResponse {
+  return {
+    status,
+    contentType: "text/plain; charset=utf-8",
+    body: encodeFreshBuffer(message),
+    headers: {
+      "Content-Type": "text/plain; charset=utf-8",
+      "X-Content-Type-Options": "nosniff",
+    },
+  };
+}
+
+export function decodePreviewRelPath(rawSegmentPath: string): string | null {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(rawSegmentPath);
+  } catch {
+    return null;
+  }
+  if (decoded.startsWith("__auth/")) {
+    const after = decoded.slice("__auth/".length);
+    const slash = after.indexOf("/");
+    decoded = slash === -1 ? "" : after.slice(slash + 1);
+  } else if (decoded.startsWith("__ticket/")) {
+    const after = decoded.slice("__ticket/".length);
+    const slash = after.indexOf("/");
+    decoded = slash === -1 ? "" : after.slice(slash + 1);
+  }
+  if (decoded.startsWith("__auth/") || decoded.startsWith("__ticket/")) return null;
+  return decoded;
+}
+
+export async function readOpfsPreviewResource(
+  projectId: string,
+  rawRelPath: string,
+  options: ReadOpfsPreviewOptions = {},
+): Promise<OpfsPreviewResponse> {
+  const scope = options.storageScopePrefix ?? defaultStorageScope();
+  const relPath = decodePreviewRelPath(rawRelPath);
+  if (relPath === null) {
+    return textError(400, "Invalid path encoding");
+  }
+
+  const normalizedForSdk = relPath.replace(/\\/g, "/");
+  if (normalizedForSdk.split("/").pop() === SDK_FILENAME) {
+    return {
+      status: 200,
+      contentType: "application/javascript",
+      body: encodeFreshBuffer(SDK_SOURCE),
+      headers: {
+        "Content-Type": "application/javascript",
+        "Cache-Control": "no-cache",
+        "X-Content-Type-Options": "nosniff",
+      },
+    };
+  }
+
+  let dirName = await findProjectDirName(projectId, scope);
+  if (!dirName) {
+    invalidateOpfsPreviewRegistry();
+    dirName = await findProjectDirName(projectId, scope);
+  }
+  const virtualRoot = `/${scope}projects/${dirName ?? `unknown-${projectId}`}`;
+
+  let canonicalPath: string;
+  try {
+    canonicalPath = toProjectRelativePath(virtualRoot, relPath);
+    const policy = serverAccessPolicy(virtualRoot);
+    policy.assertRead(canonicalPath);
+  } catch {
+    return textError(403, "Access denied");
+  }
+
+  const ext = canonicalPath.split(".").pop()?.toLowerCase() ?? "";
+  if (!ext || !ALLOWED_EXTENSIONS.has(ext)) {
+    return textError(403, "File type not allowed");
+  }
+
+  let file: File | null;
+  try {
+    file = await openProjectFile(projectId, canonicalPath, scope);
+    if (!file) throw new Error("missing");
+  } catch {
+    invalidateOpfsPreviewRegistry();
+    try {
+      file = await openProjectFile(projectId, canonicalPath, scope);
+      if (!file) throw new Error("missing");
+    } catch {
+      return textError(404, "Not found");
+    }
+  }
+
+  const etag = `"${file.size}-${file.lastModified}"`;
+  if (options.ifNoneMatch && options.ifNoneMatch === etag) {
+    return {
+      status: 304,
+      contentType: PREVIEW_CONTENT_TYPES[ext],
+      body: new ArrayBuffer(0),
+      headers: {
+        "Cache-Control": "no-cache",
+        ETag: etag,
+        "X-Content-Type-Options": "nosniff",
+      },
+    };
+  }
+
+  const isHtml = ext === "html" || ext === "htm";
+  if (isHtml) {
+    const source = await file.text();
+    const payload = injectHeadScript(source, `<script src="${SDK_FILENAME}" ${SDK_MARK}></script>`, SDK_MARK);
+    return {
+      status: 200,
+      contentType: PREVIEW_CONTENT_TYPES[ext],
+      body: encodeFreshBuffer(payload),
+      headers: {
+        "Content-Type": PREVIEW_CONTENT_TYPES[ext],
+        "Cache-Control": "no-cache",
+        ETag: etag,
+        "X-Content-Type-Options": "nosniff",
+      },
+    };
+  }
+
+  const baseHeaders: Record<string, string> = {
+    "Content-Type": PREVIEW_CONTENT_TYPES[ext],
+    "Cache-Control": "no-cache",
+    ETag: etag,
+    "Accept-Ranges": "bytes",
+    "X-Content-Type-Options": "nosniff",
+  };
+  if (ext === "svg") {
+    baseHeaders["Content-Security-Policy"] = "sandbox";
+  }
+
+  const range = options.range ? parseByteRange(options.range, file.size) : null;
+  if (range) {
+    const { start, end } = range;
+    const blob = file.slice(start, end + 1);
+    const body = await blob.arrayBuffer();
+    return {
+      status: 206,
+      contentType: PREVIEW_CONTENT_TYPES[ext],
+      body,
+      headers: {
+        ...baseHeaders,
+        "Content-Range": `bytes ${start}-${end}/${file.size}`,
+        "Content-Length": String(end - start + 1),
+      },
+    };
+  }
+
+  const body = await file.arrayBuffer();
+  return {
+    status: 200,
+    contentType: PREVIEW_CONTENT_TYPES[ext],
+    body,
+    headers: baseHeaders,
+  };
+}

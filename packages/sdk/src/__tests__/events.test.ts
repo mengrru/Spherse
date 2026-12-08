@@ -168,12 +168,31 @@ describe("resolveEventPath", () => {
     )).toBe("shared/data.json");
   });
 
-  it("resolves authenticated srcDoc base URLs and decodes path segments", async () => {
+  it("resolves authenticated and ticketed srcDoc base URLs and decodes path segments", async () => {
     const { resolveEventPath } = await useEvents();
     expect(resolveEventPath(
       "./%E8%B5%84%E6%96%99.json",
       "http://localhost/api/projects/p1/preview/__auth/token/pages/",
     )).toBe("pages/资料.json");
+    expect(resolveEventPath(
+      "./%E8%B5%84%E6%96%99.json",
+      "http://localhost/api/projects/p1/preview/__ticket/tkt123/pages/",
+    )).toBe("pages/资料.json");
+    expect(resolveEventPath(
+      "./data.json",
+      "https://sandbox.spherse.org/__host/h1/api/projects/p1/preview/pages/card.html",
+    )).toBe("pages/data.json");
+  });
+
+  it("resolves dot-relative paths in opaque srcDoc when fetch proxy baseDir is set", async () => {
+    const { resolveEventPath } = await useEvents();
+    window.__SPHERSE_FETCH_PROXY__ = { baseDir: "pages/" };
+    try {
+      expect(resolveEventPath("./data.json", "about:srcdoc")).toBe("pages/data.json");
+      expect(resolveEventPath("../shared/a.json", "about:srcdoc")).toBe("shared/a.json");
+    } finally {
+      delete window.__SPHERSE_FETCH_PROXY__;
+    }
   });
 
   it("rejects paths that escape the preview root or use an unrelated base", async () => {

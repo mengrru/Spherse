@@ -37,12 +37,18 @@ vi.mock("../tray.js", () => ({
   syncTray,
 }));
 
+import type { BrowserWindow } from "electron";
 import { registerHostPrefsIpc } from "./host-prefs.js";
+
+const mainFrame = { id: 1 };
+const webContents = { mainFrame };
+const mockWin = { isDestroyed: () => false, webContents } as unknown as BrowserWindow;
+const mainFrameEvent = { sender: webContents, senderFrame: mainFrame };
 
 beforeEach(() => {
   handlers.clear();
   syncTray.mockClear();
-  registerHostPrefsIpc();
+  registerHostPrefsIpc(() => mockWin);
 });
 
 describe("host prefs ipc", () => {
@@ -56,18 +62,18 @@ describe("host prefs ipc", () => {
   });
 
   it("get-general-prefs returns current prefs", () => {
-    expect(handlers.get("get-general-prefs")!()).toEqual({ locale: "zh-CN", tabsEnabled: true });
+    expect(handlers.get("get-general-prefs")!(mainFrameEvent)).toEqual({ locale: "zh-CN", tabsEnabled: true });
   });
 
   it("save-general-prefs persists and syncs tray", () => {
-    const result = handlers.get("save-general-prefs")!(undefined, { locale: "en", tabsEnabled: false });
+    const result = handlers.get("save-general-prefs")!(mainFrameEvent, { locale: "en", tabsEnabled: false });
     expect(result).toEqual({ success: true });
     expect(prefsStore.general).toEqual({ locale: "en", tabsEnabled: false });
     expect(syncTray).toHaveBeenCalledTimes(1);
   });
 
   it("save-desktop-prefs persists and syncs tray", () => {
-    const result = handlers.get("save-desktop-prefs")!(undefined, {
+    const result = handlers.get("save-desktop-prefs")!(mainFrameEvent, {
       theme: "dark",
       debugToolsEnabled: true,
       closeToTray: false,

@@ -1,8 +1,9 @@
-import { ipcMain, dialog, shell } from "electron";
+import { dialog, shell } from "electron";
 import type { BrowserWindow } from "electron";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { isInsideAnyOpenProject } from "./open-file-path.js";
+import { handleMainFrameIpc } from "./guard.js";
 import { isInsideUnsafeZone } from "../unsafe-location.js";
 import { translate, normalizeLocale } from "@spherse/i18n";
 import { registerProject, unregisterProject, getServerPort, setProjectLastOpened } from "../server.js";
@@ -113,7 +114,7 @@ export function registerProjectIpc(
     }
   }
 
-  ipcMain.handle("select-directory", async () => {
+  handleMainFrameIpc("select-directory", getWindow, async () => {
     const forcedDir = process.env.SPHERSE_E2E_SELECT_DIRECTORY;
     if (forcedDir) return forcedDir;
     const win = getWindow();
@@ -124,20 +125,20 @@ export function registerProjectIpc(
     return result.canceled ? null : result.filePaths[0];
   });
 
-  ipcMain.handle("open-project", async (_event, projectRoot: string) => {
+  handleMainFrameIpc("open-project", getWindow, async (_event, projectRoot: string) => {
     if (!(await confirmUnsafeLocation(projectRoot, getWindow()))) return null;
     return registerProject(projectRoot, { lastOpened: new Date().toISOString() });
   });
 
-  ipcMain.handle("get-server-port", () => {
+  handleMainFrameIpc("get-server-port", getWindow, () => {
     return getServerPort();
   });
 
-  ipcMain.handle("add-open-project", async (_event, projectId: string, projectPath: string) => {
+  handleMainFrameIpc("add-open-project", getWindow, async (_event, projectId: string, projectPath: string) => {
     addOpenProject(projectId, projectPath);
   });
 
-  ipcMain.handle("restore-projects", async () => {
+  handleMainFrameIpc("restore-projects", getWindow, async () => {
     const entries = getOpenProjects().slice().sort((a, b) => (b.lastOpened ?? "").localeCompare(a.lastOpened ?? ""));
     const results: Array<{ id: string; path: string; name: string; lastOpened: string }> = [];
     for (const entry of entries) {
@@ -152,7 +153,7 @@ export function registerProjectIpc(
     return results;
   });
 
-  ipcMain.handle("close-project", async (_event, projectId: string, projectPath: string) => {
+  handleMainFrameIpc("close-project", getWindow, async (_event, projectId: string, projectPath: string) => {
     await unregisterProject(projectId);
     removeOpenProject(projectPath);
     if (getLastActiveProject() === projectId) {
@@ -160,11 +161,22 @@ export function registerProjectIpc(
     }
   });
 
-  ipcMain.handle("open-project-folder", async (_event, projectPath: string) => {
-    await shell.openPath(projectPath);
+  handleMainFrameIpc("open-project-folder", getWindow, async (_event, projectPath: string) => {
+    if (typeof projectPath !== "string" || projectPath.length === 0) return;
+    const normalizeForCompare = (p: string) => {
+      const resolved = path.resolve(p);
+      return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+    };
+    const targetNorm = normalizeForCompare(projectPath);
+    const matched = getOpenProjects().find((entry) => normalizeForCompare(entry.path) === targetNorm);
+    if (!matched) {
+      throw new Error("Project folder is not an open project");
+    }
+    const error = await shell.openPath(path.resolve(matched.path));
+    if (error) throw new Error(error);
   });
 
-  ipcMain.handle("open-file", async (_event, filePath: string) => {
+  handleMainFrameIpc("open-file", getWindow, async (_event, filePath: string) => {
     if (typeof filePath !== "string" || filePath.length === 0) return;
     const projectRoots = getOpenProjects().map((entry) => entry.path);
     if (!isInsideAnyOpenProject(filePath, projectRoots)) return;
@@ -172,7 +184,7 @@ export function registerProjectIpc(
     if (error) throw new Error(error);
   });
 
-  ipcMain.handle("download-file", async (_event, filePath: string) => {
+  handleMainFrameIpc("download-file", getWindow, async (_event, filePath: string) => {
     if (typeof filePath !== "string" || filePath.length === 0) return;
     const source = path.resolve(filePath);
     const projectRoots = getOpenProjects().map((entry) => entry.path);
@@ -193,7 +205,7 @@ export function registerProjectIpc(
     await fs.copyFile(source, target);
   });
 
-  ipcMain.handle("open-external", async (_event, url: string) => {
+  handleMainFrameIpc("open-external", getWindow, async (_event, url: string) => {
     if (typeof url !== "string") return;
     const parsed = (() => {
       try {
@@ -213,17 +225,17 @@ export function registerProjectIpc(
     }
   });
 
-  ipcMain.handle("set-last-active-project", (_event, projectId: string) => {
+  handleMainFrameIpc("set-last-active-project", getWindow, (_event, projectId: string) => {
     setLastActiveProject(projectId);
     const ts = bumpLastOpenedById(projectId);
     if (ts) setProjectLastOpened(projectId, ts);
   });
 
-  ipcMain.handle("get-last-active-project", () => {
+  handleMainFrameIpc("get-last-active-project", getWindow, () => {
     return getLastActiveProject();
   });
 
-  ipcMain.handle("show-save-dialog", async (_event, options: { defaultPath?: string; filters?: Array<{ name: string; extensions: string[] }> }) => {
+  handleMainFrameIpc("show-save-dialog", getWindow, async (_event, options: { defaultPath?: string; filters?: Array<{ name: string; extensions: string[] }> }) => {
     const win = getWindow();
     if (!win) return null;
     const result = await dialog.showSaveDialog(win, {

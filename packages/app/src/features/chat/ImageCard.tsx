@@ -6,6 +6,7 @@ import { useProjectCtx } from "../../context/project-context";
 import { useApiClient } from "../../lib/use-connection";
 import { useHostBridge } from "../../context/host-bridge-context";
 import { isPathInsideProject, joinProjectPath } from "../../lib/project-path";
+import { usePreviewTicketStatus } from "../../stores/preview-ticket-store";
 
 interface ImageCardRendererProps {
   card: ImageCard;
@@ -16,6 +17,9 @@ export function ImageCardRenderer({ card }: ImageCardRendererProps) {
   const { projectRoot, projectId } = useProjectCtx();
   const client = useApiClient(projectId);
   const bridge = useHostBridge();
+  const { readyEpoch } = usePreviewTicketStatus(projectId);
+  void readyEpoch;
+  const imagePreviewUrl = card.path && client ? client.getPreviewUrl(card.path) : "";
 
   async function handleExport() {
     if (!card.path) return;
@@ -97,9 +101,9 @@ export function ImageCardRenderer({ card }: ImageCardRendererProps) {
             <DownloadIcon className="size-3.5" />
           </button>
         </div>
-        {card.path && client ? (
+        {imagePreviewUrl ? (
           <img
-            src={client.getPreviewUrl(card.path)}
+            src={imagePreviewUrl}
             alt={card.prompt}
             className="block max-w-full"
           />

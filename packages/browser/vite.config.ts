@@ -1,16 +1,48 @@
 import { resolve } from "node:path";
-import { defineConfig, type Plugin } from "vite";
+import { readFileSync } from "node:fs";
+import { defineConfig, transformWithEsbuild, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import { readFileSync } from "node:fs";
 
 const browserVersion = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).version;
 const rawBase = process.env.SPHERSE_BROWSER_BASE ?? "/";
 const normalizedBase = rawBase.endsWith("/") ? rawBase : `${rawBase}/`;
+const allowedSandboxHostOrigins = process.env.VITE_SANDBOX_ALLOWED_HOST_ORIGINS ?? "";
+
+const BRIDGE_TS_PATH = resolve(__dirname, "./src/sandbox/bridge.ts");
+const SANDBOX_SW_TS_PATH = resolve(__dirname, "./src/sw/sandbox-sw.ts");
+
+async function compileBridgeHtml(): Promise<string> {
+  const source = readFileSync(BRIDGE_TS_PATH, "utf8");
+  const transformed = await transformWithEsbuild(source, BRIDGE_TS_PATH, {
+    loader: "ts",
+    target: "es2022",
+    format: "iife",
+    define: {
+      __SPHERSE_SANDBOX_ALLOWED_HOST_ORIGINS__: JSON.stringify(allowedSandboxHostOrigins),
+    },
+  });
+  const escaped = transformed.code.replace(/<\/script>/gi, "<\\/script>");
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Spherse Sandbox</title></head><body><script>${escaped}</script></body></html>`;
+}
+
+async function compileSandboxSwJs(): Promise<string> {
+  const source = readFileSync(SANDBOX_SW_TS_PATH, "utf8");
+  const transformed = await transformWithEsbuild(source, SANDBOX_SW_TS_PATH, {
+    loader: "ts",
+    target: "es2022",
+    format: "iife",
+  });
+  return transformed.code;
+}
 
 function browserResourcePlanePlugin(): Plugin {
   const apiPrefix = `${normalizedBase}api/projects/`;
   const swPath = `${normalizedBase}src/sw/index.ts`;
+  const sandboxPrefix = `${normalizedBase}sandbox/`;
+  const sandboxBridgePath = `${sandboxPrefix}bridge.html`;
+  const sandboxSwPath = `${sandboxPrefix}sandbox-sw.js`;
+
   const attach = (middlewares: {
     use: (
       fn: (
@@ -27,7 +59,36 @@ function browserResourcePlanePlugin(): Plugin {
         next();
         return;
       }
-      if (pathname.startsWith(apiPrefix)) {
+      if (pathname === sandboxBridgePath) {
+        void compileBridgeHtml()
+          .then((html) => {
+            res.statusCode = 200;
+            res.setHeader("Content-Type", "text/html; charset=utf-8");
+            res.setHeader("Cache-Control", "no-cache");
+            res.end(html);
+          })
+          .catch(() => {
+            res.statusCode = 500;
+            res.end("Sandbox bridge compile failed");
+          });
+        return;
+      }
+      if (pathname === sandboxSwPath) {
+        void compileSandboxSwJs()
+          .then((js) => {
+            res.statusCode = 200;
+            res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+            res.setHeader("Cache-Control", "no-cache");
+            res.setHeader("Service-Worker-Allowed", sandboxPrefix);
+            res.end(js);
+          })
+          .catch(() => {
+            res.statusCode = 500;
+            res.end("Sandbox SW compile failed");
+          });
+        return;
+      }
+      if (pathname.startsWith(apiPrefix) || pathname.startsWith(`${sandboxPrefix}__host/`)) {
         res.statusCode = 404;
         res.setHeader("Content-Type", "text/plain; charset=utf-8");
         res.end("Not found");
@@ -43,6 +104,18 @@ function browserResourcePlanePlugin(): Plugin {
     },
     configurePreviewServer(server) {
       attach(server.middlewares);
+    },
+    async generateBundle() {
+      this.emitFile({
+        type: "asset",
+        fileName: "sandbox/bridge.html",
+        source: await compileBridgeHtml(),
+      });
+      this.emitFile({
+        type: "asset",
+        fileName: "sandbox/sandbox-sw.js",
+        source: await compileSandboxSwJs(),
+      });
     },
   };
 }

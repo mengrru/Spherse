@@ -26,6 +26,17 @@ describe("isLoopbackUrl", () => {
     expect(isLoopbackUrl("not a url")).toBe(false);
     expect(isLoopbackUrl("")).toBe(false);
     expect(isLoopbackUrl("/relative/path")).toBe(false);
+    expect(isLoopbackUrl("file://localhost/etc/passwd")).toBe(false);
+    expect(isLoopbackUrl("ws://localhost:3000")).toBe(false);
+  });
+
+  it("rejects all loopback aliases matching excluded origin ports", () => {
+    const excluded = ["http://localhost:53972", "http://localhost:5173"];
+    expect(isLoopbackUrl("http://localhost:53972/api", excluded)).toBe(false);
+    expect(isLoopbackUrl("http://127.0.0.1:53972/api", excluded)).toBe(false);
+    expect(isLoopbackUrl("http://[::1]:53972/api", excluded)).toBe(false);
+    expect(isLoopbackUrl("http://127.0.0.1:5173/", excluded)).toBe(false);
+    expect(isLoopbackUrl("http://localhost:3000/", excluded)).toBe(true);
   });
 });
 

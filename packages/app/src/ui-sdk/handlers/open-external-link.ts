@@ -6,12 +6,20 @@ registerAction("openExternalLink", (params, ctx) => {
   if (typeof url !== "string") return;
   const trimmed = url.trim();
   if (!trimmed) return;
-  if (isLoopbackUrl(trimmed)) {
+  const excludedOrigins: string[] = [];
+  if (typeof window !== "undefined" && window.location?.origin && window.location.origin !== "null") {
+    excludedOrigins.push(window.location.origin);
+  }
+  if (ctx.client?.baseUrl) {
+    excludedOrigins.push(ctx.client.baseUrl);
+  }
+  if (isLoopbackUrl(trimmed, excludedOrigins)) {
     openExternalUrl(trimmed, {
       projectId: ctx.projectId,
       featureEnv: ctx.featureEnv,
       navigate: ctx.navigate,
       openExternal: ctx.openExternal,
+      excludedOrigins,
     });
     return;
   }

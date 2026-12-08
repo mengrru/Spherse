@@ -1,10 +1,11 @@
-import { ipcMain, dialog } from "electron";
+import { dialog } from "electron";
 import type { BrowserWindow } from "electron";
+import { handleMainFrameIpc } from "./guard.js";
 
 export function registerSkillIpc(
   getWindow: () => BrowserWindow | null,
 ): void {
-  ipcMain.handle("select-skill-zip", async () => {
+  handleMainFrameIpc("select-skill-zip", getWindow, async () => {
     const win = getWindow();
     if (!win) return null;
     const result = await dialog.showOpenDialog(win, {

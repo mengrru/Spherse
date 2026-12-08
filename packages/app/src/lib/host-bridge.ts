@@ -175,6 +175,32 @@ export interface AuthHostApi {
   consumeCallbackNotice(): CloudAuthCallbackNotice | null;
 }
 
+export interface SandboxCardDescriptor {
+  projectId: string;
+  html: string;
+  baseDir: string;
+}
+
+export interface PreviewResourceResult {
+  status: number;
+  contentType: string;
+  body: ArrayBuffer;
+  headers?: Record<string, string>;
+}
+
+export interface PreviewSandboxHostApi {
+  readonly sandboxOrigin: string | null;
+  getActiveSandboxOrigin(): string | null;
+  ensureReady(): Promise<boolean>;
+  getFileFrameUrl(projectId: string, relPath: string, reloadKey?: number): string | null;
+  registerCard(card: SandboxCardDescriptor): { url: string; dispose: () => void } | null;
+  readPreviewResource(
+    projectId: string,
+    relPath: string,
+    options?: { range?: string | null; ifNoneMatch?: string | null },
+  ): Promise<PreviewResourceResult>;
+}
+
 export interface HostBridge {
   readonly surface: Surface;
   readonly channel?: ReleaseChannel;
@@ -193,5 +219,6 @@ export interface HostBridge {
   readonly devTools?: DevToolsHostApi;
   readonly mobile?: MobileAccessHostApi;
   readonly auth?: AuthHostApi;
+  readonly previewSandbox?: PreviewSandboxHostApi;
   readonly renderConnectPage?: () => ReactNode;
 }

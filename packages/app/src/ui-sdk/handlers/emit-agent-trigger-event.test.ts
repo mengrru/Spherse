@@ -17,6 +17,7 @@ import { dispatchAction } from "../registry";
 import type { ActionContext } from "../types";
 import { useDispatchAction } from "../use-dispatch-action";
 import { useSpherseMessageListener } from "../use-spherse-message-listener";
+import { registerSdkIframe, unregisterSdkIframe } from "../iframe-registry";
 import "./emit-agent-trigger-event";
 
 const originalEmitAgentTriggerEvent = useBusStore.getState().emitAgentTriggerEvent;
@@ -137,79 +138,88 @@ describe("emitAgentTriggerEvent action and UI SDK runtime capability wiring", ()
 
     const bridge = createMockHostBridge({ surface: "desktop" });
     const fakeClient = { baseUrl: "http://localhost:53972" } as never;
+    const fakeSource = {} as MessageEventSource;
+    registerSdkIframe(fakeSource, { projectId: "p1" });
 
-    const noQueryWrapper = ({ children }: { children: ReactNode }) =>
-      createElement(
-        MemoryRouter,
-        null,
-        createElement(HostBridgeProvider, { bridge, children }),
-      );
-    const withoutQc = renderHook(() => useSpherseMessageListener("p1", fakeClient), {
-      wrapper: noQueryWrapper,
-    });
-
-    window.dispatchEvent(
-      new MessageEvent("message", {
-        origin: window.location.origin,
-        data: {
-          type: "spherse:action",
-          action: "emitAgentTriggerEvent",
-          params: { eventName: "from-no-qc-msg" },
-        },
-      }),
-    );
-    expect(emitAgentTriggerEvent).toHaveBeenCalledWith("p1", "from-no-qc-msg", undefined);
-    withoutQc.unmount();
-
-    emitAgentTriggerEvent.mockClear();
-    const testQc = createTestQueryClient();
-    setConnectionCapabilities(testQc, {
-      app: [],
-      projects: [{ projectId: "p1", methods: [] }],
-    });
-
-    const wrapper = ({ children }: { children: ReactNode }) =>
-      createElement(
-        QueryClientProvider,
-        { client: testQc },
+    try {
+      const noQueryWrapper = ({ children }: { children: ReactNode }) =>
         createElement(
           MemoryRouter,
           null,
           createElement(HostBridgeProvider, { bridge, children }),
-        ),
+        );
+      const withoutQc = renderHook(() => useSpherseMessageListener("p1", fakeClient), {
+        wrapper: noQueryWrapper,
+      });
+
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "null",
+          source: fakeSource,
+          data: {
+            type: "spherse:action",
+            action: "emitAgentTriggerEvent",
+            params: { eventName: "from-no-qc-msg" },
+          },
+        }),
       );
+      expect(emitAgentTriggerEvent).toHaveBeenCalledWith("p1", "from-no-qc-msg", undefined);
+      withoutQc.unmount();
 
-    const { unmount } = renderHook(() => useSpherseMessageListener("p1", fakeClient), { wrapper });
+      emitAgentTriggerEvent.mockClear();
+      const testQc = createTestQueryClient();
+      setConnectionCapabilities(testQc, {
+        app: [],
+        projects: [{ projectId: "p1", methods: [] }],
+      });
 
-    window.dispatchEvent(
-      new MessageEvent("message", {
-        origin: window.location.origin,
-        data: {
-          type: "spherse:action",
-          action: "emitAgentTriggerEvent",
-          params: { eventName: "blocked-msg" },
-        },
-      }),
-    );
-    expect(emitAgentTriggerEvent).not.toHaveBeenCalled();
+      const wrapper = ({ children }: { children: ReactNode }) =>
+        createElement(
+          QueryClientProvider,
+          { client: testQc },
+          createElement(
+            MemoryRouter,
+            null,
+            createElement(HostBridgeProvider, { bridge, children }),
+          ),
+        );
 
-    setConnectionCapabilities(testQc, {
-      app: [],
-      projects: [{ projectId: "p1", methods: ["triggers.listProject"] }],
-    });
+      const { unmount } = renderHook(() => useSpherseMessageListener("p1", fakeClient), { wrapper });
 
-    window.dispatchEvent(
-      new MessageEvent("message", {
-        origin: window.location.origin,
-        data: {
-          type: "spherse:action",
-          action: "emitAgentTriggerEvent",
-          params: { eventName: "allowed-msg" },
-        },
-      }),
-    );
-    expect(emitAgentTriggerEvent).toHaveBeenCalledWith("p1", "allowed-msg", undefined);
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "null",
+          source: fakeSource,
+          data: {
+            type: "spherse:action",
+            action: "emitAgentTriggerEvent",
+            params: { eventName: "blocked-msg" },
+          },
+        }),
+      );
+      expect(emitAgentTriggerEvent).not.toHaveBeenCalled();
 
-    unmount();
+      setConnectionCapabilities(testQc, {
+        app: [],
+        projects: [{ projectId: "p1", methods: ["triggers.listProject"] }],
+      });
+
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "null",
+          source: fakeSource,
+          data: {
+            type: "spherse:action",
+            action: "emitAgentTriggerEvent",
+            params: { eventName: "allowed-msg" },
+          },
+        }),
+      );
+      expect(emitAgentTriggerEvent).toHaveBeenCalledWith("p1", "allowed-msg", undefined);
+
+      unmount();
+    } finally {
+      unregisterSdkIframe(fakeSource);
+    }
   });
 });

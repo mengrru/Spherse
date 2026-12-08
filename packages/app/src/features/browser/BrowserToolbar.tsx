@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { ExternalLinkIcon, PictureInPicture2Icon, RefreshCwIcon, ExpandIcon } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
-import { isLoopbackUrl } from "./open-external-url";
+import { isLoopbackUrl, useExcludedBrowserOrigins } from "./open-external-url";
 
 interface BrowserToolbarProps {
   url: string;
@@ -27,6 +27,7 @@ export function BrowserToolbar({
   leading,
 }: BrowserToolbarProps) {
   const { t } = useI18n();
+  const excludedOrigins = useExcludedBrowserOrigins();
   const [value, setValue] = useState(url);
 
   useEffect(() => {
@@ -40,7 +41,7 @@ export function BrowserToolbar({
       return;
     }
     const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
-    if (isLoopbackUrl(normalized)) {
+    if (isLoopbackUrl(normalized, excludedOrigins)) {
       onNavigate(normalized);
     } else {
       toast.error(t("browser.localOnly"));

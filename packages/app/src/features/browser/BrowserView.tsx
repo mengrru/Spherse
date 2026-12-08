@@ -1,9 +1,14 @@
+import { isLoopbackUrl, useExcludedBrowserOrigins } from "./open-external-url";
+
 interface BrowserViewProps {
   url: string;
   refreshKey: number;
 }
 
 export function BrowserView({ url, refreshKey }: BrowserViewProps) {
+  const excludedOrigins = useExcludedBrowserOrigins();
+  if (!isLoopbackUrl(url, excludedOrigins)) return null;
+
   return (
     <iframe
       key={refreshKey}

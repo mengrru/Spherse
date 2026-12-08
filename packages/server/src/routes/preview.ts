@@ -8,9 +8,11 @@ import {
   AccessDeniedError,
 } from "@spherse/core";
 import { resolveOsPath } from "@spherse/core/node";
+import { schemas } from "@spherse/contracts";
 import { injectHeadScript, SDK_MARK, SDK_FILENAME } from "@spherse/sdk";
 import { SDK_SOURCE } from "@spherse/sdk/source";
 import type { ProjectRegistry } from "../registry.js";
+import type { PreviewTicketManager } from "../preview-tickets.js";
 import { forbidden, notFound } from "../errors.js";
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -48,12 +50,14 @@ const CONTENT_TYPES: Record<string, string> = {
 };
 
 const ALLOWED_EXTENSIONS = new Set(Object.keys(CONTENT_TYPES));
+const HTML_SANDBOX_CSP = "sandbox allow-scripts allow-forms";
+const SVG_SANDBOX_CSP = "sandbox";
 
 type PreviewParams = { projectId: string; "*": string };
 
-function stripAuthPrefix(wildcard: string): string {
-  if (!wildcard.startsWith("__auth/")) return wildcard;
-  const afterMarker = wildcard.slice("__auth/".length);
+function stripPrefixedSegment(wildcard: string, prefix: "__auth/" | "__ticket/"): string {
+  if (!wildcard.startsWith(prefix)) return wildcard;
+  const afterMarker = wildcard.slice(prefix.length);
   const slash = afterMarker.indexOf("/");
   return slash === -1 ? "" : afterMarker.slice(slash + 1);
 }
@@ -85,13 +89,11 @@ async function handlePreview(req: FastifyRequest<{ Params: PreviewParams }>, rep
   const relativePath = req.params["*"];
   const root = req.project!.handle.project.rootPath;
 
-  // Reserved: serve the Spherse SDK bundle at any directory level. Every injected
-  // HTML loads it via a relative `<script src="__spherse-sdk.js">`, which resolves
-  // against the document URL (preview src) or the renderer-injected <base> (srcDoc).
   if (path.basename(relativePath) === SDK_FILENAME) {
     return reply
       .type("application/javascript")
       .header("Cache-Control", "no-cache")
+      .header("X-Content-Type-Options", "nosniff")
       .send(SDK_SOURCE);
   }
 
@@ -142,7 +144,15 @@ async function handlePreview(req: FastifyRequest<{ Params: PreviewParams }>, rep
         .type(CONTENT_TYPES[ext])
         .header("Cache-Control", "no-cache")
         .header("ETag", etag)
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Content-Security-Policy", HTML_SANDBOX_CSP)
         .send(payload);
+    }
+
+    const isSvg = ext === "svg";
+    reply.header("X-Content-Type-Options", "nosniff");
+    if (isSvg) {
+      reply.header("Content-Security-Policy", SVG_SANDBOX_CSP);
     }
 
     const rangeHeader = req.headers.range;
@@ -173,10 +183,39 @@ async function handlePreview(req: FastifyRequest<{ Params: PreviewParams }>, rep
   }
 }
 
-export function registerPreviewRoutes(fastify: FastifyInstance, _registry: ProjectRegistry): void {
+export function registerPreviewRoutes(
+  fastify: FastifyInstance,
+  _registry: ProjectRegistry,
+  previewTickets?: PreviewTicketManager,
+): void {
+  if (previewTickets) {
+    fastify.post<{ Params: { projectId: string } }>(
+      "/api/projects/:projectId/preview-ticket",
+      {
+        schema: {
+          response: {
+            200: schemas.previewTicketResponse,
+          },
+        },
+      },
+      async (req) => previewTickets.issue(req.project!.projectId),
+    );
+  }
+
   fastify.get<{ Params: PreviewParams }>(
     "/api/projects/:projectId/preview/*",
     async (req, reply) => handlePreview(req, reply),
+  );
+
+  fastify.get<{ Params: PreviewParams & { ticket: string } }>(
+    "/api/projects/:projectId/preview/__ticket/:ticket/*",
+    {
+      async preHandler(req) {
+        const wildcard = (req.params as PreviewParams)["*"];
+        (req.params as PreviewParams)["*"] = stripPrefixedSegment(wildcard, "__ticket/");
+      },
+    },
+    async (req, reply) => handlePreview(req as FastifyRequest<{ Params: PreviewParams }>, reply),
   );
 
   fastify.get<{ Params: PreviewParams & { token: string } }>(
@@ -184,7 +223,7 @@ export function registerPreviewRoutes(fastify: FastifyInstance, _registry: Proje
     {
       async preHandler(req) {
         const wildcard = (req.params as PreviewParams)["*"];
-        (req.params as PreviewParams)["*"] = stripAuthPrefix(wildcard);
+        (req.params as PreviewParams)["*"] = stripPrefixedSegment(wildcard, "__auth/");
       },
     },
     async (req, reply) => handlePreview(req as FastifyRequest<{ Params: PreviewParams }>, reply),

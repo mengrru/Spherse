@@ -3,6 +3,7 @@ import { closeProjectCascade } from "./project-lifecycle";
 import { useAppStore, type ProjectState } from "../stores/app-store";
 import { useProjectDataStore } from "../stores/project-data-store";
 import { useCustomSidePanelStore } from "../stores/custom-side-panel-store";
+import { usePreviewTicketStore } from "../stores/preview-ticket-store";
 import { useChatSessionStore } from "../features/chat/runtime/session-store";
 import { createSessionState } from "../features/chat/runtime/session-state";
 import { useAgentSessionListUiStore } from "../features/agent-session-list/store";
@@ -77,6 +78,11 @@ describe("closeProjectCascade", () => {
     seedClosedProject();
     const bridge = createBridge();
     useCustomSidePanelStore.getState().setActive("p1", false);
+    usePreviewTicketStore.getState().setTicket("p1", {
+      baseUrl: "http://localhost",
+      ticket: "t1",
+      expiresAt: Date.now() + 60_000,
+    });
 
     const nextProjectId = await closeProjectCascade(bridge, "p1");
 
@@ -92,6 +98,7 @@ describe("closeProjectCascade", () => {
     expect(getLastRoute("p1")).toBeNull();
     expect(clearProjectNavHistory).toHaveBeenCalledWith("p1");
     expect(useCustomSidePanelStore.getState().activeByProject.p1).toBeUndefined();
+    expect(usePreviewTicketStore.getState().byProject.p1).toBeUndefined();
   });
 
   it("leaves local state untouched when the host close fails", async () => {

@@ -17,6 +17,7 @@ import * as websocket from "./websocket.js";
 import * as rpc from "./rpc.js";
 import * as connection from "./connection.js";
 import * as cloudAuth from "./cloud-auth.js";
+import * as preview from "./preview.js";
 
 export const schemas = {
   ...common.schemas,
@@ -38,6 +39,7 @@ export const schemas = {
   ...rpc.schemas,
   ...connection.schemas,
   ...cloudAuth.schemas,
+  ...preview.schemas,
 } as const;
 
 export { parseContract, parseApiResponse } from "./common.js";
@@ -196,3 +198,6 @@ export type {
   CloudAuthMeResponse,
   CloudAuthErrorResponse,
 } from "./cloud-auth.js";
+
+export { parsePreviewTicketResponse } from "./preview.js";
+export type { PreviewTicketResponse } from "./preview.js";

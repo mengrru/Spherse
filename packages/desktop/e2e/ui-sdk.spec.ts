@@ -181,8 +181,8 @@ test("unknown action is ignored", async () => {
 
     const urlBefore = page.url();
 
-    await page.evaluate(() => {
-      window.postMessage(
+    await frame.locator("body").evaluate(() => {
+      window.parent.postMessage(
         {
           type: "spherse:action",
           action: "unknownAction",
@@ -217,9 +217,9 @@ test("rate limit blocks excess calls", async () => {
       navigatedCount++;
     });
 
-    for (let i = 0; i < 40; i++) {
-      await page.evaluate(() => {
-        window.postMessage(
+    await frame.locator("body").evaluate(() => {
+      for (let i = 0; i < 40; i++) {
+        window.parent.postMessage(
           {
             type: "spherse:action",
             action: "openFile",
@@ -227,8 +227,8 @@ test("rate limit blocks excess calls", async () => {
           },
           "*",
         );
-      });
-    }
+      }
+    });
 
     await page.waitForTimeout(2000);
     expect(navigatedCount).toBeLessThanOrEqual(30);
@@ -267,8 +267,8 @@ test("openSession action navigates to an existing session without sending a mess
     const frame = page.frameLocator("iframe");
     await expect(frame.locator("#btn-open")).toBeVisible({ timeout: 30_000 });
 
-    await page.evaluate((id) => {
-      window.postMessage(
+    await frame.locator("body").evaluate((_el, id) => {
+      window.parent.postMessage(
         { type: "spherse:action", action: "openSession", params: { sessionId: id } },
         "*",
       );

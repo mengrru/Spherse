@@ -8,6 +8,6 @@ export function respond(
   if (!ctx.requestId || !ctx.source) return;
   (ctx.source as WindowProxy).postMessage(
     { type: "spherse:response", requestId: ctx.requestId, ok, data },
-    "*",
+    ctx.targetOrigin ?? "*",
   );
 }

@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import type { ApiClient } from "../../../lib/api";
 import { useBusSubscription } from "../../../hooks/useBusSubscription";
 import { useReconnectedSync } from "../../../hooks/useReconnectedSync";
+import { usePreviewTicketStatus } from "../../../stores/preview-ticket-store";
 
 export function useAgentTheme(
   client: ApiClient | undefined,
@@ -11,6 +12,7 @@ export function useAgentTheme(
 ): string {
   const [ts, setTs] = useState(() => Date.now());
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { ready, readyEpoch } = usePreviewTicketStatus(projectId);
 
   useBusSubscription(projectId ?? "", "fs-watch", (_type, payload) => {
     if (!client || !agentId || !slug) return;
@@ -36,8 +38,9 @@ export function useAgentTheme(
     };
   }, []);
 
-  if (!client || !agentId || !slug) return "";
+  if (!client || !agentId || !slug || !ready) return "";
 
+  void readyEpoch;
   const themeHref = client.getPreviewUrl(`.spherse/agents/${slug}/theme.css`, ts);
   return themeHref;
 }

@@ -73,14 +73,17 @@ vi.mock("@spherse/i18n", () => ({
 
 import { confirmUnsafeLocation, registerProjectIpc } from "./project.js";
 
-const win = { id: 1 } as unknown as BrowserWindow;
+const mainFrame = { id: 1 };
+const webContents = { mainFrame };
+const win = { id: 1, isDestroyed: () => false, webContents } as unknown as BrowserWindow;
+const mainFrameEvent = { sender: webContents, senderFrame: mainFrame };
 
 registerProjectIpc(() => win);
 
-function invoke(channel: string, ...args: unknown[]): Promise<unknown> {
+async function invoke(channel: string, ...args: unknown[]): Promise<unknown> {
   const fn = handlers.get(channel);
   if (!fn) throw new Error(`no handler registered for ${channel}`);
-  return Promise.resolve(fn(undefined, ...args));
+  return await fn(mainFrameEvent, ...args);
 }
 
 beforeEach(() => {
@@ -230,10 +233,9 @@ describe("restore-projects startup warning", () => {
     );
   });
 
-  it("falls back to the parentless dialog overload when the window is missing", async () => {
+  it("rejects IPC when the window is missing", async () => {
     registerProjectIpc(() => null);
-    await invoke("restore-projects");
-    expect(dialogMock.showMessageBox).toHaveBeenCalledWith(expect.objectContaining({ type: "warning" }));
+    await expect(invoke("restore-projects")).rejects.toThrow("main window unavailable");
   });
 
   it("still warns later when the first restore had no unsafe projects", async () => {
@@ -352,10 +354,33 @@ describe("download-file", () => {
     await expect(invoke("download-file", sourcePath)).rejects.toThrow();
   });
 
-  it("resolves without a dialog when the window is gone", async () => {
+  it("rejects when the window is gone", async () => {
     registerProjectIpc(() => null);
-    await expect(invoke("download-file", sourcePath)).resolves.toBeUndefined();
+    await expect(invoke("download-file", sourcePath)).rejects.toThrow("main window unavailable");
     expect(dialogMock.showSaveDialog).not.toHaveBeenCalled();
     expect(fs.existsSync(targetPath)).toBe(false);
+  });
+});
+
+describe("open-project-folder", () => {
+  it("rejects paths that are not in the open projects list", async () => {
+    settingsMock.openProjects = [
+      { id: "p1", path: "/safe/project", name: "p1", lastOpened: "2026-01-01T00:00:00.000Z" },
+    ];
+    await expect(invoke("open-project-folder", "/Applications/Calculator.app")).rejects.toThrow(
+      "not an open project",
+    );
+  });
+
+  it("opens the stored project path when matched", async () => {
+    const tmpProject = fs.mkdtempSync(path.join(os.tmpdir(), "spherse-open-folder-"));
+    try {
+      settingsMock.openProjects = [
+        { id: "p1", path: tmpProject, name: "p1", lastOpened: "2026-01-01T00:00:00.000Z" },
+      ];
+      await expect(invoke("open-project-folder", tmpProject)).resolves.toBeUndefined();
+    } finally {
+      fs.rmSync(tmpProject, { recursive: true, force: true });
+    }
   });
 });

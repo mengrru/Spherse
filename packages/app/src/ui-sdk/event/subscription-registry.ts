@@ -10,6 +10,11 @@ import type {
 
 export const MAX_EVENT_SUBSCRIPTIONS_PER_SOURCE = 100;
 
+interface SourceEntry {
+  targetOrigin: string;
+  subscriptions: Map<string, EventSubscription>;
+}
+
 function sameNavigate(a: SdkNavigateEvent | null, b: SdkNavigateEvent): boolean {
   if (!a || a.kind !== b.kind) return false;
   if (a.kind === "file" && b.kind === "file") return a.path === b.path;
@@ -18,8 +23,17 @@ function sameNavigate(a: SdkNavigateEvent | null, b: SdkNavigateEvent): boolean 
   return true;
 }
 
+function isSourceClosed(source: EventSourceWindow): boolean {
+  try {
+    return (source as unknown as { closed?: boolean }).closed === true;
+  } catch {
+    return true;
+  }
+}
+
 function pushNavigate(
   source: EventSourceWindow,
+  targetOrigin: string,
   subscriptionId: string,
   payload: SdkNavigateEvent,
 ): void {
@@ -29,18 +43,36 @@ function pushNavigate(
     subscriptionId,
     payload,
   };
-  source.postMessage(message, "*");
+  source.postMessage(message, targetOrigin);
 }
 
 export class EventSubscriptionRegistry {
-  private readonly bySource = new Map<EventSourceWindow, Map<string, EventSubscription>>();
+  private readonly bySource = new Map<EventSourceWindow, SourceEntry>();
+  private isSourceActive?: (source: EventSourceWindow) => boolean;
   private currentNavigate: SdkNavigateEvent | null = null;
+
+  constructor(options?: { isSourceActive?: (source: EventSourceWindow) => boolean }) {
+    this.isSourceActive = options?.isSourceActive;
+  }
+
+  setSourceValidator(validator: ((source: EventSourceWindow) => boolean) | undefined): void {
+    this.isSourceActive = validator;
+  }
+
+  private pruneInactive(): void {
+    for (const source of [...this.bySource.keys()]) {
+      if (isSourceClosed(source) || (this.isSourceActive && !this.isSourceActive(source))) {
+        this.bySource.delete(source);
+      }
+    }
+  }
 
   subscribe(
     source: EventSourceWindow,
     subscriptionId: string,
     event: string,
     filter: unknown,
+    targetOrigin = "*",
   ): boolean {
     if (!subscriptionId) return false;
 
@@ -58,36 +90,39 @@ export class EventSubscriptionRegistry {
       return false;
     }
 
-    let subscriptions = this.bySource.get(source);
-    if (!subscriptions) {
-      subscriptions = new Map();
-      this.bySource.set(source, subscriptions);
+    let entry = this.bySource.get(source);
+    if (!entry) {
+      entry = { targetOrigin, subscriptions: new Map() };
+      this.bySource.set(source, entry);
+    } else {
+      entry.targetOrigin = targetOrigin;
     }
     if (
-      !subscriptions.has(subscriptionId)
-      && subscriptions.size >= MAX_EVENT_SUBSCRIPTIONS_PER_SOURCE
+      !entry.subscriptions.has(subscriptionId)
+      && entry.subscriptions.size >= MAX_EVENT_SUBSCRIPTIONS_PER_SOURCE
     ) {
       return false;
     }
-    subscriptions.set(subscriptionId, subscription);
+    entry.subscriptions.set(subscriptionId, subscription);
     if (subscription.event === "navigate" && this.currentNavigate) {
-      pushNavigate(source, subscriptionId, this.currentNavigate);
+      pushNavigate(source, entry.targetOrigin, subscriptionId, this.currentNavigate);
     }
     return true;
   }
 
   unsubscribe(source: EventSourceWindow, subscriptionId: string): void {
-    const subscriptions = this.bySource.get(source);
-    if (!subscriptions) return;
-    subscriptions.delete(subscriptionId);
-    if (subscriptions.size === 0) this.bySource.delete(source);
+    const entry = this.bySource.get(source);
+    if (!entry) return;
+    entry.subscriptions.delete(subscriptionId);
+    if (entry.subscriptions.size === 0) this.bySource.delete(source);
   }
 
   dispatchFileUpdate(payload: FsWatchChangeEvent): void {
     const path = normalizeEventPath(payload.path);
     if (!path) return;
-    for (const [source, subscriptions] of this.bySource) {
-      for (const [subscriptionId, subscription] of subscriptions) {
+    this.pruneInactive();
+    for (const [source, entry] of this.bySource) {
+      for (const [subscriptionId, subscription] of entry.subscriptions) {
         if (subscription.event !== "file:update" || subscription.path !== path) continue;
         const message: FileUpdatePushMessage = {
           type: "spherse:event",
@@ -95,7 +130,7 @@ export class EventSubscriptionRegistry {
           subscriptionId,
           payload: { path },
         };
-        source.postMessage(message, "*");
+        source.postMessage(message, entry.targetOrigin);
       }
     }
   }
@@ -107,10 +142,11 @@ export class EventSubscriptionRegistry {
     }
     if (sameNavigate(this.currentNavigate, payload)) return;
     this.currentNavigate = payload;
-    for (const [source, subscriptions] of this.bySource) {
-      for (const [subscriptionId, subscription] of subscriptions) {
+    this.pruneInactive();
+    for (const [source, entry] of this.bySource) {
+      for (const [subscriptionId, subscription] of entry.subscriptions) {
         if (subscription.event !== "navigate") continue;
-        pushNavigate(source, subscriptionId, payload);
+        pushNavigate(source, entry.targetOrigin, subscriptionId, payload);
       }
     }
   }

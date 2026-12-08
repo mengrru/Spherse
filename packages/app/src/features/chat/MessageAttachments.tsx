@@ -5,6 +5,7 @@ import { useI18n } from "@spherse/i18n/react";
 import type { ChatAttachment } from "./types";
 import { useProjectCtx } from "../../context/project-context";
 import { useApiClient } from "../../lib/use-connection";
+import { usePreviewTicketStatus } from "../../stores/preview-ticket-store";
 
 interface MessageAttachmentsProps {
   attachments: ChatAttachment[];
@@ -14,6 +15,8 @@ export function MessageAttachments({ attachments }: MessageAttachmentsProps) {
   const { t } = useI18n();
   const { projectId } = useProjectCtx();
   const client = useApiClient(projectId);
+  const { readyEpoch } = usePreviewTicketStatus(projectId);
+  void readyEpoch;
   const [openPath, setOpenPath] = useState<string | null>(null);
 
   useEffect(() => {

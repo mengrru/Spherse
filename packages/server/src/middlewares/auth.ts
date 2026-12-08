@@ -1,12 +1,20 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import { timingSafeEqual } from "node:crypto";
+import type { PreviewTicketManager } from "../preview-tickets.js";
 
 const PUBLIC_PATHS = new Set(["/health", "/api/connection/info"]);
 
 const PREVIEW_AUTH_PREFIX = "/__auth/";
+const PREVIEW_TICKET_ROUTE_RE = /^\/api\/projects\/([^/]+)\/preview\/__ticket\/([^/]+)\/(.+)$/;
 
 export interface AuthOptions {
   accessToken?: string;
+  previewTickets?: PreviewTicketManager;
+}
+
+export interface PreviewRouteTicket {
+  projectId: string;
+  ticket: string;
 }
 
 function extractBearerToken(req: FastifyRequest): string | null {
@@ -30,6 +38,34 @@ function extractPreviewPathToken(req: FastifyRequest): string | null {
   const end = tail.indexOf("/");
   if (end === -1) return null;
   return tail.slice(0, end);
+}
+
+export function extractPreviewRouteTicket(req: FastifyRequest): PreviewRouteTicket | null {
+  if (req.method !== "GET" && req.method !== "HEAD") return null;
+  const urlPath = req.url.split("?", 1)[0];
+  const match = PREVIEW_TICKET_ROUTE_RE.exec(urlPath);
+  if (!match) return null;
+  try {
+    const projectId = decodeURIComponent(match[1]);
+    const ticket = decodeURIComponent(match[2]);
+    if (!projectId || !ticket) return null;
+    if (projectId.includes("/") || projectId.includes("\\") || projectId === "." || projectId === "..") {
+      return null;
+    }
+    return { projectId, ticket };
+  } catch {
+    return null;
+  }
+}
+
+export function isValidPreviewTicketRequest(
+  req: FastifyRequest,
+  previewTickets?: PreviewTicketManager,
+): boolean {
+  if (!previewTickets) return false;
+  const extracted = extractPreviewRouteTicket(req);
+  if (!extracted) return false;
+  return previewTickets.verify(extracted.ticket, extracted.projectId);
 }
 
 function safeEqual(a: string, b: string): boolean {
@@ -62,6 +98,8 @@ export function registerAuthHook(
     const isApiRoute = req.url.startsWith("/api/");
     const isWsRoute = req.url.startsWith("/ws/");
     if (!isApiRoute && !isWsRoute) return;
+
+    if (isValidPreviewTicketRequest(req, options.previewTickets)) return;
 
     if (!verifyPresentedToken(req, token)) {
       return reply.code(401).send({ error: "Unauthorized" });

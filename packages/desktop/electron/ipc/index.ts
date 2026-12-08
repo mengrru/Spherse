@@ -8,7 +8,7 @@ import { registerMobileAccessIpc } from "./mobile.js";
 
 export function registerAllIpc(getWindow: () => BrowserWindow | null): void {
   registerProjectIpc(getWindow);
-  registerHostPrefsIpc();
+  registerHostPrefsIpc(getWindow);
   registerDebugIpc(getWindow);
   registerSkillIpc(getWindow);
   registerUpdaterIpc(getWindow);

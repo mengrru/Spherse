@@ -25,14 +25,20 @@ vi.mock("../settings.js", () => ({
   getModelSettingsPath: () => modelSettingsPath,
 }));
 
+import type { BrowserWindow } from "electron";
 import { registerDebugIpc } from "./debug.js";
+
+const mainFrame = { id: 1 };
+const webContents = { mainFrame };
+const mockWin = { isDestroyed: () => false, webContents } as unknown as BrowserWindow;
+const mainFrameEvent = { sender: webContents, senderFrame: mainFrame };
 
 describe("reset-app-data", () => {
   beforeEach(() => {
     handlers.clear();
     relaunch.mockClear();
     exit.mockClear();
-    registerDebugIpc(() => null);
+    registerDebugIpc(() => mockWin);
   });
 
   it("removes model-settings.json alongside clearing the electron store", () => {
@@ -40,7 +46,7 @@ describe("reset-app-data", () => {
     modelSettingsPath = path.join(dir, "model-settings.json");
     fs.writeFileSync(modelSettingsPath, JSON.stringify({ text: { defaultModel: "m", providers: {} }, image: { defaultModel: "", providers: {} }, customProviders: [] }));
 
-    handlers.get("reset-app-data")!();
+    handlers.get("reset-app-data")!(mainFrameEvent);
 
     expect(fs.existsSync(modelSettingsPath)).toBe(false);
     expect(relaunch).toHaveBeenCalledTimes(1);
@@ -51,7 +57,7 @@ describe("reset-app-data", () => {
   it("does not throw when model-settings.json does not exist", () => {
     modelSettingsPath = path.join(os.tmpdir(), `missing-${Date.now()}`, "model-settings.json");
 
-    expect(() => handlers.get("reset-app-data")!()).not.toThrow();
+    expect(() => handlers.get("reset-app-data")!(mainFrameEvent)).not.toThrow();
     expect(relaunch).toHaveBeenCalledTimes(1);
   });
 });
