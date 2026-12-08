@@ -52,8 +52,7 @@ project-root/
 │   ├── skills/                    # 新建项目时创建的空目录（用户自建 project skill）
 │   │   └── <skill-name>/SKILL.md
 │   └── plugins/                   # 可选：外部插件（<dir>/manifest.json + ESM main，default export 为 cordis Component；仅桌面/server 装配时装载，见 architecture/capabilities.md「外部插件」）
-├── AGENTS.md                      # 创建时写默认模板；缺失不影响任何功能
-└── CHANGELOG.md                   # 创建时写空文件；append_changelog 工具追加
+└── AGENTS.md                      # 创建时写默认模板；缺失不影响任何功能
 ```
 
 - `AGENTS.md` 缺失时 `readIndex()` 返回空串，agent system prompt 仅由 profile 与 skill / context 组成
@@ -93,8 +92,8 @@ aiAccess:
 
 - 解析为 YAML 后裸 cast，core 侧无 schema 校验；残留未知字段（如老项目的 `defaultModel`）静默忽略，随下次保存原样保留
 - 模型选择不在项目配置：由 server 侧模型配置（`ModelSettings.models.text.defaultModel`）决定
-- 特殊文件路径归属由 `@spherse/core` 的 `services/access/path-category.ts` 中 `PATH_PATTERNS` 固定（19 类 + `userFiles` 兜底），不可配置；插件可经 `access.register(rule)` 声明优先裁决（见 `architecture/security.md`）
-- `welcomePage.path` 校验：`/` 分隔、拒绝绝对路径与 `..`、扩展名白名单 html / htm / png / jpg / jpeg / gif / webp / svg、必须归类为 `userFiles`（即排除 `.spherse/**`、AGENTS.md、CHANGELOG.md）；保存时不要求文件存在；渲染时 settings 查询失败或资源加载失败回退占位态
+- 特殊文件路径归属由 `@spherse/core` 的 `services/access/path-category.ts` 中 `PATH_PATTERNS` 固定（18 类 + `userFiles` 兜底），不可配置；插件可经 `access.register(rule)` 声明优先裁决（见 `architecture/security.md`）
+- `welcomePage.path` 校验：`/` 分隔、拒绝绝对路径与 `..`、扩展名白名单 html / htm / png / jpg / jpeg / gif / webp / svg、必须归类为 `userFiles`（即排除 `.spherse/**`、AGENTS.md）；保存时不要求文件存在；渲染时 settings 查询失败或资源加载失败回退占位态
 - `sidePanel.path` 校验：同 `welcomePage.path` 规则，仅扩展名白名单为 html / htm；保存时不要求文件存在；渲染时配置缺失或资源不可达自动回落默认面板
 - `deniedPaths` 校验：拒绝绝对路径、`..` 与尾部斜杠并去重；保留路径（一切非 `userFiles` 类别）不可加入——它们由 access policy 白名单另行控制
 
@@ -292,7 +291,7 @@ Full skill instructions in Markdown...
 - 路径规范形：项目内路径先经 `@spherse/core` 的 `toProjectRelativePath` 规范化——项目内绝对路径折回相对、`\` 视为分隔符、`.` / `..` 归一，根外与盘符绝对路径拒绝；策略裁决、互斥锁 key 与 `FsPort` 入参只用规范形。OS 路径判断另用 `@spherse/core/node` 的 `resolveOsPath` / `isPathInside`（规则与消费面见 `architecture/security.md`「路径安全原语」）
 - **相对路径约定**：core 对外的 `filePath` 字段（`AgentProfile`、`SkillDefinition`）与 `search_content` 结果里的 `file` 一律是项目内相对 POSIX 路径（规范形），不带项目根、不用反斜杠；browser 形态没有绝对路径概念，共享层不构造 OS 绝对路径
 - 并发写：会写文件的 agent tools、DataStore 与 `project` 写门面共享 `project` 服务持有的 `FileWriteMutex`，锁 key 取规范形
-  - `AGENTS.md` 更新（`updateIndex`）与 `CHANGELOG.md` 追加（`appendChangelog`）经写门面并持这把锁
+  - `AGENTS.md` 更新（`updateIndex`）经写门面并持这把锁
 - **二进制处理**：`read_file` / `search_content` 以 null-byte 启发式（前 8KB 采样）检测二进制——`read_file` 拒绝读取并返回提示（图片引导 `render_card`），`search_content` 静默跳过；RPC content 方法同样嗅探，二进制返回 `binary: true` + 空 content
   - 白名单文本格式（md / html / 图片含 ico）走专属 viewer，其余二进制渲染 `UnsupportedFileCard` 占位卡（`desktop` 经 `open-file-external` 提供「用默认应用打开」；`desktop` / `web` 经 `file-download` 提供「下载」——桌面端 `download-file` IPC 另存、Web 端 download 路由取回原始字节，见 `architecture/server.md` download 路由；`browser` 壳暂未提供下载通道，按钮由门控隐藏）
 

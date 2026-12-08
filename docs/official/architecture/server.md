@@ -111,7 +111,7 @@
 - **debug 日志流**：`createServerLogger` 用 pino multistream——pretty transport 之外，debug bus stream 把每行日志包成 debug 通道事件广播
   - Debug Tools 的 Streaming Log 无独立连接，即订阅 `/ws/rpc` 的 bus `debug` scope（`bus:__global__:debug`）
 - **fs-watch 通道**（`@spherse/rpc/bus` 的 `busFsWatchChannel`，与 browser 本地版共用，见 [ADR-0019](../../dev/decisions/0019-unified-fs-watch-events.md)）：订阅项目 ctx 的 `fs/changed`（由 core `ProjectService` 按订阅者引用计数懒启停 `fsPort.watch`，0→1 启动、1→0 或项目关闭停止），退订或项目关闭自动释放；底层不支持或启动失败映为 `RpcAppError(100)`
-  - 路径 `\` 归一为 `/`；过滤决策基于 core `categorizePath` 的 watched-category 集合：userFiles / rootIndex / changelog / projectConfig / projectTheme / agentTheme / skills
+  - 路径 `\` 归一为 `/`；过滤决策基于 core `categorizePath` 的 watched-category 集合：userFiles / rootIndex / projectConfig / projectTheme / agentTheme / skills
   - 过滤含 `node_modules` / `.git` 任意路径段与 `DataStore` 原子临时文件（`*.spdata.tmp`）；事件词汇映射 `add` / `unlink` → `rename`，`change` 保持 `change`
 
 ## preview 路由
@@ -137,8 +137,8 @@
 
 ## 访问策略白名单（server 端）
 
-- **read**：userFiles / rootIndex / changelog / projectTheme / generatedImages / attachments / skills / agentTheme / agentSkills / agentAssets
-- **write**：userFiles / rootIndex / changelog / projectTheme / attachments / skills / agentSkills
+- **read**：userFiles / rootIndex / projectTheme / generatedImages / attachments / skills / agentTheme / agentSkills / agentAssets
+- **write**：userFiles / rootIndex / projectTheme / attachments / skills / agentSkills
 - 全部经 core `serverAccessPolicy`（见 [security.md](security.md)）；该策略不消费插件注册的 `PathRule`，插件私有路径对 server 路由不可读写，开放需经 `project` 写门面
 
 ## 日志

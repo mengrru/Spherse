@@ -20,7 +20,6 @@
 |---|---|---|
 | `fs` | project、access、models | `read_file` / `write_file` / `edit_file` / `list_files` / `search_content` / `move_file` / `copy_file` / `generate_image` |
 | `skill` | project、agents | `load_skill` + `<skill-catalog>` block（priority 300；按 name 去重，agent-level 覆盖 project） |
-| `changelog` | project | `append_changelog` |
 | `render` | project、access | `render_card` |
 | `agent-mgmt` | agents | `manage_agent`（写 action 经 `withApproval`；工具名校验读 `scope.toolNames()`） |
 | `interaction` | — | `ask_user`（问答门） |

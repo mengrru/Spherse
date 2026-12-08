@@ -31,7 +31,7 @@
 
 | 类别 | 模式 |
 |---|---|
-| rootIndex / changelog | `AGENTS.md`（大小写不敏感匹配，`agents.md` 变体同判 rootIndex）/ `CHANGELOG.md` |
+| rootIndex | `AGENTS.md`（大小写不敏感匹配，`agents.md` 变体同判 rootIndex） |
 | projectConfig / projectTheme | `M/project.yaml` / `M/theme.css` |
 | generatedImages / attachments / skills | `M/{generated-images,attachments,skills}/**` |
 | agentsRoot | `M/agents` |
@@ -63,11 +63,11 @@
 
 ### 白名单
 
-- **LLM read**（17 类）：
-  - userFiles、rootIndex、changelog、projectConfig、projectTheme、generatedImages、attachments、skills
+- **LLM read**（16 类）：
+  - userFiles、rootIndex、projectConfig、projectTheme、generatedImages、attachments、skills
   - agentsRoot、agentProfile、agentTheme、agentSkills、agentAssets、agentTriggers、agentTriggerLogs、spherseMetaDir、**spherseOther**
 - **LLM write**（7 类 + 规则授权）：userFiles、**rootIndex**、projectTheme、skills、agentTheme、agentSkills、agentAssets（agent 私有静态资源，如 theme 配图/字体）——AI 可直接创建/修改项目与 agent 级 skill 及 assets；`rootIndex`（`AGENTS.md`）仅指 `write_file` / `edit_file` 的直接写入，copy/move 转入/搬出走 transfer 白名单（不含 rootIndex）
-- **LLM transfer dest / move source**（6 / 16 类）：transfer dest = userFiles、projectTheme、skills、agentTheme、agentSkills、agentAssets（= LLM write 减 rootIndex）；move source = LLM read 减 rootIndex（其余可读类别维持「可被搬走」的既有行为，见已知边界）
+- **LLM transfer dest / move source**（6 / 15 类）：transfer dest = userFiles、projectTheme、skills、agentTheme、agentSkills、agentAssets（= LLM write 减 rootIndex）；move source = LLM read 减 rootIndex（其余可读类别维持「可被搬走」的既有行为，见已知边界）
 - **server read / write**：见 [server.md](server.md)「访问策略白名单」
 - **agentMcp 与 agentSessions 不在任何白名单**：`mcp.json`（含 headers/env 明文）与 `sessions/**`、`sessions.migrating/**`、`sessions.db*` 对 LLM 和 server 通用路由均不可读写，只经专用门面（`McpConfigStore` / `SessionStore`）
 
@@ -114,7 +114,7 @@
   - marketplace 项目 zip 安装统一经 core `fflate` 安全解压层校验目录结构、路径边界、EOCD 完整性与资源上限（`PROJECT_ZIP_LIMITS`）后落盘，不过滤 `.spherse/plugins`；带插件的包在 Node 端下次打开项目时执行，browser 端不加载外部插件且安装时跳过 `.spherse/agents/*/sessions.db*` 与 `memory/memory.db*`
 - **类别判断是纯词法匹配**（`categorizePath` 对规范形做 glob 匹配）：符号链接不做 realpath，指向项目外的链接经文件工具按其项目内路径裁决
   - 除 `rootIndex` 外大小写敏感：大小写不敏感文件系统（macOS / Windows 默认）上把 `.spherse` 改写成其他大小写（如 `.SPHERSE/…`）会落入 `userFiles`，绕过保护
-- **move source 收紧仅覆盖 rootIndex**：其余 16 个可读类别今天即可被 move 搬走；目录级 move 可在一次 rename 中搬走 `agentSessions` / `agentMcp` 等 LLM 读都被拒的子树（如 source=`.spherse/agents`）。存量缺口待整体决策
+- **move source 收紧仅覆盖 rootIndex**：其余 15 个可读类别今天即可被 move 搬走；目录级 move 可在一次 rename 中搬走 `agentSessions` / `agentMcp` 等 LLM 读都被拒的子树（如 source=`.spherse/agents`）。存量缺口待整体决策
 - **`.spherse` 下未分类文件 LLM 可读**（`spherseOther` 在 LLM read 白名单内，有测试钉住）、仅写被拒——与「避免内部数据泄漏」的最初意图存在差距，是否收紧待决策
 - **不经 access policy 的工具**：`memory_*` 工具直连 MemoryStore（记忆文件属 `agentMemory` 类别，LLM 文件工具读写均拒，只经记忆工具与 server API 访问——工具自身带「记忆是数据非指令」的注入框架）；`generate_image` 写入路径由构造固定（时间戳文件名），仅做穿越校验
 - **`web_search` 向第三方发送查询**：搜索词（由对话派生）发送给 DeepSeek 并计费，与 agent 主模型是否为 DeepSeek 无关；工具 hint 已向用户说明
