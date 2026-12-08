@@ -80,4 +80,4 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy ./browser-publish --project-name=spherse-app --branch=main
+          command: pages deploy ./browser-publish --project-name=spherse --branch=main
