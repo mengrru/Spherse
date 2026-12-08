@@ -69,7 +69,7 @@ function sanitizeName(name: string): string {
 
 function normalizeProjectDisplayName(raw: string): string {
   let stripped = "";
-  for (const ch of raw) {
+  for (const ch of raw.normalize("NFC")) {
     const code = ch.charCodeAt(0);
     stripped += code <= 0x1f || code === 0x7f ? " " : ch;
   }

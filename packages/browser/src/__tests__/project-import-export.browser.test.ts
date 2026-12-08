@@ -63,6 +63,88 @@ const silentLogger: RpcLogger = {
   debug: () => {},
 };
 
+const TEST_CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i += 1) {
+    let crc = i;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc & 1) !== 0 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
+    }
+    table[i] = crc >>> 0;
+  }
+  return table;
+})();
+
+function testCrc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.byteLength; i += 1) {
+    crc = TEST_CRC32_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function buildLegacyFlagZeroZip(entries: ReadonlyArray<{ nameBytes: Uint8Array; data?: Uint8Array }>): Uint8Array {
+  const localParts: Uint8Array[] = [];
+  const cdParts: Uint8Array[] = [];
+  let localOffset = 0;
+
+  for (const entry of entries) {
+    const data = entry.data ?? new Uint8Array(0);
+    const crc = testCrc32(data);
+    const lfh = new Uint8Array(30 + entry.nameBytes.byteLength + data.byteLength);
+    const lv = new DataView(lfh.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint32(14, crc, true);
+    lv.setUint32(18, data.byteLength, true);
+    lv.setUint32(22, data.byteLength, true);
+    lv.setUint16(26, entry.nameBytes.byteLength, true);
+    lfh.set(entry.nameBytes, 30);
+    lfh.set(data, 30 + entry.nameBytes.byteLength);
+    localParts.push(lfh);
+
+    const cdh = new Uint8Array(46 + entry.nameBytes.byteLength);
+    const cv = new DataView(cdh.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 0x0314, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint32(16, crc, true);
+    cv.setUint32(20, data.byteLength, true);
+    cv.setUint32(24, data.byteLength, true);
+    cv.setUint16(28, entry.nameBytes.byteLength, true);
+    cv.setUint32(42, localOffset, true);
+    cdh.set(entry.nameBytes, 46);
+    cdParts.push(cdh);
+
+    localOffset += lfh.byteLength;
+  }
+
+  const cdSize = cdParts.reduce((sum, part) => sum + part.byteLength, 0);
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, entries.length, true);
+  ev.setUint16(10, entries.length, true);
+  ev.setUint32(12, cdSize, true);
+  ev.setUint32(16, localOffset, true);
+
+  const out = new Uint8Array(localOffset + cdSize + eocd.byteLength);
+  let offset = 0;
+  for (const part of [...localParts, ...cdParts, eocd]) {
+    out.set(part, offset);
+    offset += part.byteLength;
+  }
+  return out;
+}
+
+function hexToBytes(hex: string): Uint8Array {
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < bytes.length; i += 1) {
+    bytes[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return bytes;
+}
+
 async function clearOpfs(): Promise<void> {
   const root = await navigator.storage.getDirectory();
   for await (const [name] of root as unknown as AsyncIterable<[string, FileSystemHandle]>) {
@@ -310,5 +392,98 @@ describe("Browser project zip import and export (OPFS + real runtime)", () => {
     ).rejects.toThrow();
 
     expect(await listOpfsProjectDirs()).toEqual(dirsBefore);
+  });
+
+  it("imports macOS UTF-8 (no bit 11, NFD) and Windows GBK (no bit 11) project zips into OPFS without mojibake", async () => {
+    const macZipBytes = buildLegacyFlagZeroZip([
+      { nameBytes: strToU8("discrete-example-main/") },
+      {
+        nameBytes: strToU8("discrete-example-main/.spherse/project.yaml"),
+        data: strToU8("id: maczip01\nname: 离散样本\ncreated: 1\n"),
+      },
+      { nameBytes: strToU8("discrete-example-main/故事碎片/") },
+      {
+        nameBytes: strToU8("discrete-example-main/故事碎片/0001-隔窗的瞬时频率.md"),
+        data: strToU8("# 隔窗的瞬时频率"),
+      },
+      {
+        nameBytes: strToU8("discrete-example-main/cafe\u0301.md"),
+        data: strToU8("nfc normalized"),
+      },
+      {
+        nameBytes: strToU8("__MACOSX/discrete-example-main/故事碎片/._0001-隔窗的瞬时频率.md"),
+        data: strToU8("junk"),
+      },
+    ]);
+
+    const macRes = await client.call<{ projectId: string; projectRoot: string; name: string }>(
+      "browser.importProject",
+      { file: new File([new Uint8Array(macZipBytes)], "discrete-example-main 2.zip", { type: "application/zip" }) },
+    );
+    expect(macRes.name).toBe("离散样本");
+
+    const macStory = await client.call<{ content: string }>("content.read", {
+      projectId: macRes.projectId,
+      path: "故事碎片/0001-隔窗的瞬时频率.md",
+    });
+    expect(macStory.content).toBe("# 隔窗的瞬时频率");
+
+    const macCafe = await client.call<{ content: string }>("content.read", {
+      projectId: macRes.projectId,
+      path: "café.md",
+    });
+    expect(macCafe.content).toBe("nfc normalized");
+
+    const winGbkZipBytes = buildLegacyFlagZeroZip([
+      { nameBytes: hexToBytes("cfeec4bf2f") },
+      {
+        nameBytes: hexToBytes("cfeec4bf2f2e737068657273652f70726f6a6563742e79616d6c"),
+        data: strToU8("id: winzip01\nname: 视窗归档\ncreated: 1\n"),
+      },
+      {
+        nameBytes: hexToBytes("cfeec4bf5cb9cacac2cbe9c6ac5c303030312db8f4b4b0b5c4cbb2cab1c6b5c2ca2e6d64"),
+        data: strToU8("gbk story"),
+      },
+      {
+        nameBytes: hexToBytes("cfeec4bf5c9c5ccbae5cb1cabcc72e6d64"),
+        data: strToU8("gbk 5c trail"),
+      },
+    ]);
+
+    const winRes = await client.call<{ projectId: string; projectRoot: string; name: string }>(
+      "browser.importProject",
+      { file: new File([new Uint8Array(winGbkZipBytes)], "win-gbk.zip", { type: "application/zip" }) },
+    );
+    expect(winRes.name).toBe("视窗归档");
+
+    const winStory = await client.call<{ content: string }>("content.read", {
+      projectId: winRes.projectId,
+      path: "故事碎片/0001-隔窗的瞬时频率.md",
+    });
+    expect(winStory.content).toBe("gbk story");
+
+    const winShallow = await client.call<{ content: string }>("content.read", {
+      projectId: winRes.projectId,
+      path: "淺水/笔记.md",
+    });
+    expect(winShallow.content).toBe("gbk 5c trail");
+
+    const flatNfdZip = buildLegacyFlagZeroZip([
+      {
+        nameBytes: strToU8(".spherse/project.yaml"),
+        data: strToU8("id: nfdflat1\ncreated: 1\n"),
+      },
+      { nameBytes: strToU8("note.md"), data: strToU8("hi") },
+    ]);
+    const firstNfd = await client.call<{ projectId: string; name: string }>("browser.importProject", {
+      file: new File([new Uint8Array(flatNfdZip)], "cafe\u0301.zip", { type: "application/zip" }),
+    });
+    expect(firstNfd.name).toBe("café");
+    expect(firstNfd.name).toBe(firstNfd.name.normalize("NFC"));
+
+    const secondNfd = await client.call<{ projectId: string; name: string }>("browser.importProject", {
+      file: new File([new Uint8Array(flatNfdZip)], "caf\u00e9.zip", { type: "application/zip" }),
+    });
+    expect(secondNfd.name).toBe("café-2");
   });
 });
