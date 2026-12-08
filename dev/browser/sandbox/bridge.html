@@ -1,0 +1,90 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Spherse Sandbox</title></head><body><script>(() => {
+  (function bootstrapSandboxBridge() {
+    if (window.parent === window) return;
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const hostId = hashParams.get("hostId") ?? "";
+    if (!hostId || !/^[a-zA-Z0-9_-]{8,128}$/.test(hostId)) return;
+    const allowedOriginsRaw = true ? "".trim() : "";
+    const allowedHostOrigins = allowedOriginsRaw ? new Set(
+      allowedOriginsRaw.split(",").map((item) => item.trim()).filter(Boolean)
+    ) : null;
+    let lockedHostOrigin = null;
+    let activeRegistration = null;
+    function isValidHostOrigin(origin) {
+      if (!origin || origin === "null") return false;
+      if (!/^https?:\/\//i.test(origin)) return false;
+      if (origin === window.location.origin) return false;
+      if (allowedHostOrigins && !allowedHostOrigins.has(origin)) return false;
+      return true;
+    }
+    function getActiveWorker() {
+      return navigator.serviceWorker.controller ?? activeRegistration?.active ?? null;
+    }
+    async function waitForController(reg) {
+      if (navigator.serviceWorker.controller) return navigator.serviceWorker.controller;
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          navigator.serviceWorker.removeEventListener("controllerchange", onChange);
+          resolve(navigator.serviceWorker.controller ?? reg.active ?? null);
+        }, 1500);
+        function onChange() {
+          clearTimeout(timer);
+          navigator.serviceWorker.removeEventListener("controllerchange", onChange);
+          resolve(navigator.serviceWorker.controller ?? reg.active ?? null);
+        }
+        navigator.serviceWorker.addEventListener("controllerchange", onChange);
+      });
+    }
+    window.addEventListener("message", (event) => {
+      if (event.source !== window.parent) return;
+      if (!isValidHostOrigin(event.origin)) return;
+      const data = event.data;
+      if (!data || data.type !== "spherse:sandbox-port" || data.hostId !== hostId || typeof data.bridgeSecret !== "string" || data.bridgeSecret.length < 16) {
+        return;
+      }
+      if (lockedHostOrigin && lockedHostOrigin !== event.origin) return;
+      const port = event.ports[0];
+      if (!port) return;
+      const worker = getActiveWorker();
+      if (!worker) return;
+      lockedHostOrigin = event.origin;
+      const ackChannel = new MessageChannel();
+      const replyOrigin = lockedHostOrigin;
+      const ackTimer = setTimeout(() => {
+        ackChannel.port1.close();
+      }, 5e3);
+      ackChannel.port1.onmessage = (ackEvent) => {
+        clearTimeout(ackTimer);
+        ackChannel.port1.close();
+        const ackData = ackEvent.data;
+        if (ackData && ackData.ok === true) {
+          window.parent.postMessage({ type: "spherse:sandbox-port-ack", hostId }, replyOrigin);
+        }
+      };
+      ackChannel.port1.start();
+      worker.postMessage(
+        { type: "spherse:sw-port", hostId, bridgeSecret: data.bridgeSecret },
+        [port, ackChannel.port2]
+      );
+    });
+    if (!("serviceWorker" in navigator)) return;
+    navigator.serviceWorker.addEventListener("message", (event) => {
+      const data = event.data;
+      if (!data || data.type !== "spherse:sw-need-port" || data.hostId !== hostId) return;
+      if (!lockedHostOrigin) return;
+      window.parent.postMessage({ type: "spherse:sandbox-need-port", hostId }, lockedHostOrigin);
+    });
+    void (async () => {
+      try {
+        const reg = await navigator.serviceWorker.register("./sandbox-sw.js", { scope: "./" });
+        activeRegistration = await navigator.serviceWorker.ready;
+        const worker = await waitForController(activeRegistration ?? reg);
+        if (!worker) return;
+        window.parent.postMessage({ type: "spherse:sandbox-bridge-ready", hostId }, "*");
+      } catch {
+        return;
+      }
+    })();
+  })();
+})();
+</script></body></html>
