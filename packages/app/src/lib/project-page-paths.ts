@@ -1,14 +1,29 @@
 const WELCOME_PAGE_EXTENSIONS = new Set(["html", "htm", "png", "jpg", "jpeg", "gif", "webp", "svg"]);
 const SIDE_PANEL_EXTENSIONS = new Set(["html", "htm"]);
+const DRIVE_PREFIX_RE = /^[a-zA-Z]:/;
 
 function normalizeProjectPagePath(input: string, extensions: ReadonlySet<string>): string | null {
   const trimmed = input.trim().replace(/\\/g, "/");
-  if (!trimmed || trimmed === "." || trimmed.startsWith("/") || trimmed.includes("..")) return null;
-  const normalized = trimmed.replace(/^\.\//, "").replace(/\/+/g, "/");
-  if (!normalized) return null;
-  if (normalized === ".spherse" || normalized.startsWith(".spherse/")) return null;
-  const ext = normalized.split(".").pop()?.toLowerCase();
-  if (!ext || !extensions.has(ext)) return null;
+  if (
+    !trimmed ||
+    trimmed === "." ||
+    trimmed.startsWith("/") ||
+    DRIVE_PREFIX_RE.test(trimmed) ||
+    trimmed.includes("..")
+  ) {
+    return null;
+  }
+  const segments = trimmed.split("/").filter((segment) => segment !== "" && segment !== ".");
+  if (segments.length === 0) return null;
+  const normalized = segments.join("/");
+  if (normalized.startsWith("/") || DRIVE_PREFIX_RE.test(normalized)) return null;
+  const lower = normalized.toLowerCase();
+  if (lower === ".spherse" || lower.startsWith(".spherse/")) return null;
+  const fileName = segments[segments.length - 1];
+  const dotIdx = fileName.lastIndexOf(".");
+  if (dotIdx <= 0) return null;
+  const ext = fileName.slice(dotIdx + 1).toLowerCase();
+  if (!extensions.has(ext)) return null;
   return normalized;
 }
 

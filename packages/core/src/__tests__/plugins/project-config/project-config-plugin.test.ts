@@ -35,15 +35,28 @@ describe("projectConfigPlugin", () => {
     expect(toolNames(handle.sessions.getTurnContext(sessionId).tools)).toEqual(["manage_project_config"]);
   });
 
-  it("reads and updates the welcome page through the project settings facade", async () => {
+  it("reads and updates the welcome page and side panel through the project settings facade", async () => {
     const { handle, profile } = await boot();
     const tool = toolByName(await collectTools(handle, fakeScope(profile)), "manage_project_config");
 
     const read = await tool.execute("tc-1", { action: "read" }, undefined);
-    expect(read.details).toMatchObject({ cardType: "manage_project_config", action: "read", welcomePagePath: null });
+    expect(read.details).toMatchObject({
+      cardType: "manage_project_config",
+      action: "read",
+      welcomePagePath: null,
+      sidePanelPath: null,
+    });
 
     const update = await tool.execute("tc-2", { action: "update_welcome_page", welcome_page_path: "index.html" }, undefined);
     expect(update.details).toMatchObject({ action: "update_welcome_page", welcomePagePath: "index.html" });
     expect(handle.project.getWelcomePageSettings()).toEqual({ path: "index.html" });
+
+    const updateSidePanel = await tool.execute(
+      "tc-3",
+      { action: "update_side_panel", side_panel_path: "panel/index.html" },
+      undefined,
+    );
+    expect(updateSidePanel.details).toMatchObject({ action: "update_side_panel", sidePanelPath: "panel/index.html" });
+    expect(handle.project.getSidePanelSettings()).toEqual({ path: "panel/index.html" });
   });
 });

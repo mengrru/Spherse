@@ -50,7 +50,7 @@
 
 - 创建空的 `.spherse/skills/` 目录（供用户自建 project-local skill）
 - 按 `PRESET_AGENTS` 创建预置 agent（id / createdAt 由 `AgentsService.create` 生成；单项失败仅告警不中断）
-  - 当前内置「小助手」（slugBase `assistant`）：开启除 `run_command` 外的全部工具（含 `manage_agent`、`manage_trigger`、`memory_save` / `memory_recall` 与 `manage_project_config`），写操作仍受审批门控
+  - 当前内置「小助手」（slugBase `assistant`）：开启除 `run_command` 外的全部工具（含 `manage_agent`、`manage_trigger`、`memory_save` / `memory_recall` 与 `manage_project_config`），其中 `manage_agent` / `manage_trigger` 写操作受审批门控，`manage_project_config` 豁免审批
 
 非新建项目（已存在项目重新打开）不触发注入；注入后的预置 agent 属用户所有，可自由修改或删除。builtin skill 不落盘，由 `SkillStore` 从 `PRESET_SKILL_SOURCES` 内存合并，随 app 升级更新；用户在 `.spherse/skills/` 下自建的同名 project skill 按 name 覆盖 builtin。
 

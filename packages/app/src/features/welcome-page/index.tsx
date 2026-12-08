@@ -76,7 +76,7 @@ export function WelcomePage({
         key={reloadKey}
         src={previewUrl}
         className="flex-1 w-full border-0"
-        title="Welcome Page"
+        title={t("welcome-page.title")}
         sandbox="allow-scripts allow-same-origin"
         onError={() => setLoadError(true)}
       />
@@ -88,7 +88,7 @@ export function WelcomePage({
       <img
         key={reloadKey}
         src={previewUrl}
-        alt="Welcome Page"
+        alt={t("welcome-page.title")}
         className="max-h-full max-w-full object-contain"
         onError={() => setLoadError(true)}
       />

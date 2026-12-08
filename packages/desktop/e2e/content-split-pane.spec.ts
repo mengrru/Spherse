@@ -25,14 +25,14 @@ test("header split moves the file into the split pane, which persists and closes
   const { app, page } = await launchFileTreeApp(project);
 
   try {
-    await expect(tabs(page)).toHaveText(["欢迎页", "README"]);
+    await expect(tabs(page)).toHaveText(["首页", "README"]);
     await main(page).getByRole("button", { name: "分窗" }).click();
 
     await expect(pane(page)).toContainText("Test Project");
     await expect(pane(page).getByRole("button", { name: "返回" })).toHaveCount(0);
     await expect(pane(page).getByRole("button", { name: "编辑" })).toHaveCount(0);
     await expect(pane(page).getByRole("button", { name: "分窗" })).toHaveCount(0);
-    await expect(tabs(page)).toHaveText(["欢迎页"]);
+    await expect(tabs(page)).toHaveText(["首页"]);
     await expect(main(page).locator("[data-content-browser]")).toHaveCount(0);
 
     const layout = page.locator("[data-split-layout]");
@@ -70,13 +70,13 @@ test("split pane return button brings the file back to the main window", async (
   try {
     await main(page).getByRole("button", { name: "分窗" }).click();
     await expect(pane(page)).toContainText("Test Project");
-    await expect(tabs(page)).toHaveText(["欢迎页"]);
+    await expect(tabs(page)).toHaveText(["首页"]);
 
     await pane(page).getByRole("button", { name: "回到主窗口" }).click();
     await expect(pane(page)).toHaveCount(0);
     await expect(page.getByRole("separator")).toHaveCount(0);
     await expect(main(page).locator("[data-content-browser]")).toContainText("Test Project");
-    await expect(tabs(page)).toHaveText(["欢迎页", "README"]);
+    await expect(tabs(page)).toHaveText(["首页", "README"]);
   } finally {
     await closeApp(app);
   }

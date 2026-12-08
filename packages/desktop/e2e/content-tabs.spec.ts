@@ -23,28 +23,28 @@ test("opening files creates tabs once, switching and closing tabs navigates", as
   const { app, page } = await launchFileTreeApp(project);
 
   try {
-    await expect(tabs(page)).toHaveText(["欢迎页", "README"]);
-    await expect(tabBar(page).getByRole("tab", { name: "欢迎页" })).toBeVisible();
-    await expect(tabBar(page).getByRole("button", { name: "关闭 欢迎页" })).toHaveCount(0);
+    await expect(tabs(page)).toHaveText(["首页", "README"]);
+    await expect(tabBar(page).getByRole("tab", { name: "首页" })).toBeVisible();
+    await expect(tabBar(page).getByRole("button", { name: "关闭 首页" })).toHaveCount(0);
 
     await treeButton(page, "docs").click();
     await treeButton(page, "guide.md").click();
-    await expect(tabs(page)).toHaveText(["欢迎页", "README", "guide"]);
+    await expect(tabs(page)).toHaveText(["首页", "README", "guide"]);
     await expect(tabBar(page).getByRole("tab", { name: "guide" })).toHaveAttribute("aria-selected", "true");
 
     await treeButton(page, "README.md").click();
-    await expect(tabs(page)).toHaveText(["欢迎页", "README", "guide"]);
+    await expect(tabs(page)).toHaveText(["首页", "README", "guide"]);
     await expect(tabBar(page).getByRole("tab", { name: "README" })).toHaveAttribute("aria-selected", "true");
 
     await tabBar(page).getByRole("tab", { name: "guide" }).click();
     await expect(page.locator("[data-content-browser]")).toContainText("Guide");
 
     await tabBar(page).getByRole("button", { name: "关闭 guide" }).click();
-    await expect(tabs(page)).toHaveText(["欢迎页", "README"]);
+    await expect(tabs(page)).toHaveText(["首页", "README"]);
     await expect(tabBar(page).getByRole("tab", { name: "README" })).toHaveAttribute("aria-selected", "true");
     await expect(page.locator("[data-content-browser]")).toContainText("Test Project");
 
-    await tabBar(page).getByRole("tab", { name: "欢迎页" }).click();
+    await tabBar(page).getByRole("tab", { name: "首页" }).click();
     await expect(page.locator("[data-content-browser]")).toHaveCount(0);
   } finally {
     await closeApp(app);
@@ -58,11 +58,11 @@ test("tabs are restored after reload", async () => {
   try {
     await treeButton(page, "docs").click();
     await treeButton(page, "guide.md").click();
-    await expect(tabs(page)).toHaveText(["欢迎页", "README", "guide"]);
+    await expect(tabs(page)).toHaveText(["首页", "README", "guide"]);
 
     await page.reload();
     await page.waitForSelector("[data-tab-bar]", { timeout: 30_000 });
-    await expect(tabs(page)).toHaveText(["欢迎页", "README", "guide"]);
+    await expect(tabs(page)).toHaveText(["首页", "README", "guide"]);
   } finally {
     await closeApp(app);
   }
@@ -75,13 +75,13 @@ test("deleting an open file closes its tab", async () => {
   try {
     await treeButton(page, "docs").click();
     await treeButton(page, "guide.md").click();
-    await expect(tabs(page)).toHaveText(["欢迎页", "README", "guide"]);
+    await expect(tabs(page)).toHaveText(["首页", "README", "guide"]);
 
     await treeButton(page, "guide.md").click({ button: "right" });
     await page.getByRole("menuitem", { name: "删除" }).click();
     await page.locator('[role="alertdialog"]').getByRole("button", { name: "删除" }).click();
 
-    await expect(tabs(page)).toHaveText(["欢迎页", "README"]);
+    await expect(tabs(page)).toHaveText(["首页", "README"]);
     await expect(tabBar(page).getByRole("tab", { name: "README" })).toHaveAttribute("aria-selected", "true");
   } finally {
     await closeApp(app);
@@ -109,7 +109,7 @@ test("unsaved edits prompt before switching tabs", async () => {
     await tabBar(page).getByRole("button", { name: "关闭 README" }).click();
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "放弃修改" }).click();
-    await expect(tabs(page)).toHaveText(["欢迎页", "guide"]);
+    await expect(tabs(page)).toHaveText(["首页", "guide"]);
   } finally {
     await closeApp(app);
   }
@@ -122,19 +122,19 @@ test("closing other tabs keeps the right-clicked tab and navigates to it", async
   try {
     await treeButton(page, "docs").click();
     await treeButton(page, "guide.md").click();
-    await expect(tabs(page)).toHaveText(["欢迎页", "README", "guide"]);
+    await expect(tabs(page)).toHaveText(["首页", "README", "guide"]);
 
     await tabBar(page).getByRole("tab", { name: "README" }).click({ button: "right" });
     await page.getByRole("menuitem", { name: "关闭其他标签页" }).click();
-    await expect(tabs(page)).toHaveText(["欢迎页", "README"]);
+    await expect(tabs(page)).toHaveText(["首页", "README"]);
     await expect(tabBar(page).getByRole("tab", { name: "README" })).toHaveAttribute("aria-selected", "true");
     await expect(page.locator("[data-content-browser]")).toContainText("Test Project");
 
     await treeButton(page, "guide.md").click();
-    await expect(tabs(page)).toHaveText(["欢迎页", "README", "guide"]);
-    await tabBar(page).getByRole("tab", { name: "欢迎页" }).click({ button: "right" });
+    await expect(tabs(page)).toHaveText(["首页", "README", "guide"]);
+    await tabBar(page).getByRole("tab", { name: "首页" }).click({ button: "right" });
     await page.getByRole("menuitem", { name: "关闭其他标签页" }).click();
-    await expect(tabs(page)).toHaveText(["欢迎页"]);
+    await expect(tabs(page)).toHaveText(["首页"]);
     await expect(page.locator("[data-content-browser]")).toHaveCount(0);
   } finally {
     await closeApp(app);
@@ -160,14 +160,14 @@ test("closing other tabs prompts for unsaved edits of the active tab", async () 
     const dialog = page.locator('[role="alertdialog"]');
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "继续编辑" }).click();
-    await expect(tabs(page)).toHaveText(["欢迎页", "README", "guide"]);
+    await expect(tabs(page)).toHaveText(["首页", "README", "guide"]);
     await expect(tabBar(page).getByRole("tab", { name: "README" })).toHaveAttribute("aria-selected", "true");
 
     await tabBar(page).getByRole("tab", { name: "guide" }).click({ button: "right" });
     await page.getByRole("menuitem", { name: "关闭其他标签页" }).click();
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "放弃修改" }).click();
-    await expect(tabs(page)).toHaveText(["欢迎页", "guide"]);
+    await expect(tabs(page)).toHaveText(["首页", "guide"]);
     await expect(tabBar(page).getByRole("tab", { name: "guide" })).toHaveAttribute("aria-selected", "true");
     await expect(page.locator("[data-content-browser]")).toContainText("Guide");
   } finally {
@@ -184,13 +184,13 @@ test("mobile hides the content browser header for html files while tabs are enab
     await expect(page.getByRole("button", { name: "复制路径" })).toBeVisible();
 
     await page.setViewportSize({ width: 390, height: 780 });
-    await expect(tabs(page)).toHaveText(["欢迎页", "README"]);
+    await expect(tabs(page)).toHaveText(["首页", "README"]);
     await expect(page.getByRole("button", { name: "复制路径" })).toBeVisible();
 
     await page.evaluate((id) => {
       window.location.hash = `#/project/${id}/content?path=page.html`;
     }, project.projectId);
-    await expect(tabs(page)).toHaveText(["欢迎页", "README", "page"]);
+    await expect(tabs(page)).toHaveText(["首页", "README", "page"]);
     await expect(page.locator("[data-content-browser] iframe")).toBeVisible();
     await expect(page.getByRole("button", { name: "复制路径" })).toHaveCount(0);
 
@@ -209,7 +209,7 @@ test("page below the tab bar fits the content area even when its content is long
 
   try {
     await treeButton(page, "long.md").click();
-    await expect(tabs(page)).toHaveText(["欢迎页", "README", "long"]);
+    await expect(tabs(page)).toHaveText(["首页", "README", "long"]);
     await expect(page.locator("[data-content-browser]")).toContainText("Line 400");
 
     const mainBox = (await page.locator("main").boundingBox())!;
