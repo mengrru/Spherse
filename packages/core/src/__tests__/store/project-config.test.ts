@@ -81,6 +81,15 @@ describe("ProjectConfigStore", () => {
     expect(raw).toContain(`id: ${config.id}`);
   });
 
+  it("regenerates id when project.yaml has a non-string or blank id", async () => {
+    await fs.writeFile(configPath, `id: 12345\nname: NumericId\ncreated: 0\n`, "utf-8");
+
+    const store2 = new ProjectConfigStore(new NodeFsPort(tmpRoot), ".spherse/project.yaml", createSilentLogger());
+    const config = await store2.read();
+    expect(typeof config.id).toBe("string");
+    expect(config.id).toHaveLength(8);
+  });
+
   it("reads legacy project.yaml containing a defaultModel field without error", async () => {
     await fs.writeFile(
       configPath,

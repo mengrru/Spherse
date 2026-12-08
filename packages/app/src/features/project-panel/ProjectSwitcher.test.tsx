@@ -1,11 +1,22 @@
-import { screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Surface } from "../../lib/host-bridge";
+import { MAX_PROJECT_ZIP_BYTES, PROJECT_ZIP_ERROR_CODES } from "@spherse/contracts";
+import type { ProjectHostApi, Surface } from "../../lib/host-bridge";
 import { useAppStore } from "../../stores/app-store";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { createTestQueryClient, renderWithProviders } from "../../test/render";
 import { ProjectSwitcher } from "./ProjectSwitcher";
+
+const toastMocks = vi.hoisted(() => ({
+  loading: vi.fn(() => "toast-id"),
+  success: vi.fn(),
+  error: vi.fn(),
+}));
+
+vi.mock("sonner", () => ({
+  toast: toastMocks,
+}));
 
 vi.mock("../../lib/use-connection", () => ({
   useApiClient: () => ({
@@ -16,15 +27,34 @@ vi.mock("../../lib/use-connection", () => ({
   }),
 }));
 
-function renderSwitcher(surface: Surface) {
+function renderSwitcher(surface: Surface, projectOverrides?: Partial<ProjectHostApi>) {
+  const project: ProjectHostApi | undefined = projectOverrides
+    ? {
+        openMode: surface === "browser" ? "create-name" : "directory",
+        selectDirectory: vi.fn(async () => null),
+        selectSkillZip: vi.fn(async () => null),
+        openProject: vi.fn(async () => null),
+        restoreProjects: vi.fn(async () => []),
+        addOpenProject: vi.fn(async () => {}),
+        closeProject: vi.fn(async () => {}),
+        openProjectFolder: vi.fn(async () => {}),
+        openFileExternal: vi.fn(async () => {}),
+        setLastActiveProject: vi.fn(async () => {}),
+        getLastActiveProject: vi.fn(async () => null),
+        ...projectOverrides,
+      }
+    : undefined;
   return renderWithProviders(<ProjectSwitcher />, {
-    bridge: createMockHostBridge({ surface }),
+    bridge: createMockHostBridge({ surface, ...(project ? { project } : {}) }),
     queryClient: createTestQueryClient(),
     locale: "en",
   });
 }
 
 beforeEach(() => {
+  toastMocks.loading.mockClear();
+  toastMocks.success.mockClear();
+  toastMocks.error.mockClear();
   useAppStore.setState({
     projects: new Map([
       ["p1", { id: "p1", path: "/tmp/p1", name: "Alpha", lastOpened: "2026-01-01T00:00:00.000Z" }],
@@ -38,27 +68,36 @@ afterEach(() => {
 });
 
 describe("ProjectSwitcher surface gating", () => {
-  it("shows Close Project and Open Project Folder on desktop", async () => {
+  it("shows Close Project and Open Project Folder on desktop, and hides zip export/import", async () => {
     const user = userEvent.setup();
     renderSwitcher("desktop");
 
     await user.click(screen.getByRole("button", { name: /Alpha/ }));
     expect(await screen.findByRole("menuitem", { name: "Close Project" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Open Project Folder" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Export Project" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Import from ZIP" })).not.toBeInTheDocument();
   });
 
-  it("hides Close Project and Open Project Folder on browser while showing Marketplace and Local", async () => {
+  it("shows Export Project directly below Settings and Import from ZIP inside Add Project on browser", async () => {
     const user = userEvent.setup();
     renderSwitcher("browser");
 
     await user.click(screen.getByRole("button", { name: /Alpha/ }));
-    expect(await screen.findByRole("menuitem", { name: "Market" })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "Local" })).toBeInTheDocument();
+    const items = await screen.findAllByRole("menuitem");
+    const labels = items.map((item) => item.textContent?.trim());
+
+    expect(labels).toContain("Export Project");
+    expect(labels).toContain("Import from ZIP");
+    expect(labels).toContain("Market");
+    expect(labels).toContain("Local");
+    expect(labels.indexOf("Export Project")).toBe(labels.indexOf("Settings") + 1);
+    expect(labels.indexOf("Import from ZIP")).toBeGreaterThan(labels.indexOf("Local"));
     expect(screen.queryByRole("menuitem", { name: "Close Project" })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Open Project Folder" })).not.toBeInTheDocument();
   });
 
-  it("hides Close Project and Add Project on web", async () => {
+  it("hides Close Project, Add Project, and zip export/import on web", async () => {
     const user = userEvent.setup();
     renderSwitcher("web");
 
@@ -66,5 +105,101 @@ describe("ProjectSwitcher surface gating", () => {
     expect(await screen.findByRole("menuitem", { name: "Settings" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Close Project" })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Local" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Export Project" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Import from ZIP" })).not.toBeInTheDocument();
+  });
+
+  it("exports the active project and imports a local zip via HostBridge on browser", async () => {
+    const user = userEvent.setup();
+    const exportProjectZip = vi.fn(async () => ({ filename: "Alpha.zip" }));
+    const importProjectZip = vi.fn(async () => ({ projectId: "p2" }));
+    const restoreProjects = vi.fn(async () => [
+      { id: "p1", path: "/projects/alpha", name: "Alpha", lastOpened: "2026-01-01T00:00:00.000Z" },
+      { id: "p2", path: "/projects/imported", name: "Imported", lastOpened: "2026-01-02T00:00:00.000Z" },
+    ]);
+    useAppStore.setState({
+      connection: { baseUrl: "http://localhost:5173", accessToken: null },
+    } as never);
+
+    renderSwitcher("browser", { exportProjectZip, importProjectZip, restoreProjects });
+
+    await user.click(screen.getByRole("button", { name: /Alpha/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Export Project" }));
+
+    await waitFor(() => expect(exportProjectZip).toHaveBeenCalledWith("p1"));
+    expect(toastMocks.success).toHaveBeenCalledWith("Project exported: Alpha.zip", { id: "toast-id" });
+
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    expect(fileInput).not.toBeNull();
+    const zipFile = new File([new Uint8Array([0x50, 0x4b])], "imported.zip", { type: "application/zip" });
+    fireEvent.change(fileInput, { target: { files: [zipFile] } });
+
+    await waitFor(() => expect(importProjectZip).toHaveBeenCalledWith(zipFile));
+    await waitFor(() => expect(toastMocks.success).toHaveBeenCalledWith("Project imported", { id: "toast-id" }));
+  });
+
+  it("maps missing project.yaml error code to a localized toast message", async () => {
+    const importProjectZip = vi.fn(async () => {
+      throw Object.assign(new Error("missing"), {
+        data: { code: PROJECT_ZIP_ERROR_CODES.MISSING_PROJECT_CONFIG },
+      });
+    });
+    renderSwitcher("browser", { importProjectZip });
+
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const zipFile = new File([new Uint8Array([0x50, 0x4b])], "bad.zip", { type: "application/zip" });
+    fireEvent.change(fileInput, { target: { files: [zipFile] } });
+
+    await waitFor(() =>
+      expect(toastMocks.error).toHaveBeenCalledWith(
+        "ZIP archive is missing .spherse/project.yaml and is not a valid Spherse project",
+        { id: "toast-id" },
+      ),
+    );
+  });
+
+  it("blocks oversized zips client-side and surfaces quota, server size-limit, and export failures", async () => {
+    const user = userEvent.setup();
+    const importProjectZip = vi.fn();
+    const exportProjectZip = vi.fn(async () => {
+      throw new Error("OPFS read failed");
+    });
+    renderSwitcher("browser", { importProjectZip, exportProjectZip });
+
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const hugeFile = new File(["x"], "huge.zip", { type: "application/zip" });
+    Object.defineProperty(hugeFile, "size", { value: MAX_PROJECT_ZIP_BYTES + 1 });
+    fireEvent.change(fileInput, { target: { files: [hugeFile] } });
+
+    expect(importProjectZip).not.toHaveBeenCalled();
+    expect(toastMocks.error).toHaveBeenCalledWith("ZIP file exceeds the 100 MB limit");
+
+    importProjectZip.mockRejectedValueOnce(
+      Object.assign(new Error("quota"), { data: { code: PROJECT_ZIP_ERROR_CODES.QUOTA_EXCEEDED } }),
+    );
+    const okZip = new File([new Uint8Array([0x50, 0x4b])], "ok.zip", { type: "application/zip" });
+    fireEvent.change(fileInput, { target: { files: [okZip] } });
+    await waitFor(() =>
+      expect(toastMocks.error).toHaveBeenCalledWith(
+        "Browser storage quota exceeded while importing project",
+        { id: "toast-id" },
+      ),
+    );
+
+    importProjectZip.mockRejectedValueOnce(
+      Object.assign(new Error("too big"), { data: { code: PROJECT_ZIP_ERROR_CODES.FILE_TOO_LARGE } }),
+    );
+    fireEvent.change(fileInput, { target: { files: [okZip] } });
+    await waitFor(() =>
+      expect(toastMocks.error).toHaveBeenCalledWith("ZIP file exceeds the 100 MB limit", { id: "toast-id" }),
+    );
+
+    await user.click(screen.getByRole("button", { name: /Alpha/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Export Project" }));
+    await waitFor(() =>
+      expect(toastMocks.error).toHaveBeenCalledWith("Failed to export project: OPFS read failed", {
+        id: "toast-id",
+      }),
+    );
   });
 });

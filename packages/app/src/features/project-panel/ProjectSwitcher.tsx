@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useAppStore } from "../../stores/app-store";
 import { useProjectActions } from "./use-project-actions";
+import { useProjectZipActions } from "./use-project-zip-actions";
 import { ProjectAvatar } from "./ProjectAvatar";
 import { Button } from "../../components/ui/button";
 import { Avatar, AvatarFallback } from "../../components/ui/avatar";
@@ -16,7 +17,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu";
-import { CheckIcon, ChevronsUpDownIcon, FolderOpenIcon, GlobeIcon } from "lucide-react";
+import { ArchiveIcon, CheckIcon, ChevronsUpDownIcon, FolderOpenIcon, GlobeIcon } from "lucide-react";
 import { BrowserCreateProjectDialog } from "../onboarding/BrowserCreateProjectDialog";
 import { WelcomePageSettingsDialog } from "../project-settings/welcome-page-settings";
 import { ThemeSettingsDialog } from "../project-settings/theme-settings";
@@ -41,11 +42,16 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
   const openProjectEnabled = useFeature("open-project");
   const closeProjectEnabled = useFeature("close-project");
   const openProjectFolderEnabled = useFeature("open-project-folder");
+  const projectExportEnabled = useFeature("project-export");
+  const projectZipImportEnabled = useFeature("project-zip-import");
   const marketEnabled = useFeature("project-marketplace");
   const [marketOpen, setMarketOpen] = useState(false);
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
+  const zipInputRef = useRef<HTMLInputElement>(null);
   const { handleAddProject, handleSelectProject, handleCloseProject, handleOpenProjectFolder } =
     useProjectActions({ onCreateProjectOpenChange: setCreateProjectOpen });
+  const { importing, exporting, handleImportZipFile, handleExportProject } =
+    useProjectZipActions();
   const [settingsProjectId, setSettingsProjectId] = useState<string | null>(null);
   const settingsProject = settingsProjectId ? projects.get(settingsProjectId) : null;
   const settingsClient = useApiClient(settingsProjectId);
@@ -144,6 +150,14 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
                   </DropdownMenuItem>
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
+              {projectExportEnabled && (
+                <DropdownMenuItem
+                  disabled={exporting}
+                  onClick={() => void handleExportProject(activeProjectId)}
+                >
+                  {t("project-panel.exportProject")}
+                </DropdownMenuItem>
+              )}
               {openProjectFolderEnabled && (
                 <DropdownMenuItem onClick={() => handleOpenProjectFolder(activeProjectId)}>
                   {t("project-panel.openProjectFolder")}
@@ -171,6 +185,15 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
                   <FolderOpenIcon />
                   {t("project-panel.openProjectMenu.local")}
                 </DropdownMenuItem>
+                {projectZipImportEnabled && (
+                  <DropdownMenuItem
+                    disabled={importing}
+                    onClick={() => zipInputRef.current?.click()}
+                  >
+                    <ArchiveIcon />
+                    {t("project-panel.openProjectMenu.importZip")}
+                  </DropdownMenuItem>
+                )}
               </DropdownMenuGroup>
             </>
           )}
@@ -211,6 +234,19 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
           open={marketOpen}
           onOpenChange={setMarketOpen}
           client={globalClient}
+        />
+      )}
+      {projectZipImportEnabled && (
+        <input
+          ref={zipInputRef}
+          type="file"
+          accept=".zip,application/zip,application/x-zip-compressed"
+          className="hidden"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) void handleImportZipFile(file);
+          }}
         />
       )}
     </>

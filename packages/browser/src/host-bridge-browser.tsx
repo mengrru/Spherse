@@ -9,6 +9,7 @@ import { createTypedRpcClient } from "@spherse/rpc";
 import { RpcSharedWorkerTransport } from "./client/runtime-transport";
 import { createBrowserAuthApi } from "./auth/cloud-auth.js";
 import { resolveBrowserChannel } from "./channel.js";
+import { exportBrowserProjectZip } from "./project-export.js";
 import { storageKeyScope } from "./storage-scope.js";
 
 declare const __SPHERSE_BROWSER_VERSION__: string;
@@ -22,6 +23,17 @@ export function createBrowserHostBridge(): HostBridge {
   const channel = resolveBrowserChannel();
   const auth = channel === "prod" ? undefined : createBrowserAuthApi();
 
+  const saveBlob = async (filename: string, blob: Blob): Promise<void> => {
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  };
+
   const projectApi: ProjectHostApi = {
     openMode: "create-name",
     async selectDirectory() {
@@ -33,6 +45,17 @@ export function createBrowserHostBridge(): HostBridge {
     async openProject(name: string) {
       const result = await typed.call("browser.createProject", { name });
       return { projectId: result.projectId };
+    },
+    async importProjectZip(file: File) {
+      const result = await typed.call("browser.importProject", { file, filename: file.name });
+      return { projectId: result.projectId };
+    },
+    async exportProjectZip(projectId: string) {
+      const { filename, blob } = await exportBrowserProjectZip(projectId, (id) =>
+        typed.call("connection.projectInfo", { projectId: id }),
+      );
+      await saveBlob(filename, blob);
+      return { filename };
     },
     async restoreProjects() {
       const entries = await typed.call("connection.projects");
@@ -102,14 +125,7 @@ export function createBrowserHostBridge(): HostBridge {
     openExternal: async (url: string) => {
       window.open(url, "_blank", "noopener,noreferrer");
     },
-    saveBlob: async (filename: string, blob: Blob) => {
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = filename;
-      anchor.click();
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
-    },
+    saveBlob,
     project: projectApi,
     ...(auth ? { auth } : {}),
   };

@@ -261,7 +261,10 @@ frontmatter 必需字段 `name`、`description`，可选 `version`。`SkillDefin
 - `marketplace.projects` 拉取远端 manifest（`spherse/projects/manifest.json`，30s 缓存，客户端实现在 `@spherse/rpc/marketplace`；发布侧为独立仓库 spherse-assets 的 `projects/` 目录，项目源根 `meta.json` 定义 name/description/version/category，打包 zip 时排除顶层 meta.json）
 - `marketplace.installProject`（params：`{ name, version, destDir? }`；版本不匹配报错）：统一经 `@spherse/rpc/marketplace` 下载 zip（同源 SSRF 校验、流式 100MB 上限）与 core `fflate` 安全解压（单一顶层目录、zip-slip、EOCD 完整性、`PROJECT_ZIP_LIMITS` 限额）
   - **desktop（server）**：`destDir` 必填 → tmp 解压 → `destDir` 下同名自动重命名（`{name}`、`{name}-2`…）→ 原子移入，返回 `{ projectRoot }`；renderer 拿到 `projectRoot` 后复用 `open-project` IPC（含易失区确认）注册并打开
-  - **browser（SharedWorker）**：忽略 `destDir`，直接解压至 OPFS 项目目录（跳过 `.spherse/agents/*/sessions.db*` 与 `memory/memory.db*`，不迁移旧聊天/记忆 SQLite）、同名或孤儿目录自动避让加 `-2`..`-100` 后缀、注册并打开后返回 `{ projectRoot, projectId }`；renderer 经 `refreshProjects` + `setActiveProject` 一键打开
+  - **browser（SharedWorker）**：忽略 `destDir`，直接解压至 OPFS 项目目录（跳过老版本遗留 `.spherse/agents/*/sessions.db*` 与 `memory/memory.db*`；新版 JSONL `sessions/` 与 `memory/entries.jsonl` 原样保留）、显示名与 OPFS 目录名分别独立避让重名/孤儿目录（`-2`..`-100`）、注册并打开后返回 `{ projectRoot, projectId }`；renderer 经 `refreshProjects` + `setActiveProject` 一键打开
+- **Browser 本地项目 ZIP 导入/导出**：
+  - **导入（RPC `browser.importProject`）**：经 core `parseLocalProjectZip` 校验 `PROJECT_ZIP_LIMITS`（100MB 压缩包 / 5000 条目 / 50MB 单文件 / 250MB 总展开）、忽略 `__MACOSX/` / `.DS_Store` / `Thumbs.db`、兼容单一顶层目录自动剥离、平铺 zip 与 Windows `\` 分隔符；严格要求包含合法 YAML 对象的 `.spherse/project.yaml`（缺失抛 `ProjectConfigNotFoundError` 映射 `missing_project_config`）；候选名按 `project.yaml.name > zip 顶层目录名 > .zip 文件名 > "project"` 取值并在重名追加 `-2` 后同步写回 `project.yaml.name`；非法或冲突的 `project.yaml.id` 自动重生成
+  - **导出（`exportBrowserProjectZip` → core `exportProjectZip`）**：流式读取同源 OPFS 项目目录并打包为带单一规范顶层目录的 `.zip`（无损包含 JSONL 聊天记录与长期记忆），自动跳过运行期瞬时文件（`.spdata.tmp` / `.spmeta.tmp` / `.sptrim.tmp` / `.spmem.tmp`）与 `.spherse/.tmp-skill-*` 暂存目录
 - 落盘后的项目与手动打开/创建的本地项目无区别（无市场来源标记，v1 不做已安装/更新判断）
 
 ## 提示词模板市场

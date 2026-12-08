@@ -637,7 +637,7 @@ describe("browser worker rpc", () => {
   it("serves the whole contract map except the single server-only method", () => {
     const served = new Set([...app.appRpc.methods.keys(), ...app.projectMethods.keys()]);
 
-    expect(served.size).toBe(78 + 5);
+    expect(served.size).toBe(78 + 6);
     expect(Object.keys(rpcMethodSchemas).filter((method) => !served.has(method)).sort()).toEqual([
       "skills.install",
     ]);

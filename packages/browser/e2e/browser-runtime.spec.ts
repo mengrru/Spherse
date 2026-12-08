@@ -12,6 +12,70 @@ test.describe("browser runtime e2e", () => {
     await page.waitForURL(/#\/project\/.+/, { timeout: 30000 });
     await expect(page.locator("body")).toContainText("对话", { timeout: 20000 });
   });
+
+  test("exports a project as zip and re-imports it from the project menu", async ({ page }) => {
+    await page.goto("/");
+    await page.waitForSelector("text=打开或创建项目", { timeout: 20000 });
+    await expect(page.getByRole("button", { name: /从 zip 导入项目/ })).toBeVisible();
+
+    const projectName = `zip-e2e-${Date.now()}`;
+    await page.click("text=打开或创建项目");
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("项目名称").fill(projectName);
+    await dialog.getByRole("button", { name: "创建", exact: true }).click();
+    await page.waitForURL(/#\/project\/.+/, { timeout: 30000 });
+
+    const originalId = page.url().match(/#\/project\/([^/?#]+)/)?.[1] ?? "";
+    expect(originalId).toBeTruthy();
+
+    const agentsRow = page.getByText("AGENTS.md", { exact: true });
+    await expect(agentsRow).toBeVisible({ timeout: 20000 });
+    await agentsRow.click({ button: "right" });
+    const [uploadChooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      page.getByRole("menuitem", { name: "上传文件" }).click(),
+    ]);
+    await uploadChooser.setFiles([
+      {
+        name: "exported-note.md",
+        mimeType: "text/markdown",
+        buffer: Buffer.from("Hello from exported zip!"),
+      },
+    ]);
+    await expect(page.getByText("exported-note.md", { exact: true })).toBeVisible({ timeout: 15000 });
+
+    await page.locator("[data-project-switcher]").click();
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("menuitem", { name: "导出项目" }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe(`${projectName}.zip`);
+    const downloadedPath = await download.path();
+    expect(downloadedPath).toBeTruthy();
+
+    await page.locator("[data-project-switcher]").click();
+    const [fileChooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      page.getByRole("menuitem", { name: "从 zip 导入" }).click(),
+    ]);
+    await fileChooser.setFiles(downloadedPath!);
+
+    await expect
+      .poll(
+        () => {
+          const currentId = page.url().match(/#\/project\/([^/?#]+)/)?.[1] ?? "";
+          return currentId !== "" && currentId !== originalId ? currentId : "";
+        },
+        { timeout: 30000 },
+      )
+      .not.toBe("");
+
+    await expect(page.locator("[data-project-switcher]")).toContainText(`${projectName}-2`, { timeout: 15000 });
+    const importedNoteRow = page.getByText("exported-note.md", { exact: true });
+    await expect(importedNoteRow).toBeVisible({ timeout: 15000 });
+    await importedNoteRow.click();
+    await expect(page.getByText("Hello from exported zip!")).toBeVisible({ timeout: 10000 });
+  });
 });
 
 test.describe("resource plane via SW", () => {

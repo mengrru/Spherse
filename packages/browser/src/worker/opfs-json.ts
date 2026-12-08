@@ -1,7 +1,7 @@
+import { opfsStorageScope } from "../storage-scope.js";
+
 export function storageScope(): string {
-  const base = import.meta.env.BASE_URL;
-  if (base === "/" || base === "" || base === "./") return "";
-  return `${base.split("/").filter(Boolean).join("-")}/`;
+  return opfsStorageScope();
 }
 
 async function resolveOpfsFile(filename: string, create: boolean): Promise<FileSystemFileHandle> {

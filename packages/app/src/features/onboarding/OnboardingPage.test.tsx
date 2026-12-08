@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiClient, GlobalApiClient } from "../../lib/api";
@@ -49,11 +49,13 @@ function renderOnboarding() {
 
 function renderBrowserOnboarding() {
   const openProjectRpc = vi.fn(async (name: string) => ({ projectId: `p-${name}` }));
+  const importProjectZip = vi.fn(async () => ({ projectId: "p-imported" }));
   const project: ProjectHostApi = {
     openMode: "create-name",
     selectDirectory: vi.fn(async () => null),
     selectSkillZip: vi.fn(async () => null),
     openProject: openProjectRpc,
+    importProjectZip,
     restoreProjects: vi.fn(async () => []),
     addOpenProject: vi.fn(async () => {}),
     closeProject: vi.fn(async () => {}),
@@ -66,7 +68,7 @@ function renderBrowserOnboarding() {
     bridge: createMockHostBridge({ surface: "browser", project }),
     queryClient: createTestQueryClient(),
   });
-  return openProjectRpc;
+  return { openProjectRpc, importProjectZip };
 }
 
 describe("OnboardingPage re-entry guard", () => {
@@ -133,6 +135,11 @@ describe("OnboardingPage project market", () => {
     expect(screen.queryByText(/探索更多/)).not.toBeInTheDocument();
   });
 
+  it("hides the import-zip card on desktop", () => {
+    renderOnboarding();
+    expect(screen.queryByRole("button", { name: /从 zip 导入项目/ })).not.toBeInTheDocument();
+  });
+
   it("hides the market card when there is no server connection", () => {
     useAppStore.setState({
       connection: { baseUrl: "", accessToken: null },
@@ -172,14 +179,15 @@ describe("OnboardingPage project switcher", () => {
 });
 
 describe("OnboardingPage browser host", () => {
-  it("renders both create project and market cards on the browser host", () => {
+  it("renders create project, market, and import-zip cards on the browser host", () => {
     renderBrowserOnboarding();
     expect(screen.getByRole("button", { name: /逛逛项目市场/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /打开或创建项目/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /从 zip 导入项目/ })).toBeInTheDocument();
   });
 
   it("creates a project by name through the inline dialog on the browser host", async () => {
-    const openProjectRpc = renderBrowserOnboarding();
+    const { openProjectRpc } = renderBrowserOnboarding();
     const user = userEvent.setup();
 
     await user.click(screen.getByRole("button", { name: /打开或创建项目/ }));
@@ -187,6 +195,18 @@ describe("OnboardingPage browser host", () => {
     await user.click(screen.getByRole("button", { name: "创建" }));
 
     await vi.waitFor(() => expect(openProjectRpc).toHaveBeenCalledWith("我的世界"));
+    expect(refreshProjects).toHaveBeenCalledTimes(1);
+  });
+
+  it("imports a project from a selected zip file on the browser host", async () => {
+    const { importProjectZip } = renderBrowserOnboarding();
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    expect(fileInput).not.toBeNull();
+    const zipFile = new File([new Uint8Array([0x50, 0x4b])], "world.zip", { type: "application/zip" });
+
+    fireEvent.change(fileInput, { target: { files: [zipFile] } });
+
+    await vi.waitFor(() => expect(importProjectZip).toHaveBeenCalledWith(zipFile));
     expect(refreshProjects).toHaveBeenCalledTimes(1);
   });
 });

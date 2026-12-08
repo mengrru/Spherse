@@ -2,8 +2,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { rpcMethodSchemas, type RpcCallFrame, type RpcResultFrame, type RpcServerFrame } from "@spherse/contracts";
-import { createAgentHost, type AgentHost, type OpenProjectHandle } from "@spherse/core";
+import {
+  MAX_PROJECT_ZIP_BYTES,
+  PROJECT_ZIP_ERROR_CODES,
+  rpcMethodSchemas,
+  type RpcCallFrame,
+  type RpcResultFrame,
+  type RpcServerFrame,
+} from "@spherse/contracts";
+import { createAgentHost, PROJECT_ZIP_LIMITS, type AgentHost, type OpenProjectHandle } from "@spherse/core";
+import { ProjectConfigNotFoundError } from "@spherse/core/errors";
 import { createProject } from "@spherse/core/node";
 import {
   RpcDispatcher,
@@ -268,11 +276,25 @@ describe("rpc-browser-projects on a real agent host", () => {
   function registryPort() {
     return {
       createProject: vi.fn(async (name: string) => `id-${name}`),
+      importProject: vi.fn(async (_zipBytes: Uint8Array, options?: { filename?: string }) => ({
+        projectId: "id-imported",
+        projectRoot: "/projects/imported",
+        name: options?.filename ?? "Imported",
+      })),
       removeProject: vi.fn(async () => {}),
     };
   }
 
-  async function mount(port: { createProject(name: string): Promise<string>; removeProject(id: string): Promise<void> } = registryPort()) {
+  async function mount(
+    port: {
+      createProject(name: string): Promise<string>;
+      importProject(
+        zipBytes: Uint8Array,
+        options?: { filename?: string },
+      ): Promise<{ projectId: string; projectRoot: string; name: string }>;
+      removeProject(id: string): Promise<void>;
+    } = registryPort(),
+  ) {
     const host = await createAgentHost();
     hosts.push(host);
     const rpc = await attachAppRpc(host.ctx, { groups: [browserProjectsGroup], config: port });
@@ -285,15 +307,23 @@ describe("rpc-browser-projects on a real agent host", () => {
     return { host, rpc, resolveProject, dispatch };
   }
 
+  it("keeps MAX_PROJECT_ZIP_BYTES aligned with PROJECT_ZIP_LIMITS.maxZipBytes", () => {
+    expect(MAX_PROJECT_ZIP_BYTES).toBe(PROJECT_ZIP_LIMITS.maxZipBytes);
+  });
+
   it("is the host-level group the design assigns to the browser, with the contract map's params", () => {
     expect(browserProjectsGroup.name).toBe("rpc-browser-projects");
     expect(browserProjectsGroup.inject).toBeUndefined();
     expect(browserProjectsGroup.optional).toBe(false);
-    expect([...browserProjectsGroup.methodSchemas.keys()]).toEqual(["browser.createProject", "browser.removeProject"]);
+    expect([...browserProjectsGroup.methodSchemas.keys()]).toEqual([
+      "browser.createProject",
+      "browser.importProject",
+      "browser.removeProject",
+    ]);
     expectContractParity(browserProjectsGroup);
   });
 
-  it("together with rpc-attachments and rpc-content-upload makes up exactly the five browser-only methods of the contract map", () => {
+  it("together with rpc-attachments and rpc-content-upload makes up exactly the six browser-only methods of the contract map", () => {
     const browserOnly = [attachmentsGroup, contentUploadGroup, browserProjectsGroup].flatMap((group) => [
       ...group.methodSchemas.keys(),
     ]);
@@ -303,23 +333,80 @@ describe("rpc-browser-projects on a real agent host", () => {
         "attachments.delete",
         "attachments.upload",
         "browser.createProject",
+        "browser.importProject",
         "browser.removeProject",
         "content.upload",
       ].sort(),
     );
   });
 
-  it("creates and removes projects through the injected registry", async () => {
+  it("creates, imports, and removes projects through the injected registry", async () => {
     const port = registryPort();
     const harness = await mount(port);
 
-    expect([...harness.rpc.methods.keys()]).toEqual(["browser.createProject", "browser.removeProject"]);
+    expect([...harness.rpc.methods.keys()]).toEqual([
+      "browser.createProject",
+      "browser.importProject",
+      "browser.removeProject",
+    ]);
     expect(dataOf(await harness.dispatch("browser.createProject", { name: "demo" }))).toEqual({ projectId: "id-demo" });
     expect(port.createProject).toHaveBeenCalledTimes(1);
     expect(port.createProject).toHaveBeenCalledWith("demo");
+
+    const file = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04])], "demo.zip", { type: "application/zip" });
+    expect(dataOf(await harness.dispatch("browser.importProject", { file }))).toEqual({
+      projectId: "id-imported",
+      projectRoot: "/projects/imported",
+      name: "demo.zip",
+    });
+    expect(port.importProject).toHaveBeenCalledTimes(1);
+    expect(port.importProject).toHaveBeenCalledWith(new Uint8Array([0x50, 0x4b, 0x03, 0x04]), {
+      filename: "demo.zip",
+    });
+
     expect(dataOf(await harness.dispatch("browser.removeProject", { projectId: "id-demo" }))).toEqual({ ok: true });
     expect(port.removeProject).toHaveBeenCalledTimes(1);
     expect(port.removeProject).toHaveBeenCalledWith("id-demo");
+  });
+
+  it("validates browser.importProject input and maps missing config, size limit, and quota errors", async () => {
+    const port = registryPort();
+    const harness = await mount(port);
+
+    expect(errorOf(await harness.dispatch("browser.importProject", { file: "not-a-blob" }))).toEqual({
+      code: -32602,
+      message: "Invalid params for browser.importProject: file must be a Blob",
+    });
+    expect(errorOf(await harness.dispatch("browser.importProject", { file: new Blob([]) }))).toEqual({
+      code: -32602,
+      message: "Project ZIP file is empty",
+    });
+
+    const oversized = new Blob(["x"]);
+    Object.defineProperty(oversized, "size", { value: MAX_PROJECT_ZIP_BYTES + 1 });
+    expect(errorOf(await harness.dispatch("browser.importProject", { file: oversized }))).toEqual({
+      code: -32602,
+      message: "Project ZIP exceeds size limit (max 100 MB)",
+      data: { code: PROJECT_ZIP_ERROR_CODES.FILE_TOO_LARGE },
+    });
+
+    port.importProject.mockRejectedValueOnce(new ProjectConfigNotFoundError("missing .spherse/project.yaml"));
+    expect(
+      errorOf(await harness.dispatch("browser.importProject", { file: new Blob(["abc"]), filename: "bad.zip" })),
+    ).toEqual({
+      code: -32602,
+      message: "missing .spherse/project.yaml",
+      data: { code: PROJECT_ZIP_ERROR_CODES.MISSING_PROJECT_CONFIG },
+    });
+
+    port.importProject.mockRejectedValueOnce(Object.assign(new Error("quota"), { name: "QuotaExceededError" }));
+    expect(
+      errorOf(await harness.dispatch("browser.importProject", { file: new Blob(["abc"]) })),
+    ).toEqual({
+      code: 102,
+      message: "Browser storage quota exceeded",
+      data: { code: PROJECT_ZIP_ERROR_CODES.QUOTA_EXCEEDED },
+    });
   });
 
   it("stays host-level even though removeProject carries a projectId", async () => {

@@ -32,9 +32,11 @@ export { settleWithin } from "./utils/settle-within.js";
 export { OpfsFsPort } from "./store/opfs-fs-port.js";
 export {
   parseMarketplaceProjectZip,
+  parseLocalProjectZip,
   extractMarketplaceProjectArchive,
+  exportProjectZip,
 } from "./store/project-zip.js";
-export { SKILL_ZIP_LIMITS, PROJECT_ZIP_LIMITS } from "./utils/zip.js";
+export { SKILL_ZIP_LIMITS, PROJECT_ZIP_LIMITS, sanitizeZipRootFolderName } from "./utils/zip.js";
 export type { SafeZipArchive } from "./utils/zip.js";
 
 export type {

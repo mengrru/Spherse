@@ -286,7 +286,9 @@ describe("BrowserRpcApp marketplaces (OPFS + real runtime)", () => {
     expect(await orphan.readFile("orphan.txt")).toBe("do-not-overwrite");
 
     const firstRecord = app.registry.get(first.projectId!)!;
-    expect(firstRecord.entry.name).toMatch(/^demo-world-[23]$/);
+    const secondRecord = app.registry.get(second.projectId!)!;
+    expect([firstRecord.entry.name, secondRecord.entry.name].sort()).toEqual(["demo-world", "demo-world-2"]);
+    expect([firstRecord.entry.dirName, secondRecord.entry.dirName].sort()).toEqual(["demo-world-2", "demo-world-3"]);
     expect(await firstRecord.handle.project.fsPort.stat(".spherse/agents/wizard-123456/sessions.db")).toBeNull();
     expect(await firstRecord.handle.project.fsPort.stat(".spherse/agents/wizard-123456/sessions.db-shm")).toBeNull();
     expect(await firstRecord.handle.project.fsPort.stat(".spherse/agents/wizard-123456/memory/memory.db")).toBeNull();

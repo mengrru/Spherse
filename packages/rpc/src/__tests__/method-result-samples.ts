@@ -515,5 +515,8 @@ export const RESULT_SAMPLES = {
     { path: "docs/note (1).txt", bytes: 2048, renamed: true },
   ],
   "browser.createProject": [{ projectId: "a1b2c3d4" }],
+  "browser.importProject": [
+    { projectId: "a1b2c3d4", projectRoot: "/projects/my-world", name: "My World" },
+  ],
   "browser.removeProject": [OK],
 } satisfies Record<keyof typeof rpcMethodSchemas, readonly unknown[]>;
