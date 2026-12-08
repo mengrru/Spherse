@@ -538,7 +538,8 @@ spherse/
 │       ├── e2e.yml                   # PR 触发的 CI：macOS runner 跑 Electron E2E 全套（非 required，结果仅供参考；docs-only 跳过）
 │       ├── deploy-pages.yml          # main 分支 landing/web/i18n 变更或发版流水线 workflow_dispatch 触发的 CI：构建并部署到 GitHub Pages（include_web 全量部署前从 gh-pages 恢复 dev/web）
 │       ├── deploy-web-dev.yml        # dev 分支 push / 手动触发：构建 web（WEB_ENV=dev）增量部署到 GitHub Pages 的 dev/web/；与 deploy-pages 共享 concurrency 串行写 gh-pages
-│       ├── deploy-browser-dev.yml    # dev 分支 push / 手动触发：构建 browser（SPHERSE_BROWSER_BASE=/dev/browser/，可选注入 CLOUD_API_BASE_URL_DEV）增量部署到 GitHub Pages 的 dev/browser/
+│       ├── deploy-browser-dev.yml    # dev 分支 push / 手动触发：构建 browser（SPHERSE_BROWSER_BASE=/dev/browser/，注入 CLOUD_API_BASE_URL_DEV 与 dev 沙箱配置）增量部署到 GitHub Pages 的 dev/browser/，并同步将 dist/sandbox/ 跨仓库发布至 mengrru/spherse-html-sandbox 的 gh-pages/dev/
+│       ├── deploy-html-sandbox.yml   # main 分支沙箱相关文件变更或手动触发：构建 browser 生产沙箱产物（VITE_SANDBOX_ALLOWED_HOST_ORIGINS=https://spherse.app）并经 HTML_SANDBOX_DEPLOY_KEY 跨仓库部署至 mengrru/spherse-html-sandbox 的 gh-pages 根目录（绑定 htmlsandbox.spherse.app）
 │       └── cloud-ci.yml              # services/cloud/** 变更触发的 Go CI：go vet / go test -race / go build / docker build
 ├── .husky/
 │   └── pre-commit                    # Husky pre-commit 钩子（执行 npm run lint）
