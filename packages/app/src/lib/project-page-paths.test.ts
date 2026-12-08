@@ -5,6 +5,7 @@ describe("normalizeWelcomePagePath", () => {
   it("normalizes separators and redundant dot segments", () => {
     expect(normalizeWelcomePagePath(".\\welcome\\index.html")).toBe("welcome/index.html");
     expect(normalizeWelcomePagePath("././welcome/./index.html")).toBe("welcome/index.html");
+    expect(normalizeWelcomePagePath(".//abs.html")).toBe("abs.html");
   });
 
   it("accepts html and image extensions", () => {
@@ -33,6 +34,8 @@ describe("normalizeWelcomePagePath", () => {
       "././.spherse/a.html",
       ".html",
       "html",
+      "panel/index.html/",
+      "index.html\\",
       "readme.md",
       "noext",
     ]) {

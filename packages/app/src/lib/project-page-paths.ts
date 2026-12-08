@@ -8,6 +8,7 @@ function normalizeProjectPagePath(input: string, extensions: ReadonlySet<string>
     !trimmed ||
     trimmed === "." ||
     trimmed.startsWith("/") ||
+    trimmed.endsWith("/") ||
     DRIVE_PREFIX_RE.test(trimmed) ||
     trimmed.includes("..")
   ) {
@@ -16,7 +17,7 @@ function normalizeProjectPagePath(input: string, extensions: ReadonlySet<string>
   const segments = trimmed.split("/").filter((segment) => segment !== "" && segment !== ".");
   if (segments.length === 0) return null;
   const normalized = segments.join("/");
-  if (normalized.startsWith("/") || DRIVE_PREFIX_RE.test(normalized)) return null;
+  if (DRIVE_PREFIX_RE.test(normalized)) return null;
   const lower = normalized.toLowerCase();
   if (lower === ".spherse" || lower.startsWith(".spherse/")) return null;
   const fileName = segments[segments.length - 1];

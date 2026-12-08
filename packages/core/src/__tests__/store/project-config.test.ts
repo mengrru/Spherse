@@ -86,7 +86,12 @@ describe("ProjectConfigStore", () => {
   it("regenerates id when project.yaml has a non-string or blank id", async () => {
     await fs.writeFile(configPath, `id: 12345\nname: NumericId\ncreated: 0\n`, "utf-8");
 
-    const store2 = new ProjectConfigStore(new NodeFsPort(tmpRoot), ".spherse/project.yaml", createSilentLogger());
+    const store2 = new ProjectConfigStore(
+      new NodeFsPort(tmpRoot),
+      ".spherse/project.yaml",
+      new FileWriteMutex(),
+      createSilentLogger(),
+    );
     const config = await store2.read();
     expect(typeof config.id).toBe("string");
     expect(config.id).toHaveLength(8);
@@ -225,6 +230,7 @@ describe("ProjectConfigStore", () => {
 
     it("normalizes redundant dot segments and separators", async () => {
       expect(await store.updateSidePanelSettings("././panel/./index.html")).toEqual({ path: "panel/index.html" });
+      expect(await store.updateSidePanelSettings(".//abs.html")).toEqual({ path: "abs.html" });
       await expect(store.updateSidePanelSettings(".\\sub\\..\\sub\\panel.html")).rejects.toThrow(
         "Invalid side panel path",
       );
@@ -257,6 +263,8 @@ describe("ProjectConfigStore", () => {
         "././.spherse/x.html",
         ".html",
         "html",
+        "panel/index.html/",
+        "index.html\\",
       ]) {
         await expect(store.updateSidePanelSettings(invalidPath)).rejects.toThrow(
           `Invalid side panel path: ${invalidPath}`,

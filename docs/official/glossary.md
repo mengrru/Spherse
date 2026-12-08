@@ -120,6 +120,7 @@
 | Feature Gate | 统一声明式功能开关（`FEATURE_RULES` + `useFeature` / `FeatureGate`），按 `surface × viewport × pointer × runtimeCapabilities` 四维求值，取代已退役的 `HostCapabilities` | [architecture/frontend.md](architecture/frontend.md) |
 | 内容区分窗（split pane） | 内容区右侧固定显示一个文件的只读窗格，与左栏路由 / 标签页解耦，按项目持久化文件与宽度比例；与浮窗（floating content browser）相互独立 | [architecture/frontend.md](architecture/frontend.md) |
 | 内容区标签页（tab） | 右侧内容区顶部标签栏的一项，由当前 chat / file / browser 路由派生，按项目持久化，非活跃 tab 不渲染；与设置弹窗等组件内的 Tabs 控件无关 | [architecture/frontend.md](architecture/frontend.md) |
+| 项目首页（home page） | 项目根路由的常驻主入口与固定首标签：按项目配置的 HTML/图片（`project.yaml` 历史字段 `welcomePage.path`，缺省回退根目录 `index.html`）；UI SDK `navigate` 载荷 `{ kind: "welcome" }` 与主题选择器 `[data-tab="welcome"]` 保持兼容不变 | [data-conventions.md](data-conventions.md) |
 | 自定义侧边面板（custom side panel） | ProjectPanel 的可切换视图：按项目配置的 HTML（`project.yaml` 的 `sidePanel.path`）经透明 iframe 占满项目面板内容区（底部工具条仍保留）；与指整个左侧栏的 side panel（ProjectPanel 含底部工具条）无关 | [data-conventions.md](data-conventions.md) |
 | chat session store | chat 的 Zustand store（`useChatSessionStore`），持有 Entry 状态、连接投影、分页与 actions | [architecture/chat.md](architecture/chat.md) |
 | timePerception | agent 时间感知配置：感知时间 = 真实时间经锚点 / 流速变换 | [data-conventions.md](data-conventions.md) |

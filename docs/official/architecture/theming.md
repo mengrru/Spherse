@@ -56,7 +56,7 @@
 | `data-project-panel` / `data-content-browser` | project-panel / content-browser | 两大面板区域 |
 | `data-project-panel-footer` | ProjectPanelFooter | 项目面板底部工具条（切换器 + 图标按钮组） |
 | `data-project-switcher` | ProjectSwitcher | 项目切换下拉触发按钮（面板 footer 与 onboarding 右上角） |
-| `data-tab-bar` / `data-tab-scroll` / `data-tab`（值为 kind，+ `data-active`） / `data-tab-drop-indicator` | TabBar / TabShell | 内容区左栏顶部标签栏、其中可横向滚动的标签列表（welcome tab 固定在滚动区外）、单个标签与拖拽插入指示条（独立元素，不占用标签伪元素） |
+| `data-tab-bar` / `data-tab-scroll` / `data-tab`（值为 kind，+ `data-active`） / `data-tab-drop-indicator` | TabBar / TabShell | 内容区左栏顶部标签栏、其中可横向滚动的标签列表（首页标签 `[data-tab="welcome"]` 固定在滚动区外）、单个标签与拖拽插入指示条（独立元素，不占用标签伪元素） |
 | `data-split-layout` / `data-split-main` / `data-split-divider`（拖动中 + `data-dragging`） / `data-split-pane` | SplitLayout | 内容区横向容器、左栏（恒在）、分隔条与右侧分窗（右栏内容区根仍为 `data-content-browser`） |
 | `data-toast-root` | `components/ui/sonner.tsx` | 全局 toast 视口锚点 |
 | `data-project-avatar`（+ `data-active`） | ProjectAvatar | 项目切换下拉菜单项内项目头像（菜单经 `data-project-switcher` 触发，位于 `data-project-panel-footer`） |

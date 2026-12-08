@@ -89,7 +89,7 @@ SDK 由两半组成，仅以 postMessage 协议耦合：
   - 直写 `window.__SPHERSE__`（cross-origin SecurityError 吞掉）
   - postMessage `spherse:runtime` 通知
 - SDK 启动序：response listener → runtime listener → event listener → 同步种子（读 `__SPHERSE__`）；异步路径 resolve 后回写镜像全局，`getRuntime()` 内部处理竞态
-- **注入场景矩阵**：HtmlCard 两种模式（content / file_path）注入；Welcome Page 与 Content Browser 预览不注入——只有聊天卡片有会话上下文
+- **注入场景矩阵**：HtmlCard 两种模式（content / file_path）注入；项目首页、自定义侧边面板与 Content Browser 预览不注入——只有聊天卡片有会话上下文
 
 ## HtmlCard 渲染（SDK 相关）
 

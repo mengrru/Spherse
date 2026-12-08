@@ -35,17 +35,17 @@ renderer 单份代码、宿主差异经 `HostBridge` 抽象的决策见 [ADR-000
 - Hash Router（Electron 本地页面刷新不依赖服务端 history fallback），路由表（`router.tsx`）：
   - `/` → App shell（errorElement 为全局错误边界），index → OnboardingPage
   - `project/:projectId` → `ProjectScope`（layout route，经 `<Outlet />` 渲染子页面）
-    - index → 欢迎页；`chat/:sessionId` → ChatPage；`content` → ContentBrowserPage；`browser` → BrowserPage
+    - index → 项目首页；`chat/:sessionId` → ChatPage；`content` → ContentBrowserPage；`browser` → BrowserPage
 - Settings 不是路由——是 App shell 级全局 modal（app-ui-store 控制开关与 tab 定位）；全局搜索（`features/global-search/`）同为 app-ui-store 控制的浮层 modal，但渲染挂 ProjectScope（项目级能力，Cmd/Ctrl+P 与 project panel 空白处右键唤出）
 - chat 路由 `?messageId=<seq>` 为消息定位参数：ChatPage 解析后交 `useLocateMessage` 自动加载历史至目标 seq 并滚动高亮，完成后 replace 清参；nav 栈与 lastRoute 记录统一经 `lib/route-params.ts` 剥离该参数，避免 back 循环
 - **remount 下放 page 级**：ProjectScope 作为 layout 不因项目/路由切换重挂；需要重建的视图由各 page 自持 key——`<Chat key={sessionId}>`、ContentBrowser 按 path、WelcomePage 按 projectId
 - `pages/` 是薄 route adapter：参数解析与缺参重定向，不承载业务逻辑
 - **内容区标签页**（`features/tabs/`，全局设置 `tabsEnabled` 开关，默认开）：tab 由路由派生——`TabRouteBridge` 把当前 chat / content / browser 路由 upsert 进 feature-local store（`features/tabs/store.ts`，外部只经 `useCloseActiveTab` / `useCloseDeletedFileTabs` / `useTabsEnabled` 访问），打开入口只管 `navigate`；非活跃 tab 不渲染，点击即导航到其 URL
-  - 欢迎页为虚拟首 tab（不入存储、不可关闭）；活跃 tab 不存储，由当前路由计算
+  - 首页为虚拟首 tab（不入存储、不可关闭）；活跃 tab 不存储，由当前路由计算
   - 关闭活跃 tab = `navigate(邻居, { replace, state: { closeTab, closedUrl } })`，导航实际发生后 bridge 才移除 tab 并清出 nav 栈，被离开守卫拦截时 tab 不丢；bridge 处理后以 replace 清空 state
   - 浏览器页内导航带 `replaceTab` 原位替换；浮窗 session、被 BrowserPage 拒绝的 url 不建 tab
   - 失效清理：会话缺失 / 所属 agent 已删 → chat tab 自动移除；文件树删除 → `useCloseDeletedFileTabs` 按路径段匹配移除并跳邻居
-  - 右键菜单「关闭其他标签页」（`TabContextMenu`，含欢迎页）：保留目标 = 被右键的标签（欢迎页菜单则保留目标为欢迎页、关闭全部内容标签）；非活跃标签直接从 store 删除（按 store 全量，含 browser feature 隐藏标签），活跃标签属「其他」时经 `navigate(keepUrl, { state: { closeTab } })` 走离开守卫（取消不静默丢编辑、已关的非活跃标签不回滚）；完成后导航到保留目标（当前视图为浮窗 session 等非内容标签视图时不强制导航），被关标签的 URL 经 `sameNavUrl` 规范化匹配清出 nav 栈
+  - 右键菜单「关闭其他标签页」（`TabContextMenu`，含首页）：保留目标 = 被右键的标签（首页菜单则保留目标为首页、关闭全部内容标签）；非活跃标签直接从 store 删除（按 store 全量，含 browser feature 隐藏标签），活跃标签属「其他」时经 `navigate(keepUrl, { state: { closeTab } })` 走离开守卫（取消不静默丢编辑、已关的非活跃标签不回滚）；完成后导航到保留目标（当前视图为浮窗 session 等非内容标签视图时不强制导航），被关标签的 URL 经 `sameNavUrl` 规范化匹配清出 nav 栈
   - 文件 tab 名为去扩展名的文件名（`lib/file-name.ts`，与 chat 快捷链接按钮同规则），`title` 为全路径
   - 移动端 + 标签页开启 + HTML 文件：ContentBrowser 隐藏 header，纵向空间留给预览，切换 / 关闭由 tab 承担
 - **内容区分窗**（`features/split-pane/`，由 `content-split-pane` 门控：全端宽屏 `viewport: "wide"` 开放，窄屏不渲染）：`ProjectScope` 的 `<main>` 内容由 `SplitLayout` 包裹——左栏 `data-split-main`（TabBar + `<Outlet/>`）恒定存在，开关分窗只增减其后的分隔条与右栏，避免左侧页面重挂载；右栏与路由解耦，显示一个 target
