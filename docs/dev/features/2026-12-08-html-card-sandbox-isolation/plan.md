@@ -33,6 +33,6 @@
 ### Phase 5：全量验证、Code Review 与收尾 PR
 - [x] 执行 `npm run verify`（lint + build + typecheck + unit + check:i18n）全部通过
 - [x] 执行受影响 Electron E2E 与 Browser Playwright E2E 全部通过
-- [ ] Commit 实现并加载 `code-review` skill 派 subagent 审查，逐条处理反馈
-- [ ] 加载 `doc-sync` skill 同步官方架构文档、目录索引、skills 与 `backlog.md`
+- [x] Commit 实现并加载 `code-review` skill 派 subagent 审查，逐条处理反馈
+- [x] 加载 `doc-sync` skill 同步官方架构文档、目录索引、skills 与 `backlog.md`
 - [ ] Push 分支、创建 PR 并在 PR 评论区贴出分级 review report，执行 `hc send t4` 汇报 PR 链接

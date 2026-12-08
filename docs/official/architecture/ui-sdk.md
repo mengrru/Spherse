@@ -28,14 +28,15 @@ SDK 由两半组成，仅以 postMessage 协议耦合：
 
 ## 注入路径（两条，共享同一 bundle）
 
-- **server preview 注入**：HTML 响应注入 `<script src="__spherse-sdk.js">`；该保留文件名在任意目录层级**先于访问策略**短路返回 `SDK_SOURCE`（`__auth/:token/` 前缀同样匹配）——保证注入的 script 永远可达
-- **renderer 内联注入**：HtmlCard srcDoc 场景由 `ensureSdk()` 内联 `<script>SDK_SOURCE</script>`（srcDoc 无可靠外部加载）
-- 幂等：`injectHeadScript` 以 `SDK_MARK` 子串命中即跳过，两条路径互不重复注入
-- srcDoc 注入顺序：`ensureCharset → ensureScrollable → ensureSdk → injectBase`；`<base href>` 置于 `<head>` 最前，使相对资源与 SDK script 解析到 preview 目录
+- **server / sandbox preview 注入**：HTML 响应注入 `<script src="__spherse-sdk.js">`；该保留文件名在任意目录层级**先于访问策略**短路返回 `SDK_SOURCE`（`__ticket/:ticket/` 与 `__auth/:token/` 前缀同样匹配）——保证注入的 script 永远可达
+- **renderer 内联注入**：HtmlCard srcDoc 与 Browser Opaque 降级场景由 `ensureSdk()` 内联 `<script>SDK_SOURCE</script>`，并由 `injectRuntimeScript()` / `injectFetchProxyConfig()` 在构建期静态内联 `<script data-spherse-runtime>` 与 `<script data-spherse-fetch-proxy>`
+- 幂等：`injectHeadScript` 使用函数 replacer（防 `$` 特殊替换模式破坏脚本），以 `SDK_MARK` 等标记子串命中即跳过
+- srcDoc 注入顺序：`ensureCharset → ensureScrollable → ensureSdk → injectRuntimeScript → injectFetchProxyConfig（仅降级模式）→ injectBase`；`<base href>` 置于 `<head>` 最前，运行时与配置脚本先于 SDK 执行
 
 ## host 侧 action 桥
 
-- 入站校验：`type === "spherse:action"` 且 origin 在白名单——renderer origin、server origin，以及 `"null"`（防御性放行，当前无实际产生场景）
+- 入站校验：`type === "spherse:action"` 且同时满足两项——`event.source` 已在 `SdkIframeRegistry`（`WeakMap<MessageEventSource, { projectId, baseDir }>`）登记为当前项目的受控 iframe，`event.origin` 命中 `isAllowedSdkOrigin`（Opaque 模式仅允许 `"null"`，Browser 独立沙箱模式仅允许当前激活的 `sandboxOrigin`）；不再接受任意来源的 `"null"` 或宿主同源消息
+- `usePreviewFetchBridge`：挂在 `UiSdkBridge` 内，处理 Browser Opaque 降级模式下的 `spherse:preview-fetch`，校验同一 `SdkIframeRegistry` 与 origin，以宿主登记的 `entry.baseDir` 为权威基准解析相对路径并经 `previewSandbox.readPreviewResource` 读取，单帧独立限流 32 并发（超限 429）
 - **rate limit**：外部调用 30 次 / 60s，超限静默丢弃；白名单 `{ data.get, data.keys, data.entries, data.mutate }` 不计数（`data.set` / `data.delete` / `api.call` 不在白名单）
   - 配额为模块级单数组，跨全部 iframe 共享——高频写页面会耗尽配额
   - 对 call 型 action，静默丢弃在 SDK 侧表现为超时（默认 10s，`uploadFile` 为 60s）而非错误返回；参数校验失败的早退路径同样不 respond
@@ -44,7 +45,7 @@ SDK 由两半组成，仅以 postMessage 协议耦合：
 
 | 族 | action 与语义 |
 |---|---|
-| 导航 | openFile（可 float 浮窗）、openExternalLink（loopback 且 browser feature 开启时宽屏走内置浮窗、窄屏直跳 BrowserPage，否则 openExternal）、floatContent / unfloatContent |
+| 导航 | openFile（可 float 浮窗）、openExternalLink（先校验 `http:`/`https:`/`mailto:`/`tel:` 协议白名单；非宿主/server 端口的 loopback 且 browser feature 开启时宽屏走内置浮窗、窄屏直跳 BrowserPage，否则 openExternal）、floatContent / unfloatContent |
 | 会话 | createSession、sendMessage、openSession（仅打开不发消息）、floatSession / unfloatSession |
 | 数据 | data.get / set / delete / keys / entries / mutate（见下节） |
 | 文件 | uploadFile（卡片内 Blob 落盘项目目录，见「uploadFile handler」） |
@@ -73,8 +74,8 @@ SDK 由两半组成，仅以 postMessage 协议耦合：
 ## event 桥（host → iframe）
 
 - 订阅协议：iframe post `spherse:event-subscribe / unsubscribe`（携 subscriptionId、event、filter）
-- SDK 侧 `resolveEventPath` 基于 `document.baseURI` 解析 `./`、`../` 相对路径（跳过 `__auth/<token>` 段）；非相对输入透传，由 host 侧归一化兜底拒绝绝对路径
-- host 侧：bus fs-watch change 事件经 300ms 按 path 去抖后，按 `MessageEvent.source` 定向 postMessage（精确 path 相等匹配，非前缀）
+- SDK 侧 `resolveEventPath` 基于 `document.baseURI` 解析 `./`、`../` 相对路径（跳过 `__ticket/<ticket>` 与 `__auth/<token>` 段；`about:srcdoc` 降级场景回退读取 `window.__SPHERSE_FETCH_PROXY__.baseDir`）；非相对输入透传，由 host 侧归一化兜底拒绝绝对路径
+- host 侧：订阅消息同样校验 `SdkIframeRegistry` 与 `isAllowedSdkOrigin`；bus fs-watch change 事件经 300ms 按 path 去抖后，按 `MessageEvent.source` 定向 postMessage（精确 path 相等匹配，非前缀，投递前清理已关闭/未登记窗口）
 - 每 iframe 订阅上限 100（全部事件类型合计）；SDK 在 `pagehide` 批量 unsubscribe
 
 `navigate` 事件（事件源在 renderer 本地，不走 bus）：
@@ -85,18 +86,18 @@ SDK 由两半组成，仅以 postMessage 协议耦合：
 
 ## 运行时上下文注入
 
-- `ChatRuntimeProvider` 向 chat 子树注入 `{ sessionId, agentId }`；`HtmlCardRenderer` 在 iframe `onLoad` 双通道注入 `{ sessionId, agentId, projectId }`：
-  - 直写 `window.__SPHERSE__`（cross-origin SecurityError 吞掉）
-  - postMessage `spherse:runtime` 通知
-- SDK 启动序：response listener → runtime listener → event listener → 同步种子（读 `__SPHERSE__`）；异步路径 resolve 后回写镜像全局，`getRuntime()` 内部处理竞态
-- **注入场景矩阵**：HtmlCard 两种模式（content / file_path）注入；项目首页、自定义侧边面板与 Content Browser 预览不注入——只有聊天卡片有会话上下文
+- `ChatRuntimeProvider` 向 chat 子树注入 `{ sessionId, agentId }`；`HtmlCardRenderer` 在构建卡片 HTML 时经 `injectRuntimeScript()` 静态内联 `<script data-spherse-runtime>window.__SPHERSE__=...</script>`（安全 JSON 转义防 `</script>` 逃逸），并在 iframe `onLoad` 补发 `postMessage` `spherse:runtime`（不再跨帧直写 `contentWindow.__SPHERSE__`）
+- SDK 启动序：response listener → runtime listener → event listener → fetch proxy（按 `window.__SPHERSE_FETCH_PROXY__` 开关）→ 同步种子（读 `__SPHERSE__`）；异步路径 resolve 后回写镜像全局，`getRuntime()` 内部处理竞态
+- **注入场景矩阵**：HtmlCard 两种模式（content / file_path）注入；项目首页、自定义侧边面板与 Content Browser 预览通过 `SandboxedHtmlFrame` 渲染且不注入——只有聊天卡片有会话上下文
 
-## HtmlCard 渲染（SDK 相关）
+## HtmlCard 与内嵌 HTML 渲染（SDK 相关）
 
-- `content` 模式：内联 HTML 经 `buildInlineSrcDoc` 同源 srcDoc 渲染（SDK 全文内联）
-- `file_path` 模式：fetch preview 拉取文件文本（流式期优先用 tool 回传的 `html`），经 `buildFileSrcDoc` 注入 `<base>` 后同源 srcDoc 渲染
-  - 同源 srcDoc 是运行时注入的前提——跨源 `src` 直挂会令 `__SPHERSE__` 直写失败
-  - 同源 srcDoc 时双通道注入都可用；fetch 失败降级为跨源 `src` iframe 时丢同步直写通道，postMessage 异步通道仍可送达（前提是页面与 server 注入的 SDK 正常加载）
+隔离架构与取舍见 [ADR-0023](../../dev/decisions/0023-html-iframe-sandbox-isolation.md)。
+
+- **Desktop / Web**：`HtmlCard`（`content` / `file_path` 经 `buildInlineSrcDoc` / `buildFileSrcDoc` 注入 `<base>`、runtime 与 SDK）与 `SandboxedHtmlFrame`（WelcomePage / CustomSidePanel / ContentView）一律以 `sandbox="allow-scripts allow-forms"` 在 Opaque Origin 渲染，相对资源由 Scoped Preview Ticket URL（`__ticket/:ticket/`）经 CORS `*` 加载
+- **Browser**：
+  - 独立 Sandbox Origin 就绪时：`HtmlCard` 经 `previewSandbox.registerCard()` 注册到宿主内存表并用 `src` 指向 Sandbox Origin 的 `/__host/:hostId/api/projects/:projectId/preview/__card/:cardId`（卡片卸载即 `dispose()`），`SandboxedHtmlFrame` 指向文件 URL；两者均使用 `sandbox="allow-scripts allow-same-origin allow-forms"`（仅与独立 Sandbox Origin 同源，与宿主严格跨源）
+  - 独立沙箱不可用或超时降级时：自动经 `buildOpaqueFallbackSrcDoc()` 重写相对静态资源为安全 `blob:` / `data:` URL 并启用 SDK `fetch-proxy`，在 `sandbox="allow-scripts allow-forms"` 的 Opaque `srcDoc` 内渲染
 - `file_path` 指向图片文件时不经 iframe，直接 `<img src={previewUrl}>`
 - 去重折叠：`computeSupersededToolCallIds` 对同 `file_path` 的卡片仅保留消息流最后一张展开，其余折叠为占位条（不挂载 iframe，点击懒加载）；用户手动展开过的卡片标记 `userTouched`，不再被自动收回
 

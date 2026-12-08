@@ -1,6 +1,6 @@
 # 安全与访问策略
 
-> 覆盖：威胁模型、路径安全原语、路径分类与 access policy、读写白名单、run_command 安全模型、运行时控制请求与 yolo 模式。
+> 覆盖：威胁模型、路径安全原语、路径分类与 access policy、读写白名单、run_command 安全模型、运行时控制请求、yolo 模式与内嵌 HTML iframe 沙箱隔离。
 > 装配与 `project` 写门面见 [core.md](core.md)；插件的 PathRule 注册与工具审批见 [capabilities.md](capabilities.md)；server 端网络鉴权（loopback + token）见 [server.md](server.md)。
 > 数据侧约定（`aiAccess.deniedPaths` 配置格式）见 [`../data-conventions.md`](../data-conventions.md)。
 
@@ -107,6 +107,21 @@
 - `profile.yolo: true` 时 `SessionScope.approval` 是自动放行门（`autoApprovalGate`）→ `withApproval` 静默通过，**审批整体跳过**（`askGate` 不受影响，提问仍工作）
 - 热更新：下一 turn `applyReload` 生效
 - UI：Agent Dialog 仅在勾选高级工具时显示开关并附警示；移除全部高级工具时强制关闭
+
+## 内嵌 HTML iframe 沙箱与纵深防线
+
+三端内嵌 HTML 隔离决策见 [ADR-0023](../../dev/decisions/0023-html-iframe-sandbox-isolation.md)。
+
+- **Desktop / Web 统一 Opaque Origin**：`HtmlCard`、`WelcomePage`、`CustomSidePanel` 与 `ContentView` HTML 预览全部使用 `sandbox="allow-scripts allow-forms"`（无 `allow-same-origin`、`allow-top-navigation`、`allow-popups`、`allow-modals`、`allow-downloads`），iframe 落在唯一 opaque origin，无法读取宿主 DOM、存储、`electronAPI` 或同站 Cookie
+- **Scoped Preview Ticket**：预览资源统一经 `/api/projects/:projectId/preview/__ticket/:ticket/*` 鉴权，仅允许当前项目的 `GET`/`HEAD` 预览访问（4h TTL，项目关闭即吊销），拒绝访问其他 `/api/*` 与 `/ws/rpc`；预览 HTML 响应附 `Content-Security-Policy: sandbox allow-scripts allow-forms`，SVG 附 `Content-Security-Policy: sandbox`，全部预览响应附 `X-Content-Type-Options: nosniff`
+- **Browser 端独立 Sandbox Origin + 自动降级 Opaque**：
+  - 独立 Sandbox Origin（`VITE_SANDBOX_ORIGIN`，本地开发自动推导 `localhost` ↔ `127.0.0.1`）运行 `bridge.html` 与 `sandbox-sw.js`，通过 `MessagePort` + `bridgeSecret` 向宿主读取 OPFS 预览文件，与宿主 Origin 严格跨源
+  - 宿主 SW（`packages/browser/src/sw/index.ts`）对 `/api/projects/:id/preview/*` 的导航与 `document`/`iframe`/`frame`/`object`/`embed` 请求一律返回 403
+  - 独立沙箱未配置或握手超时（5s）时自动降级为 Opaque `srcDoc`（`sandbox="allow-scripts allow-forms"`）+ `DOMParser` 资产重写 + SDK `fetch-proxy`；重写阶段按标签校验 MIME 白名单，SVG 仅转 `data:image/svg+xml;base64,...`，禁止在宿主 Origin 生成 `text/html` / `image/svg+xml` 的 `blob:` URL
+- **UI SDK 登记校验**：`UiSdkBridge` 与 `usePreviewFetchBridge` 仅受理 `SdkIframeRegistry` 已登记的当前项目 `event.source` 且 origin 匹配的 `postMessage`（见 [ui-sdk.md](ui-sdk.md)）
+- **宿主纵深防线**：
+  - Desktop 全部 `ipcMain` handler 经 `handleMainFrameIpc` 校验 `event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame`；`open-project-folder` 仅允许已打开项目根路径；主窗口锁死 `will-navigate`、`setWindowOpenHandler` 与 `will-attach-webview`（见 [desktop.md](desktop.md)）
+  - 审批卡片（`CommandCard` / `ApprovalCard`）响应按钮校验 `event.isTrusted`；`BrowserView` 与 `openExternalLink` 排除宿主与 server 自身 loopback 端口并校验 `http:`/`https:`/`mailto:`/`tel:` 协议白名单
 
 ## 已知边界与例外
 

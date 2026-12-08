@@ -51,9 +51,9 @@
 - 安全模型 = **loopback 绑定 + always-on access token + Host 校验**
 - **always-on token**：desktop 端 `getServerToken()` 恒有值（迁移链：`serverToken` 顶层 key → 顶层 `mobileAccess.token` → 生成并持久化；旧 `settings.mobileAccess.token` 的提升由启动迁移 `migrateLegacySettings()` 先触发），auth hook 恒注册；仅 server 包独立使用（如测试）可不传 auth
   - 公开路径仅 `/health` 与 `/api/connection/info`
-  - token 呈现：HTTP `Authorization: Bearer` → query `token` → preview 路径 token（`/preview/__auth/<token>/...`，为 iframe/img 等无法带 header 的场景设计）；WS 只接受 query `token`；比较用 `timingSafeEqual`；`verifyPresentedToken` 是 auth hook 与 CORS hook 的单一校验来源
+  - token 呈现：HTTP `Authorization: Bearer` → query `token` → preview 路径凭据（首选项目级只读 Scoped Preview Ticket `/preview/__ticket/<ticket>/...`，另暂留兼容旧 `/preview/__auth/<token>/...`，决策见 [ADR-0023](../../dev/decisions/0023-html-iframe-sandbox-isolation.md)）；WS 只接受主 token 的 query `token`；比较用 `timingSafeEqual`；`verifyPresentedToken` 是主 token 校验单一来源，Scoped Preview Ticket 仅允许匹配项目的 `GET`/`HEAD` 预览路由，拒绝访问其他 `/api/*` 与 `/ws/rpc`
   - 裸调本地 API（脚本/curl）从 desktop settings 文件读 `serverToken`
-- **认证制 CORS**（`src/middlewares/cors.ts`）：preflight 反射放行（204）；actual response 仅当请求携带有效 token 才设 `ACAO: <req Origin>` + `Vary: Origin`；永不设置 credentials
+- **认证制 CORS**（`src/middlewares/cors.ts`）：preflight 反射放行（204）；actual response 对有效主 token 设 `ACAO: <req Origin>` + `Vary: Origin`，对有效 Scoped Preview Ticket（或无 auth 模式的预览路由）设 `ACAO: *` 以支撑 Opaque iframe（`Origin: null`）的 `fetch` / 字体 / 媒体加载；永不设置 credentials
 - **Host 校验**（`src/middlewares/host-guard.ts`）：静态集合 `localhost` / `127.0.0.1` / `[::1]`（任意端口）+ 动态集合（tunnel `publicUrl`、manual `publicDomain` 的 hostname，经 `URL` 解析），缺失或不可解析一律拒绝；覆盖 WS upgrade
 - WS 不做 Origin 校验：身份防线是 token，rebinding 由 Host 校验拦截
 - quick 模式经 Cloudflare tunnel 把 loopback 端口穿隧道；token 轮换（regenerate）重建 server 实例
@@ -116,11 +116,12 @@
 
 ## preview 路由
 
-- 服务 31 种扩展名（html/css/js/json、图片、字体、音视频），白名单外 403
-- 非响应体的白名单文件（含 css/js/json 等非 HTML 文件）都走 Range 分支：206 + `Accept-Ranges: bytes`、ETag + `If-None-Match` 304
+- `POST /api/projects/:projectId/preview-ticket`（绑定 `schemas.previewTicketResponse`，须主 `Authorization: Bearer` 鉴权）：经 `PreviewTicketManager`（`src/preview-tickets.ts`，单项目上限 16、默认 4h TTL、`timingSafeEqual`）签发 `{ ticket, expiresAt }`；`ProjectRegistry.remove` 回调吊销该项目全部 ticket，server 关停清空
+- 预览读取路由：`GET /api/projects/:projectId/preview/__ticket/:ticket/*`（主路径）、`GET /api/projects/:projectId/preview/*` 与过渡兼容 `GET /api/projects/:projectId/preview/__auth/:token/*`
+- 服务 31 种扩展名（html/css/js/json、图片、字体、音视频），白名单外 403；访问策略走 `serverAccessPolicy.assertRead`
+- 非 HTML 的白名单文件（含 css/js/json）走 Range 分支：206 + `Accept-Ranges: bytes`、ETag + `If-None-Match` 304
+- **安全响应头**：全部响应附 `X-Content-Type-Options: nosniff`；HTML 响应附 `Content-Security-Policy: sandbox allow-scripts allow-forms` 并注入幂等 SDK `<script>`；SVG 响应附 `Content-Security-Policy: sandbox`
 - **SDK 短路**：任意目录层级下文件名为 `__spherse-sdk.js` 的请求先于访问策略直接返回 `SDK_SOURCE`——保证注入的 `<script src>` 永远可达（见 [ui-sdk.md](ui-sdk.md)）
-- HTML 响应注入 SDK `<script>` 标签（幂等标记）
-- 访问策略走 `serverAccessPolicy.assertRead`；`__auth/:token/` 前缀与鉴权模型配合
 
 ## download 路由
 
@@ -144,4 +145,4 @@
 ## 日志
 
 - `createServerLogger`：pino debug 级，multistream 输出 pretty transport 与 debug bus stream
-- Fastify req serializer 把 query 重写为 `?<redacted>`（token 不落日志）；preview 响应有专项 onResponse info 日志
+- Fastify req serializer 与 preview `onResponse` 统一经 `redactPreviewUrl`（`preview-tickets.ts`）把 query 重写为 `?<redacted>` 并将路径中的 `/__(?:auth|ticket)/[^/?]+` 脱敏为 `<redacted>`（凭据与票据不落日志）

@@ -144,12 +144,14 @@ spherse/
 │   │       │   ├── actions.ts        # 触发型便捷方法（openFile/createSession/float* 等）
 │   │       │   ├── data.ts           # data.get/set/delete 键值存储
 │   │       │   ├── api.ts            # api.* 只读 HTTP bridge（api.call + agents/sessions/content/... 子命名空间）
-│   │       │   └── events.ts         # events.on 订阅 API（file:update / navigate）+ spherse:event 消息分发与 pagehide 清理
+│   │       │   ├── events.ts         # events.on 订阅 API（file:update / navigate）+ spherse:event 消息分发与 pagehide 清理（支持 __ticket/__auth 剥离与 baseDir 回退）
+│   │       │   └── fetch-proxy.ts    # Browser Opaque 降级模式下的相对 GET/HEAD fetch 代理（按 window.__SPHERSE_FETCH_PROXY__ 开关，经 postMessage 请求宿主读取）
 │   │       └── __tests__/
 │   │           ├── inject-head-script.test.ts # injectHeadScript + 打包产物（SDK_SOURCE）断言
 │   │           ├── messaging.test.ts          # postAction/fire/call（resolve/reject/超时/并发 requestId 匹配）
 │   │           ├── context.test.ts            # 运行时种子化（window.__SPHERSE__ 同步 + spherse:runtime 异步 + waiter 队列）
-│   │           └── events.test.ts             # 文件/导航事件订阅、定向分发与幂等取消
+│   │           ├── events.test.ts             # 文件/导航事件订阅、定向分发与幂等取消
+│   │           └── fetch-proxy.test.ts        # 相对 fetch 代理、204/304 空体处理与绝对 URL 直通单测
 │   ├── rpc/                         # @spherse/rpc — RPC 协议运行时（整包 browser-safe；子入口分层隔离 renderer bundle 图：root 只有 client，./host 是连接与派发面，./registry 是两级注册与挂载函数，./methods 是方法组基座，./bus 是共享通道组件，./model-settings 是模型配置单实现，./marketplace 是市场拉取客户端）
 │   │   ├── README.md                # 包级守则：入口分层表、方法组放置判据（项目级 / 宿主级 / 可选组）、契约测试与 mountGroup
 │   │   └── src/
@@ -191,6 +193,7 @@ spherse/
 │   │       ├── prompt-marketplace.ts # MarketplacePromptEntry（含 category 与 content 全文）、MarketplacePromptManifestResponse（含 language）
 │   │       ├── debug.ts              # TurnContextSnapshot、SessionEventLog（session 事件日志导出）
 │   │       ├── connection.ts         # ConnectionInfoResponse、ProjectListResponse、ProjectInfoResponse（connection 域）+ ProjectMethodCapabilities / ConnectionCapabilitiesResponse（connection.capabilities）
+│   │       ├── preview.ts            # PreviewTicketResponse + parsePreviewTicketResponse（POST /api/projects/:projectId/preview-ticket 契约）
 │   │       ├── cloud-auth.ts         # 云端认证边界契约（CloudAuthProvider / CloudAuthUser / CloudAuthMeResponse / CloudAuthErrorResponse + parseCloudAuthMeResponse）
 │   │       ├── data.ts               # DataRead / DataMutate / DataWrite Response（RPC data.* 结果）
 │   │       ├── bus.ts                # bus scope 事件 payload（agent / session / fs-watch / debug / trigger）+ parseTriggerServerEvent
@@ -204,11 +207,12 @@ spherse/
 │   │       ├── errors.ts             # HttpError 与 badRequest / forbidden / notFound 工厂、errorMessage（全局 errorHandler 的错误来源）
 │   │       ├── server-info.ts        # SERVER_VERSION / API_VERSION 再导出 + setAppVersion / getAppVersion（connection info 与宿主级 connection 组的 appVersion 配置读它）
 │   │       ├── middlewares/          # 请求边界防护三件套（onRequest hook，均由 index.ts 装配）
-│   │       │   ├── auth.ts           # token 校验（Bearer/query/preview-path 提取 + timingSafeEqual）+ registerAuthHook
-│   │       │   ├── cors.ts           # 认证制 CORS（preflight 反射放行，token 有效才设 ACAO）
+│   │       │   ├── auth.ts           # token 与项目级 Scoped Preview Ticket 校验（Bearer/query/__ticket/__auth + timingSafeEqual）+ registerAuthHook
+│   │       │   ├── cors.ts           # 认证制 CORS（preflight 反射放行，有效主 token 设 ACAO Origin，有效 preview ticket 设 ACAO *）
 │   │       │   └── host-guard.ts     # Host 校验（静态集合 + 动态注册，返回 HostGuard 管理动态 host）
 │   │       ├── logger.ts             # createServerLogger()：pino multistream（pretty + debug bus stream），composition root
-│   │       ├── registry.ts           # ProjectRegistry：Map<projectId, ProjectRecord{projectId, handle, rpc}>（冻结；handle 是 OpenProjectHandle，rpc 是项目级方法表与通道表），项目 register（createProject → attachProjectRpc，removal barrier + pending 去重）/ remove（closeProject 收口 hub 与项目 fiber）
+│   │       ├── preview-tickets.ts    # PreviewTicketManager（项目级只读预览票据签发/校验/吊销，4h TTL，单项目上限 16，timingSafeEqual）+ redactPreviewUrl（日志脱敏）
+│   │       ├── registry.ts           # ProjectRegistry：Map<projectId, ProjectRecord{projectId, handle, rpc}>（冻结；handle 是 OpenProjectHandle，rpc 是项目级方法表与通道表），项目 register（createProject → attachProjectRpc，removal barrier + pending 去重）/ remove（closeProject 收口 hub 与项目 fiber，并触发 onProjectRemoved 吊销 preview ticket）
 │   │       ├── model-settings.ts    # createNodeModelSettingsStore：模型配置的 Node 文件适配器（同步读写 models.text/image + customProviders + 明文 key，tmp+rename 原子写；文件不存在静默回退默认，读 / 解析 / 归一化失败记 warn 回退默认）；store / 端口 / applyModelSettings 本体在 @spherse/rpc/model-settings
 │   │       ├── shutdown.ts           # closeMultiProjectServer()：hub → registry.removeAll → fastify.close → host.dispose 的关停顺序、阶段超时与失败隔离；rollbackServerStartup()（装配失败回滚）；serverCloseBudgetMs()（阶段数 × 超时，供 desktop 推导看门狗）
 │   │       ├── marketplace.ts        # 市场域 Node 薄包装（基于 @spherse/rpc/marketplace，注入 User-Agent 与 env URL 覆盖）：skills 单例（SPHERSE_MARKETPLACE_MANIFEST_URL）+ projects 单例（SPHERSE_PROJECT_MARKETPLACE_MANIFEST_URL）+ 服务端 destDir 校验与 installMarketplaceProjectZipBytes 落盘
@@ -265,7 +269,9 @@ spherse/
 │   │       │   ├── rpc/               # RPC 客户端装配：shared.ts（getSharedRpcClient——共享 RpcClient + local runtime 判定与资源路径解析）、ws-transport.ts（RpcWsTransport：WS 版 RpcTransport，probe() 转发到 WsConnection）、api-adapter.ts（createRpcApiClient / createRpcGlobalApiClient：RPC 方法 → ApiClient，结果经 parseApiResponse）
 │   │       │   ├── feature-registry.ts # 四维 Feature Gate 规则表（30 项 FeatureName，含 browser 专属 cloud-auth：surface × viewport × pointer × runtimeCapabilities，另支持可选 channels）与 isFeatureEnabled / matchesRuntimeCapabilities / getFeatureEnv
 │   │       │   ├── use-feature.ts     # React Feature Gate hook（按 rule.viewport / rule.pointer / rule.requiresRuntime 按需 useSyncExternalStore 订阅）
-│   │       │   ├── host-bridge.ts     # HostBridge 契约（Surface = "desktop" | "web" | "browser"、StartupPolicy、ProjectHostApi.openMode 与各可选宿主子 API，含 auth?: AuthHostApi）
+│   │       │   ├── host-bridge.ts     # HostBridge 契约（Surface = "desktop" | "web" | "browser"、StartupPolicy、ProjectHostApi.openMode 与各可选宿主子 API，含 auth?: AuthHostApi 与 previewSandbox?: PreviewSandboxHostApi）
+│   │       │   ├── html-sandbox.ts   # 内嵌 HTML 沙箱变换纯函数（OPAQUE/CROSS_ORIGIN sandbox 常量、函数 replacer 注入 runtime/SDK/fetch-proxy/base、Browser Opaque 降级 DOMParser 安全资产重写）
+│   │       │   ├── trusted-event.ts  # 审批按钮 isTrusted 校验辅助（isTrustedInteraction）
 │   │       │   ├── feature-gate.structure.test.ts # 架构守卫：零死 Feature Flag + 禁止业务代码直接访问/解构 bridge.surface
 │   │       │   ├── utils.ts          # shadcn/ui cn() 工具
 │   │       │   └── localstorage/
@@ -280,9 +286,11 @@ spherse/
 │   │       │   ├── settings-store.ts     # 应用级偏好 store：locale 与 tabsEnabled 走 bridge.prefs、theme/debugTools/closeToTray 走 bridge.desktopPrefs（仅 desktop）
 │   │       │   ├── side-panel-store.ts   # side panel pinned/hover 折叠机制（全局 UI 状态，localStorage 持久化）+ 移动端 mobileOpen 滑出态（与桌面解耦）
 │   │       │   ├── custom-side-panel-store.ts # 自定义侧边面板激活态（per-project，缺省显示，localStorage spherse:custom-side-panel:active-by-project 仅存显式关闭）
+│   │       │   ├── preview-ticket-store.ts # 项目级 Scoped Preview Ticket 内存 store（readyEpoch 防静默续签闪烁、clearProject 随项目关闭清理）
 │   │       │   └── bus-store.ts          # bus 域 store：经共享 RPC client 订阅 bus scope，按 (projectId, channel) 派发
 │   │       ├── layouts/
 │   │       │   ├── ConnectionCapabilitiesBridge.tsx # App 级运行期能力同步桥：监听连接/项目集合/真实断线重连拉取 connection.capabilities 写入全局 QueryCache
+│   │       │   ├── PreviewTicketBridge.tsx # 项目级 Scoped Preview Ticket 签发/半 TTL 静默续签/退避重试/重连补签桥（挂 ProjectRuntimeBridges）
 │   │       │   ├── ProjectScope.tsx      # 项目工作区 layout route（真嵌套路由），挂 ProjectProvider + Outlet 与项目级 hook；注册 Cmd/Ctrl+P 全局搜索快捷键并渲染 GlobalSearchDialog
 │   │       │   ├── ProjectRuntimeBridges.tsx # 项目级桥纯挂载 fragment（FeatureGate manager + 各自治 bridge）
 │   │       │   └── project-lifecycle.ts  # closeProjectCascade：项目关闭级联清理单一入口（structure test 强制清理面完整）
@@ -298,12 +306,14 @@ spherse/
 │   │       │   ├── useBusSubscription.ts # bus 事件订阅 hook
 │   │       │   └── useReconnectedSync.ts # bus 重连回调（resync 补偿）
 │   │       ├── ui-sdk/
-│   │       │   ├── UiSdkBridge.tsx       # 自治集成组件：从 ProjectContext 派生 client，统一挂载 action/event bridge
+│   │       │   ├── UiSdkBridge.tsx       # 自治集成组件：从 ProjectContext 派生 client，统一挂载 action / event / preview-fetch bridge
+│   │       │   ├── iframe-registry.ts    # SdkIframeRegistry（WeakMap<MessageEventSource, { projectId, baseDir }>）与 useSdkIframeRef 登记/注销 hook
 │   │       │   ├── types.ts              # ActionContext, ActionHandler 类型
 │   │       │   ├── registry.ts           # registerAction / dispatchAction
 │   │       │   ├── rate-limit.ts         # 外部调用频率限制（含白名单豁免）
-│   │       │   ├── respond.ts            # request-response 回复工具（requestId → spherse:response postMessage）
-│   │       │   ├── use-spherse-message-listener.ts # postMessage → dispatchAction 桥梁（实时经 getFeatureEnv + QueryClientContext 运行期能力构造 FeatureEnv）
+│   │       │   ├── respond.ts            # request-response 回复工具（requestId → spherse:response postMessage，按 targetOrigin 定向回包）
+│   │       │   ├── use-spherse-message-listener.ts # postMessage → dispatchAction 桥梁（校验 SdkIframeRegistry + isAllowedSdkOrigin，实时经 getFeatureEnv + QueryClientContext 运行期能力构造 FeatureEnv）
+│   │       │   ├── use-preview-fetch-bridge.ts # Browser Opaque 降级模式的 spherse:preview-fetch 代理桥（校验 SdkIframeRegistry + 权威 entry.baseDir 解析 + 32 并发限流）
 │   │       │   ├── use-dispatch-action.ts # 组件内调用 UI SDK action 的薄 hook（懒拼装 ActionContext 与运行期能力，收敛手拼 ctx）
 │   │       │   ├── event/
 │   │       │   │   ├── use-event-bridge.ts      # event control listener + fs-watch 路由 + navigate 路由喂送
@@ -359,6 +369,7 @@ spherse/
 │   │       │   ├── OnboardingPage.tsx    # App index 路由 page，re-export onboarding 引导页（无项目时显示）
 │   │       │   └── WelcomePagePage.tsx   # Project index 路由 page，渲染 WelcomePage 空状态
 │   │       ├── components/
+│   │       │   ├── SandboxedHtmlFrame.tsx # 统一内嵌 HTML iframe 隔离渲染组件（Desktop/Web Opaque、Browser 独立 Sandbox Origin 与 Opaque 自动降级；WelcomePage / CustomSidePanel / ContentView 共用）
 │   │       │   ├── ui/                   # shadcn/ui 本地基础组件（Base UI 底层原语）与 TreeRow 等通用 UI 样式组件
 │   │       │   ├── file-tree/            # 可复用文件树基础组件（FileTree + 树模型 + controller hook + 通用 dialog），支持可选 rootPath/emptyLabel/onFloatFile/floatedFilePaths/uploadsEnabled（拖拽上传：目录行/文件行/空白区三处落点，dnd.ts 同步快照与文件夹过滤；右键菜单「上传文件」点击式入口：目录行→该目录、文件行→父目录，共享隐藏 input），被 user-file-panel 与 skill-panel 共用
 │   │       │   ├── floating-frame/       # 通用浮动窗口 chrome（拖拽/调整大小、titlebar、close），由 floating-chat 与 floating-content-browser 复用；hookPrefix 参数生成各自 data-*-float-* 主题钩子
@@ -382,7 +393,8 @@ spherse/
 │   │   │   ├── unsafe-location.ts    # 项目路径「易失区」判定：getUnsafeZoneRoot 计算更新时会被覆盖清空的目录（win32 = dirname(process.execPath)，NSIS 卸载器 RMDir /r $INSTDIR 作用域；darwin = .app bundle 目录；dev/linux 无，dev 下 SPHERSE_UNSAFE_ZONE env 可覆盖供 E2E 指定），isInsideUnsafeZone 经 @spherse/core/node 的 isPathInside 判断（OS 语义，可注入 OsPathImpl；打开项目 IPC 弹警告框用）
 │   │   │   ├── ipc/                  # IPC handler 注册，按业务域拆分
 │   │   │   │   ├── index.ts          # registerAllIpc 聚合
-│   │   │   │   ├── project.ts        # 项目选择（SPHERSE_E2E_SELECT_DIRECTORY seam 可注入测试目录）、server 启停、打开项目持久化、打开项目文件夹（shell.openPath）、用默认应用打开文件（openFileExternal）；confirmUnsafeLocation 对安装目录内路径弹警告框（默认取消），restore-projects 恢复后对存量易失区项目每会话弹一次迁移警告
+│   │   │   │   ├── guard.ts          # handleMainFrameIpc：全部 ipcMain 通道统一校验 event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame
+│   │   │   │   ├── project.ts        # 项目选择（SPHERSE_E2E_SELECT_DIRECTORY seam 可注入测试目录）、server 启停、打开项目持久化、打开项目文件夹（仅允许已打开项目根路径）、用默认应用打开文件（openFileExternal）；confirmUnsafeLocation 对安装目录内路径弹警告框（默认取消），restore-projects 恢复后对存量易失区项目每会话弹一次迁移警告
 │   │   │   │   ├── open-file-path.ts # isInsideAnyOpenProject 路径校验辅助（openFileExternal handler 使用，经 @spherse/core/node 的 isPathInside 校验路径在已打开项目内）
 │   │   │   │   ├── host-prefs.ts       # 通用偏好（locale）与桌面专属偏好（theme/tabs/debugTools/closeToTray）get/save IPC（save 后 syncTray）
 │   │   │   │   ├── updater.ts        # 更新检查 IPC（check/download/install/cancel/get-state/get-app-version/open-external）
@@ -394,7 +406,7 @@ spherse/
 │   │   │   │   ├── provider.ts        # TunnelProvider / TunnelSession 抽象接口（预留未来扩展）
 │   │   │   │   ├── cloudflare-provider.ts # Cloudflare Quick Tunnel 实现：spawn cloudflared tunnel --url、stdout 抓取 *.trycloudflare.com URL、packaged 二进制路径解析
 │   │   │   │   └── manager.ts         # TunnelManager 单例：start/stop/restart 状态机 + onStateChange 事件订阅
-│   │   │   ├── window.ts             # BrowserWindow 创建与管理
+│   │   │   ├── window.ts             # BrowserWindow 创建与管理（含 will-navigate / setWindowOpenHandler / will-attach-webview 导航与弹窗锁）
 │   │   │   ├── quit-handlers.ts      # 退出编排：常规优雅关闭（隧道停止 5s + server 分阶段关闭；看门狗由 gracefulShutdownWatchdogMs() 推导 = 隧道 5s + serverCloseBudgetMs() + 2s 余量，现为 37s）与更新安装快路径（before-quit-for-update——electron-updater 对 Electron 内置 autoUpdater emit——隧道 1s、跳过 server 优雅关闭、app.exit(0) 收尾）双路径
 │   │   │   ├── lifecycle.ts          # 唯一退出标志（beginQuit/isQuitting + 更新专用 beginUpdateQuit/isUpdateQuit），供优雅退出与关闭拦截共用
 │   │   │   ├── tray.ts               # 关闭至托盘：托盘创建/销毁与菜单（syncTray）、主窗口 close 拦截、showMainWindow（含 macOS Dock 显隐）
@@ -435,24 +447,28 @@ spherse/
 │   │       ├── settings.spec.ts      # 设置 E2E（provider key 经 server API 保存并在重启后保留；连接第二个 provider 不丢已有 key）
 │   │       ├── text-selection-session.spec.ts  # 划选会话 E2E 测试
 │   │       ├── ui-sdk.spec.ts          # UI SDK postMessage action E2E 测试
+│   │       ├── iframe-sandbox-security.spec.ts # 内嵌 HTML iframe 沙箱隔离 E2E（验证 HtmlCard / ContentView opaque origin、parent/IPC/token 阻断与 Scoped Preview Ticket）
 │   │       ├── ui-sdk-data-crud.spec.ts # UI SDK data CRUD key-value 持久化 E2E 测试
 │   │       ├── ui-sdk-html-card.spec.ts # UI SDK HTML 卡片 E2E（iframe 收到含当前 sessionId 的运行时上下文）
 │   │       ├── unsupported-file-download.spec.ts # 不支持文件占位卡 E2E（下载原始字节、保留「用默认应用打开」）
 │   │       └── ui-sdk-bridge.spec.ts   # 注入式 @spherse/sdk 桥接 E2E 测试（window.spherse.* 暴露面 / fire 导航 / call 往返 / api.* HTTP 桥接 resolve+reject / navigate 订阅回放）
 │   ├── browser/                      # @spherse/browser — 浏览器本地版壳（P3：SharedWorker 内跑完整 runtime，无 server 进程）
-│   │   ├── .env.example              # 本地开发环境变量示例（VITE_CLOUD_API_BASE_URL，复制为 .env.local 启用账号 Tab）
-│   │   ├── vite.config.ts            # Vite（react + tailwind + browserResourcePlanePlugin：dev/preview 对 /src/sw/index.ts 补 Service-Worker-Allowed 且对穿透的 api/projects/ 返 404 禁 SPA fallback；alias 仅 `@`→app/src 与 `@spherse/i18n` dist；worker 与 build 把 `@modelcontextprotocol/client/stdio` 和 `node:*` 标为 external；worker.format es；sw 独立入口固定输出 sw.js；base 由 SPHERSE_BROWSER_BASE 注入——默认 /，子路径部署（/dev/browser/）时 SW scope/资源面前缀/OPFS·localStorage 存储隔离前缀全部从 import.meta.env.BASE_URL 派生）
+│   │   ├── .env.example              # 本地开发环境变量示例（VITE_CLOUD_API_BASE_URL、VITE_SANDBOX_ORIGIN、VITE_SANDBOX_ALLOWED_HOST_ORIGINS）
+│   │   ├── vite.config.ts            # Vite（react + tailwind + browserResourcePlanePlugin：dev/preview 托管 /src/sw/index.ts 与 /sandbox/{bridge.html,sandbox-sw.js} 并对穿透的 api/projects/ 返 404；alias 仅 `@`→app/src 与 `@spherse/i18n` dist；worker 与 build 把 `@modelcontextprotocol/client/stdio` 和 `node:*` 标为 external；worker.format es；产物固定输出 sw.js 与零外链自包含 dist/sandbox/{bridge.html,sandbox-sw.js}；base 由 SPHERSE_BROWSER_BASE 注入）
 │   │   ├── src/
 │   │   │   ├── main.tsx              # 注入 local transport 工厂 + BrowserHostBridge + createAppRoot + SW 注册（生产 /sw.js module）
 │   │   │   ├── storage-scope.ts      # 从 import.meta.env.BASE_URL 派生 storageKeyScope、opfsStorageScope 与归一化 assetBase（prefs / last-active-project / OPFS 前缀 / cloud-auth BroadcastChannel 共用）
 │   │   │   ├── project-export.ts     # exportBrowserProjectZip（段级校验 OPFS 项目路径、只读存在性探测，经 core exportProjectZip 流式打包为 Blob）
 │   │   │   ├── channel.ts            # resolveBrowserChannel：根据 MODE / loopback / BROWSER_ENV / BASE_URL 判定 local / dev / prod 发布通道
 │   │   │   ├── auth/cloud-auth.ts    # createBrowserAuthApi：对接 services/cloud /v1/auth/*（credentials: include、@spherse/contracts 校验、初始化期剥离回调参数、BroadcastChannel 跨标签同步与静默刷新；未配 VITE_CLOUD_API_BASE_URL 返回 undefined）
-│   │   │   ├── host-bridge-browser.tsx # BrowserHostBridge（surface "browser"、channel、project.openMode "create-name"、baseUrl=origin、project API 走 RPC browser.* / connection.* 与本地 OPFS ZIP 导入/导出、非 prod 时可选装配 auth）
+│   │   │   ├── sandbox/              # Browser 2A 独立 Sandbox Origin 预览隔离层：config.ts（VITE_SANDBOX_ORIGIN 解析与本地 localhost↔127.0.0.1 推导）、opfs-preview.ts（OPFS 预览读取、toProjectRelativePath + serverAccessPolicy + ALLOWED_EXTENSIONS + Range/ETag + SVG CSP）、bridge.ts（独立 Origin 隐藏桥接帧，经 bridgeSecret + SW ack 投递 MessagePort）、host-sandbox.ts（createBrowserPreviewSandbox：per-tab hostId/bridgeSecret、端口轮换排水、5s 超时自动降级 Opaque 与 cardRegistry）
+│   │   │   ├── host-bridge-browser.tsx # BrowserHostBridge（surface "browser"、channel、project.openMode "create-name"、baseUrl=origin、previewSandbox、openExternal 协议白名单、project API 走 RPC browser.* / connection.* 与本地 OPFS ZIP 导入/导出、非 prod 时可选装配 auth）
 │   │   │   ├── client/runtime-transport.ts # RpcSharedWorkerTransport（postMessage 对象帧，structured clone 透传 Blob；页面真正卸载时向 worker 发 close 帧）
 │   │   │   ├── worker/               # SharedWorker 侧：index（onconnect → BrowserRpcApp.create）+ rpc-app（每 worker 一个 createAgentHost + 模型配置 store / 端口 + ChatSessionHub + @spherse/rpc/marketplace 三市场客户端注入 + attachAppRpc（含共享 marketplaceGroup） / assertDisjointMethodNames；每 port 一个连接处理器，共享一个 dispatcher）+ registry（BrowserProjectRegistry：OPFS 持久注册表，new + await load()；透传项目级 RPC config（挂载共享 skillsMarketplaceInstallGroup）；openProject（OpfsFsPort + 默认 JSONL store）→ attachProjectRpc → 串行 persistUpdate 回写，全部成功才进 records、失败销毁项目 fiber；installFromZip / importFromZip 支持市场与本地 ZIP 解压至 OPFS（跳过旧 SQLite sessions.db* / memory.db*，名称与目录解耦避让 -2..，校验并重生成非法/冲突 projectId，失败完整回滚）；移除走 closeProject 且不依赖落盘成功）+ opfs-json + logger + polyfills（Buffer shim）+ methods/（browser 专属组：attachments-group 的 attachments.*、content-upload-group 的 content.upload（20MB 上限 + QuotaExceededError 映射）、browser-projects-group 的 browser.createProject / importProject / removeProject；index.ts 是 barrel）
-│   │   │   ├── __tests__/            # 单测：cloud-auth.node.test.ts（云端认证桥与回调/静默刷新/BroadcastChannel）、host-groups.node.test.ts（node project：rpc-attachments / rpc-content-upload / rpc-browser-projects 对真实 core）、project-registry.node.test.ts（node project：打开回滚——attach 失败 / id 冲突重生失败时销毁项目 fiber；注册表条目 id 重复）、project-registry-lifecycle.node.test.ts（node project：remove 落盘失败仍关闭项目、并发 create/remove 串行无复活、并发打开避让与移除清理）、project-registry-test-support.ts（两份注册表测试共用的夹具）、marketplace.browser.test.ts（browser project：真实 OPFS + MessageChannel 三市场全链路、.db 跳过、解耦避让与失败回滚）、project-import-export.browser.test.ts（browser project：真实 OPFS 导出→重导入含聊天/记忆/文件 round-trip、macOS 垃圾与平铺/Windows zip、中文名不误冲突、缺 project.yaml 拒绝与越界导出路径拦截）、worker-rpc.browser.test.ts（browser project：直接起 BrowserRpcApp、经 MessageChannel 走 RPC 全链，含 content.upload / fs-watch、真实 OPFS JSONL 存储与项目移除）、worker-rpc-lifecycle.browser.test.ts（browser project：close 帧、跨 agent 删会话被拒、异步 store 错误传播）、runtime-transport.browser.test.ts（pagehide 时的 close 帧）、project-registry.browser.test.ts（browser project：真实 OPFS 上 id 冲突重生成后持久化条目同步）
-│   │   │   └── sw/index.ts           # 资源面 SW：拦截 /api/projects/:id/preview/*（__auth 剥离、SDK 保留路由、HTML 注入、Range/ETag、白名单 403、OPFS 读）
+│   │   │   ├── __tests__/            # 单测：cloud-auth.node.test.ts、sandbox-config.node.test.ts、opfs-preview.node.test.ts、host-groups.node.test.ts、project-registry*.node.test.ts、marketplace.browser.test.ts、project-import-export.browser.test.ts、worker-rpc*.browser.test.ts、runtime-transport.browser.test.ts、project-registry.browser.test.ts
+│   │   │   └── sw/
+│   │   │       ├── index.ts          # 宿主资源面 SW：拦截 /api/projects/:id/preview/*，拒绝所有 navigate 与 document/iframe/frame/object/embed 请求（403），仅放行图片/主题 CSS/媒体等非文档子资源走 opfs-preview
+│   │   │       └── sandbox-sw.ts     # 独立 Sandbox Origin SW：拦截 /__host/:hostId/api/projects/:projectId/preview/* 与 __card/:cardId，按精确 bridge URL + bridgeSecret 管理 MessagePort 并支持休眠自动续连
 │   │   ├── vitest.config.ts          # vitest 双 project：node（*.node.test.ts）与 browser（*.browser.test.ts，playwright chromium）；testTimeout 配在各 project 内
 │   │   └── e2e/                      # playwright chromium e2e（真实 SW/OPFS/SharedWorker：壳冒烟 + 文件上传 + 项目 ZIP 导出/重导入 round-trip + 资源面断言集）
 │   ├── web/                          # @spherse/web — Web 版本壳 / 移动端 PWA（GitHub Pages：prod 部署到 /web/ 随发版，dev 分支部署到 /dev/web/；构建产物路径无关，`WEB_ENV=dev` 注入 manifest/title Dev 标识）
