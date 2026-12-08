@@ -54,6 +54,7 @@ export interface ReadOpfsPreviewOptions {
   range?: string | null;
   ifNoneMatch?: string | null;
   storageScopePrefix?: string;
+  urlEncoded?: boolean;
 }
 
 function defaultStorageScope(): string {
@@ -167,12 +168,16 @@ function textError(status: number, message: string): OpfsPreviewResponse {
   };
 }
 
-export function decodePreviewRelPath(rawSegmentPath: string): string | null {
+export function decodePreviewRelPath(rawSegmentPath: string, urlEncoded = false): string | null {
   let decoded: string;
-  try {
-    decoded = decodeURIComponent(rawSegmentPath);
-  } catch {
-    return null;
+  if (urlEncoded) {
+    try {
+      decoded = decodeURIComponent(rawSegmentPath);
+    } catch {
+      return null;
+    }
+  } else {
+    decoded = rawSegmentPath;
   }
   if (decoded.startsWith("__auth/")) {
     const after = decoded.slice("__auth/".length);
@@ -187,15 +192,30 @@ export function decodePreviewRelPath(rawSegmentPath: string): string | null {
   return decoded;
 }
 
+function hasEncodedPathSeparator(rawSegmentPath: string): boolean {
+  for (const seg of rawSegmentPath.split("/")) {
+    try {
+      const d = decodeURIComponent(seg);
+      if (d.includes("/") || d.includes("\\")) return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 export async function readOpfsPreviewResource(
   projectId: string,
   rawRelPath: string,
   options: ReadOpfsPreviewOptions = {},
 ): Promise<OpfsPreviewResponse> {
   const scope = options.storageScopePrefix ?? defaultStorageScope();
-  const relPath = decodePreviewRelPath(rawRelPath);
+  const relPath = decodePreviewRelPath(rawRelPath, options.urlEncoded === true);
   if (relPath === null) {
     return textError(400, "Invalid path encoding");
+  }
+  if (options.urlEncoded === true && hasEncodedPathSeparator(rawRelPath)) {
+    return textError(403, "Access denied");
   }
 
   const normalizedForSdk = relPath.replace(/\\/g, "/");
@@ -228,7 +248,9 @@ export async function readOpfsPreviewResource(
     return textError(403, "Access denied");
   }
 
-  const ext = canonicalPath.split(".").pop()?.toLowerCase() ?? "";
+  const fileName = canonicalPath.split("/").pop() ?? "";
+  const dotIdx = fileName.lastIndexOf(".");
+  const ext = dotIdx > 0 ? fileName.slice(dotIdx + 1).toLowerCase() : "";
   if (!ext || !ALLOWED_EXTENSIONS.has(ext)) {
     return textError(403, "File type not allowed");
   }

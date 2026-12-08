@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useHostBridgeOrNull } from "../context/host-bridge-context";
 import { useApiClient } from "../lib/use-connection";
 import {
@@ -44,6 +44,11 @@ export function SandboxedHtmlFrame({
   const baseDir = useMemo(() => directoryOfPath(filePath), [filePath]);
   const iframeRef = useSdkIframeRef(projectId, baseDir);
   const [browserState, setBrowserState] = useState<BrowserRenderState>({ kind: "loading" });
+  const onErrorRef = useRef(onError);
+
+  useEffect(() => {
+    onErrorRef.current = onError;
+  }, [onError]);
 
   useEffect(() => {
     if (!sandbox) return;
@@ -66,7 +71,7 @@ export function SandboxedHtmlFrame({
         if (cancelled) return;
         if (res.status !== 200) {
           setBrowserState({ kind: "error" });
-          onError?.();
+          onErrorRef.current?.();
           return;
         }
         const html = new TextDecoder().decode(res.body);
@@ -85,7 +90,7 @@ export function SandboxedHtmlFrame({
       } catch {
         if (!cancelled) {
           setBrowserState({ kind: "error" });
-          onError?.();
+          onErrorRef.current?.();
         }
       }
     })();
@@ -94,7 +99,7 @@ export function SandboxedHtmlFrame({
       cancelled = true;
       ownedBlobUrls.forEach((u) => URL.revokeObjectURL(u));
     };
-  }, [sandbox, projectId, filePath, baseDir, reloadKey, onError]);
+  }, [sandbox, projectId, filePath, baseDir, reloadKey]);
 
   const directPreviewUrl = useMemo(() => {
     void readyEpoch;

@@ -42,7 +42,7 @@ describe("fetch-proxy", () => {
     expect(posted).toHaveLength(1);
     expect(posted[0]).toMatchObject({
       type: "spherse:preview-fetch",
-      path: "cards/atlas.data.json",
+      path: "./atlas.data.json",
     });
 
     const bytes = new TextEncoder().encode('{"ok":true}').buffer;

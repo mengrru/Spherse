@@ -29,8 +29,10 @@ export function ImageCardRenderer({ card }: ImageCardRendererProps) {
 
     if (!bridge.showSaveDialog) {
       if (!client) return;
+      const previewUrl = client.getPreviewUrl(card.path);
+      if (!previewUrl) return;
       try {
-        const res = await fetch(client.getPreviewUrl(card.path));
+        const res = await fetch(previewUrl);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         await bridge.saveBlob?.(suggestedName, await res.blob());
       } catch (err) {

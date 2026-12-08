@@ -55,13 +55,6 @@ const SVG_SANDBOX_CSP = "sandbox";
 
 type PreviewParams = { projectId: string; "*": string };
 
-function stripPrefixedSegment(wildcard: string, prefix: "__auth/" | "__ticket/"): string {
-  if (!wildcard.startsWith(prefix)) return wildcard;
-  const afterMarker = wildcard.slice(prefix.length);
-  const slash = afterMarker.indexOf("/");
-  return slash === -1 ? "" : afterMarker.slice(slash + 1);
-}
-
 function parseRange(rangeHeader: string, fileSize: number): { start: number; end: number } | null {
   const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader);
   if (!match) return null;
@@ -209,23 +202,11 @@ export function registerPreviewRoutes(
 
   fastify.get<{ Params: PreviewParams & { ticket: string } }>(
     "/api/projects/:projectId/preview/__ticket/:ticket/*",
-    {
-      async preHandler(req) {
-        const wildcard = (req.params as PreviewParams)["*"];
-        (req.params as PreviewParams)["*"] = stripPrefixedSegment(wildcard, "__ticket/");
-      },
-    },
     async (req, reply) => handlePreview(req as FastifyRequest<{ Params: PreviewParams }>, reply),
   );
 
   fastify.get<{ Params: PreviewParams & { token: string } }>(
     "/api/projects/:projectId/preview/__auth/:token/*",
-    {
-      async preHandler(req) {
-        const wildcard = (req.params as PreviewParams)["*"];
-        (req.params as PreviewParams)["*"] = stripPrefixedSegment(wildcard, "__auth/");
-      },
-    },
     async (req, reply) => handlePreview(req as FastifyRequest<{ Params: PreviewParams }>, reply),
   );
 }

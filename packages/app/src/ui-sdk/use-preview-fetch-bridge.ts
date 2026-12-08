@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useHostBridgeOrNull } from "../context/host-bridge-context";
+import { resolveProjectRelativeAsset } from "../lib/html-sandbox";
 import { getRegisteredSdkIframe } from "./iframe-registry";
 import { isAllowedSdkOrigin } from "./use-spherse-message-listener";
 
@@ -55,9 +56,24 @@ export function usePreviewFetchBridge(projectId: string): void {
         return;
       }
 
+      const resolvedPath = resolveProjectRelativeAsset(data.path, entry.baseDir ?? "");
+      if (!resolvedPath) {
+        source.postMessage(
+          {
+            type: "spherse:preview-fetch-response",
+            requestId: data.requestId,
+            ok: false,
+            status: 400,
+            error: "Invalid relative preview path",
+          },
+          targetOrigin,
+        );
+        return;
+      }
+
       inflightBySource.set(event.source, currentInflight + 1);
       void sandbox
-        .readPreviewResource(projectId, data.path, { range: data.range ?? null })
+        .readPreviewResource(projectId, resolvedPath, { range: data.range ?? null })
         .then((res) => {
           const headers: Record<string, string> = {
             ...(res.headers ?? {}),

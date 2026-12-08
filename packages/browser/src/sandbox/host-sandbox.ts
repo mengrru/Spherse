@@ -66,12 +66,13 @@ export function createBrowserPreviewSandbox(
 ): PreviewSandboxHostApi {
   const config = configOverride !== undefined ? configOverride : resolveSandboxConfig();
   const hostId = generateId();
+  const bridgeSecret = generateId();
   const cards = new Map<string, StoredCard>();
 
   let degraded = config === null;
   let readyPromise: Promise<boolean> | null = null;
   let bridgeIframe: HTMLIFrameElement | null = null;
-  let activePort: MessagePort | null = null;
+  let activePortHandle: { retire: () => void } | null = null;
 
   function buildProjectPreviewPrefix(projectId: string): string {
     if (!config) return "";
@@ -79,70 +80,118 @@ export function createBrowserPreviewSandbox(
   }
 
   function bindHostPort(port: MessagePort): void {
-    if (activePort) {
-      try {
-        activePort.close();
-      } catch {
-        /* ignore */
+    activePortHandle?.retire();
+    let inFlight = 0;
+    let retired = false;
+    let closed = false;
+    let closeTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const closePort = () => {
+      if (closed) return;
+      closed = true;
+      if (closeTimer) {
+        clearTimeout(closeTimer);
+        closeTimer = null;
       }
-    }
-    activePort = port;
+      try {
+        port.close();
+      } catch {
+        return;
+      }
+    };
+
+    const handle = {
+      retire() {
+        retired = true;
+        if (inFlight <= 0) {
+          closePort();
+        } else if (!closeTimer) {
+          closeTimer = setTimeout(closePort, 5_000);
+        }
+      },
+    };
+    activePortHandle = handle;
+
     port.onmessage = (event: MessageEvent) => {
       const req = event.data as PortRequestMessage | null;
       if (!req || typeof req.id !== "string" || typeof req.projectId !== "string") return;
 
+      inFlight += 1;
       void (async () => {
-        if (req.kind === "card") {
-          const card = req.cardId ? cards.get(req.cardId) : undefined;
-          if (!card || card.projectId !== req.projectId) {
-            const body = encodeFreshBuffer("Not found");
+        try {
+          if (req.kind === "card") {
+            const card = req.cardId ? cards.get(req.cardId) : undefined;
+            if (!card || card.projectId !== req.projectId) {
+              const body = encodeFreshBuffer("Not found");
+              port.postMessage(
+                {
+                  id: req.id,
+                  status: 404,
+                  headers: { "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff" },
+                  body,
+                },
+                [body],
+              );
+              return;
+            }
+            const normalizedBaseDir = card.baseDir
+              ? `${encodePathSegments(card.baseDir.replace(/^\/+|\/+$/g, ""))}/`
+              : "";
+            const baseHref = `${buildProjectPreviewPrefix(card.projectId)}${normalizedBaseDir}`;
+            const htmlWithBase = injectCardBase(card.html, baseHref);
+            const body = encodeFreshBuffer(htmlWithBase);
             port.postMessage(
               {
                 id: req.id,
-                status: 404,
-                headers: { "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff" },
+                status: 200,
+                headers: {
+                  "Content-Type": "text/html; charset=utf-8",
+                  "Cache-Control": "no-cache",
+                  "X-Content-Type-Options": "nosniff",
+                },
                 body,
               },
               [body],
             );
             return;
           }
-          const normalizedBaseDir = card.baseDir
-            ? `${encodePathSegments(card.baseDir.replace(/^\/+|\/+$/g, ""))}/`
-            : "";
-          const baseHref = `${buildProjectPreviewPrefix(card.projectId)}${normalizedBaseDir}`;
-          const htmlWithBase = injectCardBase(card.html, baseHref);
-          const body = encodeFreshBuffer(htmlWithBase);
+
+          const res = await readOpfsPreviewResource(req.projectId, req.relPath ?? "", {
+            range: req.range ?? null,
+            ifNoneMatch: req.ifNoneMatch ?? null,
+            urlEncoded: true,
+          });
+          const transferableBody = res.body.slice(0);
           port.postMessage(
             {
               id: req.id,
-              status: 200,
-              headers: {
-                "Content-Type": "text/html; charset=utf-8",
-                "Cache-Control": "no-cache",
-                "X-Content-Type-Options": "nosniff",
-              },
-              body,
+              status: res.status,
+              headers: res.headers,
+              body: transferableBody,
             },
-            [body],
+            [transferableBody],
           );
-          return;
+        } catch {
+          try {
+            const body = encodeFreshBuffer("Internal preview error");
+            port.postMessage(
+              {
+                id: req.id,
+                status: 500,
+                headers: { "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff" },
+                body,
+              },
+              [body],
+            );
+          } catch {
+            return;
+          }
+        } finally {
+          inFlight -= 1;
+          if (retired && inFlight <= 0) {
+            closePort();
+          }
         }
-
-        const res = await readOpfsPreviewResource(req.projectId, req.relPath ?? "", {
-          range: req.range ?? null,
-          ifNoneMatch: req.ifNoneMatch ?? null,
-        });
-        const transferableBody = res.body.slice(0);
-        port.postMessage(
-          {
-            id: req.id,
-            status: res.status,
-            headers: res.headers,
-            body: transferableBody,
-          },
-          [transferableBody],
-        );
       })();
     };
     port.start();
@@ -153,7 +202,7 @@ export function createBrowserPreviewSandbox(
     const channel = new MessageChannel();
     bindHostPort(channel.port1);
     bridgeIframe.contentWindow.postMessage(
-      { type: "spherse:sandbox-port", hostId },
+      { type: "spherse:sandbox-port", hostId, bridgeSecret },
       config.sandboxOrigin,
       [channel.port2],
     );
@@ -167,12 +216,19 @@ export function createBrowserPreviewSandbox(
 
     readyPromise = new Promise<boolean>((resolve) => {
       let settled = false;
+      let onMessage: ((event: MessageEvent) => void) | null = null;
       const finish = (ok: boolean) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
         if (!ok) {
           degraded = true;
+          if (onMessage) {
+            window.removeEventListener("message", onMessage);
+            onMessage = null;
+          }
+          activePortHandle?.retire();
+          activePortHandle = null;
           bridgeIframe?.remove();
           bridgeIframe = null;
         }
@@ -181,7 +237,7 @@ export function createBrowserPreviewSandbox(
 
       const timer = setTimeout(() => finish(false), BRIDGE_READY_TIMEOUT_MS);
 
-      const onMessage = (event: MessageEvent) => {
+      onMessage = (event: MessageEvent) => {
         if (event.origin !== config.sandboxOrigin) return;
         if (!bridgeIframe || event.source !== bridgeIframe.contentWindow) return;
         const data = event.data as { type?: unknown; hostId?: unknown } | null;

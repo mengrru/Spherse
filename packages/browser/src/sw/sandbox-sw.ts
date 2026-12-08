@@ -22,11 +22,17 @@ const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
 
 const swScope = self as unknown as ServiceWorkerGlobalScope;
 const portsByHostId = new Map<string, HostPortEntry>();
+const secretsByHostId = new Map<string, string>();
 const pendingRequests = new Map<string, PendingRequest>();
 const pendingPortWaiters = new Map<string, Array<(port: MessagePort | null) => void>>();
 const pendingPortPromises = new Map<string, Promise<MessagePort | null>>();
 
 let reqCounter = 0;
+
+function expectedBridgeUrl(hostId: string): string {
+  const base = new URL("bridge.html", swScope.registration.scope).href;
+  return `${base}#hostId=${encodeURIComponent(hostId)}`;
+}
 
 function nextRequestId(): string {
   reqCounter += 1;
@@ -44,7 +50,9 @@ function attachPortListeners(hostId: string, port: MessagePort): void {
     pending.resolve(data);
   };
   port.onmessageerror = () => {
-    portsByHostId.delete(hostId);
+    if (portsByHostId.get(hostId)?.port === port) {
+      portsByHostId.delete(hostId);
+    }
   };
   port.start();
 }
@@ -56,18 +64,47 @@ function resolvePortWaiters(hostId: string, port: MessagePort | null): void {
   for (const resolve of waiters) resolve(port);
 }
 
-async function handleIncomingPort(hostId: string, port: MessagePort, clientId: string): Promise<void> {
+async function handleIncomingPort(
+  hostId: string,
+  bridgeSecret: string,
+  port: MessagePort,
+  clientId: string,
+  ackPort?: MessagePort,
+): Promise<void> {
+  const replyAck = (ok: boolean) => {
+    if (!ackPort) return;
+    try {
+      ackPort.postMessage({ ok });
+      ackPort.close();
+    } catch {
+      return;
+    }
+  };
+
+  const knownSecret = secretsByHostId.get(hostId);
+  if (knownSecret && knownSecret !== bridgeSecret) {
+    port.close();
+    replyAck(false);
+    return;
+  }
+
   const existing = portsByHostId.get(hostId);
-  if (existing && existing.clientId !== clientId) {
+  if (existing && existing.clientId !== clientId && !knownSecret) {
     const stillAlive = await swScope.clients.get(existing.clientId);
     if (stillAlive) {
       port.close();
+      replyAck(false);
       return;
     }
+  }
+
+  if (!knownSecret) {
+    secretsByHostId.set(hostId, bridgeSecret);
   }
   portsByHostId.set(hostId, { port, clientId });
   attachPortListeners(hostId, port);
   resolvePortWaiters(hostId, port);
+  replyAck(true);
 }
 
 async function requestPortFromBridge(hostId: string): Promise<MessagePort | null> {
@@ -82,8 +119,8 @@ async function requestPortFromBridge(hostId: string): Promise<MessagePort | null
       type: "window",
       includeUncontrolled: true,
     });
-    const targetSuffix = `bridge.html#hostId=${hostId}`;
-    const bridgeClient = allClients.find((client) => client.url.endsWith(targetSuffix));
+    const targetUrl = expectedBridgeUrl(hostId);
+    const bridgeClient = allClients.find((client) => client.url === targetUrl);
     if (!bridgeClient) return null;
 
     const portPromise = new Promise<MessagePort | null>((resolve) => {
@@ -195,7 +232,9 @@ async function handleSandboxFetch(request: Request, parsed: ParsedSandboxPreview
     const body = NULL_BODY_STATUSES.has(status) ? null : res.body;
     return new Response(body, { status, headers: res.headers });
   } catch {
-    portsByHostId.delete(parsed.hostId);
+    if (portsByHostId.get(parsed.hostId)?.port === port) {
+      portsByHostId.delete(parsed.hostId);
+    }
     return new Response("Sandbox preview unavailable", {
       status: 502,
       headers: { "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff" },
@@ -212,17 +251,35 @@ swScope.addEventListener("activate", (event) => {
 });
 
 swScope.addEventListener("message", (event) => {
-  const data = event.data as { type?: unknown; hostId?: unknown } | null;
-  if (!data || data.type !== "spherse:sw-port" || typeof data.hostId !== "string") return;
+  const data = event.data as { type?: unknown; hostId?: unknown; bridgeSecret?: unknown } | null;
+  if (
+    !data
+    || data.type !== "spherse:sw-port"
+    || typeof data.hostId !== "string"
+    || typeof data.bridgeSecret !== "string"
+    || data.bridgeSecret.length < 16
+  ) {
+    return;
+  }
   const port = event.ports[0];
+  const ackPort = event.ports[1];
   if (!port) return;
   const source = event.source as Client | null;
   const clientId = source && "id" in source ? source.id : "";
-  if (!clientId) {
+  const clientUrl = source && "url" in source ? source.url : "";
+  if (!clientId || clientUrl !== expectedBridgeUrl(data.hostId)) {
     port.close();
+    if (ackPort) {
+      try {
+        ackPort.postMessage({ ok: false });
+        ackPort.close();
+      } catch {
+        return;
+      }
+    }
     return;
   }
-  event.waitUntil(handleIncomingPort(data.hostId, port, clientId));
+  event.waitUntil(handleIncomingPort(data.hostId, data.bridgeSecret, port, clientId, ackPort));
 });
 
 swScope.addEventListener("fetch", (event) => {

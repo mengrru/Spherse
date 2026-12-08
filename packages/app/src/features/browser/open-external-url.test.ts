@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isLoopbackUrl, openExternalUrl } from "./open-external-url";
+import { isAllowedExternalUrl, isLoopbackUrl, openExternalUrl } from "./open-external-url";
 import { useBrowserStore } from "./store";
 
 describe("isLoopbackUrl", () => {
@@ -109,5 +109,26 @@ describe("openExternalUrl", () => {
     expect(openExternal).toHaveBeenCalledWith("https://example.com");
     expect(navigate).not.toHaveBeenCalled();
     expect(useBrowserStore.getState().byProject["proj-1"]).toBeUndefined();
+  });
+
+  it("rejects non-whitelisted protocols such as javascript:, file:, and data:", () => {
+    expect(isAllowedExternalUrl("https://example.com")).toBe(true);
+    expect(isAllowedExternalUrl("http://localhost:3000")).toBe(true);
+    expect(isAllowedExternalUrl("mailto:a@b.com")).toBe(true);
+    expect(isAllowedExternalUrl("tel:+1234567")).toBe(true);
+    expect(isAllowedExternalUrl("javascript:alert(1)")).toBe(false);
+    expect(isAllowedExternalUrl("file:///etc/passwd")).toBe(false);
+    expect(isAllowedExternalUrl("data:text/html,<script>1</script>")).toBe(false);
+
+    const openExternal = vi.fn().mockResolvedValue(undefined);
+    const navigate = vi.fn();
+    openExternalUrl("javascript:alert(1)", {
+      projectId: "proj-1",
+      featureEnv: { surface: "web", viewport: "wide", pointer: "fine" },
+      navigate,
+      openExternal,
+    });
+    expect(openExternal).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
   });
 });

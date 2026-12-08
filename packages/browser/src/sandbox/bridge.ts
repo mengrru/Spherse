@@ -54,8 +54,16 @@ declare const __SPHERSE_SANDBOX_ALLOWED_HOST_ORIGINS__: string;
   window.addEventListener("message", (event: MessageEvent) => {
     if (event.source !== window.parent) return;
     if (!isValidHostOrigin(event.origin)) return;
-    const data = event.data as { type?: unknown; hostId?: unknown } | null;
-    if (!data || data.type !== "spherse:sandbox-port" || data.hostId !== hostId) return;
+    const data = event.data as { type?: unknown; hostId?: unknown; bridgeSecret?: unknown } | null;
+    if (
+      !data
+      || data.type !== "spherse:sandbox-port"
+      || data.hostId !== hostId
+      || typeof data.bridgeSecret !== "string"
+      || data.bridgeSecret.length < 16
+    ) {
+      return;
+    }
     if (lockedHostOrigin && lockedHostOrigin !== event.origin) return;
     const port = event.ports[0];
     if (!port) return;
@@ -63,8 +71,24 @@ declare const __SPHERSE_SANDBOX_ALLOWED_HOST_ORIGINS__: string;
     if (!worker) return;
 
     lockedHostOrigin = event.origin;
-    worker.postMessage({ type: "spherse:sw-port", hostId }, [port]);
-    window.parent.postMessage({ type: "spherse:sandbox-port-ack", hostId }, lockedHostOrigin);
+    const ackChannel = new MessageChannel();
+    const replyOrigin = lockedHostOrigin;
+    const ackTimer = setTimeout(() => {
+      ackChannel.port1.close();
+    }, 5_000);
+    ackChannel.port1.onmessage = (ackEvent: MessageEvent) => {
+      clearTimeout(ackTimer);
+      ackChannel.port1.close();
+      const ackData = ackEvent.data as { ok?: unknown } | null;
+      if (ackData && ackData.ok === true) {
+        window.parent.postMessage({ type: "spherse:sandbox-port-ack", hostId }, replyOrigin);
+      }
+    };
+    ackChannel.port1.start();
+    worker.postMessage(
+      { type: "spherse:sw-port", hostId, bridgeSecret: data.bridgeSecret },
+      [port, ackChannel.port2],
+    );
   });
 
   if (!("serviceWorker" in navigator)) return;
@@ -84,7 +108,7 @@ declare const __SPHERSE_SANDBOX_ALLOWED_HOST_ORIGINS__: string;
       if (!worker) return;
       window.parent.postMessage({ type: "spherse:sandbox-bridge-ready", hostId }, "*");
     } catch {
-      /* host ensureReady timeout handles degradation */
+      return;
     }
   })();
 })();

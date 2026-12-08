@@ -157,7 +157,7 @@ export function installFetchProxy(): void {
         {
           type: "spherse:preview-fetch",
           requestId,
-          path: relPath,
+          path: rawUrl,
           range: rangeHeader,
         },
         "*",

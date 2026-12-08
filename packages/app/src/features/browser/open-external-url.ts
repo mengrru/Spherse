@@ -7,6 +7,16 @@ import { useConnection } from "../../lib/use-connection";
 import { useBrowserStore } from "./store";
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
+const ALLOWED_EXTERNAL_PROTOCOLS = new Set(["http:", "https:", "mailto:", "tel:"]);
+
+export function isAllowedExternalUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return ALLOWED_EXTERNAL_PROTOCOLS.has(parsed.protocol);
+  } catch {
+    return false;
+  }
+}
 
 function effectivePort(url: URL): string {
   if (url.port) return url.port;
@@ -69,6 +79,7 @@ export interface OpenExternalUrlOptions {
 }
 
 export function openExternalUrl(url: string, opts: OpenExternalUrlOptions): void {
+  if (!isAllowedExternalUrl(url)) return;
   if (isLoopbackUrl(url, opts.excludedOrigins)) {
     if (isFeatureEnabled("floating-browser", opts.featureEnv)) {
       useBrowserStore.getState().openFloat(opts.projectId, url);

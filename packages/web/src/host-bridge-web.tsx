@@ -199,6 +199,12 @@ export function createWebHostBridge(): HostBridge {
     getAppVersion: async () => __SPHERSE_WEB_VERSION__,
     prefs: createWebPrefsApi(),
     openExternal: async (url: string) => {
+      try {
+        const parsed = new URL(url);
+        if (!["http:", "https:", "mailto:", "tel:"].includes(parsed.protocol)) return;
+      } catch {
+        return;
+      }
       window.open(url, "_blank", "noopener,noreferrer");
     },
     saveBlob: async (filename: string, blob: Blob) => {

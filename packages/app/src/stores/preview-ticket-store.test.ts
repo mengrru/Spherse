@@ -30,12 +30,14 @@ describe("preview-ticket-store", () => {
     expect(getPreviewTicket("http://localhost:53972", "p1")).toBe("t3");
   });
 
-  it("returns null for expired tickets or mismatched baseUrl and clears per project", () => {
+  it("returns null for expired tickets or mismatched baseUrl, bumps epoch when replacing expired ticket, and clears per project", () => {
     const store = usePreviewTicketStore.getState();
     store.setTicket("p1", { baseUrl: "http://a", ticket: "t1", expiresAt: Date.now() - 1 });
     expect(getPreviewTicket("http://a", "p1")).toBeNull();
+    expect(usePreviewTicketStore.getState().byProject.p1.readyEpoch).toBe(1);
 
     store.setTicket("p1", { baseUrl: "http://a", ticket: "t2", expiresAt: Date.now() + 60_000 });
+    expect(usePreviewTicketStore.getState().byProject.p1.readyEpoch).toBe(2);
     expect(getPreviewTicket("http://b", "p1")).toBeNull();
     expect(getPreviewTicket("http://a", "p1")).toBe("t2");
 

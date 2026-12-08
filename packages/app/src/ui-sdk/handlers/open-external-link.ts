@@ -1,11 +1,11 @@
 import { registerAction } from "../registry";
-import { isLoopbackUrl, openExternalUrl } from "../../features/browser/open-external-url";
+import { isAllowedExternalUrl, isLoopbackUrl, openExternalUrl } from "../../features/browser/open-external-url";
 
 registerAction("openExternalLink", (params, ctx) => {
   const { url } = params as { url?: string };
   if (typeof url !== "string") return;
   const trimmed = url.trim();
-  if (!trimmed) return;
+  if (!trimmed || !isAllowedExternalUrl(trimmed)) return;
   const excludedOrigins: string[] = [];
   if (typeof window !== "undefined" && window.location?.origin && window.location.origin !== "null") {
     excludedOrigins.push(window.location.origin);

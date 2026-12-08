@@ -47,6 +47,7 @@ async function handlePreviewRequest(request: Request): Promise<Response> {
   const res = await readOpfsPreviewResource(parsed.projectId, parsed.rawRelPath, {
     range: request.headers.get("range"),
     ifNoneMatch: request.headers.get("if-none-match"),
+    urlEncoded: true,
   });
   const body = NULL_BODY_STATUSES.has(res.status) ? null : res.body;
   return new Response(body, { status: res.status, headers: res.headers });

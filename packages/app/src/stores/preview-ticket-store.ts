@@ -28,7 +28,8 @@ export const usePreviewTicketStore = create<PreviewTicketState>((set) => ({
       const shouldBump =
         options?.bumpEpoch === true ||
         !prev ||
-        prev.baseUrl !== entry.baseUrl;
+        prev.baseUrl !== entry.baseUrl ||
+        prev.expiresAt <= Date.now();
       const readyEpoch = shouldBump ? (prev?.readyEpoch ?? 0) + 1 : prev.readyEpoch;
       return {
         byProject: {

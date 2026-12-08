@@ -130,7 +130,7 @@ function isRelativeAssetUrl(raw: string | null): raw is string {
   return true;
 }
 
-function resolveProjectRelativeAsset(rawUrl: string, baseDir: string): string | null {
+export function resolveProjectRelativeAsset(rawUrl: string, baseDir: string): string | null {
   const clean = rawUrl.trim().split("#", 1)[0].split("?", 1)[0];
   if (!clean) return null;
   const normalizedBase = baseDir.replace(/^\/+/, "").replace(/\/+$/, "");
@@ -149,6 +149,79 @@ function resolveProjectRelativeAsset(rawUrl: string, baseDir: string): string | 
   }
 }
 
+type AssetTagKind = "img" | "stylesheet" | "script" | "audio" | "video" | "source";
+
+const ALLOWED_JS_MIMES = new Set([
+  "application/javascript",
+  "text/javascript",
+  "application/mjs",
+]);
+
+function normalizeMimeType(contentType: string): string {
+  return contentType.split(";", 1)[0].trim().toLowerCase();
+}
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function classifyAssetUrl(
+  kind: AssetTagKind,
+  contentType: string,
+  body: ArrayBuffer,
+): { url: string; isBlob: boolean } | null {
+  const mime = normalizeMimeType(contentType);
+  if (kind === "img") {
+    if (mime === "image/svg+xml") {
+      return { url: `data:image/svg+xml;base64,${arrayBufferToBase64(body)}`, isBlob: false };
+    }
+    if (mime.startsWith("image/")) {
+      return { url: URL.createObjectURL(new Blob([body], { type: mime })), isBlob: true };
+    }
+    return null;
+  }
+  if (kind === "stylesheet") {
+    if (mime === "text/css") {
+      return { url: URL.createObjectURL(new Blob([body], { type: "text/css" })), isBlob: true };
+    }
+    return null;
+  }
+  if (kind === "script") {
+    if (ALLOWED_JS_MIMES.has(mime)) {
+      return { url: URL.createObjectURL(new Blob([body], { type: "application/javascript" })), isBlob: true };
+    }
+    return null;
+  }
+  if (kind === "audio") {
+    if (mime.startsWith("audio/")) {
+      return { url: URL.createObjectURL(new Blob([body], { type: mime })), isBlob: true };
+    }
+    return null;
+  }
+  if (kind === "video") {
+    if (mime.startsWith("video/") || mime.startsWith("audio/")) {
+      return { url: URL.createObjectURL(new Blob([body], { type: mime })), isBlob: true };
+    }
+    return null;
+  }
+  if (kind === "source") {
+    if (mime === "image/svg+xml") {
+      return { url: `data:image/svg+xml;base64,${arrayBufferToBase64(body)}`, isBlob: false };
+    }
+    if (mime.startsWith("audio/") || mime.startsWith("video/") || mime.startsWith("image/")) {
+      return { url: URL.createObjectURL(new Blob([body], { type: mime })), isBlob: true };
+    }
+    return null;
+  }
+  return null;
+}
+
 export async function buildOpaqueFallbackSrcDoc(options: {
   html: string;
   projectId: string;
@@ -164,41 +237,46 @@ export async function buildOpaqueFallbackSrcDoc(options: {
   if (typeof DOMParser !== "undefined" && typeof URL.createObjectURL === "function") {
     try {
       const doc = new DOMParser().parseFromString(options.html, "text/html");
-      const targets: Array<{ el: Element; attr: "src" | "href" }> = [];
+      const targets: Array<{ el: Element; attr: "src" | "href"; kind: AssetTagKind }> = [];
       for (const el of Array.from(doc.querySelectorAll("img[src], audio[src], video[src], source[src], script[src]"))) {
         const src = el.getAttribute("src");
         if (src && src.split("?", 1)[0].endsWith(SDK_FILENAME)) {
           el.remove();
           continue;
         }
-        if (isRelativeAssetUrl(src)) targets.push({ el, attr: "src" });
+        if (isRelativeAssetUrl(src)) {
+          const tag = el.tagName.toLowerCase() as AssetTagKind;
+          targets.push({ el, attr: "src", kind: tag });
+        }
       }
       for (const el of Array.from(doc.querySelectorAll('link[rel~="stylesheet"][href]'))) {
         const href = el.getAttribute("href");
-        if (isRelativeAssetUrl(href)) targets.push({ el, attr: "href" });
+        if (isRelativeAssetUrl(href)) targets.push({ el, attr: "href", kind: "stylesheet" });
       }
 
       const urlCache = new Map<string, string>();
       await Promise.all(
-        targets.map(async ({ el, attr }) => {
+        targets.map(async ({ el, attr, kind }) => {
           const raw = el.getAttribute(attr);
           if (!raw) return;
           const relPath = resolveProjectRelativeAsset(raw, baseDir);
           if (!relPath) return;
-          let blobUrl = urlCache.get(relPath);
-          if (!blobUrl) {
+          const cacheKey = `${kind}:${relPath}`;
+          let resolvedUrl = urlCache.get(cacheKey);
+          if (!resolvedUrl) {
             try {
               const res = await sandbox.readPreviewResource(projectId, relPath);
               if (res.status !== 200) return;
-              const blob = new Blob([res.body], { type: res.contentType });
-              blobUrl = URL.createObjectURL(blob);
-              urlCache.set(relPath, blobUrl);
-              blobUrls.push(blobUrl);
+              const classified = classifyAssetUrl(kind, res.contentType, res.body);
+              if (!classified) return;
+              resolvedUrl = classified.url;
+              urlCache.set(cacheKey, resolvedUrl);
+              if (classified.isBlob) blobUrls.push(resolvedUrl);
             } catch {
               return;
             }
           }
-          el.setAttribute(attr, blobUrl);
+          el.setAttribute(attr, resolvedUrl);
         }),
       );
 

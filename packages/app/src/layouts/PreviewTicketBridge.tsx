@@ -13,7 +13,6 @@ export function PreviewTicketBridge() {
   const { projectId } = useProjectCtx();
   const { baseUrl, accessToken } = useConnection();
   const setTicket = usePreviewTicketStore((s) => s.setTicket);
-  const clearProject = usePreviewTicketStore((s) => s.clearProject);
   const issueRef = useRef<((bumpEpoch: boolean) => void) | null>(null);
 
   useEffect(() => {
@@ -82,7 +81,7 @@ export function PreviewTicketBridge() {
       clearTimer();
       activeController?.abort();
     };
-  }, [projectId, baseUrl, accessToken, setTicket, clearProject]);
+  }, [projectId, baseUrl, accessToken, setTicket]);
 
   useReconnectedSync(() => {
     issueRef.current?.(true);

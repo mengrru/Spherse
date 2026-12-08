@@ -19,7 +19,7 @@ import {
 import { ChatSessionHub } from "@spherse/rpc/chat";
 import { assertDisjointMethodNames, attachAppRpc, projectMethodIndex } from "@spherse/rpc/registry";
 import { ProjectRegistry } from "./registry.js";
-import { PreviewTicketManager } from "./preview-tickets.js";
+import { PreviewTicketManager, redactPreviewUrl } from "./preview-tickets.js";
 import { createNodeModelSettingsStore } from "./model-settings.js";
 import { createServerLogger, createPrettyStream } from "./logger.js";
 import { HttpError, errorMessage } from "./errors.js";
@@ -72,11 +72,6 @@ export interface CreateServerOptions {
   appVersion?: string;
   modelSettingsPath?: string;
   rpcDebug?: boolean;
-}
-
-export function redactPreviewUrl(rawUrl: string): string {
-  const withoutQuery = rawUrl.includes("?") ? `${rawUrl.split("?", 1)[0]}?<redacted>` : rawUrl;
-  return withoutQuery.replace(/(\/__(?:auth|ticket)\/)[^/?]+/g, "$1<redacted>");
 }
 
 export async function createMultiProjectServer(

@@ -206,7 +206,7 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
     try {
       win.postMessage({ type: "spherse:runtime", ...runtime }, targetOrigin);
     } catch {
-      /* ignore */
+      return;
     }
   }
 

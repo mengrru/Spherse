@@ -3,8 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import WebSocket from "ws";
-import { createMultiProjectServer, redactPreviewUrl, type MultiProjectServer } from "../index.js";
-import { PreviewTicketManager } from "../preview-tickets.js";
+import { createMultiProjectServer, type MultiProjectServer } from "../index.js";
+import { PreviewTicketManager, redactPreviewUrl } from "../preview-tickets.js";
 
 describe("PreviewTicketManager", () => {
   it("issues per-project tickets, enforces TTL and max cap, and revokes by project", () => {
