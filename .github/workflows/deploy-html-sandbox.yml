@@ -1,0 +1,58 @@
+name: Deploy HTML Sandbox
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packages/browser/src/sandbox/**"
+      - "packages/browser/src/sw/sandbox-sw.ts"
+      - "packages/browser/vite.config.ts"
+      - "packages/sdk/**"
+      - ".github/workflows/deploy-html-sandbox.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.19
+
+      - run: npm ci
+
+      - name: Build browser sandbox assets (prod)
+        env:
+          BROWSER_ENV: prod
+          VITE_SANDBOX_ORIGIN: https://htmlsandbox.spherse.app
+          VITE_SANDBOX_ALLOWED_HOST_ORIGINS: https://spherse.app
+        run: npm run build:browser
+
+      - name: Stage HTML sandbox content
+        run: |
+          set -e
+          test -f packages/browser/dist/sandbox/bridge.html
+          test -f packages/browser/dist/sandbox/sandbox-sw.js
+          mkdir -p ./sandbox-publish
+          cp packages/browser/dist/sandbox/bridge.html ./sandbox-publish/
+          cp packages/browser/dist/sandbox/sandbox-sw.js ./sandbox-publish/
+          printf 'htmlsandbox.spherse.app\n' > ./sandbox-publish/CNAME
+          touch ./sandbox-publish/.nojekyll
+
+      - name: Deploy HTML sandbox (prod)
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          deploy_key: ${{ secrets.HTML_SANDBOX_DEPLOY_KEY }}
+          external_repository: mengrru/spherse-html-sandbox
+          publish_branch: gh-pages
+          publish_dir: ./sandbox-publish
+          keep_files: true
