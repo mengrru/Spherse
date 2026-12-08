@@ -97,9 +97,13 @@ interface RawZipSpecEntry {
   readonly cdFlags?: number;
   readonly lfhExtra?: Uint8Array;
   readonly cdExtra?: Uint8Array;
+  readonly cdLocalOffsetOverride?: number;
 }
 
-function buildRawStoredZip(entries: readonly RawZipSpecEntry[]): Uint8Array {
+function buildRawStoredZip(
+  entries: readonly RawZipSpecEntry[],
+  options?: { reverseCdOrder?: boolean },
+): Uint8Array {
   const localParts: Uint8Array[] = [];
   const cdParts: Uint8Array[] = [];
   let localOffset = 0;
@@ -142,7 +146,7 @@ function buildRawStoredZip(entries: readonly RawZipSpecEntry[]): Uint8Array {
     cv.setUint32(24, data.byteLength, true);
     cv.setUint16(28, cdName.byteLength, true);
     cv.setUint16(30, cdExtra.byteLength, true);
-    cv.setUint32(42, localOffset, true);
+    cv.setUint32(42, entry.cdLocalOffsetOverride ?? localOffset, true);
     cdh.set(cdName, 46);
     cdh.set(cdExtra, 46 + cdName.byteLength);
     cdParts.push(cdh);
@@ -150,7 +154,8 @@ function buildRawStoredZip(entries: readonly RawZipSpecEntry[]): Uint8Array {
     localOffset += lfh.byteLength;
   }
 
-  const cdSize = cdParts.reduce((sum, part) => sum + part.byteLength, 0);
+  const orderedCdParts = options?.reverseCdOrder ? [...cdParts].reverse() : cdParts;
+  const cdSize = orderedCdParts.reduce((sum, part) => sum + part.byteLength, 0);
   const eocd = new Uint8Array(22);
   const ev = new DataView(eocd.buffer);
   ev.setUint32(0, 0x06054b50, true);
@@ -162,7 +167,7 @@ function buildRawStoredZip(entries: readonly RawZipSpecEntry[]): Uint8Array {
   const totalSize = localOffset + cdSize + eocd.byteLength;
   const out = new Uint8Array(totalSize);
   let offset = 0;
-  for (const part of [...localParts, ...cdParts, eocd]) {
+  for (const part of [...localParts, ...orderedCdParts, eocd]) {
     out.set(part, offset);
     offset += part.byteLength;
   }
@@ -262,6 +267,9 @@ describe("parseSingleRootZip", () => {
     "/abs/file.txt",
     "\\win\\file.txt",
     "C:/drive/file.txt",
+    "pkg/C:/drive.txt",
+    "pkg/sub/C:/drive.txt",
+    "pkg/C:",
     "pkg/../escape.txt",
     "pkg/a/../../escape.txt",
     "pkg/a\\..\\..\\escape.txt",
@@ -869,22 +877,149 @@ describe("cross-platform ZIP filename encoding and normalization", () => {
     );
   });
 
-  it("falls back to windows-1252 for Western European legacy entries and supports mixed-encoding fallback", () => {
+  it("falls back to windows-1252 for Western European legacy entries, preserves mixed-encoding business files, and ignores __MACOSX in archive vote", () => {
     const latin1Name = new Uint8Array([
       ...strToU8("world/caf"),
       0xe9,
       ...strToU8(".md"),
     ]);
-    const latinZip = buildRawStoredZip([
-      { nameBytes: strToU8("world/.spherse/project.yaml"), data: strToU8("id: w1\nname: Cafe\ncreated: 1\n") },
+    const pureLatinZip = buildRawStoredZip([
+      { nameBytes: strToU8("world/.spherse/project.yaml"), data: strToU8("id: w0\nname: Cafe\ncreated: 1\n") },
       { nameBytes: latin1Name, data: strToU8("coffee") },
-      { nameBytes: strToU8("__MACOSX/world/._故事.md"), data: strToU8("junk") },
     ]);
-    const parsed = parseLocalProjectZip(latinZip);
-    expect(parsed.files.map((f) => f.relPath).sort()).toEqual([
+    expect(parseLocalProjectZip(pureLatinZip).files.map((f) => f.relPath).sort()).toEqual([
       ".spherse/project.yaml",
       "café.md",
     ]);
+
+    const mixedBusinessZip = buildRawStoredZip([
+      { nameBytes: strToU8("world/.spherse/project.yaml"), data: strToU8("id: w1\nname: Mixed\ncreated: 1\n") },
+      { nameBytes: latin1Name, data: strToU8("coffee") },
+      { nameBytes: strToU8("world/故事.md"), data: strToU8("utf8-story") },
+      { nameBytes: hexToBytes("776f726c642fb1cabcc72e6d64"), data: strToU8("gbk-note") },
+    ]);
+    expect(parseLocalProjectZip(mixedBusinessZip).files.map((f) => f.relPath).sort()).toEqual([
+      ".spherse/project.yaml",
+      "café.md",
+      "故事.md",
+      "笔记.md",
+    ]);
+
+    const gbkWithMacOsxUtf8Junk = buildRawStoredZip([
+      { nameBytes: strToU8(".spherse/project.yaml"), data: strToU8("id: w2\nname: GBKMac\ncreated: 1\n") },
+      { nameBytes: hexToBytes("b9cacac2cbe9c6ac2fb1cabcc72e6d64"), data: strToU8("notes") },
+      { nameBytes: hexToBytes("c2a52e6d64"), data: strToU8("tower") },
+      { nameBytes: strToU8("__MACOSX/._故事碎片.md"), data: strToU8("junk") },
+    ]);
+    expect(parseLocalProjectZip(gbkWithMacOsxUtf8Junk).files.map((f) => f.relPath).sort()).toEqual([
+      ".spherse/project.yaml",
+      "故事碎片/笔记.md",
+      "楼.md",
+    ]);
+  });
+
+  it("handles 0x7075 after other extra fields, ignores unsupported version or truncated extra fields, and preserves UTF-8 BOM", () => {
+    const timestampExtra = new Uint8Array([0x55, 0x54, 0x05, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00]);
+    const placeholder = strToU8("world/____.md");
+    const unicodeExtra = buildInfoZipUnicodePathExtra("world/星辰.md", testCrc32(placeholder));
+    const combinedExtra = new Uint8Array(timestampExtra.byteLength + unicodeExtra.byteLength);
+    combinedExtra.set(timestampExtra, 0);
+    combinedExtra.set(unicodeExtra, timestampExtra.byteLength);
+
+    const v2Placeholder = strToU8("world/keep-v2.md");
+    const v2Extra = buildInfoZipUnicodePathExtra("world/wrong-v2.md", testCrc32(v2Placeholder));
+    v2Extra[4] = 2;
+
+    const truncPlaceholder = strToU8("world/keep-trunc.md");
+    const truncatedExtra = new Uint8Array([0x75, 0x70, 0x20, 0x00, 0x01, 0x00]);
+
+    const bomNameBytes = new Uint8Array([0xef, 0xbb, 0xbf, ...strToU8("bom-note.md")]);
+
+    const zip = buildRawStoredZip([
+      { nameBytes: strToU8("world/.spherse/project.yaml"), data: strToU8("id: ex1\nname: Ex\ncreated: 1\n") },
+      { nameBytes: placeholder, data: strToU8("stars"), cdExtra: combinedExtra },
+      { nameBytes: v2Placeholder, data: strToU8("v2"), cdExtra: v2Extra },
+      { nameBytes: truncPlaceholder, data: strToU8("trunc"), cdExtra: truncatedExtra },
+      {
+        nameBytes: new Uint8Array([...strToU8("world/"), ...bomNameBytes]),
+        data: strToU8("bom"),
+        lfhFlags: 0x0800,
+        cdFlags: 0x0800,
+      },
+    ]);
+
+    const parsed = parseLocalProjectZip(zip);
+    expect(parsed.files.map((f) => f.relPath).sort()).toEqual([
+      ".spherse/project.yaml",
+      "keep-trunc.md",
+      "keep-v2.md",
+      "星辰.md",
+      "\ufeffbom-note.md",
+    ]);
+  });
+
+  it("aligns out-of-order CDH entries by localHeaderOffset and degrades gracefully on mis-set bit 11", () => {
+    const reversedCdZip = buildRawStoredZip(
+      [
+        {
+          nameBytes: strToU8("world/.spherse/project.yaml"),
+          data: strToU8("id: rev1\nname: Reversed\ncreated: 1\n"),
+        },
+        { nameBytes: strToU8("world/故事/第一章.md"), data: strToU8("ch1") },
+        { nameBytes: strToU8("world/故事/第二章.md"), data: strToU8("ch2") },
+      ],
+      { reverseCdOrder: true },
+    );
+
+    const parsedReversed = parseLocalProjectZip(reversedCdZip);
+    expect(
+      parsedReversed.files
+        .map((f) => [f.relPath, new TextDecoder("utf-8").decode(f.data)])
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+    ).toEqual([
+      [".spherse/project.yaml", "id: rev1\nname: Reversed\ncreated: 1\n"],
+      ["故事/第一章.md", "ch1"],
+      ["故事/第二章.md", "ch2"],
+    ]);
+
+    const misFlaggedGbkZip = buildRawStoredZip([
+      {
+        nameBytes: hexToBytes("cfeec4bf2f2e737068657273652f70726f6a6563742e79616d6c"),
+        data: strToU8("id: mis1\nname: MisFlag\ncreated: 1\n"),
+        lfhFlags: 0x0800,
+        cdFlags: 0x0800,
+      },
+      {
+        nameBytes: hexToBytes("cfeec4bf2fb9cacac2cbe9c6ac2fb1cabcc72e6d64"),
+        data: strToU8("gbk-body"),
+        lfhFlags: 0x0800,
+        cdFlags: 0x0800,
+      },
+    ]);
+    const parsedMisFlagged = parseLocalProjectZip(misFlaggedGbkZip);
+    expect(parsedMisFlagged.folderName).toBe("项目");
+    expect(parsedMisFlagged.files.map((f) => f.relPath).sort()).toEqual([
+      ".spherse/project.yaml",
+      "故事碎片/笔记.md",
+    ]);
+  });
+
+  it("rejects duplicate or overlapping LFH offsets in Central Directory", () => {
+    const duplicateOffsetZip = buildRawStoredZip([
+      { nameBytes: strToU8("world/a.txt"), data: strToU8("a") },
+      { nameBytes: strToU8("world/a.txt"), data: strToU8("b"), cdLocalOffsetOverride: 0 },
+    ]);
+    expect(() => parseSingleRootZip(duplicateOffsetZip, SMALL_LIMITS, { label: "project" })).toThrow(
+      /truncated or corrupted/,
+    );
+
+    const overlappingOffsetZip = buildRawStoredZip([
+      { nameBytes: strToU8("world/a.txt"), data: strToU8("a") },
+      { nameBytes: strToU8("world/b.txt"), data: strToU8("b"), cdLocalOffsetOverride: 10 },
+    ]);
+    expect(() => parseSingleRootZip(overlappingOffsetZip, SMALL_LIMITS, { label: "project" })).toThrow(
+      /truncated or corrupted/,
+    );
   });
 
   it("normalizes macOS NFD filenames to NFC and rejects NFD/NFC duplicate path conflicts", () => {

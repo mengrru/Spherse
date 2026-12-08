@@ -467,5 +467,23 @@ describe("Browser project zip import and export (OPFS + real runtime)", () => {
       path: "淺水/笔记.md",
     });
     expect(winShallow.content).toBe("gbk 5c trail");
+
+    const flatNfdZip = buildLegacyFlagZeroZip([
+      {
+        nameBytes: strToU8(".spherse/project.yaml"),
+        data: strToU8("id: nfdflat1\ncreated: 1\n"),
+      },
+      { nameBytes: strToU8("note.md"), data: strToU8("hi") },
+    ]);
+    const firstNfd = await client.call<{ projectId: string; name: string }>("browser.importProject", {
+      file: new File([new Uint8Array(flatNfdZip)], "cafe\u0301.zip", { type: "application/zip" }),
+    });
+    expect(firstNfd.name).toBe("café");
+    expect(firstNfd.name).toBe(firstNfd.name.normalize("NFC"));
+
+    const secondNfd = await client.call<{ projectId: string; name: string }>("browser.importProject", {
+      file: new File([new Uint8Array(flatNfdZip)], "caf\u00e9.zip", { type: "application/zip" }),
+    });
+    expect(secondNfd.name).toBe("café-2");
   });
 });

@@ -52,9 +52,10 @@ function createDecoder(encoding: string, options?: TextDecoderOptions): TextDeco
   }
 }
 
-const utf8FatalDecoder = new TextDecoder("utf-8", { fatal: true });
+const utf8FatalDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const gb18030FatalDecoder = createDecoder("gb18030", { fatal: true });
 const windows1252Decoder = createDecoder("windows-1252");
+const MACOSX_PREFIX_BYTES = [0x5f, 0x5f, 0x4d, 0x41, 0x43, 0x4f, 0x53, 0x58];
 
 const CRC32_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -92,6 +93,15 @@ function isAsciiBytes(bytes: Uint8Array): boolean {
   return true;
 }
 
+function isMacOsJunkRawName(bytes: Uint8Array): boolean {
+  if (bytes.byteLength <= MACOSX_PREFIX_BYTES.length) return false;
+  for (let i = 0; i < MACOSX_PREFIX_BYTES.length; i += 1) {
+    if (bytes[i] !== MACOSX_PREFIX_BYTES[i]) return false;
+  }
+  const sep = bytes[MACOSX_PREFIX_BYTES.length];
+  return sep === 0x2f || sep === 0x5c;
+}
+
 function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
   if (a.byteLength !== b.byteLength) return false;
   for (let i = 0; i < a.byteLength; i += 1) {
@@ -127,6 +137,7 @@ function parseUnicodePathExtraField(extraBytes: Uint8Array, rawNameBytes: Uint8A
 
 interface RawDirectoryEntry {
   readonly localHeaderOffset: number;
+  readonly lfhHeaderEnd: number;
   readonly cdFlags: number;
   readonly lfhFlags: number;
   readonly rawNameBytes: Uint8Array;
@@ -185,16 +196,21 @@ function decodeDirectoryEntries(rawEntries: readonly RawDirectoryEntry[]): Decod
   }
 
   if (legacyIndices.length > 0) {
-    const legacyEntries = legacyIndices.map((idx) => rawEntries[idx]);
+    const primaryLegacyIndices = legacyIndices.filter(
+      (idx) => !isMacOsJunkRawName(rawEntries[idx].rawNameBytes),
+    );
+    const votingIndices = primaryLegacyIndices.length > 0 ? primaryLegacyIndices : legacyIndices;
+    const votingEntries = votingIndices.map((idx) => rawEntries[idx]);
     const uniformDecoded =
-      tryDecodeAll(utf8FatalDecoder, legacyEntries) ??
-      tryDecodeAll(gb18030FatalDecoder, legacyEntries);
+      tryDecodeAll(utf8FatalDecoder, votingEntries) ??
+      tryDecodeAll(gb18030FatalDecoder, votingEntries);
     if (uniformDecoded !== null) {
-      for (let i = 0; i < legacyIndices.length; i += 1) {
-        resolvedNames[legacyIndices[i]] = uniformDecoded[i];
+      for (let i = 0; i < votingIndices.length; i += 1) {
+        resolvedNames[votingIndices[i]] = uniformDecoded[i];
       }
-    } else {
-      for (const idx of legacyIndices) {
+    }
+    for (const idx of legacyIndices) {
+      if (resolvedNames[idx] === null) {
         resolvedNames[idx] = decodeLegacyEntryFallback(rawEntries[idx].rawNameBytes);
       }
     }
@@ -295,6 +311,7 @@ function readZipDirectoryEntries(
     );
     rawEntries.push({
       localHeaderOffset,
+      lfhHeaderEnd,
       cdFlags,
       lfhFlags,
       rawNameBytes: cdNameBytes,
@@ -308,7 +325,7 @@ function readZipDirectoryEntries(
 
   rawEntries.sort((a, b) => a.localHeaderOffset - b.localHeaderOffset);
   for (let i = 1; i < rawEntries.length; i += 1) {
-    if (rawEntries[i].localHeaderOffset === rawEntries[i - 1].localHeaderOffset) {
+    if (rawEntries[i].localHeaderOffset < rawEntries[i - 1].lfhHeaderEnd) {
       throw new ValidationError(`${label} package is truncated or corrupted`);
     }
   }
@@ -493,6 +510,10 @@ export function parseSingleRootZip(
 
     const subParts = parts.slice(1);
     for (const seg of subParts) {
+      if (DRIVE_PREFIX_RE.test(seg)) {
+        fail(new ValidationError(`zip entry escapes extraction directory: ${rawName}`));
+        return;
+      }
       if (seg === "" || seg === "." || seg.includes("\\")) {
         fail(new ValidationError(`zip entry has invalid path: ${rawName}`));
         return;
