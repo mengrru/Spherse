@@ -8,6 +8,7 @@ import { getSharedRpcClient, isLocalRuntimeBaseUrl } from "@spherse/app/lib/rpc/
 import { createTypedRpcClient } from "@spherse/rpc";
 import { RpcSharedWorkerTransport } from "./client/runtime-transport";
 import { createBrowserAuthApi } from "./auth/cloud-auth.js";
+import { createBrowserPreviewSandbox } from "./sandbox/host-sandbox.js";
 import { resolveBrowserChannel } from "./channel.js";
 import { exportBrowserProjectZip } from "./project-export.js";
 import { storageKeyScope } from "./storage-scope.js";
@@ -22,6 +23,7 @@ export function createBrowserHostBridge(): HostBridge {
   const typed = createTypedRpcClient(getSharedRpcClient(window.location.origin, () => null));
   const channel = resolveBrowserChannel();
   const auth = channel === "prod" ? undefined : createBrowserAuthApi();
+  const previewSandbox = createBrowserPreviewSandbox();
 
   const saveBlob = async (filename: string, blob: Blob): Promise<void> => {
     const url = URL.createObjectURL(blob);
@@ -123,10 +125,17 @@ export function createBrowserHostBridge(): HostBridge {
     getAppVersion: async () => __SPHERSE_BROWSER_VERSION__,
     prefs: prefsApi,
     openExternal: async (url: string) => {
+      try {
+        const parsed = new URL(url);
+        if (!["http:", "https:", "mailto:", "tel:"].includes(parsed.protocol)) return;
+      } catch {
+        return;
+      }
       window.open(url, "_blank", "noopener,noreferrer");
     },
     saveBlob,
     project: projectApi,
+    previewSandbox,
     ...(auth ? { auth } : {}),
   };
 }

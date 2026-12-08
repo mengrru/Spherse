@@ -2,12 +2,21 @@ import { useEffect } from "react";
 import { useBusSubscription } from "./useBusSubscription";
 import { useReconnectedSync } from "./useReconnectedSync";
 import { resolveResourcePath } from "../lib/rpc/shared.js";
+import {
+  getPreviewTicket,
+  requiresPreviewTicket,
+  usePreviewTicketStatus,
+} from "../stores/preview-ticket-store";
 
 const THEME_CSS_PATH = ".spherse/theme.css";
 
-function buildThemeHref(baseUrl: string, projectId: string, accessToken: string | null): string {
-  const authSegment = accessToken ? `__auth/${encodeURIComponent(accessToken)}/` : "";
-  return `${resolveResourcePath(baseUrl, `/api/projects/${projectId}/preview/${authSegment}.spherse/theme.css`)}?t=${Date.now()}`;
+function buildThemeHref(baseUrl: string, projectId: string, accessToken: string | null): string | null {
+  if (requiresPreviewTicket(baseUrl, accessToken)) {
+    const ticket = getPreviewTicket(baseUrl, projectId);
+    if (!ticket) return null;
+    return `${resolveResourcePath(baseUrl, `/api/projects/${projectId}/preview/__ticket/${encodeURIComponent(ticket)}/.spherse/theme.css`)}?t=${Date.now()}`;
+  }
+  return `${resolveResourcePath(baseUrl, `/api/projects/${projectId}/preview/.spherse/theme.css`)}?t=${Date.now()}`;
 }
 
 function mountThemeLink(href: string): void {
@@ -29,26 +38,30 @@ export function useCustomTheme(
   projectId: string | undefined,
   accessToken: string | null = null,
 ) {
+  const { readyEpoch } = usePreviewTicketStatus(projectId);
+
   useEffect(() => {
     const existingLink = document.getElementById("custom-theme-link");
     if (existingLink) existingLink.remove();
 
     if (!projectRoot || !baseUrl || !projectId) return;
 
-    mountThemeLink(buildThemeHref(baseUrl, projectId, accessToken));
-  }, [projectRoot, baseUrl, projectId, accessToken]);
+    const href = buildThemeHref(baseUrl, projectId, accessToken);
+    if (!href) return;
+    mountThemeLink(href);
+  }, [projectRoot, baseUrl, projectId, accessToken, readyEpoch]);
 
   useBusSubscription(projectId ?? "", "fs-watch", (_type, payload) => {
     if (!baseUrl || !projectId) return;
     const changedPath = (payload as { path?: string } | null)?.path?.replace(/\\/g, "/");
     if (changedPath !== THEME_CSS_PATH) return;
-    mountThemeLink(buildThemeHref(baseUrl, projectId, accessToken));
+    const href = buildThemeHref(baseUrl, projectId, accessToken);
+    if (href) mountThemeLink(href);
   });
 
-  // Connection-recovered compensation: theme.css may have changed while the
-  // bus was down (missed fs-watch events are not replayed).
   useReconnectedSync(() => {
     if (!baseUrl || !projectId) return;
-    mountThemeLink(buildThemeHref(baseUrl, projectId, accessToken));
+    const href = buildThemeHref(baseUrl, projectId, accessToken);
+    if (href) mountThemeLink(href);
   });
 }

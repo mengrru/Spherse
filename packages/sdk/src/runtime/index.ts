@@ -10,6 +10,7 @@ import { actions } from "./actions.js";
 import { data } from "./data.js";
 import { api } from "./api.js";
 import { events, installEventListener } from "./events.js";
+import { installFetchProxy } from "./fetch-proxy.js";
 
 declare global {
   interface Window {
@@ -33,6 +34,7 @@ if (!window.__SPHERSE_SDK__) {
   installResponseListener();
   installRuntimeListener();
   installEventListener();
+  installFetchProxy();
   seedFromInjectedGlobal();
 
   const spherse = {

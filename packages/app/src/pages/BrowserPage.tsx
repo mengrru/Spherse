@@ -3,7 +3,7 @@ import { useProjectCtx } from "../context/project-context";
 import { useProjectNavigation } from "../lib/use-project-navigation";
 import { useFeature } from "../lib/use-feature";
 import { BrowserPageView } from "../features/browser/BrowserPageView";
-import { isLoopbackUrl } from "../features/browser/open-external-url";
+import { isLoopbackUrl, useExcludedBrowserOrigins } from "../features/browser/open-external-url";
 import { useCloseActiveTab } from "../features/tabs";
 
 export function BrowserPage() {
@@ -13,10 +13,11 @@ export function BrowserPage() {
   const navigate = useNavigate();
   const { back } = useProjectNavigation();
   const closeActiveTab = useCloseActiveTab();
+  const excludedOrigins = useExcludedBrowserOrigins();
 
   const url = searchParams.get("url");
 
-  if (!browserEnabled || !url || !isLoopbackUrl(url)) {
+  if (!browserEnabled || !url || !isLoopbackUrl(url, excludedOrigins)) {
     navigate(`/project/${projectId}`, { replace: true });
     return null;
   }

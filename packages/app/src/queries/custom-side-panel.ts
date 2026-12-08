@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ApiClient } from "../lib/api";
+import { usePreviewTicketStatus } from "../stores/preview-ticket-store";
 import { queryClient } from "./client";
 import { projectQueryKeys } from "./keys";
 
@@ -8,7 +9,9 @@ export type CustomSidePanelResolution = { path: string | null };
 async function resolveCustomSidePanel(client: ApiClient): Promise<CustomSidePanelResolution> {
   const settings = await client.getSidePanelSettings();
   if (!settings.path) return { path: null };
-  const res = await fetch(client.getPreviewUrl(settings.path));
+  const url = client.getPreviewUrl(settings.path);
+  if (!url) throw new Error("Preview ticket unavailable");
+  const res = await fetch(url);
   return { path: res.ok ? settings.path : null };
 }
 
@@ -22,6 +25,7 @@ export function customSidePanelQueryOptions(projectId: string, client: ApiClient
 }
 
 export function useCustomSidePanel(projectId: string | null, client: ApiClient | null) {
+  const { ready } = usePreviewTicketStatus(projectId);
   return useQuery({
     queryKey: projectQueryKeys.customSidePanel(projectId ?? ""),
     queryFn: () => {
@@ -29,7 +33,7 @@ export function useCustomSidePanel(projectId: string | null, client: ApiClient |
       return resolveCustomSidePanel(client);
     },
     gcTime: Number.POSITIVE_INFINITY,
-    enabled: projectId != null && client != null,
+    enabled: projectId != null && client != null && ready,
   });
 }
 

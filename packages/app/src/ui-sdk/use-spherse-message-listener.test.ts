@@ -1,40 +1,40 @@
 import { describe, expect, it } from "vitest";
-import { isAllowedOrigin } from "./use-spherse-message-listener";
+import { isAllowedSdkOrigin } from "./use-spherse-message-listener";
+import {
+  isRegisteredSdkIframe,
+  registerSdkIframe,
+  unregisterSdkIframe,
+} from "./iframe-registry";
 
-describe("isAllowedOrigin", () => {
-  const devRenderer = "http://localhost:5173";
-  const prodRenderer = "null";
-  const serverOrigin = "http://localhost:3000";
-
-  it("allows 'null' origin (production file:// srcDoc iframe)", () => {
-    expect(isAllowedOrigin("null", prodRenderer, serverOrigin)).toBe(true);
+describe("isAllowedSdkOrigin", () => {
+  it("allows only 'null' origin when no cross-origin sandbox is active (opaque mode)", () => {
+    expect(isAllowedSdkOrigin("null", null)).toBe(true);
+    expect(isAllowedSdkOrigin("http://localhost:5173", null)).toBe(false);
+    expect(isAllowedSdkOrigin("http://localhost:53972", null)).toBe(false);
+    expect(isAllowedSdkOrigin("https://evil.example", null)).toBe(false);
   });
 
-  it("allows renderer origin in dev (Vite dev server, inherited by srcDoc iframe)", () => {
-    expect(isAllowedOrigin(devRenderer, devRenderer, serverOrigin)).toBe(true);
+  it("allows only the exact sandbox origin when Browser sandbox origin is active", () => {
+    const sandbox = "https://sandbox.spherse.org";
+    expect(isAllowedSdkOrigin(sandbox, sandbox)).toBe(true);
+    expect(isAllowedSdkOrigin("null", sandbox)).toBe(false);
+    expect(isAllowedSdkOrigin("https://b.spherse.org", sandbox)).toBe(false);
+    expect(isAllowedSdkOrigin("https://evil.example", sandbox)).toBe(false);
   });
+});
 
-  it("allows server origin", () => {
-    expect(isAllowedOrigin(serverOrigin, devRenderer, serverOrigin)).toBe(true);
-  });
+describe("SdkIframeRegistry", () => {
+  it("tracks registered iframe sources per project and unregisters cleanly", () => {
+    const sourceA = {} as MessageEventSource;
+    const sourceB = {} as MessageEventSource;
+    expect(isRegisteredSdkIframe(sourceA, "p1")).toBe(false);
 
-  it("rejects unknown origin in dev mode", () => {
-    expect(isAllowedOrigin("http://evil.com", devRenderer, serverOrigin)).toBe(false);
-  });
+    registerSdkIframe(sourceA, { projectId: "p1", baseDir: "cards/" });
+    expect(isRegisteredSdkIframe(sourceA, "p1")).toBe(true);
+    expect(isRegisteredSdkIframe(sourceA, "p2")).toBe(false);
+    expect(isRegisteredSdkIframe(sourceB, "p1")).toBe(false);
 
-  it("rejects renderer origin when it differs from event origin and is not server/null", () => {
-    expect(isAllowedOrigin("http://localhost:8080", devRenderer, serverOrigin)).toBe(false);
-  });
-
-  it("rejects when serverOrigin is null and origin is neither null nor renderer", () => {
-    expect(isAllowedOrigin("http://evil.com", devRenderer, null)).toBe(false);
-  });
-
-  it("still works when serverOrigin is null but event is renderer origin", () => {
-    expect(isAllowedOrigin(devRenderer, devRenderer, null)).toBe(true);
-  });
-
-  it("production: 'null' origin is allowed regardless of renderer origin value", () => {
-    expect(isAllowedOrigin("null", devRenderer, null)).toBe(true);
+    unregisterSdkIframe(sourceA);
+    expect(isRegisteredSdkIframe(sourceA, "p1")).toBe(false);
   });
 });

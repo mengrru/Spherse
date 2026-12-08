@@ -1,6 +1,10 @@
 import { screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+
+vi.mock("../../lib/trusted-event", () => ({
+  isTrustedUserEvent: () => true,
+}));
 import { renderWithProviders } from "../../test/render";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { ToolCards } from "./ToolCards";

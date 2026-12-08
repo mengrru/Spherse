@@ -1,5 +1,6 @@
 /* eslint-disable no-redeclare */
 import { SDK_VERSION } from "../meta.js";
+import { getFetchProxyBaseDir, resolveRelativePath } from "./fetch-proxy.js";
 
 export interface FileUpdateEvent {
   path: string;
@@ -43,6 +44,14 @@ const subscriptions = new Map<string, Subscription>();
 export function resolveEventPath(input: string, baseUri: string): string | null {
   if (!input.startsWith("./") && !input.startsWith("../")) return input;
 
+  if (baseUri === "about:srcdoc") {
+    const proxyBaseDir = getFetchProxyBaseDir();
+    if (proxyBaseDir !== null) {
+      return resolveRelativePath(input, proxyBaseDir);
+    }
+    return null;
+  }
+
   let resolved: URL;
   try {
     resolved = new URL(input, baseUri);
@@ -55,7 +64,7 @@ export function resolveEventPath(input: string, baseUri: string): string | null 
   if (previewIndex < 0) return null;
 
   let projectSegments = segments.slice(previewIndex + 1);
-  if (projectSegments[0] === "__auth") {
+  if (projectSegments[0] === "__auth" || projectSegments[0] === "__ticket") {
     if (projectSegments.length < 3) return null;
     projectSegments = projectSegments.slice(2);
   }

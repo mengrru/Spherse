@@ -35,18 +35,32 @@ describe("openExternalLink action", () => {
     expect(openExternalUrlMock).not.toHaveBeenCalled();
   });
 
-  it("routes loopback urls through the in-app browser resolver", async () => {
+  it("routes non-host loopback urls through the in-app browser resolver", async () => {
     const ctx = makeCtx(openExternal);
-    dispatchAction("openExternalLink", { url: "http://localhost:3000" }, ctx);
+    dispatchAction("openExternalLink", { url: "http://localhost:4321" }, ctx);
     await Promise.resolve();
     expect(openExternalUrlMock).toHaveBeenCalledWith(
-      "http://localhost:3000",
+      "http://localhost:4321",
       expect.objectContaining({
         projectId: "proj-1",
         navigate: ctx.navigate,
         featureEnv: ctx.featureEnv,
       }),
     );
+    expect(openExternal).not.toHaveBeenCalled();
+  });
+
+  it("excludes the current renderer origin port from in-app browser routing and rejects javascript: URLs", async () => {
+    const ctx = makeCtx(openExternal);
+    dispatchAction("openExternalLink", { url: window.location.origin }, ctx);
+    await Promise.resolve();
+    expect(openExternalUrlMock).not.toHaveBeenCalled();
+    expect(openExternal).toHaveBeenCalledWith(window.location.origin);
+
+    openExternal.mockClear();
+    dispatchAction("openExternalLink", { url: "javascript:alert(1)" }, ctx);
+    await Promise.resolve();
+    expect(openExternalUrlMock).not.toHaveBeenCalled();
     expect(openExternal).not.toHaveBeenCalled();
   });
 

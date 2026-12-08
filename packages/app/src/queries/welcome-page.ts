@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ApiClient } from "../lib/api";
+import { usePreviewTicketStatus } from "../stores/preview-ticket-store";
 import { queryClient } from "./client";
 import { projectQueryKeys } from "./keys";
 
@@ -7,30 +8,36 @@ export type WelcomePageResolution = { path: string | null };
 
 export const WELCOME_PAGE_CONFIG_PATH = ".spherse/project.yaml";
 
+async function probePreviewPath(client: ApiClient, target: string): Promise<boolean> {
+  const url = client.getPreviewUrl(target);
+  if (!url) throw new Error("Preview ticket unavailable");
+  const res = await fetch(url);
+  return res.ok;
+}
+
 async function resolveWelcomePage(client: ApiClient): Promise<WelcomePageResolution> {
   const settings = await client.getWelcomePageSettings();
   if (!settings.path) {
-    const fallbackRes = await fetch(client.getPreviewUrl("index.html"));
-    return { path: fallbackRes.ok ? "index.html" : null };
+    const ok = await probePreviewPath(client, "index.html");
+    return { path: ok ? "index.html" : null };
   }
 
-  const res = await fetch(client.getPreviewUrl(settings.path));
-  return { path: res.ok ? settings.path : null };
+  const ok = await probePreviewPath(client, settings.path);
+  return { path: ok ? settings.path : null };
 }
 
-export function welcomePageQueryOptions(projectId: string, client: ApiClient) {
+export function welcomePageQueryOptions(projectId: string, client: ApiClient, enabled = true) {
   return {
     queryKey: projectQueryKeys.welcomePage(projectId),
     queryFn: () => resolveWelcomePage(client),
-    // 全局默认 gcTime 5 分钟会在组件卸载（离开欢迎页路由）后回收缓存，
-    // 导致回页重拉 settings；该查询失效仅由设置保存/重连补偿/项目关闭触发，
-    // 与 staleTime: Infinity 配合需显式关闭 GC
     gcTime: Number.POSITIVE_INFINITY,
+    enabled,
   };
 }
 
 export function useWelcomePage(projectId: string, client: ApiClient) {
-  return useQuery(welcomePageQueryOptions(projectId, client));
+  const { ready } = usePreviewTicketStatus(projectId);
+  return useQuery(welcomePageQueryOptions(projectId, client, ready));
 }
 
 export async function invalidateWelcomePage(projectId: string): Promise<void> {

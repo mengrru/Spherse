@@ -233,7 +233,12 @@ export async function launchRpcApp(
   });
   page.on("request", (req) => {
     const url = req.url();
-    if (url.includes("/api/") && !url.includes("/preview/") && !url.includes("/download/")) {
+    if (
+      url.includes("/api/")
+      && !url.includes("/preview/")
+      && !url.includes("/preview-ticket")
+      && !url.includes("/download/")
+    ) {
       restRequests.push(url);
     }
   });

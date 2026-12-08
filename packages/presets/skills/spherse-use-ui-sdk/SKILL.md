@@ -493,7 +493,7 @@ document.getElementById("agent-select").innerHTML = html;
 
 ## 注意事项
 
-- **SDK 自动注入**：App 向每个 HTML 注入 `<script src="__spherse-sdk.js">`（同源加载，保留 iframe 真实 origin）。**不要**自己加载或复制 SDK 源码
+- **SDK 自动注入**：App 向每个 HTML 自动注入 `__spherse-sdk.js`（隔离沙箱 iframe 内运行，不可访问宿主 DOM，且不保证 `localStorage` / `IndexedDB` 持久化——持久化数据一律使用 `spherse.data.*`）。**不要**自己加载或复制 SDK 源码
 - **媒体播放**：Preview Server 支持 mp3/mp4/wav/webm/ogg/flac/mov 等音视频格式（含 Range 请求，可拖动进度条）。HTML 中直接用相对路径的 `<audio src="music.mp3">` 或 `<video src="clip.mp4">` 即可播放
 - **频率限制**：每分钟最多触发 30 次操作，超出会被静默丢弃。`data.get`、`data.keys`、`data.entries` 与 `data.mutate` 不受限，交互式页面仍应优先通过事件刷新而非高频轮询
 - **事件订阅限制**：每个 HTML 最多同时订阅 100 个事件；订阅控制消息不计入 action 频率限制

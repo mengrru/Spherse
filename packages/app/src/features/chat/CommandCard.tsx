@@ -3,6 +3,7 @@ import { CheckIcon, XIcon, TerminalIcon, ClockIcon, AlertTriangleIcon } from "lu
 import { useI18n } from "@spherse/i18n/react";
 import type { CommandCard } from "./types";
 import { Button } from "../../components/ui/button";
+import { isTrustedUserEvent } from "../../lib/trusted-event";
 
 interface CommandCardRendererProps {
   card: CommandCard;
@@ -33,7 +34,14 @@ export function CommandCardRenderer({ card, onRespondApproval }: CommandCardRend
               <XIcon className="size-3.5" />
               {t("command.reject")}
             </Button>
-            <Button size="sm" variant="destructive" onClick={() => card.requestId && onRespondApproval?.(card.requestId, true)}>
+            <Button
+              size="sm"
+              variant="destructive"
+              onClick={(event) => {
+                if (!isTrustedUserEvent(event)) return;
+                if (card.requestId) onRespondApproval?.(card.requestId, true);
+              }}
+            >
               <CheckIcon className="size-3.5" />
               {t("command.approve")}
             </Button>

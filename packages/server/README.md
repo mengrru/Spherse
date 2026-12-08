@@ -17,7 +17,7 @@ Fastify API 层，为 Spherse 桌面应用提供多项目 HTTP + WebSocket 服�
 
 `@spherse/contracts` 的 `src/` 按业务域拆分 schema，供 RPC 方法组（`@spherse/rpc/methods`、本包 `rpc/` 的宿主专属组）与本包 `routes/` 的资源面路由共同消费；新增域时在 contracts `src/index.ts` 追加 import / spread / type re-export。schema 定义规范（命名、`Type.Optional`、`Type.Unknown` 约束等）见 [`packages/contracts/README.md`](../contracts/README.md)。
 
-`src/` 目录按域而非按层组织：`rpc/`——业务 API 主通道：`groups.ts` 汇总本包挂载的组与通道（宿主专属组 `skills-install-group.ts` 与宿主专属通道 `debug-channel.ts`，其余组与通道均来自 `@spherse/rpc`），`dispatch-inputs.ts` 把 registry 与两级方法表汇成 dispatcher 输入，`ws-rpc.ts` 装配连接层，`debug-gateway.ts` 是 `/api/rpc-debug` HTTP 直调入口（仅 `CreateServerOptions.rpcDebug === true` 时注册，desktop 传 `!app.isPackaged`）；chat 七件套（hub/channel/replay/projector 等）、模型配置的 store / 端口与市场拉取客户端实现在 `@spherse/rpc`，本包不设 `chat/` 目录——组合根 `index.ts` 直接创建 `ChatSessionHub`（hub 生命周期仍由 `MultiProjectServer.close()` 统一驱动，见 [ADR-0012](../../docs/dev/decisions/0012-chat-hub-lifecycle-ownership.md)），`model-settings.ts` 是模型配置的 Node 文件适配器，`marketplace.ts` / `prompt-marketplace.ts` 是 `@spherse/rpc/marketplace` 的 Node 薄包装（注入 `User-Agent` 与 env URL 覆盖）；唯一按角色分组的例外是 `middlewares/`（auth/cors/host-guard 三件套——Fastify onRequest 请求边界防护，仅由 `index.ts` 装配点引用）。不设 `services/`、`ws/` 等其余通用层目录：跨域共享的有状态编排留顶层（`registry.ts`、`model-settings.ts`、`shutdown.ts`、`marketplace.ts`、`prompt-marketplace.ts`），无依赖纯工具进 `lib/`（`debug-sink.ts`），单文件域不开目录、长胖再升级为域目录。
+`src/` 目录按域而非按层组织：`rpc/`——业务 API 主通道：`groups.ts` 汇总本包挂载的组与通道（宿主专属组 `skills-install-group.ts` 与宿主专属通道 `debug-channel.ts`，其余组与通道均来自 `@spherse/rpc`），`dispatch-inputs.ts` 把 registry 与两级方法表汇成 dispatcher 输入，`ws-rpc.ts` 装配连接层，`debug-gateway.ts` 是 `/api/rpc-debug` HTTP 直调入口（仅 `CreateServerOptions.rpcDebug === true` 时注册，desktop 传 `!app.isPackaged`）；chat 七件套（hub/channel/replay/projector 等）、模型配置的 store / 端口与市场拉取客户端实现在 `@spherse/rpc`，本包不设 `chat/` 目录——组合根 `index.ts` 直接创建 `ChatSessionHub`（hub 生命周期仍由 `MultiProjectServer.close()` 统一驱动，见 [ADR-0012](../../docs/dev/decisions/0012-chat-hub-lifecycle-ownership.md)），`model-settings.ts` 是模型配置的 Node 文件适配器，`marketplace.ts` / `prompt-marketplace.ts` 是 `@spherse/rpc/marketplace` 的 Node 薄包装（注入 `User-Agent` 与 env URL 覆盖）；唯一按角色分组的例外是 `middlewares/`（auth/cors/host-guard 三件套——Fastify onRequest 请求边界防护，仅由 `index.ts` 装配点引用）。不设 `services/`、`ws/` 等其余通用层目录：跨域共享的有状态编排留顶层（`registry.ts`、`preview-tickets.ts`、`model-settings.ts`、`shutdown.ts`、`marketplace.ts`、`prompt-marketplace.ts`），无依赖纯工具进 `lib/`（`debug-sink.ts`），单文件域不开目录、长胖再升级为域目录。
 
 ### Route 绑定规范
 
@@ -106,7 +106,7 @@ schema: {
 
 以下 route 不绑 schema，返回类型由 `reply.type(...)` 决定：
 
-- `routes/preview.ts` 全部 —— 返回 html/image/font 等，给 iframe/img 用
+- `routes/preview.ts` 的 GET 预览路由 —— 返回 html/image/font 等二进制或静态资源，给 iframe/img 用（`POST /api/projects/:projectId/preview-ticket` 属 JSON route，绑定机制 1 `schemas.previewTicketResponse`）
 - `routes/download.ts` —— `application/octet-stream` 附件流
 
 ### Renderer 消费规范（`@spherse/app`）

@@ -7,6 +7,7 @@ export interface ActionContext {
   projectId: string;
   client: ApiClient | null;
   source?: MessageEventSource | null;
+  targetOrigin?: string;
   requestId?: string;
   featureEnv: FeatureEnv;
   openExternal: (url: string) => Promise<void>;

@@ -1,9 +1,15 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
-import { verifyPresentedToken } from "./auth.js";
+import { isValidPreviewTicketRequest, verifyPresentedToken } from "./auth.js";
+import type { PreviewTicketManager } from "../preview-tickets.js";
 
 const PREFLIGHT_MAX_AGE = 600;
+const PREVIEW_ROUTE_RE = /^\/api\/projects\/[^/]+\/preview\//;
 
-export function registerAuthGatedCors(fastify: FastifyInstance, getToken: () => string | undefined): void {
+export function registerAuthGatedCors(
+  fastify: FastifyInstance,
+  getToken: () => string | undefined,
+  previewTickets?: PreviewTicketManager,
+): void {
   fastify.addHook("onRequest", async (req: FastifyRequest, reply: FastifyReply) => {
     const origin = req.headers.origin;
     if (typeof origin !== "string" || origin === "") return;
@@ -19,6 +25,18 @@ export function registerAuthGatedCors(fastify: FastifyInstance, getToken: () => 
     }
 
     const token = getToken();
+    if (isValidPreviewTicketRequest(req, previewTickets)) {
+      reply.header("Access-Control-Allow-Origin", "*");
+      reply.header("Vary", "Origin");
+      return;
+    }
+
+    if (!token && PREVIEW_ROUTE_RE.test(req.url.split("?", 1)[0])) {
+      reply.header("Access-Control-Allow-Origin", "*");
+      reply.header("Vary", "Origin");
+      return;
+    }
+
     if (token && verifyPresentedToken(req, token)) {
       reply.header("Access-Control-Allow-Origin", origin);
       reply.header("Vary", "Origin");

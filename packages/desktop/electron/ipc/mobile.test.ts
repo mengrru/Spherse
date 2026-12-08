@@ -74,14 +74,20 @@ vi.mock("../server.js", () => ({
   getServerPort: () => 7654,
 }));
 
+import type { BrowserWindow } from "electron";
 import { normalizeDomain, buildState, registerMobileAccessIpc } from "./mobile.js";
 
-registerMobileAccessIpc(() => null);
+const mainFrame = { id: 1 };
+const webContents = { mainFrame, send: vi.fn() };
+const mockWin = { isDestroyed: () => false, webContents } as unknown as BrowserWindow;
+const mainFrameEvent = { sender: webContents, senderFrame: mainFrame };
+
+registerMobileAccessIpc(() => mockWin);
 
 function invoke(channel: string, ...args: unknown[]): Promise<unknown> {
   const fn = handlers.get(channel);
   if (!fn) throw new Error(`no handler registered for ${channel}`);
-  return Promise.resolve(fn(undefined, ...args));
+  return Promise.resolve(fn(mainFrameEvent, ...args));
 }
 
 describe("normalizeDomain", () => {

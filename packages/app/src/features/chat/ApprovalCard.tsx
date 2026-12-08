@@ -3,6 +3,7 @@ import { useI18n } from "@spherse/i18n/react";
 import type { TranslationKey } from "@spherse/i18n";
 import type { ApprovalCard } from "./types";
 import { Button } from "../../components/ui/button";
+import { isTrustedUserEvent } from "../../lib/trusted-event";
 
 interface ApprovalCardRendererProps {
   card: ApprovalCard;
@@ -54,7 +55,10 @@ export function ApprovalCardRenderer({ card, onRespondApproval }: ApprovalCardRe
           <Button
             size="sm"
             variant="destructive"
-            onClick={() => card.requestId && onRespondApproval?.(card.requestId, true)}
+            onClick={(event) => {
+              if (!isTrustedUserEvent(event)) return;
+              if (card.requestId) onRespondApproval?.(card.requestId, true);
+            }}
           >
             <CheckIcon className="size-3.5" />
             {t("approval.approve")}

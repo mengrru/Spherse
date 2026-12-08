@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { ProjectRecord, ProjectRegistry } from "../registry.js";
+import type { PreviewTicketManager } from "../preview-tickets.js";
 import { notFound } from "../errors.js";
 import { registerPreviewRoutes } from "./preview.js";
 import { registerDownloadRoutes } from "./download.js";
@@ -16,6 +17,7 @@ declare module "fastify" {
 
 export interface RouteOptions {
   authRequired?: boolean;
+  previewTickets?: PreviewTicketManager;
 }
 
 export function registerAllRoutes(
@@ -32,7 +34,7 @@ export function registerAllRoutes(
   });
 
   registerConnectionRoutes(fastify, registry, { authRequired: options?.authRequired ?? false });
-  registerPreviewRoutes(fastify, registry);
+  registerPreviewRoutes(fastify, registry, options?.previewTickets);
   registerDownloadRoutes(fastify, registry);
   registerImagesRoutes(fastify, registry);
   registerAttachmentsRoutes(fastify, registry);

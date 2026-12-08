@@ -36,6 +36,7 @@ export interface ProjectRegistryOptions<Extra extends object = object> {
   groups: ReadonlyArray<AnyRpcGroup>;
   channels?: ReadonlyArray<AnyRpcChannel>;
   config?: Extra;
+  onProjectRemoved?: (projectId: string) => void;
 }
 
 export class ProjectRegistry<Extra extends object = object> {
@@ -50,6 +51,7 @@ export class ProjectRegistry<Extra extends object = object> {
   private readonly groups: ReadonlyArray<AnyRpcGroup>;
   private readonly channels: ReadonlyArray<AnyRpcChannel> | undefined;
   private readonly config: Extra | undefined;
+  private readonly onProjectRemoved: ((projectId: string) => void) | undefined;
 
   constructor(logger: Logger, options: ProjectRegistryOptions<Extra>) {
     this.logger = logger;
@@ -59,6 +61,7 @@ export class ProjectRegistry<Extra extends object = object> {
     this.groups = options.groups;
     this.channels = options.channels;
     this.config = options.config;
+    this.onProjectRemoved = options.onProjectRemoved;
   }
 
   async register(projectRoot: string, options?: RegisterOptions): Promise<ProjectRecord> {
@@ -190,6 +193,7 @@ export class ProjectRegistry<Extra extends object = object> {
   private async doRemove(projectId: string, record: ProjectRecord): Promise<void> {
     this.projects.delete(projectId);
     this.lastOpenedMap.delete(projectId);
+    this.onProjectRemoved?.(projectId);
     await closeProject(record.handle, this.chatHub, this.logger);
   }
 

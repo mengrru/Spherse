@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@spherse/i18n/react";
+import { SandboxedHtmlFrame } from "../../components/SandboxedHtmlFrame";
 import { useProjectCtx } from "../../context/project-context";
 import { useApiClient } from "../../lib/use-connection";
 import { useBusSubscription } from "../../hooks/useBusSubscription";
@@ -25,7 +26,6 @@ function normalizePath(p: string): string {
 function CustomSidePanelFrame({ path }: { path: string }) {
   const { t } = useI18n();
   const { projectId } = useProjectCtx();
-  const client = useApiClient(projectId);
   const [loadError, setLoadError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -63,12 +63,12 @@ function CustomSidePanelFrame({ path }: { path: string }) {
   }
 
   return (
-    <iframe
-      key={reloadKey}
-      src={client.getPreviewUrl(path)}
+    <SandboxedHtmlFrame
+      projectId={projectId}
+      filePath={path}
+      reloadKey={reloadKey}
       className="h-full w-full border-0"
       title={t("custom-side-panel.title")}
-      sandbox="allow-scripts allow-same-origin"
       onError={() => setLoadError(true)}
     />
   );

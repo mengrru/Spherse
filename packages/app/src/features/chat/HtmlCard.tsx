@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { DownloadIcon, Maximize2Icon, XIcon, ChevronRightIcon, ChevronDownIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -10,12 +10,34 @@ import { useApiClient } from "../../lib/use-connection";
 import { useHostBridge } from "../../context/host-bridge-context";
 import { useChatAgent } from "./chat-agent-context";
 import { isPathInsideProject, toProjectRelative, joinProjectPath } from "../../lib/project-path";
-import { ensureCharset, buildFileSrcDoc, buildInlineSrcDoc, isImageFile } from "./html-card-src";
+import { mergeRefs } from "../../lib/utils";
+import {
+  buildFileSrcDoc,
+  buildInlineSrcDoc,
+  buildOpaqueFallbackSrcDoc,
+  CROSS_ORIGIN_SANDBOX_IFRAME_SANDBOX,
+  directoryOfPath,
+  ensureCharset,
+  ensureScrollable,
+  ensureSdk,
+  injectRuntimeScript,
+  isImageFile,
+  OPAQUE_IFRAME_SANDBOX,
+  type HtmlRuntimeContext,
+} from "../../lib/html-sandbox";
+import { usePreviewTicketStatus } from "../../stores/preview-ticket-store";
+import { useSdkIframeRef } from "../../ui-sdk/iframe-registry";
 
 interface HtmlCardRendererProps {
   card: HtmlCard;
   defaultCollapsed?: boolean;
 }
+
+type BrowserCardState =
+  | { kind: "loading" }
+  | { kind: "sandbox-url"; url: string }
+  | { kind: "opaque-srcdoc"; srcDoc: string }
+  | { kind: "error" };
 
 function sanitizeFileName(name: string): string {
   return name.replace(/[\\/:*?"<>|]/g, "_").trim() || "untitled";
@@ -26,26 +48,75 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
   const { projectRoot, projectId } = useProjectCtx();
   const client = useApiClient(projectId);
   const bridge = useHostBridge();
+  const sandbox = bridge.previewSandbox;
   const agent = useChatAgent();
+  const { ready: ticketReady, readyEpoch } = usePreviewTicketStatus(projectId);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const baseDir = useMemo(() => (card.file_path ? directoryOfPath(card.file_path) : ""), [card.file_path]);
+  const sdkIframeRef = useSdkIframeRef(projectId, baseDir);
+  const mergedIframeRef = useMemo(() => mergeRefs(iframeRef, sdkIframeRef), [sdkIframeRef]);
   const [fetchedHtml, setFetchedHtml] = useState<string | null>(null);
   const [fetchError, setFetchError] = useState(false);
+  const [browserState, setBrowserState] = useState<BrowserCardState>({ kind: "loading" });
   const [expanded, setExpanded] = useState(false);
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
   const userTouched = useRef(false);
 
-  // 当卡片被更新的同路径卡片取代（defaultCollapsed 由 false 变 true）时自动折叠，
-  // 除非用户已手动展开/折叠过这张卡片（尊重用户意图）。
+  const runtime: HtmlRuntimeContext | null = useMemo(
+    () =>
+      agent
+        ? {
+            sessionId: agent.sessionId,
+            agentId: agent.agentId,
+            projectId,
+          }
+        : null,
+    [agent, projectId],
+  );
+
   useEffect(() => {
     if (!userTouched.current) setCollapsed(defaultCollapsed);
   }, [defaultCollapsed]);
 
-  const previewUrl = card.file_path && client ? client.getPreviewUrl(card.file_path) : null;
   const isImage = !!card.file_path && isImageFile(card.file_path);
+
+  const previewUrl = useMemo(() => {
+    void readyEpoch;
+    if (!card.file_path || !client || !ticketReady) return null;
+    const url = client.getPreviewUrl(card.file_path);
+    return url || null;
+  }, [card.file_path, client, ticketReady, readyEpoch]);
+
+  const previewBaseUrl = useMemo(() => {
+    void readyEpoch;
+    if (!client || !ticketReady) return "";
+    return client.getPreviewUrl("");
+  }, [client, ticketReady, readyEpoch]);
 
   useEffect(() => {
     if (collapsed) return;
-    if (!previewUrl || card.html || isImage) return;
+    if (card.html || isImage) return;
+    if (sandbox) {
+      if (!card.file_path) return;
+      let cancelled = false;
+      setFetchedHtml(null);
+      setFetchError(false);
+      sandbox
+        .readPreviewResource(projectId, card.file_path)
+        .then((res) => {
+          if (cancelled) return;
+          if (res.status !== 200) throw new Error(`status ${res.status}`);
+          setFetchedHtml(new TextDecoder().decode(res.body));
+        })
+        .catch(() => {
+          if (!cancelled) setFetchError(true);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (!previewUrl) return;
     let cancelled = false;
     setFetchedHtml(null);
     setFetchError(false);
@@ -60,7 +131,63 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
     return () => {
       cancelled = true;
     };
-  }, [collapsed, previewUrl, card.html, isImage]);
+  }, [collapsed, previewUrl, card.html, card.file_path, isImage, sandbox, projectId]);
+
+  const effectiveHtml = card.html ?? fetchedHtml;
+
+  useEffect(() => {
+    if (!sandbox || collapsed || isImage || effectiveHtml === null) return;
+    let cancelled = false;
+    let disposeCard: (() => void) | null = null;
+    let ownedBlobUrls: string[] = [];
+    setBrowserState({ kind: "loading" });
+
+    void (async () => {
+      const ready = await sandbox.ensureReady().catch(() => false);
+      if (cancelled) return;
+      if (ready && sandbox.getActiveSandboxOrigin()) {
+        const prepared = injectRuntimeScript(
+          ensureSdk(ensureScrollable(ensureCharset(effectiveHtml))),
+          runtime,
+        );
+        const registered = sandbox.registerCard({
+          projectId,
+          html: prepared,
+          baseDir,
+        });
+        if (registered) {
+          disposeCard = registered.dispose;
+          setBrowserState({ kind: "sandbox-url", url: registered.url });
+          return;
+        }
+      }
+
+      try {
+        const built = await buildOpaqueFallbackSrcDoc({
+          html: effectiveHtml,
+          projectId,
+          baseDir,
+          sandbox,
+          runtime,
+          scrollable: true,
+        });
+        if (cancelled) {
+          built.blobUrls.forEach((u) => URL.revokeObjectURL(u));
+          return;
+        }
+        ownedBlobUrls = built.blobUrls;
+        setBrowserState({ kind: "opaque-srcdoc", srcDoc: built.srcDoc });
+      } catch {
+        if (!cancelled) setBrowserState({ kind: "error" });
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      disposeCard?.();
+      ownedBlobUrls.forEach((u) => URL.revokeObjectURL(u));
+    };
+  }, [sandbox, collapsed, isImage, effectiveHtml, projectId, baseDir, runtime]);
 
   useEffect(() => {
     if (!expanded) return;
@@ -71,24 +198,15 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
     return () => window.removeEventListener("keydown", onKey);
   }, [expanded]);
 
-  function injectRuntime(iframe: HTMLIFrameElement | null) {
-    if (!iframe || !agent) return;
-    const win = iframe.contentWindow as (Window & { __SPHERSE__?: unknown }) | null;
+  function postRuntimeMessage(iframe: HTMLIFrameElement | null) {
+    if (!iframe || !runtime) return;
+    const win = iframe.contentWindow;
     if (!win) return;
-    const payload = {
-      sessionId: agent.sessionId,
-      agentId: agent.agentId,
-      projectId,
-    };
+    const targetOrigin = sandbox?.getActiveSandboxOrigin() ?? "*";
     try {
-      win.__SPHERSE__ = payload;
+      win.postMessage({ type: "spherse:runtime", ...runtime }, targetOrigin);
     } catch {
-      /* cross-origin: ignore */
-    }
-    try {
-      win.postMessage({ type: "spherse:runtime", ...payload }, "*");
-    } catch {
-      /* ignore */
+      return;
     }
   }
 
@@ -194,16 +312,14 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
 
   function renderIframe(h: string | number = height) {
     const cssHeight = typeof h === "number" ? `${h}px` : h;
-    const sandbox = "allow-scripts allow-same-origin";
     const iframeStyle = {
       width: "100%",
       height: cssHeight,
       border: "none",
       display: "block" as const,
     };
-    const onLoad = () => injectRuntime(iframeRef.current);
+    const onLoad = () => postRuntimeMessage(iframeRef.current);
 
-    // 图片 file_path 直接用 <img> 加载 preview URL，避免把二进制当文本读取产生乱码。
     if (isImage && previewUrl) {
       return (
         <img
@@ -221,20 +337,61 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
       );
     }
 
-    // file_path 卡片统一经 srcDoc 同源渲染：preview 服务器（localhost）与父窗口不同源，
-    // 直接用 src 加载会让 injectRuntime 写入 window.__SPHERSE__ 触发 SecurityError 被吞掉，
-    // 运行时上下文无法注入。改用 srcDoc 后 iframe 继承父窗口 origin，注入路径与 content 模式一致。
-    // <base>（buildFileSrcDoc 注入）把 base URL 指向 preview 目录，保证相对资源（img/css/js）仍可解析。
-    // 流式期间 card.html 由 render_card 工具回传，直接复用；历史恢复时 html 缺失，由 useEffect fetch 拉取。
-    // fetch 失败时降级为 src（丢失运行时注入，但至少保证卡片可见）。
-    if (card.file_path && client && previewUrl) {
-      const effectiveHtml = card.html ?? fetchedHtml;
+    if (sandbox) {
+      if (effectiveHtml !== null) {
+        if (browserState.kind === "sandbox-url") {
+          return (
+            <iframe
+              ref={mergedIframeRef}
+              src={browserState.url}
+              sandbox={CROSS_ORIGIN_SANDBOX_IFRAME_SANDBOX}
+              onLoad={onLoad}
+              style={iframeStyle}
+            />
+          );
+        }
+        if (browserState.kind === "opaque-srcdoc") {
+          return (
+            <iframe
+              ref={mergedIframeRef}
+              srcDoc={browserState.srcDoc}
+              sandbox={OPAQUE_IFRAME_SANDBOX}
+              onLoad={onLoad}
+              style={iframeStyle}
+            />
+          );
+        }
+      }
+      if (fetchError || browserState.kind === "error") {
+        return null;
+      }
+      return (
+        <div
+          className="flex items-center justify-center text-xs text-muted-foreground"
+          style={{ height: iframeStyle.height }}
+        >
+          {t("chat.loading")}
+        </div>
+      );
+    }
+
+    if (card.file_path && client) {
+      if (!previewUrl) {
+        return (
+          <div
+            className="flex items-center justify-center text-xs text-muted-foreground"
+            style={{ height: iframeStyle.height }}
+          >
+            {t("chat.loading")}
+          </div>
+        );
+      }
       if (effectiveHtml !== null) {
         return (
           <iframe
-            ref={iframeRef}
-            srcDoc={buildFileSrcDoc(effectiveHtml, previewUrl)}
-            sandbox={sandbox}
+            ref={mergedIframeRef}
+            srcDoc={buildFileSrcDoc(effectiveHtml, previewUrl, runtime)}
+            sandbox={OPAQUE_IFRAME_SANDBOX}
             onLoad={onLoad}
             style={iframeStyle}
           />
@@ -243,9 +400,9 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
       if (fetchError) {
         return (
           <iframe
-            ref={iframeRef}
+            ref={mergedIframeRef}
             src={previewUrl}
-            sandbox={sandbox}
+            sandbox={OPAQUE_IFRAME_SANDBOX}
             onLoad={onLoad}
             style={iframeStyle}
           />
@@ -262,12 +419,21 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
     }
 
     if (card.html) {
-      const previewBaseUrl = client ? `${client.getPreviewUrl("")}` : "";
+      if (client && !ticketReady) {
+        return (
+          <div
+            className="flex items-center justify-center text-xs text-muted-foreground"
+            style={{ height: iframeStyle.height }}
+          >
+            {t("chat.loading")}
+          </div>
+        );
+      }
       return (
         <iframe
-          ref={iframeRef}
-          srcDoc={buildInlineSrcDoc(card.html, previewBaseUrl)}
-          sandbox={sandbox}
+          ref={mergedIframeRef}
+          srcDoc={buildInlineSrcDoc(card.html, previewBaseUrl, runtime)}
+          sandbox={OPAQUE_IFRAME_SANDBOX}
           onLoad={onLoad}
           style={iframeStyle}
         />
@@ -277,7 +443,6 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
     return null;
   }
 
-  // 同 file_path 的较早卡片：折叠为占位条，不挂载 iframe；点击展开后懒加载。
   if (collapsed) {
     return (
       <div className="group/card my-2 overflow-hidden rounded-lg border border-border">

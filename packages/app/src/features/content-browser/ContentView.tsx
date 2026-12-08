@@ -3,10 +3,12 @@ import { useNavigate } from "react-router";
 import { useI18n } from "@spherse/i18n/react";
 import { toast } from "sonner";
 import { MarkdownContent } from "../../components/markdown-content/MarkdownContent";
+import { SandboxedHtmlFrame } from "../../components/SandboxedHtmlFrame";
 import { Textarea } from "../../components/ui/textarea";
 import { useProjectCtx } from "../../context/project-context";
 import { useApiClient } from "../../lib/use-connection";
 import { mergeRefs } from "../../lib/utils";
+import { usePreviewTicketStatus } from "../../stores/preview-ticket-store";
 import { useOpenExternalLink } from "../browser/open-external-url";
 import { FindBar } from "./FindBar";
 import { FrontMatterPanel } from "./FrontMatterPanel";
@@ -58,6 +60,7 @@ export function ContentView({
   const { t } = useI18n();
   const { projectId } = useProjectCtx();
   const client = useApiClient(projectId);
+  const { readyEpoch } = usePreviewTicketStatus(projectId);
   const openLink = useOpenExternalLink();
   const navigate = useNavigate();
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -72,10 +75,11 @@ export function ContentView({
   );
   const resolveImageSrc = useCallback(
     (src: string) => {
+      void readyEpoch;
       const projectPath = resolveMarkdownImagePath(src, filePath);
       return client.getPreviewUrl(projectPath);
     },
-    [filePath, client],
+    [filePath, client, readyEpoch],
   );
   const handleLinkClick = useCallback(
     async (href: string, event: React.MouseEvent<HTMLAnchorElement>) => {
@@ -137,9 +141,10 @@ export function ContentView({
 
   if (isHtml && htmlView === "preview" && !isEditing && !loading && !error) {
     return (
-      <iframe
-        key={refreshKey}
-        src={client.getPreviewUrl(filePath)}
+      <SandboxedHtmlFrame
+        projectId={projectId}
+        filePath={filePath}
+        reloadKey={refreshKey}
         className="flex-1 w-full border-0"
         title="HTML Preview"
       />
@@ -147,14 +152,17 @@ export function ContentView({
   }
 
   if (isImage && !loading && !error) {
+    const imageUrl = client.getPreviewUrl(filePath);
     return (
       <div className="flex flex-1 items-center justify-center overflow-auto bg-muted p-4">
-        <img
-          key={refreshKey}
-          src={client.getPreviewUrl(filePath)}
-          alt={filePath}
-          className="max-h-full max-w-full rounded-lg object-contain"
-        />
+        {imageUrl ? (
+          <img
+            key={`${refreshKey}-${readyEpoch}`}
+            src={imageUrl}
+            alt={filePath}
+            className="max-h-full max-w-full rounded-lg object-contain"
+          />
+        ) : null}
       </div>
     );
   }

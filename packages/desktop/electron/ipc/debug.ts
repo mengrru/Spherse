@@ -1,14 +1,15 @@
-import { app, ipcMain } from "electron";
+import { app } from "electron";
 import type { BrowserWindow } from "electron";
 import fs from "node:fs";
 import { settingsStore, getModelSettingsPath } from "../settings.js";
+import { handleMainFrameIpc } from "./guard.js";
 
 export function registerDebugIpc(getWindow: () => BrowserWindow | null): void {
-  ipcMain.handle("is-dev", () => {
+  handleMainFrameIpc("is-dev", getWindow, () => {
     return !app.isPackaged;
   });
 
-  ipcMain.handle("toggle-dev-tools", () => {
+  handleMainFrameIpc("toggle-dev-tools", getWindow, () => {
     const win = getWindow();
     if (!win) return;
     if (win.webContents.isDevToolsOpened()) {
@@ -18,21 +19,21 @@ export function registerDebugIpc(getWindow: () => BrowserWindow | null): void {
     }
   });
 
-  ipcMain.handle("is-dev-tools-open", () => {
+  handleMainFrameIpc("is-dev-tools-open", getWindow, () => {
     const win = getWindow();
     return win?.webContents.isDevToolsOpened() ?? false;
   });
 
-  ipcMain.handle("get-electron-store-data", () => {
+  handleMainFrameIpc("get-electron-store-data", getWindow, () => {
     return settingsStore.store;
   });
 
-  ipcMain.handle("reload-renderer", () => {
+  handleMainFrameIpc("reload-renderer", getWindow, () => {
     const win = getWindow();
     win?.webContents.reload();
   });
 
-  ipcMain.handle("reset-app-data", () => {
+  handleMainFrameIpc("reset-app-data", getWindow, () => {
     settingsStore.clear();
     fs.rmSync(getModelSettingsPath(), { force: true });
     app.relaunch();

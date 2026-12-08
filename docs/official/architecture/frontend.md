@@ -19,7 +19,7 @@ renderer 单份代码、宿主差异经 `HostBridge` 抽象的决策见 [ADR-000
 
 - **`HostBridge` 职责（仅承载宿主通道与同功能实现策略，不再声明能力布尔表）**：
   - 宿主身份 `surface: Surface`（`"desktop" | "web" | "browser"`，与 `packages/{desktop,web,browser}` 一一对齐）、可选发布通道 `channel?: ReleaseChannel`（`"local" | "dev" | "prod"`，缺省按 `"prod"` fail-closed）与可选启动策略 `startup?: StartupPolicy`（`redirectMissingProjectToIndex` / `restoreFailureNotice`，收敛 `App.tsx` 启动恢复差异）
-  - 宿主通道：server 连接信息、`getAppVersion()`、`openExternal`、偏好分区 `prefs`（必需，locale 与 tabsEnabled）/ `desktopPrefs`（可选，theme/debugToolsEnabled/closeToTray）、可选方法 `saveBlob` / `showSaveDialog` / `clearConnection` / `renderConnectPage`，以及可选子 API 对象 `project`（含 `openMode?: "directory" | "create-name"` 与可选 `downloadFile` / `importProjectZip` / `exportProjectZip`）/ `updater` / `devTools` / `mobile` / `auth`（云端账号 BFF 通道，browser 壳按 `VITE_CLOUD_API_BASE_URL` 可选装配，决策见 [ADR-0021](../../dev/decisions/0021-go-cloud-platform-supabase-bff.md)）；模型配置不走 bridge——renderer 经 RPC `settings.getModels` / `settings.updateModels` 读写（见 [ADR-0015](../../dev/decisions/0015-settings-partitioned-persistence.md)）
+  - 宿主通道：server 连接信息、`getAppVersion()`、`openExternal`、偏好分区 `prefs`（必需，locale 与 tabsEnabled）/ `desktopPrefs`（可选，theme/debugToolsEnabled/closeToTray）、可选方法 `saveBlob` / `showSaveDialog` / `clearConnection` / `renderConnectPage`，以及可选子 API 对象 `project`（含 `openMode?: "directory" | "create-name"` 与可选 `downloadFile` / `importProjectZip` / `exportProjectZip`）/ `updater` / `devTools` / `mobile` / `auth`（云端账号 BFF 通道，browser 壳按 `VITE_CLOUD_API_BASE_URL` 可选装配，决策见 [ADR-0021](../../dev/decisions/0021-go-cloud-platform-supabase-bff.md)）/ `previewSandbox`（browser 壳独立沙箱预览通道，决策见 [ADR-0023](../../dev/decisions/0023-html-iframe-sandbox-isolation.md)）；模型配置不走 bridge——renderer 经 RPC `settings.getModels` / `settings.updateModels` 读写（见 [ADR-0015](../../dev/decisions/0015-settings-partitioned-persistence.md)）
 - **统一响应式与输入原语**（基于 `hooks/media-query-store.ts` 单例 `matchMedia` 订阅，首帧同步读取无闪烁）：
   - `hooks/use-viewport.ts`：`Viewport = "wide" | "narrow"`（`VIEWPORT_NARROW_BREAKPOINT = 768`），暴露 `useViewport()`、`getViewport()`、`subscribeViewport()`
   - `hooks/use-pointer.ts`：`Pointer = "fine" | "coarse"`（`(pointer: coarse)`），暴露 `usePointer()`、`getPointer()`、`subscribePointer()`
@@ -68,6 +68,7 @@ renderer 单份代码、宿主差异经 `HostBridge` 抽象的决策见 [ADR-000
 | settings-store | locale 与 tabsEnabled（bridge.prefs）/ theme / debugTools / closeToTray（bridge.desktopPrefs，仅 desktop；`loaded` 标记区分未加载与默认值） | desktop 落 electron-store hostPrefs，web 落 localStorage `spherse:prefs`（locale 与 tabsEnabled） |
 | TanStack Query | agents / sessions / content / directories / fileTree / skills / marketplace-skills / marketplace-projects（全局 key，不随项目关闭清理）/ marketplace-prompts（全局 key，随 app 语言分桶）/ connection-capabilities（全局 key `["connection", "capabilities"]`，`gcTime: Infinity`，随连接变更清理、不随单项目关闭清理）/ triggers / welcome-page / custom-side-panel / theme-settings | 内存 cache，项目级随项目关闭清除 |
 | project-data-store | 只保存 initialMessage 一个运行时投影 | 内存 |
+| preview-ticket-store | 按 projectId 缓存 Scoped Preview Ticket 与 `readyEpoch`（静默续签不递增、首签/重连/过期替换递增，避免已打开 iframe 与主题闪烁） | 内存（关项目即清） |
 | feature stores | 折叠、浮窗、内容区 tab 列表、分窗、trigger 运行态、chat 会话运行时（连接/entries/分页） | 见下 |
 
 - side panel 偏好在 `side-panel-store`（localStorage `spherse:side-panel:pinned`），不在 app-store；自定义侧边面板激活态在 `custom-side-panel-store`（localStorage `spherse:custom-side-panel:active-by-project`，per-project，缺省显示、仅存显式关闭）
@@ -89,9 +90,10 @@ renderer 单份代码、宿主差异经 `HostBridge` 抽象的决策见 [ADR-000
 | TriggerEventBridge | trigger | updated / completed / failed 失效 triggers 并增删 running；completed 通知 + 刷新会话历史 |
 | useAgentBusRefresh（hook） | agent | agent_updated 刷 agents；created / deleted 加刷 sessions |
 | useSessionBusRefresh（hook） | session | session_updated 刷 sessions（跨端同步：另一客户端建/删/改名 session 时失效本地列表缓存） |
-| UiSdkBridge（event 桥） | fs-watch | 变更事件 debounce 后定向转发给订阅的 iframe（见 [ui-sdk.md](ui-sdk.md)） |
+| PreviewTicketBridge | bus 重连 + 定时器 | 经 `POST /api/projects/:id/preview-ticket` 签发/半 TTL 静默续签/退避重试/重连补签 Scoped Preview Ticket 写入 `preview-ticket-store` |
+| UiSdkBridge（action / event / preview-fetch 桥） | fs-watch | 校验 `SdkIframeRegistry` 后分发 action/preview-fetch，并将 fs-watch 变更 debounce 后定向转发给订阅 iframe（见 [ui-sdk.md](ui-sdk.md)） |
 
-- 项目级桥统一挂 `ProjectRuntimeBridges`（ProjectScope 内的纯挂载 fragment：3 个 FeatureGate manager + 8 个 bridge，其中 `SplitRouteBridge` 与 `TriggerEventBridge` 经 FeatureGate）；带运行态的域（trigger）用专属桥；跨会话 toast（ApprovalNoticeBridge，订阅 chat session store）、自动更新 toast（UpdateNoticeBridge，订阅 host-bridge updater 事件）、云端 OAuth 回调验真提示（AuthNoticeBridge，按 `cloud-auth` 与 `bridge.auth` 双守）与运行期能力同步桥（ConnectionCapabilitiesBridge，拉取 `connection.capabilities` 写入全局 QueryCache）挂 App 级
+- 项目级桥统一挂 `ProjectRuntimeBridges`（ProjectScope 内的纯挂载 fragment：3 个 FeatureGate manager + 9 个 bridge，其中 `SplitRouteBridge` 与 `TriggerEventBridge` 经 FeatureGate）；带运行态的域（trigger）用专属桥；跨会话 toast（ApprovalNoticeBridge，订阅 chat session store）、自动更新 toast（UpdateNoticeBridge，订阅 host-bridge updater 事件）、云端 OAuth 回调验真提示（AuthNoticeBridge，按 `cloud-auth` 与 `bridge.auth` 双守）与运行期能力同步桥（ConnectionCapabilitiesBridge，拉取 `connection.capabilities` 写入全局 QueryCache）挂 App 级
 - **重连补偿**：bus 重连置 `resumedAt`，各桥经 `useReconnectedSync` 批量失效缓存——错过的事件不重放，靠失效重拉对齐
 - App 级补偿：重连后 refreshProjects；路由指向已消失项目时重定向
 
@@ -110,7 +112,7 @@ renderer 单份代码、宿主差异经 `HostBridge` 抽象的决策见 [ADR-000
   - 会话：chat、floating-chat、floating-content-browser
   - 应用级：settings、project-settings、onboarding、debug-tools
 - `layouts/`：`ProjectScope`（项目工作区 layout route）+ `ProjectRuntimeBridges`（项目级桥挂载）+ `ConnectionCapabilitiesBridge`（App 级运行期能力拉取桥）+ `project-lifecycle.ts`（项目关闭级联清理）；跨 feature 编排放 layout 或自治 bridge
-- `components/` 收 shadcn/ui 与跨 feature 复用组件；两个可复用子系统：
+- `components/` 收 shadcn/ui 与跨 feature 复用组件（含 `SandboxedHtmlFrame` 统一封装 WelcomePage / CustomSidePanel / ContentView 的隔离 iframe 渲染）；两个可复用子系统：
   - `file-tree/`：`FileTree` 支持 rootPath / emptyLabel，user-file-panel 与 skill-panel 共用；目录数据全走 directory query（每个目录节点组件自持 `useProjectDirectory`，`enabled: expanded`），controller 只保存交互状态（expandedPaths / creating / deleteTarget / renaming）
   - `floating-frame/`：拖拽 / resize chrome，`hookPrefix` 生成 `data-*-float-*` 主题钩子，三个浮窗 feature 复用
 - side-panel 双形态：宽屏（`useViewport() === "wide"`）pinned 常驻或 hover 展开（clickAway 收起）；窄屏（`viewport === "narrow"`，768px 断点）浮动按钮 + transform 滑出面板 + backdrop，关闭态 `inert` 防焦点泄漏

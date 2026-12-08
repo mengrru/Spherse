@@ -11,7 +11,7 @@
   - E2E 由 Playwright 传 `--user-data-dir` + `NODE_ENV=test` 跳过重定向
   - 随后 `requestSingleInstanceLock()`（按 userData 区分，须在重定向之后）：未拿到锁 `app.exit(0)` 且不加载 main；主实例 `second-instance` 唤回主窗口
 - `app.whenReady` 顺序：`fixPath` → `migrateLegacySettings()`（幂等拆分旧 settings + 应用 theme）→ `ensureServer()`（恒带 server token）→ 创建窗口与右键菜单、挂关闭至托盘拦截 → 注册全部 IPC → `syncTray()` → quick 模式启动 tunnel；更新检查另以 `setTimeout` 5s 调度，与 tunnel 无先后依赖
-- BrowserWindow：1200×800、`contextIsolation: true`、`nodeIntegration: false`、preload 白名单桥
+- BrowserWindow：1200×800、`contextIsolation: true`、`nodeIntegration: false`、preload 白名单桥；主窗口挂载 `will-navigate`（仅放行 dev renderer origin 或 prod 打包目录内 `file:` URL）、`setWindowOpenHandler`（一律 `deny`）与 `will-attach-webview`（一律阻止）导航守卫（决策见 [ADR-0023](../../dev/decisions/0023-html-iframe-sandbox-isolation.md)）
 - `fixPath` 仅 packaged + darwin/linux：spawn 登录 shell 取 `$PATH` 去重合并，保证 GUI 启动拿到 CLI 环境
 - 优雅退出：`window-all-closed` / `before-quit` → tunnel stop → `stopServer()` → quit；唯一退出标志在 `electron/lifecycle.ts`（`gracefulShutdown` 首个 await 前 `beginQuit()` 置位，`before-quit` / 窗口 close 拦截读 `isQuitting()`），`will-quit` 销毁托盘；`stopServer` / `restartServer` 委托 `MultiProjectServer.close()`（注入 10s 阶段超时与日志回调），不再手工编排 registry/fastify 顺序
   - 关闭看门狗由 server 关闭预算推导（`quit-handlers.ts` 的 `gracefulShutdownWatchdogMs()`）：隧道停止预算 5s + `serverCloseBudgetMs()`（关停阶段数 × 10s）+ 2s 余量，现为 37s
@@ -28,11 +28,11 @@
 
 ## IPC 面
 
-`electron/ipc/` 六域全为 `ipcMain.handle` invoke 模式；事件流仅两条（updater 五事件、`mobile-access:event`）；context-menu 不走 IPC，是 main 监听 `webContents` 的 context-menu 事件后在可编辑目标弹 `Menu.popup`：
+`electron/ipc/` 六域全为 `ipcMain.handle` invoke 模式，全部经 `handleMainFrameIpc`（`ipc/guard.ts`）校验 `event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame`（拒绝任何子 frame 调用）；事件流仅两条（updater 五事件、`mobile-access:event`）；context-menu 不走 IPC，是 main 监听 `webContents` 的 context-menu 事件后在可编辑目标弹 `Menu.popup`：
 
 | 域 | channel 概要 |
 |---|---|
-| project | 目录选择、项目打开/关闭/恢复（`restore-projects` 重注册已打开项目；打开前经易失区守卫 `unsafe-location.ts`）、lastActive、`get-server-port`、`open-project-folder`、`open-file`（校验在已打开项目内）、`download-file`（同校验 + save dialog + 项目内文件流式另存，取消静默返回）、`open-external`（仅 http/https/mailto/tel）、save dialog |
+| project | 目录选择、项目打开/关闭/恢复（`restore-projects` 重注册已打开项目；打开前经易失区守卫 `unsafe-location.ts`）、lastActive、`get-server-port`、`open-project-folder`（仅允许已打开项目根路径）、`open-file`（校验在已打开项目内）、`download-file`（同校验 + save dialog + 项目内文件流式另存，取消静默返回）、`open-external`（仅 http/https/mailto/tel）、save dialog |
 | host-prefs | `get/save-general-prefs`（locale + tabsEnabled）、`get/save-desktop-prefs`（theme/debugToolsEnabled/closeToTray；save 后 `syncTray()`，desktopPrefs 另应用 `nativeTheme`） |
 | debug | is-dev、DevTools 开关、electron-store 查看、reload renderer、reset app data（一并删除 model-settings.json） |
 | skill | zip 文件选择（本地安装用） |
@@ -118,3 +118,4 @@ browser 壳没有 server 进程：runtime 跑在 SharedWorker 里（`packages/br
   - 注册表文件里两个条目 id 相同时不会被当成同一个项目：快路径要求 id 与目录名都相同，后打开的条目走完整流程；磁盘上的 project.yaml id 也重复时由冲突重生换新 id 并回写，否则只是把条目改回磁盘上的 id
 - 移除项目（`BrowserProjectRegistry.remove`）：摘 record → 持久化注册表 → `closeProject(handle, chatHub)`（hub 关闭该项目全部 channel，再 dispose 项目 fiber），与 server 的 `ProjectRegistry.remove` 一致；持久化失败时项目照常关闭，错误照常抛给调用方（该条目下次启动还会出现），两者都失败时关闭的错误只记 error
 - 宿主差异：不提供 `debug` 通道（订阅得 -32000）；`fs-watch` 经 `OpfsFsPort` 写原语拦截驱动 `fs/changed`，与 server 共用 `@spherse/rpc/bus` 的 `busFsWatchChannel`；`BrowserProjectRegistry` 透传项目级 RPC `config`（向 `rpc-skills-marketplace-install` 注入 `@spherse/rpc/marketplace` 客户端）并提供 `installFromZip` 支撑 `marketplace.installProject` 一键解压安装至 OPFS（跳过 `.spherse/agents/*/sessions.db*` 与 `memory/memory.db*`，同名/孤儿目录 `-2`.. 自动避让，失败完整回滚）
+- **独立沙箱预览资源面**（[ADR-0023](../../dev/decisions/0023-html-iframe-sandbox-isolation.md)）：`vite.config.ts` 独立产出零外链的 `dist/sandbox/bridge.html` 与 `dist/sandbox/sandbox-sw.js`；宿主 `createBrowserPreviewSandbox()`（`src/sandbox/host-sandbox.ts`）按 `VITE_SANDBOX_ORIGIN`（本地开发自动推导 `localhost` ↔ `127.0.0.1`）挂载隐藏桥接帧，经 `MessagePort` + `bridgeSecret` 与 `sandbox-sw.js` 握手（SW ack 后确认就绪，超时 5s 自动降级为 Opaque `srcDoc` + `DOMParser` + SDK `fetch-proxy`）；宿主 `sw/index.ts` 拦截 `/api/projects/:id/preview/*` 的导航与 `document`/`iframe`/`frame`/`object`/`embed` 请求返回 403，仅保留图片/主题 CSS/媒体等非文档子资源读取

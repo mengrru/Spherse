@@ -19,6 +19,7 @@ import {
 import { ChatSessionHub } from "@spherse/rpc/chat";
 import { assertDisjointMethodNames, attachAppRpc, projectMethodIndex } from "@spherse/rpc/registry";
 import { ProjectRegistry } from "./registry.js";
+import { PreviewTicketManager, redactPreviewUrl } from "./preview-tickets.js";
 import { createNodeModelSettingsStore } from "./model-settings.js";
 import { createServerLogger, createPrettyStream } from "./logger.js";
 import { HttpError, errorMessage } from "./errors.js";
@@ -86,11 +87,9 @@ export async function createMultiProjectServer(
       stream: prettyStream,
       serializers: {
         req(req: FastifyRequest) {
-          const url = req.url ?? "";
-          const stripped = url.includes("?") ? `${url.split("?", 1)[0]}?<redacted>` : url;
           return {
             method: req.method,
-            url: stripped,
+            url: redactPreviewUrl(req.url ?? ""),
             remotePort: req.socket?.remotePort,
           };
         },
@@ -99,11 +98,12 @@ export async function createMultiProjectServer(
     forceCloseConnections: true,
   });
   const chatHub = new ChatSessionHub(logger);
+  const previewTickets = new PreviewTicketManager();
   let agentHost: AgentHost | undefined;
 
   try {
     const hostGuard = registerHostGuard(fastify);
-    registerAuthGatedCors(fastify, () => options?.auth?.accessToken);
+    registerAuthGatedCors(fastify, () => options?.auth?.accessToken, previewTickets);
 
     await fastify.register(websocket);
     await fastify.register(multipart, {
@@ -160,6 +160,7 @@ export async function createMultiProjectServer(
       groups: projectRpcGroups,
       channels: projectRpcChannels,
       config: projectRpcConfig,
+      onProjectRemoved: (projectId) => previewTickets.revokeProject(projectId),
     });
     fanout.onRunConfigChange(modelSettingsStore.get().text);
     const modelSettings = createModelSettingsPort({
@@ -189,9 +190,10 @@ export async function createMultiProjectServer(
     });
     assertDisjointMethodNames(appRpc.methods, projectMethodIndex(projectRpcGroups));
 
-    registerAuthHook(fastify, options?.auth ?? {});
+    registerAuthHook(fastify, { ...options?.auth, previewTickets });
     registerAllRoutes(fastify, registry, {
       authRequired: Boolean(options?.auth?.accessToken),
+      previewTickets,
     });
     handleRpcWebSocket(fastify, {
       registry,
@@ -204,7 +206,7 @@ export async function createMultiProjectServer(
     fastify.addHook("onResponse", async (req, reply) => {
       const urlPath = req.url.split("?", 1)[0];
       if (!urlPath.includes("/preview/")) return;
-      req.log.info({ statusCode: reply.statusCode, url: urlPath.replace(/(\/__auth\/)[^/]+/g, "$1<redacted>") }, "preview response");
+      req.log.info({ statusCode: reply.statusCode, url: redactPreviewUrl(urlPath) }, "preview response");
     });
 
     const preferredPort = options?.port ?? DEFAULT_SERVER_PORT;
@@ -232,7 +234,7 @@ export async function createMultiProjectServer(
       removeAllowedHosts: hostGuard.removeAllowedHosts,
       close: (closeOptions?: ServerCloseOptions) => {
         closePromise ??= closeMultiProjectServer(
-          { hub: chatHub, registry, fastify, logger, host },
+          { hub: chatHub, registry, fastify, logger, host, previewTickets },
           closeOptions,
         );
         return closePromise;

@@ -76,6 +76,7 @@ export function createRpcApiClient(
   projectId: string,
   accessToken: string | null,
   rpcClient: RpcClient,
+  getPreviewTicket?: () => string | null,
 ): ApiClient {
   const apiBase = `${baseUrl}/api/projects/${projectId}`;
   const authedFetch = createAuthedFetch(accessToken);
@@ -410,9 +411,15 @@ export function createRpcApiClient(
 
     getPreviewUrl(filePath: string, version?: number): string {
       const encodedPath = encodePathSegments(filePath);
-      const pathMiddle = accessToken
-        ? `/preview/__auth/${encodeURIComponent(accessToken)}/${encodedPath}`
-        : `/preview/${encodedPath}`;
+      const local = isLocalRuntimeBaseUrl(baseUrl);
+      let pathMiddle: string;
+      if (accessToken && !local) {
+        const ticket = getPreviewTicket?.() ?? null;
+        if (!ticket) return "";
+        pathMiddle = `/preview/__ticket/${encodeURIComponent(ticket)}/${encodedPath}`;
+      } else {
+        pathMiddle = `/preview/${encodedPath}`;
+      }
       const base = resolveResourcePath(baseUrl, `/api/projects/${projectId}${pathMiddle}`);
       return version !== undefined ? `${base}?v=${version}` : base;
     },

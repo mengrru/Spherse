@@ -9,6 +9,7 @@ import { compressImage } from "./utils/compress-image";
 import { AttachmentBar, type AttachStatus } from "./AttachmentBar";
 import { useProjectCtx } from "../../context/project-context";
 import { useApiClient } from "../../lib/use-connection";
+import { usePreviewTicketStatus } from "../../stores/preview-ticket-store";
 import { usePointer } from "../../hooks/use-pointer";
 import { useElementWidth } from "../../hooks/use-element-width";
 
@@ -36,6 +37,8 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
   const { t } = useI18n();
   const { projectId } = useProjectCtx();
   const client = useApiClient(projectId);
+  const { readyEpoch } = usePreviewTicketStatus(projectId);
+  void readyEpoch;
   const isTouchKeyboard = usePointer() === "coarse";
   const composerRef = useRef<HTMLDivElement>(null);
   const containerWidth = useElementWidth(composerRef);
@@ -175,7 +178,15 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
     >
       <div className="mx-auto w-full max-w-4xl">
         {(image || attachBusy) && (
-          <AttachmentBar image={image} status={attachStatus} onRemove={handleRemoveImage} />
+          <AttachmentBar
+            image={
+              image
+                ? { ...image, previewUrl: (client?.getPreviewUrl(image.path) || image.previewUrl) }
+                : null
+            }
+            status={attachStatus}
+            onRemove={handleRemoveImage}
+          />
         )}
         <div
           className="relative flex items-end gap-0.5 rounded-2xl border border-input bg-background px-1 pb-1 shadow-lg shadow-foreground/5 transition-colors focus-within:border-ring @[560px]/chat:block @[560px]/chat:rounded-lg @[560px]/chat:p-0 @[560px]/chat:shadow-none"

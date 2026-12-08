@@ -39,6 +39,13 @@ describe("injectHeadScript", () => {
     expect(result).toContain('<head class="a" data-x="1">');
     expect(result.indexOf(TAG)).toBeGreaterThan(result.indexOf("<head"));
   });
+
+  it("does not corrupt $-replacement patterns in script tags", () => {
+    const tagWithDollar = '<script data-test="1">var s = "$& $1 $$ $\'";</script>';
+    const html = "<html><head><title>x</title></head><body>hi</body></html>";
+    const result = injectHeadScript(html, tagWithDollar, 'data-test="1"');
+    expect(result).toBe(`<html><head>${tagWithDollar}<title>x</title></head><body>hi</body></html>`);
+  });
 });
 
 describe("SDK_SOURCE (bundled runtime)", () => {

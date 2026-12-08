@@ -1,8 +1,9 @@
-import { ipcMain, type BrowserWindow } from "electron";
+import type { BrowserWindow } from "electron";
 import type { MobileAccessEvent, MobileAccessState, MobileTunnelMode } from "@spherse/app/host-bridge";
 import { getTunnelManager } from "../tunnel/manager.js";
 import { getMobileAccess, setMobileAccess, getServerToken, setServerToken, generateAccessToken } from "../settings.js";
 import { ensureServer, restartServer, syncAllowedHosts, getServerPort } from "../server.js";
+import { handleMainFrameIpc } from "./guard.js";
 
 const MOBILE_EVENT_CHANNEL = "mobile-access:event";
 
@@ -87,12 +88,13 @@ export function registerMobileAccessIpc(getWindow: () => BrowserWindow | null): 
     }
   });
 
-  ipcMain.handle("mobile-access:get-state", async (): Promise<MobileAccessState> => {
+  handleMainFrameIpc("mobile-access:get-state", getWindow, async (): Promise<MobileAccessState> => {
     return buildState();
   });
 
-  ipcMain.handle(
+  handleMainFrameIpc(
     "mobile-access:enable",
+    getWindow,
     async (_evt, options?: { mode?: MobileTunnelMode; publicDomain?: string }): Promise<MobileAccessState> => {
       return serialize(async () => {
         const mode = options?.mode ?? "quick";
@@ -110,7 +112,7 @@ export function registerMobileAccessIpc(getWindow: () => BrowserWindow | null): 
     },
   );
 
-  ipcMain.handle("mobile-access:disable", async (): Promise<MobileAccessState> => {
+  handleMainFrameIpc("mobile-access:disable", getWindow, async (): Promise<MobileAccessState> => {
     return serialize(async () => {
       setMobileAccess({ enabled: false });
       await getTunnelManager().stop();
@@ -119,7 +121,7 @@ export function registerMobileAccessIpc(getWindow: () => BrowserWindow | null): 
     });
   });
 
-  ipcMain.handle("mobile-access:regenerate-token", async (): Promise<MobileAccessState> => {
+  handleMainFrameIpc("mobile-access:regenerate-token", getWindow, async (): Promise<MobileAccessState> => {
     return serialize(async () => {
       const current = getMobileAccess();
       setServerToken(generateAccessToken());
@@ -132,7 +134,7 @@ export function registerMobileAccessIpc(getWindow: () => BrowserWindow | null): 
     });
   });
 
-  ipcMain.handle("mobile-access:restart-tunnel", async (): Promise<MobileAccessState> => {
+  handleMainFrameIpc("mobile-access:restart-tunnel", getWindow, async (): Promise<MobileAccessState> => {
     return serialize(async () => {
       const current = getMobileAccess();
       if (!current.enabled || current.mode !== "quick") {
@@ -143,8 +145,9 @@ export function registerMobileAccessIpc(getWindow: () => BrowserWindow | null): 
     });
   });
 
-  ipcMain.handle(
+  handleMainFrameIpc(
     "mobile-access:set-mode",
+    getWindow,
     async (_evt, mode: MobileTunnelMode): Promise<MobileAccessState> => {
       return serialize(async () => {
         setMobileAccess({ mode });
@@ -164,8 +167,9 @@ export function registerMobileAccessIpc(getWindow: () => BrowserWindow | null): 
     },
   );
 
-  ipcMain.handle(
+  handleMainFrameIpc(
     "mobile-access:set-public-domain",
+    getWindow,
     async (_evt, domain: string): Promise<MobileAccessState> => {
       return serialize(async () => {
         setMobileAccess({ publicDomain: normalizeDomain(domain) });

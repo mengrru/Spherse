@@ -10,6 +10,7 @@ import { WelcomePageQueryBridge } from "../features/welcome-page/WelcomePageQuer
 import { CustomSidePanelQueryBridge } from "../features/custom-side-panel/CustomSidePanelQueryBridge";
 import { TabRouteBridge } from "../features/tabs";
 import { SplitRouteBridge } from "../features/split-pane";
+import { PreviewTicketBridge } from "./PreviewTicketBridge";
 
 export function ProjectRuntimeBridges() {
   return (
@@ -24,6 +25,7 @@ export function ProjectRuntimeBridges() {
         <BrowserManager />
       </FeatureGate>
       <UiSdkBridge />
+      <PreviewTicketBridge />
       <FeatureGate feature="agent-trigger">
         <TriggerEventBridge />
       </FeatureGate>

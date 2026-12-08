@@ -5,6 +5,7 @@ import { useI18n } from "@spherse/i18n/react";
 import type { ChatAttachment } from "./types";
 import { useProjectCtx } from "../../context/project-context";
 import { useApiClient } from "../../lib/use-connection";
+import { usePreviewTicketStatus } from "../../stores/preview-ticket-store";
 
 interface MessageAttachmentsProps {
   attachments: ChatAttachment[];
@@ -14,6 +15,8 @@ export function MessageAttachments({ attachments }: MessageAttachmentsProps) {
   const { t } = useI18n();
   const { projectId } = useProjectCtx();
   const client = useApiClient(projectId);
+  const { readyEpoch } = usePreviewTicketStatus(projectId);
+  void readyEpoch;
   const [openPath, setOpenPath] = useState<string | null>(null);
 
   useEffect(() => {
@@ -28,26 +31,31 @@ export function MessageAttachments({ attachments }: MessageAttachmentsProps) {
   if (!client) return null;
   const images = attachments.filter((a) => a.type === "image");
   if (images.length === 0) return null;
+  const openSrc = openPath ? client.getPreviewUrl(openPath) : "";
 
   return (
     <>
       <div className="mt-2 flex flex-wrap gap-2">
-        {images.map((att) => (
-          <button
-            type="button"
-            key={att.path}
-            onClick={() => setOpenPath(att.path)}
-            className="block overflow-hidden rounded-md border border-border"
-          >
-            <img
-              src={client.getPreviewUrl(att.path)}
-              alt=""
-              className="max-h-48 max-w-full cursor-zoom-in object-cover"
-            />
-          </button>
-        ))}
+        {images.map((att) => {
+          const src = client.getPreviewUrl(att.path);
+          if (!src) return null;
+          return (
+            <button
+              type="button"
+              key={att.path}
+              onClick={() => setOpenPath(att.path)}
+              className="block overflow-hidden rounded-md border border-border"
+            >
+              <img
+                src={src}
+                alt=""
+                className="max-h-48 max-w-full cursor-zoom-in object-cover"
+              />
+            </button>
+          );
+        })}
       </div>
-      {openPath &&
+      {openPath && openSrc &&
         createPortal(
           <div
             role="dialog"
@@ -56,7 +64,7 @@ export function MessageAttachments({ attachments }: MessageAttachmentsProps) {
             className="fixed inset-0 z-[100] flex items-center justify-center bg-background/95 p-6 backdrop-blur-sm"
           >
             <img
-              src={client.getPreviewUrl(openPath)}
+              src={openSrc}
               alt=""
               onClick={(event) => event.stopPropagation()}
               className="max-h-full max-w-full rounded-md object-contain"
