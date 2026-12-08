@@ -2,7 +2,7 @@ import { nanoid } from "nanoid";
 import { AGENTS_INDEX_TEMPLATE, PRESET_SKILL_SOURCES } from "@spherse/presets";
 import { Service, symbols, type Context } from "../../cordis.js";
 import "./events.js";
-import { PROJECT_META_DIR, type ChangelogEntry } from "../../types.js";
+import { PROJECT_META_DIR } from "../../types.js";
 import { loggerOf, type Logger } from "../../logger.js";
 import { basename, dirname, join } from "../../utils/paths.js";
 import { FileWriteMutex } from "../../utils/file-write-mutex.js";
@@ -178,7 +178,6 @@ export class ProjectService extends Service {
     const name = this.projectName ?? basename(this.rootPathResolved);
     await configStore.write({ id: nanoid(8), name, created: Date.now() });
     await this.fsPort.writeFileIfMissing("AGENTS.md", AGENTS_INDEX_TEMPLATE);
-    await this.fsPort.writeFileIfMissing("CHANGELOG.md", "");
     this.home.logger.info("project created at %s (name: %s)", this.rootPath, name);
   }
 
@@ -380,12 +379,6 @@ export class ProjectService extends Service {
 
   async updateIndex(content: string): Promise<void> {
     await this.writeFile("AGENTS.md", content);
-  }
-
-  async appendChangelog(entry: ChangelogEntry): Promise<void> {
-    const timestamp = new Date().toISOString();
-    const line = `- **[${timestamp}]** ${entry.agent} / ${entry.action} / \`${entry.target}\` — ${entry.description}\n`;
-    await this.appendFile("CHANGELOG.md", line);
   }
 
   async regenerateProjectId(newId: string): Promise<void> {

@@ -147,7 +147,7 @@ describe("openProject — assembly", () => {
     expect(pathExists(root, ".spherse/project.yaml")).toBe(true);
     expect(pathExists(root, ".spherse/agents")).toBe(true);
     expect(pathExists(root, "AGENTS.md")).toBe(true);
-    expect(pathExists(root, "CHANGELOG.md")).toBe(true);
+    expect(pathExists(root, "CHANGELOG.md")).toBe(false);
     expect(pathExists(root, ".spherse/skills")).toBe(true);
     expect(handle.project.config.get().name).toBe("Fresh");
     expect(handle.agents.list().length).toBeGreaterThan(0);
@@ -331,7 +331,7 @@ describe("openProject — failure safety", () => {
     expect(pathExists(projectRoot, ".spherse/project.yaml")).toBe(true);
     expect(pathExists(projectRoot, ".spherse/agents")).toBe(true);
     expect(pathExists(projectRoot, "AGENTS.md")).toBe(true);
-    expect(pathExists(projectRoot, "CHANGELOG.md")).toBe(true);
+    expect(pathExists(projectRoot, "CHANGELOG.md")).toBe(false);
   });
 
   it("rejects on corrupt project.yaml and leaves existing files untouched", async () => {

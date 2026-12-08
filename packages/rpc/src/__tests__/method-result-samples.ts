@@ -385,7 +385,7 @@ export const RESULT_SAMPLES = {
   "content.delete": [OK],
   "content.mkdir": [OK],
   "content.touch": [OK],
-  "content.fileTree": [["AGENTS.md", "CHANGELOG.md", "assets/logo.png", "board.data.json", "docs/guide.md", "notes.md"]],
+  "content.fileTree": [["AGENTS.md", "assets/logo.png", "board.data.json", "docs/guide.md", "notes.md"]],
   "data.read": [
     { version: DATA_VERSION, value: 1 },
     { version: DATA_VERSION, value: { hp: 80 } },

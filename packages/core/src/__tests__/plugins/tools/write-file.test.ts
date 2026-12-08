@@ -160,13 +160,17 @@ describe("createWriteFileTool", () => {
     expect(pathExists(projectRoot, ".spherse")).toBe(false);
   });
 
-  it("denies writing CHANGELOG.md and meta paths spelled with backslashes", async () => {
+  it("allows writing CHANGELOG.md as a normal user file and denies meta paths spelled with backslashes", async () => {
     const tool = createWriteFileTool(writeDeps(projectRoot, undefined, mutex));
 
-    const changelog = await tool.execute("tc1", { path: "CHANGELOG.md", content: "forged" }, undefined as any);
-    expect(changelog.details).toMatchObject({ denied: true });
+    const changelog = await tool.execute("tc1", { path: "CHANGELOG.md", content: "# Changelog\n" }, undefined as any);
+    expect(changelog.details).not.toMatchObject({ denied: true });
+    expect(await readFile(projectRoot, "CHANGELOG.md")).toBe("# Changelog\n");
 
-    const mcp = await tool.execute("tc1", { path: ".spherse\\agents\\other\\mcp.json", content: "{}" }, undefined as any);
+    const config = await tool.execute("tc2", { path: ".spherse/project.yaml", content: "forged" }, undefined as any);
+    expect(config.details).toMatchObject({ denied: true });
+
+    const mcp = await tool.execute("tc3", { path: ".spherse\\agents\\other\\mcp.json", content: "{}" }, undefined as any);
     expect(mcp.details).toMatchObject({ denied: true });
     expect(pathExists(projectRoot, ".spherse")).toBe(false);
   });

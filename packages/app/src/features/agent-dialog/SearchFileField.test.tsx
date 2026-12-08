@@ -51,4 +51,18 @@ describe("SearchFileField", () => {
     expect(onSelect).toHaveBeenCalledWith("world/characters.md");
     expect(input).toHaveValue("");
   });
+
+  it("excludes AGENTS.md but allows selecting CHANGELOG.md", async () => {
+    const onSelect = vi.fn();
+    fileTreeResult.data = ["AGENTS.md", "CHANGELOG.md"];
+    renderWithProviders(<SearchFileField placeholder="搜索" onSelect={onSelect} />);
+
+    const input = screen.getByPlaceholderText("搜索");
+    fireEvent.change(input, { target: { value: "md" } });
+    const suggestion = await screen.findByText("CHANGELOG.md");
+    expect(screen.queryByText("AGENTS.md")).toBeNull();
+    fireEvent.mouseDown(suggestion);
+
+    expect(onSelect).toHaveBeenCalledWith("CHANGELOG.md");
+  });
 });

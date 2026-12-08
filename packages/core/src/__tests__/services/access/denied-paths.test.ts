@@ -30,9 +30,8 @@ describe("normalizeProjectRelativePath", () => {
 });
 
 describe("isReservedDenyPath", () => {
-  it("reserves the root index and changelog", () => {
+  it("reserves the root index", () => {
     expect(isReservedDenyPath("AGENTS.md")).toBe(true);
-    expect(isReservedDenyPath("CHANGELOG.md")).toBe(true);
   });
 
   it("reserves root index case variants (case-insensitive categorization)", () => {
@@ -54,6 +53,7 @@ describe("isReservedDenyPath", () => {
     expect(isReservedDenyPath("notes/secret.md")).toBe(false);
     expect(isReservedDenyPath("drafts/")).toBe(false);
     expect(isReservedDenyPath("README.md")).toBe(false);
+    expect(isReservedDenyPath("CHANGELOG.md")).toBe(false);
   });
 });
 
@@ -62,11 +62,11 @@ describe("normalizeDeniedPath", () => {
     expect(normalizeDeniedPath("lore/timeline.md")).toBe("lore/timeline.md");
     expect(normalizeDeniedPath("notes/secret.md")).toBe("notes/secret.md");
     expect(normalizeDeniedPath("drafts/")).toBe("drafts");
+    expect(normalizeDeniedPath("CHANGELOG.md")).toBe("CHANGELOG.md");
   });
 
   it("rejects reserved paths", () => {
     expect(normalizeDeniedPath("AGENTS.md")).toBeNull();
-    expect(normalizeDeniedPath("CHANGELOG.md")).toBeNull();
     expect(normalizeDeniedPath(".spherse")).toBeNull();
     expect(normalizeDeniedPath(".spherse/project.yaml")).toBeNull();
     expect(normalizeDeniedPath(".spherse/agents/x/profile.md")).toBeNull();

@@ -251,7 +251,6 @@ describe("rpc-content on a real core project", () => {
     const files = dataOf<string[]>(await project.call("content.fileTree"));
     expect([...files].sort()).toEqual([
       "AGENTS.md",
-      "CHANGELOG.md",
       "dir/a.md",
       "dir/nested/b.md",
       "doc.pdf",

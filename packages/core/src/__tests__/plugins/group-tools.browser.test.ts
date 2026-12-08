@@ -19,7 +19,6 @@ const WHITELISTED = [
   "copy_file",
   "generate_image",
   "load_skill",
-  "append_changelog",
   "render_card",
   "manage_agent",
   "ask_user",

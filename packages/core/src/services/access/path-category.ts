@@ -10,7 +10,6 @@ export interface PathRule {
 export type PathCategory =
   | "userFiles"
   | "rootIndex"
-  | "changelog"
   | "projectConfig"
   | "projectTheme"
   | "generatedImages"
@@ -32,7 +31,6 @@ export type PathCategory =
 
 const PATH_PATTERNS: Record<string, string | readonly string[]> = {
   rootIndex: "AGENTS.md",
-  changelog: "CHANGELOG.md",
   projectConfig: `${PROJECT_META_DIR}/project.yaml`,
   projectTheme: `${PROJECT_META_DIR}/theme.css`,
   generatedImages: `${PROJECT_META_DIR}/generated-images/**`,
