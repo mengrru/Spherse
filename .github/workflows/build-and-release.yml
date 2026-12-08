@@ -377,3 +377,11 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --ref "${GITHUB_REF_NAME}" \
             -f include_web=true
+
+      - name: Trigger Browser Prod deploy (Cloudflare Pages + HTML Sandbox)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow run deploy-browser-prod.yml \
+            --repo "${GITHUB_REPOSITORY}" \
+            --ref "${GITHUB_REF_NAME}"
