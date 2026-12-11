@@ -1,0 +1,1 @@
+import{r}from"./vendor-react-CsmSeDNb.js";import{aO as c}from"./main-CW4UqAiO.js";function p(e,t,s){const u=r.useRef(s);r.useEffect(()=>{u.current=s}),r.useEffect(()=>{const o=c.getState(),f=(a,n)=>u.current(a,n);return o.addHandler(e,t,f),()=>{o.removeHandler(e,t,f)}},[e,t])}export{p as u};
