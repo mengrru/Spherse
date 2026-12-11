@@ -1,12 +1,12 @@
+import { createElement, lazy, Suspense, type ComponentType } from "react";
 import { createHashRouter } from "react-router";
 import { App } from "./App";
 import { GlobalErrorBoundary } from "./components/GlobalErrorBoundary";
-import { ProjectScope } from "./layouts/ProjectScope";
-import { ChatPage } from "./pages/ChatPage";
-import { ContentBrowserPage } from "./pages/ContentBrowserPage";
-import { BrowserPage } from "./pages/BrowserPage";
-import { OnboardingPage } from "./pages/OnboardingPage";
-import { WelcomePagePage } from "./pages/WelcomePagePage";
+
+function lazyElement(loader: () => Promise<{ default: ComponentType }>) {
+  const Component = lazy(loader);
+  return createElement(Suspense, { fallback: null }, createElement(Component));
+}
 
 export const router = createHashRouter([
   {
@@ -16,27 +16,41 @@ export const router = createHashRouter([
     children: [
       {
         index: true,
-        element: <OnboardingPage />,
+        element: lazyElement(() =>
+          import("./pages/OnboardingPage").then((m) => ({ default: m.OnboardingPage })),
+        ),
       },
       {
         path: "project/:projectId",
-        element: <ProjectScope />,
+        element: lazyElement(() =>
+          import("./layouts/ProjectScope").then((m) => ({ default: m.ProjectScope })),
+        ),
         children: [
           {
             index: true,
-            element: <WelcomePagePage />,
+            element: lazyElement(() =>
+              import("./pages/WelcomePagePage").then((m) => ({ default: m.WelcomePagePage })),
+            ),
           },
           {
             path: "chat/:sessionId",
-            element: <ChatPage />,
+            element: lazyElement(() =>
+              import("./pages/ChatPage").then((m) => ({ default: m.ChatPage })),
+            ),
           },
           {
             path: "content",
-            element: <ContentBrowserPage />,
+            element: lazyElement(() =>
+              import("./pages/ContentBrowserPage").then((m) => ({
+                default: m.ContentBrowserPage,
+              })),
+            ),
           },
           {
             path: "browser",
-            element: <BrowserPage />,
+            element: lazyElement(() =>
+              import("./pages/BrowserPage").then((m) => ({ default: m.BrowserPage })),
+            ),
           },
         ],
       },

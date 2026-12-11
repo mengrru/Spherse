@@ -1,6 +1,10 @@
+import { lazy, Suspense } from "react";
 import { useProjectCtx } from "../../context/project-context";
 import { useBrowserStore } from "./store";
-import { FloatingBrowserContainer } from "./FloatingBrowserContainer";
+
+const FloatingBrowserContainer = lazy(() =>
+  import("./FloatingBrowserContainer").then((m) => ({ default: m.FloatingBrowserContainer })),
+);
 
 export function BrowserManager() {
   const { projectId } = useProjectCtx();
@@ -12,10 +16,10 @@ export function BrowserManager() {
   if (entries.length === 0) return null;
 
   return (
-    <>
+    <Suspense fallback={null}>
       {entries.map((w) => (
         <FloatingBrowserContainer key={`${projectId}:${w.url}`} projectId={projectId} window={w} />
       ))}
-    </>
+    </Suspense>
   );
 }

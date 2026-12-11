@@ -8,7 +8,7 @@ import { ProjectRuntimeBridges } from "./ProjectRuntimeBridges";
 vi.mock("../features/floating-chat", () => ({ FloatingChatManager: () => null }));
 vi.mock("../features/floating-content-browser", () => ({ FloatingContentBrowserManager: () => null }));
 vi.mock("../features/browser", () => ({ BrowserManager: () => null }));
-vi.mock("../features/agent-trigger", () => ({
+vi.mock("../features/agent-trigger/TriggerEventBridge", () => ({
   TriggerEventBridge: () => <div data-testid="trigger-event-bridge" />,
 }));
 vi.mock("../ui-sdk", () => ({ UiSdkBridge: () => null }));

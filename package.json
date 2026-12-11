@@ -24,6 +24,7 @@
     "build:desktop": "npm run build -w @spherse/i18n -w @spherse/presets -w @spherse/sdk -w @spherse/core -w @spherse/contracts -w @spherse/rpc -w @spherse/server -w @spherse/desktop",
     "build:web": "npm run build -w @spherse/i18n -w @spherse/presets -w @spherse/sdk -w @spherse/core -w @spherse/contracts -w @spherse/rpc -w @spherse/server -w @spherse/web",
     "build:landing": "npm run build -w @spherse/i18n -w @spherse/landing",
+    "check:bundle": "node scripts/check-bundle-size.mjs",
     "check:i18n": "npm run check -w @spherse/i18n",
     "dev": "npm run dev -w @spherse/desktop",
     "dist": "npm run dist -w @spherse/desktop",

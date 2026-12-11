@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { useAppStore } from "../../stores/app-store";
 import { useProjectActions } from "./use-project-actions";
 import { useProjectZipActions } from "./use-project-zip-actions";
@@ -19,11 +19,28 @@ import {
 } from "../../components/ui/dropdown-menu";
 import { ArchiveIcon, CheckIcon, ChevronsUpDownIcon, FolderOpenIcon, GlobeIcon } from "lucide-react";
 import { BrowserCreateProjectDialog } from "../onboarding/BrowserCreateProjectDialog";
-import { WelcomePageSettingsDialog } from "../project-settings/welcome-page-settings";
-import { ThemeSettingsDialog } from "../project-settings/theme-settings";
-import { SidePanelSettingsDialog } from "../project-settings/side-panel-settings";
-import { ProjectMarketDialog } from "../project-market/ProjectMarketDialog";
 import { useFeature } from "../../lib/use-feature";
+
+const WelcomePageSettingsDialog = lazy(() =>
+  import("../project-settings/welcome-page-settings").then((m) => ({
+    default: m.WelcomePageSettingsDialog,
+  })),
+);
+const ThemeSettingsDialog = lazy(() =>
+  import("../project-settings/theme-settings").then((m) => ({
+    default: m.ThemeSettingsDialog,
+  })),
+);
+const SidePanelSettingsDialog = lazy(() =>
+  import("../project-settings/side-panel-settings").then((m) => ({
+    default: m.SidePanelSettingsDialog,
+  })),
+);
+const ProjectMarketDialog = lazy(() =>
+  import("../project-market/ProjectMarketDialog").then((m) => ({
+    default: m.ProjectMarketDialog,
+  })),
+);
 import { useApiClient, useGlobalApiClient } from "../../lib/use-connection";
 import { useCustomSidePanel } from "../../queries/custom-side-panel";
 import { useCustomSidePanelStore } from "../../stores/custom-side-panel-store";
@@ -200,41 +217,49 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
         </DropdownMenuContent>
       </DropdownMenu>
       {settingsProject && settingsClient && settingsProjectId && (
-        <WelcomePageSettingsDialog
-          key={settingsProjectId}
-          projectId={settingsProjectId}
-          client={settingsClient}
-          open={true}
-          onOpenChange={(open) => { if (!open) setSettingsProjectId(null); }}
-        />
+        <Suspense fallback={null}>
+          <WelcomePageSettingsDialog
+            key={settingsProjectId}
+            projectId={settingsProjectId}
+            client={settingsClient}
+            open={true}
+            onOpenChange={(open) => { if (!open) setSettingsProjectId(null); }}
+          />
+        </Suspense>
       )}
       {themeSettingsProject && themeClient && themeSettingsProjectId && (
-        <ThemeSettingsDialog
-          key={themeSettingsProjectId}
-          projectId={themeSettingsProjectId}
-          client={themeClient}
-          open={true}
-          onOpenChange={(open) => { if (!open) setThemeSettingsProjectId(null); }}
-        />
+        <Suspense fallback={null}>
+          <ThemeSettingsDialog
+            key={themeSettingsProjectId}
+            projectId={themeSettingsProjectId}
+            client={themeClient}
+            open={true}
+            onOpenChange={(open) => { if (!open) setThemeSettingsProjectId(null); }}
+          />
+        </Suspense>
       )}
       {sidePanelSettingsProject && sidePanelSettingsClient && sidePanelSettingsProjectId && (
-        <SidePanelSettingsDialog
-          key={sidePanelSettingsProjectId}
-          projectId={sidePanelSettingsProjectId}
-          client={sidePanelSettingsClient}
-          open={true}
-          onOpenChange={(open) => { if (!open) setSidePanelSettingsProjectId(null); }}
-        />
+        <Suspense fallback={null}>
+          <SidePanelSettingsDialog
+            key={sidePanelSettingsProjectId}
+            projectId={sidePanelSettingsProjectId}
+            client={sidePanelSettingsClient}
+            open={true}
+            onOpenChange={(open) => { if (!open) setSidePanelSettingsProjectId(null); }}
+          />
+        </Suspense>
       )}
       {createProjectOpen && (
         <BrowserCreateProjectDialog open={createProjectOpen} onOpenChange={setCreateProjectOpen} />
       )}
-      {globalClient && marketEnabled && (
-        <ProjectMarketDialog
-          open={marketOpen}
-          onOpenChange={setMarketOpen}
-          client={globalClient}
-        />
+      {globalClient && marketEnabled && marketOpen && (
+        <Suspense fallback={null}>
+          <ProjectMarketDialog
+            open={marketOpen}
+            onOpenChange={setMarketOpen}
+            client={globalClient}
+          />
+        </Suspense>
       )}
       {projectZipImportEnabled && (
         <input

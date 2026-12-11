@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useMatch } from "react-router";
 import { useI18n } from "@spherse/i18n/react";
 import {
@@ -29,8 +29,13 @@ import { BugIcon, RefreshCwIcon, DatabaseIcon, TrashIcon, CodeIcon, ScrollTextIc
 import { useAppStore } from "../../stores/app-store";
 import { useApiClient } from "../../lib/use-connection";
 import { useHostBridge } from "../../context/host-bridge-context";
-import { LogPanel } from "./LogPanel";
-import { TurnContextDialog } from "./TurnContextDialog";
+
+const LogPanel = lazy(() =>
+  import("./LogPanel").then((m) => ({ default: m.LogPanel })),
+);
+const TurnContextDialog = lazy(() =>
+  import("./TurnContextDialog").then((m) => ({ default: m.TurnContextDialog })),
+);
 
 export function DebugMenu() {
   const bridge = useHostBridge();
@@ -143,17 +148,21 @@ export function DebugMenu() {
       </AlertDialog>
 
       {overlay === "logs" && activeProject && (
-        <LogPanel onClose={() => setOverlay(null)} />
+        <Suspense fallback={null}>
+          <LogPanel onClose={() => setOverlay(null)} />
+        </Suspense>
       )}
 
       {overlay === "turnContext" && sessionId && activeProjectId && (
-        <TurnContextDialog
-          key={sessionId}
-          projectId={activeProjectId}
-          client={client}
-          sessionId={sessionId}
-          onClose={() => setOverlay(null)}
-        />
+        <Suspense fallback={null}>
+          <TurnContextDialog
+            key={sessionId}
+            projectId={activeProjectId}
+            client={client}
+            sessionId={sessionId}
+            onClose={() => setOverlay(null)}
+          />
+        </Suspense>
       )}
     </>
   );

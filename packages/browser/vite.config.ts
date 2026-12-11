@@ -18,6 +18,7 @@ async function compileBridgeHtml(): Promise<string> {
     loader: "ts",
     target: "es2022",
     format: "iife",
+    minify: true,
     define: {
       __SPHERSE_SANDBOX_ALLOWED_HOST_ORIGINS__: JSON.stringify(allowedSandboxHostOrigins),
     },
@@ -32,6 +33,7 @@ async function compileSandboxSwJs(): Promise<string> {
     loader: "ts",
     target: "es2022",
     format: "iife",
+    minify: true,
   });
   return transformed.code;
 }
@@ -138,6 +140,9 @@ export default defineConfig({
   worker: {
     format: "es",
     rollupOptions: {
+      output: {
+        entryFileNames: "assets/worker-[hash].js",
+      },
       external: (id: string) =>
         id === "@modelcontextprotocol/client/stdio" ||
         id.endsWith("/node_modules/@modelcontextprotocol/client/dist/stdio.mjs") ||
@@ -153,6 +158,35 @@ export default defineConfig({
       },
       output: {
         entryFileNames: (chunk) => (chunk.name === "sw" ? "sw.js" : "assets/[name]-[hash].js"),
+        manualChunks(id) {
+          const normalized = id.replace(/\\/g, "/");
+          if (!normalized.includes("/node_modules/")) return;
+          if (
+            normalized.includes("/react-markdown/") ||
+            normalized.includes("/remark-") ||
+            normalized.includes("/rehype-") ||
+            normalized.includes("/unified/") ||
+            normalized.includes("/micromark") ||
+            normalized.includes("/mdast-") ||
+            normalized.includes("/hast-")
+          ) {
+            return "vendor-markdown";
+          }
+          if (
+            normalized.includes("/@base-ui/") ||
+            normalized.includes("/@floating-ui/")
+          ) {
+            return "vendor-ui";
+          }
+          if (
+            normalized.includes("/react-router") ||
+            normalized.includes("/react-dom/") ||
+            normalized.includes("/react/") ||
+            normalized.includes("/scheduler/")
+          ) {
+            return "vendor-react";
+          }
+        },
       },
       external: (id) =>
         id === "@modelcontextprotocol/client/stdio" ||

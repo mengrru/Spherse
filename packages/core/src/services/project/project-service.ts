@@ -1,5 +1,5 @@
 import { nanoid } from "nanoid";
-import { AGENTS_INDEX_TEMPLATE, PRESET_SKILL_SOURCES } from "@spherse/presets";
+import { AGENTS_INDEX_TEMPLATE } from "@spherse/presets";
 import { Service, symbols, type Context } from "../../cordis.js";
 import "./events.js";
 import { PROJECT_META_DIR } from "../../types.js";
@@ -187,7 +187,7 @@ export class ProjectService extends Service {
       this.fsPort,
       join(PROJECT_META_DIR, "skills"),
       this.fileWriteMutex,
-      PRESET_SKILL_SOURCES,
+      () => import("@spherse/presets/skills").then((m) => m.PRESET_SKILL_SOURCES),
       [join(".agents", "skills")],
       this.storage.installSkillZip,
     );

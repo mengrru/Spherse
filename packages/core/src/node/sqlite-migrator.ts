@@ -1,5 +1,5 @@
 import fs from "node:fs/promises";
-import matter from "gray-matter";
+import { parseFrontmatter, stringifyFrontmatter } from "../utils/frontmatter.js";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Logger } from "../logger.js";
 import { EVENT_SCHEMA_VERSION, type SessionEvent } from "../services/sessions/events.js";
@@ -316,14 +316,14 @@ async function resolveAndAlignAgentId(
     return fallbackFromDb?.trim() || uuid();
   }
 
-  const parsed = matter(rawProfile);
+  const parsed = parseFrontmatter(rawProfile);
   if (typeof parsed.data.id === "string" && parsed.data.id.trim().length > 0) {
     return parsed.data.id.trim();
   }
 
   const assignedId = fallbackFromDb?.trim() || uuid();
   parsed.data.id = assignedId;
-  await fs.writeFile(profileOsPath, matter.stringify(parsed.content, parsed.data), "utf-8");
+  await fs.writeFile(profileOsPath, stringifyFrontmatter(parsed.content, parsed.data), "utf-8");
   return assignedId;
 }
 

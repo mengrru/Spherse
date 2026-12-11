@@ -1,4 +1,4 @@
-import { CronExpressionParser } from "cron-parser";
+import { getNextCronTime } from "./cron.js";
 import type { TriggerEntry } from "../../types.js";
 
 export interface TriggerRef {
@@ -8,12 +8,7 @@ export interface TriggerRef {
 }
 
 export function getNextCronDate(cron: string, now = Date.now()): Date | null {
-  try {
-    const expression = CronExpressionParser.parse(cron, { currentDate: new Date(now) });
-    return expression.next().toDate();
-  } catch {
-    return null;
-  }
+  return getNextCronTime(cron, now);
 }
 
 export interface TriggerSchedulerDeps {

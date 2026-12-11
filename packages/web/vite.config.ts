@@ -98,11 +98,31 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (!id.includes("node_modules")) return;
-          if (id.includes("react-markdown") || id.includes("/remark-") || id.includes("/rehype-") || id.includes("/unified") || id.includes("/micromark") || id.includes("/mdast-")) {
+          const normalized = id.replace(/\\/g, "/");
+          if (!normalized.includes("/node_modules/")) return;
+          if (
+            normalized.includes("/react-markdown/") ||
+            normalized.includes("/remark-") ||
+            normalized.includes("/rehype-") ||
+            normalized.includes("/unified/") ||
+            normalized.includes("/micromark") ||
+            normalized.includes("/mdast-") ||
+            normalized.includes("/hast-")
+          ) {
             return "vendor-markdown";
           }
-          if (id.includes("/react-router") || id.includes("react-dom") || id.endsWith("/react/index.js") || id.includes("/react/")) {
+          if (
+            normalized.includes("/@base-ui/") ||
+            normalized.includes("/@floating-ui/")
+          ) {
+            return "vendor-ui";
+          }
+          if (
+            normalized.includes("/react-router") ||
+            normalized.includes("/react-dom/") ||
+            normalized.includes("/react/") ||
+            normalized.includes("/scheduler/")
+          ) {
             return "vendor-react";
           }
         },

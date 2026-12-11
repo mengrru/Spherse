@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "type": "module",
   "sideEffects": false,
+  "files": [
+    "dist"
+  ],
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
@@ -45,9 +48,7 @@
     "@sinclair/typebox": "^0.34.0",
     "@spherse/presets": "^0.1.0",
     "cordis": "4.0.0-rc.14",
-    "cron-parser": "^5.5.0",
     "fflate": "^0.8.2",
-    "gray-matter": "^4.0.3",
     "nanoid": "^3.3.12",
     "yaml": "^2.7.0"
   },

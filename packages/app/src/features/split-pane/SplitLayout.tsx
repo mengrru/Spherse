@@ -1,12 +1,15 @@
-import { useCallback, useId, useRef, type ReactNode, type RefObject } from "react";
+import { lazy, Suspense, useCallback, useId, useRef, type ReactNode, type RefObject } from "react";
 import { useI18n } from "@spherse/i18n/react";
 import { useProjectCtx } from "../../context/project-context";
 import { useSplitPaneAvailable } from "./hooks";
 import { clampRatio } from "./layout";
-import { SplitPaneView } from "./SplitPaneView";
 import { useSplitPaneStore, type SplitPaneState } from "./store";
 import { useElementWidth } from "../../hooks/use-element-width";
 import { useSplitDivider } from "./use-split-divider";
+
+const SplitPaneView = lazy(() =>
+  import("./SplitPaneView").then((m) => ({ default: m.SplitPaneView })),
+);
 
 export function SplitLayout({ children }: { children: ReactNode }) {
   const { projectId } = useProjectCtx();
@@ -67,7 +70,9 @@ function SplitRegion({ projectId, split, containerRef }: SplitRegionProps) {
         className="flex min-w-0 shrink-0 flex-col overflow-hidden"
         style={{ flexBasis: `${ratio * 100}%` }}
       >
-        <SplitPaneView target={split.target} />
+        <Suspense fallback={null}>
+          <SplitPaneView target={split.target} />
+        </Suspense>
       </aside>
     </>
   );

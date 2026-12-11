@@ -15,6 +15,16 @@ publish:
 files:
   - dist/**/*
   - package.json
+  - "!**/*.map"
+  - "!**/*.d.ts"
+  - "!**/*.d.mts"
+  - "!**/*.d.cts"
+  - "!**/*.tsbuildinfo"
+  - "!**/node_modules/@spherse/*/!(dist|package.json)"
+  - "!**/node_modules/@spherse/*/!(dist)/**"
+  - "!**/node_modules/**/*.{ts,tsx,mts,cts}"
+  - "!**/node_modules/**/{test,tests,__tests__,__mocks__,docs,example,examples}/**"
+  - "!**/node_modules/**/*.{md,markdown}"
 extraResources:
   - from: resources/tray
     to: tray

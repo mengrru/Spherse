@@ -1,4 +1,4 @@
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import type { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import type { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { Type } from "@sinclair/typebox";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
@@ -264,6 +264,21 @@ function cleanEnv(env: Record<string, string | undefined>): Record<string, strin
   return out;
 }
 
+type McpClientModule = typeof import("@modelcontextprotocol/client");
+
+let mcpClientModulePromise: Promise<McpClientModule> | undefined;
+
+function loadMcpClientModule(): Promise<McpClientModule> {
+  if (!mcpClientModulePromise) {
+    const p = import("@modelcontextprotocol/client");
+    mcpClientModulePromise = p.catch((err) => {
+      if (mcpClientModulePromise === p) mcpClientModulePromise = undefined;
+      throw err;
+    });
+  }
+  return mcpClientModulePromise;
+}
+
 type McpTransport =
   | { kind: "stdio"; transport: StdioClientTransport }
   | { kind: "http"; transport: StreamableHTTPClientTransport };
@@ -291,6 +306,7 @@ async function buildTransport(config: McpServerConfig): Promise<McpTransport> {
   } catch {
     throw new Error(`invalid MCP server url: ${config.url}`);
   }
+  const { StreamableHTTPClientTransport } = await loadMcpClientModule();
   const requestInit: RequestInit = config.headers
     ? { headers: config.headers }
     : {};
@@ -415,7 +431,10 @@ export async function connectMcpServer(
   opts?: ConnectServerOptions,
 ): Promise<ConnectResult> {
   const log = logger ?? createSilentLogger();
-  const built = await buildTransport(config);
+  const [{ Client }, built] = await Promise.all([
+    loadMcpClientModule(),
+    buildTransport(config),
+  ]);
   const transport = built.transport;
   const client = new Client(CLIENT_INFO, {
     capabilities: {},

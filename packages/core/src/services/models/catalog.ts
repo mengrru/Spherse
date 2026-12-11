@@ -3,11 +3,29 @@ import {
   type MutableModels,
   createProvider,
   type ApiKeyAuth,
+  type Provider,
   type ProviderStreams,
   type ProviderHeaders,
+  defaultProviderAuthContext,
 } from "@earendil-works/pi-ai";
-import { builtinModels } from "@earendil-works/pi-ai/providers/all";
-import { defaultProviderAuthContext } from "@earendil-works/pi-ai";
+import { createModels } from "@earendil-works/pi-ai/models";
+import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
+import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
+import { googleProvider } from "@earendil-works/pi-ai/providers/google";
+import { deepseekProvider } from "@earendil-works/pi-ai/providers/deepseek";
+import { zaiProvider } from "@earendil-works/pi-ai/providers/zai";
+import { zaiCodingCnProvider } from "@earendil-works/pi-ai/providers/zai-coding-cn";
+import { minimaxProvider } from "@earendil-works/pi-ai/providers/minimax";
+import { minimaxCnProvider } from "@earendil-works/pi-ai/providers/minimax-cn";
+import { xiaomiProvider } from "@earendil-works/pi-ai/providers/xiaomi";
+import { xiaomiTokenPlanCnProvider } from "@earendil-works/pi-ai/providers/xiaomi-token-plan-cn";
+import { qwenTokenPlanCnProvider } from "@earendil-works/pi-ai/providers/qwen-token-plan-cn";
+import { moonshotaiProvider } from "@earendil-works/pi-ai/providers/moonshotai";
+import { moonshotaiCnProvider } from "@earendil-works/pi-ai/providers/moonshotai-cn";
+import { xaiProvider } from "@earendil-works/pi-ai/providers/xai";
+import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter";
+import { kimiCodingProvider } from "@earendil-works/pi-ai/providers/kimi-coding";
+import { opencodeGoProvider } from "@earendil-works/pi-ai/providers/opencode-go";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type {
@@ -206,6 +224,26 @@ function injectTopP(topP: number) {
   };
 }
 
+const ENABLED_PROVIDER_FACTORIES: readonly (() => Provider)[] = [
+  openaiProvider,
+  anthropicProvider,
+  googleProvider,
+  deepseekProvider,
+  zaiProvider,
+  zaiCodingCnProvider,
+  minimaxProvider,
+  minimaxCnProvider,
+  xiaomiProvider,
+  xiaomiTokenPlanCnProvider,
+  qwenTokenPlanCnProvider,
+  moonshotaiProvider,
+  moonshotaiCnProvider,
+  xaiProvider,
+  openrouterProvider,
+  kimiCodingProvider,
+  opencodeGoProvider,
+];
+
 export class ModelCatalog {
   private readonly models: MutableModels;
   private registeredDefs: CustomProviderDef[] = [];
@@ -214,12 +252,15 @@ export class ModelCatalog {
 
   constructor() {
     const baseAuthContext = defaultProviderAuthContext();
-    this.models = builtinModels({
+    this.models = createModels({
       authContext: {
         env: async (name) => this.providerApiKeys.get(name) ?? (await baseAuthContext.env(name)),
         fileExists: (path) => baseAuthContext.fileExists(path),
       },
     });
+    for (const create of ENABLED_PROVIDER_FACTORIES) {
+      this.models.setProvider(create());
+    }
     this.models.setProvider(createZhipuImagesProvider());
     this.models.setProvider(createSeedreamImagesProvider());
     const openaiBase = this.models.getProvider("openai");

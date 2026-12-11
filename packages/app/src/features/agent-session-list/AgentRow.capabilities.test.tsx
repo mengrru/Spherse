@@ -149,7 +149,7 @@ describe("AgentRow and AgentSessionDialogs runtime capabilities gating", () => {
       },
     );
 
-    expect(screen.getByTestId("trigger-dialog")).toBeInTheDocument();
+    expect(await screen.findByTestId("trigger-dialog")).toBeInTheDocument();
     expect(onTriggerClose).not.toHaveBeenCalled();
 
     act(() => {
@@ -183,7 +183,7 @@ describe("AgentRow and AgentSessionDialogs runtime capabilities gating", () => {
       },
     );
 
-    expect(screen.getByTestId("memory-dialog")).toBeInTheDocument();
+    expect(await screen.findByTestId("memory-dialog")).toBeInTheDocument();
     expect(onMemoryClose).not.toHaveBeenCalled();
 
     act(() => {
