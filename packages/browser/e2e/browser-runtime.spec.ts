@@ -4,8 +4,8 @@ import { rpcCall, setupMiniRpc } from "./helpers/mini-rpc";
 test.describe("browser runtime e2e", () => {
   test("boots the shell, creates a project and renders the project view", async ({ page }) => {
     await page.goto("/");
-    await page.waitForSelector("text=打开或创建项目", { timeout: 20000 });
-    await page.click("text=打开或创建项目");
+    await page.waitForSelector("text=创建空项目", { timeout: 20000 });
+    await page.click("text=创建空项目");
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("项目名称").fill(`e2e-${Date.now()}`);
     await dialog.getByRole("button", { name: "创建", exact: true }).click();
@@ -20,10 +20,10 @@ test.describe("browser runtime e2e", () => {
     });
 
     await page.goto("/#wechat_redirect");
-    await page.waitForSelector("text=打开或创建项目", { timeout: 20000 });
+    await page.waitForSelector("text=创建空项目", { timeout: 20000 });
     await expect(page.locator("body")).not.toContainText("应用出现了问题");
 
-    await page.click("text=打开或创建项目");
+    await page.click("text=创建空项目");
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("项目名称").fill(`webview-${Date.now()}`);
     await dialog.getByRole("button", { name: "创建", exact: true }).click();
@@ -33,11 +33,12 @@ test.describe("browser runtime e2e", () => {
 
   test("exports a project as zip and re-imports it from the project menu", async ({ page }) => {
     await page.goto("/");
-    await page.waitForSelector("text=打开或创建项目", { timeout: 20000 });
-    await expect(page.getByRole("button", { name: /从 zip 导入项目/ })).toBeVisible();
+    await page.waitForSelector("text=创建空项目", { timeout: 20000 });
+    await expect(page.getByRole("button", { name: /打开或创建项目/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /导入备份/ })).toBeVisible();
 
     const projectName = `zip-e2e-${Date.now()}`;
-    await page.click("text=打开或创建项目");
+    await page.click("text=创建空项目");
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("项目名称").fill(projectName);
     await dialog.getByRole("button", { name: "创建", exact: true }).click();
@@ -65,7 +66,7 @@ test.describe("browser runtime e2e", () => {
     await page.locator("[data-project-switcher]").click();
     const [download] = await Promise.all([
       page.waitForEvent("download"),
-      page.getByRole("menuitem", { name: "导出项目" }).click(),
+      page.getByRole("menuitem", { name: "备份当前项目" }).click(),
     ]);
     expect(download.suggestedFilename()).toBe(`${projectName}.zip`);
     const downloadedPath = await download.path();
@@ -74,7 +75,7 @@ test.describe("browser runtime e2e", () => {
     await page.locator("[data-project-switcher]").click();
     const [fileChooser] = await Promise.all([
       page.waitForEvent("filechooser"),
-      page.getByRole("menuitem", { name: "从 zip 导入" }).click(),
+      page.getByRole("menuitem", { name: "从备份导入" }).click(),
     ]);
     await fileChooser.setFiles(downloadedPath!);
 
@@ -252,8 +253,8 @@ test.describe("resource plane via SW", () => {
 
   test("uploads files from the file tree and UI SDK into OPFS and previews them", async ({ page }) => {
     await page.goto("/");
-    await page.waitForSelector("text=打开或创建项目", { timeout: 20000 });
-    await page.click("text=打开或创建项目");
+    await page.waitForSelector("text=创建空项目", { timeout: 20000 });
+    await page.click("text=创建空项目");
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("项目名称").fill(`upload-e2e-${Date.now()}`);
     await dialog.getByRole("button", { name: "创建", exact: true }).click();

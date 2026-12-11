@@ -32,6 +32,7 @@ export function OnboardingPage() {
   const settingsEnabled = useFeature("settings");
   const marketEnabled = useFeature("project-marketplace");
   const zipImportEnabled = useFeature("project-zip-import");
+  const isCreateNameMode = bridge.project?.openMode === "create-name";
   const showMarket = Boolean(globalClient && marketEnabled);
   const [marketOpen, setMarketOpen] = useState(false);
   const [marketMounted, setMarketMounted] = useState(false);
@@ -46,14 +47,6 @@ export function OnboardingPage() {
       : cardCount === 2
         ? "grid w-full max-w-3xl grid-cols-1 gap-4 sm:grid-cols-2"
         : "grid w-full max-w-md grid-cols-1 gap-4";
-
-  const handleOpenOrCreate = () => {
-    if (bridge.project?.openMode === "create-name") {
-      setCreateOpen(true);
-      return;
-    }
-    void handleSelectDirectory();
-  };
 
   const handleSelectDirectory = async () => {
     if (busyRef.current) return;
@@ -89,11 +82,19 @@ export function OnboardingPage() {
         <p className="text-sm text-muted-foreground">{t("onboarding.subtitle")}</p>
       </header>
       <div className={gridClassName}>
-        <ActionCard
-          title={t("onboarding.action.openOrCreate")}
-          desc={t("onboarding.desc.openOrCreate")}
-          onClick={handleOpenOrCreate}
-        />
+        {isCreateNameMode ? (
+          <ActionCard
+            title={t("onboarding.action.createEmpty")}
+            desc={t("onboarding.desc.createEmpty")}
+            onClick={() => setCreateOpen(true)}
+          />
+        ) : (
+          <ActionCard
+            title={t("onboarding.action.openOrCreate")}
+            desc={t("onboarding.desc.openOrCreate")}
+            onClick={() => void handleSelectDirectory()}
+          />
+        )}
         {showMarket && (
           <ActionCard
             title={t("onboarding.action.openMarket")}
@@ -135,7 +136,9 @@ export function OnboardingPage() {
           />
         </Suspense>
       )}
-      <BrowserCreateProjectDialog open={createOpen} onOpenChange={setCreateOpen} />
+      {isCreateNameMode && (
+        <BrowserCreateProjectDialog open={createOpen} onOpenChange={setCreateOpen} />
+      )}
     </div>
   );
 }
