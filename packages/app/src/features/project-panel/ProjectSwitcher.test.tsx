@@ -28,25 +28,26 @@ vi.mock("../../lib/use-connection", () => ({
 }));
 
 function renderSwitcher(surface: Surface, projectOverrides?: Partial<ProjectHostApi>) {
-  const project: ProjectHostApi | undefined =
-    surface !== "web" || projectOverrides
-      ? {
-          openMode: surface === "browser" ? "create-name" : "directory",
-          selectDirectory: vi.fn(async () => null),
-          selectSkillZip: vi.fn(async () => null),
-          openProject: vi.fn(async () => null),
-          restoreProjects: vi.fn(async () => []),
-          addOpenProject: vi.fn(async () => {}),
-          closeProject: vi.fn(async () => {}),
-          openProjectFolder: vi.fn(async () => {}),
-          openFileExternal: vi.fn(async () => {}),
-          setLastActiveProject: vi.fn(async () => {}),
-          getLastActiveProject: vi.fn(async () => null),
-          ...projectOverrides,
-        }
-      : undefined;
+  const project: ProjectHostApi = {
+    ...(surface === "browser"
+      ? { openMode: "create-name" as const }
+      : surface === "desktop"
+        ? { openMode: "directory" as const }
+        : {}),
+    selectDirectory: vi.fn(async () => null),
+    selectSkillZip: vi.fn(async () => null),
+    openProject: vi.fn(async () => null),
+    restoreProjects: vi.fn(async () => []),
+    addOpenProject: vi.fn(async () => {}),
+    closeProject: vi.fn(async () => {}),
+    openProjectFolder: vi.fn(async () => {}),
+    openFileExternal: vi.fn(async () => {}),
+    setLastActiveProject: vi.fn(async () => {}),
+    getLastActiveProject: vi.fn(async () => null),
+    ...projectOverrides,
+  };
   return renderWithProviders(<ProjectSwitcher />, {
-    bridge: createMockHostBridge({ surface, ...(project ? { project } : {}) }),
+    bridge: createMockHostBridge({ surface, project }),
     queryClient: createTestQueryClient(),
     locale: "en",
   });
@@ -99,6 +100,10 @@ describe("ProjectSwitcher surface gating", () => {
     expect(labels.indexOf("Import from Backup")).toBeGreaterThan(labels.indexOf("Create Locally"));
     expect(screen.queryByRole("menuitem", { name: "Close Project" })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Open Project Folder" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("menuitem", { name: "Create Locally" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByLabelText("Project name")).toBeInTheDocument();
   });
 
   it("hides Close Project, Add Project, and backup export/import on web", async () => {
@@ -131,6 +136,7 @@ describe("ProjectSwitcher surface gating", () => {
     await user.click(screen.getByRole("button", { name: /Alpha/ }));
     await user.click(await screen.findByRole("menuitem", { name: "Back Up Current Project" }));
 
+    expect(toastMocks.loading).toHaveBeenCalledWith("Backing up current project…");
     await waitFor(() => expect(exportProjectZip).toHaveBeenCalledWith("p1"));
     expect(toastMocks.success).toHaveBeenCalledWith("Project backed up: Alpha.zip", { id: "toast-id" });
 
@@ -139,6 +145,7 @@ describe("ProjectSwitcher surface gating", () => {
     const zipFile = new File([new Uint8Array([0x50, 0x4b])], "imported.zip", { type: "application/zip" });
     fireEvent.change(fileInput, { target: { files: [zipFile] } });
 
+    expect(toastMocks.loading).toHaveBeenCalledWith("Importing backup…");
     await waitFor(() => expect(importProjectZip).toHaveBeenCalledWith(zipFile));
     await waitFor(() => expect(toastMocks.success).toHaveBeenCalledWith("Backup imported", { id: "toast-id" }));
   });
@@ -197,6 +204,14 @@ describe("ProjectSwitcher surface gating", () => {
     fireEvent.change(fileInput, { target: { files: [okZip] } });
     await waitFor(() =>
       expect(toastMocks.error).toHaveBeenCalledWith("ZIP file exceeds the 100 MB limit", { id: "toast-id" }),
+    );
+
+    importProjectZip.mockRejectedValueOnce(new Error("corrupt archive"));
+    fireEvent.change(fileInput, { target: { files: [okZip] } });
+    await waitFor(() =>
+      expect(toastMocks.error).toHaveBeenCalledWith("Failed to import backup: corrupt archive", {
+        id: "toast-id",
+      }),
     );
 
     await user.click(screen.getByRole("button", { name: /Alpha/ }));

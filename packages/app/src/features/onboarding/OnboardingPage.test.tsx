@@ -209,6 +209,18 @@ describe("OnboardingPage browser host", () => {
     expect(refreshProjects).toHaveBeenCalledTimes(1);
   });
 
+  it("resets the project name draft when the create dialog is cancelled and reopened", async () => {
+    renderBrowserOnboarding();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: /创建空项目/ }));
+    await user.type(screen.getByLabelText("项目名称"), "临时草稿");
+    await user.click(screen.getByRole("button", { name: "取消" }));
+
+    await user.click(screen.getByRole("button", { name: /创建空项目/ }));
+    expect(screen.getByLabelText("项目名称")).toHaveValue("");
+  });
+
   it("imports a project from a selected zip file on the browser host", async () => {
     const { importProjectZip } = renderBrowserOnboarding();
     const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
