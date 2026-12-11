@@ -56,6 +56,7 @@ function createWorkerEndpoint(): WorkerEndpoint {
 export class RuntimeWorker {
   private endpoint: WorkerEndpoint | null = null;
   private readyPromise: Promise<void> | null = null;
+  private bootTimer: ReturnType<typeof setTimeout> | null = null;
   private pagehideRegistered = false;
   private readonly frameListeners = new Set<(frame: RpcServerFrame) => void>();
   private readonly closedListeners = new Set<() => void>();
@@ -63,6 +64,13 @@ export class RuntimeWorker {
     if (event.persisted) return;
     this.endpoint?.postMessage({ type: "close" });
   };
+
+  private clearBootTimer(): void {
+    if (this.bootTimer !== null) {
+      clearTimeout(this.bootTimer);
+      this.bootTimer = null;
+    }
+  }
 
   private registerPagehide(): void {
     if (this.pagehideRegistered || typeof globalThis.addEventListener !== "function") return;
@@ -77,11 +85,14 @@ export class RuntimeWorker {
     }
     if (this.endpoint) {
       this.resetEndpoint(this.endpoint, false);
+    } else {
+      this.clearBootTimer();
     }
   }
 
   private resetEndpoint(target: WorkerEndpoint, notifyClosed: boolean): void {
     if (this.endpoint !== target) return;
+    this.clearBootTimer();
     this.endpoint = null;
     this.readyPromise = null;
     try {
@@ -111,26 +122,27 @@ export class RuntimeWorker {
       let settled = false;
       this.readyPromise = new Promise<void>((resolve, reject) => {
         const failBoot = (message: string) => {
+          if (this.endpoint !== endpoint) return;
           if (settled) {
             this.resetEndpoint(endpoint, true);
             return;
           }
           settled = true;
-          clearTimeout(timer);
           this.resetEndpoint(endpoint, false);
           reject(new Error(message));
         };
 
-        const timer = setTimeout(() => {
+        this.bootTimer = setTimeout(() => {
           failBoot("spherse runtime worker boot timeout");
         }, BOOT_TIMEOUT_MS);
 
         endpoint.addEventListener("message", (ev: MessageEvent) => {
+          if (this.endpoint !== endpoint) return;
           const data = ev.data as { type?: unknown; message?: unknown } | undefined;
           if (data?.type === READY_SIGNAL) {
             if (settled) return;
             settled = true;
-            clearTimeout(timer);
+            this.clearBootTimer();
             resolve();
             return;
           }

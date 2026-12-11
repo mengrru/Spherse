@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from "react";
+import { Suspense, useRef, useState } from "react";
 import { useAppStore } from "../../stores/app-store";
 import { useProjectActions } from "./use-project-actions";
 import { useProjectZipActions } from "./use-project-zip-actions";
@@ -20,23 +20,24 @@ import {
 import { ArchiveIcon, CheckIcon, ChevronsUpDownIcon, FolderOpenIcon, GlobeIcon } from "lucide-react";
 import { BrowserCreateProjectDialog } from "../onboarding/BrowserCreateProjectDialog";
 import { useFeature } from "../../lib/use-feature";
+import { lazyWithRetry } from "../../lib/lazy-with-retry";
 
-const WelcomePageSettingsDialog = lazy(() =>
+const WelcomePageSettingsDialog = lazyWithRetry(() =>
   import("../project-settings/welcome-page-settings").then((m) => ({
     default: m.WelcomePageSettingsDialog,
   })),
 );
-const ThemeSettingsDialog = lazy(() =>
+const ThemeSettingsDialog = lazyWithRetry(() =>
   import("../project-settings/theme-settings").then((m) => ({
     default: m.ThemeSettingsDialog,
   })),
 );
-const SidePanelSettingsDialog = lazy(() =>
+const SidePanelSettingsDialog = lazyWithRetry(() =>
   import("../project-settings/side-panel-settings").then((m) => ({
     default: m.SidePanelSettingsDialog,
   })),
 );
-const ProjectMarketDialog = lazy(() =>
+const ProjectMarketDialog = lazyWithRetry(() =>
   import("../project-market/ProjectMarketDialog").then((m) => ({
     default: m.ProjectMarketDialog,
   })),

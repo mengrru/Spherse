@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from "react";
+import { Suspense, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { useI18n } from "@spherse/i18n/react";
 import { toast } from "sonner";
@@ -8,17 +8,18 @@ import { useAppUiStore } from "../../stores/app-ui-store";
 import { useHostBridge } from "../../context/host-bridge-context";
 import { useGlobalApiClient } from "../../lib/use-connection";
 import { useFeature } from "../../lib/use-feature";
+import { lazyWithRetry } from "../../lib/lazy-with-retry";
 import { BrowserCreateProjectDialog } from "./BrowserCreateProjectDialog";
-
-const ProjectMarketDialog = lazy(() =>
-  import("../project-market/ProjectMarketDialog").then((m) => ({
-    default: m.ProjectMarketDialog,
-  })),
-);
 import { ProjectSwitcher } from "../project-panel/ProjectSwitcher";
 import { useProjectZipActions } from "../project-panel/use-project-zip-actions";
 import { DebugTools } from "../debug-tools";
 import { Button } from "../../components/ui/button";
+
+const ProjectMarketDialog = lazyWithRetry(() =>
+  import("../project-market/ProjectMarketDialog").then((m) => ({
+    default: m.ProjectMarketDialog,
+  })),
+);
 
 export function OnboardingPage() {
   const { t } = useI18n();

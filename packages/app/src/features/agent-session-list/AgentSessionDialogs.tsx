@@ -1,6 +1,7 @@
-import { lazy, Suspense, useEffect, useRef } from "react";
+import { Suspense, useEffect, useRef } from "react";
 import { useI18n } from "@spherse/i18n/react";
 import { useFeature } from "../../lib/use-feature";
+import { lazyWithRetry } from "../../lib/lazy-with-retry";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,19 +14,19 @@ import {
 } from "../../components/ui/alert-dialog";
 import type { AgentSummary, SessionInfo } from "../../lib/types";
 
-const AgentDialog = lazy(() =>
+const AgentDialog = lazyWithRetry(() =>
   import("../agent-dialog").then((m) => ({ default: m.AgentDialog })),
 );
-const TriggerDialog = lazy(() =>
+const TriggerDialog = lazyWithRetry(() =>
   import("../agent-trigger").then((m) => ({ default: m.TriggerDialog })),
 );
-const McpDialog = lazy(() =>
+const McpDialog = lazyWithRetry(() =>
   import("../agent-mcp").then((m) => ({ default: m.McpDialog })),
 );
-const MemoryDialog = lazy(() =>
+const MemoryDialog = lazyWithRetry(() =>
   import("../agent-memory").then((m) => ({ default: m.MemoryDialog })),
 );
-const SessionStatusDialog = lazy(() =>
+const SessionStatusDialog = lazyWithRetry(() =>
   import("./SessionStatusDialog").then((m) => ({ default: m.SessionStatusDialog })),
 );
 

@@ -3,22 +3,30 @@ import { isRouteErrorResponse, useRouteError } from "react-router";
 import { DEFAULT_LOCALE, translate } from "@spherse/i18n";
 import { useSettingsStore } from "../stores/settings-store";
 
+function safeJsonStringify(value: unknown): string {
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    return String(value);
+  }
+}
+
 function formatRouteErrorDetail(error: unknown): string {
+  if (error == null) return "";
   if (isRouteErrorResponse(error)) {
-    const detail = error.data ? `: ${typeof error.data === "string" ? error.data : JSON.stringify(error.data)}` : "";
-    return `${error.status} ${error.statusText}${detail}`.trim();
+    const status = [String(error.status), error.statusText].filter(Boolean).join(" ");
+    const detail = error.data ? `: ${typeof error.data === "string" ? error.data : safeJsonStringify(error.data)}` : "";
+    return `${status}${detail}`.trim();
   }
   if (error instanceof Error) {
     const header = error.message ? `${error.name}: ${error.message}` : error.name;
-    const stack = error.stack ? `\n${error.stack.split("\n").slice(0, 6).join("\n")}` : "";
-    return `${header}${stack}`;
+    if (!error.stack) return header;
+    const lines = error.stack.split("\n");
+    const stackLines = lines[0]?.trim() === header ? lines.slice(1, 6) : lines.slice(0, 6);
+    return stackLines.length > 0 ? `${header}\n${stackLines.join("\n")}` : header;
   }
   if (typeof error === "string") return error;
-  try {
-    return JSON.stringify(error);
-  } catch {
-    return String(error);
-  }
+  return safeJsonStringify(error);
 }
 
 export function GlobalErrorBoundary() {
@@ -33,7 +41,11 @@ export function GlobalErrorBoundary() {
   const handleGoHome = () => {
     const homeUrl = `${window.location.pathname}${window.location.search}#/`;
     if (window.location.hash !== "" && window.location.hash !== "#/") {
-      window.location.replace(homeUrl);
+      try {
+        window.history.replaceState(null, "", homeUrl);
+      } catch {
+        window.location.replace(homeUrl);
+      }
     }
     window.location.reload();
   };

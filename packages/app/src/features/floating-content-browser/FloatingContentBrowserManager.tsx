@@ -1,8 +1,9 @@
-import { lazy, Suspense } from "react";
+import { Suspense } from "react";
 import { useProjectCtx } from "../../context/project-context";
 import { useFloatingContentBrowserStore } from "./store";
+import { lazyWithRetry } from "../../lib/lazy-with-retry";
 
-const FloatingContentBrowserContainer = lazy(() =>
+const FloatingContentBrowserContainer = lazyWithRetry(() =>
   import("./FloatingContentBrowserContainer").then((m) => ({
     default: m.FloatingContentBrowserContainer,
   })),

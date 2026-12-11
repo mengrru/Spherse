@@ -10,6 +10,7 @@ const CHUNK_ERROR_PATTERNS = [
   /error loading dynamically imported module/i,
   /ChunkLoadError/i,
   /Loading chunk [\w-]+ failed/i,
+  /^TypeError:\s*Load failed$/i,
 ];
 
 export function isChunkLoadError(err: unknown): boolean {

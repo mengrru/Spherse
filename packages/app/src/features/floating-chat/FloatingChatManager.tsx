@@ -1,11 +1,12 @@
-import { lazy, Suspense, useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import { useParams, useNavigate } from "react-router";
 import { useProjectCtx } from "../../context/project-context";
 import { useFloatingChatStore } from "./store";
 import { useApiClient } from "../../lib/use-connection";
 import { useProjectCatalog, useProjectSession } from "../../queries/project";
+import { lazyWithRetry } from "../../lib/lazy-with-retry";
 
-const FloatingChatContainer = lazy(() =>
+const FloatingChatContainer = lazyWithRetry(() =>
   import("./FloatingChatContainer").then((m) => ({ default: m.FloatingChatContainer })),
 );
 

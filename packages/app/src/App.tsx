@@ -76,7 +76,7 @@ export function App() {
         }
         // Only auto-navigate when starting from the root path; if the URL already
         // points to a specific route (deep link, E2E direct entry), respect it.
-        if (hash !== "/") return;
+        if (hash.startsWith("/project/") || hash.startsWith("/?")) return;
         const project = useAppStore.getState().projects.get(projectId);
         navigate(buildProjectRoute(projectId, project?.lastRoute), { replace: true });
       })

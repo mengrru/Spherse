@@ -187,4 +187,45 @@ describe("RpcSharedWorkerTransport fallback and error recovery", () => {
 
     await expect(transport.connect()).rejects.toThrow("Web Workers are not supported");
   });
+
+  it("notifies closed listeners and resets endpoint on post-boot worker error", async () => {
+    const firstPort = installFakeWorker();
+    const transport = createIsolatedTransport();
+    const onClosed = vi.fn();
+    transport.onClosed(onClosed);
+
+    const first = transport.connect();
+    firstPort.emit({ type: READY_SIGNAL });
+    await first;
+
+    firstPort.triggerError("worker crashed");
+    expect(onClosed).toHaveBeenCalledTimes(1);
+    expect(firstPort.close).toHaveBeenCalledTimes(1);
+
+    const secondPort = installFakeWorker();
+    const second = transport.connect();
+    secondPort.emit({ type: READY_SIGNAL });
+    await expect(second).resolves.toBeUndefined();
+  });
+
+  it("rejects on boot timeout and resets state for a subsequent connection", async () => {
+    vi.useFakeTimers();
+    try {
+      const firstPort = installFakeWorker();
+      const transport = createIsolatedTransport();
+
+      const first = transport.connect();
+      const rejection = expect(first).rejects.toThrow("spherse runtime worker boot timeout");
+      await vi.advanceTimersByTimeAsync(30_000);
+      await rejection;
+      expect(firstPort.close).toHaveBeenCalledTimes(1);
+
+      const secondPort = installFakeWorker();
+      const second = transport.connect();
+      secondPort.emit({ type: READY_SIGNAL });
+      await expect(second).resolves.toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
