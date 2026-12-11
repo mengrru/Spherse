@@ -63,6 +63,7 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
   const projectZipImportEnabled = useFeature("project-zip-import");
   const marketEnabled = useFeature("project-marketplace");
   const [marketOpen, setMarketOpen] = useState(false);
+  const [marketMounted, setMarketMounted] = useState(false);
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const zipInputRef = useRef<HTMLInputElement>(null);
   const { handleAddProject, handleSelectProject, handleCloseProject, handleOpenProjectFolder } =
@@ -193,7 +194,12 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
               <DropdownMenuGroup>
                 <DropdownMenuLabel>{t("project-panel.addProject")}</DropdownMenuLabel>
                 {marketEnabled && (
-                  <DropdownMenuItem onClick={() => setMarketOpen(true)}>
+                  <DropdownMenuItem
+                    onClick={() => {
+                      setMarketMounted(true);
+                      setMarketOpen(true);
+                    }}
+                  >
                     <GlobeIcon />
                     {t("project-panel.openProjectMenu.market")}
                   </DropdownMenuItem>
@@ -252,7 +258,7 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
       {createProjectOpen && (
         <BrowserCreateProjectDialog open={createProjectOpen} onOpenChange={setCreateProjectOpen} />
       )}
-      {globalClient && marketEnabled && marketOpen && (
+      {globalClient && marketEnabled && (marketOpen || marketMounted) && (
         <Suspense fallback={null}>
           <ProjectMarketDialog
             open={marketOpen}

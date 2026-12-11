@@ -76,7 +76,14 @@ function parseValue(token: string, spec: FieldSpec, isRangeEnd: boolean, rangeSt
 }
 
 function parseField(raw: string, spec: FieldSpec): { values: number[]; wildcard: boolean } {
-  const wildcard = raw === "*" || (spec.allowQuestion === true && raw === "?");
+  if (raw === "?") {
+    if (!spec.allowQuestion) throw new Error(`Invalid cron token: ${raw}`);
+    const end = spec.normalizeDow ? 6 : spec.max;
+    const values: number[] = [];
+    for (let v = spec.min; v <= end; v += 1) values.push(v);
+    return { values, wildcard: true };
+  }
+  const wildcard = raw === "*";
   const parts = raw.split(",");
   const set = new Set<number>();
 
@@ -95,7 +102,7 @@ function parseField(raw: string, spec: FieldSpec): { values: number[]; wildcard:
 
     let start: number;
     let end: number;
-    if (rangePart === "*" || (spec.allowQuestion === true && rangePart === "?")) {
+    if (rangePart === "*") {
       start = spec.min;
       end = spec.normalizeDow ? 6 : spec.max;
     } else if (rangePart.includes("-")) {
@@ -176,7 +183,7 @@ export function parseCron(expression: string): ParsedCron {
     normalizeDow: true,
   });
 
-  if (!hasValidCalendarDay(monthField.values, domField.values, domField.wildcard)) {
+  if (dowField.wildcard && !hasValidCalendarDay(monthField.values, domField.values, domField.wildcard)) {
     throw new Error(`Cron day/month combination can never occur: ${expression}`);
   }
 

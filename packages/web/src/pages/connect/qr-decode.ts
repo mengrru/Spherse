@@ -4,11 +4,13 @@ let jsQrPromise: Promise<JsQrFn> | undefined;
 
 function loadJsQr(): Promise<JsQrFn> {
   if (!jsQrPromise) {
-    const p = import("jsqr").then((m) => m.default);
-    jsQrPromise = p.catch((err) => {
-      if (jsQrPromise === p) jsQrPromise = undefined;
-      throw err;
-    });
+    const p = import("jsqr")
+      .then((m) => m.default)
+      .catch((err) => {
+        if (jsQrPromise === p) jsQrPromise = undefined;
+        throw err;
+      });
+    jsQrPromise = p;
   }
   return jsQrPromise;
 }

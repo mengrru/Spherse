@@ -270,11 +270,11 @@ let mcpClientModulePromise: Promise<McpClientModule> | undefined;
 
 function loadMcpClientModule(): Promise<McpClientModule> {
   if (!mcpClientModulePromise) {
-    const p = import("@modelcontextprotocol/client");
-    mcpClientModulePromise = p.catch((err) => {
+    const p = import("@modelcontextprotocol/client").catch((err) => {
       if (mcpClientModulePromise === p) mcpClientModulePromise = undefined;
       throw err;
     });
+    mcpClientModulePromise = p;
   }
   return mcpClientModulePromise;
 }

@@ -57,11 +57,13 @@ export class SkillStore {
       const source = this.builtinSources;
       const promise = (
         typeof source === "function" ? source() : Promise.resolve(source)
-      ).then((sources) => this.parseBuiltin(sources));
-      this.builtinPromise = promise.catch((err) => {
-        if (this.builtinPromise === promise) this.builtinPromise = undefined;
-        throw err;
-      });
+      )
+        .then((sources) => this.parseBuiltin(sources))
+        .catch((err) => {
+          if (this.builtinPromise === promise) this.builtinPromise = undefined;
+          throw err;
+        });
+      this.builtinPromise = promise;
     }
     return this.builtinPromise;
   }

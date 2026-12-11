@@ -22,9 +22,9 @@
   - [x] P0-1: 为 `@spherse/{core,rpc,server,contracts,i18n,sdk,presets}` 的 `package.json` 配置 `"files": ["dist"]`；更新 `packages/desktop/electron-builder.yml` `files` 排除规则
   - [x] 新增 `scripts/check-bundle-size.mjs`（告警模式）、根 `package.json` `check:bundle` 脚本及 `.github/workflows/pr-build.yml` CI 步骤（基于优化后实测设定预算基线 + 15% 缓冲）
 
-- [ ] **Phase 4 — 实测对比、全量验证、Review 与提 PR**
+- [x] **Phase 4 — 实测对比、全量验证、Review 与提 PR**
   - [x] 实测各端优化前后 Raw/Gzip 与 `app.asar` 对比数据
-  - [ ] 执行 `npm run verify`、Desktop `packaged-smoke` 及 Browser E2E
-  - [ ] 提交 commit，按 `code-review` skill 派 subagent 审查并处理反馈
-  - [ ] 按 `doc-sync` skill 同步 `docs/official/project-structure.md`、`docs/dev/backlog.md` 等文档
-  - [ ] Push 分支、创建 PR 并贴出分级 review report，通过 `hc send t4` 同步进度
+  - [x] 执行 `npm run verify`、Desktop `packaged-smoke` 及 Browser E2E
+  - [x] 提交 commit，按 `code-review` skill 派 subagent 审查并处理反馈
+  - [x] 按 `doc-sync` skill 同步 `docs/official/project-structure.md`、`docs/dev/backlog.md` 等文档
+  - [x] Push 分支、创建 PR 并贴出分级 review report，通过 `hc send t4` 同步进度

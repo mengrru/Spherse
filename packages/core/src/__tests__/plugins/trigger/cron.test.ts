@@ -62,12 +62,21 @@ describe("cron parser", () => {
         "1/2/3 * * * *",
         "? * * * *",
         "* ? * * *",
+        "0 9 ?/2 * *",
+        "0 9 ?,5 * *",
         "@unknown",
         "0 0 31 2 *",
       ];
       for (const expr of bad) {
         expect(isValidCronExpression(expr), expr).toBe(false);
       }
+    });
+
+    it("accepts impossible DOM when DOW is also restricted (Vixie OR semantics)", () => {
+      expect(isValidCronExpression("0 0 31 2 MON")).toBe(true);
+      const start = new Date(2026, 1, 1, 0, 0, 0, 0).getTime();
+      const next = getNextCronTime("0 0 31 2 MON", start);
+      expect(next).toEqual(new Date(2026, 1, 2, 0, 0, 0, 0));
     });
   });
 
@@ -125,7 +134,6 @@ describe("cron parser", () => {
     });
 
     it("uses OR semantics when both DOM and DOW are restricted", () => {
-      // 2026-08-01 is Saturday (6); Aug 3 is Monday (1); Aug 15 is Saturday
       const start = new Date(2026, 7, 1, 0, 0, 0, 0).getTime();
       const next1 = getNextCronTime("0 9 15 * MON", start);
       expect(next1).toEqual(new Date(2026, 7, 3, 9, 0, 0, 0));
@@ -139,8 +147,30 @@ describe("cron parser", () => {
       const start = new Date(2026, 5, 10, 14, 30, 0, 0).getTime();
       expect(getNextCronTime("@hourly", start)).toEqual(new Date(2026, 5, 10, 15, 0, 0, 0));
       expect(getNextCronTime("@daily", start)).toEqual(new Date(2026, 5, 11, 0, 0, 0, 0));
+      expect(getNextCronTime("@weekly", start)).toEqual(new Date(2026, 5, 14, 0, 0, 0, 0));
       expect(getNextCronTime("@monthly", start)).toEqual(new Date(2026, 6, 1, 0, 0, 0, 0));
       expect(getNextCronTime("@yearly", start)).toEqual(new Date(2027, 0, 1, 0, 0, 0, 0));
+    });
+
+    it("skips DST spring-forward nonexistent local time and advances monotonically on DST fall-back", () => {
+      const prevTz = process.env.TZ;
+      try {
+        process.env.TZ = "America/New_York";
+        const beforeSpring = new Date(2026, 2, 8, 1, 30, 0, 0).getTime();
+        const springNext = getNextCronTime("30 2 * * *", beforeSpring);
+        expect(springNext).not.toBeNull();
+        expect(springNext!.getHours()).toBe(2);
+        expect(springNext!.getMinutes()).toBe(30);
+        expect(springNext!.getDate()).toBe(9);
+
+        const duringFallBackSecond = new Date("2026-11-01T06:15:00Z").getTime();
+        const fallNext = getNextCronTime("30 1 * * *", duringFallBackSecond);
+        expect(fallNext).not.toBeNull();
+        expect(fallNext!.getTime()).toBeGreaterThan(duringFallBackSecond);
+      } finally {
+        if (prevTz === undefined) delete process.env.TZ;
+        else process.env.TZ = prevTz;
+      }
     });
 
     it("returns null for invalid cron", () => {

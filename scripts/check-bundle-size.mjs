@@ -32,7 +32,23 @@ function measureFiles(paths) {
   return { raw, gzip };
 }
 
-function measureInitialFromHtml(distDir) {
+function resolveHtmlAsset(distDir, rawRef, basePrefix = "") {
+  let clean = rawRef.split("?")[0].split("#")[0];
+  if (basePrefix && clean.startsWith(basePrefix)) {
+    clean = clean.slice(basePrefix.length);
+  }
+  clean = clean.replace(/^\.\//, "").replace(/^\//, "");
+  const direct = join(distDir, clean);
+  if (existsSync(direct)) return direct;
+  const assetsIdx = clean.indexOf("assets/");
+  if (assetsIdx > 0) {
+    const anchored = join(distDir, clean.slice(assetsIdx));
+    if (existsSync(anchored)) return anchored;
+  }
+  throw new Error(`Referenced asset "${rawRef}" not found under ${distDir} (resolved ${direct})`);
+}
+
+function measureInitialFromHtml(distDir, basePrefix = "") {
   const htmlPath = join(distDir, "index.html");
   if (!existsSync(htmlPath)) {
     throw new Error(`Missing build output: ${htmlPath} (run "npm run build" first)`);
@@ -41,9 +57,8 @@ function measureInitialFromHtml(distDir) {
   const jsFiles = new Set();
   const cssFiles = new Set();
 
-  for (const match of html.matchAll(/<script\b[^>]*\bsrc="([^"]+\.js)"[^>]*>/gi)) {
-    const rel = match[1].replace(/^\.\//, "").replace(/^\//, "");
-    jsFiles.add(join(distDir, rel));
+  for (const match of html.matchAll(/<script\b[^>]*\bsrc="([^"]+\.js(?:\?[^"]*)?)"[^>]*>/gi)) {
+    jsFiles.add(resolveHtmlAsset(distDir, match[1], basePrefix));
   }
   for (const match of html.matchAll(/<link\b([^>]+)>/gi)) {
     const attrs = match[1];
@@ -51,17 +66,22 @@ function measureInitialFromHtml(distDir) {
     const hrefMatch = /\bhref="([^"]+)"/i.exec(attrs);
     if (!relMatch || !hrefMatch) continue;
     const relType = relMatch[1].toLowerCase();
-    const cleanHref = hrefMatch[1].replace(/^\.\//, "").replace(/^\//, "");
-    if (relType === "modulepreload" && cleanHref.endsWith(".js")) {
-      jsFiles.add(join(distDir, cleanHref));
-    } else if (relType === "stylesheet" && cleanHref.endsWith(".css")) {
-      cssFiles.add(join(distDir, cleanHref));
+    const rawHref = hrefMatch[1];
+    const pathOnly = rawHref.split("?")[0].split("#")[0];
+    if (relType === "modulepreload" && pathOnly.endsWith(".js")) {
+      jsFiles.add(resolveHtmlAsset(distDir, rawHref, basePrefix));
+    } else if (relType === "stylesheet" && pathOnly.endsWith(".css")) {
+      cssFiles.add(resolveHtmlAsset(distDir, rawHref, basePrefix));
     }
   }
 
+  if (jsFiles.size === 0) {
+    throw new Error(`No initial JS assets discovered in ${htmlPath}`);
+  }
+
   return {
-    js: measureFiles([...jsFiles].filter((p) => existsSync(p))),
-    css: measureFiles([...cssFiles].filter((p) => existsSync(p))),
+    js: measureFiles([...jsFiles]),
+    css: measureFiles([...cssFiles]),
   };
 }
 
@@ -88,7 +108,10 @@ const webDist = join(ROOT, "packages/web/dist");
 const desktopRendererDist = join(ROOT, "packages/desktop/dist/renderer");
 const landingDist = join(ROOT, "packages/landing/dist");
 
-const browserInit = measureInitialFromHtml(browserDist);
+const rawBrowserBase = process.env.SPHERSE_BROWSER_BASE ?? "/";
+const browserBasePrefix = rawBrowserBase.endsWith("/") ? rawBrowserBase : `${rawBrowserBase}/`;
+
+const browserInit = measureInitialFromHtml(browserDist, browserBasePrefix);
 const browserWorker = measureBrowserWorker(browserDist);
 const browserTotal = measureFiles(walkFiles(browserDist));
 const webInit = measureInitialFromHtml(webDist);

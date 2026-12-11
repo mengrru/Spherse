@@ -9,7 +9,9 @@ const OPEN_DELIM_RE = /^---[ \t]*(?:\r?\n|$)/;
 const CLOSE_DELIM_RE = /^(?:---|\.\.\.)[ \t]*$/;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value) as unknown;
+  return proto === Object.prototype || proto === null;
 }
 
 function stripUndefined(value: unknown): unknown {

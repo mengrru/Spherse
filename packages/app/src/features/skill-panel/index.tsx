@@ -39,6 +39,7 @@ export function SkillPanel() {
   const contentPath = searchParams.get("path") ?? undefined;
   const [createOpen, setCreateOpen] = useState(false);
   const [marketplaceOpen, setMarketplaceOpen] = useState(false);
+  const [marketplaceMounted, setMarketplaceMounted] = useState(false);
 
   const handleSelectFile = (filePath: string) => {
     if (!projectId) return;
@@ -81,7 +82,12 @@ export function SkillPanel() {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" side="bottom">
               {canMarketplace && (
-                <DropdownMenuItem onClick={() => setMarketplaceOpen(true)}>
+                <DropdownMenuItem
+                  onClick={() => {
+                    setMarketplaceMounted(true);
+                    setMarketplaceOpen(true);
+                  }}
+                >
                   {t("skill-panel.marketplace")}
                 </DropdownMenuItem>
               )}
@@ -117,7 +123,7 @@ export function SkillPanel() {
           />
         </Suspense>
       )}
-      {canMarketplace && marketplaceOpen && (
+      {canMarketplace && (marketplaceOpen || marketplaceMounted) && (
         <Suspense fallback={null}>
           <MarketplaceDialog
             open={marketplaceOpen}

@@ -83,7 +83,7 @@
     - `parseFrontmatter(raw: string): { data: Record<string, unknown>; content: string }`：剥离 UTF-8 BOM，兼容 `\r\n` 与 `\n`；支持 `---` 后可选水平空白、0 行空 frontmatter（`---\n---\nbody`）及 EOF 无尾换行的结束符（`---\nname: a\n---`）；无 frontmatter 或空 frontmatter 返回 `{ data: {}, content }`；YAML 解析结果非普通对象（数组/原始值/null）返回 `{}`，YAML 语法错误抛出异常（保持 `skill-zip.ts` 错误处理语义）。
     - `stringifyFrontmatter(content: string, data: Record<string, unknown>): string`：先递归剥离 `undefined` 键再判空；若为空对象则直接返回补尾换行的 `content`；否则以 `YAML.stringify(cleaned, { lineWidth: 0 })`（禁止 80 列折行）输出 `---\n${yaml}---\n${content}`（非空内容保障尾换行，与 `gray-matter` 行为等价）。
   - 先编写 `packages/core/src/__tests__/utils/frontmatter.test.ts` 验证边界（BOM、CRLF、空 frontmatter、无 frontmatter、正文含 `---` 分隔线、中文/多行字符串、round-trip 幂等、非法 YAML 抛错），再迁移 7 处调用并从 `packages/core/package.json` 移除 `gray-matter`。
-  - 注意：`packages/core/src/__tests__/plugins/tools/manage-agent.test.ts` 也直接引用了 `gray-matter`，一并迁至 `parseFrontmatter`。
+  - 注意：`packages/core/src/__tests__/plugins/tools/manage-agent.test.ts` 也直接引用了 `gray-matter`，一并迁至 `parseFrontmatter`；移除 `gray-matter` 后显式在 `packages/desktop/package.json` 的 `devDependencies` 补齐测试所用的 `js-yaml` 与 `@types/js-yaml`（修复原幽灵依赖，不进入生产打包）。
 
 ### 3.5 `@spherse/presets` 技能源懒加载（P1-3）
 
@@ -110,8 +110,8 @@
      - `ProjectScope.tsx`：`GlobalSearchDialog`
      - `AgentSessionDialogs.tsx`：`AgentDialog`、`TriggerDialog`、`McpDialog`、`MemoryDialog`、`SessionStatusDialog`（同步更新 `AgentRow.capabilities.test.tsx` 改用 `await screen.findByTestId`）
      - `DebugMenu.tsx`：`LogPanel`、`TurnContextDialog`
-     - `SkillPanel`：`CreateSkillDialog`、`MarketplaceDialog`（改为 `createOpen && ...` / `canMarketplace && marketplaceOpen && ...` 条件挂载）
-     - `OnboardingPage.tsx` 与 `ProjectSwitcher.tsx`：`ProjectMarketDialog`（改为 `marketOpen && ...` 条件挂载）
+     - `SkillPanel`：`CreateSkillDialog`（条件挂载）与 `MarketplaceDialog`（首次打开后 sticky mount 保留安装态）
+     - `OnboardingPage.tsx` 与 `ProjectSwitcher.tsx`：`ProjectMarketDialog`（首次打开后 sticky mount，保留下载进行中关闭重开状态与防重入不变量），`ProjectSwitcher.tsx` 内同步懒加载 `WelcomePageSettingsDialog`、`ThemeSettingsDialog`、`SidePanelSettingsDialog`
 3. **构建分块与压缩配置（P0-5）**：
    - `packages/browser/vite.config.ts`：
      - `worker.rollupOptions.output = { entryFileNames: "assets/worker-[hash].js" }` 明确区分 SharedWorker 入口块（避免与懒加载 `index-*.js` 命名冲突）；
@@ -135,8 +135,9 @@
     - "!**/*.d.mts"
     - "!**/*.d.cts"
     - "!**/*.tsbuildinfo"
-    - "!**/node_modules/@spherse/*/!(dist|package.json)"
-    - "!**/node_modules/@spherse/*/!(dist)/**"
+    - "!**/node_modules/@spherse/*/!(dist|node_modules|package.json)"
+    - "!**/node_modules/@spherse/*/!(dist|node_modules)/**"
+    - "!**/node_modules/**/{.vite,.vite-temp}/**"
     - "!**/node_modules/**/*.{ts,tsx,mts,cts}"
     - "!**/node_modules/**/{test,tests,__tests__,__mocks__,docs,example,examples}/**"
     - "!**/node_modules/**/*.{md,markdown}"

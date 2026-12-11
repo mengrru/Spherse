@@ -33,6 +33,7 @@ export function OnboardingPage() {
   const zipImportEnabled = useFeature("project-zip-import");
   const showMarket = Boolean(globalClient && marketEnabled);
   const [marketOpen, setMarketOpen] = useState(false);
+  const [marketMounted, setMarketMounted] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const zipInputRef = useRef<HTMLInputElement>(null);
   const { importing, handleImportZipFile } = useProjectZipActions();
@@ -96,7 +97,10 @@ export function OnboardingPage() {
           <ActionCard
             title={t("onboarding.action.openMarket")}
             desc={t("onboarding.desc.openMarket")}
-            onClick={() => setMarketOpen(true)}
+            onClick={() => {
+              setMarketMounted(true);
+              setMarketOpen(true);
+            }}
           />
         )}
         {zipImportEnabled && (
@@ -121,7 +125,7 @@ export function OnboardingPage() {
           }}
         />
       )}
-      {showMarket && globalClient && marketOpen && (
+      {showMarket && globalClient && (marketOpen || marketMounted) && (
         <Suspense fallback={null}>
           <ProjectMarketDialog
             open={marketOpen}

@@ -103,6 +103,7 @@ npm test --workspace=packages/i18n           # 运行 i18n 测试
 npm test --workspace=packages/app           # 运行前端 store/组件相关测试
 npm test --workspace=packages/desktop       # 运行 Electron 主进程 / IPC 相关测试
 npm run verify                              # lint + build + typecheck + unit tests + i18n check
+npm run check:bundle                        # 构建后检查各端首屏与 Worker 包体预算（默认告警，--strict 报错）
 npm run verify:e2e                          # verify + Electron E2E
 ```
 
