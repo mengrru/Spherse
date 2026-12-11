@@ -139,9 +139,10 @@ describe("OnboardingPage project market", () => {
     expect(screen.queryByText(/探索更多/)).not.toBeInTheDocument();
   });
 
-  it("hides the import-zip card on desktop", () => {
+  it("hides the browser-only create-empty and import-backup cards on desktop", () => {
     renderOnboarding();
-    expect(screen.queryByRole("button", { name: /从 zip 导入项目/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /创建空项目/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /导入备份/ })).not.toBeInTheDocument();
   });
 
   it("hides the market card when there is no server connection", () => {
@@ -183,23 +184,41 @@ describe("OnboardingPage project switcher", () => {
 });
 
 describe("OnboardingPage browser host", () => {
-  it("renders create project, market, and import-zip cards on the browser host", () => {
+  it("renders create-empty, market, and import-backup cards and hides open-or-create on the browser host", () => {
     renderBrowserOnboarding();
-    expect(screen.getByRole("button", { name: /逛逛项目市场/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /打开或创建项目/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /从 zip 导入项目/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /打开或创建项目/ })).not.toBeInTheDocument();
+    const createCard = screen.getByRole("button", { name: /创建空项目/ });
+    const marketCard = screen.getByRole("button", { name: /逛逛项目市场/ });
+    const importCard = screen.getByRole("button", { name: /导入备份/ });
+    expect(createCard).toBeInTheDocument();
+    expect(marketCard).toBeInTheDocument();
+    expect(importCard).toBeInTheDocument();
+    expect(createCard.compareDocumentPosition(marketCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(marketCard.compareDocumentPosition(importCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("creates a project by name through the inline dialog on the browser host", async () => {
     const { openProjectRpc } = renderBrowserOnboarding();
     const user = userEvent.setup();
 
-    await user.click(screen.getByRole("button", { name: /打开或创建项目/ }));
+    await user.click(screen.getByRole("button", { name: /创建空项目/ }));
     await user.type(screen.getByLabelText("项目名称"), "我的世界");
     await user.click(screen.getByRole("button", { name: "创建" }));
 
     await vi.waitFor(() => expect(openProjectRpc).toHaveBeenCalledWith("我的世界"));
     expect(refreshProjects).toHaveBeenCalledTimes(1);
+  });
+
+  it("resets the project name draft when the create dialog is cancelled and reopened", async () => {
+    renderBrowserOnboarding();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: /创建空项目/ }));
+    await user.type(screen.getByLabelText("项目名称"), "临时草稿");
+    await user.click(screen.getByRole("button", { name: "取消" }));
+
+    await user.click(screen.getByRole("button", { name: /创建空项目/ }));
+    expect(screen.getByLabelText("项目名称")).toHaveValue("");
   });
 
   it("imports a project from a selected zip file on the browser host", async () => {

@@ -19,6 +19,7 @@ import {
 } from "../../components/ui/dropdown-menu";
 import { ArchiveIcon, CheckIcon, ChevronsUpDownIcon, FolderOpenIcon, GlobeIcon } from "lucide-react";
 import { BrowserCreateProjectDialog } from "../onboarding/BrowserCreateProjectDialog";
+import { useHostBridge } from "../../context/host-bridge-context";
 import { useFeature } from "../../lib/use-feature";
 import { lazyWithRetry } from "../../lib/lazy-with-retry";
 
@@ -55,9 +56,11 @@ interface ProjectSwitcherProps {
 
 export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherProps) {
   const { t } = useI18n();
+  const bridge = useHostBridge();
   const projects = useAppStore((state) => state.projects);
   const activeProjectId = useAppStore((state) => state.activeProjectId);
   const openProjectEnabled = useFeature("open-project");
+  const isCreateNameMode = bridge.project?.openMode === "create-name";
   const closeProjectEnabled = useFeature("close-project");
   const openProjectFolderEnabled = useFeature("open-project-folder");
   const projectExportEnabled = useFeature("project-export");
@@ -207,7 +210,9 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
                 )}
                 <DropdownMenuItem onClick={handleAddProject}>
                   <FolderOpenIcon />
-                  {t("project-panel.openProjectMenu.local")}
+                  {isCreateNameMode
+                    ? t("project-panel.openProjectMenu.localCreate")
+                    : t("project-panel.openProjectMenu.local")}
                 </DropdownMenuItem>
                 {projectZipImportEnabled && (
                   <DropdownMenuItem

@@ -29,6 +29,13 @@ export function BrowserCreateProjectDialog({
   const [projectName, setProjectName] = useState("");
   const busyRef = useRef(false);
 
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) {
+      setProjectName("");
+    }
+    onOpenChange(nextOpen);
+  };
+
   const handleCreate = async () => {
     const name = projectName.trim();
     if (!name || busyRef.current || !bridge.project) return;
@@ -48,7 +55,7 @@ export function BrowserCreateProjectDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("onboarding.browser.createProject")}</DialogTitle>
@@ -67,7 +74,7 @@ export function BrowserCreateProjectDialog({
           />
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)}>
             {t("onboarding.browser.cancel")}
           </Button>
           <Button onClick={() => void handleCreate()} disabled={!projectName.trim()}>
