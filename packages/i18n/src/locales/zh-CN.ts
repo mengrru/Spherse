@@ -1483,6 +1483,8 @@ export const zhCN = {
   "error.reload": "重新加载",
   // 全局错误边界「返回项目列表」按钮文案（回到项目入口）
   "error.goHome": "返回项目",
+  // 全局错误边界可折叠技术错误详情展开标题（便于移动端无 DevTools 时排查）
+  "error.details": "查看错误详情",
 
   // --- Theme Settings Dialog ---
   // 主题设置弹窗标题

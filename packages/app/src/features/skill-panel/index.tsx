@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { Suspense, useState } from "react";
 import { MoreHorizontalIcon } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useI18n } from "@spherse/i18n/react";
@@ -21,11 +21,12 @@ import { useCloseDeletedFileTabs } from "../tabs";
 import { useApiClient } from "../../lib/use-connection";
 import { useHostBridge } from "../../context/host-bridge-context";
 import { useFeature } from "../../lib/use-feature";
+import { lazyWithRetry } from "../../lib/lazy-with-retry";
 
-const CreateSkillDialog = lazy(() =>
+const CreateSkillDialog = lazyWithRetry(() =>
   import("./CreateSkillDialog").then((m) => ({ default: m.CreateSkillDialog })),
 );
-const MarketplaceDialog = lazy(() =>
+const MarketplaceDialog = lazyWithRetry(() =>
   import("./MarketplaceDialog").then((m) => ({ default: m.MarketplaceDialog })),
 );
 

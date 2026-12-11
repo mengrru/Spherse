@@ -721,6 +721,7 @@ export const zhTW: Record<TranslationKey, string> = {
   "error.unexpectedMessage": "發生了未預期的錯誤。請嘗試重新載入。",
   "error.reload": "重新載入",
   "error.goHome": "返回專案",
+  "error.details": "查看錯誤詳情",
   "theme-settings.title": "設定主題",
   "theme-settings.description": "覆蓋 .spherse/theme.css 中的 CSS 變數來自訂整個應用的介面外觀。",
   "theme-settings.placeholder": "與 AI 對話來生成主題，或將主題 CSS 貼上到這裡",

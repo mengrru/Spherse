@@ -91,7 +91,7 @@ declare const __SPHERSE_SANDBOX_ALLOWED_HOST_ORIGINS__: string;
     );
   });
 
-  if (!("serviceWorker" in navigator)) return;
+  if (!("serviceWorker" in navigator) || !navigator.serviceWorker) return;
 
   navigator.serviceWorker.addEventListener("message", (event: MessageEvent) => {
     const data = event.data as { type?: unknown; hostId?: unknown } | null;

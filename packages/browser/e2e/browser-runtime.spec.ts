@@ -13,6 +13,24 @@ test.describe("browser runtime e2e", () => {
     await expect(page.locator("body")).toContainText("对话", { timeout: 20000 });
   });
 
+  test("redirects unknown hash fragments and boots via DedicatedWorker when SharedWorker and SW are unavailable", async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(window, "SharedWorker", { value: undefined, configurable: true });
+      Object.defineProperty(navigator, "serviceWorker", { value: undefined, configurable: true });
+    });
+
+    await page.goto("/#wechat_redirect");
+    await page.waitForSelector("text=打开或创建项目", { timeout: 20000 });
+    await expect(page.locator("body")).not.toContainText("应用出现了问题");
+
+    await page.click("text=打开或创建项目");
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("项目名称").fill(`webview-${Date.now()}`);
+    await dialog.getByRole("button", { name: "创建", exact: true }).click();
+    await page.waitForURL(/#\/project\/.+/, { timeout: 30000 });
+    await expect(page.locator("body")).toContainText("对话", { timeout: 20000 });
+  });
+
   test("exports a project as zip and re-imports it from the project menu", async ({ page }) => {
     await page.goto("/");
     await page.waitForSelector("text=打开或创建项目", { timeout: 20000 });

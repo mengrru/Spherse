@@ -1,10 +1,7 @@
-import { lazy, Suspense, useEffect } from "react";
+import { useEffect } from "react";
 import { Outlet, useNavigate } from "react-router";
 import { buildProjectRoute } from "./features/project-panel/use-project-actions";
-
-const SettingsModal = lazy(() =>
-  import("./features/settings").then((m) => ({ default: m.SettingsModal })),
-);
+import { SettingsModal } from "./features/settings";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { Toaster } from "./components/ui/sonner";
 import { ApprovalNoticeBridge } from "./features/chat/ApprovalNoticeBridge";
@@ -79,7 +76,7 @@ export function App() {
         }
         // Only auto-navigate when starting from the root path; if the URL already
         // points to a specific route (deep link, E2E direct entry), respect it.
-        if (hash !== "/") return;
+        if (hash.startsWith("/project/") || hash.startsWith("/?")) return;
         const project = useAppStore.getState().projects.get(projectId);
         navigate(buildProjectRoute(projectId, project?.lastRoute), { replace: true });
       })
@@ -125,9 +122,7 @@ export function App() {
           <>
             <Outlet />
             {settingsModalOpen && settingsEnabled && (
-              <Suspense fallback={null}>
-                <SettingsModal onClose={() => setSettingsModalOpen(false)} />
-              </Suspense>
+              <SettingsModal onClose={() => setSettingsModalOpen(false)} />
             )}
           </>
           <Toaster />

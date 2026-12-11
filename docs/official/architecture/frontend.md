@@ -7,7 +7,7 @@
 ## Provider 栈与壳复用
 
 - `createAppRoot(bridge)` 构建渲染树：QueryClientProvider → HostBridgeProvider → RouterProvider
-- desktop 壳注入 `createElectronHostBridge()`（surface `"desktop"`，`project.openMode: "directory"`）；web 壳注入 `createWebHostBridge()`（surface `"web"`）外加恢复探针与版本守卫；browser 壳（本地版，无 server）注入 `createBrowserHostBridge()`（surface `"browser"`，`project.openMode: "create-name"`，baseUrl=origin，RPC 走 SharedWorker transport）——renderer 代码单份复用，宿主差异全部收敛在 bridge 与 Feature Gate（决策见 [ADR-0020](../../dev/decisions/0020-unified-surface-feature-gate.md)）
+- desktop 壳注入 `createElectronHostBridge()`（surface `"desktop"`，`project.openMode: "directory"`）；web 壳注入 `createWebHostBridge()`（surface `"web"`）外加恢复探针与版本守卫；browser 壳（本地版，无 server）注入 `createBrowserHostBridge()`（surface `"browser"`，`project.openMode: "create-name"`，baseUrl=origin，RPC 优先走 SharedWorker 并在不支持时自动降级 DedicatedWorker）——renderer 代码单份复用，宿主差异全部收敛在 bridge 与 Feature Gate（决策见 [ADR-0020](../../dev/decisions/0020-unified-surface-feature-gate.md)）
 - browser 本地版首页复用桌面版 OnboardingPage（`open-project`、`project-marketplace` 与 browser 专属 `project-zip-import` 开放：`project.openMode === "create-name"` 驱动名称输入对话框 → RPC `browser.createProject`，项目市场支持一键下载解压至 OPFS 并打开，支持本地 `.zip` 项目导入与经项目菜单 `project-export` 导出整个 OPFS 项目为 `.zip`；`file-upload`、`skill-marketplace` 与 `prompt-marketplace` 全端开放；`floating-chat` / `floating-content-browser` / `content-split-pane` 与 `text-selection-session` 按视口与指针维度全端开放）
 - 壳只经 `@spherse/app` package.json `exports` 白名单入口导入（决策见 [ADR-0009](../../dev/decisions/0009-app-exports-whitelist.md)）；ESLint 禁止壳源码经 `@/` alias 深度导入 app 内部模块
 - web 壳首启的连接引导：index 路由经 `bridge.renderConnectPage()` 渲染连接页（应用内扫码 / 二维码图片识别 / 手动输入；扫码 payload 编解码在 `app/src/lib/connect-payload.ts`），连接信息（baseUrl / token）存 localStorage `spherse:connection`，`getServerBaseUrl` / token 从它读取；断开连接（项目面板底部工具条与连接页入口，`clearConnection` + reload）清除该 key 并整页重载清空内存态；启动 restore 失败或无恢复项目时，非 index 路由回退连接页（`isIndexRoute` 判定，index 路由携带的 `?base=&token=` 深链参数保留给连接页自动连接消费），项目路由 not-found 时提供返回连接页按钮，防止失效连接下卡死无出口；`/web/` 与 `/dev/web/` 同 origin，web 壳三个持久化 key（connection / prefs / last-active-project）在 `/dev/web` 前缀下加 `:dev` 后缀隔离，避免 dev/prod 连接互踩
@@ -33,8 +33,8 @@ renderer 单份代码、宿主差异经 `HostBridge` 抽象的决策见 [ADR-000
 ## 路由模型
 
 - Hash Router（Electron 本地页面刷新不依赖服务端 history fallback），路由表（`router.tsx`）：
-  - `/` → App shell（errorElement 为全局错误边界），index → OnboardingPage
-  - `project/:projectId` → `ProjectScope`（layout route，经 `<Outlet />` 渲染子页面）
+  - `/` → App shell（`errorElement` 为 `GlobalErrorBoundary`，展示可折叠错误详情并以 `history.replaceState` + `location.reload` 恢复），index → OnboardingPage（同步加载）；`*` catch-all 重定向回 `/`（容忍外部容器附加的未知 hash 如 `#wechat_redirect`）
+  - `project/:projectId` → `ProjectScope`（layout route，经 `<Outlet />` 渲染子页面；路由与重型弹窗懒加载统一经 `lib/lazy-with-retry.ts` 做单次重试与冷却保护刷新）
     - index → 项目首页；`chat/:sessionId` → ChatPage；`content` → ContentBrowserPage；`browser` → BrowserPage
 - Settings 不是路由——是 App shell 级全局 modal（app-ui-store 控制开关与 tab 定位）；全局搜索（`features/global-search/`）同为 app-ui-store 控制的浮层 modal，但渲染挂 ProjectScope（项目级能力，Cmd/Ctrl+P 与 project panel 空白处右键唤出）
 - chat 路由 `?messageId=<seq>` 为消息定位参数：ChatPage 解析后交 `useLocateMessage` 自动加载历史至目标 seq 并滚动高亮，完成后 replace 清参；nav 栈与 lastRoute 记录统一经 `lib/route-params.ts` 剥离该参数，避免 back 循环

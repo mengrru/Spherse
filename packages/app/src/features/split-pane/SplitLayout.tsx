@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useId, useRef, type ReactNode, type RefObject } from "react";
+import { Suspense, useCallback, useId, useRef, type ReactNode, type RefObject } from "react";
 import { useI18n } from "@spherse/i18n/react";
 import { useProjectCtx } from "../../context/project-context";
 import { useSplitPaneAvailable } from "./hooks";
@@ -6,8 +6,9 @@ import { clampRatio } from "./layout";
 import { useSplitPaneStore, type SplitPaneState } from "./store";
 import { useElementWidth } from "../../hooks/use-element-width";
 import { useSplitDivider } from "./use-split-divider";
+import { lazyWithRetry } from "../../lib/lazy-with-retry";
 
-const SplitPaneView = lazy(() =>
+const SplitPaneView = lazyWithRetry(() =>
   import("./SplitPaneView").then((m) => ({ default: m.SplitPaneView })),
 );
 

@@ -244,7 +244,7 @@ export class BrowserRpcApp {
     }
   }
 
-  attachPort(port: MessagePort): void {
+  attachPort(port: RpcMessagePort): void {
     const handler = new RpcConnectionHandler(
       { send: (data) => port.postMessage(data) },
       this.dispatcher,
@@ -263,4 +263,10 @@ export class BrowserRpcApp {
       this.logger.debug({}, "rpc frame could not be deserialized");
     };
   }
+}
+
+export interface RpcMessagePort {
+  postMessage(data: unknown): void;
+  onmessage: ((ev: MessageEvent) => unknown) | null;
+  onmessageerror: ((ev: MessageEvent) => unknown) | null;
 }

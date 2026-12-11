@@ -1,10 +1,12 @@
-import { createElement, lazy, Suspense, type ComponentType } from "react";
-import { createHashRouter } from "react-router";
+import { createElement, Suspense, type ComponentType } from "react";
+import { createHashRouter, Navigate } from "react-router";
 import { App } from "./App";
 import { GlobalErrorBoundary } from "./components/GlobalErrorBoundary";
+import { OnboardingPage } from "./pages/OnboardingPage";
+import { lazyWithRetry } from "./lib/lazy-with-retry";
 
 function lazyElement(loader: () => Promise<{ default: ComponentType }>) {
-  const Component = lazy(loader);
+  const Component = lazyWithRetry(loader);
   return createElement(Suspense, { fallback: null }, createElement(Component));
 }
 
@@ -16,9 +18,7 @@ export const router = createHashRouter([
     children: [
       {
         index: true,
-        element: lazyElement(() =>
-          import("./pages/OnboardingPage").then((m) => ({ default: m.OnboardingPage })),
-        ),
+        element: <OnboardingPage />,
       },
       {
         path: "project/:projectId",
@@ -53,6 +53,10 @@ export const router = createHashRouter([
             ),
           },
         ],
+      },
+      {
+        path: "*",
+        element: <Navigate to="/" replace />,
       },
     ],
   },

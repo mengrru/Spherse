@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { Suspense, useState } from "react";
 import { useMatch } from "react-router";
 import { useI18n } from "@spherse/i18n/react";
 import {
@@ -29,11 +29,12 @@ import { BugIcon, RefreshCwIcon, DatabaseIcon, TrashIcon, CodeIcon, ScrollTextIc
 import { useAppStore } from "../../stores/app-store";
 import { useApiClient } from "../../lib/use-connection";
 import { useHostBridge } from "../../context/host-bridge-context";
+import { lazyWithRetry } from "../../lib/lazy-with-retry";
 
-const LogPanel = lazy(() =>
+const LogPanel = lazyWithRetry(() =>
   import("./LogPanel").then((m) => ({ default: m.LogPanel })),
 );
-const TurnContextDialog = lazy(() =>
+const TurnContextDialog = lazyWithRetry(() =>
   import("./TurnContextDialog").then((m) => ({ default: m.TurnContextDialog })),
 );
 

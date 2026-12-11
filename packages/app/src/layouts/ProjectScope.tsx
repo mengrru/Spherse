@@ -1,11 +1,12 @@
-import { lazy, Suspense, useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import { Outlet, useLocation, useNavigate, useParams } from "react-router";
 import { useI18n } from "@spherse/i18n/react";
 import { SidePanel } from "../features/side-panel";
 import { TabBar } from "../features/tabs";
 import { SplitLayout } from "../features/split-pane";
+import { lazyWithRetry } from "../lib/lazy-with-retry";
 
-const GlobalSearchDialog = lazy(() =>
+const GlobalSearchDialog = lazyWithRetry(() =>
   import("../features/global-search").then((m) => ({ default: m.GlobalSearchDialog })),
 );
 import { Button } from "../components/ui/button";
