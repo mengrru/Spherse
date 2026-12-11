@@ -1,0 +1,1 @@
+import{r as i}from"./vendor-react-Bu_TEntx.js";function f(t){const[u,c]=i.useState(0);return i.useLayoutEffect(()=>{const e=t.current;if(!e)return;const n=()=>{const s=e.getBoundingClientRect().width;c(o=>o===s?o:s)};if(n(),typeof ResizeObserver>"u")return;const r=new ResizeObserver(n);return r.observe(e),()=>r.disconnect()},[t]),u}export{f as u};
