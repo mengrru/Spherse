@@ -1,6 +1,6 @@
 import { screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UpdateState } from "../../lib/host-bridge";
 import { DOWNLOAD_PAGE_URL } from "../../lib/urls";
 import { createMockHostBridge } from "../../test/host-bridge";
@@ -45,6 +45,10 @@ function mockHookState(state: Partial<UpdateState>) {
 }
 
 let openExternal: ReturnType<typeof vi.fn<(url: string) => Promise<void>>>;
+
+beforeAll(async () => {
+  await import("../../components/markdown-content/MarkdownContent");
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -170,7 +174,7 @@ describe("UpdateChecker", () => {
 
     expect(await screen.findByText("发现新版本 v9.9.9")).toBeInTheDocument();
     expect(screen.getByText("更新内容")).toBeInTheDocument();
-    expect(screen.getByText("bug fixes")).toBeInTheDocument();
+    expect(await screen.findByText("bug fixes")).toBeInTheDocument();
 
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "立即更新" }));
@@ -223,8 +227,9 @@ describe("UpdateChecker", () => {
     });
     renderUpdateChecker();
     expect(await screen.findByText("更新内容")).toBeInTheDocument();
-    expect(screen.getAllByRole("listitem")).toHaveLength(2);
-    expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("![image](https://example.com) <b>hi</b> **bold** user@example.com");
+    const listItems = await screen.findAllByRole("listitem");
+    expect(listItems).toHaveLength(2);
+    expect(listItems[0]).toHaveTextContent("![image](https://example.com) <b>hi</b> **bold** user@example.com");
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
     await userEvent.setup().click(screen.getAllByRole("link", { name: "https://example.com" })[0]);
     expect(openExternal).toHaveBeenCalledWith("https://example.com");

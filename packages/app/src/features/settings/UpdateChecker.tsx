@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useI18n } from "@spherse/i18n/react";
 import { Button } from "../../components/ui/button";
 import {
@@ -9,7 +9,6 @@ import {
   DialogTitle,
 } from "../../components/ui/dialog";
 import { FieldGroup } from "../../components/ui/field";
-import { MarkdownContent } from "../../components/markdown-content/MarkdownContent";
 import { SectionTitle } from "./SectionTitle";
 import { useUpdateChecker } from "./use-update-checker";
 import { useHostBridge } from "../../context/host-bridge-context";
@@ -17,6 +16,13 @@ import { useFeature } from "../../lib/use-feature";
 import { useGlobalApiClient } from "../../lib/use-connection";
 import { DOWNLOAD_PAGE_URL } from "../../lib/urls";
 import { clearStaticCacheAndReload } from "../../lib/pwa-update";
+import { lazyWithRetry } from "../../lib/lazy-with-retry";
+
+const MarkdownContent = lazyWithRetry(() =>
+  import("../../components/markdown-content/MarkdownContent").then((m) => ({
+    default: m.MarkdownContent,
+  })),
+);
 
 export function UpdateChecker() {
   const bridge = useHostBridge();
@@ -161,10 +167,12 @@ export function UpdateChecker() {
               <p className="mb-2 text-sm font-medium">
                 {t("settings.update.releaseNotes")}
               </p>
-              <MarkdownContent variant="chat" onLinkClick={(href, event) => {
-                event.preventDefault();
-                void bridge.openExternal(href).catch(() => {});
-              }}>{state.releaseNotes}</MarkdownContent>
+              <Suspense fallback={null}>
+                <MarkdownContent variant="chat" onLinkClick={(href, event) => {
+                  event.preventDefault();
+                  void bridge.openExternal(href).catch(() => {});
+                }}>{state.releaseNotes}</MarkdownContent>
+              </Suspense>
             </div>
           )}
           <div className="flex justify-end gap-2">

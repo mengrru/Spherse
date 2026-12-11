@@ -721,6 +721,7 @@ export const en: Record<TranslationKey, string> = {
   "error.unexpectedMessage": "An unexpected error occurred. Please try reloading.",
   "error.reload": "Reload",
   "error.goHome": "Go to projects",
+  "error.details": "Error details",
   "theme-settings.title": "Set Theme",
   "theme-settings.description": "Override CSS variables in .spherse/theme.css to customize the entire app's UI appearance.",
   "theme-settings.placeholder": "Chat with the AI to generate a theme, or paste theme CSS here",

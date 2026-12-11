@@ -2,41 +2,155 @@ import { parseRpcServerFrame, type RpcClientFrame, type RpcServerFrame } from "@
 import type { RpcTransport } from "@spherse/rpc";
 
 const READY_SIGNAL = "spherse-worker-ready";
+const ERROR_SIGNAL = "spherse-worker-error";
+const BOOT_TIMEOUT_MS = 30_000;
 
-class RuntimeWorker {
-  private worker: SharedWorker | null = null;
-  private readyPromise: Promise<void> | null = null;
-  private readonly frameListeners = new Set<(frame: RpcServerFrame) => void>();
-  private readonly closedListeners = new Set<() => void>();
+interface WorkerEndpoint {
+  postMessage(message: unknown): void;
+  addEventListener(type: "message", listener: (ev: MessageEvent) => void): void;
+  onError(listener: (message: string) => void): void;
+  dispose(): void;
+}
 
-  acquire(): { ready: Promise<void>; send: (message: RpcClientFrame) => void } {
-    if (!this.worker) {
+function createWorkerEndpoint(): WorkerEndpoint {
+  if (typeof SharedWorker === "function") {
+    try {
       const worker = new SharedWorker(new URL("../worker/index.ts", import.meta.url), {
         type: "module",
         name: "spherse-runtime",
       });
-      this.worker = worker;
       worker.port.start();
-      globalThis.addEventListener("pagehide", (event: PageTransitionEvent) => {
-        if (event.persisted) return;
-        worker.port.postMessage({ type: "close" });
-      });
+      return {
+        postMessage: (message) => worker.port.postMessage(message),
+        addEventListener: (type, listener) => worker.port.addEventListener(type, listener),
+        onError: (listener) => {
+          worker.onerror = (err) => listener(err?.message || "unknown");
+        },
+        dispose: () => {
+          worker.port.close?.();
+        },
+      };
+    } catch {
+      void 0;
+    }
+  }
+  if (typeof Worker === "function") {
+    const worker = new Worker(new URL("../worker/index.ts", import.meta.url), {
+      type: "module",
+      name: "spherse-runtime",
+    });
+    return {
+      postMessage: (message) => worker.postMessage(message),
+      addEventListener: (type, listener) => worker.addEventListener(type, listener),
+      onError: (listener) => {
+        worker.onerror = (err) => listener(err?.message || "unknown");
+      },
+      dispose: () => {
+        worker.terminate?.();
+      },
+    };
+  }
+  throw new Error("Web Workers are not supported in this browser");
+}
+
+export class RuntimeWorker {
+  private endpoint: WorkerEndpoint | null = null;
+  private readyPromise: Promise<void> | null = null;
+  private pagehideRegistered = false;
+  private readonly frameListeners = new Set<(frame: RpcServerFrame) => void>();
+  private readonly closedListeners = new Set<() => void>();
+  private readonly handlePagehide = (event: PageTransitionEvent) => {
+    if (event.persisted) return;
+    this.endpoint?.postMessage({ type: "close" });
+  };
+
+  private registerPagehide(): void {
+    if (this.pagehideRegistered || typeof globalThis.addEventListener !== "function") return;
+    this.pagehideRegistered = true;
+    globalThis.addEventListener("pagehide", this.handlePagehide);
+  }
+
+  dispose(): void {
+    if (this.pagehideRegistered && typeof globalThis.removeEventListener === "function") {
+      globalThis.removeEventListener("pagehide", this.handlePagehide);
+      this.pagehideRegistered = false;
+    }
+    if (this.endpoint) {
+      this.resetEndpoint(this.endpoint, false);
+    }
+  }
+
+  private resetEndpoint(target: WorkerEndpoint, notifyClosed: boolean): void {
+    if (this.endpoint !== target) return;
+    this.endpoint = null;
+    this.readyPromise = null;
+    try {
+      target.dispose();
+    } catch {
+      void 0;
+    }
+    if (notifyClosed) {
+      for (const listener of [...this.closedListeners]) listener();
+    }
+  }
+
+  acquire(): { ready: Promise<void>; send: (message: RpcClientFrame) => void } {
+    if (!this.endpoint) {
+      let endpoint: WorkerEndpoint;
+      try {
+        endpoint = createWorkerEndpoint();
+      } catch (err) {
+        return {
+          ready: Promise.reject(err instanceof Error ? err : new Error(String(err))),
+          send: () => {},
+        };
+      }
+      this.endpoint = endpoint;
+      this.registerPagehide();
+
+      let settled = false;
       this.readyPromise = new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error("spherse runtime worker boot timeout")), 30000);
-        worker.port.addEventListener("message", (ev: MessageEvent) => {
-          if ((ev.data as { type?: unknown })?.type === READY_SIGNAL) {
+        const failBoot = (message: string) => {
+          if (settled) {
+            this.resetEndpoint(endpoint, true);
+            return;
+          }
+          settled = true;
+          clearTimeout(timer);
+          this.resetEndpoint(endpoint, false);
+          reject(new Error(message));
+        };
+
+        const timer = setTimeout(() => {
+          failBoot("spherse runtime worker boot timeout");
+        }, BOOT_TIMEOUT_MS);
+
+        endpoint.addEventListener("message", (ev: MessageEvent) => {
+          const data = ev.data as { type?: unknown; message?: unknown } | undefined;
+          if (data?.type === READY_SIGNAL) {
+            if (settled) return;
+            settled = true;
             clearTimeout(timer);
             resolve();
+            return;
+          }
+          if (data?.type === ERROR_SIGNAL) {
+            const detail = typeof data.message === "string" && data.message ? data.message : "unknown";
+            failBoot(`spherse runtime worker init failed: ${detail}`);
           }
         });
-        worker.onerror = (err) => {
-          clearTimeout(timer);
-          reject(new Error(`spherse runtime worker failed: ${err.message ?? "unknown"}`));
-        };
+
+        endpoint.onError((message) => {
+          failBoot(`spherse runtime worker failed: ${message}`);
+        });
       });
-      worker.port.addEventListener("message", (ev: MessageEvent) => {
+
+      endpoint.addEventListener("message", (ev: MessageEvent) => {
+        if (this.endpoint !== endpoint) return;
         const parsed = typeof ev.data === "string" ? safeJsonParse(ev.data) : ev.data;
-        if (!parsed || typeof parsed !== "object" || (parsed as { type?: unknown }).type === READY_SIGNAL) return;
+        if (!parsed || typeof parsed !== "object") return;
+        const signal = (parsed as { type?: unknown }).type;
+        if (signal === READY_SIGNAL || signal === ERROR_SIGNAL) return;
         let frame: RpcServerFrame;
         try {
           frame = parseRpcServerFrame(parsed);
@@ -48,7 +162,7 @@ class RuntimeWorker {
     }
     return {
       ready: this.readyPromise!,
-      send: (message) => this.worker?.port.postMessage(message),
+      send: (message) => this.endpoint?.postMessage(message),
     };
   }
 
@@ -66,25 +180,25 @@ class RuntimeWorker {
 const runtimeWorker = new RuntimeWorker();
 
 export class RpcSharedWorkerTransport implements RpcTransport {
+  constructor(private readonly runtime: RuntimeWorker = runtimeWorker) {}
+
   connect(): Promise<void> {
-    return runtimeWorker.acquire().ready;
+    return this.runtime.acquire().ready;
   }
 
   send(frame: RpcClientFrame): void {
-    runtimeWorker.acquire().send(frame);
+    this.runtime.acquire().send(frame);
   }
 
   onFrame(handler: (frame: RpcServerFrame) => void): () => void {
-    return runtimeWorker.onFrame(handler);
+    return this.runtime.onFrame(handler);
   }
 
   onClosed(handler: () => void): () => void {
-    return runtimeWorker.onClosed(handler);
+    return this.runtime.onClosed(handler);
   }
 
-  close(): void {
-    /* worker lifetime is page-scoped */
-  }
+  close(): void {}
 }
 
 function safeJsonParse(text: string): unknown {

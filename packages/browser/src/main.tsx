@@ -8,8 +8,10 @@ setLocalRuntimeTransportFactory(() => new RpcSharedWorkerTransport());
 const bridge = createBrowserHostBridge();
 createAppRoot(bridge);
 
-if (import.meta.env.MODE === "production") {
-  void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL, type: "module" }).catch(() => {});
-} else {
-  void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}src/sw/index.ts`, { type: "module", scope: import.meta.env.BASE_URL }).catch(() => {});
+if (typeof navigator !== "undefined" && "serviceWorker" in navigator && navigator.serviceWorker) {
+  if (import.meta.env.MODE === "production") {
+    void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL, type: "module" }).catch(() => {});
+  } else {
+    void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}src/sw/index.ts`, { type: "module", scope: import.meta.env.BASE_URL }).catch(() => {});
+  }
 }

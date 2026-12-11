@@ -1,10 +1,7 @@
-import { lazy, Suspense, useEffect } from "react";
+import { useEffect } from "react";
 import { Outlet, useNavigate } from "react-router";
 import { buildProjectRoute } from "./features/project-panel/use-project-actions";
-
-const SettingsModal = lazy(() =>
-  import("./features/settings").then((m) => ({ default: m.SettingsModal })),
-);
+import { SettingsModal } from "./features/settings";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { Toaster } from "./components/ui/sonner";
 import { ApprovalNoticeBridge } from "./features/chat/ApprovalNoticeBridge";
@@ -125,9 +122,7 @@ export function App() {
           <>
             <Outlet />
             {settingsModalOpen && settingsEnabled && (
-              <Suspense fallback={null}>
-                <SettingsModal onClose={() => setSettingsModalOpen(false)} />
-              </Suspense>
+              <SettingsModal onClose={() => setSettingsModalOpen(false)} />
             )}
           </>
           <Toaster />
