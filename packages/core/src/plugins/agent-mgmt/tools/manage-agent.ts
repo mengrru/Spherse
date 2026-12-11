@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import matter from "gray-matter";
+import { parseFrontmatter, stringifyFrontmatter } from "../../../utils/frontmatter.js";
 import type { TypeBoxAgentTool } from "../../../services/session/tool-types.js";
 import type { AgentProfile } from "../../../types.js";
 import { NotFoundError, ValidationError } from "../../../errors.js";
@@ -244,7 +244,7 @@ export function createManageAgentTool(
             if (params.quick_links && params.quick_links.length > 0) frontmatter.quickLinks = params.quick_links;
             applyTimePerception(frontmatter, params.time_perception, Date.now());
 
-            const content = matter.stringify(`\n${params.system_prompt.trim()}\n`, frontmatter);
+            const content = stringifyFrontmatter(`\n${params.system_prompt.trim()}\n`, frontmatter);
             const profile = await agents.create(undefined, content);
             return ok(
               action,
@@ -260,7 +260,7 @@ export function createManageAgentTool(
 
             const raw = await agents.getRawContent(agentId);
             if (raw === null) return fail(action, `agent "${agentId}" not found. Use action "list" to see valid ids.`);
-            const parsed = matter(raw);
+            const parsed = parseFrontmatter(raw);
             const frontmatter: Record<string, unknown> = { ...parsed.data };
             if (params.name !== undefined) {
               const name = params.name.trim();
@@ -283,7 +283,7 @@ export function createManageAgentTool(
             const body =
               params.system_prompt !== undefined ? `\n${params.system_prompt.trim()}\n` : `\n${parsed.content.trim()}\n`;
 
-            const content = matter.stringify(body, frontmatter);
+            const content = stringifyFrontmatter(body, frontmatter);
             const profile = await agents.update(agentId, content);
             return ok(
               action,

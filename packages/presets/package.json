@@ -2,18 +2,21 @@
   "name": "@spherse/presets",
   "version": "0.1.0",
   "type": "module",
+  "sideEffects": false,
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./skills": {
+      "types": "./dist/generated/preset-skills.d.ts",
+      "import": "./dist/generated/preset-skills.js"
     }
   },
   "files": [
-    "dist",
-    "templates",
-    "skills"
+    "dist"
   ],
   "scripts": {
     "prebuild": "node scripts/sync-templates.mjs",

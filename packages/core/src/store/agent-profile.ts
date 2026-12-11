@@ -1,4 +1,4 @@
-import matter from "gray-matter";
+import { parseFrontmatter, stringifyFrontmatter } from "../utils/frontmatter.js";
 import type { AgentMemoryConfig, AgentProfile, ThinkingLevel, TimePerceptionConfig } from "../types.js";
 import { ValidationError } from "../errors.js";
 import { uuid } from "../utils/random.js";
@@ -64,7 +64,7 @@ export class AgentProfileStore {
   }
 
   async save(content: string): Promise<AgentProfile> {
-    const { data, content: body } = matter(content);
+    const { data, content: body } = parseFrontmatter(content);
     if (typeof data.name !== "string") {
       throw new ValidationError("agent profile name is required");
     }
@@ -82,7 +82,7 @@ export class AgentProfileStore {
       data.id = uuid();
     }
 
-    const serialized = matter.stringify(body, data);
+    const serialized = stringifyFrontmatter(body, data);
     await this.fsPort.mkdirp(posixDirname(this.relProfilePath));
     await this.fsPort.writeFile(this.relProfilePath, serialized);
 
@@ -92,7 +92,7 @@ export class AgentProfileStore {
   private async readFrontmatter(): Promise<Record<string, unknown> | null> {
     try {
       const raw = await this.fsPort.readFile(this.relProfilePath);
-      return matter(raw).data;
+      return parseFrontmatter(raw).data;
     } catch {
       return null;
     }
@@ -117,32 +117,34 @@ export class AgentProfileStore {
   private async parseFile(): Promise<AgentProfile | null> {
     try {
       const raw = await this.fsPort.readFile(this.relProfilePath);
-      const { data, content } = matter(raw);
+      const { data, content } = parseFrontmatter(raw);
 
-      if (!data.name) return null;
+      if (typeof data.name !== "string" || !data.name) return null;
 
-      if (!data.id) {
-        data.id = uuid();
-        await this.fsPort.writeFile(this.relProfilePath, matter.stringify(content, data));
+      let id = typeof data.id === "string" && data.id ? data.id : "";
+      if (!id) {
+        id = uuid();
+        data.id = id;
+        await this.fsPort.writeFile(this.relProfilePath, stringifyFrontmatter(content, data));
       }
 
       return {
-        id: data.id,
+        id,
         name: data.name,
         alias:
           typeof data.alias === "string" && data.alias.trim()
             ? data.alias
             : undefined,
         slug: this.slug,
-        createdAt: data.createdAt,
+        createdAt: typeof data.createdAt === "number" ? data.createdAt : undefined,
         model: typeof data.model === "string" && data.model.trim() ? data.model : undefined,
         thinkingLevel: parseThinkingLevel(data.thinkingLevel),
-        tools: data.tools,
-        context: data.context,
+        tools: Array.isArray(data.tools) ? (data.tools as string[]) : undefined,
+        context: Array.isArray(data.context) ? (data.context as string[]) : undefined,
         quickLinks: Array.isArray(data.quickLinks)
           ? data.quickLinks.filter((p): p is string => typeof p === "string")
           : undefined,
-        output: data.output,
+        output: data.output as AgentProfile["output"],
         timePerception: parseTimePerception(data.timePerception),
         memory: parseMemoryConfig(data.memory),
         yolo: data.yolo === true || undefined,

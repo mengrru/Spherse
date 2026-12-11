@@ -99,7 +99,7 @@ aiAccess:
 
 ## Agent 定义（profile.md）
 
-存放于 `.spherse/agents/{agent-slug}/profile.md`，Markdown + YAML frontmatter；gray-matter 手工解析、core 侧无 schema 校验，`name` 缺失时整个 profile 被跳过。
+存放于 `.spherse/agents/{agent-slug}/profile.md`，Markdown + YAML frontmatter；基于 `yaml` 的自研 frontmatter 工具解析、core 侧无 schema 校验，`name` 缺失时整个 profile 被跳过。
 
 **slug（目录名）规则**：`slugBase` 与 `shortId` 拼接，形如 `world-builder-a1b2c3`。
 

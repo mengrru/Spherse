@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { strToU8, zipSync } from "fflate";
 import { nanoid } from "nanoid";
 import { SkillStore } from "../../store/skill.js";
@@ -17,7 +17,7 @@ type BuiltinSource = {
 
 function makeSkillStore(
   skillDir: string,
-  builtinSources?: readonly BuiltinSource[],
+  builtinSources?: readonly BuiltinSource[] | (() => Promise<readonly BuiltinSource[]>),
   additionalSkillDirs: readonly string[] = [],
 ): SkillStore {
   const projectRoot = path.dirname(skillDir);
@@ -153,6 +153,30 @@ describe("SkillStore with builtin sources", () => {
     expect(skills[0].source).toBe("builtin");
     expect(skills[0].filePath.startsWith("builtin://")).toBe(true);
     expect(skills[0].files).toEqual([]);
+  });
+
+  it("deduplicates concurrent async builtin loader calls and resets cache after rejection", async () => {
+    let calls = 0;
+    let shouldFail = true;
+    const loader = vi.fn(async () => {
+      calls += 1;
+      if (shouldFail) throw new Error("transient load failure");
+      return builtinFixture;
+    });
+    const store = makeSkillStore(skillDir, loader);
+
+    await expect(store.list()).rejects.toThrow("transient load failure");
+    expect(calls).toBe(1);
+
+    shouldFail = false;
+    const [a, b] = await Promise.all([store.list(), store.get("x")]);
+    expect(a).toHaveLength(1);
+    expect(b?.name).toBe("x");
+    expect(calls).toBe(2);
+
+    const c = await store.list();
+    expect(c).toHaveLength(1);
+    expect(calls).toBe(2);
   });
 
   it("returns empty list when both builtin and project sources are empty", async () => {

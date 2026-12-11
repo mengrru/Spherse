@@ -1,10 +1,13 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { Outlet, useLocation, useNavigate, useParams } from "react-router";
 import { useI18n } from "@spherse/i18n/react";
 import { SidePanel } from "../features/side-panel";
 import { TabBar } from "../features/tabs";
 import { SplitLayout } from "../features/split-pane";
-import { GlobalSearchDialog } from "../features/global-search";
+
+const GlobalSearchDialog = lazy(() =>
+  import("../features/global-search").then((m) => ({ default: m.GlobalSearchDialog })),
+);
 import { Button } from "../components/ui/button";
 import { useCustomTheme } from "../hooks/useCustomTheme";
 import { useAgentBusRefresh, useSessionBusRefresh } from "../hooks/useAgentBusRefresh";
@@ -106,7 +109,11 @@ export function ProjectScope() {
             </div>
           </SplitLayout>
         </main>
-        {globalSearchOpen && <GlobalSearchDialog />}
+        {globalSearchOpen && (
+          <Suspense fallback={null}>
+            <GlobalSearchDialog />
+          </Suspense>
+        )}
         <ProjectRuntimeBridges />
       </div>
     </ProjectProvider>

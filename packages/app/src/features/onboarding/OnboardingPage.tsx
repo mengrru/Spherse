@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { useI18n } from "@spherse/i18n/react";
 import { toast } from "sonner";
@@ -8,8 +8,13 @@ import { useAppUiStore } from "../../stores/app-ui-store";
 import { useHostBridge } from "../../context/host-bridge-context";
 import { useGlobalApiClient } from "../../lib/use-connection";
 import { useFeature } from "../../lib/use-feature";
-import { ProjectMarketDialog } from "../project-market/ProjectMarketDialog";
 import { BrowserCreateProjectDialog } from "./BrowserCreateProjectDialog";
+
+const ProjectMarketDialog = lazy(() =>
+  import("../project-market/ProjectMarketDialog").then((m) => ({
+    default: m.ProjectMarketDialog,
+  })),
+);
 import { ProjectSwitcher } from "../project-panel/ProjectSwitcher";
 import { useProjectZipActions } from "../project-panel/use-project-zip-actions";
 import { DebugTools } from "../debug-tools";
@@ -28,6 +33,7 @@ export function OnboardingPage() {
   const zipImportEnabled = useFeature("project-zip-import");
   const showMarket = Boolean(globalClient && marketEnabled);
   const [marketOpen, setMarketOpen] = useState(false);
+  const [marketMounted, setMarketMounted] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const zipInputRef = useRef<HTMLInputElement>(null);
   const { importing, handleImportZipFile } = useProjectZipActions();
@@ -91,7 +97,10 @@ export function OnboardingPage() {
           <ActionCard
             title={t("onboarding.action.openMarket")}
             desc={t("onboarding.desc.openMarket")}
-            onClick={() => setMarketOpen(true)}
+            onClick={() => {
+              setMarketMounted(true);
+              setMarketOpen(true);
+            }}
           />
         )}
         {zipImportEnabled && (
@@ -116,12 +125,14 @@ export function OnboardingPage() {
           }}
         />
       )}
-      {showMarket && globalClient && (
-        <ProjectMarketDialog
-          open={marketOpen}
-          onOpenChange={setMarketOpen}
-          client={globalClient}
-        />
+      {showMarket && globalClient && (marketOpen || marketMounted) && (
+        <Suspense fallback={null}>
+          <ProjectMarketDialog
+            open={marketOpen}
+            onOpenChange={setMarketOpen}
+            client={globalClient}
+          />
+        </Suspense>
       )}
       <BrowserCreateProjectDialog open={createOpen} onOpenChange={setCreateOpen} />
     </div>

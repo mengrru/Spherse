@@ -8,7 +8,7 @@ import { collectPendingControls, type PendingControl } from "./model/group-deriv
 import type { ChatEntry } from "./model/entry";
 import type { ChatSessionState } from "./runtime/session-state";
 import { getCachedAgents, getCachedSession } from "../../queries/project";
-import { useFloatingSessionId } from "../floating-chat";
+import { useFloatingSessionId } from "../floating-chat/use-floating-session-id";
 
 interface PendingApproval {
   kind: "approval" | "question";

@@ -1,6 +1,6 @@
 import { fireEvent, screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiClient, GlobalApiClient } from "../../lib/api";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { createTestQueryClient, renderWithProviders } from "../../test/render";
@@ -25,6 +25,10 @@ vi.mock("../../lib/use-connection", async () => {
 
 let openProject: ReturnType<typeof vi.fn>;
 let refreshProjects: ReturnType<typeof vi.fn>;
+
+beforeAll(async () => {
+  await import("../project-market/ProjectMarketDialog");
+});
 
 beforeEach(() => {
   openProject = vi.fn();

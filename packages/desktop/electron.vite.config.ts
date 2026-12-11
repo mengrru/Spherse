@@ -50,6 +50,37 @@ export default defineConfig({
         input: {
           index: resolve(__dirname, "src/index.html"),
         },
+        output: {
+          manualChunks(id) {
+            const normalized = id.replace(/\\/g, "/");
+            if (!normalized.includes("/node_modules/")) return;
+            if (
+              normalized.includes("/react-markdown/") ||
+              normalized.includes("/remark-") ||
+              normalized.includes("/rehype-") ||
+              normalized.includes("/unified/") ||
+              normalized.includes("/micromark") ||
+              normalized.includes("/mdast-") ||
+              normalized.includes("/hast-")
+            ) {
+              return "vendor-markdown";
+            }
+            if (
+              normalized.includes("/@base-ui/") ||
+              normalized.includes("/@floating-ui/")
+            ) {
+              return "vendor-ui";
+            }
+            if (
+              normalized.includes("/react-router") ||
+              normalized.includes("/react-dom/") ||
+              normalized.includes("/react/") ||
+              normalized.includes("/scheduler/")
+            ) {
+              return "vendor-react";
+            }
+          },
+        },
       },
     },
   },

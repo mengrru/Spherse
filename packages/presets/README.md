@@ -13,7 +13,7 @@
 | `AGENTS_INDEX_TEMPLATE` | `templates/agents-index-template.md` | core 写新项目 AGENTS.md |
 | `PRESET_SKILLS` | `presets.json` 的 `presetSkills` | 无运行时代码消费，仅为声明列表（驱动 builtin 合并的是 `PRESET_SKILL_SOURCES`） |
 | `PRESET_AGENTS` | `presets.json` 的 `presetAgents` + `templates/preset-agents/<dir>.md` 完整内容（含 frontmatter `name`） | `initPresets()` |
-| `PRESET_SKILL_SOURCES` | 递归读取 `skills/` 下声明的 skill 目录 | `SkillStore` 内存合并为 builtin skill |
+| `PRESET_SKILL_SOURCES` | 递归读取 `skills/` 下声明的 skill 目录 | `SkillStore` 通过 `@spherse/presets/skills` 子路径按需异步加载并内存合并为 builtin skill（根入口保留兼容导出） |
 
 声明缺失（skill dir 在 `skills/` 下不存在、agent `.md` 缺失或缺 frontmatter `name`）时构建报错退出。
 
@@ -52,7 +52,7 @@
 - 按 `PRESET_AGENTS` 创建预置 agent（id / createdAt 由 `AgentsService.create` 生成；单项失败仅告警不中断）
   - 当前内置「小助手」（slugBase `assistant`）：开启除 `run_command` 外的全部工具（含 `manage_agent`、`manage_trigger`、`memory_save` / `memory_recall` 与 `manage_project_config`），其中 `manage_agent` / `manage_trigger` 写操作受审批门控，`manage_project_config` 豁免审批
 
-非新建项目（已存在项目重新打开）不触发注入；注入后的预置 agent 属用户所有，可自由修改或删除。builtin skill 不落盘，由 `SkillStore` 从 `PRESET_SKILL_SOURCES` 内存合并，随 app 升级更新；用户在 `.spherse/skills/` 下自建的同名 project skill 按 name 覆盖 builtin。
+非新建项目（已存在项目重新打开）不触发注入；注入后的预置 agent 属用户所有，可自由修改或删除。builtin skill 不落盘，由 `SkillStore` 在首次读取时经 `@spherse/presets/skills` 子路径按需异步加载 `PRESET_SKILL_SOURCES` 并内存合并，随 app 升级更新；用户在 `.spherse/skills/` 下自建的同名 project skill 按 name 覆盖 builtin。
 
 ## 维护守则
 

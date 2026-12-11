@@ -52,3 +52,6 @@ jobs:
 
       - name: Lint, build, and test
         run: npm run verify
+
+      - name: Check bundle size budgets (warn-only)
+        run: npm run check:bundle

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { MoreHorizontalIcon } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useI18n } from "@spherse/i18n/react";
@@ -21,8 +21,13 @@ import { useCloseDeletedFileTabs } from "../tabs";
 import { useApiClient } from "../../lib/use-connection";
 import { useHostBridge } from "../../context/host-bridge-context";
 import { useFeature } from "../../lib/use-feature";
-import { CreateSkillDialog } from "./CreateSkillDialog";
-import { MarketplaceDialog } from "./MarketplaceDialog";
+
+const CreateSkillDialog = lazy(() =>
+  import("./CreateSkillDialog").then((m) => ({ default: m.CreateSkillDialog })),
+);
+const MarketplaceDialog = lazy(() =>
+  import("./MarketplaceDialog").then((m) => ({ default: m.MarketplaceDialog })),
+);
 
 export function SkillPanel() {
   const { projectId } = useProjectCtx();
@@ -34,6 +39,7 @@ export function SkillPanel() {
   const contentPath = searchParams.get("path") ?? undefined;
   const [createOpen, setCreateOpen] = useState(false);
   const [marketplaceOpen, setMarketplaceOpen] = useState(false);
+  const [marketplaceMounted, setMarketplaceMounted] = useState(false);
 
   const handleSelectFile = (filePath: string) => {
     if (!projectId) return;
@@ -76,7 +82,12 @@ export function SkillPanel() {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" side="bottom">
               {canMarketplace && (
-                <DropdownMenuItem onClick={() => setMarketplaceOpen(true)}>
+                <DropdownMenuItem
+                  onClick={() => {
+                    setMarketplaceMounted(true);
+                    setMarketplaceOpen(true);
+                  }}
+                >
                   {t("skill-panel.marketplace")}
                 </DropdownMenuItem>
               )}
@@ -103,17 +114,23 @@ export function SkillPanel() {
           </SidebarGroupContent>
         </SidebarGroup>
       </div>
-      <CreateSkillDialog
-        open={createOpen}
-        onOpenChange={setCreateOpen}
-        client={client}
-      />
-      {canMarketplace && (
-        <MarketplaceDialog
-          open={marketplaceOpen}
-          onOpenChange={setMarketplaceOpen}
-          client={client}
-        />
+      {createOpen && (
+        <Suspense fallback={null}>
+          <CreateSkillDialog
+            open={createOpen}
+            onOpenChange={setCreateOpen}
+            client={client}
+          />
+        </Suspense>
+      )}
+      {canMarketplace && (marketplaceOpen || marketplaceMounted) && (
+        <Suspense fallback={null}>
+          <MarketplaceDialog
+            open={marketplaceOpen}
+            onOpenChange={setMarketplaceOpen}
+            client={client}
+          />
+        </Suspense>
       )}
     </>
   );

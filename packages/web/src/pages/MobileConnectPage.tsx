@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useI18n } from "@spherse/i18n/react";
 import { toast } from "sonner";
@@ -11,7 +11,9 @@ import { useAppStore } from "@spherse/app/stores/app";
 import { useBusStore } from "@spherse/app/stores/bus";
 import { runWebVersionGuard } from "../version-guard";
 import { readWebConnection, WEB_CONNECTION_STORAGE_KEY } from "../host-bridge-web";
-import { ScanPanel } from "./connect/ScanPanel";
+const ScanPanel = lazy(() =>
+  import("./connect/ScanPanel").then((m) => ({ default: m.ScanPanel })),
+);
 import { ManualPanel } from "./connect/ManualPanel";
 
 type Mode = "menu" | "scan" | "manual";
@@ -105,11 +107,13 @@ export function MobileConnectPage() {
           {hasSavedConnection && <WebDisconnectButton variant="panel" className="mt-4" />}
         </div>
       ) : mode === "scan" ? (
-        <ScanPanel
-          onDetected={(conn) => handleConnect(conn, conn.targetPath)}
-          onSwitchToManual={() => setMode("manual")}
-          onBack={() => setMode("menu")}
-        />
+        <Suspense fallback={null}>
+          <ScanPanel
+            onDetected={(conn) => handleConnect(conn, conn.targetPath)}
+            onSwitchToManual={() => setMode("manual")}
+            onBack={() => setMode("menu")}
+          />
+        </Suspense>
       ) : (
         <ManualPanel
           baseUrl={manualBaseUrl}

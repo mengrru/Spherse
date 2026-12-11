@@ -10,7 +10,6 @@ import { RpcSharedWorkerTransport } from "./client/runtime-transport";
 import { createBrowserAuthApi } from "./auth/cloud-auth.js";
 import { createBrowserPreviewSandbox } from "./sandbox/host-sandbox.js";
 import { resolveBrowserChannel } from "./channel.js";
-import { exportBrowserProjectZip } from "./project-export.js";
 import { storageKeyScope } from "./storage-scope.js";
 
 declare const __SPHERSE_BROWSER_VERSION__: string;
@@ -53,6 +52,7 @@ export function createBrowserHostBridge(): HostBridge {
       return { projectId: result.projectId };
     },
     async exportProjectZip(projectId: string) {
+      const { exportBrowserProjectZip } = await import("./project-export.js");
       const { filename, blob } = await exportBrowserProjectZip(projectId, (id) =>
         typed.call("connection.projectInfo", { projectId: id }),
       );

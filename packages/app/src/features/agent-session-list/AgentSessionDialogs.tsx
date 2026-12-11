@@ -1,10 +1,6 @@
-import { useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import { useI18n } from "@spherse/i18n/react";
 import { useFeature } from "../../lib/use-feature";
-import { AgentDialog } from "../agent-dialog";
-import { TriggerDialog } from "../agent-trigger";
-import { McpDialog } from "../agent-mcp";
-import { MemoryDialog } from "../agent-memory";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -15,8 +11,23 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "../../components/ui/alert-dialog";
-import { SessionStatusDialog } from "./SessionStatusDialog";
 import type { AgentSummary, SessionInfo } from "../../lib/types";
+
+const AgentDialog = lazy(() =>
+  import("../agent-dialog").then((m) => ({ default: m.AgentDialog })),
+);
+const TriggerDialog = lazy(() =>
+  import("../agent-trigger").then((m) => ({ default: m.TriggerDialog })),
+);
+const McpDialog = lazy(() =>
+  import("../agent-mcp").then((m) => ({ default: m.McpDialog })),
+);
+const MemoryDialog = lazy(() =>
+  import("../agent-memory").then((m) => ({ default: m.MemoryDialog })),
+);
+const SessionStatusDialog = lazy(() =>
+  import("./SessionStatusDialog").then((m) => ({ default: m.SessionStatusDialog })),
+);
 
 export type DialogState =
   | { kind: "none" }
@@ -69,10 +80,14 @@ export function AgentSessionDialogs({
   return (
     <>
       {dialog.kind === "create-agent" && (
-        <AgentDialog mode="create" onSubmit={onCreateAgent} onCancel={onClose} />
+        <Suspense fallback={null}>
+          <AgentDialog mode="create" onSubmit={onCreateAgent} onCancel={onClose} />
+        </Suspense>
       )}
       {dialog.kind === "edit-agent" && (
-        <AgentDialog mode="edit" agentId={dialog.id} onSubmit={onEditAgent} onCancel={onClose} />
+        <Suspense fallback={null}>
+          <AgentDialog mode="edit" agentId={dialog.id} onSubmit={onEditAgent} onCancel={onClose} />
+        </Suspense>
       )}
       <AlertDialog
         open={dialog.kind === "delete-agent"}
@@ -121,35 +136,43 @@ export function AgentSessionDialogs({
         </AlertDialogContent>
       </AlertDialog>
       {dialog.kind === "trigger" && triggerEnabled && (
-        <TriggerDialog
-          open={true}
-          onOpenChange={(open) => { if (!open) onClose(); }}
-          agentId={dialog.agent.id}
-          projectId={projectId}
-        />
+        <Suspense fallback={null}>
+          <TriggerDialog
+            open={true}
+            onOpenChange={(open) => { if (!open) onClose(); }}
+            agentId={dialog.agent.id}
+            projectId={projectId}
+          />
+        </Suspense>
       )}
       {dialog.kind === "mcp" && (
-        <McpDialog
-          open={true}
-          onOpenChange={(open) => { if (!open) onClose(); }}
-          agentId={dialog.agent.id}
-          projectId={projectId}
-        />
+        <Suspense fallback={null}>
+          <McpDialog
+            open={true}
+            onOpenChange={(open) => { if (!open) onClose(); }}
+            agentId={dialog.agent.id}
+            projectId={projectId}
+          />
+        </Suspense>
       )}
       {dialog.kind === "memory" && memoryEnabled && (
-        <MemoryDialog
-          open={true}
-          onOpenChange={(open) => { if (!open) onClose(); }}
-          agentId={dialog.agent.id}
-          projectId={projectId}
-        />
+        <Suspense fallback={null}>
+          <MemoryDialog
+            open={true}
+            onOpenChange={(open) => { if (!open) onClose(); }}
+            agentId={dialog.agent.id}
+            projectId={projectId}
+          />
+        </Suspense>
       )}
       {dialog.kind === "session-status" && (
-        <SessionStatusDialog
-          session={dialog.session}
-          open={true}
-          onOpenChange={(open) => { if (!open) onClose(); }}
-        />
+        <Suspense fallback={null}>
+          <SessionStatusDialog
+            session={dialog.session}
+            open={true}
+            onOpenChange={(open) => { if (!open) onClose(); }}
+          />
+        </Suspense>
       )}
     </>
   );

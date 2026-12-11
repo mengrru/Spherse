@@ -82,8 +82,9 @@ export function ScanPanel({
         }
         if (!payload) {
           const drawn = drawScaled(video, video.videoWidth, video.videoHeight, VIDEO_MAX_DIM, canvas);
-          payload = drawn ? jsQrFromImageData(drawn.imageData) : null;
+          payload = drawn ? await jsQrFromImageData(drawn.imageData) : null;
         }
+        if (cancelled) return;
         if (payload) {
           const conn = parseConnectPayload(payload);
           if (conn) {

@@ -1,4 +1,19 @@
-import jsQR from "jsqr";
+type JsQrFn = typeof import("jsqr").default;
+
+let jsQrPromise: Promise<JsQrFn> | undefined;
+
+function loadJsQr(): Promise<JsQrFn> {
+  if (!jsQrPromise) {
+    const p = import("jsqr")
+      .then((m) => m.default)
+      .catch((err) => {
+        if (jsQrPromise === p) jsQrPromise = undefined;
+        throw err;
+      });
+    jsQrPromise = p;
+  }
+  return jsQrPromise;
+}
 
 export const SCAN_FALLBACK_INTERVAL_MS = 300;
 export const VIDEO_MAX_DIM = 960;
@@ -50,7 +65,8 @@ export function drawScaled(
   return { canvas, imageData };
 }
 
-export function jsQrFromImageData(imageData: ImageData): string | null {
+export async function jsQrFromImageData(imageData: ImageData): Promise<string | null> {
+  const jsQR = await loadJsQr();
   const decoded = jsQR(imageData.data, imageData.width, imageData.height, {
     inversionAttempts: "attemptBoth",
   });
@@ -79,7 +95,7 @@ export async function decodeImageFile(file: File): Promise<string | null> {
         const payload = await detectWithDetector(detector, drawn.canvas);
         if (payload) return payload;
       }
-      const decoded = jsQrFromImageData(drawn.imageData);
+      const decoded = await jsQrFromImageData(drawn.imageData);
       if (decoded) return decoded;
     }
     return null;

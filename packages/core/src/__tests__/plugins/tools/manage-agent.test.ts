@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import matter from "gray-matter";
+import { parseFrontmatter } from "../../../utils/frontmatter.js";
 import { createManageAgentTool, isManageAgentWriteAction } from "../../../plugins/agent-mgmt/tools/manage-agent.js";
 import { closeProject, openTempProject, type OpenedProject } from "../../helpers.js";
 
@@ -67,7 +67,7 @@ describe("createManageAgentTool", () => {
 
   async function readFrontmatter(agentId: string): Promise<Record<string, unknown>> {
     const raw = await agents().getRawContent(agentId);
-    return matter(raw ?? "").data as Record<string, unknown>;
+    return parseFrontmatter(raw ?? "").data;
   }
 
   it("lists agents", async () => {
@@ -197,7 +197,7 @@ describe("createManageAgentTool", () => {
     expect(updated.tools).toEqual(["write_file"]);
     expect(updated.systemPrompt).toBe("You are a world building assistant.");
     const raw = await agents().getRawContent(profile.id);
-    expect(matter(raw ?? "").data.custom_field).toBe("keep-me");
+    expect(parseFrontmatter(raw ?? "").data.custom_field).toBe("keep-me");
   });
 
   it("clears optional fields when given an empty string", async () => {

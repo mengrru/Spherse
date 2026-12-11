@@ -1,4 +1,4 @@
-import matter from "gray-matter";
+import { parseFrontmatter, stringifyFrontmatter } from "../utils/frontmatter.js";
 import type { AgentProfile } from "../types.js";
 import { AgentProfileStore } from "./agent-profile.js";
 import { TriggerStore } from "./trigger.js";
@@ -73,9 +73,9 @@ export class AgentStore {
   ): Promise<AgentProfile> {
     return this.runProfileLocked(async () => {
       const raw = await this._profileStore.getRawContent();
-      const parsed = matter(raw);
-      mutate(parsed.data as Record<string, unknown>);
-      const serialized = matter.stringify(parsed.content, parsed.data);
+      const parsed = parseFrontmatter(raw);
+      mutate(parsed.data);
+      const serialized = stringifyFrontmatter(parsed.content, parsed.data);
       return this.saveProfileUnlocked(serialized);
     });
   }

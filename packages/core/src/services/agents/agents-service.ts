@@ -1,4 +1,4 @@
-import matter from "gray-matter";
+import { parseFrontmatter, stringifyFrontmatter } from "../../utils/frontmatter.js";
 import { Service, type Context, type Events } from "../../cordis.js";
 import { PROJECT_META_DIR, type AgentProfile } from "../../types.js";
 import { loggerOf, type Logger } from "../../logger.js";
@@ -144,7 +144,7 @@ export class AgentsService extends Service {
   }
 
   async create(slugBase: string | undefined, content: string, themeContent?: string): Promise<AgentProfile> {
-    const { data, content: body } = matter(content);
+    const { data, content: body } = parseFrontmatter(content);
     if (typeof data.name !== "string") {
       throw new ValidationError("agent profile name is required");
     }
@@ -152,7 +152,7 @@ export class AgentsService extends Service {
     const id = uuid();
     const createdAt = typeof data.createdAt === "number" ? data.createdAt : Date.now();
     const frontmatter = { ...data, id, createdAt };
-    const serialized = matter.stringify(body, frontmatter);
+    const serialized = stringifyFrontmatter(body, frontmatter);
 
     const base = deriveAgentSlugBase(slugBase?.trim() ? slugBase : data.name);
     const dirName = buildAgentDirName(base, id, await this.readAgentDirNames());

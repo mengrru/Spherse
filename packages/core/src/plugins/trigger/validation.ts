@@ -1,14 +1,9 @@
-import { CronExpressionParser } from "cron-parser";
+import { isValidCronExpression } from "./cron.js";
 
 export const RESERVED_EVENT_PREFIX = "sp:";
 
 export function isValidCron(cron: string): boolean {
-  try {
-    CronExpressionParser.parse(cron);
-    return true;
-  } catch {
-    return false;
-  }
+  return isValidCronExpression(cron);
 }
 
 export function isReservedEventName(eventName: string): boolean {

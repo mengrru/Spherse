@@ -2,8 +2,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const { streamSimpleMock } = vi.hoisted(() => ({ streamSimpleMock: vi.fn() }));
 
-vi.mock("@earendil-works/pi-ai/providers/all", () => ({
-  builtinModels: () => ({
+vi.mock("@earendil-works/pi-ai/models", () => ({
+  createModels: () => ({
     streamSimple: streamSimpleMock,
     getProviders: () => [],
     getModels: () => [],

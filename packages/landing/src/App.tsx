@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route, Navigate, Link } from "react-router";
 import { useLandingI18n } from "./i18n";
 import { Header } from "./components/Header";
@@ -6,10 +7,19 @@ import { Carousel } from "./components/Carousel";
 import { Footer } from "./components/Footer";
 import { FeatureCards } from "./components/FeatureCards";
 import { UpcomingFeatures } from "./components/UpcomingFeatures";
-import { CasesPage } from "./components/CasesPage";
-import { DocsPage } from "./components/DocsPage";
-import { DocsArticlePage } from "./components/DocsArticlePage";
-import { DownloadPage } from "./components/DownloadPage";
+
+const CasesPage = lazy(() =>
+  import("./components/CasesPage").then((m) => ({ default: m.CasesPage })),
+);
+const DocsPage = lazy(() =>
+  import("./components/DocsPage").then((m) => ({ default: m.DocsPage })),
+);
+const DocsArticlePage = lazy(() =>
+  import("./components/DocsArticlePage").then((m) => ({ default: m.DocsArticlePage })),
+);
+const DownloadPage = lazy(() =>
+  import("./components/DownloadPage").then((m) => ({ default: m.DownloadPage })),
+);
 
 export function App() {
   const { locale, setLocale, t } = useLandingI18n();
@@ -40,12 +50,37 @@ export function App() {
                 </>
               }
             />
-            <Route path="/explore" element={<CasesPage t={t} />} />
-            <Route path="/download" element={<DownloadPage t={t} />} />
-            <Route path="/docs" element={<DocsPage t={t} locale={locale} />} />
+            <Route
+              path="/explore"
+              element={
+                <Suspense fallback={null}>
+                  <CasesPage t={t} />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/download"
+              element={
+                <Suspense fallback={null}>
+                  <DownloadPage t={t} />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/docs"
+              element={
+                <Suspense fallback={null}>
+                  <DocsPage t={t} locale={locale} />
+                </Suspense>
+              }
+            />
             <Route
               path="/docs/:docId"
-              element={<DocsArticlePage t={t} locale={locale} />}
+              element={
+                <Suspense fallback={null}>
+                  <DocsArticlePage t={t} locale={locale} />
+                </Suspense>
+              }
             />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

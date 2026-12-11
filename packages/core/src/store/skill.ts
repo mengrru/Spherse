@@ -1,4 +1,4 @@
-import matter from "gray-matter";
+import { parseFrontmatter, stringifyFrontmatter } from "../utils/frontmatter.js";
 import type { SkillDefinition } from "../types.js";
 import type { FsPort } from "./fs-port.js";
 import type { SkillZipInstaller } from "./storage-port.js";
@@ -14,6 +14,10 @@ type PresetSkillSource = {
   files: { relativePath: string; content: string }[];
 };
 
+export type BuiltinSkillSources =
+  | readonly PresetSkillSource[]
+  | (() => Promise<readonly PresetSkillSource[]>);
+
 const INVALID_SKILL_NAME_RE = /[/\\:]/;
 
 function parseSkillVersion(value: unknown): string | undefined {
@@ -25,7 +29,8 @@ function parseSkillVersion(value: unknown): string | undefined {
 export class SkillStore {
   private relSkillDir: string;
   private additionalSkillDirs: string[];
-  private builtinSources?: readonly PresetSkillSource[];
+  private builtinSources?: BuiltinSkillSources;
+  private builtinPromise?: Promise<SkillDefinition[]>;
   private fileWriteMutex: FileWriteMutex;
   private readonly zipInstaller?: SkillZipInstaller;
   private readonly fsPort: FsPort;
@@ -34,7 +39,7 @@ export class SkillStore {
     fsPort: FsPort,
     relSkillDir: string,
     fileWriteMutex: FileWriteMutex,
-    builtinSources?: readonly PresetSkillSource[],
+    builtinSources?: BuiltinSkillSources,
     additionalSkillDirs: readonly string[] = [],
     zipInstaller?: SkillZipInstaller,
   ) {
@@ -46,10 +51,27 @@ export class SkillStore {
     this.fileWriteMutex = fileWriteMutex;
   }
 
+  private loadBuiltinSkills(): Promise<SkillDefinition[]> {
+    if (!this.builtinSources) return Promise.resolve([]);
+    if (!this.builtinPromise) {
+      const source = this.builtinSources;
+      const promise = (
+        typeof source === "function" ? source() : Promise.resolve(source)
+      )
+        .then((sources) => this.parseBuiltin(sources))
+        .catch((err) => {
+          if (this.builtinPromise === promise) this.builtinPromise = undefined;
+          throw err;
+        });
+      this.builtinPromise = promise;
+    }
+    return this.builtinPromise;
+  }
+
   async list(): Promise<SkillDefinition[]> {
     const byName = new Map<string, SkillDefinition>();
 
-    for (const skill of this.parseBuiltin(this.builtinSources)) {
+    for (const skill of await this.loadBuiltinSkills()) {
       byName.set(skill.name, skill);
     }
 
@@ -77,7 +99,7 @@ export class SkillStore {
       if (additionalSkill) return additionalSkill;
     }
 
-    const builtin = this.parseBuiltin(this.builtinSources).find((s) => s.name === name);
+    const builtin = (await this.loadBuiltinSkills()).find((s) => s.name === name);
     return builtin ?? null;
   }
 
@@ -93,7 +115,7 @@ export class SkillStore {
         throw new ConflictError(`Skill "${trimmedName}" already exists`);
       }
       await this.fsPort.mkdirp(relSkillDir);
-      const content = matter.stringify(instructions, { name: trimmedName, description: trimmedDescription });
+      const content = stringifyFrontmatter(instructions, { name: trimmedName, description: trimmedDescription });
       await this.fsPort.writeFile(join(relSkillDir, "SKILL.md"), content);
     });
 
@@ -161,9 +183,9 @@ export class SkillStore {
     if (!isPathInside(relDir, skillDir)) return null;
     try {
       const raw = await this.fsPort.readFile(skillMdPath);
-      const { data, content } = matter(raw);
+      const { data, content } = parseFrontmatter(raw);
 
-      if (!data.name || !data.description) return null;
+      if (typeof data.name !== "string" || !data.name || typeof data.description !== "string" || !data.description) return null;
 
       const files = await this.collectSkillFiles(skillDir);
       return {
@@ -207,8 +229,8 @@ export class SkillStore {
     for (const source of sources) {
       const skillFile = source.files.find((f) => f.relativePath === "SKILL.md");
       if (!skillFile) continue;
-      const { data, content } = matter(skillFile.content);
-      if (!data.name || !data.description) continue;
+      const { data, content } = parseFrontmatter(skillFile.content);
+      if (typeof data.name !== "string" || !data.name || typeof data.description !== "string" || !data.description) continue;
       skills.push({
         name: data.name,
         description: data.description,

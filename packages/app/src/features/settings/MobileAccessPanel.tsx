@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import QRCode from "qrcode";
 import { useHostBridge } from "../../context/host-bridge-context";
 import { useI18n } from "@spherse/i18n/react";
 import type { TranslationKey } from "@spherse/i18n";
@@ -358,9 +357,20 @@ export function MobileAccessPanel() {
 function QrImage({ value }: { value: string }) {
   const [dataUrl, setDataUrl] = useState<string>("");
   useEffect(() => {
-    QRCode.toDataURL(value, { width: 256, margin: 1, errorCorrectionLevel: "M" })
-      .then(setDataUrl)
-      .catch(() => setDataUrl(""));
+    let cancelled = false;
+    void import("qrcode")
+      .then(({ default: QRCode }) =>
+        QRCode.toDataURL(value, { width: 256, margin: 1, errorCorrectionLevel: "M" }),
+      )
+      .then((url) => {
+        if (!cancelled) setDataUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setDataUrl("");
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [value]);
   if (!dataUrl) return null;
   return <img src={dataUrl} alt="QR" width={192} height={192} />;

@@ -1,4 +1,4 @@
-import matter from "gray-matter";
+import { parseFrontmatter, type FrontmatterResult } from "../utils/frontmatter.js";
 import { nanoid } from "nanoid";
 import type { FsPort } from "./fs-port.js";
 import type { FileWriteMutex } from "../utils/file-write-mutex.js";
@@ -27,9 +27,9 @@ export async function installSkillZipBytes(
     throw new ValidationError(`skill package is missing ${skillFolder}/SKILL.md`);
   }
 
-  let parsed: matter.GrayMatterFile<string>;
+  let parsed: FrontmatterResult;
   try {
-    parsed = matter(new TextDecoder("utf-8").decode(skillMdEntry.data));
+    parsed = parseFrontmatter(new TextDecoder("utf-8").decode(skillMdEntry.data));
   } catch (err) {
     throw new ValidationError(
       `skill SKILL.md has invalid frontmatter: ${err instanceof Error ? err.message : String(err)}`,

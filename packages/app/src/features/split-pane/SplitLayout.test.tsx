@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -107,6 +107,10 @@ function setup(initial = "/project/p1", contentElement = <Page name="content" />
 }
 
 const split = () => useSplitPaneStore.getState().byProject.p1;
+
+beforeAll(async () => {
+  await import("./SplitPaneView");
+});
 
 describe("SplitLayout", () => {
   beforeEach(() => {
