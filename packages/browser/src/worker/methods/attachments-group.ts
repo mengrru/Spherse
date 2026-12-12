@@ -1,4 +1,3 @@
-import { Type } from "@sinclair/typebox";
 import { parseContract, RpcErrorCode, schemas } from "@spherse/contracts";
 import {
   AccessDeniedError,
@@ -7,7 +6,7 @@ import {
   resolveProjectPath,
 } from "@spherse/core";
 import { RpcAppError } from "@spherse/rpc/host";
-import { defineProjectGroup, method } from "@spherse/rpc/registry";
+import { defineProjectGroup } from "@spherse/rpc/registry";
 
 const ATTACHMENTS_DIR = ".spherse/attachments";
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -37,70 +36,55 @@ export const attachmentsGroup = defineProjectGroup({
   name: "rpc-attachments",
   inject: ["project"],
   methods: {
-    "attachments.upload": method(
-      Type.Object({
-        projectId: Type.String(),
-        file: Type.Unknown(),
-        filename: Type.Optional(Type.String()),
-        width: Type.Optional(Type.Number()),
-        height: Type.Optional(Type.Number()),
-      }),
-      (ctx) => {
-        const project = ctx.project;
-        return async (params) => {
-          if (!(params.file instanceof Blob)) {
-            throw new RpcAppError(
-              RpcErrorCode.InvalidParams,
-              "Invalid params for attachments.upload: file must be a Blob",
-            );
-          }
-          const mimeType = params.file.type;
-          if (!(mimeType in MIME_TO_EXT)) {
-            throw new RpcAppError(RpcErrorCode.InvalidParams, "Unsupported media type");
-          }
-          if (params.file.size > MAX_BYTES) {
-            throw new RpcAppError(RpcErrorCode.InvalidParams, "File too large");
-          }
-          const bytes = new Uint8Array(await params.file.arrayBuffer());
-          const ext = MIME_TO_EXT[mimeType];
-          const filename = `${Date.now()}-${randomHex4()}.${ext}`;
-          const destRel = `${ATTACHMENTS_DIR}/${filename}`;
-          const root = project.rootPath;
-          requireInsideAttachments(root, destRel);
+    "attachments.upload": (ctx) => {
+      const project = ctx.project;
+      return async (params) => {
+        if (!(params.file instanceof Blob)) {
+          throw new RpcAppError(
+            RpcErrorCode.InvalidParams,
+            "Invalid params for attachments.upload: file must be a Blob",
+          );
+        }
+        const mimeType = params.file.type;
+        if (!(mimeType in MIME_TO_EXT)) {
+          throw new RpcAppError(RpcErrorCode.InvalidParams, "Unsupported media type");
+        }
+        if (params.file.size > MAX_BYTES) {
+          throw new RpcAppError(RpcErrorCode.InvalidParams, "File too large");
+        }
+        const bytes = new Uint8Array(await params.file.arrayBuffer());
+        const ext = MIME_TO_EXT[mimeType];
+        const filename = `${Date.now()}-${randomHex4()}.${ext}`;
+        const destRel = `${ATTACHMENTS_DIR}/${filename}`;
+        const root = project.rootPath;
+        requireInsideAttachments(root, destRel);
 
-          await project.writeBinaryFile(destRel, bytes);
+        await project.writeBinaryFile(destRel, bytes);
 
-          return {
-            type: "image",
-            path: destRel,
-            ...(params.width !== undefined ? { width: params.width } : {}),
-            ...(params.height !== undefined ? { height: params.height } : {}),
-            bytes: bytes.byteLength,
-          };
+        return {
+          type: "image",
+          path: destRel,
+          ...(params.width !== undefined ? { width: params.width } : {}),
+          ...(params.height !== undefined ? { height: params.height } : {}),
+          bytes: bytes.byteLength,
         };
-      },
-    ),
-    "attachments.delete": method(
-      Type.Object({
-        projectId: Type.String(),
-        path: Type.String({ minLength: 1 }),
-      }),
-      (ctx) => {
-        const project = ctx.project;
-        return async (params) => {
-          const root = project.rootPath;
-          try {
-            requireInsideAttachments(root, params.path);
-            await project.deletePath(params.path);
-          } catch (err) {
-            if (err instanceof AccessDeniedError) {
-              throw new RpcAppError(RpcErrorCode.AppAccessDenied, "Access denied");
-            }
-            throw err;
+      };
+    },
+    "attachments.delete": (ctx) => {
+      const project = ctx.project;
+      return async (params) => {
+        const root = project.rootPath;
+        try {
+          requireInsideAttachments(root, params.path);
+          await project.deletePath(params.path);
+        } catch (err) {
+          if (err instanceof AccessDeniedError) {
+            throw new RpcAppError(RpcErrorCode.AppAccessDenied, "Access denied");
           }
-          return parseContract(schemas.okResponse, { ok: true });
-        };
-      },
-    ),
+          throw err;
+        }
+        return parseContract(schemas.okResponse, { ok: true });
+      };
+    },
   },
 });

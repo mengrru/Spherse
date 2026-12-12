@@ -96,7 +96,7 @@ function createCaller(options: {
 function expectContractParity(group: AnyRpcGroup): void {
   for (const [name, schema] of group.methodSchemas) {
     expect((rpcMethodSchemas as Record<string, { params: unknown }>)[name], `no contract map entry for ${name}`).toBeDefined();
-    expect(schema.params, `params schema drift for ${name}`).toEqual(
+    expect(schema.params, `params schema drift for ${name}`).toBe(
       (rpcMethodSchemas as Record<string, { params: unknown }>)[name].params,
     );
   }

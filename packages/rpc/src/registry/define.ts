@@ -1,6 +1,7 @@
 import type { Static, TSchema } from "@sinclair/typebox";
+import { rpcMethodSchemas, type RpcMethodName } from "@spherse/contracts";
 import type { Component, Context, Inject } from "@spherse/core";
-import type { RpcConnectionState } from "../host/index.js";
+import type { RpcConnectionState, RpcHandlerEntry } from "../host/index.js";
 import {
   registerChannel,
   registerMethod,
@@ -30,17 +31,22 @@ export interface RpcMethodSchema {
   readonly params: TSchema;
 }
 
-export interface RpcMethodDefinition<P extends TSchema = TSchema, C = unknown> {
-  readonly params: P;
-  bind(ctx: Context, config: C): (params: Static<P>, conn: RpcConnectionState) => unknown;
-}
+type RpcMethodParams<K extends RpcMethodName> = Static<(typeof rpcMethodSchemas)[K]["params"]>;
+type RpcMethodResult<K extends RpcMethodName> = Static<(typeof rpcMethodSchemas)[K]["result"]>;
 
-export function method<P extends TSchema, C>(
-  params: P,
-  bind: (ctx: Context, config: C) => (params: Static<P>, conn: RpcConnectionState) => unknown,
-): RpcMethodDefinition<P, C> {
-  return { params, bind };
-}
+type RpcMethodBinder<K extends RpcMethodName, C> = (
+  ctx: Context,
+  config: C,
+) => (
+  params: RpcMethodParams<K>,
+  conn: RpcConnectionState,
+) => RpcMethodResult<K> | Promise<RpcMethodResult<K>>;
+
+type RpcMethodBinders<C> = {
+  [K in RpcMethodName]?: RpcMethodBinder<K, C>;
+};
+
+type BoundMethodFactory<C> = (ctx: Context, config: C) => RpcHandlerEntry["handler"];
 
 export interface RpcGroup<C> extends Component.Object<C> {
   readonly name: string;
@@ -67,7 +73,7 @@ interface OptionalFlag {
 interface DefineGroupOptions<C> {
   name: string;
   inject?: Inject;
-  methods: Record<string, RpcMethodDefinition<any, C>>;
+  methods: RpcMethodBinders<C>;
 }
 
 interface DefineChannelsOptions<C> {
@@ -131,17 +137,31 @@ export function assertRpcMountable(component: AnyRpcGroup | AnyRpcChannel): void
 
 function defineGroup<C extends ChannelConfig>(options: DefineGroupOptions<C>, optional: boolean): RpcGroup<C> {
   assertInjectMatchesOptional("rpc group", options.name, options.inject, optional);
-  const entries = Object.entries(options.methods);
+  const resolved: Array<{ name: RpcMethodName; params: TSchema; bind: BoundMethodFactory<C> }> = [];
+  for (const [name, bind] of Object.entries(options.methods)) {
+    if (!Object.hasOwn(rpcMethodSchemas, name)) {
+      throw new Error(`rpc group "${options.name}" declared unknown rpc method "${name}"`);
+    }
+    if (typeof bind !== "function") {
+      throw new Error(`rpc group "${options.name}" declared method "${name}" with a non-function binder`);
+    }
+    const methodName = name as RpcMethodName;
+    resolved.push({
+      name: methodName,
+      params: rpcMethodSchemas[methodName].params,
+      bind,
+    });
+  }
   return {
     name: options.name,
     ...(options.inject ? { inject: options.inject } : {}),
     optional,
-    methodSchemas: new Map(entries.map(([name, definition]) => [name, { params: definition.params }])),
+    methodSchemas: new Map(resolved.map(({ name, params }) => [name, { params }])),
     apply(ctx: Context, config: C) {
-      for (const [name, definition] of entries) {
+      for (const { name, params, bind } of resolved) {
         registerMethod(ctx, config.rpc, name, {
-          params: definition.params,
-          handler: definition.bind(ctx, config),
+          params,
+          handler: bind(ctx, config),
         });
       }
     },

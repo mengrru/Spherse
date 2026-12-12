@@ -67,10 +67,10 @@ function createFixture(overrides: FixtureOptions = {}) {
   const dispatcher = new RpcDispatcher(options);
   const frames: RpcServerFrame[] = [];
   const conn = { chatAttachment: () => undefined };
-  const call = async (method: string, params?: Record<string, unknown>) => {
+  const call = async (method: string, params?: unknown) => {
     frames.length = 0;
     await dispatcher.dispatchCall(
-      { type: "call", id: 7, method, ...(params === undefined ? {} : { params }) },
+      { type: "call", id: 7, method, ...(params === undefined ? {} : { params: params as Record<string, unknown> }) },
       (frame) => frames.push(frame),
       conn,
     );
@@ -198,6 +198,134 @@ describe("RpcDispatcher routing", () => {
 
     expect(frame).toMatchObject({ ok: true });
     expect((frame as { data?: unknown }).data).toBe(marker);
+  });
+});
+
+describe("RpcDispatcher params validation semantics", () => {
+  it("treats omitted params identically to {} for required fields with default annotations", async () => {
+    const schema = Type.Object({ mode: Type.String({ default: "fast" }) });
+    const handler = vi.fn((params) => params);
+    const f = createFixture({
+      appMethods: new Map([["probe.requiredDefault", entry(schema, handler)]]),
+    });
+
+    expect(single(await f.call("probe.requiredDefault", undefined))).toEqual({
+      type: "result",
+      id: 7,
+      ok: false,
+      error: { code: -32602, message: "Invalid params for probe.requiredDefault" },
+    });
+    expect(single(await f.call("probe.requiredDefault", {}))).toEqual({
+      type: "result",
+      id: 7,
+      ok: false,
+      error: { code: -32602, message: "Invalid params for probe.requiredDefault" },
+    });
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("treats omitted params identically to {} for optional fields with default annotations without injecting defaults", async () => {
+    const schema = Type.Object({ limit: Type.Optional(Type.Integer({ default: 20 })) });
+    const f = createFixture({
+      appMethods: new Map([["probe.optionalDefault", entry(schema, (params) => params)]]),
+    });
+
+    expect(single(await f.call("probe.optionalDefault", undefined))).toEqual({
+      type: "result",
+      id: 7,
+      ok: true,
+      data: {},
+    });
+    expect(single(await f.call("probe.optionalDefault", {}))).toEqual({
+      type: "result",
+      id: 7,
+      ok: true,
+      data: {},
+    });
+  });
+
+  it("strictly rejects unknown properties when additionalProperties is false without stripping them", async () => {
+    const strictSchema = Type.Object({ name: Type.String() }, { additionalProperties: false });
+    const handler = vi.fn((params) => params);
+    const f = createFixture({
+      appMethods: new Map([["probe.strict", entry(strictSchema, handler)]]),
+    });
+
+    expect(single(await f.call("probe.strict", { name: "ok", extra: true }))).toEqual({
+      type: "result",
+      id: 7,
+      ok: false,
+      error: { code: -32602, message: "Invalid params for probe.strict" },
+    });
+    expect(handler).not.toHaveBeenCalled();
+    expect(single(await f.call("probe.strict", { name: "ok" }))).toEqual({
+      type: "result",
+      id: 7,
+      ok: true,
+      data: { name: "ok" },
+    });
+  });
+
+  it("strictly rejects mismatched primitive types without implicit coercion", async () => {
+    const typedSchema = Type.Object({
+      label: Type.String(),
+      count: Type.Integer(),
+      enabled: Type.Boolean(),
+    });
+    const handler = vi.fn((params) => params);
+    const f = createFixture({
+      appMethods: new Map([["probe.typed", entry(typedSchema, handler)]]),
+    });
+
+    for (const bad of [
+      { label: 123, count: 1, enabled: true },
+      { label: "a", count: "1", enabled: true },
+      { label: "a", count: 1, enabled: "true" },
+    ]) {
+      expect(single(await f.call("probe.typed", bad))).toMatchObject({
+        ok: false,
+        error: { code: -32602, message: "Invalid params for probe.typed" },
+      });
+    }
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("does not mutate frozen params objects", async () => {
+    const schema = Type.Object({
+      name: Type.String(),
+      limit: Type.Optional(Type.Integer({ default: 10 })),
+    });
+    const frozen = Object.freeze({ name: "immutable" });
+    const f = createFixture({
+      appMethods: new Map([["probe.frozen", entry(schema, (params) => params)]]),
+    });
+
+    const frame = single(await f.call("probe.frozen", frozen));
+
+    expect(frame).toEqual({ type: "result", id: 7, ok: true, data: frozen });
+    expect((frame as { data?: unknown }).data).toBe(frozen);
+  });
+
+  it("rejects null, primitives, and arrays for object schemas and preserves null for nullable schemas", async () => {
+    const f = createFixture({
+      appMethods: new Map([
+        ["probe.obj", entry(emptySchema, (params) => params)],
+        ["probe.null", entry(Type.Null(), (params) => params)],
+      ]),
+    });
+
+    for (const bad of [null, 42, "text", []]) {
+      expect(single(await f.call("probe.obj", bad))).toMatchObject({
+        ok: false,
+        error: { code: -32602, message: "Invalid params for probe.obj" },
+      });
+    }
+    expect(single(await f.call("probe.null", null))).toEqual({
+      type: "result",
+      id: 7,
+      ok: true,
+      data: null,
+    });
   });
 });
 

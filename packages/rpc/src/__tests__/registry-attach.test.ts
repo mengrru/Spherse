@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Type } from "@sinclair/typebox";
 import type { Component, Context } from "@spherse/core";
 import { createAgentHost, type AgentHost } from "@spherse/core";
 import { busAgentSessionChannels, busTriggerChannel } from "../bus/index.js";
@@ -10,7 +9,6 @@ import {
   defineAppGroup,
   defineChannel,
   defineProjectGroup,
-  method,
   type AnyRpcChannel,
   type AnyRpcGroup,
   type ProjectChatHub,
@@ -23,34 +21,37 @@ const conn = { chatAttachment: () => undefined };
 const echo = defineProjectGroup({
   name: "rpc-echo",
   inject: ["project"],
-  methods: { "probe.project": method(Type.Object({}), (ctx) => () => ({ projectId: ctx.project.projectId })) },
+  methods: { "content.fileTree": (ctx) => () => [ctx.project.projectId] },
 });
 
 const sender = defineProjectGroup({
   name: "rpc-sessions",
   inject: ["sessions"],
   methods: {
-    "sessions.sendMessage": method(
-      Type.Object({ agentId: Type.String(), sessionId: Type.String(), content: Type.String() }),
-      (_ctx, config) => async (params) => {
-        await config.chat.startDetachedRun(params.agentId, params.sessionId, params.content);
-        return { ok: true };
-      },
-    ),
+    "sessions.sendMessage": (_ctx, config) => async (params) => {
+      await config.chat.startDetachedRun(params.agentId, params.sessionId, params.content);
+      return { ok: true };
+    },
   },
 });
 
 const needsMcp = defineProjectGroup({
   name: "rpc-needs-mcp",
   inject: ["mcp"],
-  methods: { "mcp.ping": method(Type.Object({}), () => () => "pong") },
+  methods: { "agents.getMcp": () => () => ({ servers: [] }) },
 });
 
 const optionalMemory = defineProjectGroup({
   name: "rpc-memory",
   inject: ["memory"],
   optional: true,
-  methods: { "agents.memory": method(Type.Object({}), (ctx) => () => (ctx.memory as { marker?: string }).marker) },
+  methods: {
+    "agents.getMemoryConfig": (ctx) => () => ({
+      enabled: true,
+      core: (ctx.memory as { marker?: string }).marker ?? "",
+      coreLimit: 100,
+    }),
+  },
 });
 
 const memoryStub: Component = {
@@ -64,17 +65,19 @@ const appInfo = defineAppGroup<{ appVersion: string }>({
   name: "rpc-connection",
   inject: ["models"],
   methods: {
-    "connection.info": method(Type.Object({}), (ctx, config) => () => ({
+    "connection.info": (ctx, config) => () => ({
+      serverVersion: "0.0.0",
+      authRequired: typeof ctx.models.getChatModels === "function",
+      apiVersion: "1",
       appVersion: config.appVersion,
-      hasModels: typeof ctx.models.getChatModels === "function",
-    })),
+    }),
   },
 });
 
 const needsSessions = defineAppGroup({
   name: "rpc-needs-sessions",
   inject: ["sessions"],
-  methods: { "probe.sessions": method(Type.Object({}), () => () => "never") },
+  methods: { "sessions.listProject": () => () => ({ ok: true, sessions: [], byAgent: {} }) },
 });
 
 const optionalChannel = defineChannel({
@@ -137,11 +140,13 @@ describe("attachProjectRpc / attachAppRpc / closeProject on a real core project"
 
       const rpc = await attachProjectRpc(project.handle, { chatHub: hubProbe().port, groups: [echo, sender] });
 
-      expect([...rpc.methods.keys()]).toEqual(["probe.project", "sessions.sendMessage"]);
+      expect([...rpc.methods.keys()]).toEqual(["content.fileTree", "sessions.sendMessage"]);
       expect(rpc.channels.size).toBe(0);
-      const entry = rpc.methods.get("probe.project");
-      if (!entry) throw new Error("probe.project missing");
-      expect(await entry.handler({}, conn)).toEqual({ projectId: project.handle.project.projectId });
+      const entry = rpc.methods.get("content.fileTree");
+      if (!entry) throw new Error("content.fileTree missing");
+      expect(await entry.handler({ projectId: project.handle.project.projectId }, conn)).toEqual([
+        project.handle.project.projectId,
+      ]);
     });
 
     it("hands the groups a chat starter bound to handle.sessions", async () => {
@@ -151,7 +156,9 @@ describe("attachProjectRpc / attachAppRpc / closeProject on a real core project"
       const entry = rpc.methods.get("sessions.sendMessage");
       if (!entry) throw new Error("sessions.sendMessage missing");
 
-      expect(await entry.handler({ agentId: "a", sessionId: "s", content: "hi" }, conn)).toEqual({ ok: true });
+      expect(
+        await entry.handler({ projectId: project.handle.project.projectId, agentId: "a", sessionId: "s", content: "hi" }, conn),
+      ).toEqual({ ok: true });
 
       expect(hub.started).toHaveLength(1);
       expect(hub.started[0]).toEqual([project.handle.sessions, "a", "s", "hi"]);
@@ -167,21 +174,25 @@ describe("attachProjectRpc / attachAppRpc / closeProject on a real core project"
         channels: [busAgentSessionChannels, busTriggerChannel],
       });
 
-      expect([...rpc.methods.keys()]).toEqual(["probe.project"]);
+      expect([...rpc.methods.keys()]).toEqual(["content.fileTree"]);
       expect([...rpc.channels.keys()]).toEqual(["agent", "session", "trigger"]);
     });
 
     it("hands the extra config to project groups and channels next to the fixed rpc and chat", async () => {
       const project = await open();
+      const observed: Array<{ tag: string; hasChat: boolean; hasRpc: boolean }> = [];
       const tagged = defineProjectGroup<{ tag: string }>({
         name: "rpc-tagged",
         inject: ["project"],
         methods: {
-          "probe.tag": method(Type.Object({}), (_ctx, config) => () => ({
-            tag: config.tag,
-            hasChat: typeof config.chat.startDetachedRun === "function",
-            hasRpc: config.rpc.methods instanceof Map,
-          })),
+          "content.mkdir": (_ctx, config) => () => {
+            observed.push({
+              tag: config.tag,
+              hasChat: typeof config.chat.startDetachedRun === "function",
+              hasRpc: config.rpc.methods instanceof Map,
+            });
+            return { ok: true };
+          },
         },
       });
       const taggedChannel = defineChannel<{ tag: string }>({
@@ -200,7 +211,10 @@ describe("attachProjectRpc / attachAppRpc / closeProject on a real core project"
         config: { tag: "t-1" },
       });
 
-      expect(await rpc.methods.get("probe.tag")?.handler({}, conn)).toEqual({ tag: "t-1", hasChat: true, hasRpc: true });
+      expect(await rpc.methods.get("content.mkdir")?.handler({ projectId: "p1", path: "a" }, conn)).toEqual({
+        ok: true,
+      });
+      expect(observed).toEqual([{ tag: "t-1", hasChat: true, hasRpc: true }]);
       const seen: unknown[] = [];
       rpc.channels.get("tagged")?.attach((event) => seen.push(event));
       expect(seen).toEqual([{ type: "tag", payload: { tag: "t-1", hasRpc: true } }]);
@@ -219,10 +233,12 @@ describe("attachProjectRpc / attachAppRpc / closeProject on a real core project"
       const entry = rpc.methods.get("sessions.sendMessage");
       if (!entry) throw new Error("sessions.sendMessage missing");
 
-      expect(await entry.handler({ agentId: "a", sessionId: "s", content: "hi" }, conn)).toEqual({ ok: true });
+      expect(
+        await entry.handler({ projectId: project.handle.project.projectId, agentId: "a", sessionId: "s", content: "hi" }, conn),
+      ).toEqual({ ok: true });
       expect(hub.started).toEqual([[project.handle.sessions, "a", "s", "hi"]]);
       expect(stray).not.toHaveBeenCalled();
-      expect(rpc.methods.has("probe.project")).toBe(true);
+      expect(rpc.methods.has("content.fileTree")).toBe(true);
     });
 
     it("rejects when a required group stays PENDING and leaves the project to the caller", async () => {
@@ -241,18 +257,22 @@ describe("attachProjectRpc / attachAppRpc / closeProject on a real core project"
         chatHub: hubProbe().port,
         groups: [echo, optionalMemory],
       });
-      expect(rpc.methods.has("agents.memory")).toBe(false);
+      expect(rpc.methods.has("agents.getMemoryConfig")).toBe(false);
 
       const stub = project.handle.ctx.use(memoryStub);
       await stub;
-      const entry = rpc.methods.get("agents.memory");
+      const entry = rpc.methods.get("agents.getMemoryConfig");
       if (!entry) throw new Error("optional group did not register");
-      expect(await entry.handler({}, conn)).toBe("stub");
+      expect(await entry.handler({ projectId: "p1", id: "a1" }, conn)).toEqual({
+        enabled: true,
+        core: "stub",
+        coreLimit: 100,
+      });
 
       await stub.dispose();
 
-      expect(rpc.methods.has("agents.memory")).toBe(false);
-      expect([...rpc.methods.keys()]).toEqual(["probe.project"]);
+      expect(rpc.methods.has("agents.getMemoryConfig")).toBe(false);
+      expect([...rpc.methods.keys()]).toEqual(["content.fileTree"]);
     });
 
     it("rejects a second attach on the same project handle", async () => {
@@ -291,7 +311,12 @@ describe("attachProjectRpc / attachAppRpc / closeProject on a real core project"
 
       const entry = rpc.methods.get("connection.info");
       if (!entry) throw new Error("connection.info missing");
-      expect(await entry.handler({}, conn)).toEqual({ appVersion: "9.9.9", hasModels: true });
+      expect(await entry.handler({}, conn)).toEqual({
+        serverVersion: "0.0.0",
+        authRequired: true,
+        apiVersion: "1",
+        appVersion: "9.9.9",
+      });
     });
 
     it("mounts app channels next to the groups", async () => {

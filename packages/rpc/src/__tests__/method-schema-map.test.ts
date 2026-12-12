@@ -59,7 +59,7 @@ describe("rpc method schema map", () => {
     for (const group of BASE_GROUPS) {
       for (const [name, schema] of group.methodSchemas) {
         expect(contractParams[name], `no contract map entry for ${name}`).toBeDefined();
-        expect(schema.params, `params schema drift for ${name}`).toEqual(contractParams[name].params);
+        expect(schema.params, `params schema drift for ${name}`).toBe(contractParams[name].params);
       }
     }
   });

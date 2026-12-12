@@ -471,3 +471,5 @@ export const rpcMethodSchemas = {
     result: Type.Object({ ok: Type.Boolean() }),
   },
 } as const satisfies Record<string, RpcMethodSchema>;
+
+export type RpcMethodName = keyof typeof rpcMethodSchemas;

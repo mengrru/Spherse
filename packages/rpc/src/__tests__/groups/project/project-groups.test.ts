@@ -151,7 +151,7 @@ describe("project-level base groups: shape and wire compatibility", () => {
     for (const [index, group] of GROUPS.entries()) {
       expect([...group.methodSchemas.keys()]).toEqual(DECLARED[index][3]);
       for (const [name, schema] of group.methodSchemas) {
-        expect(schema.params, `params schema drift for ${name}`).toEqual(
+        expect(schema.params, `params schema drift for ${name}`).toBe(
           rpcMethodSchemas[name as keyof typeof rpcMethodSchemas].params,
         );
       }

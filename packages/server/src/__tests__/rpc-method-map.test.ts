@@ -34,7 +34,7 @@ describe("server rpc method map guard", () => {
   it("server-only params schemas stay identical to the contract map", () => {
     for (const group of SERVER_ONLY_GROUPS) {
       for (const [key, schema] of group.methodSchemas) {
-        expect(schema.params, `params schema drift for ${key}`).toEqual(
+        expect(schema.params, `params schema drift for ${key}`).toBe(
           rpcMethodSchemas[key as keyof typeof rpcMethodSchemas].params,
         );
       }
@@ -66,7 +66,7 @@ describe("server rpc method map guard", () => {
     for (const group of [...appRpcGroups, ...projectRpcGroups]) {
       for (const [key, schema] of group.methodSchemas) {
         expect(rpcMethodSchemas, `no contract map entry for ${key}`).toHaveProperty(key);
-        expect(schema.params, `params schema drift for ${key}`).toEqual(
+        expect(schema.params, `params schema drift for ${key}`).toBe(
           rpcMethodSchemas[key as keyof typeof rpcMethodSchemas].params,
         );
       }

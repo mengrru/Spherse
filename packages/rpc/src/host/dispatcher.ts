@@ -17,14 +17,8 @@ export interface RpcDispatcherOptions {
 }
 
 function parseParams(schema: TSchema, raw: unknown): { ok: true; params: unknown } | { ok: false } {
-  if (raw === undefined) {
-    try {
-      return { ok: true, params: Value.Parse(schema, {}) };
-    } catch {
-      return { ok: false };
-    }
-  }
-  return Value.Check(schema, raw) ? { ok: true, params: raw } : { ok: false };
+  const candidate = raw === undefined ? {} : raw;
+  return Value.Check(schema, candidate) ? { ok: true, params: candidate } : { ok: false };
 }
 
 export class RpcDispatcher {
@@ -101,7 +95,7 @@ export class RpcDispatcher {
       params = checked.params;
     }
     try {
-      const data = await entry.handler(params ?? {}, conn);
+      const data = await entry.handler(params, conn);
       send({ type: "result", id: frame.id, ok: true, data });
     } catch (err) {
       this.fail(frame, send, err, "rpc method failed");
