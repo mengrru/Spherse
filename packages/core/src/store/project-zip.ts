@@ -38,6 +38,7 @@ export function isProjectExportSkippedEntry(
   const normalized = relPath
     .replace(/\\/g, "/")
     .replace(/^(\.\/)+/, "")
+    .replace(/^\/+/, "")
     .replace(/\/+$/, "");
   if (TEMP_SKILL_DIR_RE.test(normalized)) {
     return true;

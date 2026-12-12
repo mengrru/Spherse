@@ -21,6 +21,7 @@ import {
 import { ArchiveIcon, CheckIcon, ChevronsUpDownIcon, FolderOpenIcon, GlobeIcon } from "lucide-react";
 import { BrowserCreateProjectDialog } from "../onboarding/BrowserCreateProjectDialog";
 import { useHostBridge } from "../../context/host-bridge-context";
+import { usePointer } from "../../hooks/use-pointer";
 import { useViewport } from "../../hooks/use-viewport";
 import { useFeature } from "../../lib/use-feature";
 import { lazyWithRetry } from "../../lib/lazy-with-retry";
@@ -73,6 +74,7 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const [fullBackupProjectId, setFullBackupProjectId] = useState<string | null>(null);
   const isNarrow = useViewport() === "narrow";
+  const openSubOnHover = usePointer() === "fine";
   const subMenuSide = isNarrow ? "bottom" : "right";
   const subMenuSideOffset = isNarrow ? 4 : 0;
   const subMenuAlignOffset = isNarrow ? 0 : -3;
@@ -166,7 +168,9 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
                   : t("project-panel.showCustomSidePanel")}
               </DropdownMenuItem>
               <DropdownMenuSub>
-                <DropdownMenuSubTrigger>{t("project-panel.settings")}</DropdownMenuSubTrigger>
+                <DropdownMenuSubTrigger openOnHover={openSubOnHover}>
+                  {t("project-panel.settings")}
+                </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent
                   side={subMenuSide}
                   sideOffset={subMenuSideOffset}
@@ -185,7 +189,7 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
               </DropdownMenuSub>
               {projectExportEnabled && (
                 <DropdownMenuSub>
-                  <DropdownMenuSubTrigger disabled={exporting}>
+                  <DropdownMenuSubTrigger openOnHover={openSubOnHover} disabled={exporting}>
                     {t("project-panel.exportProject")}
                   </DropdownMenuSubTrigger>
                   <DropdownMenuSubContent

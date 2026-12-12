@@ -6,7 +6,7 @@ Fastify API 层，为 Spherse 桌面应用提供多项目 HTTP + WebSocket 服�
 
 `/ws/rpc`：server 唯一的 WebSocket 入口——单一 WS 连接上的 JSON-RPC 2.0 + 事件通道（envelope 契约在 `@spherse/contracts`），装配链与通道语义见 [architecture/server.md](../../docs/official/architecture/server.md) 的 WebSocket 节。
 
-- 方法组分两级挂载（机制与放置判据见 [rpc README](../rpc/README.md)）：宿主级组在组合根经 `attachAppRpc` 挂到 `createAgentHost().ctx`——`@spherse/rpc/methods` 的 5 个基座组（connection / chat / settings-global / skills-marketplace / marketplace）；项目级组在 `ProjectRegistry.register` 经 `attachProjectRpc` 挂到 `handle.ctx`——`@spherse/rpc/methods` 的 10 个基座组（含 `skills-marketplace-install` 与可选的 memory / triggers / data）+ 本包 `rpc/skills-install-group.ts`（仅 `skills.install`）
+- 方法组分两级挂载（机制与放置判据见 [rpc README](../rpc/README.md)）：宿主级组在组合根经 `attachAppRpc` 挂到 `createAgentHost().ctx`——`@spherse/rpc/methods` 的 5 个基座组（connection / chat / settings-global / skills-marketplace / marketplace）；项目级组在 `ProjectRegistry.register` 经 `attachProjectRpc` 挂到 `handle.ctx`——`@spherse/rpc/methods` 的 11 个基座组（含 `skills-marketplace-install` 与可选的 mcp / memory / triggers / data）+ 本包 `rpc/skills-install-group.ts`（仅 `skills.install`）
 - 平台专属机制（Node 本地 zip 路径、debug sink）不进基座：写成宿主专属组 / 通道，依赖经组配置注入；组与通道清单在 `rpc/groups.ts`
 - 契约测试不 mock 被测方法：`__tests__/test-core.ts` 的 `openTestProject` 打开真实 core 项目并挂上 server 的项目级组；单组用例用 `@spherse/rpc/testing` 的 `mountGroup`
 - 业务面 REST 路由已删除（业务 API 全部经 RPC，不新增 REST 业务路由）；保留的路由只有资源面（preview/download/upload/attachments/images）与连接信息（connection），继续按下方 Route 绑定规范维护

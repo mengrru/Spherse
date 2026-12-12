@@ -145,6 +145,7 @@ describe("defineProjectGroup / defineAppGroup", () => {
     ["optional group mixing capability and base services", { name: "o2", optional: true, inject: ["triggers", "sessions"] }, /may only inject capability services .*got sessions/],
     ["optional group without inject", { name: "o3", optional: true }, /optional rpc group "o3" must inject a capability service/],
     ["required group injecting a capability service", { name: "r1", inject: ["data"] }, /required rpc group "r1" must not inject capability services \(data\)/],
+    ["required group injecting mcp", { name: "r-mcp", inject: ["mcp"] }, /required rpc group "r-mcp" must not inject capability services \(mcp\)/],
     ["required group injecting several capability services", { name: "r2", inject: ["memory", "triggers"] }, /must not inject capability services \(memory, triggers\)/],
     ["optional group via object-form inject", { name: "o4", optional: true, inject: { sessions: undefined } }, /may only inject capability services/],
     ["required group via object-form inject", { name: "r3", inject: { data: undefined } }, /must not inject capability services \(data\)/],

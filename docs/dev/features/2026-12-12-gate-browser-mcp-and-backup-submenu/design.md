@@ -1,7 +1,7 @@
 # Design: Browser 端门控关闭 MCP 与项目备份模式子菜单
 
 - 日期：2026-12-12
-- 状态：approved（已完成设计评审并采纳全部 Critical / Important / Medium 修订）
+- 状态：implemented（已完成全部实现、subagent code review 及反馈修复、doc-sync 与全量 verify + Browser Playwright E2E 验证）
 - 分支：`feat/gate-browser-mcp-and-backup-submenu-4d7e`（基于 `origin/dev` `8ac95f76`）
 - 关联：
   - [ADR-0018](../../decisions/0018-rpc-method-group-components.md)（RPC 可选方法组与能力服务注入）

@@ -585,6 +585,7 @@ describe("sanitizeZipRootFolderName & exportProjectZip", () => {
       [".spherse/agents/a/memory/entries.jsonl.corrupt-123", false],
       [".spherse/agents/a/memory/memory.db", false],
       [".spherse/agents/a/mcp.json", false],
+      ["/.spherse/agents/a/mcp.json", false],
       [".Spherse\\Agents\\A\\MCP.JSON", false],
       ["././.spherse/agents/a/triggers/logs.jsonl", false],
       [".spherse/attachments", true],

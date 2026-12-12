@@ -431,6 +431,18 @@ describe("Browser project zip import and export (OPFS + real runtime)", () => {
     expect(fullLong.endsWith(".zip")).toBe(true);
     expect(tplLong.startsWith("spherse项目备份-")).toBe(true);
     expect(tplLong.endsWith("-template.zip")).toBe(true);
+
+    const longEmoji = "🪄".repeat(70);
+    const emojiTpl = buildProjectExportFilename(longEmoji, "template");
+    expect(new TextEncoder().encode(emojiTpl).byteLength).toBeLessThanOrEqual(255);
+    expect(emojiTpl).toMatch(/^spherse项目备份-🪄+-template\.zip$/u);
+
+    const trailingDotsAfterTrim = `${"a".repeat(220)} ...extra`;
+    expect(buildProjectExportFilename(trailingDotsAfterTrim, "template")).toBe(
+      `spherse项目备份-${"a".repeat(220)}-template.zip`,
+    );
+    expect(buildProjectExportFilename("   ...", "full")).toBe("spherse项目备份-project.zip");
+    expect(buildProjectExportFilename("", "template")).toBe("spherse项目备份-project-template.zip");
   });
 
   it("imports desktop zip with mcp.json without mounting mcpPlugin or exposing MCP capabilities", async () => {

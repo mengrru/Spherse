@@ -142,7 +142,9 @@ describe("ProjectSwitcher surface gating", () => {
 
     await user.click(screen.getByRole("button", { name: /Alpha/ }));
     await user.hover(await screen.findByRole("menuitem", { name: "Back Up Current Project" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Full Backup" }));
+    const fullBackupItem = await screen.findByRole("menuitem", { name: "Full Backup" });
+    expect(fullBackupItem.closest("[data-side]")).toHaveAttribute("data-side", "right");
+    fireEvent.click(fullBackupItem);
 
     expect(exportProjectZip).not.toHaveBeenCalled();
     expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
@@ -259,7 +261,7 @@ describe("ProjectSwitcher surface gating", () => {
     );
   });
 
-  it("opens the backup submenu on narrow viewports and exports template mode", async () => {
+  it("opens the backup submenu below on narrow coarse-pointer viewports, toggles via click, and exports template mode", async () => {
     const media = stubMatchMedia({ "(max-width: 767px)": true, "(pointer: coarse)": true });
     try {
       const user = userEvent.setup();
@@ -267,12 +269,52 @@ describe("ProjectSwitcher surface gating", () => {
       renderSwitcher("browser", { exportProjectZip });
 
       await user.click(screen.getByRole("button", { name: /Alpha/ }));
-      await user.hover(await screen.findByRole("menuitem", { name: "Back Up Current Project" }));
-      fireEvent.click(await screen.findByRole("menuitem", { name: "Shareable Template Only" }));
+      const settingsTrigger = await screen.findByRole("menuitem", { name: "Settings" });
+      await user.click(settingsTrigger);
+      const welcomeItem = await screen.findByRole("menuitem", { name: "Home Page" });
+      expect(welcomeItem.closest("[data-side]")).toHaveAttribute("data-side", "bottom");
+      await user.click(settingsTrigger);
+
+      const backupTrigger = await screen.findByRole("menuitem", { name: "Back Up Current Project" });
+      await user.click(backupTrigger);
+      const templateItem = await screen.findByRole("menuitem", { name: "Shareable Template Only" });
+      expect(templateItem.closest("[data-side]")).toHaveAttribute("data-side", "bottom");
+      await user.click(templateItem);
 
       await waitFor(() => expect(exportProjectZip).toHaveBeenCalledWith("p1", "template"));
     } finally {
       media.restore();
     }
+  });
+
+  it("disables backup controls and blocks concurrent re-entry while an export is in flight", async () => {
+    const user = userEvent.setup();
+    let resolveExport!: (value: { filename: string }) => void;
+    const exportProjectZip = vi.fn(
+      () =>
+        new Promise<{ filename: string }>((resolve) => {
+          resolveExport = resolve;
+        }),
+    );
+    renderSwitcher("browser", { exportProjectZip });
+
+    await user.click(screen.getByRole("button", { name: /Alpha/ }));
+    await user.hover(await screen.findByRole("menuitem", { name: "Back Up Current Project" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Shareable Template Only" }));
+
+    await waitFor(() => expect(exportProjectZip).toHaveBeenCalledTimes(1));
+
+    await user.click(screen.getByRole("button", { name: /Alpha/ }));
+    const disabledTrigger = await screen.findByRole("menuitem", { name: "Back Up Current Project" });
+    expect(disabledTrigger).toHaveAttribute("data-disabled");
+
+    resolveExport({ filename: "spherse项目备份-Alpha-template.zip" });
+    await waitFor(() =>
+      expect(toastMocks.success).toHaveBeenCalledWith(
+        "Shareable template backed up: spherse项目备份-Alpha-template.zip",
+        { id: "toast-id" },
+      ),
+    );
+    await waitFor(() => expect(disabledTrigger).not.toHaveAttribute("data-disabled"));
   });
 });

@@ -29,7 +29,7 @@ createAgentHost()        app ctx：logger（exporter 桥接宿主 Logger）+ mod
 
 | 子路径 | 内容 | 使用方 |
 |---|---|---|
-| `.` | browser-safe 值导出（错误类含 `StoreClosedError`、`openProject` / `createAgentHost` / `assertActive`、路径安全函数、`serverAccessPolicy` / `categorizePath`、`OpfsFsPort` / `JsonlSessionStore` / `JsonlMemoryStore`、`parseMarketplaceProjectZip` / `parseLocalProjectZip` / `extractMarketplaceProjectArchive` / `exportProjectZip` / `sanitizeZipRootFolderName`、`SKILL_ZIP_LIMITS` / `PROJECT_ZIP_LIMITS` 等）与全部公开类型（`AgentHost` / `ModelsHandle` / `SessionsService` / `TriggerService` / `MemoryService` / `SafeZipArchive`、`Context` / `Service` 等） | 全部消费方 |
+| `.` | browser-safe 值导出（错误类含 `StoreClosedError`、`openProject` / `createAgentHost` / `assertActive`、路径安全函数、`serverAccessPolicy` / `categorizePath`、`OpfsFsPort` / `JsonlSessionStore` / `JsonlMemoryStore`、`parseMarketplaceProjectZip` / `parseLocalProjectZip` / `extractMarketplaceProjectArchive` / `exportProjectZip` / `sanitizeZipRootFolderName`、`SKILL_ZIP_LIMITS` / `PROJECT_ZIP_LIMITS` 等）与全部公开类型（`AgentHost` / `ModelsHandle` / `SessionsService` / `TriggerService` / `MemoryService` / `McpService` / `SafeZipArchive` / `ProjectExportMode`、`Context` / `Service` 等） | 全部消费方 |
 | `/node` | `NodeFsPort`、`createProject`、`installMarketplaceProjectZip`、`installMarketplaceProjectZipBytes`、`isPathInside`、`resolveOsPath`（类型 `CreateProjectOptions` / `OpenProjectHandle` / `OsPathImpl`） | 仅 server / desktop 组合根 |
 | `/errors` | 根错误类 + project-config 与 data 错误 | rpc 方法组 |
 | `/paths` | POSIX 路径函数 | browser 壳 |
