@@ -78,7 +78,7 @@ jobs:
             artifact: exe
             arch-label: ""
             target-arch: arm64
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             build-args: --linux --x64
             artifact: linux
             arch-label: ""
@@ -92,7 +92,7 @@ jobs:
         with:
           node-version: 22.19
 
-      - name: Install dependencies (skip native compilation)
+      - name: Install dependencies (skip lifecycle scripts)
         run: npm ci --ignore-scripts
 
       - name: Sync app version from tag
@@ -100,7 +100,7 @@ jobs:
         working-directory: packages/desktop
         run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
 
-      - name: Build desktop chain (i18n -> presets -> sdk -> core -> server -> desktop)
+      - name: Build desktop chain (i18n -> presets -> sdk -> core -> contracts -> rpc -> server -> desktop)
         run: npm run build:desktop
 
       - name: Download Electron binary
