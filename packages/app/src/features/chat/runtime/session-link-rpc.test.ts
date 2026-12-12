@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { RpcClientFrame, RpcServerFrame } from "@spherse/contracts";
-import type { RpcTransport } from "@spherse/rpc";
+import type { RpcCloseInfo, RpcTransport } from "@spherse/rpc";
 import { RpcClient } from "@spherse/rpc";
 import { createRpcSessionLink } from "./session-link-rpc";
 import type { SessionLinkHandlers, SessionLinkParams } from "./session-link";
@@ -8,11 +8,19 @@ import type { SessionLinkHandlers, SessionLinkParams } from "./session-link";
 class FakeTransport implements RpcTransport {
   sent: RpcClientFrame[] = [];
   frameHandlers = new Set<(frame: RpcServerFrame) => void>();
-  closedHandlers = new Set<() => void>();
+  closedHandlers = new Set<(info?: RpcCloseInfo) => void>();
   reopenHandlers = new Set<() => void>();
+  closeInfo: RpcCloseInfo | null = null;
   connect = vi.fn(async () => {});
+  reconnect = vi.fn(async () => {
+    this.closeInfo = null;
+  });
   close = vi.fn();
   probe = vi.fn();
+
+  getCloseInfo(): RpcCloseInfo | null {
+    return this.closeInfo;
+  }
 
   send(frame: RpcClientFrame): void {
     this.sent.push(frame);
@@ -23,7 +31,7 @@ class FakeTransport implements RpcTransport {
     return () => this.frameHandlers.delete(handler);
   }
 
-  onClosed(handler: () => void): () => void {
+  onClosed(handler: (info?: RpcCloseInfo) => void): () => void {
     this.closedHandlers.add(handler);
     return () => this.closedHandlers.delete(handler);
   }
@@ -38,7 +46,13 @@ class FakeTransport implements RpcTransport {
   }
 
   emitReopen(): void {
+    this.closeInfo = null;
     for (const handler of this.reopenHandlers) handler();
+  }
+
+  emitClosed(info?: RpcCloseInfo): void {
+    this.closeInfo = info ?? { reason: "closed" };
+    for (const handler of this.closedHandlers) handler(info);
   }
 }
 
@@ -223,5 +237,76 @@ describe("rpc session link", () => {
     transport.emit(event("chat:p1:a1:s1", { type: "session_ready", lastSeq: 4, replay: true }));
     expect(handlers.onFrame).toHaveBeenCalledTimes(0);
     expect(link.send({ type: "message", content: "x" })).toBe(false);
+  });
+
+  it("preserves failed/fatal states when pending subscribe rejects and reconnects via rpc.reconnect()", async () => {
+    const { link, transport, handlers } = createHarness();
+    link.connect();
+    await flush();
+
+    transport.emitClosed({ reason: "fatal", closeCode: 4401 });
+    await flush();
+
+    const states = vi.mocked(handlers.onStateChange).mock.calls.map(([c]) => c);
+    expect(states.at(-1)).toMatchObject({ state: "fatal", closeCode: 4401 });
+
+    link.reconnect();
+    await flush();
+    expect(transport.reconnect).toHaveBeenCalledTimes(1);
+    expect(transport.sent.filter((f) => f.type === "sub")).toHaveLength(1);
+
+    transport.emitReopen();
+    await flush();
+    expect(transport.sent.filter((f) => f.type === "sub")).toHaveLength(2);
+  });
+
+  it("reports existing terminal transport state immediately on late connect()", async () => {
+    const { link, transport, handlers } = createHarness();
+    transport.closeInfo = { reason: "failed" };
+
+    link.connect();
+    await flush();
+
+    expect(handlers.onStateChange).toHaveBeenCalledWith(
+      expect.objectContaining({ state: "failed" }),
+    );
+    expect(transport.sent).toHaveLength(0);
+  });
+
+  it("does not invoke getRpc() during dispose()", async () => {
+    const transport = new FakeTransport();
+    const client = new RpcClient(transport);
+    const getRpc = vi.fn(() => client);
+    const handlers: SessionLinkHandlers = {
+      onOpen: vi.fn(),
+      onClose: vi.fn(),
+      onStateChange: vi.fn(),
+      onFrame: vi.fn(),
+      getSince: vi.fn(() => undefined),
+      isAttached: vi.fn(() => true),
+    };
+    const link = createRpcSessionLink(() => PARAMS, handlers, getRpc);
+    link.connect();
+    await flush();
+    const callsBeforeDispose = getRpc.mock.calls.length;
+
+    link.dispose();
+    expect(getRpc).toHaveBeenCalledTimes(callsBeforeDispose);
+  });
+
+  it("restores terminal state when link.reconnect() rejects without emitting onClosed", async () => {
+    const { link, transport, handlers } = createHarness();
+    link.connect();
+    await flush();
+
+    transport.emitClosed({ reason: "failed" });
+    await flush();
+
+    transport.reconnect.mockRejectedValueOnce(new Error("rpc client disposed"));
+    link.reconnect();
+    await flush();
+
+    const states = vi.mocked(handlers.onStateChange).mock.calls.map(([c]) => c);
+    expect(states.at(-1)).toMatchObject({ state: "failed" });
   });
 });

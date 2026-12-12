@@ -33,10 +33,18 @@ export function setupWebResumeProbe(): () => void {
     }
   };
 
+  const onOnline = () => {
+    if (scheduler.onOnline(Date.now())) {
+      probe();
+    }
+  };
+
   document.addEventListener("visibilitychange", onVisibility);
   window.addEventListener("pageshow", onPageShow);
+  window.addEventListener("online", onOnline);
   return () => {
     document.removeEventListener("visibilitychange", onVisibility);
     window.removeEventListener("pageshow", onPageShow);
+    window.removeEventListener("online", onOnline);
   };
 }

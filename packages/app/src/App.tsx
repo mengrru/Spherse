@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Outlet, useNavigate } from "react-router";
 import { buildProjectRoute } from "./features/project-panel/use-project-actions";
 import { SettingsModal } from "./features/settings";
@@ -8,6 +9,9 @@ import { ApprovalNoticeBridge } from "./features/chat/ApprovalNoticeBridge";
 import { UpdateNoticeBridge } from "./features/settings/UpdateNoticeBridge";
 import { AuthNoticeBridge } from "./features/settings/AuthNoticeBridge";
 import { ConnectionCapabilitiesBridge } from "./layouts/ConnectionCapabilitiesBridge";
+import { createRpcGlobalApiClient } from "./lib/rpc/api-adapter";
+import { getSharedRpcClient } from "./lib/rpc/shared";
+import { prefetchConnectionCapabilities } from "./queries/capabilities";
 import { useAppStore } from "./stores/app-store";
 import { useAppUiStore } from "./stores/app-ui-store";
 import { useHostBridge } from "./context/host-bridge-context";
@@ -22,6 +26,7 @@ import { useReconnectedSync } from "./hooks/useReconnectedSync";
 
 export function App() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const bridge = useHostBridge();
   const settingsEnabled = useFeature("settings");
   const initializing = useAppStore((state) => state.initializing);
@@ -58,7 +63,17 @@ export function App() {
 
   useEffect(() => {
     let cancelled = false;
-    restoreProjects(bridge)
+    restoreProjects(bridge, {
+      onBeforeReady: (conn) => {
+        if (!conn.baseUrl) return Promise.resolve();
+        const rpcClient = getSharedRpcClient(conn.baseUrl, () => {
+          const live = useAppStore.getState().connection;
+          return live.baseUrl === conn.baseUrl ? live.accessToken : conn.accessToken;
+        });
+        const globalClient = createRpcGlobalApiClient(conn.baseUrl, conn.accessToken, rpcClient);
+        return prefetchConnectionCapabilities(globalClient, queryClient);
+      },
+    })
       .then((projectId) => {
         if (cancelled) return;
         const hash = window.location.hash.replace(/^#/, "") || "/";
@@ -101,7 +116,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [navigate, restoreProjects, bridge]);
+  }, [navigate, restoreProjects, bridge, queryClient]);
 
   useEffect(() => {
     void loadPrefs(bridge);

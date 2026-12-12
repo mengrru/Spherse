@@ -5,6 +5,7 @@ import { MAX_PROJECT_ZIP_BYTES, PROJECT_ZIP_ERROR_CODES } from "@spherse/contrac
 import type { ProjectHostApi, Surface } from "../../lib/host-bridge";
 import { useAppStore } from "../../stores/app-store";
 import { createMockHostBridge } from "../../test/host-bridge";
+import { seedFullConnectionCapabilities } from "../../test/capabilities";
 import { createTestQueryClient, renderWithProviders } from "../../test/render";
 import { ProjectSwitcher } from "./ProjectSwitcher";
 
@@ -48,7 +49,7 @@ function renderSwitcher(surface: Surface, projectOverrides?: Partial<ProjectHost
   };
   return renderWithProviders(<ProjectSwitcher />, {
     bridge: createMockHostBridge({ surface, project }),
-    queryClient: createTestQueryClient(),
+    queryClient: seedFullConnectionCapabilities(createTestQueryClient()),
     locale: "en",
   });
 }

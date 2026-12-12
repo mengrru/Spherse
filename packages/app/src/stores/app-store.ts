@@ -1,6 +1,10 @@
 import { create, type StoreApi } from "zustand";
 import { getLastRoute, setLastRoute } from "../lib/localstorage/last-route";
 import type { HostBridge } from "../lib/host-bridge";
+import {
+  disposeOtherSharedRpcClients,
+  reconnectSharedRpcClientIfNeeded,
+} from "../lib/rpc/shared";
 
 export interface ConnectionConfig {
   baseUrl: string;
@@ -17,6 +21,7 @@ export interface ProjectState {
 
 interface RestoreProjectsOptions {
   initialGate?: boolean;
+  onBeforeReady?: (connection: ConnectionConfig) => Promise<void>;
 }
 
 interface AppStore {
@@ -55,6 +60,13 @@ function connectionEquals(a: ConnectionConfig, b: ConnectionConfig): boolean {
   return a.baseUrl === b.baseUrl && a.accessToken === b.accessToken;
 }
 
+function syncSharedRpcForConnectionChange(next: ConnectionConfig): void {
+  disposeOtherSharedRpcClients(next.baseUrl);
+  if (next.baseUrl) {
+    reconnectSharedRpcClientIfNeeded(next.baseUrl, next.accessToken);
+  }
+}
+
 async function registerProject(
   set: StoreSetter,
   get: StoreGetter,
@@ -91,6 +103,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
           ...(initialGate ? { initializing: false } : {}),
           ...(connectionEquals(state.connection, connection) ? {} : { connection }),
         }));
+        syncSharedRpcForConnectionChange(connection);
         return null;
       }
       const restored = (await bridge.project?.restoreProjects()) ?? [];
@@ -109,12 +122,16 @@ export const useAppStore = create<AppStore>((set, get) => ({
       const lastActiveId = (await bridge.project?.getLastActiveProject()) ?? null;
       const fallbackId = projects.keys().next().value ?? null;
       const nextActiveId = lastActiveId && projects.has(lastActiveId) ? lastActiveId : fallbackId;
+      if (opts?.onBeforeReady) {
+        await opts.onBeforeReady(connection).catch(() => {});
+      }
       set({
         connection,
         projects,
         activeProjectId: nextActiveId,
         ...(initialGate ? { initializing: false } : {}),
       });
+      syncSharedRpcForConnectionChange(connection);
       return nextActiveId;
     } catch (err) {
       if (initialGate) set({ initializing: false });
@@ -139,6 +156,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
       set((state) => (
         connectionEquals(state.connection, connection) ? {} : { connection }
       ));
+      syncSharedRpcForConnectionChange(connection);
       return;
     }
     const restored = (await bridge.project?.restoreProjects()) ?? [];
@@ -173,6 +191,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
         ...(connectionEquals(state.connection, connection) ? {} : { connection }),
       };
     });
+    syncSharedRpcForConnectionChange(connection);
     const active = get().activeProjectId;
     if (active !== null && active !== activeBefore) {
       await bridge.project?.setLastActiveProject(active);
@@ -181,7 +200,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
   async refreshConnection(bridge) {
     const connection = await fetchConnection(bridge);
-    set((state) => (state.connection === connection ? {} : { connection }));
+    set((state) => (connectionEquals(state.connection, connection) ? {} : { connection }));
+    syncSharedRpcForConnectionChange(connection);
   },
 
   async openProject(bridge) {

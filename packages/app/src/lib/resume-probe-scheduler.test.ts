@@ -48,4 +48,11 @@ describe("createResumeProbeScheduler", () => {
     // still compares against the first hidden: 100_000 - 0 >= threshold → probe
     expect(scheduler.onVisibilityChange("visible", 100_000)).toBe(true);
   });
+
+  it("probes on online and debounces against recent probes", () => {
+    const scheduler = createResumeProbeScheduler(OPTIONS);
+    expect(scheduler.onOnline(1000)).toBe(true);
+    expect(scheduler.onOnline(5000)).toBe(false);
+    expect(scheduler.onOnline(11_000)).toBe(true);
+  });
 });

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { HostBridgeProvider } from "../context/host-bridge-context";
 import { ProjectProvider } from "../context/project-context";
 import { setConnectionCapabilities } from "../queries/capabilities";
+import { ALL_RUNTIME_CAPABILITIES } from "../test/capabilities";
 import { createMockHostBridge } from "../test/host-bridge";
 import { stubMatchMedia, type MatchMediaController } from "../test/match-media";
 import { createTestQueryClient } from "../test/render";
@@ -16,9 +17,24 @@ import {
 } from "./feature-registry";
 import { useFeature } from "./use-feature";
 
-const WIDE_FINE_DESKTOP: FeatureEnv = { surface: "desktop", viewport: "wide", pointer: "fine" };
-const WIDE_FINE_WEB: FeatureEnv = { surface: "web", viewport: "wide", pointer: "fine" };
-const WIDE_FINE_BROWSER: FeatureEnv = { surface: "browser", viewport: "wide", pointer: "fine" };
+const WIDE_FINE_DESKTOP: FeatureEnv = {
+  surface: "desktop",
+  viewport: "wide",
+  pointer: "fine",
+  runtimeCapabilities: ALL_RUNTIME_CAPABILITIES,
+};
+const WIDE_FINE_WEB: FeatureEnv = {
+  surface: "web",
+  viewport: "wide",
+  pointer: "fine",
+  runtimeCapabilities: ALL_RUNTIME_CAPABILITIES,
+};
+const WIDE_FINE_BROWSER: FeatureEnv = {
+  surface: "browser",
+  viewport: "wide",
+  pointer: "fine",
+  runtimeCapabilities: ALL_RUNTIME_CAPABILITIES,
+};
 
 const DESKTOP_ENABLED: readonly FeatureName[] = [
   "agent-dialog",
@@ -142,9 +158,15 @@ describe("feature-registry", () => {
     expect(isFeatureEnabled("cloud-auth", { ...WIDE_FINE_WEB, channel: "dev" })).toBe(false);
   });
 
-  it("evaluates reserved runtimeCapabilities only when provided", () => {
+  it("fails closed when runtimeCapabilities is missing or null and evaluates required capabilities when present", () => {
+    expect(
+      isFeatureEnabled("agent-memory", { surface: "desktop", viewport: "wide", pointer: "fine" }),
+    ).toBe(false);
     expect(
       isFeatureEnabled("agent-memory", { ...WIDE_FINE_DESKTOP, runtimeCapabilities: null }),
+    ).toBe(false);
+    expect(
+      isFeatureEnabled("settings", { ...WIDE_FINE_DESKTOP, runtimeCapabilities: null }),
     ).toBe(true);
     expect(
       isFeatureEnabled("agent-memory", { ...WIDE_FINE_DESKTOP, runtimeCapabilities: new Set() }),
@@ -319,7 +341,7 @@ describe("useFeature runtime capabilities integration", () => {
     );
 
     expect(settingsHook.result.current).toBe(true);
-    expect(triggerHook.result.current).toBe(true);
+    expect(triggerHook.result.current).toBe(false);
     expect(settingsRenders).toBe(1);
     expect(triggerRenders).toBe(1);
 
@@ -330,7 +352,8 @@ describe("useFeature runtime capabilities integration", () => {
       });
     });
     expect(settingsRenders).toBe(1);
-    expect(triggerRenders).toBe(1);
+    expect(triggerRenders).toBe(2);
+    expect(triggerHook.result.current).toBe(true);
 
     act(() => {
       setConnectionCapabilities(queryClient, {
@@ -342,7 +365,7 @@ describe("useFeature runtime capabilities integration", () => {
       });
     });
     expect(settingsRenders).toBe(1);
-    expect(triggerRenders).toBe(1);
+    expect(triggerRenders).toBe(2);
 
     act(() => {
       setConnectionCapabilities(queryClient, {
@@ -351,15 +374,17 @@ describe("useFeature runtime capabilities integration", () => {
       });
     });
     expect(settingsRenders).toBe(1);
-    expect(triggerRenders).toBe(2);
+    expect(triggerRenders).toBe(3);
     expect(triggerHook.result.current).toBe(false);
   });
 
-  it("fails open safely without QueryClientProvider", () => {
+  it("fails closed without QueryClientProvider for runtime-gated features while keeping static features enabled", () => {
     const bridge = createMockHostBridge({ surface: "desktop" });
     const wrapper = ({ children }: { children: ReactNode }) =>
       createElement(HostBridgeProvider, { bridge, children });
-    const { result } = renderHook(() => useFeature("agent-trigger"), { wrapper });
-    expect(result.current).toBe(true);
+    const runtimeHook = renderHook(() => useFeature("agent-trigger"), { wrapper });
+    const staticHook = renderHook(() => useFeature("settings"), { wrapper });
+    expect(runtimeHook.result.current).toBe(false);
+    expect(staticHook.result.current).toBe(true);
   });
 });

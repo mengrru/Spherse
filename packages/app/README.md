@@ -146,7 +146,7 @@ src/
 - HTTP/WebSocket 边界复用 `@spherse/contracts` 的 schema/parser，不新增裸 `JSON.parse` 或仅靠 TypeScript 泛型的边界校验。
 - `ApiClient` 的业务方法经 RPC 实现（`lib/rpc/api-adapter.ts`），结果走 `parseApiResponse(schema, data)`；资源面（preview / download / upload / attachments）在 desktop / web 端仍走 HTTP，browser 本地版下 upload（`content.upload`）与 attachments（`attachments.upload` / `attachments.delete`）经 SharedWorker RPC 结构化克隆直传 `Blob` / `File`。
 - chat 的出站消息类型本地定义在 `features/chat/runtime/session-link.ts`（`SessionOutboundMessage`），由 `session-link-rpc` 映射为 `chat.*` 方法调用；入站 chat 事件复用 `@spherse/contracts` 的 schema 与 parser。
-- 连接恢复探测走共享 `RpcClient.probe()`（`lib/rpc/ws-transport.ts` → `lib/ws/ws-connection.ts`：发 ping 后 5s 内无帧即断开重连）；`lib/web-resume-probe.ts` 只由 web 壳挂载。
+- 连接恢复探测走共享 `RpcClient.probe()`（`lib/rpc/ws-transport.ts` → `lib/ws/ws-connection.ts`：`open` 态发 ping 后 5s 内无帧即断开重连，`failed` 态触发 `reconnect()`，`fatal` 态不自动复活）；`lib/web-resume-probe.ts` 只由 web 壳挂载（监听 `visibilitychange`、`pageshow` 与 `online`）。
 - 用户可见文案必须进入 `@spherse/i18n`。
 - `packages/i18n/src/locales/zh-CN.ts` 是翻译基准；新增文案要写清 UI 位置、上下文和交互状态注释，并同步其他语言。
 
@@ -168,7 +168,7 @@ npm run build --workspace=packages/desktop
 组件/hook 的渲染与交互测试使用 Testing Library（`@testing-library/react` + `user-event` + `jest-dom`，jsdom 环境）：
 
 1. 新组件/hook 测试一律 `render` / `renderHook` / `screen` / `userEvent`，禁止新增 `createRoot` 手写样板。
-2. Provider 搭建走 `src/test/render.tsx` 的 `renderWithProviders`（ProjectProvider + MemoryRouter + 可选 QueryClient/HostBridge/I18n）；host bridge mock 一律走 `src/test/host-bridge.ts` 的 `createMockHostBridge`；视口与指针模拟走 `src/test/match-media.ts` 的 `stubMatchMedia`；bus 事件测试走 `src/test/bus.ts`（基于 `src/test/rpc.ts` 的 FakeTransport，经真实 `RpcClient` 回放 RPC 事件：`stubMockBusSocket`/`connectMockBus`/`emitBusEvent`/`bumpBusResumedAt`/`teardownMockBus`），不自建 mock 副本。
+2. Provider 搭建走 `src/test/render.tsx` 的 `renderWithProviders`（ProjectProvider + MemoryRouter + 可选 QueryClient/HostBridge/I18n）；运行期能力门控测试夹具走 `src/test/capabilities.ts` 的 `seedFullConnectionCapabilities` / `ALL_RUNTIME_CAPABILITIES`；host bridge mock 一律走 `src/test/host-bridge.ts` 的 `createMockHostBridge`；视口与指针模拟走 `src/test/match-media.ts` 的 `stubMatchMedia`；bus 事件测试走 `src/test/bus.ts`（基于 `src/test/rpc.ts` 的 FakeTransport，经真实 `RpcClient` 回放 RPC 事件：`stubMockBusSocket`/`connectMockBus`/`emitBusEvent`/`bumpBusResumedAt`/`teardownMockBus`），不自建 mock 副本。
 3. 查询优先级：`getByRole` / `getByLabelText` / `getByDisplayValue`；`data-testid` 仅在无语义属性可用时使用；禁止图标类名查询。图标按钮必须有 `title`/`aria-label` 提供可访问名。
 4. fake timers 场景使用 `vi.useFakeTimers({ shouldAdvanceTime: true })`，否则 userEvent 内部调度会挂起。
 5. 组件卸载副作用会写状态（如 Composer 卸载回写草稿 localStorage）时，测试需在自身 `afterEach` 先显式 `cleanup()` 再清理 storage——vitest afterEach 按注册逆序执行，setup 级 cleanup 在测试文件 afterEach 之后才运行。

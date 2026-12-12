@@ -2,7 +2,7 @@ import type {
   RpcEventFrame,
   RpcServerFrame,
 } from "@spherse/contracts";
-import type { RpcTransport } from "./transport.js";
+import type { RpcCloseInfo, RpcTransport } from "./transport.js";
 
 type PendingEntry = {
   resolve: (value: unknown) => void;
@@ -33,18 +33,18 @@ export class RpcClient {
   private readonly activeSubs = new Map<string, SubscribeOptions>();
   private closed = false;
   private readonly reopenHandlers = new Set<() => void>();
-  private readonly closedHandlers = new Set<() => void>();
+  private readonly closedHandlers = new Set<(info?: RpcCloseInfo) => void>();
   private readonly frameHandler: (frame: RpcServerFrame) => void;
-  private readonly closedHandler: () => void;
+  private readonly closedHandler: (info?: RpcCloseInfo) => void;
   private readonly removeFrameListener: () => void;
   private readonly removeClosedListener: () => void;
   private readonly removeReopenListener: (() => void) | undefined;
 
   constructor(private readonly transport: RpcTransport) {
     this.frameHandler = (frame) => this.handleFrame(frame);
-    this.closedHandler = () => {
-      this.failPending(new Error("rpc transport closed"));
-      for (const handler of this.closedHandlers) handler();
+    this.closedHandler = (info) => {
+      this.failPending(new Error(`rpc transport ${info?.reason ?? "closed"}`));
+      for (const handler of this.closedHandlers) handler(info);
     };
     this.removeFrameListener = transport.onFrame(this.frameHandler);
     this.removeClosedListener = transport.onClosed(this.closedHandler);
@@ -58,13 +58,25 @@ export class RpcClient {
     return () => this.reopenHandlers.delete(handler);
   }
 
-  onClosed(handler: () => void): () => void {
+  onClosed(handler: (info?: RpcCloseInfo) => void): () => void {
     this.closedHandlers.add(handler);
     return () => this.closedHandlers.delete(handler);
   }
 
+  getCloseInfo(): RpcCloseInfo | null {
+    if (this.closed) return { reason: "closed" };
+    return this.transport.getCloseInfo?.() ?? null;
+  }
+
   connect(): Promise<void> {
+    if (this.closed) return Promise.reject(new Error("rpc client disposed"));
     return this.transport.connect();
+  }
+
+  reconnect(): Promise<void> {
+    if (this.closed) return Promise.reject(new Error("rpc client disposed"));
+    this.failPending(new Error("rpc transport reconnecting"));
+    return this.transport.reconnect ? this.transport.reconnect() : this.transport.connect();
   }
 
   probe(): void {
@@ -125,12 +137,12 @@ export class RpcClient {
   }
 
   unsubscribe(scope: string): void {
-    if (!this.activeSubs.has(scope)) return;
+    if (this.closed || !this.activeSubs.has(scope)) return;
     this.activeSubs.delete(scope);
     const id = this.nextId++;
     void this.withReady(() => {
       this.transport.send({ type: "unsub", id, scope });
-    });
+    }).catch(() => {});
   }
 
   async resubscribeAll(): Promise<void> {
@@ -167,6 +179,8 @@ export class RpcClient {
     this.failPending(new Error("rpc client disposed"));
     this.eventHandlers.clear();
     this.activeSubs.clear();
+    this.closedHandlers.clear();
+    this.reopenHandlers.clear();
     this.transport.close();
   }
 

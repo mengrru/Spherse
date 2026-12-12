@@ -160,4 +160,153 @@ describe("bus store", () => {
     expect(second).toHaveBeenCalledTimes(1);
     expect(first).toHaveBeenCalledTimes(1);
   });
+
+  it("serializes concurrent init() calls without leaking duplicate listeners", async () => {
+    const { transport } = installFakeRpc();
+    let releaseUrl!: (url: string) => void;
+    const slowBridge = {
+      getServerBaseUrl: vi
+        .fn<() => Promise<string>>()
+        .mockImplementationOnce(
+          () =>
+            new Promise<string>((resolve) => {
+              releaseUrl = resolve;
+            }),
+        )
+        .mockResolvedValue("http://x"),
+      getServerAccessToken: vi.fn(async () => "tok-1"),
+    } as never;
+
+    const handler = vi.fn();
+    useBusStore.getState().addHandler("p1", "agent", handler);
+    const p1 = useBusStore.getState().init(slowBridge);
+    const p2 = useBusStore.getState().init(slowBridge);
+    await tick();
+    releaseUrl("http://x");
+    await Promise.all([p1, p2]);
+    await tick();
+
+    transport.emit({
+      type: "event",
+      scope: "bus:p1:agent",
+      event: "agent_updated",
+      payload: { action: "created" },
+      ts: 1,
+    });
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it("aborts in-flight init when teardown() runs while awaiting baseUrl", async () => {
+    const { transport } = installFakeRpc();
+    let releaseUrl!: (url: string) => void;
+    const slowBridge = {
+      getServerBaseUrl: vi.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            releaseUrl = resolve;
+          }),
+      ),
+      getServerAccessToken: vi.fn(async () => null),
+    } as never;
+
+    const pending = useBusStore.getState().init(slowBridge);
+    await tick();
+    useBusStore.getState().teardown();
+    releaseUrl("http://x");
+    await pending;
+
+    expect(useBusStore.getState().status).toBe("idle");
+    expect(transport.sent).toHaveLength(0);
+  });
+
+  it("propagates failed/fatal close status and reconnects cleanly on subsequent init()", async () => {
+    const { transport } = installFakeRpc();
+    await useBusStore.getState().init(bridge());
+    await tick();
+
+    transport.emitClosed({ reason: "failed" });
+    expect(useBusStore.getState().status).toBe("failed");
+
+    await useBusStore.getState().init(bridge());
+    expect(transport.reconnect).toHaveBeenCalledTimes(1);
+    expect(useBusStore.getState().status).toBe("open");
+
+    transport.emitClosed({ reason: "fatal", closeCode: 4401 });
+    expect(useBusStore.getState().status).toBe("fatal");
+  });
+
+  it("does not leave unhandled rejections when initial connect fails", async () => {
+    const { transport } = installFakeRpc();
+    transport.closeInfo = { reason: "failed" };
+    transport.connect.mockRejectedValueOnce(new Error("rpc transport failed"));
+
+    await expect(useBusStore.getState().init(bridge())).resolves.toBeUndefined();
+    expect(useBusStore.getState().status).toBe("failed");
+  });
+
+  it("switches to a new baseUrl and replays existing handlers", async () => {
+    const { transport } = installFakeRpc();
+    const handler = vi.fn();
+    useBusStore.getState().addHandler("p1", "agent", handler);
+    await useBusStore.getState().init(bridge("http://server-a"));
+    await tick();
+
+    const next = installFakeRpc();
+    await useBusStore.getState().init(bridge("http://server-b"));
+    await tick();
+
+    expect(next.transport.sent).toContainEqual({ type: "sub", id: 1, scope: "bus:p1:agent" });
+    next.transport.emit({
+      type: "event",
+      scope: "bus:p1:agent",
+      event: "agent_updated",
+      payload: { action: "updated" },
+      ts: 2,
+    });
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(transport.sent.some((f) => f.type === "unsub")).toBe(true);
+  });
+
+  it("does not block switching to a new baseUrl while a previous connect() is still pending", async () => {
+    const first = installFakeRpc();
+    let releaseFirstConnect!: () => void;
+    first.transport.connect.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseFirstConnect = resolve;
+        }),
+    );
+
+    const firstInit = useBusStore.getState().init(bridge("http://server-a"));
+    await tick();
+    expect(useBusStore.getState().status).toBe("connecting");
+
+    installFakeRpc();
+    await useBusStore.getState().init(bridge("http://server-b"));
+    expect(useBusStore.getState().status).toBe("open");
+
+    releaseFirstConnect();
+    await firstInit;
+    expect(useBusStore.getState().status).toBe("open");
+  });
+
+  it("does not double-bump resumedAt when onReopen already marked bus open during reconnect()", async () => {
+    const { transport } = installFakeRpc();
+    await useBusStore.getState().init(bridge());
+    await tick();
+    transport.emitClosed({ reason: "failed" });
+
+    const observedResumedAt: Array<number | null> = [];
+    const unsubscribe = useBusStore.subscribe((state, prev) => {
+      if (state.resumedAt !== prev.resumedAt) observedResumedAt.push(state.resumedAt);
+    });
+
+    transport.reconnect.mockImplementationOnce(async () => {
+      transport.emitReopen();
+    });
+    await useBusStore.getState().init(bridge());
+    unsubscribe();
+
+    expect(observedResumedAt).toHaveLength(1);
+  });
 });

@@ -80,10 +80,10 @@ describe("emitAgentTriggerEvent action and UI SDK runtime capability wiring", ()
     expect(emitAgentTriggerEvent).toHaveBeenCalledWith("p1", "daily", "1");
   });
 
-  it("feeds QueryClientContext capabilities through useDispatchAction and fails open without provider", async () => {
+  it("feeds QueryClientContext capabilities through useDispatchAction and fails closed without provider", async () => {
     setConnectionCapabilities(singletonQueryClient, {
       app: [],
-      projects: [{ projectId: "p1", methods: [] }],
+      projects: [{ projectId: "p1", methods: ["triggers.listProject"] }],
     });
 
     const bridge = createMockHostBridge({ surface: "desktop" });
@@ -101,7 +101,7 @@ describe("emitAgentTriggerEvent action and UI SDK runtime capability wiring", ()
     await act(async () => {
       await withoutQc.result.current("emitAgentTriggerEvent", { eventName: "from-no-qc" });
     });
-    expect(emitAgentTriggerEvent).toHaveBeenCalledWith("p1", "from-no-qc", undefined);
+    expect(emitAgentTriggerEvent).not.toHaveBeenCalled();
 
     emitAgentTriggerEvent.mockClear();
     const testQc = createTestQueryClient();
@@ -128,12 +128,21 @@ describe("emitAgentTriggerEvent action and UI SDK runtime capability wiring", ()
       await withQc.result.current("emitAgentTriggerEvent", { eventName: "blocked" });
     });
     expect(emitAgentTriggerEvent).not.toHaveBeenCalled();
+
+    setConnectionCapabilities(testQc, {
+      app: [],
+      projects: [{ projectId: "p1", methods: ["triggers.listProject"] }],
+    });
+    await act(async () => {
+      await withQc.result.current("emitAgentTriggerEvent", { eventName: "allowed" });
+    });
+    expect(emitAgentTriggerEvent).toHaveBeenCalledWith("p1", "allowed", undefined);
   });
 
-  it("feeds QueryClientContext capabilities through useSpherseMessageListener and fails open without provider", () => {
+  it("feeds QueryClientContext capabilities through useSpherseMessageListener and fails closed without provider", () => {
     setConnectionCapabilities(singletonQueryClient, {
       app: [],
-      projects: [{ projectId: "p1", methods: [] }],
+      projects: [{ projectId: "p1", methods: ["triggers.listProject"] }],
     });
 
     const bridge = createMockHostBridge({ surface: "desktop" });
@@ -163,7 +172,7 @@ describe("emitAgentTriggerEvent action and UI SDK runtime capability wiring", ()
           },
         }),
       );
-      expect(emitAgentTriggerEvent).toHaveBeenCalledWith("p1", "from-no-qc-msg", undefined);
+      expect(emitAgentTriggerEvent).not.toHaveBeenCalled();
       withoutQc.unmount();
 
       emitAgentTriggerEvent.mockClear();

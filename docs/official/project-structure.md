@@ -266,8 +266,8 @@ spherse/
 │   │       │   ├── pwa-update.ts     # PWA 深度刷新（clearStaticCacheAndReload：update → SW 清 workbox 缓存 ack → unregister → reload；web 壳 settings 与版本拦截层经 `@spherse/app/pwa-update` 复用）
 │   │       │   ├── urls.ts            # 官网域派生的集中 URL 常量（WEB_APP_URL/DOCS_URL/DOWNLOAD_PAGE_URL）
 │   │       │   ├── ws/                # 通用 WS 连接抽象：ws-connection.ts（WsConnection 状态机——idle/connecting/open/waiting-backoff/failed/fatal/closed、心跳 awaitingPongSince、退避重试、probe——发 ping 后 5s 内无任何帧即关闭；RPC 传输 lib/rpc/ws-transport.ts 的底层状态机）
-│   │       │   ├── rpc/               # RPC 客户端装配：shared.ts（getSharedRpcClient——共享 RpcClient + local runtime 判定与资源路径解析）、ws-transport.ts（RpcWsTransport：WS 版 RpcTransport，probe() 转发到 WsConnection）、api-adapter.ts（createRpcApiClient / createRpcGlobalApiClient：RPC 方法 → ApiClient，结果经 parseApiResponse）
-│   │       │   ├── feature-registry.ts # 四维 Feature Gate 规则表（30 项 FeatureName，含 browser 专属 cloud-auth：surface × viewport × pointer × runtimeCapabilities，另支持可选 channels）与 isFeatureEnabled / matchesRuntimeCapabilities / getFeatureEnv
+│   │       │   ├── rpc/               # RPC 客户端装配：shared.ts（getSharedRpcClient 动态 token + authority 保护、disposeSharedRpcClient / disposeOtherSharedRpcClients / reconnectSharedRpcClientIfNeeded 与 local runtime 隔离）、ws-transport.ts（RpcWsTransport：WS 版 RpcTransport，maxRetries: 10、fatalCloseCodes、RpcCloseInfo 终态透传、reconnect() 与 failed 态 probe() 恢复）、api-adapter.ts（createRpcApiClient / createRpcGlobalApiClient：RPC 方法 → ApiClient，透传 ApiError.rpcCode，结果经 parseApiResponse）
+│   │       │   ├── feature-registry.ts # 四维 Feature Gate 规则表（surface × viewport × pointer × runtimeCapabilities，另支持可选 channels）与 isStaticFeatureEnabled / isFeatureEnabled / matchesRuntimeCapabilities（Fail-Closed） / getFeatureEnv
 │   │       │   ├── use-feature.ts     # React Feature Gate hook（按 rule.viewport / rule.pointer / rule.requiresRuntime 按需 useSyncExternalStore 订阅）
 │   │       │   ├── host-bridge.ts     # HostBridge 契约（Surface = "desktop" | "web" | "browser"、StartupPolicy、ProjectHostApi.openMode 与各可选宿主子 API，含 auth?: AuthHostApi 与 previewSandbox?: PreviewSandboxHostApi）
 │   │       │   ├── html-sandbox.ts   # 内嵌 HTML 沙箱变换纯函数（OPAQUE/CROSS_ORIGIN sandbox 常量、函数 replacer 注入 runtime/SDK/fetch-proxy/base、Browser Opaque 降级 DOMParser 安全资产重写）
@@ -279,7 +279,7 @@ spherse/
 │   │       │       └── last-route.ts # per-project lastRoute localStorage helper（spherse:last-route:<projectId>）
 │   │       ├── context/
 │   │       │   └── project-context.tsx # ProjectProvider / useProjectCtx — project scope 的 ctx 注入（projectId/projectRoot）
-│   │       ├── queries/                 # TanStack Query 基础设施：client、key factory（projectQueryKeys 项目级 + marketplaceQueryKeys / connectionQueryKeys 全局）、capabilities（connection.capabilities WeakMap 两级合并解析、set/clear facade 与 QueryCache 按需布尔快照 hook）、project/content/skills/marketplace-projects/marketplace-prompts（含 promptLanguageFromLocale locale→资产语言码映射）/welcome-page/custom-side-panel/theme-settings/triggers 服务端状态
+│   │       ├── queries/                 # TanStack Query 基础设施：client、key factory（projectQueryKeys 项目级 + marketplaceQueryKeys / connectionQueryKeys 全局）、capabilities（connection.capabilities WeakMap 两级合并解析、prefetchConnectionCapabilities、set/clear facade 与 Fail-Closed QueryCache 按需布尔快照 hook）、project/content/skills/marketplace-projects/marketplace-prompts（含 promptLanguageFromLocale locale→资产语言码映射）/welcome-page/custom-side-panel/theme-settings/triggers 服务端状态
 │   │       ├── stores/
 │   │       │   ├── app-store.ts          # 打开项目集合、当前项目（含 lastOpened 排序）、Electron IPC 动作
 │   │       │   ├── project-data-store.ts # 前端运行时投影（当前仅 initialMessage 交接）
@@ -288,9 +288,9 @@ spherse/
 │   │       │   ├── side-panel-store.ts   # side panel pinned/hover 折叠机制（全局 UI 状态，localStorage 持久化）+ 移动端 mobileOpen 滑出态（与桌面解耦）
 │   │       │   ├── custom-side-panel-store.ts # 自定义侧边面板激活态（per-project，缺省显示，localStorage spherse:custom-side-panel:active-by-project 仅存显式关闭）
 │   │       │   ├── preview-ticket-store.ts # 项目级 Scoped Preview Ticket 内存 store（readyEpoch 防静默续签闪烁、clearProject 随项目关闭清理）
-│   │       │   └── bus-store.ts          # bus 域 store：经共享 RPC client 订阅 bus scope，按 (projectId, channel) 派发
+│   │       │   └── bus-store.ts          # bus 域 store：经共享 RPC client（动态 token + 串行绑定锁 + 代次守卫）订阅 bus scope，按 (projectId, channel) 派发并透传 failed/fatal 状态
 │   │       ├── layouts/
-│   │       │   ├── ConnectionCapabilitiesBridge.tsx # App 级运行期能力同步桥：监听连接/项目集合/真实断线重连拉取 connection.capabilities 写入全局 QueryCache
+│   │       │   ├── ConnectionCapabilitiesBridge.tsx # App 级运行期能力同步桥：监听连接/项目集合/重连拉取 connection.capabilities（瞬态错指数退避重试、-32601 停重试、同 baseUrl 换 token 保缓存）写入全局 QueryCache
 │   │       │   ├── PreviewTicketBridge.tsx # 项目级 Scoped Preview Ticket 签发/半 TTL 静默续签/退避重试/重连补签桥（挂 ProjectRuntimeBridges）
 │   │       │   ├── ProjectScope.tsx      # 项目工作区 layout route（真嵌套路由），挂 ProjectProvider + Outlet 与项目级 hook；注册 Cmd/Ctrl+P 全局搜索快捷键并渲染 GlobalSearchDialog
 │   │       │   ├── ProjectRuntimeBridges.tsx # 项目级桥纯挂载 fragment（FeatureGate manager + 各自治 bridge）
@@ -375,7 +375,7 @@ spherse/
 │   │       │   ├── file-tree/            # 可复用文件树基础组件（FileTree + 树模型 + controller hook + 通用 dialog），支持可选 rootPath/emptyLabel/onFloatFile/floatedFilePaths/uploadsEnabled（拖拽上传：目录行/文件行/空白区三处落点，dnd.ts 同步快照与文件夹过滤；右键菜单「上传文件」点击式入口：目录行→该目录、文件行→父目录，共享隐藏 input），被 user-file-panel 与 skill-panel 共用
 │   │       │   ├── floating-frame/       # 通用浮动窗口 chrome（拖拽/调整大小、titlebar、close），由 floating-chat 与 floating-content-browser 复用；hookPrefix 参数生成各自 data-*-float-* 主题钩子
 │   │       │   └── markdown-content/     # Markdown 渲染域：MarkdownContent（统一静态渲染组件，plain 模式用于用户消息）、StreamingMarkdown（流式块级 memo + 渐出渲染器）、markdown-components（共享插件与组件映射）、split-markdown-blocks（围栏/列表/引用安全块切分）、rehype-stream-fade（纯只读分词/代码行渐出 rehype 插件）、CodeBlock、markdown-code-text（代码块文本抽取）、remark-plain-structure（plain 模式 remark 插件：list/table/thematicBreak 还原为带字面标记的文本行，保序号/行结构）
-│   │       └── test/                    # 组件测试共享工具：render.tsx（renderWithProviders + createTestQueryClient）、host-bridge.ts（createMockHostBridge）、match-media.ts（stubMatchMedia）、mock-web-socket.ts（createMockWebSocket）、rpc.ts（FakeRpcTransport + installFakeRpc / mockSharedRpcClient：经真实 RpcClient 回放 RPC 帧）、bus.ts（bus 事件 mock：stubMockBusSocket / connectMockBus / emitBusEvent / bumpBusResumedAt / teardownMockBus）、jest-dom.d.ts（vitest matcher 类型入口）
+│   │       └── test/                    # 组件测试共享工具：render.tsx（renderWithProviders + createTestQueryClient）、capabilities.ts（ALL_RUNTIME_CAPABILITIES + seedFullConnectionCapabilities）、host-bridge.ts（createMockHostBridge）、match-media.ts（stubMatchMedia）、mock-web-socket.ts（createMockWebSocket）、rpc.ts（FakeRpcTransport + installFakeRpc / mockSharedRpcClient：经真实 RpcClient 回放 RPC 帧）、bus.ts（bus 事件 mock：stubMockBusSocket / connectMockBus / emitBusEvent / bumpBusResumedAt / teardownMockBus）、jest-dom.d.ts（vitest matcher 类型入口）
 │   ├── desktop/                      # @spherse/desktop — Electron 桌面壳（main/preload/electron 基础设施）
 │   │   ├── electron.vite.config.ts   # electron-vite 配置（main + preload + renderer，renderer root 指向 ../app）
 │   │   ├── electron-builder.yml      # electron-builder 打包配置（appId、DMG、NSIS、extraResources、publish GitHub Releases）

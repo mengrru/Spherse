@@ -10,6 +10,7 @@ import type {
 } from "./session-link";
 import { createRpcSessionLink } from "./session-link-rpc";
 import { getSharedRpcClient } from "../../../lib/rpc/shared";
+import { useAppStore } from "../../../stores/app-store";
 import type { ChatSessionState } from "./session-state";
 
 interface SessionLinkRecord {
@@ -105,7 +106,13 @@ export function createSessionLifecycle(
     const link = createRpcSessionLink(
       () => record.params,
       linkHandlers,
-      () => getSharedRpcClient(record.params.baseUrl, () => record.params.accessToken),
+      () =>
+        getSharedRpcClient(record.params.baseUrl, () => {
+          const live = useAppStore.getState().connection;
+          return live.baseUrl === record.params.baseUrl && live.accessToken !== null
+            ? live.accessToken
+            : record.params.accessToken;
+        }),
     );
     record.link = link;
 

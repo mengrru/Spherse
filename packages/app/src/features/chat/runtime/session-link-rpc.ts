@@ -1,5 +1,5 @@
 import { chatScope } from "@spherse/contracts";
-import type { RpcClient } from "@spherse/rpc";
+import type { RpcClient, RpcCloseReason } from "@spherse/rpc";
 import type { SessionLink, SessionLinkHandlers, SessionLinkParams } from "./session-link";
 import { decodeServerFrame } from "./decode";
 
@@ -10,6 +10,9 @@ export function createRpcSessionLink(
 ): SessionLink {
   let open = false;
   let disposed = false;
+  let boundRpc: RpcClient | null = null;
+  let terminalReason: RpcCloseReason | null = null;
+  let subGen = 0;
   let removeEvent: (() => void) | undefined;
   let removeReopen: (() => void) | undefined;
   let removeClosed: (() => void) | undefined;
@@ -23,35 +26,47 @@ export function createRpcSessionLink(
     handlers.onFrame(decodeServerFrame({ type: "error", message }));
   };
 
-  const emitState = (state: "connecting" | "open" | "closed"): void => {
-    handlers.onStateChange({ state, attempt: 0, delayMs: 0, closeCode: undefined });
+  const emitState = (
+    state: "connecting" | "open" | "closed" | "failed" | "fatal",
+    closeCode?: number,
+  ): void => {
+    handlers.onStateChange({ state, attempt: 0, delayMs: 0, closeCode });
   };
 
   const subscribe = (): void => {
+    const gen = ++subGen;
     emitState("connecting");
-    const rpc = getRpc();
+    const rpc = boundRpc ?? getRpc();
     const since = handlers.getSince();
     rpc
       .subscribe(scopeOf(), since !== undefined ? { since } : {})
       .then(() => {
-        if (disposed) return;
+        if (disposed || gen !== subGen) return;
+        terminalReason = null;
         open = true;
         handlers.onOpen(since);
         emitState("open");
       })
       .catch((err: unknown) => {
-        if (disposed) return;
+        if (disposed || gen !== subGen) return;
         emitError(err instanceof Error ? err.message : "subscribe failed");
         if (open) {
           open = false;
           handlers.onClose();
+        }
+        if (terminalReason !== null) return;
+        const closeInfo = rpc.getCloseInfo();
+        if (closeInfo && (closeInfo.reason === "failed" || closeInfo.reason === "fatal")) {
+          terminalReason = closeInfo.reason;
+          emitState(closeInfo.reason, closeInfo.closeCode);
+          return;
         }
         emitState("closed");
       });
   };
 
   const sendCall = (method: string, params: Record<string, unknown>): void => {
-    void getRpc()
+    void (boundRpc ?? getRpc())
       .call(method, params)
       .catch((err: unknown) => {
         emitError(err instanceof Error ? err.message : `${method} failed`);
@@ -61,6 +76,12 @@ export function createRpcSessionLink(
   return {
     connect: () => {
       const rpc = getRpc();
+      boundRpc = rpc;
+      const existingClose = rpc.getCloseInfo();
+      terminalReason =
+        existingClose && (existingClose.reason === "failed" || existingClose.reason === "fatal")
+          ? existingClose.reason
+          : null;
       removeEvent?.();
       removeEvent = rpc.onEvent(scopeOf(), (event) => {
         handlers.onFrame(decodeServerFrame(event.payload));
@@ -68,6 +89,7 @@ export function createRpcSessionLink(
       removeReopen?.();
       removeReopen = rpc.onReopen(() => {
         if (disposed) return;
+        terminalReason = null;
         if (open) {
           open = false;
           handlers.onClose();
@@ -75,24 +97,43 @@ export function createRpcSessionLink(
         subscribe();
       });
       removeClosed?.();
-      removeClosed = rpc.onClosed(() => {
+      removeClosed = rpc.onClosed((info) => {
         if (disposed) return;
+        const reason: RpcCloseReason = info?.reason ?? "closed";
+        terminalReason = reason;
         if (open) {
           open = false;
           handlers.onClose();
         }
-        emitState("closed");
+        emitState(reason, info?.closeCode);
       });
+      if (existingClose && (existingClose.reason === "failed" || existingClose.reason === "fatal")) {
+        emitState(existingClose.reason, existingClose.closeCode);
+        return;
+      }
       void rpc.connect().catch(() => {});
       subscribe();
     },
     reconnect: () => {
       if (disposed) return;
-      getRpc().unsubscribe(scopeOf());
+      const rpc = boundRpc ?? getRpc();
+      if (terminalReason !== null) {
+        const priorReason = terminalReason;
+        emitState("connecting");
+        void rpc.reconnect().catch(() => {
+          if (disposed || terminalReason === null) return;
+          const info = rpc.getCloseInfo();
+          const nextReason = info?.reason ?? priorReason;
+          terminalReason = nextReason;
+          emitState(nextReason, info?.closeCode);
+        });
+        return;
+      }
+      rpc.unsubscribe(scopeOf());
       subscribe();
     },
     probe: () => {
-      getRpc().probe();
+      (boundRpc ?? getRpc()).probe();
     },
     send: (message) => {
       if (disposed) return false;
@@ -143,7 +184,8 @@ export function createRpcSessionLink(
       removeEvent?.();
       removeReopen?.();
       removeClosed?.();
-      getRpc().unsubscribe(scopeOf());
+      boundRpc?.unsubscribe(scopeOf());
+      boundRpc = null;
     },
     isOpen: () => open,
   };

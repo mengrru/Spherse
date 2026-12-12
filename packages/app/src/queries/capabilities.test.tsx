@@ -14,6 +14,7 @@ import { createTestQueryClient } from "../test/render";
 import { installFakeRpc } from "../test/rpc";
 import {
   hasProjectCapabilities,
+  prefetchConnectionCapabilities,
   resolveRuntimeCapabilities,
   setConnectionCapabilities,
 } from "./capabilities";
@@ -89,9 +90,12 @@ describe("resolveRuntimeCapabilities", () => {
     expect(resolveRuntimeCapabilities(sample, "p1")).toBe(caps);
   });
 
-  it("fails open (null) when a newly opened project is not yet in the snapshot", () => {
+  it("falls back to app-level methods when a newly opened project is not yet in the snapshot", () => {
     expect(hasProjectCapabilities(sample, "p2")).toBe(false);
-    expect(resolveRuntimeCapabilities(sample, "p2")).toBeNull();
+    const caps = resolveRuntimeCapabilities(sample, "p2");
+    expect(caps).not.toBeNull();
+    expect(caps!.has("marketplace.prompts")).toBe(true);
+    expect(caps!.has("triggers.listProject")).toBe(false);
   });
 });
 
@@ -130,7 +134,7 @@ describe("ConnectionCapabilitiesBridge", () => {
 
     const calls = capabilityCalls(rpc.transport);
     expect(calls).toHaveLength(1);
-    expect(observed.at(-1)).toEqual({ trigger: true, memory: true });
+    expect(observed.at(-1)).toEqual({ trigger: false, memory: false });
 
     act(() => {
       rpc.transport.emit({
@@ -155,7 +159,7 @@ describe("ConnectionCapabilitiesBridge", () => {
     });
 
     await waitFor(() => {
-      expect(observed.at(-1)).toEqual({ trigger: true, memory: true });
+      expect(observed.at(-1)).toEqual({ trigger: false, memory: false });
     });
 
     act(() => {
@@ -421,19 +425,309 @@ describe("ConnectionCapabilitiesBridge", () => {
     expect(capabilityCalls(rpc.transport)).toHaveLength(1);
 
     act(() => {
-      setConnectionCapabilities(queryClient, {
-        app: ["connection.capabilities"],
-        projects: [{ projectId: "p1", methods: [] }],
+      useBusStore.setState({ status: "open", resumedAt: 1000 });
+    });
+    await flushMicrotasks();
+    act(() => {
+      useBusStore.setState({ status: "open", resumedAt: 2000 });
+    });
+    await flushMicrotasks();
+    const afterReconnectCalls = capabilityCalls(rpc.transport);
+    expect(afterReconnectCalls).toHaveLength(2);
+
+    act(() => {
+      rpc.transport.emit({
+        type: "result",
+        id: afterReconnectCalls[1].id!,
+        ok: true,
+        data: {
+          app: ["connection.capabilities"],
+          projects: [{ projectId: "p1", methods: [] }],
+        },
       });
+    });
+    await flushMicrotasks();
+
+    act(() => {
       useAppStore.setState({ activeProjectId: "p1" });
     });
     await flushMicrotasks();
-    expect(capabilityCalls(rpc.transport)).toHaveLength(1);
+    expect(capabilityCalls(rpc.transport)).toHaveLength(2);
 
     act(() => {
       useAppStore.setState({ activeProjectId: "p2" });
     });
     await flushMicrotasks();
+    expect(capabilityCalls(rpc.transport)).toHaveLength(3);
+  });
+
+  it("preserves existing cache when only accessToken rotates on the same baseUrl", async () => {
+    const rpc = installFakeRpc();
+    await rpc.client.connect();
+    const queryClient = createTestQueryClient();
+    const bridge = createMockHostBridge({ surface: "desktop" });
+
+    useAppStore.setState({
+      connection: { baseUrl: "http://localhost:53972", accessToken: "tok-1" },
+      projects: new Map([["p1", makeProject("p1")]]),
+      activeProjectId: "p1",
+    });
+
+    const observed: boolean[] = [];
+    function Probe() {
+      observed.push(useFeature("agent-trigger"));
+      return null;
+    }
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <HostBridgeProvider bridge={bridge}>
+          <ProjectProvider projectId="p1" projectRoot="/tmp/p1">
+            <Probe />
+          </ProjectProvider>
+          <ConnectionCapabilitiesBridge />
+        </HostBridgeProvider>
+      </QueryClientProvider>,
+    );
+    await flushMicrotasks();
+
+    const firstId = capabilityCalls(rpc.transport)[0].id!;
+    act(() => {
+      rpc.transport.emit({
+        type: "result",
+        id: firstId,
+        ok: true,
+        data: {
+          app: ["connection.capabilities"],
+          projects: [{ projectId: "p1", methods: ["triggers.listProject"] }],
+        },
+      });
+    });
+    await waitFor(() => expect(observed.at(-1)).toBe(true));
+
+    act(() => {
+      useAppStore.setState({
+        connection: { baseUrl: "http://localhost:53972", accessToken: "tok-2" },
+      });
+    });
+    await flushMicrotasks();
+
+    expect(observed.at(-1)).toBe(true);
     expect(capabilityCalls(rpc.transport)).toHaveLength(2);
+  });
+
+  it("skips duplicate fetch on initial mount when startup prefetch already populated matching capabilities", async () => {
+    const rpc = installFakeRpc();
+    await rpc.client.connect();
+    const queryClient = createTestQueryClient();
+    setConnectionCapabilities(queryClient, {
+      app: ["connection.capabilities"],
+      projects: [{ projectId: "p1", methods: ["triggers.listProject"] }],
+    });
+
+    useAppStore.setState({
+      connection: { baseUrl: "http://localhost:53972", accessToken: null },
+      projects: new Map([["p1", makeProject("p1")]]),
+      activeProjectId: "p1",
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ConnectionCapabilitiesBridge />
+      </QueryClientProvider>,
+    );
+    await flushMicrotasks();
+
+    expect(capabilityCalls(rpc.transport)).toHaveLength(0);
+  });
+});
+
+describe("ConnectionCapabilitiesBridge backoff retry and prefetch", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("retries transient errors with exponential backoff and recovers once the server succeeds", async () => {
+    vi.useFakeTimers();
+    const rpc = installFakeRpc();
+    await rpc.client.connect();
+    const queryClient = createTestQueryClient();
+
+    useAppStore.setState({
+      connection: { baseUrl: "http://localhost:53972", accessToken: null },
+      projects: new Map([["p1", makeProject("p1")]]),
+      activeProjectId: "p1",
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ConnectionCapabilitiesBridge />
+      </QueryClientProvider>,
+    );
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(capabilityCalls(rpc.transport)).toHaveLength(1);
+    act(() => {
+      rpc.transport.emit({
+        type: "result",
+        id: capabilityCalls(rpc.transport)[0].id!,
+        ok: false,
+        error: { code: -32603, message: "temporary error" },
+      });
+    });
+    await vi.advanceTimersByTimeAsync(999);
+    expect(capabilityCalls(rpc.transport)).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(capabilityCalls(rpc.transport)).toHaveLength(2);
+    act(() => {
+      rpc.transport.emit({
+        type: "result",
+        id: capabilityCalls(rpc.transport)[1].id!,
+        ok: false,
+        error: { code: -32603, message: "temporary error 2" },
+      });
+    });
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(capabilityCalls(rpc.transport)).toHaveLength(2);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(capabilityCalls(rpc.transport)).toHaveLength(3);
+    act(() => {
+      rpc.transport.emit({
+        type: "result",
+        id: capabilityCalls(rpc.transport)[2].id!,
+        ok: true,
+        data: {
+          app: ["connection.capabilities"],
+          projects: [{ projectId: "p1", methods: ["triggers.listProject"] }],
+        },
+      });
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(queryClient.getQueryData(connectionQueryKeys.capabilities())).toEqual({
+      app: ["connection.capabilities"],
+      projects: [{ projectId: "p1", methods: ["triggers.listProject"] }],
+    });
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(capabilityCalls(rpc.transport)).toHaveLength(3);
+  });
+
+  it("stops retrying after max attempts and recovers when bus connects for the first time", async () => {
+    vi.useFakeTimers();
+    const rpc = installFakeRpc();
+    await rpc.client.connect();
+    const queryClient = createTestQueryClient();
+
+    useAppStore.setState({
+      connection: { baseUrl: "http://localhost:53972", accessToken: null },
+      projects: new Map([["p1", makeProject("p1")]]),
+      activeProjectId: "p1",
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ConnectionCapabilitiesBridge />
+      </QueryClientProvider>,
+    );
+    await vi.advanceTimersByTimeAsync(0);
+
+    const delays = [1000, 2000, 4000, 8000, 16000];
+    for (let i = 0; i < delays.length; i++) {
+      const id = capabilityCalls(rpc.transport)[i].id!;
+      act(() => {
+        rpc.transport.emit({
+          type: "result",
+          id,
+          ok: false,
+          error: { code: -32603, message: "offline" },
+        });
+      });
+      await vi.advanceTimersByTimeAsync(delays[i]);
+    }
+    const finalId = capabilityCalls(rpc.transport)[5].id!;
+    act(() => {
+      rpc.transport.emit({
+        type: "result",
+        id: finalId,
+        ok: false,
+        error: { code: -32603, message: "still offline" },
+      });
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(capabilityCalls(rpc.transport)).toHaveLength(6);
+
+    act(() => {
+      useBusStore.setState({ status: "open", resumedAt: 45_000 });
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(capabilityCalls(rpc.transport)).toHaveLength(7);
+  });
+
+  it("does not retry MethodNotFound (-32601) errors", async () => {
+    vi.useFakeTimers();
+    const rpc = installFakeRpc();
+    await rpc.client.connect();
+    const queryClient = createTestQueryClient();
+
+    useAppStore.setState({
+      connection: { baseUrl: "http://localhost:53972", accessToken: null },
+      projects: new Map([["p1", makeProject("p1")]]),
+      activeProjectId: "p1",
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ConnectionCapabilitiesBridge />
+      </QueryClientProvider>,
+    );
+    await vi.advanceTimersByTimeAsync(0);
+
+    const id = capabilityCalls(rpc.transport)[0].id!;
+    act(() => {
+      rpc.transport.emit({
+        type: "result",
+        id,
+        ok: false,
+        error: { code: -32601, message: "Method not found" },
+      });
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(capabilityCalls(rpc.transport)).toHaveLength(1);
+  });
+
+  it("prefetchConnectionCapabilities populates cache on success and discards late results after timeout", async () => {
+    vi.useFakeTimers();
+    const queryClient = createTestQueryClient();
+    const data: ConnectionCapabilitiesResponse = {
+      app: ["connection.capabilities"],
+      projects: [{ projectId: "p1", methods: ["triggers.listProject"] }],
+    };
+
+    await prefetchConnectionCapabilities(
+      { getConnectionCapabilities: async () => data },
+      queryClient,
+      500,
+    );
+    expect(queryClient.getQueryData(connectionQueryKeys.capabilities())).toEqual(data);
+
+    const qc2 = createTestQueryClient();
+    let resolveLate!: (value: ConnectionCapabilitiesResponse) => void;
+    const lateFetch = new Promise<ConnectionCapabilitiesResponse>((resolve) => {
+      resolveLate = resolve;
+    });
+    const pending = prefetchConnectionCapabilities(
+      { getConnectionCapabilities: () => lateFetch },
+      qc2,
+      200,
+    );
+    await vi.advanceTimersByTimeAsync(200);
+    await pending;
+
+    resolveLate(data);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(qc2.getQueryData(connectionQueryKeys.capabilities())).toBeUndefined();
   });
 });

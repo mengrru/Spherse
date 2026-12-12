@@ -6,7 +6,12 @@ import type { ApiClient, GlobalApiClient } from "./api";
 import { createRpcApiClient, createRpcGlobalApiClient } from "./rpc/api-adapter";
 import { getSharedRpcClient } from "./rpc/shared";
 
-const rpcAccessToken = () => useAppStore.getState().connection.accessToken;
+function rpcAccessTokenFor(baseUrl: string): () => string | null {
+  return () => {
+    const live = useAppStore.getState().connection;
+    return live.baseUrl === baseUrl ? live.accessToken : null;
+  };
+}
 
 export function useApiClient(projectId: string): ApiClient;
 export function useApiClient(projectId: string | null | undefined): ApiClient | null;
@@ -20,7 +25,7 @@ export function useApiClient(projectId: string | null | undefined): ApiClient | 
             baseUrl,
             projectId,
             accessToken,
-            getSharedRpcClient(baseUrl, rpcAccessToken),
+            getSharedRpcClient(baseUrl, rpcAccessTokenFor(baseUrl)),
             () => getPreviewTicket(baseUrl, projectId),
           )
         : null,
@@ -34,7 +39,11 @@ export function useGlobalApiClient(): GlobalApiClient | null {
   return useMemo(
     () =>
       baseUrl
-        ? createRpcGlobalApiClient(baseUrl, accessToken, getSharedRpcClient(baseUrl, rpcAccessToken))
+        ? createRpcGlobalApiClient(
+            baseUrl,
+            accessToken,
+            getSharedRpcClient(baseUrl, rpcAccessTokenFor(baseUrl)),
+          )
         : null,
     [baseUrl, accessToken],
   );

@@ -2,10 +2,11 @@ import { create } from "zustand";
 import { GLOBAL_BUS_PROJECT_ID, parseBusScope, busScope, type BusChannelScope } from "@spherse/contracts";
 import type { HostBridge } from "../lib/host-bridge";
 import type { RpcClient } from "@spherse/rpc";
-import { getSharedRpcClient } from "../lib/rpc/shared";
+import { disposeSharedRpcClient, getSharedRpcClient } from "../lib/rpc/shared";
+import { useAppStore } from "./app-store";
 
 export type BusChannel = "trigger" | "agent" | "session" | "fs-watch" | "debug";
-export type BusStatus = "idle" | "connecting" | "open" | "closed";
+export type BusStatus = "idle" | "connecting" | "open" | "closed" | "failed" | "fatal";
 export type BusHandler = (type: string, payload: unknown) => void;
 
 interface BusStore {
@@ -26,13 +27,17 @@ interface RpcBusDispatcher {
 }
 
 interface RpcBusBinding {
+  baseUrl: string;
   client: RpcClient;
   dispatchers: Map<string, RpcBusDispatcher>;
   removeClosed: (() => void) | undefined;
   removeReopen: (() => void) | undefined;
+  connectPromise: Promise<void> | null;
 }
 
 let rpcBinding: RpcBusBinding | null = null;
+let initGeneration = 0;
+let bindChain: Promise<void> = Promise.resolve();
 const handlers = new Map<string, Set<BusHandler>>();
 
 function keyFor(projectId: string, channel: BusChannel): string {
@@ -65,33 +70,115 @@ function subscribeScope(projectId: string, channel: BusChannel): void {
   void binding.client.subscribe(scope).catch(() => {});
 }
 
-async function initRpcBus(
+interface BindResult {
+  binding: RpcBusBinding;
+  action: "connect" | "reconnect" | "wait";
+}
+
+async function bindRpcBus(
   set: (partial: Partial<BusStore>) => void,
+  get: () => BusStore,
   bridge: HostBridge,
-): Promise<void> {
+  gen: number,
+): Promise<BindResult | null> {
   const baseUrl = await bridge.getServerBaseUrl();
-  if (!baseUrl) return;
-  const token = (await bridge.getServerAccessToken?.()) ?? null;
-  const client = getSharedRpcClient(baseUrl, () => token);
-  rpcBinding = {
+  if (gen !== initGeneration) return null;
+  if (!baseUrl) {
+    if (rpcBinding) {
+      const oldBaseUrl = rpcBinding.baseUrl;
+      teardownRpcBus();
+      disposeSharedRpcClient(oldBaseUrl);
+    }
+    set({ status: "idle" });
+    return null;
+  }
+
+  const getAccessToken = async () => {
+    const live = useAppStore.getState().connection;
+    if (live.baseUrl === baseUrl && live.accessToken !== null) return live.accessToken;
+    return (await bridge.getServerAccessToken?.()) ?? null;
+  };
+
+  const client = getSharedRpcClient(baseUrl, getAccessToken, { authority: "bridge" });
+
+  if (rpcBinding && rpcBinding.baseUrl === baseUrl && rpcBinding.client === client) {
+    const status = get().status;
+    if (status === "open") return null;
+    if (status === "connecting") {
+      return rpcBinding.connectPromise ? { binding: rpcBinding, action: "wait" } : null;
+    }
+    set({ status: "connecting" });
+    return { binding: rpcBinding, action: "reconnect" };
+  }
+
+  if (rpcBinding) {
+    const oldBaseUrl = rpcBinding.baseUrl;
+    teardownRpcBus();
+    if (oldBaseUrl !== baseUrl) {
+      disposeSharedRpcClient(oldBaseUrl);
+    }
+  }
+
+  const binding: RpcBusBinding = {
+    baseUrl,
     client,
     dispatchers: new Map(),
     removeClosed: undefined,
     removeReopen: undefined,
+    connectPromise: null,
   };
-  rpcBinding.removeClosed = client.onClosed(() => {
-    set({ status: "closed" });
+  rpcBinding = binding;
+  binding.removeClosed = client.onClosed((info) => {
+    if (rpcBinding !== binding) return;
+    set({ status: info?.reason ?? "closed" });
   });
-  rpcBinding.removeReopen = client.onReopen(() => {
+  binding.removeReopen = client.onReopen(() => {
+    if (rpcBinding !== binding) return;
     set({ status: "open", resumedAt: Date.now() });
-    for (const scope of rpcBinding!.dispatchers.keys()) {
+    for (const scope of binding.dispatchers.keys()) {
       void client.subscribe(scope).catch(() => {});
     }
   });
   replaySubscriptions();
   set({ status: "connecting" });
-  await client.connect();
-  set({ status: "open", resumedAt: Date.now() });
+  return { binding, action: "connect" };
+}
+
+async function finishBindConnect(
+  set: (partial: Partial<BusStore>) => void,
+  get: () => BusStore,
+  result: BindResult,
+  gen: number,
+): Promise<void> {
+  const { binding, action } = result;
+  if (action === "wait") {
+    await binding.connectPromise;
+    return;
+  }
+  const run = (async () => {
+    try {
+      if (action === "reconnect") {
+        await binding.client.reconnect();
+      } else {
+        await binding.client.connect();
+      }
+      if (gen !== initGeneration || rpcBinding !== binding) return;
+      if (get().status !== "open") {
+        set({ status: "open", resumedAt: Date.now() });
+      }
+    } catch {
+      if (gen !== initGeneration || rpcBinding !== binding) return;
+      if (get().status === "connecting") {
+        set({ status: binding.client.getCloseInfo()?.reason ?? "closed" });
+      }
+    }
+  })().finally(() => {
+    if (binding.connectPromise === run) {
+      binding.connectPromise = null;
+    }
+  });
+  binding.connectPromise = run;
+  await run;
 }
 
 function replaySubscriptions(): void {
@@ -121,13 +208,24 @@ function teardownRpcBus(): void {
   rpcBinding = null;
 }
 
-export const useBusStore = create<BusStore>((set) => ({
+export const useBusStore = create<BusStore>((set, get) => ({
   status: "idle",
   resumedAt: null,
 
-  async init(bridge) {
-    if (rpcBinding) return;
-    await initRpcBus(set, bridge);
+  init(bridge) {
+    const gen = initGeneration;
+    const bindTask = bindChain.then(
+      () => bindRpcBus(set, get, bridge, gen),
+      () => bindRpcBus(set, get, bridge, gen),
+    );
+    bindChain = bindTask.then(
+      () => undefined,
+      () => undefined,
+    );
+    return bindTask.then((result) => {
+      if (!result || gen !== initGeneration) return;
+      return finishBindConnect(set, get, result, gen);
+    });
   },
 
   resumeProbe() {
@@ -173,6 +271,8 @@ export const useBusStore = create<BusStore>((set) => ({
   },
 
   teardown() {
+    initGeneration += 1;
+    bindChain = Promise.resolve();
     teardownRpcBus();
     handlers.clear();
     set({ status: "idle", resumedAt: null });

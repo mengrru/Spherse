@@ -3,6 +3,7 @@ import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiClient, GlobalApiClient } from "../../lib/api";
 import { createMockHostBridge } from "../../test/host-bridge";
+import { seedFullConnectionCapabilities } from "../../test/capabilities";
 import { createTestQueryClient, renderWithProviders } from "../../test/render";
 import { useAppStore } from "../../stores/app-store";
 import { OnboardingPage } from "./OnboardingPage";
@@ -47,7 +48,7 @@ afterEach(() => {
 function renderOnboarding() {
   renderWithProviders(<OnboardingPage />, {
     bridge: createMockHostBridge(),
-    queryClient: createTestQueryClient(),
+    queryClient: seedFullConnectionCapabilities(createTestQueryClient()),
   });
 }
 
@@ -70,7 +71,7 @@ function renderBrowserOnboarding() {
   };
   renderWithProviders(<OnboardingPage />, {
     bridge: createMockHostBridge({ surface: "browser", project }),
-    queryClient: createTestQueryClient(),
+    queryClient: seedFullConnectionCapabilities(createTestQueryClient()),
   });
   return { openProjectRpc, importProjectZip };
 }

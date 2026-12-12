@@ -5,6 +5,7 @@ import { AgentDialogForm } from "./AgentDialogForm";
 import type { LoadedAgentData } from "./AgentDialog";
 import type { Surface } from "../../lib/host-bridge";
 import { renderWithProviders, createTestQueryClient } from "../../test/render";
+import { seedFullConnectionCapabilities } from "../../test/capabilities";
 import { createMockHostBridge } from "../../test/host-bridge";
 
 const getSupportedProviders = vi.fn(async () => ({}));
@@ -42,7 +43,7 @@ function renderForm(
     />,
     {
       bridge: createMockHostBridge({ surface }),
-      queryClient: createTestQueryClient(),
+      queryClient: seedFullConnectionCapabilities(createTestQueryClient()),
     },
   );
 }

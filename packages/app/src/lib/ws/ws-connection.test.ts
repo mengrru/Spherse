@@ -80,7 +80,7 @@ describe("WsConnection", () => {
       expect(lastInstance().url).toBe("ws://async/host");
     });
 
-    it("is a no-op when already connecting or open", async () => {
+    it("is a no-op when already connecting, open, or waiting-backoff", async () => {
       const h = harness();
       h.conn.connect();
       await vi.advanceTimersByTimeAsync(0);
@@ -90,6 +90,13 @@ describe("WsConnection", () => {
       h.conn.connect();
       await vi.advanceTimersByTimeAsync(0);
       expect(mock.instances).toHaveLength(1);
+
+      lastInstance().close();
+      expect(h.conn.getState()).toBe("waiting-backoff");
+      h.conn.connect();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mock.instances).toHaveLength(1);
+      expect(h.conn.getState()).toBe("waiting-backoff");
     });
 
     it("stays silent when url resolves empty (caller decides)", async () => {

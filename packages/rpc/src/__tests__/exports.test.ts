@@ -16,7 +16,7 @@ const ENTRIES: Record<string, EntrySnapshot> = {
     load: () => import("../index.js"),
     source: new URL("../index.ts", import.meta.url),
     values: ["RpcCallError", "RpcClient", "TypedRpcClient", "createTypedRpcClient"],
-    types: ["RpcEventHandler", "RpcMethodMap", "RpcTransport", "SubscribeOptions"],
+    types: ["RpcCloseInfo", "RpcCloseReason", "RpcEventHandler", "RpcMethodMap", "RpcTransport", "SubscribeOptions"],
   },
   "/testing": {
     load: () => import("../testing.js"),

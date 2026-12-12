@@ -1,0 +1,37 @@
+import type { QueryClient } from "@tanstack/react-query";
+import { setConnectionCapabilities } from "../queries/capabilities";
+
+export const ALL_APP_CAPABILITIES: readonly string[] = [
+  "connection.capabilities",
+  "marketplace.projects",
+  "marketplace.installProject",
+  "marketplace.prompts",
+  "skills.listMarketplace",
+  "browser.importProject",
+];
+
+export const ALL_PROJECT_CAPABILITIES: readonly string[] = [
+  "triggers.listProject",
+  "agents.getMemoryConfig",
+  "skills.installMarketplace",
+  "skills.install",
+];
+
+export const ALL_RUNTIME_CAPABILITIES: ReadonlySet<string> = new Set([
+  ...ALL_APP_CAPABILITIES,
+  ...ALL_PROJECT_CAPABILITIES,
+]);
+
+export function seedFullConnectionCapabilities(
+  queryClient: QueryClient,
+  projectIds: readonly string[] = ["p1"],
+): QueryClient {
+  setConnectionCapabilities(queryClient, {
+    app: [...ALL_APP_CAPABILITIES],
+    projects: projectIds.map((projectId) => ({
+      projectId,
+      methods: [...ALL_PROJECT_CAPABILITIES],
+    })),
+  });
+  return queryClient;
+}
