@@ -284,4 +284,22 @@ describe("rpc client close info, reconnect, and unsubscribe resilience", () => {
     expect(() => client.unsubscribe("bus:p1:agent")).not.toThrow();
     await tick();
   });
+
+  it("reconnect falls back to transport.connect when transport.reconnect is absent", async () => {
+    const transport = new FakeTransport();
+    const client = new RpcClient(transport);
+    await client.reconnect();
+    expect(transport.connect).toHaveBeenCalledTimes(1);
+  });
+
+  it("dispose clears closed/reopen listeners and rejects subsequent connect()", async () => {
+    const transport = new FakeTransport();
+    const client = new RpcClient(transport);
+    const closed = vi.fn();
+    client.onClosed(closed);
+    client.dispose();
+    transport.emitClosed({ reason: "closed" });
+    expect(closed).not.toHaveBeenCalled();
+    await expect(client.connect()).rejects.toThrow("rpc client disposed");
+  });
 });

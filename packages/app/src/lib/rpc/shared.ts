@@ -1,14 +1,15 @@
 import { RpcClient, type RpcTransport } from "@spherse/rpc";
 import { RpcWsTransport } from "./ws-transport";
 
-export type RpcAccessTokenGetter = () => string | null | Promise<string | null | undefined>;
+type RpcAccessTokenGetter = () => string | null | Promise<string | null | undefined>;
 
-export interface GetSharedRpcClientOptions {
+interface GetSharedRpcClientOptions {
   authority?: "bridge" | "default";
 }
 
 interface SharedEntry {
   client: RpcClient;
+  wsTransport: RpcWsTransport | null;
   local: boolean;
   getAccessToken: RpcAccessTokenGetter;
   authority: "bridge" | "default";
@@ -64,21 +65,27 @@ export function getSharedRpcClient(
   const local = isLocalRuntimeBaseUrl(baseUrl);
   const entry: SharedEntry = {
     client: undefined as unknown as RpcClient,
+    wsTransport: null,
     local,
     getAccessToken: accessToken,
     authority,
     lastResolvedToken: undefined,
   };
-  const transport = local
-    ? localTransportFactory!()
-    : new RpcWsTransport({
-        baseUrl: () => baseUrl,
-        accessToken: async () => {
-          const token = (await entry.getAccessToken()) ?? null;
-          entry.lastResolvedToken = token;
-          return token;
-        },
-      });
+  let transport: RpcTransport;
+  if (local) {
+    transport = localTransportFactory!();
+  } else {
+    const wsTransport = new RpcWsTransport({
+      baseUrl: () => baseUrl,
+      accessToken: async () => {
+        const token = (await entry.getAccessToken()) ?? null;
+        entry.lastResolvedToken = token;
+        return token;
+      },
+    });
+    entry.wsTransport = wsTransport;
+    transport = wsTransport;
+  }
   const client = new RpcClient(transport);
   entry.client = client;
   shared.set(key, entry);
@@ -95,19 +102,22 @@ export function disposeSharedRpcClient(baseUrl: string): void {
 
 export function disposeOtherSharedRpcClients(keepBaseUrl: string): void {
   for (const [key, entry] of [...shared.entries()]) {
-    if (key === keepBaseUrl || entry.local) continue;
+    if ((keepBaseUrl !== "" && key === keepBaseUrl) || entry.local) continue;
     shared.delete(key);
     entry.client.dispose();
   }
 }
 
-export function reconnectSharedRpcClientIfTokenChanged(
+export function reconnectSharedRpcClientIfNeeded(
   baseUrl: string,
   nextToken: string | null,
 ): void {
   const entry = shared.get(baseUrl);
   if (!entry || entry.local) return;
-  if (entry.lastResolvedToken === undefined || entry.lastResolvedToken === nextToken) return;
+  const tokenChanged =
+    entry.lastResolvedToken !== undefined && entry.lastResolvedToken !== nextToken;
+  const waitingOrFailed = entry.wsTransport?.isWaitingBackoffOrFailed() ?? false;
+  if (!tokenChanged && !waitingOrFailed) return;
   void entry.client.reconnect().catch(() => {});
 }
 

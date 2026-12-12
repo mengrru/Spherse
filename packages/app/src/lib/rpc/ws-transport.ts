@@ -26,7 +26,9 @@ export class RpcWsTransport implements RpcTransport {
   }>();
   private notifiedClosed = false;
   private everOpenedOrClosed = false;
+  private connecting = false;
   private reconnecting = false;
+  private attemptGen = 0;
   private closeInfo: RpcCloseInfo | null = null;
 
   constructor(options: RpcWsTransportOptions) {
@@ -62,10 +64,12 @@ export class RpcWsTransport implements RpcTransport {
         },
         onStateChange: ({ state, closeCode }) => {
           if (state === "connecting") {
+            this.connecting = false;
             this.reconnecting = false;
             return;
           }
           if (state === "open") {
+            this.connecting = false;
             this.reconnecting = false;
             this.closeInfo = null;
             const shouldReopen = this.everOpenedOrClosed;
@@ -79,6 +83,7 @@ export class RpcWsTransport implements RpcTransport {
             return;
           }
           if (state === "closed" || state === "failed" || state === "fatal") {
+            this.connecting = false;
             this.reconnecting = false;
             const info: RpcCloseInfo = {
               reason: state,
@@ -101,8 +106,14 @@ export class RpcWsTransport implements RpcTransport {
     return this.closeInfo;
   }
 
+  isWaitingBackoffOrFailed(): boolean {
+    if (this.reconnecting) return false;
+    const state = this.connection.getState();
+    return state === "waiting-backoff" || state === "failed";
+  }
+
   connect(): Promise<void> {
-    if (this.reconnecting) {
+    if (this.reconnecting || this.connecting) {
       return this.waitForOpen();
     }
     const state = this.connection.getState();
@@ -114,12 +125,15 @@ export class RpcWsTransport implements RpcTransport {
       this.notifiedClosed = false;
       this.closeInfo = null;
     }
+    this.connecting = true;
+    const gen = ++this.attemptGen;
     const pending = this.waitForOpen();
     void this.connection
       .connect()
       .catch(() => {})
       .finally(() => {
-        if (this.reconnecting) return;
+        if (gen !== this.attemptGen) return;
+        this.connecting = false;
         const current = this.connection.getState();
         if (current !== "open" && current !== "connecting" && current !== "waiting-backoff") {
           this.rejectOpenWaiters(new Error(`rpc transport ${current}`));
@@ -129,18 +143,20 @@ export class RpcWsTransport implements RpcTransport {
   }
 
   reconnect(): Promise<void> {
+    this.connecting = false;
     this.reconnecting = true;
     this.notifiedClosed = false;
     this.closeInfo = null;
+    const gen = ++this.attemptGen;
     const pending = this.waitForOpen();
     void this.connection
       .reconnect()
       .catch(() => {})
       .finally(() => {
-        if (!this.reconnecting) return;
+        if (gen !== this.attemptGen) return;
+        this.reconnecting = false;
         const current = this.connection.getState();
         if (current !== "open" && current !== "connecting" && current !== "waiting-backoff") {
-          this.reconnecting = false;
           this.rejectOpenWaiters(new Error(`rpc transport ${current}`));
         }
       });
@@ -179,6 +195,8 @@ export class RpcWsTransport implements RpcTransport {
   }
 
   close(): void {
+    this.attemptGen += 1;
+    this.connecting = false;
     this.reconnecting = false;
     this.connection.close();
   }

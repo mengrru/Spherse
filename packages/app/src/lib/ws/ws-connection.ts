@@ -121,6 +121,7 @@ export class WsConnection {
 
   private async openSocket(): Promise<void> {
     this.clearBackoffTimer();
+    const hadOpenSocket = this.state === "open";
     this.replaceSocket();
     const gen = ++this.gen;
     let url: string | Awaited<string> | undefined;
@@ -132,7 +133,11 @@ export class WsConnection {
     }
     if (gen !== this.gen || this.manual) return;
     if (!url) {
-      if (this.retryAttempt > 0) this.scheduleRetry();
+      if (this.retryAttempt > 0) {
+        this.scheduleRetry();
+      } else if (hadOpenSocket) {
+        this.setState("closed");
+      }
       return;
     }
     this.setState("connecting");

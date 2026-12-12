@@ -3,7 +3,7 @@ import { getLastRoute, setLastRoute } from "../lib/localstorage/last-route";
 import type { HostBridge } from "../lib/host-bridge";
 import {
   disposeOtherSharedRpcClients,
-  reconnectSharedRpcClientIfTokenChanged,
+  reconnectSharedRpcClientIfNeeded,
 } from "../lib/rpc/shared";
 
 export interface ConnectionConfig {
@@ -63,7 +63,7 @@ function connectionEquals(a: ConnectionConfig, b: ConnectionConfig): boolean {
 function syncSharedRpcForConnectionChange(next: ConnectionConfig): void {
   disposeOtherSharedRpcClients(next.baseUrl);
   if (next.baseUrl) {
-    reconnectSharedRpcClientIfTokenChanged(next.baseUrl, next.accessToken);
+    reconnectSharedRpcClientIfNeeded(next.baseUrl, next.accessToken);
   }
 }
 

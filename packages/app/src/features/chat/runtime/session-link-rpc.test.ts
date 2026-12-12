@@ -293,4 +293,20 @@ describe("rpc session link", () => {
     link.dispose();
     expect(getRpc).toHaveBeenCalledTimes(callsBeforeDispose);
   });
+
+  it("restores terminal state when link.reconnect() rejects without emitting onClosed", async () => {
+    const { link, transport, handlers } = createHarness();
+    link.connect();
+    await flush();
+
+    transport.emitClosed({ reason: "failed" });
+    await flush();
+
+    transport.reconnect.mockRejectedValueOnce(new Error("rpc client disposed"));
+    link.reconnect();
+    await flush();
+
+    const states = vi.mocked(handlers.onStateChange).mock.calls.map(([c]) => c);
+    expect(states.at(-1)).toMatchObject({ state: "failed" });
+  });
 });

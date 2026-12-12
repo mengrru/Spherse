@@ -5,7 +5,7 @@ import {
   disposeSharedRpcClient,
   disposeSharedRpcClients,
   getSharedRpcClient,
-  reconnectSharedRpcClientIfTokenChanged,
+  reconnectSharedRpcClientIfNeeded,
   resolveResourcePath,
   setLocalRuntimeTransportFactory,
 } from "./shared";
@@ -76,10 +76,31 @@ describe("shared rpc client lifecycle and dynamic token", () => {
     expect(sameClient).toBe(client);
 
     bridgeToken = "tok-2";
-    reconnectSharedRpcClientIfTokenChanged("http://localhost:53972", "tok-2");
+    reconnectSharedRpcClientIfNeeded("http://localhost:53972", "tok-2");
     await vi.advanceTimersByTimeAsync(0);
     expect(mock.instances).toHaveLength(2);
     expect(mock.instances[1].url).toBe("ws://localhost:53972/ws/rpc?token=tok-2");
+  });
+
+  it("interrupts waiting-backoff on same credentials via reconnectSharedRpcClientIfNeeded and disposes empty-key clients on disconnect", async () => {
+    vi.useFakeTimers();
+    const mock = createMockWebSocket();
+    vi.stubGlobal("WebSocket", mock.MockWebSocket);
+
+    const emptyClient = getSharedRpcClient("", () => null);
+    const remote = getSharedRpcClient("http://server-a", () => "same-tok");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mock.instances).toHaveLength(1);
+    mock.instances[0].close();
+
+    reconnectSharedRpcClientIfNeeded("http://server-a", "same-tok");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mock.instances).toHaveLength(2);
+    expect(mock.instances[1].url).toBe("ws://server-a/ws/rpc?token=same-tok");
+
+    disposeOtherSharedRpcClients("");
+    expect(getSharedRpcClient("", () => null)).not.toBe(emptyClient);
+    expect(getSharedRpcClient("http://server-a", () => "same-tok")).not.toBe(remote);
   });
 
   it("disposes remote clients by baseUrl without disposing local runtime client", async () => {
@@ -146,6 +167,17 @@ describe("shared rpc client lifecycle and dynamic token", () => {
     expect(mock.instances[1].url).toBe("ws://localhost:53972/ws/rpc?token=tok-rotated");
     openInstance(mock.instances[1]);
     expect(useBusStore.getState().status).toBe("open");
+
+    const clientBeforeSwitch = getSharedRpcClient("http://localhost:53972", () => "tok-rotated");
+    const switchedBridge = {
+      surface: "desktop" as const,
+      getServerBaseUrl: vi.fn(async () => "http://localhost:53999"),
+      getServerAccessToken: vi.fn(async () => "tok-other"),
+    } as never;
+    await useAppStore.getState().refreshConnection(switchedBridge);
+    expect(getSharedRpcClient("http://localhost:53972", () => "tok-rotated")).not.toBe(
+      clientBeforeSwitch,
+    );
 
     useBusStore.getState().teardown();
   });

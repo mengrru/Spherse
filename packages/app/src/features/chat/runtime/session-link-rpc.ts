@@ -12,6 +12,7 @@ export function createRpcSessionLink(
   let disposed = false;
   let boundRpc: RpcClient | null = null;
   let terminalReason: RpcCloseReason | null = null;
+  let subGen = 0;
   let removeEvent: (() => void) | undefined;
   let removeReopen: (() => void) | undefined;
   let removeClosed: (() => void) | undefined;
@@ -33,20 +34,21 @@ export function createRpcSessionLink(
   };
 
   const subscribe = (): void => {
+    const gen = ++subGen;
     emitState("connecting");
     const rpc = boundRpc ?? getRpc();
     const since = handlers.getSince();
     rpc
       .subscribe(scopeOf(), since !== undefined ? { since } : {})
       .then(() => {
-        if (disposed) return;
+        if (disposed || gen !== subGen) return;
         terminalReason = null;
         open = true;
         handlers.onOpen(since);
         emitState("open");
       })
       .catch((err: unknown) => {
-        if (disposed) return;
+        if (disposed || gen !== subGen) return;
         emitError(err instanceof Error ? err.message : "subscribe failed");
         if (open) {
           open = false;
@@ -116,8 +118,15 @@ export function createRpcSessionLink(
       if (disposed) return;
       const rpc = boundRpc ?? getRpc();
       if (terminalReason !== null) {
+        const priorReason = terminalReason;
         emitState("connecting");
-        void rpc.reconnect().catch(() => {});
+        void rpc.reconnect().catch(() => {
+          if (disposed || terminalReason === null) return;
+          const info = rpc.getCloseInfo();
+          const nextReason = info?.reason ?? priorReason;
+          terminalReason = nextReason;
+          emitState(nextReason, info?.closeCode);
+        });
         return;
       }
       rpc.unsubscribe(scopeOf());

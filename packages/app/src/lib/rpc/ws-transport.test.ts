@@ -278,4 +278,76 @@ describe("RpcWsTransport retries, fatal codes, and reconnect", () => {
     await vi.advanceTimersByTimeAsync(0);
     await assertion;
   });
+
+  it("coalesces concurrent connect() calls during async accessToken resolution without premature rejection", async () => {
+    const resolvers: Array<(value: string) => void> = [];
+    transport = new RpcWsTransport({
+      baseUrl: () => "http://x",
+      accessToken: () =>
+        new Promise<string>((resolve) => {
+          resolvers.push(resolve);
+        }),
+    });
+
+    const p1 = transport.connect();
+    const p2 = transport.connect();
+    const p3 = transport.connect();
+    await Promise.resolve();
+    expect(resolvers).toHaveLength(1);
+
+    resolvers[0]("tok-async");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mock.instances).toHaveLength(1);
+    expect(lastInstance().url).toBe("ws://x/ws/rpc?token=tok-async");
+    openInstance(lastInstance());
+    await expect(Promise.all([p1, p2, p3])).resolves.toEqual([undefined, undefined, undefined]);
+  });
+
+  it("ignores stale attempt settlement when two reconnect() calls overlap during async url resolution", async () => {
+    const resolvers: Array<(value: string) => void> = [];
+    transport = new RpcWsTransport({
+      baseUrl: () => "http://x",
+      accessToken: () =>
+        new Promise<string>((resolve) => {
+          resolvers.push(resolve);
+        }),
+      maxRetries: 0,
+    });
+
+    const first = transport.reconnect();
+    await Promise.resolve();
+    const second = transport.reconnect();
+    await Promise.resolve();
+    expect(resolvers).toHaveLength(2);
+
+    resolvers[0]("tok-stale");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mock.instances).toHaveLength(0);
+
+    resolvers[1]("tok-fresh");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mock.instances).toHaveLength(1);
+    expect(lastInstance().url).toBe("ws://x/ws/rpc?token=tok-fresh");
+    openInstance(lastInstance());
+    await expect(Promise.all([first, second])).resolves.toEqual([undefined, undefined]);
+  });
+
+  it("transitions to closed and rejects openWaiters when reconnect() from open resolves empty baseUrl", async () => {
+    let base = "http://x";
+    transport = new RpcWsTransport({ baseUrl: () => base });
+    await connectAndOpen();
+
+    base = "";
+    const pending = transport.reconnect();
+    const assertion = expect(pending).rejects.toThrow("rpc transport closed");
+    await vi.advanceTimersByTimeAsync(0);
+    await assertion;
+    expect(transport.getCloseInfo()).toEqual({ reason: "closed" });
+
+    base = "http://x";
+    const recovered = transport.connect();
+    await vi.advanceTimersByTimeAsync(0);
+    openInstance(lastInstance());
+    await expect(recovered).resolves.toBeUndefined();
+  });
 });

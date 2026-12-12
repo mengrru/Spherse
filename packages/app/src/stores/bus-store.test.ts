@@ -266,4 +266,47 @@ describe("bus store", () => {
     expect(handler).toHaveBeenCalledTimes(1);
     expect(transport.sent.some((f) => f.type === "unsub")).toBe(true);
   });
+
+  it("does not block switching to a new baseUrl while a previous connect() is still pending", async () => {
+    const first = installFakeRpc();
+    let releaseFirstConnect!: () => void;
+    first.transport.connect.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseFirstConnect = resolve;
+        }),
+    );
+
+    const firstInit = useBusStore.getState().init(bridge("http://server-a"));
+    await tick();
+    expect(useBusStore.getState().status).toBe("connecting");
+
+    installFakeRpc();
+    await useBusStore.getState().init(bridge("http://server-b"));
+    expect(useBusStore.getState().status).toBe("open");
+
+    releaseFirstConnect();
+    await firstInit;
+    expect(useBusStore.getState().status).toBe("open");
+  });
+
+  it("does not double-bump resumedAt when onReopen already marked bus open during reconnect()", async () => {
+    const { transport } = installFakeRpc();
+    await useBusStore.getState().init(bridge());
+    await tick();
+    transport.emitClosed({ reason: "failed" });
+
+    const observedResumedAt: Array<number | null> = [];
+    const unsubscribe = useBusStore.subscribe((state, prev) => {
+      if (state.resumedAt !== prev.resumedAt) observedResumedAt.push(state.resumedAt);
+    });
+
+    transport.reconnect.mockImplementationOnce(async () => {
+      transport.emitReopen();
+    });
+    await useBusStore.getState().init(bridge());
+    unsubscribe();
+
+    expect(observedResumedAt).toHaveLength(1);
+  });
 });

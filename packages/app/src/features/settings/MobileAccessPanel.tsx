@@ -84,7 +84,10 @@ export function MobileAccessPanel() {
         void useAppStore
           .getState()
           .refreshConnection(bridge)
-          .then(() => useBusStore.getState().init(bridge));
+          .then(() => useBusStore.getState().init(bridge))
+          .catch((err: unknown) => {
+            console.warn("[mobile-access] refresh connection failed:", err);
+          });
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
