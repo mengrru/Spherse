@@ -3,7 +3,9 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { FsPort } from "../../store/fs-port.js";
 import { NodeFsPort } from "../../node/node-fs-port.js";
+import { StoreClosedError } from "../../errors.js";
 import type { SessionEvent } from "../../services/sessions/events.js";
 import { JsonlSessionStore } from "../../store/jsonl-session-store.js";
 import type { SessionChangePayload } from "../../store/session-port.js";
@@ -336,5 +338,238 @@ describe("JsonlSessionStore invariants", () => {
     const third = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
     expect((await third.readEvents(id)).map((e) => e.seq)).toEqual([0, 1]);
     await third.close();
+  });
+
+  it("throttles meta.json disk writes during burst appends while updating memory immediately and flushing on timer or close", async () => {
+    vi.useFakeTimers();
+    try {
+      let metaWriteCount = 0;
+      const countingFs: FsPort = Object.create(fsPort) as FsPort;
+      countingFs.writeFile = async (relPath, content) => {
+        if (relPath.endsWith("meta.json.spmeta.tmp") || relPath.endsWith("meta.json")) {
+          metaWriteCount += 1;
+        }
+        return fsPort.writeFile(relPath, content);
+      };
+
+      const store = new JsonlSessionStore(countingFs, relAgentDir, "agent-1", {
+        metaFlushIntervalMs: 5_000,
+      });
+      const id = await store.createSession("throttled");
+      expect(metaWriteCount).toBe(1);
+
+      vi.advanceTimersByTime(100);
+      await store.appendEvents(id, [{ type: "turn/start", seq: 0, time: Date.now(), data: {} }], 1);
+      vi.advanceTimersByTime(100);
+      await store.appendEvents(id, [{ type: "user/message", seq: 1, time: Date.now(), data: { message: userMsg("hi", Date.now()) } }], 1);
+      vi.advanceTimersByTime(100);
+      const lastUpdatedAt = Date.now();
+      await store.appendEvents(id, [{ type: "turn/end", seq: 2, time: lastUpdatedAt, data: { reason: "completed" } }], 1);
+
+      expect(metaWriteCount).toBe(1);
+      expect((await store.getSession(id))?.updatedAt).toBe(lastUpdatedAt);
+
+      await vi.advanceTimersByTimeAsync(5_000);
+      await vi.waitFor(() => expect(metaWriteCount).toBe(2));
+
+      const metaPath = path.join(tmpDir, relAgentDir, "sessions", id, "meta.json");
+      const flushedMeta = JSON.parse(fs.readFileSync(metaPath, "utf-8")) as { updatedAt: number };
+      expect(flushedMeta.updatedAt).toBe(lastUpdatedAt);
+
+      vi.advanceTimersByTime(200);
+      const closeUpdatedAt = Date.now();
+      await store.appendEvents(id, [{ type: "turn/start", seq: 3, time: closeUpdatedAt, data: {} }], 1);
+      expect(metaWriteCount).toBe(2);
+
+      await Promise.all([store.close(), store.close()]);
+      expect(metaWriteCount).toBe(3);
+      const closedMeta = JSON.parse(fs.readFileSync(metaPath, "utf-8")) as { updatedAt: number };
+      expect(closedMeta.updatedAt).toBe(closeUpdatedAt);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not spin an infinite retry timer when throttled meta flush fails persistently", async () => {
+    vi.useFakeTimers();
+    try {
+      const warn = vi.fn();
+      let failMetaWrites = false;
+      let failedMetaAttempts = 0;
+      const failingFs: FsPort = Object.create(fsPort) as FsPort;
+      failingFs.writeFile = async (relPath, content) => {
+        if (failMetaWrites && (relPath.endsWith("meta.json.spmeta.tmp") || relPath.endsWith("meta.json"))) {
+          failedMetaAttempts += 1;
+          throw new Error("ENOSPC: disk full");
+        }
+        return fsPort.writeFile(relPath, content);
+      };
+
+      const store = new JsonlSessionStore(failingFs, relAgentDir, "agent-1", {
+        metaFlushIntervalMs: 1_000,
+        logger: {
+          level: "warn",
+          info: vi.fn(),
+          warn,
+          error: vi.fn(),
+          debug: vi.fn(),
+          trace: vi.fn(),
+          fatal: vi.fn(),
+          child: () => ({} as never),
+        },
+      });
+      const id = await store.createSession("flaky-meta");
+      failMetaWrites = true;
+      vi.advanceTimersByTime(250);
+      const updatedTime = Date.now();
+      await store.appendEvents(id, [{ type: "turn/start", seq: 0, time: updatedTime, data: {} }], 1);
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      await vi.waitFor(() => expect(failedMetaAttempts).toBe(1));
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(failedMetaAttempts).toBe(1);
+      expect(vi.getTimerCount()).toBe(0);
+
+      failMetaWrites = false;
+      await store.close();
+      expect(failedMetaAttempts).toBe(1);
+      const metaPath = path.join(tmpDir, relAgentDir, "sessions", id, "meta.json");
+      const persisted = JSON.parse(fs.readFileSync(metaPath, "utf-8")) as { updatedAt: number };
+      expect(persisted.updatedAt).toBe(updatedTime);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("flushes throttled updatedAt immediately on updateSessionTitle and archiveSession without redundant timer rewrite", async () => {
+    vi.useFakeTimers();
+    try {
+      let metaWriteCount = 0;
+      const countingFs: FsPort = Object.create(fsPort) as FsPort;
+      countingFs.writeFile = async (relPath, content) => {
+        if (relPath.endsWith("meta.json.spmeta.tmp") || relPath.endsWith("meta.json")) {
+          metaWriteCount += 1;
+        }
+        return fsPort.writeFile(relPath, content);
+      };
+
+      const store = new JsonlSessionStore(countingFs, relAgentDir, "agent-1", {
+        metaFlushIntervalMs: 5_000,
+      });
+      const id = await store.createSession("initial");
+      vi.advanceTimersByTime(100);
+      const firstAppendTime = Date.now();
+      await store.appendEvents(id, [{ type: "turn/start", seq: 0, time: firstAppendTime, data: {} }], 1);
+      expect(metaWriteCount).toBe(1);
+
+      await store.updateSessionTitle(id, "renamed");
+      expect(metaWriteCount).toBe(2);
+      const metaPath = path.join(tmpDir, relAgentDir, "sessions", id, "meta.json");
+      const renamedMeta = JSON.parse(fs.readFileSync(metaPath, "utf-8")) as { title: string; updatedAt: number };
+      expect(renamedMeta.title).toBe("renamed");
+      expect(renamedMeta.updatedAt).toBe(firstAppendTime);
+
+      vi.advanceTimersByTime(100);
+      const secondAppendTime = Date.now();
+      await store.appendEvents(id, [{ type: "turn/end", seq: 1, time: secondAppendTime, data: { reason: "completed" } }], 1);
+      expect(metaWriteCount).toBe(2);
+
+      await store.archiveSession(id);
+      expect(metaWriteCount).toBe(3);
+      const archivedMeta = JSON.parse(fs.readFileSync(metaPath, "utf-8")) as { status: string; updatedAt: number };
+      expect(archivedMeta.status).toBe("archived");
+      expect(archivedMeta.updatedAt).toBe(secondAppendTime);
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(metaWriteCount).toBe(3);
+      await store.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("evicts oldest sessions from chunkCache/lastSeqCache under LRU cap and clears caches on archive", async () => {
+    let readdirCalls = 0;
+    const countingFs: FsPort = Object.create(fsPort) as FsPort;
+    countingFs.readdir = async (relPath) => {
+      if (relPath.includes("/sessions/")) {
+        readdirCalls += 1;
+      }
+      return fsPort.readdir(relPath);
+    };
+
+    const store = new JsonlSessionStore(countingFs, relAgentDir, "agent-1", {
+      maxCachedSessions: 2,
+    });
+    const s1 = await store.createSession("s1");
+    const s2 = await store.createSession("s2");
+    await store.appendEvents(s1, [{ type: "turn/start", seq: 0, time: 1, data: {} }], 1);
+    await store.appendEvents(s2, [{ type: "turn/start", seq: 0, time: 2, data: {} }], 1);
+
+    readdirCalls = 0;
+    expect((await store.readEvents(s1)).map((e) => e.seq)).toEqual([0]);
+    expect(readdirCalls).toBe(0);
+
+    const s3 = await store.createSession("s3");
+    await store.appendEvents(s3, [{ type: "turn/start", seq: 0, time: 3, data: {} }], 1);
+
+    expect(await store.maxSeq(s2)).toBe(0);
+    expect(readdirCalls).toBe(1);
+
+    await store.archiveSession(s3);
+    readdirCalls = 0;
+    expect(await store.maxSeq(s3)).toBe(0);
+    expect(readdirCalls).toBe(1);
+
+    await store.close();
+  });
+
+  it("isolates corrupt session chunks during searchMessages while still propagating StoreClosedError", async () => {
+    const store = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    const goodId = await store.createSession("good");
+    const badId = await store.createSession("bad");
+    await store.appendEvents(
+      goodId,
+      [{ type: "user/message", seq: 0, time: 100, data: { message: userMsg("searchable keyword", 100) } }],
+      1,
+    );
+    await store.appendEvents(
+      badId,
+      [
+        { type: "turn/start", seq: 0, time: 101, data: {} },
+        { type: "user/message", seq: 1, time: 102, data: { message: userMsg("corrupt keyword", 102) } },
+      ],
+      1,
+    );
+    await store.close();
+
+    const badChunk = path.join(tmpDir, relAgentDir, "sessions", badId, "00000000.jsonl");
+    const lines = fs.readFileSync(badChunk, "utf-8").trim().split("\n");
+    fs.writeFileSync(badChunk, `${lines[0]}\n{corrupt-middle\n${lines[1]}\n`, "utf-8");
+
+    const warn = vi.fn();
+    const reopened = new JsonlSessionStore(fsPort, relAgentDir, "agent-1", {
+      logger: {
+        level: "warn",
+        info: vi.fn(),
+        warn,
+        error: vi.fn(),
+        debug: vi.fn(),
+        trace: vi.fn(),
+        fatal: vi.fn(),
+        child: () => ({} as never),
+      },
+    });
+    const hits = await reopened.searchMessages("keyword", 10);
+    expect(hits).toHaveLength(1);
+    expect(hits[0].sessionId).toBe(goodId);
+    expect(warn).toHaveBeenCalled();
+
+    await expect(reopened.readEvents(badId)).rejects.toThrow(/Corrupt/i);
+
+    await reopened.close();
+    await expect(reopened.searchMessages("keyword", 10)).rejects.toBeInstanceOf(StoreClosedError);
   });
 });

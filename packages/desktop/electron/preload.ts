@@ -7,6 +7,7 @@ const UPDATE_EVENT_CHANNELS = [
   "update-not-available",
   "download-progress",
   "update-downloaded",
+  "update-cancelled",
   "update-error",
 ] as const;
 

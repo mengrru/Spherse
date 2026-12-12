@@ -40,7 +40,7 @@ project-root/
 │   │       │       └── 00000000.jsonl # 1 MiB UTF-8 滚动不可变 seq 分片（00000000.jsonl、00000412.jsonl…）
 │   │       ├── memory/            # 惰性：开启记忆并首次读写时创建
 │   │       │   ├── core.md        # 核心记忆：常驻注入，上限 4000 字符
-│   │       │   └── entries.jsonl  # 长期记忆：append-only op-log（upsert/delete tombstone + 双阈值压缩），无法读取时尝试隔离为 entries.jsonl.corrupt-{ts} 后重建
+│   │       │   └── entries.jsonl  # 长期记忆：append-only op-log（upsert/delete tombstone + 双阈值压缩）；I/O 读错直抛不删原文件，仅明确全文件损坏时隔离为 entries.jsonl.corrupt-{ts} 后重建
 │   │       ├── triggers/          # 惰性：首次保存触发器时创建
 │   │       │   ├── index.yml
 │   │       │   └── logs.jsonl
@@ -179,7 +179,7 @@ frontmatter 字段：
 
 - `meta.json`（列表元数据，支持原子 rename 时 tmp+rename 原子落盘）：`formatVersion`（当前 `1`）、`id`（须匹配目录名）、`agentId`、`title`、`titleUpdatedAt`、`status`（`active` / `archived`）、`statusUpdatedAt`、`source`（`manual` / `triggered`）、`createdAt`、`updatedAt`、`parentSessionId` / `forkSeq`（会话分支预留）
   - `title` 是可选用户可编辑标题——重命名只更新 `title` 与 `titleUpdatedAt` 不动 `updatedAt`，列表按 `updatedAt DESC, id DESC` 排序，保持「最近活动」语义
-  - 读事件时若发现最后一条事件的 `time > meta.updatedAt`，惰性修复并回写 `meta.json`；单个损坏或 `meta.id !== 目录名` 的会话目录仅记 warn 跳过，不阻断 `listSessions`
+  - `appendEvents` 对 `meta.json` 的 `updatedAt` 写盘按默认 5s 节流（内存立即可见，trailing 定时落盘；`updateSessionTitle` / `archiveSession` / `close()` 立即落盘）；读事件时若发现最后一条事件的 `time > meta.updatedAt`，惰性修复并回写 `meta.json`；单个损坏或 `meta.id !== 目录名` 的会话目录仅记 warn 跳过，不阻断 `listSessions`；`searchMessages` 对单会话读取异常亦记 warn 跳过不拖垮健康会话检索（仍传播 `StoreClosedError`）；会话索引缓存（`chunkCache` / `lastSeqCache` / `metaPersistedAt`）按默认 256 会话 LRU 上限淘汰并在归档时清理
 - `{startSeq:08d}.jsonl`（append-only 事件分片，每行一个 JSON 信封 `{ schemaVersion, seq, type, time, data }`）：单分片达到 1 MiB UTF-8 后下一次写入滚动开启以首事件 `seq` 命名的新分片（如 `00000000.jsonl` → `00000412.jsonl`）；已写满的历史分片不可变，按 `sinceSeq` 游标重放时二分定位起始分片。当前事件词汇表：
   - `turn/start`、`turn/end`（reason: completed / aborted / error）
   - `user/message`（data 可选 `source: "triggered"` + `triggerName`，trigger 发送标记；absent = 手动发送）、`assistant/message`、`tool/result`
@@ -206,6 +206,7 @@ frontmatter 字段：
 
 - `core.md`：核心记忆，上限 4000 字符，经 `coreWriteChain` 串行写盘
 - `entries.jsonl`：append-only 操作日志，每行 JSON 为 `upsert`（`{ v, op: "upsert", opId, id, time, content, tags, kind, source, createdAt, updatedAt }`）或 `delete`（`{ v, op: "delete", opId, id, time }`）
+  - 读错与损坏隔离：`readFile` 遇到非 `ENOENT` 的 I/O / 锁 / 权限错误时记 error 直接抛出、绝不重命名或清空原文件（`loaded` 保持 `false` 可重试）；仅在成功读出内容且确认全文件 0 条有效行且存在非法行（且无高于 `MEMORY_OP_VERSION` 的行）时隔离为 `entries.jsonl.corrupt-{ts}` 并重置为空态（若存在有效行则跳过坏中间行并原子修复尾部半行）
   - 重放语义：按 `opId` 幂等去重，按条目单调时间戳归约（同毫秒内 `update` / `delete` 保证 `max(now, prevUpdatedAt + 1)`），保留首次插入序 `order`；遇到高于 `MEMORY_OP_VERSION` 的行强失败且不污染内存状态
   - 自动压缩：同时满足 `totalLines > max(200, liveCount * 4)` 与 `fileBytes > 256 KiB` 时重写为当前存活条目 + 90 天内 tombstone 的精简快照；压缩写入失败仅记 warn 降级保留原日志
   - 检索：内存中按 `content` 与空格拼接的 `tags` 做多词小写包含匹配（不匹配 JSON 语法字符）

@@ -12,12 +12,78 @@ import { getMainWindow } from "./window.js";
 const OSS_BUCKET_BASE_URL =
   "https://mengru-open-source.oss-cn-beijing.aliyuncs.com/spherse";
 const OSS_UPDATE_MANIFEST_URL = `${OSS_BUCKET_BASE_URL}/latest.json`;
+const OSS_MANIFEST_TIMEOUT_MS = 10_000;
+const OSS_BUCKET_PARSED = new URL(OSS_BUCKET_BASE_URL);
+const OSS_BUCKET_PATH_PREFIX = OSS_BUCKET_PARSED.pathname.endsWith("/")
+  ? OSS_BUCKET_PARSED.pathname
+  : `${OSS_BUCKET_PARSED.pathname}/`;
 
-async function fetchReleaseNotes(version: string): Promise<string> {
+function combineSignals(primary: AbortSignal, external?: AbortSignal): AbortSignal {
+  return external ? AbortSignal.any([primary, external]) : primary;
+}
+
+function assertTrustedOssUrl(rawUrl: unknown): URL {
+  if (typeof rawUrl !== "string") {
+    throw new Error("Invalid update download URL");
+  }
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    throw new Error(`Invalid update download URL: ${rawUrl}`);
+  }
+  if (url.protocol !== "https:") {
+    throw new Error(`Untrusted update URL protocol: ${url.protocol}`);
+  }
+  if (url.username !== "" || url.password !== "") {
+    throw new Error("Untrusted update URL credentials");
+  }
+  if (url.origin !== OSS_BUCKET_PARSED.origin) {
+    throw new Error(`Untrusted update URL origin: ${url.origin}`);
+  }
+  if (
+    !url.pathname.startsWith(OSS_BUCKET_PATH_PREFIX) ||
+    url.pathname.length <= OSS_BUCKET_PATH_PREFIX.length ||
+    url.pathname.endsWith("/")
+  ) {
+    throw new Error(`Untrusted update URL path: ${url.pathname}`);
+  }
+  const authorityStart = rawUrl.indexOf("://");
+  const pathStart = authorityStart >= 0 ? rawUrl.indexOf("/", authorityStart + 3) : -1;
+  const rawPath = pathStart >= 0 ? rawUrl.slice(pathStart).split(/[?#]/, 1)[0] : "";
+  const pathsToCheck = [url.pathname, rawPath];
+  for (const candidatePath of pathsToCheck) {
+    if (!candidatePath.startsWith("/")) {
+      throw new Error(`Untrusted update URL path: ${url.pathname}`);
+    }
+    for (const segment of candidatePath.slice(1).split("/")) {
+      let decoded: string;
+      try {
+        decoded = decodeURIComponent(segment);
+      } catch {
+        throw new Error(`Untrusted update URL path encoding: ${url.pathname}`);
+      }
+      if (
+        decoded === "" ||
+        decoded === "." ||
+        decoded === ".." ||
+        decoded.includes("/") ||
+        decoded.includes("\\")
+      ) {
+        throw new Error(`Untrusted update URL path segment: ${url.pathname}`);
+      }
+    }
+  }
+  return url;
+}
+
+async function fetchReleaseNotes(version: string, signal?: AbortSignal): Promise<string> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 3_000);
   try {
-    const response = await fetch(`${OSS_BUCKET_BASE_URL}/changelog.json`, { signal: controller.signal });
+    const response = await fetch(`${OSS_BUCKET_BASE_URL}/changelog.json`, {
+      signal: combineSignals(controller.signal, signal),
+    });
     if (!response.ok) return "";
     const data: unknown = await response.json();
     if (!data || typeof data !== "object" || !("releases" in data) || !Array.isArray(data.releases)) return "";
@@ -86,6 +152,7 @@ export interface Updater {
   installUpdate(): Promise<void>;
   cancelUpdate(): Promise<void>;
   getState(): UpdateState;
+  dispose(): void;
 }
 
 export function compareVersions(a: string, b: string): number {
@@ -118,9 +185,12 @@ function inAppUpdateSupported(): boolean {
  * yml 内相对文件名以该基址解析。导出仅供测试。
  */
 export function deriveFeedBaseUrl(downloadUrl: string): string {
-  const url = new URL(downloadUrl);
+  const url = assertTrustedOssUrl(downloadUrl);
   const lastSlash = url.pathname.lastIndexOf("/");
   url.pathname = lastSlash >= 0 ? url.pathname.slice(0, lastSlash + 1) : "/";
+  if (!url.pathname.startsWith(OSS_BUCKET_PATH_PREFIX)) {
+    throw new Error(`Untrusted update feed path: ${url.pathname}`);
+  }
   url.search = "";
   url.hash = "";
   return url.toString();
@@ -131,58 +201,74 @@ interface OssManifestUpdate {
   downloadUrl: string;
 }
 
-/**
- * 裸拉最新 manifest（不派发任何事件）。downloadUpdate 每次现拉：
- * 点击「后台下载」可能距检测间隔数小时，manifest 可能已指向更新版本。
- */
-async function fetchOssManifestUpdate(): Promise<OssManifestUpdate | null> {
+async function fetchOssManifestJson(signal?: AbortSignal): Promise<Partial<OssUpdateManifest>> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10_000);
+  const timeout = setTimeout(
+    () => controller.abort(new Error("OSS manifest request timed out")),
+    OSS_MANIFEST_TIMEOUT_MS,
+  );
   try {
-    const res = await fetch(OSS_UPDATE_MANIFEST_URL, { signal: controller.signal });
+    const res = await fetch(OSS_UPDATE_MANIFEST_URL, {
+      signal: combineSignals(controller.signal, signal),
+    });
     if (!res.ok) {
       throw new Error(`OSS manifest responded ${res.status}`);
     }
-    const data = (await res.json()) as Partial<OssUpdateManifest>;
-    const version = typeof data.version === "string" ? data.version : "";
-    if (!version || compareVersions(version, app.getVersion()) <= 0) return null;
-    const downloadUrl = resolveDownloadUrlFromManifest(data as OssUpdateManifest);
-    if (!downloadUrl) return null;
-    return { version, downloadUrl };
+    const data: unknown = await res.json();
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new Error("Invalid OSS manifest payload");
+    }
+    return data as Partial<OssUpdateManifest>;
   } finally {
     clearTimeout(timeout);
   }
 }
 
+async function fetchOssManifestUpdate(signal?: AbortSignal): Promise<OssManifestUpdate | null> {
+  const data = await fetchOssManifestJson(signal);
+  const version = typeof data.version === "string" ? data.version : "";
+  if (!version || compareVersions(version, app.getVersion()) <= 0) return null;
+  const rawDownloadUrl = resolveDownloadUrlFromManifest(data as OssUpdateManifest);
+  if (rawDownloadUrl === undefined) return null;
+  const downloadUrl = assertTrustedOssUrl(rawDownloadUrl).toString();
+  return { version, downloadUrl };
+}
+
 export function createUpdater(getWindow: () => BrowserWindow | null): Updater {
   let currentState: UpdateState = { status: "idle" };
   let activeCancellationToken: CancellationTokenType | null = null;
+  let activeDownloadAbortController: AbortController | null = null;
+  let activeDownloadPromise: Promise<void> | null = null;
   let manualCheckId = 0;
-  // manifest 拉取 + feed check 期间 status 仍是 available/idle，用同步标志堵住
-  // 异步窗口内的重复触发（否则第二个 CancellationToken 会覆盖第一个，取消能力失效）
-  let downloadInFlight = false;
+  let downloadGeneration = 0;
+  let activeDownloadCancelled = false;
+  let suppressAutoUpdaterEvents = false;
+  let disposed = false;
+  const disposeController = new AbortController();
 
   function sendEvent(event: UpdateEvent): void {
+    if (disposed) return;
     getWindow()?.webContents.send(event.type, event);
   }
 
   function reportDownloadError(err: unknown): void {
+    if (disposed) return;
     const errorMessage =
       err instanceof Error ? err.message : String(err ?? "");
     currentState = { status: "error", errorMessage, errorPhase: "download" };
     sendEvent({ type: "update-error", message: errorMessage, phase: "download" });
   }
 
-  // 仅转发下载生命周期事件。electron-updater 的 update-available /
-  // update-not-available 是 downloadUpdate 内部 generic feed check 的产物，
-  // 版本发现权归 OSS 检测（checkForUpdatesViaOss），转发会与弹窗/toast 冲突。
-  autoUpdater.on("download-progress", (progress) => {
+  const onDownloadProgress = (progress: { percent: number }): void => {
+    if (disposed || suppressAutoUpdaterEvents) return;
     const percent = Math.round(progress.percent);
     currentState = { ...currentState, status: "downloading", percent };
     sendEvent({ type: "download-progress", percent });
-  });
+  };
 
-  autoUpdater.on("update-downloaded", () => {
+  const onUpdateDownloaded = (): void => {
+    if (disposed || suppressAutoUpdaterEvents) return;
+    activeCancellationToken = null;
     currentState = {
       status: "downloaded",
       version: currentState.version,
@@ -191,35 +277,43 @@ export function createUpdater(getWindow: () => BrowserWindow | null): Updater {
       inAppUpdate: currentState.inAppUpdate,
     };
     sendEvent({ type: "update-downloaded" });
-  });
+  };
 
-  autoUpdater.on("error", (err: unknown) => {
+  const onError = (err: unknown): void => {
+    if (disposed || suppressAutoUpdaterEvents) return;
+    activeCancellationToken = null;
     const errorMessage =
       err instanceof Error ? err.message : String(err ?? "");
     currentState = { status: "error", errorMessage, errorPhase: "download" };
     sendEvent({ type: "update-error", message: errorMessage, phase: "download" });
-  });
+  };
+
+  autoUpdater.on("download-progress", onDownloadProgress);
+  autoUpdater.on("update-downloaded", onUpdateDownloaded);
+  autoUpdater.on("error", onError);
 
   async function checkForUpdatesViaOss(silent: boolean): Promise<void> {
+    if (disposed) return;
     const checkId = silent ? manualCheckId : ++manualCheckId;
     if (!silent) currentState = { status: "checking" };
     try {
-      const res = await fetch(OSS_UPDATE_MANIFEST_URL);
-      if (!res.ok) {
-        throw new Error(`OSS manifest responded ${res.status}`);
-      }
-      const data = (await res.json()) as Partial<OssUpdateManifest>;
+      const data = await fetchOssManifestJson(disposeController.signal);
+      if (disposed) return;
       const version = typeof data.version === "string" ? data.version : "";
       const current = app.getVersion();
       if (compareVersions(version, current) > 0) {
-        // 下载进行中/已完成时不再重复发静默提醒（避免下载期间又弹「发现新版本」toast）
         if (silent && (currentState.status === "downloading" || currentState.status === "downloaded")) {
           return;
         }
-        const downloadUrl = resolveDownloadUrlFromManifest(
+        const rawDownloadUrl = resolveDownloadUrlFromManifest(
           data as OssUpdateManifest,
         );
-        const releaseNotes = !silent ? await fetchReleaseNotes(version) : "";
+        const downloadUrl =
+          rawDownloadUrl !== undefined
+            ? assertTrustedOssUrl(rawDownloadUrl).toString()
+            : undefined;
+        const releaseNotes = !silent ? await fetchReleaseNotes(version, disposeController.signal) : "";
+        if (disposed) return;
         if (!silent && checkId !== manualCheckId) return;
         const inAppUpdate = inAppUpdateSupported();
         if (!silent) {
@@ -245,7 +339,7 @@ export function createUpdater(getWindow: () => BrowserWindow | null): Updater {
         sendEvent({ type: "update-not-available" });
       }
     } catch (err: unknown) {
-      if (silent || checkId !== manualCheckId) return;
+      if (disposed || silent || checkId !== manualCheckId) return;
       const errorMessage =
         err instanceof Error ? err.message : String(err ?? "");
       currentState = { status: "error", errorMessage, errorPhase: "check" };
@@ -255,95 +349,142 @@ export function createUpdater(getWindow: () => BrowserWindow | null): Updater {
 
   return {
     async checkForUpdates(opts: { silent: boolean }): Promise<void> {
+      if (disposed) return;
       if (!app.isPackaged) {
         if (opts.silent) return;
         currentState = { status: "upToDate" };
         sendEvent({ type: "update-not-available" });
         return;
       }
-      // 三平台统一 OSS 清单检测；Windows 在此之上额外提供 in-app
-      // 后台下载（generic feed 指向 releases/{ver}/latest.yml），
-      // macOS/Linux 仍引导浏览器下载。
       await checkForUpdatesViaOss(opts.silent);
     },
 
-    async downloadUpdate(): Promise<void> {
-      if (!inAppUpdateSupported()) return;
-      if (downloadInFlight || currentState.status === "downloading" || currentState.status === "downloaded") return;
-      downloadInFlight = true;
-      try {
-        let manifest: OssManifestUpdate | null;
-        try {
-          manifest = await fetchOssManifestUpdate();
-        } catch (err: unknown) {
-          reportDownloadError(err);
-          return;
-        }
-        if (!manifest) {
-          reportDownloadError(new Error("no newer update available in OSS manifest"));
-          return;
-        }
-
-        try {
-          const feedUrl = deriveFeedBaseUrl(manifest.downloadUrl);
-          if (process.arch === "arm64") {
-            // Windows 端 channel 文件名恒为 ${channel}.yml；arm64 应用读 latest-arm64.yml。
-            // channel setter 会强制 allowDowngrade=true，需显式复位。
-            autoUpdater.channel = "latest-arm64";
-            autoUpdater.allowDowngrade = false;
-          }
-          autoUpdater.setFeedURL({ provider: "generic", url: feedUrl });
-
-          // downloadUpdate 内部依赖 checkForUpdates 填充的 updateInfoAndProvider；
-          // 其网络/解析异常由 electron-updater 自行 emit "error"（上方监听已转发），此处不重复上报。
-          const result = await autoUpdater.checkForUpdates();
-          const feedVersion = result?.updateInfo?.version?.trim().replace(/^v/, "") ?? "";
-          const manifestVersion = manifest.version.trim().replace(/^v/, "");
-          if (!result?.isUpdateAvailable) {
-            reportDownloadError(new Error(
-              `update feed has no newer version (expected ${manifestVersion})`,
-            ));
-            return;
-          }
-          if (feedVersion !== manifestVersion) {
-            reportDownloadError(new Error(
-              `update feed version ${feedVersion} does not match manifest version ${manifestVersion}`,
-            ));
-            return;
-          }
-
-          currentState = {
-            status: "downloading",
-            version: manifest.version,
-            releaseNotes: currentState.releaseNotes,
-            downloadUrl: manifest.downloadUrl,
-            inAppUpdate: true,
-          };
-          activeCancellationToken = new CancellationToken();
-          await autoUpdater.downloadUpdate(activeCancellationToken);
-        } catch {
-          // 已由 electron-updater 的 "error" 事件转发；CancellationError 不派发事件，静默即可
-        }
-      } finally {
-        downloadInFlight = false;
+    downloadUpdate(): Promise<void> {
+      if (disposed || !inAppUpdateSupported()) return Promise.resolve();
+      if (currentState.status === "downloaded") return Promise.resolve();
+      if (
+        !activeDownloadCancelled &&
+        (activeDownloadPromise !== null || currentState.status === "downloading")
+      ) {
+        return Promise.resolve();
       }
+      const previous = activeDownloadPromise;
+      activeDownloadCancelled = false;
+      const generation = ++downloadGeneration;
+      const downloadAbort = new AbortController();
+
+      let task: Promise<void> | null = null;
+      task = (async () => {
+        let token: CancellationTokenType | null = null;
+        try {
+          if (previous) {
+            await previous.catch(() => {});
+            if (disposed || generation !== downloadGeneration) return;
+          }
+          activeDownloadAbortController = downloadAbort;
+          let manifest: OssManifestUpdate | null;
+          try {
+            manifest = await fetchOssManifestUpdate(
+              combineSignals(downloadAbort.signal, disposeController.signal),
+            );
+          } catch (err: unknown) {
+            if (disposed || generation !== downloadGeneration) return;
+            reportDownloadError(err);
+            return;
+          } finally {
+            if (activeDownloadAbortController === downloadAbort) {
+              activeDownloadAbortController = null;
+            }
+          }
+          if (disposed || generation !== downloadGeneration) return;
+          if (!manifest) {
+            reportDownloadError(new Error("no newer update available in OSS manifest"));
+            return;
+          }
+
+          let feedUrl: string;
+          try {
+            feedUrl = deriveFeedBaseUrl(manifest.downloadUrl);
+          } catch (err: unknown) {
+            reportDownloadError(err);
+            return;
+          }
+
+          if (disposed || generation !== downloadGeneration) return;
+          suppressAutoUpdaterEvents = false;
+
+          try {
+            if (process.arch === "arm64") {
+              autoUpdater.channel = "latest-arm64";
+              autoUpdater.allowDowngrade = false;
+            }
+            autoUpdater.setFeedURL({ provider: "generic", url: feedUrl });
+
+            const result = await autoUpdater.checkForUpdates();
+            if (disposed || generation !== downloadGeneration) return;
+            const feedVersion = result?.updateInfo?.version?.trim().replace(/^v/, "") ?? "";
+            const manifestVersion = manifest.version.trim().replace(/^v/, "");
+            if (!result?.isUpdateAvailable) {
+              reportDownloadError(new Error(
+                `update feed has no newer version (expected ${manifestVersion})`,
+              ));
+              return;
+            }
+            if (feedVersion !== manifestVersion) {
+              reportDownloadError(new Error(
+                `update feed version ${feedVersion} does not match manifest version ${manifestVersion}`,
+              ));
+              return;
+            }
+
+            currentState = {
+              status: "downloading",
+              version: manifest.version,
+              releaseNotes: currentState.releaseNotes,
+              downloadUrl: manifest.downloadUrl,
+              inAppUpdate: true,
+            };
+            token = new CancellationToken();
+            activeCancellationToken = token;
+            await autoUpdater.downloadUpdate(token);
+          } catch {
+            return;
+          }
+        } finally {
+          if (token && activeCancellationToken === token && currentState.status !== "downloading") {
+            activeCancellationToken = null;
+          }
+          if (activeDownloadAbortController === downloadAbort) {
+            activeDownloadAbortController = null;
+          }
+          if (activeDownloadPromise === task) {
+            activeDownloadPromise = null;
+          }
+        }
+      })();
+      activeDownloadPromise = task;
+      return task;
     },
 
     installUpdate(): Promise<void> {
-      if (!inAppUpdateSupported() || currentState.status !== "downloaded") {
+      if (disposed || !inAppUpdateSupported() || currentState.status !== "downloaded") {
         return Promise.resolve();
       }
-      // 静默安装到原目录（/S）并在完成后自动启动新版本（--force-run）
       autoUpdater.quitAndInstall(true, true);
       return Promise.resolve();
     },
 
     async cancelUpdate(): Promise<void> {
-      if (!inAppUpdateSupported()) return;
+      if (disposed || !inAppUpdateSupported()) return;
+      if (currentState.status !== "downloading" && activeDownloadPromise === null) return;
+      activeDownloadCancelled = true;
+      suppressAutoUpdaterEvents = true;
+      downloadGeneration += 1;
+      activeDownloadAbortController?.abort();
+      activeDownloadAbortController = null;
       activeCancellationToken?.cancel();
       activeCancellationToken = null;
       if (currentState.status === "downloading") {
-        // 取消后回到 available，保留版本信息，用户可再次发起
         currentState = {
           status: "available",
           version: currentState.version,
@@ -351,11 +492,42 @@ export function createUpdater(getWindow: () => BrowserWindow | null): Updater {
           downloadUrl: currentState.downloadUrl,
           inAppUpdate: currentState.inAppUpdate,
         };
+        sendEvent({
+          type: "update-cancelled",
+          version: currentState.version,
+          releaseNotes: currentState.releaseNotes,
+          downloadUrl: currentState.downloadUrl,
+          inAppUpdate: currentState.inAppUpdate,
+        });
+      } else if (activeDownloadPromise !== null && currentState.status === "available") {
+        sendEvent({
+          type: "update-cancelled",
+          version: currentState.version,
+          releaseNotes: currentState.releaseNotes,
+          downloadUrl: currentState.downloadUrl,
+          inAppUpdate: currentState.inAppUpdate,
+        });
       }
     },
 
     getState(): UpdateState {
       return { ...currentState };
+    },
+
+    dispose(): void {
+      if (disposed) return;
+      disposed = true;
+      activeDownloadCancelled = true;
+      suppressAutoUpdaterEvents = true;
+      downloadGeneration += 1;
+      disposeController.abort();
+      activeDownloadAbortController?.abort();
+      activeDownloadAbortController = null;
+      activeCancellationToken?.cancel();
+      activeCancellationToken = null;
+      autoUpdater.removeListener("download-progress", onDownloadProgress);
+      autoUpdater.removeListener("update-downloaded", onUpdateDownloaded);
+      autoUpdater.removeListener("error", onError);
     },
   };
 }
@@ -367,18 +539,25 @@ const AUTO_CHECK_TICK_MS = 60 * 60 * 1000;
 const AUTO_CHECK_MIN_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const AUTO_CHECK_USER_ACTIVE_IDLE_SEC = 300;
 
-export function startAutoUpdateChecks(): void {
+export function startAutoUpdateChecks(): () => void {
   let lastCheckAt = 0;
+  let stopped = false;
   const runCheck = (): void => {
+    if (stopped) return;
     lastCheckAt = Date.now();
     void updater.checkForUpdates({ silent: true });
   };
-  setTimeout(runCheck, AUTO_CHECK_STARTUP_DELAY_MS);
-  setInterval(() => {
+  const startupTimer = setTimeout(runCheck, AUTO_CHECK_STARTUP_DELAY_MS);
+  const intervalTimer = setInterval(() => {
     if (Date.now() - lastCheckAt < AUTO_CHECK_MIN_INTERVAL_MS) return;
     if (powerMonitor.getSystemIdleTime() > AUTO_CHECK_USER_ACTIVE_IDLE_SEC) {
       return;
     }
     runCheck();
   }, AUTO_CHECK_TICK_MS);
+  return () => {
+    stopped = true;
+    clearTimeout(startupTimer);
+    clearInterval(intervalTimer);
+  };
 }

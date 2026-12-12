@@ -49,6 +49,13 @@ export type UpdateEvent =
   | { type: "update-not-available" }
   | { type: "download-progress"; percent: number }
   | { type: "update-downloaded" }
+  | {
+      type: "update-cancelled";
+      version?: string;
+      releaseNotes?: string;
+      downloadUrl?: string;
+      inAppUpdate?: boolean;
+    }
   | { type: "update-error"; message: string; phase?: "check" | "download" };
 
 export type Surface = "desktop" | "web" | "browser";

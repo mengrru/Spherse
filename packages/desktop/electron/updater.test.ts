@@ -18,6 +18,12 @@ const { appMock, events, autoUpdaterMock, autoUpdaterListeners, powerMonitorMock
       list.push(handler);
       autoUpdaterListeners.set(name, list);
     }),
+    removeListener: vi.fn((name: string, handler: (...args: unknown[]) => void) => {
+      const list = autoUpdaterListeners.get(name);
+      if (!list) return;
+      const idx = list.indexOf(handler);
+      if (idx !== -1) list.splice(idx, 1);
+    }),
     setFeedURL: vi.fn(),
     checkForUpdates: vi.fn(),
     downloadUpdate: vi.fn(),
@@ -62,21 +68,22 @@ import {
   type Updater,
 } from "./updater.js";
 
-const MANIFEST_URL =
-  "https://mengru-open-source.oss-cn-beijing.aliyuncs.com/spherse/latest.json";
+const OSS_BASE =
+  "https://mengru-open-source.oss-cn-beijing.aliyuncs.com/spherse";
+const MANIFEST_URL = `${OSS_BASE}/latest.json`;
 
 const manifest: OssUpdateManifest = {
   version: "0.2.0",
   mac: {
-    arm64: "https://oss/spherse/releases/0.2.0/Spherse-0.2.0-arm64.dmg",
-    intel: "https://oss/spherse/releases/0.2.0/Spherse-0.2.0-intel.dmg",
+    arm64: `${OSS_BASE}/releases/0.2.0/Spherse-0.2.0-arm64.dmg`,
+    intel: `${OSS_BASE}/releases/0.2.0/Spherse-0.2.0-intel.dmg`,
   },
   win: {
-    x64: "https://oss/spherse/releases/0.2.0/Spherse-Setup-0.2.0-x64.exe",
-    arm64: "https://oss/spherse/releases/0.2.0/Spherse-Setup-0.2.0-arm64.exe",
+    x64: `${OSS_BASE}/releases/0.2.0/Spherse-Setup-0.2.0-x64.exe`,
+    arm64: `${OSS_BASE}/releases/0.2.0/Spherse-Setup-0.2.0-arm64.exe`,
   },
   linux: {
-    x64: "https://oss/spherse/releases/0.2.0/Spherse-0.2.0-x64.AppImage",
+    x64: `${OSS_BASE}/releases/0.2.0/Spherse-0.2.0-x64.AppImage`,
   },
 };
 
@@ -90,6 +97,7 @@ beforeEach(() => {
   autoUpdaterMock.downloadUpdate.mockReset();
   autoUpdaterMock.quitAndInstall.mockReset();
   autoUpdaterMock.setFeedURL.mockReset();
+  autoUpdaterMock.removeListener.mockClear();
   autoUpdaterMock.channel = null;
   autoUpdaterMock.allowDowngrade = false;
   autoUpdaterListeners.clear();
@@ -281,14 +289,31 @@ describe("resolveDownloadUrlFromManifest", () => {
 describe("deriveFeedBaseUrl", () => {
   it("strips the installer filename and keeps the versioned directory", () => {
     expect(
-      deriveFeedBaseUrl("https://oss/spherse/releases/0.2.0/Spherse-Setup-0.2.0-x64.exe"),
-    ).toBe("https://oss/spherse/releases/0.2.0/");
+      deriveFeedBaseUrl(`${OSS_BASE}/releases/0.2.0/Spherse-Setup-0.2.0-x64.exe`),
+    ).toBe(`${OSS_BASE}/releases/0.2.0/`);
   });
 
   it("drops query and hash from the download url", () => {
     expect(
-      deriveFeedBaseUrl("https://oss/spherse/releases/0.2.0/x.exe?x=1#frag"),
-    ).toBe("https://oss/spherse/releases/0.2.0/");
+      deriveFeedBaseUrl(`${OSS_BASE}/releases/0.2.0/x.exe?x=1#frag`),
+    ).toBe(`${OSS_BASE}/releases/0.2.0/`);
+  });
+
+  it.each([
+    "http://mengru-open-source.oss-cn-beijing.aliyuncs.com/spherse/releases/0.2.0/x.exe",
+    "file:///etc/passwd",
+    "javascript:alert(1)",
+    "https://evil.example/spherse/releases/0.2.0/x.exe",
+    "https://mengru-open-source.oss-cn-beijing.aliyuncs.com.evil.com/spherse/releases/0.2.0/x.exe",
+    "https://mengru-open-source.oss-cn-beijing.aliyuncs.com/spherse-evil/releases/0.2.0/x.exe",
+    "https://mengru-open-source.oss-cn-beijing.aliyuncs.com/spherse/",
+    "https://mengru-open-source.oss-cn-beijing.aliyuncs.com/spherse/releases/0.2.0/",
+    "https://mengru-open-source.oss-cn-beijing.aliyuncs.com/spherse/../other/x.exe",
+    "https://mengru-open-source.oss-cn-beijing.aliyuncs.com/spherse/releases/%2e%2e/x.exe",
+    "https://user:pass@mengru-open-source.oss-cn-beijing.aliyuncs.com/spherse/releases/0.2.0/x.exe",
+    "not-a-url",
+  ])("rejects untrusted or malformed download URL (%s)", (badUrl) => {
+    expect(() => deriveFeedBaseUrl(badUrl)).toThrow();
   });
 });
 
@@ -316,7 +341,7 @@ describe("updater.checkForUpdates (OSS manifest source)", () => {
     await withProcess("darwin", "arm64", () =>
       updater.checkForUpdates({ silent: false }),
     );
-    expect(fetchMock).toHaveBeenCalledWith(MANIFEST_URL);
+    expect(fetchMock).toHaveBeenCalledWith(MANIFEST_URL, { signal: expect.any(AbortSignal) });
     expect(events).toEqual([
       {
         type: "update-available",
@@ -564,8 +589,111 @@ describe("manual external update changelog", () => {
       mockManifestResponse({ ...manifest, version: mode === "current" ? "0.1.0" : "0.2.0" });
       await u.checkForUpdates({ silent: mode === "silent" });
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      expect(fetchMock).toHaveBeenCalledWith(MANIFEST_URL);
+      expect(fetchMock).toHaveBeenCalledWith(MANIFEST_URL, { signal: expect.any(AbortSignal) });
     });
+  });
+
+  it.each(["headers", "body"])("bounds OSS manifest %s waiting to ten seconds on manual check", async (phase) => {
+    vi.useFakeTimers();
+    try {
+      await withProcess("darwin", "arm64", async () => {
+        const { u, localEvents } = createTestUpdater();
+        fetchMock.mockImplementationOnce((_url, { signal }: { signal: AbortSignal }) => {
+          const stalled = new Promise<never>((_resolve, reject) => {
+            signal.addEventListener("abort", () => reject(signal.reason ?? new Error("aborted")), { once: true });
+          });
+          return phase === "headers" ? stalled : Promise.resolve({ ok: true, status: 200, json: () => stalled });
+        });
+        const task = u.checkForUpdates({ silent: false });
+        await vi.advanceTimersByTimeAsync(9_999);
+        expect(u.getState().status).toBe("checking");
+        await vi.advanceTimersByTimeAsync(1);
+        await task;
+        expect(u.getState()).toMatchObject({
+          status: "error",
+          errorPhase: "check",
+          errorMessage: expect.stringContaining("timed out"),
+        });
+        expect(localEvents).toEqual([
+          expect.objectContaining({ type: "update-error", phase: "check" }),
+        ]);
+        expect(vi.getTimerCount()).toBe(0);
+        u.dispose();
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("bounds OSS manifest waiting to ten seconds on silent check without mutating state or emitting events", async () => {
+    vi.useFakeTimers();
+    try {
+      await withProcess("darwin", "arm64", async () => {
+        const { u, localEvents } = createTestUpdater();
+        fetchMock.mockImplementationOnce((_url, { signal }: { signal: AbortSignal }) => {
+          return new Promise<never>((_resolve, reject) => {
+            signal.addEventListener("abort", () => reject(signal.reason ?? new Error("aborted")), { once: true });
+          });
+        });
+        const task = u.checkForUpdates({ silent: true });
+        await vi.advanceTimersByTimeAsync(10_000);
+        await task;
+        expect(u.getState()).toEqual({ status: "idle" });
+        expect(localEvents).toEqual([]);
+        expect(vi.getTimerCount()).toBe(0);
+        u.dispose();
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("rejects untrusted downloadUrl during checkForUpdates before fetching changelog or emitting openExternal target", async () => {
+    await withProcess("darwin", "arm64", async () => {
+      const { u, localEvents } = createTestUpdater();
+      mockManifestResponse({
+        version: "0.2.0",
+        mac: { arm64: "https://evil.example/Spherse-0.2.0-arm64.dmg" },
+      });
+      await u.checkForUpdates({ silent: false });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(u.getState()).toMatchObject({
+        status: "error",
+        errorPhase: "check",
+        errorMessage: expect.stringContaining("Untrusted"),
+      });
+      expect(localEvents).toEqual([
+        expect.objectContaining({ type: "update-error", phase: "check" }),
+      ]);
+      u.dispose();
+    });
+
+    await withProcess("darwin", "arm64", async () => {
+      const { u, localEvents } = createTestUpdater();
+      mockManifestResponse({
+        version: "0.2.0",
+        mac: { arm64: "http://mengru-open-source.oss-cn-beijing.aliyuncs.com/spherse/releases/0.2.0/x.dmg" },
+      });
+      await u.checkForUpdates({ silent: true });
+      expect(localEvents).toEqual([]);
+      expect(u.getState()).toEqual({ status: "idle" });
+      u.dispose();
+    });
+  });
+
+  it("rejects null manifest JSON cleanly as check error", async () => {
+    const { u, localEvents } = createTestUpdater();
+    mockManifestResponse(null);
+    await u.checkForUpdates({ silent: false });
+    expect(u.getState()).toMatchObject({
+      status: "error",
+      errorPhase: "check",
+      errorMessage: "Invalid OSS manifest payload",
+    });
+    expect(localEvents).toEqual([
+      { type: "update-error", message: "Invalid OSS manifest payload", phase: "check" },
+    ]);
+    u.dispose();
   });
 
   it("does not let delayed notes overwrite a newer manual check", async () => {
@@ -660,7 +788,7 @@ describe("updater.downloadUpdate (Windows in-app)", () => {
       expect(fetchMock).toHaveBeenCalledWith(MANIFEST_URL, { signal: expect.any(AbortSignal) });
       expect(autoUpdaterMock.setFeedURL).toHaveBeenCalledWith({
         provider: "generic",
-        url: "https://oss/spherse/releases/0.2.0/",
+        url: `${OSS_BASE}/releases/0.2.0/`,
       });
       expect(autoUpdaterMock.channel).toBeNull();
       expect(autoUpdaterMock.checkForUpdates).toHaveBeenCalledTimes(1);
@@ -683,7 +811,7 @@ describe("updater.downloadUpdate (Windows in-app)", () => {
       expect(autoUpdaterMock.allowDowngrade).toBe(false);
       expect(autoUpdaterMock.setFeedURL).toHaveBeenCalledWith({
         provider: "generic",
-        url: "https://oss/spherse/releases/0.2.0/",
+        url: `${OSS_BASE}/releases/0.2.0/`,
       });
       expect(u.getState()).toMatchObject({
         status: "downloading",
@@ -705,7 +833,7 @@ describe("updater.downloadUpdate (Windows in-app)", () => {
       await u.downloadUpdate();
       expect(autoUpdaterMock.setFeedURL).toHaveBeenCalledWith({
         provider: "generic",
-        url: "https://oss/spherse/releases/0.2.0/",
+        url: `${OSS_BASE}/releases/0.2.0/`,
       });
     });
   });
@@ -822,6 +950,27 @@ describe("updater.downloadUpdate (Windows in-app)", () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
   });
+
+  it("surfaces untrusted downloadUrl as a download error instead of silently swallowing it", async () => {
+    await withProcess("win32", "x64", async () => {
+      const { u, localEvents } = createTestUpdater();
+      mockManifestResponse({
+        version: "0.2.0",
+        win: { x64: "https://evil.example/spherse/releases/0.2.0/Spherse-Setup-0.2.0-x64.exe" },
+      });
+      await u.downloadUpdate();
+      expect(autoUpdaterMock.setFeedURL).not.toHaveBeenCalled();
+      expect(u.getState()).toMatchObject({
+        status: "error",
+        errorPhase: "download",
+        errorMessage: expect.stringContaining("Untrusted"),
+      });
+      expect(localEvents).toEqual([
+        expect.objectContaining({ type: "update-error", phase: "download" }),
+      ]);
+      u.dispose();
+    });
+  });
 });
 
 describe("electron-updater event forwarding", () => {
@@ -902,12 +1051,13 @@ describe("updater.installUpdate / cancelUpdate (Windows in-app)", () => {
     expect(autoUpdaterMock.quitAndInstall).not.toHaveBeenCalled();
   });
 
-  it("cancelUpdate cancels the active token and returns to available with metadata", async () => {
+  it("cancelUpdate cancels the active token, returns to available with metadata, broadcasts update-cancelled, and ignores straggler events", async () => {
     await withProcess("win32", "x64", async () => {
-      const { u } = createTestUpdater();
+      const { u, localEvents } = createTestUpdater();
       await driveToDownloading(u);
       emitAutoUpdater("download-progress", { percent: 50 });
       const token = autoUpdaterMock.downloadUpdate.mock.calls[0][0] as { cancel: () => void };
+      localEvents.length = 0;
 
       await u.cancelUpdate();
       expect(token.cancel).toHaveBeenCalled();
@@ -917,18 +1067,172 @@ describe("updater.installUpdate / cancelUpdate (Windows in-app)", () => {
         downloadUrl: manifest.win?.x64,
         inAppUpdate: true,
       });
+      expect(localEvents).toEqual([
+        {
+          type: "update-cancelled",
+          version: "0.2.0",
+          downloadUrl: manifest.win?.x64,
+          inAppUpdate: true,
+        },
+      ]);
+
+      localEvents.length = 0;
+      emitAutoUpdater("download-progress", { percent: 55 });
+      emitAutoUpdater("error", new Error("stream torn down"));
+      emitAutoUpdater("update-downloaded");
+      expect(localEvents).toEqual([]);
+      expect(u.getState().status).toBe("available");
+      u.dispose();
+    });
+  });
+
+  it("cancelUpdate during in-flight manifest fetch aborts the fetch, suppresses stale error, and allows immediate re-download", async () => {
+    await withProcess("win32", "x64", async () => {
+      const { u, localEvents } = createTestUpdater();
+      mockManifestResponse(manifest);
+      mockManifestResponse({ releases: [] });
+      await u.checkForUpdates({ silent: false });
+      localEvents.length = 0;
+
+      let aborted = false;
+      fetchMock.mockImplementationOnce((_url, { signal }: { signal: AbortSignal }) => {
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => {
+            aborted = true;
+            reject(new Error("aborted"));
+          }, { once: true });
+        });
+      });
+
+      const first = u.downloadUpdate();
+      await u.cancelUpdate();
+      await first;
+
+      expect(aborted).toBe(true);
+      expect(autoUpdaterMock.downloadUpdate).not.toHaveBeenCalled();
+      expect(u.getState().status).toBe("available");
+      expect(localEvents).toEqual([
+        {
+          type: "update-cancelled",
+          version: "0.2.0",
+          releaseNotes: "",
+          downloadUrl: manifest.win?.x64,
+          inAppUpdate: true,
+        },
+      ]);
+
+      await driveToDownloading(u);
+      expect(u.getState().status).toBe("downloading");
+      expect(autoUpdaterMock.downloadUpdate).toHaveBeenCalledTimes(1);
+      u.dispose();
+    });
+  });
+
+  it("cancelUpdate during in-flight autoUpdater.checkForUpdates suppresses straggler events while a re-download waits for previous settlement", async () => {
+    await withProcess("win32", "x64", async () => {
+      const { u, localEvents } = createTestUpdater();
+      mockManifestResponse(manifest);
+      let resolveCheck!: (value: unknown) => void;
+      autoUpdaterMock.checkForUpdates.mockImplementationOnce(
+        () => new Promise((resolve) => { resolveCheck = resolve; }),
+      );
+
+      const first = u.downloadUpdate();
+      await vi.waitFor(() => expect(resolveCheck).toBeDefined());
+      await u.cancelUpdate();
+
+      mockManifestResponse(manifest);
+      autoUpdaterMock.checkForUpdates.mockResolvedValueOnce({
+        isUpdateAvailable: true,
+        updateInfo: { version: "0.2.0" },
+      });
+      autoUpdaterMock.downloadUpdate.mockResolvedValueOnce([]);
+      const retry = u.downloadUpdate();
+
+      emitAutoUpdater("download-progress", { percent: 90 });
+      emitAutoUpdater("error", new Error("stale cancelled error"));
+      emitAutoUpdater("update-downloaded");
+      expect(localEvents).toEqual([]);
+
+      resolveCheck({ isUpdateAvailable: true, updateInfo: { version: "0.2.0" } });
+      await first;
+      await retry;
+
+      expect(autoUpdaterMock.downloadUpdate).toHaveBeenCalledTimes(1);
+      expect(u.getState().status).toBe("downloading");
+      emitAutoUpdater("download-progress", { percent: 25 });
+      expect(localEvents).toEqual([{ type: "download-progress", percent: 25 }]);
+      u.dispose();
+    });
+  });
+
+  it("cancelUpdate no-ops in downloaded state without breaking the downloaded guard on downloadUpdate", async () => {
+    await withProcess("win32", "x64", async () => {
+      const { u, localEvents } = createTestUpdater();
+      await driveToDownloading(u);
+      emitAutoUpdater("update-downloaded");
+      localEvents.length = 0;
+
+      await u.cancelUpdate();
+      expect(u.getState().status).toBe("downloaded");
+      expect(localEvents).toEqual([]);
+
+      await u.downloadUpdate();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(u.getState().status).toBe("downloaded");
+      u.dispose();
     });
   });
 });
 
 describe("createUpdater", () => {
-  it("exposes the full Updater interface", () => {
-    const u = createUpdater(() => null);
-    expect(typeof u.checkForUpdates).toBe("function");
-    expect(typeof u.downloadUpdate).toBe("function");
-    expect(typeof u.installUpdate).toBe("function");
-    expect(typeof u.cancelUpdate).toBe("function");
-    expect(typeof u.getState).toBe("function");
+  it("exposes the full Updater interface and disposes autoUpdater listeners and in-flight work idempotently", async () => {
+    vi.useFakeTimers();
+    try {
+      await withProcess("darwin", "arm64", async () => {
+        const { u, localEvents } = createTestUpdater();
+        expect(typeof u.checkForUpdates).toBe("function");
+        expect(typeof u.downloadUpdate).toBe("function");
+        expect(typeof u.installUpdate).toBe("function");
+        expect(typeof u.cancelUpdate).toBe("function");
+        expect(typeof u.getState).toBe("function");
+        expect(typeof u.dispose).toBe("function");
+
+        expect(autoUpdaterListeners.get("download-progress")).toHaveLength(1);
+        expect(autoUpdaterListeners.get("update-downloaded")).toHaveLength(1);
+        expect(autoUpdaterListeners.get("error")).toHaveLength(1);
+
+        let aborted = false;
+        fetchMock.mockImplementationOnce((_url, { signal }: { signal: AbortSignal }) => {
+          return new Promise((_resolve, reject) => {
+            signal.addEventListener("abort", () => {
+              aborted = true;
+              reject(new Error("aborted"));
+            }, { once: true });
+          });
+        });
+
+        const checkTask = u.checkForUpdates({ silent: false });
+        u.dispose();
+        u.dispose();
+        await checkTask;
+
+        expect(aborted).toBe(true);
+        expect(vi.getTimerCount()).toBe(0);
+        expect(autoUpdaterListeners.get("download-progress")).toHaveLength(0);
+        expect(autoUpdaterListeners.get("update-downloaded")).toHaveLength(0);
+        expect(autoUpdaterListeners.get("error")).toHaveLength(0);
+
+        emitAutoUpdater("download-progress", { percent: 99 });
+        emitAutoUpdater("update-downloaded");
+        emitAutoUpdater("error", new Error("late"));
+        await u.checkForUpdates({ silent: false });
+        expect(localEvents).toEqual([]);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -941,9 +1245,9 @@ describe("startAutoUpdateChecks", () => {
     vi.useRealTimers();
   });
 
-  it("checks once shortly after startup, then at most once per 24h", async () => {
+  it("checks once shortly after startup, then at most once per 24h, and clears timers when stopped", async () => {
     mockManifestResponse(manifest);
-    startAutoUpdateChecks();
+    const stop = startAutoUpdateChecks();
     expect(fetchMock).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(5_000);
@@ -955,11 +1259,14 @@ describe("startAutoUpdateChecks", () => {
     mockManifestResponse(manifest);
     await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    stop();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("skips the check while the user is idle and retries on a later tick", async () => {
     mockManifestResponse(manifest);
-    startAutoUpdateChecks();
+    const stop = startAutoUpdateChecks();
     await vi.advanceTimersByTimeAsync(5_000);
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
@@ -971,13 +1278,15 @@ describe("startAutoUpdateChecks", () => {
     powerMonitorMock.getSystemIdleTime.mockReturnValue(0);
     await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    stop();
   });
 
   it("does not schedule a startup toast for up-to-date results (no events)", async () => {
     mockManifestResponse({ ...manifest, version: "0.1.0" });
-    startAutoUpdateChecks();
+    const stop = startAutoUpdateChecks();
     await vi.advanceTimersByTimeAsync(5_000);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(events).toEqual([]);
+    stop();
   });
 });

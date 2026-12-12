@@ -82,6 +82,23 @@ describe("update checker reducer", () => {
     expect(reducer(initialState, { type: "DOWNLOADED" })).toEqual({ status: "downloaded" });
   });
 
+  it("returns to available on DOWNLOAD_CANCELLED and omits undefined optional fields", () => {
+    const downloading = reducer(initialState, { type: "PROGRESS", percent: 50 });
+    const cancelled = reducer(downloading, {
+      type: "DOWNLOAD_CANCELLED",
+      version: "1.2.0",
+      downloadUrl: "https://example.com/release",
+      inAppUpdate: true,
+    });
+    expect(cancelled).toEqual({
+      status: "available",
+      version: "1.2.0",
+      downloadUrl: "https://example.com/release",
+      inAppUpdate: true,
+    });
+    expect("releaseNotes" in cancelled).toBe(false);
+  });
+
   it("sets error status with message on ERROR (check phase from idle)", () => {
     expect(
       reducer(initialState, { type: "ERROR", message: "network down" }),
