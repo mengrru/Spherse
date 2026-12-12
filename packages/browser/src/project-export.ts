@@ -2,8 +2,10 @@ import {
   exportProjectZip,
   OpfsFsPort,
   sanitizeZipRootFolderName,
+  type FsPort,
   type ProjectExportMode,
 } from "@spherse/core";
+import { retryOnOpfsLock } from "./opfs-lock-retry.js";
 import { opfsStorageScope } from "./storage-scope.js";
 
 export const PROJECT_EXPORT_FILENAME_PREFIX = "spherse项目备份-";
@@ -76,6 +78,15 @@ async function assertOpfsDirectoryExists(storeKeyPrefix: string): Promise<void> 
   }
 }
 
+function wrapFsPortWithLockRetry(fsPort: FsPort): FsPort {
+  const wrapped: FsPort = Object.create(fsPort) as FsPort;
+  wrapped.readFile = (relPath) => retryOnOpfsLock(() => fsPort.readFile(relPath));
+  wrapped.readBinaryFile = (relPath) => retryOnOpfsLock(() => fsPort.readBinaryFile(relPath));
+  wrapped.stat = (relPath) => retryOnOpfsLock(() => fsPort.stat(relPath));
+  wrapped.readdir = (relPath) => retryOnOpfsLock(() => fsPort.readdir(relPath));
+  return wrapped;
+}
+
 export async function exportBrowserProjectZip(
   projectId: string,
   getProjectInfo: (projectId: string) => Promise<ExportProjectInfo>,
@@ -85,7 +96,7 @@ export async function exportBrowserProjectZip(
   const info = await getProjectInfo(projectId);
   const storeKeyPrefix = resolveProjectStoreKeyPrefix(info.rootPath);
   await assertOpfsDirectoryExists(storeKeyPrefix);
-  const fsPort = await OpfsFsPort.open(storeKeyPrefix);
+  const fsPort = wrapFsPortWithLockRetry(await OpfsFsPort.open(storeKeyPrefix));
   const rootFolderName = sanitizeZipRootFolderName(info.name);
   const zipBytes = await exportProjectZip(fsPort, { rootFolderName, mode });
   const blob = new Blob([zipBytes as Uint8Array<ArrayBuffer>], { type: "application/zip" });

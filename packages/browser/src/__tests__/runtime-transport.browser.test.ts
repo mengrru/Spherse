@@ -1,67 +1,45 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RpcSharedWorkerTransport, RuntimeWorker } from "../client/runtime-transport.js";
+import { RpcWorkerTransport, RuntimeWorker } from "../client/runtime-transport.js";
 
 const READY_SIGNAL = "spherse-worker-ready";
 const ERROR_SIGNAL = "spherse-worker-error";
+const SHUTDOWN_SIGNAL = "spherse-worker-shutdown";
+const SHUTDOWN_ACK_SIGNAL = "spherse-worker-shutdown-ack";
 
 interface FakePort {
   postMessage: ReturnType<typeof vi.fn>;
-  close: ReturnType<typeof vi.fn>;
+  terminate: ReturnType<typeof vi.fn>;
   emit(data: unknown): void;
   triggerError(message: string): void;
 }
 
 const activeRuntimes: RuntimeWorker[] = [];
 
-function createIsolatedTransport(): RpcSharedWorkerTransport {
+function createIsolatedTransport(): { runtime: RuntimeWorker; transport: RpcWorkerTransport } {
   const runtime = new RuntimeWorker();
   activeRuntimes.push(runtime);
-  return new RpcSharedWorkerTransport(runtime);
+  return { runtime, transport: new RpcWorkerTransport(runtime) };
 }
 
-function installFakeWorker(): FakePort {
-  const listeners = new Set<(ev: MessageEvent) => void>();
-  let onerror: ((event: ErrorEvent) => void) | null = null;
-  const port = {
-    postMessage: vi.fn(),
-    start: vi.fn(),
-    close: vi.fn(),
-    addEventListener: (_type: string, listener: (ev: MessageEvent) => void) => {
-      listeners.add(listener);
-    },
-  };
-  class FakeSharedWorker {
-    set onerror(fn: ((event: ErrorEvent) => void) | null) {
-      onerror = fn;
-    }
-    get onerror() {
-      return onerror;
-    }
-    port = port;
-  }
-  vi.stubGlobal("SharedWorker", FakeSharedWorker);
-  return {
-    postMessage: port.postMessage,
-    close: port.close,
-    emit: (data) => {
-      for (const listener of [...listeners]) listener({ data } as MessageEvent);
-    },
-    triggerError: (message) => {
-      onerror?.({ message } as ErrorEvent);
-    },
-  };
-}
-
-function installFakeDedicatedWorker(): FakePort {
-  const listeners = new Set<(ev: MessageEvent) => void>();
+function installFakeDedicatedWorker(): { port: FakePort; createdCount: () => number } {
+  let count = 0;
+  let activeListeners = new Set<(ev: MessageEvent) => void>();
   let onerror: ((event: ErrorEvent) => void) | null = null;
   const postMessage = vi.fn();
   const terminate = vi.fn();
+
   class FakeWorker {
+    constructor() {
+      count += 1;
+      activeListeners = new Set();
+    }
     postMessage = postMessage;
     terminate = terminate;
     addEventListener(_type: string, listener: (ev: MessageEvent) => void) {
-      listeners.add(listener);
+      activeListeners.add(listener);
+    }
+    removeEventListener(_type: string, listener: (ev: MessageEvent) => void) {
+      activeListeners.delete(listener);
     }
     set onerror(fn: ((event: ErrorEvent) => void) | null) {
       onerror = fn;
@@ -72,157 +50,154 @@ function installFakeDedicatedWorker(): FakePort {
   }
   vi.stubGlobal("Worker", FakeWorker);
   return {
-    postMessage,
-    close: terminate,
-    emit: (data) => {
-      for (const listener of [...listeners]) listener({ data } as MessageEvent);
-    },
-    triggerError: (message) => {
-      onerror?.({ message } as ErrorEvent);
+    createdCount: () => count,
+    port: {
+      postMessage,
+      terminate,
+      emit: (data) => {
+        for (const listener of [...activeListeners]) listener({ data } as MessageEvent);
+      },
+      triggerError: (message) => {
+        onerror?.({ message } as ErrorEvent);
+      },
     },
   };
 }
 
-async function connectTransport(): Promise<{ transport: RpcSharedWorkerTransport; port: FakePort }> {
-  const port = installFakeWorker();
-  const transport = createIsolatedTransport();
+async function connectTransport(): Promise<{
+  runtime: RuntimeWorker;
+  transport: RpcWorkerTransport;
+  port: FakePort;
+  createdCount: () => number;
+}> {
+  const { port, createdCount } = installFakeDedicatedWorker();
+  const { runtime, transport } = createIsolatedTransport();
   const connected = transport.connect();
   port.emit({ type: READY_SIGNAL });
   await connected;
-  return { transport, port };
+  return { runtime, transport, port, createdCount };
 }
 
-const closeFrames = (port: FakePort): unknown[][] =>
-  port.postMessage.mock.calls.filter(([frame]) => (frame as { type?: unknown } | undefined)?.type === "close");
-
-describe("RpcSharedWorkerTransport page lifecycle", () => {
+describe("RpcWorkerTransport lifecycle and shutdown", () => {
   afterEach(() => {
     for (const runtime of activeRuntimes.splice(0)) runtime.dispose();
     vi.unstubAllGlobals();
   });
 
-  it("tells the worker the connection is going away when the page is unloaded for good", async () => {
+  it("always uses DedicatedWorker even when SharedWorker exists", async () => {
+    const sharedCtor = vi.fn();
+    vi.stubGlobal("SharedWorker", sharedCtor);
+    const { port, transport } = await connectTransport();
+
+    transport.send({ type: "ping" });
+    expect(sharedCtor).not.toHaveBeenCalled();
+    expect(port.postMessage).toHaveBeenCalledWith({ type: "ping" });
+  });
+
+  it("terminates the DedicatedWorker on non-persisted pagehide", async () => {
     const { port } = await connectTransport();
 
     window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false }));
 
-    expect(closeFrames(port)).toEqual([[{ type: "close" }]]);
+    expect(port.terminate).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the connection when the page only enters the back/forward cache", async () => {
+  it("keeps the DedicatedWorker when entering bfcache (persisted pagehide)", async () => {
     const { port } = await connectTransport();
 
     window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
 
-    expect(closeFrames(port)).toEqual([]);
+    expect(port.terminate).not.toHaveBeenCalled();
   });
 
-  it("does not end the shared connection when a client disposes", async () => {
-    const { transport, port } = await connectTransport();
+  it("gracefully shuts down on ack and never resurrects a new worker on subsequent acquire", async () => {
+    const { runtime, transport, port, createdCount } = await connectTransport();
+    const onClosed = vi.fn();
+    transport.onClosed(onClosed);
 
-    transport.close();
+    port.postMessage.mockImplementation((msg: { type?: string }) => {
+      if (msg?.type === SHUTDOWN_SIGNAL) {
+        queueMicrotask(() => port.emit({ type: SHUTDOWN_ACK_SIGNAL }));
+      }
+    });
 
-    expect(closeFrames(port)).toEqual([]);
-  });
-});
+    await runtime.shutdown(1_000);
+    expect(port.postMessage).toHaveBeenCalledWith({ type: SHUTDOWN_SIGNAL });
+    expect(port.terminate).toHaveBeenCalledTimes(1);
+    expect(onClosed).toHaveBeenCalledTimes(1);
 
-describe("RpcSharedWorkerTransport fallback and error recovery", () => {
-  afterEach(() => {
-    for (const runtime of activeRuntimes.splice(0)) runtime.dispose();
-    vi.unstubAllGlobals();
-  });
-
-  it("falls back to DedicatedWorker when SharedWorker is unavailable", async () => {
-    vi.stubGlobal("SharedWorker", undefined);
-    const dedicated = installFakeDedicatedWorker();
-    const transport = createIsolatedTransport();
-
-    const connected = transport.connect();
-    dedicated.emit({ type: READY_SIGNAL });
-    await connected;
-
+    await expect(transport.connect()).rejects.toThrow("spherse runtime worker shut down");
     transport.send({ type: "ping" });
-    expect(dedicated.postMessage).toHaveBeenCalledWith({ type: "ping" });
+    expect(createdCount()).toBe(1);
   });
 
-  it("falls back to DedicatedWorker when SharedWorker constructor throws", async () => {
-    vi.stubGlobal(
-      "SharedWorker",
-      class BrokenSharedWorker {
-        constructor() {
-          throw new Error("SharedWorker blocked");
-        }
-      },
-    );
-    const dedicated = installFakeDedicatedWorker();
-    const transport = createIsolatedTransport();
+  it("force-terminates worker when shutdown ack times out and rejects pending boot connect", async () => {
+    vi.useFakeTimers();
+    try {
+      const { port } = installFakeDedicatedWorker();
+      const { runtime, transport } = createIsolatedTransport();
+      const bootPromise = transport.connect();
+      const bootExpect = expect(bootPromise).rejects.toThrow("spherse runtime worker disposed");
 
-    const connected = transport.connect();
-    dedicated.emit({ type: READY_SIGNAL });
-    await connected;
-
-    transport.send({ type: "ping" });
-    expect(dedicated.postMessage).toHaveBeenCalledWith({ type: "ping" });
+      const shutdownPromise = runtime.shutdown(500);
+      await vi.advanceTimersByTimeAsync(500);
+      await shutdownPromise;
+      await bootExpect;
+      expect(port.terminate).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("rejects fast on worker init error and resets so retry can connect", async () => {
-    const firstPort = installFakeWorker();
-    const transport = createIsolatedTransport();
+    const { port } = installFakeDedicatedWorker();
+    const { transport } = createIsolatedTransport();
 
     const firstAttempt = transport.connect();
-    firstPort.emit({ type: ERROR_SIGNAL, message: "OPFS unavailable" });
+    port.emit({ type: ERROR_SIGNAL, message: "OPFS unavailable" });
     await expect(firstAttempt).rejects.toThrow("spherse runtime worker init failed: OPFS unavailable");
-    expect(firstPort.close).toHaveBeenCalledTimes(1);
+    expect(port.terminate).toHaveBeenCalledTimes(1);
 
-    const secondPort = installFakeWorker();
     const secondAttempt = transport.connect();
-    secondPort.emit({ type: READY_SIGNAL });
+    port.emit({ type: READY_SIGNAL });
     await expect(secondAttempt).resolves.toBeUndefined();
   });
 
-  it("returns a rejected promise instead of throwing synchronously when no worker API exists", async () => {
-    vi.stubGlobal("SharedWorker", undefined);
+  it("returns a rejected promise instead of throwing synchronously when Worker API is missing", async () => {
     vi.stubGlobal("Worker", undefined);
-    const transport = createIsolatedTransport();
+    const { transport } = createIsolatedTransport();
 
     await expect(transport.connect()).rejects.toThrow("Web Workers are not supported");
   });
 
   it("notifies closed listeners and resets endpoint on post-boot worker error", async () => {
-    const firstPort = installFakeWorker();
-    const transport = createIsolatedTransport();
+    const { port, transport } = await connectTransport();
     const onClosed = vi.fn();
     transport.onClosed(onClosed);
 
-    const first = transport.connect();
-    firstPort.emit({ type: READY_SIGNAL });
-    await first;
-
-    firstPort.triggerError("worker crashed");
+    port.triggerError("worker crashed");
     expect(onClosed).toHaveBeenCalledTimes(1);
-    expect(firstPort.close).toHaveBeenCalledTimes(1);
+    expect(port.terminate).toHaveBeenCalledTimes(1);
 
-    const secondPort = installFakeWorker();
     const second = transport.connect();
-    secondPort.emit({ type: READY_SIGNAL });
+    port.emit({ type: READY_SIGNAL });
     await expect(second).resolves.toBeUndefined();
   });
 
   it("rejects on boot timeout and resets state for a subsequent connection", async () => {
     vi.useFakeTimers();
     try {
-      const firstPort = installFakeWorker();
-      const transport = createIsolatedTransport();
+      const { port } = installFakeDedicatedWorker();
+      const { transport } = createIsolatedTransport();
 
       const first = transport.connect();
       const rejection = expect(first).rejects.toThrow("spherse runtime worker boot timeout");
       await vi.advanceTimersByTimeAsync(30_000);
       await rejection;
-      expect(firstPort.close).toHaveBeenCalledTimes(1);
+      expect(port.terminate).toHaveBeenCalledTimes(1);
 
-      const secondPort = installFakeWorker();
       const second = transport.connect();
-      secondPort.emit({ type: READY_SIGNAL });
+      port.emit({ type: READY_SIGNAL });
       await expect(second).resolves.toBeUndefined();
     } finally {
       vi.useRealTimers();

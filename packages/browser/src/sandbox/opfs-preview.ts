@@ -1,6 +1,7 @@
 import { serverAccessPolicy, toProjectRelativePath } from "@spherse/core";
 import { injectHeadScript, SDK_FILENAME, SDK_MARK } from "@spherse/sdk";
 import { SDK_SOURCE } from "@spherse/sdk/source";
+import { retryOnOpfsLock } from "../opfs-lock-retry.js";
 
 export const PREVIEW_CONTENT_TYPES: Record<string, string> = {
   html: "text/html",
@@ -78,8 +79,11 @@ async function loadRegistry(scope: string): Promise<RegistryFile | null> {
           dir = await dir.getDirectoryHandle(segment);
         }
         const handle = await dir.getFileHandle(segments[segments.length - 1]);
-        const file = await handle.getFile();
-        const parsed = JSON.parse(await file.text()) as RegistryFile;
+        const text = await retryOnOpfsLock(async () => {
+          const file = await handle.getFile();
+          return file.text();
+        });
+        const parsed = JSON.parse(text) as RegistryFile;
         registryCache = { scope, data: parsed };
         return parsed;
       } catch {
@@ -123,7 +127,7 @@ async function openProjectFile(projectId: string, canonicalRelPath: string, scop
     dir = await dir.getDirectoryHandle(segment);
   }
   const handle = await dir.getFileHandle(fileName);
-  return handle.getFile();
+  return retryOnOpfsLock(() => handle.getFile());
 }
 
 export function parseByteRange(rangeHeader: string, fileSize: number): { start: number; end: number } | null {
@@ -285,7 +289,7 @@ export async function readOpfsPreviewResource(
 
   const isHtml = ext === "html" || ext === "htm";
   if (isHtml) {
-    const source = await file.text();
+    const source = await retryOnOpfsLock(() => file.text());
     const payload = injectHeadScript(source, `<script src="${SDK_FILENAME}" ${SDK_MARK}></script>`, SDK_MARK);
     return {
       status: 200,
@@ -315,7 +319,7 @@ export async function readOpfsPreviewResource(
   if (range) {
     const { start, end } = range;
     const blob = file.slice(start, end + 1);
-    const body = await blob.arrayBuffer();
+    const body = await retryOnOpfsLock(() => blob.arrayBuffer());
     return {
       status: 206,
       contentType: PREVIEW_CONTENT_TYPES[ext],
@@ -328,7 +332,7 @@ export async function readOpfsPreviewResource(
     };
   }
 
-  const body = await file.arrayBuffer();
+  const body = await retryOnOpfsLock(() => file.arrayBuffer());
   return {
     status: 200,
     contentType: PREVIEW_CONTENT_TYPES[ext],

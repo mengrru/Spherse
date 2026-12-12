@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { rpcCall, setupMiniRpc } from "./helpers/mini-rpc";
+import { installMiniRpcHook, rpcCall, setupMiniRpc } from "./helpers/mini-rpc";
 
 test.describe("browser runtime e2e", () => {
   test("boots the shell, creates a project and renders the project view", async ({ page }) => {
@@ -115,10 +115,37 @@ test.describe("browser runtime e2e", () => {
     await importedNoteRow.click();
     await expect(page.getByText("Hello from exported zip!")).toBeVisible({ timeout: 10000 });
   });
+
+  test("enforces single-tab Web Lock gate and cleanly transfers ownership on takeover", async ({ context }) => {
+    const page1 = await context.newPage();
+    await page1.goto("/");
+    await page1.waitForSelector("text=创建空项目", { timeout: 20000 });
+
+    const projectName = `takeover-${Date.now()}`;
+    await page1.click("text=创建空项目");
+    const dialog = page1.getByRole("dialog");
+    await dialog.getByLabel("项目名称").fill(projectName);
+    await dialog.getByRole("button", { name: "创建", exact: true }).click();
+    await page1.waitForURL(/#\/project\/.+/, { timeout: 30000 });
+
+    const page2 = await context.newPage();
+    await page2.goto("/");
+    await expect(page2.getByText("Spherse 已在其他标签页打开")).toBeVisible({ timeout: 10000 });
+
+    await page2.getByRole("button", { name: "在此标签页接管" }).click();
+
+    await expect(page1.getByText("当前标签页已暂停")).toBeVisible({ timeout: 15000 });
+    await page2.waitForURL(/#\/project\/.+/, { timeout: 30000 });
+    await expect(page2.locator("[data-project-switcher]")).toContainText(projectName, { timeout: 15000 });
+
+    await page2.close();
+    await page1.close();
+  });
 });
 
 test.describe("resource plane via SW", () => {
   test("serves preview assets with injection, ranges and policy parity", async ({ page }) => {
+    await installMiniRpcHook(page);
     await page.goto("/");
     await page.waitForTimeout(2000);
     await setupMiniRpc(page);
@@ -272,6 +299,7 @@ test.describe("resource plane via SW", () => {
   });
 
   test("uploads files from the file tree and UI SDK into OPFS and previews them", async ({ page }) => {
+    await installMiniRpcHook(page);
     await page.goto("/");
     await page.waitForSelector("text=创建空项目", { timeout: 20000 });
     await page.click("text=创建空项目");

@@ -1,0 +1,39 @@
+import { describe, expect, it } from "vitest";
+import { flushOpfsJsonWrites, readOpfsJson, writeOpfsJson } from "../worker/opfs-json.js";
+
+describe("opfs-json concurrency and Safari createSyncAccessHandle fallback", () => {
+  it("serializes concurrent writeOpfsJson calls cleanly on the same file", async () => {
+    const filename = `opfs-json-test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.json`;
+    try {
+      await Promise.all(
+        Array.from({ length: 12 }, (_, idx) => writeOpfsJson(filename, { version: idx })),
+      );
+      await flushOpfsJsonWrites();
+      const value = await readOpfsJson<{ version: number }>(filename, { version: -1 });
+      expect(value).toEqual({ version: 11 });
+    } finally {
+      const root = await navigator.storage.getDirectory();
+      await root.removeEntry(filename).catch(() => {});
+    }
+  });
+
+  it("writes and reads JSON via createSyncAccessHandle inside a DedicatedWorker when createWritable is unavailable", async () => {
+    const filename = `opfs-json-safari-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.json`;
+    const result = await new Promise<{ step: number }>((resolve, reject) => {
+      const worker = new Worker(new URL("./opfs-json-worker.ts", import.meta.url), {
+        type: "module",
+      });
+      worker.onerror = (err) => {
+        worker.terminate();
+        reject(new Error(err.message || "worker error"));
+      };
+      worker.onmessage = (ev: MessageEvent<{ ok: boolean; loaded?: { step: number }; error?: string }>) => {
+        worker.terminate();
+        if (ev.data.ok) resolve(ev.data.loaded!);
+        else reject(new Error(ev.data.error ?? "worker failed"));
+      };
+      worker.postMessage({ filename });
+    });
+    expect(result).toEqual({ step: 3 });
+  });
+});
