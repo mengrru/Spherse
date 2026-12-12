@@ -8,7 +8,7 @@ RPC 协议运行时：JSON-RPC 2.0 + 事件通道的 client / 连接处理 / 两
 
 | 入口 | 内容 | 可用环境 |
 |---|---|---|
-| `.` | `RpcClient` / `RpcCallError` / `RpcTransport` + `TypedRpcClient` / `createTypedRpcClient` | renderer（无 WS 依赖，transport 可插 postMessage） |
+| `.` | `RpcClient` / `RpcCallError` / `RpcTransport` / `RpcCloseInfo` / `RpcCloseReason` + `TypedRpcClient` / `createTypedRpcClient` | renderer（无 WS 依赖，transport 可插 postMessage） |
 | `./host` | `RpcDispatcher` / `RpcConnectionHandler` / `RpcAppError`、`SERVER_VERSION` / `API_VERSION` 与配套类型（`RpcDispatcherOptions` / `RpcLogger` / `RpcProjectInfo` / `RpcSocket` / `RpcConnectionState` / `RpcHandlerEntry` / `ProjectMethodIndex`） | 宿主装配侧（server、SharedWorker） |
 | `./registry` | `attachAppRpc` / `attachProjectRpc` / `closeProject`、`defineProjectGroup` / `defineAppGroup` / `defineChannel` / `method`、`projectMethodIndex` / `assertDisjointMethodNames`、`createRpcBusSource`；类型 `RpcRegistry` / `RpcGroup` / `RpcChannel` / `AnyRpcGroup` / `AnyRpcChannel`、配置类型（`ProjectGroupConfig` / `AppGroupConfig` / `ChannelConfig` / `ChatStarter` / `ProjectChatHub`）、`RpcBusSource` / `RpcBusEvent`（另再导出 `./host` 的 `ProjectMethodIndex` / `RpcHandlerEntry`） | 宿主装配侧 |
 | `./methods` | 15 个基座方法组（10 个项目级 + 5 个宿主级）与五个组的配置类型 | 宿主（经 `./registry` 挂载） |
@@ -18,7 +18,7 @@ RPC 协议运行时：JSON-RPC 2.0 + 事件通道的 client / 连接处理 / 两
 | `./chat` | 只导出 `ChatSessionHub`（channel / replay / projector 是包内实现，projector 另有 `./chat-wire-projector` 子路径） | 宿主组合根 |
 | `./testing` | `mountGroup` | 测试环境 |
 
-`RpcTransport.probe?()` 是可选方法：`RpcClient.probe()` 原样转发，WS 实现用它发一次 ping 探测死链，postMessage 实现未提供该方法、调用即 no-op。
+`RpcTransport` 的可选扩展：`probe?()`（`RpcClient.probe()` 原样转发，WS 实现在 `open` 态发 ping 探活、`failed` 态触发重连，postMessage 实现未提供即 no-op）、`reconnect?()`（`RpcClient.reconnect()` 先拒绝旧在途请求再转发，缺省回落 `connect()`）、`getCloseInfo?()`（同步查询当前终态 `RpcCloseInfo`）；`onClosed` 回调接收可选 `RpcCloseInfo`（`{ reason: "closed" | "failed" | "fatal", closeCode? }`）。
 
 连接的收口信号有两个：传输层关闭（WS 的 socket close / error → `onClose()`），或客户端帧 `{ type: "close" }`（`RpcConnectionHandler` 收到即 `onClose()` 并进入终态——之后忽略该连接的帧，不回包）。没有关闭事件的传输（SharedWorker 的 MessagePort）由客户端在页面卸载前发这一帧。
 

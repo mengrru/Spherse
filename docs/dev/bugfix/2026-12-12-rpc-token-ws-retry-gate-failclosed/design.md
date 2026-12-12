@@ -1,7 +1,7 @@
 # Design: 修复前端 RPC/Bus 冻结 Token、WS 无限重连与 FeatureGate Fail-Open
 
 - 日期：2026-12-12
-- 状态：implementing（已完成设计评审并全部收口 3 critical / 6 important / 4 medium / 3 minor）
+- 状态：implemented（已完成设计评审、实现、独立 code review 全部反馈修复与文档同步）
 - 分支：`fix/rpc-token-ws-retry-gate-failclosed-3f8c`（基于 `origin/dev` `763c2094`）
 - 关联：
   - [ADR-0010](../../decisions/0010-server-auth-model.md)（本地 server 鉴权模型：always-on token + 认证制 CORS + Host 校验）
@@ -104,12 +104,11 @@
      - 命中缓存时仅当 `authority === "bridge"` 或 `entry.authority !== "bridge"` 才更新 `entry.getAccessToken`，确保 `use-connection` / `session-lifecycle` 不会覆盖 `bus-store` 注册的高权威 async `bridge` getter。
    - 导出显式生命周期函数（均自动跳过 `entry.local === true`，保护 `browser` 壳长期持有的 SharedWorker 客户端）：
      - `disposeSharedRpcClient(baseUrl: string): void`
-     - `disposeOtherSharedRpcClients(keepBaseUrl: string): void`
-     - `reconnectSharedRpcClient(baseUrl: string): void`
-     - `reconnectSharedRpcClientIfTokenChanged(baseUrl: string, nextToken: string | null): void`（仅当 `entry.lastResolvedToken !== undefined && entry.lastResolvedToken !== nextToken` 时触发重连，兼顾 Desktop token 轮换、Web 失败首启后扫码重连，且不打扰正常冷启动）。
+     - `disposeOtherSharedRpcClients(keepBaseUrl: string): void`（`keepBaseUrl === ""` 时释放所有非 local 条目，含空 key 条目）
+     - `reconnectSharedRpcClientIfNeeded(baseUrl: string, nextToken: string | null): void`（当 `lastResolvedToken !== nextToken` 或传输正处 `waiting-backoff` / `failed` 时触发重连，兼顾 Desktop token 轮换、Web 失败首启后扫码/同凭据重连，且不打扰正常冷启动）。
 2. **`packages/app/src/lib/use-connection.ts`**：
    - `rpcAccessTokenFor(baseUrl)` 校验 `live.baseUrl === baseUrl ? live.accessToken : null`（不跨 server 误传 token）；
-   - `useApiClient` 同步校验 `projectId && baseUrl`（与 `useGlobalApiClient` 对齐，空 `baseUrl` 不创建空 key 共享客户端）。
+   - `useApiClient(projectId: string): ApiClient` 保留非空重载以兼容既有消费方；若在 `baseUrl === ""` 时建立空 key 条目，由断连时的 `disposeOtherSharedRpcClients("")` 统一清理。
 3. **`packages/app/src/stores/app-store.ts` 与 `MobileAccessPanel.tsx`**：
    - `refreshConnection`（L184）改用 `connectionEquals(state.connection, connection)`。
    - `syncSharedRpcForConnectionChange(next: ConnectionConfig)` 严格在 `set(...)` 提交之后调用：
@@ -233,3 +232,20 @@
 | M3 | medium | `resume-probe-scheduler.ts` 漏列 `onOnline` 方法 | 采纳：补 `onOnline(now)` 及对应单测（§2.2） |
 | M4 | medium | `disposeOtherSharedRpcClients` 无生产调用方 | 采纳：由 `app-store.ts` `syncSharedRpcForConnectionChange` 调用（§2.3） |
 | m1–m3 | minor | `FakeRpcTransport` 扩展、`MobileConnectPage` 说明澄清、用 `RpcErrorCode.MethodNotFound` 常量 | 采纳并写入 §2.4、§4 |
+
+---
+
+## 7. Code Review 处理记录
+
+对实现 commit `2226f0e0` 派发独立 subagent 审查，发现 1 critical / 3 important / 3 medium / 1 minor，全部采纳并修复：
+
+| # | 级别 | 问题 | 处理 |
+|---|---|---|---|
+| C1 | critical | `RpcWsTransport`/`WsConnection` 异步 `url()` 窗口存在并发 `connect()` 误杀 `openWaiters`、并发 `reconnect()` 互相误拒、以及从 `"open"` 调 `reconnect()` 遇空 `url()` 永久锁死三处竞态 | **已修**：`RpcWsTransport` 引入 `attemptGen` 与 `connecting` 合并并发 `connect()`；`WsConnection.openSocket()` 从 `"open"` 拆旧 socket 后遇空 `url()` 显式切 `"closed"`；补齐 3 组时序回归测试 |
+| I1 | important | `bus-store.init` 持锁跨越长达 ~3.3 分钟的 `await client.connect()`，且 Web 端同凭据重连无法打断 `waiting-backoff` | **已修**：`bus-store` 拆分为 `bindChain`（仅串行化 `getServerBaseUrl` + 绑定切换）与 `finishBindConnect`；`shared.ts` 升级为 `reconnectSharedRpcClientIfNeeded`，在 token 变更或 `waiting-backoff`/`failed` 时立即重连 |
+| I2 | important | `useApiClient` 保留非空重载与 `design.md` 偏离，且 `disposeOtherSharedRpcClients("")` 跳过空 key 条目 | **已修**：`disposeOtherSharedRpcClients` 对 `keepBaseUrl === ""` 清理全部非 local 条目（含空 key），并同步修订 `design.md` 说明 |
+| I3 | important | `session-link-rpc` 的 `link.reconnect()` 在 `rpc.reconnect()` 未派发 `onClosed` 即 reject 时卡死 `"connecting"` | **已修**：`.catch()` 恢复终态并重新 `emitState`；另加 `subGen` 守卫防并发 `attach` + `onReopen` 双次 `onOpen` |
+| M1 | medium | `MobileAccessPanel.tsx` 的 `refreshConnection().then(() => bus.init())` 缺 `.catch()` | **已修**：追加 `.catch()` 记 `console.warn` |
+| M2 | medium | `bus-store.ts` 在 `onReopen` 与 `await connect()/reconnect()` 双写 `resumedAt` | **已修**：仅在 `get().status !== "open"` 时写 `open` 与 `resumedAt` |
+| M3 | medium | `ws-transport`、`shared`/`app-store`、`bus-store`、`rpc/client` 缺少部分边界回归测试 | **已修**：全部补齐对应单元测试与跨模块接缝测试 |
+| m1 | minor | `shared.ts` 多余导出类型、`resume-probe-scheduler.ts` 新增注释、`design.md` 轻微漂移 | **已修**：收敛内部类型、移除多余注释、同步 `design.md` |

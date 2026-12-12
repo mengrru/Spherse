@@ -95,11 +95,11 @@ Composer.send
 ## 重连与游标重放
 
 - **心跳**：共享 RPC 连接每 30s ping，连续 60s 无 pong 才关闭；suspend 导致 timer 大幅跳跃时重置探测窗口防误杀
-- **恢复探测**（`lib/web-resume-probe.ts`，仅 web 壳挂载）：hidden ≥30s 后回到前台或 bfcache 恢复时主动 probe，强测死链
+- **恢复探测**（`lib/web-resume-probe.ts`，仅 web 壳挂载）：hidden ≥30s 后回到前台、bfcache 恢复或浏览器 `online` 事件时主动 probe（经 `resume-probe-scheduler.ts` 10s 去抖），强测死链并拉起失败态连接
   - 调用链：`resumeProbe` / `link.probe` → `RpcClient.probe()` → `RpcTransport.probe?()` → `RpcWsTransport.probe()` → `WsConnection.probe()`
-  - 发出 ping 后 5s 内没有任何帧到达即关闭连接，随后走退避重连并重订阅；连接非 open 时 no-op
+  - `open` 态发 ping 后 5s 内没有任何帧到达即关闭连接，随后走退避重连并重订阅；`failed` 态触发 `reconnect()` 恢复连接；`fatal` 及其他态 no-op
   - postMessage transport（browser 本地版）未实现 `probe`，探测为 no-op
-- **重连退避**：`lib/rpc/ws-transport.ts` 经 `lib/ws/ws-connection.ts` 退避 `[1, 2, 5, 10, 30]s`，不设重试上限；重连后各 session link 重新订阅 chat scope；detach 后 dispose，不再重订阅
+- **重连退避与终态**：`lib/rpc/ws-transport.ts` 经 `lib/ws/ws-connection.ts` 退避 `[1, 2, 5, 10, 30]s`，`maxRetries: 10`（约 3.3 分钟自动恢复窗口，耗尽转 `failed`），`fatalCloseCodes` 包含 `1008`/`4001`/`4401`/`4403`（命中即转 `fatal` 永不自动重试）；`failed`/`fatal` 经 `RpcCloseInfo` 透传至 `bus-store` 与 `session-link-rpc`（驱动 `ConnectionBanner` 手动重连按钮），普通 `connect()` 不复活终态、仅显式 `reconnect()`（或 `failed` 态的 `probe()`）重启连接；重连后各 session link 重新订阅 chat scope；detach 后 dispose，不再重订阅
 - **v2 游标重放**（`history.status` 已 ready 且 cursor ≥ 0 时 `sub` 带 `since: cursor`；否则不带并回落冷对账）：
   - attach 后首帧恒为 `session_ready`：进入重放态，`replay_events` 分批（每批 ≤200）经 `applyPersistedEvents` 归约，期间普通事件缓冲；`replay_done` 时清空无 `seq` 的本地运行中投影（由随后的 run 快照重建），再放行缓冲帧
   - 重放语义：按 `seq` 幂等 upsert 并推进游标；`user/message` 结算 clientId 未命中的乐观 entry（unique text 兜底）；`turn/withdrawn` 按 `[data.seq, event.seq)` 移除、`turn/retried` 按 `abandonedSeqs` 移除；`compaction/applied` 只推进游标不改 entries（与 HTTP 历史投影一致）
