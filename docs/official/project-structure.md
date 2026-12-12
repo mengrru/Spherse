@@ -554,10 +554,10 @@ spherse/
 │       ├── build-and-release.yml     # Git tag 触发的 CI：mac/win/linux 并行构建 + GitHub Releases 发布 + OSS 镜像/latest.json + publish-changelog 生成上传 changelog.json + 末尾 dispatch deploy-pages 与 deploy-browser-prod 联动 web / browser 生产部署
 │       ├── pr-build.yml              # PR 触发的 CI：checkout + npm ci + npm run verify（lint/build/typecheck/单测/i18n check）
 │       ├── e2e.yml                   # PR 触发的 CI：macOS runner 跑 Electron E2E 全套（非 required，结果仅供参考；docs-only 跳过）
-│       ├── deploy-pages.yml          # main 分支 landing/web/i18n 变更或发版流水线 workflow_dispatch 触发的 CI：构建并部署到 GitHub Pages（include_web 全量部署前从 gh-pages 恢复 dev/web）
-│       ├── deploy-web-dev.yml        # dev 分支 push / 手动触发：构建 web（WEB_ENV=dev）增量部署到 GitHub Pages 的 dev/web/；与 deploy-pages 共享 concurrency 串行写 gh-pages
-│       ├── deploy-browser-dev.yml    # dev 分支 push / 手动触发：构建 browser（SPHERSE_BROWSER_BASE=/dev/browser/，注入 CLOUD_API_BASE_URL_DEV 与 dev 沙箱配置）增量部署到 GitHub Pages 的 dev/browser/，并同步将 dist/sandbox/ 跨仓库发布至 mengrru/spherse-html-sandbox 的 gh-pages/dev/
-│       ├── deploy-browser-prod.yml   # 手动 workflow_dispatch 或发版 tag 联动触发：构建 browser 生产版（VITE_SANDBOX_ORIGIN=https://htmlsandbox.spherse.app、VITE_SANDBOX_ALLOWED_HOST_ORIGINS=https://spherse.app），原子发布沙箱至 mengrru/spherse-html-sandbox 根目录并经 wrangler 部署主应用至 Cloudflare Pages（项目 spherse，绑定 spherse.app）
+│       ├── deploy-pages.yml          # main 分支 landing/i18n 变更或发版流水线 workflow_dispatch 触发的 CI：构建并部署到 GitHub Pages（include_web 全量部署前显式拉取 gh-pages 并恢复 dev/web 与 dev/browser；pages-deploy 并发组）
+│       ├── deploy-web-dev.yml        # dev 分支 push / 手动触发：构建 web（WEB_ENV=dev）增量部署到 GitHub Pages 的 dev/web/；与 deploy-pages 共享 pages-deploy 并发组串行写 gh-pages
+│       ├── deploy-browser-dev.yml    # dev 分支 push / 手动触发：构建 browser（SPHERSE_BROWSER_BASE=/dev/browser/，注入 CLOUD_API_BASE_URL_DEV 与 dev 沙箱配置）增量部署到 GitHub Pages 的 dev/browser/（pages-deploy 并发组），并由独立 job 将 dist/sandbox/ 跨仓库发布至 mengrru/spherse-html-sandbox 的 gh-pages/dev/（html-sandbox-deploy 并发组）
+│       ├── deploy-browser-prod.yml   # 手动 workflow_dispatch 或发版 tag 联动触发：构建 browser 生产版（VITE_SANDBOX_ORIGIN=https://htmlsandbox.spherse.app、VITE_SANDBOX_ALLOWED_HOST_ORIGINS=https://spherse.app），原子发布沙箱至 mengrru/spherse-html-sandbox 根目录并经 wrangler 部署主应用至 Cloudflare Pages（项目 spherse，绑定 spherse.app；html-sandbox-deploy 并发组）
 │       └── cloud-ci.yml              # services/cloud/** 变更触发的 Go CI：go vet / go test -race / go build / docker build
 ├── .husky/
 │   └── pre-commit                    # Husky pre-commit 钩子（执行 npm run lint）

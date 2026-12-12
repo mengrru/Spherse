@@ -6,15 +6,19 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-
-concurrency:
-  group: pages-deploy
-  cancel-in-progress: false
+  contents: read
 
 jobs:
-  deploy:
+  deploy-pages:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: pages-deploy
+      cancel-in-progress: false
+    outputs:
+      has_sandbox: ${{ steps.stage.outputs.has_sandbox }}
     steps:
       - uses: actions/checkout@v7
 
@@ -46,8 +50,6 @@ jobs:
             mkdir -p ./sandbox-publish/dev
             cp packages/browser/dist/sandbox/bridge.html ./sandbox-publish/dev/
             cp packages/browser/dist/sandbox/sandbox-sw.js ./sandbox-publish/dev/
-            printf 'htmlsandbox.spherse.app\n' > ./sandbox-publish/CNAME
-            touch ./sandbox-publish/.nojekyll
             echo "has_sandbox=true" >> "$GITHUB_OUTPUT"
           else
             echo "Sandbox assets not present in this revision; skipping HTML sandbox deploy."
@@ -61,8 +63,36 @@ jobs:
           publish_dir: ./pages-out
           keep_files: true
 
-      - name: Deploy HTML sandbox (dev)
+      - name: Upload HTML sandbox assets (dev)
         if: steps.stage.outputs.has_sandbox == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-dev-sandbox
+          path: ./sandbox-publish/dev
+          retention-days: 1
+
+  deploy-sandbox:
+    needs: deploy-pages
+    if: needs.deploy-pages.outputs.has_sandbox == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: html-sandbox-deploy
+      cancel-in-progress: false
+    steps:
+      - name: Download HTML sandbox assets (dev)
+        uses: actions/download-artifact@v4
+        with:
+          name: browser-dev-sandbox
+          path: ./sandbox-publish/dev
+
+      - name: Finalize HTML sandbox publish directory
+        run: |
+          set -e
+          printf 'htmlsandbox.spherse.app\n' > ./sandbox-publish/CNAME
+          touch ./sandbox-publish/.nojekyll
+
+      - name: Deploy HTML sandbox (dev)
         uses: peaceiris/actions-gh-pages@v4
         with:
           deploy_key: ${{ secrets.HTML_SANDBOX_DEPLOY_KEY }}

@@ -25,6 +25,7 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
@@ -68,11 +69,24 @@ jobs:
             mkdir -p ./pages-out/web
             cp -r packages/web/dist/. ./pages-out/web/
             cp packages/web/pages-assets/404.html ./pages-out/404.html
-            git fetch origin gh-pages || true
-            if git cat-file -e origin/gh-pages:dev/web 2>/dev/null; then
-              git archive origin/gh-pages dev/web | tar -x -C ./pages-out
+            set +e
+            git ls-remote --exit-code --heads origin gh-pages >/dev/null
+            ls_rc=$?
+            set -e
+            if [ "$ls_rc" -eq 0 ]; then
+              git fetch --depth=1 origin +refs/heads/gh-pages:refs/remotes/origin/gh-pages
+              for dir in dev/web dev/browser; do
+                if git cat-file -e "origin/gh-pages:${dir}" 2>/dev/null; then
+                  git archive origin/gh-pages "${dir}" | tar -x -C ./pages-out
+                else
+                  echo "No existing ${dir} on gh-pages; skipping restore"
+                fi
+              done
+            elif [ "$ls_rc" -eq 2 ]; then
+              echo "No existing gh-pages branch on origin; skipping dev restore"
             else
-              echo "No existing dev/web on gh-pages; skipping restore"
+              echo "::error::Failed to query origin gh-pages (exit ${ls_rc})"
+              exit "$ls_rc"
             fi
           fi
 
