@@ -1,5 +1,14 @@
-import { exportProjectZip, OpfsFsPort, sanitizeZipRootFolderName } from "@spherse/core";
+import {
+  exportProjectZip,
+  OpfsFsPort,
+  sanitizeZipRootFolderName,
+  type ProjectExportMode,
+} from "@spherse/core";
 import { opfsStorageScope } from "./storage-scope.js";
+
+export const PROJECT_EXPORT_FILENAME_PREFIX = "spherse项目备份-";
+const MAX_DOWNLOAD_FILENAME_UTF8_BYTES = 255;
+const textEncoder = new TextEncoder();
 
 export interface ExportProjectInfo {
   readonly name: string;
@@ -9,6 +18,27 @@ export interface ExportProjectInfo {
 export interface BrowserProjectExportResult {
   readonly filename: string;
   readonly blob: Blob;
+}
+
+export function buildProjectExportFilename(
+  rootFolderName: string,
+  mode: ProjectExportMode = "full",
+): string {
+  const suffix = mode === "template" ? "-template.zip" : ".zip";
+  const prefixBytes = textEncoder.encode(PROJECT_EXPORT_FILENAME_PREFIX).byteLength;
+  const suffixBytes = textEncoder.encode(suffix).byteLength;
+  const maxNameBytes = MAX_DOWNLOAD_FILENAME_UTF8_BYTES - prefixBytes - suffixBytes;
+
+  let trimmed = "";
+  let usedBytes = 0;
+  for (const ch of rootFolderName) {
+    const chBytes = textEncoder.encode(ch).byteLength;
+    if (usedBytes + chBytes > maxNameBytes) break;
+    trimmed += ch;
+    usedBytes += chBytes;
+  }
+  const safeName = trimmed.replace(/[\s.]+$/, "") || "project";
+  return `${PROJECT_EXPORT_FILENAME_PREFIX}${safeName}${suffix}`;
 }
 
 function resolveProjectStoreKeyPrefix(rootPath: string): string {
@@ -49,16 +79,18 @@ async function assertOpfsDirectoryExists(storeKeyPrefix: string): Promise<void> 
 export async function exportBrowserProjectZip(
   projectId: string,
   getProjectInfo: (projectId: string) => Promise<ExportProjectInfo>,
+  options?: { readonly mode?: ProjectExportMode },
 ): Promise<BrowserProjectExportResult> {
+  const mode = options?.mode ?? "full";
   const info = await getProjectInfo(projectId);
   const storeKeyPrefix = resolveProjectStoreKeyPrefix(info.rootPath);
   await assertOpfsDirectoryExists(storeKeyPrefix);
   const fsPort = await OpfsFsPort.open(storeKeyPrefix);
   const rootFolderName = sanitizeZipRootFolderName(info.name);
-  const zipBytes = await exportProjectZip(fsPort, { rootFolderName });
+  const zipBytes = await exportProjectZip(fsPort, { rootFolderName, mode });
   const blob = new Blob([zipBytes as Uint8Array<ArrayBuffer>], { type: "application/zip" });
   return {
-    filename: `${rootFolderName}.zip`,
+    filename: buildProjectExportFilename(rootFolderName, mode),
     blob,
   };
 }

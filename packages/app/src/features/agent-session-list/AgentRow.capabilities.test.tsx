@@ -34,7 +34,7 @@ vi.mock("../agent-dialog", () => ({
 }));
 
 vi.mock("../agent-mcp", () => ({
-  McpDialog: () => null,
+  McpDialog: () => <div data-testid="mcp-dialog" />,
 }));
 
 const noopActions: AgentSessionActions = {
@@ -90,7 +90,35 @@ describe("AgentRow and AgentSessionDialogs runtime capabilities gating", () => {
     fireEvent.contextMenu(screen.getByText("Helper"));
     expect(await screen.findByRole("menuitem", { name: "New Session" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: /Triggers/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /MCP/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: /Memory/ })).not.toBeInTheDocument();
+  });
+
+  it("hides MCP menu item on browser surface even when capabilities include agents.getMcp", async () => {
+    const queryClient = createTestQueryClient();
+    setConnectionCapabilities(queryClient, {
+      app: ["connection.capabilities"],
+      projects: [{ projectId: "p1", methods: ["agents.getMcp", "agents.getMemoryConfig"] }],
+    });
+
+    renderWithProviders(
+      <AgentSessionActionsProvider actions={noopActions}>
+        <Collapsible open={false}>
+          <AgentRow
+            agent={{ id: "a1", slug: "helper", name: "Helper", memoryEnabled: true }}
+          />
+        </Collapsible>
+      </AgentSessionActionsProvider>,
+      {
+        bridge: createMockHostBridge({ surface: "browser" }),
+        queryClient,
+        locale: "en",
+      },
+    );
+
+    fireEvent.contextMenu(screen.getByText("Helper"));
+    expect(await screen.findByRole("menuitem", { name: /Memory/ })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /MCP/ })).not.toBeInTheDocument();
   });
 
   it("shows memory indicator and menu item when only memory capability is present", async () => {
@@ -196,6 +224,47 @@ describe("AgentRow and AgentSessionDialogs runtime capabilities gating", () => {
     await waitFor(() => {
       expect(screen.queryByTestId("memory-dialog")).not.toBeInTheDocument();
       expect(onMemoryClose).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("closes active mcp dialog via onClose when agents.getMcp capability drops", async () => {
+    const queryClient = createTestQueryClient();
+    setConnectionCapabilities(queryClient, {
+      app: ["connection.capabilities"],
+      projects: [{ projectId: "p1", methods: ["agents.getMcp"] }],
+    });
+
+    const onMcpClose = vi.fn();
+    renderWithProviders(
+      <AgentSessionDialogs
+        dialog={{ kind: "mcp", agent: { id: "a1", slug: "helper", name: "Helper", memoryEnabled: false } }}
+        projectId="p1"
+        onClose={onMcpClose}
+        onCreateAgent={vi.fn(async () => {})}
+        onEditAgent={vi.fn(async () => {})}
+        onDeleteAgent={vi.fn(async () => {})}
+        onDeleteSession={vi.fn(async () => {})}
+      />,
+      {
+        bridge: createMockHostBridge({ surface: "desktop" }),
+        queryClient,
+        locale: "en",
+      },
+    );
+
+    expect(await screen.findByTestId("mcp-dialog")).toBeInTheDocument();
+    expect(onMcpClose).not.toHaveBeenCalled();
+
+    act(() => {
+      setConnectionCapabilities(queryClient, {
+        app: ["connection.capabilities"],
+        projects: [{ projectId: "p1", methods: [] }],
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByTestId("mcp-dialog")).not.toBeInTheDocument();
+      expect(onMcpClose).toHaveBeenCalledTimes(1);
     });
   });
 });

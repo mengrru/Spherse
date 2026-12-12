@@ -563,9 +563,60 @@ describe("sanitizeZipRootFolderName & exportProjectZip", () => {
     expect(isProjectExportSkippedEntry(".spherse/agents/a/sessions/s1/00000000.jsonl.sptrim.tmp", false)).toBe(true);
     expect(isProjectExportSkippedEntry(".spherse/agents/a/memory/entries.jsonl.spmem.tmp", false)).toBe(true);
     expect(isProjectExportSkippedEntry(".spherse/.tmp-skill-install-abc", true)).toBe(true);
+    expect(isProjectExportSkippedEntry(".spherse/.tmp-skill-install-abc/SKILL.md", false)).toBe(true);
     expect(isProjectExportSkippedEntry(".spherse/.tmp-skill-backup-abc", true)).toBe(true);
     expect(isProjectExportSkippedEntry(".spherse/agents/a/sessions/s1/00000000.jsonl", false)).toBe(false);
     expect(isProjectExportSkippedEntry(".spherse/agents/a/memory/entries.jsonl", false)).toBe(false);
+    expect(isProjectExportSkippedEntry(".spherse/agents/a/mcp.json", false, "full")).toBe(false);
+  });
+
+  it("excludes all user-generated runtime and credential paths in template mode while preserving static assets", () => {
+    const excluded: Array<[string, boolean]> = [
+      [".spherse/agents/a/sessions", true],
+      [".spherse/agents/a/sessions/s1/meta.json", false],
+      [".spherse/agents/a/sessions.migrating", true],
+      [".spherse/agents/a/sessions.migrating/s1/meta.json", false],
+      [".spherse/agents/a/sessions.db", false],
+      [".spherse/agents/a/sessions.db-wal", false],
+      [".spherse/agents/a/sessions.db-shm", false],
+      [".spherse/agents/a/memory", true],
+      [".spherse/agents/a/memory/core.md", false],
+      [".spherse/agents/a/memory/entries.jsonl", false],
+      [".spherse/agents/a/memory/entries.jsonl.corrupt-123", false],
+      [".spherse/agents/a/memory/memory.db", false],
+      [".spherse/agents/a/mcp.json", false],
+      [".Spherse\\Agents\\A\\MCP.JSON", false],
+      ["././.spherse/agents/a/triggers/logs.jsonl", false],
+      [".spherse/attachments", true],
+      [".spherse/attachments/1700-abcd.png", false],
+      [".spherse/generated-images", true],
+      [".spherse/generated-images/20261212-ab12.png", false],
+      [".spherse/data", true],
+      [".spherse/data/cards/card.data.json", false],
+    ];
+    for (const [entryPath, isDir] of excluded) {
+      expect(isProjectExportSkippedEntry(entryPath, isDir, "template"), entryPath).toBe(true);
+    }
+
+    const kept: Array<[string, boolean]> = [
+      [".spherse/project.yaml", false],
+      [".spherse/theme.css", false],
+      [".spherse/skills/demo/SKILL.md", false],
+      [".spherse/plugins/custom/manifest.json", false],
+      [".spherse/agents/a/profile.md", false],
+      [".spherse/agents/a/theme.css", false],
+      [".spherse/agents/a/skills/local/SKILL.md", false],
+      [".spherse/agents/a/assets/bg.png", false],
+      [".spherse/agents/a/triggers/index.yml", false],
+      [".agents/skills/shared/SKILL.md", false],
+      ["AGENTS.md", false],
+      ["notes/sessions/chapter1.md", false],
+      ["memory/lore.md", false],
+      ["mcp.json", false],
+    ];
+    for (const [entryPath, isDir] of kept) {
+      expect(isProjectExportSkippedEntry(entryPath, isDir, "template"), entryPath).toBe(false);
+    }
   });
 
   it("packs FsPort recursively with sessions, memory, unicode, binary, empty dirs while skipping temp files", async () => {
@@ -618,6 +669,77 @@ describe("sanitizeZipRootFolderName & exportProjectZip", () => {
       ]);
       const unpackedPng = parsed.files.find((f) => f.relPath === "assets/icon.png");
       expect([...unpackedPng!.data]).toEqual([...pngBytes]);
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("exports template mode without sessions, memory, mcp credentials, trigger logs, attachments, generated images, or internal card data", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "spherse-zip-template-"));
+    try {
+      const fsPort = new NodeFsPort(tmpDir);
+      await fsPort.mkdirp(".spherse/skills/guide");
+      await fsPort.mkdirp(".spherse/plugins/ext");
+      await fsPort.mkdirp(".spherse/attachments");
+      await fsPort.mkdirp(".spherse/generated-images");
+      await fsPort.mkdirp(".spherse/data/cards");
+      await fsPort.mkdirp(".agents/skills/compat");
+      await fsPort.mkdirp(".spherse/agents/hero-123456/sessions/s1");
+      await fsPort.mkdirp(".spherse/agents/hero-123456/sessions.migrating/s2");
+      await fsPort.mkdirp(".spherse/agents/hero-123456/memory");
+      await fsPort.mkdirp(".spherse/agents/hero-123456/triggers");
+      await fsPort.mkdirp(".spherse/agents/hero-123456/skills/agent-skill");
+      await fsPort.mkdirp(".spherse/agents/hero-123456/assets");
+
+      await fsPort.writeFile(".spherse/project.yaml", "id: tpl12345\nname: 模板项目\ncreated: 1\n");
+      await fsPort.writeFile(".spherse/theme.css", ":root { --accent: blue; }");
+      await fsPort.writeFile(".spherse/skills/guide/SKILL.md", "---\nname: guide\ndescription: g\n---\n");
+      await fsPort.writeFile(".spherse/plugins/ext/manifest.json", '{"name":"ext"}');
+      await fsPort.writeFile(".agents/skills/compat/SKILL.md", "---\nname: compat\ndescription: c\n---\n");
+      await fsPort.writeFile("AGENTS.md", "# Instructions");
+      await fsPort.writeFile("index.html", "<h1>Welcome</h1>");
+      await fsPort.writeFile(".spherse/agents/hero-123456/profile.md", "---\nname: Hero\n---\nHello");
+      await fsPort.writeFile(".spherse/agents/hero-123456/theme.css", ".chat{}");
+      await fsPort.writeFile(".spherse/agents/hero-123456/skills/agent-skill/SKILL.md", "---\nname: agent-skill\ndescription: a\n---\n");
+      await fsPort.writeFile(".spherse/agents/hero-123456/assets/avatar.svg", "<svg/>");
+      await fsPort.writeFile(".spherse/agents/hero-123456/triggers/index.yml", "- id: t1\n");
+
+      await fsPort.writeFile(".spherse/agents/hero-123456/mcp.json", '{"servers":[{"id":"1","headers":{"Authorization":"Bearer secret"}}]}');
+      await fsPort.writeFile(".spherse/agents/hero-123456/sessions/s1/meta.json", '{"id":"s1"}');
+      await fsPort.writeFile(".spherse/agents/hero-123456/sessions/s1/00000000.jsonl", '{"seq":0}\n');
+      await fsPort.writeFile(".spherse/agents/hero-123456/sessions.migrating/s2/meta.json", '{"id":"s2"}');
+      await fsPort.writeFile(".spherse/agents/hero-123456/sessions.db", "legacy-db");
+      await fsPort.writeFile(".spherse/agents/hero-123456/sessions.db-wal", "legacy-wal");
+      await fsPort.writeFile(".spherse/agents/hero-123456/memory/core.md", "private core");
+      await fsPort.writeFile(".spherse/agents/hero-123456/memory/entries.jsonl", '{"op":"upsert"}\n');
+      await fsPort.writeFile(".spherse/agents/hero-123456/triggers/logs.jsonl", '{"triggerId":"t1"}\n');
+      await fsPort.writeBinaryFile(".spherse/attachments/chat.png", new Uint8Array([1, 2, 3]));
+      await fsPort.writeBinaryFile(".spherse/generated-images/gen.png", new Uint8Array([4, 5, 6]));
+      await fsPort.writeFile(".spherse/data/cards/private.data.json", '{"secret":1}');
+
+      const zipBytes = await exportProjectZip(fsPort, { rootFolderName: "模板项目", mode: "template" });
+      const parsed = parseLocalProjectZip(zipBytes);
+
+      expect(parsed.folderName).toBe("模板项目");
+      expect(parsed.dirs).not.toContain(".spherse/attachments");
+      expect(parsed.dirs).not.toContain(".spherse/generated-images");
+      expect(parsed.dirs).not.toContain(".spherse/data");
+      expect(parsed.dirs).not.toContain(".spherse/agents/hero-123456/sessions");
+      expect(parsed.dirs).not.toContain(".spherse/agents/hero-123456/memory");
+      expect(parsed.files.map((f) => f.relPath).sort()).toEqual([
+        ".agents/skills/compat/SKILL.md",
+        ".spherse/agents/hero-123456/assets/avatar.svg",
+        ".spherse/agents/hero-123456/profile.md",
+        ".spherse/agents/hero-123456/skills/agent-skill/SKILL.md",
+        ".spherse/agents/hero-123456/theme.css",
+        ".spherse/agents/hero-123456/triggers/index.yml",
+        ".spherse/plugins/ext/manifest.json",
+        ".spherse/project.yaml",
+        ".spherse/skills/guide/SKILL.md",
+        ".spherse/theme.css",
+        "AGENTS.md",
+        "index.html",
+      ]);
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true });
     }

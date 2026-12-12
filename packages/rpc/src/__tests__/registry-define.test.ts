@@ -71,9 +71,9 @@ const optionalMemory = defineProjectGroup({
   },
 });
 
-const needsMcp = defineProjectGroup({
-  name: "rpc-needs-mcp",
-  inject: ["mcp"],
+const needsMissing = defineProjectGroup({
+  name: "rpc-needs-missing",
+  inject: ["missingService"],
   methods: { "agents.getMcp": () => () => ({ servers: [] }) },
 });
 
@@ -157,8 +157,8 @@ describe("defineProjectGroup / defineAppGroup", () => {
   it.each([
     ["optional + capability", { name: "a", optional: true, inject: ["memory"] }],
     ["optional + capability via object form", { name: "b", optional: true, inject: { triggers: undefined } }],
+    ["optional + mcp", { name: "m", optional: true, inject: ["mcp"] }],
     ["required + base services", { name: "c", inject: ["project", "sessions"] }],
-    ["required + mcp", { name: "d", inject: ["mcp"] }],
     ["required without inject", { name: "e" }],
   ])("accepts %s", (_label, options) => {
     const group = defineProjectGroup({ methods: { "sessions.delete": () => () => ({ ok: true }) }, ...options });
@@ -395,8 +395,8 @@ describe("group registration on a real agent host", () => {
   });
 
   it("fails mounting a required group whose injected service is absent", async () => {
-    await expect(mountGroup(needsMcp)).rejects.toThrow(
-      /"rpc-needs-mcp" is not ACTIVE after await \(state=PENDING\); it is waiting for injected services: mcp/,
+    await expect(mountGroup(needsMissing)).rejects.toThrow(
+      /"rpc-needs-missing" is not ACTIVE after await \(state=PENDING\); it is waiting for injected services: missingService/,
     );
   });
 

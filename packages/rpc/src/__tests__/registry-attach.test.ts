@@ -35,9 +35,9 @@ const sender = defineProjectGroup({
   },
 });
 
-const needsMcp = defineProjectGroup({
-  name: "rpc-needs-mcp",
-  inject: ["mcp"],
+const needsMissing = defineProjectGroup({
+  name: "rpc-needs-missing",
+  inject: ["missingService"],
   methods: { "agents.getMcp": () => () => ({ servers: [] }) },
 });
 
@@ -245,8 +245,8 @@ describe("attachProjectRpc / attachAppRpc / closeProject on a real core project"
       const project = await open({ plugins: [] });
 
       await expect(
-        attachProjectRpc(project.handle, { chatHub: hubProbe().port, groups: [echo, needsMcp] }),
-      ).rejects.toThrow(/"rpc-needs-mcp" is not ACTIVE after await \(state=PENDING\); it is waiting for injected services: mcp/);
+        attachProjectRpc(project.handle, { chatHub: hubProbe().port, groups: [echo, needsMissing] }),
+      ).rejects.toThrow(/"rpc-needs-missing" is not ACTIVE after await \(state=PENDING\); it is waiting for injected services: missingService/);
 
       await expect(project.handle.ctx.use({ name: "still-open", apply() {} })).resolves.toBeDefined();
     });
@@ -370,13 +370,13 @@ describe("attachProjectRpc / attachAppRpc / closeProject on a real core project"
       [...ctx.registry.values()].map((runtime) => runtime.name ?? "");
 
     it.each([
-      ["project group", "project", "group", /optional rpc group "smuggled" may only inject capability services \(memory, triggers, data\); got mcp/],
-      ["project channel", "project", "channel", /optional rpc bus channel "smuggled" may only inject capability services \(memory, triggers, data\); got mcp/],
-      ["app group", "app", "group", /optional rpc group "smuggled" may only inject capability services \(memory, triggers, data\); got mcp/],
-      ["app channel", "app", "channel", /optional rpc bus channel "smuggled" may only inject capability services \(memory, triggers, data\); got mcp/],
+      ["project group", "project", "group", /optional rpc group "smuggled" may only inject capability services \(memory, triggers, data, mcp\); got agents/],
+      ["project channel", "project", "channel", /optional rpc bus channel "smuggled" may only inject capability services \(memory, triggers, data, mcp\); got agents/],
+      ["app group", "app", "group", /optional rpc group "smuggled" may only inject capability services \(memory, triggers, data, mcp\); got agents/],
+      ["app channel", "app", "channel", /optional rpc bus channel "smuggled" may only inject capability services \(memory, triggers, data, mcp\); got agents/],
     ] as const)("rejects a hand-written optional %s that injects a non-capability service", async (_label, tier, kind, pattern) => {
       const apply = vi.fn();
-      const smuggled = { name: "smuggled", inject: ["mcp"], optional: true, apply };
+      const smuggled = { name: "smuggled", inject: ["agents"], optional: true, apply };
       const groups: AnyRpcGroup[] = [];
       const channels: AnyRpcChannel[] = [];
       if (kind === "group") groups.push({ ...smuggled, methodSchemas: new Map() } satisfies AnyRpcGroup);

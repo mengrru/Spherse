@@ -5,6 +5,7 @@ import { MAX_PROJECT_ZIP_BYTES, PROJECT_ZIP_ERROR_CODES } from "@spherse/contrac
 import type { ProjectHostApi, Surface } from "../../lib/host-bridge";
 import { useAppStore } from "../../stores/app-store";
 import { createMockHostBridge } from "../../test/host-bridge";
+import { stubMatchMedia } from "../../test/match-media";
 import { seedFullConnectionCapabilities } from "../../test/capabilities";
 import { createTestQueryClient, renderWithProviders } from "../../test/render";
 import { ProjectSwitcher } from "./ProjectSwitcher";
@@ -120,9 +121,14 @@ describe("ProjectSwitcher surface gating", () => {
     expect(screen.queryByRole("menuitem", { name: "Import from Backup" })).not.toBeInTheDocument();
   });
 
-  it("backs up the active project and imports a local backup zip via HostBridge on browser", async () => {
+  it("backs up the active project in full (after confirmation) and template modes, and imports a local backup zip via HostBridge on browser", async () => {
     const user = userEvent.setup();
-    const exportProjectZip = vi.fn(async () => ({ filename: "Alpha.zip" }));
+    const exportProjectZip = vi.fn(async (_projectId: string, mode?: "full" | "template") => ({
+      filename:
+        mode === "template"
+          ? "spherse项目备份-Alpha-template.zip"
+          : "spherse项目备份-Alpha.zip",
+    }));
     const importProjectZip = vi.fn(async () => ({ projectId: "p2" }));
     const restoreProjects = vi.fn(async () => [
       { id: "p1", path: "/projects/alpha", name: "Alpha", lastOpened: "2026-01-01T00:00:00.000Z" },
@@ -135,11 +141,39 @@ describe("ProjectSwitcher surface gating", () => {
     renderSwitcher("browser", { exportProjectZip, importProjectZip, restoreProjects });
 
     await user.click(screen.getByRole("button", { name: /Alpha/ }));
-    await user.click(await screen.findByRole("menuitem", { name: "Back Up Current Project" }));
+    await user.hover(await screen.findByRole("menuitem", { name: "Back Up Current Project" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Full Backup" }));
+
+    expect(exportProjectZip).not.toHaveBeenCalled();
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+    expect(screen.getByText("Confirm Full Backup")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(exportProjectZip).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: /Alpha/ }));
+    await user.hover(await screen.findByRole("menuitem", { name: "Back Up Current Project" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Full Backup" }));
+    await user.click(await screen.findByRole("button", { name: "Back Up Full Project" }));
 
     expect(toastMocks.loading).toHaveBeenCalledWith("Backing up current project…");
-    await waitFor(() => expect(exportProjectZip).toHaveBeenCalledWith("p1"));
-    expect(toastMocks.success).toHaveBeenCalledWith("Project backed up: Alpha.zip", { id: "toast-id" });
+    await waitFor(() => expect(exportProjectZip).toHaveBeenCalledWith("p1", "full"));
+    expect(toastMocks.success).toHaveBeenCalledWith(
+      "Project backed up: spherse项目备份-Alpha.zip",
+      { id: "toast-id" },
+    );
+
+    await user.click(screen.getByRole("button", { name: /Alpha/ }));
+    await user.hover(await screen.findByRole("menuitem", { name: "Back Up Current Project" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Shareable Template Only" }));
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(toastMocks.loading).toHaveBeenCalledWith("Backing up shareable template…");
+    await waitFor(() => expect(exportProjectZip).toHaveBeenCalledWith("p1", "template"));
+    expect(toastMocks.success).toHaveBeenCalledWith(
+      "Shareable template backed up: spherse项目备份-Alpha-template.zip",
+      { id: "toast-id" },
+    );
 
     const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
     expect(fileInput).not.toBeNull();
@@ -216,11 +250,29 @@ describe("ProjectSwitcher surface gating", () => {
     );
 
     await user.click(screen.getByRole("button", { name: /Alpha/ }));
-    await user.click(await screen.findByRole("menuitem", { name: "Back Up Current Project" }));
+    await user.hover(await screen.findByRole("menuitem", { name: "Back Up Current Project" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Shareable Template Only" }));
     await waitFor(() =>
       expect(toastMocks.error).toHaveBeenCalledWith("Failed to back up project: OPFS read failed", {
         id: "toast-id",
       }),
     );
+  });
+
+  it("opens the backup submenu on narrow viewports and exports template mode", async () => {
+    const media = stubMatchMedia({ "(max-width: 767px)": true, "(pointer: coarse)": true });
+    try {
+      const user = userEvent.setup();
+      const exportProjectZip = vi.fn(async () => ({ filename: "spherse项目备份-Alpha-template.zip" }));
+      renderSwitcher("browser", { exportProjectZip });
+
+      await user.click(screen.getByRole("button", { name: /Alpha/ }));
+      await user.hover(await screen.findByRole("menuitem", { name: "Back Up Current Project" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Shareable Template Only" }));
+
+      await waitFor(() => expect(exportProjectZip).toHaveBeenCalledWith("p1", "template"));
+    } finally {
+      media.restore();
+    }
   });
 });

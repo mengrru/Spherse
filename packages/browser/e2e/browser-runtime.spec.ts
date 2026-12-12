@@ -63,14 +63,34 @@ test.describe("browser runtime e2e", () => {
     ]);
     await expect(page.getByText("exported-note.md", { exact: true })).toBeVisible({ timeout: 15000 });
 
+    const agentRow = page.locator("[data-agent-id]").first();
+    await expect(agentRow).toBeVisible({ timeout: 15000 });
+    await agentRow.click({ button: "right" });
+    await expect(page.getByRole("menuitem", { name: "新建对话" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("menuitem", { name: /连接器|MCP/i })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
     await page.locator("[data-project-switcher]").click();
-    const [download] = await Promise.all([
+    await page.getByRole("menuitem", { name: "备份当前项目" }).hover();
+    await page.getByRole("menuitem", { name: "完整备份" }).click();
+    const confirmDialog = page.getByRole("alertdialog");
+    await expect(confirmDialog).toBeVisible({ timeout: 10000 });
+    const [fullDownload] = await Promise.all([
       page.waitForEvent("download"),
-      page.getByRole("menuitem", { name: "备份当前项目" }).click(),
+      confirmDialog.getByRole("button", { name: "确认完整备份" }).click(),
     ]);
-    expect(download.suggestedFilename()).toBe(`${projectName}.zip`);
-    const downloadedPath = await download.path();
+    expect(fullDownload.suggestedFilename()).toBe(`spherse项目备份-${projectName}.zip`);
+    const downloadedPath = await fullDownload.path();
     expect(downloadedPath).toBeTruthy();
+
+    await page.locator("[data-project-switcher]").click();
+    await page.getByRole("menuitem", { name: "备份当前项目" }).hover();
+    const [templateDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("menuitem", { name: "仅备份分享模板" }).click(),
+    ]);
+    expect(templateDownload.suggestedFilename()).toBe(`spherse项目备份-${projectName}-template.zip`);
+    expect(await templateDownload.path()).toBeTruthy();
 
     await page.locator("[data-project-switcher]").click();
     const [fileChooser] = await Promise.all([

@@ -12,8 +12,6 @@ const AGENT_METHODS = [
   "agents.create",
   "agents.update",
   "agents.delete",
-  "agents.getMcp",
-  "agents.updateMcp",
 ];
 
 const PROFILE = `---
@@ -23,8 +21,6 @@ name: Helper
 You help.`;
 
 const THEME = ".agent{color:red}";
-
-const HTTP_SERVER = { id: "remote", name: "remote", enabled: false, transport: "http", url: "https://mcp.test/s" };
 
 interface CreatedAgent {
   id: string;
@@ -52,7 +48,7 @@ describe("rpc-agents on a real core project", () => {
 
   afterEach(() => pool.closeAll());
 
-  it("registers exactly the nine agent methods in declaration order", async () => {
+  it("registers exactly the seven agent methods in declaration order", async () => {
     const project = await pool.open({ groups: [agentsGroup] });
 
     expect([...project.rpc.methods.keys()]).toEqual(AGENT_METHODS);
@@ -143,21 +139,9 @@ Remembers.`,
     expect(dataOf(await project.call("agents.delete", { id: "nobody" }))).toEqual({ ok: true });
   });
 
-  it("agents.getMcp and agents.updateMcp persist the normalized config next to the profile", async () => {
-    const project = await pool.open({ groups: [agentsGroup] });
-    const { id, dir } = await createViaRpc(project);
-
-    expect(dataOf(await project.call("agents.getMcp", { id }))).toEqual({ servers: [] });
-
-    const saved = await project.call("agents.updateMcp", { id, servers: [HTTP_SERVER] });
-    expect(saved).toMatchObject({ ok: true, data: { servers: [HTTP_SERVER] } });
-    expect((await project.call("agents.getMcp", { id })).data).toEqual(saved.data);
-    expect(JSON.parse(fs.readFileSync(path.join(dir, "mcp.json"), "utf-8"))).toEqual({ servers: [HTTP_SERVER] });
-  });
-
   it("maps service failures without writing anything", async () => {
     const project = await pool.open({ groups: [agentsGroup] });
-    const { id } = await createViaRpc(project);
+    await createViaRpc(project);
     const agentsDir = path.join(project.root, ".spherse", "agents");
     const before = fs.readdirSync(agentsDir).length;
 
@@ -173,11 +157,6 @@ Remembers.`,
       ok: false,
       error: { code: 100, message: 'Agent "nobody" not found' },
     });
-    expect(await project.call("agents.updateMcp", { id: "nobody", servers: [] })).toMatchObject({
-      ok: false,
-      error: { code: 100, message: 'Agent "nobody" not found' },
-    });
-    expect(await project.call("agents.getMcp", { id })).toMatchObject({ ok: true, data: { servers: [] } });
     expect(fs.readdirSync(agentsDir).length).toBe(before);
   });
 });

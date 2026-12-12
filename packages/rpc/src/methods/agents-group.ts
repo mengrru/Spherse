@@ -62,14 +62,5 @@ export const agentsGroup = defineProjectGroup({
         return parseContract(schemas.okResponse, { ok: true });
       };
     },
-    "agents.getMcp": (ctx) => {
-      const agents = ctx.agents;
-      return async (params) => parseContract(schemas.agentMcpResponse, await agents.getMcp(params.id));
-    },
-    "agents.updateMcp": (ctx) => {
-      const agents = ctx.agents;
-      return async (params) =>
-        parseContract(schemas.agentMcpResponse, await agents.updateMcp(params.id, { servers: params.servers }));
-    },
   },
 });

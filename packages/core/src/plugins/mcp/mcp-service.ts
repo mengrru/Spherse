@@ -1,18 +1,21 @@
 import { Service, type Context } from "../../cordis.js";
 import { loggerOf } from "../../logger.js";
+import type { AgentsService } from "../../services/agents/agents-service.js";
+import type { AgentMcpConfig } from "../../store/mcp-config.js";
 import { McpConnectionManager, type McpLoadResult } from "./mcp-connection-manager.js";
 
 export class McpService extends Service {
   static inject = ["agents", "project"];
 
+  private readonly agents: AgentsService;
   private readonly manager: McpConnectionManager;
 
   constructor(ctx: Context) {
     super(ctx, "mcp");
-    const agents = ctx.agents;
+    this.agents = ctx.agents;
     const logger = loggerOf(ctx);
     this.manager = new McpConnectionManager(logger, undefined, async (agentId) => {
-      const store = agents.get(agentId);
+      const store = this.agents.get(agentId);
       if (!store) return [];
       try {
         return (await store.mcp.getConfig()).servers;
@@ -22,6 +25,17 @@ export class McpService extends Service {
       }
     });
     ctx.effect(() => () => this.manager.closeAll());
+  }
+
+  getConfig(agentId: string): Promise<AgentMcpConfig> {
+    return this.agents.getMcp(agentId);
+  }
+
+  updateConfig(
+    agentId: string,
+    config: { servers: ReadonlyArray<Record<string, unknown>> },
+  ): Promise<AgentMcpConfig> {
+    return this.agents.updateMcp(agentId, config);
   }
 
   load(agentId: string): Promise<McpLoadResult> {

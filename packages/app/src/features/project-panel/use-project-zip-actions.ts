@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { MAX_PROJECT_ZIP_BYTES, PROJECT_ZIP_ERROR_CODES } from "@spherse/contracts";
 import { useI18n } from "@spherse/i18n/react";
 import { useHostBridge } from "../../context/host-bridge-context";
+import type { ProjectExportMode } from "../../lib/host-bridge";
 import { useAppStore } from "../../stores/app-store";
 import { buildProjectRoute } from "./use-project-actions";
 
@@ -80,18 +81,25 @@ export function useProjectZipActions() {
     }
   };
 
-  const handleExportProject = async (projectId: string) => {
+  const handleExportProject = async (projectId: string, mode: ProjectExportMode = "full") => {
     const exportProjectZip = bridge.project?.exportProjectZip;
     if (!exportProjectZip || exportingRef.current) return;
 
     exportingRef.current = true;
     if (mountedRef.current) setExporting(true);
-    const toastId = toast.loading(t("project-panel.exportProjectLoading"));
+    const toastId = toast.loading(
+      mode === "template"
+        ? t("project-panel.exportProjectTemplateLoading")
+        : t("project-panel.exportProjectLoading"),
+    );
     try {
-      const result = await exportProjectZip(projectId);
-      toast.success(t("project-panel.exportProjectSuccess", { filename: result.filename }), {
-        id: toastId,
-      });
+      const result = await exportProjectZip(projectId, mode);
+      toast.success(
+        mode === "template"
+          ? t("project-panel.exportProjectTemplateSuccess", { filename: result.filename })
+          : t("project-panel.exportProjectSuccess", { filename: result.filename }),
+        { id: toastId },
+      );
     } catch (err) {
       console.error("[project-panel] failed to export project zip:", err);
       const message = err instanceof Error ? err.message : String(err);

@@ -1,6 +1,7 @@
 import type {
   HostBridge,
   HostPrefsApi,
+  ProjectExportMode,
   ProjectHostApi,
   RestoredProject,
 } from "@spherse/app/host-bridge";
@@ -51,10 +52,12 @@ export function createBrowserHostBridge(): HostBridge {
       const result = await typed.call("browser.importProject", { file, filename: file.name });
       return { projectId: result.projectId };
     },
-    async exportProjectZip(projectId: string) {
+    async exportProjectZip(projectId: string, mode?: ProjectExportMode) {
       const { exportBrowserProjectZip } = await import("./project-export.js");
-      const { filename, blob } = await exportBrowserProjectZip(projectId, (id) =>
-        typed.call("connection.projectInfo", { projectId: id }),
+      const { filename, blob } = await exportBrowserProjectZip(
+        projectId,
+        (id) => typed.call("connection.projectInfo", { projectId: id }),
+        mode ? { mode } : undefined,
       );
       await saveBlob(filename, blob);
       return { filename };

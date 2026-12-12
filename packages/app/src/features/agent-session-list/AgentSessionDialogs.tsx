@@ -62,6 +62,7 @@ export function AgentSessionDialogs({
 }: AgentSessionDialogsProps) {
   const { t } = useI18n();
   const triggerEnabled = useFeature("agent-trigger");
+  const mcpEnabled = useFeature("agent-mcp");
   const memoryEnabled = useFeature("agent-memory");
   const onCloseRef = useRef(onClose);
 
@@ -72,11 +73,12 @@ export function AgentSessionDialogs({
   useEffect(() => {
     if (
       (dialog.kind === "trigger" && !triggerEnabled) ||
+      (dialog.kind === "mcp" && !mcpEnabled) ||
       (dialog.kind === "memory" && !memoryEnabled)
     ) {
       onCloseRef.current();
     }
-  }, [dialog.kind, triggerEnabled, memoryEnabled]);
+  }, [dialog.kind, triggerEnabled, mcpEnabled, memoryEnabled]);
 
   return (
     <>
@@ -146,7 +148,7 @@ export function AgentSessionDialogs({
           />
         </Suspense>
       )}
-      {dialog.kind === "mcp" && (
+      {dialog.kind === "mcp" && mcpEnabled && (
         <Suspense fallback={null}>
           <McpDialog
             open={true}

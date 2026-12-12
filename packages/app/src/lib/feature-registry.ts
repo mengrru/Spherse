@@ -64,7 +64,7 @@ export const FEATURE_RULES: Record<FeatureName, FeatureRule> = {
   settings: { surfaces: ALL_SURFACES },
   "agent-dialog": { surfaces: ALL_SURFACES },
   "agent-trigger": { surfaces: ALL_SURFACES, requiresRuntime: ["triggers.listProject"] },
-  "agent-mcp": { surfaces: ALL_SURFACES },
+  "agent-mcp": { surfaces: SERVER_BACKED, requiresRuntime: ["agents.getMcp"] },
   "agent-mcp-stdio": { surfaces: SERVER_BACKED },
   "agent-memory": { surfaces: ALL_SURFACES, requiresRuntime: ["agents.getMemoryConfig"] },
   "agent-tool-run-command": { surfaces: SERVER_BACKED },

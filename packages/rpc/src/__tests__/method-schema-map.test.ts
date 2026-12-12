@@ -7,6 +7,7 @@ import { contentGroup } from "../methods/content-group.js";
 import { dataGroup } from "../methods/data-group.js";
 import { debugGroup } from "../methods/debug-group.js";
 import { marketplaceGroup } from "../methods/marketplace-group.js";
+import { mcpGroup } from "../methods/mcp-group.js";
 import { memoryGroup } from "../methods/memory-group.js";
 import { sessionsGroup } from "../methods/sessions-group.js";
 import { settingsGlobalGroup } from "../methods/settings-global-group.js";
@@ -20,6 +21,7 @@ import { RESULT_SAMPLES } from "./method-result-samples.js";
 const BASE_GROUPS = [
   sessionsGroup,
   agentsGroup,
+  mcpGroup,
   memoryGroup,
   triggersGroup,
   contentGroup,

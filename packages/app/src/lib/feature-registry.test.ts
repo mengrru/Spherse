@@ -88,7 +88,6 @@ const WEB_ENABLED: readonly FeatureName[] = [
 
 const BROWSER_ENABLED: readonly FeatureName[] = [
   "agent-dialog",
-  "agent-mcp",
   "agent-memory",
   "agent-trigger",
   "content-split-pane",
@@ -177,6 +176,24 @@ describe("feature-registry", () => {
         runtimeCapabilities: new Set(["agents.getMemoryConfig"]),
       }),
     ).toBe(true);
+    expect(
+      isFeatureEnabled("agent-mcp", {
+        ...WIDE_FINE_DESKTOP,
+        runtimeCapabilities: new Set(),
+      }),
+    ).toBe(false);
+    expect(
+      isFeatureEnabled("agent-mcp", {
+        ...WIDE_FINE_DESKTOP,
+        runtimeCapabilities: new Set(["agents.getMcp"]),
+      }),
+    ).toBe(true);
+    expect(
+      isFeatureEnabled("agent-mcp", {
+        ...WIDE_FINE_BROWSER,
+        runtimeCapabilities: new Set(["agents.getMcp"]),
+      }),
+    ).toBe(false);
     expect(
       isFeatureEnabled("skill-marketplace", {
         ...WIDE_FINE_DESKTOP,
