@@ -35,6 +35,7 @@ const ENTRIES: Record<string, EntrySnapshot> = {
       "dataGroup",
       "debugGroup",
       "marketplaceGroup",
+      "mcpGroup",
       "memoryGroup",
       "sessionsGroup",
       "settingsGlobalGroup",

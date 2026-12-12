@@ -5,6 +5,7 @@ export { settingsProjectGroup } from "./settings-project-group.js";
 export { debugGroup } from "./debug-group.js";
 export { skillsGroup } from "./skills-group.js";
 export { memoryGroup } from "./memory-group.js";
+export { mcpGroup } from "./mcp-group.js";
 export { triggersGroup } from "./triggers-group.js";
 export { dataGroup } from "./data-group.js";
 export { connectionGroup } from "./connection-group.js";

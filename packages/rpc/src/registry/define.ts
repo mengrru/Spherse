@@ -87,7 +87,7 @@ interface DefineChannelOptions<C> extends Omit<DefineChannelsOptions<C>, "channe
   attach: ChannelAttach<C>;
 }
 
-const CAPABILITY_SERVICES: ReadonlySet<string> = new Set(["memory", "triggers", "data"]);
+const CAPABILITY_SERVICES: ReadonlySet<string> = new Set(["memory", "triggers", "data", "mcp"]);
 const CAPABILITY_LIST = [...CAPABILITY_SERVICES].join(", ");
 
 type RpcMountKind = "rpc group" | "rpc bus channel";

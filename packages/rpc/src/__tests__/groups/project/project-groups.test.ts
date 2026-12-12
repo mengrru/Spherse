@@ -4,6 +4,7 @@ import { agentsGroup } from "../../../methods/agents-group.js";
 import { contentGroup } from "../../../methods/content-group.js";
 import { dataGroup } from "../../../methods/data-group.js";
 import { debugGroup } from "../../../methods/debug-group.js";
+import { mcpGroup } from "../../../methods/mcp-group.js";
 import { memoryGroup } from "../../../methods/memory-group.js";
 import { sessionsGroup } from "../../../methods/sessions-group.js";
 import { settingsProjectGroup } from "../../../methods/settings-project-group.js";
@@ -15,6 +16,7 @@ import { dataOf, expectMethodMissing, projectPool, withoutPlugins } from "./supp
 const GROUPS: ReadonlyArray<AnyRpcGroup> = [
   sessionsGroup,
   agentsGroup,
+  mcpGroup,
   memoryGroup,
   triggersGroup,
   contentGroup,
@@ -55,10 +57,9 @@ const DECLARED: Array<[string, string[], boolean, string[]]> = [
       "agents.create",
       "agents.update",
       "agents.delete",
-      "agents.getMcp",
-      "agents.updateMcp",
     ],
   ],
+  ["rpc-mcp", ["mcp"], true, ["agents.getMcp", "agents.updateMcp"]],
   [
     "rpc-memory",
     ["memory"],
@@ -127,11 +128,12 @@ const DECLARED: Array<[string, string[], boolean, string[]]> = [
 const allMethods = (): string[] => DECLARED.flatMap(([, , , methods]) => methods);
 
 describe("project-level base groups: shape and wire compatibility", () => {
-  it("declares the nine project-level groups of design §4.3 with their inject, optional flag and methods", () => {
+  it("declares the ten project-level groups with their inject, optional flag and methods", () => {
     expect(
       GROUPS.map((group) => [group.name, group.inject ?? [], group.optional, [...group.methodSchemas.keys()]]),
     ).toEqual(DECLARED);
     expect(DECLARED.filter(([, , optional]) => optional).map(([name]) => name)).toEqual([
+      "rpc-mcp",
       "rpc-memory",
       "rpc-triggers",
       "rpc-data",
@@ -186,18 +188,19 @@ describe("project-level base groups mounted together on a real core project", ()
     expect(project.rpc.methods.size).toBe(0);
   });
 
-  it("mounts the required groups while all three capability plugins are absent and only their methods are missing", async () => {
-    const removal = withoutPlugins("memory", "trigger", "data");
+  it("mounts the required groups while all four capability plugins are absent and only their methods are missing", async () => {
+    const removal = withoutPlugins("mcp", "memory", "trigger", "data");
     const project = await pool.open({ groups: GROUPS, plugins: removal.plugins });
-    expect(removal.removed.map((component) => component.name).sort()).toEqual(["data", "memory", "trigger"]);
+    expect(removal.removed.map((component) => component.name).sort()).toEqual(["data", "mcp", "memory", "trigger"]);
 
     const optionalMethods = DECLARED.filter(([, , optional]) => optional).flatMap(([, , , methods]) => methods);
     const requiredMethods = allMethods().filter((name) => !optionalMethods.includes(name));
-    expect(optionalMethods).toHaveLength(19);
+    expect(optionalMethods).toHaveLength(21);
     expect([...project.rpc.methods.keys()]).toEqual(requiredMethods);
-    expect(requiredMethods).toHaveLength(41);
+    expect(requiredMethods).toHaveLength(39);
 
     for (const [method, params] of [
+      ["agents.getMcp", { id: "a1" }],
       ["agents.getMemoryConfig", { id: "a1" }],
       ["triggers.list", { agentId: "a1" }],
       ["bus.emitTriggerEvent", { eventName: "user:ping" }],

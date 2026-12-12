@@ -380,6 +380,7 @@ export class BrowserProjectRegistry<Extra extends object = object> {
       projectName: entry.name,
       runConfig: this.fanout.defaults(),
       storage: { fsPort },
+      plugins: (builtin) => builtin.filter((plugin) => plugin.name !== "mcp"),
     });
     let rpc: RpcRegistry;
     let projectId: string;

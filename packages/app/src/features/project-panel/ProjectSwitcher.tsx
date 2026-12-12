@@ -3,6 +3,7 @@ import { useAppStore } from "../../stores/app-store";
 import { useProjectActions } from "./use-project-actions";
 import { useProjectZipActions } from "./use-project-zip-actions";
 import { ProjectAvatar } from "./ProjectAvatar";
+import { FullBackupConfirmDialog } from "./FullBackupConfirmDialog";
 import { Button } from "../../components/ui/button";
 import { Avatar, AvatarFallback } from "../../components/ui/avatar";
 import {
@@ -20,6 +21,8 @@ import {
 import { ArchiveIcon, CheckIcon, ChevronsUpDownIcon, FolderOpenIcon, GlobeIcon } from "lucide-react";
 import { BrowserCreateProjectDialog } from "../onboarding/BrowserCreateProjectDialog";
 import { useHostBridge } from "../../context/host-bridge-context";
+import { usePointer } from "../../hooks/use-pointer";
+import { useViewport } from "../../hooks/use-viewport";
 import { useFeature } from "../../lib/use-feature";
 import { lazyWithRetry } from "../../lib/lazy-with-retry";
 
@@ -69,6 +72,12 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
   const [marketOpen, setMarketOpen] = useState(false);
   const [marketMounted, setMarketMounted] = useState(false);
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
+  const [fullBackupProjectId, setFullBackupProjectId] = useState<string | null>(null);
+  const isNarrow = useViewport() === "narrow";
+  const openSubOnHover = usePointer() === "fine";
+  const subMenuSide = isNarrow ? "bottom" : "right";
+  const subMenuSideOffset = isNarrow ? 4 : 0;
+  const subMenuAlignOffset = isNarrow ? 0 : -3;
   const zipInputRef = useRef<HTMLInputElement>(null);
   const { handleAddProject, handleSelectProject, handleCloseProject, handleOpenProjectFolder } =
     useProjectActions({ onCreateProjectOpenChange: setCreateProjectOpen });
@@ -159,8 +168,14 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
                   : t("project-panel.showCustomSidePanel")}
               </DropdownMenuItem>
               <DropdownMenuSub>
-                <DropdownMenuSubTrigger>{t("project-panel.settings")}</DropdownMenuSubTrigger>
-                <DropdownMenuSubContent>
+                <DropdownMenuSubTrigger openOnHover={openSubOnHover}>
+                  {t("project-panel.settings")}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent
+                  side={subMenuSide}
+                  sideOffset={subMenuSideOffset}
+                  alignOffset={subMenuAlignOffset}
+                >
                   <DropdownMenuItem onClick={() => setSettingsProjectId(activeProjectId)}>
                     {t("project-panel.settings.welcomePage")}
                   </DropdownMenuItem>
@@ -173,12 +188,29 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
               {projectExportEnabled && (
-                <DropdownMenuItem
-                  disabled={exporting}
-                  onClick={() => void handleExportProject(activeProjectId)}
-                >
-                  {t("project-panel.exportProject")}
-                </DropdownMenuItem>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger openOnHover={openSubOnHover} disabled={exporting}>
+                    {t("project-panel.exportProject")}
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent
+                    side={subMenuSide}
+                    sideOffset={subMenuSideOffset}
+                    alignOffset={subMenuAlignOffset}
+                  >
+                    <DropdownMenuItem
+                      disabled={exporting}
+                      onClick={() => setFullBackupProjectId(activeProjectId)}
+                    >
+                      {t("project-panel.exportProject.full")}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={exporting}
+                      onClick={() => void handleExportProject(activeProjectId, "template")}
+                    >
+                      {t("project-panel.exportProject.template")}
+                    </DropdownMenuItem>
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
               )}
               {openProjectFolderEnabled && (
                 <DropdownMenuItem onClick={() => handleOpenProjectFolder(activeProjectId)}>
@@ -260,6 +292,20 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
             onOpenChange={(open) => { if (!open) setSidePanelSettingsProjectId(null); }}
           />
         </Suspense>
+      )}
+      {projectExportEnabled && (
+        <FullBackupConfirmDialog
+          open={fullBackupProjectId !== null}
+          onOpenChange={(open) => {
+            if (!open) setFullBackupProjectId(null);
+          }}
+          disabled={exporting}
+          onConfirm={() => {
+            const targetId = fullBackupProjectId;
+            setFullBackupProjectId(null);
+            if (targetId) void handleExportProject(targetId, "full");
+          }}
+        />
       )}
       {createProjectOpen && (
         <BrowserCreateProjectDialog open={createProjectOpen} onOpenChange={setCreateProjectOpen} />

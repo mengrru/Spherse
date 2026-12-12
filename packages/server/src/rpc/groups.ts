@@ -6,6 +6,7 @@ import {
   dataGroup,
   debugGroup,
   marketplaceGroup,
+  mcpGroup,
   memoryGroup,
   sessionsGroup,
   settingsGlobalGroup,
@@ -40,6 +41,7 @@ export const projectRpcConfig: ProjectRpcConfig = {
 export const projectRpcGroups: readonly AnyRpcGroup[] = [
   sessionsGroup,
   agentsGroup,
+  mcpGroup,
   memoryGroup,
   triggersGroup,
   contentGroup,

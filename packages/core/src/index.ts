@@ -36,6 +36,7 @@ export {
   extractMarketplaceProjectArchive,
   exportProjectZip,
 } from "./store/project-zip.js";
+export type { ProjectExportMode } from "./store/project-zip.js";
 export { SKILL_ZIP_LIMITS, PROJECT_ZIP_LIMITS, sanitizeZipRootFolderName } from "./utils/zip.js";
 export type { SafeZipArchive } from "./utils/zip.js";
 

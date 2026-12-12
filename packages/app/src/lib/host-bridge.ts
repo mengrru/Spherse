@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import type { CloudAuthProvider, CloudAuthUser } from "@spherse/contracts";
+import type { ProjectExportMode } from "@spherse/core";
 
-export type { CloudAuthProvider, CloudAuthUser };
+export type { CloudAuthProvider, CloudAuthUser, ProjectExportMode };
 
 export interface RestoredProject {
   id: string;
@@ -132,7 +133,7 @@ export interface ProjectHostApi {
   selectSkillZip(): Promise<string | null>;
   openProject(projectRoot: string): Promise<{ projectId: string } | null>;
   importProjectZip?(file: File): Promise<{ projectId: string }>;
-  exportProjectZip?(projectId: string): Promise<{ filename: string }>;
+  exportProjectZip?(projectId: string, mode?: ProjectExportMode): Promise<{ filename: string }>;
   restoreProjects(): Promise<RestoredProject[]>;
   addOpenProject(projectId: string, projectRoot: string): Promise<void>;
   closeProject(projectId: string, projectPath: string): Promise<void>;

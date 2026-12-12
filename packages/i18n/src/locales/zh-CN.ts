@@ -406,13 +406,27 @@ export const zhCN = {
   "project-panel.pinSidePanelTooltip": "固定项目面板",
   // 添加项目菜单：市场（打开项目市场弹窗）
   "project-panel.openProjectMenu.market": "市场",
-  // 项目切换下拉菜单：备份当前项目为 .zip 压缩包（仅 browser surface，位于「设置」下方）
+  // 项目切换下拉菜单：备份当前项目（二级菜单容器，仅 browser surface，位于「设置」下方）
   "project-panel.exportProject": "备份当前项目",
-  // 备份当前项目进行中的加载提示 toast
+  // 项目切换下拉菜单 → 备份当前项目 → 完整备份（包含项目文件、聊天记录、记忆、附件与配置，点击后弹出二次确认）
+  "project-panel.exportProject.full": "完整备份",
+  // 项目切换下拉菜单 → 备份当前项目 → 仅备份分享模板（自动排除个人聊天记录、记忆、附件、生图、触发器日志与 MCP 凭据）
+  "project-panel.exportProject.template": "仅备份分享模板",
+  // 完整备份二次确认弹窗标题
+  "project-panel.exportProject.fullConfirmTitle": "确认完整备份",
+  // 完整备份二次确认弹窗说明：警示包含隐私与敏感凭据，勿公开分享
+  "project-panel.exportProject.fullConfirmDescription": "完整备份会包含全部项目文件、聊天记录、智能体记忆、聊天附件与连接器配置，可能含有个人隐私或敏感凭据，仅适合个人备份迁移，请勿公开分享。如需分享给他人，请选择「仅备份分享模板」。",
+  // 完整备份二次确认弹窗确认按钮
+  "project-panel.exportProject.fullConfirmAction": "确认完整备份",
+  // 备份当前项目（完整备份）进行中的加载提示 toast
   "project-panel.exportProjectLoading": "正在备份当前项目…",
-  // 备份当前项目成功提示 toast（{filename} 为导出的压缩包文件名）
+  // 备份当前项目（完整备份）成功提示 toast（{filename} 为导出的压缩包文件名）
   "project-panel.exportProjectSuccess": "项目已备份：{filename}",
-  // 备份当前项目失败提示 toast（{message} 为错误详情）
+  // 仅备份分享模板进行中的加载提示 toast
+  "project-panel.exportProjectTemplateLoading": "正在备份分享模板…",
+  // 仅备份分享模板成功提示 toast（{filename} 为导出的压缩包文件名）
+  "project-panel.exportProjectTemplateSuccess": "分享模板已备份：{filename}",
+  // 备份项目失败提示 toast（{message} 为错误详情）
   "project-panel.exportProjectFailed": "备份项目失败：{message}",
   // 添加项目菜单：本地（desktop surface，弹出系统文件管理器打开或创建本地项目目录）
   "project-panel.openProjectMenu.local": "从本地打开或创建",

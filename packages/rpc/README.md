@@ -11,7 +11,7 @@ RPC 协议运行时：JSON-RPC 2.0 + 事件通道的 client / 连接处理 / 两
 | `.` | `RpcClient` / `RpcCallError` / `RpcTransport` / `RpcCloseInfo` / `RpcCloseReason` + `TypedRpcClient` / `createTypedRpcClient` | renderer（无 WS 依赖，transport 可插 postMessage） |
 | `./host` | `RpcDispatcher` / `RpcConnectionHandler` / `RpcAppError`、`SERVER_VERSION` / `API_VERSION` 与配套类型（`RpcDispatcherOptions` / `RpcLogger` / `RpcProjectInfo` / `RpcSocket` / `RpcConnectionState` / `RpcHandlerEntry` / `ProjectMethodIndex`） | 宿主装配侧（server、SharedWorker） |
 | `./registry` | `attachAppRpc` / `attachProjectRpc` / `closeProject`、`defineProjectGroup` / `defineAppGroup` / `defineChannel`、`projectMethodIndex` / `assertDisjointMethodNames`、`createRpcBusSource`；类型 `RpcRegistry` / `RpcGroup` / `RpcChannel` / `AnyRpcGroup` / `AnyRpcChannel`、配置类型（`ProjectGroupConfig` / `AppGroupConfig` / `ChannelConfig` / `ChatStarter` / `ProjectChatHub`）、`RpcBusSource` / `RpcBusEvent`（另再导出 `./host` 的 `ProjectMethodIndex` / `RpcHandlerEntry`） | 宿主装配侧 |
-| `./methods` | 15 个基座方法组（10 个项目级 + 5 个宿主级）与五个组的配置类型 | 宿主（经 `./registry` 挂载） |
+| `./methods` | 16 个基座方法组（11 个项目级 + 5 个宿主级）与五个组的配置类型 | 宿主（经 `./registry` 挂载） |
 | `./marketplace` | browser-safe 市场 HTTP 客户端：`createSkillMarketplaceClient` / `createProjectMarketplaceClient` / `createPromptMarketplaceClient`、`promptFallbackChain`、OSS 默认 URL 常量与配套类型（30s 缓存、in-flight 去重、同源校验、流式字节限额、默认不发自定义头免 CORS 预检） | 宿主组合根（server、SharedWorker） |
 | `./bus` | 共享通道组件：`busAgentSessionChannels`（`agent` / `session`）、`busTriggerChannel`（`trigger`，可选）、`busFsWatchChannel`（`fs-watch`） | 宿主（经 `./registry` 挂载） |
 | `./model-settings` | `normalizeSettings` / `applyModelSettings`、`createModelSettingsStore`、`createModelSettingsPort`、`createRunConfigFanout`；类型 `ModelSettingsStore` / `RunConfigFanout` / `RunConfigChange` | 宿主组合根 |
@@ -34,7 +34,7 @@ RPC 协议运行时：JSON-RPC 2.0 + 事件通道的 client / 连接处理 / 两
 |---|---|---|---|
 | 项目级（`defineProjectGroup`） | `handle.ctx`（`attachProjectRpc`，一个 handle 只能调一次） | 打开项目时 | 方法带 `projectId` 且依赖项目级服务（`sessions` / `agents` / `project` / 能力服务） |
 | 宿主级（`defineAppGroup`） | `createAgentHost().ctx`（`attachAppRpc`） | 宿主启动时 | 不依赖项目的方法（`connection.*` / `chat.*` / 模型配置 / 市场）；带 `projectId` 参数但不解析项目的方法（`connection.projectInfo`、`skills.listMarketplace`、`browser.removeProject`）也放这里 |
-| 可选组（`optional: true`） | 上面两级之一 | 随能力服务在场 | 只 inject 能力服务（`memory` / `triggers` / `data`）的组或通道：服务不在时停在 PENDING、不注册（调用得 -32601），插件到场自动注册、卸载自动摘除 |
+| 可选组（`optional: true`） | 上面两级之一 | 随能力服务在场 | 只 inject 能力服务（`memory` / `triggers` / `data` / `mcp`）的组或通道：服务不在时停在 PENDING、不注册（调用得 -32601），插件到场自动注册、卸载自动摘除 |
 
 - 进基座（`src/methods/`）：两形态共用、只依赖 core 服务与 browser-safe API 的方法（含共享 `skills-marketplace-install-group` 与 `marketplace-group`，项目安装动作经回调配置注入）；平台专属机制（Node 本地 zip 路径、Blob 附件、browser 项目注册表）放宿主包（`packages/server/src/rpc/`、`packages/browser/src/worker/methods/`），依赖经配置注入
 - 宿主启动时调一次 `assertDisjointMethodNames(appMethods, projectMethodIndex(projectGroups))`：两级同名时项目级优先、宿主级被静默遮蔽，必须在启动时暴露

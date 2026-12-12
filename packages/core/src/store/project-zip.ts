@@ -11,18 +11,48 @@ import {
 } from "../utils/zip.js";
 
 const TEMP_FILE_SUFFIXES = [".spdata.tmp", ".spmeta.tmp", ".sptrim.tmp", ".spmem.tmp"] as const;
-const TEMP_SKILL_DIR_RE = /^\.spherse\/\.tmp-skill-(?:install|backup)-/;
+const TEMP_SKILL_DIR_RE = /^\.spherse\/\.tmp-skill-(?:install|backup)-[^/]*(?:\/|$)/i;
+const TEMPLATE_EXCLUDED_PATTERNS: readonly RegExp[] = [
+  /^\.spherse\/agents\/[^/]+\/sessions(?:\.migrating)?(?:\/|$)/i,
+  /^\.spherse\/agents\/[^/]+\/sessions\.db/i,
+  /^\.spherse\/agents\/[^/]+\/memory(?:\/|$)/i,
+  /^\.spherse\/agents\/[^/]+\/mcp\.json$/i,
+  /^\.spherse\/agents\/[^/]+\/triggers\/logs\.jsonl$/i,
+  /^\.spherse\/attachments(?:\/|$)/i,
+  /^\.spherse\/generated-images(?:\/|$)/i,
+  /^\.spherse\/data(?:\/|$)/i,
+];
 const textDecoder = new TextDecoder("utf-8");
+
+export type ProjectExportMode = "full" | "template";
 
 export interface LocalProjectArchive extends SafeZipArchive {
   readonly projectName?: string;
 }
 
-export function isProjectExportSkippedEntry(relPath: string, isDirectory: boolean): boolean {
-  if (isDirectory) {
-    return TEMP_SKILL_DIR_RE.test(relPath);
+export function isProjectExportSkippedEntry(
+  relPath: string,
+  isDirectory: boolean,
+  mode: ProjectExportMode = "full",
+): boolean {
+  const normalized = relPath
+    .replace(/\\/g, "/")
+    .replace(/^(\.\/)+/, "")
+    .replace(/^\/+/, "")
+    .replace(/\/+$/, "");
+  if (TEMP_SKILL_DIR_RE.test(normalized)) {
+    return true;
   }
-  return TEMP_FILE_SUFFIXES.some((suffix) => relPath.endsWith(suffix));
+  if (!isDirectory) {
+    const lower = normalized.toLowerCase();
+    if (TEMP_FILE_SUFFIXES.some((suffix) => lower.endsWith(suffix))) {
+      return true;
+    }
+  }
+  if (mode === "template") {
+    return TEMPLATE_EXCLUDED_PATTERNS.some((pattern) => pattern.test(normalized));
+  }
+  return false;
 }
 
 export function parseMarketplaceProjectZip(
@@ -75,10 +105,11 @@ export async function extractMarketplaceProjectArchive(
 
 export async function exportProjectZip(
   fsPort: FsPort,
-  options: { readonly rootFolderName: string },
+  options: { readonly rootFolderName: string; readonly mode?: ProjectExportMode },
 ): Promise<Uint8Array> {
+  const mode = options.mode ?? "full";
   return packFsPortToZip(fsPort, {
     rootFolderName: options.rootFolderName,
-    skipEntry: isProjectExportSkippedEntry,
+    skipEntry: (relPath, isDirectory) => isProjectExportSkippedEntry(relPath, isDirectory, mode),
   });
 }

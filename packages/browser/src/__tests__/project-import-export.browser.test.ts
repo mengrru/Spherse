@@ -9,7 +9,7 @@ import {
 } from "@spherse/contracts";
 import { RpcClient, type RpcTransport } from "@spherse/rpc";
 import type { RpcLogger } from "@spherse/rpc/host";
-import { exportBrowserProjectZip } from "../project-export.js";
+import { buildProjectExportFilename, exportBrowserProjectZip } from "../project-export.js";
 import { BrowserRpcApp } from "../worker/rpc-app.js";
 
 class MessagePortTransport implements RpcTransport {
@@ -260,7 +260,7 @@ describe("Browser project zip import and export (OPFS + real runtime)", () => {
     const exported = await exportBrowserProjectZip(projectId, (id) =>
       client.call<{ id: string; name: string; rootPath: string }>("connection.projectInfo", { projectId: id }),
     );
-    expect(exported.filename).toBe("我的魔法世界.zip");
+    expect(exported.filename).toBe("spherse项目备份-我的魔法世界.zip");
     expect(exported.blob.type).toBe("application/zip");
     expect(exported.blob.size).toBeGreaterThan(0);
 
@@ -312,6 +312,159 @@ describe("Browser project zip import and export (OPFS + real runtime)", () => {
       sessionId,
     });
     expect(messages.map((m) => m.role)).toEqual(["user", "assistant"]);
+  });
+
+  it("exports template mode without personal data or MCP credentials and enforces 255-byte download filenames", async () => {
+    const { projectId } = await client.call<{ projectId: string }>("browser.createProject", {
+      name: "可分享世界",
+    });
+    await client.call("content.save", {
+      projectId,
+      path: "notes/guide.md",
+      content: "# Guide",
+    });
+    const createdAgent = await client.call<{ ok: boolean; id: string }>("agents.create", {
+      projectId,
+      slugBase: "guide-bot",
+      content: "---\nname: 向导\nmemory:\n  enabled: true\n---\n\n我是向导。",
+    });
+    const agentId = createdAgent.id;
+
+    await client.call("agents.updateMemoryConfig", {
+      projectId,
+      id: agentId,
+      enabled: true,
+      core: "私人核心记忆",
+    });
+    const record = app.registry.get(projectId)!;
+    const relAgentDir = record.handle.agents.get(agentId)!.getRelAgentDir();
+    const memoryStore = await record.handle.ctx.get("memory")!.store(agentId);
+    await memoryStore.save("私人长期记忆", ["private"]);
+
+    const { sessionId } = await client.call<{ sessionId: string }>("sessions.create", {
+      projectId,
+      agentId,
+      title: "私人聊天",
+    });
+    await record.handle.agents.get(agentId)!.sessions.appendEvents(
+      sessionId,
+      [
+        { type: "turn/start", seq: 0, time: 1700000000001, data: {} },
+        {
+          type: "user/message",
+          seq: 1,
+          time: 1700000000002,
+          data: { message: { role: "user", content: [{ type: "text", text: "秘密消息" }], timestamp: 1700000000002 } },
+        },
+        { type: "turn/end", seq: 2, time: 1700000000003, data: { reason: "completed" } },
+      ],
+      1,
+    );
+
+    await record.handle.project.fsPort.writeFile(
+      `${relAgentDir}/mcp.json`,
+      JSON.stringify({ servers: [{ id: "s1", name: "Secret", enabled: true, transport: "http", url: "https://mcp.local", headers: { Authorization: "Bearer secret" } }] }),
+    );
+    await record.handle.project.fsPort.mkdirp(`${relAgentDir}/triggers`);
+    await record.handle.project.fsPort.writeFile(`${relAgentDir}/triggers/index.yml`, "[]\n");
+    await record.handle.project.fsPort.writeFile(`${relAgentDir}/triggers/logs.jsonl`, '{"triggerId":"t1"}\n');
+    await record.handle.project.fsPort.mkdirp(".spherse/attachments");
+    await record.handle.project.fsPort.writeBinaryFile(".spherse/attachments/photo.png", new Uint8Array([1, 2, 3]));
+    await record.handle.project.fsPort.mkdirp(".spherse/generated-images");
+    await record.handle.project.fsPort.writeBinaryFile(".spherse/generated-images/img.png", new Uint8Array([4, 5, 6]));
+
+    const exported = await exportBrowserProjectZip(
+      projectId,
+      (id) => client.call<{ id: string; name: string; rootPath: string }>("connection.projectInfo", { projectId: id }),
+      { mode: "template" },
+    );
+    expect(exported.filename).toBe("spherse项目备份-可分享世界-template.zip");
+
+    const imported = await client.call<{ projectId: string; projectRoot: string; name: string }>(
+      "browser.importProject",
+      { file: new File([exported.blob], exported.filename, { type: "application/zip" }) },
+    );
+    expect(imported.name).toBe("可分享世界-2");
+
+    const note = await client.call<{ content: string }>("content.read", {
+      projectId: imported.projectId,
+      path: "notes/guide.md",
+    });
+    expect(note.content).toBe("# Guide");
+
+    const importedRecord = app.registry.get(imported.projectId)!;
+    const importedAgents = await client.call<Array<{ id: string; name: string }>>("agents.list", {
+      projectId: imported.projectId,
+    });
+    const importedAgent = importedAgents.find((a) => a.name === "向导")!;
+    expect(importedAgent).toBeDefined();
+    const importedAgentDir = importedRecord.handle.agents.get(importedAgent.id)!.getRelAgentDir();
+
+    expect(await importedRecord.handle.project.fsPort.stat(`${importedAgentDir}/mcp.json`)).toBeNull();
+    expect(await importedRecord.handle.project.fsPort.stat(`${importedAgentDir}/triggers/logs.jsonl`)).toBeNull();
+    expect(await importedRecord.handle.project.fsPort.stat(`${importedAgentDir}/triggers/index.yml`)).not.toBeNull();
+    expect(await importedRecord.handle.project.fsPort.stat(".spherse/attachments/photo.png")).toBeNull();
+    expect(await importedRecord.handle.project.fsPort.stat(".spherse/generated-images/img.png")).toBeNull();
+
+    const importedSessions = await client.call<Array<{ id: string }>>("sessions.listByAgent", {
+      projectId: imported.projectId,
+      agentId: importedAgent.id,
+    });
+    expect(importedSessions).toEqual([]);
+    const importedMemory = await client.call<{ core: string }>("agents.getMemoryConfig", {
+      projectId: imported.projectId,
+      id: importedAgent.id,
+    });
+    expect(importedMemory.core).toBe("");
+    const importedEntries = await client.call<{ entries: unknown[] }>("agents.listMemoryEntries", {
+      projectId: imported.projectId,
+      id: importedAgent.id,
+    });
+    expect(importedEntries.entries).toEqual([]);
+
+    const longCjk = "世".repeat(80);
+    const fullLong = buildProjectExportFilename(longCjk, "full");
+    const tplLong = buildProjectExportFilename(longCjk, "template");
+    expect(new TextEncoder().encode(fullLong).byteLength).toBeLessThanOrEqual(255);
+    expect(new TextEncoder().encode(tplLong).byteLength).toBeLessThanOrEqual(255);
+    expect(fullLong.startsWith("spherse项目备份-")).toBe(true);
+    expect(fullLong.endsWith(".zip")).toBe(true);
+    expect(tplLong.startsWith("spherse项目备份-")).toBe(true);
+    expect(tplLong.endsWith("-template.zip")).toBe(true);
+
+    const longEmoji = "🪄".repeat(70);
+    const emojiTpl = buildProjectExportFilename(longEmoji, "template");
+    expect(new TextEncoder().encode(emojiTpl).byteLength).toBeLessThanOrEqual(255);
+    expect(emojiTpl).toMatch(/^spherse项目备份-🪄+-template\.zip$/u);
+
+    const trailingDotsAfterTrim = `${"a".repeat(220)} ...extra`;
+    expect(buildProjectExportFilename(trailingDotsAfterTrim, "template")).toBe(
+      `spherse项目备份-${"a".repeat(220)}-template.zip`,
+    );
+    expect(buildProjectExportFilename("   ...", "full")).toBe("spherse项目备份-project.zip");
+    expect(buildProjectExportFilename("", "template")).toBe("spherse项目备份-project-template.zip");
+  });
+
+  it("imports desktop zip with mcp.json without mounting mcpPlugin or exposing MCP capabilities", async () => {
+    const zipBytes = zipSync({
+      "desktop-proj/.spherse/project.yaml": strToU8("id: mcpimp01\nname: DesktopMCP\ncreated: 1\n"),
+      "desktop-proj/.spherse/agents/a-123456/profile.md": strToU8("---\nname: Bot\n---\nHi\n"),
+      "desktop-proj/.spherse/agents/a-123456/mcp.json": strToU8(
+        JSON.stringify({ servers: [{ id: "1", name: "Local", enabled: true, transport: "http", url: "http://127.0.0.1:9999/mcp" }] }),
+      ),
+    });
+
+    const imported = await client.call<{ projectId: string }>("browser.importProject", {
+      file: new File([new Uint8Array(zipBytes)], "desktop-proj.zip", { type: "application/zip" }),
+    });
+    const record = app.registry.get(imported.projectId)!;
+    expect(record.handle.ctx.get("mcp")).toBeUndefined();
+    const caps = await client.call<{ projects: Array<{ projectId: string; methods: string[] }> }>(
+      "connection.capabilities",
+    );
+    const projectCaps = caps.projects.find((p) => p.projectId === imported.projectId)!;
+    expect(projectCaps.methods).not.toContain("agents.getMcp");
+    expect(projectCaps.methods).not.toContain("agents.updateMcp");
   });
 
   it("handles Chinese names without false -2 suffix, flat zips, macOS junk, invalid project.yaml id, and legacy sqlite skip", async () => {

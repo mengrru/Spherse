@@ -28,7 +28,7 @@
 | `attachments` | — | 图片附件处理器 + context projector（convertToLlm 前剥 `_attachments` / 空 image block） |
 | `time-perception` | — | `<time>` stream decorator（100）+ preview transform（100）+ 提示 block（200） |
 | `memory` | agents、project、memoryStore | provide `memory` 服务（per-agent 记忆 store）；feature 工具 ×5（`memory.enabled` 门控）+ `<memory-guide>`（110）/ `<memory-core>`（100）block，工具与 block 经 `startMemoryService(ctx)` 返回的服务句柄读写 |
-| `mcp` | agents、project | provide `mcp` 服务；`agent/turn/before` 合并 `mcp__` 命名空间工具与 `<mcp-context>` |
+| `mcp` | agents、project | provide `mcp` 服务（含配置读写代理 `getConfig` / `updateConfig`）；`agent/turn/before` 合并 `mcp__` 命名空间工具与 `<mcp-context>`（Browser 本地版装配时过滤不装载） |
 | `trigger` | agents、project、sessions | provide `triggers` 服务；`emit_trigger_event` / `manage_trigger`（写 action 经 `withApproval`）+ 调度 |
 | `data` | project、access | provide `data` 服务；`read_data` / `query_data` / `mutate_data` |
 | `compaction` | — | `agent/turn/after` 后的上下文压缩（`compaction/applied` 重启点） |
@@ -138,7 +138,7 @@ turn 钩子（`parallel`，每 turn 派发）：
 - 连接按 agent per-server 缓存、跨会话共享（同 agent load pass 串行化去重）；单个 server 失败进指数退避（30s 起 ×2 封顶 10min），不阻断会话；单次连接预算 20s
 - 声明 `resources` / `prompts` 的 server 额外合成 `read_resource` / `get_prompt` 工具，与发现工具共用命名空间
 - `agent/deleted` 与 `agent/config-changed` 使该 agent 的连接缓存失效并 bump revision；`agent/reload` / `session/closed` 清掉该会话的 revision memo
-- 协议层基于 `@modelcontextprotocol/client` v2（见 [ADR-0014](../../dev/decisions/0014-mcp-sdk-v2-stateless-protocol.md)）；stdio transport 经动态 import 隔离在 Node 侧
+- 协议层基于 `@modelcontextprotocol/client` v2（见 [ADR-0014](../../dev/decisions/0014-mcp-sdk-v2-stateless-protocol.md)）；stdio transport 经动态 import 隔离在 Node 侧；`agents.getMcp` / `agents.updateMcp` 挂在可选 RPC 组 `rpc-mcp`（`inject: ["mcp"]`），Browser 本地版不装载 `mcp` 插件且不注册 `rpc-mcp`
 
 ## 触发器
 
@@ -152,8 +152,8 @@ turn 钩子（`parallel`，每 turn 派发）：
 | 情形 | 做法 |
 |---|---|
 | 可选功能扩展基础流程 | 订阅贡献事件，基础侧零感知（memory 加 block / 工具、trigger 加工具） |
-| 可选功能暴露自己的数据或能力 | 由可选插件自己 provide 服务（`memory` / `triggers` / `data`），基础服务里不出现分支 |
-| 同时依赖基础与可选服务 | 把依赖可选服务的部分拆成 `inject` 该服务的子组件——插件拆成带 `inject: ["data"]`（或 `triggers` / `memory`）的子插件，RPC 方法做成可选组（只 inject 能力服务，见 [rpc README](../../../packages/rpc/README.md)）；cordis 保证可选服务不在就不启动、卸载时跟着卸载 |
+| 可选功能暴露自己的数据或能力 | 由可选插件自己 provide 服务（`memory` / `triggers` / `data` / `mcp`），基础服务里不出现分支 |
+| 同时依赖基础与可选服务 | 把依赖可选服务的部分拆成 `inject` 该服务的子组件——插件拆成带 `inject: ["data"]`（或 `triggers` / `memory` / `mcp`）的子插件，RPC 方法做成可选组（只 inject 能力服务，见 [rpc README](../../../packages/rpc/README.md)）；cordis 保证可选服务不在就不启动、卸载时跟着卸载 |
 
 - `ctx.get(name)` 绕过 inject、无激活门控、无生命周期联动，业务代码不得用它取依赖；生产代码里只有 `assertActive` 的错误诊断用它（`utils/assert-active.ts`），其余用例是测试对已装配服务的探测
 - lint 在 `plugins/`、`services/`、`host/`、`bridge/` 下禁用 `.get`——匹配的调用对象是 `ctx` / `home`（含以 `ctx` 结尾的名字）这类变量及其成员属性（如 `this.ctx`、`x.home`），`ctx.reflect.get` 单独禁

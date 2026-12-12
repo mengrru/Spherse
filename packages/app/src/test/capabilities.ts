@@ -12,6 +12,7 @@ export const ALL_APP_CAPABILITIES: readonly string[] = [
 
 export const ALL_PROJECT_CAPABILITIES: readonly string[] = [
   "triggers.listProject",
+  "agents.getMcp",
   "agents.getMemoryConfig",
   "skills.installMarketplace",
   "skills.install",

@@ -195,7 +195,9 @@ describe("browser worker rpc", () => {
     expect(capabilities.projects[0].methods).toEqual(
       expect.arrayContaining(["agents.list", "attachments.upload", "content.upload", "skills.create", "triggers.list"]),
     );
-    expect(capabilities.projects[0].methods).toHaveLength(64);
+    expect(capabilities.projects[0].methods).toHaveLength(62);
+    expect(capabilities.projects[0].methods).not.toContain("agents.getMcp");
+    expect(capabilities.projects[0].methods).not.toContain("agents.updateMcp");
     for (const method of capabilities.projects[0].methods) {
       expect(capabilities.app, method).not.toContain(method);
     }
@@ -204,7 +206,7 @@ describe("browser worker rpc", () => {
     try {
       const grown = await client.call<ConnectionCapabilitiesResponse>("connection.capabilities");
       expect(grown.projects.map((project) => project.projectId).sort()).toEqual([projectId, secondId].sort());
-      expect(grown.projects.find((project) => project.projectId === secondId)!.methods).toHaveLength(64);
+      expect(grown.projects.find((project) => project.projectId === secondId)!.methods).toHaveLength(62);
     } finally {
       await app.registry.remove(secondId);
     }
@@ -634,13 +636,19 @@ describe("browser worker rpc", () => {
     expect(app.appRpc.channels.size).toBe(0);
   });
 
-  it("serves the whole contract map except the single server-only method", () => {
+  it("serves the whole contract map except server-only and gated MCP methods", async () => {
     const served = new Set([...app.appRpc.methods.keys(), ...app.projectMethods.keys()]);
 
-    expect(served.size).toBe(78 + 6);
+    expect(served.size).toBe(76 + 6);
     expect(Object.keys(rpcMethodSchemas).filter((method) => !served.has(method)).sort()).toEqual([
+      "agents.getMcp",
+      "agents.updateMcp",
       "skills.install",
     ]);
+    expect(app.registry.get(projectId)!.handle.ctx.get("mcp")).toBeUndefined();
+    await expect(client.call("agents.getMcp", { projectId, id: "a1" })).rejects.toMatchObject({
+      code: -32601,
+    });
   });
 
   it("persists projects across app restarts", async () => {

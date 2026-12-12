@@ -167,6 +167,7 @@ describe("package entries", () => {
         "PlatformStorageComponent",
         "PreviewTransform",
         "Prioritized",
+        "ProjectExportMode",
         "ProjectHandles",
         "ProjectRunConfig",
         "ProjectStorageOptions",

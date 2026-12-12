@@ -71,9 +71,9 @@ const optionalMemory = defineProjectGroup({
   },
 });
 
-const needsMcp = defineProjectGroup({
-  name: "rpc-needs-mcp",
-  inject: ["mcp"],
+const needsMissing = defineProjectGroup({
+  name: "rpc-needs-missing",
+  inject: ["missingService"],
   methods: { "agents.getMcp": () => () => ({ servers: [] }) },
 });
 
@@ -145,6 +145,7 @@ describe("defineProjectGroup / defineAppGroup", () => {
     ["optional group mixing capability and base services", { name: "o2", optional: true, inject: ["triggers", "sessions"] }, /may only inject capability services .*got sessions/],
     ["optional group without inject", { name: "o3", optional: true }, /optional rpc group "o3" must inject a capability service/],
     ["required group injecting a capability service", { name: "r1", inject: ["data"] }, /required rpc group "r1" must not inject capability services \(data\)/],
+    ["required group injecting mcp", { name: "r-mcp", inject: ["mcp"] }, /required rpc group "r-mcp" must not inject capability services \(mcp\)/],
     ["required group injecting several capability services", { name: "r2", inject: ["memory", "triggers"] }, /must not inject capability services \(memory, triggers\)/],
     ["optional group via object-form inject", { name: "o4", optional: true, inject: { sessions: undefined } }, /may only inject capability services/],
     ["required group via object-form inject", { name: "r3", inject: { data: undefined } }, /must not inject capability services \(data\)/],
@@ -157,8 +158,8 @@ describe("defineProjectGroup / defineAppGroup", () => {
   it.each([
     ["optional + capability", { name: "a", optional: true, inject: ["memory"] }],
     ["optional + capability via object form", { name: "b", optional: true, inject: { triggers: undefined } }],
+    ["optional + mcp", { name: "m", optional: true, inject: ["mcp"] }],
     ["required + base services", { name: "c", inject: ["project", "sessions"] }],
-    ["required + mcp", { name: "d", inject: ["mcp"] }],
     ["required without inject", { name: "e" }],
   ])("accepts %s", (_label, options) => {
     const group = defineProjectGroup({ methods: { "sessions.delete": () => () => ({ ok: true }) }, ...options });
@@ -395,8 +396,8 @@ describe("group registration on a real agent host", () => {
   });
 
   it("fails mounting a required group whose injected service is absent", async () => {
-    await expect(mountGroup(needsMcp)).rejects.toThrow(
-      /"rpc-needs-mcp" is not ACTIVE after await \(state=PENDING\); it is waiting for injected services: mcp/,
+    await expect(mountGroup(needsMissing)).rejects.toThrow(
+      /"rpc-needs-missing" is not ACTIVE after await \(state=PENDING\); it is waiting for injected services: missingService/,
     );
   });
 
