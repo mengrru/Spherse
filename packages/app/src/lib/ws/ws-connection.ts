@@ -56,7 +56,9 @@ export class WsConnection {
   }
 
   connect(): Promise<void> {
-    if (this.state === "connecting" || this.state === "open") return Promise.resolve();
+    if (this.state === "connecting" || this.state === "open" || this.state === "waiting-backoff") {
+      return Promise.resolve();
+    }
     this.manual = false;
     return this.openSocket();
   }

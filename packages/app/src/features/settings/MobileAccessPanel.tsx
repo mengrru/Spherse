@@ -14,6 +14,7 @@ import type {
   TunnelStatus,
 } from "../../lib/host-bridge";
 import { useAppStore } from "../../stores/app-store";
+import { useBusStore } from "../../stores/bus-store";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
 import { useLocation } from "react-router";
 import { Copy, RefreshCw } from "lucide-react";
@@ -80,7 +81,10 @@ export function MobileAccessPanel() {
         setDomainDraft(next.manualDomain ?? "");
       }
       if (action === "enable" || action === "disable" || action === "regenerate" || action === "mode") {
-        void useAppStore.getState().refreshConnection(bridge);
+        void useAppStore
+          .getState()
+          .refreshConnection(bridge)
+          .then(() => useBusStore.getState().init(bridge));
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);

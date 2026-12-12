@@ -117,4 +117,18 @@ describe("setupWebResumeProbe", () => {
     expect(transport.probe).toHaveBeenCalledTimes(1);
     useBusStore.getState().teardown();
   });
+
+  it("probes on browser online event and stops after dispose", () => {
+    dispose = setupWebResumeProbe();
+    vi.setSystemTime(1000);
+    window.dispatchEvent(new Event("online"));
+    expect(resumeProbeSpy).toHaveBeenCalledTimes(1);
+    expect(resumeProbeAllSpy).toHaveBeenCalledTimes(1);
+
+    dispose();
+    dispose = null;
+    vi.setSystemTime(20_000);
+    window.dispatchEvent(new Event("online"));
+    expect(resumeProbeSpy).toHaveBeenCalledTimes(1);
+  });
 });

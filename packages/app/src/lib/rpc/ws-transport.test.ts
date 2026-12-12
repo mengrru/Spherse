@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
-import type { RpcTransport } from "@spherse/rpc";
-import { RpcWsTransport } from "./ws-transport.js";
+import type { RpcCloseInfo, RpcTransport } from "@spherse/rpc";
+import {
+  RPC_WS_FATAL_CLOSE_CODES,
+  RPC_WS_MAX_RETRIES,
+  RpcWsTransport,
+} from "./ws-transport.js";
 import {
   createMockWebSocket,
   openInstance,
@@ -127,5 +131,151 @@ describe("RpcWsTransport probe", () => {
 
     expect(ws.closeSpy).not.toHaveBeenCalled();
     expect(frames).toHaveLength(1);
+  });
+});
+
+describe("RpcWsTransport retries, fatal codes, and reconnect", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    mock = createMockWebSocket();
+    vi.stubGlobal("WebSocket", mock.MockWebSocket);
+  });
+
+  afterEach(() => {
+    transport?.close();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("stops retrying immediately on fatal close codes and does not resurrect on connect() or probe()", async () => {
+    for (const code of [1008, 4001, 4401, 4403]) {
+      expect(RPC_WS_FATAL_CLOSE_CODES.has(code)).toBe(true);
+    }
+    transport = new RpcWsTransport({ baseUrl: () => "http://x" });
+    const closed: Array<RpcCloseInfo | undefined> = [];
+    transport.onClosed((info) => closed.push(info));
+
+    const pending = transport.connect();
+    await vi.advanceTimersByTimeAsync(0);
+    const ws = lastInstance();
+    ws.readyState = 3;
+    ws.onclose?.({ code: 4401 } as CloseEvent);
+
+    await expect(pending).rejects.toThrow("rpc transport fatal");
+    expect(closed).toEqual([{ reason: "fatal", closeCode: 4401 }]);
+    expect(transport.getCloseInfo()).toEqual({ reason: "fatal", closeCode: 4401 });
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(mock.instances).toHaveLength(1);
+
+    await expect(transport.connect()).rejects.toThrow("rpc transport fatal");
+    transport.probe();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mock.instances).toHaveLength(1);
+  });
+
+  it("stops retrying after maxRetries, reports failed, and recovers via probe() or reconnect() with updated token", async () => {
+    expect(RPC_WS_MAX_RETRIES).toBe(10);
+    let token = "old-token";
+    transport = new RpcWsTransport({
+      baseUrl: () => "http://x",
+      accessToken: () => token,
+      maxRetries: 2,
+    });
+    const closed: Array<RpcCloseInfo | undefined> = [];
+    const reopened = vi.fn();
+    transport.onClosed((info) => closed.push(info));
+    transport.onReopen(reopened);
+
+    const firstConnect = transport.connect();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(lastInstance().url).toBe("ws://x/ws/rpc?token=old-token");
+
+    lastInstance().close();
+    await vi.advanceTimersByTimeAsync(1000);
+    lastInstance().close();
+    await vi.advanceTimersByTimeAsync(2000);
+    lastInstance().close();
+
+    await expect(firstConnect).rejects.toThrow("rpc transport failed");
+    expect(closed).toEqual([{ reason: "failed" }]);
+    expect(transport.getCloseInfo()).toEqual({ reason: "failed" });
+    expect(mock.instances).toHaveLength(3);
+
+    await expect(transport.connect()).rejects.toThrow("rpc transport failed");
+    expect(mock.instances).toHaveLength(3);
+
+    token = "new-token";
+    transport.probe();
+    transport.probe();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mock.instances).toHaveLength(4);
+    expect(lastInstance().url).toBe("ws://x/ws/rpc?token=new-token");
+
+    openInstance(lastInstance());
+    expect(reopened).toHaveBeenCalledTimes(1);
+    expect(transport.getCloseInfo()).toBeNull();
+  });
+
+  it("resets closed notification across reconnect so a subsequent fatal close still notifies", async () => {
+    transport = new RpcWsTransport({ baseUrl: () => "http://x", maxRetries: 0 });
+    const closed: Array<RpcCloseInfo | undefined> = [];
+    transport.onClosed((info) => closed.push(info));
+
+    const first = transport.connect();
+    await vi.advanceTimersByTimeAsync(0);
+    lastInstance().close();
+    await expect(first).rejects.toThrow("rpc transport failed");
+    expect(closed).toEqual([{ reason: "failed" }]);
+
+    const second = transport.reconnect();
+    await vi.advanceTimersByTimeAsync(0);
+    const ws = lastInstance();
+    ws.readyState = 3;
+    ws.onclose?.({ code: 4401 } as CloseEvent);
+    await expect(second).rejects.toThrow("rpc transport fatal");
+    expect(closed).toEqual([{ reason: "failed" }, { reason: "fatal", closeCode: 4401 }]);
+  });
+
+  it("queues concurrent connect() while async reconnect() url resolution is in flight", async () => {
+    let releaseToken!: (val: string) => void;
+    let first = true;
+    transport = new RpcWsTransport({
+      baseUrl: () => "http://x",
+      accessToken: () => {
+        if (first) {
+          first = false;
+          return "tok-1";
+        }
+        return new Promise<string>((resolve) => {
+          releaseToken = resolve;
+        });
+      },
+    });
+    await connectAndOpen();
+
+    const reconnecting = transport.reconnect();
+    const concurrentConnect = transport.connect();
+    let concurrentResolved = false;
+    void concurrentConnect.then(() => {
+      concurrentResolved = true;
+    });
+    await Promise.resolve();
+    expect(concurrentResolved).toBe(false);
+
+    releaseToken("tok-2");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(lastInstance().url).toBe("ws://x/ws/rpc?token=tok-2");
+    openInstance(lastInstance());
+    await expect(reconnecting).resolves.toBeUndefined();
+    await expect(concurrentConnect).resolves.toBeUndefined();
+  });
+
+  it("rejects openWaiters instead of hanging when baseUrl resolves empty", async () => {
+    transport = new RpcWsTransport({ baseUrl: () => "" });
+    const pending = transport.connect();
+    const assertion = expect(pending).rejects.toThrow("rpc transport idle");
+    await vi.advanceTimersByTimeAsync(0);
+    await assertion;
   });
 });

@@ -508,4 +508,23 @@ describe("rpc api adapter mapping", () => {
 
     await expect(client.getConnectionCapabilities()).rejects.toThrow();
   });
+
+  it("preserves RpcCallError code on ApiError.rpcCode", async () => {
+    const rpc = {
+      call: vi.fn().mockRejectedValue(new RpcCallError("Method not found", RpcErrorCode.MethodNotFound)),
+    };
+    const client = createRpcGlobalApiClient("http://x", null, rpc as never);
+
+    await expect(client.getConnectionCapabilities()).rejects.toMatchObject({
+      name: "Error",
+      status: 500,
+      rpcCode: RpcErrorCode.MethodNotFound,
+    });
+    try {
+      await client.getConnectionCapabilities();
+    } catch (err) {
+      expect(err).toBeInstanceOf(ApiError);
+      expect((err as ApiError).rpcCode).toBe(RpcErrorCode.MethodNotFound);
+    }
+  });
 });

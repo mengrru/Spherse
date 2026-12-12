@@ -43,7 +43,12 @@ function extractErrorCode(data: unknown): string | undefined {
 
 function toApiError(err: unknown): ApiError {
   if (err instanceof RpcCallError) {
-    return new ApiError(err.message, STATUS_BY_CODE[err.code] ?? 500, extractErrorCode(err.data));
+    return new ApiError(
+      err.message,
+      STATUS_BY_CODE[err.code] ?? 500,
+      extractErrorCode(err.data),
+      err.code,
+    );
   }
   return new ApiError(err instanceof Error ? err.message : "rpc failed", 500);
 }

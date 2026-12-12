@@ -1,13 +1,21 @@
 import { RpcClient, type RpcTransport } from "@spherse/rpc";
 import { RpcWsTransport } from "./ws-transport";
 
+export type RpcAccessTokenGetter = () => string | null | Promise<string | null | undefined>;
+
+export interface GetSharedRpcClientOptions {
+  authority?: "bridge" | "default";
+}
+
 interface SharedEntry {
   client: RpcClient;
+  local: boolean;
+  getAccessToken: RpcAccessTokenGetter;
+  authority: "bridge" | "default";
+  lastResolvedToken: string | null | undefined;
 }
 
 const shared = new Map<string, SharedEntry>();
-
-export type RpcAccessTokenGetter = () => string | null;
 
 let localTransportFactory: (() => RpcTransport) | null = null;
 
@@ -38,21 +46,69 @@ export function resolveResourcePath(baseUrl: string, path: string): string {
   return `${baseUrl}${path}`;
 }
 
-export function getSharedRpcClient(baseUrl: string, accessToken: RpcAccessTokenGetter): RpcClient {
+export function getSharedRpcClient(
+  baseUrl: string,
+  accessToken: RpcAccessTokenGetter,
+  options?: GetSharedRpcClientOptions,
+): RpcClient {
   const key = baseUrl;
+  const authority = options?.authority ?? "default";
   const existing = shared.get(key);
-  if (existing) return existing.client;
-  const transport = isLocalRuntimeBaseUrl(baseUrl)
+  if (existing) {
+    if (!existing.local && (authority === "bridge" || existing.authority !== "bridge")) {
+      existing.getAccessToken = accessToken;
+      existing.authority = authority;
+    }
+    return existing.client;
+  }
+  const local = isLocalRuntimeBaseUrl(baseUrl);
+  const entry: SharedEntry = {
+    client: undefined as unknown as RpcClient,
+    local,
+    getAccessToken: accessToken,
+    authority,
+    lastResolvedToken: undefined,
+  };
+  const transport = local
     ? localTransportFactory!()
     : new RpcWsTransport({
         baseUrl: () => baseUrl,
-        accessToken: () => accessToken() ?? null,
+        accessToken: async () => {
+          const token = (await entry.getAccessToken()) ?? null;
+          entry.lastResolvedToken = token;
+          return token;
+        },
       });
   const client = new RpcClient(transport);
-  void client.connect().catch(() => {});
-  const entry: SharedEntry = { client };
+  entry.client = client;
   shared.set(key, entry);
+  void client.connect().catch(() => {});
   return client;
+}
+
+export function disposeSharedRpcClient(baseUrl: string): void {
+  const entry = shared.get(baseUrl);
+  if (!entry || entry.local) return;
+  shared.delete(baseUrl);
+  entry.client.dispose();
+}
+
+export function disposeOtherSharedRpcClients(keepBaseUrl: string): void {
+  for (const [key, entry] of [...shared.entries()]) {
+    if (key === keepBaseUrl || entry.local) continue;
+    shared.delete(key);
+    entry.client.dispose();
+  }
+}
+
+export function reconnectSharedRpcClientIfTokenChanged(
+  baseUrl: string,
+  nextToken: string | null,
+): void {
+  const entry = shared.get(baseUrl);
+  if (!entry || entry.local) return;
+  if (entry.lastResolvedToken === undefined || entry.lastResolvedToken === nextToken) return;
+  void entry.client.reconnect().catch(() => {});
 }
 
 export function disposeSharedRpcClients(): void {

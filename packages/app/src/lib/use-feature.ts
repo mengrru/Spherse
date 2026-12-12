@@ -4,7 +4,7 @@ import { useProjectCtxOrNull } from "../context/project-context";
 import { getPointer, subscribePointer, type Pointer } from "../hooks/use-pointer";
 import { getViewport, subscribeViewport, type Viewport } from "../hooks/use-viewport";
 import { useHasRuntimeCapabilities } from "../queries/capabilities";
-import { FEATURE_RULES, isFeatureEnabled, type FeatureName } from "./feature-registry";
+import { FEATURE_RULES, isStaticFeatureEnabled, type FeatureName } from "./feature-registry";
 
 const NOOP_SUBSCRIBE = () => () => {};
 const DEFAULT_VIEWPORT = (): Viewport => "wide";
@@ -28,5 +28,5 @@ export function useFeature(feature: FeatureName): boolean {
     rule.requiresRuntime,
     projectCtx?.projectId ?? null,
   );
-  return runtimeAllowed && isFeatureEnabled(feature, { surface, viewport, pointer, channel });
+  return runtimeAllowed && isStaticFeatureEnabled(feature, { surface, viewport, pointer, channel });
 }

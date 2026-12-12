@@ -10,6 +10,8 @@ export interface ResumeProbeScheduler {
   onVisibilityChange(visibility: "visible" | "hidden", now: number): boolean;
   /** Call on `pageshow` with `event.persisted === true` (bfcache restore). Returns true when a probe is due. */
   onPageShowPersisted(now: number): boolean;
+  /** Call on browser `online` event. Returns true when a probe is due. */
+  onOnline(now: number): boolean;
 }
 
 export interface CreateResumeProbeSchedulerOptions {
@@ -44,6 +46,9 @@ export function createResumeProbeScheduler(
       return shouldProbe(now);
     },
     onPageShowPersisted(now) {
+      return shouldProbe(now);
+    },
+    onOnline(now) {
       return shouldProbe(now);
     },
   };

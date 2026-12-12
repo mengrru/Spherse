@@ -1,19 +1,27 @@
 import { vi } from "vitest";
 import type { RpcClientFrame, RpcServerFrame } from "@spherse/contracts";
-import { RpcClient, type RpcTransport } from "@spherse/rpc";
+import { RpcClient, type RpcCloseInfo, type RpcTransport } from "@spherse/rpc";
 
 export class FakeRpcTransport implements RpcTransport {
   sent: RpcClientFrame[] = [];
   frameHandlers = new Set<(frame: RpcServerFrame) => void>();
-  closedHandlers = new Set<() => void>();
+  closedHandlers = new Set<(info?: RpcCloseInfo) => void>();
   reopenHandlers = new Set<() => void>();
-  connect = async () => {};
-  close = () => {};
+  closeInfo: RpcCloseInfo | null = null;
+  connect = vi.fn(async () => {});
+  reconnect = vi.fn(async () => {
+    this.closeInfo = null;
+  });
+  close = vi.fn();
   probe = vi.fn();
   private readonly autoAckSubscriptions: boolean;
 
   constructor(autoAckSubscriptions = false) {
     this.autoAckSubscriptions = autoAckSubscriptions;
+  }
+
+  getCloseInfo(): RpcCloseInfo | null {
+    return this.closeInfo;
   }
 
   send(frame: RpcClientFrame): void {
@@ -29,7 +37,7 @@ export class FakeRpcTransport implements RpcTransport {
     return () => this.frameHandlers.delete(handler);
   }
 
-  onClosed(handler: () => void): () => void {
+  onClosed(handler: (info?: RpcCloseInfo) => void): () => void {
     this.closedHandlers.add(handler);
     return () => this.closedHandlers.delete(handler);
   }
@@ -44,11 +52,13 @@ export class FakeRpcTransport implements RpcTransport {
   }
 
   emitReopen(): void {
+    this.closeInfo = null;
     for (const handler of this.reopenHandlers) handler();
   }
 
-  emitClosed(): void {
-    for (const handler of this.closedHandlers) handler();
+  emitClosed(info?: RpcCloseInfo): void {
+    this.closeInfo = info ?? { reason: "closed" };
+    for (const handler of this.closedHandlers) handler(info);
   }
 }
 

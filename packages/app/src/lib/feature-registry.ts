@@ -108,20 +108,29 @@ export function matchesRuntimeCapabilities(
   required: readonly string[] | undefined,
   runtimeCapabilities: ReadonlySet<string> | null | undefined,
 ): boolean {
-  if (runtimeCapabilities == null || !required) return true;
+  if (!required || required.length === 0) return true;
+  if (runtimeCapabilities == null) return false;
   for (const cap of required) {
     if (!runtimeCapabilities.has(cap)) return false;
   }
   return true;
 }
 
-export function isFeatureEnabled(feature: FeatureName, env: FeatureEnv): boolean {
+export function isStaticFeatureEnabled(
+  feature: FeatureName,
+  env: Omit<FeatureEnv, "runtimeCapabilities">,
+): boolean {
   const rule = FEATURE_RULES[feature];
   if (!rule.surfaces.has(env.surface)) return false;
   if (rule.channels !== undefined && !rule.channels.has(env.channel ?? "prod")) return false;
   if (rule.viewport !== undefined && env.viewport !== rule.viewport) return false;
   if (rule.pointer !== undefined && env.pointer !== rule.pointer) return false;
-  return matchesRuntimeCapabilities(rule.requiresRuntime, env.runtimeCapabilities);
+  return true;
+}
+
+export function isFeatureEnabled(feature: FeatureName, env: FeatureEnv): boolean {
+  if (!isStaticFeatureEnabled(feature, env)) return false;
+  return matchesRuntimeCapabilities(FEATURE_RULES[feature].requiresRuntime, env.runtimeCapabilities);
 }
 
 export function getFeatureEnv(

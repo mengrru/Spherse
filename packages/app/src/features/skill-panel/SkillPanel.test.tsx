@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Surface } from "../../lib/host-bridge";
 import { SidebarProvider } from "../../components/ui/sidebar";
 import { createMockHostBridge } from "../../test/host-bridge";
+import { seedFullConnectionCapabilities } from "../../test/capabilities";
 import { createTestQueryClient, renderWithProviders } from "../../test/render";
 import { SkillPanel } from "./index";
 
@@ -25,7 +26,7 @@ function renderSkillPanel(surface: Surface) {
     </SidebarProvider>,
     {
       bridge: createMockHostBridge({ surface }),
-      queryClient: createTestQueryClient(),
+      queryClient: seedFullConnectionCapabilities(createTestQueryClient()),
       locale: "en",
     },
   );

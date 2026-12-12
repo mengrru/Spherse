@@ -1,13 +1,15 @@
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import type { RpcClientFrame, RpcEventFrame, RpcServerFrame } from "@spherse/contracts";
 import { RpcClient } from "../../client/client.js";
-import type { RpcTransport } from "../../client/transport.js";
+import type { RpcCloseInfo, RpcTransport } from "../../client/transport.js";
 
 class FakeTransport implements RpcTransport {
   sent: RpcClientFrame[] = [];
   frameHandlers = new Set<(frame: RpcServerFrame) => void>();
-  closedHandlers = new Set<() => void>();
+  closedHandlers = new Set<(info?: RpcCloseInfo) => void>();
   connect = vi.fn(async () => {});
+  reconnect?: () => Promise<void>;
+  getCloseInfo?: () => RpcCloseInfo | null;
   close = vi.fn();
   probe?: () => void;
 
@@ -20,7 +22,7 @@ class FakeTransport implements RpcTransport {
     return () => this.frameHandlers.delete(handler);
   }
 
-  onClosed(handler: () => void): () => void {
+  onClosed(handler: (info?: RpcCloseInfo) => void): () => void {
     this.closedHandlers.add(handler);
     return () => this.closedHandlers.delete(handler);
   }
@@ -29,8 +31,8 @@ class FakeTransport implements RpcTransport {
     for (const handler of this.frameHandlers) handler(frame);
   }
 
-  emitClosed(): void {
-    for (const handler of this.closedHandlers) handler();
+  emitClosed(info?: RpcCloseInfo): void {
+    for (const handler of this.closedHandlers) handler(info);
   }
 }
 
@@ -226,5 +228,60 @@ describe("rpc client probe", () => {
     expectTypeOf<RpcTransport["probe"]>().toEqualTypeOf<(() => void) | undefined>();
     expectTypeOf<RpcClient["probe"]>().toBeFunction();
     expectTypeOf(new RpcClient(new FakeTransport()).probe).toBeFunction();
+  });
+});
+
+describe("rpc client close info, reconnect, and unsubscribe resilience", () => {
+  it("forwards close info to onClosed listeners and getCloseInfo", async () => {
+    const transport = new FakeTransport();
+    let closeInfo: RpcCloseInfo | null = null;
+    transport.getCloseInfo = () => closeInfo;
+    const client = new RpcClient(transport);
+    const closed = vi.fn();
+    client.onClosed(closed);
+
+    const call = client.call("sessions.get");
+    await tick();
+    closeInfo = { reason: "fatal", closeCode: 4401 };
+    transport.emitClosed(closeInfo);
+
+    await expect(call).rejects.toThrow("rpc transport fatal");
+    expect(closed).toHaveBeenCalledWith({ reason: "fatal", closeCode: 4401 });
+    expect(client.getCloseInfo()).toEqual({ reason: "fatal", closeCode: 4401 });
+
+    client.dispose();
+    expect(client.getCloseInfo()).toEqual({ reason: "closed" });
+  });
+
+  it("reconnect fails stale pending calls and delegates to transport.reconnect", async () => {
+    const transport = new FakeTransport();
+    const reconnect = vi.fn(async () => {});
+    transport.reconnect = reconnect;
+    const client = new RpcClient(transport);
+
+    const pending = client.call("sessions.get");
+    await tick();
+    await client.reconnect();
+
+    await expect(pending).rejects.toThrow("rpc transport reconnecting");
+    expect(reconnect).toHaveBeenCalledTimes(1);
+
+    client.dispose();
+    await expect(client.reconnect()).rejects.toThrow("rpc client disposed");
+  });
+
+  it("unsubscribe swallows rejected connect promises without unhandled rejections", async () => {
+    const transport = new FakeTransport();
+    const client = new RpcClient(transport);
+    const sub = client.subscribe("bus:p1:agent");
+    await tick();
+    transport.emit({ type: "snapshot", id: 1, events: [] });
+    await sub;
+
+    transport.connect = vi.fn(async () => {
+      throw new Error("rpc transport failed");
+    });
+    expect(() => client.unsubscribe("bus:p1:agent")).not.toThrow();
+    await tick();
   });
 });

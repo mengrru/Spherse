@@ -171,6 +171,18 @@ describe("useAppStore refreshConnection", () => {
 
     expect(useAppStore.getState().projects).toBe(before);
   });
+
+  it("keeps the same connection object reference when baseUrl and accessToken are unchanged", async () => {
+    const bridge = createMockHostBridge({
+      getServerAccessToken: vi.fn().mockResolvedValue("same-tok"),
+    });
+    const initialConn = { baseUrl: "http://localhost:5173", accessToken: "same-tok" };
+    useAppStore.setState({ connection: initialConn });
+
+    await useAppStore.getState().refreshConnection(bridge);
+
+    expect(useAppStore.getState().connection).toBe(initialConn);
+  });
 });
 
 describe("useAppStore openProjectAtPath", () => {
@@ -564,5 +576,26 @@ describe("useAppStore restoreProjects initialGate", () => {
     expect(useAppStore.getState().initializing).toBe(false);
     expect(useAppStore.getState().projects.get("project-a")).toBeDefined();
     expect(useAppStore.getState().activeProjectId).toBe("project-a");
+  });
+
+  it("awaits onBeforeReady with resolved connection before clearing initializing", async () => {
+    const gate = deferred();
+    const events: string[] = [];
+    const bridge = createRestoringBridge();
+    const pending = useAppStore.getState().restoreProjects(bridge, {
+      onBeforeReady: async (conn) => {
+        events.push(`before-ready:${conn.baseUrl}:${useAppStore.getState().initializing}`);
+        await gate.promise;
+        events.push("before-ready-done");
+      },
+    });
+    await vi.waitFor(() => {
+      expect(events).toEqual(["before-ready:http://localhost:5173:true"]);
+    });
+    expect(useAppStore.getState().initializing).toBe(true);
+    gate.resolve();
+    await pending;
+    expect(useAppStore.getState().initializing).toBe(false);
+    expect(events).toEqual(["before-ready:http://localhost:5173:true", "before-ready-done"]);
   });
 });
