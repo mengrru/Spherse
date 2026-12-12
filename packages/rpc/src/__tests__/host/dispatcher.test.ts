@@ -327,6 +327,55 @@ describe("RpcDispatcher params validation semantics", () => {
       data: null,
     });
   });
+
+  it("enforces the same zero-clone, strict-type, and additionalProperties rules on projectMethods", async () => {
+    const blobSchema = Type.Object({ projectId: Type.String(), file: Type.Unknown() });
+    const strictSchema = Type.Object(
+      { projectId: Type.String(), name: Type.String() },
+      { additionalProperties: false },
+    );
+    const defaultSchema = Type.Object({ projectId: Type.String(), mode: Type.String({ default: "fast" }) });
+    const strictHandler = vi.fn((params) => params);
+    const defaultHandler = vi.fn((params) => params);
+    const projectTable = new Map<string, RpcHandlerEntry>([
+      ["probe.upload", entry(blobSchema, (params) => params.file)],
+      ["probe.strictProject", entry(strictSchema, strictHandler)],
+      ["probe.defaultProject", entry(defaultSchema, defaultHandler)],
+    ]);
+    const f = createFixture({
+      projectTable,
+      projectMethods: new Map<string, { params: TSchema }>([
+        ["probe.upload", { params: blobSchema }],
+        ["probe.strictProject", { params: strictSchema }],
+        ["probe.defaultProject", { params: defaultSchema }],
+      ]),
+    });
+
+    const blob = new Blob(["img"], { type: "image/png" });
+    const uploadFrame = single(await f.call("probe.upload", { projectId: "p1", file: blob }));
+    expect(uploadFrame).toMatchObject({ ok: true });
+    expect((uploadFrame as { data?: unknown }).data).toBe(blob);
+
+    expect(single(await f.call("probe.strictProject", { projectId: "p1", name: "ok", extra: true }))).toMatchObject({
+      ok: false,
+      error: { code: -32602, message: "Invalid params for probe.strictProject" },
+    });
+    expect(single(await f.call("probe.strictProject", { projectId: "p1", name: 42 }))).toMatchObject({
+      ok: false,
+      error: { code: -32602, message: "Invalid params for probe.strictProject" },
+    });
+    expect(single(await f.call("probe.defaultProject", undefined))).toMatchObject({
+      ok: false,
+      error: { code: -32602, message: "Invalid params for probe.defaultProject" },
+    });
+    expect(single(await f.call("probe.defaultProject", { projectId: "p1" }))).toMatchObject({
+      ok: false,
+      error: { code: -32602, message: "Invalid params for probe.defaultProject" },
+    });
+    expect(strictHandler).not.toHaveBeenCalled();
+    expect(defaultHandler).not.toHaveBeenCalled();
+    expect(f.resolveProject).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("RpcDispatcher handler errors", () => {

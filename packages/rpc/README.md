@@ -10,7 +10,7 @@ RPC 协议运行时：JSON-RPC 2.0 + 事件通道的 client / 连接处理 / 两
 |---|---|---|
 | `.` | `RpcClient` / `RpcCallError` / `RpcTransport` + `TypedRpcClient` / `createTypedRpcClient` | renderer（无 WS 依赖，transport 可插 postMessage） |
 | `./host` | `RpcDispatcher` / `RpcConnectionHandler` / `RpcAppError`、`SERVER_VERSION` / `API_VERSION` 与配套类型（`RpcDispatcherOptions` / `RpcLogger` / `RpcProjectInfo` / `RpcSocket` / `RpcConnectionState` / `RpcHandlerEntry` / `ProjectMethodIndex`） | 宿主装配侧（server、SharedWorker） |
-| `./registry` | `attachAppRpc` / `attachProjectRpc` / `closeProject`、`defineProjectGroup` / `defineAppGroup` / `defineChannel` / `method`、`projectMethodIndex` / `assertDisjointMethodNames`、`createRpcBusSource`；类型 `RpcRegistry` / `RpcGroup` / `RpcChannel` / `AnyRpcGroup` / `AnyRpcChannel`、配置类型（`ProjectGroupConfig` / `AppGroupConfig` / `ChannelConfig` / `ChatStarter` / `ProjectChatHub`）、`RpcBusSource` / `RpcBusEvent`（另再导出 `./host` 的 `ProjectMethodIndex` / `RpcHandlerEntry`） | 宿主装配侧 |
+| `./registry` | `attachAppRpc` / `attachProjectRpc` / `closeProject`、`defineProjectGroup` / `defineAppGroup` / `defineChannel`、`projectMethodIndex` / `assertDisjointMethodNames`、`createRpcBusSource`；类型 `RpcRegistry` / `RpcGroup` / `RpcChannel` / `AnyRpcGroup` / `AnyRpcChannel`、配置类型（`ProjectGroupConfig` / `AppGroupConfig` / `ChannelConfig` / `ChatStarter` / `ProjectChatHub`）、`RpcBusSource` / `RpcBusEvent`（另再导出 `./host` 的 `ProjectMethodIndex` / `RpcHandlerEntry`） | 宿主装配侧 |
 | `./methods` | 15 个基座方法组（10 个项目级 + 5 个宿主级）与五个组的配置类型 | 宿主（经 `./registry` 挂载） |
 | `./marketplace` | browser-safe 市场 HTTP 客户端：`createSkillMarketplaceClient` / `createProjectMarketplaceClient` / `createPromptMarketplaceClient`、`promptFallbackChain`、OSS 默认 URL 常量与配套类型（30s 缓存、in-flight 去重、同源校验、流式字节限额、默认不发自定义头免 CORS 预检） | 宿主组合根（server、SharedWorker） |
 | `./bus` | 共享通道组件：`busAgentSessionChannels`（`agent` / `session`）、`busTriggerChannel`（`trigger`，可选）、`busFsWatchChannel`（`fs-watch`） | 宿主（经 `./registry` 挂载） |
@@ -25,7 +25,7 @@ RPC 协议运行时：JSON-RPC 2.0 + 事件通道的 client / 连接处理 / 两
 ## 方法组：带 `inject` 的对象组件
 
 - 方法组与通道都是 cordis 对象组件（`{ name, inject, apply }`），**RPC 层不 provide 任何服务**：注册表（`methods` / `channels` 两张表）是挂载函数持有的普通对象，经组件配置 `rpc` 下发；`inject` 只声明对 core 服务的依赖
-- 写法：`defineProjectGroup({ name, inject, optional?, methods: { "<方法名>": method(paramsSchema, (ctx, config) => handler) } })`；通道用 `defineChannel`（`attach(ctx, config, emit)` 返回 `detach`）；多通道的 `defineChannels` 是包内实现（`src/bus/` 用），不对外导出。handler 签名 `(params, conn)`，依赖在 `bind` 里经 `inject` 或配置取得并闭包
+- 写法：`defineProjectGroup({ name, inject, optional?, methods: { "<方法名>": (ctx, config) => (params, conn) => result } })`（对象键为 `@spherse/contracts` 的 `RpcMethodName`，定义时直接绑定 `rpcMethodSchemas[name].params` 原引用，编译期自动推导 `params` 并约束返回值匹配 `rpcMethodSchemas[name].result`，运行时校验方法名归属与 binder 为函数）；通道用 `defineChannel`（`attach(ctx, config, emit)` 返回 `detach`）；多通道的 `defineChannels` 是包内实现（`src/bus/` 用），不对外导出。依赖在 binder 里经 `inject` 或配置取得并闭包
 - 登记（`registerMethod` / `registerChannel`）是登记方 fiber 的 effect：组卸载即摘除；方法 / 通道重名在登记时抛错
 
 ### 两级与放置判据
@@ -45,7 +45,7 @@ RPC 协议运行时：JSON-RPC 2.0 + 事件通道的 client / 连接处理 / 两
 
 ### 派发与 bus
 
-- `RpcDispatcher`（`./host`）的输入是 `{ appMethods, projectMethods, resolveProject, beforeCall?, logger }`：`beforeCall(frame)`（收到当前 call 帧，宿主可据此决定等什么）→ 方法名在项目级索引里则校验参数（-32602）→ 解析项目（未命中 100）→ 项目的方法表；否则查宿主级表（未命中 -32601）→ 校验参数 → `handler`。参数缺省按 `{}` 校验；`beforeCall` 抛错即以该错误回包（普通 Error → -32603），不再查表
+- `RpcDispatcher`（`./host`）的输入是 `{ appMethods, projectMethods, resolveProject, beforeCall?, logger }`：`beforeCall(frame)`（收到当前 call 帧，宿主可据此决定等什么）→ 方法名在项目级索引里则校验参数（-32602）→ 解析项目（未命中 100）→ 项目的方法表；否则查宿主级表（未命中 -32601）→ 校验参数 → `handler`。参数校验统一为 `raw === undefined ? {} : raw` 后执行纯 `Value.Check`：零克隆透传（保留 browser 端 `Blob`/`File` 引用）、不做隐式 `Convert`/`Clean`（严格拒收错类型与 `additionalProperties: false` 多余字段）、不依赖 TypeBox `default` 注解也不原地修改入参；`beforeCall` 抛错即以该错误回包（普通 Error → -32603），不再查表
 - `RpcBusSource`（`createRpcBusSource`）：`projectId === GLOBAL_BUS_PROJECT_ID`（`@spherse/contracts`）查宿主级通道表，否则经 `resolveProject` 查项目的表；未知项目抛 100，不支持的通道抛 -32000
 - 通道提供者契约：`attach(emit)` 成功只返回 `{ detach }`，失败抛错（带错误码的失败抛 `RpcAppError`，连接层经 `toAppError` 映射）；`detach` 必须幂等，且在提供者销毁之后调用也安全（连接的退订可能晚于项目的销毁）
 - 共享通道组件（`src/bus/`）只做「core 事件 → 通道」的映射：`agent` / `session` / `fs-watch` 在组件 ctx 上 `ctx.on` 订阅，`trigger` 调 `triggers.on` 并用其返回的 disposer 释放；宿主专属通道（server 的 `debug`）留在宿主包
@@ -61,7 +61,7 @@ RPC 协议运行时：JSON-RPC 2.0 + 事件通道的 client / 连接处理 / 两
 
 - 每个基座组都有对真实 core 的契约测试（`src/__tests__/groups/{project,app}/`：项目级组走 `createProject` + `attachProjectRpc`，宿主级组走 `createAgentHost` + `attachAppRpc`，都经真实 dispatcher 调用，不 mock 被测的服务）；注册机制、可选组生命周期与 hub 身份契约在 `src/__tests__/registry-*.test.ts`
 - handler 级用例用 `mountGroup(group, { services, config })`（`./testing`）：在真实 `createAgentHost().ctx` 上 provide 桩服务、只挂一个组或通道，返回它的方法表 / 通道表；`models` 用 host 自带的真服务，不能用桩替换
-- `method-schema-map.test.ts` 按真实基座组算基座，钉住契约图 78（基座）/ 1（server 专属）/ 5（browser 专属）的划分；新增方法必须同步 `@spherse/contracts` 的 `rpcMethodSchemas` 与结果样本
+- `method-schema-map.test.ts` 按真实基座组算基座，钉住契约图 78（基座）/ 1（server 专属）/ 6（browser 专属）共 85 个方法的划分与 `params` 引用同一；新增方法必须同步 `@spherse/contracts` 的 `rpcMethodSchemas` 与结果样本
 - 双实现面（如 store、transport）共用同一组语义测试；transport 两实现（WS / postMessage）行为分叉是仓库红线测试项
 - 导出面由 `src/__tests__/exports.test.ts` 钉住：核对 `package.json` `exports` 的全部子路径（10 个），逐入口快照运行时导出、入口文件声明的导出名与类型导出；增删导出或子路径必须同步该测试与 `package.json`，新增导出先查消费面
 - 测试目录不在本包 tsc 范围内（`tsconfig.json` 的 `exclude`）

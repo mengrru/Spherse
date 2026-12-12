@@ -10,7 +10,7 @@
 
 `src/` 按业务域一文件（`agents.ts`、`sessions.ts`、`websocket.ts`、`bus.ts` 等），供 RPC 方法面（`rpc-methods.ts` 的 `rpcMethodSchemas` 与各方法组）、RPC 事件 scope 的 payload 与 server 资源面路由消费；`src/index.ts` 聚合所有 `schemas` 与类型 re-export，是包唯一入口，新增域时在此处追加 import / spread / type re-export。
 
-RPC 相关的三个文件各管一层：`rpc.ts` 是 frame envelope（call / sub / unsub / ping / close ↔ result / snapshot / event / pong；`close` 是客户端声明连接即将关闭的帧，不回包）、错误码（`RpcErrorCode`）与 scope 解析（`chatScope` / `busScope`；进程级 bus scope 以常量 `GLOBAL_BUS_PROJECT_ID` 作 projectId），`rpc-methods.ts` 是每个 RPC 方法的 params / result schema，`websocket.ts` 只放 chat scope 的契约——server → client 事件与重放事件的 schema + parser（`parseChatServerEvent` / `parseChatReplayEvent`）与出站消息类型 `ChatClientMessage`，不含心跳。
+RPC 相关的三个文件各管一层：`rpc.ts` 是 frame envelope（call / sub / unsub / ping / close ↔ result / snapshot / event / pong；`close` 是客户端声明连接即将关闭的帧，不回包）、错误码（`RpcErrorCode`）与 scope 解析（`chatScope` / `busScope`；进程级 bus scope 以常量 `GLOBAL_BUS_PROJECT_ID` 作 projectId），`rpc-methods.ts` 是每个 RPC 方法的 params / result schema（`rpcMethodSchemas` 与方法名联合类型 `RpcMethodName`，同时作为全部 RPC 方法组 `params` 的单一权威来源），`websocket.ts` 只放 chat scope 的契约——server → client 事件与重放事件的 schema + parser（`parseChatServerEvent` / `parseChatReplayEvent`）与出站消息类型 `ChatClientMessage`，不含心跳。
 
 ## Schema 定义规范
 

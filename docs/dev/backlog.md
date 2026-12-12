@@ -97,11 +97,9 @@
 
 ## 技术债（重构与收敛）
 
-- [ ] **消除 RPC `params` Schema 双写并统一 `RpcDispatcher` 校验语义**（`packages/contracts/src/rpc-methods.ts`、`packages/rpc/src/methods/*-group.ts`、`packages/rpc/src/host/dispatcher.ts`）：① `contracts/src/rpc-methods.ts`（474 LOC）与 16 个 RPC 方法组（~1,400 LOC）把全部 `params` TypeBox schema 重复手写了两遍；② `dispatcher.ts:19-28` 在 `raw === undefined` 走 `Value.Parse`（补默认值），非空走 `Value.Check`（不补默认值也不剥离多余属性）。方向：`method()` 直接消费 `@spherse/contracts` 的 `rpcMethodSchemas[name].params` 为单一权威来源，并统一校验语义。
-
 - [ ] **将 `api-adapter.ts` 逐步迁移为 `@spherse/rpc` `createTypedRpcClient`**（`packages/app/src/lib/rpc/api-adapter.ts`、`packages/app/src/lib/api.ts`）：`api-adapter.ts`（559 LOC）以手写字符串 method 名与手动 `schemas.*` 解析包装 65 个方法，而 `packages/browser` 已使用 `createTypedRpcClient`；方向：按域迁移调用方至强类型 RPC client，下线遗留 REST 风格胶水层。
 
-- [ ] **修复 `docs/official/project-structure.md` 结构损坏与官方文档事实漂移**（`docs/official/project-structure.md`、`AGENTS.md`、`docs/official/architecture/{frontend,server,desktop}.md`、`packages/rpc/README.md`）：① `project-structure.md:66-133` 内 `services/cloud/` 块被错误粘贴 3 份插在 `presets/`、`i18n/`、`sdk/` 中破坏目录树，且漏列 `BrowserPage.tsx` 与 `agent-mcp/`、`browser/`；② `AGENTS.md` 完全遗漏 `services/cloud` 导航与 Go 命令；③ `frontend.md` Feature 数（32 vs 实际 30）与 feature 目录数（22 vs 实际 26）过时，`server.md`/`rpc/README.md` RPC 方法数（84 vs 实际 85：78/1/6）过时，`server.md:28` 仍提双开 SQLite，`desktop.md:75` 声称使用 `dark:` 与 ESLint 禁令直接冲突、`desktop.md:96,116` 漏 `deploy-browser-prod.yml` 与 `contentUploadGroup`。
+- [ ] **修复 `docs/official/project-structure.md` 结构损坏与官方文档事实漂移**（`docs/official/project-structure.md`、`AGENTS.md`、`docs/official/architecture/{frontend,server,desktop}.md`）：① `project-structure.md:66-133` 内 `services/cloud/` 块被错误粘贴 3 份插在 `presets/`、`i18n/`、`sdk/` 中破坏目录树，且漏列 `BrowserPage.tsx` 与 `agent-mcp/`、`browser/`；② `AGENTS.md` 完全遗漏 `services/cloud` 导航与 Go 命令；③ `frontend.md` Feature 数（32 vs 实际 30）与 feature 目录数（22 vs 实际 26）过时，`server.md:28` 仍提双开 SQLite，`desktop.md:75` 声称使用 `dark:` 与 ESLint 禁令直接冲突、`desktop.md:96,116` 漏 `deploy-browser-prod.yml` 与 `contentUploadGroup`。
 
 - [ ] **治理文档体系：拆分超长官方文件、补齐包级 README、建立 `docs/dev/` 归档机制与升级 `check-i18n.mjs`**（`docs/official/data-conventions.md`、`docs/dev/`、`packages/{browser,desktop,sdk,web}`、`services/cloud`、`packages/i18n/scripts/check-i18n.mjs`）：① `data-conventions.md` 已涨至 337 行（原 265 行拆分阈值已触发），按主题拆出卡片或会话域文档；② 为 `browser`/`desktop`/`sdk`/`web`/`services/cloud` 补齐包级 `README.md`；③ `docs/dev/` 已达 405 文件 / 84.6k 行（超过生产源码总行数，35× 于 `docs/official/`），建立归档/检索排除规范；④ `check-i18n.mjs` 改用模块校验替代正则并覆盖 `packages/landing/src/i18n/`。
 

@@ -1,7 +1,7 @@
 # Design: 消除 RPC `params` Schema 双写并统一 `RpcDispatcher` 校验语义
 
 - 日期：2026-12-12
-- 状态：approved（已通过 subagent review 并吸收全部 Important / Medium 反馈，进入实现）
+- 状态：implemented（已完成实现、独立 code review 及全部反馈处理与文档同步）
 - 分支：`refactor/rpc-schema-single-source-7a2e`（基于 `origin/dev` `763c2094`）
 - 关联：
   - [ADR-0007](../../decisions/0007-contracts-in-code.md)（契约进代码）
@@ -168,7 +168,7 @@ function parseParams(schema: TSchema, raw: unknown): { ok: true; params: unknown
 | `@spherse/rpc` | `src/host/dispatcher.ts` | `parseParams` 统一为 `raw === undefined ? {} : raw` + `Value.Check`；handler 直接收 `params` |
 | `@spherse/rpc` | `src/methods/*-group.ts`（15 文件） | 移除 `@sinclair/typebox` import、本地辅助 schema 与 `method(...)` 包装，改为直接方法名键映射（`sessions-group.ts` 同步移除冗余 `ProjectGroupConfig` 标注） |
 | `@spherse/server` | `src/rpc/skills-install-group.ts` | 同上（`package.json` 保留 `@sinclair/typebox` 以免影响 `.d.ts` 产物与 lockfile） |
-| `@spherse/browser` | `src/worker/methods/{attachments,browser-projects,content-upload}-group.ts` | 同上 |
+| `@spherse/browser` | `src/worker/methods/{attachments,browser-projects,content-upload}-group.ts` | 同上（`package.json` 暂保留 `@sinclair/typebox` 以避免无关 lockfile 变动，可留待依赖卫生清理） |
 | 测试 | `packages/rpc/src/__tests__/exports.test.ts` | `./registry` 值导出快照移除 `method` |
 | 测试 | `method-schema-map.test.ts`、`app-groups.test.ts`、`project-groups.test.ts`、`rpc-method-map.test.ts`、`host-groups.node.test.ts` | 参数 schema 断言从 `.toEqual` 收紧为 `.toBe`（验证引用同一） |
 | 测试 | `registry-define.test.ts`、`registry-attach.test.ts`、`registry-hub-identity.test.ts`、`app-groups.test.ts` | 迁移到键驱动写法（含延迟绑定用例）+ 补未知方法名（含原型链键名）/非函数 binder 抛错单测 + 验证 `methodSchemas` 引用同一 |
