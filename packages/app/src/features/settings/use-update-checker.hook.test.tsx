@@ -129,4 +129,27 @@ describe("useUpdateChecker behavior", () => {
       inAppUpdate: true,
     });
   });
+
+  it("syncs state back to available when an update-cancelled event arrives", async () => {
+    getUpdateStateResult = { status: "downloading", percent: 60, inAppUpdate: true };
+    const { result } = renderUpdateChecker();
+    await flushMount();
+    expect(result.current.state).toEqual({ status: "downloading", percent: 60, inAppUpdate: true });
+
+    emit({
+      type: "update-cancelled",
+      version: "0.2.0",
+      releaseNotes: "- Fix",
+      downloadUrl: "https://oss/x.exe",
+      inAppUpdate: true,
+    });
+
+    expect(result.current.state).toEqual({
+      status: "available",
+      version: "0.2.0",
+      releaseNotes: "- Fix",
+      downloadUrl: "https://oss/x.exe",
+      inAppUpdate: true,
+    });
+  });
 });

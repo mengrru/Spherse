@@ -11,6 +11,13 @@ export type Action =
   | { type: "DOWNLOADING" }
   | { type: "PROGRESS"; percent: number }
   | { type: "DOWNLOADED" }
+  | {
+      type: "DOWNLOAD_CANCELLED";
+      version?: string;
+      releaseNotes?: string;
+      downloadUrl?: string;
+      inAppUpdate?: boolean;
+    }
   | { type: "ERROR"; message: string; phase?: "check" | "download" }
   | { type: "RESET" };
 
@@ -46,6 +53,14 @@ export function reducer(state: UpdateState, action: Action): UpdateState {
       return { status: "downloading", percent: action.percent };
     case "DOWNLOADED":
       return { status: "downloaded" };
+    case "DOWNLOAD_CANCELLED":
+      return {
+        status: "available",
+        ...(action.version !== undefined ? { version: action.version } : {}),
+        ...(action.releaseNotes !== undefined ? { releaseNotes: action.releaseNotes } : {}),
+        ...(action.downloadUrl !== undefined ? { downloadUrl: action.downloadUrl } : {}),
+        ...(action.inAppUpdate !== undefined ? { inAppUpdate: action.inAppUpdate } : {}),
+      };
     case "ERROR":
       return {
         status: "error",
@@ -93,6 +108,15 @@ export function useUpdateChecker() {
           break;
         case "update-downloaded":
           dispatch({ type: "DOWNLOADED" });
+          break;
+        case "update-cancelled":
+          dispatch({
+            type: "DOWNLOAD_CANCELLED",
+            version: event.version,
+            releaseNotes: event.releaseNotes,
+            downloadUrl: event.downloadUrl,
+            inAppUpdate: event.inAppUpdate,
+          });
           break;
         case "update-error":
           dispatch({ type: "ERROR", message: event.message, phase: event.phase });

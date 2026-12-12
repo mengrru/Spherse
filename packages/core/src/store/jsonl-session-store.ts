@@ -18,6 +18,8 @@ export const SESSION_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 
 const CHUNK_FILE_RE = /^(\d+)\.jsonl$/;
 const SEARCH_CONCURRENCY = 6;
+const DEFAULT_META_FLUSH_INTERVAL_MS = 5_000;
+const DEFAULT_MAX_CACHED_SESSIONS = 256;
 const textEncoder = new TextEncoder();
 
 export interface SessionMetaRecord {
@@ -53,6 +55,36 @@ export interface JsonlSessionStoreOptions {
   logger?: Logger;
   onSessionChange?: (payload: SessionChangePayload) => void;
   maxChunkBytes?: number;
+  metaFlushIntervalMs?: number;
+  maxCachedSessions?: number;
+}
+
+function normalizeMetaFlushIntervalMs(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value)) return DEFAULT_META_FLUSH_INTERVAL_MS;
+  return value <= 0 ? 0 : Math.floor(value);
+}
+
+function normalizeMaxCachedSessions(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value)) return DEFAULT_MAX_CACHED_SESSIONS;
+  return Math.max(1, Math.floor(value));
+}
+
+function lruGet<V>(map: Map<string, V>, key: string): V | undefined {
+  const value = map.get(key);
+  if (value === undefined) return undefined;
+  map.delete(key);
+  map.set(key, value);
+  return value;
+}
+
+function lruSet<V>(map: Map<string, V>, key: string, value: V, limit: number): void {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > limit) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
 }
 
 export function formatSessionChunkName(startSeq: number): string {
@@ -225,12 +257,19 @@ export class JsonlSessionStore implements SessionStorePort {
   private readonly logger: Logger;
   private readonly onSessionChange?: (payload: SessionChangePayload) => void;
   private readonly maxChunkBytes: number;
+  private readonly metaFlushIntervalMs: number;
+  private readonly maxCachedSessions: number;
   private readonly sessions = new Map<string, SessionMetaRecord>();
   private readonly chunkCache = new Map<string, ChunkRef[]>();
   private readonly lastSeqCache = new Map<string, number>();
+  private readonly metaPersistedAt = new Map<string, number>();
+  private readonly dirtyMetaVersions = new Map<string, number>();
   private readonly sessionQueues = new Map<string, Promise<unknown>>();
   private metaLoaded = false;
   private metaLoadPromise: Promise<void> | null = null;
+  private metaFlushTimer: ReturnType<typeof setTimeout> | null = null;
+  private metaFlushPromise: Promise<void> | null = null;
+  private closePromise: Promise<void> | null = null;
   private closed = false;
 
   constructor(
@@ -245,6 +284,8 @@ export class JsonlSessionStore implements SessionStorePort {
     this.logger = options.logger ?? createSilentLogger();
     this.onSessionChange = options.onSessionChange;
     this.maxChunkBytes = options.maxChunkBytes ?? SESSION_CHUNK_MAX_BYTES;
+    this.metaFlushIntervalMs = normalizeMetaFlushIntervalMs(options.metaFlushIntervalMs);
+    this.maxCachedSessions = normalizeMaxCachedSessions(options.maxCachedSessions);
   }
 
   private assertOpen(): void {
@@ -356,8 +397,66 @@ export class JsonlSessionStore implements SessionStorePort {
     await this.writeTextAtomic(this.metaPath(sessionId), serialized, ".spmeta.tmp");
   }
 
+  private async persistMetaUnlocked(sessionId: string, meta: SessionMetaRecord): Promise<void> {
+    await this.writeMeta(sessionId, meta);
+    lruSet(this.metaPersistedAt, sessionId, Date.now(), this.maxCachedSessions);
+    this.dirtyMetaVersions.delete(sessionId);
+  }
+
+  private scheduleMetaFlush(): void {
+    if (this.metaFlushTimer !== null || this.closed || this.metaFlushIntervalMs <= 0) return;
+    const timer = setTimeout(() => {
+      this.metaFlushTimer = null;
+      this.triggerMetaFlush();
+    }, this.metaFlushIntervalMs);
+    if (typeof timer === "object" && timer !== null && "unref" in timer) {
+      (timer as { unref?: () => void }).unref?.();
+    }
+    this.metaFlushTimer = timer;
+  }
+
+  private triggerMetaFlush(): void {
+    const task = this.flushDirtyMetas().finally(() => {
+      if (this.metaFlushPromise === task) {
+        this.metaFlushPromise = null;
+      }
+    });
+    this.metaFlushPromise = task;
+  }
+
+  private async flushDirtyMetas(): Promise<void> {
+    if (this.dirtyMetaVersions.size === 0) return;
+    const snapshot = new Map(this.dirtyMetaVersions);
+    await Promise.allSettled(
+      [...snapshot.keys()].map((sessionId) =>
+        this.enqueueSession(sessionId, async () => {
+          if (!this.dirtyMetaVersions.has(sessionId)) return;
+          const meta = this.sessions.get(sessionId);
+          if (!meta) {
+            this.dirtyMetaVersions.delete(sessionId);
+            return;
+          }
+          try {
+            await this.persistMetaUnlocked(sessionId, meta);
+          } catch (err) {
+            this.logger.warn({ err, sessionId }, "failed to flush throttled session metadata");
+          }
+        }),
+      ),
+    );
+    if (!this.closed) {
+      for (const [sessionId, version] of this.dirtyMetaVersions) {
+        const snapVersion = snapshot.get(sessionId);
+        if (snapVersion === undefined || version > snapVersion) {
+          this.scheduleMetaFlush();
+          break;
+        }
+      }
+    }
+  }
+
   private async listChunksUnlocked(sessionId: string): Promise<ChunkRef[]> {
-    const cached = this.chunkCache.get(sessionId);
+    const cached = lruGet(this.chunkCache, sessionId);
     if (cached) return cached;
     const dir = this.sessionDir(sessionId);
     let entries;
@@ -366,7 +465,7 @@ export class JsonlSessionStore implements SessionStorePort {
     } catch (err) {
       if (isMissingFileError(err)) {
         const empty: ChunkRef[] = [];
-        this.chunkCache.set(sessionId, empty);
+        lruSet(this.chunkCache, sessionId, empty, this.maxCachedSessions);
         return empty;
       }
       throw err;
@@ -388,7 +487,7 @@ export class JsonlSessionStore implements SessionStorePort {
       const st = await this.fsPort.stat(last.relPath);
       last.bytes = st?.size ?? 0;
     }
-    this.chunkCache.set(sessionId, chunks);
+    lruSet(this.chunkCache, sessionId, chunks, this.maxCachedSessions);
     return chunks;
   }
 
@@ -417,25 +516,25 @@ export class JsonlSessionStore implements SessionStorePort {
   }
 
   private async maxSeqUnlocked(sessionId: string): Promise<number | null> {
-    const cached = this.lastSeqCache.get(sessionId);
+    const cached = lruGet(this.lastSeqCache, sessionId);
     if (cached !== undefined) return cached < 0 ? null : cached;
     const chunks = await this.listChunksUnlocked(sessionId);
     for (let i = chunks.length - 1; i >= 0; i -= 1) {
       const events = await this.readChunkUnlocked(sessionId, chunks[i], i === chunks.length - 1);
       if (events.length > 0) {
         const lastSeq = events[events.length - 1].seq;
-        this.lastSeqCache.set(sessionId, lastSeq);
+        lruSet(this.lastSeqCache, sessionId, lastSeq, this.maxCachedSessions);
         return lastSeq;
       }
     }
-    this.lastSeqCache.set(sessionId, -1);
+    lruSet(this.lastSeqCache, sessionId, -1, this.maxCachedSessions);
     return null;
   }
 
   private async readAllEventsUnlocked(sessionId: string): Promise<SessionEvent[]> {
     const chunks = await this.listChunksUnlocked(sessionId);
     if (chunks.length === 0) {
-      this.lastSeqCache.set(sessionId, -1);
+      lruSet(this.lastSeqCache, sessionId, -1, this.maxCachedSessions);
       return [];
     }
     const all: SessionEvent[] = [];
@@ -450,7 +549,7 @@ export class JsonlSessionStore implements SessionStorePort {
         all.push(event);
       }
     }
-    this.lastSeqCache.set(sessionId, all.length > 0 ? all[all.length - 1].seq : -1);
+    lruSet(this.lastSeqCache, sessionId, all.length > 0 ? all[all.length - 1].seq : -1, this.maxCachedSessions);
     if (all.length > 0) {
       const lastTime = all[all.length - 1].time;
       const session = this.sessions.get(sessionId);
@@ -458,7 +557,7 @@ export class JsonlSessionStore implements SessionStorePort {
         const next: SessionMetaRecord = { ...session, updatedAt: lastTime };
         this.sessions.set(sessionId, next);
         try {
-          await this.writeMeta(sessionId, next);
+          await this.persistMetaUnlocked(sessionId, next);
         } catch (err) {
           this.logger.warn({ err, sessionId }, "failed to persist repaired session updatedAt");
         }
@@ -467,11 +566,23 @@ export class JsonlSessionStore implements SessionStorePort {
     return all;
   }
 
-  async close(): Promise<void> {
+  close(): Promise<void> {
+    if (this.closePromise) return this.closePromise;
     this.closed = true;
-    const inflight: Promise<unknown>[] = [...this.sessionQueues.values()];
-    if (this.metaLoadPromise) inflight.push(this.metaLoadPromise);
-    await Promise.allSettled(inflight);
+    if (this.metaFlushTimer !== null) {
+      clearTimeout(this.metaFlushTimer);
+      this.metaFlushTimer = null;
+    }
+    this.closePromise = (async () => {
+      const inflight: Promise<unknown>[] = [...this.sessionQueues.values()];
+      if (this.metaLoadPromise) inflight.push(this.metaLoadPromise);
+      if (this.metaFlushPromise) inflight.push(this.metaFlushPromise);
+      await Promise.allSettled(inflight);
+      if (this.dirtyMetaVersions.size > 0) {
+        await this.flushDirtyMetas();
+      }
+    })();
+    return this.closePromise;
   }
 
   async createSession(title?: string, source?: string): Promise<string> {
@@ -494,10 +605,10 @@ export class JsonlSessionStore implements SessionStorePort {
         parentSessionId: null,
         forkSeq: null,
       };
-      await this.writeMeta(id, record);
+      await this.persistMetaUnlocked(id, record);
       this.sessions.set(id, record);
-      this.chunkCache.set(id, []);
-      this.lastSeqCache.set(id, -1);
+      lruSet(this.chunkCache, id, [], this.maxCachedSessions);
+      lruSet(this.lastSeqCache, id, -1, this.maxCachedSessions);
       this.emitSessionChange(id, "created");
       return id;
     });
@@ -534,7 +645,7 @@ export class JsonlSessionStore implements SessionStorePort {
         title,
         titleUpdatedAt: Date.now(),
       };
-      await this.writeMeta(sessionId, next);
+      await this.persistMetaUnlocked(sessionId, next);
       this.sessions.set(sessionId, next);
       this.emitSessionChange(sessionId, "updated");
     });
@@ -552,8 +663,12 @@ export class JsonlSessionStore implements SessionStorePort {
         status: "archived",
         statusUpdatedAt: Date.now(),
       };
-      await this.writeMeta(sessionId, next);
+      await this.persistMetaUnlocked(sessionId, next);
       this.sessions.set(sessionId, next);
+      this.chunkCache.delete(sessionId);
+      this.lastSeqCache.delete(sessionId);
+      this.metaPersistedAt.delete(sessionId);
+      this.dirtyMetaVersions.delete(sessionId);
       this.emitSessionChange(sessionId, "deleted");
     });
   }
@@ -607,13 +722,21 @@ export class JsonlSessionStore implements SessionStorePort {
         this.lastSeqCache.delete(sessionId);
         throw err;
       }
-      this.lastSeqCache.set(sessionId, events[events.length - 1].seq);
+      lruSet(this.lastSeqCache, sessionId, events[events.length - 1].seq, this.maxCachedSessions);
 
       const session = this.sessions.get(sessionId);
       if (session) {
-        const next: SessionMetaRecord = { ...session, updatedAt: Date.now() };
-        await this.writeMeta(sessionId, next);
-        this.sessions.set(sessionId, next);
+        const now = Date.now();
+        const next: SessionMetaRecord = { ...session, updatedAt: now };
+        const lastPersisted = lruGet(this.metaPersistedAt, sessionId) ?? 0;
+        if (this.metaFlushIntervalMs <= 0 || now - lastPersisted >= this.metaFlushIntervalMs) {
+          await this.persistMetaUnlocked(sessionId, next);
+          this.sessions.set(sessionId, next);
+        } else {
+          this.sessions.set(sessionId, next);
+          this.dirtyMetaVersions.set(sessionId, (this.dirtyMetaVersions.get(sessionId) ?? 0) + 1);
+          this.scheduleMetaFlush();
+        }
       }
       this.logger.debug({ sessionId, count: events.length }, "events appended");
     });
@@ -693,7 +816,17 @@ export class JsonlSessionStore implements SessionStorePort {
       while (cursor < active.length) {
         this.assertOpen();
         const session = active[cursor++];
-        const events = await this.readEvents(session.id);
+        let events: SessionEvent[];
+        try {
+          events = await this.readEvents(session.id);
+        } catch (err) {
+          if (err instanceof StoreClosedError) throw err;
+          this.logger.warn(
+            { err, sessionId: session.id },
+            "skipping unreadable session during message search",
+          );
+          continue;
+        }
         if (events.length === 0) continue;
 
         const sessionHits: MessageSearchHit[] = [];

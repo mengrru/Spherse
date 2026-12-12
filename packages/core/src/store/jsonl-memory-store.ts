@@ -250,19 +250,11 @@ export class JsonlMemoryStore implements MemoryStorePort {
         this.loaded = true;
         return;
       }
-      const backup = `${this.relEntriesPath}.corrupt-${Date.now()}`;
-      try {
-        await this.fsPort.rename(this.relEntriesPath, backup);
-      } catch (renameErr) {
-        this.logger.error(
-          { err, renameErr, path: this.relEntriesPath },
-          "failed to isolate unreadable memory entries; keeping file untouched",
-        );
-        throw err;
-      }
-      this.logger.warn({ err, path: this.relEntriesPath, backup }, "memory entries unreadable, isolated and reset");
-      this.loaded = true;
-      return;
+      this.logger.error(
+        { err, path: this.relEntriesPath },
+        "failed to read memory entries; keeping file untouched",
+      );
+      throw err;
     }
 
     const hasTrailingNewline = raw.endsWith("\n");
@@ -272,6 +264,7 @@ export class JsonlMemoryStore implements MemoryStorePort {
     const seenOpIds = new Set<string>();
     const validLines: string[] = [];
     const parsedOps: MemoryOpRecord[] = [];
+    let corruptLineCount = 0;
     let needsTrimRewrite = false;
 
     for (let i = 0; i < lines.length; i += 1) {
@@ -285,9 +278,12 @@ export class JsonlMemoryStore implements MemoryStorePort {
             `Cannot read memory op with version=${parsed.unsupportedVersion}; current code supports up to ${MEMORY_OP_VERSION}. Please upgrade the app.`,
           );
         }
+        corruptLineCount += 1;
         if (i === lines.length - 1) {
-          needsTrimRewrite = true;
-          this.logger.warn({ path: this.relEntriesPath }, "repaired torn trailing line in memory entries.jsonl");
+          if (validLines.length > 0) {
+            needsTrimRewrite = true;
+            this.logger.warn({ path: this.relEntriesPath }, "repaired torn trailing line in memory entries.jsonl");
+          }
           break;
         }
         this.logger.warn({ path: this.relEntriesPath, line: i + 1 }, "skipping corrupt line in memory entries.jsonl");
@@ -297,6 +293,30 @@ export class JsonlMemoryStore implements MemoryStorePort {
       if (seenOpIds.has(parsed.record.opId)) continue;
       seenOpIds.add(parsed.record.opId);
       parsedOps.push(parsed.record);
+    }
+
+    if (validLines.length === 0 && corruptLineCount > 0) {
+      const backup = `${this.relEntriesPath}.corrupt-${Date.now()}`;
+      try {
+        await this.fsPort.rename(this.relEntriesPath, backup);
+      } catch (renameErr) {
+        this.logger.error(
+          { renameErr, path: this.relEntriesPath, corruptLines: corruptLineCount },
+          "failed to isolate corrupt memory entries; keeping file untouched",
+        );
+        throw renameErr;
+      }
+      this.logger.warn(
+        { path: this.relEntriesPath, backup, corruptLines: corruptLineCount },
+        "memory entries corrupt, isolated and reset",
+      );
+      this.entries.clear();
+      this.tombstones.clear();
+      this.nextOrder = 1;
+      this.totalLines = 0;
+      this.fileBytes = 0;
+      this.loaded = true;
+      return;
     }
 
     if (!hasTrailingNewline && validLines.length > 0) {

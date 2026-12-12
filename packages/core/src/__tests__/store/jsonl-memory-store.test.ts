@@ -173,27 +173,36 @@ describe("JsonlMemoryStore invariants", () => {
     await store.close();
   });
 
-  it("propagates readFile error without unlinking entries.jsonl when backup rename also fails", async () => {
-    const entriesDir = path.join(tmpDir, relAgentDir, "memory");
-    fs.mkdirSync(entriesDir, { recursive: true });
-    const entriesPath = path.join(entriesDir, "entries.jsonl");
-    fs.writeFileSync(entriesPath, "important data\n", "utf-8");
+  it("propagates transient I/O readFile errors without renaming or resetting entries.jsonl and recovers on retry", async () => {
+    const store = new JsonlMemoryStore(fsPort, relAgentDir);
+    const saved = await store.save("important memory", ["keep"]);
+    await store.close();
+
+    const entriesPath = path.join(tmpDir, relAgentDir, "memory", "entries.jsonl");
+    const originalRaw = fs.readFileSync(entriesPath, "utf-8");
 
     const errorSpy = vi.fn();
+    const renameSpy = vi.fn();
     const unlinkSpy = vi.fn();
-    const brokenFs: FsPort = Object.create(fsPort) as FsPort;
-    brokenFs.readFile = async () => {
-      throw new Error("EIO: transient read error");
+    let failReads = true;
+    const flakyFs: FsPort = Object.create(fsPort) as FsPort;
+    flakyFs.readFile = async (relPath) => {
+      if (failReads && relPath.endsWith("entries.jsonl")) {
+        const err = Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" });
+        throw err;
+      }
+      return fsPort.readFile(relPath);
     };
-    brokenFs.rename = async () => {
-      throw new Error("EROFS: cannot rename");
+    flakyFs.rename = async (from, to) => {
+      renameSpy(from, to);
+      return fsPort.rename(from, to);
     };
-    brokenFs.unlink = async (relPath) => {
+    flakyFs.unlink = async (relPath) => {
       unlinkSpy(relPath);
       return fsPort.unlink(relPath);
     };
 
-    const store = new JsonlMemoryStore(brokenFs, relAgentDir, {
+    const reopened = new JsonlMemoryStore(flakyFs, relAgentDir, {
       logger: {
         level: "error",
         info: vi.fn(),
@@ -205,10 +214,91 @@ describe("JsonlMemoryStore invariants", () => {
         child: () => ({} as never),
       },
     });
-    await expect(store.list()).rejects.toThrow(/EIO: transient read error/);
+    await expect(reopened.list()).rejects.toThrow(/EBUSY/);
+    expect(renameSpy).not.toHaveBeenCalled();
     expect(unlinkSpy).not.toHaveBeenCalled();
     expect(errorSpy).toHaveBeenCalled();
-    expect(fs.readFileSync(entriesPath, "utf-8")).toBe("important data\n");
+    expect(fs.readFileSync(entriesPath, "utf-8")).toBe(originalRaw);
+
+    failReads = false;
+    const entries = await reopened.list();
+    expect(entries).toHaveLength(1);
+    expect(entries[0].id).toBe(saved.id);
+    expect(entries[0].content).toBe("important memory");
+    await reopened.close();
+  });
+
+  it("isolates completely corrupt entries.jsonl as .corrupt-* and resets cleanly without misleading torn-line warn", async () => {
+    const entriesDir = path.join(tmpDir, relAgentDir, "memory");
+    fs.mkdirSync(entriesDir, { recursive: true });
+    const entriesPath = path.join(entriesDir, "entries.jsonl");
+    fs.writeFileSync(entriesPath, "not-json-at-all\n{also-broken", "utf-8");
+
+    const warn = vi.fn();
+    const store = new JsonlMemoryStore(fsPort, relAgentDir, {
+      logger: {
+        level: "warn",
+        info: vi.fn(),
+        warn,
+        error: vi.fn(),
+        debug: vi.fn(),
+        trace: vi.fn(),
+        fatal: vi.fn(),
+        child: () => ({} as never),
+      },
+    });
+    expect(await store.list()).toEqual([]);
+    expect(fs.existsSync(entriesPath)).toBe(false);
+    const backups = fs.readdirSync(entriesDir).filter((name) => name.startsWith("entries.jsonl.corrupt-"));
+    expect(backups).toHaveLength(1);
+    expect(fs.readFileSync(path.join(entriesDir, backups[0]), "utf-8")).toBe("not-json-at-all\n{also-broken");
+    expect(warn).not.toHaveBeenCalledWith(expect.anything(), expect.stringContaining("repaired torn trailing line"));
+
+    const created = await store.save("fresh start");
+    expect((await store.list()).map((e) => e.id)).toEqual([created.id]);
+    await store.close();
+  });
+
+  it("propagates error without overwriting when isolating completely corrupt entries.jsonl fails", async () => {
+    const entriesDir = path.join(tmpDir, relAgentDir, "memory");
+    fs.mkdirSync(entriesDir, { recursive: true });
+    const entriesPath = path.join(entriesDir, "entries.jsonl");
+    fs.writeFileSync(entriesPath, "corrupt-only-line", "utf-8");
+
+    const errorSpy = vi.fn();
+    const roFs: FsPort = Object.create(fsPort) as FsPort;
+    roFs.rename = async () => {
+      throw new Error("EROFS: cannot rename");
+    };
+
+    const store = new JsonlMemoryStore(roFs, relAgentDir, {
+      logger: {
+        level: "error",
+        info: vi.fn(),
+        warn: vi.fn(),
+        error: errorSpy,
+        debug: vi.fn(),
+        trace: vi.fn(),
+        fatal: vi.fn(),
+        child: () => ({} as never),
+      },
+    });
+    await expect(store.list()).rejects.toThrow(/EROFS: cannot rename/);
+    expect(errorSpy).toHaveBeenCalled();
+    expect(fs.readFileSync(entriesPath, "utf-8")).toBe("corrupt-only-line");
+    await store.close();
+  });
+
+  it("does not isolate blank-only entries.jsonl", async () => {
+    const entriesDir = path.join(tmpDir, relAgentDir, "memory");
+    fs.mkdirSync(entriesDir, { recursive: true });
+    const entriesPath = path.join(entriesDir, "entries.jsonl");
+    fs.writeFileSync(entriesPath, "\n   \n", "utf-8");
+
+    const store = new JsonlMemoryStore(fsPort, relAgentDir);
+    expect(await store.list()).toEqual([]);
+    expect(fs.existsSync(entriesPath)).toBe(true);
+    expect(fs.readdirSync(entriesDir).filter((name) => name.includes(".corrupt-"))).toEqual([]);
     await store.close();
   });
 

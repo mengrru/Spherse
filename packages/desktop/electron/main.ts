@@ -5,11 +5,13 @@ import { migrateLegacySettings } from "./migrate-legacy-settings.js";
 import { fixPath } from "./fix-path.js";
 import { ensureServer, getServerPort } from "./server.js";
 import { registerAllIpc } from "./ipc/index.js";
-import { startAutoUpdateChecks } from "./updater.js";
+import { startAutoUpdateChecks, updater } from "./updater.js";
 import { setupContextMenu } from "./ipc/context-menu.js";
 import { getTunnelManager } from "./tunnel/manager.js";
 import { registerQuitHandlers } from "./quit-handlers.js";
 import { attachCloseToTray, destroyTray, showMainWindow, syncTray } from "./tray.js";
+
+let stopAutoUpdateChecks: (() => void) | null = null;
 
 app.whenReady().then(async () => {
   await fixPath();
@@ -20,7 +22,7 @@ app.whenReady().then(async () => {
   attachCloseToTray(mainWindow);
   registerAllIpc(getMainWindow);
   syncTray();
-  startAutoUpdateChecks();
+  stopAutoUpdateChecks = startAutoUpdateChecks();
 
   const mobile = getMobileAccess();
   if (mobile.enabled && (mobile.mode ?? "quick") === "quick") {
@@ -35,6 +37,9 @@ app.whenReady().then(async () => {
 registerQuitHandlers();
 
 app.on("will-quit", () => {
+  stopAutoUpdateChecks?.();
+  stopAutoUpdateChecks = null;
+  updater.dispose();
   destroyTray();
 });
 
