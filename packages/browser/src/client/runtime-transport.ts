@@ -44,6 +44,7 @@ export class RuntimeWorker {
   private bootTimer: ReturnType<typeof setTimeout> | null = null;
   private pagehideRegistered = false;
   private shutDown = false;
+  private shutdownPromise: Promise<void> | null = null;
   private readonly frameListeners = new Set<(frame: RpcServerFrame) => void>();
   private readonly closedListeners = new Set<() => void>();
   private readonly handlePagehide = (event: PageTransitionEvent) => {
@@ -76,38 +77,42 @@ export class RuntimeWorker {
     }
   }
 
-  async shutdown(timeoutMs = DEFAULT_SHUTDOWN_TIMEOUT_MS): Promise<void> {
+  shutdown(timeoutMs = DEFAULT_SHUTDOWN_TIMEOUT_MS): Promise<void> {
+    if (this.shutdownPromise) return this.shutdownPromise;
     this.shutDown = true;
-    const target = this.endpoint;
-    if (!target) {
-      this.dispose();
-      return;
-    }
-    await new Promise<void>((resolve) => {
-      let done = false;
-      const finish = () => {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        target.removeEventListener?.("message", onMessage);
-        resolve();
-      };
-      const onMessage = (ev: MessageEvent) => {
-        const data = ev.data as { type?: unknown } | undefined;
-        if (data?.type === SHUTDOWN_ACK_SIGNAL) {
+    this.shutdownPromise = (async () => {
+      const target = this.endpoint;
+      if (!target) {
+        this.dispose();
+        return;
+      }
+      await new Promise<void>((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          target.removeEventListener?.("message", onMessage);
+          resolve();
+        };
+        const onMessage = (ev: MessageEvent) => {
+          const data = ev.data as { type?: unknown } | undefined;
+          if (data?.type === SHUTDOWN_ACK_SIGNAL) {
+            finish();
+          }
+        };
+        const timer = setTimeout(finish, timeoutMs);
+        target.addEventListener("message", onMessage);
+        try {
+          target.postMessage({ type: SHUTDOWN_SIGNAL });
+        } catch {
           finish();
         }
-      };
-      const timer = setTimeout(finish, timeoutMs);
-      target.addEventListener("message", onMessage);
-      try {
-        target.postMessage({ type: SHUTDOWN_SIGNAL });
-      } catch {
-        finish();
-      }
-    });
-    this.dispose();
-    for (const listener of [...this.closedListeners]) listener();
+      });
+      this.dispose();
+      for (const listener of [...this.closedListeners]) listener();
+    })();
+    return this.shutdownPromise;
   }
 
   private resetEndpoint(target: WorkerEndpoint, notifyClosed: boolean, bootRejectError?: Error): void {

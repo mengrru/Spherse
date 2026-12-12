@@ -185,3 +185,31 @@ describe("browser rpc session ownership", () => {
     await expect(client.call("sessions.delete", { projectId, agentId: owner.id, sessionId })).resolves.toEqual({ ok: true });
   });
 });
+
+describe("browser rpc app dispose", () => {
+  afterAll(async () => {
+    await wipeOpfs();
+  });
+
+  it("dispose() is idempotent, closes projects cleanly, and preserves persisted projects for the next worker", async () => {
+    await wipeOpfs();
+    const app1 = await BrowserRpcApp.create({ appVersion: "test" });
+    const client1 = await connect(app1);
+    const { projectId } = await client1.call<{ projectId: string }>("browser.createProject", { name: "persist-me" });
+    expect(app1.registry.list()).toEqual([projectId]);
+
+    await Promise.all([app1.dispose(), app1.dispose()]);
+    client1.dispose();
+    expect(app1.registry.list()).toEqual([]);
+
+    const app2 = await BrowserRpcApp.create({ appVersion: "test" });
+    const client2 = await connect(app2);
+    try {
+      const projects = await client2.call<Array<{ id: string; name: string }>>("connection.projects");
+      expect(projects).toEqual([expect.objectContaining({ id: projectId, name: "persist-me" })]);
+    } finally {
+      client2.dispose();
+      await app2.dispose();
+    }
+  });
+});

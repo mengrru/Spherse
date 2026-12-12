@@ -117,4 +117,17 @@ describe("BrowserProjectRegistry remove", () => {
       projects: [expect.objectContaining({ id: createdId, name: "beta" })],
     });
   });
+
+  it("closeAll() closes open projects without mutating persisted registry and rejects subsequent opens", async () => {
+    const { state } = await boot();
+    const before = JSON.parse(JSON.stringify(opfsFiles.get(REGISTRY_FILE)));
+
+    await Promise.all([registry!.closeAll(), registry!.closeAll()]);
+
+    expect(state.opened[0].isClosed()).toBe(true);
+    expect(state.disposals).toBe(1);
+    expect(registry!.list()).toEqual([]);
+    expect(opfsFiles.get(REGISTRY_FILE)).toEqual(before);
+    await expect(registry!.ensureOpen("p-alpha")).rejects.toThrow("closing");
+  });
 });

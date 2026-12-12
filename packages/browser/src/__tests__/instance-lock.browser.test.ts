@@ -84,7 +84,44 @@ describe("browser single-instance Web Lock", () => {
     if (next.status === "acquired") leasesToRelease.push(next.lease);
   });
 
-  it("degrades safely when navigator.locks is unavailable", async () => {
+  it("does not self-eject when requestBrowserInstanceTakeover acquires an already-free lock", async () => {
+    const lockName = uniqueLock("lock-self-takeover");
+    const res = await requestBrowserInstanceTakeover({ lockName, timeoutMs: 1_000 });
+    expect(res.status).toBe("acquired");
+    if (res.status !== "acquired") return;
+    leasesToRelease.push(res.lease);
+
+    let takenOverCalled = 0;
+    res.lease.onTakenOver(() => {
+      takenOverCalled += 1;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(takenOverCalled).toBe(0);
+    expect(res.lease.isActive()).toBe(true);
+  });
+
+  it("supports onTakenOver passed directly in acquire options without registration gap", async () => {
+    const lockName = uniqueLock("lock-option-callback");
+    let takenOverCalled = 0;
+    const first = await acquireBrowserInstanceLock({
+      lockName,
+      timeoutMs: 200,
+      onTakenOver: () => {
+        takenOverCalled += 1;
+      },
+    });
+    expect(first.status).toBe("acquired");
+    if (first.status !== "acquired") return;
+    leasesToRelease.push(first.lease);
+
+    const second = await requestBrowserInstanceTakeover({ lockName, timeoutMs: 2_000 });
+    expect(takenOverCalled).toBe(1);
+    expect(first.lease.isActive()).toBe(false);
+    expect(second.status).toBe("acquired");
+    if (second.status === "acquired") leasesToRelease.push(second.lease);
+  });
+
+  it("degrades safely when navigator.locks is unavailable or throws SecurityError/NotSupportedError", async () => {
     const origLocks = navigator.locks;
     Object.defineProperty(navigator, "locks", { value: undefined, configurable: true });
     try {
@@ -95,6 +132,28 @@ describe("browser single-instance Web Lock", () => {
         res.lease.release();
         expect(res.lease.isActive()).toBe(false);
       }
+
+      Object.defineProperty(navigator, "locks", {
+        value: {
+          request: () => Promise.reject(new DOMException("blocked in opaque origin", "SecurityError")),
+        },
+        configurable: true,
+      });
+      const secRes = await acquireBrowserInstanceLock({ lockName: uniqueLock("lock-security-err") });
+      expect(secRes.status).toBe("acquired");
+      if (secRes.status === "acquired") secRes.lease.release();
+
+      Object.defineProperty(navigator, "locks", {
+        value: {
+          request: () => {
+            throw new DOMException("unsupported", "NotSupportedError");
+          },
+        },
+        configurable: true,
+      });
+      const unsupportedRes = await acquireBrowserInstanceLock({ lockName: uniqueLock("lock-notsupported") });
+      expect(unsupportedRes.status).toBe("acquired");
+      if (unsupportedRes.status === "acquired") unsupportedRes.lease.release();
     } finally {
       Object.defineProperty(navigator, "locks", { value: origLocks, configurable: true });
     }

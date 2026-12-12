@@ -483,17 +483,19 @@ export class OpfsFsPort implements FsPort {
         const bytes = textEncoder.encode(content);
         if (bytes.byteLength > 0) {
           const access = await syncHandle.createSyncAccessHandle();
-          let origSize = 0;
+          let origSize: number | null = null;
           try {
             origSize = access.getSize();
             writeAllBytes(access, bytes, origSize);
             access.flush();
           } catch (err) {
-            try {
-              access.truncate(origSize);
-              access.flush();
-            } catch {
-              void 0;
+            if (origSize !== null) {
+              try {
+                access.truncate(origSize);
+                access.flush();
+              } catch {
+                void 0;
+              }
             }
             throw err;
           } finally {

@@ -109,4 +109,70 @@ describe("opfs-preview helpers", () => {
     });
     expect(smuggledSlashRes.status).toBe(403);
   });
+
+  it("re-fetches a fresh File snapshot when transient OPFS read/lock errors occur", async () => {
+    let getFileCalls = 0;
+    const files: Record<string, string> = {
+      "spherse-registry.json": JSON.stringify({
+        projects: [{ id: "p1", name: "Demo", dirName: "demo", createdAt: "2026-01-01" }],
+      }),
+    };
+    const root: FileSystemDirectoryHandle = {
+      kind: "directory",
+      name: "",
+      async getDirectoryHandle(name: string) {
+        if (name === "projects" || name === "demo") {
+          return root;
+        }
+        throw new DOMException("Not found", "NotFoundError");
+      },
+      async getFileHandle(name: string) {
+        if (name === "spherse-registry.json") {
+          return {
+            kind: "file",
+            name,
+            async getFile() {
+              return new File([files[name]], name, { lastModified: 1_700_000_000_000 });
+            },
+          } as unknown as FileSystemFileHandle;
+        }
+        if (name === "page.html") {
+          return {
+            kind: "file",
+            name,
+            async getFile() {
+              getFileCalls += 1;
+              if (getFileCalls === 1) {
+                throw new DOMException("locked", "NoModificationAllowedError");
+              }
+              if (getFileCalls === 2) {
+                return {
+                  size: 20,
+                  lastModified: 1_700_000_000_001,
+                  text: async () => {
+                    throw new DOMException("modified mid-read", "NotReadableError");
+                  },
+                } as unknown as File;
+              }
+              return new File(["<html><head></head><body>fresh-snapshot</body></html>"], name, {
+                lastModified: 1_700_000_000_002,
+              });
+            },
+          } as unknown as FileSystemFileHandle;
+        }
+        throw new DOMException("Not found", "NotFoundError");
+      },
+    } as unknown as FileSystemDirectoryHandle;
+
+    vi.stubGlobal("navigator", {
+      storage: {
+        getDirectory: async () => root,
+      },
+    });
+
+    const res = await readOpfsPreviewResource("p1", "page.html", { storageScopePrefix: "" });
+    expect(res.status).toBe(200);
+    expect(getFileCalls).toBe(3);
+    expect(new TextDecoder().decode(res.body)).toContain("fresh-snapshot");
+  });
 });

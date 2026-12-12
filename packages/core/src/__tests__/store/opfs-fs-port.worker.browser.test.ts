@@ -42,9 +42,13 @@ describe("OpfsFsPort inside DedicatedWorker (createSyncAccessHandle)", () => {
     const res = await runInDedicatedWorker<{
       lineCount: number;
       movedStat: unknown;
+      treeMovedContent: string;
+      treeRmStat: unknown;
     }>("concurrent-ops-no-lock-error");
     expect(res.lineCount).toBe(21);
     expect(res.movedStat).toBeNull();
+    expect(res.treeMovedContent).toBe("1");
+    expect(res.treeRmStat).toBeNull();
   });
 
   it("truncates back to original size and closes handle when sync append fails mid-write", async () => {

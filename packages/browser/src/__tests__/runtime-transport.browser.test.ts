@@ -184,6 +184,28 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
     await expect(second).resolves.toBeUndefined();
   });
 
+  it("makes concurrent shutdown() calls idempotent", async () => {
+    const { port, runtime, transport } = await connectTransport();
+    const onClosed = vi.fn();
+    transport.onClosed(onClosed);
+
+    const p1 = runtime.shutdown(1_000);
+    const p2 = runtime.shutdown(1_000);
+    expect(p2).toBe(p1);
+    const shutdownFrames = port.postMessage.mock.calls
+      .map(([msg]) => msg)
+      .filter(
+        (msg) =>
+          typeof msg === "object" && msg !== null && (msg as { type?: unknown }).type === SHUTDOWN_SIGNAL,
+      );
+    expect(shutdownFrames).toHaveLength(1);
+
+    port.emit({ type: SHUTDOWN_ACK_SIGNAL });
+    await Promise.all([p1, p2]);
+    expect(onClosed).toHaveBeenCalledTimes(1);
+    expect(port.terminate).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects on boot timeout and resets state for a subsequent connection", async () => {
     vi.useFakeTimers();
     try {

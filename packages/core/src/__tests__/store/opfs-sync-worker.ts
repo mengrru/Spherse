@@ -60,6 +60,10 @@ async function runAction(action: string, rootName: string): Promise<unknown> {
 
     if (action === "concurrent-ops-no-lock-error") {
       await port.writeFile("logs/a.jsonl", "seed\n");
+      await port.writeFile("pair/left.txt", "left");
+      await port.writeFile("pair/right.txt", "right");
+      await port.writeFile("tree-src/one.txt", "1");
+      await port.writeFile("tree-rm/temp.txt", "temp");
       const ops: Promise<unknown>[] = [];
       for (let i = 0; i < 20; i += 1) {
         ops.push(port.appendFile("logs/a.jsonl", `line-${i}\n`));
@@ -68,7 +72,13 @@ async function runAction(action: string, rootName: string): Promise<unknown> {
         if (i % 5 === 0) {
           ops.push(port.copyFile("logs/a.jsonl", `copies/a-${i}.jsonl`));
         }
+        if (i % 4 === 0) {
+          ops.push(port.copyFile("pair/left.txt", "pair/right.txt"));
+          ops.push(port.copyFile("pair/right.txt", "pair/left.txt"));
+        }
       }
+      ops.push(port.rename("tree-src", "tree-moved"));
+      ops.push(port.rm("tree-rm", { recursive: true }));
       await Promise.all(ops);
       await port.rename("copies", "copies-moved");
       await port.rm("copies-moved", { recursive: true });
@@ -76,6 +86,8 @@ async function runAction(action: string, rootName: string): Promise<unknown> {
       return {
         lineCount: finalText.trim().split("\n").length,
         movedStat: await port.stat("copies-moved"),
+        treeMovedContent: await port.readFile("tree-moved/one.txt"),
+        treeRmStat: await port.stat("tree-rm"),
       };
     }
 

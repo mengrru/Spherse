@@ -72,32 +72,46 @@ function renderGate(mode: "blocked" | "taken-over"): void {
 }
 
 function mountApp(lease: BrowserInstanceLease): void {
-  let appMounted = false;
+  let takenOverHandled = false;
   lease.onTakenOver(async () => {
-    renderGate("taken-over");
+    if (takenOverHandled) return;
+    takenOverHandled = true;
+    const shutdownPromise = shutdownDefaultRuntimeWorker();
     disposeSharedRpcClients();
-    await shutdownDefaultRuntimeWorker();
+    try {
+      renderGate("taken-over");
+    } finally {
+      disposeSharedRpcClients();
+      await shutdownPromise;
+    }
   });
   if (!lease.isActive()) {
-    if (!appMounted) renderGate("taken-over");
+    if (!takenOverHandled) {
+      takenOverHandled = true;
+      renderGate("taken-over");
+    }
     return;
   }
   unmountActiveRoot();
   setLocalRuntimeTransportFactory(() => new RpcWorkerTransport());
   const bridge = createBrowserHostBridge();
   activeRoot = createAppRoot(bridge);
-  appMounted = true;
 }
 
 async function bootBrowserApp(): Promise<void> {
-  const result = await acquireBrowserInstanceLock({
-    onBeforePagehideRelease: disposeDefaultRuntimeWorker,
-  });
-  if (result.status === "acquired") {
-    mountApp(result.lease);
-    return;
+  try {
+    const result = await acquireBrowserInstanceLock({
+      onBeforePagehideRelease: disposeDefaultRuntimeWorker,
+    });
+    if (result.status === "acquired") {
+      mountApp(result.lease);
+      return;
+    }
+    renderGate("blocked");
+  } catch (err) {
+    console.error("[spherse] browser boot failed", err);
+    renderGate("blocked");
   }
-  renderGate("blocked");
 }
 
 void bootBrowserApp();

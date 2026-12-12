@@ -1,7 +1,7 @@
 import { serverAccessPolicy, toProjectRelativePath } from "@spherse/core";
 import { injectHeadScript, SDK_FILENAME, SDK_MARK } from "@spherse/sdk";
 import { SDK_SOURCE } from "@spherse/sdk/source";
-import { retryOnOpfsLock } from "../opfs-lock-retry.js";
+import { isTransientOpfsReadError, retryOnOpfsLock } from "../opfs-lock-retry.js";
 
 export const PREVIEW_CONTENT_TYPES: Record<string, string> = {
   html: "text/html",
@@ -79,10 +79,14 @@ async function loadRegistry(scope: string): Promise<RegistryFile | null> {
           dir = await dir.getDirectoryHandle(segment);
         }
         const handle = await dir.getFileHandle(segments[segments.length - 1]);
-        const text = await retryOnOpfsLock(async () => {
-          const file = await handle.getFile();
-          return file.text();
-        });
+        const text = await retryOnOpfsLock(
+          async () => {
+            const file = await handle.getFile();
+            return file.text();
+          },
+          undefined,
+          isTransientOpfsReadError,
+        );
         const parsed = JSON.parse(text) as RegistryFile;
         registryCache = { scope, data: parsed };
         return parsed;
@@ -108,7 +112,11 @@ async function findProjectDirName(projectId: string, scope: string): Promise<str
   return entry?.dirName ?? null;
 }
 
-async function openProjectFile(projectId: string, canonicalRelPath: string, scope: string): Promise<File | null> {
+async function openProjectFileHandle(
+  projectId: string,
+  canonicalRelPath: string,
+  scope: string,
+): Promise<FileSystemFileHandle | null> {
   const dirName = await findProjectDirName(projectId, scope);
   if (!dirName) return null;
   const root = await navigator.storage.getDirectory();
@@ -126,8 +134,7 @@ async function openProjectFile(projectId: string, canonicalRelPath: string, scop
   for (const segment of segments.slice(0, -1)) {
     dir = await dir.getDirectoryHandle(segment);
   }
-  const handle = await dir.getFileHandle(fileName);
-  return retryOnOpfsLock(() => handle.getFile());
+  return dir.getFileHandle(fileName);
 }
 
 export function parseByteRange(rangeHeader: string, fileSize: number): { start: number; end: number } | null {
@@ -259,84 +266,99 @@ export async function readOpfsPreviewResource(
     return textError(403, "File type not allowed");
   }
 
-  let file: File | null;
+  let fileHandle: FileSystemFileHandle | null;
   try {
-    file = await openProjectFile(projectId, canonicalPath, scope);
-    if (!file) throw new Error("missing");
+    fileHandle = await openProjectFileHandle(projectId, canonicalPath, scope);
+    if (!fileHandle) throw new Error("missing");
   } catch {
     invalidateOpfsPreviewRegistry();
     try {
-      file = await openProjectFile(projectId, canonicalPath, scope);
-      if (!file) throw new Error("missing");
+      fileHandle = await openProjectFileHandle(projectId, canonicalPath, scope);
+      if (!fileHandle) throw new Error("missing");
     } catch {
       return textError(404, "Not found");
     }
   }
 
-  const etag = `"${file.size}-${file.lastModified}"`;
-  if (options.ifNoneMatch && options.ifNoneMatch === etag) {
-    return {
-      status: 304,
-      contentType: PREVIEW_CONTENT_TYPES[ext],
-      body: new ArrayBuffer(0),
-      headers: {
-        "Cache-Control": "no-cache",
-        ETag: etag,
-        "X-Content-Type-Options": "nosniff",
+  const handle = fileHandle;
+  try {
+    return await retryOnOpfsLock(
+      async (): Promise<OpfsPreviewResponse> => {
+        const file = await handle.getFile();
+        const etag = `"${file.size}-${file.lastModified}"`;
+        if (options.ifNoneMatch && options.ifNoneMatch === etag) {
+          return {
+            status: 304,
+            contentType: PREVIEW_CONTENT_TYPES[ext],
+            body: new ArrayBuffer(0),
+            headers: {
+              "Cache-Control": "no-cache",
+              ETag: etag,
+              "X-Content-Type-Options": "nosniff",
+            },
+          };
+        }
+
+        const isHtml = ext === "html" || ext === "htm";
+        if (isHtml) {
+          const source = await file.text();
+          const payload = injectHeadScript(source, `<script src="${SDK_FILENAME}" ${SDK_MARK}></script>`, SDK_MARK);
+          return {
+            status: 200,
+            contentType: PREVIEW_CONTENT_TYPES[ext],
+            body: encodeFreshBuffer(payload),
+            headers: {
+              "Content-Type": PREVIEW_CONTENT_TYPES[ext],
+              "Cache-Control": "no-cache",
+              ETag: etag,
+              "X-Content-Type-Options": "nosniff",
+            },
+          };
+        }
+
+        const baseHeaders: Record<string, string> = {
+          "Content-Type": PREVIEW_CONTENT_TYPES[ext],
+          "Cache-Control": "no-cache",
+          ETag: etag,
+          "Accept-Ranges": "bytes",
+          "X-Content-Type-Options": "nosniff",
+        };
+        if (ext === "svg") {
+          baseHeaders["Content-Security-Policy"] = "sandbox";
+        }
+
+        const range = options.range ? parseByteRange(options.range, file.size) : null;
+        if (range) {
+          const { start, end } = range;
+          const blob = file.slice(start, end + 1);
+          const body = await blob.arrayBuffer();
+          return {
+            status: 206,
+            contentType: PREVIEW_CONTENT_TYPES[ext],
+            body,
+            headers: {
+              ...baseHeaders,
+              "Content-Range": `bytes ${start}-${end}/${file.size}`,
+              "Content-Length": String(end - start + 1),
+            },
+          };
+        }
+
+        const body = await file.arrayBuffer();
+        return {
+          status: 200,
+          contentType: PREVIEW_CONTENT_TYPES[ext],
+          body,
+          headers: baseHeaders,
+        };
       },
-    };
+      undefined,
+      isTransientOpfsReadError,
+    );
+  } catch (err) {
+    if ((err as { name?: unknown } | null)?.name === "NotFoundError") {
+      return textError(404, "Not found");
+    }
+    return textError(503, "Resource temporarily unavailable");
   }
-
-  const isHtml = ext === "html" || ext === "htm";
-  if (isHtml) {
-    const source = await retryOnOpfsLock(() => file.text());
-    const payload = injectHeadScript(source, `<script src="${SDK_FILENAME}" ${SDK_MARK}></script>`, SDK_MARK);
-    return {
-      status: 200,
-      contentType: PREVIEW_CONTENT_TYPES[ext],
-      body: encodeFreshBuffer(payload),
-      headers: {
-        "Content-Type": PREVIEW_CONTENT_TYPES[ext],
-        "Cache-Control": "no-cache",
-        ETag: etag,
-        "X-Content-Type-Options": "nosniff",
-      },
-    };
-  }
-
-  const baseHeaders: Record<string, string> = {
-    "Content-Type": PREVIEW_CONTENT_TYPES[ext],
-    "Cache-Control": "no-cache",
-    ETag: etag,
-    "Accept-Ranges": "bytes",
-    "X-Content-Type-Options": "nosniff",
-  };
-  if (ext === "svg") {
-    baseHeaders["Content-Security-Policy"] = "sandbox";
-  }
-
-  const range = options.range ? parseByteRange(options.range, file.size) : null;
-  if (range) {
-    const { start, end } = range;
-    const blob = file.slice(start, end + 1);
-    const body = await retryOnOpfsLock(() => blob.arrayBuffer());
-    return {
-      status: 206,
-      contentType: PREVIEW_CONTENT_TYPES[ext],
-      body,
-      headers: {
-        ...baseHeaders,
-        "Content-Range": `bytes ${start}-${end}/${file.size}`,
-        "Content-Length": String(end - start + 1),
-      },
-    };
-  }
-
-  const body = await retryOnOpfsLock(() => file.arrayBuffer());
-  return {
-    status: 200,
-    contentType: PREVIEW_CONTENT_TYPES[ext],
-    body,
-    headers: baseHeaders,
-  };
 }

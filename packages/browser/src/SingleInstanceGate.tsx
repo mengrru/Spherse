@@ -3,24 +3,13 @@ import { DEFAULT_LOCALE, normalizeLocale, translate, type Locale } from "@sphers
 import { Button } from "@spherse/app/ui/button";
 import { storageKeyScope } from "./storage-scope.js";
 
-function mapLanguagePrefix(raw: string): Locale | null {
-  const lower = raw.trim().toLowerCase();
-  if (!lower) return null;
-  if (lower.startsWith("zh-tw") || lower.startsWith("zh-hk") || lower.startsWith("zh-hant")) {
-    return "zh-TW";
-  }
-  if (lower.startsWith("zh")) return "zh-CN";
-  if (lower.startsWith("en")) return "en";
-  return null;
-}
-
 function resolveInitialLocale(): Locale {
   try {
     const raw = localStorage.getItem(`spherse:prefs${storageKeyScope()}`);
     if (raw) {
       const stored = JSON.parse(raw) as { locale?: unknown };
       if (typeof stored?.locale === "string") {
-        return mapLanguagePrefix(stored.locale) ?? normalizeLocale(stored.locale);
+        return normalizeLocale(stored.locale);
       }
     }
   } catch {
