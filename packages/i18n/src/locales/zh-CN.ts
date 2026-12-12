@@ -1621,4 +1621,24 @@ export const zhCN = {
   // --- UI SDK ---
   // sendMessage action 收到失效/未知 sessionId 时弹出的 toast 提示
   "ui-sdk.sessionNotFound": "找不到该会话，可能已被删除",
+
+  // --- Browser 本地版单实例门禁 ---
+  // Browser 本地版检测到另一个标签页已持有运行锁时的标题
+  "browser-instance.blockedTitle": "Spherse 已在其他标签页打开",
+  // Browser 本地版多开拦截页正文说明
+  "browser-instance.blockedBody": "为避免本地数据冲突，浏览器本地版同一时间仅支持在一个标签页中运行。你可以切换回已打开的标签页，或在此标签页接管。",
+  // Browser 本地版多开拦截页主按钮：请求旧标签页退出并在当前页接管
+  "browser-instance.takeover": "在此标签页接管",
+  // Browser 本地版多开拦截页接管中按钮态
+  "browser-instance.takingOver": "正在接管...",
+  // Browser 本地版多开拦截页次按钮：手动重试检测锁
+  "browser-instance.retry": "重试",
+  // Browser 本地版主动接管超时或失败时的错误提示
+  "browser-instance.takeoverFailed": "未能接管运行，请先关闭其他已打开的 Spherse 标签页后重试",
+  // Browser 本地版旧标签页被其他标签页接管后的标题
+  "browser-instance.takenOverTitle": "当前标签页已暂停",
+  // Browser 本地版旧标签页被其他标签页接管后的说明
+  "browser-instance.takenOverBody": "Spherse 已在另一个标签页接管运行。为避免本地数据冲突，当前标签页已安全断开连接。",
+  // Browser 本地版旧标签页重新接管并刷新的按钮
+  "browser-instance.reopenHere": "在此标签页重新打开",
 } as const;

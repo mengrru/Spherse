@@ -94,7 +94,7 @@ function measureBrowserWorker(distDir) {
     .filter((name) => /^worker-[^/]+\.js$/.test(name))
     .map((name) => join(assetsDir, name));
   if (workerFiles.length === 0) {
-    throw new Error(`No SharedWorker entry chunk (assets/worker-*.js) found in ${assetsDir}`);
+    throw new Error(`No browser runtime worker entry chunk (assets/worker-*.js) found in ${assetsDir}`);
   }
   return measureFiles(workerFiles);
 }

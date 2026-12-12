@@ -3,37 +3,20 @@ import type { RpcTransport } from "@spherse/rpc";
 
 const READY_SIGNAL = "spherse-worker-ready";
 const ERROR_SIGNAL = "spherse-worker-error";
+const SHUTDOWN_SIGNAL = "spherse-worker-shutdown";
+const SHUTDOWN_ACK_SIGNAL = "spherse-worker-shutdown-ack";
 const BOOT_TIMEOUT_MS = 30_000;
+const DEFAULT_SHUTDOWN_TIMEOUT_MS = 3_000;
 
 interface WorkerEndpoint {
   postMessage(message: unknown): void;
   addEventListener(type: "message", listener: (ev: MessageEvent) => void): void;
+  removeEventListener?(type: "message", listener: (ev: MessageEvent) => void): void;
   onError(listener: (message: string) => void): void;
   dispose(): void;
 }
 
 function createWorkerEndpoint(): WorkerEndpoint {
-  if (typeof SharedWorker === "function") {
-    try {
-      const worker = new SharedWorker(new URL("../worker/index.ts", import.meta.url), {
-        type: "module",
-        name: "spherse-runtime",
-      });
-      worker.port.start();
-      return {
-        postMessage: (message) => worker.port.postMessage(message),
-        addEventListener: (type, listener) => worker.port.addEventListener(type, listener),
-        onError: (listener) => {
-          worker.onerror = (err) => listener(err?.message || "unknown");
-        },
-        dispose: () => {
-          worker.port.close?.();
-        },
-      };
-    } catch {
-      void 0;
-    }
-  }
   if (typeof Worker === "function") {
     const worker = new Worker(new URL("../worker/index.ts", import.meta.url), {
       type: "module",
@@ -42,6 +25,7 @@ function createWorkerEndpoint(): WorkerEndpoint {
     return {
       postMessage: (message) => worker.postMessage(message),
       addEventListener: (type, listener) => worker.addEventListener(type, listener),
+      removeEventListener: (type, listener) => worker.removeEventListener?.(type, listener),
       onError: (listener) => {
         worker.onerror = (err) => listener(err?.message || "unknown");
       },
@@ -56,13 +40,16 @@ function createWorkerEndpoint(): WorkerEndpoint {
 export class RuntimeWorker {
   private endpoint: WorkerEndpoint | null = null;
   private readyPromise: Promise<void> | null = null;
+  private rejectPendingBoot: ((err: Error) => void) | null = null;
   private bootTimer: ReturnType<typeof setTimeout> | null = null;
   private pagehideRegistered = false;
+  private shutDown = false;
+  private shutdownPromise: Promise<void> | null = null;
   private readonly frameListeners = new Set<(frame: RpcServerFrame) => void>();
   private readonly closedListeners = new Set<() => void>();
   private readonly handlePagehide = (event: PageTransitionEvent) => {
     if (event.persisted) return;
-    this.endpoint?.postMessage({ type: "close" });
+    this.dispose();
   };
 
   private clearBootTimer(): void {
@@ -84,15 +71,55 @@ export class RuntimeWorker {
       this.pagehideRegistered = false;
     }
     if (this.endpoint) {
-      this.resetEndpoint(this.endpoint, false);
+      this.resetEndpoint(this.endpoint, false, new Error("spherse runtime worker disposed"));
     } else {
       this.clearBootTimer();
     }
   }
 
-  private resetEndpoint(target: WorkerEndpoint, notifyClosed: boolean): void {
+  shutdown(timeoutMs = DEFAULT_SHUTDOWN_TIMEOUT_MS): Promise<void> {
+    if (this.shutdownPromise) return this.shutdownPromise;
+    this.shutDown = true;
+    this.shutdownPromise = (async () => {
+      const target = this.endpoint;
+      if (!target) {
+        this.dispose();
+        return;
+      }
+      await new Promise<void>((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          target.removeEventListener?.("message", onMessage);
+          resolve();
+        };
+        const onMessage = (ev: MessageEvent) => {
+          const data = ev.data as { type?: unknown } | undefined;
+          if (data?.type === SHUTDOWN_ACK_SIGNAL) {
+            finish();
+          }
+        };
+        const timer = setTimeout(finish, timeoutMs);
+        target.addEventListener("message", onMessage);
+        try {
+          target.postMessage({ type: SHUTDOWN_SIGNAL });
+        } catch {
+          finish();
+        }
+      });
+      this.dispose();
+      for (const listener of [...this.closedListeners]) listener();
+    })();
+    return this.shutdownPromise;
+  }
+
+  private resetEndpoint(target: WorkerEndpoint, notifyClosed: boolean, bootRejectError?: Error): void {
     if (this.endpoint !== target) return;
     this.clearBootTimer();
+    const rejectBoot = this.rejectPendingBoot;
+    this.rejectPendingBoot = null;
     this.endpoint = null;
     this.readyPromise = null;
     try {
@@ -100,12 +127,21 @@ export class RuntimeWorker {
     } catch {
       void 0;
     }
+    if (bootRejectError && rejectBoot) {
+      rejectBoot(bootRejectError);
+    }
     if (notifyClosed) {
       for (const listener of [...this.closedListeners]) listener();
     }
   }
 
   acquire(): { ready: Promise<void>; send: (message: RpcClientFrame) => void } {
+    if (this.shutDown) {
+      return {
+        ready: Promise.reject(new Error("spherse runtime worker shut down")),
+        send: () => {},
+      };
+    }
     if (!this.endpoint) {
       let endpoint: WorkerEndpoint;
       try {
@@ -121,6 +157,11 @@ export class RuntimeWorker {
 
       let settled = false;
       this.readyPromise = new Promise<void>((resolve, reject) => {
+        this.rejectPendingBoot = (err: Error) => {
+          if (settled) return;
+          settled = true;
+          reject(err);
+        };
         const failBoot = (message: string) => {
           if (this.endpoint !== endpoint) return;
           if (settled) {
@@ -128,6 +169,7 @@ export class RuntimeWorker {
             return;
           }
           settled = true;
+          this.rejectPendingBoot = null;
           this.resetEndpoint(endpoint, false);
           reject(new Error(message));
         };
@@ -142,6 +184,7 @@ export class RuntimeWorker {
           if (data?.type === READY_SIGNAL) {
             if (settled) return;
             settled = true;
+            this.rejectPendingBoot = null;
             this.clearBootTimer();
             resolve();
             return;
@@ -162,7 +205,14 @@ export class RuntimeWorker {
         const parsed = typeof ev.data === "string" ? safeJsonParse(ev.data) : ev.data;
         if (!parsed || typeof parsed !== "object") return;
         const signal = (parsed as { type?: unknown }).type;
-        if (signal === READY_SIGNAL || signal === ERROR_SIGNAL) return;
+        if (
+          signal === READY_SIGNAL ||
+          signal === ERROR_SIGNAL ||
+          signal === SHUTDOWN_SIGNAL ||
+          signal === SHUTDOWN_ACK_SIGNAL
+        ) {
+          return;
+        }
         let frame: RpcServerFrame;
         try {
           frame = parseRpcServerFrame(parsed);
@@ -178,6 +228,13 @@ export class RuntimeWorker {
     };
   }
 
+  send(message: RpcClientFrame): void {
+    if (this.shutDown) return;
+    const handle = this.acquire();
+    handle.ready.catch(() => {});
+    handle.send(message);
+  }
+
   onFrame(listener: (frame: RpcServerFrame) => void): () => void {
     this.frameListeners.add(listener);
     return () => this.frameListeners.delete(listener);
@@ -191,7 +248,15 @@ export class RuntimeWorker {
 
 const runtimeWorker = new RuntimeWorker();
 
-export class RpcSharedWorkerTransport implements RpcTransport {
+export function shutdownDefaultRuntimeWorker(timeoutMs?: number): Promise<void> {
+  return runtimeWorker.shutdown(timeoutMs);
+}
+
+export function disposeDefaultRuntimeWorker(): void {
+  runtimeWorker.dispose();
+}
+
+export class RpcWorkerTransport implements RpcTransport {
   constructor(private readonly runtime: RuntimeWorker = runtimeWorker) {}
 
   connect(): Promise<void> {
@@ -199,7 +264,7 @@ export class RpcSharedWorkerTransport implements RpcTransport {
   }
 
   send(frame: RpcClientFrame): void {
-    this.runtime.acquire().send(frame);
+    this.runtime.send(frame);
   }
 
   onFrame(handler: (frame: RpcServerFrame) => void): () => void {

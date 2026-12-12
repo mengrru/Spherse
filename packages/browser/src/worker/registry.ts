@@ -123,6 +123,8 @@ export class BrowserProjectRegistry<Extra extends object = object> {
   private readonly reservedProjectIds = new Set<string>();
   private readonly failedWarmupByDir = new Map<string, string>();
   private persistChain: Promise<void> = Promise.resolve();
+  private closing = false;
+  private closeAllPromise: Promise<void> | null = null;
   private readonly host: AgentHost;
   private readonly logger: Logger;
   private readonly rpcLogger: RpcLogger | undefined;
@@ -337,6 +339,9 @@ export class BrowserProjectRegistry<Extra extends object = object> {
   }
 
   private ensureOpen(entry: RegistryEntry): Promise<ProjectRecord> {
+    if (this.closing) {
+      return Promise.reject(new Error("Browser project registry is closing"));
+    }
     const existing = entry.id === "" ? undefined : this.records.get(entry.id);
     if (existing && existing.entry.dirName === entry.dirName) {
       existing.entry.lastOpened = new Date().toISOString();
@@ -513,5 +518,32 @@ export class BrowserProjectRegistry<Extra extends object = object> {
         this.logger.error({ projectId: ids[index], err: result.reason }, "failed to remove project");
       }
     }
+  }
+
+  closeAll(): Promise<void> {
+    if (this.closeAllPromise) return this.closeAllPromise;
+    this.closing = true;
+    this.closeAllPromise = (async () => {
+      await Promise.allSettled([
+        ...this.pendingOpens.values(),
+        ...this.removing.values(),
+        this.persistChain,
+      ]);
+      const records = [...this.records.values()];
+      this.records.clear();
+      const results = await Promise.allSettled(
+        records.map((record) => closeProject(record.handle, this.chatHub, this.rpcLogger)),
+      );
+      for (const [index, result] of results.entries()) {
+        if (result.status === "rejected") {
+          this.logger.error(
+            { projectId: records[index].projectId, err: result.reason },
+            "failed to close project during shutdown",
+          );
+        }
+      }
+      await this.persistChain.catch(() => {});
+    })();
+    return this.closeAllPromise;
   }
 }

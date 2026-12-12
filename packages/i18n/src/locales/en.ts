@@ -792,4 +792,14 @@ export const en: Record<TranslationKey, string> = {
   "tray.quit": "Quit",
 
   "ui-sdk.sessionNotFound": "Session not found. It may have been deleted.",
+
+  "browser-instance.blockedTitle": "Spherse is already open in another tab",
+  "browser-instance.blockedBody": "To prevent local data conflicts, Spherse Browser can only run in one tab at a time. Switch to the existing tab or take over here.",
+  "browser-instance.takeover": "Take over in this tab",
+  "browser-instance.takingOver": "Taking over...",
+  "browser-instance.retry": "Retry",
+  "browser-instance.takeoverFailed": "Could not take over. Please close the other Spherse tab and try again.",
+  "browser-instance.takenOverTitle": "This tab has been paused",
+  "browser-instance.takenOverBody": "Spherse was taken over by another tab. This tab has safely disconnected to protect your local data.",
+  "browser-instance.reopenHere": "Reopen in this tab",
 };

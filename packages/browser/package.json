@@ -19,6 +19,7 @@
     "@sinclair/typebox": "^0.34.0",
     "@spherse/contracts": "*",
     "@spherse/core": "*",
+    "@spherse/i18n": "*",
     "@spherse/rpc": "*",
     "@spherse/sdk": "*",
     "@spherse/app": "*",

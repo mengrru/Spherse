@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import "../worker/polyfills.js";
-import { strToU8, zipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import {
   PROJECT_ZIP_ERROR_CODES,
   RpcErrorCode,
@@ -638,5 +638,51 @@ describe("Browser project zip import and export (OPFS + real runtime)", () => {
       file: new File([new Uint8Array(flatNfdZip)], "caf\u00e9.zip", { type: "application/zip" }),
     });
     expect(secondNfd.name).toBe("café-2");
+  });
+
+  it("retries transient NoModificationAllowedError during OPFS export and propagates non-lock errors immediately", async () => {
+    const created = await client.call<{ projectId: string }>("browser.createProject", { name: "lock-retry-export" });
+    await client.call("content.save", { projectId: created.projectId, path: "note.md", content: "hello-retry" });
+    const info = await client.call<{ name: string; rootPath: string }>("connection.projectInfo", {
+      projectId: created.projectId,
+    });
+
+    const proto = FileSystemFileHandle.prototype;
+    const origGetFile = proto.getFile;
+    let transientFailures = 2;
+    proto.getFile = async function () {
+      if (this.name === "note.md" && transientFailures > 0) {
+        transientFailures -= 1;
+        throw new DOMException("transient lock", "NoModificationAllowedError");
+      }
+      return origGetFile.call(this);
+    };
+    try {
+      const exported = await exportBrowserProjectZip(created.projectId, async () => info);
+      expect(transientFailures).toBe(0);
+      const unzipped = unzipSync(new Uint8Array(await exported.blob.arrayBuffer()));
+      const noteKey = Object.keys(unzipped).find((key) => key.endsWith("/note.md"));
+      expect(noteKey).toBeDefined();
+      expect(strFromU8(unzipped[noteKey!])).toBe("hello-retry");
+    } finally {
+      proto.getFile = origGetFile;
+    }
+
+    let nonLockAttempts = 0;
+    proto.getFile = async function () {
+      if (this.name === "note.md") {
+        nonLockAttempts += 1;
+        throw new DOMException("corrupted", "DataError");
+      }
+      return origGetFile.call(this);
+    };
+    try {
+      await expect(exportBrowserProjectZip(created.projectId, async () => info)).rejects.toMatchObject({
+        name: "DataError",
+      });
+      expect(nonLockAttempts).toBe(1);
+    } finally {
+      proto.getFile = origGetFile;
+    }
   });
 });

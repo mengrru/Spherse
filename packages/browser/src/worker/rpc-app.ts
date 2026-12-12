@@ -1,4 +1,4 @@
-import { createAgentHost, type Logger } from "@spherse/core";
+import { createAgentHost, type AgentHost, type Logger } from "@spherse/core";
 import {
   RpcConnectionHandler,
   RpcDispatcher,
@@ -58,8 +58,10 @@ import {
   contentUploadGroup,
   type BrowserProjectsGroupConfig,
 } from "./methods/index.js";
-import { readOpfsJson, storageScope, writeOpfsJson } from "./opfs-json.js";
+import { flushOpfsJsonWrites, readOpfsJson, storageScope, writeOpfsJson } from "./opfs-json.js";
 import { consoleRpcLogger } from "./logger.js";
+
+const SHUTDOWN_SIGNAL = "spherse-worker-shutdown";
 
 export interface BrowserMarketplaceOptions {
   fetchFn?: MarketplaceFetch;
@@ -139,11 +141,16 @@ export class BrowserRpcApp {
   readonly hub: ChatSessionHub;
   readonly appRpc: RpcRegistry;
   readonly projectMethods: ProjectMethodIndex;
+  private readonly host: AgentHost;
   private readonly dispatcher: RpcDispatcher;
   private readonly bus: RpcBusSource;
   private readonly logger: RpcLogger;
+  private readonly handlers = new Set<RpcConnectionHandler>();
+  private disposePromise: Promise<void> | null = null;
+  private disposed = false;
 
   private constructor(options: {
+    host: AgentHost;
     registry: BrowserProjectRegistry<ProjectRpcConfig>;
     hub: ChatSessionHub;
     appRpc: RpcRegistry;
@@ -151,6 +158,7 @@ export class BrowserRpcApp {
     logger: RpcLogger;
   }) {
     const { registry } = options;
+    this.host = options.host;
     this.registry = registry;
     this.hub = options.hub;
     this.appRpc = options.appRpc;
@@ -232,6 +240,7 @@ export class BrowserRpcApp {
       assertDisjointMethodNames(appRpc.methods, projectMethods);
       await registry.load();
       return new BrowserRpcApp({
+        host,
         registry,
         hub,
         appRpc,
@@ -245,6 +254,7 @@ export class BrowserRpcApp {
   }
 
   attachPort(port: RpcMessagePort): void {
+    if (this.disposed) return;
     const handler = new RpcConnectionHandler(
       { send: (data) => port.postMessage(data) },
       this.dispatcher,
@@ -255,13 +265,36 @@ export class BrowserRpcApp {
         logger: this.logger,
       },
     );
+    this.handlers.add(handler);
     port.postMessage({ type: "spherse-worker-ready" });
     port.onmessage = (ev: MessageEvent) => {
+      if (this.disposed) return;
+      const payload = ev.data as { type?: unknown } | undefined;
+      if (payload?.type === SHUTDOWN_SIGNAL) return;
       handler.onMessage(ev.data);
     };
     port.onmessageerror = () => {
       this.logger.debug({}, "rpc frame could not be deserialized");
     };
+  }
+
+  dispose(): Promise<void> {
+    if (this.disposePromise) return this.disposePromise;
+    this.disposed = true;
+    this.disposePromise = (async () => {
+      for (const handler of this.handlers) {
+        try {
+          handler.onClose();
+        } catch {
+          void 0;
+        }
+      }
+      this.handlers.clear();
+      await this.registry.closeAll();
+      await flushOpfsJsonWrites();
+      await this.host.dispose();
+    })();
+    return this.disposePromise;
   }
 }
 

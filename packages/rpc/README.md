@@ -4,15 +4,15 @@ RPC 协议运行时：JSON-RPC 2.0 + 事件通道的 client / 连接处理 / 两
 
 ## 入口分层
 
-整包 browser-safe（server、browser 的 SharedWorker 与 renderer 共用；lint 对 `src/**`（测试除外）禁 `node:*`、`@spherse/core/node` 与直接 import `cordis`，动态 `import()` 同样禁止）。
+整包 browser-safe（server、browser 的 DedicatedWorker 与 renderer 共用；lint 对 `src/**`（测试除外）禁 `node:*`、`@spherse/core/node` 与直接 import `cordis`，动态 `import()` 同样禁止）。
 
 | 入口 | 内容 | 可用环境 |
 |---|---|---|
 | `.` | `RpcClient` / `RpcCallError` / `RpcTransport` / `RpcCloseInfo` / `RpcCloseReason` + `TypedRpcClient` / `createTypedRpcClient` | renderer（无 WS 依赖，transport 可插 postMessage） |
-| `./host` | `RpcDispatcher` / `RpcConnectionHandler` / `RpcAppError`、`SERVER_VERSION` / `API_VERSION` 与配套类型（`RpcDispatcherOptions` / `RpcLogger` / `RpcProjectInfo` / `RpcSocket` / `RpcConnectionState` / `RpcHandlerEntry` / `ProjectMethodIndex`） | 宿主装配侧（server、SharedWorker） |
+| `./host` | `RpcDispatcher` / `RpcConnectionHandler` / `RpcAppError`、`SERVER_VERSION` / `API_VERSION` 与配套类型（`RpcDispatcherOptions` / `RpcLogger` / `RpcProjectInfo` / `RpcSocket` / `RpcConnectionState` / `RpcHandlerEntry` / `ProjectMethodIndex`） | 宿主装配侧（server、DedicatedWorker） |
 | `./registry` | `attachAppRpc` / `attachProjectRpc` / `closeProject`、`defineProjectGroup` / `defineAppGroup` / `defineChannel`、`projectMethodIndex` / `assertDisjointMethodNames`、`createRpcBusSource`；类型 `RpcRegistry` / `RpcGroup` / `RpcChannel` / `AnyRpcGroup` / `AnyRpcChannel`、配置类型（`ProjectGroupConfig` / `AppGroupConfig` / `ChannelConfig` / `ChatStarter` / `ProjectChatHub`）、`RpcBusSource` / `RpcBusEvent`（另再导出 `./host` 的 `ProjectMethodIndex` / `RpcHandlerEntry`） | 宿主装配侧 |
 | `./methods` | 16 个基座方法组（11 个项目级 + 5 个宿主级）与五个组的配置类型 | 宿主（经 `./registry` 挂载） |
-| `./marketplace` | browser-safe 市场 HTTP 客户端：`createSkillMarketplaceClient` / `createProjectMarketplaceClient` / `createPromptMarketplaceClient`、`promptFallbackChain`、OSS 默认 URL 常量与配套类型（30s 缓存、in-flight 去重、同源校验、流式字节限额、默认不发自定义头免 CORS 预检） | 宿主组合根（server、SharedWorker） |
+| `./marketplace` | browser-safe 市场 HTTP 客户端：`createSkillMarketplaceClient` / `createProjectMarketplaceClient` / `createPromptMarketplaceClient`、`promptFallbackChain`、OSS 默认 URL 常量与配套类型（30s 缓存、in-flight 去重、同源校验、流式字节限额、默认不发自定义头免 CORS 预检） | 宿主组合根（server、DedicatedWorker） |
 | `./bus` | 共享通道组件：`busAgentSessionChannels`（`agent` / `session`）、`busTriggerChannel`（`trigger`，可选）、`busFsWatchChannel`（`fs-watch`） | 宿主（经 `./registry` 挂载） |
 | `./model-settings` | `normalizeSettings` / `applyModelSettings`、`createModelSettingsStore`、`createModelSettingsPort`、`createRunConfigFanout`；类型 `ModelSettingsStore` / `RunConfigFanout` / `RunConfigChange` | 宿主组合根 |
 | `./chat` | 只导出 `ChatSessionHub`（channel / replay / projector 是包内实现，projector 另有 `./chat-wire-projector` 子路径） | 宿主组合根 |
@@ -20,7 +20,7 @@ RPC 协议运行时：JSON-RPC 2.0 + 事件通道的 client / 连接处理 / 两
 
 `RpcTransport` 的可选扩展：`probe?()`（`RpcClient.probe()` 原样转发，WS 实现在 `open` 态发 ping 探活、`failed` 态触发重连，postMessage 实现未提供即 no-op）、`reconnect?()`（`RpcClient.reconnect()` 先拒绝旧在途请求再转发，缺省回落 `connect()`）、`getCloseInfo?()`（同步查询当前终态 `RpcCloseInfo`）；`onClosed` 回调接收可选 `RpcCloseInfo`（`{ reason: "closed" | "failed" | "fatal", closeCode? }`）。
 
-连接的收口信号有两个：传输层关闭（WS 的 socket close / error → `onClose()`），或客户端帧 `{ type: "close" }`（`RpcConnectionHandler` 收到即 `onClose()` 并进入终态——之后忽略该连接的帧，不回包）。没有关闭事件的传输（SharedWorker 的 MessagePort）由客户端在页面卸载前发这一帧。
+连接的收口信号有两个：传输层关闭（WS 的 socket close / error → `onClose()`），或客户端帧 `{ type: "close" }`（`RpcConnectionHandler` 收到即 `onClose()` 并进入终态——之后忽略该连接的帧，不回包）。没有关闭事件的传输（如 `MessagePort`）由客户端在断开前发这一帧。
 
 ## 方法组：带 `inject` 的对象组件
 

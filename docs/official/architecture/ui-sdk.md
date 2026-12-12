@@ -61,7 +61,7 @@ SDK 由两半组成，仅以 postMessage 协议耦合：
 
 ## uploadFile handler
 
-- 专用写 action：把卡片 postMessage 结构化克隆传来的 `Blob` / `File` 经 `client.uploadFile` 落盘（desktop / web 走 HTTP upload 路由，上限 100MB；browser 本地版走 SharedWorker RPC `content.upload`，上限 20MB），成功后 `invalidateProjectFileQueries` 刷新文件树
+- 专用写 action：把卡片 postMessage 结构化克隆传来的 `Blob` / `File` 经 `client.uploadFile` 落盘（desktop / web 走 HTTP upload 路由，上限 100MB；browser 本地版走 DedicatedWorker RPC `content.upload`，上限 20MB），成功后 `invalidateProjectFileQueries` 刷新文件树
 - host 侧约束（后端约束之上的收窄）：入口先经 `isFeatureEnabled("file-upload", ctx.featureEnv)` 门控（三端均开放）；扩展名白名单（图片 / 音频 / 视频 / txt·json·md，大小写不敏感）；`name` 为 reject 语义（trim 后非空且不含 `/` `\` `:`，显式 `name` 优先于 `File.name` 并以之为最终上传名）；`dirPath` 禁绝对路径 / 反斜杠 / `..`·`.` 段并大小写不敏感拒绝 `.spherse` 子树；预检 100MB，后端返回 `UPLOAD_ERROR_CODES.FILE_TOO_LARGE`（如 browser 20MB 上限）同样映回 `file_too_large`
 - 错误码：`not_supported` / `bad_request` / `unsupported_type` / `file_too_large` / `forbidden` / `upload_failed`
 

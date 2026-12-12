@@ -1,0 +1,194 @@
+import { OpfsFsPort } from "../../store/opfs-fs-port.js";
+
+interface WorkerRequest {
+  readonly id: number;
+  readonly action: string;
+  readonly rootName: string;
+}
+
+self.addEventListener("message", (ev: MessageEvent<WorkerRequest>) => {
+  const { id, action, rootName } = ev.data;
+  void (async () => {
+    try {
+      const result = await runAction(action, rootName);
+      self.postMessage({ id, ok: true, result });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      self.postMessage({ id, ok: false, error: message });
+    }
+  })();
+});
+
+async function runAction(action: string, rootName: string): Promise<unknown> {
+  const port = await OpfsFsPort.open(rootName);
+  try {
+    if (action === "append-uses-sync-handle") {
+      const proto = FileSystemFileHandle.prototype as FileSystemFileHandle & {
+        createSyncAccessHandle?: () => Promise<unknown>;
+      };
+      const origSync = proto.createSyncAccessHandle;
+      const origWritable = proto.createWritable;
+      let syncCalls = 0;
+      let writableCalls = 0;
+      proto.createSyncAccessHandle = async function () {
+        syncCalls += 1;
+        return origSync!.call(this);
+      };
+      proto.createWritable = async function (options?: FileSystemCreateWritableOptions) {
+        writableCalls += 1;
+        return origWritable.call(this, options);
+      };
+      try {
+        for (let i = 0; i < 60; i += 1) {
+          await port.appendFile("sessions/s1/00000000.jsonl", `{"seq":${i}}\n`);
+        }
+        await port.appendFile("sessions/s1/00000000.jsonl", "");
+      } finally {
+        proto.createSyncAccessHandle = origSync;
+        proto.createWritable = origWritable;
+      }
+      const text = await port.readFile("sessions/s1/00000000.jsonl");
+      const lines = text.trim().split("\n");
+      return {
+        syncCalls,
+        writableCalls,
+        lineCount: lines.length,
+        firstLine: lines[0],
+        lastLine: lines[lines.length - 1],
+      };
+    }
+
+    if (action === "concurrent-ops-no-lock-error") {
+      await port.writeFile("logs/a.jsonl", "seed\n");
+      await port.writeFile("pair/left.txt", "left");
+      await port.writeFile("pair/right.txt", "right");
+      await port.writeFile("tree-src/one.txt", "1");
+      await port.writeFile("tree-rm/temp.txt", "temp");
+      const ops: Promise<unknown>[] = [];
+      for (let i = 0; i < 20; i += 1) {
+        ops.push(port.appendFile("logs/a.jsonl", `line-${i}\n`));
+        ops.push(port.readFile("logs/a.jsonl"));
+        ops.push(port.stat("logs/a.jsonl"));
+        if (i % 5 === 0) {
+          ops.push(port.copyFile("logs/a.jsonl", `copies/a-${i}.jsonl`));
+        }
+        if (i % 4 === 0) {
+          ops.push(port.copyFile("pair/left.txt", "pair/right.txt"));
+          ops.push(port.copyFile("pair/right.txt", "pair/left.txt"));
+        }
+      }
+      ops.push(port.rename("tree-src", "tree-moved"));
+      ops.push(port.rm("tree-rm", { recursive: true }));
+      await Promise.all(ops);
+      await port.rename("copies", "copies-moved");
+      await port.rm("copies-moved", { recursive: true });
+      const finalText = await port.readFile("logs/a.jsonl");
+      return {
+        lineCount: finalText.trim().split("\n").length,
+        movedStat: await port.stat("copies-moved"),
+        treeMovedContent: await port.readFile("tree-moved/one.txt"),
+        treeRmStat: await port.stat("tree-rm"),
+      };
+    }
+
+    if (action === "append-rollback-on-error") {
+      await port.writeFile("rollback.jsonl", "keep\n");
+      const proto = FileSystemFileHandle.prototype as FileSystemFileHandle & {
+        createSyncAccessHandle?: () => Promise<{
+          getSize(): number;
+          truncate(size: number): void;
+          write(buf: BufferSource, opts?: { at?: number }): number;
+          flush(): void;
+          close(): void;
+        }>;
+      };
+      const origSync = proto.createSyncAccessHandle!;
+      let closeCount = 0;
+      proto.createSyncAccessHandle = async function () {
+        const real = await origSync.call(this);
+        let calls = 0;
+        return {
+          getSize: () => real.getSize(),
+          truncate: (size: number) => real.truncate(size),
+          write: (buf: BufferSource, opts?: { at?: number }) => {
+            calls += 1;
+            const bytes = new Uint8Array(buf instanceof ArrayBuffer ? buf : buf.buffer, buf instanceof ArrayBuffer ? 0 : buf.byteOffset, buf.byteLength);
+            if (calls === 1 && bytes.byteLength > 2) {
+              real.write(bytes.subarray(0, 2), opts);
+              return 2;
+            }
+            throw new Error("Simulated mid-append failure");
+          },
+          flush: () => real.flush(),
+          close: () => {
+            closeCount += 1;
+            real.close();
+          },
+        };
+      };
+      let errorMessage = "";
+      try {
+        await port.appendFile("rollback.jsonl", "partial-write-payload\n");
+      } catch (err) {
+        errorMessage = err instanceof Error ? err.message : String(err);
+      } finally {
+        proto.createSyncAccessHandle = origSync;
+      }
+      const after = await port.readFile("rollback.jsonl");
+      await port.appendFile("rollback.jsonl", "next\n");
+      const recovered = await port.readFile("rollback.jsonl");
+      return { errorMessage, closeCount, after, recovered };
+    }
+
+    if (action === "safari-fallback-without-createWritable") {
+      const proto = FileSystemFileHandle.prototype as FileSystemFileHandle & {
+        createWritable?: FileSystemFileHandle["createWritable"];
+        createSyncAccessHandle?: () => Promise<{
+          getSize(): number;
+          truncate(size: number): void;
+          write(buf: BufferSource, opts?: { at?: number }): number;
+          flush(): void;
+          close(): void;
+        }>;
+      };
+      const origWritable = proto.createWritable;
+      const origSync = proto.createSyncAccessHandle!;
+      proto.createWritable = undefined;
+      try {
+        await port.writeFile("safari.txt", "hello safari");
+        await port.writeBinaryFile("safari.bin", new Uint8Array([7, 8, 9]));
+        const text = await port.readFile("safari.txt");
+        const bin = Array.from(await port.readBinaryFile("safari.bin"));
+
+        proto.createSyncAccessHandle = async function () {
+          const real = await origSync.call(this);
+          return {
+            getSize: () => real.getSize(),
+            truncate: (size: number) => real.truncate(size),
+            write: () => {
+              throw new DOMException("quota exceeded", "QuotaExceededError");
+            },
+            flush: () => real.flush(),
+            close: () => real.close(),
+          };
+        };
+        let orphanErrorName = "";
+        try {
+          await port.writeBinaryFile("orphan.bin", new Uint8Array([1, 2, 3]));
+        } catch (err) {
+          orphanErrorName = (err as { name?: string })?.name ?? "";
+        } finally {
+          proto.createSyncAccessHandle = origSync;
+        }
+        const orphanStat = await port.stat("orphan.bin");
+        return { text, bin, orphanErrorName, orphanStat };
+      } finally {
+        proto.createWritable = origWritable;
+      }
+    }
+
+    throw new Error(`Unknown worker action: ${action}`);
+  } finally {
+    await port.destroy();
+  }
+}

@@ -43,7 +43,7 @@ const ncNoNodeDynamic = [
   {
     selector: `ImportExpression[source.type='Literal'][source.value=/^node:/]`,
     message:
-      "core 共享层必须 browser-safe（SharedWorker 直接打包），动态 import Node 内建模块同样禁止；Node 专属实现放 src/node/（design D-NC12）",
+      "core 共享层必须 browser-safe（DedicatedWorker 直接打包），动态 import Node 内建模块同样禁止；Node 专属实现放 src/node/（design D-NC12）",
   },
   {
     selector: `ImportExpression[source.type='Literal'][source.value=/^(\\.\\.?\\/)+node\\//]`,
@@ -55,7 +55,7 @@ const rpcNoNodeDynamic = [
   {
     selector: `ImportExpression[source.type='Literal'][source.value=/^node:/]`,
     message:
-      "rpc 基座整体必须 browser-safe（SharedWorker 直接打包）：动态 import Node 内建模块同样禁止，Node 专属实现放宿主包（server/browser，design D-NC12）",
+      "rpc 基座整体必须 browser-safe（DedicatedWorker 直接打包）：动态 import Node 内建模块同样禁止，Node 专属实现放宿主包（server/browser，design D-NC12）",
   },
   {
     selector: `ImportExpression[source.type='Literal'][source.value=/^@spherse\\/core\\/node(\\/|$)/]`,
@@ -232,7 +232,7 @@ export default [
             {
               group: ["node:*"],
               message:
-                "core 共享层必须 browser-safe（SharedWorker 直接打包）；Node 专属实现放 src/node/（design D-NC12）",
+                "core 共享层必须 browser-safe（DedicatedWorker 直接打包）；Node 专属实现放 src/node/（design D-NC12）",
             },
             {
               group: ncNodeImpl,
@@ -333,7 +333,7 @@ export default [
             {
               group: ["@spherse/core/node", "@spherse/core/node/*", "cordis", "cordis/*"],
               message:
-                "浏览器图谱（SharedWorker / renderer / rpc 基座）不得引入 Node 专属导出（Node 实现只在 server / desktop 组合根经 @spherse/core/node 使用，design D-NC12、ADR-0017），也不得直接 import cordis（ADR-0016：cordis 运行时只经 @spherse/core 使用）",
+                "浏览器图谱（DedicatedWorker / renderer / rpc 基座）不得引入 Node 专属导出（Node 实现只在 server / desktop 组合根经 @spherse/core/node 使用，design D-NC12、ADR-0017），也不得直接 import cordis（ADR-0016：cordis 运行时只经 @spherse/core 使用）",
             },
           ],
         },
@@ -351,7 +351,7 @@ export default [
             {
               group: ["node:*", "@spherse/core/node", "@spherse/core/node/*", "cordis", "cordis/*"],
               message:
-                "rpc 基座整体必须 browser-safe（SharedWorker 直接打包，含 host / chat / client / registry / bus / model-settings）：禁 node:* 与 @spherse/core/node，Node 专属实现放宿主包（server/browser，design D-NC12、ADR-0017）；禁直接 import cordis，组件写成对象组件（ADR-0016、design D-N4-2）",
+                "rpc 基座整体必须 browser-safe（DedicatedWorker 直接打包，含 host / chat / client / registry / bus / model-settings）：禁 node:* 与 @spherse/core/node，Node 专属实现放宿主包（server/browser，design D-NC12、ADR-0017）；禁直接 import cordis，组件写成对象组件（ADR-0016、design D-N4-2）",
             },
           ],
         },

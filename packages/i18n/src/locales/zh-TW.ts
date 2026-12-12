@@ -792,4 +792,14 @@ export const zhTW: Record<TranslationKey, string> = {
   "tray.quit": "結束",
 
   "ui-sdk.sessionNotFound": "找不到該對話，可能已被刪除",
+
+  "browser-instance.blockedTitle": "Spherse 已在其他分頁開啟",
+  "browser-instance.blockedBody": "為避免本機資料衝突，瀏覽器本機版同一時間僅支援在一個分頁中執行。你可以切換回已開啟的分頁，或在此分頁接管。",
+  "browser-instance.takeover": "在此分頁接管",
+  "browser-instance.takingOver": "正在接管...",
+  "browser-instance.retry": "重試",
+  "browser-instance.takeoverFailed": "未能接管執行，請先關閉其他已開啟的 Spherse 分頁後重試",
+  "browser-instance.takenOverTitle": "目前分頁已暫停",
+  "browser-instance.takenOverBody": "Spherse 已在另一個分頁接管執行。為避免本機資料衝突，目前分頁已安全中斷連線。",
+  "browser-instance.reopenHere": "在此分頁重新開啟",
 };

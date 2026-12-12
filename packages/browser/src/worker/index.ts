@@ -2,12 +2,11 @@ import "./polyfills.js";
 import { BrowserRpcApp, type RpcMessagePort } from "./rpc-app.js";
 
 const ERROR_SIGNAL = "spherse-worker-error";
-
-interface SharedWorkerScope {
-  onconnect: ((ev: MessageEvent) => void) | null;
-}
+const SHUTDOWN_SIGNAL = "spherse-worker-shutdown";
+const SHUTDOWN_ACK_SIGNAL = "spherse-worker-shutdown-ack";
 
 let appPromise: Promise<BrowserRpcApp> | null = null;
+let shuttingDown = false;
 
 function getApp(): Promise<BrowserRpcApp> {
   if (!appPromise) {
@@ -20,28 +19,49 @@ function getApp(): Promise<BrowserRpcApp> {
   return appPromise;
 }
 
-function attachToPort(port: RpcMessagePort): void {
-  void getApp()
-    .then((app) => {
-      app.attachPort(port);
-    })
-    .catch((err) => {
-      console.error({ err }, "browser rpc app init failed");
-      const message = err instanceof Error ? err.message : String(err);
-      try {
-        port.postMessage({ type: ERROR_SIGNAL, message });
-      } catch {
-        void 0;
+const workerPort = self as unknown as RpcMessagePort;
+
+async function handleShutdown(): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  try {
+    const current = appPromise;
+    if (current) {
+      const app = await current.catch(() => null);
+      if (app) {
+        await app.dispose();
       }
-    });
+    }
+  } catch (err) {
+    console.error({ err }, "browser rpc app shutdown failed");
+  } finally {
+    try {
+      workerPort.postMessage({ type: SHUTDOWN_ACK_SIGNAL });
+    } catch {
+      void 0;
+    }
+  }
 }
 
-if ("onconnect" in self) {
-  (self as unknown as SharedWorkerScope).onconnect = (ev: MessageEvent) => {
-    const port = ev.ports[0];
-    if (!port) return;
-    attachToPort(port);
-  };
-} else {
-  attachToPort(self as unknown as RpcMessagePort);
-}
+self.addEventListener("message", (ev: MessageEvent) => {
+  const data = ev.data as { type?: unknown } | undefined;
+  if (data?.type === SHUTDOWN_SIGNAL) {
+    void handleShutdown();
+  }
+});
+
+void getApp()
+  .then((app) => {
+    if (shuttingDown) return;
+    app.attachPort(workerPort);
+  })
+  .catch((err) => {
+    if (shuttingDown) return;
+    console.error({ err }, "browser rpc app init failed");
+    const message = err instanceof Error ? err.message : String(err);
+    try {
+      workerPort.postMessage({ type: ERROR_SIGNAL, message });
+    } catch {
+      void 0;
+    }
+  });

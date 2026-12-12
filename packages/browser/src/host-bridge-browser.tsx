@@ -5,9 +5,8 @@ import type {
   ProjectHostApi,
   RestoredProject,
 } from "@spherse/app/host-bridge";
-import { getSharedRpcClient, isLocalRuntimeBaseUrl } from "@spherse/app/lib/rpc/shared";
+import { getSharedRpcClient } from "@spherse/app/lib/rpc/shared";
 import { createTypedRpcClient } from "@spherse/rpc";
-import { RpcSharedWorkerTransport } from "./client/runtime-transport";
 import { createBrowserAuthApi } from "./auth/cloud-auth.js";
 import { createBrowserPreviewSandbox } from "./sandbox/host-sandbox.js";
 import { resolveBrowserChannel } from "./channel.js";
@@ -141,11 +140,4 @@ export function createBrowserHostBridge(): HostBridge {
     previewSandbox,
     ...(auth ? { auth } : {}),
   };
-}
-
-export function setupBrowserRuntime(): void {
-  if (!isLocalRuntimeBaseUrl(window.location.origin)) {
-    throw new Error("browser runtime expects same-origin base url");
-  }
-  void new RpcSharedWorkerTransport();
 }

@@ -20,7 +20,7 @@ createAgentHost()        app ctx：logger（exporter 桥接宿主 Logger）+ mod
 - **`services/`**：核心聚合服务 `models` / `project` / `access` / `agents` / `sessions` / `session`；事件契约跟着发起方走（`services/session/events.ts`、`services/sessions/cordis-events.ts`、`services/agents/events.ts`、`services/project/events.ts`）；文件工具的共享依赖在 `services/access/file-tool-deps.ts`
 - **`plugins/`**：14 个能力组件，只依赖 cordis 的 ctx、服务与事件；`group-tools.ts` / `group-services.ts` 给出内置清单；能力插件自带的数据服务由插件自己 provide（`mcp` / `triggers` / `data` / `memory`，各在 `plugins/<name>/` 的 `*-service.ts`）；data 错误类定义在根 `errors.ts`，`plugins/data/types.ts` re-export
 - **`bridge/`**：唯一接触 pi agent loop 的层（构造 `Agent`、delta 直连管线、pi 钩子 → 事件、摘要请求）
-- **`store/`**：端口接口（全异步 `SessionStorePort` / `MemoryStorePort`）、全端共享的 JSONL 实现（`JsonlSessionStore` / `JsonlMemoryStore`）、browser `OpfsFsPort`（写流异常 `abort()` 防锁死）及基于 `FsPort` 的安全 ZIP 安装与导出（`skill-zip` / `project-zip`）；**`node/`**：Node 实现（`NodeFsPort` / 存量 `.db` 的 `node:sqlite` 一次性迁移器 `sqlite-migrator` / 外部插件 loader / `run_command` / `createProject` / OS 路径函数）
+- **`store/`**：端口接口（全异步 `SessionStorePort` / `MemoryStorePort`）、全端共享的 JSONL 实现（`JsonlSessionStore` / `JsonlMemoryStore`）、browser `OpfsFsPort`（DedicatedWorker 下 `appendFile` 优先 `createSyncAccessHandle()` 原地 O(1) 追加与错误截断回滚、缺 `createWritable` 时降级同步句柄、内部 per-path/pair/tree 两级并发锁、写流异常 `abort()` 防锁死）及基于 `FsPort` 的安全 ZIP 安装与导出（`skill-zip` / `project-zip`）；**`node/`**：Node 实现（`NodeFsPort` / 存量 `.db` 的 `node:sqlite` 一次性迁移器 `sqlite-migrator` / 外部插件 loader / `run_command` / `createProject` / OS 路径函数）
 - **`utils/`**：`paths`（POSIX）、`path-safety`（项目内路径规范化与边界校验）、`zip`（基于 `fflate` 的 browser-safe 分片解压、流式打包、EOCD/CDH/LFH 完整性校验、跨平台文件名编码解码与 NFC 归一化、zip bomb 限额防护）、`assert-active`（装配后校验 fiber ACTIVE）、`file-write-mutex`、`token-estimate`、`settle-within` 等纯函数
 
 依赖方向：`plugins → services ← bridge`，`host` 在顶层装配，`node` 只被 `/node` 子路径的消费者引用。`plugins/*` 之间不互相 import；服务之间只经 `inject` 声明依赖。
@@ -129,7 +129,7 @@ createAgentHost()        app ctx：logger（exporter 桥接宿主 Logger）+ mod
 | `plugins/`、`services/`、`bridge/`、`host/` | 禁 `.get`：调用对象是名字以 `ctx` 结尾（不区分大小写）或为 `home` 的变量，或以这类名字结尾的成员（`this.ctx`、`x.home`）；`ctx.reflect.get` 单独禁 | 依赖经 `inject` 声明；改名捕获字段时同步该选择器 |
 | 共享层动态 import（`src/**` 除 `node/`、`__tests__/`） | 禁 `import("node:*")`、禁相对路径 `import("./*/node/…")`；唯一豁免 `plugins/mcp/mcp-client.ts` | 动态引入同样会把 Node 模块拖进 browser 图谱 |
 | browser / rpc / app / web 的非测试源码（`.ts` / `.tsx` / `.js` / `.mjs`） | 禁 `@spherse/core/node`、禁直接 import `cordis` | 浏览器图谱不得引入 Node 专属导出；cordis 运行时只经 `@spherse/core` 使用 |
-| `packages/rpc/src/**`（测试除外） | 禁 `node:*`、`@spherse/core/node`、直接 import `cordis`（静态与动态 `import()` 都禁） | rpc 整包 browser-safe（SharedWorker 直接打包），组件写成对象组件 |
+| `packages/rpc/src/**`（测试除外） | 禁 `node:*`、`@spherse/core/node`、直接 import `cordis`（静态与动态 `import()` 都禁） | rpc 整包 browser-safe（DedicatedWorker 直接打包），组件写成对象组件 |
 | core 以外的全部包（`packages/*/src/**`、`packages/desktop/electron/**`，测试除外） | 禁直接 import `cordis` | 同上：cordis 运行时只经 `@spherse/core` 使用 |
 
 - `plugins/mcp/mcp-client.ts` 的豁免：它经动态 import 引入 `@modelcontextprotocol/client/stdio` 与 `node:process`（Node 侧的 MCP stdio client），browser 形态下该分支不可达、vite 把两者标为 external
@@ -144,7 +144,7 @@ npm run test:cov --workspace=packages/core
 ```
 
 - **cordis rc.14 语义探针**（`src/__tests__/cordis/`）：`rc14-semantics.test.ts` 是调研篇 18 项断言各一条用例，另含「disposer 内解析服务会抛错」、「不 await 子组件时 init 失败静默」与「`internal/listener` + `symbols.isolate` 懒监听隔离」；`late-mount-optional-groups.test.ts` 钉住项目打开后在 `handle.ctx` 上直接挂载组件、可选组随能力服务装卸而启停、项目间事件隔离与级联销毁；rc 升级时最先变红
-- **browser-mode 测试**：vitest project `browser`（playwright chromium）只收 `*.browser.test.ts`——`openProject` 冒烟、工具插件组接线、data 服务插件、写门面（`host/project-service.browser.test.ts`：OPFS 上的 `updateIndex` / `appendFile` 与规范形）、store 端口契约（fs / session / memory 与 node 侧共用同一套契约套件）与 OPFS 技能 zip 安装（`store/skill-zip.browser.test.ts`）
+- **browser-mode 测试**：vitest project `browser`（playwright chromium）只收 `*.browser.test.ts`——`openProject` 冒烟、工具插件组接线、data 服务插件、写门面（`host/project-service.browser.test.ts`：OPFS 上的 `updateIndex` / `appendFile` 与规范形）、store 端口契约（fs / session / memory 与 node 侧共用同一套契约套件）、DedicatedWorker 同步句柄测试（`store/opfs-fs-port.worker.browser.test.ts`）与 OPFS 技能 zip 安装（`store/skill-zip.browser.test.ts`）
 - **装配契约**：`src/__tests__/host/session-assembly.test.ts`（合并规则、顺序无关、SessionScope）、`session-turn-hooks.test.ts`（turn 钩子与工具否决）、`open-project.test.ts`（init 失败 reject、关闭顺序、子组件未激活报错）、`session-drain-timeout.test.ts`，同目录 `open-project.browser.test.ts` 为 browser 形态冒烟
 - **路径与写门面**：`utils/path-safety.test.ts`（规范形与拒绝规则）、`node/os-path.test.ts`（注入 `path.win32` 验证 OS 版 `isPathInside` / `resolveOsPath`）、`plugins/tools/canonical-paths.test.ts`（文件工具按规范形寻址、裁决与取锁）、`plugins/data/tools-policy.test.ts`、`host/project-service.test.ts`（写门面的策略、rename、`updateIndex` / `appendFile` 持锁）、`services/project/upload.test.ts`（上传文件名清洗、大小写不敏感去重、`.spherse` 拒绝与同目录并发上传互斥）
 - **装配校验**：`utils/assert-active.test.ts`——`assertActive` 只报未就绪的依赖
