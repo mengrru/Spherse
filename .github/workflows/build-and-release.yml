@@ -20,20 +20,21 @@ jobs:
   # workflow_dispatch 重发布跳过：原 tag push 时已通过验证，无需重复拖慢重发布。
   verify:
     if: github.event_name == 'push'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
         with:
           node-version: 22.19
+          cache: npm
 
-      - name: Install dependencies (skip native compilation)
-        run: npm ci --ignore-scripts
+      - name: Install dependencies
+        run: npm ci
 
-      - name: Download Electron binary
-        shell: bash
-        run: node node_modules/electron/install.js
+      - name: Install browser test runtime
+        run: npx playwright install chromium --only-shell
 
       - name: Verify (lint + build + typecheck + unit tests + i18n)
         run: npm run verify
@@ -42,6 +43,7 @@ jobs:
     needs: verify
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - name: Create draft release for tag
@@ -82,6 +84,7 @@ jobs:
             arch-label: ""
             target-arch: x64
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
@@ -189,6 +192,7 @@ jobs:
       always() &&
       (needs.build.result == 'success' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
     steps:
@@ -325,6 +329,7 @@ jobs:
     needs: publish-oss
     if: always() && needs.publish-oss.result == 'success'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
 
@@ -365,6 +370,7 @@ jobs:
       needs.publish-oss.result == 'success' &&
       needs.publish-changelog.result == 'success'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       actions: write

@@ -26,7 +26,35 @@ function loadWorkflow(name: string): Record<string, any> {
 
 const release = loadWorkflow("build-and-release.yml");
 const pages = loadWorkflow("deploy-pages.yml");
+const browserProd = loadWorkflow("deploy-browser-prod.yml");
+const prBuild = loadWorkflow("pr-build.yml");
+const e2eWorkflow = loadWorkflow("e2e.yml");
 const deployWeb = release.jobs["deploy-web"];
+
+describe("build-and-release.yml: verify job 与全局超时", () => {
+  const verify = release.jobs["verify"];
+
+  it("verify job 固定 ubuntu-24.04，在 npm run verify 前安装 Playwright chromium-headless-shell", () => {
+    expect(verify).toBeDefined();
+    expect(verify["runs-on"]).toBe("ubuntu-24.04");
+    const steps = verify.steps as Array<{ run?: string }>;
+    const installIdx = steps.findIndex((s) =>
+      String(s.run ?? "").includes("npx playwright install chromium --only-shell"),
+    );
+    const verifyIdx = steps.findIndex((s) => String(s.run ?? "").includes("npm run verify"));
+    expect(installIdx).toBeGreaterThanOrEqual(0);
+    expect(verifyIdx).toBeGreaterThan(installIdx);
+  });
+
+  it("所有 job 均声明正整数 timeout-minutes，防止发版无限挂起", () => {
+    const entries = Object.entries(release.jobs as Record<string, { "timeout-minutes"?: unknown }>);
+    expect(entries.length).toBeGreaterThan(0);
+    for (const [jobName, job] of entries) {
+      expect(typeof job["timeout-minutes"], `${jobName} missing timeout-minutes`).toBe("number");
+      expect(job["timeout-minutes"] as number, `${jobName} timeout-minutes must be > 0`).toBeGreaterThan(0);
+    }
+  });
+});
 
 describe("build-and-release.yml: deploy-web job", () => {
   it("存在 deploy-web job，且排在 publish-oss 与 publish-changelog 之后", () => {
@@ -60,6 +88,18 @@ describe("build-and-release.yml: deploy-web job", () => {
     expect(run).toContain('--ref "${GITHUB_REF_NAME}"');
     expect(run).toContain("-f include_web=true");
 
+    expect(step.env?.GH_TOKEN).toBe("${{ secrets.GITHUB_TOKEN }}");
+  });
+
+  it("用 gh CLI 触发 deploy-browser-prod.yml，ref 指向发版 tag", () => {
+    const step = deployWeb.steps.find(
+      (s: any) =>
+        String(s.run ?? "").includes("gh workflow run") &&
+        String(s.run ?? "").includes("deploy-browser-prod.yml"),
+    );
+    expect(step).toBeDefined();
+    const run: string = step.run.replace(/\\\n/g, " ").replace(/\n/g, " ");
+    expect(run).toContain('--ref "${GITHUB_REF_NAME}"');
     expect(step.env?.GH_TOKEN).toBe("${{ secrets.GITHUB_TOKEN }}");
   });
 });
@@ -194,5 +234,66 @@ describe("deploy-pages.yml: web 仅随发版部署", () => {
     const keep = String(deploy.with?.keep_files).trim();
     // push（无 input 上下文）→ true；dispatch include_web=true → false
     expect(keep).toBe("${{ github.event_name != 'workflow_dispatch' || !inputs.include_web }}");
+  });
+
+  it("include_web 全量部署前同时恢复 gh-pages 的 dev/web 与 dev/browser，且不吞 fetch 错误", () => {
+    expect(pages.jobs.deploy["timeout-minutes"]).toBeGreaterThan(0);
+    const stage = pages.jobs.deploy.steps.find((s: any) => s.name === "Stage Pages content");
+    expect(stage).toBeDefined();
+    const run = String(stage.run ?? "");
+    expect(run).toContain("dev/web");
+    expect(run).toContain("dev/browser");
+    expect(run).toContain("git ls-remote --exit-code --heads origin gh-pages");
+    expect(run).not.toContain("git fetch origin gh-pages || true");
+  });
+});
+
+describe("deploy-browser-prod.yml: dispatch 目标可达与超时", () => {
+  it("声明 workflow_dispatch 触发器与 timeout-minutes", () => {
+    const triggers = browserProd.on ?? browserProd["on"] ?? browserProd.true;
+    expect(triggers?.workflow_dispatch).toBeDefined();
+    expect(browserProd.jobs.deploy["timeout-minutes"]).toBeGreaterThan(0);
+  });
+});
+
+describe("pr-build.yml 与 e2e.yml: docs-only 过滤范围", () => {
+  function extractDocsOnlyRegex(workflow: Record<string, any>): RegExp {
+    const step = workflow.jobs.changes.steps.find((s: any) => s.id === "filter");
+    expect(step).toBeDefined();
+    const match = /grep -qvE '([^']+)'/.exec(String(step.run ?? ""));
+    expect(match).not.toBeNull();
+    return new RegExp(match![1]);
+  }
+
+  it.each([
+    ["pr-build.yml", prBuild],
+    ["e2e.yml", e2eWorkflow],
+  ])("%s 的 docs-only 规则不放过参与构建或运行时的 .md 文件", (_name, workflow) => {
+    expect(workflow.jobs.changes["timeout-minutes"]).toBeGreaterThan(0);
+    const re = extractDocsOnlyRegex(workflow);
+
+    const buildRelevantMarkdown = [
+      "packages/presets/skills/spherse-guide/SKILL.md",
+      "packages/presets/templates/agent-template.md",
+      "packages/presets/templates/preset-agents/assistant.md",
+      "packages/landing/src/content/docs/tailscale.en.md",
+    ];
+    for (const file of buildRelevantMarkdown) {
+      expect(re.test(file), `${file} should trigger CI`).toBe(false);
+    }
+
+    const pureDocFiles = [
+      "docs/dev/backlog.md",
+      "docs/official/testing.md",
+      "AGENTS.md",
+      "README.md",
+      "README.en.md",
+      "packages/core/README.md",
+      "services/cloud/README.md",
+      ".agents/skills/doc-sync/SKILL.md",
+    ];
+    for (const file of pureDocFiles) {
+      expect(re.test(file), `${file} should be treated as docs-only`).toBe(true);
+    }
   });
 });
