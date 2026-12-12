@@ -189,7 +189,7 @@ export type {
   FsWatchChangeEvent,
 } from "./bus.js";
 
-export { rpcMethodSchemas, type RpcMethodSchema } from "./rpc-methods.js";
+export { rpcMethodSchemas, type RpcMethodName, type RpcMethodSchema } from "./rpc-methods.js";
 
 export { parseCloudAuthMeResponse } from "./cloud-auth.js";
 export type {

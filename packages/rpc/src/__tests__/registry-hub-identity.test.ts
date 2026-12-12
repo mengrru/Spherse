@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Type } from "@sinclair/typebox";
-import { attachProjectRpc, closeProject, defineProjectGroup, method, type RpcHandlerEntry } from "../registry/index.js";
+import { attachProjectRpc, closeProject, defineProjectGroup, type RpcHandlerEntry } from "../registry/index.js";
 import { ChatSessionHub } from "../chat/chat-session-hub.js";
 import { RuntimeClosedError } from "../chat/chat-errors.js";
 import {
@@ -18,13 +17,10 @@ const sender = defineProjectGroup({
   name: "rpc-sessions",
   inject: ["sessions"],
   methods: {
-    "sessions.sendMessage": method(
-      Type.Object({ agentId: Type.String(), sessionId: Type.String(), content: Type.String({ minLength: 1 }) }),
-      (_ctx, config) => async (params) => {
-        await config.chat.startDetachedRun(params.agentId, params.sessionId, params.content);
-        return { ok: true };
-      },
-    ),
+    "sessions.sendMessage": (_ctx, config) => async (params) => {
+      await config.chat.startDetachedRun(params.agentId, params.sessionId, params.content);
+      return { ok: true };
+    },
   },
 });
 
@@ -57,7 +53,9 @@ describe("hub identity contract: config.chat and connection sub share handle.ses
 
     const start = vi.spyOn(hub, "startDetachedRun");
     scriptedReply(project, "hello from the stub");
-    expect(await entry.handler({ agentId: agent.id, sessionId, content: "hi" }, conn)).toEqual({ ok: true });
+    expect(
+      await entry.handler({ projectId: handle.project.projectId, agentId: agent.id, sessionId, content: "hi" }, conn),
+    ).toEqual({ ok: true });
 
     expect(start).toHaveBeenCalledTimes(1);
     expect(start.mock.calls[0][0]).toBe(handle.sessions);
@@ -81,13 +79,14 @@ describe("hub identity contract: config.chat and connection sub share handle.ses
     const attachment = hub.attach(handle.sessions, agent.id, sessionId, () => {});
     await attachment.ready;
     const captured: RpcHandlerEntry = entry;
+    const projectId = handle.project.projectId;
 
     await closeProject(handle, hub);
 
     expect(rpc.methods.has("sessions.sendMessage")).toBe(false);
-    await expect(captured.handler({ agentId: agent.id, sessionId, content: "late" }, conn)).rejects.toBeInstanceOf(
-      RuntimeClosedError,
-    );
+    await expect(
+      captured.handler({ projectId, agentId: agent.id, sessionId, content: "late" }, conn),
+    ).rejects.toBeInstanceOf(RuntimeClosedError);
     expect(() => hub.attach(handle.sessions, agent.id, sessionId, () => {})).toThrow(RuntimeClosedError);
   });
 });

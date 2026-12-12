@@ -4,7 +4,6 @@ export {
   defineAppGroup,
   defineChannel,
   defineProjectGroup,
-  method,
   projectMethodIndex,
 } from "./define.js";
 export type {

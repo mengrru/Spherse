@@ -1,41 +1,64 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { Type } from "@sinclair/typebox";
+import { rpcMethodSchemas } from "@spherse/contracts";
 import {
   assertDisjointMethodNames,
   defineAppGroup,
   defineChannel,
   defineProjectGroup,
-  method,
   projectMethodIndex,
   type AnyRpcChannel,
   type AnyRpcGroup,
-  type ProjectGroupConfig,
   type RpcHandlerEntry,
 } from "../registry/index.js";
 import { defineChannels } from "../registry/define.js";
 import { createRpcRegistry } from "../registry/registry.js";
 import { mountGroup, type MountedGroup } from "../testing.js";
 
-const echoParams = Type.Object({ text: Type.String() });
-
-const echo = method(echoParams, (_ctx, config: ProjectGroupConfig) => (params) => ({
-  text: params.text,
-  hasChat: typeof config.chat.startDetachedRun === "function",
-}));
-
-function echoGroup(name: string, methodName = "probe.echo"): AnyRpcGroup {
-  return defineProjectGroup({ name, inject: ["sessions"], methods: { [methodName]: echo } });
+function sessionDeleteGroup(name: string): AnyRpcGroup {
+  return defineProjectGroup({
+    name,
+    inject: ["sessions"],
+    methods: {
+      "sessions.delete": (_ctx, config) => () => ({
+        ok: typeof config.chat.startDetachedRun === "function",
+      }),
+    },
+  });
 }
+
+function sessionRenameGroup(name: string): AnyRpcGroup {
+  return defineProjectGroup({
+    name,
+    inject: ["sessions"],
+    methods: {
+      "sessions.rename": () => (params) => ({
+        id: params.sessionId,
+        agentId: params.agentId,
+        title: params.title,
+        createdAt: 0,
+        updatedAt: 0,
+        status: "active",
+      }),
+    },
+  });
+}
+
+const sessionsObserved: Array<{ seen: unknown; tag: string; hasRegistry: boolean }> = [];
 
 const sessionsGroup = defineProjectGroup<{ tag: string }>({
   name: "rpc-sessions",
   inject: ["sessions"],
   methods: {
-    "sessions.tick": method(Type.Object({ n: Type.Integer() }), (ctx, config) => (params) => ({
-      seen: ctx.sessions.listProjectSessions(params.n),
-      tag: config.tag,
-      hasRegistry: config.rpc.methods instanceof Map,
-    })),
+    "sessions.listProject": (ctx, config) => (params) => {
+      const seen = ctx.sessions.listProjectSessions(params.perPage ?? 10);
+      sessionsObserved.push({
+        seen,
+        tag: config.tag,
+        hasRegistry: config.rpc.methods instanceof Map,
+      });
+      return { ok: true, sessions: [], byAgent: {} };
+    },
   },
 });
 
@@ -43,13 +66,15 @@ const optionalMemory = defineProjectGroup({
   name: "rpc-memory",
   inject: ["memory"],
   optional: true,
-  methods: { "agents.getMemoryConfig": method(Type.Object({ agentId: Type.String() }), () => () => ({ ok: true })) },
+  methods: {
+    "agents.getMemoryConfig": () => () => ({ enabled: true, core: "", coreLimit: 100 }),
+  },
 });
 
 const needsMcp = defineProjectGroup({
   name: "rpc-needs-mcp",
   inject: ["mcp"],
-  methods: { "mcp.ping": method(Type.Object({}), () => () => "pong") },
+  methods: { "agents.getMcp": () => () => ({ servers: [] }) },
 });
 
 const pingChannel = defineChannel({
@@ -62,26 +87,57 @@ const pingChannel = defineChannel({
 });
 
 describe("defineProjectGroup / defineAppGroup", () => {
-  it("returns an object component that carries its method schema index", () => {
-    const group = echoGroup("rpc-echo");
+  it("returns an object component whose methodSchemas reference rpcMethodSchemas directly", () => {
+    const group = sessionDeleteGroup("rpc-echo");
 
     expect(group.name).toBe("rpc-echo");
     expect(group.inject).toEqual(["sessions"]);
     expect(group.optional).toBe(false);
     expect(typeof group.apply).toBe("function");
-    expect([...group.methodSchemas.keys()]).toEqual(["probe.echo"]);
-    expect(group.methodSchemas.get("probe.echo")?.params).toBe(echoParams);
+    expect([...group.methodSchemas.keys()]).toEqual(["sessions.delete"]);
+    expect(group.methodSchemas.get("sessions.delete")?.params).toBe(rpcMethodSchemas["sessions.delete"].params);
   });
 
   it("defineAppGroup yields a required group whose config is the registry", () => {
     const group = defineAppGroup({
-      name: "rpc-chat",
+      name: "rpc-settings",
       inject: ["models"],
-      methods: { "chat.models": method(Type.Object({}), (ctx) => () => typeof ctx.models.getChatModels) },
+      methods: {
+        "settings.supportedProviders": (ctx) => () => {
+          expect(typeof ctx.models.getChatModels).toBe("function");
+          return {};
+        },
+      },
     });
 
     expect(group.optional).toBe(false);
-    expect([...group.methodSchemas.keys()]).toEqual(["chat.models"]);
+    expect([...group.methodSchemas.keys()]).toEqual(["settings.supportedProviders"]);
+    expect(group.methodSchemas.get("settings.supportedProviders")?.params).toBe(
+      rpcMethodSchemas["settings.supportedProviders"].params,
+    );
+  });
+
+  it("accepts an empty methods map", () => {
+    const group = defineProjectGroup({ name: "rpc-empty", methods: {} });
+
+    expect(group.methodSchemas.size).toBe(0);
+  });
+
+  it.each([
+    ["unknown method name", { "probe.unknown": () => () => ({ ok: true }) }, /unknown rpc method "probe\.unknown"/],
+    ["prototype property toString", { toString: () => () => ({ ok: true }) }, /unknown rpc method "toString"/],
+    ["prototype property constructor", { constructor: () => () => ({ ok: true }) }, /unknown rpc method "constructor"/],
+    ["undefined binder", { "sessions.delete": undefined }, /method "sessions\.delete" with a non-function binder/],
+    ["null binder", { "sessions.delete": null }, /method "sessions\.delete" with a non-function binder/],
+    [
+      "object binder",
+      { "sessions.delete": { params: Type.Object({}), bind: () => () => ({ ok: true }) } },
+      /method "sessions\.delete" with a non-function binder/,
+    ],
+    ["unknown method checked before non-function binder", { "probe.unknown": undefined }, /unknown rpc method "probe\.unknown"/],
+  ])("rejects %s at definition time", (_label, methods, pattern) => {
+    expect(() => defineProjectGroup({ name: "rpc-bad", methods: methods as never })).toThrow(pattern);
+    expect(() => defineAppGroup({ name: "rpc-bad", methods: methods as never })).toThrow(pattern);
   });
 
   it.each([
@@ -93,7 +149,9 @@ describe("defineProjectGroup / defineAppGroup", () => {
     ["optional group via object-form inject", { name: "o4", optional: true, inject: { sessions: undefined } }, /may only inject capability services/],
     ["required group via object-form inject", { name: "r3", inject: { data: undefined } }, /must not inject capability services \(data\)/],
   ])("rejects %s at definition time", (_label, options, pattern) => {
-    expect(() => defineProjectGroup({ methods: { "x.y": echo }, ...options })).toThrow(pattern);
+    expect(() => defineProjectGroup({ methods: { "sessions.delete": () => () => ({ ok: true }) }, ...options })).toThrow(
+      pattern,
+    );
   });
 
   it.each([
@@ -103,7 +161,7 @@ describe("defineProjectGroup / defineAppGroup", () => {
     ["required + mcp", { name: "d", inject: ["mcp"] }],
     ["required without inject", { name: "e" }],
   ])("accepts %s", (_label, options) => {
-    const group = defineProjectGroup({ methods: { "x.y": echo }, ...options });
+    const group = defineProjectGroup({ methods: { "sessions.delete": () => () => ({ ok: true }) }, ...options });
 
     const { optional, inject } = options as { optional?: boolean; inject?: unknown };
 
@@ -133,30 +191,44 @@ describe("defineProjectGroup / defineAppGroup", () => {
     expect([multi.channelNames, multi.optional, multi.inject]).toEqual([["agent", "session"], true, ["triggers"]]);
   });
 
-  it("method keeps the params schema and defers binding to apply time", () => {
+  it("keeps the contract params schema and defers binder execution to apply time", async () => {
     let binds = 0;
-    const definition = method(Type.Object({ a: Type.String() }), () => {
-      binds += 1;
-      return (params) => params.a;
+    const deferred = defineProjectGroup({
+      name: "rpc-deferred",
+      methods: {
+        "agents.getTheme": () => {
+          binds += 1;
+          return (params) => params.id;
+        },
+      },
     });
 
     expect(binds).toBe(0);
-    expect(definition.params).toBeDefined();
-    expect(definition.bind({} as never, { chat: {} } as never)({ a: "x" }, { chatAttachment: () => undefined })).toBe("x");
-    expect(binds).toBe(1);
+    expect(deferred.methodSchemas.get("agents.getTheme")?.params).toBe(rpcMethodSchemas["agents.getTheme"].params);
+
+    const result = await mountGroup(deferred);
+    try {
+      expect(binds).toBe(1);
+      const entry = result.methods.get("agents.getTheme");
+      expect(entry?.handler({ projectId: "p1", id: "x" }, { chatAttachment: () => undefined })).toBe("x");
+    } finally {
+      await result.dispose();
+    }
   });
 });
 
 describe("projectMethodIndex", () => {
   it("merges the schema index of every project group", () => {
-    const index = projectMethodIndex([echoGroup("a"), echoGroup("b", "probe.other")]);
+    const index = projectMethodIndex([sessionDeleteGroup("a"), sessionRenameGroup("b")]);
 
-    expect([...index.keys()]).toEqual(["probe.echo", "probe.other"]);
-    expect(index.get("probe.echo")?.params).toBe(echoParams);
+    expect([...index.keys()]).toEqual(["sessions.delete", "sessions.rename"]);
+    expect(index.get("sessions.delete")?.params).toBe(rpcMethodSchemas["sessions.delete"].params);
   });
 
   it("rejects the same method declared by two project groups", () => {
-    expect(() => projectMethodIndex([echoGroup("a"), echoGroup("b")])).toThrow(/Duplicate rpc method: probe\.echo/);
+    expect(() => projectMethodIndex([sessionDeleteGroup("a"), sessionDeleteGroup("b")])).toThrow(
+      /Duplicate rpc method: sessions\.delete/,
+    );
   });
 
   it("returns an empty index for no groups", () => {
@@ -187,6 +259,7 @@ describe("group registration on a real agent host", () => {
   const conn = { chatAttachment: () => undefined };
 
   afterEach(async () => {
+    sessionsObserved.length = 0;
     for (const result of mounted.splice(0)) await result.dispose();
   });
 
@@ -209,22 +282,32 @@ describe("group registration on a real agent host", () => {
     listProjectSessions: (n: number) => ({ sessions: [], byAgent: {}, n }),
   };
 
-  it("registers each method with its params schema and a handler bound to ctx and config", async () => {
+  it("registers each method with its contract params schema and a handler bound to ctx and config", async () => {
     const result = await mount(sessionsGroup, { services: { sessions: sessionsStub }, config: { tag: "t-1" } });
-    const entry = handlerOf(result, "sessions.tick");
+    const entry = handlerOf(result, "sessions.listProject");
 
-    expect(entry.params).toBe(sessionsGroup.methodSchemas.get("sessions.tick")?.params);
-    expect(await entry.handler({ n: 3 }, conn)).toEqual({
-      seen: { sessions: [], byAgent: {}, n: 3 },
-      tag: "t-1",
-      hasRegistry: true,
+    expect(entry.params).toBe(sessionsGroup.methodSchemas.get("sessions.listProject")?.params);
+    expect(entry.params).toBe(rpcMethodSchemas["sessions.listProject"].params);
+    expect(await entry.handler({ projectId: "p1", perPage: 3 }, conn)).toEqual({
+      ok: true,
+      sessions: [],
+      byAgent: {},
     });
+    expect(sessionsObserved).toEqual([
+      {
+        seen: { sessions: [], byAgent: {}, n: 3 },
+        tag: "t-1",
+        hasRegistry: true,
+      },
+    ]);
   });
 
   it("hands the registry-bound config to plain project groups", async () => {
-    const result = await mount(echoGroup("rpc-echo"), { services: { sessions: sessionsStub } });
+    const result = await mount(sessionDeleteGroup("rpc-echo"), { services: { sessions: sessionsStub } });
 
-    expect(await handlerOf(result, "probe.echo").handler({ text: "hi" }, conn)).toEqual({ text: "hi", hasChat: true });
+    expect(
+      await handlerOf(result, "sessions.delete").handler({ projectId: "p1", agentId: "a1", sessionId: "s1" }, conn),
+    ).toEqual({ ok: true });
   });
 
   it("removes every registered method when the group is disposed", async () => {
@@ -241,53 +324,65 @@ describe("group registration on a real agent host", () => {
     const send = defineProjectGroup({
       name: "rpc-send",
       methods: {
-        "sessions.send": method(Type.Object({ content: Type.String() }), (_ctx, config) => async (params) => {
-          await config.chat.startDetachedRun("a", "s", params.content);
+        "sessions.sendMessage": (_ctx, config) => async (params) => {
+          await config.chat.startDetachedRun(params.agentId, params.sessionId, params.content);
           return { ok: true };
-        }),
+        },
       },
     });
     const result = await mount(send, {
       config: { chat: { startDetachedRun: async (...args: unknown[]) => void calls.push(args) } },
     });
 
-    expect(await handlerOf(result, "sessions.send").handler({ content: "hi" }, conn)).toEqual({ ok: true });
+    expect(
+      await handlerOf(result, "sessions.sendMessage").handler(
+        { projectId: "p1", agentId: "a", sessionId: "s", content: "hi" },
+        conn,
+      ),
+    ).toEqual({ ok: true });
     expect(calls).toEqual([["a", "s", "hi"]]);
   });
 
   it("throws when a second group registers an existing method on the same registry", async () => {
     const rpc = createRpcRegistry();
-    await mount(echoGroup("first"), { services: { sessions: sessionsStub }, config: { rpc } });
-    const original = rpc.methods.get("probe.echo");
+    await mount(sessionDeleteGroup("first"), { services: { sessions: sessionsStub }, config: { rpc } });
+    const original = rpc.methods.get("sessions.delete");
 
-    await expect(mountGroup(echoGroup("second"), { services: { sessions: sessionsStub }, config: { rpc } })).rejects.toThrow(
-      /Duplicate rpc method: probe\.echo/,
-    );
+    await expect(
+      mountGroup(sessionDeleteGroup("second"), { services: { sessions: sessionsStub }, config: { rpc } }),
+    ).rejects.toThrow(/Duplicate rpc method: sessions\.delete/);
 
     expect(rpc.methods.size).toBe(1);
-    expect(rpc.methods.get("probe.echo")).toBe(original);
+    expect(rpc.methods.get("sessions.delete")).toBe(original);
   });
 
   it("leaves no partial registration behind when a group fails mid-way", async () => {
     const rpc = createRpcRegistry();
     const original: RpcHandlerEntry = { params: Type.Object({}), handler: () => "original" };
-    rpc.methods.set("probe.echo", original);
+    rpc.methods.set("sessions.delete", original);
     const clashing = defineProjectGroup({
       name: "clashing",
       inject: ["sessions"],
       methods: {
-        "probe.fresh": method(Type.Object({}), () => () => "fresh"),
-        "probe.echo": echo,
-        "probe.late": method(Type.Object({}), () => () => "late"),
+        "sessions.rename": () => () => ({
+          id: "s1",
+          agentId: "a1",
+          title: "t",
+          createdAt: 0,
+          updatedAt: 0,
+          status: "active",
+        }),
+        "sessions.delete": () => () => ({ ok: true }),
+        "sessions.sendMessage": () => () => ({ ok: true }),
       },
     });
 
     await expect(mountGroup(clashing, { services: { sessions: sessionsStub }, config: { rpc } })).rejects.toThrow(
-      /Duplicate rpc method: probe\.echo/,
+      /Duplicate rpc method: sessions\.delete/,
     );
 
-    expect([...rpc.methods.keys()]).toEqual(["probe.echo"]);
-    expect(rpc.methods.get("probe.echo")).toBe(original);
+    expect([...rpc.methods.keys()]).toEqual(["sessions.delete"]);
+    expect(rpc.methods.get("sessions.delete")).toBe(original);
   });
 
   it("throws when two channels claim the same name on one registry", async () => {

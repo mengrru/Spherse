@@ -98,8 +98,8 @@
     - 宿主级组直接挂在 `createAgentHost().ctx` 上，启动时经 `attachAppRpc` 挂载：`@spherse/rpc/methods` 的 5 个基座组（`rpc-connection` / `rpc-chat` / `rpc-settings-global` / `rpc-skills-marketplace` / `rpc-marketplace`，后者承载 `marketplace.*`，无 `projectId`，零项目可用）
     - 项目级组直接挂在 `handle.ctx` 上，打开项目时经 `attachProjectRpc` 挂载：`@spherse/rpc/methods` 的 10 个基座组（`rpc-sessions` / `rpc-agents` / `rpc-content` / `rpc-settings-project` / `rpc-debug` / `rpc-skills` / `rpc-skills-marketplace-install` 与可选的 `rpc-memory` / `rpc-triggers` / `rpc-data`）+ 本包 `rpc-skills-install`（仅 `skills.install`，Node 本地 zip 路径专属）
     - 可选组随能力插件装卸自动注册 / 摘除，缺席时调用得 -32601；启动时 `assertDisjointMethodNames` 断言两级没有同名方法
-    - 契约图 `rpcMethodSchemas`（`@spherse/contracts`）共 84 个方法：基座 78（项目级 61 + 宿主级 17）、server 专属 1（`skills.install`）、browser 专属 5（`attachments.*` 2 个 + `content.upload` 1 个 + `browser.*` 2 个）；划分由 `packages/rpc/src/__tests__/method-schema-map.test.ts` 钉住
-  - **派发顺序**（`RpcDispatcher`）：`beforeCall(frame)`（收到当前 call 帧；server 不设）→ 方法名在项目级索引里：校验参数（-32602）→ 解析项目（未命中 100）→ 项目的方法表；否则查宿主级表（未命中 -32601）→ 校验参数 → `handler(params, conn)`；参数缺省按 `{}` 校验
+    - 契约图 `rpcMethodSchemas`（`@spherse/contracts`）共 85 个方法：基座 78（项目级 61 + 宿主级 17）、server 专属 1（`skills.install`）、browser 专属 6（`attachments.*` 2 个 + `content.upload` 1 个 + `browser.*` 3 个）；全部方法组的 `params` schema 直接单源引用 `rpcMethodSchemas[name].params`，划分与引用同一由 `packages/rpc/src/__tests__/method-schema-map.test.ts` 钉住
+  - **派发顺序**（`RpcDispatcher`）：`beforeCall(frame)`（收到当前 call 帧；server 不设）→ 方法名在项目级索引里：校验参数（-32602）→ 解析项目（未命中 100）→ 项目的方法表；否则查宿主级表（未命中 -32601）→ 校验参数 → `handler(params, conn)`；参数校验统一先将 `undefined` 归一为 `{}` 再做纯 `Value.Check`（零克隆透传 `Blob`/`File`、无隐式转换与字段剥离、不补默认值）
   - 连接收口：socket 关闭或出错即 `handler.onClose()`；客户端也可发 `close` 帧主动声明连接即将关闭——handler 释放订阅并忽略该连接之后的帧，不回包
   - `connection.capabilities`（`rpc-connection`）：参数 `{}`，返回 `{ app: string[], projects: [{ projectId, methods: string[] }] }`，读两级活表
   - 事件订阅：同连接上 `chat:{p}:{a}:{s}`（replayable，hub attach）与 `bus:{p}:{channel}`（live-only）scope；断线重连经 snapshot/replay 握手

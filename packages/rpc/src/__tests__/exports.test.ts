@@ -91,7 +91,6 @@ const ENTRIES: Record<string, EntrySnapshot> = {
       "defineAppGroup",
       "defineChannel",
       "defineProjectGroup",
-      "method",
       "projectMethodIndex",
     ],
     types: [

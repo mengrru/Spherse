@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { Type } from "@sinclair/typebox";
 import { rpcMethodSchemas, type MarketplaceManifestResponse } from "@spherse/contracts";
 import { API_VERSION, SERVER_VERSION, type RpcProjectInfo } from "../../../host/index.js";
 import { chatGroup } from "../../../methods/chat-group.js";
@@ -10,7 +9,6 @@ import { createModelSettingsPort, createModelSettingsStore } from "../../../mode
 import {
   assertDisjointMethodNames,
   defineProjectGroup,
-  method,
   projectMethodIndex,
   type AnyRpcGroup,
 } from "../../../registry/index.js";
@@ -84,7 +82,7 @@ describe("host-level base groups", () => {
     const mapped = (rpcMethodSchemas as Record<string, { params: unknown }>)[methodName];
 
     expect(mapped, `no contract map entry for ${methodName}`).toBeDefined();
-    expect(params).toEqual(mapped.params);
+    expect(params).toBe(mapped.params);
   });
 
   it("mounts the four groups through one attachAppRpc and serves every method from one dispatcher", async () => {
@@ -130,7 +128,7 @@ describe("host-level base groups", () => {
   it("lets assertDisjointMethodNames catch a project-level group that shadows a host-level method", async () => {
     const harness = await mountAll();
     const projectMethods = projectMethodIndex([
-      defineProjectGroup({ name: "rpc-clash", methods: { "chat.retry": method(Type.Object({}), () => () => "x") } }),
+      defineProjectGroup({ name: "rpc-clash", methods: { "chat.retry": () => () => ({ ok: true }) } }),
     ]);
 
     expect(() => assertDisjointMethodNames(harness.rpc.methods, projectMethods)).toThrow(
