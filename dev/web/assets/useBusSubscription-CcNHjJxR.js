@@ -1,0 +1,1 @@
+import{r}from"./vendor-react-BI_u-aCm.js";import{aO as c}from"./index-CTWmJXku.js";function p(e,t,s){const u=r.useRef(s);r.useEffect(()=>{u.current=s}),r.useEffect(()=>{const o=c.getState(),f=(a,n)=>u.current(a,n);return o.addHandler(e,t,f),()=>{o.removeHandler(e,t,f)}},[e,t])}export{p as u};
