@@ -1,7 +1,7 @@
 # Design: Browser 端统一 DedicatedWorker + Web Locks 单实例门禁 + OPFS `createSyncAccessHandle()`
 
 - 日期：2026-12-12
-- 状态：reviewed（设计评审 4C / 4I / 4M / 4m 已全部吸收修正）
+- 状态：implemented（设计评审 4C / 4I / 4M / 4m 与代码审查反馈已全部吸收修正）
 - 分支：`feat/browser-dedicated-worker-opfs-sync-4e7b`（基于 `origin/dev` `967fa75f`）
 - 关联：
   - [ADR-0022](../../decisions/0022-jsonl-session-memory-storage.md)（分 Chunk JSONL 会话与记忆存储）
@@ -66,10 +66,10 @@
 
 ### 2.3 `packages/browser/src/project-export.ts` 与 `opfs-preview.ts`
 
-- 主线程或 ServiceWorker 读 OPFS 时，若 Worker 正瞬时持有某文件 `SyncAccessHandle`，`handle.getFile()` / `text()` / `arrayBuffer()` 可能短暂抛出 `NoModificationAllowedError`。
-- 抽出共享小 helper（`packages/browser/src/opfs-lock-retry.ts`）：判断 `(err as { name?: unknown } | null)?.name === "NoModificationAllowedError"`（兼容跨 realm / mock 错误），最多 5 次短退避重试（20ms → 40ms → 80ms → 160ms → 320ms），非锁错立即透传：
+- 主线程或 ServiceWorker 读 OPFS 时，若 Worker 正瞬时持有某文件 `SyncAccessHandle` 或并发修改文件，读取可能短暂抛出 `NoModificationAllowedError` 或 `NotReadableError`。
+- 抽出共享小 helper（`packages/browser/src/opfs-lock-retry.ts`）：`isOpfsLockError` 识别 `NoModificationAllowedError`、`isTransientOpfsReadError` 识别 `NoModificationAllowedError` / `NotReadableError`（兼容跨 realm / mock 错误），最多 5 次短退避重试（20ms → 40ms → 80ms → 160ms → 320ms），非瞬态错立即透传：
   - `project-export.ts`：包装传给 `exportProjectZip` 的 `OpfsFsPort` 只读方法（`readFile` / `readBinaryFile` / `stat` / `readdir`）；
-  - `sandbox/opfs-preview.ts`：包装 `loadRegistry` 与 `openProjectFile` 及 `file.text()` / `file.arrayBuffer()` 的 OPFS 读取（避免 Safari 降级同步写期间预览误报 404）。
+  - `sandbox/opfs-preview.ts`：`openProjectFileHandle` 返回 `FileSystemFileHandle`，在重试闭包内统一执行 `handle.getFile()`、ETag/Range 计算与 `file.text()` / `file.arrayBuffer()`，确保每次重试拿到最新 `File` 快照（避免 Safari 降级同步写期间预览误报 404 或旧快照 `NotReadableError`）。
 
 ### 2.4 Browser Worker 统一 `DedicatedWorker` 与优雅关停
 
@@ -107,16 +107,16 @@
        | { readonly status: "acquired"; readonly lease: BrowserInstanceLease }
        | { readonly status: "blocked" };
      ```
-   - `acquireBrowserInstanceLock(options?: { timeoutMs?: number; lockName?: string; onBeforePagehideRelease?: () => void })`：
-     - 若运行环境无 `navigator.locks?.request`，直接降级返回 `acquired`（空 release、`isActive: () => true`），保证旧环境或非安全上下文仍可启动。
+   - `acquireBrowserInstanceLock(options?: { timeoutMs?: number; lockName?: string; tabId?: string; onTakenOver?: () => Promise<void> | void; onBeforePagehideRelease?: () => void })`：
+     - 若运行环境无 `navigator.locks?.request`，或 `navigator.locks.request` 同步/异步抛 `SecurityError` / `NotSupportedError`，直接降级返回 `acquired`（空 release、`isActive: () => true`），保证旧环境或受限上下文仍可启动。
      - 通过 `AbortController` + `setTimeout(timeoutMs)` 调用 `navigator.locks.request(lockName, { mode: "exclusive", signal }, () => holdPromise)`：
-       - 若在 `timeoutMs` 内获得锁：立即 `clearTimeout`，建立 `BroadcastChannel` 监听 `{ type: "takeover-request", requesterId }`（忽略自身 `tabId` 且幂等只触发一次）；若请求早于 `onTakenOver` 注册到达则记 `takenOver = true`，待 `onTakenOver` 注册时立即执行并随后 `release()`（同时允许调用方通过 `lease.isActive()` 在挂载应用前二次校验）；页面 `pagehide` 且 `!event.persisted` 时先执行 `onBeforePagehideRelease()`（终止 DedicatedWorker）再 `release()` 锁（BFCache `persisted: true` 场景受 WebKit 冻结限制，若冻结期间被接管由新页超时提示手动关闭或刷新恢复）。
+       - 若在 `timeoutMs` 内获得锁：立即 `clearTimeout`，建立 `BroadcastChannel` 监听 `{ type: "takeover-request", requesterId }`（忽略自身 `tabId` 且幂等只触发一次）；支持在 `options.onTakenOver` 直接传入接管回调消除空窗期，若请求早于 `onTakenOver` 注册到达则记 `takenOver = true`，待 `onTakenOver` 注册时立即执行并随后 `release()`；页面 `pagehide` 且 `!event.persisted` 时先执行 `onBeforePagehideRelease()`（终止 DedicatedWorker）再 `release()` 锁（BFCache `persisted: true` 场景受 WebKit 冻结限制，若冻结期间被接管由新页超时提示手动关闭或刷新恢复）。
        - 若超时 `AbortError`：返回 `{ status: "blocked" }`。
-   - `requestBrowserInstanceTakeover(options?: { timeoutMs?: number; lockName?: string })`：
-     - 打开 `BroadcastChannel`，发送 `{ type: "takeover-request", requesterId }`，并**保持 channel 开启直至 `acquireBrowserInstanceLock({ timeoutMs: TAKEOVER_WAIT_MS })` settle**（`finally { channel.close(); }`，避免同步关闭导致消息被吞）；返回 `AcquireInstanceResult`。
+   - `requestBrowserInstanceTakeover(options?: AcquireInstanceOptions)`：
+     - 生成 `requesterId`（或复用传入 `tabId`），打开 `BroadcastChannel` 发送 `{ type: "takeover-request", requesterId }`，并将同一个 `tabId: requesterId` 传给 `acquireBrowserInstanceLock({ timeoutMs: TAKEOVER_WAIT_MS, tabId: requesterId })`（避免锁已空闲时收到自身迟到广播触发自接管）；保持 channel 开启直至 settle 后 `finally { channel.close(); }`，返回 `AcquireInstanceResult`。
 2. **`packages/browser/src/SingleInstanceGate.tsx`**：
-   - 仅导出 React 组件（满足 `react-refresh/only-export-components`），复用 `@spherse/app/ui/button` 与语义 CSS token（`bg-background`、`text-foreground`、`text-muted-foreground`，无硬编码色、无 `dark:`）。
-   - locale 解析放在独立小工具（按前缀映射 `zh-TW`/`zh-HK`/`zh-Hant` → `zh-TW`、`en*` → `en`、`zh*` → `zh-CN`，再经 `normalizeLocale` 兜底，兼容 `navigator.language` 如 `en-US` / `zh-HK`）。
+   - 复用 `@spherse/app/ui/button` 与语义 CSS token（`bg-background`、`text-foreground`、`text-muted-foreground`，无硬编码色、无 `dark:`）。
+   - locale 解析与 `host-bridge-browser.tsx` / `settings-store.ts` 保持同一口径：读取 `localStorage` 中 `spherse:prefs${storageKeyScope()}` 的 `locale` 并经 `normalizeLocale` 归一，缺失时回退 `DEFAULT_LOCALE`（`"zh-CN"`），确保同浏览器多开标签页与主应用展示语言严格一致。
    - 支持两种模式：
      - `mode="blocked"`（新开多开 Tab）：标题、说明、主按钮「在此标签页接管」、次按钮「重试」。接管中禁用按钮防重复点击；接管失败展示 `browser-instance.takeoverFailed`。
      - `mode="taken-over"`（被其他 Tab 接管的旧 Tab）：标题、说明、按钮「在此标签页重新打开」——点击后调用 `requestBrowserInstanceTakeover()`，**仅当返回 `acquired` 时**释放锁并 `window.location.reload()` 以全新状态重启；若仍返回 `blocked` 则不刷新、展示 `browser-instance.takeoverFailed` 错误提示。
