@@ -241,7 +241,8 @@ export function createUpdater(getWindow: () => BrowserWindow | null): Updater {
   let activeDownloadPromise: Promise<void> | null = null;
   let manualCheckId = 0;
   let downloadGeneration = 0;
-  let downloadCancelled = false;
+  let activeDownloadCancelled = false;
+  let suppressAutoUpdaterEvents = false;
   let disposed = false;
   const disposeController = new AbortController();
 
@@ -259,14 +260,15 @@ export function createUpdater(getWindow: () => BrowserWindow | null): Updater {
   }
 
   const onDownloadProgress = (progress: { percent: number }): void => {
-    if (disposed || downloadCancelled) return;
+    if (disposed || suppressAutoUpdaterEvents) return;
     const percent = Math.round(progress.percent);
     currentState = { ...currentState, status: "downloading", percent };
     sendEvent({ type: "download-progress", percent });
   };
 
   const onUpdateDownloaded = (): void => {
-    if (disposed || downloadCancelled) return;
+    if (disposed || suppressAutoUpdaterEvents) return;
+    activeCancellationToken = null;
     currentState = {
       status: "downloaded",
       version: currentState.version,
@@ -278,7 +280,8 @@ export function createUpdater(getWindow: () => BrowserWindow | null): Updater {
   };
 
   const onError = (err: unknown): void => {
-    if (disposed || downloadCancelled) return;
+    if (disposed || suppressAutoUpdaterEvents) return;
+    activeCancellationToken = null;
     const errorMessage =
       err instanceof Error ? err.message : String(err ?? "");
     currentState = { status: "error", errorMessage, errorPhase: "download" };
@@ -358,21 +361,21 @@ export function createUpdater(getWindow: () => BrowserWindow | null): Updater {
 
     downloadUpdate(): Promise<void> {
       if (disposed || !inAppUpdateSupported()) return Promise.resolve();
+      if (currentState.status === "downloaded") return Promise.resolve();
       if (
-        !downloadCancelled &&
-        (activeDownloadPromise !== null ||
-          currentState.status === "downloading" ||
-          currentState.status === "downloaded")
+        !activeDownloadCancelled &&
+        (activeDownloadPromise !== null || currentState.status === "downloading")
       ) {
         return Promise.resolve();
       }
       const previous = activeDownloadPromise;
-      downloadCancelled = false;
+      activeDownloadCancelled = false;
       const generation = ++downloadGeneration;
       const downloadAbort = new AbortController();
 
       let task: Promise<void> | null = null;
       task = (async () => {
+        let token: CancellationTokenType | null = null;
         try {
           if (previous) {
             await previous.catch(() => {});
@@ -407,6 +410,9 @@ export function createUpdater(getWindow: () => BrowserWindow | null): Updater {
             return;
           }
 
+          if (disposed || generation !== downloadGeneration) return;
+          suppressAutoUpdaterEvents = false;
+
           try {
             if (process.arch === "arm64") {
               autoUpdater.channel = "latest-arm64";
@@ -438,12 +444,16 @@ export function createUpdater(getWindow: () => BrowserWindow | null): Updater {
               downloadUrl: manifest.downloadUrl,
               inAppUpdate: true,
             };
-            activeCancellationToken = new CancellationToken();
-            await autoUpdater.downloadUpdate(activeCancellationToken);
+            token = new CancellationToken();
+            activeCancellationToken = token;
+            await autoUpdater.downloadUpdate(token);
           } catch {
             return;
           }
         } finally {
+          if (token && activeCancellationToken === token && currentState.status !== "downloading") {
+            activeCancellationToken = null;
+          }
           if (activeDownloadAbortController === downloadAbort) {
             activeDownloadAbortController = null;
           }
@@ -466,7 +476,9 @@ export function createUpdater(getWindow: () => BrowserWindow | null): Updater {
 
     async cancelUpdate(): Promise<void> {
       if (disposed || !inAppUpdateSupported()) return;
-      downloadCancelled = true;
+      if (currentState.status !== "downloading" && activeDownloadPromise === null) return;
+      activeDownloadCancelled = true;
+      suppressAutoUpdaterEvents = true;
       downloadGeneration += 1;
       activeDownloadAbortController?.abort();
       activeDownloadAbortController = null;
@@ -505,7 +517,8 @@ export function createUpdater(getWindow: () => BrowserWindow | null): Updater {
     dispose(): void {
       if (disposed) return;
       disposed = true;
-      downloadCancelled = true;
+      activeDownloadCancelled = true;
+      suppressAutoUpdaterEvents = true;
       downloadGeneration += 1;
       disposeController.abort();
       activeDownloadAbortController?.abort();

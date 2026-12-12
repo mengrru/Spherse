@@ -420,7 +420,9 @@ describe("JsonlSessionStore invariants", () => {
       });
       const id = await store.createSession("flaky-meta");
       failMetaWrites = true;
-      await store.appendEvents(id, [{ type: "turn/start", seq: 0, time: Date.now(), data: {} }], 1);
+      vi.advanceTimersByTime(250);
+      const updatedTime = Date.now();
+      await store.appendEvents(id, [{ type: "turn/start", seq: 0, time: updatedTime, data: {} }], 1);
 
       await vi.advanceTimersByTimeAsync(1_000);
       await vi.waitFor(() => expect(failedMetaAttempts).toBe(1));
@@ -433,6 +435,56 @@ describe("JsonlSessionStore invariants", () => {
       failMetaWrites = false;
       await store.close();
       expect(failedMetaAttempts).toBe(1);
+      const metaPath = path.join(tmpDir, relAgentDir, "sessions", id, "meta.json");
+      const persisted = JSON.parse(fs.readFileSync(metaPath, "utf-8")) as { updatedAt: number };
+      expect(persisted.updatedAt).toBe(updatedTime);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("flushes throttled updatedAt immediately on updateSessionTitle and archiveSession without redundant timer rewrite", async () => {
+    vi.useFakeTimers();
+    try {
+      let metaWriteCount = 0;
+      const countingFs: FsPort = Object.create(fsPort) as FsPort;
+      countingFs.writeFile = async (relPath, content) => {
+        if (relPath.endsWith("meta.json.spmeta.tmp") || relPath.endsWith("meta.json")) {
+          metaWriteCount += 1;
+        }
+        return fsPort.writeFile(relPath, content);
+      };
+
+      const store = new JsonlSessionStore(countingFs, relAgentDir, "agent-1", {
+        metaFlushIntervalMs: 5_000,
+      });
+      const id = await store.createSession("initial");
+      vi.advanceTimersByTime(100);
+      const firstAppendTime = Date.now();
+      await store.appendEvents(id, [{ type: "turn/start", seq: 0, time: firstAppendTime, data: {} }], 1);
+      expect(metaWriteCount).toBe(1);
+
+      await store.updateSessionTitle(id, "renamed");
+      expect(metaWriteCount).toBe(2);
+      const metaPath = path.join(tmpDir, relAgentDir, "sessions", id, "meta.json");
+      const renamedMeta = JSON.parse(fs.readFileSync(metaPath, "utf-8")) as { title: string; updatedAt: number };
+      expect(renamedMeta.title).toBe("renamed");
+      expect(renamedMeta.updatedAt).toBe(firstAppendTime);
+
+      vi.advanceTimersByTime(100);
+      const secondAppendTime = Date.now();
+      await store.appendEvents(id, [{ type: "turn/end", seq: 1, time: secondAppendTime, data: { reason: "completed" } }], 1);
+      expect(metaWriteCount).toBe(2);
+
+      await store.archiveSession(id);
+      expect(metaWriteCount).toBe(3);
+      const archivedMeta = JSON.parse(fs.readFileSync(metaPath, "utf-8")) as { status: string; updatedAt: number };
+      expect(archivedMeta.status).toBe("archived");
+      expect(archivedMeta.updatedAt).toBe(secondAppendTime);
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(metaWriteCount).toBe(3);
+      await store.close();
     } finally {
       vi.useRealTimers();
     }

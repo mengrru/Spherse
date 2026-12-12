@@ -625,6 +625,29 @@ describe("manual external update changelog", () => {
     }
   });
 
+  it("bounds OSS manifest waiting to ten seconds on silent check without mutating state or emitting events", async () => {
+    vi.useFakeTimers();
+    try {
+      await withProcess("darwin", "arm64", async () => {
+        const { u, localEvents } = createTestUpdater();
+        fetchMock.mockImplementationOnce((_url, { signal }: { signal: AbortSignal }) => {
+          return new Promise<never>((_resolve, reject) => {
+            signal.addEventListener("abort", () => reject(signal.reason ?? new Error("aborted")), { once: true });
+          });
+        });
+        const task = u.checkForUpdates({ silent: true });
+        await vi.advanceTimersByTimeAsync(10_000);
+        await task;
+        expect(u.getState()).toEqual({ status: "idle" });
+        expect(localEvents).toEqual([]);
+        expect(vi.getTimerCount()).toBe(0);
+        u.dispose();
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("rejects untrusted downloadUrl during checkForUpdates before fetching changelog or emitting openExternal target", async () => {
     await withProcess("darwin", "arm64", async () => {
       const { u, localEvents } = createTestUpdater();
@@ -1105,9 +1128,9 @@ describe("updater.installUpdate / cancelUpdate (Windows in-app)", () => {
     });
   });
 
-  it("cancelUpdate during in-flight autoUpdater.checkForUpdates prevents download start and allows subsequent downloadUpdate", async () => {
+  it("cancelUpdate during in-flight autoUpdater.checkForUpdates suppresses straggler events while a re-download waits for previous settlement", async () => {
     await withProcess("win32", "x64", async () => {
-      const { u } = createTestUpdater();
+      const { u, localEvents } = createTestUpdater();
       mockManifestResponse(manifest);
       let resolveCheck!: (value: unknown) => void;
       autoUpdaterMock.checkForUpdates.mockImplementationOnce(
@@ -1126,12 +1149,37 @@ describe("updater.installUpdate / cancelUpdate (Windows in-app)", () => {
       autoUpdaterMock.downloadUpdate.mockResolvedValueOnce([]);
       const retry = u.downloadUpdate();
 
+      emitAutoUpdater("download-progress", { percent: 90 });
+      emitAutoUpdater("error", new Error("stale cancelled error"));
+      emitAutoUpdater("update-downloaded");
+      expect(localEvents).toEqual([]);
+
       resolveCheck({ isUpdateAvailable: true, updateInfo: { version: "0.2.0" } });
       await first;
       await retry;
 
       expect(autoUpdaterMock.downloadUpdate).toHaveBeenCalledTimes(1);
       expect(u.getState().status).toBe("downloading");
+      emitAutoUpdater("download-progress", { percent: 25 });
+      expect(localEvents).toEqual([{ type: "download-progress", percent: 25 }]);
+      u.dispose();
+    });
+  });
+
+  it("cancelUpdate no-ops in downloaded state without breaking the downloaded guard on downloadUpdate", async () => {
+    await withProcess("win32", "x64", async () => {
+      const { u, localEvents } = createTestUpdater();
+      await driveToDownloading(u);
+      emitAutoUpdater("update-downloaded");
+      localEvents.length = 0;
+
+      await u.cancelUpdate();
+      expect(u.getState().status).toBe("downloaded");
+      expect(localEvents).toEqual([]);
+
+      await u.downloadUpdate();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(u.getState().status).toBe("downloaded");
       u.dispose();
     });
   });

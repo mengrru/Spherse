@@ -1,7 +1,7 @@
 # Design: JSONL 存储层防误删记忆与可靠性加固 + Desktop Updater 加固
 
 - 日期：2026-12-12
-- 状态：reviewed（设计评审 2C / 5I / 4M / 2m 已全部吸收修正）
+- 状态：implemented（已完成设计评审、实现、独立 code review 全部反馈修复与文档同步）
 - 分支：`fix/jsonl-memory-and-updater-hardening-9c4d`（基于 `origin/dev` `8ac95f76`）
 - 关联：
   - [ADR-0022](../../decisions/0022-jsonl-session-memory-storage.md)（分 Chunk JSONL 会话与记忆存储）

@@ -404,7 +404,14 @@ export class JsonlSessionStore implements SessionStorePort {
   }
 
   private scheduleMetaFlush(): void {
-    if (this.metaFlushTimer !== null || this.closed || this.metaFlushIntervalMs <= 0) return;
+    if (
+      this.metaFlushTimer !== null ||
+      this.metaFlushPromise !== null ||
+      this.closed ||
+      this.metaFlushIntervalMs <= 0
+    ) {
+      return;
+    }
     const timer = setTimeout(() => {
       this.metaFlushTimer = null;
       this.triggerMetaFlush();
@@ -416,16 +423,26 @@ export class JsonlSessionStore implements SessionStorePort {
   }
 
   private triggerMetaFlush(): void {
-    const task = this.flushDirtyMetas().finally(() => {
-      if (this.metaFlushPromise === task) {
-        this.metaFlushPromise = null;
-      }
-    });
+    let task: Promise<void> | null = null;
+    task = this.flushDirtyMetas()
+      .then((shouldReschedule) => {
+        if (this.metaFlushPromise === task) {
+          this.metaFlushPromise = null;
+        }
+        if (shouldReschedule && !this.closed) {
+          this.scheduleMetaFlush();
+        }
+      })
+      .catch(() => {
+        if (this.metaFlushPromise === task) {
+          this.metaFlushPromise = null;
+        }
+      });
     this.metaFlushPromise = task;
   }
 
-  private async flushDirtyMetas(): Promise<void> {
-    if (this.dirtyMetaVersions.size === 0) return;
+  private async flushDirtyMetas(): Promise<boolean> {
+    if (this.dirtyMetaVersions.size === 0) return false;
     const snapshot = new Map(this.dirtyMetaVersions);
     await Promise.allSettled(
       [...snapshot.keys()].map((sessionId) =>
@@ -444,15 +461,14 @@ export class JsonlSessionStore implements SessionStorePort {
         }),
       ),
     );
-    if (!this.closed) {
-      for (const [sessionId, version] of this.dirtyMetaVersions) {
-        const snapVersion = snapshot.get(sessionId);
-        if (snapVersion === undefined || version > snapVersion) {
-          this.scheduleMetaFlush();
-          break;
-        }
+    if (this.closed) return false;
+    for (const [sessionId, version] of this.dirtyMetaVersions) {
+      const snapVersion = snapshot.get(sessionId);
+      if (snapVersion === undefined || version > snapVersion) {
+        return true;
       }
     }
+    return false;
   }
 
   private async listChunksUnlocked(sessionId: string): Promise<ChunkRef[]> {
@@ -728,8 +744,12 @@ export class JsonlSessionStore implements SessionStorePort {
       if (session) {
         const now = Date.now();
         const next: SessionMetaRecord = { ...session, updatedAt: now };
-        const lastPersisted = lruGet(this.metaPersistedAt, sessionId) ?? 0;
-        if (this.metaFlushIntervalMs <= 0 || now - lastPersisted >= this.metaFlushIntervalMs) {
+        const lastPersisted = lruGet(this.metaPersistedAt, sessionId);
+        if (
+          this.metaFlushIntervalMs <= 0 ||
+          lastPersisted === undefined ||
+          now - lastPersisted >= this.metaFlushIntervalMs
+        ) {
           await this.persistMetaUnlocked(sessionId, next);
           this.sessions.set(sessionId, next);
         } else {
