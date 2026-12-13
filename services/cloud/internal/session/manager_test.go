@@ -411,3 +411,52 @@ func TestFastPathPreservesSessionOnJWKSUnavailable(t *testing.T) {
 		t.Fatalf("session must NOT be deleted when JWKS is unavailable: %v", err)
 	}
 }
+
+func TestFastPathRefreshesOnUnknownRetiredKID(t *testing.T) {
+	store := newMemoryStore()
+	verifier := &fakeVerifier{
+		tokens: map[string]*supabase.VerifiedClaims{
+			"at-old-kid": {Subject: "u-1", ExpiresAt: time.Now().Add(30 * time.Minute)},
+			"at-new-kid": {Subject: "u-1", ExpiresAt: time.Now().Add(60 * time.Minute)},
+		},
+	}
+	client := &fakeAuthClient{
+		refreshFn: func(_ context.Context, rt string) (*supabase.TokenResponse, error) {
+			verifier.mu.Lock()
+			verifier.err = nil
+			verifier.mu.Unlock()
+			return &supabase.TokenResponse{
+				AccessToken:  "at-new-kid",
+				RefreshToken: "rt-new",
+				User:         supabase.User{ID: "u-1"},
+			}, nil
+		},
+	}
+	mgr := NewManager(ManagerOptions{
+		Store:      store,
+		KeyRing:    testKeyRing(t),
+		AuthClient: client,
+		Verifier:   verifier,
+	})
+	sid, _, err := mgr.Create(context.Background(), &supabase.TokenResponse{
+		AccessToken:  "at-old-kid",
+		RefreshToken: "rt-old",
+		User:         supabase.User{ID: "u-1"},
+	}, "github", "")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	verifier.mu.Lock()
+	verifier.err = supabase.ErrUnknownKID
+	verifier.mu.Unlock()
+
+	res, err := mgr.Resolve(context.Background(), sid)
+	if err != nil {
+		t.Fatalf("expected retired kid to trigger refresh, got err=%v", err)
+	}
+	if !res.Authenticated || res.AccessToken != "at-new-kid" || !res.RenewCookie {
+		t.Fatalf("unexpected resolve result after retired kid refresh: %+v", res)
+	}
+	mgr.WaitBackground()
+}

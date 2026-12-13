@@ -1,8 +1,10 @@
 package config
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/netip"
 	"net/url"
 	"os"
@@ -12,7 +14,24 @@ import (
 	"github.com/mengrru/Spherse/services/cloud/internal/crypto"
 )
 
-const MaxReturnToLength = 2048
+const (
+	MaxReturnToLength              = 2048
+	DefaultDeepSeekBaseURL         = "https://api.deepseek.com"
+	DefaultInitialCreditsMicro     = int64(100_000_000)
+	DefaultMaxConcurrentLLMStreams = 3
+	DefaultDBMaxConns              = int32(10)
+	MaxDBMaxConns                  = int32(100)
+)
+
+type ModelPricingOverride struct {
+	Provider            string `json:"provider"`
+	UpstreamModel       string `json:"upstreamModel"`
+	InputMissMicroPer1M int64  `json:"inputMissMicroPer1M"`
+	InputHitMicroPer1M  int64  `json:"inputHitMicroPer1M"`
+	OutputMicroPer1M    int64  `json:"outputMicroPer1M"`
+	MaxTokensCap        int    `json:"maxTokensCap"`
+	Enabled             *bool  `json:"enabled,omitempty"`
+}
 
 type ReturnPrefix struct {
 	Scheme    string
@@ -23,20 +42,27 @@ type ReturnPrefix struct {
 }
 
 type Config struct {
-	CloudEnv               string
-	Port                   int
-	PublicBaseURL          string
-	SupabaseURL            string
-	SupabasePublishableKey string
-	DatabaseURL            string
-	MigrationDatabaseURL   string
-	KeyRing                *crypto.KeyRing
-	AllowedOrigins         map[string]struct{}
-	AllowedReturnPrefixes  []ReturnPrefix
-	TrustedProxyPrefixes   []netip.Prefix
-	DefaultReturnTo        *url.URL
-	InsecureLocalDev       bool
-	AutoMigrate            bool
+	CloudEnv                string
+	Port                    int
+	LogLevel                slog.Level
+	DBMaxConns              int32
+	PublicBaseURL           string
+	SupabaseURL             string
+	SupabasePublishableKey  string
+	DatabaseURL             string
+	MigrationDatabaseURL    string
+	KeyRing                 *crypto.KeyRing
+	AllowedOrigins          map[string]struct{}
+	AllowedReturnPrefixes   []ReturnPrefix
+	TrustedProxyPrefixes    []netip.Prefix
+	DefaultReturnTo         *url.URL
+	InsecureLocalDev        bool
+	AutoMigrate             bool
+	DeepSeekAPIKey          string
+	DeepSeekBaseURL         string
+	InitialCreditsMicro     int64
+	MaxConcurrentLLMStreams int
+	ModelPricingOverrides   map[string]ModelPricingOverride
 }
 
 func LoadFromEnv() (*Config, error) {
@@ -56,6 +82,20 @@ func Load(getenv func(string) string) (*Config, error) {
 			return nil, fmt.Errorf("invalid PORT %q", rawPort)
 		}
 		port = parsed
+	}
+
+	logLevel, err := parseLogLevel(getenv("LOG_LEVEL"))
+	if err != nil {
+		return nil, fmt.Errorf("invalid LOG_LEVEL: %w", err)
+	}
+
+	dbMaxConns := DefaultDBMaxConns
+	if rawConns := strings.TrimSpace(getenv("CLOUD_DB_MAX_CONNS")); rawConns != "" {
+		parsed, err := strconv.Atoi(rawConns)
+		if err != nil || parsed <= 0 || int32(parsed) > MaxDBMaxConns {
+			return nil, fmt.Errorf("invalid CLOUD_DB_MAX_CONNS %q", rawConns)
+		}
+		dbMaxConns = int32(parsed)
 	}
 
 	insecureLocalDev, err := parseBoolDefault(getenv("INSECURE_LOCAL_DEV"), false)
@@ -90,10 +130,19 @@ func Load(getenv func(string) string) (*Config, error) {
 	if dbURL == "" {
 		return nil, errors.New("DATABASE_URL is required")
 	}
+	if cloudEnv == "prod" {
+		if err := validateProdDatabaseSSLMode(dbURL); err != nil {
+			return nil, fmt.Errorf("invalid DATABASE_URL: %w", err)
+		}
+	}
 
 	migrationDBURL := strings.TrimSpace(getenv("MIGRATION_DATABASE_URL"))
 	if migrationDBURL == "" {
 		migrationDBURL = dbURL
+	} else if cloudEnv == "prod" {
+		if err := validateProdDatabaseSSLMode(migrationDBURL); err != nil {
+			return nil, fmt.Errorf("invalid MIGRATION_DATABASE_URL: %w", err)
+		}
 	}
 
 	keyRing, err := crypto.ParseKeyRing(getenv("SESSION_ENC_KEYS"))
@@ -121,21 +170,61 @@ func Load(getenv func(string) string) (*Config, error) {
 		return nil, fmt.Errorf("parse default return_to: %w", err)
 	}
 
+	deepSeekAPIKey := strings.TrimSpace(getenv("DEEPSEEK_API_KEY"))
+	deepSeekBaseURL := DefaultDeepSeekBaseURL
+	if rawBase := strings.TrimSpace(getenv("DEEPSEEK_BASE_URL")); rawBase != "" {
+		parsedBase, err := parseStrictBaseURL(rawBase, cloudEnv == "prod")
+		if err != nil {
+			return nil, fmt.Errorf("invalid DEEPSEEK_BASE_URL: %w", err)
+		}
+		deepSeekBaseURL = parsedBase
+	}
+
+	initialCreditsMicro := DefaultInitialCreditsMicro
+	if rawCredits := strings.TrimSpace(getenv("CLOUD_INITIAL_CREDITS_MICRO")); rawCredits != "" {
+		parsed, err := strconv.ParseInt(rawCredits, 10, 64)
+		if err != nil || parsed < 0 {
+			return nil, fmt.Errorf("invalid CLOUD_INITIAL_CREDITS_MICRO %q", rawCredits)
+		}
+		initialCreditsMicro = parsed
+	}
+
+	maxConcurrentStreams := DefaultMaxConcurrentLLMStreams
+	if rawMax := strings.TrimSpace(getenv("CLOUD_MAX_CONCURRENT_LLM_STREAMS")); rawMax != "" {
+		parsed, err := strconv.Atoi(rawMax)
+		if err != nil || parsed <= 0 {
+			return nil, fmt.Errorf("invalid CLOUD_MAX_CONCURRENT_LLM_STREAMS %q", rawMax)
+		}
+		maxConcurrentStreams = parsed
+	}
+
+	pricingOverrides, err := parseModelPricingOverrides(getenv("CLOUD_LLM_PRICING_JSON"))
+	if err != nil {
+		return nil, fmt.Errorf("invalid CLOUD_LLM_PRICING_JSON: %w", err)
+	}
+
 	return &Config{
-		CloudEnv:               cloudEnv,
-		Port:                   port,
-		PublicBaseURL:          publicBaseURL,
-		SupabaseURL:            supabaseURL,
-		SupabasePublishableKey: supabaseKey,
-		DatabaseURL:            dbURL,
-		MigrationDatabaseURL:   migrationDBURL,
-		KeyRing:                keyRing,
-		AllowedOrigins:         allowedOrigins,
-		AllowedReturnPrefixes:  returnPrefixes,
-		TrustedProxyPrefixes:   trustedProxies,
-		DefaultReturnTo:        defaultReturn,
-		InsecureLocalDev:       insecureLocalDev,
-		AutoMigrate:            autoMigrate,
+		CloudEnv:                cloudEnv,
+		Port:                    port,
+		LogLevel:                logLevel,
+		DBMaxConns:              dbMaxConns,
+		PublicBaseURL:           publicBaseURL,
+		SupabaseURL:             supabaseURL,
+		SupabasePublishableKey:  supabaseKey,
+		DatabaseURL:             dbURL,
+		MigrationDatabaseURL:    migrationDBURL,
+		KeyRing:                 keyRing,
+		AllowedOrigins:          allowedOrigins,
+		AllowedReturnPrefixes:   returnPrefixes,
+		TrustedProxyPrefixes:    trustedProxies,
+		DefaultReturnTo:         defaultReturn,
+		InsecureLocalDev:        insecureLocalDev,
+		AutoMigrate:             autoMigrate,
+		DeepSeekAPIKey:          deepSeekAPIKey,
+		DeepSeekBaseURL:         deepSeekBaseURL,
+		InitialCreditsMicro:     initialCreditsMicro,
+		MaxConcurrentLLMStreams: maxConcurrentStreams,
+		ModelPricingOverrides:   pricingOverrides,
 	}, nil
 }
 
@@ -405,4 +494,79 @@ func parseTrustedProxies(raw string) ([]netip.Prefix, error) {
 		prefixes = append(prefixes, netip.PrefixFrom(addr, addr.BitLen()))
 	}
 	return prefixes, nil
+}
+
+func validateProdDatabaseSSLMode(raw string) error {
+	mode := extractSSLMode(raw)
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "require", "verify-ca", "verify-full":
+		return nil
+	default:
+		return errors.New("production database URL must set sslmode to require, verify-ca, or verify-full")
+	}
+}
+
+func extractSSLMode(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	lower := strings.ToLower(trimmed)
+	if strings.HasPrefix(lower, "postgres://") || strings.HasPrefix(lower, "postgresql://") {
+		u, err := url.Parse(trimmed)
+		if err != nil {
+			return ""
+		}
+		vals := u.Query()["sslmode"]
+		if len(vals) == 0 {
+			return ""
+		}
+		return vals[len(vals)-1]
+	}
+	last := ""
+	for _, field := range strings.Fields(trimmed) {
+		k, v, ok := strings.Cut(field, "=")
+		if !ok {
+			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(k), "sslmode") {
+			last = strings.Trim(strings.TrimSpace(v), `'"`)
+		}
+	}
+	return last
+}
+
+func parseModelPricingOverrides(raw string) (map[string]ModelPricingOverride, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, nil
+	}
+	var parsed map[string]ModelPricingOverride
+	if err := json.Unmarshal([]byte(trimmed), &parsed); err != nil {
+		return nil, err
+	}
+	for modelID, override := range parsed {
+		if strings.TrimSpace(modelID) == "" {
+			return nil, errors.New("model id must not be empty")
+		}
+		if override.InputMissMicroPer1M < 0 || override.InputHitMicroPer1M < 0 || override.OutputMicroPer1M < 0 {
+			return nil, fmt.Errorf("pricing rates for %q must be non-negative", modelID)
+		}
+		if override.MaxTokensCap < 0 {
+			return nil, fmt.Errorf("maxTokensCap for %q must be non-negative", modelID)
+		}
+	}
+	return parsed, nil
+}
+
+func parseLogLevel(raw string) (slog.Level, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "info":
+		return slog.LevelInfo, nil
+	case "debug":
+		return slog.LevelDebug, nil
+	case "warn", "warning":
+		return slog.LevelWarn, nil
+	case "error":
+		return slog.LevelError, nil
+	default:
+		return slog.LevelInfo, fmt.Errorf("unsupported level %q (expected debug, info, warn, or error)", raw)
+	}
 }

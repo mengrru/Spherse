@@ -29,16 +29,23 @@ import { opencodeGoProvider } from "@earendil-works/pi-ai/providers/opencode-go"
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type {
+  CloudAuthStatus,
+  CloudProviderConfig,
   CustomProviderDef,
   ProviderCatalog,
   ProviderCatalogItem,
   ProviderModelItem,
   SamplingParams,
 } from "../../types.js";
+
 import { createZhipuImagesProvider } from "./zhipu-images.js";
 import { withOpenaiImages } from "./openai-images.js";
 import { createSeedreamImagesProvider } from "./seedream-images.js";
 import { withGoogleImages } from "./google-images.js";
+
+export const SPHERSE_CLOUD_PROVIDER_ID = "spherse";
+export const SPHERSE_CLOUD_DEFAULT_MODEL_ID = "deepseek-flash";
+export const SPHERSE_CLOUD_DEFAULT_MODEL = `${SPHERSE_CLOUD_PROVIDER_ID}/${SPHERSE_CLOUD_DEFAULT_MODEL_ID}`;
 
 export const ENABLED_PROVIDERS = [
   "openai",
@@ -168,6 +175,110 @@ function suppressUserAgent(api: ProviderStreams): ProviderStreams {
   return wrapped;
 }
 
+function buildCloudProxyStreams(
+  api: ProviderStreams,
+  config: CloudProviderConfig,
+): ProviderStreams {
+  const wrapFetch = (baseFetch: typeof globalThis.fetch): typeof globalThis.fetch => {
+    return async (input, init) => {
+      const headers = new Headers(init?.headers);
+      for (const name of [...headers.keys()]) {
+        const lower = name.toLowerCase();
+        if (lower === "user-agent" || lower.startsWith("x-stainless-")) {
+          headers.delete(name);
+        }
+      }
+      const nextInit: RequestInit = { ...init, headers };
+      const res = await baseFetch(input, nextInit);
+      if (
+        res.status !== 401 ||
+        input instanceof Request ||
+        (typeof ReadableStream !== "undefined" && init?.body instanceof ReadableStream) ||
+        init?.signal?.aborted
+      ) {
+        return res;
+      }
+      config.onTokenInvalidated?.();
+      const freshToken = await config.getToken();
+      if (!freshToken) {
+        return res;
+      }
+      await res.body?.cancel().catch(() => {});
+      const retryHeaders = new Headers(headers);
+      retryHeaders.set("Authorization", `Bearer ${freshToken}`);
+      return baseFetch(input, { ...init, headers: retryHeaders });
+    };
+  };
+
+  const inject = <T extends { headers?: ProviderHeaders; fetch?: typeof globalThis.fetch }>(
+    options?: T,
+  ): T => {
+    const baseFetch = options?.fetch ?? globalThis.fetch;
+    return {
+      ...(options ?? ({} as T)),
+      headers: { "User-Agent": null, ...options?.headers },
+      fetch: wrapFetch(baseFetch),
+    };
+  };
+
+  const wrapped: ProviderStreams = {
+    stream: (model, context, options) => api.stream(model, context, inject(options)),
+    streamSimple: (model, context, options) => api.streamSimple(model, context, inject(options)),
+  };
+  if (api.fetchDeferred) {
+    wrapped.fetchDeferred = (model, handle, options) => api.fetchDeferred!(model, handle, inject(options));
+  }
+  if (api.cancelDeferred) {
+    wrapped.cancelDeferred = (model, handle, options) => api.cancelDeferred!(model, handle, inject(options));
+  }
+  return wrapped;
+}
+
+function buildSpherseCloudProvider(
+  baseFlash: NonNullable<ReturnType<MutableModels["getModel"]>>,
+  config: CloudProviderConfig,
+  getAuthStatus: () => CloudAuthStatus,
+): Provider {
+  const cloned = structuredClone(baseFlash);
+  const baseUrl = config.baseUrl.replace(/\/+$/, "");
+  const existingCompat =
+    "compat" in cloned && cloned.compat && typeof cloned.compat === "object"
+      ? cloned.compat
+      : {};
+  const cloudFlash = {
+    ...cloned,
+    api: "openai-completions" as const,
+    provider: SPHERSE_CLOUD_PROVIDER_ID,
+    baseUrl,
+    compat: {
+      supportsStore: false,
+      maxTokensField: "max_tokens" as const,
+      requiresReasoningContentOnAssistantMessages: true,
+      thinkingFormat: "deepseek" as const,
+      supportsStrictMode: true,
+      supportsMidConvoSystemMessages: true,
+      ...existingCompat,
+    },
+  };
+  const cloudAuth: ApiKeyAuth = {
+    name: "Spherse Cloud",
+    resolve: async () => {
+      if (getAuthStatus() === "signed-out") return undefined;
+      const token = await config.getToken();
+      if (!token) return undefined;
+      return { auth: { apiKey: token }, source: "Spherse Cloud" };
+    },
+  };
+  return createProvider({
+    id: SPHERSE_CLOUD_PROVIDER_ID,
+    name: "Spherse",
+    baseUrl,
+    auth: { apiKey: cloudAuth },
+    models: [cloudFlash],
+    api: buildCloudProxyStreams(openAICompletionsApi(), config),
+  });
+}
+
 function buildCustomProvider(def: CustomProviderDef, apiKey: string | undefined) {
   const input: ("text" | "image")[] = ["text"];
   const modelList = def.models.map((m) => ({
@@ -253,6 +364,8 @@ export class ModelCatalog {
   private registeredDefs: CustomProviderDef[] = [];
   private readonly customIds = new Set<string>();
   private readonly providerApiKeys = new Map<string, string>();
+  private cloudConfig: CloudProviderConfig | null = null;
+  private cloudAuthStatus: CloudAuthStatus = "unknown";
 
   constructor() {
     const baseAuthContext = defaultProviderAuthContext();
@@ -293,23 +406,75 @@ export class ModelCatalog {
     return this.providerApiKeys.get(envKeys[0]);
   }
 
+  configureCloudProvider(config: CloudProviderConfig | null): void {
+    this.cloudConfig = config;
+    if (!config) {
+      this.cloudAuthStatus = "signed-out";
+      this.models.deleteProvider(SPHERSE_CLOUD_PROVIDER_ID);
+      return;
+    }
+    if (config.initialAuthStatus !== undefined) {
+      this.cloudAuthStatus = config.initialAuthStatus;
+    }
+    const baseFlash = this.models.getModel("deepseek", SPHERSE_CLOUD_DEFAULT_MODEL_ID);
+    if (!baseFlash) {
+      throw new Error(`DeepSeek base model not found: ${SPHERSE_CLOUD_DEFAULT_MODEL_ID}`);
+    }
+    this.models.setProvider(buildSpherseCloudProvider(baseFlash, config, () => this.cloudAuthStatus));
+  }
+
+  setCloudAuthStatus(status: CloudAuthStatus): void {
+    this.cloudAuthStatus = status;
+  }
+
+  isCloudProviderEnabled(): boolean {
+    return this.cloudConfig !== null;
+  }
+
+  getRuntimeConfiguredProviders(): Record<string, boolean> {
+    if (!this.cloudConfig) return {};
+    return { [SPHERSE_CLOUD_PROVIDER_ID]: this.cloudAuthStatus === "signed-in" };
+  }
+
   syncCustomProviders(defs: CustomProviderDef[], apiKeys: Record<string, string>): void {
-    const nextIds = new Set(defs.map((d) => d.id));
+    const safeDefs = defs.filter((d) => d.id !== SPHERSE_CLOUD_PROVIDER_ID);
+    const nextIds = new Set(safeDefs.map((d) => d.id));
     for (const id of [...this.customIds].filter((i) => !nextIds.has(i))) {
       this.models.deleteProvider(id);
       this.customIds.delete(id);
     }
-    for (const def of defs) {
+    for (const def of safeDefs) {
       this.models.setProvider(buildCustomProvider(def, apiKeys[def.id]));
       this.customIds.add(def.id);
     }
-    this.registeredDefs = defs;
+    this.registeredDefs = safeDefs;
   }
 
   getSupportedProviders(): ProviderCatalog {
     const allProviders = this.models.getProviders();
     const enabledSet = new Set<string>(ENABLED_PROVIDERS);
     const catalog: ProviderCatalog = {};
+
+    if (this.cloudConfig) {
+      const cloudModels = this.models.getModels(SPHERSE_CLOUD_PROVIDER_ID);
+      if (cloudModels.length > 0) {
+        catalog[SPHERSE_CLOUD_PROVIDER_ID] = {
+          id: SPHERSE_CLOUD_PROVIDER_ID,
+          name: "Spherse",
+          auth: { type: "cloud", envKeys: [] },
+          models: cloudModels.map((m) => ({
+            id: m.id,
+            name: m.name,
+            provider: m.provider,
+            api: m.api,
+            reasoning: m.reasoning ?? false,
+            input: m.input ?? ["text"],
+            contextWindow: m.contextWindow,
+            maxTokens: m.maxTokens,
+          })),
+        };
+      }
+    }
 
     for (const provider of allProviders) {
       if (!enabledSet.has(provider.id)) continue;

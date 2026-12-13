@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"encoding/base64"
+	"log/slog"
 	"strings"
 	"testing"
 )
@@ -60,6 +61,7 @@ func TestLoadProdRejectsHTTPOriginsAndReturnPrefixes(t *testing.T) {
 func TestValidateReturnToSecurityCases(t *testing.T) {
 	cfg, err := Load(baseEnv(map[string]string{
 		"CLOUD_ENV":               "prod",
+		"DATABASE_URL":            "postgres://user:pass@db.example.com:6543/postgres?sslmode=require",
 		"ALLOWED_ORIGINS":         "https://spherse.mengru.work",
 		"ALLOWED_RETURN_PREFIXES": "https://spherse.mengru.work/dev/browser/",
 	}))
@@ -115,5 +117,85 @@ func TestAppendQueryPreservesExistingQueryAndFragment(t *testing.T) {
 	want := "https://spherse.mengru.work/dev/browser/?auth=signed_in&tab=1#/project/p1"
 	if got != want {
 		t.Fatalf("expected %q, got %q", want, got)
+	}
+}
+
+func TestLoadProdEnforcesDatabaseSSLMode(t *testing.T) {
+	badURLs := []string{
+		"postgres://user:pass@db.example.com:6543/postgres",
+		"postgres://user:pass@db.example.com:6543/postgres?sslmode=disable",
+		"postgres://user:pass@db.example.com:6543/postgres?sslmode=prefer",
+		"postgres://user:pass@db.example.com:6543/postgres?sslmode=require&sslmode=disable",
+		"POSTGRES://user:pass@db.example.com:6543/postgres?sslmode=disable",
+		"host=db.example.com port=6543 dbname=postgres sslmode=allow",
+		"host=db.example.com port=6543 dbname=postgres sslmode=require sslmode=disable",
+	}
+	for _, dbURL := range badURLs {
+		if _, err := Load(baseEnv(map[string]string{
+			"CLOUD_ENV":               "prod",
+			"DATABASE_URL":            dbURL,
+			"ALLOWED_ORIGINS":         "https://spherse.mengru.work",
+			"ALLOWED_RETURN_PREFIXES": "https://spherse.mengru.work/browser/",
+		})); err == nil {
+			t.Errorf("expected prod to reject DATABASE_URL %q", dbURL)
+		}
+	}
+
+	goodURLs := []string{
+		"postgres://user:pass@db.example.com:6543/postgres?sslmode=require",
+		"postgresql://user:pass@db.example.com:6543/postgres?sslmode=verify-full",
+		"host=db.example.com port=6543 dbname=postgres sslmode=verify-ca",
+	}
+	for _, dbURL := range goodURLs {
+		if _, err := Load(baseEnv(map[string]string{
+			"CLOUD_ENV":               "prod",
+			"DATABASE_URL":            dbURL,
+			"ALLOWED_ORIGINS":         "https://spherse.mengru.work",
+			"ALLOWED_RETURN_PREFIXES": "https://spherse.mengru.work/browser/",
+		})); err != nil {
+			t.Errorf("expected prod to accept DATABASE_URL %q, got err: %v", dbURL, err)
+		}
+	}
+}
+
+func TestLoadRejectsNegativePricingRates(t *testing.T) {
+	if _, err := Load(baseEnv(map[string]string{
+		"CLOUD_LLM_PRICING_JSON": `{"deepseek-flash":{"outputMicroPer1M":-1}}`,
+	})); err == nil {
+		t.Fatal("expected negative pricing rate to be rejected")
+	}
+}
+
+func TestLoadLogLevelAndDBMaxConns(t *testing.T) {
+	cfg, err := Load(baseEnv(nil))
+	if err != nil {
+		t.Fatalf("load default config: %v", err)
+	}
+	if cfg.LogLevel != slog.LevelInfo {
+		t.Fatalf("expected default LogLevel=INFO, got %v", cfg.LogLevel)
+	}
+	if cfg.DBMaxConns != DefaultDBMaxConns {
+		t.Fatalf("expected default DBMaxConns=%d, got %d", DefaultDBMaxConns, cfg.DBMaxConns)
+	}
+
+	cfg, err = Load(baseEnv(map[string]string{
+		"LOG_LEVEL":          "DEBUG",
+		"CLOUD_DB_MAX_CONNS": "4",
+	}))
+	if err != nil {
+		t.Fatalf("load custom log/db config: %v", err)
+	}
+	if cfg.LogLevel != slog.LevelDebug || cfg.DBMaxConns != 4 {
+		t.Fatalf("unexpected custom config: level=%v conns=%d", cfg.LogLevel, cfg.DBMaxConns)
+	}
+
+	if _, err := Load(baseEnv(map[string]string{"LOG_LEVEL": "verbose"})); err == nil {
+		t.Fatal("expected invalid LOG_LEVEL to be rejected")
+	}
+	if _, err := Load(baseEnv(map[string]string{"CLOUD_DB_MAX_CONNS": "0"})); err == nil {
+		t.Fatal("expected CLOUD_DB_MAX_CONNS=0 to be rejected")
+	}
+	if _, err := Load(baseEnv(map[string]string{"CLOUD_DB_MAX_CONNS": "101"})); err == nil {
+		t.Fatal("expected CLOUD_DB_MAX_CONNS=101 to be rejected")
 	}
 }

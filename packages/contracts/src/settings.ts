@@ -15,7 +15,12 @@ const providerCatalogItem = Type.Object({
   id: Type.String(),
   name: Type.String(),
   auth: Type.Object({
-    type: Type.Union([Type.Literal("apiKey"), Type.Literal("external"), Type.Literal("unknown")]),
+    type: Type.Union([
+      Type.Literal("apiKey"),
+      Type.Literal("external"),
+      Type.Literal("cloud"),
+      Type.Literal("unknown"),
+    ]),
     envKeys: Type.Array(Type.String()),
   }),
   models: Type.Array(providerModelItem),

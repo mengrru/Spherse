@@ -101,6 +101,26 @@ export const zhCN = {
   "settings.provider.keylessBadge": "无需 API Key",
   // keyless badge 旁的辅助说明（tooltip），说明本地服务通常无需 API Key
   "settings.provider.keylessHint": "本地服务通常无需 API Key",
+  // Spherse 云供应商卡片未登录态徽标，标识提供免费额度
+  "settings.provider.cloudFreeCreditsBadge": "免费额度",
+  // Spherse 云供应商卡片余额归零时的状态徽标
+  "settings.provider.cloudExhaustedBadge": "额度已用尽",
+  // Spherse 云供应商卡片未登录态的引导文案
+  "settings.provider.cloudSignInHint": "登录获得免费 DeepSeek 使用额度",
+  // Spherse 云供应商卡片未登录态的登录按钮，点击切换至账户 Tab
+  "settings.provider.cloudSignInButton": "登录",
+  // Spherse 云供应商卡片及账户 Tab 展示剩余积分的标签
+  "settings.provider.cloudBalanceLabel": "剩余额度",
+  // 剩余积分与初始赠额格式，如「99.85 / 100 积分」
+  "settings.provider.cloudBalanceValue": "{remaining} / {total} 积分",
+  // 正在拉取积分余额时的占位提示
+  "settings.provider.cloudBalanceLoading": "正在加载额度…",
+  // 积分余额拉取失败时的提示文案
+  "settings.provider.cloudBalanceError": "无法获取额度",
+  // 刷新积分余额按钮的 aria-label / tooltip
+  "settings.provider.cloudBalanceRefresh": "刷新额度",
+  // Spherse 云供应商卡片余额归零时的引导提示
+  "settings.provider.cloudExhaustedHint": "免费额度已用尽，可在下方配置其他供应商 API Key 继续使用。",
   // 新建自定义供应商对话框标题
   "settings.provider.dialog.titleAdd": "添加自定义供应商",
   // 编辑自定义供应商对话框标题
@@ -892,6 +912,8 @@ export const zhCN = {
   "chat.error.modelNotConfigured": "尚未配置模型，请在设置中选择一个模型后再发送消息。",
   // LLM 返回鉴权失败（401/403、API Key 无效或缺失）时，错误气泡展开区显示的友好提示
   "chat.error.authFailed": "API Key 可能无效或缺失，请到设置中检查对应模型服务的密钥配置。",
+  // 模型服务返回 402 额度/余额耗尽时，聊天错误区展开显示的友好提示
+  "chat.error.insufficientCredits": "当前模型服务额度已用尽，请在模型设置中切换或配置其他供应商继续使用。",
   // 鉴权失败错误气泡上的「打开设置」按钮文案，点击后打开设置弹窗并定位到模型配置
   "chat.error.openSettings": "打开设置",
   // 失败的助手回复或发送失败的用户消息上的「重试」按钮文案

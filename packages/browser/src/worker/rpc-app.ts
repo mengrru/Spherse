@@ -60,6 +60,8 @@ import {
 } from "./methods/index.js";
 import { flushOpfsJsonWrites, readOpfsJson, storageScope, writeOpfsJson } from "./opfs-json.js";
 import { consoleRpcLogger } from "./logger.js";
+import { createCloudTokenProvider } from "./cloud-token-provider.js";
+import { resolveBrowserChannel } from "../channel.js";
 
 const SHUTDOWN_SIGNAL = "spherse-worker-shutdown";
 
@@ -74,6 +76,8 @@ export interface BrowserRpcAppOptions {
   logger?: RpcLogger;
   appVersion?: string | null;
   marketplace?: BrowserMarketplaceOptions;
+  cloudApiBaseUrl?: string;
+  cloudFetchFn?: typeof fetch;
 }
 
 const MODEL_SETTINGS_FILE = `${storageScope()}spherse-model-settings.json`;
@@ -186,6 +190,25 @@ export class BrowserRpcApp {
         save: (next) => writeOpfsJson(MODEL_SETTINGS_FILE, next),
       });
       applyModelSettings(host.models, modelSettings.get());
+      const env = import.meta.env as { readonly VITE_CLOUD_API_BASE_URL?: string };
+      const rawCloudBase =
+        options.cloudApiBaseUrl ??
+        (resolveBrowserChannel() === "prod" ? "" : env.VITE_CLOUD_API_BASE_URL ?? "");
+      const cloudApiBase = rawCloudBase.trim().replace(/\/+$/, "");
+      const cloudTokenProvider = cloudApiBase
+        ? createCloudTokenProvider({
+            apiBaseUrl: cloudApiBase,
+            fetchImpl: options.cloudFetchFn,
+          })
+        : null;
+      if (cloudTokenProvider) {
+        host.models.configureCloudProvider({
+          baseUrl: `${cloudApiBase}/v1/llm`,
+          getToken: () => cloudTokenProvider.getToken(),
+          onTokenInvalidated: () => cloudTokenProvider.clear(),
+          initialAuthStatus: "unknown",
+        });
+      }
       const hub = new ChatSessionHub(logger);
       const skillMarketplace = createSkillMarketplaceClient({
         fetchFn: options.marketplace?.fetchFn,
@@ -226,6 +249,9 @@ export class BrowserRpcApp {
             store: modelSettings,
             models: host.models,
             onRunConfigChange: fanout.onRunConfigChange,
+            onCloudAuthChange: (authenticated) => {
+              if (!authenticated) cloudTokenProvider?.clear();
+            },
             logger,
           }),
           createProject: (name) => registry.create(name),

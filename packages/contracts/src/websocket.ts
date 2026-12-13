@@ -12,6 +12,7 @@ import { schemas as attachmentSchemas } from "./attachments.js";
 export enum ErrorEventCode {
   ModelNotConfigured = "MODEL_NOT_CONFIGURED",
   Auth = "AUTH_ERROR",
+  InsufficientCredits = "INSUFFICIENT_CREDITS",
   Permanent = "PERMANENT",
   Transient = "TRANSIENT",
 }

@@ -52,16 +52,16 @@ RPC 协议运行时：JSON-RPC 2.0 + 事件通道的 client / 连接处理 / 两
 
 ## 模型配置（`src/model-settings/`）
 
-- store 同步创建（`createModelSettingsStore({ initial?, save? })`），`applyUpdate` 异步且串行：先 `await save(next)` 成功才更新内存，写失败保留旧值并只拒绝该次调用；`save` 省略即纯内存 store
-- 端口 `createModelSettingsPort({ store, models, onRunConfigChange, logger? })`：`sanitize()` / `apply(request)`（落盘 → `models.configure` → `onRunConfigChange` → 返回 sanitized 视图），经配置交给 `rpc-settings-global`
-- `createRunConfigFanout({ listProjects, logger? })`：宿主启动时先调一次 `onRunConfigChange(已存设置)`，之后新开项目的 `runConfig` 取 `defaults()`；`defaultModel` 为空不下发
+- store 同步创建（`createModelSettingsStore({ initial?, save? })`），`applyUpdate` 与 `applyTransform` 异步且串行：先 `await save(next)` 成功才更新内存，写失败保留旧值并只拒绝该次调用；`save` 省略即纯内存 store；归一化与写入均剥离内置云供应商 `spherse` 的 key 并拒绝 `customProviders` 使用保留 ID `"spherse"`
+- 端口 `createModelSettingsPort({ store, models, onRunConfigChange, onCloudAuthChange?, logger? })`：`sanitize()`（合并 `models.getRuntimeConfiguredProviders()` 运行时配置态）/ `apply(request)`（落盘 → `models.configure` → `onRunConfigChange` → 返回 sanitized 视图）/ `syncCloudAuth(authenticated)`（经 `applyTransform` 在登录且默认模型为空时自动设为 `spherse/deepseek-flash`，登出时清空 `spherse/*`），经配置交给 `rpc-settings-global`
+- `createRunConfigFanout({ listProjects, logger? })`：宿主启动时先调一次 `onRunConfigChange(已存设置)`，之后新开项目的 `runConfig` 取 `defaults()`；`defaultModel` 为空时向活跃项目下发 `undefined` 清空默认模型
 - 平台适配（文件 / OPFS 读写与损坏文件的回退）由宿主提供：server 的 Node 文件适配器在 `@spherse/server`
 
 ## 契约测试
 
 - 每个基座组都有对真实 core 的契约测试（`src/__tests__/groups/{project,app}/`：项目级组走 `createProject` + `attachProjectRpc`，宿主级组走 `createAgentHost` + `attachAppRpc`，都经真实 dispatcher 调用，不 mock 被测的服务）；注册机制、可选组生命周期与 hub 身份契约在 `src/__tests__/registry-*.test.ts`
 - handler 级用例用 `mountGroup(group, { services, config })`（`./testing`）：在真实 `createAgentHost().ctx` 上 provide 桩服务、只挂一个组或通道，返回它的方法表 / 通道表；`models` 用 host 自带的真服务，不能用桩替换
-- `method-schema-map.test.ts` 按真实基座组算基座，钉住契约图 79（基座）/ 1（server 专属）/ 6（browser 专属）共 86 个方法的划分与 `params` 引用同一；新增方法必须同步 `@spherse/contracts` 的 `rpcMethodSchemas` 与结果样本
+- `method-schema-map.test.ts` 按真实基座组算基座，钉住契约图 80（基座）/ 1（server 专属）/ 6（browser 专属）共 87 个方法的划分与 `params` 引用同一；新增方法必须同步 `@spherse/contracts` 的 `rpcMethodSchemas` 与结果样本
 - 双实现面（如 store、transport）共用同一组语义测试；transport 两实现（WS / postMessage）行为分叉是仓库红线测试项
 - 导出面由 `src/__tests__/exports.test.ts` 钉住：核对 `package.json` `exports` 的全部子路径（10 个），逐入口快照运行时导出、入口文件声明的导出名与类型导出；增删导出或子路径必须同步该测试与 `package.json`，新增导出先查消费面
 - 测试目录不在本包 tsc 范围内（`tsconfig.json` 的 `exclude`）

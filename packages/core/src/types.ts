@@ -123,13 +123,22 @@ export interface ProviderCatalogItem {
   id: string;
   name: string;
   auth: {
-    type: "apiKey" | "external" | "unknown";
+    type: "apiKey" | "external" | "cloud" | "unknown";
     envKeys: string[];
   };
   models: ProviderModelItem[];
   custom?: boolean;
   keyless?: boolean;
   baseUrl?: string;
+}
+
+export type CloudAuthStatus = "unknown" | "signed-in" | "signed-out";
+
+export interface CloudProviderConfig {
+  baseUrl: string;
+  getToken: () => Promise<string | null>;
+  onTokenInvalidated?: () => void;
+  initialAuthStatus?: CloudAuthStatus;
 }
 
 export interface ProviderModelItem {

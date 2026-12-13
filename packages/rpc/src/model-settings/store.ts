@@ -1,4 +1,4 @@
-import type { ModelSettings, ProviderCredentials } from "@spherse/core";
+import { SPHERSE_CLOUD_PROVIDER_ID, type ModelSettings, type ProviderCredentials } from "@spherse/core";
 import type { ModelSettingsRequest, ModelSettingsResponse } from "@spherse/contracts";
 import { mergeProviderKeys, normalizeSettings } from "./normalize.js";
 
@@ -6,6 +6,9 @@ export interface ModelSettingsStore {
   get(): ModelSettings;
   sanitize(): ModelSettingsResponse;
   applyUpdate(request: ModelSettingsRequest): Promise<ModelSettings>;
+  applyTransform?(
+    transform: (current: ModelSettings) => ModelSettingsRequest | null,
+  ): Promise<{ changed: boolean; settings: ModelSettings }>;
 }
 
 export interface ModelSettingsStoreOptions {
@@ -51,7 +54,9 @@ function mergeUpdate(request: ModelSettingsRequest, prev: ModelSettings): ModelS
       defaultModel: request.models.image.defaultModel,
       providers: mergeProviderKeys(request.models.image.providers, prev.image.providers),
     },
-    customProviders: request.customProviders ?? prev.customProviders,
+    customProviders: (request.customProviders ?? prev.customProviders).filter(
+      (c) => c.id !== SPHERSE_CLOUD_PROVIDER_ID,
+    ),
   };
 }
 
@@ -69,6 +74,19 @@ export function createModelSettingsStore(options: ModelSettingsStoreOptions = {}
         if (save) await save(next);
         settings = next;
         return next;
+      };
+      const pending = chain.then(step, step);
+      chain = pending.catch(() => undefined);
+      return pending;
+    },
+    applyTransform(transform) {
+      const step = async (): Promise<{ changed: boolean; settings: ModelSettings }> => {
+        const request = transform(settings);
+        if (!request) return { changed: false, settings };
+        const next = mergeUpdate(request, settings);
+        if (save) await save(next);
+        settings = next;
+        return { changed: true, settings: next };
       };
       const pending = chain.then(step, step);
       chain = pending.catch(() => undefined);

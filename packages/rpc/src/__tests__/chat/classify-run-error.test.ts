@@ -26,9 +26,14 @@ describe("classifyRunError", () => {
     expect(classifyRunError(withStatus(503))).toBe(ErrorEventCode.Transient);
   });
 
-  it("classifies 401/403 as auth", () => {
+  it("classifies 402 as insufficient credits", () => {
+    expect(classifyRunError(withStatus(402))).toBe(ErrorEventCode.InsufficientCredits);
+  });
+
+  it("classifies 401/403 and missing provider api key messages as auth", () => {
     expect(classifyRunError(withStatus(401))).toBe(ErrorEventCode.Auth);
     expect(classifyRunError(withStatus(403))).toBe(ErrorEventCode.Auth);
+    expect(classifyRunError(new Error("No API key for provider: spherse"))).toBe(ErrorEventCode.Auth);
   });
 
   it("classifies 4xx (non-401/403/429) as permanent", () => {

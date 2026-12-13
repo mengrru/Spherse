@@ -7,15 +7,25 @@ import (
 	"golang.org/x/time/rate"
 
 	"github.com/mengrru/Spherse/services/cloud/internal/config"
+	"github.com/mengrru/Spherse/services/cloud/internal/crypto"
+)
+
+const (
+	defaultSmallBodyBytes = 64 << 10
 )
 
 type RouterOptions struct {
-	Config          *config.Config
-	Auth            *AuthHandlers
-	ReadinessChecks []ReadinessCheck
-	Logger          *slog.Logger
-	RateLimitRPS    rate.Limit
-	RateLimitBurst  int
+	Config            *config.Config
+	Auth              *AuthHandlers
+	Credits           *CreditsHandlers
+	LLM               *LLMHandlers
+	LLMTokens         *crypto.LLMTokenManager
+	ReadinessChecks   []ReadinessCheck
+	Logger            *slog.Logger
+	RateLimitRPS      rate.Limit
+	RateLimitBurst    int
+	LLMRateLimitRPS   rate.Limit
+	LLMRateLimitBurst int
 }
 
 func NewRouter(opts RouterOptions) http.Handler {
@@ -31,6 +41,19 @@ func NewRouter(opts RouterOptions) http.Handler {
 	if burst == 0 {
 		burst = 20
 	}
+	llmRPS := opts.LLMRateLimitRPS
+	llmBurst := opts.LLMRateLimitBurst
+	if llmRPS == 0 {
+		llmRPS = 2
+	}
+	if llmBurst == 0 {
+		llmBurst = 10
+	}
+
+	llmTokens := opts.LLMTokens
+	if llmTokens == nil && opts.Auth != nil {
+		llmTokens = opts.Auth.llmTokens
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", handleHealthz)
@@ -38,11 +61,38 @@ func NewRouter(opts RouterOptions) http.Handler {
 	mux.HandleFunc("GET /v1/auth/login", opts.Auth.HandleLogin)
 	mux.HandleFunc("GET /v1/auth/callback", opts.Auth.HandleCallback)
 	mux.HandleFunc("GET /v1/auth/me", opts.Auth.HandleMe)
-	mux.HandleFunc("POST /v1/auth/logout", opts.Auth.HandleLogout)
+	mux.Handle("POST /v1/auth/logout", withMaxBodyBytes(defaultSmallBodyBytes, http.HandlerFunc(opts.Auth.HandleLogout)))
+	mux.Handle("POST /v1/auth/llm-token", withMaxBodyBytes(defaultSmallBodyBytes, opts.Auth.RequireAuth(http.HandlerFunc(opts.Auth.HandleLLMToken))))
+
+	creditsHandler := opts.Credits
+	if creditsHandler == nil {
+		creditsHandler = NewCreditsHandlers(nil, logger)
+	}
+	mux.Handle("GET /v1/credits/balance", opts.Auth.RequireAuth(http.HandlerFunc(creditsHandler.HandleGetBalance)))
+
+	llmHandler := opts.LLM
+	if llmHandler == nil {
+		llmHandler = NewLLMHandlers(nil)
+	}
+	llmIPRate := newIPRateLimiter(llmRPS*2, llmBurst*2)
+	llmUserRate := newIPRateLimiter(llmRPS, llmBurst)
+	mux.Handle(
+		"POST /v1/llm/chat/completions",
+		withLLMRateLimit(
+			opts.Config,
+			llmIPRate,
+			RequireLLMToken(
+				llmTokens,
+				llmUserRate,
+				withMaxBodyBytes(DefaultLLMMaxBodyBytes(), http.HandlerFunc(llmHandler.HandleChatCompletions)),
+			),
+		),
+	)
 
 	var handler http.Handler = mux
 	handler = withCSRF(opts.Config, handler)
 	handler = withAuthRateLimit(opts.Config, newIPRateLimiter(rps, burst), handler)
+	handler = withPanicRecovery(logger, handler)
 	handler = withCORS(opts.Config, handler)
 	handler = withSecurityHeaders(handler)
 	handler = withLogging(logger, handler)

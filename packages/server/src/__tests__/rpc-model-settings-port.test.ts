@@ -56,11 +56,11 @@ describe("server model settings port wiring", () => {
     expect(result).toEqual(store.sanitize());
   });
 
-  it("apply skips setDefaultModel for an empty default model but still fans out sampling and thinking level", async () => {
+  it("apply clears default model with undefined when empty while still fanning out sampling and thinking level", async () => {
     const { sessions, port } = createDeps();
     await port.apply(writeRequest({ defaultModel: "", sampling: { temperature: 0.9 }, thinkingLevel: "off" }));
 
-    expect(sessions.setDefaultModel).not.toHaveBeenCalled();
+    expect(sessions.setDefaultModel).toHaveBeenCalledWith(undefined);
     expect(sessions.setSampling).toHaveBeenCalledWith({ temperature: 0.9 });
     expect(sessions.setThinkingLevel).toHaveBeenCalledWith("off");
   });

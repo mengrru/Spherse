@@ -1,0 +1,108 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "spherse-cloud",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-01-01",
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["SpherseCloudContainer"]
+    }
+  ],
+  "env": {
+    "dev": {
+      "name": "spherse-cloud-dev",
+      "routes": [
+        {
+          "pattern": "api-dev.spherse.app",
+          "custom_domain": true
+        }
+      ],
+      "observability": {
+        "enabled": true,
+        "head_sampling_rate": 1
+      },
+      "containers": [
+        {
+          "class_name": "SpherseCloudContainer",
+          "image": "../Dockerfile",
+          "instance_type": "basic",
+          "max_instances": 2,
+          "observability": {
+            "enabled": true
+          }
+        }
+      ],
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "SPHERSE_CLOUD_CONTAINER",
+            "class_name": "SpherseCloudContainer"
+          }
+        ]
+      },
+      "vars": {
+        "CLOUD_ENV": "dev",
+        "PORT": "8787",
+        "LOG_LEVEL": "debug",
+        "CLOUD_AUTO_MIGRATE": "false",
+        "CLOUD_DB_MAX_CONNS": "4",
+        "CONTAINER_INSTANCES": "1",
+        "PUBLIC_BASE_URL": "https://api-dev.spherse.app",
+        "SUPABASE_URL": "https://xgqluspkzcacfaazuynl.supabase.co",
+        "ALLOWED_ORIGINS": "https://spherse.mengru.work,https://i.spherse.app,https://spherse.app,http://localhost:5173",
+        "ALLOWED_RETURN_PREFIXES": "https://spherse.mengru.work/dev/browser/,https://i.spherse.app/dev/browser/,http://localhost:5173/",
+        "DEEPSEEK_BASE_URL": "https://api.deepseek.com",
+        "CLOUD_INITIAL_CREDITS_MICRO": "100000000",
+        "CLOUD_MAX_CONCURRENT_LLM_STREAMS": "3"
+      }
+    },
+    "prod": {
+      "name": "spherse-cloud-prod",
+      "routes": [
+        {
+          "pattern": "api.spherse.app",
+          "custom_domain": true
+        }
+      ],
+      "observability": {
+        "enabled": true,
+        "head_sampling_rate": 1
+      },
+      "containers": [
+        {
+          "class_name": "SpherseCloudContainer",
+          "image": "../Dockerfile",
+          "instance_type": "basic",
+          "max_instances": 5,
+          "observability": {
+            "enabled": true
+          }
+        }
+      ],
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "SPHERSE_CLOUD_CONTAINER",
+            "class_name": "SpherseCloudContainer"
+          }
+        ]
+      },
+      "vars": {
+        "CLOUD_ENV": "prod",
+        "PORT": "8787",
+        "LOG_LEVEL": "info",
+        "CLOUD_AUTO_MIGRATE": "false",
+        "CLOUD_DB_MAX_CONNS": "4",
+        "CONTAINER_INSTANCES": "1",
+        "PUBLIC_BASE_URL": "https://api.spherse.app",
+        "SUPABASE_URL": "https://vrzbbifoxuyyvqknbrrj.supabase.co",
+        "ALLOWED_ORIGINS": "https://spherse.app",
+        "ALLOWED_RETURN_PREFIXES": "https://spherse.app/",
+        "DEEPSEEK_BASE_URL": "https://api.deepseek.com",
+        "CLOUD_INITIAL_CREDITS_MICRO": "100000000",
+        "CLOUD_MAX_CONCURRENT_LLM_STREAMS": "3"
+      }
+    }
+  }
+}

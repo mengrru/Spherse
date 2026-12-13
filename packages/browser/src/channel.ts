@@ -13,7 +13,7 @@ export function resolveBrowserChannel(options?: {
 }): ReleaseChannel {
   const mode = options?.mode ?? import.meta.env.MODE;
   const hostname = (
-    options?.hostname ?? (typeof window !== "undefined" ? window.location.hostname : "")
+    options?.hostname ?? (typeof globalThis.location !== "undefined" ? globalThis.location.hostname : "")
   ).toLowerCase();
   if (mode === "development" || LOOPBACK_HOSTS.has(hostname)) {
     return "local";

@@ -3,6 +3,7 @@ package crypto
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -13,15 +14,17 @@ import (
 )
 
 const (
-	keySize      = 32
-	nonceSize    = 12
-	maxKeyIDLen  = 64
-	minCipherLen = 2 + nonceSize
+	keySize        = 32
+	nonceSize      = 12
+	maxKeyIDLen    = 64
+	minCipherLen   = 2 + nonceSize
+	llmTokenDomain = "spherse-llm-proxy-token-v1"
 )
 
 type keyEntry struct {
-	id   string
-	aead cipher.AEAD
+	id            string
+	aead          cipher.AEAD
+	llmSigningKey []byte
 }
 
 type KeyRing struct {
@@ -44,12 +47,12 @@ func ParseKeyRing(raw string) (*KeyRing, error) {
 		}
 		id, encoded, ok := strings.Cut(item, ":")
 		if !ok {
-			return nil, fmt.Errorf("invalid key entry %q: expected <id>:<base64>", item)
+			return nil, fmt.Errorf("invalid key entry at index %d: expected <id>:<base64>", idx)
 		}
 		id = strings.TrimSpace(id)
 		encoded = strings.TrimSpace(encoded)
 		if id == "" || len(id) > maxKeyIDLen || strings.Contains(id, "|") {
-			return nil, fmt.Errorf("invalid key id %q", id)
+			return nil, fmt.Errorf("invalid key id at index %d", idx)
 		}
 		if _, exists := byID[id]; exists {
 			return nil, fmt.Errorf("duplicate key id %q", id)
@@ -59,23 +62,49 @@ func ParseKeyRing(raw string) (*KeyRing, error) {
 			return nil, fmt.Errorf("decode key %q: %w", id, err)
 		}
 		if len(rawKey) != keySize {
+			clear(rawKey)
 			return nil, fmt.Errorf("key %q must be %d bytes, got %d", id, keySize, len(rawKey))
 		}
 		block, err := aes.NewCipher(rawKey)
 		if err != nil {
+			clear(rawKey)
 			return nil, fmt.Errorf("init cipher for key %q: %w", id, err)
 		}
 		aead, err := cipher.NewGCM(block)
 		if err != nil {
+			clear(rawKey)
 			return nil, fmt.Errorf("init gcm for key %q: %w", id, err)
 		}
-		entry := keyEntry{id: id, aead: aead}
+		mac := hmac.New(sha256.New, rawKey)
+		_, _ = mac.Write([]byte(llmTokenDomain))
+		llmKey := mac.Sum(nil)
+		clear(rawKey)
+
+		entry := keyEntry{id: id, aead: aead, llmSigningKey: llmKey}
 		byID[id] = entry
 		if idx == 0 {
 			active = entry
 		}
 	}
 	return &KeyRing{active: active, byID: byID}, nil
+}
+
+func (r *KeyRing) ActiveKeyID() string {
+	if r == nil {
+		return ""
+	}
+	return r.active.id
+}
+
+func (r *KeyRing) LLMTokenSigningKey(keyID string) ([]byte, bool) {
+	if r == nil {
+		return nil, false
+	}
+	entry, ok := r.byID[keyID]
+	if !ok || len(entry.llmSigningKey) == 0 {
+		return nil, false
+	}
+	return append([]byte(nil), entry.llmSigningKey...), true
 }
 
 func decodeKeyBytes(encoded string) ([]byte, error) {
@@ -166,4 +195,15 @@ func SHA256Bytes(value string) []byte {
 func PKCEChallengeS256(verifier string) string {
 	sum := sha256.Sum256([]byte(verifier))
 	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+func NewUUIDv4() (string, error) {
+	var b [16]byte
+	if _, err := io.ReadFull(rand.Reader, b[:]); err != nil {
+		return "", fmt.Errorf("generate uuid: %w", err)
+	}
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
+		b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
 }

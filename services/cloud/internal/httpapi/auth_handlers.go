@@ -11,17 +11,21 @@ import (
 	"time"
 
 	"github.com/mengrru/Spherse/services/cloud/internal/config"
+	"github.com/mengrru/Spherse/services/cloud/internal/credits"
 	"github.com/mengrru/Spherse/services/cloud/internal/crypto"
+	"github.com/mengrru/Spherse/services/cloud/internal/reqlog"
 	"github.com/mengrru/Spherse/services/cloud/internal/session"
 	"github.com/mengrru/Spherse/services/cloud/internal/supabase"
 )
 
 const (
-	sessionCookieName = "spherse_sid"
-	oauthTxCookieName = "spherse_oauth_tx"
-	oauthTxCookiePath = "/v1/auth/callback"
-	oauthTxTTL        = 5 * time.Minute
-	sessionMaxAgeSec  = int(session.SessionTTL / time.Second)
+	legacySessionCookieName = "spherse_sid"
+	hostSessionCookieName   = "__Host-spherse_sid"
+	legacyOAuthTxCookieName = "spherse_oauth_tx"
+	hostOAuthTxCookieName   = "__Host-spherse_oauth_tx"
+	legacyOAuthTxCookiePath = "/v1/auth/callback"
+	oauthTxTTL              = 5 * time.Minute
+	sessionMaxAgeSec        = int(session.SessionTTL / time.Second)
 )
 
 type OAuthUpstream interface {
@@ -35,6 +39,10 @@ type SessionService interface {
 	Revoke(ctx context.Context, rawSID string) error
 }
 
+type CreditsGranter interface {
+	EnsureGrant(ctx context.Context, userID string) (credits.Balance, error)
+}
+
 type oauthTxPayload struct {
 	CodeVerifier string    `json:"v"`
 	Provider     string    `json:"p"`
@@ -43,24 +51,55 @@ type oauthTxPayload struct {
 }
 
 type AuthHandlers struct {
-	cfg      *config.Config
-	upstream OAuthUpstream
-	sessions SessionService
-	logger   *slog.Logger
-	now      func() time.Time
+	cfg       *config.Config
+	upstream  OAuthUpstream
+	sessions  SessionService
+	llmTokens *crypto.LLMTokenManager
+	granter   CreditsGranter
+	logger    *slog.Logger
+	now       func() time.Time
 }
 
 func NewAuthHandlers(cfg *config.Config, upstream OAuthUpstream, sessions SessionService, logger *slog.Logger) *AuthHandlers {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &AuthHandlers{
-		cfg:      cfg,
-		upstream: upstream,
-		sessions: sessions,
-		logger:   logger,
-		now:      time.Now,
+	var llmTokens *crypto.LLMTokenManager
+	if cfg != nil && cfg.KeyRing != nil {
+		llmTokens = crypto.NewLLMTokenManager(cfg.KeyRing, crypto.DefaultLLMTokenTTL)
 	}
+	return &AuthHandlers{
+		cfg:       cfg,
+		upstream:  upstream,
+		sessions:  sessions,
+		llmTokens: llmTokens,
+		logger:    logger,
+		now:       time.Now,
+	}
+}
+
+func (h *AuthHandlers) WithCreditsGranter(g CreditsGranter) *AuthHandlers {
+	h.granter = g
+	return h
+}
+
+func (h *AuthHandlers) WithLLMTokenManager(m *crypto.LLMTokenManager) *AuthHandlers {
+	h.llmTokens = m
+	return h
+}
+
+func (h *AuthHandlers) sessionCookieName() string {
+	if h.cfg != nil && h.cfg.SecureCookies() {
+		return hostSessionCookieName
+	}
+	return legacySessionCookieName
+}
+
+func (h *AuthHandlers) oauthTxCookieNameAndPath() (string, string) {
+	if h.cfg != nil && h.cfg.SecureCookies() {
+		return hostOAuthTxCookieName, "/"
+	}
+	return legacyOAuthTxCookieName, legacyOAuthTxCookiePath
 }
 
 func (h *AuthHandlers) HandleLogin(w http.ResponseWriter, r *http.Request) {
@@ -76,9 +115,10 @@ func (h *AuthHandlers) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	reqLogger := reqlog.Logger(r.Context(), h.logger)
 	verifier, err := crypto.RandomBase64URL(32)
 	if err != nil {
-		h.logger.Error("generate pkce verifier failed", "err", err)
+		reqLogger.Error("generate pkce verifier failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "Failed to start login")
 		return
 	}
@@ -91,13 +131,13 @@ func (h *AuthHandlers) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		ExpiresAt:    h.now().Add(oauthTxTTL),
 	})
 	if err != nil {
-		h.logger.Error("marshal oauth tx failed", "err", err)
+		reqLogger.Error("marshal oauth tx failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "Failed to start login")
 		return
 	}
 	encrypted, err := h.cfg.KeyRing.Encrypt("oauth_tx", "", txBytes)
 	if err != nil {
-		h.logger.Error("encrypt oauth tx failed", "err", err)
+		reqLogger.Error("encrypt oauth tx failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "Failed to start login")
 		return
 	}
@@ -110,7 +150,8 @@ func (h *AuthHandlers) HandleLogin(w http.ResponseWriter, r *http.Request) {
 func (h *AuthHandlers) HandleCallback(w http.ResponseWriter, r *http.Request) {
 	h.clearOAuthTxCookie(w)
 
-	rawTx := readCookieValue(r, oauthTxCookieName)
+	txCookieName, _ := h.oauthTxCookieNameAndPath()
+	rawTx := readCookieValue(r, txCookieName)
 	tx, ok := h.decryptOAuthTx(rawTx)
 	if !ok {
 		http.Redirect(w, r, config.AppendQuery(h.cfg.DefaultReturnTo, "auth_error", "session_expired"), http.StatusFound)
@@ -138,19 +179,28 @@ func (h *AuthHandlers) HandleCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	reqLogger := reqlog.Logger(r.Context(), h.logger)
 	tokenResp, err := h.upstream.ExchangePKCE(r.Context(), authCode, tx.CodeVerifier)
 	if err != nil {
-		h.logger.Error("pkce code exchange failed", "err", err)
+		reqLogger.Error("pkce code exchange failed", "err", err)
 		http.Redirect(w, r, config.AppendQuery(returnURL, "auth_error", "oauth_failed"), http.StatusFound)
 		return
 	}
 
-	prevSID := readCookieValue(r, sessionCookieName)
-	rawSID, _, err := h.sessions.Create(r.Context(), tokenResp, tx.Provider, prevSID)
+	prevSID := readCookieValue(r, h.sessionCookieName())
+	rawSID, profile, err := h.sessions.Create(r.Context(), tokenResp, tx.Provider, prevSID)
 	if err != nil {
-		h.logger.Error("create session failed", "err", err)
+		reqLogger.Error("create session failed", "err", err)
 		http.Redirect(w, r, config.AppendQuery(returnURL, "auth_error", "oauth_failed"), http.StatusFound)
 		return
+	}
+
+	if h.granter != nil && profile.ID != "" {
+		grantCtx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		if _, grantErr := h.granter.EnsureGrant(grantCtx, profile.ID); grantErr != nil {
+			reqLogger.Warn("best-effort signup credit grant failed during callback", "user_id", profile.ID, "err", grantErr)
+		}
+		cancel()
 	}
 
 	h.setSessionCookie(w, rawSID)
@@ -163,18 +213,19 @@ type meResponse struct {
 }
 
 func (h *AuthHandlers) HandleMe(w http.ResponseWriter, r *http.Request) {
-	rawSID := readCookieValue(r, sessionCookieName)
+	rawSID := readCookieValue(r, h.sessionCookieName())
 	res, err := h.sessions.Resolve(r.Context(), rawSID)
 	if err != nil {
+		reqLogger := reqlog.Logger(r.Context(), h.logger)
 		if errors.Is(err, context.Canceled) {
-			h.logger.Debug("resolve session canceled by client")
+			reqLogger.Debug("resolve session canceled by client")
 			return
 		}
 		if errors.Is(err, session.ErrUpstreamUnavailable) {
 			writeError(w, http.StatusServiceUnavailable, "auth_upstream_unavailable", "Authentication service temporarily unavailable")
 			return
 		}
-		h.logger.Error("resolve session failed", "err", err)
+		reqLogger.Error("resolve session failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "Internal server error")
 		return
 	}
@@ -195,14 +246,47 @@ func (h *AuthHandlers) HandleMe(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AuthHandlers) HandleLogout(w http.ResponseWriter, r *http.Request) {
-	rawSID := readCookieValue(r, sessionCookieName)
+	rawSID := readCookieValue(r, h.sessionCookieName())
 	if err := h.sessions.Revoke(r.Context(), rawSID); err != nil {
-		h.logger.Error("logout revoke failed", "err", err)
+		reqlog.Logger(r.Context(), h.logger).Error("logout revoke failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "Failed to sign out")
 		return
 	}
 	h.clearSessionCookie(w)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+type llmTokenResponse struct {
+	Token     string `json:"token"`
+	ExpiresAt string `json:"expiresAt"`
+}
+
+func (h *AuthHandlers) HandleLLMToken(w http.ResponseWriter, r *http.Request) {
+	if h.llmTokens == nil {
+		writeError(w, http.StatusServiceUnavailable, "llm_token_unavailable", "LLM token issuer is not configured")
+		return
+	}
+	id, ok := IdentityFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "Authentication required")
+		return
+	}
+	reqLogger := reqlog.Logger(r.Context(), h.logger)
+	if h.granter != nil {
+		if _, err := h.granter.EnsureGrant(r.Context(), id.User.ID); err != nil {
+			reqLogger.Warn("best-effort signup credit grant failed during llm-token", "user_id", id.User.ID, "err", err)
+		}
+	}
+	token, expiresAt, err := h.llmTokens.Issue(id.User.ID, id.SessionIDHash)
+	if err != nil {
+		reqLogger.Error("issue llm token failed", "user_id", id.User.ID, "err", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "Failed to issue LLM token")
+		return
+	}
+	writeJSON(w, http.StatusOK, llmTokenResponse{
+		Token:     token,
+		ExpiresAt: expiresAt.UTC().Format(time.RFC3339),
+	})
 }
 
 func (h *AuthHandlers) decryptOAuthTx(raw string) (*oauthTxPayload, bool) {
@@ -229,7 +313,7 @@ func (h *AuthHandlers) decryptOAuthTx(raw string) (*oauthTxPayload, bool) {
 
 func (h *AuthHandlers) setSessionCookie(w http.ResponseWriter, rawSID string) {
 	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookieName,
+		Name:     h.sessionCookieName(),
 		Value:    rawSID,
 		Path:     "/",
 		MaxAge:   sessionMaxAgeSec,
@@ -240,8 +324,9 @@ func (h *AuthHandlers) setSessionCookie(w http.ResponseWriter, rawSID string) {
 }
 
 func (h *AuthHandlers) clearSessionCookie(w http.ResponseWriter) {
+	name := h.sessionCookieName()
 	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookieName,
+		Name:     name,
 		Value:    "",
 		Path:     "/",
 		MaxAge:   -1,
@@ -250,13 +335,26 @@ func (h *AuthHandlers) clearSessionCookie(w http.ResponseWriter) {
 		Secure:   h.cfg.SecureCookies(),
 		SameSite: http.SameSiteLaxMode,
 	})
+	if name != legacySessionCookieName {
+		http.SetCookie(w, &http.Cookie{
+			Name:     legacySessionCookieName,
+			Value:    "",
+			Path:     "/",
+			MaxAge:   -1,
+			Expires:  time.Unix(0, 0),
+			HttpOnly: true,
+			Secure:   h.cfg.SecureCookies(),
+			SameSite: http.SameSiteLaxMode,
+		})
+	}
 }
 
 func (h *AuthHandlers) setOAuthTxCookie(w http.ResponseWriter, encoded string) {
+	name, path := h.oauthTxCookieNameAndPath()
 	http.SetCookie(w, &http.Cookie{
-		Name:     oauthTxCookieName,
+		Name:     name,
 		Value:    encoded,
-		Path:     oauthTxCookiePath,
+		Path:     path,
 		MaxAge:   int(oauthTxTTL / time.Second),
 		HttpOnly: true,
 		Secure:   h.cfg.SecureCookies(),
@@ -265,10 +363,11 @@ func (h *AuthHandlers) setOAuthTxCookie(w http.ResponseWriter, encoded string) {
 }
 
 func (h *AuthHandlers) clearOAuthTxCookie(w http.ResponseWriter) {
+	name, path := h.oauthTxCookieNameAndPath()
 	http.SetCookie(w, &http.Cookie{
-		Name:     oauthTxCookieName,
+		Name:     name,
 		Value:    "",
-		Path:     oauthTxCookiePath,
+		Path:     path,
 		MaxAge:   -1,
 		Expires:  time.Unix(0, 0),
 		HttpOnly: true,

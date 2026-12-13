@@ -3,8 +3,9 @@ import type {
   CloudAuthCallbackNotice,
   CloudAuthProvider,
   CloudAuthState,
+  CloudCreditsState,
 } from "@spherse/app/host-bridge";
-import { parseCloudAuthMeResponse } from "@spherse/contracts";
+import { parseCloudAuthMeResponse, parseCloudCreditsBalanceResponse } from "@spherse/contracts";
 import { assetBase, storageKeyScope } from "../storage-scope.js";
 
 const AUTH_REQUEST_TIMEOUT_MS = 10_000;
@@ -27,6 +28,7 @@ export interface BrowserAuthOptions {
   createChannel?: (name: string) => Pick<BroadcastChannel, "postMessage" | "close"> & {
     onmessage: ((event: MessageEvent) => void) | null;
   };
+  onSyncAuthToRuntime?: (authenticated: boolean) => Promise<void>;
 }
 
 function parseAndStripCallbackNotice(
@@ -81,6 +83,7 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
   const now = options.now ?? (() => Date.now());
   const scope = storageKeyScope(options.baseUrl);
   const normalizedBase = assetBase(options.baseUrl);
+  const onSyncAuthToRuntime = options.onSyncAuthToRuntime;
 
   let pendingNotice: CloudAuthCallbackNotice | null = parseAndStripCallbackNotice(loc, replaceUrl);
   let pendingBroadcastOnSignIn = pendingNotice?.kind === "signed-in";
@@ -88,13 +91,117 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
   let pendingRefresh: Promise<CloudAuthState> | null = null;
   let pendingSilent = true;
   let lastCheckedAt = 0;
+  let lastSyncedAuth: boolean | null = null;
   const listeners = new Set<(state: CloudAuthState) => void>();
 
+  let creditsState: CloudCreditsState = { status: "idle" };
+  let creditsEpoch = 0;
+  let pendingCreditsRefresh: { epoch: number; promise: Promise<CloudCreditsState> } | null = null;
+  const creditsListeners = new Set<(state: CloudCreditsState) => void>();
+  let disposed = false;
+
   const emit = (next: CloudAuthState) => {
+    if (disposed) return;
     currentState = next;
     for (const listener of [...listeners]) {
       listener(next);
     }
+  };
+
+  const emitCredits = (next: CloudCreditsState) => {
+    if (disposed) return;
+    creditsState = next;
+    for (const listener of [...creditsListeners]) {
+      listener(next);
+    }
+  };
+
+  const fetchCredits = async (epoch: number): Promise<CloudCreditsState> => {
+    const prevBalance = "balance" in creditsState ? creditsState.balance : undefined;
+    emitCredits(prevBalance ? { status: "loading", balance: prevBalance } : { status: "loading" });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), AUTH_REQUEST_TIMEOUT_MS);
+    try {
+      const res = await fetchImpl(`${apiBase}/v1/credits/balance`, {
+        method: "GET",
+        credentials: "include",
+        headers: { Accept: "application/json" },
+        signal: controller.signal,
+      });
+      if (epoch !== creditsEpoch || disposed) {
+        return creditsState;
+      }
+      if (res.status === 401) {
+        const idle: CloudCreditsState = { status: "idle" };
+        emitCredits(idle);
+        return idle;
+      }
+      if (!res.ok) {
+        const errState: CloudCreditsState = prevBalance
+          ? { status: "error", balance: prevBalance }
+          : { status: "error" };
+        emitCredits(errState);
+        return errState;
+      }
+      const parsed = parseCloudCreditsBalanceResponse(await res.json());
+      if (epoch !== creditsEpoch || disposed) {
+        return creditsState;
+      }
+      const loaded: CloudCreditsState = { status: "loaded", balance: parsed };
+      emitCredits(loaded);
+      return loaded;
+    } catch {
+      if (epoch !== creditsEpoch || disposed) {
+        return creditsState;
+      }
+      const errState: CloudCreditsState = prevBalance
+        ? { status: "error", balance: prevBalance }
+        : { status: "error" };
+      emitCredits(errState);
+      return errState;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const refreshCredits = (): Promise<CloudCreditsState> => {
+    const epoch = creditsEpoch;
+    if (!pendingCreditsRefresh || pendingCreditsRefresh.epoch !== epoch) {
+      const entry = {
+        epoch,
+        promise: fetchCredits(epoch).finally(() => {
+          if (pendingCreditsRefresh === entry) {
+            pendingCreditsRefresh = null;
+          }
+        }),
+      };
+      pendingCreditsRefresh = entry;
+    }
+    return pendingCreditsRefresh.promise;
+  };
+
+  const syncRuntimeAndEmit = async (next: CloudAuthState) => {
+    if (disposed) return;
+    if (next.status === "signed-in" || next.status === "signed-out") {
+      const authenticated = next.status === "signed-in";
+      if (onSyncAuthToRuntime && lastSyncedAuth !== authenticated) {
+        lastSyncedAuth = authenticated;
+        try {
+          await onSyncAuthToRuntime(authenticated);
+        } catch {
+          lastSyncedAuth = null;
+        }
+      }
+      if (disposed) return;
+      if (authenticated) {
+        void refreshCredits();
+      } else {
+        creditsEpoch += 1;
+        pendingCreditsRefresh = null;
+        emitCredits({ status: "idle" });
+      }
+    }
+    emit(next);
   };
 
   let channel: (Pick<BroadcastChannel, "postMessage" | "close"> & {
@@ -153,7 +260,7 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
       const next: CloudAuthState = parsed.authenticated
         ? { status: "signed-in", user: parsed.user }
         : { status: "signed-out" };
-      emit(next);
+      await syncRuntimeAndEmit(next);
       if (pendingBroadcastOnSignIn && next.status === "signed-in") {
         pendingBroadcastOnSignIn = false;
         broadcastSync();
@@ -201,13 +308,15 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
     channel = null;
   }
 
+  const handleVisibilityChange = () => {
+    if (disposed || document.visibilityState !== "visible") return;
+    if (listeners.size === 0 && currentState.status === "loading") return;
+    if (now() - lastCheckedAt < VISIBILITY_REFRESH_COOLDOWN_MS) return;
+    void runRefresh(true);
+  };
+
   if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState !== "visible") return;
-      if (listeners.size === 0 && currentState.status === "loading") return;
-      if (now() - lastCheckedAt < VISIBILITY_REFRESH_COOLDOWN_MS) return;
-      void runRefresh(true);
-    });
+    document.addEventListener("visibilitychange", handleVisibilityChange);
   }
 
   return {
@@ -247,7 +356,7 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
           throw new Error(`logout failed with status ${res.status}`);
         }
         lastCheckedAt = now();
-        emit({ status: "signed-out" });
+        await syncRuntimeAndEmit({ status: "signed-out" });
         broadcastSync();
       } finally {
         clearTimeout(timer);
@@ -257,6 +366,35 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
       const notice = pendingNotice;
       pendingNotice = null;
       return notice;
+    },
+    getCreditsState() {
+      return creditsState;
+    },
+    refreshCredits,
+    onCreditsStateChange(callback) {
+      creditsListeners.add(callback);
+      return () => {
+        creditsListeners.delete(callback);
+      };
+    },
+    dispose() {
+      disposed = true;
+      creditsEpoch += 1;
+      pendingCreditsRefresh = null;
+      listeners.clear();
+      creditsListeners.clear();
+      if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
+      }
+      if (channel) {
+        channel.onmessage = null;
+        try {
+          channel.close();
+        } catch {
+          void 0;
+        }
+        channel = null;
+      }
     },
   };
 }

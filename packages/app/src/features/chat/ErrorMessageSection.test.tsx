@@ -58,6 +58,19 @@ describe("ErrorMessageSection", () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
+  it("expands insufficient-credits error by default, offers open-settings, and hides retry", async () => {
+    const user = userEvent.setup();
+    renderError({ errorCode: ErrorEventCode.InsufficientCredits, onRetry: vi.fn() });
+
+    expect(screen.getByText(/额度已用尽/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "重试" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "打开设置" }));
+    const { useAppUiStore } = await import("../../stores/app-ui-store");
+    expect(useAppUiStore.getState().settingsModalOpen).toBe(true);
+    expect(useAppUiStore.getState().settingsModalTab).toBe("models");
+  });
+
   it("omits the retry button when not provided", () => {
     renderError();
     expect(screen.queryByRole("button", { name: "重试" })).not.toBeInTheDocument();

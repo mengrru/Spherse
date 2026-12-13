@@ -236,7 +236,16 @@ describe("createBrowserAuthApi", () => {
           onMessage = fn;
         },
       }),
-      fetchImpl: vi.fn(async () => {
+      fetchImpl: vi.fn(async (input) => {
+        if (String(input).endsWith("/v1/credits/balance")) {
+          return jsonResponse({
+            balanceMicro: 100_000_000,
+            reservedMicro: 0,
+            initialGrantMicro: 100_000_000,
+            scale: 1_000_000,
+            currency: "credits",
+          });
+        }
         callCount += 1;
         if (callCount === 1) {
           return jsonResponse({
@@ -258,6 +267,76 @@ describe("createBrowserAuthApi", () => {
 
     expect(await explicit).toEqual({ status: "error", code: "network" });
   });
+
+  it("awaits onSyncAuthToRuntime before notifying auth listeners, fetches credits, and skips sync on error", async () => {
+    const order: string[] = [];
+    const synced: boolean[] = [];
+    let authMode: "signed-in" | "error" = "signed-in";
+
+    const api = createBrowserAuthApi({
+      apiBaseUrl: "https://api-dev.spherse.mengru.work",
+      baseUrl: "/",
+      location: { origin: "https://spherse.mengru.work", pathname: "/", search: "", hash: "#/" },
+      replaceUrl: vi.fn(),
+      navigate: vi.fn(),
+      onSyncAuthToRuntime: async (authenticated) => {
+        await new Promise((r) => setTimeout(r, 5));
+        synced.push(authenticated);
+        order.push(`sync:${authenticated}`);
+      },
+      fetchImpl: vi.fn(async (input) => {
+        const url = String(input);
+        if (url.endsWith("/v1/auth/me")) {
+          if (authMode === "error") throw new TypeError("offline");
+          return jsonResponse({
+            authenticated: true,
+            user: { id: "u-1", email: null, displayName: "Ada", avatarUrl: null, provider: "github" },
+          });
+        }
+        if (url.endsWith("/v1/credits/balance")) {
+          return jsonResponse({
+            balanceMicro: 99_500_000,
+            reservedMicro: 0,
+            initialGrantMicro: 100_000_000,
+            scale: 1_000_000,
+            currency: "credits",
+          });
+        }
+        if (url.endsWith("/v1/auth/logout")) {
+          return new Response(null, { status: 204 });
+        }
+        return new Response(null, { status: 404 });
+      }),
+    })!;
+
+    api.onAuthStateChange((state) => {
+      order.push(`emit:${state.status}`);
+    });
+
+    await api.getAuthState();
+    expect(order).toEqual(["sync:true", "emit:signed-in"]);
+    expect(synced).toEqual([true]);
+
+    const credits = await api.refreshCredits!();
+    expect(credits).toEqual({
+      status: "loaded",
+      balance: {
+        balanceMicro: 99_500_000,
+        reservedMicro: 0,
+        initialGrantMicro: 100_000_000,
+        scale: 1_000_000,
+        currency: "credits",
+      },
+    });
+
+    authMode = "error";
+    await api.refreshAuthState();
+    expect(synced).toEqual([true]);
+
+    await api.signOut();
+    expect(synced).toEqual([true, false]);
+    expect(api.getCreditsState!()).toEqual({ status: "idle" });
+  });
 });
 
 describe("resolveBrowserChannel", () => {
@@ -266,6 +345,24 @@ describe("resolveBrowserChannel", () => {
     expect(resolveBrowserChannel({ mode: "production", hostname: "localhost", baseUrl: "/", buildEnv: "" })).toBe("local");
     expect(resolveBrowserChannel({ mode: "production", hostname: "127.0.0.1", baseUrl: "/", buildEnv: "" })).toBe("local");
     expect(resolveBrowserChannel({ mode: "production", hostname: "[::1]", baseUrl: "/", buildEnv: "" })).toBe("local");
+  });
+
+  it("reads globalThis.location.hostname when window is undefined (DedicatedWorker)", () => {
+    const prevLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
+    Object.defineProperty(globalThis, "location", {
+      value: { hostname: "localhost" },
+      configurable: true,
+    });
+    try {
+      expect(typeof (globalThis as { window?: unknown }).window).toBe("undefined");
+      expect(resolveBrowserChannel({ mode: "production", baseUrl: "/", buildEnv: "" })).toBe("local");
+    } finally {
+      if (prevLocation) {
+        Object.defineProperty(globalThis, "location", prevLocation);
+      } else {
+        delete (globalThis as { location?: unknown }).location;
+      }
+    }
   });
 
   it("classifies dev build env and /dev/ base path as dev", () => {

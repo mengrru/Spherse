@@ -13,7 +13,42 @@ import (
 	"time"
 )
 
-const maxErrorBodyBytes = 16 << 10
+const (
+	maxErrorBodyBytes = 16 << 10
+	maxDrainBodyBytes = 64 << 10
+)
+
+func NewPooledTransport() *http.Transport {
+	base, ok := http.DefaultTransport.(*http.Transport)
+	if ok && base != nil {
+		cloned := base.Clone()
+		cloned.MaxIdleConns = 100
+		cloned.MaxIdleConnsPerHost = 32
+		cloned.IdleConnTimeout = 90 * time.Second
+		cloned.TLSHandshakeTimeout = 10 * time.Second
+		cloned.ForceAttemptHTTP2 = true
+		return cloned
+	}
+	return &http.Transport{
+		MaxIdleConns:        100,
+		MaxIdleConnsPerHost: 32,
+		IdleConnTimeout:     90 * time.Second,
+		TLSHandshakeTimeout: 10 * time.Second,
+		ForceAttemptHTTP2:   true,
+	}
+}
+
+func ForbidRedirects(_ *http.Request, _ []*http.Request) error {
+	return errors.New("redirects are not allowed")
+}
+
+func NewPooledHTTPClient(timeout time.Duration) *http.Client {
+	return &http.Client{
+		Timeout:       timeout,
+		Transport:     NewPooledTransport(),
+		CheckRedirect: ForbidRedirects,
+	}
+}
 
 type UserMetadata struct {
 	FullName  string `json:"full_name"`
@@ -74,7 +109,11 @@ type Client struct {
 
 func NewClient(baseURL, publishableKey string, httpClient *http.Client) *Client {
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 10 * time.Second}
+		httpClient = NewPooledHTTPClient(10 * time.Second)
+	} else if httpClient.CheckRedirect == nil {
+		cloned := *httpClient
+		cloned.CheckRedirect = ForbidRedirects
+		httpClient = &cloned
 	}
 	return &Client{
 		baseURL:        strings.TrimRight(baseURL, "/"),
@@ -119,7 +158,10 @@ func (c *Client) Logout(ctx context.Context, accessToken string) error {
 	if err != nil {
 		return fmt.Errorf("call supabase logout: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxDrainBodyBytes))
+		_ = resp.Body.Close()
+	}()
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return nil
 	}
@@ -144,7 +186,10 @@ func (c *Client) postToken(ctx context.Context, grantType string, payload map[st
 	if err != nil {
 		return nil, fmt.Errorf("call supabase token endpoint: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxDrainBodyBytes))
+		_ = resp.Body.Close()
+	}()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, parseAuthError(resp)

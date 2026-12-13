@@ -120,7 +120,107 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CloudAuthErrorResponse"
+  /v1/auth/llm-token:
+    post:
+      summary: Issue short-lived scoped Bearer token for /v1/llm/*
+      parameters:
+        - name: X-Spherse-Client
+          in: header
+          required: true
+          schema:
+            type: string
+            const: browser
+      responses:
+        "200":
+          description: Scoped LLM proxy token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudLlmTokenResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
+        "403":
+          description: CSRF or origin validation failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
+  /v1/credits/balance:
+    get:
+      summary: Get current user's free credits balance (idempotently grants initial 100 credits)
+      responses:
+        "200":
+          description: Credits balance in micro-credits (1 credit = 1,000,000 micro-credits)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudCreditsBalanceResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
+  /v1/llm/chat/completions:
+    post:
+      summary: OpenAI-compatible streaming/non-streaming LLM proxy backed by user credits
+      security:
+        - llmBearerAuth: []
+      responses:
+        "200":
+          description: SSE text/event-stream (when stream=true) or JSON completion
+        "400":
+          description: Invalid request or unsupported model
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
+        "401":
+          description: Invalid/expired Bearer token or revoked session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
+        "402":
+          description: Free credits exhausted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
+        "413":
+          description: Request payload too large
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
+        "429":
+          description: Rate limited or concurrent stream cap reached
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
+        "502":
+          description: Upstream provider error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
+        "503":
+          description: LLM proxy not configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
 components:
+  securitySchemes:
+    llmBearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   schemas:
     CloudAuthProvider:
       type: string
@@ -172,6 +272,42 @@ components:
               const: true
             user:
               $ref: "#/components/schemas/CloudAuthUser"
+    CloudLlmTokenResponse:
+      type: object
+      required:
+        - token
+        - expiresAt
+      properties:
+        token:
+          type: string
+          minLength: 1
+        expiresAt:
+          type: string
+          format: date-time
+    CloudCreditsBalanceResponse:
+      type: object
+      required:
+        - balanceMicro
+        - reservedMicro
+        - initialGrantMicro
+        - scale
+        - currency
+      properties:
+        balanceMicro:
+          type: integer
+          minimum: 0
+        reservedMicro:
+          type: integer
+          minimum: 0
+        initialGrantMicro:
+          type: integer
+          minimum: 0
+        scale:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+          const: credits
     CloudAuthErrorResponse:
       type: object
       required:
@@ -186,5 +322,7 @@ components:
             code:
               type: string
               minLength: 1
+            type:
+              type: string
             message:
               type: string

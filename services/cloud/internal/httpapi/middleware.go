@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"container/list"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,14 +17,15 @@ import (
 
 	"github.com/mengrru/Spherse/services/cloud/internal/config"
 	"github.com/mengrru/Spherse/services/cloud/internal/crypto"
+	"github.com/mengrru/Spherse/services/cloud/internal/reqlog"
 	"github.com/mengrru/Spherse/services/cloud/internal/session"
 )
 
 type ctxKey string
 
 const (
-	ctxKeyRequestID ctxKey = "request_id"
-	ctxKeyIdentity  ctxKey = "auth_identity"
+	ctxKeyIdentity    ctxKey = "auth_identity"
+	ctxKeyLLMIdentity ctxKey = "llm_identity"
 )
 
 type AuthIdentity struct {
@@ -32,8 +34,18 @@ type AuthIdentity struct {
 	SessionIDHash []byte
 }
 
+type LLMIdentity struct {
+	UserID        string
+	SessionIDHash []byte
+}
+
 func IdentityFromContext(ctx context.Context) (AuthIdentity, bool) {
 	id, ok := ctx.Value(ctxKeyIdentity).(AuthIdentity)
+	return id, ok
+}
+
+func LLMIdentityFromContext(ctx context.Context) (LLMIdentity, bool) {
+	id, ok := ctx.Value(ctxKeyLLMIdentity).(LLMIdentity)
 	return id, ok
 }
 
@@ -43,6 +55,7 @@ type apiErrorBody struct {
 
 type apiErrorDetail struct {
 	Code    string `json:"code"`
+	Type    string `json:"type,omitempty"`
 	Message string `json:"message"`
 }
 
@@ -61,6 +74,16 @@ func writeError(w http.ResponseWriter, status int, code, message string) {
 	})
 }
 
+func writeAuthError(w http.ResponseWriter, status int, code, errType, message string) {
+	writeJSON(w, status, apiErrorBody{
+		Error: apiErrorDetail{
+			Code:    code,
+			Type:    errType,
+			Message: message,
+		},
+	})
+}
+
 func withRequestID(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		reqID, err := crypto.RandomBase64URL(12)
@@ -68,19 +91,36 @@ func withRequestID(next http.Handler) http.Handler {
 			reqID = "req-fallback"
 		}
 		w.Header().Set("X-Request-Id", reqID)
-		ctx := context.WithValue(r.Context(), ctxKeyRequestID, reqID)
+		ctx := reqlog.WithRequestID(r.Context(), reqID)
+		ctx = reqlog.WithCFRay(ctx, r.Header.Get("CF-Ray"))
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
 type statusRecorder struct {
 	http.ResponseWriter
-	status int
+	status      int
+	wroteHeader bool
 }
 
 func (sr *statusRecorder) WriteHeader(code int) {
-	sr.status = code
+	if !sr.wroteHeader {
+		sr.status = code
+		sr.wroteHeader = true
+	}
 	sr.ResponseWriter.WriteHeader(code)
+}
+
+func (sr *statusRecorder) Write(p []byte) (int, error) {
+	if !sr.wroteHeader {
+		sr.status = http.StatusOK
+		sr.wroteHeader = true
+	}
+	return sr.ResponseWriter.Write(p)
+}
+
+func (sr *statusRecorder) Unwrap() http.ResponseWriter {
+	return sr.ResponseWriter
 }
 
 func withLogging(logger *slog.Logger, next http.Handler) http.Handler {
@@ -88,9 +128,7 @@ func withLogging(logger *slog.Logger, next http.Handler) http.Handler {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
-		reqID, _ := r.Context().Value(ctxKeyRequestID).(string)
-		logger.Info("http request",
-			"request_id", reqID,
+		reqlog.Logger(r.Context(), logger).Info("http request",
 			"method", r.Method,
 			"path", r.URL.Path,
 			"status", rec.status,
@@ -99,10 +137,35 @@ func withLogging(logger *slog.Logger, next http.Handler) http.Handler {
 	})
 }
 
+func withPanicRecovery(logger *slog.Logger, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				reqlog.Logger(r.Context(), logger).Error("http handler panic recovered",
+					"method", r.Method,
+					"path", r.URL.Path,
+					"panic", recovered,
+				)
+				wrote := false
+				if sr, ok := w.(*statusRecorder); ok {
+					wrote = sr.wroteHeader
+				}
+				if !wrote {
+					writeError(w, http.StatusInternalServerError, "internal_error", "Internal server error")
+				}
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
 func withSecurityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		if strings.HasPrefix(r.URL.Path, "/v1/auth/") {
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+		if strings.HasPrefix(r.URL.Path, "/v1/auth/") ||
+			strings.HasPrefix(r.URL.Path, "/v1/credits/") ||
+			strings.HasPrefix(r.URL.Path, "/v1/llm/") {
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Referrer-Policy", "no-referrer")
 		}
@@ -124,7 +187,7 @@ func withCORS(cfg *config.Config, next http.Handler) http.Handler {
 			w.Header().Add("Vary", "Access-Control-Request-Headers")
 			if allowed {
 				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Spherse-Client")
+				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Spherse-Client")
 				w.Header().Set("Access-Control-Max-Age", "600")
 				w.WriteHeader(http.StatusNoContent)
 				return
@@ -138,6 +201,10 @@ func withCORS(cfg *config.Config, next http.Handler) http.Handler {
 
 func withCSRF(cfg *config.Config, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/v1/llm/") {
+			next.ServeHTTP(w, r)
+			return
+		}
 		switch r.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
 			next.ServeHTTP(w, r)
@@ -156,60 +223,73 @@ func withCSRF(cfg *config.Config, next http.Handler) http.Handler {
 	})
 }
 
+func withMaxBodyBytes(limit int64, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if limit > 0 && r.Body != nil {
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 const (
-	rateLimitMaxEntries     = 4096
-	rateLimitIdleTTL        = 10 * time.Minute
-	rateLimitSweepCooldown  = 1 * time.Minute
+	rateLimitMaxEntries = 4096
 )
 
 type ipLimiterEntry struct {
+	key      string
 	limiter  *rate.Limiter
 	lastSeen time.Time
+	elem     *list.Element
 }
 
 type ipRateLimiter struct {
-	mu          sync.Mutex
-	entries     map[string]*ipLimiterEntry
-	r           rate.Limit
-	burst       int
-	maxEntries  int
-	lastCleanup time.Time
+	mu         sync.Mutex
+	entries    map[string]*ipLimiterEntry
+	lru        *list.List
+	r          rate.Limit
+	burst      int
+	maxEntries int
 }
 
 func newIPRateLimiter(r rate.Limit, burst int) *ipRateLimiter {
 	return &ipRateLimiter{
 		entries:    make(map[string]*ipLimiterEntry),
+		lru:        list.New(),
 		r:          r,
 		burst:      burst,
 		maxEntries: rateLimitMaxEntries,
 	}
 }
 
-func (l *ipRateLimiter) allow(ip string, now time.Time) bool {
+func (l *ipRateLimiter) allow(key string, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if entry, ok := l.entries[ip]; ok {
+	if l.lru == nil {
+		l.lru = list.New()
+	}
+	if entry, ok := l.entries[key]; ok {
 		entry.lastSeen = now
-		return entry.limiter.Allow()
+		l.lru.MoveToFront(entry.elem)
+		return entry.limiter.AllowN(now, 1)
 	}
-	if len(l.entries) >= l.maxEntries && now.Sub(l.lastCleanup) >= rateLimitSweepCooldown {
-		cutoff := now.Add(-rateLimitIdleTTL)
-		for k, v := range l.entries {
-			if v.lastSeen.Before(cutoff) {
-				delete(l.entries, k)
-			}
+	for l.maxEntries > 0 && len(l.entries) >= l.maxEntries {
+		back := l.lru.Back()
+		if back == nil {
+			break
 		}
-		l.lastCleanup = now
-	}
-	if len(l.entries) >= l.maxEntries {
-		return false
+		evicted := back.Value.(*ipLimiterEntry)
+		l.lru.Remove(back)
+		delete(l.entries, evicted.key)
 	}
 	entry := &ipLimiterEntry{
+		key:      key,
 		limiter:  rate.NewLimiter(l.r, l.burst),
 		lastSeen: now,
 	}
-	l.entries[ip] = entry
-	return entry.limiter.Allow()
+	entry.elem = l.lru.PushFront(entry)
+	l.entries[key] = entry
+	return entry.limiter.AllowN(now, 1)
 }
 
 func clientIP(r *http.Request, cfg *config.Config) string {
@@ -249,9 +329,9 @@ func clientIP(r *http.Request, cfg *config.Config) string {
 
 func withAuthRateLimit(cfg *config.Config, limiter *ipRateLimiter, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if limiter != nil && strings.HasPrefix(r.URL.Path, "/v1/auth/") {
+		if limiter != nil && (strings.HasPrefix(r.URL.Path, "/v1/auth/") || strings.HasPrefix(r.URL.Path, "/v1/credits/")) {
 			if !limiter.allow(clientIP(r, cfg), time.Now()) {
-				writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many authentication requests")
+				writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 				return
 			}
 		}
@@ -259,20 +339,66 @@ func withAuthRateLimit(cfg *config.Config, limiter *ipRateLimiter, next http.Han
 	})
 }
 
+func withLLMRateLimit(cfg *config.Config, ipLimiter *ipRateLimiter, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if ipLimiter != nil {
+			if !ipLimiter.allow(clientIP(r, cfg), time.Now()) {
+				writeAuthError(w, http.StatusTooManyRequests, "rate_limited", "rate_limit_error", "Too many LLM requests")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func RequireLLMToken(tokens *crypto.LLMTokenManager, userLimiter *ipRateLimiter, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if tokens == nil {
+			writeAuthError(w, http.StatusServiceUnavailable, "llm_proxy_disabled", "service_unavailable", "LLM proxy is not configured")
+			return
+		}
+		rawAuth := strings.TrimSpace(r.Header.Get("Authorization"))
+		if len(rawAuth) <= len("Bearer ") || !strings.EqualFold(rawAuth[:len("Bearer ")], "Bearer ") {
+			writeAuthError(w, http.StatusUnauthorized, "unauthorized", "authentication_error", "Missing or invalid Authorization header")
+			return
+		}
+		tokenString := strings.TrimSpace(rawAuth[len("Bearer "):])
+		claims, err := tokens.Verify(tokenString)
+		if err != nil {
+			code := "invalid_token"
+			if errors.Is(err, crypto.ErrExpiredLLMToken) {
+				code = "token_expired"
+			}
+			writeAuthError(w, http.StatusUnauthorized, code, "authentication_error", "Invalid or expired LLM access token")
+			return
+		}
+		if userLimiter != nil && !userLimiter.allow(claims.UserID, time.Now()) {
+			writeAuthError(w, http.StatusTooManyRequests, "rate_limited", "rate_limit_error", "Too many LLM requests for this account")
+			return
+		}
+		ctx := context.WithValue(r.Context(), ctxKeyLLMIdentity, LLMIdentity{
+			UserID:        claims.UserID,
+			SessionIDHash: claims.SessionIDHash,
+		})
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
 func (h *AuthHandlers) RequireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		rawSID := readCookieValue(r, sessionCookieName)
+		rawSID := readCookieValue(r, h.sessionCookieName())
 		res, err := h.sessions.Resolve(r.Context(), rawSID)
 		if err != nil {
+			reqLogger := reqlog.Logger(r.Context(), h.logger)
 			if errors.Is(err, context.Canceled) {
-				h.logger.Debug("require auth canceled by client")
+				reqLogger.Debug("require auth canceled by client")
 				return
 			}
 			if errors.Is(err, session.ErrUpstreamUnavailable) {
 				writeError(w, http.StatusServiceUnavailable, "auth_upstream_unavailable", "Authentication service temporarily unavailable")
 				return
 			}
-			h.logger.Error("require auth failed", "err", err)
+			reqLogger.Error("require auth failed", "err", err)
 			writeError(w, http.StatusInternalServerError, "internal_error", "Internal server error")
 			return
 		}

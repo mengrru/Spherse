@@ -46,9 +46,11 @@ export function createRunConfigFanout(options: RunConfigFanoutOptions): RunConfi
         ...(next.thinkingLevel !== undefined ? { thinkingLevel: next.thinkingLevel } : {}),
       };
       const projects = [...options.listProjects()];
-      if (defaultModel) {
-        fanOut(projects, (sessions) => sessions.setDefaultModel(defaultModel), "failed to update default model for project");
-      }
+      fanOut(
+        projects,
+        (sessions) => sessions.setDefaultModel(defaultModel || undefined),
+        "failed to update default model for project",
+      );
       fanOut(projects, (sessions) => sessions.setSampling(next.sampling), "failed to update sampling for project");
       fanOut(projects, (sessions) => sessions.setThinkingLevel(next.thinkingLevel), "failed to update thinking level for project");
     },

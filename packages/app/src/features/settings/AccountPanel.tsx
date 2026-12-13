@@ -3,9 +3,10 @@ import { toast } from "sonner";
 import { useI18n } from "@spherse/i18n/react";
 import { LogOutIcon, RefreshCwIcon, UserIcon } from "lucide-react";
 import { useHostBridge } from "../../context/host-bridge-context";
-import type { CloudAuthState, CloudAuthUser } from "../../lib/host-bridge";
+import type { CloudAuthState, CloudAuthUser, CloudCreditsState } from "../../lib/host-bridge";
 import { Button } from "../../components/ui/button";
 import { SectionTitle } from "./SectionTitle";
+import { formatCreditsRemaining, formatCreditsTotal } from "./format-credits";
 
 function formatProviderLabel(provider: string): string {
   if (provider.toLowerCase() === "github") return "GitHub";
@@ -48,6 +49,9 @@ export function AccountPanel() {
   const bridge = useHostBridge();
   const auth = bridge.auth;
   const [state, setState] = useState<CloudAuthState>({ status: "loading" });
+  const [creditsState, setCreditsState] = useState<CloudCreditsState>(
+    () => auth?.getCreditsState?.() ?? { status: "idle" },
+  );
   const [busy, setBusy] = useState<null | "signing-in" | "signing-out" | "retrying">(null);
 
   useEffect(() => {
@@ -56,12 +60,20 @@ export function AccountPanel() {
     const unsubscribe = auth.onAuthStateChange((next) => {
       if (mounted) setState(next);
     });
+    const unsubCredits = auth.onCreditsStateChange?.((next) => {
+      if (mounted) setCreditsState(next);
+    });
     void auth.getAuthState().then((initial) => {
-      if (mounted) setState(initial);
+      if (!mounted) return;
+      setState(initial);
+      if (initial.status === "signed-in") {
+        void auth.refreshCredits?.();
+      }
     });
     return () => {
       mounted = false;
       unsubscribe();
+      unsubCredits?.();
     };
   }, [auth]);
 
@@ -147,6 +159,25 @@ export function AccountPanel() {
               </p>
             </div>
           </div>
+          {"balance" in creditsState && creditsState.balance ? (
+            <div className="flex items-center justify-between rounded-md bg-muted/50 px-3 py-2 text-xs">
+              <span className="text-muted-foreground">
+                {t("settings.provider.cloudBalanceLabel")}
+              </span>
+              <span className="font-medium text-foreground">
+                {t("settings.provider.cloudBalanceValue", {
+                  remaining: formatCreditsRemaining(
+                    creditsState.balance.balanceMicro,
+                    creditsState.balance.scale,
+                  ),
+                  total: formatCreditsTotal(
+                    creditsState.balance.initialGrantMicro,
+                    creditsState.balance.scale,
+                  ),
+                })}
+              </span>
+            </div>
+          ) : null}
           <div>
             <Button
               variant="outline"

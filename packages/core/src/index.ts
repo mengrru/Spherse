@@ -17,7 +17,12 @@ export {
   ForbiddenKeyError,
   StoreClosedError,
 } from "./errors.js";
-export { ModelCatalog, CUSTOM_PROVIDER_DEFAULTS } from "./services/models/catalog.js";
+export {
+  ModelCatalog,
+  CUSTOM_PROVIDER_DEFAULTS,
+  SPHERSE_CLOUD_PROVIDER_ID,
+  SPHERSE_CLOUD_DEFAULT_MODEL,
+} from "./services/models/catalog.js";
 export { serverAccessPolicy } from "./services/access/access-policy.js";
 export { categorizePath } from "./services/access/path-category.js";
 export {
@@ -49,6 +54,8 @@ export type {
   ModelSettings,
   ProviderCatalogItem,
   CustomProviderDef,
+  CloudAuthStatus,
+  CloudProviderConfig,
 } from "./types.js";
 export type { Logger } from "./logger.js";
 export type {

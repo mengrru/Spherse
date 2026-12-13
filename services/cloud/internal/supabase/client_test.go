@@ -198,7 +198,49 @@ func TestJWKSVerifierAndAlgDowngradeRejection(t *testing.T) {
 	}
 
 	unknownKIDJWT := signTestJWT(t, priv2, "kid-missing", issuer, "user-456", time.Now().Add(10*time.Minute))
+	if _, err := verifier.Verify(ctx, unknownKIDJWT); !errors.Is(err, ErrUnknownKID) {
+		t.Fatalf("expected ErrUnknownKID for retired/unknown kid when jwks is healthy, got %v", err)
+	}
+}
+
+func TestJWKSVerifierReturnsUnavailableWhenRefreshFails(t *testing.T) {
+	priv1, jwk1 := makeES256KeyAndJWK(t, "kid-1")
+	priv2, _ := makeES256KeyAndJWK(t, "kid-2")
+
+	var failJWKS atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if failJWKS.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []map[string]any{jwk1}})
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	verifier, err := NewJWKSVerifier(ctx, srv.URL, srv.Client())
+	if err != nil {
+		t.Fatalf("new verifier: %v", err)
+	}
+	_ = priv1
+	failJWKS.Store(true)
+	unknownKIDJWT := signTestJWT(t, priv2, "kid-2", srv.URL+"/auth/v1", "user-456", time.Now().Add(10*time.Minute))
 	if _, err := verifier.Verify(ctx, unknownKIDJWT); !errors.Is(err, ErrJWKSUnavailable) {
-		t.Fatalf("expected ErrJWKSUnavailable for unknown kid, got %v", err)
+		t.Fatalf("expected ErrJWKSUnavailable when jwks refresh fails, got %v", err)
+	}
+}
+
+func TestClientForbidsRedirects(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://evil.example/steal", http.StatusFound)
+	}))
+	defer srv.Close()
+
+	client := NewClient(srv.URL, "sb_publishable_test", srv.Client())
+	if _, err := client.ExchangePKCE(context.Background(), "code", "verifier"); err == nil {
+		t.Fatal("expected redirect to be rejected")
 	}
 }

@@ -67,9 +67,11 @@ type Manager struct {
 	now             func() time.Time
 	leaseBackoffs   []time.Duration
 
-	sf      singleflight.Group
-	bgWG    sync.WaitGroup
-	touchCh chan struct{}
+	sf       singleflight.Group
+	bgMu     sync.Mutex
+	stopping bool
+	bgWG     sync.WaitGroup
+	touchCh  chan struct{}
 }
 
 func NewManager(opts ManagerOptions) *Manager {
@@ -207,7 +209,7 @@ func (m *Manager) verifyFastPath(ctx context.Context, sidHash []byte, sidHex str
 	accessToken := string(accessBytes)
 	claims, err := m.verifier.Verify(ctx, accessToken)
 	if err != nil {
-		if errors.Is(err, jwt.ErrTokenExpired) {
+		if errors.Is(err, jwt.ErrTokenExpired) || errors.Is(err, supabase.ErrUnknownKID) {
 			return ResolveResult{}, true, nil
 		}
 		if errors.Is(err, supabase.ErrJWKSUnavailable) {
@@ -238,14 +240,27 @@ func (m *Manager) verifyFastPath(ctx context.Context, sidHash []byte, sidHex str
 }
 
 func (m *Manager) refreshSingleflight(ctx context.Context, sidHash []byte, sidHex string) (ResolveResult, error) {
+	m.bgMu.Lock()
+	if m.stopping {
+		m.bgMu.Unlock()
+		return ResolveResult{}, ErrUpstreamUnavailable
+	}
+	m.bgWG.Add(1)
+	m.bgMu.Unlock()
+
 	baseCtx := context.WithoutCancel(ctx)
 	ch := m.sf.DoChan(sidHex, func() (any, error) {
 		refreshCtx, cancel := context.WithTimeout(baseCtx, RefreshHTTPTimeout+3*time.Second)
 		defer cancel()
 		return m.doRefresh(refreshCtx, sidHash, sidHex)
 	})
+	done := make(chan singleflight.Result, 1)
+	go func() {
+		defer m.bgWG.Done()
+		done <- <-ch
+	}()
 	select {
-	case res := <-ch:
+	case res := <-done:
 		if res.Err != nil {
 			return ResolveResult{}, res.Err
 		}
@@ -414,7 +429,13 @@ func (m *Manager) Revoke(ctx context.Context, rawSID string) error {
 }
 
 func (m *Manager) StartGC(ctx context.Context) {
+	m.bgMu.Lock()
+	if m.stopping {
+		m.bgMu.Unlock()
+		return
+	}
 	m.bgWG.Add(1)
+	m.bgMu.Unlock()
 	go func() {
 		defer m.bgWG.Done()
 		ticker := time.NewTicker(GCInterval)
@@ -449,17 +470,27 @@ func (m *Manager) runGCOnce(ctx context.Context) {
 }
 
 func (m *Manager) WaitBackground() {
+	m.bgMu.Lock()
+	m.stopping = true
+	m.bgMu.Unlock()
 	m.bgWG.Wait()
 }
 
 func (m *Manager) scheduleTouchLastSeen(sidHash []byte) {
+	m.bgMu.Lock()
+	if m.stopping {
+		m.bgMu.Unlock()
+		return
+	}
 	select {
 	case m.touchCh <- struct{}{}:
 	default:
+		m.bgMu.Unlock()
 		return
 	}
-	copied := append([]byte(nil), sidHash...)
 	m.bgWG.Add(1)
+	m.bgMu.Unlock()
+	copied := append([]byte(nil), sidHash...)
 	go func() {
 		defer m.bgWG.Done()
 		defer func() { <-m.touchCh }()

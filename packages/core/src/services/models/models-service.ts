@@ -1,7 +1,13 @@
 import type { AssistantImages, ImagesContext, Models } from "@earendil-works/pi-ai";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { Service, type Context } from "../../cordis.js";
-import type { CustomProviderDef, ProviderCatalog, SamplingParams } from "../../types.js";
+import type {
+  CloudAuthStatus,
+  CloudProviderConfig,
+  CustomProviderDef,
+  ProviderCatalog,
+  SamplingParams,
+} from "../../types.js";
 import { ModelCatalog } from "./catalog.js";
 
 export interface ModelsImageSettings {
@@ -38,6 +44,10 @@ export interface ModelsHandle {
   setProviderApiKeys(keys: Record<string, string>): void;
   syncCustomProviders(defs: CustomProviderDef[], apiKeys: Record<string, string>): void;
   configure(input: ModelsConfigureInput): void;
+  configureCloudProvider(config: CloudProviderConfig | null): void;
+  setCloudAuthStatus(status: CloudAuthStatus): void;
+  isCloudProviderEnabled(): boolean;
+  getRuntimeConfiguredProviders(): Record<string, boolean>;
 }
 
 export class ModelsService extends Service implements ModelsHandle {
@@ -66,6 +76,22 @@ export class ModelsService extends Service implements ModelsHandle {
     this.catalog.setProviderApiKeys(input.providerKeys);
     this.catalog.syncCustomProviders(input.customProviders, input.providerKeys);
     if (input.image !== undefined) this.configureImage(input.image);
+  }
+
+  configureCloudProvider(config: CloudProviderConfig | null): void {
+    this.catalog.configureCloudProvider(config);
+  }
+
+  setCloudAuthStatus(status: CloudAuthStatus): void {
+    this.catalog.setCloudAuthStatus(status);
+  }
+
+  isCloudProviderEnabled(): boolean {
+    return this.catalog.isCloudProviderEnabled();
+  }
+
+  getRuntimeConfiguredProviders(): Record<string, boolean> {
+    return this.catalog.getRuntimeConfiguredProviders();
   }
 
   configureImage(settings: ModelsImageSettings): void {

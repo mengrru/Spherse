@@ -424,6 +424,10 @@ export const RESULT_SAMPLES = {
       ],
     },
   ],
+  "settings.syncCloudAuth": [
+    { ok: true, defaultModel: "spherse/deepseek-flash" },
+    { ok: true, defaultModel: "" },
+  ],
   "settings.getAiAccess": [{ ok: true, deniedPaths: [] }],
   "settings.updateAiAccess": [{ ok: true, deniedPaths: ["private"] }],
   "settings.getWelcomePage": [{ ok: true, path: null }],
