@@ -55,7 +55,7 @@ describe("prune-turbo-cache", () => {
         ".turbo/cache/other.txt": "keep-other",
       });
 
-      const result = pruneTurboCache(dir);
+      const result = pruneTurboCache(dir, { env: {} });
       assert.deepEqual(result, { kept: 4, removed: 3, skipped: false });
       assert.equal(existsSync(join(dir, ".turbo/cache/aaaa1111.tar.zst")), true);
       assert.equal(existsSync(join(dir, ".turbo/cache/aaaa1111-meta.json")), true);
@@ -72,9 +72,23 @@ describe("prune-turbo-cache", () => {
       writeFiles(dir, {
         ".turbo/cache/bbbb2222.tar.zst": "archive",
       });
-      const result = pruneTurboCache(dir);
+      const result = pruneTurboCache(dir, { env: {} });
       assert.deepEqual(result, { kept: 0, removed: 0, skipped: true });
       assert.equal(existsSync(join(dir, ".turbo/cache/bbbb2222.tar.zst")), true);
+    });
+  });
+
+  it("honors TURBO_CACHE_DIR and normalizes hash casing", () => {
+    withTempDir((dir) => {
+      writeFiles(dir, {
+        ".turbo/runs/run1.json": { tasks: [{ hash: "AAAA1111" }] },
+        "custom-cache/aaaa1111.tar.zst": "keep",
+        "custom-cache/BBBB2222-manifest.json": "{}",
+      });
+      const result = pruneTurboCache(dir, { env: { TURBO_CACHE_DIR: "custom-cache" } });
+      assert.deepEqual(result, { kept: 1, removed: 1, skipped: false });
+      assert.equal(existsSync(join(dir, "custom-cache/aaaa1111.tar.zst")), true);
+      assert.equal(existsSync(join(dir, "custom-cache/BBBB2222-manifest.json")), false);
     });
   });
 });

@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export function collectReferencedHashes(runsDir) {
@@ -13,7 +13,7 @@ export function collectReferencedHashes(runsDir) {
       if (Array.isArray(summary?.tasks)) {
         for (const task of summary.tasks) {
           if (typeof task?.hash === "string" && task.hash.length > 0) {
-            hashes.add(task.hash);
+            hashes.add(task.hash.toLowerCase());
           }
         }
       }
@@ -27,13 +27,18 @@ export function collectReferencedHashes(runsDir) {
 
 export function extractCacheHash(fileName) {
   const match = /^([0-9a-f]+)(?:-(?:meta|manifest)\.json|\.tar(?:\.zst|\.gz)?)$/i.exec(fileName);
-  return match ? match[1] : null;
+  return match ? match[1].toLowerCase() : null;
 }
 
-export function pruneTurboCache(rootDir) {
-  const turboDir = join(resolve(rootDir), ".turbo");
+export function pruneTurboCache(rootDir, options = {}) {
+  const resolvedRoot = resolve(rootDir);
+  const env = options.env ?? process.env;
+  const turboDir = join(resolvedRoot, ".turbo");
   const runsDir = join(turboDir, "runs");
-  const cacheDir = join(turboDir, "cache");
+  const configuredCacheDir = options.cacheDir ?? env.TURBO_CACHE_DIR;
+  const cacheDir = configuredCacheDir
+    ? (isAbsolute(configuredCacheDir) ? configuredCacheDir : resolve(resolvedRoot, configuredCacheDir))
+    : join(turboDir, "cache");
 
   if (!existsSync(cacheDir)) {
     return { kept: 0, removed: 0, skipped: true };

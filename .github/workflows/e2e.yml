@@ -38,6 +38,8 @@ jobs:
     if: needs.changes.outputs.docs-only == 'false'
     runs-on: macos-latest
     timeout-minutes: 40
+    env:
+      TURBO_CACHE_DIR: .turbo/cache
     steps:
       - uses: actions/checkout@v7
 
@@ -60,7 +62,6 @@ jobs:
 
       - name: Run Electron E2E
         env:
-          TURBO_CACHE_DIR: .turbo/cache
           TURBO_RUN_SUMMARY: "true"
         run: npm run test:e2e --workspace=packages/desktop
 

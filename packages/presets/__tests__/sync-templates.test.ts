@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it, expect } from "vitest";
+import { resolveSyncAction } from "../scripts/sync-templates.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.join(__dirname, "..");
@@ -101,5 +102,47 @@ describe("sync-templates", () => {
       "utf-8",
     );
     expect(AGENTS_INDEX_TEMPLATE).toBe(sourceFile);
+  });
+
+  it("resolves Turbo pretest skip, Turbo prebuild force-run, and local mtime shortcut accurately", () => {
+    expect(
+      resolveSyncAction({
+        env: { TURBO_HASH: "abc", npm_lifecycle_event: "pretest" },
+        outputsExist: true,
+        outputsUpToDate: false,
+      }),
+    ).toBe("skip-turbo-pretest");
+
+    expect(
+      resolveSyncAction({
+        env: { TURBO_HASH: "abc", npm_lifecycle_event: "pretest" },
+        outputsExist: false,
+        outputsUpToDate: false,
+      }),
+    ).toBe("run");
+
+    expect(
+      resolveSyncAction({
+        env: { TURBO_HASH: "abc", npm_lifecycle_event: "prebuild" },
+        outputsExist: true,
+        outputsUpToDate: true,
+      }),
+    ).toBe("run-turbo-build");
+
+    expect(
+      resolveSyncAction({
+        env: { npm_lifecycle_event: "prebuild" },
+        outputsExist: true,
+        outputsUpToDate: true,
+      }),
+    ).toBe("skip-up-to-date");
+
+    expect(
+      resolveSyncAction({
+        env: { npm_lifecycle_event: "pretest" },
+        outputsExist: true,
+        outputsUpToDate: false,
+      }),
+    ).toBe("run");
   });
 });

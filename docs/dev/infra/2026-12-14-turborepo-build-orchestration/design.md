@@ -148,6 +148,7 @@ Turbo v2 默认启用 **Strict Environment Mode**：未显式声明的环境变�
       "dependsOn": ["^transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "!.env.example",
         "!README.md",
         "!e2e/**",
         "!**/__tests__/**",
@@ -182,6 +183,7 @@ Turbo v2 默认启用 **Strict Environment Mode**：未显式声明的环境变�
       "dependsOn": ["^build", "transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "!.env.example",
         "!README.md",
         "!e2e/**",
         "!**/__tests__/**",
@@ -339,8 +341,8 @@ Turbo v2 默认启用 **Strict Environment Mode**：未显式声明的环境变�
      - `"verify": "npm run lint && npm run check:deps && npm run test:scripts && turbo run build typecheck test && npm run check:i18n"`
      - `"dev"` 保持 `"npm run dev -w @spherse/desktop"`，`"dev:landing"` 保持不变；
      - 新增两阶段引导并行 watch（先按 DAG 构建完所有上游并享缓存，再以 `--concurrency=16` 拉起所有 watch 进程，彻底消除 `build` vs `dev` 同包/跨包写盘竞态，且不传 `--env-mode=loose` 以防污染构建缓存）：
-       - `"dev:desktop": "turbo run build --filter=@spherse/desktop...^ && turbo run dev --concurrency=16 --filter=@spherse/desktop..."`
-       - `"dev:browser": "turbo run build --filter=@spherse/browser...^ && turbo run dev --concurrency=16 --filter=@spherse/browser..."`
+       - `"dev:desktop": "turbo run build --filter=\"@spherse/desktop^...\" && turbo run dev --concurrency=16 --filter=@spherse/desktop..."`
+       - `"dev:browser": "turbo run build --filter=\"@spherse/browser^...\" && turbo run dev --concurrency=16 --filter=@spherse/browser..."`
 2. **`packages/desktop/package.json`**：
    - `"test:e2e"`: `"turbo run build --filter=@spherse/desktop... && playwright test -c playwright.config.ts"`
    - `"predist"`: `"turbo run build --filter=@spherse/desktop..."`
@@ -415,7 +417,7 @@ Turbo v2 默认启用 **Strict Environment Mode**：未显式声明的环境变�
 ## 5. Design Review 反馈处理（2026-12-14）
 
 - **C1（Critical，已吸纳）**：正式将 `@spherse/presets#test` 与 `@spherse/sdk#test`（`dependsOn: ["build"]`）写入 `turbo.json`，并在 `sync-templates.mjs` / `sdk/scripts/build.mjs` 增加 `npm_lifecycle_event === "pretest" && TURBO_HASH` 存在性短路守卫，彻底消除缓存命中后 `pretest` 非原子覆写引发的跨任务并发读写竞态。
-- **C2（Critical，已吸纳）**：`dev` 任务移除 `dependsOn: ["^build"]` 与 CLI `--env-mode=loose`，改为任务级 `passThroughEnv: ["*"]` + 两阶段脚本引导（`turbo run build --filter=<pkg>...^ && turbo run dev --concurrency=16 --filter=<pkg>...`），同时为 `@spherse/presets` 补齐 `predev`，消除冷启动失败、写盘竞态与构建缓存投毒风险。
+- **C2（Critical，已吸纳）**：`dev` 任务移除 `dependsOn: ["^build"]` 与 CLI `--env-mode=loose`，改为任务级 `passThroughEnv: ["*"]` + 两阶段脚本引导（`turbo run build --filter="<pkg>^..." && turbo run dev --concurrency=16 --filter=<pkg>...`），同时为 `@spherse/presets` 补齐 `predev`，消除冷启动失败、写盘竞态与构建缓存投毒风险。
 - **I1（Important，已吸纳）**：`TZ` 移入 `test.env`；`globalDependencies` 精简为 `["tsconfig.base.json"]`；包级 `.env` / `.env.*`（排除 `!.env.example`）同时纳入 `build` 与 `test` 输入；`test.passThroughEnv` 扩展为 `PLAYWRIGHT_*` 及 Linux 桌面/DBus 变量。
 - **I2（Important，已吸纳）**：按 job 隔离 CI cache key（`turbo-verify-*` / `turbo-e2e-*`），引入 `TURBO_RUN_SUMMARY=true` + `scripts/prune-turbo-cache.mjs` 在缓存保存前精准裁剪历史过期哈希，杜绝 GitHub Actions cache 滚雪球膨胀；在文档明确 PR 缓存命中边界。
 - **I3 / I4（Important，已吸纳）**：记录 `packageManager` 与 `.nvmrc` 联动及 Corepack 行为；`ensure-workspace-deps.mjs` 在 `TURBO_HASH` 分支保留只读产物完整性检查（覆盖 `--only` 盲区）并在测试中隔离 `TURBO_HASH`。

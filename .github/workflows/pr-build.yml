@@ -38,6 +38,8 @@ jobs:
     if: needs.changes.outputs.docs-only == 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      TURBO_CACHE_DIR: .turbo/cache
     steps:
       - uses: actions/checkout@v7
 
@@ -63,7 +65,6 @@ jobs:
 
       - name: Lint, build, and test
         env:
-          TURBO_CACHE_DIR: .turbo/cache
           TURBO_RUN_SUMMARY: "true"
         run: npm run verify
 

@@ -43,6 +43,7 @@
       "dependsOn": ["^build", "transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "!.env.example",
         "!README.md",
         "!e2e/**",
         "!**/__tests__/**",
