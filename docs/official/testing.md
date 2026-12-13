@@ -77,11 +77,11 @@
 ## 验证链
 
 ```bash
-npm run verify        # lint + build + typecheck + 全部单测 + i18n check
+npm run verify        # lint + check:deps + test:scripts + build + typecheck + 全部单测 + i18n check
 npm run verify:e2e    # verify + desktop 全量 E2E（合并/发布前）
 ```
 
-- 单包快速回路：`npm test --workspace=packages/<pkg>`（app 组件测试依赖 i18n/presets 等 dist，跨包改动后先 `npm run build`）。
+- 单包快速回路：`npm test --workspace=packages/<pkg>`（各依赖上游 `dist/` 的包已通过 `pretest` 接入 `scripts/ensure-workspace-deps.mjs`，`presets` 通过 `pretest` 运行 `sync-templates.mjs`，干净 checkout 或上游改动后会自动增量补齐前置构建，`verify` 中上游已是最新时零开销跳过）。
 - pre-commit 钩子执行 `npm run lint`；PR（非 docs-only）上 CI 跑 `npm run verify` 与全量 E2E；tag push 发版跑 verify 与 arch 匹配 job 上的打包 smoke（发版不跑 E2E，拦截在 PR 阶段）。
 
 ## 维护规则

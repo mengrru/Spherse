@@ -541,7 +541,11 @@ spherse/
 │       └── go.mod / go.sum           # 独立 Go 模块定义
 ├── scripts/
 │   ├── build-changelog.mjs           # 发版 CI 用：GitHub releases 全量拉取 → 筛选/结构化 → changelog.json（纯函数导出供 desktop 测试）
-│   └── check-bundle-size.mjs         # 构建后各端包体预算检查（解析 index.html 首屏 JS/CSS 与 Browser worker-*.js；默认告警模式，支持 --strict）
+│   ├── check-bundle-size.mjs         # 构建后各端包体预算检查（解析 index.html 首屏 JS/CSS 与 Browser worker-*.js；默认告警模式，支持 --strict）
+│   ├── check-deps.mjs                # 依赖卫生自动守门：无幽灵依赖、prod/desktop app.asar 放置边界、跨包版本一致、@types/node 与 engines/.nvmrc 对齐、workspaces DAG 拓扑无环
+│   ├── check-deps.test.mjs           # check-deps.mjs 单元测试（node --test）
+│   ├── ensure-workspace-deps.mjs     # 单包 pretest 增量前置构建：按内部 DAG 自动检查并补齐缺失/过期的上游 dist/ 与 presets 生成文件
+│   └── ensure-workspace-deps.test.mjs # ensure-workspace-deps.mjs 单元测试（node --test）
 ├── docs/
 │   ├── official/                     # 正式项目文档（始终与代码同步；索引与写作规范见 README.md）
 │   │   ├── README.md                 # 按任务路由的索引 + official 写作规范
@@ -580,6 +584,7 @@ spherse/
 │       └── cloud-ci.yml              # services/cloud/** 变更触发的 Go CI：go vet / go test -race / go build / docker build
 ├── .husky/
 │   └── pre-commit                    # Husky pre-commit 钩子（执行 npm run lint）
+├── .nvmrc                            # 锁定开发环境 Node.js 版本（22.19.0，与 engines.node 及 CI 对齐）
 ├── AGENTS.md                         # agent/新成员入口：文档地图 + 命令 + 红线（细节单一权威来源 + 链接）
 ├── opencode.json                     # opencode 配置
 ├── eslint.config.js                  # ESLint 9 flat config（全仓库 lint 规则）

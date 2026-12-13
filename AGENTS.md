@@ -53,7 +53,7 @@
 
 ## 启动和联调方式
 
-环境要求：Node.js 22.19+。
+环境要求：Node.js 22.19+（见根目录 `.nvmrc`）。
 
 ```bash
 # 安装依赖
@@ -90,7 +90,7 @@ npm run typecheck                             # 全仓库类型检查（所有 w
 npm run typecheck --workspace=packages/app    # 单 workspace 类型检查
 ```
 
-renderer 侧（app/browser/web/landing）的 vite/vitest 构建不做类型检查，类型错误只能通过 typecheck 发现。全包 typecheck 依赖 Node 侧包（i18n/presets/sdk/core/contracts/rpc/server）的 `dist` 类型产物，需在 `npm run build` 之后执行；`npm run verify` 已按 lint → build → typecheck → test 顺序串好。
+renderer 侧（app/browser/web/landing）的 vite/vitest 构建不做类型检查，类型错误只能通过 typecheck 发现。全包 typecheck 依赖 Node 侧包（i18n/presets/sdk/core/contracts/rpc/server）的 `dist` 类型产物，需在 `npm run build` 之后执行；`npm run verify` 已按 lint → check:deps → test:scripts → build → typecheck → test → check:i18n 顺序串好。
 
 **测试命令**：
 
@@ -102,7 +102,9 @@ npm test --workspace=packages/server        # 运行 server/API contract 测试
 npm test --workspace=packages/i18n           # 运行 i18n 测试
 npm test --workspace=packages/app           # 运行前端 store/组件相关测试
 npm test --workspace=packages/desktop       # 运行 Electron 主进程 / IPC 相关测试
-npm run verify                              # lint + build + typecheck + unit tests + i18n check
+npm run check:deps                          # 校验全部 workspace 依赖卫生、版本一致、@types/node 与 DAG 拓扑序
+npm run test:scripts                        # 运行根 scripts 单元测试（node --test）
+npm run verify                              # lint + check:deps + test:scripts + build + typecheck + unit tests + i18n check
 npm run check:bundle                        # 构建后检查各端首屏与 Worker 包体预算（默认告警，--strict 报错）
 npm run verify:e2e                          # verify + Electron E2E
 ```
