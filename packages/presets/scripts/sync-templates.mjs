@@ -9,7 +9,7 @@ const generatedDir = join(__dirname, "..", "src", "generated");
 mkdirSync(generatedDir, { recursive: true });
 
 function maxMtimeInDir(dir) {
-  let max = 0;
+  let max = statSync(dir).mtimeMs;
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {

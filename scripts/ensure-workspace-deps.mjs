@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "n
 import { dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const SKIP_DIRS = new Set([
+const SKIP_DIRS_ANY_DEPTH = new Set([
   "node_modules",
   "dist",
   "release",
@@ -13,10 +13,9 @@ const SKIP_DIRS = new Set([
   ".git",
   "__tests__",
   "e2e",
-  "public",
-  "resources",
-  "build",
 ]);
+
+const SKIP_ROOT_DIRS = new Set(["public", "resources", "build"]);
 
 const SKIP_REL_PREFIXES = ["src/__tests__", "src/test", "src/generated"];
 
@@ -175,7 +174,8 @@ export function getLatestInputMtime(pkgDir, rootDir) {
       const full = join(dir, entry.name);
       const rel = toPosix(relative(pkgDir, full));
       if (entry.isDirectory()) {
-        if (SKIP_DIRS.has(entry.name)) continue;
+        if (SKIP_DIRS_ANY_DEPTH.has(entry.name)) continue;
+        if (dir === pkgDir && SKIP_ROOT_DIRS.has(entry.name)) continue;
         if (SKIP_REL_PREFIXES.some((prefix) => rel === prefix || rel.startsWith(`${prefix}/`))) {
           continue;
         }
@@ -301,8 +301,12 @@ export function planUpstreamBuilds(rootDir, targetPkgName) {
 
 export function runWorkspaceBuild(rootDir, pkgName) {
   const env = { ...process.env };
-  delete env.npm_config_workspace;
-  delete env.npm_config_workspaces;
+  for (const key of Object.keys(env)) {
+    const lower = key.toLowerCase();
+    if (lower === "npm_config_workspace" || lower === "npm_config_workspaces") {
+      delete env[key];
+    }
+  }
 
   const npmExecPath = env.npm_execpath;
   let result;

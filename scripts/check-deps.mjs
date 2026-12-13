@@ -4,7 +4,7 @@ import { extname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
 
-const SKIP_DIRS = new Set([
+const SKIP_DIRS_ANY_DEPTH = new Set([
   "node_modules",
   "dist",
   "release",
@@ -12,12 +12,9 @@ const SKIP_DIRS = new Set([
   "test-results",
   ".vitest-attachments",
   ".git",
-  "public",
-  "resources",
-  "build",
-  "templates",
-  "skills",
 ]);
+
+const SKIP_ROOT_DIRS = new Set(["public", "resources", "build", "templates", "skills"]);
 
 const JS_TS_EXTS = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]);
 const TS_EXTS = new Set([".ts", ".tsx", ".mts", ".cts"]);
@@ -181,7 +178,12 @@ export function extractTsSpecifiers(filePath, content) {
         const prop = node.expression.name.text;
         if (ts.isIdentifier(expr) && expr.text === "require" && prop === "resolve") {
           record(arg, false);
-        } else if (ts.isMetaProperty(expr) && prop === "resolve") {
+        } else if (
+          ts.isMetaProperty(expr) &&
+          expr.keywordToken === ts.SyntaxKind.ImportKeyword &&
+          expr.name.text === "meta" &&
+          prop === "resolve"
+        ) {
           record(arg, false);
         } else if (
           ts.isIdentifier(expr) &&
@@ -219,12 +221,13 @@ export function extractCssSpecifiers(content) {
   return imports;
 }
 
-function walkWorkspaceFiles(dir, out = []) {
+function walkWorkspaceFiles(dir, rootPkgDir = dir, out = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (SKIP_DIRS.has(entry.name)) continue;
+    if (SKIP_DIRS_ANY_DEPTH.has(entry.name)) continue;
+    if (dir === rootPkgDir && SKIP_ROOT_DIRS.has(entry.name)) continue;
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
-      walkWorkspaceFiles(full, out);
+      walkWorkspaceFiles(full, rootPkgDir, out);
     } else if (entry.isFile()) {
       const ext = extname(entry.name);
       if (JS_TS_EXTS.has(ext) || ext === ".css") {
@@ -233,6 +236,11 @@ function walkWorkspaceFiles(dir, out = []) {
     }
   }
   return out;
+}
+
+function normalizeFsPath(filePath) {
+  const resolved = resolve(filePath);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
 function getTsconfigIncludedFiles(pkgDir) {
@@ -244,7 +252,7 @@ function getTsconfigIncludedFiles(pkgDir) {
     if (readResult.error) continue;
     const parsed = ts.parseJsonConfigFileContent(readResult.config, ts.sys, pkgDir, undefined, configPath);
     for (const fileName of parsed.fileNames) {
-      included.add(resolve(fileName));
+      included.add(normalizeFsPath(fileName));
     }
   }
   return included;
@@ -330,7 +338,7 @@ function collectRootFiles(rootDir) {
   }
   const scriptsDir = join(rootDir, "scripts");
   if (existsSync(scriptsDir)) {
-    walkWorkspaceFiles(scriptsDir, files);
+    walkWorkspaceFiles(scriptsDir, scriptsDir, files);
   }
   return files;
 }
@@ -465,7 +473,7 @@ export function checkWorkspaceDeps(rootDir) {
       }
 
       if (!isRoot && usesNodeBuiltin && TS_EXTS.has(ext)) {
-        if (role === "prod" || tsconfigIncluded.has(resolve(filePath))) {
+        if (role === "prod" || tsconfigIncluded.has(normalizeFsPath(filePath))) {
           nodeBuiltinTypecheckFiles.push(relPosix);
         }
       }

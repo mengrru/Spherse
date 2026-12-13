@@ -85,8 +85,15 @@ describe("check-deps unit helpers", () => {
       'export { type E } from "reexport-type";',
       'export { F } from "reexport-runtime";',
       'const m = await import("dynamic-pkg/sub?raw");',
+      'const cjs = require("cjs-pkg");',
       'const r = require.resolve("resolved-pkg");',
       'const u = import.meta.resolve("meta-resolved");',
+      'const ignored = new.target.resolve("not-an-import");',
+      'vi.mock("mocked-pkg");',
+      'vi.doMock("domocked-pkg");',
+      'await vi.importActual("actual-pkg");',
+      'await vi.importMock("impmock-pkg");',
+      'type T = import("import-type-node-pkg").Bar;',
       'import fs from "node:sqlite";',
     ].join("\n");
 
@@ -100,8 +107,15 @@ describe("check-deps unit helpers", () => {
     assert.equal(byPkg.get("reexport-type"), true);
     assert.equal(byPkg.get("reexport-runtime"), false);
     assert.equal(byPkg.get("dynamic-pkg"), false);
+    assert.equal(byPkg.get("cjs-pkg"), false);
     assert.equal(byPkg.get("resolved-pkg"), false);
     assert.equal(byPkg.get("meta-resolved"), false);
+    assert.equal(byPkg.has("not-an-import"), false);
+    assert.equal(byPkg.get("mocked-pkg"), false);
+    assert.equal(byPkg.get("domocked-pkg"), false);
+    assert.equal(byPkg.get("actual-pkg"), false);
+    assert.equal(byPkg.get("impmock-pkg"), false);
+    assert.equal(byPkg.get("import-type-node-pkg"), true);
     assert.equal(byPkg.has("node:sqlite"), false);
   });
 
@@ -156,6 +170,7 @@ describe("checkWorkspaceDeps end-to-end rules", () => {
     files["packages/web/package.json"].devDependencies["@types/acme__bar"] = "^1.0.0";
     files["packages/web/src/styles.css"] = '@import "tailwindcss";\n@import "tw-animate-css";\n';
     files["packages/core/src/__tests__/a.test.ts"] = 'import WebSocket from "ws";\nexport { WebSocket };\n';
+    files["packages/web/src/skills/helper.ts"] = 'import foo from "nested-skills-phantom";\nexport { foo };\n';
     files["scripts/tool.mjs"] = 'import chalk from "chalk";\nconsole.log(chalk);\n';
 
     withFixture(files, (dir) => {
@@ -165,6 +180,7 @@ describe("checkWorkspaceDeps end-to-end rules", () => {
       assert.ok(msgs.some((m) => m.includes('"sonner"')));
       assert.ok(msgs.some((m) => m.includes('"tw-animate-css"')));
       assert.ok(msgs.some((m) => m.includes('"ws"')));
+      assert.ok(msgs.some((m) => m.includes('"nested-skills-phantom"')));
       assert.ok(msgs.some((m) => m.includes('"chalk"')));
       assert.ok(!msgs.some((m) => m.includes('"mdast"')));
       assert.ok(!msgs.some((m) => m.includes('"@acme/bar"')));
@@ -218,6 +234,14 @@ describe("checkWorkspaceDeps end-to-end rules", () => {
       assert.ok(nodeErrors.some((m) => m.includes("upper-bounded single-major")));
       assert.ok(nodeErrors.some((m) => m.includes(".nvmrc major (24)")));
       assert.ok(nodeErrors.some((m) => m.includes("@spherse/web") && m.includes("without declaring @types/node")));
+    });
+
+    const missingNvmrcFiles = baseFixture();
+    delete missingNvmrcFiles[".nvmrc"];
+    withFixture(missingNvmrcFiles, (dir) => {
+      const report = checkWorkspaceDeps(dir);
+      assert.equal(report.ok, false);
+      assert.ok(report.errors.some((e) => e.rule === "types-node" && e.message.includes("Missing root .nvmrc")));
     });
   });
 

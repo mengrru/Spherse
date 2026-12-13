@@ -45,6 +45,7 @@ function withWorkspaceFixture(fn) {
       },
       "packages/presets/tsconfig.json": { extends: "../../tsconfig.base.json" },
       "packages/presets/templates/agent-template.md": "# agent\n",
+      "packages/presets/skills/demo/SKILL.md": "# demo\n",
       "packages/presets/src/index.ts": "export const p = 1;\n",
       "packages/core/package.json": {
         name: "@spherse/core",
@@ -84,6 +85,7 @@ function populateFreshDist(dir, baseTime = 1_700_000_000) {
     "packages/presets/package.json",
     "packages/presets/tsconfig.json",
     "packages/presets/templates/agent-template.md",
+    "packages/presets/skills/demo/SKILL.md",
     "packages/presets/src/index.ts",
     "packages/core/package.json",
     "packages/core/tsconfig.json",
@@ -171,6 +173,44 @@ describe("ensure-workspace-deps", () => {
       assert.deepEqual(
         tsconfigPlan.toBuild.map((b) => b.name),
         ["@spherse/presets", "@spherse/core"],
+      );
+    });
+  });
+
+  it("cascades via willRebuild even when upstream input mtime stays older than downstream dist", () => {
+    withWorkspaceFixture((dir) => {
+      const baseTime = 1_700_000_000;
+      populateFreshDist(dir, baseTime);
+
+      setMtime(join(dir, "packages/presets/skills/demo/SKILL.md"), baseTime + 15);
+      const plan = planUpstreamBuilds(dir, "@spherse/desktop");
+      assert.deepEqual(
+        plan.toBuild.map((b) => ({ name: b.name, reason: b.reason })),
+        [
+          { name: "@spherse/presets", reason: "inputs newer than dist" },
+          { name: "@spherse/core", reason: "upstream @spherse/presets rebuilt" },
+        ],
+      );
+    });
+  });
+
+  it("requires all 5 presets generated files and tracks nested src/build inputs", () => {
+    withWorkspaceFixture((dir) => {
+      const baseTime = 1_700_000_000;
+      populateFreshDist(dir, baseTime);
+
+      rmSync(join(dir, "packages/presets/src/generated/preset-skills.ts"));
+      const missingGenPlan = planUpstreamBuilds(dir, "@spherse/desktop");
+      assert.equal(missingGenPlan.toBuild[0].name, "@spherse/presets");
+      assert.equal(missingGenPlan.toBuild[0].reason, "missing dist outputs");
+
+      populateFreshDist(dir, baseTime);
+      writeFiles(dir, { "packages/core/src/build/helper.ts": "export const h = 1;\n" });
+      setMtime(join(dir, "packages/core/src/build/helper.ts"), baseTime + 25);
+      const nestedBuildPlan = planUpstreamBuilds(dir, "@spherse/desktop");
+      assert.deepEqual(
+        nestedBuildPlan.toBuild.map((b) => b.name),
+        ["@spherse/core"],
       );
     });
   });
