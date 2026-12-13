@@ -1,7 +1,7 @@
 # Turborepo 构建编排与增量缓存设计
 
 - 日期：2026-12-14
-- 状态：Reviewed（已吸纳 Design Review 全部反馈，进入实现）
+- 状态：Implemented（2026-12-14）
 - 关联：`docs/dev/infra/2026-12-13-workspace-deps-governance/design.md`（§5 Turborepo 分期评估）、`docs/dev/infra/2026-08-28-build-commands-package-boundaries/design.md`、`docs/dev/backlog.md`（「Turborepo / TS Project References 编排评估」）
 
 ---
@@ -422,3 +422,25 @@ Turbo v2 默认启用 **Strict Environment Mode**：未显式声明的环境变�
 - **I2（Important，已吸纳）**：按 job 隔离 CI cache key（`turbo-verify-*` / `turbo-e2e-*`），引入 `TURBO_RUN_SUMMARY=true` + `scripts/prune-turbo-cache.mjs` 在缓存保存前精准裁剪历史过期哈希，杜绝 GitHub Actions cache 滚雪球膨胀；在文档明确 PR 缓存命中边界。
 - **I3 / I4（Important，已吸纳）**：记录 `packageManager` 与 `.nvmrc` 联动及 Corepack 行为；`ensure-workspace-deps.mjs` 在 `TURBO_HASH` 分支保留只读产物完整性检查（覆盖 `--only` 盲区）并在测试中隔离 `TURBO_HASH`。
 - **M1 / M2 / M3 / m1 / m2（Medium / Minor，已全部吸纳）**：增补 6 平台 `@turbo/*` lockfile 与 `--ignore-scripts` 实测、CI 并发观察说明；统一所有 `#build` / `transit` 排除列表并补测试配置文件排除；补齐自身 `dist/` 扫描确定结论、`$schema` 域名、`**/.turbo/**` ESLint 忽略与 worktree 共享缓存说明。
+
+---
+
+## 6. 实测基准数据与 Code Review 反馈处理（2026-12-14）
+
+### 6.1 本机冷/热耗时对比（Apple Silicon macOS，独立 `TURBO_CACHE_DIR=.turbo/cache`）
+
+| 场景 | 改造前基线（npm 串行） | 引入 Turborepo 后 | 变化 |
+|---|---|---|---|
+| 冷全量构建 `npm run build` | `19.84s` | `11.04s` | **-44.4%** |
+| 热缓存恢复 `npm run build`（清空全部 `dist/` 与 `presets/src/generated` 后） | `19.84s` | `0.22s`（5 个生成文件完整恢复） | **-98.9%** |
+| 冷全量门禁 `npm run verify` | `98.42s` | `71.89s` | **-27.0%** |
+| 热全量门禁 `npm run verify`（全缓存命中） | `98.42s` | `10.66s`（Turbo 34 任务 1.4s） | **-89.2%** |
+
+### 6.2 Code Review 反馈处理（commit `f4df8dc4` → 追加修复 commit）
+
+- **Critical #1（已修）**：`dev:desktop` / `dev:browser` 误用 `--filter=@spherse/<pkg>...^`，修正为带双引号兼容 Windows `cmd.exe` 的 `--filter="@spherse/<pkg>^..."`，并实测 `--dry=json` 精准命中 8 / 7 个上游包。
+- **Important #2（已修）**：`packages/sdk/scripts/dev.mjs:44` 在 Windows 直接 `spawn("tsc", ...)` 会报 `ENOENT`，改为经 `createRequire(import.meta.url).resolve("typescript/bin/tsc")` + `process.execPath` 跨平台直启。
+- **Important #3（已修）**：Turbo 缓存未命中或 `--force` 触发 `presets#prebuild` / `sdk#build` 时原脚本仍按 mtime 短路存在陈旧产物投毒风险；在 `resolveSyncAction` / `resolveSdkBuildAction` 中对 Turbo 构建生命周期强制重建（同时保留 `pretest && TURBO_HASH` 存在性短路防并发写盘，并将 `esbuild` 改为懒加载兼容 jsdom 单测）。
+- **Medium #4（已修）**：为 `sync-templates.mjs`（`packages/presets/__tests__/sync-templates.test.ts`）与 `packages/sdk/scripts/build.mjs`（`packages/sdk/src/__tests__/build-script.test.ts`）补齐 Turbo 守卫全分支单测。
+- **Medium #5（已修）**：`scripts/prune-turbo-cache.mjs` 补齐 `-manifest.json`（Turbo v2.11 实测产物）、支持 `TURBO_CACHE_DIR` 与大小写归一化；`pr-build.yml` / `e2e.yml` 将 `TURBO_CACHE_DIR: .turbo/cache` 提升至 job 级 `env`。
+- **Minor #6（已修）**：统一 `turbo.json` 中 `transit` 与 `@spherse/presets#build` 的 `!.env.example` 排除规则并同步本文档。

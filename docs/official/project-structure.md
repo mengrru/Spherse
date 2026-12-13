@@ -110,6 +110,7 @@ spherse/
 │   │       │   ├── events.ts         # events.on 订阅 API（file:update{path|prefix} / navigate / host:change / session:update / agent:update）+ spherse:event 分发与 pagehide 清理（校验 event.source === window.parent、深度防逃逸与 .spherse 屏蔽）
 │   │       │   └── fetch-proxy.ts    # Browser Opaque 降级模式下的相对 GET/HEAD fetch 代理（校验 event.source === window.parent，按 window.__SPHERSE_FETCH_PROXY__ 开关，经 postMessage 请求宿主读取）
 │   │       └── __tests__/
+│   │           ├── build-script.test.ts       # scripts/build.mjs 的 Turbo pretest/build 守卫单测
 │   │           ├── message-helper.ts          # 测试辅助：以 event.source === window.parent 派发 MessageEvent
 │   │           ├── inject-head-script.test.ts # injectHeadScript + 打包产物（SDK_SOURCE）断言
 │   │           ├── messaging.test.ts          # postAction/fire/call（resolve/reject/超时/来源校验/并发 requestId 匹配）
@@ -493,8 +494,10 @@ spherse/
 │   ├── check-bundle-size.mjs         # 构建后各端包体预算检查（解析 index.html 首屏 JS/CSS 与 Browser worker-*.js；默认告警模式，支持 --strict）
 │   ├── check-deps.mjs                # 依赖卫生自动守门：无幽灵依赖、prod/desktop app.asar 放置边界、跨包版本一致、@types/node 与 engines/.nvmrc 对齐、workspaces DAG 拓扑无环
 │   ├── check-deps.test.mjs           # check-deps.mjs 单元测试（node --test）
-│   ├── ensure-workspace-deps.mjs     # 单包 pretest 增量前置构建：按内部 DAG 自动检查并补齐缺失/过期的上游 dist/ 与 presets 生成文件
-│   └── ensure-workspace-deps.test.mjs # ensure-workspace-deps.mjs 单元测试（node --test）
+│   ├── ensure-workspace-deps.mjs     # 单包 pretest 增量前置构建：按内部 DAG 自动检查并补齐缺失/过期的上游 dist/ 与 presets 生成文件（Turbo 调度下经 TURBO_HASH 切为只读产物完整性校验）
+│   ├── ensure-workspace-deps.test.mjs # ensure-workspace-deps.mjs 单元测试（node --test）
+│   ├── prune-turbo-cache.mjs         # CI 缓存防膨胀裁剪：按 .turbo/runs/*.json 引用哈希清理 .turbo/cache 中未引用的历史条目（支持 TURBO_CACHE_DIR）
+│   └── prune-turbo-cache.test.mjs    # prune-turbo-cache.mjs 单元测试（node --test）
 ├── services/
 │   └── cloud/                        # 独立 Go 云端平台服务（不进 npm workspaces；GitHub OAuth BFF + 5m 受限 LLM Bearer Token + Postgres 微积分账本与并发防透支 + DeepSeek 流式 LLM 代理）
 │       ├── cmd/
@@ -543,8 +546,8 @@ spherse/
 ├── .github/
 │   └── workflows/
 │       ├── build-and-release.yml     # Git tag 触发的 CI：mac/win/linux 并行构建 + GitHub Releases 发布 + OSS 镜像/latest.json + publish-changelog 生成上传 changelog.json + 末尾 dispatch deploy-pages 与 deploy-browser-prod 联动 web / browser 生产部署
-│       ├── pr-build.yml              # PR 触发的 CI：checkout + npm ci + npm run verify（lint/build/typecheck/单测/i18n check）
-│       ├── e2e.yml                   # PR 触发的 CI：macOS runner 跑 Electron E2E 全套（非 required，结果仅供参考；docs-only 跳过）
+│       ├── pr-build.yml              # PR 触发的 CI：checkout + npm ci + .turbo/cache 缓存与裁剪 + npm run verify（lint/check:deps/test:scripts/turbo build+typecheck+test/i18n check）+ check:bundle
+│       ├── e2e.yml                   # PR 触发的 CI：macOS runner 经 .turbo/cache 加速前置构建并跑 Electron E2E 全套（非 required，结果仅供参考；docs-only 跳过）
 │       ├── deploy-pages.yml          # main 分支 landing/i18n 变更或发版流水线 workflow_dispatch 触发的 CI：构建并部署到 GitHub Pages（include_web 全量部署前显式拉取 gh-pages 并恢复 dev/web 与 dev/browser；pages-deploy 并发组）
 │       ├── deploy-web-dev.yml        # dev 分支 push / 手动触发：构建 web（WEB_ENV=dev）增量部署到 GitHub Pages 的 dev/web/；与 deploy-pages 共享 pages-deploy 并发组串行写 gh-pages
 │       ├── deploy-browser-dev.yml    # dev 分支 push / 手动触发：构建 browser（SPHERSE_BROWSER_BASE=/dev/browser/，注入 CLOUD_API_BASE_URL_DEV 与 dev 沙箱配置）增量部署到 GitHub Pages 的 dev/browser/（pages-deploy 并发组），并由独立 job 将 dist/sandbox/ 跨仓库发布至 mengrru/spherse-html-sandbox 的 gh-pages/dev/（html-sandbox-deploy 并发组）
@@ -559,5 +562,6 @@ spherse/
 ├── opencode.json                     # opencode 配置
 ├── eslint.config.js                  # ESLint 9 flat config（全仓库 lint 规则）
 ├── package.json                      # npm workspace root
-└── tsconfig.base.json                # 共享 TypeScript 配置
+├── tsconfig.base.json                # 共享 TypeScript 配置
+└── turbo.json                        # Turborepo v2 任务编排、transit 节点与 Strict Mode 缓存键配置
 ```
