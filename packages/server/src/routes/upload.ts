@@ -33,7 +33,11 @@ export function registerUploadRoutes(
       let fileBuffer: Buffer | undefined;
       try {
         for await (const part of req.parts({ limits: { fileSize: MAX_UPLOAD_BYTES } })) {
-          if (part.type !== "file" || part.fieldname !== "file") continue;
+          if (part.type !== "file") continue;
+          if (part.fieldname !== "file" || fileBuffer !== undefined) {
+            part.file.resume();
+            continue;
+          }
           filename = part.filename;
           fileBuffer = await part.toBuffer();
         }

@@ -8,7 +8,13 @@ import type { SessionEventLog } from "../sessions/event-log.js";
 import type { SessionEvent, SendMessageMeta } from "../sessions/events.js";
 import { collectAbandonedSeqs, deriveMessages } from "../sessions/fold.js";
 import type { TurnContextSnapshot } from "../sessions/types.js";
-import { prepareAttachmentUserMessage, stripUserAttachments, type Attachment } from "./attachments/index.js";
+import {
+  hydrateUserMessageAttachments,
+  prepareAttachmentUserMessage,
+  stripUserAttachments,
+  type Attachment,
+  type UserMessageWithAttachments,
+} from "./attachments/index.js";
 import { createAttachmentSanitizer, type AttachmentSanitizer } from "./attachments/sanitizer.js";
 import type { Contributions } from "./contributions.js";
 import type { SessionControlBus } from "./control-bus.js";
@@ -107,19 +113,34 @@ export class TurnRunner {
 
   async retryLastTurn(onEvent: RunnerEventHandler): Promise<void> {
     const finish = this.beginTurn();
+    let sanitizer: AttachmentSanitizer | null = null;
     let unsubscribe: (() => void) | undefined;
     let restoreSink: (() => void) | undefined;
     try {
       await this.input.lifecycle.resolvePendingReload();
       const lastEvent = this.lastRetryableEvent();
       await this.input.lifecycle.prepareTurn();
+      const retryHydration = await this.prepareRetryAttachmentHydration(lastEvent.seq);
       this.ensureNotClosing();
       await this.input.eventLog.appendBatchAndFlush([
         { type: "turn/retried", data: { abandonedSeqs: [lastEvent.seq] } },
         { type: "turn/start", data: {} },
       ]);
       this.syncBufferFromLog();
-      const wired = this.wireEvents(null, onEvent);
+      if (retryHydration) {
+        const currentMessages = this.input.agent.state.messages;
+        if (currentMessages[currentMessages.length - 1] === retryHydration.stripped) {
+          this.input.agent.state.messages = [
+            ...currentMessages.slice(0, -1),
+            retryHydration.full as AgentMessage,
+          ];
+          sanitizer = createAttachmentSanitizer(retryHydration.attachments, {
+            full: retryHydration.full,
+            stripped: retryHydration.stripped,
+          });
+        }
+      }
+      const wired = this.wireEvents(sanitizer, onEvent);
       unsubscribe = wired.unsubscribe;
       restoreSink = wired.restore;
 
@@ -133,7 +154,7 @@ export class TurnRunner {
       await this.applyTurnEnd();
       await this.input.eventLog.flush();
     } finally {
-      this.settleTurn(finish, null, unsubscribe, restoreSink);
+      this.settleTurn(finish, sanitizer, unsubscribe, restoreSink);
     }
   }
 
@@ -272,6 +293,40 @@ export class TurnRunner {
       project.fsPort,
       this.input.contributions().attachmentProcessors,
     );
+  }
+
+  private async prepareRetryAttachmentHydration(abandonedSeq: number): Promise<{
+    readonly full: UserMessageWithAttachments;
+    readonly stripped: UserMessageWithAttachments;
+    readonly attachments: ReadonlyArray<Attachment>;
+  } | null> {
+    const remaining = this.input.eventLog.events.filter((event) => event.seq !== abandonedSeq);
+    const derived = deriveMessages(remaining);
+    const tail = derived[derived.length - 1] as UserMessageWithAttachments | undefined;
+    if (!tail || tail.role !== "user" || !Array.isArray(tail._attachments) || tail._attachments.length === 0) {
+      return null;
+    }
+    const { project } = this.input;
+    const hydrated = await hydrateUserMessageAttachments(
+      tail,
+      project.rootPath,
+      project.fsPort,
+      this.input.contributions().attachmentProcessors,
+      (att, err) => {
+        this.input.log.warn(
+          err,
+          "failed to hydrate attachment %s for retry in session %s; skipping",
+          att.path,
+          this.input.sessionId,
+        );
+      },
+    );
+    if (!hydrated) return null;
+    return {
+      full: hydrated,
+      stripped: tail,
+      attachments: tail._attachments,
+    };
   }
 
   private beginTurn(): () => void {

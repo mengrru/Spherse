@@ -59,9 +59,16 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
   const shouldFocusOnReadyRef = useRef(true);
   const textareaFocusedRef = useRef(false);
   const inputRef = useRef(input);
+  const imageRef = useRef<AttachedImage | null>(null);
+  const clientRef = useRef(client);
+  const activeRef = useRef(true);
+  const uploadGenRef = useRef(0);
   useEffect(() => {
     inputRef.current = input;
   });
+  useEffect(() => {
+    clientRef.current = client;
+  }, [client]);
 
   const attachBusy = attachStatus === "compressing" || attachStatus === "uploading";
 
@@ -97,11 +104,27 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
   }, [input, draftKey]);
 
   useEffect(() => {
+    activeRef.current = true;
     return () => {
+      activeRef.current = false;
+      uploadGenRef.current += 1;
       if (inputRef.current) {
         localStorage.setItem(`spherse:draft:${sessionId}`, inputRef.current);
       }
+      const pending = imageRef.current;
+      imageRef.current = null;
+      if (pending && clientRef.current) {
+        void clientRef.current.deleteAttachment(pending.path).catch(() => {});
+      }
     };
+  }, [sessionId]);
+
+  const prevSessionIdRef = useRef(sessionId);
+  useEffect(() => {
+    if (prevSessionIdRef.current === sessionId) return;
+    prevSessionIdRef.current = sessionId;
+    setImage(null);
+    setAttachStatus("idle");
   }, [sessionId]);
 
   useEffect(() => {
@@ -126,6 +149,7 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
     if (!message || streaming || loading || attachBusy) return;
     const sent = onSend(message, image ?? undefined);
     if (!sent) return;
+    imageRef.current = null;
     setInput("");
     setImage(null);
     setAttachStatus("idle");
@@ -142,27 +166,42 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file || !client) return;
+    const gen = ++uploadGenRef.current;
     setAttachStatus("compressing");
     try {
-      const { blob, width, height } = await compressImage(file);
+      const { blob, width, height, mimeType: compressedMime } = await compressImage(file);
+      if (!activeRef.current || uploadGenRef.current !== gen) return;
       setAttachStatus("uploading");
       const res = await client.uploadAttachedImage(blob, { width, height });
-      setImage({
+      if (!activeRef.current || uploadGenRef.current !== gen) {
+        void client.deleteAttachment(res.path).catch(() => {});
+        return;
+      }
+      const previous = imageRef.current;
+      const nextImage: AttachedImage = {
         path: res.path,
-        mimeType: "image/jpeg",
+        mimeType: res.mimeType ?? compressedMime,
         width,
         height,
         previewUrl: client.getPreviewUrl(res.path),
-      });
+      };
+      imageRef.current = nextImage;
+      setImage(nextImage);
       setAttachStatus("idle");
+      if (previous && previous.path !== nextImage.path) {
+        void client.deleteAttachment(previous.path).catch(() => {});
+      }
     } catch (err) {
+      if (!activeRef.current || uploadGenRef.current !== gen) return;
       setAttachStatus("error");
       toast.error(t("chat.imageAttachFailed", { message: (err as Error).message }));
     }
   };
 
   const handleRemoveImage = () => {
-    const path = image?.path;
+    uploadGenRef.current += 1;
+    const path = imageRef.current?.path ?? image?.path;
+    imageRef.current = null;
     setImage(null);
     setAttachStatus("idle");
     if (path && client) {

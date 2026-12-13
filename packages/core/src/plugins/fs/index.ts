@@ -27,7 +27,12 @@ export const fsPlugin = {
         createSearchContentTool(reads),
         createMoveFileTool(writes),
         createCopyFileTool(writes),
-        createGenerateImageTool({ projectRoot: reads.projectRoot, fsPort: reads.fsPort, models: ctx.models }),
+        createGenerateImageTool({
+          projectRoot: reads.projectRoot,
+          fsPort: reads.fsPort,
+          policy: reads.policy,
+          models: ctx.models,
+        }),
       );
     });
   },

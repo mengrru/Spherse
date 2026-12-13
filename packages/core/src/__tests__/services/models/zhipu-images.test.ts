@@ -206,6 +206,26 @@ describe("generateImagesZhipu", () => {
     const body = JSON.parse((fetchMock.mock.calls[0][1] as any).body);
     expect(body.size).toBeUndefined();
   });
+
+  it("rejects reference images with explicit error without calling fetch", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await generateImagesZhipu(
+      SAMPLE_MODEL as any,
+      {
+        input: [
+          { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" },
+          { type: "text", text: "edit" },
+        ],
+      } as any,
+      { apiKey: "k" },
+    );
+
+    expect(result.stopReason).toBe("error");
+    expect(result.errorMessage).toContain("glm-image");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });
 
 describe("createZhipuImagesProvider", () => {

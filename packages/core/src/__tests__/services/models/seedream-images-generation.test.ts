@@ -296,4 +296,41 @@ describe("generateImagesSeedream", () => {
       expect(body.size, `variant ${variant}`).toBeUndefined();
     }
   });
+
+  it("sends single reference image as data URI string and multiple images as array", async () => {
+    const fetchMock = okFetch([{ b64_json: "eA==" }]);
+    vi.stubGlobal("fetch", fetchMock);
+
+    await generateImagesSeedream(
+      SAMPLE_MODEL as any,
+      {
+        input: [
+          { type: "image", data: "QUFB", mimeType: "image/png" },
+          { type: "text", text: "make it cyber" },
+        ],
+      } as any,
+      { apiKey: "k" },
+    );
+    const singleBody = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string);
+    expect(singleBody.image).toBe("data:image/png;base64,QUFB");
+
+    const fetchMock2 = okFetch([{ b64_json: "eQ==" }]);
+    vi.stubGlobal("fetch", fetchMock2);
+    await generateImagesSeedream(
+      SAMPLE_MODEL as any,
+      {
+        input: [
+          { type: "image", data: "QUFB", mimeType: "image/png" },
+          { type: "image", data: "QkJC", mimeType: "image/jpeg" },
+          { type: "text", text: "combine both" },
+        ],
+      } as any,
+      { apiKey: "k" },
+    );
+    const multiBody = JSON.parse((fetchMock2.mock.calls[0][1] as RequestInit).body as string);
+    expect(multiBody.image).toEqual([
+      "data:image/png;base64,QUFB",
+      "data:image/jpeg;base64,QkJC",
+    ]);
+  });
 });

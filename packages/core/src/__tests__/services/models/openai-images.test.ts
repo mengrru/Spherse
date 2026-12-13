@@ -14,7 +14,7 @@ const SAMPLE_MODEL = {
   api: "openai-images",
   provider: "openai",
   baseUrl: "https://api.openai.com/v1",
-  input: ["text"],
+  input: ["text", "image"],
   output: ["image"],
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 } as const;
@@ -23,6 +23,7 @@ const DALLE_MODEL = {
   ...SAMPLE_MODEL,
   id: "dall-e-3",
   name: "DALL·E 3",
+  input: ["text"],
 } as const;
 
 describe("OPENAI_IMAGE_MODELS", () => {
@@ -255,6 +256,97 @@ describe("generateImagesOpenai", () => {
       signal: controller.signal,
     });
     expect(result.stopReason).toBe("aborted");
+  });
+
+  it("uses multipart POST /images/edits with image field for single reference image", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: [{ b64_json: "RURJVEVE" }] }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await generateImagesOpenai(
+      SAMPLE_MODEL as any,
+      {
+        input: [
+          { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" },
+          { type: "text", text: "make it snow" },
+        ],
+      } as any,
+      { apiKey: "test-key", size: "1024x1024", quality: "high" },
+    );
+
+    expect(result.stopReason).toBe("stop");
+    expect(result.output).toEqual([{ type: "image", data: "RURJVEVE", mimeType: "image/png" }]);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("https://api.openai.com/v1/images/edits");
+    expect((init as RequestInit).headers).toEqual({ Authorization: "Bearer test-key" });
+    const form = (init as RequestInit).body as FormData;
+    expect(form).toBeInstanceOf(FormData);
+    expect(form.get("model")).toBe("gpt-image-2");
+    expect(form.get("prompt")).toBe("make it snow");
+    expect(form.get("size")).toBe("1024x1024");
+    expect(form.get("quality")).toBe("high");
+    expect(form.getAll("image")).toHaveLength(1);
+    expect(form.getAll("image[]")).toHaveLength(0);
+  });
+
+  it("uses image[] multipart fields when multiple reference images are provided", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: [{ b64_json: "TUVSR0VE" }] }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await generateImagesOpenai(
+      SAMPLE_MODEL as any,
+      {
+        input: [
+          { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" },
+          { type: "image", data: "/9j/4AAQ", mimeType: "image/jpeg" },
+          { type: "text", text: "blend these" },
+        ],
+      } as any,
+      { apiKey: "test-key" },
+    );
+
+    expect(result.stopReason).toBe("stop");
+    const form = (fetchMock.mock.calls[0][1] as RequestInit).body as FormData;
+    expect(form.getAll("image[]")).toHaveLength(2);
+  });
+
+  it("rejects reference images for dall-e-3 and rejects GIF inputs for GPT image edits", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const dalleErr = await generateImagesOpenai(
+      DALLE_MODEL as any,
+      {
+        input: [
+          { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" },
+          { type: "text", text: "edit" },
+        ],
+      } as any,
+      { apiKey: "test-key" },
+    );
+    expect(dalleErr.stopReason).toBe("error");
+    expect(dalleErr.errorMessage).toContain("dall-e-3");
+
+    const gifErr = await generateImagesOpenai(
+      SAMPLE_MODEL as any,
+      {
+        input: [
+          { type: "image", data: "R0lG", mimeType: "image/gif" },
+          { type: "text", text: "edit" },
+        ],
+      } as any,
+      { apiKey: "test-key" },
+    );
+    expect(gifErr.stopReason).toBe("error");
+    expect(gifErr.errorMessage).toContain("image/gif");
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 

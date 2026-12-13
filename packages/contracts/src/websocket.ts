@@ -7,6 +7,7 @@ import type {
   ToolResultMessage,
 } from "@spherse/core";
 import { parseContract } from "./common.js";
+import { schemas as attachmentSchemas } from "./attachments.js";
 
 export enum ErrorEventCode {
   ModelNotConfigured = "MODEL_NOT_CONFIGURED",
@@ -263,15 +264,7 @@ export const schemas = {
       type: Type.Literal("message"),
       content: Type.String(),
       clientId: Type.Optional(Type.String()),
-      attachments: Type.Optional(
-        Type.Array(
-          Type.Object({
-            type: Type.String(),
-            path: Type.String(),
-            mimeType: Type.String(),
-          }),
-        ),
-      ),
+      attachments: Type.Optional(Type.Array(attachmentSchemas.chatAttachment)),
     }),
     Type.Object({ type: Type.Literal("abort") }),
     Type.Object({ type: Type.Literal("retry") }),

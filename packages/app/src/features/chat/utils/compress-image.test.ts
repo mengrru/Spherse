@@ -7,12 +7,13 @@ import {
   QUALITY_FLOOR,
 } from "./compress-image";
 
-function makeBlob(size: number): Blob {
-  return new Blob([new Uint8Array(size)]);
+function makeBlob(size: number, type = "image/jpeg"): Blob {
+  return new Blob([new Uint8Array(size)], { type });
 }
 
 interface FakeCtx {
   drawImage: ReturnType<typeof vi.fn>;
+  getImageData: ReturnType<typeof vi.fn>;
 }
 
 interface FakeCanvas {
@@ -22,15 +23,20 @@ interface FakeCanvas {
   convertToBlob: ReturnType<typeof vi.fn>;
 }
 
-function setupCanvas(convert: (quality: number) => Blob): {
+function setupCanvas(
+  convert: (opts: { type?: string; quality?: number }) => Blob,
+  options: { alpha?: number } = {},
+): {
   fakeCanvas: FakeCanvas;
   drawImage: ReturnType<typeof vi.fn>;
   convertToBlob: ReturnType<typeof vi.fn>;
 } {
+  const alpha = options.alpha ?? 255;
   const drawImage = vi.fn();
-  const convertToBlob = vi.fn(async ({ quality }: { type?: string; quality?: number }) =>
-    convert(quality ?? QUALITY),
-  );
+  const getImageData = vi.fn(() => ({
+    data: new Uint8ClampedArray([255, 255, 255, alpha]),
+  }));
+  const convertToBlob = vi.fn(async (opts: { type?: string; quality?: number }) => convert(opts));
   class FakeCanvasImpl {
     width: number;
     height: number;
@@ -39,7 +45,7 @@ function setupCanvas(convert: (quality: number) => Blob): {
       this.height = height;
     }
     getContext() {
-      return { drawImage };
+      return { drawImage, getImageData };
     }
     convertToBlob = convertToBlob;
   }
@@ -54,8 +60,8 @@ function stubBitmap(width: number, height: number): { width: number; height: num
   return bitmap;
 }
 
-function imageFile(): File {
-  return new File([new Uint8Array(4)], "photo.png", { type: "image/png" });
+function imageFile(type = "image/png"): File {
+  return new File([new Uint8Array(4)], "photo.png", { type });
 }
 
 describe("compressImage", () => {
@@ -91,21 +97,42 @@ describe("compressImage", () => {
     expect(result.height).toBe(600);
   });
 
-  it("always encodes to image/jpeg at the starting quality first", async () => {
+  it("encodes opaque images to image/jpeg at the starting quality first", async () => {
     stubBitmap(100, 100);
-    const { convertToBlob } = setupCanvas(() => makeBlob(100));
+    const { convertToBlob } = setupCanvas(({ type }) => makeBlob(100, type ?? "image/jpeg"), { alpha: 255 });
 
-    const result = await compressImage(imageFile());
+    const result = await compressImage(imageFile("image/png"));
 
     expect(result.mimeType).toBe("image/jpeg");
     expect(convertToBlob).toHaveBeenCalledTimes(1);
     expect(convertToBlob).toHaveBeenLastCalledWith({ type: "image/jpeg", quality: QUALITY });
   });
 
+  it("preserves alpha for transparent PNG by encoding to image/webp", async () => {
+    stubBitmap(100, 100);
+    const { convertToBlob } = setupCanvas(({ type }) => makeBlob(100, type ?? "image/webp"), { alpha: 0 });
+
+    const result = await compressImage(imageFile("image/png"));
+
+    expect(result.mimeType).toBe("image/webp");
+    expect(convertToBlob).toHaveBeenCalledTimes(1);
+    expect(convertToBlob).toHaveBeenLastCalledWith({ type: "image/webp", quality: QUALITY });
+  });
+
+  it("falls back cleanly to image/png without retrying quality steps when browser returns PNG for webp", async () => {
+    stubBitmap(100, 100);
+    const { convertToBlob } = setupCanvas(() => makeBlob(MAX_BYTES + 100, "image/png"), { alpha: 128 });
+
+    const result = await compressImage(imageFile("image/png"));
+
+    expect(result.mimeType).toBe("image/png");
+    expect(convertToBlob).toHaveBeenCalledTimes(1);
+  });
+
   it("reduces quality until the blob fits under MAX_BYTES", async () => {
     stubBitmap(100, 100);
-    const { convertToBlob } = setupCanvas((q) =>
-      q > 0.65 ? makeBlob(MAX_BYTES + 1000) : makeBlob(100),
+    const { convertToBlob } = setupCanvas(({ quality, type }) =>
+      (quality ?? QUALITY) > 0.65 ? makeBlob(MAX_BYTES + 1000, type) : makeBlob(100, type),
     );
 
     const result = await compressImage(imageFile());
@@ -118,7 +145,7 @@ describe("compressImage", () => {
 
   it("stops at the quality floor even when the blob stays too large", async () => {
     stubBitmap(100, 100);
-    const { convertToBlob } = setupCanvas(() => makeBlob(MAX_BYTES + 1000));
+    const { convertToBlob } = setupCanvas(({ type }) => makeBlob(MAX_BYTES + 1000, type));
 
     const result = await compressImage(imageFile());
 

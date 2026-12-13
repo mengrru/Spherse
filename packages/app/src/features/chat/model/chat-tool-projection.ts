@@ -15,7 +15,33 @@ import {
   isTextContent,
   isToolCall,
 } from "./agent-event-parse";
-import type { ChatCard, CommandCard, ToolCallInfo } from "../types";
+import type { ChatAttachment, ChatCard, CommandCard, ToolCallInfo } from "../types";
+
+export function extractUserAttachments(message: unknown): ChatAttachment[] | undefined {
+  if (!isObject(message)) return undefined;
+  const raw = message._attachments;
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const result: ChatAttachment[] = [];
+  for (const item of raw) {
+    if (!isObject(item)) continue;
+    if (
+      item.type === "image" &&
+      typeof item.path === "string" &&
+      item.path.length > 0 &&
+      typeof item.mimeType === "string" &&
+      item.mimeType.length > 0
+    ) {
+      result.push({
+        type: "image",
+        path: item.path,
+        mimeType: item.mimeType,
+        ...(typeof item.width === "number" && Number.isFinite(item.width) ? { width: item.width } : {}),
+        ...(typeof item.height === "number" && Number.isFinite(item.height) ? { height: item.height } : {}),
+      });
+    }
+  }
+  return result.length > 0 ? result : undefined;
+}
 
 export function extractMessageText(content: Message["content"]): string {
   if (typeof content === "string") return content;

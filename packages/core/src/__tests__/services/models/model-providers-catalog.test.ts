@@ -64,11 +64,17 @@ describe("getImageSupportedProviders catalog", () => {
     imageCatalog = (await createModels()).getImageSupportedProviders();
   });
 
-  it("exposes zhipu, openai, openrouter and seedream image providers", () => {
+  it("exposes zhipu, openai, openrouter, google and seedream image providers", () => {
     expect(imageCatalog["zhipu"]).toBeDefined();
     expect(imageCatalog["openai"]).toBeDefined();
     expect(imageCatalog["openrouter"]).toBeDefined();
+    expect(imageCatalog["google"]).toBeDefined();
     expect(imageCatalog["seedream"]).toBeDefined();
+    expect(imageCatalog["google"].models.map((m) => m.id)).toEqual([
+      "gemini-2.5-flash-image",
+      "gemini-3-pro-image-preview",
+      "gemini-3.1-flash-image-preview",
+    ]);
   });
 
   it("exposes only ENABLED_IMAGE_PROVIDERS and does not leak builtin providers like radius", () => {

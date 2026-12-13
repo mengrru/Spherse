@@ -116,6 +116,14 @@ export async function generateImagesZhipu(
     return { ...base, stopReason: "error", errorMessage: "No Zhipu api key provided" };
   }
 
+  if (context.input.some((c) => c.type === "image")) {
+    return {
+      ...base,
+      stopReason: "error",
+      errorMessage: `Zhipu model "${model.id}" does not support image-to-image (reference images).`,
+    };
+  }
+
   const promptText = context.input
     .filter((c): c is { type: "text"; text: string } => c.type === "text")
     .map((c) => c.text)

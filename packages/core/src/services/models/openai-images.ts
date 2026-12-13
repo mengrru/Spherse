@@ -1,12 +1,14 @@
 import type {
   AssistantImages,
+  ImageContent,
   ImagesContext,
   ImageModel,
   ImagesOptions,
   Provider,
   ProviderImagesOptions,
 } from "@earendil-works/pi-ai";
-import { bytesToBase64 } from "../../utils/bytes.js";
+import { base64ToBytes, bytesToBase64 } from "../../utils/bytes.js";
+import { IMAGE_MIME_TO_EXT, type SniffedImageMime } from "../../utils/image-mime.js";
 
 export type OpenaiImagesApi = "openai-images";
 
@@ -32,7 +34,7 @@ export const OPENAI_IMAGE_MODELS: Record<string, OpenaiImagesModelRecord> = {
     provider: "openai",
     api: "openai-images",
     baseUrl: OPENAI_API_BASE_URL,
-    input: ["text"],
+    input: ["text", "image"],
     output: ["image"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   },
@@ -43,7 +45,7 @@ export const OPENAI_IMAGE_MODELS: Record<string, OpenaiImagesModelRecord> = {
     provider: "openai",
     api: "openai-images",
     baseUrl: OPENAI_API_BASE_URL,
-    input: ["text"],
+    input: ["text", "image"],
     output: ["image"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   },
@@ -54,7 +56,7 @@ export const OPENAI_IMAGE_MODELS: Record<string, OpenaiImagesModelRecord> = {
     provider: "openai",
     api: "openai-images",
     baseUrl: OPENAI_API_BASE_URL,
-    input: ["text"],
+    input: ["text", "image"],
     output: ["image"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   },
@@ -65,7 +67,7 @@ export const OPENAI_IMAGE_MODELS: Record<string, OpenaiImagesModelRecord> = {
     provider: "openai",
     api: "openai-images",
     baseUrl: OPENAI_API_BASE_URL,
-    input: ["text"],
+    input: ["text", "image"],
     output: ["image"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   },
@@ -128,6 +130,7 @@ function inferMimeTypeFromUrl(url: string): string {
 }
 
 const DALLE_MODELS = new Set(["dall-e-2", "dall-e-3"]);
+const OPENAI_EDIT_MIMES = new Set<string>(["image/png", "image/jpeg", "image/webp"]);
 
 interface ImageApiErrorBody {
   error?: { message?: string };
@@ -141,6 +144,30 @@ interface ImageGenerationItem {
 function readGenerationItems(json: unknown): ImageGenerationItem[] {
   const data = (json as { data?: unknown } | null | undefined)?.data;
   return Array.isArray(data) ? (data as ImageGenerationItem[]) : [];
+}
+
+function buildEditFormData(
+  modelId: string,
+  promptText: string,
+  images: ReadonlyArray<ImageContent>,
+  size: string | undefined,
+  quality: string | undefined,
+): FormData {
+  const form = new FormData();
+  form.append("model", modelId);
+  form.append("prompt", promptText);
+  form.append("n", "1");
+  if (size) form.append("size", size);
+  if (quality) form.append("quality", quality);
+  const fieldName = images.length > 1 ? "image[]" : "image";
+  images.forEach((img, index) => {
+    const bytes = base64ToBytes(img.data);
+    const mime = img.mimeType.toLowerCase();
+    const ext = IMAGE_MIME_TO_EXT[mime as SniffedImageMime] ?? "png";
+    const blob = new Blob([new Uint8Array(bytes)], { type: mime });
+    form.append(fieldName, blob, `image-${index}.${ext}`);
+  });
+  return form;
 }
 
 export async function generateImagesOpenai(
@@ -168,33 +195,67 @@ export async function generateImagesOpenai(
     return { ...base, stopReason: "error", errorMessage: "No OpenAI api key provided" };
   }
 
+  const imageInputs = context.input.filter((c): c is ImageContent => c.type === "image");
+  if (imageInputs.length > 0) {
+    if (!model.input.includes("image")) {
+      return {
+        ...base,
+        stopReason: "error",
+        errorMessage: `OpenAI model "${model.id}" does not support image-to-image (reference images).`,
+      };
+    }
+    for (const img of imageInputs) {
+      if (!OPENAI_EDIT_MIMES.has(img.mimeType.toLowerCase())) {
+        return {
+          ...base,
+          stopReason: "error",
+          errorMessage: `OpenAI image edit does not support reference image format "${img.mimeType}". Use PNG, JPEG, or WebP.`,
+        };
+      }
+    }
+  }
+
   const promptText = context.input
     .filter((c): c is { type: "text"; text: string } => c.type === "text")
     .map((c) => c.text)
     .join("\n");
 
-  const body: Record<string, unknown> = {
-    model: model.id,
-    prompt: promptText,
-    n: 1,
-  };
-  if (size) body.size = size;
-  if (quality) body.quality = quality;
-  if (DALLE_MODELS.has(model.id)) {
-    body.response_format = "b64_json";
-  }
+  const isEdit = imageInputs.length > 0;
+  const endpoint = isEdit ? `${model.baseUrl}/images/edits` : `${model.baseUrl}/images/generations`;
 
-  const endpoint = `${model.baseUrl}/images/generations`;
   try {
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(body),
-      ...(signal ? { signal } : {}),
-    });
+    let res: Response;
+    if (isEdit) {
+      const form = buildEditFormData(model.id, promptText, imageInputs, size, quality);
+      res = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: form,
+        ...(signal ? { signal } : {}),
+      });
+    } else {
+      const body: Record<string, unknown> = {
+        model: model.id,
+        prompt: promptText,
+        n: 1,
+      };
+      if (size) body.size = size;
+      if (quality) body.quality = quality;
+      if (DALLE_MODELS.has(model.id)) {
+        body.response_format = "b64_json";
+      }
+      res = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+        ...(signal ? { signal } : {}),
+      });
+    }
 
     if (!res.ok) {
       const errBody = (await res.json().catch(() => ({}))) as ImageApiErrorBody | null;

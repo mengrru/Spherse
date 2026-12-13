@@ -33,6 +33,7 @@ export const zhCN = {
   "settings.models.searchPlaceholder": "搜索模型…",
   // 默认模型下拉搜索无匹配结果时的提示
   "settings.models.noResults": "未找到匹配的模型",
+  "settings.models.imageToImageBadge": "图生图",
   // 模型提供商区域标题
   "settings.models.providers": "模型提供商",
   // 文本模型 tab「模型提供商」标题旁 info tooltip 的前半段文案（后接可点击的 DeepSeek 链接），提示只需填一个提供商的密钥、推荐 DeepSeek

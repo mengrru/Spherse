@@ -48,6 +48,7 @@ const inertHub: ProjectChatHub = {
 
 const ATTACHMENTS_DIR = ".spherse/attachments";
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+const WEBP_BYTES = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50]);
 
 function pngBlob(bytes = PNG_BYTES): Blob {
   return new Blob([bytes], { type: "image/png" });
@@ -150,7 +151,7 @@ describe("rpc-attachments on a real core project", () => {
   it("uploads an image blob through the project write facade and reports the stored path", async () => {
     const project = await open();
 
-    const uploaded = dataOf<{ type: string; path: string; width: number; height: number; bytes: number }>(
+    const uploaded = dataOf<{ type: string; path: string; mimeType: string; width: number; height: number; bytes: number }>(
       await project.dispatch("attachments.upload", {
         projectId: project.projectId,
         file: pngBlob(),
@@ -161,7 +162,8 @@ describe("rpc-attachments on a real core project", () => {
 
     expect(uploaded).toEqual({
       type: "image",
-      path: expect.stringMatching(/^\.spherse\/attachments\/\d+-[0-9a-f]{4}\.png$/),
+      path: expect.stringMatching(/^\.spherse\/attachments\/\d+-[0-9a-f]{8}\.png$/),
+      mimeType: "image/png",
       width: 4,
       height: 3,
       bytes: PNG_BYTES.byteLength,
@@ -173,20 +175,21 @@ describe("rpc-attachments on a real core project", () => {
   it("maps the image mime type onto the file extension and leaves size and dimensions out when absent", async () => {
     const project = await open();
 
-    const uploaded = dataOf<{ path: string; bytes: number }>(
+    const uploaded = dataOf<{ path: string; mimeType: string; bytes: number }>(
       await project.dispatch("attachments.upload", {
         projectId: project.projectId,
-        file: new Blob([PNG_BYTES], { type: "image/webp" }),
+        file: new Blob([WEBP_BYTES], { type: "image/webp" }),
       }),
     );
 
-    expect(uploaded.path).toMatch(/^\.spherse\/attachments\/\d+-[0-9a-f]{4}\.webp$/);
-    expect(uploaded.bytes).toBe(PNG_BYTES.byteLength);
+    expect(uploaded.path).toMatch(/^\.spherse\/attachments\/\d+-[0-9a-f]{8}\.webp$/);
+    expect(uploaded.mimeType).toBe("image/webp");
+    expect(uploaded.bytes).toBe(WEBP_BYTES.byteLength);
     expect(uploaded).not.toHaveProperty("width");
     expect(uploaded).not.toHaveProperty("height");
   });
 
-  it("rejects anything that is not a small image blob and writes nothing", async () => {
+  it("rejects anything that is not a small image blob, spoofed bytes, and writes nothing", async () => {
     const project = await open();
 
     expect(
@@ -197,6 +200,14 @@ describe("rpc-attachments on a real core project", () => {
         await project.dispatch("attachments.upload", {
           projectId: project.projectId,
           file: new Blob(["plain"], { type: "text/plain" }),
+        }),
+      ),
+    ).toEqual({ code: -32602, message: "Unsupported media type" });
+    expect(
+      errorOf(
+        await project.dispatch("attachments.upload", {
+          projectId: project.projectId,
+          file: new Blob([PNG_BYTES], { type: "image/webp" }),
         }),
       ),
     ).toEqual({ code: -32602, message: "Unsupported media type" });
@@ -232,7 +243,15 @@ describe("rpc-attachments on a real core project", () => {
       fs.writeFileSync(path.join(project.root, rel), PNG_BYTES);
     }
 
-    for (const target of ["AGENTS.md", "../AGENTS.md", "notes/keep.png", ".spherse\\..\\AGENTS.md", ...kept.slice(2)]) {
+    for (const target of [
+      "AGENTS.md",
+      "../AGENTS.md",
+      "notes/keep.png",
+      ".spherse\\..\\AGENTS.md",
+      ".spherse/attachments",
+      ".spherse/attachments/",
+      ...kept.slice(2),
+    ]) {
       expect(errorOf(await project.dispatch("attachments.delete", { projectId: project.projectId, path: target })), target)
         .toEqual({ code: 101, message: "Access denied" });
     }

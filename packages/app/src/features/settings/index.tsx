@@ -112,6 +112,7 @@ function ModelGroupTab({
           configured={group.configured}
           value={group.defaultModel}
           onChange={(model) => { void group.changeDefaultModel(model); }}
+          showImageInputBadge={kind === "image"}
         />
         {kind === "text" && (
           <ThinkingLevelField

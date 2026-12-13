@@ -15,13 +15,19 @@ export interface AttachmentSanitizer {
   };
 }
 
+export interface AttachmentSanitizerPair {
+  readonly full: UserMessage;
+  readonly stripped: UserMessageWithAttachments;
+}
+
 export function createAttachmentSanitizer(
   attachments: ReadonlyArray<Attachment>,
+  initialPair?: AttachmentSanitizerPair,
 ): AttachmentSanitizer | null {
   if (attachments.length === 0) return null;
 
-  let fullUserMsg: UserMessage | undefined;
-  let strippedMsg: UserMessageWithAttachments | undefined;
+  let fullUserMsg: UserMessage | undefined = initialPair?.full;
+  let strippedMsg: UserMessageWithAttachments | undefined = initialPair?.stripped;
 
   return {
     transform(event) {

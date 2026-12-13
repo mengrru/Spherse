@@ -339,7 +339,7 @@ describe("Composer attachment pipeline", () => {
     vi.mocked(compressImage).mockImplementation(
       () => new Promise((resolve) => (releaseCompress = resolve)),
     );
-    uploadAttachedImage.mockResolvedValue({ path: "attachments/img-1.jpg" });
+    uploadAttachedImage.mockResolvedValue({ path: "attachments/img-1.jpg", mimeType: "image/jpeg" });
 
     const { onSend } = renderComposer({ streaming: false });
     await user.type(screen.getByRole("textbox"), "with picture");
@@ -364,7 +364,7 @@ describe("Composer attachment pipeline", () => {
 
   it("deletes the uploaded attachment on remove", async () => {
     vi.mocked(compressImage).mockResolvedValue({ blob: new Blob(["c"]), width: 10, height: 10, mimeType: "image/jpeg" });
-    uploadAttachedImage.mockResolvedValue({ path: "attachments/img-2.jpg" });
+    uploadAttachedImage.mockResolvedValue({ path: "attachments/img-2.jpg", mimeType: "image/jpeg" });
 
     renderComposer({ streaming: false });
     await user.upload(hiddenFileInput(), new File(["x"], "p.png", { type: "image/png" }));
@@ -390,5 +390,56 @@ describe("Composer attachment pipeline", () => {
     expect(screen.getByRole("button", { name: "发送" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "发送" }));
     expect(onSend).toHaveBeenCalledWith("draft", undefined);
+  });
+
+  it("preserves uploaded mimeType, deletes previous draft image when replaced, and cleans up unsent attachment on unmount", async () => {
+    vi.mocked(compressImage).mockResolvedValue({
+      blob: new Blob(["c"], { type: "image/webp" }),
+      width: 64,
+      height: 64,
+      mimeType: "image/webp",
+    });
+    uploadAttachedImage
+      .mockResolvedValueOnce({ path: ".spherse/attachments/first.webp", mimeType: "image/webp" })
+      .mockResolvedValueOnce({ path: ".spherse/attachments/second.webp", mimeType: "image/webp" });
+
+    const { view } = renderComposer({ streaming: false });
+    await user.upload(hiddenFileInput(), new File(["a"], "a.png", { type: "image/png" }));
+    await screen.findByRole("button", { name: "移除图片" });
+
+    await user.upload(hiddenFileInput(), new File(["b"], "b.png", { type: "image/png" }));
+    await vi.waitFor(() =>
+      expect(deleteAttachment).toHaveBeenCalledWith(".spherse/attachments/first.webp"),
+    );
+
+    view.unmount();
+    expect(deleteAttachment).toHaveBeenCalledWith(".spherse/attachments/second.webp");
+  });
+
+  it("does not delete attachment on unmount after it has been sent", async () => {
+    vi.mocked(compressImage).mockResolvedValue({
+      blob: new Blob(["c"], { type: "image/webp" }),
+      width: 64,
+      height: 64,
+      mimeType: "image/webp",
+    });
+    uploadAttachedImage.mockResolvedValue({
+      path: ".spherse/attachments/sent.webp",
+      mimeType: "image/webp",
+    });
+
+    const { onSend, view } = renderComposer({ streaming: false });
+    await user.type(screen.getByRole("textbox"), "send this");
+    await user.upload(hiddenFileInput(), new File(["a"], "a.png", { type: "image/png" }));
+    await screen.findByRole("button", { name: "移除图片" });
+
+    await user.click(screen.getByRole("button", { name: "发送" }));
+    expect(onSend).toHaveBeenCalledWith(
+      "send this",
+      expect.objectContaining({ path: ".spherse/attachments/sent.webp", mimeType: "image/webp" }),
+    );
+
+    view.unmount();
+    expect(deleteAttachment).not.toHaveBeenCalled();
   });
 });

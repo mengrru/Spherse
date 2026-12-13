@@ -39,6 +39,7 @@ import type {
   ProjectMarketplaceInstallRequest,
   ProjectMarketplaceInstallResponse,
   UploadResponse,
+  AttachmentUploadResponse,
   ModelSettingsRequest,
   ModelSettingsResponse,
   ConnectionInfoResponse,
@@ -46,23 +47,7 @@ import type {
   TriggerCreateRequest,
   TriggerUpdateRequest,
 } from "@spherse/contracts";
-import { Type } from "@sinclair/typebox";
-
-export const attachmentUploadResponse = Type.Object({
-  type: Type.Literal("image"),
-  path: Type.String(),
-  width: Type.Optional(Type.Number()),
-  height: Type.Optional(Type.Number()),
-  bytes: Type.Integer(),
-});
-
-export interface AttachmentUploadResponse {
-  type: "image";
-  path: string;
-  width?: number;
-  height?: number;
-  bytes: number;
-}
+export type { AttachmentUploadResponse };
 
 export class ApiError extends Error {
   constructor(

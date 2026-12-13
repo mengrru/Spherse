@@ -114,7 +114,7 @@ describe("attachmentsPlugin contributions", () => {
 });
 
 describe("attachment context projector", () => {
-  it("strips _attachments and empty-data image blocks, keeps real ones", () => {
+  it("strips _attachments and empty-data image blocks, keeps real ones, and appends attachment path note", () => {
     const input: AgentMessage[] = [
       {
         role: "user",
@@ -132,12 +132,30 @@ describe("attachment context projector", () => {
     const out = attachmentContextProjector(input);
 
     expect(out).toHaveLength(1);
-    const msg = out[0] as { content: Array<{ type: string; data?: string }>; _attachments?: unknown };
+    const msg = out[0] as { content: Array<{ type: string; data?: string; text?: string }>; _attachments?: unknown };
     expect(msg._attachments).toBeUndefined();
     expect(msg.content).toEqual([
       { type: "text", text: "hi" },
       { type: "image", data: "abc", mimeType: "image/png" },
+      { type: "text", text: `[Attached image: ${attachment.path}]` },
     ]);
+  });
+
+  it("injects attachment path note for string user content and is idempotent without mutating input", () => {
+    const original = userMsg({ content: "edit this", _attachments: [attachment] });
+    const projectedOnce = attachmentContextProjector([original]);
+    expect(projectedOnce[0]).toMatchObject({
+      content: [
+        { type: "text", text: "edit this" },
+        { type: "text", text: `[Attached image: ${attachment.path}]` },
+      ],
+    });
+    expect((original as { content: unknown }).content).toBe("edit this");
+
+    const projectedTwice = attachmentContextProjector([
+      { ...(projectedOnce[0] as Record<string, unknown>), _attachments: [attachment] } as never,
+    ]);
+    expect((projectedTwice[0] as { content: unknown[] }).content).toHaveLength(2);
   });
 
   it("keeps string content and messages without attachment metadata", () => {
@@ -190,6 +208,11 @@ describe("SessionRunner with attachmentsPlugin", () => {
     expect(wireUser).not.toHaveProperty("_attachments");
     expect(wireUser.content.some((block) => block.type === "image" && block.data === BASE64 && block.mimeType === "image/png")).toBe(true);
     expect(wireUser.content.find((block) => block.type === "text")).toMatchObject({ text: "describe this" });
+    expect(
+      wireUser.content.some(
+        (block) => block.type === "text" && block.text === `[Attached image: ${attachment.path}]`,
+      ),
+    ).toBe(true);
 
     const persisted = (await opened!.handle.sessions.getSessionHistory(agentId, sessionId)) as Array<{ role: string; content: unknown[]; _attachments?: unknown }>;
     const persistedUser = persisted.find((message) => message.role === "user")!;
@@ -197,6 +220,88 @@ describe("SessionRunner with attachmentsPlugin", () => {
     expect(persistedUser.content).toEqual([{ type: "text", text: "describe this" }]);
     expect(JSON.stringify(persisted)).not.toContain(BASE64);
     expect(deltas.every((event) => !JSON.stringify(event).includes(BASE64))).toBe(true);
+  });
+
+  it("exposes attachment path in subsequent turns without resending base64 pixels", async () => {
+    const stream = stubs.scripted([reply, reply]);
+    const { sessionId } = await send();
+
+    await opened!.handle.sessions.sendMessage(sessionId, "turn it into watercolor", [], () => {});
+
+    const secondCallUsers = stream
+      .calls()[1]
+      .messages.filter((message) => (message as { role?: string }).role === "user") as Array<{
+      content: Array<Record<string, unknown>>;
+    }>;
+    expect(secondCallUsers).toHaveLength(2);
+    expect(secondCallUsers[0].content.some((block) => block.type === "image")).toBe(false);
+    expect(
+      secondCallUsers[0].content.some(
+        (block) => block.type === "text" && block.text === `[Attached image: ${attachment.path}]`,
+      ),
+    ).toBe(true);
+  });
+
+  it("re-hydrates attachment image blocks on retryLastTurn and strips them again afterward", async () => {
+    const failedReply = {
+      role: "assistant",
+      content: [],
+      stopReason: "error",
+      errorMessage: "temporary upstream error",
+      timestamp: 2,
+    } as unknown as AssistantMessage;
+    const stream = stubs.scripted([failedReply, reply]);
+    const sessionId = await opened!.handle.sessions.createSession(agentId);
+
+    await opened!.handle.sessions.sendMessage(sessionId, "describe this", [attachment], () => {});
+    const retryDeltas: AgentEvent[] = [];
+    await opened!.handle.sessions.retryLastTurn(sessionId, (event) => {
+      retryDeltas.push(event as AgentEvent);
+    });
+
+    const retryUser = stream
+      .calls()[1]
+      .messages.find((message) => (message as { role?: string }).role === "user") as {
+      content: Array<Record<string, unknown>>;
+    };
+    expect(retryUser.content.some((block) => block.type === "image" && block.data === BASE64)).toBe(true);
+    expect(
+      retryUser.content.some(
+        (block) => block.type === "text" && block.text === `[Attached image: ${attachment.path}]`,
+      ),
+    ).toBe(true);
+    expect(retryDeltas.every((event) => !JSON.stringify(event).includes(BASE64))).toBe(true);
+
+    const turnContext = opened!.handle.sessions.getTurnContext(sessionId).messages;
+    expect(JSON.stringify(turnContext)).not.toContain(BASE64);
+  });
+
+  it("skips missing attachment files gracefully during retryLastTurn without failing", async () => {
+    const failedReply = {
+      role: "assistant",
+      content: [],
+      stopReason: "error",
+      errorMessage: "temporary upstream error",
+      timestamp: 2,
+    } as unknown as AssistantMessage;
+    const stream = stubs.scripted([failedReply, reply]);
+    const sessionId = await opened!.handle.sessions.createSession(agentId);
+
+    await opened!.handle.sessions.sendMessage(sessionId, "describe this", [attachment], () => {});
+    fs.unlinkSync(path.join(opened!.root, attachment.path));
+
+    await opened!.handle.sessions.retryLastTurn(sessionId, () => {});
+    const retryUser = stream
+      .calls()[1]
+      .messages.find((message) => (message as { role?: string }).role === "user") as {
+      content: Array<Record<string, unknown>>;
+    };
+    expect(retryUser.content.some((block) => block.type === "image")).toBe(false);
+    expect(
+      retryUser.content.some(
+        (block) => block.type === "text" && block.text === `[Attached image: ${attachment.path}]`,
+      ),
+    ).toBe(true);
   });
 
   it("rejects a turn whose attachment points outside .spherse/attachments", async () => {
