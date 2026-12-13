@@ -188,7 +188,7 @@ func (s *PostgresStore) Reserve(ctx context.Context, req ReserveRequest) (Reserv
 		INSERT INTO cloud.credit_reservations (
 			id, user_id, provider, model_id, reserved_micro, status, expires_at
 		) VALUES (
-			$1, $2, $3, $4, $5, 'held', now() + make_interval(secs => $6)
+			$1, $2, $3, $4, $5, 'held', now() + make_interval(secs => $6::double precision)
 		)
 	`, req.ReservationID, req.UserID, req.Provider, req.ModelID, reserved, ttlSecs)
 	if err != nil {
@@ -403,7 +403,7 @@ func (s *PostgresStore) ExpireStaleReservations(ctx context.Context, batchSize i
 		batchSize = 100
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT DISTINCT user_id
+		SELECT DISTINCT user_id::text
 		FROM cloud.credit_reservations
 		WHERE status = 'held' AND expires_at <= now()
 		LIMIT $1
@@ -508,9 +508,9 @@ func ensureAccountTx(ctx context.Context, tx pgx.Tx, userID string, initialGrant
 	var insertedUserID string
 	err := tx.QueryRow(ctx, `
 		INSERT INTO cloud.credit_accounts (user_id, balance_micro, reserved_micro)
-		VALUES ($1, $2, 0)
+		VALUES ($1::uuid, $2, 0)
 		ON CONFLICT (user_id) DO NOTHING
-		RETURNING user_id
+		RETURNING user_id::text
 	`, userID, grant).Scan(&insertedUserID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
@@ -523,10 +523,10 @@ func ensureAccountTx(ctx context.Context, tx pgx.Tx, userID string, initialGrant
 		INSERT INTO cloud.credit_ledger (
 			user_id, entry_type, delta_micro, balance_after_micro, reference_id, metadata
 		) VALUES (
-			$1, 'signup_grant', $2, $2, $1, '{"reason":"initial_signup_grant"}'::jsonb
+			$1::uuid, 'signup_grant', $2, $3, $4::text, '{"reason":"initial_signup_grant"}'::jsonb
 		)
 		ON CONFLICT (entry_type, reference_id) DO NOTHING
-	`, userID, grant)
+	`, userID, grant, grant, userID)
 	if err != nil {
 		return fmt.Errorf("insert signup grant ledger: %w", err)
 	}
