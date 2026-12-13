@@ -3,9 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
-    "tail": "wrangler tail",
+    "dev": "wrangler dev --env dev",
+    "deploy:dev": "wrangler deploy --env dev",
+    "deploy:prod": "wrangler deploy --env prod",
+    "tail:dev": "wrangler tail --env dev",
+    "tail:prod": "wrangler tail --env prod",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

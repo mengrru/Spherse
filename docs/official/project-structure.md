@@ -496,7 +496,9 @@ spherse/
 │   └── ensure-workspace-deps.test.mjs # ensure-workspace-deps.mjs 单元测试（node --test）
 ├── services/
 │   └── cloud/                        # 独立 Go 云端平台服务（不进 npm workspaces；GitHub OAuth BFF + 5m 受限 LLM Bearer Token + Postgres 微积分账本与并发防透支 + DeepSeek 流式 LLM 代理）
-│       ├── cmd/cloud/main.go         # 服务装配入口、LOG_LEVEL/DB 连接池配置、pgxpool 迁移、JWKS/Credits/LLMProxy 初始化与 drainCtx 优雅关停
+│       ├── cmd/
+│       │   ├── cloud/main.go         # 服务装配入口、LOG_LEVEL/DB 连接池配置、pgxpool 迁移、JWKS/Credits/LLMProxy 初始化与 drainCtx 优雅关停
+│       │   └── migrate/main.go       # 独立 SQL 迁移命令（供 CI/发版单次执行，容器运行期保持 CLOUD_AUTO_MIGRATE=false）
 │       ├── internal/
 │       │   ├── config/               # 环境变量加载（含 LOG_LEVEL / CLOUD_DB_MAX_CONNS）、启动强校验、prod DATABASE_URL sslmode 校验、LLM 定价覆盖、TRUSTED_PROXY_CIDRS 与 return_to 白名单
 │       │   ├── crypto/               # AES-256-GCM 多 key 轮换 + AAD 域隔离 + 域分离派生密钥 + 5m 受限 HS256 LLM Token 签发与验签（llmtoken.go）+ PKCE/UUIDv4 原语
@@ -507,7 +509,7 @@ spherse/
 │       │   ├── llm/                  # ProviderAdapter 接口、配置化 ModelRegistry、DeepSeekAdapter（参数白名单与输入估算）及 SSE 零缓冲流式代理（断连估算、bgWG 结算与结构化 llm request settled 摘要日志）
 │       │   ├── reqlog/               # 请求级 slog 辅助：从 context 透传 request_id 与严格校验后的 CF-Ray（cf_ray）
 │       │   └── httpapi/              # Go 1.22+ ServeMux 路由、statusRecorder.Unwrap()、panic recovery、LRU 限流、MaxBytesReader、CORS/CSRF/RequireAuth/RequireLLMToken、__Host- 生产 Cookie 与 /v1/{auth,credits,llm}/*
-│       ├── cloudflare/               # 独立 Cloudflare Containers 部署脚手架（不进 npm workspaces；@cloudflare/containers Worker 包装 + wrangler.jsonc + 部署/日志指南）
+│       ├── cloudflare/               # 独立 Cloudflare Containers 部署脚手架（不进 npm workspaces；@cloudflare/containers Worker 包装 + wrangler.jsonc dev/prod 双环境 api-dev.spherse.app / api.spherse.app + 部署/日志指南）
 │       ├── openapi.yaml              # 云端 HTTP 边界 OpenAPI 3.1 契约（与 @spherse/contracts cloud-auth 对齐）
 │       ├── Dockerfile                # 多阶段静态 Go 构建镜像（BuildKit 交叉编译支持 linux/amd64）
 │       └── go.mod / go.sum           # 独立 Go 模块定义
@@ -546,7 +548,9 @@ spherse/
 │       ├── deploy-web-dev.yml        # dev 分支 push / 手动触发：构建 web（WEB_ENV=dev）增量部署到 GitHub Pages 的 dev/web/；与 deploy-pages 共享 pages-deploy 并发组串行写 gh-pages
 │       ├── deploy-browser-dev.yml    # dev 分支 push / 手动触发：构建 browser（SPHERSE_BROWSER_BASE=/dev/browser/，注入 CLOUD_API_BASE_URL_DEV 与 dev 沙箱配置）增量部署到 GitHub Pages 的 dev/browser/（pages-deploy 并发组），并由独立 job 将 dist/sandbox/ 跨仓库发布至 mengrru/spherse-html-sandbox 的 gh-pages/dev/（html-sandbox-deploy 并发组）
 │       ├── deploy-browser-prod.yml   # 手动 workflow_dispatch 或发版 tag 联动触发：构建 browser 生产版（VITE_SANDBOX_ORIGIN=https://htmlsandbox.spherse.app、VITE_SANDBOX_ALLOWED_HOST_ORIGINS=https://spherse.app），原子发布沙箱至 mengrru/spherse-html-sandbox 根目录并经 wrangler 部署主应用至 Cloudflare Pages（项目 spherse，绑定 spherse.app；html-sandbox-deploy 并发组）
-│       └── cloud-ci.yml              # services/cloud/** 变更触发的 Go CI：go vet / go test -race / go build / docker build
+│       ├── cloud-ci.yml              # services/cloud/** 变更触发的 Go CI：go vet / go test -race / go build / docker build
+│       ├── deploy-cloud-dev.yml      # dev 分支 services/cloud/** 变更或手动触发：校验 Go → 可选 cmd/migrate → wrangler deploy --env dev（api-dev.spherse.app）
+│       └── deploy-cloud-prod.yml     # 手动 workflow_dispatch 触发：校验 Go → 可选 cmd/migrate → wrangler deploy --env prod（api.spherse.app）
 ├── .husky/
 │   └── pre-commit                    # Husky pre-commit 钩子（执行 npm run lint）
 ├── .nvmrc                            # 锁定开发环境 Node.js 版本（22.19.0，与 engines.node 及 CI 对齐）

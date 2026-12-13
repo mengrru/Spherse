@@ -16,6 +16,7 @@ paseo.json
 __screenshots__/
 .vitest-attachments/
 **/.wrangler/
+**/.dev.vars
 .env
 .env.local
 .env.*.local
