@@ -152,7 +152,7 @@ npm run build:landing   # 构建 landing page（含 @spherse/i18n 依赖构建�
 包内细则在各 package README 与 `docs/official/` 对应域文件，此处只留跨包红线：
 
 - **语言**：TypeScript（ESM，strict），target ES2022 / module Node16 / moduleResolution Node16
-- **导出规范**：package 的 `index.ts` 只导出外部实际使用的符号，仅作类型用的用 `export type`；定期移除多余导出。例外：作为共享词汇的协议包 `@spherse/contracts` 导出面镜像契约面（schema 与派生类型全集导出），规则见 [contracts README](packages/contracts/README.md)
+- **导出规范**：package 的 `index.ts` 只导出外部实际使用的符号，仅作类型用的用 `export type`；定期移除多余导出。例外：作为共享词汇的协议包 `@spherse/contracts` 导出面镜像契约面（schema 与派生类型全集导出，规则见 [contracts README](packages/contracts/README.md)），以及对外提供 SDK 公共类型面的 `@spherse/sdk`（`export type` 全量导出 `SpherseSdk` 及其公共参数/返回类型，运行时导出仍保持最小集合）
 - **路径安全**：项目内路径先经 `@spherse/core` 的 `toProjectRelativePath` 规范化为项目内相对 POSIX 路径（绝对路径折回相对、`\` 视为分隔符、根外拒绝），策略裁决 / 互斥锁 key / FsPort 只用规范形；项目根、`process.execPath`、交给 `fs` 的 OS 绝对路径用 `@spherse/core/node` 的 `resolveOsPath` / `isPathInside`，不得把 POSIX 版 `resolveProjectPath` 的返回值当 OS 路径；禁止 `startsWith` 前缀判断
 - **API contract**：边界 schema 统一在独立包 `@spherse/contracts` 并复用同一套 parser，规则见 [server README](packages/server/README.md) 与 [contracts README](packages/contracts/README.md)
 - **契约测试（跨层接缝）**：对 core 的 `project` 写门面与 `sessions` 服务方法，消费方包（rpc / server / desktop / browser）至少各有一条不 mock 被测方法本身的契约测试——层间解耦越彻底，mock 拼接缝的盲区越大

@@ -29,6 +29,6 @@
 ## Phase 4: Presets Skills、验证、Code Review 与 Doc-Sync
 - [x] 更新 `packages/presets/skills/{spherse-use-ui-sdk,spherse-write-html,spherse-build-data-app,spherse-guide}/SKILL.md` 并同步编译产物
 - [x] 运行 `npm run verify` 与受影响 E2E（`ui-sdk.spec.ts`、`ui-sdk-bridge.spec.ts`、`ui-sdk-data-crud.spec.ts`、`iframe-sandbox-security.spec.ts`）
-- [ ] Commit 并加载 `code-review` skill 派 subagent 审查，逐条处理反馈
-- [ ] 加载 `doc-sync` skill 同步 `docs/official/`、README、`docs/dev/backlog.md`
-- [ ] Push 分支、创建 PR、贴分级 review report 并 `hc send t4` 汇报
+- [x] Commit 并加载 `code-review` skill 派 subagent 审查，逐条处理反馈
+- [x] 加载 `doc-sync` skill 同步 `docs/official/`、README、`docs/dev/backlog.md`
+- [x] Push 分支、创建 PR、贴分级 review report 并 `hc send t4` 汇报
