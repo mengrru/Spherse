@@ -32,7 +32,7 @@ const PERMANENT_HINT_PATTERNS = [
 ];
 
 const INSUFFICIENT_CREDITS_PATTERNS = [
-  /\b402\b/,
+  /(?:^|\bstatus(?:\s+code)?\s*)402\b/i,
   /insufficient[_\s-]?credits/i,
   /credits?\s*(have\s*been\s*)?exhausted/i,
   /quota\s*exhausted/i,

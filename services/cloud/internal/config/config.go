@@ -487,23 +487,29 @@ func validateProdDatabaseSSLMode(raw string) error {
 
 func extractSSLMode(raw string) string {
 	trimmed := strings.TrimSpace(raw)
-	if strings.HasPrefix(trimmed, "postgres://") || strings.HasPrefix(trimmed, "postgresql://") {
+	lower := strings.ToLower(trimmed)
+	if strings.HasPrefix(lower, "postgres://") || strings.HasPrefix(lower, "postgresql://") {
 		u, err := url.Parse(trimmed)
 		if err != nil {
 			return ""
 		}
-		return u.Query().Get("sslmode")
+		vals := u.Query()["sslmode"]
+		if len(vals) == 0 {
+			return ""
+		}
+		return vals[len(vals)-1]
 	}
+	last := ""
 	for _, field := range strings.Fields(trimmed) {
 		k, v, ok := strings.Cut(field, "=")
 		if !ok {
 			continue
 		}
 		if strings.EqualFold(strings.TrimSpace(k), "sslmode") {
-			return strings.Trim(strings.TrimSpace(v), `'"`)
+			last = strings.Trim(strings.TrimSpace(v), `'"`)
 		}
 	}
-	return ""
+	return last
 }
 
 func parseModelPricingOverrides(raw string) (map[string]ModelPricingOverride, error) {

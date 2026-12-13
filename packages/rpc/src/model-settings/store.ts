@@ -6,6 +6,9 @@ export interface ModelSettingsStore {
   get(): ModelSettings;
   sanitize(): ModelSettingsResponse;
   applyUpdate(request: ModelSettingsRequest): Promise<ModelSettings>;
+  applyTransform?(
+    transform: (current: ModelSettings) => ModelSettingsRequest | null,
+  ): Promise<{ changed: boolean; settings: ModelSettings }>;
 }
 
 export interface ModelSettingsStoreOptions {
@@ -71,6 +74,19 @@ export function createModelSettingsStore(options: ModelSettingsStoreOptions = {}
         if (save) await save(next);
         settings = next;
         return next;
+      };
+      const pending = chain.then(step, step);
+      chain = pending.catch(() => undefined);
+      return pending;
+    },
+    applyTransform(transform) {
+      const step = async (): Promise<{ changed: boolean; settings: ModelSettings }> => {
+        const request = transform(settings);
+        if (!request) return { changed: false, settings };
+        const next = mergeUpdate(request, settings);
+        if (save) await save(next);
+        settings = next;
+        return { changed: true, settings: next };
       };
       const pending = chain.then(step, step);
       chain = pending.catch(() => undefined);

@@ -73,15 +73,16 @@ export function createModelSettingsPort(options: ModelSettingsPortOptions): RpcM
         return { ok: true, defaultModel: store.get().text.defaultModel };
       }
       models.setCloudAuthStatus?.(authenticated ? "signed-in" : "signed-out");
-      const current = store.get();
-      let nextDefault = current.text.defaultModel;
-      if (authenticated && !current.text.defaultModel.trim()) {
-        nextDefault = SPHERSE_CLOUD_DEFAULT_MODEL;
-      } else if (!authenticated && current.text.defaultModel.startsWith(SPHERSE_MODEL_PREFIX)) {
-        nextDefault = "";
-      }
-      if (nextDefault !== current.text.defaultModel) {
-        await apply({
+
+      const buildRequest = (current: ReturnType<ModelSettingsStore["get"]>): ModelSettingsRequest | null => {
+        let nextDefault = current.text.defaultModel;
+        if (authenticated && !current.text.defaultModel.trim()) {
+          nextDefault = SPHERSE_CLOUD_DEFAULT_MODEL;
+        } else if (!authenticated && current.text.defaultModel.startsWith(SPHERSE_MODEL_PREFIX)) {
+          nextDefault = "";
+        }
+        if (nextDefault === current.text.defaultModel) return null;
+        return {
           models: {
             text: {
               defaultModel: nextDefault,
@@ -93,7 +94,25 @@ export function createModelSettingsPort(options: ModelSettingsPortOptions): RpcM
             },
           },
           customProviders: current.customProviders,
-        });
+        };
+      };
+
+      if (store.applyTransform) {
+        const { changed, settings: next } = await store.applyTransform(buildRequest);
+        if (changed) {
+          applyModelSettings(models, next);
+          onRunConfigChange?.({
+            defaultModel: next.text.defaultModel,
+            sampling: next.text.sampling,
+            thinkingLevel: next.text.thinkingLevel,
+          });
+        }
+        return { ok: true, defaultModel: next.text.defaultModel };
+      }
+
+      const fallbackReq = buildRequest(store.get());
+      if (fallbackReq) {
+        await apply(fallbackReq);
       }
       return { ok: true, defaultModel: store.get().text.defaultModel };
     },

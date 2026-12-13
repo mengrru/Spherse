@@ -422,3 +422,26 @@ func TestSettleAfterExpiryStillDebitsAndConservesLedger(t *testing.T) {
 		t.Fatalf("expected idempotent settle, got %+v err=%v", dup, err)
 	}
 }
+
+func TestReserveAllowsSmallRequestedMaxTokensBelowMinFloor(t *testing.T) {
+	store := newMemoryStore()
+	svc := NewService(ServiceOptions{
+		Store:             store,
+		InitialGrantMicro: DefaultInitialGrantMicro,
+	})
+
+	res, err := svc.ReserveForCall(context.Background(), ReserveForCallInput{
+		UserID:             "user-small",
+		Provider:           "deepseek",
+		ModelID:            "deepseek-flash",
+		Pricing:            DefaultDeepSeekFlashPricing,
+		EstimatedInputToks: 200,
+		RequestedMaxTokens: 16,
+	})
+	if err != nil {
+		t.Fatalf("small max_tokens=16 should succeed when balance is ample, got %v", err)
+	}
+	if res.UpstreamMaxTokens != 16 {
+		t.Fatalf("expected upstream max_tokens=16, got %d", res.UpstreamMaxTokens)
+	}
+}

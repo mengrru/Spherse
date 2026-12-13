@@ -199,6 +199,7 @@ export interface AuthHostApi {
   getCreditsState?(): CloudCreditsState;
   refreshCredits?(): Promise<CloudCreditsState>;
   onCreditsStateChange?(callback: (state: CloudCreditsState) => void): () => void;
+  dispose?(): void;
 }
 
 export interface SandboxCardDescriptor {

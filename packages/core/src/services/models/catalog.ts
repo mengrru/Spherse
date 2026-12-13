@@ -38,12 +38,13 @@ import type {
   SamplingParams,
 } from "../../types.js";
 
-export const SPHERSE_CLOUD_PROVIDER_ID = "spherse";
-export const SPHERSE_CLOUD_DEFAULT_MODEL_ID = "deepseek-flash";
-export const SPHERSE_CLOUD_DEFAULT_MODEL = `${SPHERSE_CLOUD_PROVIDER_ID}/${SPHERSE_CLOUD_DEFAULT_MODEL_ID}`;
 import { createZhipuImagesProvider } from "./zhipu-images.js";
 import { withOpenaiImages } from "./openai-images.js";
 import { createSeedreamImagesProvider } from "./seedream-images.js";
+
+export const SPHERSE_CLOUD_PROVIDER_ID = "spherse";
+export const SPHERSE_CLOUD_DEFAULT_MODEL_ID = "deepseek-flash";
+export const SPHERSE_CLOUD_DEFAULT_MODEL = `${SPHERSE_CLOUD_PROVIDER_ID}/${SPHERSE_CLOUD_DEFAULT_MODEL_ID}`;
 
 export const ENABLED_PROVIDERS = [
   "openai",
@@ -193,12 +194,12 @@ function buildCloudProxyStreams(
       ) {
         return res;
       }
-      await res.body?.cancel().catch(() => {});
       config.onTokenInvalidated?.();
       const freshToken = await config.getToken();
       if (!freshToken) {
         return res;
       }
+      await res.body?.cancel().catch(() => {});
       const retryHeaders = new Headers(headers);
       retryHeaders.set("Authorization", `Bearer ${freshToken}`);
       return baseFetch(input, { ...init, headers: retryHeaders });

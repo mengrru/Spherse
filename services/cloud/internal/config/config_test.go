@@ -124,7 +124,10 @@ func TestLoadProdEnforcesDatabaseSSLMode(t *testing.T) {
 		"postgres://user:pass@db.example.com:6543/postgres",
 		"postgres://user:pass@db.example.com:6543/postgres?sslmode=disable",
 		"postgres://user:pass@db.example.com:6543/postgres?sslmode=prefer",
+		"postgres://user:pass@db.example.com:6543/postgres?sslmode=require&sslmode=disable",
+		"POSTGRES://user:pass@db.example.com:6543/postgres?sslmode=disable",
 		"host=db.example.com port=6543 dbname=postgres sslmode=allow",
+		"host=db.example.com port=6543 dbname=postgres sslmode=require sslmode=disable",
 	}
 	for _, dbURL := range badURLs {
 		if _, err := Load(baseEnv(map[string]string{

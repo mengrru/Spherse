@@ -62,7 +62,7 @@ describe("ErrorMessageSection", () => {
     const user = userEvent.setup();
     renderError({ errorCode: ErrorEventCode.InsufficientCredits, onRetry: vi.fn() });
 
-    expect(screen.getByText(/免费额度已用尽/)).toBeInTheDocument();
+    expect(screen.getByText(/额度已用尽/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "重试" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "打开设置" }));

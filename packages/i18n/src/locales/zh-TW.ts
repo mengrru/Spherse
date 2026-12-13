@@ -446,7 +446,7 @@ export const zhTW: Record<TranslationKey, string> = {
   "chat.responseGenerationFailed": "回覆產生失敗",
   "chat.error.modelNotConfigured": "尚未設定模型，請在設定中選擇一個模型後再傳送訊息。",
   "chat.error.authFailed": "API Key 可能無效或缺失，請到設定中檢查對應模型服務的金鑰設定。",
-  "chat.error.insufficientCredits": "免費額度已用盡，請在模型設定中設定其他供應商的 API Key 繼續使用。",
+  "chat.error.insufficientCredits": "目前模型服務額度已用盡，請在模型設定中切換或設定其他供應商繼續使用。",
   "chat.error.openSettings": "開啟設定",
   "chat.retry": "重試",
   "chat.sendFailed": "傳送失敗",

@@ -446,7 +446,7 @@ export const en: Record<TranslationKey, string> = {
   "chat.responseGenerationFailed": "Response generation failed",
   "chat.error.modelNotConfigured": "No model configured. Please select a model in Settings before sending messages.",
   "chat.error.authFailed": "The API key may be invalid or missing. Please check the provider's key configuration in Settings.",
-  "chat.error.insufficientCredits": "Your free Spherse credits have been exhausted. Please configure another provider's API key in Settings to continue.",
+  "chat.error.insufficientCredits": "Credits or quota exhausted for the current model provider. Please switch or configure another provider in Settings to continue.",
   "chat.error.openSettings": "Open Settings",
   "chat.retry": "Retry",
   "chat.sendFailed": "Send failed",

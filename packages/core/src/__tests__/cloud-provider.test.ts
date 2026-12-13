@@ -112,6 +112,38 @@ describe("Spherse cloud provider in ModelCatalog", () => {
     expect(seenForbidden).toEqual([]);
   });
 
+  it("preserves original 401 response body when token refresh returns null", async () => {
+    const catalog = new ModelCatalog();
+    let calls = 0;
+    catalog.configureCloudProvider({
+      baseUrl: "https://api-dev.spherse.mengru.work/v1/llm",
+      getToken: async () => {
+        calls += 1;
+        return calls === 1 ? "tok-stale" : null;
+      },
+      initialAuthStatus: "signed-in",
+    });
+
+    const customFetch = vi.fn<typeof fetch>(async () => {
+      return new Response(
+        JSON.stringify({ error: { code: "session_revoked", message: "Session is no longer active" } }),
+        { status: 401, headers: { "Content-Type": "application/json" } },
+      );
+    });
+
+    const model = catalog.resolveModelById(SPHERSE_CLOUD_DEFAULT_MODEL);
+    const stream = catalog.getChatModels().streamSimple(
+      model,
+      { messages: [{ role: "user", content: "hi", timestamp: Date.now() }] },
+      { fetch: customFetch },
+    );
+    const result = await stream.result();
+
+    expect(result.stopReason).toBe("error");
+    expect(result.errorMessage).toContain("Session is no longer active");
+    expect(customFetch).toHaveBeenCalledTimes(1);
+  });
+
   it("ignores reserved spherse id in syncCustomProviders", () => {
     const catalog = new ModelCatalog();
     catalog.syncCustomProviders(

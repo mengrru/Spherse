@@ -116,12 +116,6 @@ type ReserveForCallResult struct {
 func (s *Service) ReserveForCall(ctx context.Context, in ReserveForCallInput) (ReserveForCallResult, error) {
 	estInputToks := max(1, in.EstimatedInputToks)
 	estInputCost := CalculateCostMicro(Usage{CacheMissTokens: estInputToks}, in.Pricing)
-	minOutputCost := CalculateCostMicro(Usage{CompletionTokens: s.minOutputTokens}, in.Pricing)
-	minRequired := saturatingAdd(estInputCost, minOutputCost)
-	if minRequired <= 0 {
-		minRequired = 1
-	}
-
 	targetMaxOut := in.RequestedMaxTokens
 	if targetMaxOut <= 0 {
 		targetMaxOut = s.reserveOutputCap
@@ -130,9 +124,19 @@ func (s *Service) ReserveForCall(ctx context.Context, in ReserveForCallInput) (R
 		targetMaxOut = in.ModelMaxTokensCap
 	}
 
+	requiredMinOut := min(targetMaxOut, s.minOutputTokens)
+	if requiredMinOut <= 0 {
+		requiredMinOut = 1
+	}
+	minOutputCost := CalculateCostMicro(Usage{CompletionTokens: requiredMinOut}, in.Pricing)
+	minRequired := saturatingAdd(estInputCost, minOutputCost)
+	if minRequired <= 0 {
+		minRequired = 1
+	}
+
 	reserveOutputToks := min(targetMaxOut, s.reserveOutputCap)
-	if reserveOutputToks < s.minOutputTokens {
-		reserveOutputToks = s.minOutputTokens
+	if reserveOutputToks < requiredMinOut {
+		reserveOutputToks = requiredMinOut
 	}
 	desiredReserve := saturatingAdd(estInputCost, CalculateCostMicro(Usage{CompletionTokens: reserveOutputToks}, in.Pricing))
 
@@ -160,7 +164,7 @@ func (s *Service) ReserveForCall(ctx context.Context, in ReserveForCallInput) (R
 	outputBudget := res.ReservedMicro - estInputCost
 	affordableOut := AffordableOutputTokens(outputBudget, in.Pricing.OutputMicroPer1M)
 	upstreamMaxTokens := min(targetMaxOut, affordableOut)
-	if upstreamMaxTokens < s.minOutputTokens {
+	if affordableOut < requiredMinOut || upstreamMaxTokens <= 0 {
 		_ = s.store.Release(context.WithoutCancel(ctx), in.UserID, res.ReservationID)
 		return ReserveForCallResult{}, ErrInsufficientCredits
 	}

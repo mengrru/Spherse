@@ -177,6 +177,11 @@ func (p *Proxy) ServeChatCompletions(w http.ResponseWriter, r *http.Request, use
 		return
 	}
 
+	if p.drainCtx.Err() != nil {
+		writeProxyError(w, http.StatusServiceUnavailable, "service_shutting_down", "service_unavailable", "Service is shutting down")
+		return
+	}
+
 	reserveRes, err := p.credits.ReserveForCall(r.Context(), credits.ReserveForCallInput{
 		UserID:             userID,
 		SessionIDHash:      sidHash,
@@ -217,7 +222,7 @@ func (p *Proxy) ServeChatCompletions(w http.ResponseWriter, r *http.Request, use
 
 	resp, err := p.httpClient.Do(upstreamReq)
 	if err != nil {
-		if r.Context().Err() != nil || p.drainCtx.Err() != nil {
+		if r.Context().Err() != nil && p.drainCtx.Err() == nil {
 			estUsage := credits.Usage{
 				PromptTokens:    normReq.EstimatedInputToks,
 				CacheMissTokens: normReq.EstimatedInputToks,
@@ -226,28 +231,40 @@ func (p *Proxy) ServeChatCompletions(w http.ResponseWriter, r *http.Request, use
 			return
 		}
 		p.finalizeRelease(userID, reserveRes.ReservationID)
+		if p.drainCtx.Err() != nil {
+			writeProxyError(w, http.StatusServiceUnavailable, "service_shutting_down", "service_unavailable", "Service is shutting down")
+			return
+		}
 		p.logger.Warn("upstream llm request failed", "provider", spec.Provider, "model", spec.PublicID, "err", err)
 		writeProxyError(w, http.StatusBadGateway, "upstream_error", "api_error", "Upstream LLM request failed")
+		return
+	}
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		defer func() {
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+			_ = resp.Body.Close()
+		}()
+		p.finalizeRelease(userID, reserveRes.ReservationID)
+		errCode, rawErrType := parseSafeUpstreamErrorCode(resp.Body)
+		status, pubCode, pubType, pubMsg := mapUpstreamError(resp.StatusCode, errCode)
+		p.logger.Warn("upstream llm returned non-2xx", "provider", spec.Provider, "model", spec.PublicID, "upstream_status", resp.StatusCode, "upstream_code", errCode, "upstream_type", rawErrType)
+		writeProxyError(w, status, pubCode, pubType, pubMsg)
+		return
+	}
+
+	if normReq.Stream {
+		defer func() {
+			cancelUpstream()
+			_ = resp.Body.Close()
+		}()
+		p.handleStreamingResponse(w, r, rc, resp.Body, userID, reserveRes.ReservationID, spec, normReq.EstimatedInputToks)
 		return
 	}
 	defer func() {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 		_ = resp.Body.Close()
 	}()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		p.finalizeRelease(userID, reserveRes.ReservationID)
-		errCode, errType := parseSafeUpstreamErrorCode(resp.Body)
-		status, pubCode, pubMsg := mapUpstreamError(resp.StatusCode, errCode)
-		p.logger.Warn("upstream llm returned non-2xx", "provider", spec.Provider, "model", spec.PublicID, "upstream_status", resp.StatusCode, "upstream_code", errCode, "upstream_type", errType)
-		writeProxyError(w, status, pubCode, errType, pubMsg)
-		return
-	}
-
-	if normReq.Stream {
-		p.handleStreamingResponse(w, r, rc, resp.Body, userID, reserveRes.ReservationID, spec, normReq.EstimatedInputToks)
-		return
-	}
 	p.handleNonStreamingResponse(w, r, resp.Body, userID, reserveRes.ReservationID, spec, normReq.EstimatedInputToks)
 }
 
@@ -529,18 +546,18 @@ func parseSafeUpstreamErrorCode(body io.Reader) (string, string) {
 	return strings.TrimSpace(parsed.Error.Code), errType
 }
 
-func mapUpstreamError(status int, upstreamCode string) (int, string, string) {
+func mapUpstreamError(status int, upstreamCode string) (int, string, string, string) {
 	switch {
 	case status == http.StatusBadRequest || status == http.StatusUnprocessableEntity:
 		if upstreamCode == "context_length_exceeded" {
-			return http.StatusBadRequest, "context_length_exceeded", "Input exceeds model context length"
+			return http.StatusBadRequest, "context_length_exceeded", "invalid_request_error", "Input exceeds model context length"
 		}
-		return http.StatusBadRequest, "invalid_request", "Invalid request rejected by upstream model provider"
+		return http.StatusBadRequest, "invalid_request", "invalid_request_error", "Invalid request rejected by upstream model provider"
 	case status == http.StatusTooManyRequests:
-		return http.StatusTooManyRequests, "upstream_rate_limited", "Upstream model provider is temporarily rate limited"
+		return http.StatusTooManyRequests, "upstream_rate_limited", "rate_limit_error", "Upstream model provider is temporarily rate limited"
 	case status >= 500:
-		return http.StatusBadGateway, "upstream_unavailable", "Upstream model provider is temporarily unavailable"
+		return http.StatusBadGateway, "upstream_unavailable", "service_unavailable", "Upstream model provider is temporarily unavailable"
 	default:
-		return http.StatusBadGateway, "upstream_error", "Upstream model provider returned an error"
+		return http.StatusBadGateway, "upstream_error", "api_error", "Upstream model provider returned an error"
 	}
 }

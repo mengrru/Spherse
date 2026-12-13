@@ -188,15 +188,21 @@ func countMessageValue(v any, textBytes *int, imageCount *int) {
 			countMessageValue(item, textBytes, imageCount)
 		}
 	case map[string]any:
-		if typ, _ := val["type"].(string); typ == "image_url" || typ == "input_image" {
+		typ, _ := val["type"].(string)
+		isInputImage := typ == "input_image"
+		if isInputImage {
 			*imageCount++
-			return
-		}
-		if _, hasImageURL := val["image_url"]; hasImageURL {
-			*imageCount++
-			return
 		}
 		for k, sub := range val {
+			if k == "image_url" {
+				if sub != nil && !isInputImage {
+					*imageCount++
+				}
+				continue
+			}
+			if isInputImage && (k == "url" || k == "data") {
+				continue
+			}
 			*textBytes += len(k)
 			countMessageValue(sub, textBytes, imageCount)
 		}

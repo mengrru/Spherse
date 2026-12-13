@@ -83,7 +83,6 @@ describe("package entries", () => {
         "PROJECT_ZIP_LIMITS",
         "SKILL_ZIP_LIMITS",
         "SPHERSE_CLOUD_DEFAULT_MODEL",
-        "SPHERSE_CLOUD_DEFAULT_MODEL_ID",
         "SPHERSE_CLOUD_PROVIDER_ID",
         "StoreClosedError",
         "UnknownEntryError",

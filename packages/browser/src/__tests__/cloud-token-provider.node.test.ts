@@ -54,4 +54,50 @@ describe("createCloudTokenProvider", () => {
 
     expect(await provider.getToken()).toBeNull();
   });
+
+  it("ignores stale in-flight fetches resolved after clear()", async () => {
+    let resolveFirst!: (res: Response) => void;
+    let calls = 0;
+    const fetchMock = vi.fn<typeof fetch>(() => {
+      calls += 1;
+      if (calls === 1) {
+        return new Promise<Response>((resolve) => {
+          resolveFirst = resolve;
+        });
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            token: "jwt-fresh",
+            expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+    });
+
+    const provider = createCloudTokenProvider({
+      apiBaseUrl: "https://api-dev.spherse.mengru.work",
+      fetchImpl: fetchMock,
+    });
+
+    const first = provider.getToken();
+    provider.clear();
+    const second = provider.getToken();
+
+    resolveFirst(
+      new Response(
+        JSON.stringify({
+          token: "jwt-stale",
+          expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    expect(await first).toBeNull();
+    expect(await second).toBe("jwt-fresh");
+    expect(await provider.getToken()).toBe("jwt-fresh");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });

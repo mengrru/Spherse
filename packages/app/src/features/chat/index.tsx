@@ -93,6 +93,10 @@ export function Chat({ sessionId, agent, onNavigateToPath, initialMessage, onClo
   const lastCreditsRefreshRef = useRef(0);
 
   useEffect(() => {
+    wasStreamingRef.current = false;
+  }, [sessionId]);
+
+  useEffect(() => {
     const wasStreaming = wasStreamingRef.current;
     wasStreamingRef.current = streaming;
     if (!wasStreaming || streaming) return;

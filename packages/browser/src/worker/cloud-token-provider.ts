@@ -19,11 +19,12 @@ export function createCloudTokenProvider(options: CloudTokenProviderOptions): Cl
   const fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
   const now = options.now ?? (() => Date.now());
 
+  let generation = 0;
   let cachedToken: string | null = null;
   let expiresAtMs = 0;
-  let inFlight: Promise<string | null> | null = null;
+  let inFlight: { gen: number; promise: Promise<string | null> } | null = null;
 
-  const fetchToken = async (): Promise<string | null> => {
+  const fetchToken = async (gen: number): Promise<string | null> => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TOKEN_REQUEST_TIMEOUT_MS);
     try {
@@ -37,11 +38,16 @@ export function createCloudTokenProvider(options: CloudTokenProviderOptions): Cl
         signal: controller.signal,
       });
       if (!res.ok) {
-        cachedToken = null;
-        expiresAtMs = 0;
+        if (gen === generation) {
+          cachedToken = null;
+          expiresAtMs = 0;
+        }
         return null;
       }
       const parsed = parseCloudLlmTokenResponse(await res.json());
+      if (gen !== generation) {
+        return null;
+      }
       const parsedExp = Date.parse(parsed.expiresAt);
       cachedToken = parsed.token;
       expiresAtMs = Number.isFinite(parsedExp) ? parsedExp : now() + 4 * 60_000;
@@ -58,16 +64,25 @@ export function createCloudTokenProvider(options: CloudTokenProviderOptions): Cl
       if (cachedToken && expiresAtMs - now() > TOKEN_REFRESH_SKEW_MS) {
         return cachedToken;
       }
-      if (!inFlight) {
-        inFlight = fetchToken().finally(() => {
-          inFlight = null;
-        });
+      const gen = generation;
+      if (!inFlight || inFlight.gen !== gen) {
+        const entry = {
+          gen,
+          promise: fetchToken(gen).finally(() => {
+            if (inFlight === entry) {
+              inFlight = null;
+            }
+          }),
+        };
+        inFlight = entry;
       }
-      return inFlight;
+      return inFlight.promise;
     },
     clear() {
+      generation += 1;
       cachedToken = null;
       expiresAtMs = 0;
+      inFlight = null;
     },
   };
 }

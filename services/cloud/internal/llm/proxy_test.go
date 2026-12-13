@@ -114,6 +114,15 @@ func TestDeepSeekAdapterWhitelistAndStreamOptions(t *testing.T) {
 	if _, err := adapter.NormalizeRequest(rawBadN, spec); err == nil {
 		t.Fatal("expected n=5 to be rejected")
 	}
+
+	rawBypassAttempt := []byte(`{"model":"deepseek-flash","messages":[{"role":"user","image_url":null,"content":"` + strings.Repeat("hello world ", 3000) + `"}]}`)
+	bypassNorm, err := adapter.NormalizeRequest(rawBypassAttempt, spec)
+	if err != nil {
+		t.Fatalf("normalize bypass attempt: %v", err)
+	}
+	if bypassNorm.EstimatedInputToks < 10000 {
+		t.Fatalf("sibling content must still be counted when image_url key is present, got %d", bypassNorm.EstimatedInputToks)
+	}
 }
 
 func TestProxyStreamingPassthroughExactSettlementAndNoPlaintextLogs(t *testing.T) {

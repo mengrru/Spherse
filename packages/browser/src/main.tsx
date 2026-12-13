@@ -73,9 +73,12 @@ function renderGate(mode: "blocked" | "taken-over"): void {
 
 function mountApp(lease: BrowserInstanceLease): void {
   let takenOverHandled = false;
+  let activeAuthDispose: (() => void) | undefined;
   lease.onTakenOver(async () => {
     if (takenOverHandled) return;
     takenOverHandled = true;
+    activeAuthDispose?.();
+    activeAuthDispose = undefined;
     const shutdownPromise = shutdownDefaultRuntimeWorker();
     disposeSharedRpcClients();
     try {
@@ -95,6 +98,7 @@ function mountApp(lease: BrowserInstanceLease): void {
   unmountActiveRoot();
   setLocalRuntimeTransportFactory(() => new RpcWorkerTransport());
   const bridge = createBrowserHostBridge();
+  activeAuthDispose = bridge.auth?.dispose;
   activeRoot = createAppRoot(bridge);
   void bridge.auth?.getAuthState();
 }

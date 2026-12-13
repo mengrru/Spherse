@@ -21,7 +21,6 @@ export {
   ModelCatalog,
   CUSTOM_PROVIDER_DEFAULTS,
   SPHERSE_CLOUD_PROVIDER_ID,
-  SPHERSE_CLOUD_DEFAULT_MODEL_ID,
   SPHERSE_CLOUD_DEFAULT_MODEL,
 } from "./services/models/catalog.js";
 export { serverAccessPolicy } from "./services/access/access-policy.js";

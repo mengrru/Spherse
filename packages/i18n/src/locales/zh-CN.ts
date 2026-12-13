@@ -910,8 +910,8 @@ export const zhCN = {
   "chat.error.modelNotConfigured": "尚未配置模型，请在设置中选择一个模型后再发送消息。",
   // LLM 返回鉴权失败（401/403、API Key 无效或缺失）时，错误气泡展开区显示的友好提示
   "chat.error.authFailed": "API Key 可能无效或缺失，请到设置中检查对应模型服务的密钥配置。",
-  // Spherse Cloud 返回 402 免费积分耗尽时，聊天错误区展开显示的友好提示
-  "chat.error.insufficientCredits": "免费额度已用尽，请在模型设置中配置其他供应商的 API Key 继续使用。",
+  // 模型服务返回 402 额度/余额耗尽时，聊天错误区展开显示的友好提示
+  "chat.error.insufficientCredits": "当前模型服务额度已用尽，请在模型设置中切换或配置其他供应商继续使用。",
   // 鉴权失败错误气泡上的「打开设置」按钮文案，点击后打开设置弹窗并定位到模型配置
   "chat.error.openSettings": "打开设置",
   // 失败的助手回复或发送失败的用户消息上的「重试」按钮文案
