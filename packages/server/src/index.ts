@@ -18,6 +18,7 @@ import {
 } from "@spherse/rpc/model-settings";
 import { ChatSessionHub } from "@spherse/rpc/chat";
 import { assertDisjointMethodNames, attachAppRpc, projectMethodIndex } from "@spherse/rpc/registry";
+import { MAX_ATTACHMENT_BYTES } from "@spherse/contracts";
 import { ProjectRegistry } from "./registry.js";
 import { PreviewTicketManager, redactPreviewUrl } from "./preview-tickets.js";
 import { createNodeModelSettingsStore } from "./model-settings.js";
@@ -107,7 +108,7 @@ export async function createMultiProjectServer(
 
     await fastify.register(websocket);
     await fastify.register(multipart, {
-      limits: { fileSize: 5 * 1024 * 1024 },
+      limits: { fileSize: MAX_ATTACHMENT_BYTES },
     });
 
     fastify.get("/health", { schema: { response: { 200: { type: "object", properties: { ok: { type: "boolean" } } } } } }, async () => ({ ok: true }));

@@ -1,27 +1,24 @@
 import { bytesToBase64 } from "../../../utils/bytes.js";
-import { join, relative, resolve } from "../../../utils/paths.js";
-import { isPathInside, resolveProjectPath } from "../../../utils/path-safety.js";
+import { sniffImageMime } from "../../../utils/image-mime.js";
+import { toProjectRelativePath } from "../../../utils/path-safety.js";
 import { AccessDeniedError } from "../../../errors.js";
-import { PROJECT_META_DIR } from "../../../types.js";
+import { ATTACHMENTS_DIR, isAttachmentFileRelPath } from "../../project/attachments.js";
 import type { AttachmentProcessor } from "./index.js";
-
-const ATTACHMENTS_DIR = join(PROJECT_META_DIR, "attachments");
 
 export function createImageAttachmentProcessor(): AttachmentProcessor {
   return {
     type: "image",
     async preprocess({ projectRoot, fsPort, attachment }) {
-      const root = resolve(projectRoot);
-      const attachmentsRoot = resolve(root, ATTACHMENTS_DIR);
-      const resolved = resolveProjectPath(projectRoot, attachment.path);
-      if (!isPathInside(attachmentsRoot, resolved)) {
+      const rel = toProjectRelativePath(projectRoot, attachment.path);
+      if (!isAttachmentFileRelPath(rel)) {
         throw new AccessDeniedError(
           `Attachment path must be inside ${ATTACHMENTS_DIR}/: ${attachment.path}`,
         );
       }
-      const buf = await fsPort.readBinaryFile(relative(root, resolved));
+      const buf = await fsPort.readBinaryFile(rel);
+      const mimeType = sniffImageMime(buf) ?? attachment.mimeType;
       return [
-        { type: "image", data: bytesToBase64(buf), mimeType: attachment.mimeType },
+        { type: "image", data: bytesToBase64(buf), mimeType },
       ];
     },
   };

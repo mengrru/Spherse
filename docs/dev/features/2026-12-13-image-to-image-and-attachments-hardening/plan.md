@@ -1,0 +1,27 @@
+# Implementation Plan: Image-to-Image & Attachments Hardening
+
+- [x] **Phase 1: Core 基础工具与图片模型 Provider 升级**
+  - [x] 新增 `packages/core/src/utils/image-mime.ts`（PNG/JPEG/WebP/GIF 魔数嗅探 + MIME↔扩展名映射）及单测
+  - [x] 新增 `packages/core/src/services/models/google-images.ts`（直连 Google Gemini Image provider + `withGoogleImages`）及单测
+  - [x] 升级 `openai-images.ts`（4 个 `gpt-image-*` 标记 `["text", "image"]` + `/images/edits` multipart，`dall-e-3` 拒图报错）及单测
+  - [x] 升级 `seedream-images.ts`（5 个模型标记 `["text", "image"]` + `image` data URI/数组参数）及单测
+  - [x] 升级 `zhipu-images.ts`（明确拒图报错）及单测
+  - [x] 升级 `models-service.ts`（`supportsImageInput` + `generateImage` 统一能力拦截）与 `catalog.ts`（注册 `google` 图片 provider）及单测
+- [x] **Phase 2: `generate_image` 图生图闭环与 `AccessPolicy` 接入**
+  - [x] 升级 `packages/core/src/plugins/fs/tools/generate-image.ts` 与 `fs/index.ts`（注入 `policy`，新增 `reference_images` 参数，校验数量 ≤4 / 单图 ≤10MB / 总计 ≤20MB / 魔数格式）及单测
+- [x] **Phase 3: Attachment Core 生命周期收口与上下文修复**
+  - [x] 新增 `packages/core/src/services/project/attachments.ts` 并在 `ProjectService` 暴露 `saveAttachment` / `deleteAttachment`（魔数、防删目录、统一 8-hex 命名、互斥锁）及单测
+  - [x] 修复 `packages/core/src/services/session/attachments/image-processor.ts`（改用 `toProjectRelativePath` + 附件子文件校验）
+  - [x] 升级 `attachments/index.ts`、`attachments/sanitizer.ts`、`plugins/attachments/projector.ts`、`turn-runner.ts`（投影层注入附件路径 + 修复 `retryLastTurn` 重试丢图）及单测
+- [x] **Phase 4: Contracts 单源与 Server / Browser 适配器改造**
+  - [x] 新增 `packages/contracts/src/attachments.ts` 并接入 `index.ts`、`rpc-methods.ts`、`websocket.ts` 及契约单测
+  - [x] 改造 `packages/server/src/routes/attachments.ts`、`routes/images.ts`、`routes/upload.ts` 并补齐真实 `ProjectService` 接缝契约测试
+  - [x] 改造 `packages/browser/src/worker/methods/attachments-group.ts` 并补齐契约测试
+- [x] **Phase 5: i18n 与前端 App 修复 / Settings Badge**
+  - [x] `packages/i18n` 新增 `settings.models.imageToImageBadge` 三语词条并运行 `check:i18n`
+  - [x] `packages/app` 移除重复 schema、修复 `api-adapter.ts` / `outbound-actions.ts`（透传宽高）/ `entry-state.ts` & `persisted-entries.ts` & `entry-reducer.ts`（保留 `_attachments`）/ `compress-image.ts`（保透明通道）/ `Composer.tsx`（真实 mimeType + 替换删旧图 + 卸载清理）/ `DefaultModelField.tsx` & `settings/index.tsx`（图生图 badge）并补齐单测
+- [x] **Phase 6: 验证、Review、文档同步与提 PR**
+  - [x] 运行 `npm run verify` 及受影响 E2E
+  - [x] Commit 并派 subagent 按 `code-review` skill 审查，按分级处理反馈
+  - [x] 按 `doc-sync` skill 同步官方文档、包 README 与 `docs/dev/backlog.md`
+  - [x] Push 分支、创建 PR 并贴出分级 review report，通知 `hc send t4`

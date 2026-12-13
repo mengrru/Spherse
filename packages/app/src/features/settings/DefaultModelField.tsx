@@ -21,26 +21,32 @@ export function DefaultModelField({
   configured,
   value,
   onChange,
+  showImageInputBadge = false,
 }: {
   providers: Record<string, ProviderConfig>;
   configured: Record<string, boolean>;
   value: string;
   onChange: (value: string) => void;
+  showImageInputBadge?: boolean;
 }) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
 
   const configuredProviders = Object.entries(providers).filter(([id]) => configured[id]);
 
-  const selectedLabel = (() => {
+  const selectedModel = (() => {
     const slashIdx = value.indexOf("/");
-    if (slashIdx < 0) return value || "";
+    if (slashIdx < 0) return undefined;
     const providerId = value.slice(0, slashIdx);
     const modelId = value.slice(slashIdx + 1);
     const config = providers[providerId];
-    const model = config?.models.find((m) => m.id === modelId);
-    return model?.name ?? value;
+    return config?.models.find((m) => m.id === modelId);
   })();
+
+  const selectedLabel = selectedModel?.name ?? (value || "");
+  const selectedSupportsImageInput = Boolean(
+    showImageInputBadge && selectedModel?.input?.includes("image"),
+  );
 
   const lowerQuery = query.trim().toLowerCase();
   const filtered = configuredProviders
@@ -68,8 +74,15 @@ export function DefaultModelField({
           onOpenChange={(open) => { if (open) setQuery(""); }}
         >
           <ComboboxTrigger>
-            <span className={cn("flex-1 truncate text-start", !value && "text-muted-foreground")}>
-              {value ? selectedLabel : t("settings.models.selectPlaceholder")}
+            <span className="flex min-w-0 flex-1 items-center gap-1.5 text-start">
+              <span className={cn("min-w-0 truncate", !value && "text-muted-foreground")}>
+                {value ? selectedLabel : t("settings.models.selectPlaceholder")}
+              </span>
+              {selectedSupportsImageInput && (
+                <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground">
+                  {t("settings.models.imageToImageBadge")}
+                </span>
+              )}
             </span>
             <ComboboxIcon />
           </ComboboxTrigger>
@@ -84,11 +97,23 @@ export function DefaultModelField({
                 filtered.map(({ id, config, models }) => (
                   <ComboboxGroup key={id}>
                     <ComboboxGroupLabel>{config.name}</ComboboxGroupLabel>
-                    {models.map((m) => (
-                      <ComboboxItem key={`${id}/${m.id}`} value={`${id}/${m.id}`}>
-                        {m.name}
-                      </ComboboxItem>
-                    ))}
+                    {models.map((m) => {
+                      const supportsImageInput = Boolean(
+                        showImageInputBadge && m.input?.includes("image"),
+                      );
+                      return (
+                        <ComboboxItem key={`${id}/${m.id}`} value={`${id}/${m.id}`}>
+                          <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                            <span className="min-w-0 truncate">{m.name}</span>
+                            {supportsImageInput && (
+                              <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground">
+                                {t("settings.models.imageToImageBadge")}
+                              </span>
+                            )}
+                          </span>
+                        </ComboboxItem>
+                      );
+                    })}
                   </ComboboxGroup>
                 ))
               )}

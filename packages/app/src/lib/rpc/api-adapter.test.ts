@@ -242,6 +242,7 @@ describe("rpc api adapter mapping", () => {
       const fetchMock = vi.fn().mockResolvedValue(jsonResponse({
         type: "image",
         path: ".spherse/attachments/1-abc.png",
+        mimeType: "image/png",
         width: 100,
         height: 50,
         bytes: 12,
@@ -254,6 +255,7 @@ describe("rpc api adapter mapping", () => {
       expect(result).toEqual({
         type: "image",
         path: ".spherse/attachments/1-abc.png",
+        mimeType: "image/png",
         width: 100,
         height: 50,
         bytes: 12,
@@ -274,6 +276,7 @@ describe("rpc api adapter mapping", () => {
       const fetchMock = vi.fn().mockResolvedValue(jsonResponse({
         type: "image",
         path: ".spherse/attachments/2.png",
+        mimeType: "image/png",
         bytes: 4,
       }));
       vi.stubGlobal("fetch", fetchMock);
@@ -293,6 +296,7 @@ describe("rpc api adapter mapping", () => {
       const fetchMock = vi.fn().mockResolvedValue(jsonResponse({
         type: "image",
         path: ".spherse/attachments/3.png",
+        mimeType: "image/png",
         bytes: 4,
       }));
       vi.stubGlobal("fetch", fetchMock);
@@ -432,6 +436,7 @@ describe("rpc api adapter mapping", () => {
       rpc.respond("attachments.upload", {
         type: "image",
         path: ".spherse/attachments/1-a.jpg",
+        mimeType: "image/jpeg",
         width: 10,
         height: 20,
         bytes: 4,

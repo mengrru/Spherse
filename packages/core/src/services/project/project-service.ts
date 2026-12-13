@@ -12,7 +12,19 @@ import { ProjectConfigStore } from "../../store/project-config.js";
 import { SkillStore } from "../../store/skill.js";
 import { isMissingFileError, type FsPort, type FsWatchEvent } from "../../store/fs-port.js";
 import type { ProjectStorageOptions } from "../../store/storage-port.js";
-import { ConflictError, NotFoundError, ProjectConfigNotFoundError, ValidationError } from "../../errors.js";
+import {
+  AccessDeniedError,
+  ConflictError,
+  NotFoundError,
+  ProjectConfigNotFoundError,
+  ValidationError,
+} from "../../errors.js";
+import {
+  buildAttachmentRelPath,
+  isAttachmentFileRelPath,
+  validateAttachmentBytes,
+  type SavedAttachmentResult,
+} from "./attachments.js";
 import {
   assertUploadTargetPath,
   dedupeFileName,
@@ -311,6 +323,38 @@ export class ProjectService extends Service {
     await this.fileWriteMutex.run(rel, async () => {
       await this.fsPort.mkdirp(dirname(rel));
       await this.fsPort.writeBinaryFile(rel, data);
+    });
+  }
+
+  async saveAttachment(data: Uint8Array, declaredMimeType?: string): Promise<SavedAttachmentResult> {
+    const mimeType = validateAttachmentBytes(data, declaredMimeType);
+    const destRel = buildAttachmentRelPath(mimeType);
+    const rel = this.toRel(destRel);
+    if (!isAttachmentFileRelPath(rel)) {
+      throw new AccessDeniedError(`Access denied: invalid attachment path "${destRel}"`);
+    }
+    await this.writeBinaryFile(rel, data);
+    return {
+      type: "image",
+      path: rel,
+      mimeType,
+      bytes: data.byteLength,
+    };
+  }
+
+  async deleteAttachment(relativePath: string): Promise<void> {
+    const rel = this.toRel(relativePath);
+    if (!isAttachmentFileRelPath(rel)) {
+      throw new AccessDeniedError(`Access denied: attachment path must be a file inside .spherse/attachments/: ${relativePath}`);
+    }
+    this.policy().assertWrite(rel);
+    await this.fileWriteMutex.run(rel, async () => {
+      const stat = await this.fsPort.stat(rel);
+      if (!stat) return;
+      if (stat.isDirectory) {
+        throw new AccessDeniedError(`Access denied: cannot delete attachment directory "${relativePath}"`);
+      }
+      await this.fsPort.unlink(rel);
     });
   }
 

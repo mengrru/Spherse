@@ -6,7 +6,8 @@ import Fastify from "fastify";
 import multipart from "@fastify/multipart";
 import type { FastifyRequest } from "fastify";
 import { registerAttachmentsRoutes } from "../routes/attachments.js";
-import type { ProjectRecord, ProjectRegistry } from "../registry.js";
+import type { ProjectRegistry } from "../registry.js";
+import { closeTestProject, openTestProject, type TestProject } from "./test-core.js";
 
 const PNG_BYTES = Buffer.from([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
@@ -36,30 +37,18 @@ function buildMultipart(
   };
 }
 
-describe("attachments routes", () => {
+describe("attachments routes (real ProjectService contract)", () => {
   let tmpDir: string;
+  let project: TestProject;
   let app: Fastify.FastifyInstance;
 
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "spherse-attachments-"));
+    project = await openTestProject(tmpDir, { projectName: "Attachments" });
     app = Fastify();
     await app.register(multipart, { limits: { fileSize: 5 * 1024 * 1024 } });
     app.addHook("preHandler", async (req: FastifyRequest) => {
-      req.project = {
-        handle: {
-          project: {
-            rootPath: tmpDir,
-            writeBinaryFile: async (rel: string, data: Uint8Array) => {
-              const abs = path.join(tmpDir, rel);
-              await fs.promises.mkdir(path.dirname(abs), { recursive: true });
-              await fs.promises.writeFile(abs, data);
-            },
-            deletePath: async (rel: string) => {
-              await fs.promises.rm(path.join(tmpDir, rel), { force: true });
-            },
-          },
-        },
-      } as unknown as ProjectRecord;
+      req.project = project;
     });
     registerAttachmentsRoutes(app, {} as ProjectRegistry);
     await app.ready();
@@ -67,10 +56,11 @@ describe("attachments routes", () => {
 
   afterAll(async () => {
     await app.close();
+    await closeTestProject(project);
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it("uploads a valid image and writes it under .spherse/attachments", async () => {
+  it("uploads a valid image and writes it under .spherse/attachments with mimeType", async () => {
     const { body, contentType } = buildMultipart([
       { name: "width", value: "1" },
       { name: "height", value: "1" },
@@ -85,6 +75,7 @@ describe("attachments routes", () => {
     expect(res.statusCode).toBe(200);
     const json = res.json();
     expect(json.type).toBe("image");
+    expect(json.mimeType).toBe("image/png");
     expect(json.path).toMatch(/^\.spherse\/attachments\/\d+-[0-9a-f]{8}\.png$/);
     expect(json.bytes).toBe(PNG_BYTES.length);
     expect(json.width).toBe(1);
@@ -93,7 +84,27 @@ describe("attachments routes", () => {
     expect(written.equals(PNG_BYTES)).toBe(true);
   });
 
-  it("rejects a non-image mimeType", async () => {
+  it("drains unexpected multipart file fields without hanging and ignores blank or non-positive dimensions", async () => {
+    const { body, contentType } = buildMultipart([
+      { name: "width", value: "" },
+      { name: "height", value: "-5" },
+      { name: "other", value: Buffer.alloc(64 * 1024, 0x41), filename: "skip.bin", contentType: "application/octet-stream" },
+      { name: "file", value: PNG_BYTES, filename: "ok.png", contentType: "image/png" },
+    ]);
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/projects/p1/attachments",
+      headers: { "content-type": contentType, "content-length": String(body.length) },
+      payload: body,
+    });
+    expect(res.statusCode).toBe(200);
+    const json = res.json();
+    expect(json.mimeType).toBe("image/png");
+    expect(json.width).toBeUndefined();
+    expect(json.height).toBeUndefined();
+  });
+
+  it("rejects a non-image mimeType and spoofed image bytes", async () => {
     const { body, contentType } = buildMultipart([
       { name: "file", value: Buffer.from("plain"), filename: "t.txt", contentType: "text/plain" },
     ]);
@@ -104,6 +115,17 @@ describe("attachments routes", () => {
       payload: body,
     });
     expect(res.statusCode).toBe(400);
+
+    const spoofed = buildMultipart([
+      { name: "file", value: Buffer.from("not actually png"), filename: "fake.png", contentType: "image/png" },
+    ]);
+    const spoofRes = await app.inject({
+      method: "POST",
+      url: "/api/projects/p1/attachments",
+      headers: { "content-type": spoofed.contentType, "content-length": String(spoofed.body.length) },
+      payload: spoofed.body,
+    });
+    expect(spoofRes.statusCode).toBe(400);
   });
 
   it("rejects an upload exceeding the size limit", async () => {
@@ -131,7 +153,7 @@ describe("attachments routes", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it("deletes an uploaded file", async () => {
+  it("deletes an uploaded file and refuses deleting the attachments directory itself", async () => {
     const { body, contentType } = buildMultipart([
       { name: "file", value: PNG_BYTES, filename: "del.png", contentType: "image/png" },
     ]);
@@ -143,6 +165,14 @@ describe("attachments routes", () => {
     });
     expect(up.statusCode).toBe(200);
     const { path: rel } = up.json();
+    expect(fs.existsSync(path.join(tmpDir, rel))).toBe(true);
+
+    const dirDel = await app.inject({
+      method: "DELETE",
+      url: "/api/projects/p1/attachments",
+      payload: { path: ".spherse/attachments" },
+    });
+    expect(dirDel.statusCode).toBe(403);
     expect(fs.existsSync(path.join(tmpDir, rel))).toBe(true);
 
     const del = await app.inject({

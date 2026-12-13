@@ -6,6 +6,8 @@ export interface SessionOutboundAttachment {
   type: string;
   path: string;
   mimeType: string;
+  width?: number;
+  height?: number;
 }
 
 export type SessionOutboundMessage =

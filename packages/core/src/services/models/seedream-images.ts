@@ -1,5 +1,6 @@
 import type {
   AssistantImages,
+  ImageContent,
   ImagesContext,
   ImageModel,
   Provider,
@@ -32,7 +33,7 @@ export const SEEDREAM_IMAGE_MODELS: Record<string, SeedreamImagesModelRecord> = 
     provider: "seedream",
     api: "seedream-images",
     baseUrl: ARK_API_BASE_URL,
-    input: ["text"],
+    input: ["text", "image"],
     output: ["image"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   },
@@ -43,7 +44,7 @@ export const SEEDREAM_IMAGE_MODELS: Record<string, SeedreamImagesModelRecord> = 
     provider: "seedream",
     api: "seedream-images",
     baseUrl: ARK_API_BASE_URL,
-    input: ["text"],
+    input: ["text", "image"],
     output: ["image"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   },
@@ -54,7 +55,7 @@ export const SEEDREAM_IMAGE_MODELS: Record<string, SeedreamImagesModelRecord> = 
     provider: "seedream",
     api: "seedream-images",
     baseUrl: ARK_API_BASE_URL,
-    input: ["text"],
+    input: ["text", "image"],
     output: ["image"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   },
@@ -65,7 +66,7 @@ export const SEEDREAM_IMAGE_MODELS: Record<string, SeedreamImagesModelRecord> = 
     provider: "seedream",
     api: "seedream-images",
     baseUrl: ARK_API_BASE_URL,
-    input: ["text"],
+    input: ["text", "image"],
     output: ["image"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   },
@@ -76,7 +77,7 @@ export const SEEDREAM_IMAGE_MODELS: Record<string, SeedreamImagesModelRecord> = 
     provider: "seedream",
     api: "seedream-images",
     baseUrl: ARK_API_BASE_URL,
-    input: ["text"],
+    input: ["text", "image"],
     output: ["image"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   },
@@ -177,6 +178,7 @@ export async function generateImagesSeedream(
     return { ...base, stopReason: "error", errorMessage: "No Seedream api key provided" };
   }
 
+  const imageInputs = context.input.filter((c): c is ImageContent => c.type === "image");
   const promptText = context.input
     .filter((c): c is { type: "text"; text: string } => c.type === "text")
     .map((c) => c.text)
@@ -188,6 +190,10 @@ export async function generateImagesSeedream(
     prompt: promptText,
     response_format: "b64_json",
   };
+  if (imageInputs.length > 0) {
+    const dataUris = imageInputs.map((img) => `data:${img.mimeType.toLowerCase()};base64,${img.data}`);
+    body.image = dataUris.length === 1 ? dataUris[0] : dataUris;
+  }
   if (size) body.size = size;
   try {
     const res = await fetch(endpoint, {

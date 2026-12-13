@@ -4,7 +4,7 @@ import {
   isToolResultMessage,
   isUserMessage,
 } from "./agent-event-parse";
-import { extractMessageText, extractToolCalls } from "./chat-tool-projection";
+import { extractMessageText, extractToolCalls, extractUserAttachments } from "./chat-tool-projection";
 import { classifyErrorMessageString } from "./classify-error";
 import {
   findOptimisticUserIndex,
@@ -17,7 +17,6 @@ import {
   type UserEntry,
 } from "./entry";
 import type { ChatEntryState } from "./entry-state";
-import type { ChatAttachment } from "../types";
 
 export type HistoryPageEntry = SessionMessagesPageResponse["entries"][number];
 export type HistoryPageMode = "latest" | "loadMore";
@@ -27,15 +26,13 @@ export function parseHistoryEntries(pageEntries: HistoryPageEntry[]): ChatEntry[
   for (const entry of pageEntries) {
     const { id, message } = entry;
     if (isUserMessage(message)) {
-      const rawAttachments = (message as { _attachments?: unknown })._attachments;
+      const attachments = extractUserAttachments(message);
       const user: UserEntry = {
         kind: "user",
         id: persistedEntryId(id),
         seq: id,
         text: extractMessageText(message.content),
-        ...(Array.isArray(rawAttachments) && rawAttachments.length > 0
-          ? { attachments: rawAttachments as ChatAttachment[] }
-          : {}),
+        ...(attachments ? { attachments } : {}),
         ...(entry.source === "triggered" ? { triggered: true as const } : {}),
         ...(entry.source === "triggered" && entry.triggerName !== undefined
           ? { triggerName: entry.triggerName }

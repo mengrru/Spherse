@@ -59,7 +59,7 @@ project-root/
 - `theme.css`（项目级与 agent 级）均按需写入；不存在时读取为空串、UI 用默认样式
 - `mcp.json`、`triggers/`、`sessions/`、`memory/` 均为惰性创建：首次写入或首次访问才落盘
 - `memory/`：profile.md frontmatter `memory.enabled: true` 时 agent 获得记忆工具；`core.md` 与 `entries.jsonl` 只经记忆工具与 RPC `memory.*` 方法读写，LLM 文件工具经 `agentMemory` 类别拒绝（读写均禁）
-- `attachments/`：`POST /api/projects/:projectId/attachments` 上传，仅 png / jpg / webp、≤5MB，命名 `{epoch-ms}-{8hex}.{ext}`；多模态 base64 仅在本轮 LLM 调用瞬间存在，持久化前被 sanitizer 剥离
+- `attachments/`：经 `ProjectService.saveAttachment` / `deleteAttachment` 统一落盘与删除（Server HTTP `POST/DELETE /api/projects/:projectId/attachments` 与 Browser RPC `attachments.*` 共用），按魔数校验仅允许 png / jpg / webp、≤5MB，统一命名 `{epoch-ms}-{8hex}.{ext}`，拒绝删除附件目录本身；多模态 base64 仅在本轮 LLM 调用（及失败重试 `retryLastTurn` 重新读取）期间存在，持久化前被 sanitizer 剥离，JSONL 仅保存 `_attachments` 路径引用（含可选 `width` / `height`），`attachmentContextProjector` 在 `convertToLlm` 阶段向 LLM 注入 `[Attached image: <path>]` 路径标注而不污染原始文本
 - `generated-images/`：`generate_image` 自动保存，命名 `{yyyyMMddHHmmss-UTC}-{4hex}.{ext}`，重名冲突时重试
 - builtin skill 随 app 内置、`SkillStore` 内存合并，不写入磁盘（见「Skill 定义格式」）
 - `plugins/`：用户手动放置（无安装工具）；目录随项目导出/迁移携带（项目自带能力可分发），市场安装的项目 zip 原样落盘、同样可携带该目录；坏插件只产生 warn 跳过或装配失败诊断，无静默数据改动
@@ -330,8 +330,9 @@ Full skill instructions in Markdown...
 
 ## Image Card
 
-`generate_image` 接收 prompt（及可选 `size` / `quality`），经 pi-ai 图片生成 provider（OpenRouter / 智谱 / OpenAI / Seedream；模型与 provider key 取自模型配置的图片分组 `models.image`，由宿主经 `models.configure({ image })` 原地写入 `models` 服务，不再读 env）生成图片。
+`generate_image` 接收 `prompt`（及可选 `reference_images` / `size` / `quality`），经 pi-ai 图片生成 provider（OpenRouter / Google / OpenAI / Seedream / 智谱；模型与 provider key 取自模型配置的图片分组 `models.image`，由宿主经 `models.configure({ image })` 原地写入 `models` 服务，不再读 env）生成或编辑图片。
 
+- 图生图（`reference_images`）：支持最多 4 张项目内参考图（聊天附件 `.spherse/attachments/*`、历史生成图 `.spherse/generated-images/*` 或普通项目图片），经 `AccessPolicy.assertRead`（遵守 `aiDeniedPaths`）、单图 ≤10MB、总计 ≤20MB 与魔数校验（PNG / JPEG / WebP / GIF）后转 base64 发送；OpenRouter 原生透传、OpenAI `gpt-image-*` 走 `/images/edits` multipart、Google Gemini 走 `generateContent` `inlineData`（跳过 `thought: true` 草稿图）、Seedream 走 `image` data URI/数组；不支持图生图的模型（如 `dall-e-3`、`glm-image` 及 OpenRouter text-only 模型）由 `ModelsService` 与 provider 双重拦截明确报错
 - 保存到 `.spherse/generated-images/{yyyyMMddHHmmss-UTC}-{4hex}.{ext}`——UTC 时间戳 + 随机 hex 避免并发冲突、重名重试，不使用 `FileWriteMutex`；成功返回 content 含存储路径，自动以卡片展示（无需再调 `render_card`）
-- 参数按 provider 透传：OpenAI 写入 size 与 quality；智谱与 Seedream 仅写入 size；OpenRouter 由 `ModelsService` 剥离 `size` 与 `quality`（pi-ai 1.8 起 OpenRouter 已消费 `"1K"/"2K"/"4K"` 格式的 `size`，暂不把像素尺寸透传过去）；留空用模型默认值
-- 卡片三态 generating / done / error：done 经 preview URL 加载，右上角导出按钮（`POST .../images/export` 复制到用户选择的项目内路径）；未配置模型或模型解析失败落 error 态
+- 参数按 provider 透传：OpenAI 写入 size 与 quality；Google 按模型将 `size` 归一化为 `imageConfig`（`aspectRatio` / 3.x `imageSize`）；智谱与 Seedream 仅写入 size；OpenRouter 由 `ModelsService` 剥离 `size` 与 `quality`（pi-ai 1.8 起 OpenRouter 已消费 `"1K"/"2K"/"4K"` 格式的 `size`，暂不把像素尺寸透传过去）；留空用模型默认值
+- 卡片三态 generating / done / error：done 经 preview URL 加载，右上角导出按钮（`POST .../images/export` 复制到用户选择的项目内路径）；未配置模型、模型解析失败或取消（`aborted`）落 error 态

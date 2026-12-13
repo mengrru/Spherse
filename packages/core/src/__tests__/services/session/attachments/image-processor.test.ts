@@ -46,6 +46,21 @@ describe("image attachment processor", () => {
       data: PNG_BYTES.toString("base64"),
       mimeType: "image/png",
     });
+
+    const corrected = await processor.preprocess({
+      projectRoot: tmpDir,
+      fsPort: new NodeFsPort(tmpDir),
+      attachment: {
+        type: "image",
+        path: ".spherse/attachments/test.png",
+        mimeType: "image/jpeg",
+      },
+    });
+    expect(corrected[0]).toEqual({
+      type: "image",
+      data: PNG_BYTES.toString("base64"),
+      mimeType: "image/png",
+    });
   });
 
   it("is registered under the image type", () => {

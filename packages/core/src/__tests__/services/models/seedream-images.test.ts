@@ -21,7 +21,7 @@ describe("SEEDREAM_IMAGE_MODELS", () => {
       expect(m.api).toBe("seedream-images");
       expect(m.baseUrl).toBe("https://ark.cn-beijing.volces.com/api/v3");
       expect(m.output).toContain("image");
-      expect(m.input).toEqual(["text"]);
+      expect(m.input).toEqual(["text", "image"]);
     }
   });
 });

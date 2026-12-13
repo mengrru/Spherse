@@ -111,7 +111,7 @@ schema: {
 
 ### Renderer 消费规范（`@spherse/app`）
 
-renderer 的 RPC 实现在 `packages/app/src/lib/rpc/api-adapter.ts`：RPC 结果统一走 `parseApiResponse(schema, data)`，不裸取结果；资源面上传（`uploadFile`、附件上传，含 browser 本地版的 `content.upload` / `attachments.upload`）同样经它校验，`exportImage` 例外。返回类型用 contract 的 `Static<>` 派生类型（经 `app/src/lib/types.ts` re-export 加 app 友好别名）；`packages/app/src/lib/api.ts` 只保留 `ApiClient` / `GlobalApiClient` 接口与通用件（`ApiError`、`createAuthedFetch`、`buildWsUrl`）。
+renderer 的 RPC 实现在 `packages/app/src/lib/rpc/api-adapter.ts`：RPC 结果统一走 `parseApiResponse(schema, data)`，不裸取结果；资源面请求（`uploadFile`、附件上传、`exportImage`，含 browser 本地版的 `content.upload` / `attachments.upload`）同样经它校验。返回类型用 contract 的 `Static<>` 派生类型（经 `app/src/lib/types.ts` re-export 加 app 友好别名）；`packages/app/src/lib/api.ts` 只保留 `ApiClient` / `GlobalApiClient` 接口与通用件（`ApiError`、`createAuthedFetch`、`buildWsUrl`）。
 
 ## 子入口
 

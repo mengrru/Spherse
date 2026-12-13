@@ -117,4 +117,27 @@ describe("ModelsService image generation surface", () => {
     expect(models.getImageModel()).toBe("zhipu/glm-image");
     expect(models.getProviderApiKey("deepseek")).toBe("sk");
   });
+
+  it("supportsImageInput reports model image input capability and generateImage blocks text-only models", async () => {
+    models = await createModels();
+    models.configure(imageSettings("zhipu/glm-image", { zhipu: "z-key", openai: "o-key", google: "g-key" }));
+
+    expect(models.supportsImageInput("zhipu/glm-image")).toBe(false);
+    expect(models.supportsImageInput("openai/dall-e-3")).toBe(false);
+    expect(models.supportsImageInput("openai/gpt-image-1")).toBe(true);
+    expect(models.supportsImageInput("google/gemini-2.5-flash-image")).toBe(true);
+    expect(models.supportsImageInput("seedream/doubao-seedream-4-5-251128")).toBe(true);
+
+    const generateImages = vi.spyOn(models.getChatModels(), "generateImages");
+    const rejected = await models.generateImage("openai/dall-e-3", {
+      input: [
+        { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" },
+        { type: "text", text: "edit" },
+      ],
+    });
+
+    expect(rejected?.stopReason).toBe("error");
+    expect(rejected?.errorMessage).toContain("openai/dall-e-3");
+    expect(generateImages).not.toHaveBeenCalled();
+  });
 });

@@ -84,6 +84,13 @@ export class ModelsService extends Service implements ModelsHandle {
     return model && target && this.imageProviderKeys.has(target.provider) ? model : undefined;
   }
 
+  supportsImageInput(modelId: string): boolean {
+    const target = splitImageModel(modelId);
+    if (!target) return false;
+    const model = this.catalog.getChatModels().getModelOfType("image", target.provider, target.modelId);
+    return model !== undefined && Array.isArray(model.input) && model.input.includes("image");
+  }
+
   async generateImage(
     modelId: string,
     context: ImagesContext,
@@ -94,6 +101,18 @@ export class ModelsService extends Service implements ModelsHandle {
     const models = this.catalog.getChatModels();
     const model = models.getModelOfType("image", target.provider, target.modelId);
     if (!model) return null;
+    const hasImageInput = context.input.some((block) => block.type === "image");
+    if (hasImageInput && (!Array.isArray(model.input) || !model.input.includes("image"))) {
+      return {
+        api: model.api,
+        provider: model.provider,
+        model: model.id,
+        output: [],
+        stopReason: "error",
+        errorMessage: `Model "${modelId}" does not support image-to-image (reference images). Please select an image model that supports image input.`,
+        timestamp: Date.now(),
+      };
+    }
     const forwarded =
       target.provider === "openrouter" && options !== undefined
         ? (({ size: _size, quality: _quality, ...rest }) => rest)(options)

@@ -5,7 +5,7 @@ import {
   isUserMessage,
   type AgentEvent,
 } from "./agent-event-parse";
-import { extractMessageText, extractToolCalls } from "./chat-tool-projection";
+import { extractMessageText, extractToolCalls, extractUserAttachments } from "./chat-tool-projection";
 import { classifyErrorMessageString } from "./classify-error";
 import {
   isAssistantEntry,
@@ -145,12 +145,14 @@ function applyUserMessage(
 ): ChatEntryState {
   const withCursor = advanceCursor(state, event.seq);
   const text = isUserMessage(event.message) ? extractMessageText(event.message.content) : "";
+  const attachments = extractUserAttachments(event.message);
   const entries = settleUserEntry(
     withCursor.entries,
     {
       seq: event.seq,
       text,
       time: event.message.timestamp ?? now,
+      ...(attachments ? { attachments } : {}),
       ...(event.clientId !== undefined ? { clientId: event.clientId } : {}),
       ...(event.source === "triggered" ? { source: event.source } : {}),
       ...(event.source === "triggered" && event.triggerName !== undefined

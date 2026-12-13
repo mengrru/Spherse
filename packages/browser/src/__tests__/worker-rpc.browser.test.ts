@@ -276,7 +276,7 @@ describe("browser worker rpc", () => {
       },
     );
     expect(uploaded.type).toBe("image");
-    expect(uploaded.path).toMatch(/^\.spherse\/attachments\/\d+-[0-9a-f]{4}\.png$/);
+    expect(uploaded.path).toMatch(/^\.spherse\/attachments\/\d+-[0-9a-f]{8}\.png$/);
     expect(uploaded.bytes).toBe(pngBytes.byteLength);
     expect(uploaded.width).toBe(4);
     const read = await client.call<{ content: string; binary: boolean }>("content.read", {
@@ -392,7 +392,7 @@ describe("browser worker rpc", () => {
     expect(Object.keys(text)).toEqual(expect.arrayContaining(["openai", "deepseek"]));
     expect(text.openai.models.length).toBeGreaterThan(0);
     const image = await client.call<Record<string, { models: unknown[] }>>("settings.imageProviders");
-    expect(Object.keys(image).sort()).toEqual(["openai", "openrouter", "seedream", "zhipu"]);
+    expect(Object.keys(image).sort()).toEqual(["google", "openai", "openrouter", "seedream", "zhipu"]);
     expect(image.openai.models.length).toBeGreaterThan(0);
   });
 

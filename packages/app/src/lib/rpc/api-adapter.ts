@@ -8,7 +8,6 @@ import {
 } from "@spherse/contracts";
 import {
   ApiError,
-  attachmentUploadResponse,
   createAuthedFetch,
   type ApiClient,
   type AttachmentUploadResponse,
@@ -460,7 +459,7 @@ export function createRpcApiClient(
         const body = await res.json().catch(() => ({ error: "request failed" }));
         throw new ApiError(body.error ?? "request failed", res.status);
       }
-      return (await res.json()) as { ok: boolean };
+      return parseApiResponse(schemas.okResponse, await res.json());
     },
     async uploadAttachedImage(blob: Blob, meta?: { width?: number; height?: number }) {
       if (isLocalRuntimeBaseUrl(baseUrl)) {
@@ -472,7 +471,7 @@ export function createRpcApiClient(
             ...(meta?.width !== undefined ? { width: meta.width } : {}),
             ...(meta?.height !== undefined ? { height: meta.height } : {}),
           },
-          attachmentUploadResponse,
+          schemas.attachmentUploadResponse,
         );
       }
       const form = new FormData();
@@ -484,7 +483,7 @@ export function createRpcApiClient(
         const body = await res.json().catch(() => ({ error: "request failed" }));
         throw new ApiError(body.error ?? "request failed", res.status);
       }
-      return parseApiResponse(attachmentUploadResponse, await res.json()) as AttachmentUploadResponse;
+      return parseApiResponse(schemas.attachmentUploadResponse, await res.json());
     },
     async deleteAttachment(path: string) {
       if (isLocalRuntimeBaseUrl(baseUrl)) {

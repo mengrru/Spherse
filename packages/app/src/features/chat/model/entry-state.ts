@@ -1,3 +1,4 @@
+import type { ChatAttachment } from "../types";
 import {
   findOptimisticUserIndex,
   persistedEntryId,
@@ -105,6 +106,7 @@ export function settleUserEntry(
     text: string;
     time?: number;
     clientId?: string;
+    attachments?: ChatAttachment[];
     source?: "triggered";
     triggerName?: string;
   },
@@ -115,10 +117,12 @@ export function settleUserEntry(
   if (optimisticIndex >= 0) {
     const previous = entries[optimisticIndex] as UserEntry;
     const { optimistic: _optimistic, sendFailed: _sendFailed, ...rest } = previous;
+    const attachments = settlement.attachments ?? previous.attachments;
     const updated: UserEntry = {
       ...rest,
       seq: settlement.seq,
       text: settlement.text.length > 0 ? settlement.text : previous.text,
+      ...(attachments && attachments.length > 0 ? { attachments } : {}),
       ...(settlement.source === "triggered" ? { triggered: true as const } : {}),
       ...(settlement.source === "triggered" && settlement.triggerName !== undefined
         ? { triggerName: settlement.triggerName }
@@ -132,6 +136,9 @@ export function settleUserEntry(
     id: persistedEntryId(settlement.seq),
     seq: settlement.seq,
     text: settlement.text,
+    ...(settlement.attachments && settlement.attachments.length > 0
+      ? { attachments: settlement.attachments }
+      : {}),
     ...(settlement.clientId !== undefined ? { clientId: settlement.clientId } : {}),
     ...(settlement.source === "triggered" ? { triggered: true as const } : {}),
     ...(settlement.source === "triggered" && settlement.triggerName !== undefined

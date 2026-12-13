@@ -68,7 +68,15 @@ export function createOutboundActions(host: OutboundHost): OutboundActions {
       content,
       clientId,
       ...(attachments
-        ? { attachments: attachments.map((item) => ({ type: item.type, path: item.path, mimeType: item.mimeType })) }
+        ? {
+            attachments: attachments.map((item) => ({
+              type: item.type,
+              path: item.path,
+              mimeType: item.mimeType,
+              ...(item.width !== undefined ? { width: item.width } : {}),
+              ...(item.height !== undefined ? { height: item.height } : {}),
+            })),
+          }
         : {}),
     });
     return true;

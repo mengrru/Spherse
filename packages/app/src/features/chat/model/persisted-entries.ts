@@ -1,6 +1,6 @@
 import type { ChatReplayEvent } from "@spherse/contracts";
 import { isUserMessage } from "./agent-event-parse";
-import { extractMessageText, extractToolCalls } from "./chat-tool-projection";
+import { extractMessageText, extractToolCalls, extractUserAttachments } from "./chat-tool-projection";
 import { classifyErrorMessageString } from "./classify-error";
 import {
   isAssistantEntry,
@@ -84,12 +84,14 @@ function applyPersistedUserMessage(
 ): ChatEntryState {
   const message = event.data.message;
   const text = isUserMessage(message) ? extractMessageText(message.content) : "";
+  const attachments = extractUserAttachments(message);
   const entries = settleUserEntry(
     state.entries,
     {
       seq: event.seq,
       text,
       time: message.timestamp ?? now,
+      ...(attachments ? { attachments } : {}),
       ...(event.data.source === "triggered" ? { source: event.data.source } : {}),
       ...(event.data.source === "triggered" && event.data.triggerName !== undefined
         ? { triggerName: event.data.triggerName }
