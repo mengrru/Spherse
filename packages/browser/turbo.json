@@ -1,0 +1,15 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build": {
+      "env": [
+        "SPHERSE_BROWSER_BASE",
+        "BROWSER_ENV",
+        "VITE_CLOUD_API_BASE_URL",
+        "VITE_SANDBOX_ORIGIN",
+        "VITE_SANDBOX_ALLOWED_HOST_ORIGINS"
+      ]
+    }
+  }
+}

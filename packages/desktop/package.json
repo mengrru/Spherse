@@ -11,7 +11,6 @@
     "dev": "electron-vite dev",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
-    "pretest": "node ../../scripts/ensure-workspace-deps.mjs",
     "test": "vitest run",
     "test:e2e": "turbo run build --filter=@spherse/desktop... && playwright test -c playwright.config.ts",
     "test:smoke": "playwright test -c playwright.config.ts e2e/packaged-smoke.spec.ts",

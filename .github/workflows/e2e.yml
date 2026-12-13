@@ -61,10 +61,4 @@ jobs:
             turbo-e2e-${{ runner.os }}-
 
       - name: Run Electron E2E
-        env:
-          TURBO_RUN_SUMMARY: "true"
         run: npm run test:e2e --workspace=packages/desktop
-
-      - name: Prune stale Turborepo cache entries
-        if: always()
-        run: node scripts/prune-turbo-cache.mjs

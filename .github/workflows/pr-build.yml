@@ -64,13 +64,7 @@ jobs:
         run: npx playwright install chromium --only-shell
 
       - name: Lint, build, and test
-        env:
-          TURBO_RUN_SUMMARY: "true"
         run: npm run verify
-
-      - name: Prune stale Turborepo cache entries
-        if: always()
-        run: node scripts/prune-turbo-cache.mjs
 
       - name: Check bundle size budgets (warn-only)
         run: npm run check:bundle

@@ -100,13 +100,13 @@ renderer 侧（app/browser/web/landing）的 vite/vitest 构建不做类型检�
 
 ```bash
 npm test                                    # Turborepo 并行运行全部 workspace 单测（带增量缓存）
-npm test --workspace=packages/core          # 单包运行测试（pretest 自动补齐上游 dist/）
+npm test -- --filter=@spherse/core          # 单包运行测试（自动按 DAG 构建/复用上游 dist/ 缓存）
 npm run test:watch --workspace=packages/core # 监听模式
 npm run test:cov --workspace=packages/core   # 运行测试并生成覆盖率报告
-npm test --workspace=packages/server        # 运行 server/API contract 测试
-npm test --workspace=packages/i18n           # 运行 i18n 测试
-npm test --workspace=packages/app           # 运行前端 store/组件相关测试
-npm test --workspace=packages/desktop       # 运行 Electron 主进程 / IPC 相关测试
+npm test -- --filter=@spherse/server        # 运行 server/API contract 测试
+npm test -- --filter=@spherse/i18n          # 运行 i18n 测试
+npm test -- --filter=@spherse/app           # 运行前端 store/组件相关测试
+npm test -- --filter=@spherse/desktop       # 运行 Electron 主进程 / IPC 相关测试
 npm run check:deps                          # 校验全部 workspace 依赖卫生、版本一致、@types/node 与 DAG 拓扑序
 npm run test:scripts                        # 运行根 scripts 单元测试（node --test）
 npm run verify                              # lint + check:deps + test:scripts + turbo(build/typecheck/test) + i18n check

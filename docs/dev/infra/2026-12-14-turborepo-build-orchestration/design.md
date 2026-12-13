@@ -444,3 +444,12 @@ Turbo v2 默认启用 **Strict Environment Mode**：未显式声明的环境变�
 - **Medium #4（已修）**：为 `sync-templates.mjs`（`packages/presets/__tests__/sync-templates.test.ts`）与 `packages/sdk/scripts/build.mjs`（`packages/sdk/src/__tests__/build-script.test.ts`）补齐 Turbo 守卫全分支单测。
 - **Medium #5（已修）**：`scripts/prune-turbo-cache.mjs` 补齐 `-manifest.json`（Turbo v2.11 实测产物）、支持 `TURBO_CACHE_DIR` 与大小写归一化；`pr-build.yml` / `e2e.yml` 将 `TURBO_CACHE_DIR: .turbo/cache` 提升至 job 级 `env`。
 - **Minor #6（已修）**：统一 `turbo.json` 中 `transit` 与 `@spherse/presets#build` 的 `!.env.example` 排除规则并同步本文档。
+
+### 6.3 瘦身收口（单一编排真相：A + B + C）
+
+为避免同时维护 Turborepo 内容哈希 DAG 与自研 mtime 编排两套机制，经用户确认后落地三项简化：
+- **A（移除双编排器与胶水守卫）**：删除 `scripts/ensure-workspace-deps.{mjs,test.mjs}`、全部 10 个 workspace 的 `pretest` 钩子、以及 `packages/presets/scripts/sync-templates.mjs` / `packages/sdk/scripts/build.mjs` 中的 mtime 短路与 `TURBO_HASH` 守卫（两脚本回归纯粹构建脚本）；单包测试统一走 `npm test -- --filter=@spherse/<pkg>`（由 Turbo 保证前置构建与缓存复用）。
+- **B（移除过度防御的 CI 裁剪脚本）**：实测全仓 34 个任务的 `.turbo/cache` 仅约 21 MB（相对 GitHub Actions 10 GB 配额与 7 天自动淘汰充裕），删除 `scripts/prune-turbo-cache.{mjs,test.mjs}` 与 workflow 中的 `TURBO_RUN_SUMMARY` / prune 步骤，仅保留标准 `actions/cache@v4`。
+- **C（拆分为根 + 包级 `turbo.json`）**：根 `turbo.json` 收敛为 5 个通用任务（`transit` / `build` / `typecheck` / `test` / `dev`），将差异化配置下沉至 `packages/{presets,sdk,browser,web,landing,desktop}/turbo.json`（`"extends": ["//"]` + `"$TURBO_EXTENDS$"`），消除 5 份重复 `inputs` 声明。
+
+瘦身后净删约 1,050 行脚本与测试代码，`scripts/` 收敛至 4 个文件；经 `--dry=json` 核验所有包级配置展开与原方案 100% 等价，冷 `verify` `72.61s`、热 `verify` `10.58s`、`check:bundle` 全绿。

@@ -39,95 +39,8 @@
       ],
       "outputs": ["dist/**"]
     },
-    "@spherse/presets#build": {
-      "dependsOn": ["^build", "transit"],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "!.env.example",
-        "!README.md",
-        "!e2e/**",
-        "!**/__tests__/**",
-        "!src/test/**",
-        "!**/*.test.*",
-        "!**/*.spec.*",
-        "!vitest.config.*",
-        "!vitest.setup.*",
-        "!playwright.config.*"
-      ],
-      "outputs": ["dist/**", "src/generated/**"]
-    },
-    "@spherse/browser#build": {
-      "dependsOn": ["^build", "transit"],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        ".env",
-        ".env.*",
-        "!.env.example",
-        "!README.md",
-        "!e2e/**",
-        "!**/__tests__/**",
-        "!src/test/**",
-        "!**/*.test.*",
-        "!**/*.spec.*",
-        "!vitest.config.*",
-        "!vitest.setup.*",
-        "!playwright.config.*"
-      ],
-      "env": [
-        "SPHERSE_BROWSER_BASE",
-        "BROWSER_ENV",
-        "VITE_CLOUD_API_BASE_URL",
-        "VITE_SANDBOX_ORIGIN",
-        "VITE_SANDBOX_ALLOWED_HOST_ORIGINS"
-      ],
-      "outputs": ["dist/**"]
-    },
-    "@spherse/web#build": {
-      "dependsOn": ["^build", "transit"],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        ".env",
-        ".env.*",
-        "!.env.example",
-        "!README.md",
-        "!e2e/**",
-        "!**/__tests__/**",
-        "!src/test/**",
-        "!**/*.test.*",
-        "!**/*.spec.*",
-        "!vitest.config.*",
-        "!vitest.setup.*",
-        "!playwright.config.*"
-      ],
-      "env": ["WEB_ENV"],
-      "outputs": ["dist/**"]
-    },
-    "@spherse/landing#build": {
-      "dependsOn": ["^build", "transit"],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        ".env",
-        ".env.*",
-        "!.env.example",
-        "!README.md",
-        "!e2e/**",
-        "!**/__tests__/**",
-        "!src/test/**",
-        "!**/*.test.*",
-        "!**/*.spec.*",
-        "!vitest.config.*",
-        "!vitest.setup.*",
-        "!playwright.config.*"
-      ],
-      "env": ["VITE_OSS_MANIFEST_URL", "VITE_OSS_PUBLIC_BASE_URL"],
-      "outputs": ["dist/**"]
-    },
     "typecheck": {
       "dependsOn": ["^build", "transit"],
-      "outputs": []
-    },
-    "@spherse/presets#typecheck": {
-      "dependsOn": ["build"],
       "outputs": []
     },
     "test": {
@@ -136,38 +49,6 @@
       "env": ["TZ"],
       "passThroughEnv": [
         "PLAYWRIGHT_*",
-        "DISPLAY",
-        "XDG_CACHE_HOME",
-        "XDG_RUNTIME_DIR",
-        "XAUTHORITY",
-        "DBUS_SESSION_BUS_ADDRESS"
-      ],
-      "outputs": []
-    },
-    "@spherse/presets#test": {
-      "dependsOn": ["build"],
-      "inputs": ["$TURBO_DEFAULT$"],
-      "env": ["TZ"],
-      "outputs": []
-    },
-    "@spherse/sdk#test": {
-      "dependsOn": ["build"],
-      "inputs": ["$TURBO_DEFAULT$"],
-      "env": ["TZ"],
-      "outputs": []
-    },
-    "@spherse/desktop#test": {
-      "dependsOn": ["^build", "transit"],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        ".env",
-        ".env.*",
-        "!.env.example",
-        "$TURBO_ROOT$/.github/workflows/*.yml",
-        "$TURBO_ROOT$/scripts/build-changelog.mjs"
-      ],
-      "env": ["TZ"],
-      "passThroughEnv": [
         "DISPLAY",
         "XDG_CACHE_HOME",
         "XDG_RUNTIME_DIR",
