@@ -103,6 +103,7 @@ describe("AgentRow responsive new-session action", () => {
       );
       expect(trigger).toHaveClass("group-hover/agent-row:pe-8", "group-has-[:focus-visible]/agent-row:pe-8");
       expect(trigger).not.toHaveClass("pe-9");
+      expect(newSessionBtn).toHaveClass("size-6");
 
       await waitFor(() => {
         expect(screen.getByLabelText(/trigger/i)).toBeInTheDocument();
@@ -130,6 +131,7 @@ describe("AgentRow responsive new-session action", () => {
       expect(actionContainer).not.toHaveClass("opacity-0");
       expect(actionContainer).not.toHaveClass("pointer-events-none");
       expect(trigger).toHaveClass("h-8", "pe-9");
+      expect(newSessionBtn).toHaveClass("size-7");
 
       await waitFor(() => {
         expect(screen.getByLabelText(/trigger/i)).toBeInTheDocument();
@@ -142,10 +144,10 @@ describe("AgentRow responsive new-session action", () => {
     }
   });
 
-  it("keeps the new-session action permanently visible on wide coarse-pointer devices", () => {
+  it("keeps the new-session action permanently visible with coexisting indicators on wide coarse-pointer devices", async () => {
     const media = stubMatchMedia({ "(max-width: 767px)": false, "(pointer: coarse)": true });
     try {
-      renderAgentRow({ withIndicators: true });
+      renderAgentRow({ withIndicators: true, active: true });
 
       const trigger = screen.getByRole("button", { name: new RegExp(agent.name) });
       const newSessionBtn = screen.getByRole("button", { name: "New Session" });
@@ -153,7 +155,15 @@ describe("AgentRow responsive new-session action", () => {
 
       expect(actionContainer).not.toHaveClass("opacity-0");
       expect(actionContainer).not.toHaveClass("pointer-events-none");
-      expect(trigger).toHaveClass("h-8", "pe-9");
+      expect(trigger).toHaveClass("h-8", "pe-9", "bg-sidebar-accent");
+      expect(newSessionBtn).toHaveClass("size-7");
+
+      await waitFor(() => {
+        expect(screen.getByLabelText(/trigger/i)).toBeInTheDocument();
+      });
+      const indicatorWrapper = screen.getByLabelText(/memory/i).parentElement;
+      expect(indicatorWrapper).not.toHaveClass("group-hover/agent-row:hidden");
+      expect(indicatorWrapper).not.toHaveClass("group-has-[:focus-visible]/agent-row:hidden");
     } finally {
       media.restore();
     }

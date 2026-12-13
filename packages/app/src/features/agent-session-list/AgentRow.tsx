@@ -150,7 +150,7 @@ export function AgentRow({ agent, active }: AgentRowProps) {
           type="button"
           variant="ghost"
           size={alwaysShowNewSession ? "icon" : "icon-sm"}
-          className="text-muted-foreground hover:bg-foreground/10 hover:text-foreground active:bg-foreground/10 active:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100"
+          className="text-muted-foreground hover:bg-foreground/10 hover:text-foreground active:bg-foreground/10 active:text-foreground"
           title={t("agent-session-list.newSession")}
           aria-label={t("agent-session-list.newSession")}
           onClick={(e) => {
