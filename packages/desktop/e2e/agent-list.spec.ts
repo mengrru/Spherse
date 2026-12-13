@@ -244,3 +244,59 @@ test("expanding all agents keeps them all open — no auto-collapse", async () =
     await closeApp(app);
   }
 });
+
+test("new-session button is hover/focus-visible on wide screens and always visible without overlap on narrow screens", async () => {
+  const longName = "Very Long Agent Name For Mobile Truncation Check";
+  const project = await createProject([
+    { slug: "writer", id: "writer-1", name: longName, description: "You help with writing." },
+  ]);
+  const { app, page } = await launchApp(project);
+
+  try {
+    await page.goto(`file://${rendererEntry}?e2e=${Date.now()}#/project/${project.projectId}`);
+    const row = page.locator('[data-agent-id="writer-1"]');
+    const trigger = row.locator('button[data-slot="context-menu-trigger"]');
+    const nameSpan = trigger.locator("span").first();
+    const newSessionBtn = row.getByRole("button", { name: "新建对话" });
+    await expect(trigger).toBeVisible({ timeout: 10000 });
+
+    const getActionStyle = () =>
+      newSessionBtn.evaluate((el) => {
+        const wrapper = el.parentElement!;
+        const cs = getComputedStyle(wrapper);
+        return { opacity: cs.opacity, pointerEvents: cs.pointerEvents };
+      });
+
+    await expect.poll(getActionStyle).toEqual({ opacity: "0", pointerEvents: "none" });
+
+    await row.hover();
+    await expect.poll(getActionStyle).toEqual({ opacity: "1", pointerEvents: "auto" });
+
+    await page.mouse.move(0, 0);
+    await expect.poll(getActionStyle).toEqual({ opacity: "0", pointerEvents: "none" });
+
+    await trigger.focus();
+    await page.keyboard.press("Tab");
+    await expect(newSessionBtn).toBeFocused();
+    await expect.poll(getActionStyle).toEqual({ opacity: "1", pointerEvents: "auto" });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const openPanelBtn = page.getByRole("button", { name: "打开项目面板" });
+    await expect(openPanelBtn).toBeVisible({ timeout: 5000 });
+    await openPanelBtn.click();
+    await expect(newSessionBtn).toBeVisible({ timeout: 5000 });
+
+    await expect.poll(getActionStyle).toEqual({ opacity: "1", pointerEvents: "auto" });
+
+    const nameBox = await nameSpan.boundingBox();
+    const btnBox = await newSessionBtn.boundingBox();
+    expect(nameBox).not.toBeNull();
+    expect(btnBox).not.toBeNull();
+    expect(nameBox!.x + nameBox!.width).toBeLessThanOrEqual(btnBox!.x);
+
+    await newSessionBtn.click();
+    await expect.poll(() => page.url()).toContain(`/project/${project.projectId}/chat/`);
+  } finally {
+    await closeApp(app);
+  }
+});
