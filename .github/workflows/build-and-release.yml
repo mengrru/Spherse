@@ -22,6 +22,8 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      TURBO_CONCURRENCY: "2"
     steps:
       - uses: actions/checkout@v7
 
