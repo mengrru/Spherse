@@ -58,7 +58,6 @@ const BROWSER_ONLY: ReadonlySet<Surface> = new Set<Surface>(["browser"]);
 const LOCAL_HOST: ReadonlySet<Surface> = new Set<Surface>(["desktop", "browser"]);
 const SERVER_BACKED: ReadonlySet<Surface> = new Set<Surface>(["desktop", "web"]);
 const ALL_SURFACES: ReadonlySet<Surface> = new Set<Surface>(["desktop", "web", "browser"]);
-const NON_PROD_CHANNELS: ReadonlySet<ReleaseChannel> = new Set<ReleaseChannel>(["local", "dev"]);
 
 export const FEATURE_RULES: Record<FeatureName, FeatureRule> = {
   settings: { surfaces: ALL_SURFACES },
@@ -101,7 +100,7 @@ export const FEATURE_RULES: Record<FeatureName, FeatureRule> = {
   "app-updater": { surfaces: DESKTOP_ONLY },
   "pwa-cache-update": { surfaces: WEB_ONLY },
   "remote-connection": { surfaces: WEB_ONLY },
-  "cloud-auth": { surfaces: BROWSER_ONLY, channels: NON_PROD_CHANNELS },
+  "cloud-auth": { surfaces: BROWSER_ONLY },
 };
 
 export function matchesRuntimeCapabilities(

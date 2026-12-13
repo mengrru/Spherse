@@ -61,7 +61,6 @@ import {
 import { flushOpfsJsonWrites, readOpfsJson, storageScope, writeOpfsJson } from "./opfs-json.js";
 import { consoleRpcLogger } from "./logger.js";
 import { createCloudTokenProvider } from "./cloud-token-provider.js";
-import { resolveBrowserChannel } from "../channel.js";
 
 const SHUTDOWN_SIGNAL = "spherse-worker-shutdown";
 
@@ -191,9 +190,7 @@ export class BrowserRpcApp {
       });
       applyModelSettings(host.models, modelSettings.get());
       const env = import.meta.env as { readonly VITE_CLOUD_API_BASE_URL?: string };
-      const rawCloudBase =
-        options.cloudApiBaseUrl ??
-        (resolveBrowserChannel() === "prod" ? "" : env.VITE_CLOUD_API_BASE_URL ?? "");
+      const rawCloudBase = options.cloudApiBaseUrl ?? env.VITE_CLOUD_API_BASE_URL ?? "";
       const cloudApiBase = rawCloudBase.trim().replace(/\/+$/, "");
       const cloudTokenProvider = cloudApiBase
         ? createCloudTokenProvider({
