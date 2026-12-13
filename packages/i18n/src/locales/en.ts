@@ -792,6 +792,15 @@ export const en: Record<TranslationKey, string> = {
   "tray.quit": "Quit",
 
   "ui-sdk.sessionNotFound": "Session not found. It may have been deleted.",
+  "ui-sdk.confirm.defaultTitle": "Confirm Action",
+  "ui-sdk.confirm.confirm": "Confirm",
+  "ui-sdk.confirm.sourceHint": "Requested by: {source}",
+  "ui-sdk.container.home": "Home Page",
+  "ui-sdk.container.sidePanel": "Side Panel",
+  "ui-sdk.container.chatCard": "Chat Card",
+  "ui-sdk.container.contentPreview": "File Preview",
+  "ui-sdk.container.floatingContent": "Floating Preview",
+  "ui-sdk.container.splitPane": "Split Pane",
 
   "browser-instance.blockedTitle": "Spherse is already open in another tab",
   "browser-instance.blockedBody": "To prevent local data conflicts, Spherse Browser can only run in one tab at a time. Switch to the existing tab or take over here.",

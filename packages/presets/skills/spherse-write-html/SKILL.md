@@ -142,8 +142,10 @@ HTML 落地时遵守：
 
 ```javascript
 spherse.openFile("world/characters/主角设定.md");
-// 直接以浮窗打开（仅 desktop，web 端回退到主面板）
+// 以浮窗打开（全端宽屏生效，窄屏回退到主面板）
 spherse.openFile({ path: "world/characters/主角设定.md", float: true });
+// 以右侧分栏打开（全端宽屏生效，窄屏回退到主面板）
+spherse.openFile({ path: "world/characters/主角设定.md", split: true });
 ```
 
 > `path` 为项目内相对路径。`spherse` 全局对象由 App 自动注入，无需自己引入脚本。完整 API 见 `spherse-use-ui-sdk` skill。
@@ -227,17 +229,22 @@ spherse.openExternalLink("https://example.com");
 
 需要触发 App 内其它能力时，阅读 `spherse-use-ui-sdk` skill，通过 `window.spherse.*` 调用。可用方法包括：
 
+- `spherse.getHost()` / `spherse.events.on("host:change", handler)` — 获取与监听宿主环境快照（`surface` / `viewport` / `locale` / `colorScheme` / `container` / `project` / `capabilities`，全容器可用）
 - `spherse.createSession(params)` → `Promise<{ sessionId }>` — 创建新会话并导航到聊天页；`open: false` 时只创建不跳转，resolve 返回新会话 ID；可选 `name` 参数为会话命名（显示在会话列表）
 - `spherse.openSession(sessionId)` — 打开已有会话并导航，**不发消息**（只跳转用这个）
-- `spherse.sendMessage(params)` → `Promise` — 向已有会话发送消息（`message` 必填；会话忙碌时 reject `session_busy`；`open: false` 时静默发送——不跳转，未打开的会话由 server 直接执行）
+- `spherse.sendMessage(params)` → `Promise<void>` — 向已有会话发送消息（`message` 必填；会话忙碌时 reject `session_busy`；`open: false` 时静默发送——不跳转，未打开的会话由 server 直接执行）
 - `spherse.toast(params)` — 弹一条 toast 提示（`{ variant, message, description? }`）
+- `spherse.ui.confirm(params)` → `Promise<boolean>` — 弹出宿主确认框（替代沙箱禁用的 `window.confirm`）
+- `spherse.clipboard.writeText(text)` → `Promise<void>` — 写入系统剪贴板（替代沙箱禁用的 `navigator.clipboard`）
+- `spherse.uploadFile(params)` / `spherse.download(params)` — 上传文件到项目目录 / 导出文件给用户下载
 - `spherse.emitAgentTriggerEvent(params)` — 触发自定义事件，激活匹配的事件触发器
-- `spherse.floatSession(id)` / `spherse.unfloatSession()` — 浮窗显示/关闭会话
-- `spherse.openFile(path | { path, float })` — 在 Content Browser 打开项目文件；`float:true` 以浮窗打开（desktop）
-- `spherse.openExternalLink(url)` — 在系统默认浏览器打开外部链接（http/https/mailto/tel）
-- `spherse.data.get/set/delete(params)` → `Promise` — key-value 数据读写
-- `spherse.api.*` — 只读查询项目信息（agents / sessions / content / fileTree，完整 op 清单见 `spherse-use-ui-sdk` skill）
-- `spherse.events.on("file:update", filter, handler)` — 订阅指定项目文件的变化信号
+- `spherse.floatSession(id)` / `spherse.unfloatSession()` — 浮窗显示/关闭会话（宽屏生效）
+- `spherse.floatContent(path)` / `spherse.unfloatContent(path)` / `spherse.splitContent(path)` / `spherse.unsplitContent()` — 浮窗或分栏打开/关闭项目文件（宽屏生效）
+- `spherse.openFile(path | { path, float?, split? })` — 在 Content Browser / 浮窗 / 分栏打开项目文件
+- `spherse.openExternalLink(url)` — 打开外部链接（http/https/mailto/tel；Desktop 端 loopback 走内置浏览器）
+- `spherse.data.get/set/delete/keys/entries/mutate/query(params)` → `Promise` — key-value 数据读写与 `$manifest` 查询/变更
+- `spherse.api.*` — 只读查询项目信息（agents / sessions 含 `listProject`/`get`/`messagesPage`/`search`/`status.running` / content / fileTree）
+- `spherse.events.on("file:update" | "navigate" | "host:change" | "session:update" | "agent:update", ...)` — 订阅文件/目录变化、主视图导航、宿主环境及会话/Agent 变更
 
 `spherse` 全局对象由 App 自动注入到每个 HTML，无需自己写 `<script>` 加载或内联 wrapper。
 
@@ -253,11 +260,15 @@ spherse.openExternalLink("https://example.com");
 | 文件模式下加载展示数据 | 外置同目录 `.json`，用 `fetch()` |
 | 字符串模式下加载展示数据 | 数据内联进 HTML，或用 ui-sdk `data.get` |
 | 持久化读写数据 | ui-sdk `data.get` / `data.set` / `data.delete`；结构性集合写入用 `data.mutate` |
-| 枚举数据文件 key / 批量读取 | ui-sdk `data.keys` / `data.entries` |
+| 枚举数据文件 key / 批量读取 / manifest 查询 | ui-sdk `data.keys` / `data.entries` / `data.query` |
+| 监听单文件或整个目录变化 | ui-sdk `events.on("file:update", { path \| prefix }, handler)` |
+| 感知宿主主题/语言/视口/能力 | ui-sdk `getHost()` / `events.on("host:change", handler)` |
 | 列出目录内容 | ui-sdk `api.content.listDir` |
 | 获取文件大小/类型/修改时间 | ui-sdk `api.content.stat` |
+| 上传 / 导出下载文件 | ui-sdk `uploadFile` / `download` |
+| 复制文本 / 二次确认弹窗 | ui-sdk `clipboard.writeText` / `ui.confirm` |
 | 播放音视频 | HTML `<audio src="music.mp3">` / `<video src="clip.mp4">`（相对路径，支持拖动进度条） |
-| 点击打开项目内文件 | ui-sdk `openFile` |
+| 点击打开项目内文件（主视图/浮窗/分栏） | ui-sdk `openFile` / `floatContent` / `splitContent` |
 | 点击打开外部链接（网页/邮箱） | ui-sdk `openExternalLink`（http/https/mailto/tel），勿用 `<a href>` |
 | 打开/发送 chat 会话 | ui-sdk `createSession`（新建，返回 sessionId）/ `openSession`（只打开已有会话，不发消息）/ `sendMessage`（发消息）/ `floatSession` |
 | 后台静默创建/驱动会话 | `await createSession({ ..., open: false })` 拿到 `sessionId`，再 `await sendMessage({ sessionId, message, open: false })` 静默执行 |

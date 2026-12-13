@@ -18,6 +18,13 @@ function makeClient(doc: Record<string, unknown> | null) {
       }
       return { version: "v1", value: null };
     }),
+    dataQuery: vi.fn(async () => ({
+      version: "v5",
+      value: [{ id: "n1", title: "t" }],
+      total: 1,
+      count: 1,
+      pagination: "cursor" as const,
+    })),
     dataMutate: vi.fn(async () => ({ version: "v9", result: { id: "n1", title: "t" } })),
     dataRawSet: vi.fn(async () => ({ version: "v2" })),
     dataRawDelete: vi.fn(async () => ({ version: "v3" })),
@@ -58,10 +65,10 @@ describe("data.keys action", () => {
     expect(lastResponse(ctx)).toMatchObject({ ok: true, data: [] });
   });
 
-  it("is ignored for non .data.json files", async () => {
+  it("responds bad_request for non .data.json files", async () => {
     const ctx = makeCtx(makeClient({}));
     await dispatchAction("data.keys", { file: "world/game.json" }, ctx);
-    expect(ctx.source.postMessage).not.toHaveBeenCalled();
+    expect(lastResponse(ctx)).toMatchObject({ ok: false, data: { error: "bad_request" } });
   });
 });
 
@@ -109,14 +116,16 @@ describe("data.set action", () => {
     expect(lastResponse(ctx)).toMatchObject({ ok: true, data: 100 });
   });
 
-  it("responds ok:false for $-prefixed keys, stays silent for invalid files", async () => {
+  it("responds forbidden_key for $-prefixed keys and bad_request for invalid/.spherse files", async () => {
     const client = makeClient({});
     const ctx1 = makeCtx(client);
     await dispatchAction("data.set", { file: "world/game.data.json", key: "$manifest", value: 1 }, ctx1);
-    expect(lastResponse(ctx1)).toMatchObject({ ok: false });
-    const ctx2 = makeCtx(client);
-    await dispatchAction("data.set", { file: ".spherse/x.data.json", key: "a", value: 1 }, ctx2);
-    expect(ctx2.source.postMessage).not.toHaveBeenCalled();
+    expect(lastResponse(ctx1)).toMatchObject({ ok: false, data: { error: "forbidden_key" } });
+    for (const badFile of [".spherse/x.data.json", ".Spherse/x.data.json", "./.spherse/x.data.json", "a/../.spherse/x.data.json"]) {
+      const ctx2 = makeCtx(client);
+      await dispatchAction("data.set", { file: badFile, key: "a", value: 1 }, ctx2);
+      expect(lastResponse(ctx2)).toMatchObject({ ok: false, data: { error: "bad_request" } });
+    }
   });
 
   it("responds ok:false when the server rejects the write", async () => {
@@ -158,12 +167,47 @@ describe("data.mutate action", () => {
     expect(lastResponse(ctx)).toMatchObject({ ok: false });
   });
 
-  it("is ignored for invalid file or missing name", async () => {
+  it("responds bad_request for invalid file or missing name", async () => {
     const client = makeClient({});
     const ctx = makeCtx(client);
     await dispatchAction("data.mutate", { file: "world/game.json", name: "addTodo" }, ctx);
+    expect(lastResponse(ctx)).toMatchObject({ ok: false, data: { error: "bad_request" } });
     await dispatchAction("data.mutate", { file: "world/game.data.json" }, ctx);
-    expect(ctx.source.postMessage).not.toHaveBeenCalled();
+    expect(lastResponse(ctx)).toMatchObject({ ok: false, data: { error: "bad_request" } });
+  });
+});
+
+describe("data.query action", () => {
+  it("proxies to dataQuery and returns query result", async () => {
+    const client = makeClient({});
+    const ctx = makeCtx(client);
+    await dispatchAction(
+      "data.query",
+      { file: "world/game.data.json", name: "listTodos", params: { status: "open" }, limit: 10, after: "cur" },
+      ctx,
+    );
+    expect(client.dataQuery).toHaveBeenCalledWith({
+      file: "world/game.data.json",
+      name: "listTodos",
+      params: { status: "open" },
+      limit: 10,
+      after: "cur",
+    });
+    expect(lastResponse(ctx)).toMatchObject({
+      ok: true,
+      data: { version: "v5", value: [{ id: "n1", title: "t" }], total: 1, count: 1, pagination: "cursor" },
+    });
+  });
+
+  it("rejects invalid file, limit, or params with bad_request", async () => {
+    const client = makeClient({});
+    const ctx = makeCtx(client);
+    await dispatchAction("data.query", { file: ".Spherse/x.data.json", name: "list" }, ctx);
+    expect(lastResponse(ctx)).toMatchObject({ ok: false, data: { error: "bad_request" } });
+    await dispatchAction("data.query", { file: "world/game.data.json", name: "list", limit: 0 }, ctx);
+    expect(lastResponse(ctx)).toMatchObject({ ok: false, data: { error: "bad_request" } });
+    await dispatchAction("data.query", { file: "world/game.data.json", name: "list", params: [] }, ctx);
+    expect(lastResponse(ctx)).toMatchObject({ ok: false, data: { error: "bad_request" } });
   });
 });
 

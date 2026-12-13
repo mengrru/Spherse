@@ -340,6 +340,14 @@ describe("rpc api adapter mapping", () => {
       expect((init.body as FormData).get("file")).toBeInstanceOf(File);
 
       fetchMock.mockResolvedValueOnce(
+        jsonResponse({ path: "docs/sub dir/a.txt", bytes: 5, renamed: false }),
+      );
+      await client.uploadFile("/docs/sub dir/", file);
+      expect(fetchMock.mock.calls[1]?.[0]).toBe(
+        "http://localhost:1234/api/projects/p1/upload/docs/sub%20dir",
+      );
+
+      fetchMock.mockResolvedValueOnce(
         jsonResponse({ error: "File too large", code: UPLOAD_ERROR_CODES.FILE_TOO_LARGE }, { status: 400 }),
       );
       const tooLarge = await client.uploadFile("docs", file).catch((err: unknown) => err);

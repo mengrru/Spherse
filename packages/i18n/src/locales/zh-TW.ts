@@ -792,6 +792,15 @@ export const zhTW: Record<TranslationKey, string> = {
   "tray.quit": "結束",
 
   "ui-sdk.sessionNotFound": "找不到該對話，可能已被刪除",
+  "ui-sdk.confirm.defaultTitle": "確認操作",
+  "ui-sdk.confirm.confirm": "確認",
+  "ui-sdk.confirm.sourceHint": "來自頁面：{source}",
+  "ui-sdk.container.home": "專案首頁",
+  "ui-sdk.container.sidePanel": "側邊面板",
+  "ui-sdk.container.chatCard": "對話卡片",
+  "ui-sdk.container.contentPreview": "檔案預覽",
+  "ui-sdk.container.floatingContent": "浮窗預覽",
+  "ui-sdk.container.splitPane": "分欄預覽",
 
   "browser-instance.blockedTitle": "Spherse 已在其他分頁開啟",
   "browser-instance.blockedBody": "為避免本機資料衝突，瀏覽器本機版同一時間僅支援在一個分頁中執行。你可以切換回已開啟的分頁，或在此分頁接管。",

@@ -32,6 +32,7 @@ import type {
   SessionStatusResponse,
   SessionSearchResponse,
   DataReadResponseContract as DataReadResponse,
+  DataQueryResponseContract as DataQueryResponse,
   MarketplaceManifestResponse,
   MarketplaceProjectManifestResponse,
   MarketplacePromptManifestResponse,
@@ -127,6 +128,13 @@ export interface ApiClient {
     limit?: number;
     ifVersion?: string;
   }): Promise<DataReadResponse>;
+  dataQuery(params: {
+    file: string;
+    name: string;
+    params?: Record<string, unknown>;
+    limit?: number;
+    after?: string;
+  }): Promise<DataQueryResponse>;
   dataMutate(params: {
     file: string;
     name: string;

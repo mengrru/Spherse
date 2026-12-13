@@ -35,6 +35,10 @@ const BRIDGE_HTML = [
   '<button id="btn-unknown">Unknown op</button>',
   '<button id="btn-watch">Watch file</button>',
   '<button id="btn-nav">Watch navigate</button>',
+  '<button id="btn-host">Get host</button>',
+  '<button id="btn-data-query">Data query</button>',
+  '<button id="btn-confirm">Confirm</button>',
+  '<button id="btn-watch-prefix">Watch prefix</button>',
   "<script>",
   "function show(text){document.getElementById('status').textContent=text;}",
   "document.getElementById('btn-surface').onclick=function(){",
@@ -68,6 +72,22 @@ const BRIDGE_HTML = [
   "};",
   "document.getElementById('btn-nav').onclick=function(){",
   "  window.spherse.events.on('navigate',function(e){show(JSON.stringify(e));});",
+  "};",
+  "document.getElementById('btn-host').onclick=async function(){",
+  "  try{var h=await window.spherse.getHost();show('host:'+h.surface+':'+h.container+':'+h.capabilities.splitPane+':'+h.project.id);}",
+  "  catch(e){show('host-err:'+e.message);}",
+  "};",
+  "document.getElementById('btn-data-query').onclick=async function(){",
+  "  try{var r=await window.spherse.data.query({file:'board.data.json',name:'listOpen',params:{status:'open'}});show('query:'+r.total+':'+r.value[0].title);}",
+  "  catch(e){show('query-err:'+e.message);}",
+  "};",
+  "document.getElementById('btn-confirm').onclick=async function(){",
+  "  try{var ok=await window.spherse.ui.confirm({title:'Proceed?',message:'Run action?',confirmText:'YesRun'});show('confirm:'+ok);}",
+  "  catch(e){show('confirm-err:'+e.message);}",
+  "};",
+  "document.getElementById('btn-watch-prefix').onclick=function(){",
+  "  window.spherse.events.on('file:update',{prefix:'./'},function(e){show('prefix:'+e.path);});",
+  "  show('watching-prefix');",
   "};",
   "document.body.dataset.bridgeReady='true';",
   "</script></body></html>",
@@ -108,6 +128,26 @@ async function createBridgeProject() {
   await mkdir(path.join(root, "pages"), { recursive: true });
   await writeFile(path.join(root, "pages", "sdk-bridge.html"), BRIDGE_HTML);
   await writeFile(path.join(root, "pages", "sdk-watch.json"), "{}\n");
+  await writeFile(
+    path.join(root, "board.data.json"),
+    JSON.stringify({
+      $manifest: {
+        version: 1,
+        queries: {
+          listOpen: {
+            path: "items",
+            identity: "id",
+            params: { status: { type: "enum", values: ["open", "done"] } },
+          },
+        },
+        mutations: {},
+      },
+      items: [
+        { id: "1", title: "Ship P0", status: "open" },
+        { id: "2", title: "Old task", status: "done" },
+      ],
+    }),
+  );
 
   return { root, bridgeHtmlPath: "pages/sdk-bridge.html", projectId };
 }
@@ -276,6 +316,36 @@ test("spherse.events.on('navigate') replays the current navigation state on subs
       JSON.stringify({ kind: "file", path: "pages/sdk-bridge.html" }),
       { timeout: 10_000 },
     );
+  } finally {
+    await closeApp(app);
+  }
+});
+
+test("spherse.getHost(), data.query(), ui.confirm(), and prefix file:update work end-to-end", async () => {
+  const project = await createBridgeProject();
+  const { app, page } = await launchApp(project);
+
+  try {
+    const frame = await openBridge(page, project);
+
+    await frame.locator("#btn-host").click();
+    await expect(frame.locator("#status")).toHaveText(
+      `host:desktop:content-preview:true:${project.projectId}`,
+      { timeout: 10_000 },
+    );
+
+    await frame.locator("#btn-data-query").click();
+    await expect(frame.locator("#status")).toHaveText("query:1:Ship P0", { timeout: 10_000 });
+
+    await frame.locator("#btn-confirm").click();
+    await expect(page.getByText("Proceed?")).toBeVisible({ timeout: 5_000 });
+    await page.getByRole("button", { name: "YesRun" }).click();
+    await expect(frame.locator("#status")).toHaveText("confirm:true", { timeout: 10_000 });
+
+    await frame.locator("#btn-watch-prefix").click();
+    await expect(frame.locator("#status")).toHaveText("watching-prefix");
+    await writeFile(path.join(project.root, "pages", "added.txt"), "hi\n");
+    await expect(frame.locator("#status")).toHaveText("prefix:pages/added.txt", { timeout: 10_000 });
   } finally {
     await closeApp(app);
   }

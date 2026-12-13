@@ -1,16 +1,22 @@
 import "./handlers/api";
+import "./handlers/clipboard";
+import "./handlers/confirm";
 import "./handlers/create-session";
 import "./handlers/data";
+import "./handlers/download";
 import "./handlers/emit-agent-trigger-event";
 import "./handlers/float-content";
 import "./handlers/float-session";
+import "./handlers/host";
 import "./handlers/open-external-link";
 import "./handlers/open-file";
 import "./handlers/open-session";
 import "./handlers/send-message";
 import "./handlers/show-toast";
+import "./handlers/split-content";
 import "./handlers/unfloat-content";
 import "./handlers/unfloat-session";
+import "./handlers/unsplit-content";
 import "./handlers/upload-file";
 
 export { useDispatchAction } from "./use-dispatch-action";

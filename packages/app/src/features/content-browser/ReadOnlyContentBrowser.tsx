@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useProjectCtx } from "../../context/project-context";
 import { useApiClient } from "../../lib/use-connection";
 import { ContentBody } from "./ContentBody";
+import type { SdkContainer } from "../../ui-sdk/iframe-registry";
 import { Header } from "./Header";
 import { FindScopeRoot } from "./FindScopeRoot";
 import { useContentFile } from "./hooks/useContentFile";
@@ -13,9 +14,10 @@ interface ReadOnlyContentBrowserProps {
   onOpenFile: (path: string) => void;
   onNotFound: () => void;
   onUnsplit?: () => void;
+  container?: SdkContainer;
 }
 
-export function ReadOnlyContentBrowser({ filePath, onClose, onOpenFile, onNotFound, onUnsplit }: ReadOnlyContentBrowserProps) {
+export function ReadOnlyContentBrowser({ filePath, onClose, onOpenFile, onNotFound, onUnsplit, container }: ReadOnlyContentBrowserProps) {
   const { projectId } = useProjectCtx();
   const client = useApiClient(projectId);
   const file = useContentFile(projectId, client, filePath);
@@ -46,6 +48,7 @@ export function ReadOnlyContentBrowser({ filePath, onClose, onOpenFile, onNotFou
         error={file.error}
         view={view}
         onOpenFile={onOpenFile}
+        container={container}
       />
     </FindScopeRoot>
   );

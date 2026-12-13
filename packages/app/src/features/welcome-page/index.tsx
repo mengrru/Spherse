@@ -78,6 +78,7 @@ export function WelcomePage({
       <SandboxedHtmlFrame
         projectId={projectId}
         filePath={path}
+        container="home"
         reloadKey={reloadKey}
         className="flex-1 w-full border-0"
         title={t("welcome-page.title")}

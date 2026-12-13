@@ -200,6 +200,7 @@ describe("rpc-sessions on a real core project", () => {
       turnOutputTokens: 40,
       userMessageCount: 1,
       messageCount: 2,
+      running: false,
     });
     expect(dataOf(await project.call("sessions.messages", ref))).toEqual(messages);
 

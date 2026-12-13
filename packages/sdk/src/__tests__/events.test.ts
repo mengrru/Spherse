@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { dispatchMessage } from "./message-helper.js";
 
 type EventModule = typeof import("../runtime/events.js");
 
@@ -6,7 +7,7 @@ interface PostedMessage {
   type: string;
   subscriptionId: string;
   event?: string;
-  filter?: { path: string } | undefined;
+  filter?: { path?: string; prefix?: string } | undefined;
 }
 
 let messages: PostedMessage[];
@@ -30,8 +31,8 @@ beforeEach(() => {
   });
 });
 
-describe("events.on", () => {
-  it("registers a filtered file:update subscription and returns an idempotent cleanup", async () => {
+describe("events.on (file:update)", () => {
+  it("registers a path-filtered file:update subscription and returns an idempotent cleanup", async () => {
     const { events } = await useEvents();
     const cleanup = events.on("file:update", { path: "world/data.json" }, vi.fn());
 
@@ -47,160 +48,225 @@ describe("events.on", () => {
     expect(messages[1].subscriptionId).toBe(messages[0].subscriptionId);
   });
 
-  it("delivers only messages for the matching subscription id", async () => {
+  it("registers a prefix-filtered file:update subscription", async () => {
+    const { events } = await useEvents();
+    events.on("file:update", { prefix: "notes/" }, vi.fn());
+    expect(messages[0]).toMatchObject({
+      type: "spherse:event-subscribe",
+      event: "file:update",
+      filter: { prefix: "notes" },
+    });
+
+    events.on("file:update", { prefix: "" }, vi.fn());
+    expect(messages[1]).toMatchObject({
+      type: "spherse:event-subscribe",
+      event: "file:update",
+      filter: { prefix: "" },
+    });
+  });
+
+  it("delivers only parent-sourced messages for the matching subscription id", async () => {
     const { events } = await useEvents();
     const handler = vi.fn();
     events.on("file:update", { path: "world/data.json" }, handler);
     const subscriptionId = messages[0].subscriptionId;
 
-    window.dispatchEvent(new MessageEvent("message", {
-      data: {
-        type: "spherse:event",
-        event: "file:update",
-        subscriptionId: "other",
-        payload: { path: "world/data.json" },
-      },
-    }));
-    window.dispatchEvent(new MessageEvent("message", {
-      data: {
+    dispatchMessage(
+      {
         type: "spherse:event",
         event: "file:update",
         subscriptionId,
-        payload: { path: "world/data.json" },
+        payload: { path: "world/spoof.json" },
       },
-    }));
+      {},
+    );
+    dispatchMessage({
+      type: "spherse:event",
+      event: "file:update",
+      subscriptionId: "other",
+      payload: { path: "world/data.json" },
+    });
+    dispatchMessage({
+      type: "spherse:event",
+      event: "file:update",
+      subscriptionId,
+      payload: { path: "world/data.json" },
+    });
 
     expect(handler).toHaveBeenCalledOnce();
-    expect(handler).toHaveBeenCalledWith({
-      path: "world/data.json",
-    });
+    expect(handler).toHaveBeenCalledWith({ path: "world/data.json" });
   });
 
-  it("rejects invalid filters", async () => {
+  it("rejects invalid, ambiguous, or .spherse filters", async () => {
     const { events } = await useEvents();
-    expect(() => events.on("file:update", { path: "" }, vi.fn())).toThrow(
+    expect(() => events.on("file:update", { path: "" }, vi.fn())).toThrow("spherse:invalid_event_filter");
+    expect(() =>
+      events.on(
+        "file:update",
+        { path: "a.md", prefix: "a" } as unknown as { path: string },
+        vi.fn(),
+      ),
+    ).toThrow("spherse:invalid_event_filter");
+    expect(() =>
+      events.on("file:update", {} as unknown as { path: string }, vi.fn()),
+    ).toThrow("spherse:invalid_event_filter");
+    expect(() => events.on("file:update", { path: ".spherse/project.yaml" }, vi.fn())).toThrow(
+      "spherse:invalid_event_filter",
+    );
+    expect(() => events.on("file:update", { path: ".Spherse/theme.css" }, vi.fn())).toThrow(
+      "spherse:invalid_event_filter",
+    );
+    expect(() => events.on("file:update", { prefix: ".spherse/agents" }, vi.fn())).toThrow(
       "spherse:invalid_event_filter",
     );
   });
 });
 
-describe("events.on (navigate)", () => {
-  it("registers an unfiltered navigate subscription and returns an idempotent cleanup", async () => {
+describe("events.on (navigate, host:change, session:update, agent:update)", () => {
+  it("registers unfiltered subscriptions and rejects non-function handlers or unsupported events", async () => {
     const { events } = await useEvents();
     const cleanup = events.on("navigate", vi.fn());
-
-    expect(messages[0]).toMatchObject({
-      type: "spherse:event-subscribe",
-      event: "navigate",
-    });
+    expect(messages[0]).toMatchObject({ type: "spherse:event-subscribe", event: "navigate" });
     expect(messages[0].filter).toBeUndefined();
-
     cleanup();
     cleanup();
-    expect(messages.filter((message) => message.type === "spherse:event-unsubscribe")).toHaveLength(1);
-    expect(messages[1].subscriptionId).toBe(messages[0].subscriptionId);
-  });
+    expect(messages.filter((m) => m.type === "spherse:event-unsubscribe")).toHaveLength(1);
 
-  it("rejects non-function handlers and unsupported events", async () => {
-    const { events } = await useEvents();
     expect(() => events.on("navigate", undefined as unknown as () => void)).toThrow(
       "spherse:invalid_event_handler",
     );
     expect(() =>
-      events.on("session:update", vi.fn() as unknown as () => void),
+      (events.on as (event: string, handler: () => void) => () => void)("unknown:event", vi.fn()),
     ).toThrow("spherse:unsupported_event");
   });
 
-  it("delivers navigate payloads only to the matching subscription", async () => {
+  it("delivers navigate, session:update, agent:update, and updates cached host on host:change", async () => {
     const { events } = await useEvents();
-    const handler = vi.fn();
-    events.on("navigate", handler);
-    const subscriptionId = messages[0].subscriptionId;
+    const { peekHost } = await import("../runtime/host.js");
+    const navHandler = vi.fn();
+    const hostHandler = vi.fn();
+    const sessionHandler = vi.fn();
+    const agentHandler = vi.fn();
 
-    window.dispatchEvent(new MessageEvent("message", {
-      data: {
-        type: "spherse:event",
-        event: "file:update",
-        subscriptionId,
-        payload: { path: "world/data.json" },
-      },
-    }));
-    window.dispatchEvent(new MessageEvent("message", {
-      data: {
-        type: "spherse:event",
-        event: "navigate",
-        subscriptionId: "other",
-        payload: { kind: "welcome" },
-      },
-    }));
-    window.dispatchEvent(new MessageEvent("message", {
-      data: {
-        type: "spherse:event",
-        event: "navigate",
-        subscriptionId,
-        payload: { kind: "file", path: "todo/事务簿.html" },
-      },
-    }));
+    events.on("navigate", navHandler);
+    events.on("host:change", hostHandler);
+    events.on("session:update", sessionHandler);
+    events.on("agent:update", agentHandler);
 
-    expect(handler).toHaveBeenCalledOnce();
-    expect(handler).toHaveBeenCalledWith({ kind: "file", path: "todo/事务簿.html" });
+    const [navSub, hostSub, sessionSub, agentSub] = messages.map((m) => m.subscriptionId);
+
+    dispatchMessage({
+      type: "spherse:event",
+      event: "navigate",
+      subscriptionId: navSub,
+      payload: { kind: "file", path: "todo/事务簿.html" },
+    });
+    const hostPayload = {
+      surface: "desktop" as const,
+      viewport: "wide" as const,
+      locale: "zh-CN",
+      colorScheme: "dark" as const,
+      container: "home" as const,
+      project: { id: "p1", name: "Demo" },
+      capabilities: {
+        floatingChat: true,
+        floatingContent: true,
+        splitPane: true,
+        fileUpload: true,
+        fileDownload: true,
+        agentTrigger: true,
+        clipboardWrite: true,
+      },
+    };
+    dispatchMessage({
+      type: "spherse:event",
+      event: "host:change",
+      subscriptionId: hostSub,
+      payload: hostPayload,
+    });
+    dispatchMessage({
+      type: "spherse:event",
+      event: "session:update",
+      subscriptionId: sessionSub,
+      payload: { agentId: "a1", sessionId: "s1", action: "created" },
+    });
+    dispatchMessage({
+      type: "spherse:event",
+      event: "agent:update",
+      subscriptionId: agentSub,
+      payload: { agentId: "a1", action: "updated" },
+    });
+
+    expect(navHandler).toHaveBeenCalledWith({ kind: "file", path: "todo/事务簿.html" });
+    expect(hostHandler).toHaveBeenCalledWith(hostPayload);
+    expect(peekHost()).toEqual(hostPayload);
+    expect(sessionHandler).toHaveBeenCalledWith({ agentId: "a1", sessionId: "s1", action: "created" });
+    expect(agentHandler).toHaveBeenCalledWith({ agentId: "a1", action: "updated" });
   });
 });
 
-describe("resolveEventPath", () => {
-  it("preserves project-relative paths", async () => {
-    const { resolveEventPath } = await useEvents();
-    expect(resolveEventPath(
-      "world/data.json",
-      "http://localhost/api/projects/p1/preview/pages/dashboard.html",
-    )).toBe("world/data.json");
+describe("resolveEventPath & resolveEventPrefix", () => {
+  it("preserves project-relative paths and resolves dot-relative paths against preview URL", async () => {
+    const { resolveEventPath, resolveEventPrefix } = await useEvents();
+    expect(
+      resolveEventPath("world/data.json", "http://localhost/api/projects/p1/preview/pages/dashboard.html"),
+    ).toBe("world/data.json");
+    expect(
+      resolveEventPath("./data.json", "http://localhost/api/projects/p1/preview/pages/dashboard.html"),
+    ).toBe("pages/data.json");
+    expect(
+      resolveEventPath("../shared/data.json", "http://localhost/api/projects/p1/preview/pages/dashboard.html"),
+    ).toBe("shared/data.json");
+
+    expect(
+      resolveEventPrefix("", "http://localhost/api/projects/p1/preview/pages/dashboard.html"),
+    ).toBe("");
+    expect(
+      resolveEventPrefix("./", "http://localhost/api/projects/p1/preview/pages/dashboard.html"),
+    ).toBe("pages");
+    expect(
+      resolveEventPrefix("../", "http://localhost/api/projects/p1/preview/pages/dashboard.html"),
+    ).toBe("");
+    expect(
+      resolveEventPrefix("../../", "http://localhost/api/projects/p1/preview/pages/dashboard.html"),
+    ).toBeNull();
   });
 
-  it("resolves dot-relative paths against a preview document", async () => {
+  it("resolves authenticated and ticketed base URLs and decodes segments", async () => {
     const { resolveEventPath } = await useEvents();
-    expect(resolveEventPath(
-      "./data.json",
-      "http://localhost/api/projects/p1/preview/pages/dashboard.html",
-    )).toBe("pages/data.json");
-    expect(resolveEventPath(
-      "../shared/data.json",
-      "http://localhost/api/projects/p1/preview/pages/dashboard.html",
-    )).toBe("shared/data.json");
+    expect(
+      resolveEventPath("./%E8%B5%84%E6%96%99.json", "http://localhost/api/projects/p1/preview/__auth/token/pages/"),
+    ).toBe("pages/资料.json");
+    expect(
+      resolveEventPath("./%E8%B5%84%E6%96%99.json", "http://localhost/api/projects/p1/preview/__ticket/tkt123/pages/"),
+    ).toBe("pages/资料.json");
+    expect(
+      resolveEventPath("./data.json", "https://sandbox.spherse.org/__host/h1/api/projects/p1/preview/pages/card.html"),
+    ).toBe("pages/data.json");
   });
 
-  it("resolves authenticated and ticketed srcDoc base URLs and decodes path segments", async () => {
-    const { resolveEventPath } = await useEvents();
-    expect(resolveEventPath(
-      "./%E8%B5%84%E6%96%99.json",
-      "http://localhost/api/projects/p1/preview/__auth/token/pages/",
-    )).toBe("pages/资料.json");
-    expect(resolveEventPath(
-      "./%E8%B5%84%E6%96%99.json",
-      "http://localhost/api/projects/p1/preview/__ticket/tkt123/pages/",
-    )).toBe("pages/资料.json");
-    expect(resolveEventPath(
-      "./data.json",
-      "https://sandbox.spherse.org/__host/h1/api/projects/p1/preview/pages/card.html",
-    )).toBe("pages/data.json");
-  });
-
-  it("resolves dot-relative paths in opaque srcDoc when fetch proxy baseDir is set", async () => {
-    const { resolveEventPath } = await useEvents();
+  it("resolves dot-relative paths and rejects root escape in opaque srcDoc with fetch proxy baseDir", async () => {
+    const { resolveEventPath, resolveEventPrefix } = await useEvents();
     window.__SPHERSE_FETCH_PROXY__ = { baseDir: "pages/" };
     try {
       expect(resolveEventPath("./data.json", "about:srcdoc")).toBe("pages/data.json");
       expect(resolveEventPath("../shared/a.json", "about:srcdoc")).toBe("shared/a.json");
+      expect(resolveEventPath("../../escape.json", "about:srcdoc")).toBeNull();
+      expect(resolveEventPrefix("./", "about:srcdoc")).toBe("pages");
+      expect(resolveEventPrefix("../", "about:srcdoc")).toBe("");
+      expect(resolveEventPrefix("../../notes", "about:srcdoc")).toBeNull();
     } finally {
       delete window.__SPHERSE_FETCH_PROXY__;
     }
   });
 
-  it("rejects paths that escape the preview root or use an unrelated base", async () => {
-    const { resolveEventPath } = await useEvents();
-    expect(resolveEventPath(
-      "../data.json",
-      "http://localhost/api/projects/p1/preview/",
-    )).toBeNull();
+  it("rejects root escapes, absolute paths, URLs, and .spherse targets", async () => {
+    const { resolveEventPath, resolveEventPrefix } = await useEvents();
+    expect(resolveEventPath("../data.json", "http://localhost/api/projects/p1/preview/")).toBeNull();
     expect(resolveEventPath("./data.json", "about:srcdoc")).toBeNull();
+    expect(resolveEventPath("/etc/passwd", "http://localhost/api/projects/p1/preview/")).toBeNull();
+    expect(resolveEventPath("https://evil.com/a.json", "http://localhost/api/projects/p1/preview/")).toBeNull();
+    expect(resolveEventPath(".SPHERSE/project.yaml", "http://localhost/api/projects/p1/preview/")).toBeNull();
+    expect(resolveEventPrefix(".spherse", "http://localhost/api/projects/p1/preview/")).toBeNull();
   });
 });

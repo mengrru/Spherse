@@ -391,6 +391,17 @@ export const RESULT_SAMPLES = {
     { version: DATA_VERSION, value: { hp: 80 } },
     { version: DATA_VERSION, unchanged: true },
   ],
+  "data.query": [
+    { version: DATA_VERSION, value: [{ id: "1", title: "x" }], total: 1, count: 1, pagination: "cursor" },
+    {
+      version: DATA_VERSION,
+      value: [{ id: "1", title: "x" }],
+      total: 2,
+      count: 1,
+      pagination: "cursor",
+      nextAfter: "MQ==",
+    },
+  ],
   "data.mutate": [{ version: DATA_VERSION, result: { title: "x", id: "c7ba10e6-aa67-4ab8-9255-3fbbcd65ff06" } }],
   "data.rawSet": [{ version: DATA_VERSION }],
   "data.rawDelete": [{ version: DATA_VERSION }],

@@ -316,6 +316,17 @@ export const rpcMethodSchemas = {
     }),
     result: schemas.dataReadResponse,
   },
+  "data.query": {
+    params: Type.Object({
+      projectId: Type.String(),
+      file: Type.String({ minLength: 1 }),
+      name: Type.String({ minLength: 1 }),
+      params: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+      limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+      after: Type.Optional(Type.String({ minLength: 1 })),
+    }),
+    result: schemas.dataQueryResponse,
+  },
   "data.mutate": {
     params: Type.Object({
       projectId: Type.String(),

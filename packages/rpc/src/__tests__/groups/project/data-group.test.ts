@@ -13,15 +13,28 @@ import { dataGroup } from "../../../methods/data-group.js";
 import { mountGroup } from "../../../testing.js";
 import { conn, dataOf, expectMethodMissing, projectPool, withoutPlugins, type GroupedProject } from "./support.js";
 
-const DATA_METHODS = ["data.read", "data.mutate", "data.rawSet", "data.rawDelete"];
+const DATA_METHODS = ["data.read", "data.query", "data.mutate", "data.rawSet", "data.rawDelete"];
 
 const MANIFEST = {
   version: 1,
+  queries: {
+    listItems: {
+      path: "items",
+      identity: "id",
+      params: {
+        status: { type: "enum", values: ["open", "done"] },
+      },
+      defaultLimit: 10,
+    },
+  },
   mutations: {
     addItem: {
       op: "append",
       path: "items",
-      fields: { title: { type: "string", required: true } },
+      fields: {
+        title: { type: "string", required: true },
+        status: { type: "enum", values: ["open", "done"], default: "open" },
+      },
       auto: { id: "uuid" },
     },
   },
@@ -113,6 +126,43 @@ describe("rpc-data on a real core project", () => {
     const second = dataOf<{ result: unknown }>(await project.call("data.mutate", params));
     expect(second.result).toEqual(first.result);
     expect(await onDisk(project, "mut.data.json")).toMatchObject({ items: [{ title: "x" }] });
+  });
+
+  it("data.query executes manifest queries with filtering and pagination on the real store", async () => {
+    const project = await openWithDataFile();
+
+    await project.call("data.mutate", { file: "mut.data.json", name: "addItem", args: { title: "a", status: "open" } });
+    await project.call("data.mutate", { file: "mut.data.json", name: "addItem", args: { title: "b", status: "done" } });
+    await project.call("data.mutate", { file: "mut.data.json", name: "addItem", args: { title: "c", status: "open" } });
+
+    const page1 = dataOf<{
+      version: string;
+      value: Array<{ title: string; status: string }>;
+      total: number;
+      count: number;
+      pagination: string;
+      nextAfter?: string;
+    }>(await project.call("data.query", { file: "mut.data.json", name: "listItems", params: { status: "open" }, limit: 1 }));
+    expect(page1.total).toBe(2);
+    expect(page1.count).toBe(1);
+    expect(page1.value[0].title).toBe("a");
+    expect(page1.nextAfter).toBeDefined();
+
+    const page2 = dataOf<{ value: Array<{ title: string }>; count: number; nextAfter?: string }>(
+      await project.call("data.query", {
+        file: "mut.data.json",
+        name: "listItems",
+        params: { status: "open" },
+        limit: 1,
+        after: page1.nextAfter,
+      }),
+    );
+    expect(page2.count).toBe(1);
+    expect(page2.value[0].title).toBe("c");
+    expect(page2.nextAfter).toBeUndefined();
+
+    const missing = await project.call("data.query", { file: "mut.data.json", name: "nope" });
+    expect(missing).toMatchObject({ ok: false, error: { code: 404, data: { code: "unknown_entry", validNames: ["listItems"] } } });
   });
 
   it("data.rawSet and data.rawDelete write through with optimistic version checks", async () => {
@@ -226,6 +276,9 @@ describe("rpc-data error mapping", () => {
       read: vi.fn(async () => {
         throw failure;
       }),
+      query: vi.fn(async () => {
+        throw failure;
+      }),
       mutate: vi.fn(async () => {
         throw failure;
       }),
@@ -245,6 +298,7 @@ describe("rpc-data error mapping", () => {
       await expect(entry.handler({ ...ref, name: "addItem" }, conn)).rejects.toMatchObject({ code, data });
     }
     expect(store.read).toHaveBeenCalledTimes(1);
+    expect(store.query).toHaveBeenCalledTimes(1);
     expect(store.mutate).toHaveBeenCalledTimes(1);
     expect(store.rawSet).toHaveBeenCalledTimes(1);
     expect(store.rawDelete).toHaveBeenCalledTimes(1);
@@ -253,10 +307,11 @@ describe("rpc-data error mapping", () => {
 
   it("forwards the sdk origin and the optional filters to the store", async () => {
     const read = vi.fn(async () => ({ version: "v1", value: 1 }));
+    const query = vi.fn(async () => ({ version: "v1", value: [], total: 0, count: 0, pagination: "cursor" as const }));
     const mutate = vi.fn(async () => ({ version: "v2", result: { done: true } }));
     const rawSet = vi.fn(async () => ({ version: "v3" }));
     const rawDelete = vi.fn(async () => ({ version: "v4" }));
-    const mounted = await mountGroup(dataGroup, { services: { data: { read, mutate, rawSet, rawDelete } } });
+    const mounted = await mountGroup(dataGroup, { services: { data: { read, query, mutate, rawSet, rawDelete } } });
     const ref = { projectId: "p1", file: "todos" };
 
     expect(await mounted.methods.get("data.read")?.handler({ ...ref, key: "a1", limit: 5 }, conn)).toEqual({
@@ -266,6 +321,13 @@ describe("rpc-data error mapping", () => {
     expect(read).toHaveBeenCalledExactlyOnceWith("todos", { key: "a1", limit: 5 });
     expect(await mounted.methods.get("data.read")?.handler(ref, conn)).toEqual({ version: "v1", value: 1 });
     expect(read).toHaveBeenLastCalledWith("todos", {});
+
+    expect(
+      await mounted.methods.get("data.query")?.handler({ ...ref, name: "list", params: { status: "open" }, limit: 10, after: "cur" }, conn),
+    ).toEqual({ version: "v1", value: [], total: 0, count: 0, pagination: "cursor" });
+    expect(query).toHaveBeenCalledExactlyOnceWith("todos", "list", { status: "open" }, { limit: 10, after: "cur" });
+    await mounted.methods.get("data.query")?.handler({ ...ref, name: "list" }, conn);
+    expect(query).toHaveBeenLastCalledWith("todos", "list", {}, undefined);
 
     expect(await mounted.methods.get("data.mutate")?.handler({ ...ref, name: "add", args: { x: 1 }, idempotencyKey: "k1" }, conn)).toEqual(
       { version: "v2", result: { done: true } },

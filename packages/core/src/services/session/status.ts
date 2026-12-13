@@ -14,6 +14,7 @@ export interface SessionStatus {
   turnOutputTokens: number | null;
   userMessageCount: number;
   messageCount: number;
+  running: boolean;
 }
 
 export interface TurnStats {
@@ -117,5 +118,6 @@ export function computeSessionStatus(
     currentTokens,
     contextWindowLimit: resolveContextWindow(profile, resolveModelById, defaultModel),
     ...computeTurnStats(messages),
+    running: false,
   };
 }

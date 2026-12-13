@@ -4,6 +4,7 @@ import { useI18n } from "@spherse/i18n/react";
 import { toast } from "sonner";
 import { MarkdownContent } from "../../components/markdown-content/MarkdownContent";
 import { SandboxedHtmlFrame } from "../../components/SandboxedHtmlFrame";
+import type { SdkContainer } from "../../ui-sdk/iframe-registry";
 import { Textarea } from "../../components/ui/textarea";
 import { useProjectCtx } from "../../context/project-context";
 import { useApiClient } from "../../lib/use-connection";
@@ -36,6 +37,7 @@ interface ContentViewProps {
   findOpen?: boolean;
   onFindOpenChange?: (open: boolean) => void;
   onOpenFile?: (path: string) => void;
+  container?: SdkContainer;
 }
 
 export function ContentView({
@@ -56,6 +58,7 @@ export function ContentView({
   findOpen: findOpenProp,
   onFindOpenChange,
   onOpenFile,
+  container = "content-preview",
 }: ContentViewProps) {
   const { t } = useI18n();
   const { projectId } = useProjectCtx();
@@ -144,6 +147,7 @@ export function ContentView({
       <SandboxedHtmlFrame
         projectId={projectId}
         filePath={filePath}
+        container={container}
         reloadKey={refreshKey}
         className="flex-1 w-full border-0"
         title="HTML Preview"

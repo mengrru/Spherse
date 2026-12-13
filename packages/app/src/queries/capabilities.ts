@@ -17,6 +17,7 @@ const parsedCache = new WeakMap<ConnectionCapabilitiesResponse, ParsedCapabiliti
 const NOOP_SUBSCRIBE = () => () => {};
 const ALWAYS_TRUE = () => true;
 const ALWAYS_FALSE = () => false;
+const ALWAYS_NULL = () => null;
 
 const DEFAULT_PREFETCH_TIMEOUT_MS = 1500;
 
@@ -143,5 +144,34 @@ export function useHasRuntimeCapabilities(
     active ? subscribe : NOOP_SUBSCRIBE,
     active ? getSnapshot : needsRuntime ? ALWAYS_FALSE : ALWAYS_TRUE,
     needsRuntime ? ALWAYS_FALSE : ALWAYS_TRUE,
+  );
+}
+
+export function useRuntimeCapabilities(projectId?: string | null): ReadonlySet<string> | null {
+  const client = useContext(QueryClientContext);
+
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      if (!client) return () => {};
+      ensureInfiniteGcTime(client);
+      return client.getQueryCache().subscribe((event) => {
+        if (event.query.queryHash !== CAPABILITIES_QUERY_HASH) return;
+        if (event.type === "added" || event.type === "updated" || event.type === "removed") {
+          onStoreChange();
+        }
+      });
+    },
+    [client],
+  );
+
+  const getSnapshot = useCallback(
+    () => (client ? getRuntimeCapabilities(projectId, client) : null),
+    [client, projectId],
+  );
+
+  return useSyncExternalStore(
+    client ? subscribe : NOOP_SUBSCRIBE,
+    client ? getSnapshot : ALWAYS_NULL,
+    ALWAYS_NULL,
   );
 }

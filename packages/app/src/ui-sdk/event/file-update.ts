@@ -2,9 +2,17 @@ import type { FsWatchChangeEvent } from "@spherse/contracts";
 
 export const FILE_UPDATE_DEBOUNCE_MS = 300;
 
-export function normalizeEventPath(input: string): string | null {
+export function isProtectedMetaPath(normalizedPath: string): boolean {
+  if (!normalizedPath) return false;
+  const firstSlash = normalizedPath.indexOf("/");
+  const firstSegment = firstSlash === -1 ? normalizedPath : normalizedPath.slice(0, firstSlash);
+  return firstSegment.toLowerCase() === ".spherse";
+}
+
+function normalizeSegments(input: string, allowEmpty: boolean): string | null {
   const normalized = input.replace(/\\/g, "/");
-  if (!normalized || normalized.startsWith("/") || /^[a-zA-Z]:\//.test(normalized)) return null;
+  if (normalized.startsWith("/") || /^[a-zA-Z]:\//.test(normalized)) return null;
+  if (!normalized) return allowEmpty ? "" : null;
 
   const segments: string[] = [];
   for (const segment of normalized.split("/")) {
@@ -16,7 +24,18 @@ export function normalizeEventPath(input: string): string | null {
     }
     segments.push(segment);
   }
-  return segments.length > 0 ? segments.join("/") : null;
+  if (segments.length === 0) return allowEmpty ? "" : null;
+  const result = segments.join("/");
+  if (isProtectedMetaPath(result)) return null;
+  return result;
+}
+
+export function normalizeEventPath(input: string): string | null {
+  return normalizeSegments(input, false);
+}
+
+export function normalizeEventPrefix(input: string): string | null {
+  return normalizeSegments(input, true);
 }
 
 export function parseFileUpdate(payload: unknown): FsWatchChangeEvent | null {

@@ -25,6 +25,24 @@ export const dataGroup = defineProjectGroup({
         }
       };
     },
+    "data.query": (ctx) => {
+      const store: DataStore = ctx.data;
+      return async (params) => {
+        try {
+          const page =
+            params.limit !== undefined || params.after !== undefined
+              ? {
+                  ...(params.limit !== undefined ? { limit: params.limit } : {}),
+                  ...(params.after !== undefined ? { after: params.after } : {}),
+                }
+              : undefined;
+          const result = await store.query(params.file, params.name, params.params ?? {}, page);
+          return parseContract(schemas.dataQueryResponse, result);
+        } catch (err) {
+          throw toDataAppError(err);
+        }
+      };
+    },
     "data.mutate": (ctx) => {
       const store: DataStore = ctx.data;
       return async (params) => {

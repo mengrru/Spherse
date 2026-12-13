@@ -93,7 +93,7 @@ mutation 名称描述业务动作，`fields` 只开放允许调用方写入的�
 | 读取顶层业务值 | `spherse.data.get` | `read_data` 的 `key` 或 `path` |
 | 读取页面渲染所需集合 | `spherse.data.get` / `entries` | 不对应；Agent 应使用命名 query |
 | 发现结构和入口 | 不需要 | 首次调用 `read_data`，省略 `key`/`path` |
-| 按业务条件查询集合 | 当前无 UI SDK manifest query | `query_data` |
+| 按业务条件查询集合 | `spherse.data.query` | `query_data` |
 | 执行业务写入 | `spherse.data.mutate` | `mutate_data` |
 
 页面可以读取渲染所需的较完整状态，因为数据进入浏览器而不是 LLM 上下文。Agent 不应照搬页面读取方式；它应使用 query 只取当前任务需要的一页数据。

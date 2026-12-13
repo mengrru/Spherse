@@ -121,6 +121,7 @@ describe("computeSessionStatus", () => {
       turnOutputTokens: null,
       userMessageCount: 0,
       messageCount: 1,
+      running: false,
     });
   });
 

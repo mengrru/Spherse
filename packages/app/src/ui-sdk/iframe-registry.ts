@@ -1,11 +1,26 @@
 import { useCallback, useEffect, useRef } from "react";
+import type { SdkContainer } from "@spherse/sdk";
+
+export type { SdkContainer };
 
 export interface SdkIframeEntry {
   projectId: string;
   baseDir?: string;
+  container?: SdkContainer;
+  sandboxOrigin?: string | null;
 }
 
+type UnregisterListener = (source: MessageEventSource) => void;
+
 const registeredFrames = new WeakMap<MessageEventSource, SdkIframeEntry>();
+const unregisterListeners = new Set<UnregisterListener>();
+
+export function onSdkIframeUnregister(listener: UnregisterListener): () => void {
+  unregisterListeners.add(listener);
+  return () => {
+    unregisterListeners.delete(listener);
+  };
+}
 
 export function registerSdkIframe(
   source: MessageEventSource,
@@ -15,7 +30,10 @@ export function registerSdkIframe(
 }
 
 export function unregisterSdkIframe(source: MessageEventSource): void {
-  registeredFrames.delete(source);
+  if (!registeredFrames.delete(source)) return;
+  for (const listener of unregisterListeners) {
+    listener(source);
+  }
 }
 
 export function getRegisteredSdkIframe(
@@ -36,14 +54,28 @@ export function isRegisteredSdkIframe(
 export function useSdkIframeRef(
   projectId: string,
   baseDir?: string,
+  options?: { container?: SdkContainer; sandboxOrigin?: string | null },
 ): (el: HTMLIFrameElement | null) => void {
   const winRef = useRef<Window | null>(null);
+  const entryRef = useRef<SdkIframeEntry>({
+    projectId,
+    baseDir,
+    container: options?.container,
+    sandboxOrigin: options?.sandboxOrigin ?? null,
+  });
 
   useEffect(() => {
+    const nextEntry: SdkIframeEntry = {
+      projectId,
+      baseDir,
+      container: options?.container,
+      sandboxOrigin: options?.sandboxOrigin ?? null,
+    };
+    entryRef.current = nextEntry;
     if (winRef.current) {
-      registerSdkIframe(winRef.current, { projectId, baseDir });
+      registerSdkIframe(winRef.current, nextEntry);
     }
-  }, [projectId, baseDir]);
+  }, [projectId, baseDir, options?.container, options?.sandboxOrigin]);
 
   useEffect(() => {
     return () => {
@@ -54,17 +86,15 @@ export function useSdkIframeRef(
     };
   }, []);
 
-  return useCallback(
-    (el: HTMLIFrameElement | null) => {
-      if (winRef.current) {
-        unregisterSdkIframe(winRef.current);
-        winRef.current = null;
-      }
-      if (el?.contentWindow) {
-        winRef.current = el.contentWindow;
-        registerSdkIframe(el.contentWindow, { projectId, baseDir });
-      }
-    },
-    [projectId, baseDir],
-  );
+  return useCallback((el: HTMLIFrameElement | null) => {
+    const nextWin = el?.contentWindow ?? null;
+    if (winRef.current && winRef.current !== nextWin) {
+      unregisterSdkIframe(winRef.current);
+      winRef.current = null;
+    }
+    if (nextWin) {
+      winRef.current = nextWin;
+      registerSdkIframe(nextWin, entryRef.current);
+    }
+  }, []);
 }

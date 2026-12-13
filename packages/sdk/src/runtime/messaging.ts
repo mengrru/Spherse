@@ -81,6 +81,7 @@ export function fire(action: string, params: Record<string, unknown> | null): vo
 /** Wire up the single `message` listener that resolves pending `call()`s. */
 export function installResponseListener(): void {
   window.addEventListener("message", (event: MessageEvent) => {
+    if (event.source !== window.parent) return;
     const data = event.data as ResponseMessage | null;
     if (!data || data.type !== "spherse:response") return;
     const resolver = pending[data.requestId];

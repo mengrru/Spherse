@@ -3,8 +3,14 @@ import { respond } from "../respond";
 
 function validateFileParam(file: unknown): string | null {
   if (typeof file !== "string" || !file) return null;
+  if (file.startsWith("/") || file.includes("\\") || /^[a-zA-Z]:/.test(file)) return null;
+  const segments = file.split("/");
+  if (segments.length === 0) return null;
+  for (const segment of segments) {
+    if (!segment || segment === "." || segment === "..") return null;
+  }
+  if (segments[0].toLowerCase() === ".spherse") return null;
   if (!file.endsWith(".data.json")) return null;
-  if (file.startsWith(".spherse/") || file.startsWith(".spherse\\") || file === ".spherse") return null;
   return file;
 }
 
@@ -17,13 +23,20 @@ function isReservedKey(key: string): boolean {
   return key.startsWith("$");
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 registerAction("data.get", async (params, ctx) => {
   const { file, key } = params as { file: unknown; key: unknown };
   const validFile = validateFileParam(file);
   const validKey = validateKeyParam(key);
-  if (!validFile || !validKey || !ctx.client) return;
+  if (!validFile || !validKey || !ctx.client) {
+    respond(ctx, false, { error: "bad_request" });
+    return;
+  }
   if (isReservedKey(validKey)) {
-    respond(ctx, false);
+    respond(ctx, false, { error: "forbidden_key" });
     return;
   }
 
@@ -31,7 +44,7 @@ registerAction("data.get", async (params, ctx) => {
     const r = await ctx.client.dataRead({ file: validFile, key: validKey });
     respond(ctx, true, r.value === undefined ? null : r.value);
   } catch {
-    respond(ctx, false);
+    respond(ctx, false, { error: "data_error" });
   }
 });
 
@@ -39,9 +52,12 @@ registerAction("data.set", async (params, ctx) => {
   const { file, key, value } = params as { file: unknown; key: unknown; value: unknown };
   const validFile = validateFileParam(file);
   const validKey = validateKeyParam(key);
-  if (!validFile || !validKey || value === undefined || !ctx.client) return;
+  if (!validFile || !validKey || value === undefined || !ctx.client) {
+    respond(ctx, false, { error: "bad_request" });
+    return;
+  }
   if (isReservedKey(validKey)) {
-    respond(ctx, false);
+    respond(ctx, false, { error: "forbidden_key" });
     return;
   }
 
@@ -49,7 +65,7 @@ registerAction("data.set", async (params, ctx) => {
     await ctx.client.dataRawSet({ file: validFile, key: validKey, value });
     respond(ctx, true, value);
   } catch {
-    respond(ctx, false);
+    respond(ctx, false, { error: "data_error" });
   }
 });
 
@@ -57,9 +73,12 @@ registerAction("data.delete", async (params, ctx) => {
   const { file, key } = params as { file: unknown; key: unknown };
   const validFile = validateFileParam(file);
   const validKey = validateKeyParam(key);
-  if (!validFile || !validKey || !ctx.client) return;
+  if (!validFile || !validKey || !ctx.client) {
+    respond(ctx, false, { error: "bad_request" });
+    return;
+  }
   if (isReservedKey(validKey)) {
-    respond(ctx, false);
+    respond(ctx, false, { error: "forbidden_key" });
     return;
   }
 
@@ -67,7 +86,7 @@ registerAction("data.delete", async (params, ctx) => {
     await ctx.client.dataRawDelete({ file: validFile, key: validKey });
     respond(ctx, true, true);
   } catch {
-    respond(ctx, false);
+    respond(ctx, false, { error: "data_error" });
   }
 });
 
@@ -79,44 +98,97 @@ registerAction("data.mutate", async (params, ctx) => {
     idempotencyKey?: unknown;
   };
   const validFile = validateFileParam(file);
-  if (!validFile || typeof name !== "string" || !name || !ctx.client) return;
+  if (!validFile || typeof name !== "string" || !name || !ctx.client) {
+    respond(ctx, false, { error: "bad_request" });
+    return;
+  }
+  if (args !== undefined && !isPlainObject(args)) {
+    respond(ctx, false, { error: "bad_request" });
+    return;
+  }
 
   try {
     const r = await ctx.client.dataMutate({
       file: validFile,
       name,
-      ...(typeof args === "object" && args !== null && !Array.isArray(args) ? { args: args as Record<string, unknown> } : {}),
+      ...(args !== undefined ? { args } : {}),
       ...(typeof idempotencyKey === "string" && idempotencyKey ? { idempotencyKey } : {}),
     });
     respond(ctx, true, r.result);
   } catch {
-    respond(ctx, false);
+    respond(ctx, false, { error: "data_error" });
+  }
+});
+
+registerAction("data.query", async (params, ctx) => {
+  const { file, name, params: queryParams, limit, after } = params as {
+    file: unknown;
+    name: unknown;
+    params?: unknown;
+    limit?: unknown;
+    after?: unknown;
+  };
+  const validFile = validateFileParam(file);
+  if (!validFile || typeof name !== "string" || !name || !ctx.client) {
+    respond(ctx, false, { error: "bad_request" });
+    return;
+  }
+  if (queryParams !== undefined && !isPlainObject(queryParams)) {
+    respond(ctx, false, { error: "bad_request" });
+    return;
+  }
+  if (limit !== undefined && (!Number.isInteger(limit) || (limit as number) < 1 || (limit as number) > 100)) {
+    respond(ctx, false, { error: "bad_request" });
+    return;
+  }
+  if (after !== undefined && (typeof after !== "string" || !after)) {
+    respond(ctx, false, { error: "bad_request" });
+    return;
+  }
+
+  try {
+    const r = await ctx.client.dataQuery({
+      file: validFile,
+      name,
+      ...(queryParams !== undefined ? { params: queryParams } : {}),
+      ...(limit !== undefined ? { limit: limit as number } : {}),
+      ...(after !== undefined ? { after: after as string } : {}),
+    });
+    respond(ctx, true, r);
+  } catch {
+    respond(ctx, false, { error: "data_error" });
   }
 });
 
 registerAction("data.keys", async (params, ctx) => {
   const { file } = params as { file: unknown };
   const validFile = validateFileParam(file);
-  if (!validFile || !ctx.client) return;
+  if (!validFile || !ctx.client) {
+    respond(ctx, false, { error: "bad_request" });
+    return;
+  }
 
   try {
     const r = await ctx.client.dataRead({ file: validFile, path: "." });
     const doc = (r.value ?? {}) as Record<string, unknown>;
     respond(ctx, true, Object.keys(doc));
   } catch {
-    respond(ctx, false);
+    respond(ctx, false, { error: "data_error" });
   }
 });
 
 registerAction("data.entries", async (params, ctx) => {
   const { file } = params as { file: unknown };
   const validFile = validateFileParam(file);
-  if (!validFile || !ctx.client) return;
+  if (!validFile || !ctx.client) {
+    respond(ctx, false, { error: "bad_request" });
+    return;
+  }
 
   try {
     const r = await ctx.client.dataRead({ file: validFile, path: "." });
     respond(ctx, true, (r.value ?? {}) as Record<string, unknown>);
   } catch {
-    respond(ctx, false);
+    respond(ctx, false, { error: "data_error" });
   }
 });

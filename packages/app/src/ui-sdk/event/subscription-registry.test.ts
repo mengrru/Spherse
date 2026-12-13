@@ -154,4 +154,118 @@ describe("EventSubscriptionRegistry", () => {
 
     expect(source.postMessage).not.toHaveBeenCalled();
   });
+
+  it("supports file:update prefix matching on segment boundaries and blocks .spherse on path and prefix", () => {
+    const registry = new EventSubscriptionRegistry();
+    const source = createSource();
+
+    expect(registry.subscribe(source, "bad-path", "file:update", { path: ".Spherse/project.yaml" })).toBe(false);
+    expect(registry.subscribe(source, "bad-prefix", "file:update", { prefix: ".spherse/agents" })).toBe(false);
+    expect(registry.subscribe(source, "ambiguous", "file:update", { path: "a.md", prefix: "a" })).toBe(false);
+
+    expect(registry.subscribe(source, "dir", "file:update", { prefix: "notes/" })).toBe(true);
+    expect(registry.subscribe(source, "root", "file:update", { prefix: "" })).toBe(true);
+
+    registry.dispatchFileUpdate({ eventType: "change", path: "notes/a.md" });
+    registry.dispatchFileUpdate({ eventType: "change", path: "notes-archive/b.md" });
+    registry.dispatchFileUpdate({ eventType: "change", path: ".spherse/theme.css" });
+
+    expect(source.postMessage).toHaveBeenCalledTimes(3);
+    expect(source.postMessage).toHaveBeenNthCalledWith(
+      1,
+      { type: "spherse:event", event: "file:update", subscriptionId: "dir", payload: { path: "notes/a.md" } },
+      "*",
+    );
+    expect(source.postMessage).toHaveBeenNthCalledWith(
+      2,
+      { type: "spherse:event", event: "file:update", subscriptionId: "root", payload: { path: "notes/a.md" } },
+      "*",
+    );
+    expect(source.postMessage).toHaveBeenNthCalledWith(
+      3,
+      { type: "spherse:event", event: "file:update", subscriptionId: "root", payload: { path: "notes-archive/b.md" } },
+      "*",
+    );
+  });
+
+  it("replays sticky host:change with per-frame container and deduplicates unchanged snapshots", () => {
+    const registry = new EventSubscriptionRegistry();
+    const homeFrame = createSource();
+    const sideFrame = createSource();
+    const base = {
+      surface: "desktop" as const,
+      viewport: "wide" as const,
+      locale: "zh-CN",
+      colorScheme: "light" as const,
+      project: { id: "p1", name: "Demo" },
+      capabilities: {
+        floatingChat: true,
+        floatingContent: true,
+        splitPane: true,
+        fileUpload: true,
+        fileDownload: true,
+        agentTrigger: true,
+        clipboardWrite: true,
+      },
+    };
+
+    registry.setHostBase(base);
+    expect(registry.subscribe(homeFrame, "h1", "host:change", undefined, "*", "home")).toBe(true);
+    expect(registry.subscribe(sideFrame, "s1", "host:change", undefined, "*", "side-panel")).toBe(true);
+
+    expect(homeFrame.postMessage).toHaveBeenCalledWith(
+      { type: "spherse:event", event: "host:change", subscriptionId: "h1", payload: { ...base, container: "home" } },
+      "*",
+    );
+    expect(sideFrame.postMessage).toHaveBeenCalledWith(
+      { type: "spherse:event", event: "host:change", subscriptionId: "s1", payload: { ...base, container: "side-panel" } },
+      "*",
+    );
+
+    registry.setHostBase({ ...base, capabilities: { ...base.capabilities } });
+    expect(homeFrame.postMessage).toHaveBeenCalledTimes(1);
+
+    registry.setHostBase({ ...base, colorScheme: "dark" });
+    expect(homeFrame.postMessage).toHaveBeenCalledTimes(2);
+    expect(homeFrame.postMessage).toHaveBeenLastCalledWith(
+      {
+        type: "spherse:event",
+        event: "host:change",
+        subscriptionId: "h1",
+        payload: { ...base, colorScheme: "dark", container: "home" },
+      },
+      "*",
+    );
+  });
+
+  it("dispatches session:update and agent:update events", () => {
+    const registry = new EventSubscriptionRegistry();
+    const source = createSource();
+    expect(registry.subscribe(source, "s1", "session:update", undefined)).toBe(true);
+    expect(registry.subscribe(source, "a1", "agent:update", undefined)).toBe(true);
+
+    registry.dispatchSessionUpdate({ agentId: "ag1", sessionId: "se1", action: "created" });
+    registry.dispatchAgentUpdate({ agentId: "ag1", action: "updated" });
+
+    expect(source.postMessage).toHaveBeenNthCalledWith(
+      1,
+      {
+        type: "spherse:event",
+        event: "session:update",
+        subscriptionId: "s1",
+        payload: { agentId: "ag1", sessionId: "se1", action: "created" },
+      },
+      "*",
+    );
+    expect(source.postMessage).toHaveBeenNthCalledWith(
+      2,
+      {
+        type: "spherse:event",
+        event: "agent:update",
+        subscriptionId: "a1",
+        payload: { agentId: "ag1", action: "updated" },
+      },
+      "*",
+    );
+  });
 });

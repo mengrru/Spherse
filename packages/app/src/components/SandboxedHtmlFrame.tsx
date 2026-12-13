@@ -8,12 +8,13 @@ import {
   OPAQUE_IFRAME_SANDBOX,
 } from "../lib/html-sandbox";
 import { usePreviewTicketStatus } from "../stores/preview-ticket-store";
-import { useSdkIframeRef } from "../ui-sdk/iframe-registry";
+import { useSdkIframeRef, type SdkContainer } from "../ui-sdk/iframe-registry";
 
 export interface SandboxedHtmlFrameProps {
   projectId: string;
   filePath: string;
   title: string;
+  container?: SdkContainer;
   reloadKey?: number;
   className?: string;
   style?: CSSProperties;
@@ -23,7 +24,7 @@ export interface SandboxedHtmlFrameProps {
 
 type BrowserRenderState =
   | { kind: "loading" }
-  | { kind: "sandbox-url"; url: string }
+  | { kind: "sandbox-url"; url: string; origin: string }
   | { kind: "opaque-srcdoc"; srcDoc: string }
   | { kind: "error" };
 
@@ -31,6 +32,7 @@ export function SandboxedHtmlFrame({
   projectId,
   filePath,
   title,
+  container = "content-preview",
   reloadKey = 0,
   className,
   style,
@@ -42,8 +44,12 @@ export function SandboxedHtmlFrame({
   const client = useApiClient(projectId);
   const { ready: ticketReady, readyEpoch } = usePreviewTicketStatus(projectId);
   const baseDir = useMemo(() => directoryOfPath(filePath), [filePath]);
-  const iframeRef = useSdkIframeRef(projectId, baseDir);
   const [browserState, setBrowserState] = useState<BrowserRenderState>({ kind: "loading" });
+  const registeredOrigin = browserState.kind === "sandbox-url" ? browserState.origin : null;
+  const iframeRef = useSdkIframeRef(projectId, baseDir, {
+    container,
+    sandboxOrigin: registeredOrigin,
+  });
   const onErrorRef = useRef(onError);
 
   useEffect(() => {
@@ -59,10 +65,11 @@ export function SandboxedHtmlFrame({
     void (async () => {
       const ready = await sandbox.ensureReady().catch(() => false);
       if (cancelled) return;
-      if (ready) {
+      const activeOrigin = ready ? sandbox.getActiveSandboxOrigin() : null;
+      if (ready && activeOrigin) {
         const url = sandbox.getFileFrameUrl(projectId, filePath, reloadKey);
         if (url) {
-          setBrowserState({ kind: "sandbox-url", url });
+          setBrowserState({ kind: "sandbox-url", url, origin: activeOrigin });
           return;
         }
       }
@@ -112,7 +119,7 @@ export function SandboxedHtmlFrame({
     if (browserState.kind === "sandbox-url") {
       return (
         <iframe
-          key={reloadKey}
+          key={`sandbox-${reloadKey}`}
           ref={iframeRef}
           src={browserState.url}
           className={className}
@@ -127,7 +134,7 @@ export function SandboxedHtmlFrame({
     if (browserState.kind === "opaque-srcdoc") {
       return (
         <iframe
-          key={reloadKey}
+          key={`opaque-${reloadKey}`}
           ref={iframeRef}
           srcDoc={browserState.srcDoc}
           className={className}

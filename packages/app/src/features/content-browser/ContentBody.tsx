@@ -1,6 +1,7 @@
 import { useFeature } from "../../lib/use-feature";
 import { TextSelectionSession } from "../text-selection-session";
 import { ContentView } from "./ContentView";
+import type { SdkContainer } from "../../ui-sdk/iframe-registry";
 import type { useContentViewState } from "./hooks/useContentViewState";
 
 type ViewState = ReturnType<typeof useContentViewState>;
@@ -16,6 +17,7 @@ interface ContentBodyProps {
   editedContent?: string;
   onEditedContentChange?: (content: string) => void;
   onOpenFile?: (path: string) => void;
+  container?: SdkContainer;
 }
 
 const noop = () => {};
@@ -31,6 +33,7 @@ export function ContentBody({
   editedContent = "",
   onEditedContentChange = noop,
   onOpenFile,
+  container,
 }: ContentBodyProps) {
   const textSelectionEnabled = useFeature("text-selection-session");
   const viewProps = {
@@ -50,6 +53,7 @@ export function ContentBody({
     findOpen: view.findOpen,
     onFindOpenChange: view.setFindOpen,
     onOpenFile,
+    container,
   };
 
   if (!textSelectionEnabled) return <ContentView {...viewProps} />;

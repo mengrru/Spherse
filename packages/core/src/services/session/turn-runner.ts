@@ -171,6 +171,7 @@ export class TurnRunner {
       currentTokens: readCurrentTokens(messages, agent.state.systemPrompt),
       contextWindowLimit: this.contextWindow(),
       ...computeTurnStats(messages),
+      running: this.inFlight,
     };
   }
 

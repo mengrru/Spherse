@@ -77,15 +77,22 @@ describe("sendMessage action", () => {
     projectSessions.mockReturnValue([{ id: "s1", agentId: "a1" }]);
   });
 
-  it("is a no-op when sessionId is missing", async () => {
+  it("responds bad_request when sessionId is missing", async () => {
     await dispatchAction("sendMessage", { message: "hi" }, makeCtx());
     expect(mockWsSend).not.toHaveBeenCalled();
-    expect(mockPostMessage).not.toHaveBeenCalled();
+    expect(mockPostMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "spherse:response", requestId: "req-1", ok: false, data: { error: "bad_request" } }),
+      "*",
+    );
   });
 
-  it("is a no-op when message is missing", async () => {
+  it("responds bad_request when message is missing", async () => {
     await dispatchAction("sendMessage", { sessionId: "s1" }, makeCtx());
     expect(mockWsSend).not.toHaveBeenCalled();
+    expect(mockPostMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "spherse:response", requestId: "req-1", ok: false, data: { error: "bad_request" } }),
+      "*",
+    );
   });
 
   it("sends over websocket when connected and responds ok", async () => {

@@ -8,7 +8,7 @@ vi.mock("../runtime/messaging.js", () => ({
   call: mockCall,
 }));
 
-const { actions } = await import("../runtime/actions.js");
+const { actions, clipboard, ui } = await import("../runtime/actions.js");
 
 describe("actions surface", () => {
   beforeEach(() => {
@@ -87,5 +87,41 @@ describe("actions surface", () => {
   it("emitAgentTriggerEvent fires its action with params", () => {
     actions.emitAgentTriggerEvent({ eventName: "e" });
     expect(mockFire).toHaveBeenCalledWith("emitAgentTriggerEvent", { eventName: "e" });
+  });
+
+  it("splitContent and unsplitContent fire split pane actions", () => {
+    actions.splitContent("docs/a.md");
+    expect(mockFire).toHaveBeenCalledWith("splitContent", { path: "docs/a.md" });
+    actions.unsplitContent();
+    expect(mockFire).toHaveBeenCalledWith("unsplitContent", {});
+  });
+
+  it("openFile forwards split option", () => {
+    actions.openFile({ path: "docs/a.md", split: true });
+    expect(mockFire).toHaveBeenCalledWith("openFile", { path: "docs/a.md", split: true });
+  });
+
+  it("download calls downloadFile with 60s timeout", () => {
+    const blob = new Blob(["hi"], { type: "text/plain" });
+    actions.download({ data: blob, filename: "report.txt" });
+    expect(mockCall).toHaveBeenCalledWith(
+      "downloadFile",
+      { data: blob, filename: "report.txt" },
+      60_000,
+    );
+  });
+
+  it("clipboard.writeText calls clipboard.writeText", () => {
+    clipboard.writeText("hello");
+    expect(mockCall).toHaveBeenCalledWith("clipboard.writeText", { text: "hello" });
+  });
+
+  it("ui.confirm calls ui.confirm with 300s timeout", () => {
+    ui.confirm({ title: "Delete", message: "Are you sure?", destructive: true });
+    expect(mockCall).toHaveBeenCalledWith(
+      "ui.confirm",
+      { title: "Delete", message: "Are you sure?", destructive: true },
+      300_000,
+    );
   });
 });

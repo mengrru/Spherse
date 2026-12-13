@@ -1,3 +1,6 @@
+import type { AgentUpdatedEvent, SessionUpdatedEvent } from "@spherse/contracts";
+import type { SdkHostInfo } from "@spherse/sdk";
+
 export type EventSourceWindow = Pick<WindowProxy, "postMessage">;
 
 export interface EventControlMessage {
@@ -7,10 +10,15 @@ export interface EventControlMessage {
   filter?: unknown;
 }
 
-export interface FileUpdateSubscription {
-  event: "file:update";
-  path: string;
-}
+export type FileUpdateSubscription =
+  | {
+      event: "file:update";
+      path: string;
+    }
+  | {
+      event: "file:update";
+      prefix: string;
+    };
 
 export type SdkNavigateEvent =
   | { kind: "welcome" }
@@ -22,7 +30,24 @@ export interface NavigateSubscription {
   event: "navigate";
 }
 
-export type EventSubscription = FileUpdateSubscription | NavigateSubscription;
+export interface HostChangeSubscription {
+  event: "host:change";
+}
+
+export interface SessionUpdateSubscription {
+  event: "session:update";
+}
+
+export interface AgentUpdateSubscription {
+  event: "agent:update";
+}
+
+export type EventSubscription =
+  | FileUpdateSubscription
+  | NavigateSubscription
+  | HostChangeSubscription
+  | SessionUpdateSubscription
+  | AgentUpdateSubscription;
 
 export interface FileUpdatePushMessage {
   type: "spherse:event";
@@ -38,4 +63,25 @@ export interface NavigatePushMessage {
   event: "navigate";
   subscriptionId: string;
   payload: SdkNavigateEvent;
+}
+
+export interface HostChangePushMessage {
+  type: "spherse:event";
+  event: "host:change";
+  subscriptionId: string;
+  payload: SdkHostInfo;
+}
+
+export interface SessionUpdatePushMessage {
+  type: "spherse:event";
+  event: "session:update";
+  subscriptionId: string;
+  payload: SessionUpdatedEvent;
+}
+
+export interface AgentUpdatePushMessage {
+  type: "spherse:event";
+  event: "agent:update";
+  subscriptionId: string;
+  payload: AgentUpdatedEvent;
 }

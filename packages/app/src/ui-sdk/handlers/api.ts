@@ -2,31 +2,80 @@ import type { ApiClient } from "../../lib/api";
 import { registerAction } from "../registry";
 import { respond } from "../respond";
 
-/**
- * Read-only server HTTP bridge. The SDK exposes `spherse.api.*` (named helpers)
- * and `spherse.api.call(op, args)`; all paths funnel into this handler, which
- * dispatches only against an explicit allowlist of safe read operations on the
- * already-authenticated {@link ApiClient}. Write/admin endpoints are deliberately
- * absent — agents that need mutation should use the dedicated actions
- * (sendMessage, data.set, createSession, ...).
- */
 type ApiArgs = Record<string, unknown>;
-type AllowEntry = (client: ApiClient, args: ApiArgs) => Promise<unknown>;
+type AllowResult = { ok: true; value: Promise<unknown> } | { ok: false; error: "bad_request" };
+type AllowEntry = (client: ApiClient, args: ApiArgs) => AllowResult;
 
 function str(v: unknown): string {
   return typeof v === "string" ? v : "";
 }
 
+function isPlainObject(v: unknown): v is ApiArgs {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function parseOptionalInt(
+  v: unknown,
+  min: number,
+  max?: number,
+): { ok: true; value: number | undefined } | { ok: false } {
+  if (v === undefined) return { ok: true, value: undefined };
+  if (typeof v !== "number" || !Number.isInteger(v) || v < min || (max !== undefined && v > max)) {
+    return { ok: false };
+  }
+  return { ok: true, value: v };
+}
+
+const DEFAULT_MESSAGES_PAGE_LIMIT = 20;
+
 const ALLOWLIST: Record<string, AllowEntry> = {
-  "agents.list": (c) => c.listAgents(),
-  "agents.get": (c, a) => c.getAgent(str(a.id)),
-  "sessions.list": (c, a) => c.listSessions(str(a.agentId)),
-  "sessions.messages": (c, a) => c.getSessionMessages(str(a.agentId), str(a.id)),
-  "sessions.status": (c, a) => c.getSessionStatus(str(a.agentId), str(a.id)),
-  "content.get": (c, a) => c.getContent(str(a.path)),
-  "content.listDir": (c, a) => c.listContent(str(a.path)),
-  "content.stat": (c, a) => c.stat(str(a.path)),
-  fileTree: (c) => c.getFileTree(),
+  "agents.list": (c) => ({ ok: true, value: c.listAgents() }),
+  "agents.get": (c, a) => ({ ok: true, value: c.getAgent(str(a.id)) }),
+  "sessions.list": (c, a) => ({ ok: true, value: c.listSessions(str(a.agentId)) }),
+  "sessions.listProject": (c, a) => {
+    const perPage = parseOptionalInt(a.perPage, 1, 100);
+    if (!perPage.ok) return { ok: false, error: "bad_request" };
+    return {
+      ok: true,
+      value: c.listProjectSessions(perPage.value !== undefined ? { perPage: perPage.value } : undefined),
+    };
+  },
+  "sessions.get": (c, a) => {
+    const agentId = str(a.agentId);
+    const id = str(a.id);
+    if (!agentId || !id) return { ok: false, error: "bad_request" };
+    return { ok: true, value: c.getSession(agentId, id) };
+  },
+  "sessions.messages": (c, a) => ({ ok: true, value: c.getSessionMessages(str(a.agentId), str(a.id)) }),
+  "sessions.messagesPage": (c, a) => {
+    const agentId = str(a.agentId);
+    const id = str(a.id);
+    if (!agentId || !id) return { ok: false, error: "bad_request" };
+    const limit = parseOptionalInt(a.limit, 1, 200);
+    const before = parseOptionalInt(a.before, 0);
+    if (!limit.ok || !before.ok) return { ok: false, error: "bad_request" };
+    return {
+      ok: true,
+      value: c.getSessionMessagesPage(agentId, id, {
+        limit: limit.value ?? DEFAULT_MESSAGES_PAGE_LIMIT,
+        ...(before.value !== undefined ? { before: before.value } : {}),
+      }),
+    };
+  },
+  "sessions.status": (c, a) => ({ ok: true, value: c.getSessionStatus(str(a.agentId), str(a.id)) }),
+  "sessions.search": (c, a) => {
+    if (typeof a.q !== "string") return { ok: false, error: "bad_request" };
+    const limit = parseOptionalInt(a.limit, 1, 100);
+    if (!limit.ok) return { ok: false, error: "bad_request" };
+    return {
+      ok: true,
+      value: c.searchSessions(a.q, limit.value !== undefined ? { limit: limit.value } : undefined),
+    };
+  },
+  "content.get": (c, a) => ({ ok: true, value: c.getContent(str(a.path)) }),
+  "content.listDir": (c, a) => ({ ok: true, value: c.listContent(str(a.path)) }),
+  "content.stat": (c, a) => ({ ok: true, value: c.stat(str(a.path)) }),
+  fileTree: (c) => ({ ok: true, value: c.getFileTree() }),
 };
 
 registerAction("api.call", async (params, ctx) => {
@@ -35,13 +84,22 @@ registerAction("api.call", async (params, ctx) => {
     respond(ctx, false, { error: "bad_request" });
     return;
   }
+  if (args !== undefined && args !== null && !isPlainObject(args)) {
+    respond(ctx, false, { error: "bad_request" });
+    return;
+  }
   const handler = ALLOWLIST[op];
   if (!handler) {
     respond(ctx, false, { error: "unknown_op" });
     return;
   }
+  const invocation = handler(ctx.client, (args as ApiArgs | null) ?? {});
+  if (!invocation.ok) {
+    respond(ctx, false, { error: invocation.error });
+    return;
+  }
   try {
-    const data = await handler(ctx.client, (args as ApiArgs) ?? {});
+    const data = await invocation.value;
     respond(ctx, true, data);
   } catch {
     respond(ctx, false, { error: "request_failed" });

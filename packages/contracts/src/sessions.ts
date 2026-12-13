@@ -65,6 +65,7 @@ export const schemas = {
     turnOutputTokens: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
     userMessageCount: Type.Optional(Type.Number()),
     messageCount: Type.Optional(Type.Number()),
+    running: Type.Optional(Type.Boolean()),
   }),
   sessionSearchResponse: Type.Object({
     results: Type.Array(sessionSearchHit),

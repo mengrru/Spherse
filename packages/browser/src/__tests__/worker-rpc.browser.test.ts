@@ -195,7 +195,7 @@ describe("browser worker rpc", () => {
     expect(capabilities.projects[0].methods).toEqual(
       expect.arrayContaining(["agents.list", "attachments.upload", "content.upload", "skills.create", "triggers.list"]),
     );
-    expect(capabilities.projects[0].methods).toHaveLength(62);
+    expect(capabilities.projects[0].methods).toHaveLength(63);
     expect(capabilities.projects[0].methods).not.toContain("agents.getMcp");
     expect(capabilities.projects[0].methods).not.toContain("agents.updateMcp");
     for (const method of capabilities.projects[0].methods) {
@@ -206,7 +206,7 @@ describe("browser worker rpc", () => {
     try {
       const grown = await client.call<ConnectionCapabilitiesResponse>("connection.capabilities");
       expect(grown.projects.map((project) => project.projectId).sort()).toEqual([projectId, secondId].sort());
-      expect(grown.projects.find((project) => project.projectId === secondId)!.methods).toHaveLength(62);
+      expect(grown.projects.find((project) => project.projectId === secondId)!.methods).toHaveLength(63);
     } finally {
       await app.registry.remove(secondId);
     }
@@ -639,7 +639,7 @@ describe("browser worker rpc", () => {
   it("serves the whole contract map except server-only and gated MCP methods", async () => {
     const served = new Set([...app.appRpc.methods.keys(), ...app.projectMethods.keys()]);
 
-    expect(served.size).toBe(76 + 6);
+    expect(served.size).toBe(77 + 6);
     expect(Object.keys(rpcMethodSchemas).filter((method) => !served.has(method)).sort()).toEqual([
       "agents.getMcp",
       "agents.updateMcp",

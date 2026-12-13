@@ -66,6 +66,7 @@ function CustomSidePanelFrame({ path }: { path: string }) {
     <SandboxedHtmlFrame
       projectId={projectId}
       filePath={path}
+      container="side-panel"
       reloadKey={reloadKey}
       className="h-full w-full border-0"
       title={t("custom-side-panel.title")}

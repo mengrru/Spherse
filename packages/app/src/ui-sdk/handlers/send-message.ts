@@ -15,8 +15,10 @@ registerAction("sendMessage", async (params, ctx) => {
     open?: boolean;
     float?: boolean;
   };
-  if (!sessionId || typeof sessionId !== "string") return;
-  if (!message || typeof message !== "string") return;
+  if (!sessionId || typeof sessionId !== "string" || !message || typeof message !== "string") {
+    respond(ctx, false, { error: "bad_request" });
+    return;
+  }
 
   const session = await ensureProjectSession(ctx.projectId, ctx.client, sessionId).catch(() => null);
   if (!session) {
