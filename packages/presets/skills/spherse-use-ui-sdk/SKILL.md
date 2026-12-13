@@ -1,6 +1,6 @@
 ---
 name: spherse-use-ui-sdk
-description: 在 Spherse 的 HTML 内容中使用注入的 window.spherse SDK 调用 App 能力（创建会话并获取会话 ID、静默后台发送消息、打开已有会话、打开文件、向会话发消息、读写数据、枚举数据、目录列表、文件元信息、订阅文件变化、只读查询项目信息、弹 toast 提示）
+description: 在 Spherse 的 HTML 内容中使用注入的 window.spherse SDK 调用 App 能力（宿主环境与能力探测、创建会话并获取会话 ID、静默后台发送消息、打开/浮窗/分栏打开文件与会话、向会话发消息、读写/查询/变更数据、上传与导出下载文件、剪贴板写入、宿主确认框、订阅文件/目录/导航/宿主/会话/Agent 变化、只读查询项目信息、弹 toast 提示）
 ---
 
 # UI SDK — `window.spherse`
@@ -28,17 +28,49 @@ SDK 已由 App 注入，**不要**再自己写 `<script>` 加载它，也**不�
 
 | 类别 | 方法 | 说明 |
 |------|------|------|
-| 触发型（fire-and-forget） | `openSession` / `openFile` / `openExternalLink` / `floatSession` / `unfloatSession` / `floatContent` / `unfloatContent` / `emitAgentTriggerEvent` / `toast` | 单向触发，无返回值 |
+| 触发型（fire-and-forget） | `openSession` / `openFile` / `openExternalLink` / `floatSession` / `unfloatSession` / `floatContent` / `unfloatContent` / `splitContent` / `unsplitContent` / `emitAgentTriggerEvent` / `toast` | 单向触发，无返回值 |
 | 请求型（Promise） | `createSession(params)` → `Promise<{ sessionId }>` | 创建会话，返回新会话 ID |
-| 请求型（Promise） | `sendMessage(params)` → `Promise` | 等待发送结果 |
-| 请求型（Promise） | `data.get` / `data.set` / `data.delete` / `data.keys` / `data.entries` / `data.mutate` | key-value 持久化 + manifest 结构性变更 |
+| 请求型（Promise） | `sendMessage(params)` → `Promise<void>` | 等待发送结果 |
+| 请求型（Promise） | `data.get` / `data.set` / `data.delete` / `data.keys` / `data.entries` / `data.mutate` / `data.query` | key-value 持久化 + `$manifest` 命名查询与变更 |
 | 请求型（Promise） | `uploadFile(params)` → `Promise<{ path, bytes, renamed }>` | 把 Blob/File 上传到项目目录 |
+| 请求型（Promise） | `download(params)` → `Promise<void>` | 导出 Blob/文本文件给用户下载（替代沙箱禁用的 `<a download>`） |
+| 请求型（Promise） | `clipboard.writeText(text)` → `Promise<void>` | 写入剪贴板（只写不读，替代沙箱禁用的 `navigator.clipboard`） |
+| 请求型（Promise） | `ui.confirm(params)` → `Promise<boolean>` | 宿主原生确认弹窗（替代沙箱禁用的 `window.confirm`） |
 | 请求型（Promise） | `api.call(op, args)` 及 `api.*` 命名方法 | 只读查询项目信息（agents / sessions / content / fileTree） |
-| 事件型 | `events.on("file:update", filter, handler)` | 订阅指定项目文件的变化信号 |
-| 事件型 | `events.on("navigate", handler)` | 感知宿主主视图跳转（订阅即回放当前页面） |
-| 运行时 | `spherse.runtime`（同步读）/ `spherse.getRuntime()`（Promise） | 获取当前会话上下文（仅 HtmlCard 有值） |
+| 事件型 | `events.on("file:update", { path \| prefix }, handler)` | 订阅指定文件或目录前缀的变化信号 |
+| 事件型 | `events.on("navigate", handler)` | 感知宿主主视图跳转（sticky，订阅即回放） |
+| 事件型 | `events.on("host:change", handler)` | 感知宿主主题/语言/视口/能力变化（sticky，订阅即回放） |
+| 事件型 | `events.on("session:update" \| "agent:update", handler)` | 感知会话与 Agent 的创建/更新/删除 |
+| 宿主与运行时 | `spherse.host` / `spherse.getHost()`（全容器可用）；`spherse.runtime` / `spherse.getRuntime()`（仅 HtmlCard）；`spherse.version` | 获取宿主环境能力快照与会话上下文 |
 
-所有请求型方法都返回 Promise，内部已处理 `requestId` 匹配与超时（默认 10 秒，`uploadFile` 为 60 秒），失败时 reject。
+所有请求型方法都返回 Promise，内部已处理 `requestId` 匹配与超时（默认 10 秒，`uploadFile` / `download` 为 60 秒，`ui.confirm` 为 300 秒），失败时 reject（如 `bad_request` / `rate_limited` / `unknown_action`）。
+
+## 宿主环境与能力探测（全容器可用）
+
+`spherse.getHost()` 在**所有容器**（项目首页、自定义侧边面板、文件预览、浮窗、分栏、聊天 HtmlCard）都会 resolve，返回当前宿主环境快照：
+
+```typescript
+{
+  surface: "desktop" | "web" | "browser",
+  viewport: "wide" | "narrow",
+  locale: string,                  // 如 "zh-CN" / "en"
+  colorScheme: "light" | "dark",   // 跟随宿主浅色/深色外观
+  container: "home" | "side-panel" | "chat-card" | "content-preview" | "floating-content" | "split-pane",
+  project: { id: string, name: string },
+  capabilities: {
+    floatingChat: boolean,
+    floatingContent: boolean,
+    splitPane: boolean,
+    fileUpload: boolean,
+    fileDownload: boolean,
+    agentTrigger: boolean,
+    clipboardWrite: boolean,
+  }
+}
+```
+
+- **按需读取**：`const host = await spherse.getHost();`（同时会更新同步缓存 `spherse.host`）
+- **实时响应**：用 `spherse.events.on("host:change", (host) => ...)` 监听暗色模式、语言、视口宽窄和能力变化（订阅即回放当前快照，并自动刷新 `spherse.host`）
 
 ## 运行时上下文（聊天 HtmlCard 专属）
 
@@ -57,18 +89,25 @@ await spherse.sendMessage({ sessionId: rt.sessionId, message: "继续分析" });
 
 ### `spherse.openFile(path)` / `spherse.openFile(params)`
 
-在 Content Browser 中打开项目文件。`path` 可传字符串或对象 `{ path, float }`。
+在 Content Browser 中打开项目文件。`path` 可传字符串或对象 `{ path, float, split }`。
 
 | 参数 | 类型 | 必填 | 说明 |
 |------|------|------|------|
 | path | string | 是 | 项目内文件路径 |
-| float | boolean | 否 | 为 `true` 时在浮窗中打开（宽屏视口生效；窄屏自动回退到主面板导航） |
+| float | boolean | 否 | 为 `true` 时在浮窗中打开（全端宽屏生效；窄屏自动回退到主面板导航；与 `split` 同给时以 `float` 优先） |
+| split | boolean | 否 | 为 `true` 时在右侧分栏打开（全端宽屏生效；窄屏自动回退到主面板导航） |
 
 ```javascript
 spherse.openFile("world/characters/主角设定.md");
-// 直接以浮窗打开
+// 以浮窗打开
 spherse.openFile({ path: "world/characters/主角设定.md", float: true });
+// 以右侧分栏打开
+spherse.openFile({ path: "world/characters/主角设定.md", split: true });
 ```
+
+### `spherse.splitContent(path)` / `spherse.unsplitContent()`
+
+在右侧分栏打开项目文件 / 关闭当前分栏。宽屏视口生效，窄屏自动回落到主面板导航。
 
 > 与 [`floatContent`](#sphersefloatcontentpath--spherseunfloatcontentpath) 的区别：`openFile({ float: true })` 是「一步直接浮窗打开」；`floatContent` 用于把文件浮窗化（可多窗口并存）。两者可按场景选用。
 
@@ -87,7 +126,7 @@ spherse.openSession({ sessionId: rt.sessionId, float: true });
 
 ### `spherse.openExternalLink(url)`
 
-在系统默认浏览器中打开外部链接（http/https/mailto/tel）。HTML 中的外部链接若用原生 `<a href>`，会在 iframe 内原地跳转，应改用本方法。`url` 可传字符串或 `{ url }`。
+打开外部链接（`http:`/`https:`/`mailto:`/`tel:`）。Desktop 端对非宿主/server 端口的 `localhost`/`127.0.0.1` loopback URL 会自动路由到内置简易浏览器浮窗/页面，其它外部链接在系统默认浏览器中打开。HTML 中的外部链接若用原生 `<a href>`，会在 iframe 内原地跳转，应改用本方法。`url` 可传字符串或 `{ url }`。
 
 ```javascript
 spherse.openExternalLink("https://example.com/reference");
@@ -150,17 +189,17 @@ spherse.toast({ variant: "error", message: "保存失败，请重试" });
 - 失败：reject（`agent_not_found` / `create_failed`）
 
 ```javascript
-const { sessionId } = await spherse.createSession({ agentId: "writer", message: "请帮我扩展这段设定" });
-// 或用 slug
-spherse.createSession({ agentSlug: "writer-a1b2c3" });
-// 创建时命名（显示在会话列表）
-spherse.createSession({ agentSlug: "writer-a1b2c3", name: "角色设定整理" });
+// 用 agentSlug（推荐，人类可读，如 "writer-a1b2c3"）
+const { sessionId } = await spherse.createSession({ agentSlug: "writer-a1b2c3", message: "请帮我扩展这段设定" });
+// 或用 api.agents.list() 返回的 UUID agentId
+const agents = await spherse.api.agents.list();
+await spherse.createSession({ agentId: agents[0].id, name: "角色设定整理" });
 ```
 
 **后台会话 compose 模式**（创建即静默执行，不打开任何 UI）：
 
 ```javascript
-const { sessionId } = await spherse.createSession({ agentId: "writer", open: false });
+const { sessionId } = await spherse.createSession({ agentSlug: "writer-a1b2c3", open: false });
 await spherse.sendMessage({ sessionId, message: "后台整理设定集", open: false });
 ```
 
@@ -249,6 +288,29 @@ console.log(todo.id); // manifest 中 auto.id 生成的 UUID
 await spherse.data.mutate({ file: "board.data.json", name: "setTodoStatus", args: { id: "abc", status: "done" } });
 ```
 
+### `spherse.data.query(params)` → `Promise<DataQueryResult>`
+
+执行数据文件 `$manifest` 中声明的业务命名 query（与 agent 的 `query_data` 工具同一查询引擎），支持过滤、排序与游标分页。不受限流计数。
+
+| 参数 | 类型 | 必填 | 说明 |
+|------|------|------|------|
+| file | string | 是 | 数据文件路径（`.data.json`） |
+| name | string | 是 | `$manifest.queries` 中声明的入口名 |
+| params | object | 否 | 过滤/排序参数（如 `{ status: "open", sort: "createdAt", dir: "desc" }`） |
+| limit | integer | 否 | 单页条数（1–100） |
+| after | string | 否 | 翻页游标（传上次返回的 `nextAfter`） |
+
+返回值：`{ version, value, total, count, pagination, nextAfter?, truncatedItems?, note? }`。
+
+```javascript
+const page = await spherse.data.query({
+  file: "board.data.json",
+  name: "listTodos",
+  params: { status: "open" },
+  limit: 20,
+});
+```
+
 ### `spherse.data.keys(params)` → `Promise<string[]>`
 
 返回数据文件中所有顶层 key 列表。文件不存在时返回 `[]`。
@@ -285,12 +347,13 @@ const all = await spherse.data.entries({ file: "world/game.data.json" });
 
 ### `spherse.events.on("file:update", filter, handler)` → `unsubscribe`
 
-订阅指定项目文件的变化信号。`filter.path` 支持两种写法：
+订阅指定项目文件（`{ path }`）或目录前缀（`{ prefix }`）的变化信号（`path` 与 `prefix` 二选一，均屏蔽 `.spherse/` 元数据目录）：
 
-- `./data.json`、`../shared/data.json`：基于当前 HTML 的 `document.baseURI` 解析，SDK 自动转换为项目相对路径，适合与 `fetch("./data.json")` 共用路径。
-- `world/data.json`：直接作为项目根目录相对路径。
+- `{ path: "./data.json" }` / `{ path: "world/data.json" }`：精确监听单个文件。
+- `{ prefix: "./notes/" }` / `{ prefix: "notes" }`：监听该目录及子目录下任意文件变化（严格目录段边界，`notes` 不会误匹配 `notes-archive/`）。
+- `{ prefix: "" }`：监听项目内全部普通用户文件变化（自动排除 `.spherse/`）。
 
-App 只发送变化信号，不发送文件内容。收到信号后由页面重新 `fetch` 或调用其它 SDK 读取方法。绝对 URL、越过 preview 项目根目录的相对路径会被拒绝。
+App 只发送变化信号，不发送文件内容。收到信号后由页面重新 `fetch` 或调用其它 SDK 读取方法。绝对路径、越过项目根目录的 `..` 与 `.spherse/` 会被拒绝。
 
 ```javascript
 async function render() {
@@ -346,6 +409,20 @@ spherse.events.on("navigate", (e) => {
 
 注意 `kind: "file"` 指文件预览视图，与 `file:update`（文件内容变化信号）语义不同。聊天内定位消息（`?messageId=`）、应用内浮窗、split pane 的开关与切换不构成导航，不会推送事件。
 
+## 事件订阅 — 宿主、会话与 Agent 变化
+
+- `spherse.events.on("host:change", handler)`：sticky（订阅即回放当前宿主快照），主题/语言/视口/项目名/能力变化时推送 `SdkHostInfo`，同时自动刷新 `spherse.host`。
+- `spherse.events.on("session:update", handler)`：推送 `{ agentId, sessionId, action: "created" | "updated" | "deleted" }`。
+- `spherse.events.on("agent:update", handler)`：推送 `{ agentId, action: "created" | "updated" | "deleted" }`。
+
+## 请求型 Action — 剪贴板、文件导出与确认弹窗
+
+由于隔离沙箱禁用了 `navigator.clipboard`、`<a download>` 与 `window.confirm`，页面应使用宿主桥接接口：
+
+- **`spherse.clipboard.writeText(text)`** → `Promise<void>`：写入纯文本到系统剪贴板（只写不读，上限 1M 字符；失败 reject `bad_request` / `payload_too_large` / `not_supported` / `clipboard_failed`）。
+- **`spherse.download({ data, filename, mimeType? })`** → `Promise<void>`：导出 `Blob` 或字符串给用户下载（上限 50MB、60s 超时、单帧 10 次/分；拒绝危险可执行扩展名及非法文件名，失败 reject `bad_request` / `unsupported_type` / `file_too_large` / `rate_limited` / `download_failed`）。
+- **`spherse.ui.confirm({ title?, message, confirmText?, cancelText?, destructive? })`** → `Promise<boolean>`：弹出宿主原生风格确认框并展示页面来源容器（300s 超时；同时仅允许 1 个弹窗，并发调用 reject `confirm_busy`；单帧 5 次/分且取消后 3s 冷却）。
+
 ## 请求型 Action — 上传文件
 
 ### `spherse.uploadFile(params)` → `Promise<{ path, bytes, renamed }>`
@@ -376,9 +453,9 @@ await spherse.uploadFile({ dirPath: "media", name: "chart.png", data: blob });
 - 错误码：`not_supported`（当前宿主未开启文件上传）/ `bad_request`（参数非法）/ `unsupported_type` / `file_too_large`（desktop / web >100MB，browser 本地版 >20MB）/ `forbidden`（`.spherse` 子树）/ `upload_failed`（目标目录不存在等）
 - 上传成功后文件面板自动刷新；其它页面可通过 `events.on("file:update")` 感知新文件
 
-## 请求型 Action — 只读项目信息（HTTP bridge）
+## 请求型 Action — 只读项目信息（RPC bridge）
 
-`spherse.api.*` 提供对项目信息的只读查询，底层经 App 已认证的 HTTP client 转发。**只读**：需要写入或触发副作用时用上述专用 action。
+`spherse.api.*` 提供对项目信息的只读查询，底层经 App 已认证的 RPC client 转发（Desktop/Web 走 WS RPC，Browser 走 SharedWorker RPC）。**只读**：需要写入或触发副作用时用上述专用 action。
 
 ### 命名便捷方法
 
@@ -388,18 +465,22 @@ const agents = await spherse.api.agents.list();
 const agent = await spherse.api.agents.get("agent-id");
 
 // sessions
+const projectSessions = await spherse.api.sessions.listProject({ perPage: 20 });
 const sessions = await spherse.api.sessions.list("agent-id");
+const session = await spherse.api.sessions.get("agent-id", "session-id");
 const msgs = await spherse.api.sessions.messages("agent-id", "session-id");
-const status = await spherse.api.sessions.status("agent-id", "session-id");
+const page = await spherse.api.sessions.messagesPage("agent-id", "session-id", { limit: 20, before: 100 });
+const status = await spherse.api.sessions.status("agent-id", "session-id"); // 含 running: boolean 与 token 统计
+const hits = await spherse.api.sessions.search("关键词", { limit: 20 });
 
-  // content
-  const file = await spherse.api.content.get("notes/outline.md");
-  const entries = await spherse.api.content.listDir("world");
-  const meta = await spherse.api.content.stat("notes/outline.md");
+// content
+const file = await spherse.api.content.get("notes/outline.md");
+const entries = await spherse.api.content.listDir("world");
+const meta = await spherse.api.content.stat("notes/outline.md");
 
-  // 杂项
-  const tree = await spherse.api.fileTree();
-  ```
+// 杂项
+const tree = await spherse.api.fileTree();
+```
 
 ### 通用入口
 
@@ -410,9 +491,9 @@ const data = await spherse.api.call("sessions.messages", { agentId: "a1", id: "s
 
 可用 op 白名单（未列出的 op 返回 reject，`error: "unknown_op"`）：
 
-`agents.list` · `agents.get` · `sessions.list` · `sessions.messages` · `sessions.status` · `content.get` · `content.listDir` · `content.stat` · `fileTree`
+`agents.list` · `agents.get` · `sessions.list` · `sessions.listProject` · `sessions.get` · `sessions.messages` · `sessions.messagesPage` · `sessions.status` · `sessions.search` · `content.get` · `content.listDir` · `content.stat` · `fileTree`
 
-> 读取走 server 既有访问策略（如 `.spherse/` 目录会被拒绝）。非白名单 op 一律拒绝 —— 需要新 op 时扩展 App 的 `api.call` handler 白名单。
+> 读取走 server 既有访问策略（如 `.spherse/` 目录会被拒绝）。注意：`content.get` 在文件不存在/无权访问时返回 `null`，`content.listDir` 与 `fileTree` 异常时返回 `[]`，`content.stat` 异常时 reject `request_failed`。
 
 #### `content.listDir` 返回值
 
@@ -495,8 +576,8 @@ document.getElementById("agent-select").innerHTML = html;
 
 - **SDK 自动注入**：App 向每个 HTML 自动注入 `__spherse-sdk.js`（隔离沙箱 iframe 内运行，不可访问宿主 DOM，且不保证 `localStorage` / `IndexedDB` 持久化——持久化数据一律使用 `spherse.data.*`）。**不要**自己加载或复制 SDK 源码
 - **媒体播放**：Preview Server 支持 mp3/mp4/wav/webm/ogg/flac/mov 等音视频格式（含 Range 请求，可拖动进度条）。HTML 中直接用相对路径的 `<audio src="music.mp3">` 或 `<video src="clip.mp4">` 即可播放
-- **频率限制**：每分钟最多触发 30 次操作，超出会被静默丢弃。`data.get`、`data.keys`、`data.entries` 与 `data.mutate` 不受限，交互式页面仍应优先通过事件刷新而非高频轮询
+- **频率限制**：单帧每分钟最多触发 30 次非白名单操作（全局兜底 120 次/分；`download` 单独限 10 次/分，`ui.confirm` 限 5 次/分且取消后冷却 3s）。请求型操作超限时 reject `rate_limited`（不再静默超时）。`data.get`、`data.keys`、`data.entries`、`data.mutate`、`data.query` 与 `host.get` 不计数，交互式页面仍应优先通过事件刷新而非高频轮询
 - **事件订阅限制**：每个 HTML 最多同时订阅 100 个事件；订阅控制消息不计入 action 频率限制
 - **无 script-src 加载失败时**：若 HTML 自身设了限制性 CSP（如 `meta http-equiv="Content-Security-Policy"` 禁止同源 script），SDK 可能无法加载。应放宽 CSP 允许同源 script 加载，不要绕开 SDK 自行拼装 `postMessage`
-- **参数校验**：缺少必填参数或类型不匹配时操作会被静默忽略
-- **action 严格匹配**：名称区分大小写
+- **参数校验**：请求型方法缺少必填参数或类型不匹配时 reject `bad_request`（触发型 fire-and-forget 操作会被静默忽略）
+- **action 严格匹配**：名称区分大小写；内部低层通信 `spherse.call` / `spherse.fire` 仅供高级扩展使用，业务页面应直接调用命名方法

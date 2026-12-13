@@ -13,7 +13,7 @@ export function useDispatchAction(): (action: string, params: Record<string, unk
   const { projectId } = useProjectCtx();
   const client = useApiClient(projectId);
   const queryClient = useContext(QueryClientContext);
-  const { surface, channel, openExternal } = useHostBridge();
+  const bridge = useHostBridge();
 
   return useCallback(
     (action: string, params: Record<string, unknown>) =>
@@ -22,12 +22,14 @@ export function useDispatchAction(): (action: string, params: Record<string, unk
         projectId,
         client,
         featureEnv: getFeatureEnv(
-          surface,
+          bridge.surface,
           queryClient ? getRuntimeCapabilities(projectId, queryClient) : null,
-          channel,
+          bridge.channel,
         ),
-        openExternal,
+        openExternal: bridge.openExternal,
+        saveBlob: bridge.saveBlob,
+        hostBridge: bridge,
       }),
-    [navigate, projectId, client, queryClient, surface, channel, openExternal],
+    [navigate, projectId, client, queryClient, bridge],
   );
 }

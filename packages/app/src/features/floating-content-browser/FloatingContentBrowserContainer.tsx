@@ -69,6 +69,7 @@ export function FloatingContentBrowserContainer({
           editedContent=""
           onEditedContentChange={() => {}}
           refreshKey={refreshKey}
+          container="floating-content"
         />
       </FindScopeRoot>
     </FloatingFrame>,

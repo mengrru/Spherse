@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { checkRateLimit, isRateLimitWhitelisted, RATE_LIMIT_WHITELIST, resetRateLimit } from "./rate-limit";
+import {
+  checkConfirmRateLimit,
+  checkDownloadRateLimit,
+  checkRateLimit,
+  isRateLimitWhitelisted,
+  RATE_LIMIT_WHITELIST,
+  recordConfirmCancel,
+  resetRateLimit,
+} from "./rate-limit";
 
 const MAX_CALLS_PER_MINUTE = 30;
 
@@ -14,20 +22,15 @@ describe("rate-limit", () => {
     expect(checkRateLimit("openFile")).toBe(false);
   });
 
-  it("includes data.get in the whitelist", () => {
+  it("includes read-only data and host.get in the whitelist", () => {
     expect(RATE_LIMIT_WHITELIST.has("data.get")).toBe(true);
-    expect(isRateLimitWhitelisted("data.get")).toBe(true);
-    expect(RATE_LIMIT_WHITELIST.has("data.mutate")).toBe(true);
-  });
-
-  it("includes data.keys in the whitelist", () => {
     expect(RATE_LIMIT_WHITELIST.has("data.keys")).toBe(true);
-    expect(isRateLimitWhitelisted("data.keys")).toBe(true);
-  });
-
-  it("includes data.entries in the whitelist", () => {
     expect(RATE_LIMIT_WHITELIST.has("data.entries")).toBe(true);
-    expect(isRateLimitWhitelisted("data.entries")).toBe(true);
+    expect(RATE_LIMIT_WHITELIST.has("data.mutate")).toBe(true);
+    expect(RATE_LIMIT_WHITELIST.has("data.query")).toBe(true);
+    expect(RATE_LIMIT_WHITELIST.has("host.get")).toBe(true);
+    expect(isRateLimitWhitelisted("data.query")).toBe(true);
+    expect(isRateLimitWhitelisted("host.get")).toBe(true);
   });
 
   it("never rate-limits whitelisted actions regardless of call count", () => {
@@ -52,25 +55,53 @@ describe("rate-limit", () => {
     expect(isRateLimitWhitelisted("unknownAction")).toBe(false);
   });
 
-  it("resetRateLimit clears the consumed quota", () => {
+  it("isolates per-frame quotas while enforcing the global cap", () => {
+    const frameA = {} as MessageEventSource;
+    const frameB = {} as MessageEventSource;
     for (let i = 0; i < MAX_CALLS_PER_MINUTE; i++) {
-      expect(checkRateLimit("openFile")).toBe(true);
+      expect(checkRateLimit("openFile", frameA)).toBe(true);
     }
-    expect(checkRateLimit("openFile")).toBe(false);
-    resetRateLimit();
-    expect(checkRateLimit("openFile")).toBe(true);
+    expect(checkRateLimit("openFile", frameA)).toBe(false);
+    expect(checkRateLimit("openFile", frameB)).toBe(true);
   });
 
-  it("evicts stale timestamps after the window expires even when interleaved with whitelisted calls", () => {
+  it("enforces dedicated per-frame and global download limits", () => {
+    const frameA = {} as MessageEventSource;
+    for (let i = 0; i < 10; i++) {
+      expect(checkDownloadRateLimit(frameA)).toBe(true);
+    }
+    expect(checkDownloadRateLimit(frameA)).toBe(false);
+
+    for (let f = 0; f < 2; f++) {
+      const other = {} as MessageEventSource;
+      for (let i = 0; i < 10; i++) {
+        expect(checkDownloadRateLimit(other)).toBe(true);
+      }
+    }
+    expect(checkDownloadRateLimit({} as MessageEventSource)).toBe(false);
+  });
+
+  it("enforces confirm per-frame limit and post-cancel cooldown", () => {
+    vi.useFakeTimers();
+    try {
+      const frame = {} as MessageEventSource;
+      expect(checkConfirmRateLimit(frame)).toBe(true);
+      recordConfirmCancel(frame);
+      expect(checkConfirmRateLimit(frame)).toBe(false);
+      vi.advanceTimersByTime(3_001);
+      expect(checkConfirmRateLimit(frame)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("evicts stale timestamps after the window expires", () => {
     vi.useFakeTimers();
     try {
       for (let i = 0; i < MAX_CALLS_PER_MINUTE; i++) {
         expect(checkRateLimit("openFile")).toBe(true);
       }
       expect(checkRateLimit("openFile")).toBe(false);
-      for (let i = 0; i < 5; i++) {
-        expect(checkRateLimit("data.get")).toBe(true);
-      }
       vi.advanceTimersByTime(61_000);
       expect(checkRateLimit("openFile")).toBe(true);
     } finally {

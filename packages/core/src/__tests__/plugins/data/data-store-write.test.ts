@@ -113,6 +113,8 @@ describe("DataStore rawSet/rawDelete", () => {
   it("rejects non-.data.json files and .spherse paths", async () => {
     await expect(store.rawSet("game.json", "a", 1)).rejects.toThrow(/must end with/);
     await expect(store.rawSet(".spherse/x.data.json", "a", 1)).rejects.toThrow(/\.spherse/);
+    await expect(store.rawSet(".Spherse/x.data.json", "a", 1)).rejects.toThrow(/\.spherse/);
+    await expect(store.rawSet("./.SPHERSE/x.data.json", "a", 1)).rejects.toThrow(/\.spherse/);
     await expect(store.rawSet("../outside.data.json", "a", 1)).rejects.toThrow();
   });
 

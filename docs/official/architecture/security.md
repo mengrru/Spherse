@@ -118,7 +118,7 @@
   - 独立 Sandbox Origin（`VITE_SANDBOX_ORIGIN`，本地开发自动推导 `localhost` ↔ `127.0.0.1`）运行 `bridge.html` 与 `sandbox-sw.js`，通过 `MessagePort` + `bridgeSecret` 向宿主读取 OPFS 预览文件，与宿主 Origin 严格跨源
   - 宿主 SW（`packages/browser/src/sw/index.ts`）对 `/api/projects/:id/preview/*` 的导航与 `document`/`iframe`/`frame`/`object`/`embed` 请求一律返回 403
   - 独立沙箱未配置或握手超时（5s）时自动降级为 Opaque `srcDoc`（`sandbox="allow-scripts allow-forms"`）+ `DOMParser` 资产重写 + SDK `fetch-proxy`；重写阶段按标签校验 MIME 白名单，SVG 仅转 `data:image/svg+xml;base64,...`，禁止在宿主 Origin 生成 `text/html` / `image/svg+xml` 的 `blob:` URL
-- **UI SDK 登记校验**：`UiSdkBridge` 与 `usePreviewFetchBridge` 仅受理 `SdkIframeRegistry` 已登记的当前项目 `event.source` 且 origin 匹配的 `postMessage`（见 [ui-sdk.md](ui-sdk.md)）
+- **UI SDK 登记与纵深防线**：`UiSdkBridge` 与 `usePreviewFetchBridge` 仅受理 `SdkIframeRegistry` 已登记的当前项目 `event.source` 且命中单帧 `entry.sandboxOrigin` 的 `postMessage`；SDK 侧 4 处 `message` 监听全部校验 `event.source === window.parent`；限流按 iframe 维度 `WeakMap` 隔离（含 `download` 10次/分、`ui.confirm` 6次/分专用防滥用限流与 20MB/危险扩展名黑名单）；`DataStore`（`plugins/data/path-guard.ts`）与 `file:update` 在 SDK/host/core 层统一大小写不敏感屏蔽 `.spherse` 子树（`DataStore` 仅豁免 `.spherse/card-data/` 前缀）（见 [ui-sdk.md](ui-sdk.md)）
 - **宿主纵深防线**：
   - Desktop 全部 `ipcMain` handler 经 `handleMainFrameIpc` 校验 `event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame`；`open-project-folder` 仅允许已打开项目根路径；主窗口锁死 `will-navigate`、`setWindowOpenHandler` 与 `will-attach-webview`（见 [desktop.md](desktop.md)）
   - 审批卡片（`CommandCard` / `ApprovalCard`）响应按钮校验 `event.isTrusted`；`BrowserView` 与 `openExternalLink` 排除宿主与 server 自身 loopback 端口并校验 `http:`/`https:`/`mailto:`/`tel:` 协议白名单

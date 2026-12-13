@@ -235,6 +235,15 @@ export function createRpcApiClient(
     }) {
       return call("data.read", { projectId, ...params }, schemas.dataReadResponse);
     },
+    async dataQuery(params: {
+      file: string;
+      name: string;
+      params?: Record<string, unknown>;
+      limit?: number;
+      after?: string;
+    }) {
+      return call("data.query", { projectId, ...params }, schemas.dataQueryResponse);
+    },
     async dataMutate(params: {
       file: string;
       name: string;
@@ -507,7 +516,9 @@ export function createRpcApiClient(
       }
       const form = new FormData();
       form.append("file", file);
-      const res = await authedFetch(`${apiBase}/upload/${encodeURIComponent(dirPath)}`, {
+      const trimmedDir = dirPath.replace(/^\/+|\/+$/g, "");
+      const encodedDir = trimmedDir ? encodePathSegments(trimmedDir) : "";
+      const res = await authedFetch(`${apiBase}/upload/${encodedDir}`, {
         method: "POST",
         body: form,
       });

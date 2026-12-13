@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { call, fire, installResponseListener, postAction } from "../runtime/messaging.js";
+import { dispatchMessage } from "./message-helper.js";
 
 /**
  * messaging.ts is the SDK's request/response core: it tags calls with ids, matches
@@ -19,12 +20,13 @@ type ActionMsg = {
 let postMessage: ReturnType<typeof vi.fn>;
 let messages: ActionMsg[];
 
-function simulateResponse(requestId: string, ok: boolean, data?: unknown): void {
-  window.dispatchEvent(
-    new MessageEvent("message", {
-      data: { type: "spherse:response", requestId, ok, data },
-    }),
-  );
+function simulateResponse(
+  requestId: string,
+  ok: boolean,
+  data?: unknown,
+  source: unknown = window.parent,
+): void {
+  dispatchMessage({ type: "spherse:response", requestId, ok, data }, source);
 }
 
 beforeEach(() => {
@@ -106,6 +108,13 @@ describe("call", () => {
   it("ignores responses for unknown request ids", async () => {
     const p = call("data.get", { key: "x" });
     simulateResponse("bogus", true, "nope");
+    simulateResponse(messages[0].requestId!, true, "real");
+    await expect(p).resolves.toBe("real");
+  });
+
+  it("ignores responses from non-parent sources", async () => {
+    const p = call("data.get", { key: "x" });
+    simulateResponse(messages[0].requestId!, true, "spoofed", {});
     simulateResponse(messages[0].requestId!, true, "real");
     await expect(p).resolves.toBe("real");
   });

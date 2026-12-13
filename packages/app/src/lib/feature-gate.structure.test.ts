@@ -12,6 +12,7 @@ const SURFACE_ACCESS_ALLOWLIST = new Set([
   "lib/use-feature.ts",
   "ui-sdk/use-spherse-message-listener.ts",
   "ui-sdk/use-dispatch-action.ts",
+  "ui-sdk/host-snapshot.ts",
   "features/browser/open-external-url.ts",
 ]);
 

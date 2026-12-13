@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dispatchMessage } from "./message-helper.js";
 
 interface FetchPost {
   type: string;
@@ -46,18 +47,25 @@ describe("fetch-proxy", () => {
     });
 
     const bytes = new TextEncoder().encode('{"ok":true}').buffer;
-    window.dispatchEvent(
-      new MessageEvent("message", {
-        data: {
-          type: "spherse:preview-fetch-response",
-          requestId: posted[0].requestId,
-          ok: true,
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-          body: bytes,
-        },
-      }),
+    dispatchMessage(
+      {
+        type: "spherse:preview-fetch-response",
+        requestId: posted[0].requestId,
+        ok: true,
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+        body: new TextEncoder().encode('{"spoofed":true}').buffer,
+      },
+      {},
     );
+    dispatchMessage({
+      type: "spherse:preview-fetch-response",
+      requestId: posted[0].requestId,
+      ok: true,
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+      body: bytes,
+    });
 
     const res = await promise;
     expect(res.status).toBe(200);
@@ -73,18 +81,14 @@ describe("fetch-proxy", () => {
     installFetchProxy();
 
     const promise = window.fetch("./data.json");
-    window.dispatchEvent(
-      new MessageEvent("message", {
-        data: {
-          type: "spherse:preview-fetch-response",
-          requestId: posted[0].requestId,
-          ok: true,
-          status: 304,
-          headers: {},
-          body: new ArrayBuffer(0),
-        },
-      }),
-    );
+    dispatchMessage({
+      type: "spherse:preview-fetch-response",
+      requestId: posted[0].requestId,
+      ok: true,
+      status: 304,
+      headers: {},
+      body: new ArrayBuffer(0),
+    });
 
     const res = await promise;
     expect(res.status).toBe(304);

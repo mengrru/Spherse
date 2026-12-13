@@ -599,6 +599,7 @@ describe("SessionsService — event facade and status", () => {
       turnOutputTokens: 5,
       userMessageCount: 1,
       messageCount: 2,
+      running: false,
     });
   });
 
@@ -621,7 +622,21 @@ describe("SessionsService — event facade and status", () => {
       turnOutputTokens: null,
       userMessageCount: 0,
       messageCount: 1,
+      running: false,
     });
+  });
+
+  it("reports running: true while a turn is in flight and false after completion", async () => {
+    const sessionId = await sessions().createSession(agentId);
+    let statusDuringTurn: Promise<{ running: boolean }> | null = null;
+    await sessions().sendMessage(sessionId, "hi", [], () => {
+      if (!statusDuringTurn) {
+        statusDuringTurn = sessions().getSessionStatus(agentId, sessionId);
+      }
+    });
+    expect(statusDuringTurn).not.toBeNull();
+    expect((await statusDuringTurn!).running).toBe(true);
+    expect((await sessions().getSessionStatus(agentId, sessionId)).running).toBe(false);
   });
 
   it("throws NotFoundError for an unknown agent or session on the non-live path", async () => {

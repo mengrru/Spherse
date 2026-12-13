@@ -9,8 +9,12 @@ function makeClient() {
     listAgents: vi.fn(async () => [{ id: "a1", slug: "writer-abc" }]),
     getAgent: vi.fn(async (id: string) => ({ id, slug: "writer-abc" })),
     listSessions: vi.fn(async () => [{ id: "s1" }]),
+    listProjectSessions: vi.fn(async () => ({ ok: true, sessions: [{ id: "s1", agentId: "a1" }], byAgent: {} })),
+    getSession: vi.fn(async (agentId: string, id: string) => ({ id, agentId, status: "active" })),
     getSessionMessages: vi.fn(async () => ({ sessionId: "s1", messages: [] })),
-    getSessionStatus: vi.fn(async () => ({ sessionId: "s1", status: "idle" })),
+    getSessionMessagesPage: vi.fn(async () => ({ entries: [], hasMore: false, oldestId: null })),
+    getSessionStatus: vi.fn(async () => ({ currentTokens: 0, contextWindowLimit: null, running: false })),
+    searchSessions: vi.fn(async () => ({ results: [{ sessionId: "s1", snippet: "hit" }] })),
     getContent: vi.fn(async () => ({ path: "notes.md", content: "hi" })),
     listContent: vi.fn(async () => [{ name: "notes.md", type: "file" as const }]),
     stat: vi.fn(async () => ({ size: 42, mtime: 1700000000, isDirectory: false })),
@@ -56,12 +60,14 @@ describe("api.call action", () => {
     expect(lastResponse(ctx).ok).toBe(true);
   });
 
-  it("rejects an unknown op with ok:false and unknown_op", async () => {
+  it("rejects an unknown op and Object.prototype keys with ok:false and unknown_op", async () => {
     const ctx = makeCtx(makeClient());
-    await dispatchAction("api.call", { op: "agents.delete", args: {} }, ctx);
-    const res = lastResponse(ctx);
-    expect(res.ok).toBe(false);
-    expect(res.data).toEqual({ error: "unknown_op" });
+    for (const op of ["agents.delete", "toString", "valueOf", "constructor"]) {
+      await dispatchAction("api.call", { op, args: {} }, ctx);
+      const res = lastResponse(ctx);
+      expect(res.ok).toBe(false);
+      expect(res.data).toEqual({ error: "unknown_op" });
+    }
     expect(ctx.client.deleteAgent).toBeUndefined();
   });
 
@@ -120,5 +126,43 @@ describe("api.call action", () => {
       ok: true,
       data: { size: 42, mtime: 1700000000, isDirectory: false },
     });
+  });
+
+  it("dispatches sessions.listProject, sessions.get, sessions.messagesPage, and sessions.search", async () => {
+    const client = makeClient();
+    const ctx = makeCtx(client);
+
+    await dispatchAction("api.call", { op: "sessions.listProject", args: { perPage: 25 } }, ctx);
+    expect(client.listProjectSessions).toHaveBeenCalledWith({ perPage: 25 });
+    expect(lastResponse(ctx).ok).toBe(true);
+
+    await dispatchAction("api.call", { op: "sessions.get", args: { agentId: "a1", id: "s1" } }, ctx);
+    expect(client.getSession).toHaveBeenCalledWith("a1", "s1");
+    expect(lastResponse(ctx).ok).toBe(true);
+
+    await dispatchAction("api.call", { op: "sessions.messagesPage", args: { agentId: "a1", id: "s1" } }, ctx);
+    expect(client.getSessionMessagesPage).toHaveBeenCalledWith("a1", "s1", { limit: 20 });
+    expect(lastResponse(ctx).ok).toBe(true);
+
+    await dispatchAction("api.call", { op: "sessions.search", args: { q: "todo", limit: 10 } }, ctx);
+    expect(client.searchSessions).toHaveBeenCalledWith("todo", { limit: 10 });
+    expect(lastResponse(ctx).ok).toBe(true);
+  });
+
+  it("validates args and pagination bounds with bad_request", async () => {
+    const client = makeClient();
+    const ctx = makeCtx(client);
+
+    await dispatchAction("api.call", { op: "agents.list", args: "bad" }, ctx);
+    expect(lastResponse(ctx)).toMatchObject({ ok: false, data: { error: "bad_request" } });
+
+    await dispatchAction("api.call", { op: "sessions.listProject", args: { perPage: 0 } }, ctx);
+    expect(lastResponse(ctx)).toMatchObject({ ok: false, data: { error: "bad_request" } });
+
+    await dispatchAction("api.call", { op: "sessions.messagesPage", args: { agentId: "a1", id: "s1", limit: 201 } }, ctx);
+    expect(lastResponse(ctx)).toMatchObject({ ok: false, data: { error: "bad_request" } });
+
+    await dispatchAction("api.call", { op: "sessions.search", args: { q: 123 } }, ctx);
+    expect(lastResponse(ctx)).toMatchObject({ ok: false, data: { error: "bad_request" } });
   });
 });

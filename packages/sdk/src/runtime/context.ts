@@ -59,6 +59,7 @@ export function seedFromInjectedGlobal(): void {
 /** Wire up the `message` listener that receives `spherse:runtime` (preview path). */
 export function installRuntimeListener(): void {
   window.addEventListener("message", (event: MessageEvent) => {
+    if (event.source !== window.parent) return;
     const data = event.data as RuntimeMessage | null;
     if (data && data.type === "spherse:runtime") applyRuntime(data);
   });

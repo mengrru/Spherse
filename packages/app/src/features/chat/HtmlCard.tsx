@@ -35,7 +35,7 @@ interface HtmlCardRendererProps {
 
 type BrowserCardState =
   | { kind: "loading" }
-  | { kind: "sandbox-url"; url: string }
+  | { kind: "sandbox-url"; url: string; origin: string }
   | { kind: "opaque-srcdoc"; srcDoc: string }
   | { kind: "error" };
 
@@ -53,11 +53,15 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
   const { ready: ticketReady, readyEpoch } = usePreviewTicketStatus(projectId);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const baseDir = useMemo(() => (card.file_path ? directoryOfPath(card.file_path) : ""), [card.file_path]);
-  const sdkIframeRef = useSdkIframeRef(projectId, baseDir);
-  const mergedIframeRef = useMemo(() => mergeRefs(iframeRef, sdkIframeRef), [sdkIframeRef]);
   const [fetchedHtml, setFetchedHtml] = useState<string | null>(null);
   const [fetchError, setFetchError] = useState(false);
   const [browserState, setBrowserState] = useState<BrowserCardState>({ kind: "loading" });
+  const registeredOrigin = browserState.kind === "sandbox-url" ? browserState.origin : null;
+  const sdkIframeRef = useSdkIframeRef(projectId, baseDir, {
+    container: "chat-card",
+    sandboxOrigin: registeredOrigin,
+  });
+  const mergedIframeRef = useMemo(() => mergeRefs(iframeRef, sdkIframeRef), [sdkIframeRef]);
   const [expanded, setExpanded] = useState(false);
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
   const userTouched = useRef(false);
@@ -145,7 +149,8 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
     void (async () => {
       const ready = await sandbox.ensureReady().catch(() => false);
       if (cancelled) return;
-      if (ready && sandbox.getActiveSandboxOrigin()) {
+      const activeOrigin = ready ? sandbox.getActiveSandboxOrigin() : null;
+      if (ready && activeOrigin) {
         const prepared = injectRuntimeScript(
           ensureSdk(ensureScrollable(ensureCharset(effectiveHtml))),
           runtime,
@@ -157,7 +162,7 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
         });
         if (registered) {
           disposeCard = registered.dispose;
-          setBrowserState({ kind: "sandbox-url", url: registered.url });
+          setBrowserState({ kind: "sandbox-url", url: registered.url, origin: activeOrigin });
           return;
         }
       }
@@ -202,7 +207,7 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
     if (!iframe || !runtime) return;
     const win = iframe.contentWindow;
     if (!win) return;
-    const targetOrigin = sandbox?.getActiveSandboxOrigin() ?? "*";
+    const targetOrigin = browserState.kind === "sandbox-url" ? browserState.origin : "*";
     try {
       win.postMessage({ type: "spherse:runtime", ...runtime }, targetOrigin);
     } catch {
@@ -342,6 +347,7 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
         if (browserState.kind === "sandbox-url") {
           return (
             <iframe
+              key="sandbox"
               ref={mergedIframeRef}
               src={browserState.url}
               sandbox={CROSS_ORIGIN_SANDBOX_IFRAME_SANDBOX}
@@ -353,6 +359,7 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
         if (browserState.kind === "opaque-srcdoc") {
           return (
             <iframe
+              key="opaque"
               ref={mergedIframeRef}
               srcDoc={browserState.srcDoc}
               sandbox={OPAQUE_IFRAME_SANDBOX}

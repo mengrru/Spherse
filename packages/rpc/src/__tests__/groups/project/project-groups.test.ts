@@ -105,7 +105,7 @@ const DECLARED: Array<[string, string[], boolean, string[]]> = [
       "content.fileTree",
     ],
   ],
-  ["rpc-data", ["data"], true, ["data.read", "data.mutate", "data.rawSet", "data.rawDelete"]],
+  ["rpc-data", ["data"], true, ["data.read", "data.query", "data.mutate", "data.rawSet", "data.rawDelete"]],
   [
     "rpc-settings-project",
     ["project"],
@@ -145,7 +145,7 @@ describe("project-level base groups: shape and wire compatibility", () => {
     const methods = allMethods();
 
     expect(new Set(methods).size).toBe(methods.length);
-    expect(methods).toHaveLength(60);
+    expect(methods).toHaveLength(61);
     expect([...index.keys()]).toEqual(methods);
   });
 
@@ -169,7 +169,7 @@ describe("project-level base groups mounted together on a real core project", ()
   it("registers all sixty methods in group order, routes unknown projects to 100 and empties with the project", async () => {
     const project = await pool.open({ groups: GROUPS });
 
-    expect(project.rpc.methods.size).toBe(60);
+    expect(project.rpc.methods.size).toBe(61);
     expect([...project.rpc.methods.keys()]).toEqual(allMethods());
     expect(
       await project.dispatch("sessions.get", { projectId: "nobody", agentId: "a1", sessionId: "s1" }),
@@ -195,7 +195,7 @@ describe("project-level base groups mounted together on a real core project", ()
 
     const optionalMethods = DECLARED.filter(([, , optional]) => optional).flatMap(([, , , methods]) => methods);
     const requiredMethods = allMethods().filter((name) => !optionalMethods.includes(name));
-    expect(optionalMethods).toHaveLength(21);
+    expect(optionalMethods).toHaveLength(22);
     expect([...project.rpc.methods.keys()]).toEqual(requiredMethods);
     expect(requiredMethods).toHaveLength(39);
 
@@ -208,7 +208,7 @@ describe("project-level base groups mounted together on a real core project", ()
     ] as const) {
       expectMethodMissing(await project.call(method, params), method);
     }
-    expect(projectMethodIndex(GROUPS).size).toBe(60);
+    expect(projectMethodIndex(GROUPS).size).toBe(61);
     expect(dataOf(await project.call("settings.getSidePanel"))).toEqual({ ok: true, path: null });
     expect(dataOf<Array<{ name: string }>>(await project.call("agents.list")).length).toBeGreaterThan(0);
   });

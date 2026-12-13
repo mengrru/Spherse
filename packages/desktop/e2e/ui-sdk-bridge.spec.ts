@@ -26,6 +26,7 @@ const BRIDGE_HTML = [
   "<!DOCTYPE html>",
   '<html><head><meta charset="utf-8"></head><body>',
   '<div id="status">ready</div>',
+  '<div id="session-event">none</div>',
   '<button id="btn-surface">Check surface</button>',
   '<button id="btn-open">Open file</button>',
   '<button id="btn-data-set">Data set</button>',
@@ -35,6 +36,16 @@ const BRIDGE_HTML = [
   '<button id="btn-unknown">Unknown op</button>',
   '<button id="btn-watch">Watch file</button>',
   '<button id="btn-nav">Watch navigate</button>',
+  '<button id="btn-host">Get host</button>',
+  '<button id="btn-data-query">Data query</button>',
+  '<button id="btn-confirm">Confirm</button>',
+  '<button id="btn-watch-prefix">Watch prefix</button>',
+  '<button id="btn-split-content">Split content</button>',
+  '<button id="btn-open-split-html">Open split HTML</button>',
+  '<button id="btn-unsplit-content">Unsplit content</button>',
+  '<button id="btn-watch-session">Watch session</button>',
+  '<button id="btn-create-session-bg">Create session bg</button>',
+  '<button id="btn-list-project-sessions">List project sessions</button>',
   "<script>",
   "function show(text){document.getElementById('status').textContent=text;}",
   "document.getElementById('btn-surface').onclick=function(){",
@@ -69,7 +80,53 @@ const BRIDGE_HTML = [
   "document.getElementById('btn-nav').onclick=function(){",
   "  window.spherse.events.on('navigate',function(e){show(JSON.stringify(e));});",
   "};",
+  "document.getElementById('btn-host').onclick=async function(){",
+  "  try{var h=await window.spherse.getHost();show('host:'+h.surface+':'+h.container+':'+h.capabilities.splitPane+':'+h.project.id);}",
+  "  catch(e){show('host-err:'+e.message);}",
+  "};",
+  "document.getElementById('btn-data-query').onclick=async function(){",
+  "  try{var r=await window.spherse.data.query({file:'board.data.json',name:'listOpen',params:{status:'open'}});show('query:'+r.total+':'+r.value[0].title);}",
+  "  catch(e){show('query-err:'+e.message);}",
+  "};",
+  "document.getElementById('btn-confirm').onclick=async function(){",
+  "  try{var ok=await window.spherse.ui.confirm({title:'Proceed?',message:'Run action?',confirmText:'YesRun'});show('confirm:'+ok);}",
+  "  catch(e){show('confirm-err:'+e.message);}",
+  "};",
+  "document.getElementById('btn-watch-prefix').onclick=function(){",
+  "  window.spherse.events.on('file:update',{prefix:'./'},function(e){show('prefix:'+e.path);});",
+  "  show('watching-prefix');",
+  "};",
+  "document.getElementById('btn-split-content').onclick=function(){window.spherse.splitContent('world/target-file.md');};",
+  "document.getElementById('btn-open-split-html').onclick=function(){window.spherse.openFile({path:'pages/split-host.html',split:true});};",
+  "document.getElementById('btn-unsplit-content').onclick=function(){window.spherse.unsplitContent();};",
+  "document.getElementById('btn-watch-session').onclick=function(){",
+  "  window.spherse.events.on('session:update',function(e){",
+  "    document.getElementById('session-event').textContent='session:'+e.action+':'+e.agentId+':'+e.sessionId;",
+  "  });",
+  "  show('watching-session');",
+  "};",
+  "document.getElementById('btn-create-session-bg').onclick=async function(){",
+  "  try{var r=await window.spherse.createSession({agentId:'test-agent',name:'SDK Event Session',open:false});show('created:'+r.sessionId);}",
+  "  catch(e){show('create-err:'+e.message);}",
+  "};",
+  "document.getElementById('btn-list-project-sessions').onclick=async function(){",
+  "  try{var r=await window.spherse.api.sessions.listProject();var s=r.sessions[0];show('project-sessions:'+r.sessions.length+':'+(s?s.title+':'+s.id:'none'));}",
+  "  catch(e){show('project-sessions-err:'+e.message);}",
+  "};",
   "document.body.dataset.bridgeReady='true';",
+  "</script></body></html>",
+].join("\n");
+
+const SPLIT_HOST_HTML = [
+  "<!DOCTYPE html>",
+  '<html><head><meta charset="utf-8"></head><body>',
+  '<div id="split-host">loading</div>',
+  "<script>",
+  "window.spherse.getHost().then(function(h){",
+  "  document.getElementById('split-host').textContent='container:'+h.container;",
+  "}).catch(function(e){",
+  "  document.getElementById('split-host').textContent='err:'+e.message;",
+  "});",
   "</script></body></html>",
 ].join("\n");
 
@@ -107,7 +164,28 @@ async function createBridgeProject() {
   );
   await mkdir(path.join(root, "pages"), { recursive: true });
   await writeFile(path.join(root, "pages", "sdk-bridge.html"), BRIDGE_HTML);
+  await writeFile(path.join(root, "pages", "split-host.html"), SPLIT_HOST_HTML);
   await writeFile(path.join(root, "pages", "sdk-watch.json"), "{}\n");
+  await writeFile(
+    path.join(root, "board.data.json"),
+    JSON.stringify({
+      $manifest: {
+        version: 1,
+        queries: {
+          listOpen: {
+            path: "items",
+            identity: "id",
+            params: { status: { type: "enum", values: ["open", "done"] } },
+          },
+        },
+        mutations: {},
+      },
+      items: [
+        { id: "1", title: "Ship P0", status: "open" },
+        { id: "2", title: "Old task", status: "done" },
+      ],
+    }),
+  );
 
   return { root, bridgeHtmlPath: "pages/sdk-bridge.html", projectId };
 }
@@ -143,7 +221,7 @@ async function openBridge(page: Page, project: { projectId: string; bridgeHtmlPa
   await page.goto(
     `file://${rendererEntry}?e2e=${Date.now()}#${projectUrl}/content?path=${encodeURIComponent(project.bridgeHtmlPath)}`,
   );
-  const frame = page.frameLocator("iframe");
+  const frame = page.frameLocator("[data-split-main] iframe");
   await expect(frame.locator("#btn-surface")).toBeVisible({ timeout: 30_000 });
   await expect(frame.locator("body")).toHaveAttribute("data-bridge-ready", "true");
   return frame;
@@ -274,6 +352,94 @@ test("spherse.events.on('navigate') replays the current navigation state on subs
 
     await expect(frame.locator("#status")).toHaveText(
       JSON.stringify({ kind: "file", path: "pages/sdk-bridge.html" }),
+      { timeout: 10_000 },
+    );
+  } finally {
+    await closeApp(app);
+  }
+});
+
+test("spherse.getHost(), data.query(), ui.confirm(), and prefix file:update work end-to-end", async () => {
+  const project = await createBridgeProject();
+  const { app, page } = await launchApp(project);
+
+  try {
+    const frame = await openBridge(page, project);
+
+    await frame.locator("#btn-host").click();
+    await expect(frame.locator("#status")).toHaveText(
+      `host:desktop:content-preview:true:${project.projectId}`,
+      { timeout: 10_000 },
+    );
+
+    await frame.locator("#btn-data-query").click();
+    await expect(frame.locator("#status")).toHaveText("query:1:Ship P0", { timeout: 10_000 });
+
+    await frame.locator("#btn-confirm").click();
+    await expect(page.getByText("Proceed?")).toBeVisible({ timeout: 5_000 });
+    await page.getByRole("button", { name: "YesRun" }).click();
+    await expect(frame.locator("#status")).toHaveText("confirm:true", { timeout: 10_000 });
+
+    await frame.locator("#btn-watch-prefix").click();
+    await expect(frame.locator("#status")).toHaveText("watching-prefix");
+    await writeFile(path.join(project.root, "pages", "added.txt"), "hi\n");
+    await expect(frame.locator("#status")).toHaveText("prefix:pages/added.txt", { timeout: 10_000 });
+  } finally {
+    await closeApp(app);
+  }
+});
+
+test("spherse.splitContent(), openFile({ split }), and unsplitContent() manage the split pane end-to-end", async () => {
+  const project = await createBridgeProject();
+  const { app, page } = await launchApp(project);
+
+  try {
+    const frame = await openBridge(page, project);
+    const splitPane = page.locator("[data-split-pane]");
+    await expect(splitPane).toBeHidden();
+
+    await frame.locator("#btn-split-content").click();
+    await expect(splitPane).toBeVisible({ timeout: 10_000 });
+    await expect(splitPane).toContainText("Target File", { timeout: 10_000 });
+
+    await frame.locator("#btn-open-split-html").click();
+    const splitFrame = page.frameLocator("[data-split-pane] iframe");
+    await expect(splitFrame.locator("#split-host")).toHaveText("container:split-pane", {
+      timeout: 15_000,
+    });
+
+    await frame.locator("#btn-unsplit-content").click();
+    await expect(splitPane).toBeHidden({ timeout: 10_000 });
+  } finally {
+    await closeApp(app);
+  }
+});
+
+test("spherse.events.on('session:update') and api.sessions.listProject() work end-to-end", async () => {
+  const project = await createBridgeProject();
+  const { app, page } = await launchApp(project);
+
+  try {
+    const frame = await openBridge(page, project);
+
+    await frame.locator("#btn-watch-session").click();
+    await expect(frame.locator("#status")).toHaveText("watching-session");
+
+    await frame.locator("#btn-create-session-bg").click();
+    const status = frame.locator("#status");
+    await expect(status).toHaveText(/^created:.+/, { timeout: 10_000 });
+    const createdText = (await status.textContent()) ?? "";
+    const sessionId = createdText.slice("created:".length);
+    expect(sessionId.length).toBeGreaterThan(0);
+
+    await expect(frame.locator("#session-event")).toHaveText(
+      `session:created:test-agent:${sessionId}`,
+      { timeout: 10_000 },
+    );
+
+    await frame.locator("#btn-list-project-sessions").click();
+    await expect(status).toHaveText(
+      `project-sessions:1:SDK Event Session:${sessionId}`,
       { timeout: 10_000 },
     );
   } finally {

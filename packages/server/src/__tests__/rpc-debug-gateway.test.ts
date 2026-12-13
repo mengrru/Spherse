@@ -191,7 +191,7 @@ describe("connection.capabilities through createMultiProjectServer", () => {
     expect(listed.projects[0].methods).toEqual(
       expect.arrayContaining(["agents.list", "skills.create", "skills.install", "skills.installMarketplace", "triggers.list", "data.read"]),
     );
-    expect(listed.projects[0].methods).toHaveLength(62);
+    expect(listed.projects[0].methods).toHaveLength(63);
     expect(listed.app).toEqual(empty.app);
 
     await server.registry.remove(record.projectId);

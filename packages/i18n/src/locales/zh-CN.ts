@@ -1621,6 +1621,24 @@ export const zhCN = {
   // --- UI SDK ---
   // sendMessage action 收到失效/未知 sessionId 时弹出的 toast 提示
   "ui-sdk.sessionNotFound": "找不到该会话，可能已被删除",
+  // ui.confirm 弹窗未提供 title 时的默认标题
+  "ui-sdk.confirm.defaultTitle": "确认操作",
+  // ui.confirm 弹窗未提供 confirmText 时的默认确认按钮文案
+  "ui-sdk.confirm.confirm": "确认",
+  // ui.confirm 弹窗标注请求来源的副标题，{source} 为容器显示名
+  "ui-sdk.confirm.sourceHint": "来自页面：{source}",
+  // ui.confirm 来源容器名：项目首页
+  "ui-sdk.container.home": "项目首页",
+  // ui.confirm 来源容器名：自定义侧边面板
+  "ui-sdk.container.sidePanel": "侧边面板",
+  // ui.confirm 来源容器名：聊天内 HTML 卡片
+  "ui-sdk.container.chatCard": "聊天卡片",
+  // ui.confirm 来源容器名：文件预览页
+  "ui-sdk.container.contentPreview": "文件预览",
+  // ui.confirm 来源容器名：悬浮文件窗
+  "ui-sdk.container.floatingContent": "浮窗预览",
+  // ui.confirm 来源容器名：分栏文件窗
+  "ui-sdk.container.splitPane": "分栏预览",
 
   // --- Browser 本地版单实例门禁 ---
   // Browser 本地版检测到另一个标签页已持有运行锁时的标题

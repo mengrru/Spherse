@@ -34,13 +34,16 @@ export function usePreviewFetchBridge(projectId: string): void {
       ) {
         return;
       }
-      const activeSandboxOrigin = sandbox.getActiveSandboxOrigin();
-      if (!isAllowedSdkOrigin(event.origin, activeSandboxOrigin)) return;
       const entry = getRegisteredSdkIframe(event.source);
       if (!entry || entry.projectId !== projectId) return;
+      const expectedOrigin =
+        entry.sandboxOrigin !== undefined
+          ? entry.sandboxOrigin
+          : sandbox.getActiveSandboxOrigin();
+      if (!isAllowedSdkOrigin(event.origin, expectedOrigin)) return;
 
       const source = event.source as WindowProxy;
-      const targetOrigin = activeSandboxOrigin ?? "*";
+      const targetOrigin = expectedOrigin ?? "*";
       const currentInflight = inflightBySource.get(event.source) ?? 0;
       if (currentInflight >= MAX_INFLIGHT_PER_FRAME) {
         source.postMessage(

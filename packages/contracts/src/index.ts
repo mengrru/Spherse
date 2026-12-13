@@ -80,7 +80,7 @@ export type {
   StatResponseContract,
 } from "./content.js";
 
-export type { DataReadResponseContract } from "./data.js";
+export type { DataReadResponseContract, DataQueryResponseContract } from "./data.js";
 
 export type { FileTreeResponse } from "./file-tree.js";
 export { UPLOAD_ERROR_CODES } from "./upload.js";

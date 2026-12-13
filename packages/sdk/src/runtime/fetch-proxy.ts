@@ -78,6 +78,7 @@ export function installFetchProxy(): void {
   const pending = new Map<string, (msg: PreviewFetchResponseMessage) => void>();
 
   window.addEventListener("message", (event: MessageEvent) => {
+    if (event.source !== window.parent) return;
     const data = event.data as PreviewFetchResponseMessage | null;
     if (!data || data.type !== "spherse:preview-fetch-response" || typeof data.requestId !== "string") {
       return;

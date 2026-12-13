@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SpherseRuntime } from "../runtime/context.js";
+import { dispatchMessage } from "./message-helper.js";
 
 /**
  * context.ts holds module-level singleton state (`runtime`, `waiters`) because in a real
@@ -18,10 +19,11 @@ async function useContext(): Promise<ContextModule> {
   return mod;
 }
 
-function postRuntime(rt: Partial<SpherseRuntime> & { sessionId: string }): void {
-  window.dispatchEvent(
-    new MessageEvent("message", { data: { type: "spherse:runtime", ...rt } }),
-  );
+function postRuntime(
+  rt: Partial<SpherseRuntime> & { sessionId?: string },
+  source: unknown = window.parent,
+): void {
+  dispatchMessage({ type: "spherse:runtime", ...rt }, source);
 }
 
 beforeEach(() => {
@@ -64,7 +66,13 @@ describe("installRuntimeListener (async path)", () => {
 
   it("ignores unrelated message types", async () => {
     const { peekRuntime } = await useContext();
-    window.dispatchEvent(new MessageEvent("message", { data: { type: "something:else" } }));
+    dispatchMessage({ type: "something:else" });
+    expect(peekRuntime()).toBeNull();
+  });
+
+  it("ignores spherse:runtime messages from non-parent sources", async () => {
+    const { peekRuntime } = await useContext();
+    postRuntime({ sessionId: "spoofed" }, {});
     expect(peekRuntime()).toBeNull();
   });
 });

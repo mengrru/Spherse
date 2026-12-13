@@ -136,21 +136,28 @@ spherse/
 │   │   └── src/
 │   │       ├── meta.ts               # SDK_VERSION / SDK_MARK（data-spherse-sdk）/ SDK_FILENAME（__spherse-sdk.js）
 │   │       ├── inject-head-script.ts # injectHeadScript() — 幂等 HTML <head> 注入（renderer 与 server 共享）
-│   │       ├── index.ts              # node-facing 公开导出（meta 常量 + injectHeadScript，零依赖，browser-safe）
+│   │       ├── types.ts              # 完整 SpherseSdk 公共类型声明（HostInfo / ConfirmOptions / EventPayloads 等）
+│   │       ├── index.ts              # 公开导出：meta 常量 + injectHeadScript + export type 全量 SpherseSdk 类型面（零运行时依赖，browser-safe）
 │   │       ├── runtime/              # 浏览器运行时（可读 TS，由 esbuild 打包为 IIFE）
-│   │       │   ├── index.ts          # 入口：幂等守护（window.__SPHERSE_SDK__）+ 组装 window.spherse（call/fire/getRuntime + actions/data/api/events）
-│   │       │   ├── messaging.ts      # call/fire + spherse:response 监听（requestId 匹配，10s 超时）
-│   │       │   ├── context.ts        # 运行时上下文种子化（window.__SPHERSE__ 同步 / spherse:runtime 异步）
-│   │       │   ├── actions.ts        # 触发型便捷方法（openFile/createSession/float* 等）
-│   │       │   ├── data.ts           # data.get/set/delete 键值存储
-│   │       │   ├── api.ts            # api.* 只读 HTTP bridge（api.call + agents/sessions/content/... 子命名空间）
-│   │       │   ├── events.ts         # events.on 订阅 API（file:update / navigate）+ spherse:event 消息分发与 pagehide 清理（支持 __ticket/__auth 剥离与 baseDir 回退）
-│   │       │   └── fetch-proxy.ts    # Browser Opaque 降级模式下的相对 GET/HEAD fetch 代理（按 window.__SPHERSE_FETCH_PROXY__ 开关，经 postMessage 请求宿主读取）
+│   │       │   ├── index.ts          # 入口：幂等守护（window.__SPHERSE_SDK__）+ 组装 window.spherse（call/fire/getRuntime/getHost + actions/data/api/events/clipboard/download/ui）
+│   │       │   ├── messaging.ts      # call/fire + spherse:response 监听（event.source === window.parent、requestId 匹配、10s/60s/300s 超时）
+│   │       │   ├── context.ts        # 运行时上下文种子化（window.__SPHERSE__ 同步 / spherse:runtime 异步，校验 event.source === window.parent）
+│   │       │   ├── host.ts           # 宿主环境状态缓存（spherse.host 同步 getter + getHost() Promise + revision 单调防乱序）
+│   │       │   ├── actions.ts        # 触发型与交互型便捷方法（openFile{float,split}/splitContent/unsplitContent/createSession/sendMessage/uploadFile/clipboard/download/ui.confirm 等）
+│   │       │   ├── data.ts           # data.get/set/delete/keys/entries/mutate/query 数据存储接口
+│   │       │   ├── api.ts            # api.* 只读 RPC bridge（api.call + agents/sessions(含 listProject/get/messagesPage/search)/content/fileTree 子命名空间）
+│   │       │   ├── events.ts         # events.on 订阅 API（file:update{path|prefix} / navigate / host:change / session:update / agent:update）+ spherse:event 分发与 pagehide 清理（校验 event.source === window.parent、深度防逃逸与 .spherse 屏蔽）
+│   │       │   └── fetch-proxy.ts    # Browser Opaque 降级模式下的相对 GET/HEAD fetch 代理（校验 event.source === window.parent，按 window.__SPHERSE_FETCH_PROXY__ 开关，经 postMessage 请求宿主读取）
 │   │       └── __tests__/
+│   │           ├── message-helper.ts          # 测试辅助：以 event.source === window.parent 派发 MessageEvent
 │   │           ├── inject-head-script.test.ts # injectHeadScript + 打包产物（SDK_SOURCE）断言
-│   │           ├── messaging.test.ts          # postAction/fire/call（resolve/reject/超时/并发 requestId 匹配）
+│   │           ├── messaging.test.ts          # postAction/fire/call（resolve/reject/超时/来源校验/并发 requestId 匹配）
 │   │           ├── context.test.ts            # 运行时种子化（window.__SPHERSE__ 同步 + spherse:runtime 异步 + waiter 队列）
-│   │           ├── events.test.ts             # 文件/导航事件订阅、定向分发与幂等取消
+│   │           ├── host.test.ts               # host/getHost 缓存、revision 乱序保护与失败重试单测
+│   │           ├── actions.test.ts            # actions（clipboard/download/ui.confirm/splitContent/openFile 等）单测
+│   │           ├── api.test.ts                # api.call 与全部 agents/sessions/content/fileTree 快捷方法单测
+│   │           ├── data.test.ts               # data.get/set/delete/keys/entries/mutate/query 单测
+│   │           ├── events.test.ts             # 文件（path/prefix + .spherse 屏蔽）/导航/宿主/会话/Agent 事件订阅、定向分发与幂等取消
 │   │           └── fetch-proxy.test.ts        # 相对 fetch 代理、204/304 空体处理与绝对 URL 直通单测
 │   ├── rpc/                         # @spherse/rpc — RPC 协议运行时（整包 browser-safe；子入口分层隔离 renderer bundle 图：root 只有 client，./host 是连接与派发面，./registry 是两级注册与挂载函数，./methods 是方法组基座，./bus 是共享通道组件，./model-settings 是模型配置单实现，./marketplace 是市场拉取客户端）
 │   │   ├── README.md                # 包级守则：入口分层表、方法组放置判据（项目级 / 宿主级 / 可选组）、契约测试与 mountGroup
@@ -174,7 +181,7 @@ spherse/
 │   │       │   ├── chat-errors.ts       # RuntimeClosedError / ChannelClosedError
 │   │       │   └── classify-run-error.ts # run 错误分类（MODEL_NOT_CONFIGURED / AUTH_ERROR / PERMANENT / TRANSIENT）
 │   │       ├── testing.ts           # ./testing 子路径：mountGroup（单组 + 桩服务的挂载辅助；handler 级测试，server 测试也用）
-│   │       └── __tests__/           # groups/{project,app}/（每个基座组对真实 core 的契约测试）、marketplace/（marketplace-client 单测）、registry-*.test.ts（注册机制 / 可选组生命周期 / hub 身份）、host/（dispatcher 路由与错误码、连接层帧与订阅）、client/、chat/、model-settings/、bus-channels、method-schema-map（基座 78 / server 专属 1 / browser 专属 6）、exports.test.ts（导出面快照：10 个子路径的运行时导出与类型导出）；不在本包 tsc 范围内
+│   │       └── __tests__/           # groups/{project,app}/（每个基座组对真实 core 的契约测试）、marketplace/（marketplace-client 单测）、registry-*.test.ts（注册机制 / 可选组生命周期 / hub 身份）、host/（dispatcher 路由与错误码、连接层帧与订阅）、client/、chat/、model-settings/、bus-channels、method-schema-map（基座 79 / server 专属 1 / browser 专属 6）、exports.test.ts（导出面快照：10 个子路径的运行时导出与类型导出）；不在本包 tsc 范围内
 │   ├── contracts/                   # @spherse/contracts — 跨进程边界 wire 协议（HTTP/WS schema + parser）
 │   │   └── src/
 │   │       ├── index.ts              # 聚合 schemas 与类型 re-export，包唯一入口
@@ -195,7 +202,7 @@ spherse/
 │   │       ├── connection.ts         # ConnectionInfoResponse、ProjectListResponse、ProjectInfoResponse（connection 域）+ ProjectMethodCapabilities / ConnectionCapabilitiesResponse（connection.capabilities）
 │   │       ├── preview.ts            # PreviewTicketResponse + parsePreviewTicketResponse（POST /api/projects/:projectId/preview-ticket 契约）
 │   │       ├── cloud-auth.ts         # 云端认证边界契约（CloudAuthProvider / CloudAuthUser / CloudAuthMeResponse / CloudAuthErrorResponse + parseCloudAuthMeResponse）
-│   │       ├── data.ts               # DataRead / DataMutate / DataWrite Response（RPC data.* 结果）
+│   │       ├── data.ts               # DataRead / DataQuery / DataMutate / DataWrite Response（RPC data.* 结果）
 │   │       ├── bus.ts                # bus scope 事件 payload（agent / session / fs-watch / debug / trigger）+ parseTriggerServerEvent
 │   │       ├── rpc.ts                # RPC frame envelope（call / sub / unsub / ping / close ↔ result / snapshot / event / pong）+ parser、chatScope / busScope 解析、RpcErrorCode、BUS_CHANNELS、GLOBAL_BUS_PROJECT_ID（进程级 bus scope 的 projectId 约定 `__global__`）
 │   │       ├── rpc-methods.ts        # rpcMethodSchemas 与 RpcMethodName：全部 RPC 方法的 params / result schema（TypedRpcClient 与全部 RPC 方法组 params 的单一权威来源）
@@ -307,35 +314,44 @@ spherse/
 │   │       │   ├── useBusSubscription.ts # bus 事件订阅 hook
 │   │       │   └── useReconnectedSync.ts # bus 重连回调（resync 补偿）
 │   │       ├── ui-sdk/
-│   │       │   ├── UiSdkBridge.tsx       # 自治集成组件：从 ProjectContext 派生 client，统一挂载 action / event / preview-fetch bridge
-│   │       │   ├── iframe-registry.ts    # SdkIframeRegistry（WeakMap<MessageEventSource, { projectId, baseDir }>）与 useSdkIframeRef 登记/注销 hook
+│   │       │   ├── UiSdkBridge.tsx       # 自治集成组件：从 ProjectContext 派生 client，统一挂载 action / event / preview-fetch bridge 与 SdkConfirmDialog
+│   │       │   ├── SdkConfirmDialog.tsx  # 宿主确认弹窗（展示容器来源、z-[110] 高于全屏卡片，由 useSdkConfirmStore 驱动）
+│   │       │   ├── confirm-store.ts      # 串行独占确认弹窗 store（含项目切换 / iframe 卸载自动取消）
+│   │       │   ├── host-snapshot.ts      # 宿主环境快照派生（封装 bridge.surface 读取、theme/locale/viewport/pointer/container/capabilities）
+│   │       │   ├── iframe-registry.ts    # SdkIframeRegistry（WeakMap<MessageEventSource, { projectId, baseDir, container, sandboxOrigin }>）、useSdkIframeRef（useLayoutEffect 同步元数据）与 onSdkIframeUnregister
 │   │       │   ├── types.ts              # ActionContext, ActionHandler 类型
 │   │       │   ├── registry.ts           # registerAction / dispatchAction
-│   │       │   ├── rate-limit.ts         # 外部调用频率限制（含白名单豁免）
+│   │       │   ├── rate-limit.ts         # per-iframe WeakMap 频率限制（通用 30/min + 白名单豁免 + download 10/min + ui.confirm 6/min）
 │   │       │   ├── respond.ts            # request-response 回复工具（requestId → spherse:response postMessage，按 targetOrigin 定向回包）
-│   │       │   ├── use-spherse-message-listener.ts # postMessage → dispatchAction 桥梁（校验 SdkIframeRegistry + isAllowedSdkOrigin，实时经 getFeatureEnv + QueryClientContext 运行期能力构造 FeatureEnv）
-│   │       │   ├── use-preview-fetch-bridge.ts # Browser Opaque 降级模式的 spherse:preview-fetch 代理桥（校验 SdkIframeRegistry + 权威 entry.baseDir 解析 + 32 并发限流）
+│   │       │   ├── use-spherse-message-listener.ts # postMessage → dispatchAction 桥梁（校验 SdkIframeRegistry + 单帧 entry.sandboxOrigin，超限/未知 action 明确回包）
+│   │       │   ├── use-preview-fetch-bridge.ts # Browser Opaque 降级模式的 spherse:preview-fetch 代理桥（校验 SdkIframeRegistry + 单帧 entry.sandboxOrigin + 权威 entry.baseDir 解析 + 32 并发限流）
 │   │       │   ├── use-dispatch-action.ts # 组件内调用 UI SDK action 的薄 hook（懒拼装 ActionContext 与运行期能力，收敛手拼 ctx）
 │   │       │   ├── event/
-│   │       │   │   ├── use-event-bridge.ts      # event control listener + fs-watch 路由 + navigate 路由喂送
-│   │       │   │   ├── subscription-registry.ts # iframe 订阅、过滤与定向投递（含 navigate 订阅即回放）
+│   │       │   │   ├── use-event-bridge.ts      # event control listener + fs-watch / session / agent bus 路由 + navigate / host:change 喂送
+│   │       │   │   ├── subscription-registry.ts # iframe 订阅、过滤（file:update path/prefix + .spherse 屏蔽）与定向投递（含 navigate / host:change sticky 回放）
 │   │       │   │   ├── navigate.ts              # 路由 → navigate payload 派生（welcome/chat/file/browser，瞬态返回 null）
 │   │       │   │   ├── types.ts                 # subscribe/unsubscribe/push 协议类型
-│   │       │   │   └── file-update.ts           # 文件路径规范化、payload 校验与 300ms 去抖
+│   │       │   │   └── file-update.ts           # 文件路径规范化（path/prefix）、.spherse 屏蔽、payload 校验与 300ms 去抖
 │   │       │   ├── index.ts              # barrel export + handler side-effect import
 │   │       │   └── handlers/
+│   │       │       ├── clipboard.ts      # clipboard.writeText（写入系统剪贴板，1MB 上限）
+│   │       │       ├── confirm.ts        # ui.confirm（串行独占确认框，confirm_busy 先判不消耗限流配额，300s 超时）
 │   │       │       ├── create-session.ts # 创建会话并导航，支持 float 参数直达浮窗（窄屏降级为跳转 chat page）
+│   │       │       ├── download.ts       # download（文本/Blob 导出下载，20MB 预检、安全文件名与危险扩展名黑名单，经 host saveBlob）
 │   │       │       ├── float-content.ts  # 将指定文件以浮窗打开（窄屏降级为跳转 content page）
 │   │       │       ├── float-session.ts  # 将指定会话移入浮窗（窄屏降级为跳转 chat page）
+│   │       │       ├── host.ts           # host.get（返回当前 iframe 视角的宿主环境快照）
 │   │       │       ├── open-chat.ts      # openChat 工具：按 featureEnv 判定 floating-chat 决定 setFloatingChat 或 navigate 到 chat page
-│   │       │       ├── open-file.ts      # 在 Content Browser 打开文件（float 仅在 floating-content-browser 开启时生效）
-│   │       │       ├── send-message.ts   # 向已有会话发送消息并导航，支持 float 参数与 request-response（session_busy 反馈）；已浮窗会话不导航；窄屏 float 降级为跳转
+│   │       │       ├── open-file.ts      # 在 Content Browser 打开文件（支持 float 浮窗与 split 分窗，不可用时回落主视图）
+│   │       │       ├── send-message.ts   # 向已有会话发送消息并导航，支持 float 参数与 request-response（session_busy / bad_request 反馈）；已浮窗会话不导航；窄屏 float 降级为跳转
+│   │       │       ├── split-content.ts  # 在分窗打开文件（content-split-pane 关闭或窄屏回落主视图）
 │   │       │       ├── unfloat-content.ts # 关闭指定文件的浮窗
 │   │       │       ├── unfloat-session.ts # 取消浮窗
-│   │       │       ├── data.ts           # data.get/set/delete key-value 持久化
+│   │       │       ├── unsplit-content.ts # 关闭内容分窗
+│   │       │       ├── data.ts           # data.get/set/delete/keys/entries/mutate/query（大小写无关屏蔽 .spherse）
 │   │       │       ├── upload-file.ts    # uploadFile：卡片 Blob 落盘项目目录（按 file-upload 门控，三端开放；扩展名白名单、.spherse 拒绝、后端 file_too_large 透传）
 │   │       │       ├── emit-agent-trigger-event.ts # emitAgentTriggerEvent：按 agent-trigger 门控后经 RPC bus.emitTriggerEvent 派发
-│   │       │       └── api.ts            # api.call 只读 HTTP bridge（op 白名单转发 ApiClient，agents/sessions/content/fileTree）
+│   │       │       └── api.ts            # api.call 只读 RPC bridge（13 个 op 白名单，Object.hasOwn 校验，转发 ApiClient）
 │   │       ├── features/
 │   │       │   ├── agent-trigger/        # Agent 触发器弹窗、表单、列表与运行日志，含 running 运行态 feature store 与 TriggerEventBridge（trigger 域唯一事件接线：查询失效 + 运行态 + 通知）
 │   │       │   ├── agent-memory/         # Agent 记忆弹窗（开关 + 核心记忆编辑 + 长期条目搜索/编辑/删除，右键菜单入口）

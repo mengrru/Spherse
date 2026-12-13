@@ -26,6 +26,7 @@ export function SplitPaneView({ target }: { target: SplitTarget }) {
           onOpenFile={openFile}
           onNotFound={close}
           onUnsplit={returnSplit}
+          container="split-pane"
         />
       );
     default:

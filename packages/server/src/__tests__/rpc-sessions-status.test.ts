@@ -74,6 +74,7 @@ describe("session status contract: real sessions service through the sessions.st
       turnOutputTokens: 40,
       userMessageCount: 1,
       messageCount: 2,
+      running: false,
     });
   });
 
