@@ -155,7 +155,7 @@ describe("AccountPanel", () => {
     expect(await screen.findByRole("button", { name: "使用 GitHub 登录" })).toBeInTheDocument();
   });
 
-  it("gates the Account tab in SettingsModal by cloud-auth feature gate (surface + channel) and bridge.auth, and syncs openSettings('account')", async () => {
+  it("gates the Account tab in SettingsModal by cloud-auth feature gate (browser surface) and bridge.auth, and syncs openSettings('account')", async () => {
     const auth = createMockAuth({ status: "signed-out" });
     const desktopBridge = createMockHostBridge({ surface: "desktop", channel: "local", auth: auth.api });
     const qc1 = createTestQueryClient();
@@ -173,7 +173,7 @@ describe("AccountPanel", () => {
       bridge: browserProdBridge,
       queryClient: qcProd,
     });
-    expect(screen.queryByRole("tab", { name: "账号" })).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "账号" })).toBeInTheDocument();
     unmountProd();
 
     const browserBridgeNoAuth = createMockHostBridge({ surface: "browser", channel: "local" });

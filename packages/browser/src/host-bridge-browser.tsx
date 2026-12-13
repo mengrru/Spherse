@@ -21,14 +21,11 @@ const PLACEHOLDER_LAST_OPENED = new Date(0).toISOString();
 export function createBrowserHostBridge(): HostBridge {
   const typed = createTypedRpcClient(getSharedRpcClient(window.location.origin, () => null));
   const channel = resolveBrowserChannel();
-  const auth =
-    channel === "prod"
-      ? undefined
-      : createBrowserAuthApi({
-          onSyncAuthToRuntime: async (authenticated) => {
-            await typed.call("settings.syncCloudAuth", { authenticated });
-          },
-        });
+  const auth = createBrowserAuthApi({
+    onSyncAuthToRuntime: async (authenticated) => {
+      await typed.call("settings.syncCloudAuth", { authenticated });
+    },
+  });
   const previewSandbox = createBrowserPreviewSandbox();
 
   const saveBlob = async (filename: string, blob: Blob): Promise<void> => {

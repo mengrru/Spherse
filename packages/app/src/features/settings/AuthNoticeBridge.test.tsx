@@ -107,7 +107,7 @@ describe("AuthNoticeBridge", () => {
     expect(toast.error).toHaveBeenCalledWith("登录失败，请稍后重试");
   });
 
-  it("does nothing when cloud-auth feature gate is disabled on desktop or browser prod channel", () => {
+  it("does nothing on non-browser surfaces and activates on browser prod channel", () => {
     useSettingsStore.setState({ loaded: true });
     const desktopAuth = makeAuthApi({ kind: "error", code: "oauth_failed" }, { status: "signed-out" });
     const { unmount } = renderWithProviders(<AuthNoticeBridge />, {
@@ -120,8 +120,9 @@ describe("AuthNoticeBridge", () => {
     const prodAuth = makeAuthApi({ kind: "error", code: "oauth_failed" }, { status: "signed-out" });
     renderWithProviders(<AuthNoticeBridge />, {
       bridge: createMockHostBridge({ surface: "browser", channel: "prod", auth: prodAuth }),
+      locale: "zh-CN",
     });
-    expect(prodAuth.consumeCallbackNotice).not.toHaveBeenCalled();
-    expect(toast.error).not.toHaveBeenCalled();
+    expect(prodAuth.consumeCallbackNotice).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith("登录失败，请稍后重试");
   });
 });

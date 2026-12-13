@@ -90,6 +90,7 @@ const BROWSER_ENABLED: readonly FeatureName[] = [
   "agent-dialog",
   "agent-memory",
   "agent-trigger",
+  "cloud-auth",
   "content-split-pane",
   "file-upload",
   "floating-chat",
@@ -148,11 +149,11 @@ describe("feature-registry", () => {
     }
   });
 
-  it("gates cloud-auth to browser surface on local and dev channels only", () => {
+  it("gates cloud-auth to browser surface across all channels", () => {
     expect(isFeatureEnabled("cloud-auth", { ...WIDE_FINE_BROWSER, channel: "local" })).toBe(true);
     expect(isFeatureEnabled("cloud-auth", { ...WIDE_FINE_BROWSER, channel: "dev" })).toBe(true);
-    expect(isFeatureEnabled("cloud-auth", { ...WIDE_FINE_BROWSER, channel: "prod" })).toBe(false);
-    expect(isFeatureEnabled("cloud-auth", WIDE_FINE_BROWSER)).toBe(false);
+    expect(isFeatureEnabled("cloud-auth", { ...WIDE_FINE_BROWSER, channel: "prod" })).toBe(true);
+    expect(isFeatureEnabled("cloud-auth", WIDE_FINE_BROWSER)).toBe(true);
     expect(isFeatureEnabled("cloud-auth", { ...WIDE_FINE_DESKTOP, channel: "local" })).toBe(false);
     expect(isFeatureEnabled("cloud-auth", { ...WIDE_FINE_WEB, channel: "dev" })).toBe(false);
   });
