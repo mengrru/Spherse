@@ -21,7 +21,7 @@
     "./lib/rpc/shared": "./src/lib/rpc/shared.ts"
   },
   "scripts": {
-    "pretest": "npm run build --workspace=@spherse/i18n",
+    "pretest": "node ../../scripts/ensure-workspace-deps.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
@@ -63,6 +63,8 @@
     "@testing-library/user-event": "^14.6.6",
     "@types/diff": "^7.0.2",
     "@types/js-yaml": "^4.0.9",
+    "@types/mdast": "^4.0.4",
+    "@types/node": "^22.19.0",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",

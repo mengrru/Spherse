@@ -22,9 +22,10 @@
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "build:desktop": "npm run build -w @spherse/i18n -w @spherse/presets -w @spherse/sdk -w @spherse/core -w @spherse/contracts -w @spherse/rpc -w @spherse/server -w @spherse/desktop",
-    "build:web": "npm run build -w @spherse/i18n -w @spherse/presets -w @spherse/sdk -w @spherse/core -w @spherse/contracts -w @spherse/rpc -w @spherse/server -w @spherse/web",
+    "build:web": "npm run build -w @spherse/i18n -w @spherse/presets -w @spherse/sdk -w @spherse/core -w @spherse/contracts -w @spherse/rpc -w @spherse/web",
     "build:landing": "npm run build -w @spherse/i18n -w @spherse/landing",
     "check:bundle": "node scripts/check-bundle-size.mjs",
+    "check:deps": "node scripts/check-deps.mjs",
     "check:i18n": "npm run check -w @spherse/i18n",
     "dev": "npm run dev -w @spherse/desktop",
     "dist": "npm run dist -w @spherse/desktop",
@@ -33,8 +34,9 @@
     "dev:landing": "npm run dev -w @spherse/landing",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
+    "test:scripts": "node --test \"scripts/*.test.mjs\"",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "verify": "npm run lint && npm run build && npm run typecheck && npm test --workspaces --if-present && npm run check:i18n",
+    "verify": "npm run lint && npm run check:deps && npm run test:scripts && npm run build && npm run typecheck && npm test --workspaces --if-present && npm run check:i18n",
     "verify:e2e": "npm run verify && npm run test:e2e -w @spherse/desktop",
     "prepare": "husky",
     "verify:web-e2e": "npm run verify && npm run test:e2e -w @spherse/browser",
@@ -42,12 +44,14 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.4",
+    "@types/node": "^22.19.0",
     "@typescript-eslint/eslint-plugin": "^8.60.1",
     "@typescript-eslint/parser": "^8.60.1",
     "eslint": "^9.39.4",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.2",
     "globals": "^17.6.0",
-    "husky": "^9.1.7"
+    "husky": "^9.1.7",
+    "typescript": "^5.7.0"
   }
 }
