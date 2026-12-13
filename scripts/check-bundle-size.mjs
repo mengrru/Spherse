@@ -119,13 +119,13 @@ const desktopInit = measureInitialFromHtml(desktopRendererDist);
 const landingInit = measureInitialFromHtml(landingDist);
 
 const checks = [
-  { name: "browser:initial-js", measured: browserInit.js, maxRawKiB: 1200, maxGzipKiB: 365 },
+  { name: "browser:initial-js", measured: browserInit.js, maxRawKiB: 1580, maxGzipKiB: 480 },
   { name: "browser:initial-css", measured: browserInit.css, maxRawKiB: 140, maxGzipKiB: 25 },
   { name: "browser:worker-entry", measured: browserWorker, maxRawKiB: 1300, maxGzipKiB: 265 },
   { name: "browser:dist-total", measured: browserTotal, maxRawKiB: 5450, maxGzipKiB: 1450 },
-  { name: "web:initial-js", measured: webInit.js, maxRawKiB: 1190, maxGzipKiB: 360 },
+  { name: "web:initial-js", measured: webInit.js, maxRawKiB: 1560, maxGzipKiB: 475 },
   { name: "web:initial-css", measured: webInit.css, maxRawKiB: 140, maxGzipKiB: 25 },
-  { name: "desktop:initial-js", measured: desktopInit.js, maxRawKiB: 1150, maxGzipKiB: 350 },
+  { name: "desktop:initial-js", measured: desktopInit.js, maxRawKiB: 1530, maxGzipKiB: 465 },
   { name: "desktop:initial-css", measured: desktopInit.css, maxRawKiB: 140, maxGzipKiB: 25 },
   { name: "landing:initial-js", measured: landingInit.js, maxRawKiB: 355, maxGzipKiB: 115 },
   { name: "landing:initial-css", measured: landingInit.css, maxRawKiB: 40, maxGzipKiB: 10 },
