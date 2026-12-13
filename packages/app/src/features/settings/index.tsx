@@ -19,6 +19,7 @@ import { type ModelSettingsApi } from "./types";
 import { DefaultModelField } from "./DefaultModelField";
 import { ThinkingLevelField } from "./ThinkingLevelField";
 import { ModelProviderItem } from "./ModelProviderItem";
+import { CloudProviderCard } from "./CloudProviderCard";
 import { CustomProviderDialog } from "./CustomProviderDialog";
 import { SectionTitle } from "./SectionTitle";
 import { AdvancedSettings } from "./AdvancedSettings";
@@ -78,16 +79,26 @@ function ModelGroupTab({
   group,
   kind,
   loadError,
+  cloudAuthEnabled,
+  onOpenAccountTab,
 }: {
   group: GroupFormState;
   kind: "text" | "image";
   loadError: boolean;
+  cloudAuthEnabled: boolean;
+  onOpenAccountTab?: () => void;
 }) {
   const { t } = useI18n();
   const bridge = useHostBridge();
   const [dialog, setDialog] = useState<{ mode: "add" } | { mode: "edit"; def: CustomProviderDef } | null>(null);
   const [providerQuery, setProviderQuery] = useState("");
-  const providerEntries = Object.entries(group.providers);
+  const providerEntries = useMemo(
+    () =>
+      Object.entries(group.providers).filter(
+        ([, config]) => config.auth.type !== "cloud" || cloudAuthEnabled,
+      ),
+    [group.providers, cloudAuthEnabled],
+  );
   const providerCount = providerEntries.length;
   const showProviderSearch = providerCount > 6;
   const filteredProviderEntries = useMemo(() => {
@@ -96,7 +107,11 @@ function ModelGroupTab({
     if (!q) return providerEntries;
     return providerEntries.filter(
       ([id, config]) =>
-        config.name.toLowerCase().includes(q) || id.toLowerCase().includes(q),
+        config.name.toLowerCase().includes(q) ||
+        id.toLowerCase().includes(q) ||
+        config.models.some(
+          (m) => m.id.toLowerCase().includes(q) || m.name.toLowerCase().includes(q),
+        ),
     );
   }, [providerEntries, providerQuery, showProviderSearch]);
   return (
@@ -173,32 +188,40 @@ function ModelGroupTab({
             {t("settings.provider.noResults")}
           </p>
         ) : null}
-        {filteredProviderEntries.map(([id, config]) => (
-          <ModelProviderItem
-            key={id}
-            id={id}
-            config={config}
-            apiKey={group.apiKeys[id] ?? ""}
-            configured={Boolean(group.configured[id])}
-            onApiKeyChange={(value) => group.setApiKey(id, value)}
-            onApiKeyCommit={(value) => group.commitApiKey(id, value)}
-            onConnect={() => void group.connect(id)}
-            onDisconnect={() => void group.disconnect(id)}
-            onEdit={
-              config.custom
-                ? () => {
-                    const def = group.customProviders?.find((c) => c.id === id);
-                    if (def) setDialog({ mode: "edit", def });
-                  }
-                : undefined
-            }
-            onDelete={
-              config.custom
-                ? () => { void group.removeCustomProvider?.(id); }
-                : undefined
-            }
-          />
-        ))}
+        {filteredProviderEntries.map(([id, config]) =>
+          config.auth.type === "cloud" && onOpenAccountTab ? (
+            <CloudProviderCard
+              key={id}
+              config={config}
+              onOpenAccountTab={onOpenAccountTab}
+            />
+          ) : (
+            <ModelProviderItem
+              key={id}
+              id={id}
+              config={config}
+              apiKey={group.apiKeys[id] ?? ""}
+              configured={Boolean(group.configured[id])}
+              onApiKeyChange={(value) => group.setApiKey(id, value)}
+              onApiKeyCommit={(value) => group.commitApiKey(id, value)}
+              onConnect={() => void group.connect(id)}
+              onDisconnect={() => void group.disconnect(id)}
+              onEdit={
+                config.custom
+                  ? () => {
+                      const def = group.customProviders?.find((c) => c.id === id);
+                      if (def) setDialog({ mode: "edit", def });
+                    }
+                  : undefined
+              }
+              onDelete={
+                config.custom
+                  ? () => { void group.removeCustomProvider?.(id); }
+                  : undefined
+              }
+            />
+          ),
+        )}
       </div>
       {kind === "text" && (
         <Button variant="outline" className="mt-2 w-full shrink-0" onClick={() => setDialog({ mode: "add" })}>
@@ -252,6 +275,16 @@ function SettingsTabs() {
     getImageProviders: globalClient.getImageProviders,
   } : null), [globalClient]);
   const form = useSettingsForm(modelSettingsApi);
+  const refreshSettings = form.refreshSettings;
+  useEffect(() => {
+    const auth = bridge.auth;
+    if (!cloudAuthEnabled || !auth) return;
+    return auth.onAuthStateChange((next) => {
+      if (next.status === "signed-in" || next.status === "signed-out") {
+        void refreshSettings();
+      }
+    });
+  }, [bridge.auth, cloudAuthEnabled, refreshSettings]);
   const requestedTab = useAppUiStore((s) => s.settingsModalTab);
   const [tab, setTab] = useState(() =>
     resolveSettingsTab(requestedTab, mobileAccessEnabled, cloudAuthEnabled),
@@ -281,11 +314,22 @@ function SettingsTabs() {
         </div>
 
         <TabsContent value="models" className="mt-3 flex min-h-0 flex-col">
-          <ModelGroupTab group={form.text} kind="text" loadError={form.loadError} />
+          <ModelGroupTab
+            group={form.text}
+            kind="text"
+            loadError={form.loadError}
+            cloudAuthEnabled={cloudAuthEnabled}
+            onOpenAccountTab={cloudAuthEnabled ? () => setTab("account") : undefined}
+          />
         </TabsContent>
 
         <TabsContent value="image" className="mt-3 flex min-h-0 flex-col">
-          <ModelGroupTab group={form.image} kind="image" loadError={form.loadError} />
+          <ModelGroupTab
+            group={form.image}
+            kind="image"
+            loadError={form.loadError}
+            cloudAuthEnabled={false}
+          />
         </TabsContent>
 
         <TabsContent value="general" className="mt-3 min-h-0 overflow-y-auto">

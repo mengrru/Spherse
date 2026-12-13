@@ -1,8 +1,9 @@
-import type {
-  ModelGroupSettings,
-  ModelSettings,
-  ModelsHandle,
-  ProviderCredentials,
+import {
+  SPHERSE_CLOUD_PROVIDER_ID,
+  type ModelGroupSettings,
+  type ModelSettings,
+  type ModelsHandle,
+  type ProviderCredentials,
 } from "@spherse/core";
 
 function emptyGroup(): ModelGroupSettings {
@@ -14,6 +15,7 @@ function normalizeGroup(raw: unknown): ModelGroupSettings {
   const group = raw as Partial<ModelGroupSettings>;
   const providers: Record<string, ProviderCredentials> = {};
   for (const [id, creds] of Object.entries(group.providers ?? {})) {
+    if (id === SPHERSE_CLOUD_PROVIDER_ID) continue;
     if (creds?.apiKey?.trim()) providers[id] = { apiKey: creds.apiKey };
   }
   return {
@@ -29,10 +31,13 @@ export function normalizeSettings(raw: unknown): ModelSettings {
     return { text: emptyGroup(), image: emptyGroup(), customProviders: [] };
   }
   const data = raw as Partial<ModelSettings>;
+  const customProviders = Array.isArray(data.customProviders)
+    ? data.customProviders.filter((c) => c?.id !== SPHERSE_CLOUD_PROVIDER_ID)
+    : [];
   return {
     text: normalizeGroup(data.text),
     image: normalizeGroup(data.image),
-    customProviders: Array.isArray(data.customProviders) ? data.customProviders : [],
+    customProviders,
   };
 }
 
@@ -42,10 +47,12 @@ export function mergeProviderKeys(
 ): Record<string, ProviderCredentials> {
   const next: Record<string, ProviderCredentials> = {};
   for (const [id, creds] of Object.entries(prev)) {
+    if (id === SPHERSE_CLOUD_PROVIDER_ID) continue;
     if (creds?.apiKey?.trim()) next[id] = { apiKey: creds.apiKey };
   }
   if (!incoming) return next;
   for (const [id, write] of Object.entries(incoming)) {
+    if (id === SPHERSE_CLOUD_PROVIDER_ID) continue;
     const apiKey = write?.apiKey;
     if (apiKey === undefined) continue;
     if (!apiKey.trim()) {

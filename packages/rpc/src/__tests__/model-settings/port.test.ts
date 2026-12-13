@@ -83,7 +83,7 @@ describe("createModelSettingsPort", () => {
     expect(events).toEqual(["update", "models", "runConfig", "sanitize"]);
   });
 
-  it("apply skips an empty default model but still fans out sampling and thinking level", async () => {
+  it("apply clears default model on open projects when defaultModel is empty", async () => {
     const next: ModelSettings = {
       text: { defaultModel: "", providers: {}, sampling: { temperature: 0.9 }, thinkingLevel: "off" },
       image: { defaultModel: "", providers: {} },
@@ -96,7 +96,7 @@ describe("createModelSettingsPort", () => {
 
     await port.apply(writeRequest());
 
-    expect(sessions.setDefaultModel).not.toHaveBeenCalled();
+    expect(sessions.setDefaultModel).toHaveBeenCalledWith(undefined);
     expect(sessions.setSampling).toHaveBeenCalledWith({ temperature: 0.9 });
     expect(sessions.setThinkingLevel).toHaveBeenCalledWith("off");
   });
@@ -200,5 +200,45 @@ describe("createModelSettingsPort", () => {
     expect(error).toHaveBeenCalledTimes(1);
     expect(error).toHaveBeenCalledWith({ err: expect.any(Error) }, "failed to update default model for project");
     expect(fanout.defaults()).toStrictEqual({ defaultModel: "demo/m1" });
+  });
+
+  it("syncCloudAuth auto-sets default model when empty, preserves existing default, clears on logout, and never persists spherse keys", async () => {
+    const saved: ModelSettings[] = [];
+    const store = createModelSettingsStore({ save: (next) => { saved.push(next); } });
+    let cloudStatus: "unknown" | "signed-in" | "signed-out" = "signed-out";
+    const models = {
+      configure: vi.fn(),
+      isCloudProviderEnabled: () => true,
+      setCloudAuthStatus: vi.fn((s: "unknown" | "signed-in" | "signed-out") => {
+        cloudStatus = s;
+      }),
+      getRuntimeConfiguredProviders: () => ({ spherse: cloudStatus === "signed-in" }),
+    } as unknown as ReturnType<typeof createModels>["models"];
+    const sessions = createSessions();
+    const fanout = createRunConfigFanout({ listProjects: () => [toProject(sessions)] });
+    const port = createModelSettingsPort({ store, models, onRunConfigChange: fanout.onRunConfigChange });
+
+    const r1 = await port.syncCloudAuth!(true);
+    expect(r1).toEqual({ ok: true, defaultModel: "spherse/deepseek-flash" });
+    expect(port.sanitize().models.text.providers.spherse).toEqual({ configured: true });
+    expect(sessions.setDefaultModel).toHaveBeenLastCalledWith("spherse/deepseek-flash");
+
+    await port.apply(writeRequest({
+      text: {
+        defaultModel: "openai/gpt-5",
+        providers: { spherse: { apiKey: "should-not-persist" }, openai: { apiKey: "sk-1" } },
+      },
+    }));
+    expect(store.get().text.providers.spherse).toBeUndefined();
+
+    const r2 = await port.syncCloudAuth!(true);
+    expect(r2).toEqual({ ok: true, defaultModel: "openai/gpt-5" });
+
+    await port.apply(writeRequest({ text: { defaultModel: "spherse/deepseek-flash" } }));
+    const r3 = await port.syncCloudAuth!(false);
+    expect(r3).toEqual({ ok: true, defaultModel: "" });
+    expect(port.sanitize().models.text.providers.spherse).toEqual({ configured: false });
+    expect(sessions.setDefaultModel).toHaveBeenLastCalledWith(undefined);
+    expect(saved.length).toBeGreaterThan(0);
   });
 });

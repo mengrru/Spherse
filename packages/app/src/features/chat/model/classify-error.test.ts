@@ -18,11 +18,21 @@ describe("classifyErrorMessageString", () => {
     expect(classifyErrorMessageString("exceeded model token limit")).toBe(ErrorEventCode.Permanent);
   });
 
+  it("classifies 402 and insufficient credits signals", () => {
+    expect(classifyErrorMessageString('402: {"code":"insufficient_credits","message":"exhausted"}')).toBe(
+      ErrorEventCode.InsufficientCredits,
+    );
+    expect(classifyErrorMessageString("Your free Spherse credits have been exhausted.")).toBe(
+      ErrorEventCode.InsufficientCredits,
+    );
+  });
+
   it("classifies auth signals", () => {
     expect(classifyErrorMessageString("invalid api key")).toBe(ErrorEventCode.Auth);
     expect(classifyErrorMessageString("unauthorized access")).toBe(ErrorEventCode.Auth);
     expect(classifyErrorMessageString("401 Unauthorized")).toBe(ErrorEventCode.Auth);
     expect(classifyErrorMessageString("forbidden")).toBe(ErrorEventCode.Auth);
+    expect(classifyErrorMessageString("No API key for provider: spherse")).toBe(ErrorEventCode.Auth);
   });
 
   it("classifies permanent hints", () => {

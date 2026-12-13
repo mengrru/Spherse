@@ -24,4 +24,25 @@ func TestEmbeddedMigrationsContainSecurityControls(t *testing.T) {
 			t.Errorf("migration missing required clause %q", needle)
 		}
 	}
+
+	rawCredits, err := fs.ReadFile(migrationFiles, "migrations/0002_init_cloud_credits.sql")
+	if err != nil {
+		t.Fatalf("read credits migration: %v", err)
+	}
+	creditsSQL := string(rawCredits)
+	requiredCredits := []string{
+		"CREATE TABLE IF NOT EXISTS cloud.credit_accounts",
+		"CREATE TABLE IF NOT EXISTS cloud.credit_reservations",
+		"CREATE TABLE IF NOT EXISTS cloud.credit_ledger",
+		"uq_cloud_credit_ledger_type_ref",
+		"REVOKE ALL ON ALL SEQUENCES IN SCHEMA cloud FROM PUBLIC",
+		"ALTER TABLE cloud.credit_accounts ENABLE ROW LEVEL SECURITY",
+		"ALTER TABLE cloud.credit_reservations ENABLE ROW LEVEL SECURITY",
+		"ALTER TABLE cloud.credit_ledger ENABLE ROW LEVEL SECURITY",
+	}
+	for _, needle := range requiredCredits {
+		if !strings.Contains(creditsSQL, needle) {
+			t.Errorf("credits migration missing required clause %q", needle)
+		}
+	}
 }

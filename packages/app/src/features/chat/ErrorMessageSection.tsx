@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../../components/ui/collapsible";
 import { Button } from "../../components/ui/button";
 import { ChevronRightIcon, AlertTriangleIcon, RotateCwIcon, SettingsIcon } from "lucide-react";
@@ -13,16 +13,23 @@ interface ErrorMessageSectionProps {
 }
 
 export function ErrorMessageSection({ error, errorCode, onRetry }: ErrorMessageSectionProps) {
-  const [expanded, setExpanded] = useState(false);
+  const isInsufficientCredits = errorCode === ErrorEventCode.InsufficientCredits;
+  const [expanded, setExpanded] = useState(isInsufficientCredits);
   const { t } = useI18n();
   const openSettings = useAppUiStore((s) => s.openSettings);
+
+  useEffect(() => {
+    if (isInsufficientCredits) setExpanded(true);
+  }, [isInsufficientCredits]);
 
   const detail = errorCode === ErrorEventCode.ModelNotConfigured
     ? t("chat.error.modelNotConfigured")
     : errorCode === ErrorEventCode.Auth
       ? t("chat.error.authFailed")
-      : error;
-  const isAuth = errorCode === ErrorEventCode.Auth;
+      : isInsufficientCredits
+        ? t("chat.error.insufficientCredits")
+        : error;
+  const showOpenSettings = errorCode === ErrorEventCode.Auth || isInsufficientCredits;
 
   return (
     <div className="mt-2 border-t border-dashed border-border pt-2" data-chat-error>
@@ -46,7 +53,7 @@ export function ErrorMessageSection({ error, errorCode, onRetry }: ErrorMessageS
           </div>
         </CollapsibleContent>
       </Collapsible>
-      {isAuth && (
+      {showOpenSettings && (
         <Button
           variant="ghost"
           size="sm"
@@ -58,7 +65,7 @@ export function ErrorMessageSection({ error, errorCode, onRetry }: ErrorMessageS
           {t("chat.error.openSettings")}
         </Button>
       )}
-      {onRetry && (
+      {onRetry && !isInsufficientCredits && (
         <Button
           variant="ghost"
           size="sm"

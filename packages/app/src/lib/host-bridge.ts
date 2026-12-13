@@ -1,8 +1,17 @@
 import type { ReactNode } from "react";
-import type { CloudAuthProvider, CloudAuthUser } from "@spherse/contracts";
+import type {
+  CloudAuthProvider,
+  CloudAuthUser,
+  CloudCreditsBalanceResponse,
+} from "@spherse/contracts";
 import type { ProjectExportMode } from "@spherse/core";
 
-export type { CloudAuthProvider, CloudAuthUser, ProjectExportMode };
+export type {
+  CloudAuthProvider,
+  CloudAuthUser,
+  CloudCreditsBalanceResponse,
+  ProjectExportMode,
+};
 
 export interface RestoredProject {
   id: string;
@@ -173,6 +182,12 @@ export type CloudAuthCallbackNotice =
   | { kind: "signed-in" }
   | { kind: "error"; code: "cancelled" | "session_expired" | "oauth_failed" };
 
+export type CloudCreditsState =
+  | { status: "idle" }
+  | { status: "loading"; balance?: CloudCreditsBalanceResponse }
+  | { status: "loaded"; balance: CloudCreditsBalanceResponse }
+  | { status: "error"; balance?: CloudCreditsBalanceResponse };
+
 export interface AuthHostApi {
   readonly providers: readonly CloudAuthProvider[];
   getAuthState(): Promise<CloudAuthState>;
@@ -181,6 +196,9 @@ export interface AuthHostApi {
   signInWithOAuth(provider: CloudAuthProvider): void;
   signOut(): Promise<void>;
   consumeCallbackNotice(): CloudAuthCallbackNotice | null;
+  getCreditsState?(): CloudCreditsState;
+  refreshCredits?(): Promise<CloudCreditsState>;
+  onCreditsStateChange?(callback: (state: CloudCreditsState) => void): () => void;
 }
 
 export interface SandboxCardDescriptor {

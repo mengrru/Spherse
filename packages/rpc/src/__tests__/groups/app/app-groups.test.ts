@@ -30,6 +30,7 @@ const HOST_LEVEL_METHODS = [
   "settings.imageProviders",
   "settings.getModels",
   "settings.updateModels",
+  "settings.syncCloudAuth",
   "skills.listMarketplace",
 ];
 

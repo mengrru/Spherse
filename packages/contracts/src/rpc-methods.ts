@@ -372,6 +372,10 @@ export const rpcMethodSchemas = {
     params: schemas.modelSettingsRequest,
     result: schemas.modelSettingsResponse,
   },
+  "settings.syncCloudAuth": {
+    params: Type.Object({ authenticated: Type.Boolean() }),
+    result: Type.Object({ ok: Type.Boolean(), defaultModel: Type.String() }),
+  },
   "settings.getAiAccess": {
     params: Type.Object({ projectId: Type.String() }),
     result: schemas.aiAccessSettingsResponse,

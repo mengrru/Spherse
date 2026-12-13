@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { parseCloudAuthMeResponse, parseContract, schemas } from "../index.js";
+import {
+  parseCloudAuthMeResponse,
+  parseCloudCreditsBalanceResponse,
+  parseCloudLlmTokenResponse,
+  parseContract,
+  schemas,
+} from "../index.js";
 
 describe("cloud-auth contracts", () => {
   it("accepts signed-out payload", () => {
@@ -65,5 +71,29 @@ describe("cloud-auth contracts", () => {
     };
     expect(parseContract(schemas.cloudAuthErrorResponse, errPayload)).toEqual(errPayload);
     expect(() => parseContract(schemas.cloudAuthErrorResponse, { error: "string" })).toThrow(/Invalid payload/);
+  });
+
+  it("validates llm token and credits balance responses matching Go JSON", () => {
+    const tokenPayload = {
+      token: "eyJhbGciOiJIUzI1NiJ9.payload.sig",
+      expiresAt: "2026-12-13T10:05:00Z",
+    };
+    expect(parseCloudLlmTokenResponse(tokenPayload)).toEqual(tokenPayload);
+    expect(() => parseCloudLlmTokenResponse({ token: "", expiresAt: "2026-12-13T10:05:00Z" })).toThrow(/Invalid payload/);
+
+    const balancePayload = {
+      balanceMicro: 99_850_000,
+      reservedMicro: 0,
+      initialGrantMicro: 100_000_000,
+      scale: 1_000_000,
+      currency: "credits" as const,
+    };
+    expect(parseCloudCreditsBalanceResponse(balancePayload)).toEqual(balancePayload);
+    expect(() =>
+      parseCloudCreditsBalanceResponse({ ...balancePayload, balanceMicro: -1 }),
+    ).toThrow(/Invalid payload/);
+    expect(() =>
+      parseCloudCreditsBalanceResponse({ ...balancePayload, balanceMicro: 12.5 }),
+    ).toThrow(/Invalid payload/);
   });
 });

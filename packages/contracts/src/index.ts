@@ -191,12 +191,18 @@ export type {
 
 export { rpcMethodSchemas, type RpcMethodName, type RpcMethodSchema } from "./rpc-methods.js";
 
-export { parseCloudAuthMeResponse } from "./cloud-auth.js";
+export {
+  parseCloudAuthMeResponse,
+  parseCloudLlmTokenResponse,
+  parseCloudCreditsBalanceResponse,
+} from "./cloud-auth.js";
 export type {
   CloudAuthProvider,
   CloudAuthUser,
   CloudAuthMeResponse,
   CloudAuthErrorResponse,
+  CloudLlmTokenResponse,
+  CloudCreditsBalanceResponse,
 } from "./cloud-auth.js";
 
 export { parsePreviewTicketResponse } from "./preview.js";

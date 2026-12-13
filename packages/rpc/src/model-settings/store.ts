@@ -1,4 +1,4 @@
-import type { ModelSettings, ProviderCredentials } from "@spherse/core";
+import { SPHERSE_CLOUD_PROVIDER_ID, type ModelSettings, type ProviderCredentials } from "@spherse/core";
 import type { ModelSettingsRequest, ModelSettingsResponse } from "@spherse/contracts";
 import { mergeProviderKeys, normalizeSettings } from "./normalize.js";
 
@@ -51,7 +51,9 @@ function mergeUpdate(request: ModelSettingsRequest, prev: ModelSettings): ModelS
       defaultModel: request.models.image.defaultModel,
       providers: mergeProviderKeys(request.models.image.providers, prev.image.providers),
     },
-    customProviders: request.customProviders ?? prev.customProviders,
+    customProviders: (request.customProviders ?? prev.customProviders).filter(
+      (c) => c.id !== SPHERSE_CLOUD_PROVIDER_ID,
+    ),
   };
 }
 

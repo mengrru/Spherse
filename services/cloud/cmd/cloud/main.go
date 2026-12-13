@@ -12,8 +12,11 @@ import (
 	"time"
 
 	"github.com/mengrru/Spherse/services/cloud/internal/config"
+	"github.com/mengrru/Spherse/services/cloud/internal/credits"
+	"github.com/mengrru/Spherse/services/cloud/internal/crypto"
 	"github.com/mengrru/Spherse/services/cloud/internal/db"
 	"github.com/mengrru/Spherse/services/cloud/internal/httpapi"
+	"github.com/mengrru/Spherse/services/cloud/internal/llm"
 	"github.com/mengrru/Spherse/services/cloud/internal/session"
 	"github.com/mengrru/Spherse/services/cloud/internal/supabase"
 )
@@ -60,7 +63,7 @@ func run(logger *slog.Logger) error {
 		}
 	}
 
-	httpClient := &http.Client{Timeout: 10 * time.Second}
+	httpClient := supabase.NewPooledHTTPClient(10 * time.Second)
 	supaClient := supabase.NewClient(cfg.SupabaseURL, cfg.SupabasePublishableKey, httpClient)
 	verifier, err := supabase.NewJWKSVerifier(rootCtx, cfg.SupabaseURL, httpClient)
 	if err != nil {
@@ -76,13 +79,50 @@ func run(logger *slog.Logger) error {
 		Logger:          logger,
 		AllowHTTPAvatar: cfg.CloudEnv == "dev",
 	})
+
+	creditsStore := credits.NewPostgresStore(pool)
+	creditsSvc := credits.NewService(credits.ServiceOptions{
+		Store:                creditsStore,
+		InitialGrantMicro:    cfg.InitialCreditsMicro,
+		MaxConcurrentStreams: cfg.MaxConcurrentLLMStreams,
+		Logger:               logger,
+	})
+
 	gcCtx, cancelGC := context.WithCancel(rootCtx)
 	sessMgr.StartGC(gcCtx)
+	creditsSvc.StartGC(gcCtx)
 
-	authHandlers := httpapi.NewAuthHandlers(cfg, supaClient, sessMgr, logger)
+	drainCtx, cancelDrain := context.WithCancel(context.Background())
+	defer cancelDrain()
+
+	var adapters []llm.ProviderAdapter
+	if cfg.DeepSeekAPIKey != "" {
+		adapters = append(adapters, llm.NewDeepSeekAdapter(cfg.DeepSeekBaseURL, cfg.DeepSeekAPIKey))
+	} else {
+		logger.Warn("DEEPSEEK_API_KEY is not set; /v1/llm/* will return 503")
+	}
+	llmRegistry := llm.NewRegistry(cfg.ModelPricingOverrides, adapters...)
+	llmProxy := llm.NewProxy(llm.ProxyOptions{
+		Registry:     llmRegistry,
+		Credits:      creditsSvc,
+		HTTPClient:   llm.NewStreamingHTTPClient(),
+		DrainContext: drainCtx,
+		Logger:       logger,
+	})
+
+	llmTokens := crypto.NewLLMTokenManager(cfg.KeyRing, crypto.DefaultLLMTokenTTL)
+	authHandlers := httpapi.NewAuthHandlers(cfg, supaClient, sessMgr, logger).
+		WithCreditsGranter(creditsSvc).
+		WithLLMTokenManager(llmTokens)
+	creditsHandlers := httpapi.NewCreditsHandlers(creditsSvc, logger)
+	llmHandlers := httpapi.NewLLMHandlers(llmProxy)
+
 	router := httpapi.NewRouter(httpapi.RouterOptions{
-		Config: cfg,
-		Auth:   authHandlers,
+		Config:    cfg,
+		Auth:      authHandlers,
+		Credits:   creditsHandlers,
+		LLM:       llmHandlers,
+		LLMTokens: llmTokens,
 		ReadinessChecks: []httpapi.ReadinessCheck{
 			pool.Ping,
 			verifier.Ready,
@@ -109,18 +149,25 @@ func run(logger *slog.Logger) error {
 		close(errCh)
 	}()
 
-	select {
-	case err := <-errCh:
+	waitAll := func() {
 		cancelGC()
 		sessMgr.WaitBackground()
+		creditsSvc.WaitBackground()
+		llmProxy.WaitBackground()
+	}
+
+	select {
+	case err := <-errCh:
+		cancelDrain()
+		waitAll()
 		return err
 	case <-rootCtx.Done():
 		logger.Info("shutting down cloud server")
+		cancelDrain()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		shutdownErr := srv.Shutdown(shutdownCtx)
-		cancelGC()
-		sessMgr.WaitBackground()
+		waitAll()
 		return shutdownErr
 	}
 }

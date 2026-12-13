@@ -96,6 +96,7 @@ function mountApp(lease: BrowserInstanceLease): void {
   setLocalRuntimeTransportFactory(() => new RpcWorkerTransport());
   const bridge = createBrowserHostBridge();
   activeRoot = createAppRoot(bridge);
+  void bridge.auth?.getAuthState();
 }
 
 async function bootBrowserApp(): Promise<void> {

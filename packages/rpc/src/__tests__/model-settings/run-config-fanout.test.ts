@@ -29,13 +29,13 @@ describe("createRunConfigFanout", () => {
     });
   });
 
-  it("does not fan out an empty default model but still fans out sampling and thinking level", () => {
+  it("fans out an empty default model as undefined alongside sampling and thinking level", () => {
     const sessions = createSessions();
     const fanout = createRunConfigFanout({ listProjects: () => [toProject(sessions)] });
 
     fanout.onRunConfigChange({ defaultModel: "", sampling: { temperature: 0.9 }, thinkingLevel: "off" });
 
-    expect(sessions.setDefaultModel).not.toHaveBeenCalled();
+    expect(sessions.setDefaultModel).toHaveBeenCalledWith(undefined);
     expect(sessions.setSampling).toHaveBeenCalledWith({ temperature: 0.9 });
     expect(sessions.setThinkingLevel).toHaveBeenCalledWith("off");
     expect(fanout.defaults()).toStrictEqual({ sampling: { temperature: 0.9 }, thinkingLevel: "off" });
@@ -53,14 +53,15 @@ describe("createRunConfigFanout", () => {
     expect(fanout.defaults()).toStrictEqual({ defaultModel: "demo/m1" });
   });
 
-  it("drops the recorded default model once it becomes empty", () => {
+  it("drops the recorded default model once it becomes empty and clears live projects", () => {
     const sessions = createSessions();
     const fanout = createRunConfigFanout({ listProjects: () => [toProject(sessions)] });
 
     fanout.onRunConfigChange({ defaultModel: "demo/m1" });
     fanout.onRunConfigChange({ defaultModel: "" });
 
-    expect(sessions.setDefaultModel).toHaveBeenCalledTimes(1);
+    expect(sessions.setDefaultModel).toHaveBeenCalledTimes(2);
+    expect(sessions.setDefaultModel).toHaveBeenLastCalledWith(undefined);
     expect(fanout.defaults()).toStrictEqual({});
   });
 

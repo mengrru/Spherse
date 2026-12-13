@@ -54,6 +54,7 @@ describe("rpc-settings-global group", () => {
       "settings.imageProviders",
       "settings.getModels",
       "settings.updateModels",
+      "settings.syncCloudAuth",
     ]);
   });
 

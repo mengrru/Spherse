@@ -639,7 +639,7 @@ describe("browser worker rpc", () => {
   it("serves the whole contract map except server-only and gated MCP methods", async () => {
     const served = new Set([...app.appRpc.methods.keys(), ...app.projectMethods.keys()]);
 
-    expect(served.size).toBe(77 + 6);
+    expect(served.size).toBe(78 + 6);
     expect(Object.keys(rpcMethodSchemas).filter((method) => !served.has(method)).sort()).toEqual([
       "agents.getMcp",
       "agents.updateMcp",

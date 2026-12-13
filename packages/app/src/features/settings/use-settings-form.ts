@@ -278,10 +278,34 @@ export function useSettingsForm(api: ModelSettingsApi | null) {
     },
   });
 
+  const refreshSettings = useCallback(async () => {
+    if (!api) return;
+    try {
+      const settings = await api.getModelSettings();
+      const configured = configuredFromResponse(settings);
+      setTextData((prev) => ({
+        ...prev,
+        configured: configured.text,
+        defaultModel: settings.models.text.defaultModel ?? "",
+        sampling: settings.models.text.sampling,
+        thinkingLevel: settings.models.text.thinkingLevel,
+      }));
+      setImageData((prev) => ({
+        ...prev,
+        configured: configured.image,
+        defaultModel: settings.models.image.defaultModel ?? "",
+      }));
+      setCustomProviders(settings.customProviders ?? []);
+    } catch {
+      void 0;
+    }
+  }, [api]);
+
   const textGroup = makeGroup("text", textProviders, textData, setTextData);
   return {
     saving,
     loadError,
+    refreshSettings,
     text: {
       ...textGroup,
       customProviders,

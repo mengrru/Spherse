@@ -27,5 +27,14 @@ export const settingsGlobalGroup = defineAppGroup<SettingsGlobalGroupConfig>({
       return async (params) =>
         parseContract(schemas.modelSettingsResponse, await modelSettings.apply(params));
     },
+    "settings.syncCloudAuth": (_ctx, config) => {
+      const { modelSettings } = config;
+      return async (params) => {
+        if (!modelSettings.syncCloudAuth) {
+          return { ok: true, defaultModel: modelSettings.sanitize().models.text.defaultModel };
+        }
+        return modelSettings.syncCloudAuth(params.authenticated);
+      };
+    },
   },
 });

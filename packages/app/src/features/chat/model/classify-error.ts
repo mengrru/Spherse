@@ -31,15 +31,27 @@ const PERMANENT_HINT_PATTERNS = [
   /unsupported/i,
 ];
 
+const INSUFFICIENT_CREDITS_PATTERNS = [
+  /\b402\b/,
+  /insufficient[_\s-]?credits/i,
+  /credits?\s*(have\s*been\s*)?exhausted/i,
+  /quota\s*exhausted/i,
+];
+
 const AUTH_PATTERNS = [
   /unauthorized|forbidden/i,
   /invalid (api )?key/i,
   /\b401\b|\b403\b/,
   /authentication\s*(failed|required)/i,
+  /no api key for provider/i,
+  /provider is not configured/i,
 ];
 
 export function classifyErrorMessageString(message: string): ErrorEventCode {
   if (!message) return ErrorEventCode.Transient;
+  for (const re of INSUFFICIENT_CREDITS_PATTERNS) {
+    if (re.test(message)) return ErrorEventCode.InsufficientCredits;
+  }
   for (const re of AUTH_PATTERNS) {
     if (re.test(message)) return ErrorEventCode.Auth;
   }

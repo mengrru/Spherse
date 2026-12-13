@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AgentSummary } from "../../lib/types";
 import { useNavigate } from "react-router";
+import { useHostBridge } from "../../context/host-bridge-context";
 import { useProjectCtx } from "../../context/project-context";
 import { useApiClient, useConnection } from "../../lib/use-connection";
 import { useFeature } from "../../lib/use-feature";
@@ -34,6 +35,7 @@ export interface ChatProps {
 const NOOP = () => {};
 
 export function Chat({ sessionId, agent, onNavigateToPath, initialMessage, onClose, hideHeader, locateSeq = null, onLocated }: ChatProps) {
+  const bridge = useHostBridge();
   const { projectId } = useProjectCtx();
   const client = useApiClient(projectId);
   const { baseUrl, accessToken } = useConnection();
@@ -87,6 +89,22 @@ export function Chat({ sessionId, agent, onNavigateToPath, initialMessage, onClo
     onLocated: onLocated ?? NOOP,
   });
   const themeHref = useAgentTheme(client, agent.id, agent.slug, projectId);
+  const wasStreamingRef = useRef(false);
+  const lastCreditsRefreshRef = useRef(0);
+
+  useEffect(() => {
+    const wasStreaming = wasStreamingRef.current;
+    wasStreamingRef.current = streaming;
+    if (!wasStreaming || streaming) return;
+    const auth = bridge.auth;
+    if (!auth?.refreshCredits) return;
+    const creditsState = auth.getCreditsState?.();
+    if (creditsState && creditsState.status === "idle") return;
+    const now = Date.now();
+    if (now - lastCreditsRefreshRef.current < 2000) return;
+    lastCreditsRefreshRef.current = now;
+    void auth.refreshCredits();
+  }, [streaming, bridge.auth]);
 
   const handleClose = useCallback(() => {
     onClose?.();
