@@ -1,5 +1,5 @@
 import { build } from "esbuild";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const root = process.cwd();
@@ -14,22 +14,56 @@ mkdirSync(distDir, { recursive: true });
 // 1. Bundle the browser runtime into a single self-executing IIFE. The entry has no
 //    exports — it attaches `window.spherse` as a side effect, guarded by
 //    `window.__SPHERSE_SDK__` so loading it twice is a no-op.
-await build({
+function maxMtimeInDir(dir) {
+  let max = 0;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      const sub = maxMtimeInDir(full);
+      if (sub > max) max = sub;
+    } else if (entry.isFile()) {
+      const m = statSync(full).mtimeMs;
+      if (m > max) max = m;
+    }
+  }
+  return max;
+}
+
+const outputPaths = [
+  path.join(distDir, "browser.js"),
+  path.join(distDir, "source.js"),
+  path.join(distDir, "source.d.ts"),
+];
+
+const inputMaxMtime = Math.max(
+  maxMtimeInDir(path.join(root, "src/runtime")),
+  statSync(path.join(root, "scripts/build.mjs")).mtimeMs,
+  statSync(path.join(root, "package.json")).mtimeMs,
+);
+
+const outputsUpToDate =
+  outputPaths.every((p) => existsSync(p)) &&
+  Math.min(...outputPaths.map((p) => statSync(p).mtimeMs)) >= inputMaxMtime;
+
+if (outputsUpToDate) {
+  console.log("[sdk] browser.js and source.js are up to date");
+  process.exit(0);
+}
+
+const result = await build({
   entryPoints: [path.join(root, "src/runtime/index.ts")],
   bundle: true,
   format: "iife",
   target: ["es2019"],
   outfile: path.join(distDir, "browser.js"),
+  write: false,
   minify: false,
   legalComments: "none",
   logLevel: "info",
 });
 
-// 2. Expose the bundle text as a string constant (SDK_SOURCE) so the renderer can inline
-//    it into srcDoc <script> tags and the server can serve identical bytes, without either
-//    consumer needing to bundle the runtime itself. tsc (run next via the build script)
-//    emits the rest of dist/.
-const bundle = readFileSync(path.join(distDir, "browser.js"), "utf8");
+const bundle = result.outputFiles[0].text;
+writeFileSync(path.join(distDir, "browser.js"), bundle);
 const escaped = bundle
   .replace(/\\/g, "\\\\")
   .replace(/`/g, "\\`")

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.sw.json",
+    "pretest": "node ../../scripts/ensure-workspace-deps.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "eslint .",
@@ -16,7 +17,6 @@
     "test:e2e": "playwright test -c playwright.config.ts"
   },
   "dependencies": {
-    "@sinclair/typebox": "^0.34.0",
     "@spherse/contracts": "*",
     "@spherse/core": "*",
     "@spherse/i18n": "*",
@@ -25,7 +25,7 @@
     "@spherse/app": "*",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "react-router": "^7.9.0"
+    "react-router": "^7.16.0"
   },
   "devDependencies": {
     "@vitest/browser": "^4.1.6",
