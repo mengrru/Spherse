@@ -1,10 +1,14 @@
-import { useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import { useParams, useNavigate } from "react-router";
 import { useProjectCtx } from "../../context/project-context";
 import { useFloatingChatStore } from "./store";
 import { useApiClient } from "../../lib/use-connection";
 import { useProjectCatalog, useProjectSession } from "../../queries/project";
-import { FloatingChatContainer } from "./FloatingChatContainer";
+import { lazyWithRetry } from "../../lib/lazy-with-retry";
+
+const FloatingChatContainer = lazyWithRetry(() =>
+  import("./FloatingChatContainer").then((m) => ({ default: m.FloatingChatContainer })),
+);
 
 export function FloatingChatManager() {
   const { projectId } = useProjectCtx();
@@ -40,10 +44,12 @@ export function FloatingChatManager() {
   if (!agent) return null;
 
   return (
-    <FloatingChatContainer
-      projectId={projectId}
-      floatingChat={floatingChat}
-      agent={agent}
-    />
+    <Suspense fallback={null}>
+      <FloatingChatContainer
+        projectId={projectId}
+        floatingChat={floatingChat}
+        agent={agent}
+      />
+    </Suspense>
   );
 }
