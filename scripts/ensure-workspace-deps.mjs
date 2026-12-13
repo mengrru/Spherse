@@ -10,6 +10,7 @@ const SKIP_DIRS_ANY_DEPTH = new Set([
   "coverage",
   "test-results",
   ".vitest-attachments",
+  ".turbo",
   ".git",
   "__tests__",
   "e2e",
@@ -355,7 +356,24 @@ export function resolveTargetPackage(targetArg, cwd = process.cwd()) {
 export function ensureWorkspaceDeps(targetArg, options = {}) {
   const cwd = options.cwd ?? process.cwd();
   const buildFn = options.runBuild ?? runWorkspaceBuild;
+  const env = options.env ?? process.env;
   const { rootDir, targetPkgName } = resolveTargetPackage(targetArg, cwd);
+
+  if (env.TURBO_HASH) {
+    const upstreams = resolveTransitiveUpstreams(rootDir, targetPkgName).filter((ws) =>
+      Boolean(ws.pkg.scripts?.build),
+    );
+    const missing = upstreams
+      .filter((ws) => !getOutputStats(ws.dir, ws.pkg).complete)
+      .map((ws) => ws.name);
+    if (missing.length > 0) {
+      throw new Error(
+        `Missing upstream build outputs under TURBO_HASH for ${targetPkgName}: ${missing.join(", ")} (remove --only or run turbo build first)`,
+      );
+    }
+    return { upstreams, toBuild: [], skippedByTurbo: true };
+  }
+
   const plan = planUpstreamBuilds(rootDir, targetPkgName);
 
   for (const item of plan.toBuild) {

@@ -2,6 +2,7 @@
   "name": "spherse",
   "private": true,
   "type": "module",
+  "packageManager": "npm@10.9.3",
   "engines": {
     "node": ">=22.19.0"
   },
@@ -20,27 +21,30 @@
     "packages/landing"
   ],
   "scripts": {
-    "build": "npm run build --workspaces --if-present",
-    "build:desktop": "npm run build -w @spherse/i18n -w @spherse/presets -w @spherse/sdk -w @spherse/core -w @spherse/contracts -w @spherse/rpc -w @spherse/server -w @spherse/desktop",
-    "build:web": "npm run build -w @spherse/i18n -w @spherse/presets -w @spherse/sdk -w @spherse/core -w @spherse/contracts -w @spherse/rpc -w @spherse/web",
-    "build:landing": "npm run build -w @spherse/i18n -w @spherse/landing",
+    "build": "turbo run build",
+    "build:desktop": "turbo run build --filter=@spherse/desktop...",
+    "build:web": "turbo run build --filter=@spherse/web...",
+    "build:browser": "turbo run build --filter=@spherse/browser...",
+    "build:landing": "turbo run build --filter=@spherse/landing...",
     "check:bundle": "node scripts/check-bundle-size.mjs",
     "check:deps": "node scripts/check-deps.mjs",
     "check:i18n": "npm run check -w @spherse/i18n",
     "dev": "npm run dev -w @spherse/desktop",
+    "dev:desktop": "turbo run build --filter=@spherse/desktop...^ && turbo run dev --concurrency=16 --filter=@spherse/desktop...",
+    "dev:browser": "turbo run build --filter=@spherse/browser...^ && turbo run dev --concurrency=16 --filter=@spherse/browser...",
     "dist": "npm run dist -w @spherse/desktop",
     "dist:mac": "npm run dist:mac -w @spherse/desktop",
     "dist:win": "npm run dist:win -w @spherse/desktop",
     "dev:landing": "npm run dev -w @spherse/landing",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
+    "test": "turbo run test",
     "test:scripts": "node --test \"scripts/*.test.mjs\"",
-    "typecheck": "npm run typecheck --workspaces --if-present",
-    "verify": "npm run lint && npm run check:deps && npm run test:scripts && npm run build && npm run typecheck && npm test --workspaces --if-present && npm run check:i18n",
+    "typecheck": "turbo run typecheck",
+    "verify": "npm run lint && npm run check:deps && npm run test:scripts && turbo run build typecheck test && npm run check:i18n",
     "verify:e2e": "npm run verify && npm run test:e2e -w @spherse/desktop",
     "prepare": "husky",
-    "verify:web-e2e": "npm run verify && npm run test:e2e -w @spherse/browser",
-    "build:browser": "npm run build --workspace=@spherse/i18n --workspace=@spherse/presets --workspace=@spherse/sdk --workspace=@spherse/core --workspace=@spherse/contracts --workspace=@spherse/rpc --workspace=@spherse/browser"
+    "verify:web-e2e": "npm run verify && npm run test:e2e -w @spherse/browser"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.4",
@@ -52,6 +56,7 @@
     "eslint-plugin-react-refresh": "^0.5.2",
     "globals": "^17.6.0",
     "husky": "^9.1.7",
+    "turbo": "^2.11.14",
     "typescript": "^5.7.0"
   }
 }

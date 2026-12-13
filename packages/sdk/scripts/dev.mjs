@@ -44,7 +44,7 @@ await ctx.watch();
 const tsc = spawn("tsc", ["--watch", "--preserveWatchOutput"], { stdio: "inherit" });
 tsc.on("close", (code) => process.exit(code ?? 0));
 
-function shutdown() {
+async function shutdown() {
   tsc.kill();
   await ctx.dispose();
   process.exit(0);

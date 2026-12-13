@@ -5,6 +5,7 @@ node_modules/*
 */**/dist/*
 coverage/
 test-results/
+.turbo
 packages/app/release/
 packages/desktop/release/
 .superpowers/

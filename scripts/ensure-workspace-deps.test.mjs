@@ -234,6 +234,7 @@ describe("ensure-workspace-deps", () => {
       const built = [];
       ensureWorkspaceDeps(join(dir, "packages/desktop"), {
         silent: true,
+        env: {},
         runBuild: (_root, pkgName) => built.push(pkgName),
       });
       assert.deepEqual(built, ["@spherse/presets", "@spherse/core"]);
@@ -246,6 +247,52 @@ describe("ensure-workspace-deps", () => {
         },
       });
       assert.throws(() => resolveTransitiveUpstreams(dir, "@spherse/desktop"), /Circular internal workspace/);
+    });
+  });
+
+  it("ignores .turbo logs when computing latest input mtime", () => {
+    withWorkspaceFixture((dir) => {
+      const baseTime = 1_700_000_000;
+      populateFreshDist(dir, baseTime);
+
+      writeFiles(dir, {
+        "packages/presets/.turbo/turbo-build.log": "cache hit\n",
+        "packages/core/.turbo/turbo-build.log": "cache hit\n",
+      });
+      setMtime(join(dir, "packages/presets/.turbo/turbo-build.log"), baseTime + 100);
+      setMtime(join(dir, "packages/core/.turbo/turbo-build.log"), baseTime + 100);
+
+      const plan = planUpstreamBuilds(dir, "@spherse/desktop");
+      assert.deepEqual(plan.toBuild, []);
+    });
+  });
+
+  it("skips rebuilds under TURBO_HASH when upstream dist outputs exist, and fails fast if missing", () => {
+    withWorkspaceFixture((dir) => {
+      const baseTime = 1_700_000_000;
+      populateFreshDist(dir, baseTime);
+
+      setMtime(join(dir, "packages/core/src/index.ts"), baseTime + 50);
+
+      const built = [];
+      const result = ensureWorkspaceDeps(join(dir, "packages/desktop"), {
+        silent: true,
+        env: { TURBO_HASH: "abc123" },
+        runBuild: (_root, pkgName) => built.push(pkgName),
+      });
+      assert.equal(result.skippedByTurbo, true);
+      assert.deepEqual(built, []);
+
+      rmSync(join(dir, "packages/core/dist"), { recursive: true, force: true });
+      assert.throws(
+        () =>
+          ensureWorkspaceDeps(join(dir, "packages/desktop"), {
+            silent: true,
+            env: { TURBO_HASH: "abc123" },
+            runBuild: (_root, pkgName) => built.push(pkgName),
+          }),
+        /Missing upstream build outputs under TURBO_HASH.*@spherse\/core/,
+      );
     });
   });
 });

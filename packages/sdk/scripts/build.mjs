@@ -30,6 +30,14 @@ const outputPaths = [
   path.join(distDir, "source.d.ts"),
 ];
 
+if (
+  process.env.npm_lifecycle_event === "pretest" &&
+  Boolean(process.env.TURBO_HASH) &&
+  outputPaths.every((p) => existsSync(p))
+) {
+  process.exit(0);
+}
+
 const inputFiles = [
   path.join(root, "scripts/build.mjs"),
   path.join(root, "package.json"),

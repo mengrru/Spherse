@@ -31,6 +31,15 @@ const generatedPaths = [
   join(generatedDir, "presets.ts"),
   join(generatedDir, "preset-skills.ts"),
 ];
+
+if (
+  process.env.npm_lifecycle_event === "pretest" &&
+  Boolean(process.env.TURBO_HASH) &&
+  generatedPaths.every((p) => existsSync(p))
+) {
+  process.exit(0);
+}
+
 const inputMaxMtime = Math.max(
   maxMtimeInDir(templatesDir),
   maxMtimeInDir(join(packageDir, "skills")),
