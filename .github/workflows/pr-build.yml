@@ -38,6 +38,9 @@ jobs:
     if: needs.changes.outputs.docs-only == 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      TURBO_CACHE_DIR: .turbo/cache
+      TURBO_CONCURRENCY: "2"
     steps:
       - uses: actions/checkout@v7
 
@@ -48,6 +51,15 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Cache Turborepo local cache
+        uses: actions/cache@v4
+        with:
+          path: .turbo/cache
+          key: turbo-verify-${{ runner.os }}-${{ github.head_ref || github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            turbo-verify-${{ runner.os }}-${{ github.head_ref || github.ref_name }}-
+            turbo-verify-${{ runner.os }}-
 
       - name: Install browser test runtime
         run: npx playwright install chromium --only-shell

@@ -1,0 +1,9 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build": {
+      "env": ["VITE_OSS_MANIFEST_URL", "VITE_OSS_PUBLIC_BASE_URL"]
+    }
+  }
+}

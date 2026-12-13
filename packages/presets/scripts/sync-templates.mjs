@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, statSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync } from "node:fs";
 import { join, dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -7,43 +7,6 @@ const templatesDir = join(__dirname, "..", "templates");
 const generatedDir = join(__dirname, "..", "src", "generated");
 
 mkdirSync(generatedDir, { recursive: true });
-
-function maxMtimeInDir(dir) {
-  let max = statSync(dir).mtimeMs;
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      const sub = maxMtimeInDir(full);
-      if (sub > max) max = sub;
-    } else if (entry.isFile()) {
-      const m = statSync(full).mtimeMs;
-      if (m > max) max = m;
-    }
-  }
-  return max;
-}
-
-const packageDir = join(__dirname, "..");
-const generatedPaths = [
-  join(generatedDir, "agent-template.ts"),
-  join(generatedDir, "agent-theme-template.ts"),
-  join(generatedDir, "agents-index-template.ts"),
-  join(generatedDir, "presets.ts"),
-  join(generatedDir, "preset-skills.ts"),
-];
-const inputMaxMtime = Math.max(
-  maxMtimeInDir(templatesDir),
-  maxMtimeInDir(join(packageDir, "skills")),
-  statSync(join(packageDir, "presets.json")).mtimeMs,
-  statSync(join(packageDir, "scripts", "sync-templates.mjs")).mtimeMs,
-);
-
-if (
-  generatedPaths.every((p) => existsSync(p)) &&
-  Math.min(...generatedPaths.map((p) => statSync(p).mtimeMs)) >= inputMaxMtime
-) {
-  process.exit(0);
-}
 
 const mapping = [
   ["agent-template.md", "AGENT_TEMPLATE", "agent-template.ts"],

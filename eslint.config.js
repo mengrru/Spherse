@@ -85,6 +85,7 @@ export default [
       "node_modules/**",
       "dist/**",
       "coverage/**",
+      "**/.turbo/**",
       "docs/**",
       ".superpowers/**",
       "packages/presets/templates/**",

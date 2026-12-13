@@ -1,7 +1,11 @@
 import esbuild from "esbuild";
 import { readFileSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
 import path from "node:path";
+
+const require = createRequire(import.meta.url);
+const tscBin = require.resolve("typescript/bin/tsc");
 
 const root = process.cwd();
 const browserOut = path.join(root, "dist", "browser.js");
@@ -41,10 +45,10 @@ const ctx = await esbuild.context({
 
 await ctx.watch();
 
-const tsc = spawn("tsc", ["--watch", "--preserveWatchOutput"], { stdio: "inherit" });
+const tsc = spawn(process.execPath, [tscBin, "--watch", "--preserveWatchOutput"], { stdio: "inherit" });
 tsc.on("close", (code) => process.exit(code ?? 0));
 
-function shutdown() {
+async function shutdown() {
   tsc.kill();
   await ctx.dispose();
   process.exit(0);

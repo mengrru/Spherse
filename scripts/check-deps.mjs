@@ -11,6 +11,7 @@ const SKIP_DIRS_ANY_DEPTH = new Set([
   "coverage",
   "test-results",
   ".vitest-attachments",
+  ".turbo",
   ".git",
 ]);
 

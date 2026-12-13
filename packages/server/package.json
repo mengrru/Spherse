@@ -16,7 +16,6 @@
     "build": "tsc",
     "dev": "tsc --watch",
     "typecheck": "tsc --noEmit",
-    "pretest": "node ../../scripts/ensure-workspace-deps.mjs",
     "test": "vitest run src",
     "test:watch": "vitest src",
     "lint": "eslint .",

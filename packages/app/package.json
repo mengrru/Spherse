@@ -21,7 +21,6 @@
     "./lib/rpc/shared": "./src/lib/rpc/shared.ts"
   },
   "scripts": {
-    "pretest": "node ../../scripts/ensure-workspace-deps.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",

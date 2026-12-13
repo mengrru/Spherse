@@ -1,0 +1,66 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "globalDependencies": ["tsconfig.base.json"],
+  "globalEnv": ["NODE_ENV"],
+  "globalPassThroughEnv": ["CI", "FORCE_COLOR", "NO_COLOR", "TERM"],
+  "tasks": {
+    "transit": {
+      "dependsOn": ["^transit"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!.env.example",
+        "!README.md",
+        "!e2e/**",
+        "!**/__tests__/**",
+        "!src/test/**",
+        "!**/*.test.*",
+        "!**/*.spec.*",
+        "!vitest.config.*",
+        "!vitest.setup.*",
+        "!playwright.config.*"
+      ]
+    },
+    "build": {
+      "dependsOn": ["^build", "transit"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env",
+        ".env.*",
+        "!.env.example",
+        "!README.md",
+        "!e2e/**",
+        "!**/__tests__/**",
+        "!src/test/**",
+        "!**/*.test.*",
+        "!**/*.spec.*",
+        "!vitest.config.*",
+        "!vitest.setup.*",
+        "!playwright.config.*"
+      ],
+      "outputs": ["dist/**"]
+    },
+    "typecheck": {
+      "dependsOn": ["^build", "transit"],
+      "outputs": []
+    },
+    "test": {
+      "dependsOn": ["^build", "transit"],
+      "inputs": ["$TURBO_DEFAULT$", ".env", ".env.*", "!.env.example"],
+      "env": ["TZ"],
+      "passThroughEnv": [
+        "PLAYWRIGHT_*",
+        "DISPLAY",
+        "XDG_CACHE_HOME",
+        "XDG_RUNTIME_DIR",
+        "XAUTHORITY",
+        "DBUS_SESSION_BUS_ADDRESS"
+      ],
+      "outputs": []
+    },
+    "dev": {
+      "cache": false,
+      "persistent": true,
+      "passThroughEnv": ["*"]
+    }
+  }
+}

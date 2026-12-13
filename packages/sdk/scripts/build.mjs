@@ -1,55 +1,11 @@
 import { build } from "esbuild";
-import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const root = process.cwd();
 const distDir = path.join(root, "dist");
 
 mkdirSync(distDir, { recursive: true });
-
-function maxSourceMtime(dir) {
-  let max = statSync(dir).mtimeMs;
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      if (entry.name === "__tests__") continue;
-      const sub = maxSourceMtime(full);
-      if (sub > max) max = sub;
-    } else if (entry.isFile()) {
-      if (/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(entry.name)) continue;
-      const m = statSync(full).mtimeMs;
-      if (m > max) max = m;
-    }
-  }
-  return max;
-}
-
-const outputPaths = [
-  path.join(distDir, "browser.js"),
-  path.join(distDir, "source.js"),
-  path.join(distDir, "source.d.ts"),
-];
-
-const inputFiles = [
-  path.join(root, "scripts/build.mjs"),
-  path.join(root, "package.json"),
-  path.join(root, "tsconfig.json"),
-  path.join(root, "../../tsconfig.base.json"),
-].filter((p) => existsSync(p));
-
-const inputMaxMtime = Math.max(
-  maxSourceMtime(path.join(root, "src")),
-  ...inputFiles.map((p) => statSync(p).mtimeMs),
-);
-
-const outputsUpToDate =
-  outputPaths.every((p) => existsSync(p)) &&
-  Math.min(...outputPaths.map((p) => statSync(p).mtimeMs)) >= inputMaxMtime;
-
-if (outputsUpToDate) {
-  console.log("[sdk] browser.js and source.js are up to date");
-  process.exit(0);
-}
 
 const result = await build({
   entryPoints: [path.join(root, "src/runtime/index.ts")],

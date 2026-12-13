@@ -38,6 +38,8 @@ jobs:
     if: needs.changes.outputs.docs-only == 'false'
     runs-on: macos-latest
     timeout-minutes: 40
+    env:
+      TURBO_CACHE_DIR: .turbo/cache
     steps:
       - uses: actions/checkout@v7
 
@@ -48,6 +50,15 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Cache Turborepo local cache
+        uses: actions/cache@v4
+        with:
+          path: .turbo/cache
+          key: turbo-e2e-${{ runner.os }}-${{ github.head_ref || github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            turbo-e2e-${{ runner.os }}-${{ github.head_ref || github.ref_name }}-
+            turbo-e2e-${{ runner.os }}-
 
       - name: Run Electron E2E
         run: npm run test:e2e --workspace=packages/desktop
