@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/netip"
 	"net/url"
 	"os"
@@ -18,6 +19,8 @@ const (
 	DefaultDeepSeekBaseURL         = "https://api.deepseek.com"
 	DefaultInitialCreditsMicro     = int64(100_000_000)
 	DefaultMaxConcurrentLLMStreams = 3
+	DefaultDBMaxConns              = int32(10)
+	MaxDBMaxConns                  = int32(100)
 )
 
 type ModelPricingOverride struct {
@@ -41,6 +44,8 @@ type ReturnPrefix struct {
 type Config struct {
 	CloudEnv                string
 	Port                    int
+	LogLevel                slog.Level
+	DBMaxConns              int32
 	PublicBaseURL           string
 	SupabaseURL             string
 	SupabasePublishableKey  string
@@ -77,6 +82,20 @@ func Load(getenv func(string) string) (*Config, error) {
 			return nil, fmt.Errorf("invalid PORT %q", rawPort)
 		}
 		port = parsed
+	}
+
+	logLevel, err := parseLogLevel(getenv("LOG_LEVEL"))
+	if err != nil {
+		return nil, fmt.Errorf("invalid LOG_LEVEL: %w", err)
+	}
+
+	dbMaxConns := DefaultDBMaxConns
+	if rawConns := strings.TrimSpace(getenv("CLOUD_DB_MAX_CONNS")); rawConns != "" {
+		parsed, err := strconv.Atoi(rawConns)
+		if err != nil || parsed <= 0 || int32(parsed) > MaxDBMaxConns {
+			return nil, fmt.Errorf("invalid CLOUD_DB_MAX_CONNS %q", rawConns)
+		}
+		dbMaxConns = int32(parsed)
 	}
 
 	insecureLocalDev, err := parseBoolDefault(getenv("INSECURE_LOCAL_DEV"), false)
@@ -187,6 +206,8 @@ func Load(getenv func(string) string) (*Config, error) {
 	return &Config{
 		CloudEnv:                cloudEnv,
 		Port:                    port,
+		LogLevel:                logLevel,
+		DBMaxConns:              dbMaxConns,
 		PublicBaseURL:           publicBaseURL,
 		SupabaseURL:             supabaseURL,
 		SupabasePublishableKey:  supabaseKey,
@@ -533,4 +554,19 @@ func parseModelPricingOverrides(raw string) (map[string]ModelPricingOverride, er
 		}
 	}
 	return parsed, nil
+}
+
+func parseLogLevel(raw string) (slog.Level, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "info":
+		return slog.LevelInfo, nil
+	case "debug":
+		return slog.LevelDebug, nil
+	case "warn", "warning":
+		return slog.LevelWarn, nil
+	case "error":
+		return slog.LevelError, nil
+	default:
+		return slog.LevelInfo, fmt.Errorf("unsupported level %q (expected debug, info, warn, or error)", raw)
+	}
 }

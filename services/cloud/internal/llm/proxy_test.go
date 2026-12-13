@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/mengrru/Spherse/services/cloud/internal/credits"
+	"github.com/mengrru/Spherse/services/cloud/internal/reqlog"
 )
 
 type stubCredits struct {
@@ -165,6 +166,9 @@ func TestProxyStreamingPassthroughExactSettlementAndNoPlaintextLogs(t *testing.T
 		"stream":true,
 		"messages":[{"role":"user","content":"TOP_SECRET_PROMPT"}]
 	}`))
+	ctx := reqlog.WithRequestID(req.Context(), "req-test-1")
+	ctx = reqlog.WithCFRay(ctx, "8f9a1b2c3d4e5f60-SIN")
+	req = req.WithContext(ctx)
 	rec := httptest.NewRecorder()
 	proxy.ServeChatCompletions(rec, req, "user-1", bytes.Repeat([]byte{2}, 32))
 
@@ -190,6 +194,9 @@ func TestProxyStreamingPassthroughExactSettlementAndNoPlaintextLogs(t *testing.T
 	}
 	if strings.Contains(logBuf.String(), "TOP_SECRET_PROMPT") || strings.Contains(logBuf.String(), "TOP_SECRET_REPLY") || strings.Contains(logBuf.String(), "sk-secret-key") {
 		t.Fatalf("sensitive content leaked into logs: %s", logBuf.String())
+	}
+	if !strings.Contains(logBuf.String(), `"msg":"llm request settled"`) || !strings.Contains(logBuf.String(), `"request_id":"req-test-1"`) || !strings.Contains(logBuf.String(), `"cf_ray":"8f9a1b2c3d4e5f60-SIN"`) {
+		t.Fatalf("expected structured settlement summary log with request_id and cf_ray, got: %s", logBuf.String())
 	}
 }
 

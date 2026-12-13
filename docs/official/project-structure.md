@@ -487,19 +487,6 @@ spherse/
 │   │       ├── components/           # 页面组件（Hero、Carousel、FeatureCards、DownloadPage、DocsPage 文档列表、DocsArticlePage 文章页、DocMarkdown、FeatureModal、LanguageSwitcher 等）
 │   │       │   └── ui/              # 从 app 复制的 shadcn 组件（button、dialog）
 │   │       └── data/                # 轮播与 feature 配置数据
-├── services/
-│   └── cloud/                        # 独立 Go 云端平台服务（不进 npm workspaces；一期提供 Supabase Auth GitHub OAuth BFF + Postgres 服务端 Session）
-│       ├── cmd/cloud/main.go         # 服务装配入口、pgxpool 迁移、JWKS 验签初始化与优雅关停
-│       ├── internal/
-│       │   ├── config/               # 环境变量加载、启动强校验、TRUSTED_PROXY_CIDRS 与 return_to 防绕过白名单
-│       │   ├── crypto/               # AES-256-GCM 多 key 轮换 + AAD 域隔离 + PKCE/随机原语
-│       │   ├── db/                   # pgxpool（QueryExecModeExec 兼容 Supavisor 6543）、单事务 pg_advisory_xact_lock 迁移与 migrations/0001_init_cloud_sessions.sql（含 integration_test.go）
-│       │   ├── supabase/             # GoTrue REST 客户端（PKCE/Refresh/Logout + token 失效错误码分类）与 ES256/RS256 JWKS 本地验签（ErrJWKSUnavailable）
-│       │   ├── session/              # SessionStore 接口 + PostgresStore、SessionManager（singleflight.DoChan + 短事务租约/CAS 刷新 + 先删后通知登出 + 分批 GC）
-│       │   └── httpapi/              # Go 1.22+ ServeMux 路由、CORS/有界限流/CSRF/RequireAuth 中间件、/v1/auth/* 与 /healthz、/readyz
-│       ├── openapi.yaml              # 云端 HTTP 边界 OpenAPI 3.1 契约（与 @spherse/contracts cloud-auth 对齐）
-│       ├── Dockerfile                # 多阶段静态 Go 构建镜像
-│       └── go.mod / go.sum           # 独立 Go 模块定义
 ├── scripts/
 │   ├── build-changelog.mjs           # 发版 CI 用：GitHub releases 全量拉取 → 筛选/结构化 → changelog.json（纯函数导出供 desktop 测试）
 │   ├── check-bundle-size.mjs         # 构建后各端包体预算检查（解析 index.html 首屏 JS/CSS 与 Browser worker-*.js；默认告警模式，支持 --strict）
@@ -509,18 +496,20 @@ spherse/
 │   └── ensure-workspace-deps.test.mjs # ensure-workspace-deps.mjs 单元测试（node --test）
 ├── services/
 │   └── cloud/                        # 独立 Go 云端平台服务（不进 npm workspaces；GitHub OAuth BFF + 5m 受限 LLM Bearer Token + Postgres 微积分账本与并发防透支 + DeepSeek 流式 LLM 代理）
-│       ├── cmd/cloud/main.go         # 服务装配入口、pgxpool 迁移、JWKS/Credits/LLMProxy 初始化与 drainCtx 优雅关停
+│       ├── cmd/cloud/main.go         # 服务装配入口、LOG_LEVEL/DB 连接池配置、pgxpool 迁移、JWKS/Credits/LLMProxy 初始化与 drainCtx 优雅关停
 │       ├── internal/
-│       │   ├── config/               # 环境变量加载、启动强校验、prod DATABASE_URL sslmode 校验、LLM 定价覆盖、TRUSTED_PROXY_CIDRS 与 return_to 白名单
+│       │   ├── config/               # 环境变量加载（含 LOG_LEVEL / CLOUD_DB_MAX_CONNS）、启动强校验、prod DATABASE_URL sslmode 校验、LLM 定价覆盖、TRUSTED_PROXY_CIDRS 与 return_to 白名单
 │       │   ├── crypto/               # AES-256-GCM 多 key 轮换 + AAD 域隔离 + 域分离派生密钥 + 5m 受限 HS256 LLM Token 签发与验签（llmtoken.go）+ PKCE/UUIDv4 原语
-│       │   ├── db/                   # pgxpool（QueryExecModeExec 兼容 Supavisor 6543）、单事务 pg_advisory_xact_lock 迁移与 migrations/{0001_init_cloud_sessions,0002_init_cloud_credits}.sql
+│       │   ├── db/                   # pgxpool（QueryExecModeExec 兼容 Supavisor 6543、可配最大连接数）、单事务 pg_advisory_xact_lock 迁移与 migrations/{0001_init_cloud_sessions,0002_init_cloud_credits}.sql
 │       │   ├── supabase/             # 池化禁重定向 GoTrue REST 客户端与 ES256/RS256 JWKS 本地验签（区分 ErrUnknownKID 与 ErrJWKSUnavailable）
 │       │   ├── session/              # SessionStore 接口 + PostgresStore、SessionManager（singleflight + bgWG 关停追踪 + 短事务租约/CAS 刷新 + 先删后通知登出 + 分批 GC）
 │       │   ├── credits/              # 微积分计费公式（1 credit = 1,000,000 micro）、Store/PostgresStore（统一锁序预扣、session 存活校验、结算含 expired→settled、释放、超时回收 GC）与 Service（含 integration 测试）
-│       │   ├── llm/                  # ProviderAdapter 接口、配置化 ModelRegistry、DeepSeekAdapter（参数白名单与输入估算）及 SSE 零缓冲流式代理（断连估算与 bgWG 结算）
+│       │   ├── llm/                  # ProviderAdapter 接口、配置化 ModelRegistry、DeepSeekAdapter（参数白名单与输入估算）及 SSE 零缓冲流式代理（断连估算、bgWG 结算与结构化 llm request settled 摘要日志）
+│       │   ├── reqlog/               # 请求级 slog 辅助：从 context 透传 request_id 与严格校验后的 CF-Ray（cf_ray）
 │       │   └── httpapi/              # Go 1.22+ ServeMux 路由、statusRecorder.Unwrap()、panic recovery、LRU 限流、MaxBytesReader、CORS/CSRF/RequireAuth/RequireLLMToken、__Host- 生产 Cookie 与 /v1/{auth,credits,llm}/*
+│       ├── cloudflare/               # 独立 Cloudflare Containers 部署脚手架（不进 npm workspaces；@cloudflare/containers Worker 包装 + wrangler.jsonc + 部署/日志指南）
 │       ├── openapi.yaml              # 云端 HTTP 边界 OpenAPI 3.1 契约（与 @spherse/contracts cloud-auth 对齐）
-│       ├── Dockerfile                # 多阶段静态 Go 构建镜像
+│       ├── Dockerfile                # 多阶段静态 Go 构建镜像（BuildKit 交叉编译支持 linux/amd64）
 │       └── go.mod / go.sum           # 独立 Go 模块定义
 ├── docs/
 │   ├── official/                     # 正式项目文档（始终与代码同步；索引与写作规范见 README.md）

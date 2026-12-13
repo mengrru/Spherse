@@ -17,13 +17,13 @@ import (
 
 	"github.com/mengrru/Spherse/services/cloud/internal/config"
 	"github.com/mengrru/Spherse/services/cloud/internal/crypto"
+	"github.com/mengrru/Spherse/services/cloud/internal/reqlog"
 	"github.com/mengrru/Spherse/services/cloud/internal/session"
 )
 
 type ctxKey string
 
 const (
-	ctxKeyRequestID   ctxKey = "request_id"
 	ctxKeyIdentity    ctxKey = "auth_identity"
 	ctxKeyLLMIdentity ctxKey = "llm_identity"
 )
@@ -91,7 +91,8 @@ func withRequestID(next http.Handler) http.Handler {
 			reqID = "req-fallback"
 		}
 		w.Header().Set("X-Request-Id", reqID)
-		ctx := context.WithValue(r.Context(), ctxKeyRequestID, reqID)
+		ctx := reqlog.WithRequestID(r.Context(), reqID)
+		ctx = reqlog.WithCFRay(ctx, r.Header.Get("CF-Ray"))
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
@@ -127,9 +128,7 @@ func withLogging(logger *slog.Logger, next http.Handler) http.Handler {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
-		reqID, _ := r.Context().Value(ctxKeyRequestID).(string)
-		logger.Info("http request",
-			"request_id", reqID,
+		reqlog.Logger(r.Context(), logger).Info("http request",
 			"method", r.Method,
 			"path", r.URL.Path,
 			"status", rec.status,
@@ -142,9 +141,7 @@ func withPanicRecovery(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if recovered := recover(); recovered != nil {
-				reqID, _ := r.Context().Value(ctxKeyRequestID).(string)
-				logger.Error("http handler panic recovered",
-					"request_id", reqID,
+				reqlog.Logger(r.Context(), logger).Error("http handler panic recovered",
 					"method", r.Method,
 					"path", r.URL.Path,
 					"panic", recovered,
@@ -392,15 +389,16 @@ func (h *AuthHandlers) RequireAuth(next http.Handler) http.Handler {
 		rawSID := readCookieValue(r, h.sessionCookieName())
 		res, err := h.sessions.Resolve(r.Context(), rawSID)
 		if err != nil {
+			reqLogger := reqlog.Logger(r.Context(), h.logger)
 			if errors.Is(err, context.Canceled) {
-				h.logger.Debug("require auth canceled by client")
+				reqLogger.Debug("require auth canceled by client")
 				return
 			}
 			if errors.Is(err, session.ErrUpstreamUnavailable) {
 				writeError(w, http.StatusServiceUnavailable, "auth_upstream_unavailable", "Authentication service temporarily unavailable")
 				return
 			}
-			h.logger.Error("require auth failed", "err", err)
+			reqLogger.Error("require auth failed", "err", err)
 			writeError(w, http.StatusInternalServerError, "internal_error", "Internal server error")
 			return
 		}

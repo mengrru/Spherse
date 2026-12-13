@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"encoding/base64"
+	"log/slog"
 	"strings"
 	"testing"
 )
@@ -162,5 +163,39 @@ func TestLoadRejectsNegativePricingRates(t *testing.T) {
 		"CLOUD_LLM_PRICING_JSON": `{"deepseek-flash":{"outputMicroPer1M":-1}}`,
 	})); err == nil {
 		t.Fatal("expected negative pricing rate to be rejected")
+	}
+}
+
+func TestLoadLogLevelAndDBMaxConns(t *testing.T) {
+	cfg, err := Load(baseEnv(nil))
+	if err != nil {
+		t.Fatalf("load default config: %v", err)
+	}
+	if cfg.LogLevel != slog.LevelInfo {
+		t.Fatalf("expected default LogLevel=INFO, got %v", cfg.LogLevel)
+	}
+	if cfg.DBMaxConns != DefaultDBMaxConns {
+		t.Fatalf("expected default DBMaxConns=%d, got %d", DefaultDBMaxConns, cfg.DBMaxConns)
+	}
+
+	cfg, err = Load(baseEnv(map[string]string{
+		"LOG_LEVEL":          "DEBUG",
+		"CLOUD_DB_MAX_CONNS": "4",
+	}))
+	if err != nil {
+		t.Fatalf("load custom log/db config: %v", err)
+	}
+	if cfg.LogLevel != slog.LevelDebug || cfg.DBMaxConns != 4 {
+		t.Fatalf("unexpected custom config: level=%v conns=%d", cfg.LogLevel, cfg.DBMaxConns)
+	}
+
+	if _, err := Load(baseEnv(map[string]string{"LOG_LEVEL": "verbose"})); err == nil {
+		t.Fatal("expected invalid LOG_LEVEL to be rejected")
+	}
+	if _, err := Load(baseEnv(map[string]string{"CLOUD_DB_MAX_CONNS": "0"})); err == nil {
+		t.Fatal("expected CLOUD_DB_MAX_CONNS=0 to be rejected")
+	}
+	if _, err := Load(baseEnv(map[string]string{"CLOUD_DB_MAX_CONNS": "101"})); err == nil {
+		t.Fatal("expected CLOUD_DB_MAX_CONNS=101 to be rejected")
 	}
 }

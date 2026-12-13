@@ -22,23 +22,26 @@ import (
 )
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	if err := run(logger); err != nil {
+	levelVar := new(slog.LevelVar)
+	levelVar.Set(slog.LevelInfo)
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: levelVar}))
+	if err := run(logger, levelVar); err != nil {
 		logger.Error("cloud service exited with error", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(logger *slog.Logger) error {
+func run(logger *slog.Logger, levelVar *slog.LevelVar) error {
 	cfg, err := config.LoadFromEnv()
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
+	levelVar.Set(cfg.LogLevel)
 
 	rootCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	pool, err := db.NewPool(rootCtx, cfg.DatabaseURL)
+	pool, err := db.NewPoolWithMaxConns(rootCtx, cfg.DatabaseURL, cfg.DBMaxConns)
 	if err != nil {
 		return err
 	}
@@ -47,7 +50,7 @@ func run(logger *slog.Logger) error {
 	if cfg.AutoMigrate {
 		migPool := pool
 		if cfg.MigrationDatabaseURL != cfg.DatabaseURL {
-			migPool, err = db.NewPool(rootCtx, cfg.MigrationDatabaseURL)
+			migPool, err = db.NewPoolWithMaxConns(rootCtx, cfg.MigrationDatabaseURL, 2)
 			if err != nil {
 				return fmt.Errorf("create migration pool: %w", err)
 			}
@@ -142,7 +145,7 @@ func run(logger *slog.Logger) error {
 
 	errCh := make(chan error, 1)
 	go func() {
-		logger.Info("spherse cloud server listening", "addr", srv.Addr, "env", cfg.CloudEnv)
+		logger.Info("spherse cloud server listening", "addr", srv.Addr, "env", cfg.CloudEnv, "log_level", cfg.LogLevel.String(), "db_max_conns", cfg.DBMaxConns)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}

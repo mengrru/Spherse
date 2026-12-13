@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/mengrru/Spherse/services/cloud/internal/credits"
+	"github.com/mengrru/Spherse/services/cloud/internal/reqlog"
 )
 
 type CreditsBalanceReader interface {
@@ -43,7 +44,7 @@ func (h *CreditsHandlers) HandleGetBalance(w http.ResponseWriter, r *http.Reques
 		if errors.Is(err, context.Canceled) {
 			return
 		}
-		h.logger.Error("get credits balance failed", "user_id", id.User.ID, "err", err)
+		reqlog.Logger(r.Context(), h.logger).Error("get credits balance failed", "user_id", id.User.ID, "err", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "Failed to load credits balance")
 		return
 	}

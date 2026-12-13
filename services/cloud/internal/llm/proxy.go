@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mengrru/Spherse/services/cloud/internal/credits"
+	"github.com/mengrru/Spherse/services/cloud/internal/reqlog"
 	"github.com/mengrru/Spherse/services/cloud/internal/supabase"
 )
 
@@ -177,6 +178,9 @@ func (p *Proxy) ServeChatCompletions(w http.ResponseWriter, r *http.Request, use
 		return
 	}
 
+	startedAt := time.Now()
+	reqLogger := reqlog.Logger(r.Context(), p.logger)
+
 	if p.drainCtx.Err() != nil {
 		writeProxyError(w, http.StatusServiceUnavailable, "service_shutting_down", "service_unavailable", "Service is shutting down")
 		return
@@ -203,7 +207,7 @@ func (p *Proxy) ServeChatCompletions(w http.ResponseWriter, r *http.Request, use
 		case errors.Is(err, context.Canceled):
 			return
 		default:
-			p.logger.Error("credit reserve failed", "user_id", userID, "model", spec.PublicID, "err", err)
+			reqLogger.Error("credit reserve failed", "user_id", userID, "model", spec.PublicID, "err", err)
 			writeProxyError(w, http.StatusInternalServerError, "internal_error", "server_error", "Failed to reserve credits")
 		}
 		return
@@ -214,8 +218,8 @@ func (p *Proxy) ServeChatCompletions(w http.ResponseWriter, r *http.Request, use
 
 	upstreamReq, err := adapter.BuildHTTPRequest(upstreamCtx, spec, normReq, reserveRes.UpstreamMaxTokens)
 	if err != nil {
-		p.finalizeRelease(userID, reserveRes.ReservationID)
-		p.logger.Error("build upstream llm request failed", "provider", spec.Provider, "model", spec.PublicID, "err", err)
+		p.finalizeRelease(reqLogger, userID, reserveRes.ReservationID)
+		reqLogger.Error("build upstream llm request failed", "provider", spec.Provider, "model", spec.PublicID, "err", err)
 		writeProxyError(w, http.StatusServiceUnavailable, "llm_proxy_disabled", "service_unavailable", "LLM proxy is not configured")
 		return
 	}
@@ -227,15 +231,22 @@ func (p *Proxy) ServeChatCompletions(w http.ResponseWriter, r *http.Request, use
 				PromptTokens:    normReq.EstimatedInputToks,
 				CacheMissTokens: normReq.EstimatedInputToks,
 			}
-			p.finalizeSettle(userID, reserveRes.ReservationID, estUsage, spec.Pricing, "estimated_disconnect")
+			p.finalizeSettle(reqLogger, settleMeta{
+				userID:        userID,
+				reservationID: reserveRes.ReservationID,
+				spec:          spec,
+				stream:        normReq.Stream,
+				startedAt:     startedAt,
+				ttftMs:        -1,
+			}, estUsage, "estimated_disconnect")
 			return
 		}
-		p.finalizeRelease(userID, reserveRes.ReservationID)
+		p.finalizeRelease(reqLogger, userID, reserveRes.ReservationID)
 		if p.drainCtx.Err() != nil {
 			writeProxyError(w, http.StatusServiceUnavailable, "service_shutting_down", "service_unavailable", "Service is shutting down")
 			return
 		}
-		p.logger.Warn("upstream llm request failed", "provider", spec.Provider, "model", spec.PublicID, "err", err)
+		reqLogger.Warn("upstream llm request failed", "provider", spec.Provider, "model", spec.PublicID, "err", err)
 		writeProxyError(w, http.StatusBadGateway, "upstream_error", "api_error", "Upstream LLM request failed")
 		return
 	}
@@ -245,10 +256,10 @@ func (p *Proxy) ServeChatCompletions(w http.ResponseWriter, r *http.Request, use
 			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 			_ = resp.Body.Close()
 		}()
-		p.finalizeRelease(userID, reserveRes.ReservationID)
+		p.finalizeRelease(reqLogger, userID, reserveRes.ReservationID)
 		errCode, rawErrType := parseSafeUpstreamErrorCode(resp.Body)
 		status, pubCode, pubType, pubMsg := mapUpstreamError(resp.StatusCode, errCode)
-		p.logger.Warn("upstream llm returned non-2xx", "provider", spec.Provider, "model", spec.PublicID, "upstream_status", resp.StatusCode, "upstream_code", errCode, "upstream_type", rawErrType)
+		reqLogger.Warn("upstream llm returned non-2xx", "provider", spec.Provider, "model", spec.PublicID, "upstream_status", resp.StatusCode, "upstream_code", errCode, "upstream_type", rawErrType)
 		writeProxyError(w, status, pubCode, pubType, pubMsg)
 		return
 	}
@@ -258,14 +269,14 @@ func (p *Proxy) ServeChatCompletions(w http.ResponseWriter, r *http.Request, use
 			cancelUpstream()
 			_ = resp.Body.Close()
 		}()
-		p.handleStreamingResponse(w, r, rc, resp.Body, userID, reserveRes.ReservationID, spec, normReq.EstimatedInputToks)
+		p.handleStreamingResponse(reqLogger, w, r, rc, resp.Body, userID, reserveRes.ReservationID, spec, normReq.EstimatedInputToks, startedAt)
 		return
 	}
 	defer func() {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 		_ = resp.Body.Close()
 	}()
-	p.handleNonStreamingResponse(w, r, resp.Body, userID, reserveRes.ReservationID, spec, normReq.EstimatedInputToks)
+	p.handleNonStreamingResponse(reqLogger, w, r, resp.Body, userID, reserveRes.ReservationID, spec, normReq.EstimatedInputToks, startedAt)
 }
 
 func (p *Proxy) deriveUpstreamContext(reqCtx context.Context) (context.Context, context.CancelFunc) {
@@ -278,6 +289,7 @@ func (p *Proxy) deriveUpstreamContext(reqCtx context.Context) (context.Context, 
 }
 
 func (p *Proxy) handleStreamingResponse(
+	reqLogger *slog.Logger,
 	w http.ResponseWriter,
 	r *http.Request,
 	rc *http.ResponseController,
@@ -286,6 +298,7 @@ func (p *Proxy) handleStreamingResponse(
 	reservationID string,
 	spec ModelSpec,
 	estInputToks int,
+	startedAt time.Time,
 ) {
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache, no-transform")
@@ -298,10 +311,14 @@ func (p *Proxy) handleStreamingResponse(
 	var capturedUsage *credits.Usage
 	var emittedOutputBytes int
 	clientDisconnected := false
+	ttftMs := int64(-1)
 
 	for {
 		line, readErr := readLineCapped(reader, maxSSELineBytes)
 		if len(line) > 0 {
+			if ttftMs < 0 {
+				ttftMs = time.Since(startedAt).Milliseconds()
+			}
 			u, outBytes := inspectSSELine(line)
 			if u != nil {
 				capturedUsage = u
@@ -323,15 +340,23 @@ func (p *Proxy) handleStreamingResponse(
 				if r.Context().Err() != nil || p.drainCtx.Err() != nil {
 					clientDisconnected = true
 				} else {
-					p.logger.Warn("upstream sse read interrupted", "provider", spec.Provider, "model", spec.PublicID, "err", readErr)
+					reqLogger.Warn("upstream sse read interrupted", "provider", spec.Provider, "model", spec.PublicID, "err", readErr)
 				}
 			}
 			break
 		}
 	}
 
+	meta := settleMeta{
+		userID:        userID,
+		reservationID: reservationID,
+		spec:          spec,
+		stream:        true,
+		startedAt:     startedAt,
+		ttftMs:        ttftMs,
+	}
 	if capturedUsage != nil {
-		p.finalizeSettle(userID, reservationID, *capturedUsage, spec.Pricing, "exact")
+		p.finalizeSettle(reqLogger, meta, *capturedUsage, "exact")
 		return
 	}
 	if emittedOutputBytes > 0 || clientDisconnected || r.Context().Err() != nil || p.drainCtx.Err() != nil {
@@ -344,13 +369,14 @@ func (p *Proxy) handleStreamingResponse(
 			CacheMissTokens:  estInputToks,
 			CompletionTokens: estOut,
 		}
-		p.finalizeSettle(userID, reservationID, estUsage, spec.Pricing, "estimated_disconnect")
+		p.finalizeSettle(reqLogger, meta, estUsage, "estimated_disconnect")
 		return
 	}
-	p.finalizeRelease(userID, reservationID)
+	p.finalizeRelease(reqLogger, userID, reservationID)
 }
 
 func (p *Proxy) handleNonStreamingResponse(
+	reqLogger *slog.Logger,
 	w http.ResponseWriter,
 	r *http.Request,
 	body io.Reader,
@@ -358,15 +384,24 @@ func (p *Proxy) handleNonStreamingResponse(
 	reservationID string,
 	spec ModelSpec,
 	estInputToks int,
+	startedAt time.Time,
 ) {
+	meta := settleMeta{
+		userID:        userID,
+		reservationID: reservationID,
+		spec:          spec,
+		stream:        false,
+		startedAt:     startedAt,
+		ttftMs:        -1,
+	}
 	payload, err := io.ReadAll(io.LimitReader(body, maxNonStreamRespBytes))
 	if err != nil {
 		if r.Context().Err() != nil || p.drainCtx.Err() != nil {
 			estUsage := credits.Usage{PromptTokens: estInputToks, CacheMissTokens: estInputToks}
-			p.finalizeSettle(userID, reservationID, estUsage, spec.Pricing, "estimated_disconnect")
+			p.finalizeSettle(reqLogger, meta, estUsage, "estimated_disconnect")
 			return
 		}
-		p.finalizeRelease(userID, reservationID)
+		p.finalizeRelease(reqLogger, userID, reservationID)
 		writeProxyError(w, http.StatusBadGateway, "upstream_error", "api_error", "Failed to read upstream response")
 		return
 	}
@@ -378,7 +413,7 @@ func (p *Proxy) handleNonStreamingResponse(
 
 	if parsed.Usage != nil {
 		u := normalizeOpenAIUsage(parsed.Usage)
-		p.finalizeSettle(userID, reservationID, u, spec.Pricing, "exact")
+		p.finalizeSettle(reqLogger, meta, u, "exact")
 	} else {
 		estOut := max(1, len(payload)/bytesPerTokenEstimate)
 		estUsage := credits.Usage{
@@ -386,7 +421,7 @@ func (p *Proxy) handleNonStreamingResponse(
 			CacheMissTokens:  estInputToks,
 			CompletionTokens: estOut,
 		}
-		p.finalizeSettle(userID, reservationID, estUsage, spec.Pricing, "estimated_fallback")
+		p.finalizeSettle(reqLogger, meta, estUsage, "estimated_fallback")
 	}
 
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -394,34 +429,63 @@ func (p *Proxy) handleNonStreamingResponse(
 	_, _ = w.Write(payload)
 }
 
-func (p *Proxy) finalizeSettle(userID, reservationID string, usage credits.Usage, pricing credits.Pricing, mode string) {
+type settleMeta struct {
+	userID        string
+	reservationID string
+	spec          ModelSpec
+	stream        bool
+	startedAt     time.Time
+	ttftMs        int64
+}
+
+func (p *Proxy) finalizeSettle(reqLogger *slog.Logger, meta settleMeta, usage credits.Usage, mode string) {
 	p.trackFinalize(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), settlementTimeout)
 		defer cancel()
-		actual := credits.CalculateCostMicro(usage, pricing)
+		actual := credits.CalculateCostMicro(usage, meta.spec.Pricing)
 		res, err := p.credits.Settle(ctx, credits.SettleRequest{
-			ReservationID:  reservationID,
-			UserID:         userID,
+			ReservationID:  meta.reservationID,
+			UserID:         meta.userID,
 			ActualMicro:    actual,
 			Usage:          usage,
 			SettlementMode: mode,
 		})
 		if err != nil {
-			p.logger.Error("credit settlement failed", "user_id", userID, "reservation_id", reservationID, "mode", mode, "err", err)
+			reqLogger.Error("credit settlement failed", "user_id", meta.userID, "reservation_id", meta.reservationID, "mode", mode, "err", err)
 			return
 		}
-		if res.UncollectedMicro > 0 {
-			p.logger.Warn("credit settlement had uncollected shortfall", "user_id", userID, "reservation_id", reservationID, "uncollected_micro", res.UncollectedMicro, "mode", mode)
+		attrs := []any{
+			"user_id", meta.userID,
+			"provider", meta.spec.Provider,
+			"model", meta.spec.PublicID,
+			"reservation_id", meta.reservationID,
+			"stream", meta.stream,
+			"mode", mode,
+			"prompt_tokens", usage.PromptTokens,
+			"cache_hit_tokens", usage.CacheHitTokens,
+			"completion_tokens", usage.CompletionTokens,
+			"actual_micro", actual,
+			"debited_micro", res.DebitedMicro,
+			"duration_ms", time.Since(meta.startedAt).Milliseconds(),
 		}
+		if meta.ttftMs >= 0 {
+			attrs = append(attrs, "ttft_ms", meta.ttftMs)
+		}
+		if res.UncollectedMicro > 0 {
+			attrs = append(attrs, "uncollected_micro", res.UncollectedMicro)
+			reqLogger.Warn("llm request settled with uncollected shortfall", attrs...)
+			return
+		}
+		reqLogger.Info("llm request settled", attrs...)
 	})
 }
 
-func (p *Proxy) finalizeRelease(userID, reservationID string) {
+func (p *Proxy) finalizeRelease(reqLogger *slog.Logger, userID, reservationID string) {
 	p.trackFinalize(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), settlementTimeout)
 		defer cancel()
 		if err := p.credits.Release(ctx, userID, reservationID); err != nil {
-			p.logger.Error("credit reservation release failed", "user_id", userID, "reservation_id", reservationID, "err", err)
+			reqLogger.Error("credit reservation release failed", "user_id", userID, "reservation_id", reservationID, "err", err)
 		}
 	})
 }
