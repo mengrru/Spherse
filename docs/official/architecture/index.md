@@ -29,7 +29,7 @@ Spherse 是本地运行的个人 Agent 运行时：多个拥有独立系统提�
 
 | Service | 职责 |
 |---|---|
-| `services/cloud` | 独立 Go 平台控制面与网关（独立 `go.mod` 与 CI，决策见 [ADR-0021](../../dev/decisions/0021-go-cloud-platform-supabase-bff.md)）：一期承担 Supabase Auth GitHub OAuth BFF、ES256/RS256 JWKS 本地验签与 Postgres 独立 `cloud` schema 服务端 Session（`/v1/auth/*`），为后续云同步与自建 Tunnel 提供统一 `RequireAuth` 鉴权底座；跨语言契约经 `services/cloud/openapi.yaml` 与 `@spherse/contracts` 对齐 |
+| `services/cloud` | 独立 Go 平台控制面与网关（独立 `go.mod` 与 CI，决策见 [ADR-0021](../../dev/decisions/0021-go-cloud-platform-supabase-bff.md)）：提供 Supabase Auth GitHub OAuth BFF（`__Host-` 生产会话 Cookie + ES256/RS256 JWKS 本地验签 + Postgres `cloud` schema 服务端 Session）、短期受限 LLM Proxy Bearer Token（`POST /v1/auth/llm-token`）、微积分账本与并发防透支预扣（`GET /v1/credits/balance`）及 OpenAI 兼容流式 LLM 代理（`POST /v1/llm/chat/completions`，当前接入 DeepSeek `deepseek-flash`）；跨语言契约经 `services/cloud/openapi.yaml` 与 `@spherse/contracts` 对齐 |
 
 依赖方向单向收窄：
 

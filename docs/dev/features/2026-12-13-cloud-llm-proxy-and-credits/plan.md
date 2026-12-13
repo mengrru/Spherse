@@ -36,6 +36,6 @@
 
 ## Phase 5：验证、审查、文档同步与提 PR
 - [x] 全量跑 `go vet` / `go test -race` / `go build` + `npm run verify` + 受影响 Browser & Desktop E2E
-- [ ] Commit 并按 `code-review` skill 派 subagent 审查，按分级修复问题并追加 commit
-- [ ] 按 `doc-sync` skill 更新 `docs/official/`、package READMEs 与 `docs/dev/backlog.md`
-- [ ] Push 分支、创建 PR、在 PR 评论区贴出分级 review report，并通过 `hc send t4` 同步进度
+- [x] Commit 并按 `code-review` skill 派 subagent 审查，按分级修复问题并追加 commit
+- [x] 按 `doc-sync` skill 更新 `docs/official/`、package READMEs 与 `docs/dev/backlog.md`
+- [x] Push 分支、创建 PR、在 PR 评论区贴出分级 review report，并通过 `hc send t4` 同步进度
