@@ -186,6 +186,7 @@ function resolveProjectTarget(
     if (!rawSeg || rawSeg === ".") continue;
     const seg = isDotRelative ? decodeSegment(rawSeg) : rawSeg;
     if (seg === null) return null;
+    if (!seg || seg === ".") continue;
     if (seg === "..") {
       if (stack.length === 0) return null;
       stack.pop();

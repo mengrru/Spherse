@@ -5,7 +5,7 @@ const CARD_DATA_PREFIX = ".spherse/data/cards/";
 
 function insideGuardedMeta(relativePath: string): boolean {
   const lower = relativePath.toLowerCase();
-  return (lower === ".spherse" || lower.startsWith(".spherse/")) && !lower.startsWith(CARD_DATA_PREFIX);
+  return (lower === ".spherse" || lower.startsWith(".spherse/")) && !relativePath.startsWith(CARD_DATA_PREFIX);
 }
 
 export function resolveDataFile(projectRoot: string, file: string): string {

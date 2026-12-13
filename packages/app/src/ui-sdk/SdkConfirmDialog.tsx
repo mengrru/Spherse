@@ -39,7 +39,7 @@ export function SdkConfirmDialog({ projectId }: { projectId: string }) {
         if (!nextOpen) settle(false, { recordCooldown: true });
       }}
     >
-      <AlertDialogContent>
+      <AlertDialogContent className="z-[110]" overlayClassName="z-[110]">
         <AlertDialogHeader>
           <AlertDialogTitle>
             {pending.title || t("ui-sdk.confirm.defaultTitle")}

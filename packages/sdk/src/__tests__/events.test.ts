@@ -267,6 +267,10 @@ describe("resolveEventPath & resolveEventPrefix", () => {
     expect(resolveEventPath("/etc/passwd", "http://localhost/api/projects/p1/preview/")).toBeNull();
     expect(resolveEventPath("https://evil.com/a.json", "http://localhost/api/projects/p1/preview/")).toBeNull();
     expect(resolveEventPath(".SPHERSE/project.yaml", "http://localhost/api/projects/p1/preview/")).toBeNull();
+    expect(resolveEventPath("./%2e/.spherse/project.yaml", "http://localhost/api/projects/p1/preview/")).toBeNull();
+    expect(resolveEventPath("./%2e/data.json", "http://localhost/api/projects/p1/preview/pages/app.html")).toBe(
+      "pages/data.json",
+    );
     expect(resolveEventPrefix(".spherse", "http://localhost/api/projects/p1/preview/")).toBeNull();
   });
 });

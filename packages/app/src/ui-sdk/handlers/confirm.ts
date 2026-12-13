@@ -35,6 +35,7 @@ registerAction("ui.confirm", async (params, ctx) => {
   if (!parsedTitle.ok || !parsedConfirm.ok || !parsedCancel.ok) return fail("bad_request");
   if (destructive !== undefined && typeof destructive !== "boolean") return fail("bad_request");
 
+  if (useSdkConfirmStore.getState().pending !== null) return fail("confirm_busy");
   if (!checkConfirmRateLimit(ctx.source)) return fail("rate_limited");
 
   const pending = useSdkConfirmStore.getState().request({

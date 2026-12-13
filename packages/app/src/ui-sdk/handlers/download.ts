@@ -130,6 +130,7 @@ registerAction("downloadFile", async (params, ctx) => {
         : "application/octet-stream";
     blob = data.type === safeType ? data : new Blob([data], { type: safeType });
   } else if (typeof data === "string") {
+    if (data.length > MAX_DOWNLOAD_BYTES) return fail("file_too_large");
     blob = new Blob([data], { type: sanitizeMimeType(mimeType) });
     if (blob.size > MAX_DOWNLOAD_BYTES) return fail("file_too_large");
   } else {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { SdkContainer } from "@spherse/sdk";
 
 export type { SdkContainer };
@@ -64,7 +64,7 @@ export function useSdkIframeRef(
     sandboxOrigin: options?.sandboxOrigin ?? null,
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const nextEntry: SdkIframeEntry = {
       projectId,
       baseDir,

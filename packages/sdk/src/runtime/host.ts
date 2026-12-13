@@ -25,8 +25,9 @@ export function getHost(): Promise<SdkHostInfo> {
     return cachedHost ?? info;
   });
   inFlightHost = request;
-  void request.finally(() => {
+  const clear = () => {
     if (inFlightHost === request) inFlightHost = null;
-  });
+  };
+  request.then(clear, clear);
   return request;
 }

@@ -4,6 +4,7 @@ import { HostBridgeProvider } from "../context/host-bridge-context";
 import type { HostBridge, PreviewSandboxHostApi } from "../lib/host-bridge";
 import { useAppStore } from "../stores/app-store";
 import { usePreviewTicketStore } from "../stores/preview-ticket-store";
+import { getRegisteredSdkIframe } from "../ui-sdk/iframe-registry";
 import { SandboxedHtmlFrame } from "./SandboxedHtmlFrame";
 
 vi.mock("../lib/use-connection", () => ({
@@ -83,8 +84,14 @@ describe("SandboxedHtmlFrame", () => {
     await waitFor(() => {
       expect(screen.getByTitle("Welcome")).toBeInTheDocument();
     });
-    const firstIframe = screen.getByTitle("Welcome");
+    const firstIframe = screen.getByTitle("Welcome") as HTMLIFrameElement;
     expect(firstIframe).toHaveAttribute("sandbox", "allow-scripts allow-same-origin allow-forms");
+    expect(getRegisteredSdkIframe(firstIframe.contentWindow)).toMatchObject({
+      projectId: "p1",
+      baseDir: "pages/",
+      container: "content-preview",
+      sandboxOrigin: "https://sandbox.b.spherse.org",
+    });
     expect(ensureReady).toHaveBeenCalledTimes(1);
 
     view.rerender(
@@ -122,15 +129,26 @@ describe("SandboxedHtmlFrame", () => {
 
     render(
       <HostBridgeProvider bridge={makeHostBridge(sandbox)}>
-        <SandboxedHtmlFrame projectId="p1" filePath="pages/welcome.html" title="Welcome" />
+        <SandboxedHtmlFrame
+          projectId="p1"
+          filePath="pages/welcome.html"
+          container="home"
+          title="Welcome"
+        />
       </HostBridgeProvider>,
     );
 
     await waitFor(() => {
       expect(screen.getByTitle("Welcome")).toBeInTheDocument();
     });
-    const iframe = screen.getByTitle("Welcome");
+    const iframe = screen.getByTitle("Welcome") as HTMLIFrameElement;
     expect(iframe).toHaveAttribute("sandbox", "allow-scripts allow-forms");
     expect(iframe.getAttribute("srcdoc")).toContain("data-spherse-fetch-proxy");
+    expect(getRegisteredSdkIframe(iframe.contentWindow)).toMatchObject({
+      projectId: "p1",
+      baseDir: "pages/",
+      container: "home",
+      sandboxOrigin: null,
+    });
   });
 });

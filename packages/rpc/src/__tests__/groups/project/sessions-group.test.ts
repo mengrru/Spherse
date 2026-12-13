@@ -243,8 +243,13 @@ describe("rpc-sessions on a real core project", () => {
     const agent = await createAgent(project);
     const sessionId = await createSession(project, agent.id);
     const events: Array<Record<string, unknown>> = [];
+    let statusDuringRun: Promise<unknown> | null = null;
     const attachment = hub.attach(project.handle.sessions, agent.id, sessionId, (event) => {
-      events.push(event as Record<string, unknown>);
+      const rec = event as Record<string, unknown>;
+      events.push(rec);
+      if (!statusDuringRun && rec.type === "user_message") {
+        statusDuringRun = project.call("sessions.status", { agentId: agent.id, sessionId });
+      }
     });
     await attachment.ready;
     events.length = 0;
@@ -259,6 +264,11 @@ describe("rpc-sessions on a real core project", () => {
     expect(start).toHaveBeenCalledTimes(1);
     expect(start.mock.calls[0]).toEqual([project.handle.sessions, agent.id, sessionId, "hi"]);
     await vi.waitFor(() => expect(events.some((event) => event.type === "agent_end")).toBe(true));
+    expect(statusDuringRun).not.toBeNull();
+    expect(dataOf(await statusDuringRun! as never)).toMatchObject({ running: true });
+    expect(dataOf(await project.call("sessions.status", { agentId: agent.id, sessionId }))).toMatchObject({
+      running: false,
+    });
     expect(events.map((event) => event.type)).toEqual(
       expect.arrayContaining(["user_message", "message_end", "agent_end"]),
     );

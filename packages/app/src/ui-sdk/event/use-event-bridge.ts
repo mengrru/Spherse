@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { normalizeLocale } from "@spherse/i18n";
-import type { AgentUpdatedEvent, SessionUpdatedEvent } from "@spherse/contracts";
+import {
+  parseContract,
+  schemas,
+  type AgentUpdatedEvent,
+  type SessionUpdatedEvent,
+} from "@spherse/contracts";
 import type { ApiClient } from "../../lib/api";
 import { useHostBridgeOrNull } from "../../context/host-bridge-context";
 import { useBusSubscription } from "../../hooks/useBusSubscription";
@@ -21,40 +26,20 @@ function isEventSourceWindow(source: MessageEventSource | null): source is Windo
   return !!source && "postMessage" in source;
 }
 
-const VALID_ENTITY_ACTIONS = new Set(["created", "updated", "deleted"]);
-
 function parseSessionUpdate(payload: unknown): SessionUpdatedEvent | null {
-  const data = payload as Partial<SessionUpdatedEvent> | null;
-  if (
-    !data
-    || typeof data.agentId !== "string"
-    || typeof data.sessionId !== "string"
-    || typeof data.action !== "string"
-    || !VALID_ENTITY_ACTIONS.has(data.action)
-  ) {
+  try {
+    return parseContract(schemas.sessionUpdatedPayload, payload);
+  } catch {
     return null;
   }
-  return {
-    agentId: data.agentId,
-    sessionId: data.sessionId,
-    action: data.action as SessionUpdatedEvent["action"],
-  };
 }
 
 function parseAgentUpdate(payload: unknown): AgentUpdatedEvent | null {
-  const data = payload as Partial<AgentUpdatedEvent> | null;
-  if (
-    !data
-    || typeof data.agentId !== "string"
-    || typeof data.action !== "string"
-    || !VALID_ENTITY_ACTIONS.has(data.action)
-  ) {
+  try {
+    return parseContract(schemas.agentUpdatedPayload, payload);
+  } catch {
     return null;
   }
-  return {
-    agentId: data.agentId,
-    action: data.action as AgentUpdatedEvent["action"],
-  };
 }
 
 function useResolvedColorScheme(): "light" | "dark" {
@@ -80,6 +65,10 @@ export function useEventBridge(
   client: ApiClient | null,
 ): void {
   const bridge = useHostBridgeOrNull();
+  const previewSandboxRef = useRef(bridge?.previewSandbox);
+  useEffect(() => {
+    previewSandboxRef.current = bridge?.previewSandbox;
+  }, [bridge?.previewSandbox]);
   const registryRef = useRef(new EventSubscriptionRegistry());
   const debouncerRef = useRef(new FileUpdateDebouncer());
   const location = useLocation();
@@ -159,7 +148,7 @@ export function useEventBridge(
       const expectedOrigin =
         entry.sandboxOrigin !== undefined
           ? entry.sandboxOrigin
-          : (bridge?.previewSandbox?.getActiveSandboxOrigin() ?? null);
+          : (previewSandboxRef.current?.getActiveSandboxOrigin() ?? null);
       if (!isAllowedSdkOrigin(message.origin, expectedOrigin)) return;
 
       const source = message.source as EventSourceWindow;
@@ -183,7 +172,7 @@ export function useEventBridge(
       window.removeEventListener("message", handler);
       registry.clear();
     };
-  }, [client, projectId, bridge?.previewSandbox]);
+  }, [client, projectId]);
 
   useEffect(() => {
     const debouncer = debouncerRef.current;

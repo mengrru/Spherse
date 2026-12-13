@@ -88,11 +88,11 @@ registerAction("api.call", async (params, ctx) => {
     respond(ctx, false, { error: "bad_request" });
     return;
   }
-  const handler = ALLOWLIST[op];
-  if (!handler) {
+  if (!Object.hasOwn(ALLOWLIST, op)) {
     respond(ctx, false, { error: "unknown_op" });
     return;
   }
+  const handler = ALLOWLIST[op];
   const invocation = handler(ctx.client, (args as ApiArgs | null) ?? {});
   if (!invocation.ok) {
     respond(ctx, false, { error: invocation.error });

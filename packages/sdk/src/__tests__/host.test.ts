@@ -72,4 +72,16 @@ describe("host runtime", () => {
     expect(result).toEqual(newer);
     expect(peekHost()).toEqual(newer);
   });
+
+  it("clears in-flight promise on rejection and allows a clean retry", async () => {
+    mockCall.mockRejectedValueOnce(new Error("spherse:timeout")).mockResolvedValueOnce(BASE_HOST);
+    const { getHost, peekHost } = await import("../runtime/host.js");
+
+    await expect(getHost()).rejects.toThrow("spherse:timeout");
+    expect(peekHost()).toBeNull();
+
+    await expect(getHost()).resolves.toEqual(BASE_HOST);
+    expect(mockCall).toHaveBeenCalledTimes(2);
+    expect(peekHost()).toEqual(BASE_HOST);
+  });
 });

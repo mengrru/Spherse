@@ -628,15 +628,14 @@ describe("SessionsService — event facade and status", () => {
 
   it("reports running: true while a turn is in flight and false after completion", async () => {
     const sessionId = await sessions().createSession(agentId);
-    let sawRunning = false;
+    let statusDuringTurn: Promise<{ running: boolean }> | null = null;
     await sessions().sendMessage(sessionId, "hi", [], () => {
-      if (!sawRunning) {
-        void sessions().getSessionStatus(agentId, sessionId).then((s) => {
-          if (s.running) sawRunning = true;
-        });
+      if (!statusDuringTurn) {
+        statusDuringTurn = sessions().getSessionStatus(agentId, sessionId);
       }
     });
-    expect(sawRunning).toBe(true);
+    expect(statusDuringTurn).not.toBeNull();
+    expect((await statusDuringTurn!).running).toBe(true);
     expect((await sessions().getSessionStatus(agentId, sessionId)).running).toBe(false);
   });
 

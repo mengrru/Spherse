@@ -60,12 +60,14 @@ describe("api.call action", () => {
     expect(lastResponse(ctx).ok).toBe(true);
   });
 
-  it("rejects an unknown op with ok:false and unknown_op", async () => {
+  it("rejects an unknown op and Object.prototype keys with ok:false and unknown_op", async () => {
     const ctx = makeCtx(makeClient());
-    await dispatchAction("api.call", { op: "agents.delete", args: {} }, ctx);
-    const res = lastResponse(ctx);
-    expect(res.ok).toBe(false);
-    expect(res.data).toEqual({ error: "unknown_op" });
+    for (const op of ["agents.delete", "toString", "valueOf", "constructor"]) {
+      await dispatchAction("api.call", { op, args: {} }, ctx);
+      const res = lastResponse(ctx);
+      expect(res.ok).toBe(false);
+      expect(res.data).toEqual({ error: "unknown_op" });
+    }
     expect(ctx.client.deleteAgent).toBeUndefined();
   });
 
