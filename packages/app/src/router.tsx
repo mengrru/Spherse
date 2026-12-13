@@ -2,6 +2,7 @@ import { createElement, Suspense, type ComponentType } from "react";
 import { createHashRouter, Navigate } from "react-router";
 import { App } from "./App";
 import { GlobalErrorBoundary } from "./components/GlobalErrorBoundary";
+import { ChatPage } from "./pages/ChatPage";
 import { OnboardingPage } from "./pages/OnboardingPage";
 import { lazyWithRetry } from "./lib/lazy-with-retry";
 
@@ -34,9 +35,7 @@ export const router = createHashRouter([
           },
           {
             path: "chat/:sessionId",
-            element: lazyElement(() =>
-              import("./pages/ChatPage").then((m) => ({ default: m.ChatPage })),
-            ),
+            element: <ChatPage />,
           },
           {
             path: "content",
