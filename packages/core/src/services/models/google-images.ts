@@ -225,7 +225,7 @@ export async function generateImagesGoogle(
 
   const parts: Array<{ inlineData: { mimeType: string; data: string } } | { text: string }> = [
     ...imageInputs.map((img) => ({
-      inlineData: { mimeType: img.mimeType, data: img.data },
+      inlineData: { mimeType: img.mimeType.toLowerCase(), data: img.data },
     })),
     ...(promptText ? [{ text: promptText }] : []),
   ];

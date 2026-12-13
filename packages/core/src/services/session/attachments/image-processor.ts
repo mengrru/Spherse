@@ -1,4 +1,5 @@
 import { bytesToBase64 } from "../../../utils/bytes.js";
+import { sniffImageMime } from "../../../utils/image-mime.js";
 import { toProjectRelativePath } from "../../../utils/path-safety.js";
 import { AccessDeniedError } from "../../../errors.js";
 import { ATTACHMENTS_DIR, isAttachmentFileRelPath } from "../../project/attachments.js";
@@ -15,8 +16,9 @@ export function createImageAttachmentProcessor(): AttachmentProcessor {
         );
       }
       const buf = await fsPort.readBinaryFile(rel);
+      const mimeType = sniffImageMime(buf) ?? attachment.mimeType;
       return [
-        { type: "image", data: bytesToBase64(buf), mimeType: attachment.mimeType },
+        { type: "image", data: bytesToBase64(buf), mimeType },
       ];
     },
   };

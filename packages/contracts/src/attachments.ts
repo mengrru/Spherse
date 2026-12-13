@@ -3,20 +3,20 @@ import { Type, type Static } from "@sinclair/typebox";
 export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 
 const chatAttachment = Type.Object({
-  type: Type.String(),
-  path: Type.String(),
-  mimeType: Type.String(),
-  width: Type.Optional(Type.Number()),
-  height: Type.Optional(Type.Number()),
+  type: Type.String({ minLength: 1 }),
+  path: Type.String({ minLength: 1 }),
+  mimeType: Type.String({ minLength: 1 }),
+  width: Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
+  height: Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
 });
 
 const attachmentUploadResponse = Type.Object({
   type: Type.Literal("image"),
-  path: Type.String(),
-  mimeType: Type.String(),
-  width: Type.Optional(Type.Number()),
-  height: Type.Optional(Type.Number()),
-  bytes: Type.Integer(),
+  path: Type.String({ minLength: 1 }),
+  mimeType: Type.String({ minLength: 1 }),
+  width: Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
+  height: Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
+  bytes: Type.Integer({ minimum: 1 }),
 });
 
 const attachmentDeleteRequest = Type.Object({

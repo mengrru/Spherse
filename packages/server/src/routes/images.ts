@@ -3,7 +3,7 @@ import type { FastifyInstance } from "fastify";
 import type { ProjectRegistry } from "../registry.js";
 import { AccessDeniedError, toProjectRelativePath } from "@spherse/core";
 import { isPathInside } from "@spherse/core/node";
-import { parseContract, schemas, type ImageExportRequest } from "@spherse/contracts";
+import { schemas, type ImageExportRequest } from "@spherse/contracts";
 import { forbidden, notFound } from "../errors.js";
 
 const DRIVE_PREFIX_RE = /^[a-zA-Z]:/;
@@ -38,7 +38,7 @@ export function registerImagesRoutes(fastify: FastifyInstance, _registry: Projec
       response: { 200: schemas.okResponse },
     },
     async handler(req) {
-      const { src, dest } = parseContract(schemas.imageExportRequest, req.body);
+      const { src, dest } = req.body;
       const project = req.project!.handle.project;
       const root = project.rootPath;
       try {
@@ -51,7 +51,7 @@ export function registerImagesRoutes(fastify: FastifyInstance, _registry: Projec
         }
         throw err;
       }
-      return parseContract(schemas.okResponse, { ok: true });
+      return { ok: true };
     },
   });
 }

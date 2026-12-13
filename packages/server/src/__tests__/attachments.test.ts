@@ -84,8 +84,10 @@ describe("attachments routes (real ProjectService contract)", () => {
     expect(written.equals(PNG_BYTES)).toBe(true);
   });
 
-  it("drains unexpected multipart file fields without hanging", async () => {
+  it("drains unexpected multipart file fields without hanging and ignores blank or non-positive dimensions", async () => {
     const { body, contentType } = buildMultipart([
+      { name: "width", value: "" },
+      { name: "height", value: "-5" },
       { name: "other", value: Buffer.alloc(64 * 1024, 0x41), filename: "skip.bin", contentType: "application/octet-stream" },
       { name: "file", value: PNG_BYTES, filename: "ok.png", contentType: "image/png" },
     ]);
@@ -96,7 +98,10 @@ describe("attachments routes (real ProjectService contract)", () => {
       payload: body,
     });
     expect(res.statusCode).toBe(200);
-    expect(res.json().mimeType).toBe("image/png");
+    const json = res.json();
+    expect(json.mimeType).toBe("image/png");
+    expect(json.width).toBeUndefined();
+    expect(json.height).toBeUndefined();
   });
 
   it("rejects a non-image mimeType and spoofed image bytes", async () => {

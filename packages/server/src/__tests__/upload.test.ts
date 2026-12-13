@@ -230,4 +230,21 @@ describe("upload routes (real project service)", () => {
       readdirSpy.mockRestore();
     }
   });
+
+  it("drains unexpected and duplicate multipart file fields without hanging", async () => {
+    const { body, contentType } = buildMultipart([
+      { name: "other", value: Buffer.alloc(64 * 1024, 0x41), filename: "ignored.bin", contentType: "application/octet-stream" },
+      { name: "file", value: Buffer.from("first-file"), filename: "drained.txt", contentType: "text/plain" },
+      { name: "file", value: Buffer.alloc(64 * 1024, 0x42), filename: "second.bin", contentType: "application/octet-stream" },
+    ]);
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/projects/p1/upload/",
+      headers: { "content-type": contentType, "content-length": String(body.length) },
+      payload: body,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ path: "drained.txt", bytes: 10, renamed: false });
+    expect(fs.readFileSync(path.join(tmpDir, "drained.txt"), "utf-8")).toBe("first-file");
+  });
 });

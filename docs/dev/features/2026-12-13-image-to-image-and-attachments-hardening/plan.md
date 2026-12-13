@@ -20,8 +20,8 @@
 - [x] **Phase 5: i18n 与前端 App 修复 / Settings Badge**
   - [x] `packages/i18n` 新增 `settings.models.imageToImageBadge` 三语词条并运行 `check:i18n`
   - [x] `packages/app` 移除重复 schema、修复 `api-adapter.ts` / `outbound-actions.ts`（透传宽高）/ `entry-state.ts` & `persisted-entries.ts` & `entry-reducer.ts`（保留 `_attachments`）/ `compress-image.ts`（保透明通道）/ `Composer.tsx`（真实 mimeType + 替换删旧图 + 卸载清理）/ `DefaultModelField.tsx` & `settings/index.tsx`（图生图 badge）并补齐单测
-- [ ] **Phase 6: 验证、Review、文档同步与提 PR**
+- [x] **Phase 6: 验证、Review、文档同步与提 PR**
   - [x] 运行 `npm run verify` 及受影响 E2E
-  - [ ] Commit 并派 subagent 按 `code-review` skill 审查，按分级处理反馈
-  - [ ] 按 `doc-sync` skill 同步官方文档、包 README 与 `docs/dev/backlog.md`
-  - [ ] Push 分支、创建 PR 并贴出分级 review report，通知 `hc send t4`
+  - [x] Commit 并派 subagent 按 `code-review` skill 审查，按分级处理反馈
+  - [x] 按 `doc-sync` skill 同步官方文档、包 README 与 `docs/dev/backlog.md`
+  - [x] Push 分支、创建 PR 并贴出分级 review report，通知 `hc send t4`

@@ -442,4 +442,60 @@ describe("Composer attachment pipeline", () => {
     view.unmount();
     expect(deleteAttachment).not.toHaveBeenCalled();
   });
+
+  it("cleans up an in-flight uploaded attachment if unmounted before upload resolves", async () => {
+    vi.mocked(compressImage).mockResolvedValue({
+      blob: new Blob(["c"], { type: "image/jpeg" }),
+      width: 64,
+      height: 64,
+      mimeType: "image/jpeg",
+    });
+    let resolveUpload!: (res: { path: string; mimeType: string }) => void;
+    uploadAttachedImage.mockImplementation(
+      () => new Promise((resolve) => (resolveUpload = resolve)),
+    );
+
+    const { view } = renderComposer({ streaming: false });
+    await user.upload(hiddenFileInput(), new File(["a"], "a.png", { type: "image/png" }));
+    await vi.waitFor(() => expect(uploadAttachedImage).toHaveBeenCalledTimes(1));
+
+    view.unmount();
+    resolveUpload({ path: ".spherse/attachments/in-flight.jpg", mimeType: "image/jpeg" });
+
+    await vi.waitFor(() =>
+      expect(deleteAttachment).toHaveBeenCalledWith(".spherse/attachments/in-flight.jpg"),
+    );
+  });
+
+  it("cleans up unsent draft attachment and resets image state when sessionId changes", async () => {
+    vi.mocked(compressImage).mockResolvedValue({
+      blob: new Blob(["c"], { type: "image/jpeg" }),
+      width: 64,
+      height: 64,
+      mimeType: "image/jpeg",
+    });
+    uploadAttachedImage.mockResolvedValue({
+      path: ".spherse/attachments/draft-session-1.jpg",
+      mimeType: "image/jpeg",
+    });
+
+    const { view, onSend, onAbort } = renderComposer({ streaming: false });
+    await user.upload(hiddenFileInput(), new File(["a"], "a.png", { type: "image/png" }));
+    await screen.findByRole("button", { name: "移除图片" });
+
+    view.rerender(
+      <Composer
+        streaming={false}
+        loading={false}
+        sessionId="session-2"
+        onSend={onSend}
+        onAbort={onAbort}
+      />,
+    );
+
+    await vi.waitFor(() =>
+      expect(deleteAttachment).toHaveBeenCalledWith(".spherse/attachments/draft-session-1.jpg"),
+    );
+    expect(screen.queryByRole("button", { name: "移除图片" })).not.toBeInTheDocument();
+  });
 });

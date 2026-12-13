@@ -221,7 +221,8 @@ export async function generateImagesOpenai(
     .join("\n");
 
   const isEdit = imageInputs.length > 0;
-  const endpoint = isEdit ? `${model.baseUrl}/images/edits` : `${model.baseUrl}/images/generations`;
+  const baseUrl = model.baseUrl.replace(/\/+$/u, "");
+  const endpoint = isEdit ? `${baseUrl}/images/edits` : `${baseUrl}/images/generations`;
 
   try {
     let res: Response;

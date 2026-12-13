@@ -173,8 +173,9 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
       if (!activeRef.current || uploadGenRef.current !== gen) return;
       setAttachStatus("uploading");
       const res = await client.uploadAttachedImage(blob, { width, height });
+      const activeClient = clientRef.current ?? client;
       if (!activeRef.current || uploadGenRef.current !== gen) {
-        void client.deleteAttachment(res.path).catch(() => {});
+        void activeClient.deleteAttachment(res.path).catch(() => {});
         return;
       }
       const previous = imageRef.current;
@@ -183,13 +184,13 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
         mimeType: res.mimeType ?? compressedMime,
         width,
         height,
-        previewUrl: client.getPreviewUrl(res.path),
+        previewUrl: activeClient.getPreviewUrl(res.path),
       };
       imageRef.current = nextImage;
       setImage(nextImage);
       setAttachStatus("idle");
       if (previous && previous.path !== nextImage.path) {
-        void client.deleteAttachment(previous.path).catch(() => {});
+        void activeClient.deleteAttachment(previous.path).catch(() => {});
       }
     } catch (err) {
       if (!activeRef.current || uploadGenRef.current !== gen) return;
@@ -204,8 +205,9 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
     imageRef.current = null;
     setImage(null);
     setAttachStatus("idle");
-    if (path && client) {
-      void client.deleteAttachment(path).catch(() => {});
+    const activeClient = clientRef.current ?? client;
+    if (path && activeClient) {
+      void activeClient.deleteAttachment(path).catch(() => {});
     }
   };
 

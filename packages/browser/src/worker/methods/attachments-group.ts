@@ -32,12 +32,20 @@ export const attachmentsGroup = defineProjectGroup({
         const bytes = new Uint8Array(await params.file.arrayBuffer());
         try {
           const saved = await project.saveAttachment(bytes, params.file.type);
+          const width =
+            typeof params.width === "number" && Number.isFinite(params.width) && params.width > 0
+              ? params.width
+              : undefined;
+          const height =
+            typeof params.height === "number" && Number.isFinite(params.height) && params.height > 0
+              ? params.height
+              : undefined;
           return parseContract(schemas.attachmentUploadResponse, {
             type: saved.type,
             path: saved.path,
             mimeType: saved.mimeType,
-            ...(params.width !== undefined ? { width: params.width } : {}),
-            ...(params.height !== undefined ? { height: params.height } : {}),
+            ...(width !== undefined ? { width } : {}),
+            ...(height !== undefined ? { height } : {}),
             bytes: saved.bytes,
           });
         } catch (err) {

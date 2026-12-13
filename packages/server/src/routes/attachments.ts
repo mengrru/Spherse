@@ -3,7 +3,6 @@ import type { ProjectRegistry } from "../registry.js";
 import { AccessDeniedError, ValidationError } from "@spherse/core";
 import {
   MAX_ATTACHMENT_BYTES,
-  parseContract,
   schemas,
   type AttachmentDeleteRequest,
 } from "@spherse/contracts";
@@ -13,6 +12,12 @@ function mapAttachmentError(err: unknown): never {
   if (err instanceof AccessDeniedError) throw forbidden("Access denied");
   if (err instanceof ValidationError) throw badRequest(err.message);
   throw err;
+}
+
+function parsePositiveDimension(value: unknown): number | undefined {
+  if (typeof value !== "string" || value.trim().length === 0) return undefined;
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
 export function registerAttachmentsRoutes(
@@ -44,11 +49,9 @@ export function registerAttachmentsRoutes(
             mimeType = part.mimetype;
             fileBuffer = await part.toBuffer();
           } else if (part.fieldname === "width") {
-            const n = Number(part.value);
-            if (Number.isFinite(n)) width = n;
+            width = parsePositiveDimension(part.value);
           } else if (part.fieldname === "height") {
-            const n = Number(part.value);
-            if (Number.isFinite(n)) height = n;
+            height = parsePositiveDimension(part.value);
           }
         }
       } catch (err) {
@@ -68,14 +71,14 @@ export function registerAttachmentsRoutes(
       const project = req.project!.handle.project;
       try {
         const saved = await project.saveAttachment(fileBuffer, mimeType);
-        return parseContract(schemas.attachmentUploadResponse, {
+        return {
           type: saved.type,
           path: saved.path,
           mimeType: saved.mimeType,
           ...(width !== undefined ? { width } : {}),
           ...(height !== undefined ? { height } : {}),
           bytes: saved.bytes,
-        });
+        };
       } catch (err) {
         mapAttachmentError(err);
       }
@@ -94,19 +97,13 @@ export function registerAttachmentsRoutes(
       },
     },
     async (req) => {
-      let parsed: AttachmentDeleteRequest;
-      try {
-        parsed = parseContract(schemas.attachmentDeleteRequest, req.body);
-      } catch {
-        throw badRequest("Missing 'path'");
-      }
       const project = req.project!.handle.project;
       try {
-        await project.deleteAttachment(parsed.path);
+        await project.deleteAttachment(req.body.path);
       } catch (err) {
         mapAttachmentError(err);
       }
-      return parseContract(schemas.okResponse, { ok: true });
+      return { ok: true };
     },
   );
 }

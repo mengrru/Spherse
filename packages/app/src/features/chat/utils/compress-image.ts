@@ -46,7 +46,7 @@ async function encodeLossy(
     throw new Error(`Failed to encode image as ${targetMime}`);
   }
 
-  if (targetMime === "image/webp" && blob.type && blob.type !== "image/webp") {
+  if (targetMime === "image/webp" && blob.type !== "image/webp") {
     if (blob.type === "image/png") {
       return { blob, mimeType: "image/png" };
     }
