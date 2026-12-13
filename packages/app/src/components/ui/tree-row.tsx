@@ -19,7 +19,7 @@ function TreeRow({ depth, selected, className, style, ...props }: TreeRowProps) 
           : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
         className,
       )}
-      style={{ ...style, paddingLeft: depth * 16 + 8 }}
+      style={{ ...style, paddingInlineStart: depth * 16 + 8 }}
       {...props}
     />
   );

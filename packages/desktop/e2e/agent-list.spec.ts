@@ -14,7 +14,9 @@ const appRoot = path.resolve(__dirname, "..");
 const mainEntry = path.join(appRoot, "dist", "main", "index.js");
 const rendererEntry = path.join(appRoot, "dist", "renderer", "index.html");
 
-async function createProject(agents: Array<{ slug: string; id: string; name: string; description: string }>) {
+async function createProject(
+  agents: Array<{ slug: string; id: string; name: string; description: string; memoryEnabled?: boolean }>,
+) {
   const root = await mkdtemp(path.join(tmpdir(), "spherse-e2e-agent-list-"));
   await mkdir(path.join(root, ".spherse", "agents"), { recursive: true });
   const projectId = Math.random().toString(36).slice(2, 10);
@@ -35,6 +37,7 @@ async function createProject(agents: Array<{ slug: string; id: string; name: str
         "type: assistant",
         "model: deepseek-v4-flash",
         "tools: []",
+        ...(agent.memoryEnabled ? ["memory:", "  enabled: true"] : []),
         "---",
         agent.description,
         "",
@@ -240,6 +243,78 @@ test("expanding all agents keeps them all open — no auto-collapse", async () =
 
     await expect(agentPanel(page, "Writer")).toHaveAttribute("data-open", "");
     await expect(agentPanel(page, "Researcher")).toHaveAttribute("data-open", "");
+  } finally {
+    await closeApp(app);
+  }
+});
+
+test("new-session button is hover/focus-visible on wide screens and always visible without overlap on narrow screens", async () => {
+  const longName = "Very Long Agent Name For Mobile Truncation Check";
+  const project = await createProject([
+    { slug: "writer", id: "writer-1", name: longName, description: "You help with writing.", memoryEnabled: true },
+  ]);
+  const { app, page } = await launchApp(project);
+
+  try {
+    await page.goto(`file://${rendererEntry}?e2e=${Date.now()}#/project/${project.projectId}`);
+    const row = page.locator('[data-agent-id="writer-1"]');
+    const trigger = row.locator('button[data-slot="context-menu-trigger"]');
+    const newSessionBtn = row.getByRole("button", { name: "新建对话" });
+    await expect(trigger).toBeVisible({ timeout: 10000 });
+
+    const getActionStyle = () =>
+      newSessionBtn.evaluate((el) => {
+        const wrapper = el.parentElement!;
+        const cs = getComputedStyle(wrapper);
+        return { opacity: cs.opacity, pointerEvents: cs.pointerEvents };
+      });
+
+    await expect.poll(getActionStyle).toEqual({ opacity: "0", pointerEvents: "none" });
+
+    await row.hover();
+    await expect.poll(getActionStyle).toEqual({ opacity: "1", pointerEvents: "auto" });
+
+    await trigger.click();
+    await page.mouse.move(0, 0);
+    await expect.poll(getActionStyle).toEqual({ opacity: "0", pointerEvents: "none" });
+
+    await trigger.focus();
+    await page.keyboard.press("Tab");
+    await expect(newSessionBtn).toBeFocused();
+    await expect.poll(getActionStyle).toEqual({ opacity: "1", pointerEvents: "auto" });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const openPanelBtn = page.getByRole("button", { name: "打开项目面板" });
+    await expect(openPanelBtn).toBeVisible({ timeout: 5000 });
+    await openPanelBtn.click();
+    const drawer = page.locator("[data-side-panel-drawer]");
+    await expect
+      .poll(() => drawer.evaluate((el) => el.getBoundingClientRect().x))
+      .toBeGreaterThanOrEqual(-0.5);
+    await expect(newSessionBtn).toBeVisible({ timeout: 5000 });
+
+    await expect.poll(getActionStyle).toEqual({ opacity: "1", pointerEvents: "auto" });
+
+    const geometry = await row.evaluate((rowEl) => {
+      const triggerEl = rowEl.querySelector('button[data-slot="context-menu-trigger"]');
+      const spans = triggerEl?.querySelectorAll(":scope > span");
+      const nameRect = spans?.[0]?.getBoundingClientRect();
+      const indicatorRect = spans?.[1]?.getBoundingClientRect();
+      const btnRect = rowEl.querySelector('button[aria-label="新建对话"]')?.getBoundingClientRect();
+      return {
+        nameRight: nameRect?.right ?? -1,
+        indicatorLeft: indicatorRect?.left ?? -1,
+        indicatorRight: indicatorRect?.right ?? -1,
+        indicatorWidth: indicatorRect?.width ?? 0,
+        btnLeft: btnRect?.left ?? -1,
+      };
+    });
+    expect(geometry.indicatorWidth).toBeGreaterThan(0);
+    expect(geometry.nameRight).toBeLessThanOrEqual(geometry.indicatorLeft);
+    expect(geometry.indicatorRight).toBeLessThanOrEqual(geometry.btnLeft);
+
+    await newSessionBtn.click();
+    await expect.poll(() => page.url()).toContain(`/project/${project.projectId}/chat/`);
   } finally {
     await closeApp(app);
   }
