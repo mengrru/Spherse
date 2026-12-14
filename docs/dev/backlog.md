@@ -36,8 +36,6 @@
 
 - [ ] **修复 `BrowserProjectRegistry.removeAll()` 并发落盘竞争**（`packages/browser/src/worker/registry.ts`）：核实 `BrowserProjectRegistry.removeAll()` 使用 `Promise.allSettled` 并发调用 `remove()` 时的注册表落盘与关闭竞争并改串行化。（注：原同条目下 SharedWorker 端口泄漏与 `opfs-json.ts` 并发写/Safari 降级已随 DedicatedWorker 统一与 OPFS 同步句柄改造收口，见 `docs/dev/infra/2026-12-12-browser-dedicated-worker-opfs-sync/design.md`）
 
-- [ ] **修复 `packages/web` Deep-link 自动连接与明文传输缺陷**（`packages/web/src/pages/MobileConnectPage.tsx`、`pages/connect/ManualPanel.tsx`、`version-guard.tsx`）：① `MobileConnectPage.tsx:67-79` 对 `?base=&token=&targetPath=` 无确认自动连接且 `targetPath` 未校验站内路径，且连接未验证成功即写 `localStorage`；② `ManualPanel.tsx` 允许非本地明文 `http://` 且 token 框为 `type="text"`；③ `version-guard.tsx:59-67` 未在 `finally` 中 `clearTimeout`（注：`host-bridge-web.tsx` 同步 `revokeObjectURL` 已改为 60s 延迟释放）。
-
 - [ ] **补齐 session/agent 级主动 quiesce 与 turn 清理链收口**：core 侧 abort-and-drain 已随 cordis 化落地（会话 fiber dispose = abort 在跑 turn → 排空（10s 上限）→ `session/closed`；`evictAgent` / `destroySession` 等待或后台排空；关闭顺序由 inject 链保证：会话 → `sessions` → `agents` 关 store → `project`）。剩余：① `TurnRunner.settleTurn` 的 `sanitizer.finalize` 抛错仍会跳过 unsubscribe / sink 恢复（单点抛错风险）；② hub 侧 session/agent 级 delete 时的主动 quiesce（见「条件触发」的 shutdown 统一契约条目）；③ 超时后的底层工作（不响应 abort 的工具或 stream）仍无 cancellation 传播，只记 error 后释放。参见 `docs/dev/investigation/2026-08-29-session-lifecycle-concurrency/README.md`、`docs/dev/infra/2026-12-03-new-core-cordis-runtime/design.md` §4.6
 - [ ] **损坏项目滞留 openProjects 无移除入口**：项目打开失败（project.yaml 损坏等）后该路径一直留在 openProjects 设置里，每次启动重试失败记日志，暂无 UI 内移除 / 修复入口。参见 `docs/dev/bugfix/2026-08-27-project-open-overwrite/design.md`（#42 遗留）
 - [ ] **审批卡 abort/run 结束后 pending 态残留**：run 被中断（`rejectAll` 不发 `control_resolved`）时，`run_command` 的 pending_approval CommandCard 与 `manage_agent`/`manage_trigger` 的 pending ApprovalCard 仍保留可交互按钮，点击后静默无效（bus 对未知 requestId 忽略）。ask_user 的 QuestionCard 已在 `run_status inactive` 时由 reducer 清除（`clearPendingQuestionCards`），approval 侧应复用同款收敛（terminalize 或清除），并补 reducer 测试。
@@ -45,7 +43,6 @@
 - [ ] **chat 错误分类兜底 TRANSIENT 的收敛**：服务端 `classify-run-error.ts` 与 renderer `classify-error.ts` 对未知错误都兜底 TRANSIENT——程序性错误（TypeError、内部 bug）也被标为可重试类。前端自动重试已移除（bd58e1e），误分类现仅影响错误展示，但手动 retry-last 会重新执行副作用工具，误分类仍会诱导用户重试。方向：不可重试类（ValidationError 文案等）前置排除，双端规则保持一致。
 - [ ] **macOS `/Volumes` 挂载卷项目检测**：项目位于挂载卷（DMG 卷等）时卸载即丢数据，与易失区拦截同类；方向：`unsafe-location.ts` 或打开入口对 `/Volumes` 前缀路径弹警告。参见 `docs/dev/bugfix/2026-08-28-project-inside-app-dir-data-loss/design.md`
 - [ ] **refreshProjects 路径不回收 chat session runtime**：外部关闭/多窗口场景下项目从快照消失时，`app-store.refreshProjects` 只改 projects map，不走 `closeProjectCascade`，该项目 chat session（RPC 订阅 + 重连定时器）仍存活。受「全局 store 不得依赖 feature-local store」约束，修复需在编排层把 refreshProjects 的消失项目接入级联清理（chat 侧生命周期已收敛在 `features/chat/runtime/session-lifecycle.ts`，可从 cascade/编排层调用）。参见 `docs/dev/infra/2026-08-28-project-lifecycle-orchestration/design.md` 已知缺口
-- [ ] **BrowserPage render 期 navigate 重定向疑似失效**：`pages/BrowserPage.tsx` 在 render 期间调用 `navigate(...)`（React Router 反模式）。组件测试迁移（2026-08-29）中用 MemoryRouter 验证发现该调用不会完成导航，仅返回 null——web 壳访问 `/project/:id/browser` 时可能停在空白路由而非回到项目首页。修复方向：改为 `useEffect` 内导航或 `<Navigate replace />`；修复后可在 `save-export-degradation.test.tsx` 补真正的路由断言。
 - [ ] **补齐 dialog/sheet 关闭按钮 sr-only 文案 i18n**：`packages/app/src/components/ui/dialog.tsx:73` 与 `sheet.tsx:73` 的 `<span className="sr-only">Close</span>` 硬编码英文，屏幕阅读器可读的用户可见文案未走 `@spherse/i18n`（违反仓库红线）；替换为已有 `common.close` 键的 `t()` 即可（2026-08-30 关闭按钮尺寸调整 review 顺带发现）。
 - [ ] **打包版主窗口 icon 路径失效**：`packages/desktop/electron/window.ts` 的 `path.join(__dirname, "../../build/spherse-icon.png")` 在 main 被拆到 `dist/main/chunks/` 后指向 `dist/build/`，且 `build/` 不进打包 `files`，Linux 窗口图标可能缺失（mac/win 用 bundle 图标不受影响）。方向：同托盘图标走 `extraResources` 或删掉该选项改由 electron-builder 平台图标决定。2026-09-25 close-to-tray review 顺带发现（pre-existing）。
 - [ ] **iframe 页面（项目首页 / 自定义侧边面板）资源失效不回落**：浏览器对 iframe 的 HTTP 失败不派发元素 error 事件，`onError` 兜底分支不可达；配置的 HTML 文件被删除后 iframe 内显示 preview 404 而非占位 / 默认面板。方向：reload 后探活 fetch，不可达则回落（两个 feature 一起修）。参见 `docs/dev/features/2026-09-27-custom-side-panel/design.md` 已知限制。
@@ -61,8 +58,6 @@
 - [ ] **拆分 SessionRow 的 rename 状态机与内联编辑**：`SessionRow.tsx` 210 行（软阈值 150），混合 rename reducer、内联编辑布局与菜单渲染；把 reducer + 编辑态抽为独立 hook/组件，菜单仅消费动作。排序纠正 review（2026-10-22）时发现，非该次引入。
 
 ## 验证补全
-
-- [ ] **为 `packages/web` 建立 Vitest 单元测试套件并接入 `npm run verify`**：`packages/web`（1,103 LOC）目前 0 测试且无 `test` script，`host-bridge-web`、`version-guard`、`qr-decode`、`MobileConnectPage`、`ScanPanel`、`ManualPanel` 与 `sw-update-handler.js` 均无自动化覆盖。方向：接入 Vitest 与基础行为/边界测试，使其随 `npm run verify` 执行。
 
 - [ ] **补齐 `services/cloud` 未测路径与建立核心包覆盖率基线**：① `services/cloud` 缺 `/healthz` & `/readyz`、Session GC / `scheduleTouchLastSeen`、多实例 `AcquireRefreshLease` 退避重试、损坏密文撤销、`HandleCallback` 异常 `oauth_tx` 与端到端 429 单测；② 建立核心包（`core`/`rpc`/`server`/`app`）CI 覆盖率基线监控（注：`packages/sdk` `api.ts`/`data.ts` 单测已补齐）。
 

@@ -8,8 +8,8 @@
 
 | 层 | 运行环境 | 覆盖对象 | 归属 | 反馈 |
 |---|---|---|---|---|
-| 纯逻辑单测 | Node / jsdom | store、query、reducer、纯函数、hook 数据流 | core / server / app / contracts / sdk 等 | 秒级 |
-| 组件测试 | jsdom + Testing Library | React 组件渲染、ARIA 状态、交互 | `packages/app` | 秒级 |
+| 纯逻辑单测 | Node / jsdom | store、query、reducer、纯函数、hook 数据流、SW 沙箱逻辑 | core / server / app / web / contracts / sdk 等 | 秒级 |
+| 组件测试 | jsdom + Testing Library | React 组件渲染、ARIA 状态、交互 | `packages/app`、`packages/web` | 秒级 |
 | 契约测试 | Node / browser | 跨层接缝：`project` 写门面、`sessions` 服务、RPC 方法组（对真实 core）、store 端口契约（node + browser 双实现共用一套套件）、HTTP/WS contract | core / rpc / server / desktop / browser | 秒级 |
 | 架构不变量 | Node（源码扫描 / 导出面快照） | 跨文件完整性、层边界负断言、包导出面 | `packages/app`（`*.structure.test.ts`）、`packages/core` 与 `packages/rpc`（各自的 `exports.test.ts`） | 秒级 |
 | E2E | 真实 Electron / Chromium + Playwright | 启动链、路由、多面板集成、UI SDK、Browser Worker/OPFS/SW/Web Locks | `packages/desktop/e2e/`、`packages/browser/e2e/` | 分钟级 |
@@ -23,9 +23,9 @@
 - 不变密集的纯逻辑（fold、access policy、错误分类、tree model）先写测试再实现；UI 与集成路径实现后补（不强求 TDD）。
 - Query 相关测试每测试新建 `QueryClient`（app 用 `createTestQueryClient`），禁止跨测试泄漏缓存状态。
 
-### 组件测试（packages/app）
+### 组件测试（packages/app、packages/web）
 
-- 工具链：Vitest + jsdom + `@testing-library/react` + `user-event` + `jest-dom`。
+- 工具链：Vitest + jsdom + `@testing-library/react` + `user-event` + `jest-dom`（`packages/web` 另含 `node:vm` 沙箱单测覆盖 `public/sw-update-handler.js`，均随 `npm run verify` 执行）。
 - 共享工具在 `src/test/`：`renderWithProviders` / `createTestQueryClient` / `createMockHostBridge` / bus 事件 mock（fake RPC transport 上注入 bus scope 事件）。
 - 红线（查询优先级、fake timers、卸载副作用清理顺序、禁止 `createRoot` 样板）见 `packages/app/README.md`「测试与验证」，不在本文件重复。
 

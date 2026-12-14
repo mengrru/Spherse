@@ -1,9 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@spherse/i18n/react";
+import type { TranslationKey } from "@spherse/i18n";
 import { toast } from "sonner";
 import { ArrowLeftIcon, ImageIcon, KeyboardIcon } from "lucide-react";
 import { Button } from "@spherse/app/ui/button";
 import { parseConnectPayload, type ConnectPayload } from "@spherse/app/connect-payload";
+import {
+  baseUrlErrorTranslationKey,
+  sanitizeTargetPath,
+  validateConnectBaseUrl,
+} from "./connect-validation";
 import {
   SCAN_FALLBACK_INTERVAL_MS,
   VIDEO_MAX_DIM,
@@ -14,6 +20,30 @@ import {
   jsQrFromImageData,
   type FrameCallbackVideo,
 } from "./qr-decode";
+
+type ScannedPayloadResult =
+  | { ok: true; conn: ConnectPayload }
+  | { ok: false; errorKey: TranslationKey };
+
+function validateScannedPayload(payload: string): ScannedPayloadResult {
+  const parsed = parseConnectPayload(payload);
+  if (!parsed || parsed.token.trim() === "") {
+    return { ok: false, errorKey: "mobile-connect.invalidQr" };
+  }
+  const urlValidation = validateConnectBaseUrl(parsed.baseUrl);
+  if (!urlValidation.ok) {
+    return { ok: false, errorKey: baseUrlErrorTranslationKey(urlValidation.reason) };
+  }
+  const safeTargetPath = sanitizeTargetPath(parsed.targetPath);
+  return {
+    ok: true,
+    conn: {
+      baseUrl: urlValidation.normalizedUrl,
+      token: parsed.token.trim(),
+      ...(safeTargetPath ? { targetPath: safeTargetPath } : {}),
+    },
+  };
+}
 
 export function ScanPanel({
   onDetected,
@@ -33,6 +63,7 @@ export function ScanPanel({
   const rvfcHandleRef = useRef<number | null>(null);
   const detectedRef = useRef(false);
   const decodingRef = useRef(false);
+  const mountedRef = useRef(true);
   const [error, setError] = useState<"denied" | "unavailable" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const onDetectedRef = useRef(onDetected);
@@ -40,6 +71,13 @@ export function ScanPanel({
   useEffect(() => {
     onDetectedRef.current = onDetected;
   });
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -86,14 +124,14 @@ export function ScanPanel({
         }
         if (cancelled) return;
         if (payload) {
-          const conn = parseConnectPayload(payload);
-          if (conn) {
+          const validated = validateScannedPayload(payload);
+          if (validated.ok) {
             if (detectedRef.current) return;
             detectedRef.current = true;
-            void onDetectedRef.current(conn);
+            void onDetectedRef.current(validated.conn);
             return;
           }
-          setNotice(t("mobile-connect.invalidQr"));
+          setNotice(t(validated.errorKey));
         }
       } catch (err) {
         console.debug("[scan] decode error", err);
@@ -133,6 +171,7 @@ export function ScanPanel({
         }
         scheduleNext();
       } catch (err) {
+        if (cancelled) return;
         const name = (err as DOMException)?.name;
         if (name === "NotAllowedError" || name === "SecurityError") {
           setError("denied");
@@ -165,17 +204,24 @@ export function ScanPanel({
     if (!file) return;
     try {
       const payload = await decodeImageFile(file);
-      const conn = payload ? parseConnectPayload(payload) : null;
-      if (conn) {
+      if (!mountedRef.current) return;
+      if (!payload) {
+        toast.error(t("mobile-connect.invalidQr"));
+        return;
+      }
+      const validated = validateScannedPayload(payload);
+      if (validated.ok) {
         if (detectedRef.current) return;
         detectedRef.current = true;
-        void onDetectedRef.current(conn);
+        void onDetectedRef.current(validated.conn);
       } else {
-        toast.error(t("mobile-connect.invalidQr"));
+        toast.error(t(validated.errorKey));
       }
     } catch (err) {
       console.debug("[scan] image decode error", err);
-      toast.error(t("mobile-connect.invalidQr"));
+      if (mountedRef.current) {
+        toast.error(t("mobile-connect.invalidQr"));
+      }
     }
   };
 

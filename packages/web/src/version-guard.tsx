@@ -22,23 +22,35 @@ let overlayRoot: Root | null = null;
 let overlayDismissed = false;
 let pendingOnDismiss: (() => void) | null = null;
 let lastNotified: AppVersionCompatibility | null = null;
+let guardGeneration = 0;
+let activeController: AbortController | null = null;
 
 const PATCH_UPDATE_TOAST_DURATION_MS = 10_000;
 
-// 「暂不升级，继续使用」：仅本次会话生效，刷新页面后重新检测
-function dismissVersionBlock(): void {
-  overlayDismissed = true;
+function unmountVersionBlock(): void {
   overlayRoot?.unmount();
   overlayHost?.remove();
   overlayHost = null;
   overlayRoot = null;
-  const callback = pendingOnDismiss;
   pendingOnDismiss = null;
+}
+
+function dismissVersionBlock(): void {
+  overlayDismissed = true;
+  const callback = pendingOnDismiss;
+  unmountVersionBlock();
   callback?.();
 }
 
 function mountVersionBlock(appVersion: string, onDismiss?: () => void): void {
-  if (overlayHost || overlayDismissed) return;
+  if (overlayDismissed) return;
+  if (overlayHost) {
+    if (onDismiss) pendingOnDismiss = onDismiss;
+    overlayRoot?.render(
+      <VersionBlockOverlay appVersion={appVersion} onDismiss={dismissVersionBlock} />,
+    );
+    return;
+  }
   pendingOnDismiss = onDismiss ?? null;
   overlayHost = document.createElement("div");
   overlayHost.dataset.spherseVersionBlock = "";
@@ -49,14 +61,30 @@ function mountVersionBlock(appVersion: string, onDismiss?: () => void): void {
   );
 }
 
+export function resetWebVersionGuard(): void {
+  guardGeneration += 1;
+  activeController?.abort();
+  activeController = null;
+  unmountVersionBlock();
+  overlayDismissed = false;
+  lastNotified = null;
+}
+
 export async function runWebVersionGuard(
   onDismiss?: () => void,
+  overrideConn?: { baseUrl: string; token?: string },
 ): Promise<AppVersionCompatibility> {
-  const conn = readWebConnection();
+  const conn = overrideConn ?? readWebConnection();
   if (!conn?.baseUrl) return "ok";
+
+  const generation = ++guardGeneration;
+  activeController?.abort();
+  const controller = new AbortController();
+  activeController = controller;
+  const timeout = setTimeout(() => controller.abort(), 10_000);
+
+  let body: unknown;
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10_000);
     const base = conn.baseUrl.replace(/\/+$/, "");
     const headers: Record<string, string> = { Accept: "application/json" };
     if (conn.token) headers.Authorization = `Bearer ${conn.token}`;
@@ -64,39 +92,55 @@ export async function runWebVersionGuard(
       headers,
       signal: controller.signal,
     });
-    clearTimeout(timeout);
-    if (!res.ok) return "ok";
-    const body = (await res.json()) as { appVersion?: string | null };
-    const appVersion = body.appVersion ?? null;
-    const result = compareAppVersion(appVersion, __SPHERSE_WEB_VERSION__);
-    if (result === "incompatible") {
-      mountVersionBlock(appVersion ?? "", onDismiss);
-      return result;
+    if (!res.ok) {
+      if (generation === guardGeneration) unmountVersionBlock();
+      return "ok";
     }
-    if (result === lastNotified) return result;
-    lastNotified = result;
-    if (result === "patch-mismatch") {
-      const locale = currentLocale();
-      toast.warning(
-        translate(locale, "web-version.patchWarning", {
-          appVersion: appVersion ?? "",
-          webVersion: __SPHERSE_WEB_VERSION__,
-        }),
-        isWebOutdated(appVersion, __SPHERSE_WEB_VERSION__)
-          ? {
-              duration: PATCH_UPDATE_TOAST_DURATION_MS,
-              action: {
-                label: translate(locale, "web-version.updateNow"),
-                onClick: () => void clearStaticCacheAndReload(),
-              },
-            }
-          : undefined,
-      );
-    } else if (result === "unknown") {
-      toast.warning(translate(currentLocale(), "web-version.unknownWarning"));
-    }
-    return result;
+    body = await res.json();
   } catch {
     return "ok";
+  } finally {
+    clearTimeout(timeout);
+    if (activeController === controller) {
+      activeController = null;
+    }
   }
+
+  if (generation !== guardGeneration) return "ok";
+
+  const rawVersion =
+    typeof body === "object" && body !== null
+      ? (body as { appVersion?: unknown }).appVersion
+      : null;
+  const appVersion = typeof rawVersion === "string" ? rawVersion : null;
+  const result = compareAppVersion(appVersion, __SPHERSE_WEB_VERSION__);
+  if (result === "incompatible") {
+    if (overlayDismissed) return "ok";
+    mountVersionBlock(appVersion ?? "", onDismiss);
+    return result;
+  }
+  unmountVersionBlock();
+  if (result === lastNotified) return result;
+  lastNotified = result;
+  if (result === "patch-mismatch") {
+    const locale = currentLocale();
+    toast.warning(
+      translate(locale, "web-version.patchWarning", {
+        appVersion: appVersion ?? "",
+        webVersion: __SPHERSE_WEB_VERSION__,
+      }),
+      isWebOutdated(appVersion, __SPHERSE_WEB_VERSION__)
+        ? {
+            duration: PATCH_UPDATE_TOAST_DURATION_MS,
+            action: {
+              label: translate(locale, "web-version.updateNow"),
+              onClick: () => void clearStaticCacheAndReload(),
+            },
+          }
+        : undefined,
+    );
+  } else if (result === "unknown") {
+    toast.warning(translate(currentLocale(), "web-version.unknownWarning"));
+  }
+  return result;
 }

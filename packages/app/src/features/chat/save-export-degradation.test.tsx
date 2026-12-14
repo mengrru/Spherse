@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { BrowserPage } from "../../pages/BrowserPage";
 import { createMockHostBridge } from "../../test/host-bridge";
-import { renderWithProviders } from "../../test/render";
+import { renderWithDataRouter, renderWithProviders } from "../../test/render";
 import { HtmlCardRenderer } from "./HtmlCard";
 import { ImageCardRenderer } from "./ImageCard";
 
@@ -102,16 +102,19 @@ describe("web save degradation: ImageCard", () => {
 });
 
 describe("web degradation: BrowserPage redirect", () => {
-  it("renders null instead of the browser view when the feature is disabled", () => {
+  it("redirects to the project home route when the browser feature is disabled on web", async () => {
     const webBridge = createMockHostBridge({ surface: "web" });
-    renderWithProviders(
+    const { router } = renderWithDataRouter(
       <BrowserPage />,
       {
         bridge: webBridge,
+        routePath: "/project/:projectId/browser",
         route: "/project/p1/browser?url=http://127.0.0.1:5173/x",
+        extraRoutes: [{ path: "/project/:projectId", element: <div>Project Home</div> }],
       },
     );
 
-    expect(document.body.textContent).toBe("");
+    expect(await screen.findByText("Project Home")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/project/p1");
   });
 });

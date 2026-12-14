@@ -2,32 +2,73 @@ import type {
   HostBridge,
   HostPrefsApi,
   ProjectHostApi,
+  ReleaseChannel,
   RestoredProject,
 } from "@spherse/app/host-bridge";
 import { MobileConnectPage } from "./pages/MobileConnectPage";
+import { validateConnectBaseUrl } from "./pages/connect/connect-validation";
 
 declare const __SPHERSE_WEB_VERSION__: string;
 
-const IS_DEV_DEPLOY =
-  window.location.pathname.startsWith("/dev/web/") || window.location.pathname === "/dev/web";
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
-const WEB_CHANNEL =
-  import.meta.env.MODE === "development" || LOOPBACK_HOSTS.has(window.location.hostname.toLowerCase())
-    ? "local"
-    : IS_DEV_DEPLOY
-      ? "dev"
-      : "prod";
 
-function scopedStorageKey(key: string): string {
-  return IS_DEV_DEPLOY ? `${key}:dev` : key;
+export function isDevDeployPath(pathname: string): boolean {
+  return pathname.startsWith("/dev/web/") || pathname === "/dev/web";
 }
 
-const PREFS_STORAGE_KEY = scopedStorageKey("spherse:prefs");
-const LEGACY_SETTINGS_STORAGE_KEY = scopedStorageKey("spherse:settings");
-export const WEB_CONNECTION_STORAGE_KEY = scopedStorageKey("spherse:connection");
-const LAST_ACTIVE_PROJECT_KEY = scopedStorageKey("spherse:last-active-project");
+export function resolveWebChannel(env: {
+  pathname: string;
+  hostname: string;
+  mode: string;
+}): ReleaseChannel {
+  if (env.mode === "development" || LOOPBACK_HOSTS.has(env.hostname.toLowerCase())) {
+    return "local";
+  }
+  return isDevDeployPath(env.pathname) ? "dev" : "prod";
+}
+
+export function resolveScopedStorageKey(key: string, pathname: string): string {
+  return isDevDeployPath(pathname) ? `${key}:dev` : key;
+}
+
+const WEB_CHANNEL = resolveWebChannel({
+  pathname: window.location.pathname,
+  hostname: window.location.hostname,
+  mode: import.meta.env.MODE,
+});
+
+const PREFS_STORAGE_KEY = resolveScopedStorageKey("spherse:prefs", window.location.pathname);
+const LEGACY_SETTINGS_STORAGE_KEY = resolveScopedStorageKey("spherse:settings", window.location.pathname);
+export const WEB_CONNECTION_STORAGE_KEY = resolveScopedStorageKey(
+  "spherse:connection",
+  window.location.pathname,
+);
+const LAST_ACTIVE_PROJECT_KEY = resolveScopedStorageKey(
+  "spherse:last-active-project",
+  window.location.pathname,
+);
 
 const PLACEHOLDER_LAST_OPENED = new Date(0).toISOString();
+
+export interface WebConnection {
+  baseUrl: string;
+  token: string;
+}
+
+let memoryConnection: WebConnection | null = null;
+let memoryFallbackActive = false;
+
+function parseStoredConnection(raw: unknown): WebConnection | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const candidate = raw as { baseUrl?: unknown; token?: unknown };
+  const urlResult = validateConnectBaseUrl(candidate.baseUrl);
+  if (!urlResult.ok) return null;
+  if (typeof candidate.token !== "string" || candidate.token.trim() === "") return null;
+  return {
+    baseUrl: urlResult.normalizedUrl,
+    token: candidate.token.trim(),
+  };
+}
 
 function readStoredPrefs(): { locale?: string; tabsEnabled?: boolean } | null {
   try {
@@ -65,12 +106,42 @@ function createWebPrefsApi(): HostPrefsApi {
   };
 }
 
-export function readWebConnection(): { baseUrl?: string; token?: string } | null {
+export function readWebConnection(): WebConnection | null {
+  if (memoryFallbackActive) {
+    return memoryConnection;
+  }
   try {
     const raw = localStorage.getItem(WEB_CONNECTION_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as { baseUrl?: string; token?: string }) : null;
+    if (raw !== null) {
+      return parseStoredConnection(JSON.parse(raw));
+    }
   } catch {
-    return null;
+    return memoryConnection;
+  }
+  return memoryConnection;
+}
+
+export function persistWebConnection(conn: WebConnection): boolean {
+  const validated = parseStoredConnection(conn);
+  if (!validated) return false;
+  memoryConnection = validated;
+  try {
+    localStorage.setItem(WEB_CONNECTION_STORAGE_KEY, JSON.stringify(validated));
+    memoryFallbackActive = false;
+    return true;
+  } catch {
+    memoryFallbackActive = true;
+    return false;
+  }
+}
+
+export function clearWebConnection(): void {
+  memoryConnection = null;
+  memoryFallbackActive = false;
+  try {
+    localStorage.removeItem(WEB_CONNECTION_STORAGE_KEY);
+  } catch {
+    void 0;
   }
 }
 
@@ -177,6 +248,21 @@ function createWebProjectApi(
   };
 }
 
+export function createCandidateWebHostBridge(
+  baseBridge: HostBridge,
+  conn: WebConnection,
+): HostBridge {
+  const normalizedBase = conn.baseUrl.replace(/\/+$/, "");
+  const getBaseUrl = async () => normalizedBase;
+  const getToken = async () => conn.token;
+  return {
+    ...baseBridge,
+    getServerBaseUrl: getBaseUrl,
+    getServerAccessToken: getToken,
+    project: createWebProjectApi(getBaseUrl, getToken),
+  };
+}
+
 export function createWebHostBridge(): HostBridge {
   const bridge: HostBridge = {
     surface: "web",
@@ -187,14 +273,14 @@ export function createWebHostBridge(): HostBridge {
     },
     getServerBaseUrl: async () => {
       const conn = readWebConnection();
-      return conn?.baseUrl?.replace(/\/+$/, "") ?? "";
+      return conn?.baseUrl ?? "";
     },
     getServerAccessToken: async () => {
       const conn = readWebConnection();
       return conn?.token ?? null;
     },
     clearConnection: async () => {
-      localStorage.removeItem(WEB_CONNECTION_STORAGE_KEY);
+      clearWebConnection();
     },
     getAppVersion: async () => __SPHERSE_WEB_VERSION__,
     prefs: createWebPrefsApi(),

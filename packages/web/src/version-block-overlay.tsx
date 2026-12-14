@@ -3,7 +3,7 @@ import { DEFAULT_LOCALE, translate } from "@spherse/i18n";
 import { Button } from "@spherse/app/ui/button";
 import { useSettingsStore } from "@spherse/app/stores/settings";
 import { clearStaticCacheAndReload } from "@spherse/app/pwa-update";
-import { WEB_CONNECTION_STORAGE_KEY } from "./host-bridge-web";
+import { clearWebConnection } from "./host-bridge-web";
 
 declare const __SPHERSE_WEB_VERSION__: string;
 
@@ -44,7 +44,7 @@ export function VersionBlockOverlay({
             variant="outline"
             disabled={clearing}
             onClick={() => {
-              localStorage.removeItem(WEB_CONNECTION_STORAGE_KEY);
+              clearWebConnection();
               window.location.reload();
             }}
           >

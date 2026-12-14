@@ -455,6 +455,8 @@ spherse/
 │   │   └── e2e/                      # playwright chromium e2e（真实 SW/OPFS/DedicatedWorker：壳冒烟 + 无 SharedWorker/SW 与未知 hash 启动 + 双标签页 Web Locks 拦截与接管 + 文件上传 + 项目 ZIP 导出/重导入 round-trip + 资源面断言集）
 │   ├── web/                          # @spherse/web — Web 版本壳 / 移动端 PWA（GitHub Pages：prod 部署到 /web/ 随发版，dev 分支部署到 /dev/web/；构建产物路径无关，`WEB_ENV=dev` 注入 manifest/title Dev 标识）
 │   │   ├── vite.config.ts            # Vite + vite-plugin-pwa（manifest + generateSW app shell precache + cleanupOutdatedCaches + importScripts 注入 sw-update-handler.js）+ manualChunks（vendor-react/vendor-markdown）
+│   │   ├── vitest.config.ts          # Vitest 配置（jsdom 环境、`__SPHERSE_WEB_VERSION__` define、`@` 指向 ../app/src 供 `@spherse/app/ui/*` 解析）
+│   │   ├── vitest.setup.ts           # Testing Library cleanup、jest-dom 与 localStorage / matchMedia stub
 │   │   ├── index.html                # 入口 HTML（theme-color / apple-mobile-web-app / viewport-fit=cover 元数据）
 │   │   ├── public/                   # PWA 静态资源
 │   │   │   ├── favicon.svg
@@ -463,12 +465,14 @@ spherse/
 │   │   ├── pages-assets/404.html     # GitHub Pages SPA fallback（/web、/dev/web → 补尾斜杠，其余 → /）
 │   │   └── src/                      # Web 版本专属源码
 │   │       ├── main.tsx              # 注入 WebHostBridge 调 createAppRoot
-│   │       ├── host-bridge-web.tsx   # HostBridge 的 Web 实现（HTTP+localStorage 子集：prefs 走 spherse:prefs 并迁移旧 spherse:settings、token 探活、clearConnection 断开清理）
-│   │       ├── version-guard.tsx     # web 版本协商（对比 server /api/connection/info 的 appVersion 与 __SPHERSE_WEB_VERSION__：incompatible 挂拦截层；patch-mismatch 且 web 落后（isWebOutdated）时 toast 附「立即更新」深度刷新）
-│   │       ├── version-block-overlay.tsx # 版本不兼容拦截层（「刷新页面」走 pwa-update 深度刷新清缓存重建 SW；重新连接清 localStorage）
-│   │       └── pages/
-│   │           ├── MobileConnectPage.tsx # 连接页 shell（模式切换、连接流程、URL 参数自动连接、connecting 态）
-│   │           └── connect/          # 连接页子模块：ScanPanel（应用内扫码 + 二维码图片识别兜底）、ManualPanel（手动输入表单）、qr-decode.ts（BarcodeDetector/jsQR 解码纯函数）
+│   │       ├── host-bridge-web.tsx   # HostBridge 的 Web 实现（HTTP+localStorage 子集：prefs 走 spherse:prefs 并迁移旧 spherse:settings、read/persist/clearWebConnection 含 URL 校验与内存兜底、createCandidateWebHostBridge 先验真后落盘、saveBlob 60s 延迟释放）
+│   │       ├── version-guard.tsx     # web 版本协商（对比 server /api/connection/info 的 appVersion 与 __SPHERSE_WEB_VERSION__：generation 递增防并发竞态、finally 清理超时、incompatible 挂拦截层并在后续兼容检查时自动卸载；patch-mismatch 且 web 落后时 toast 附「立即更新」深度刷新）
+│   │       ├── version-block-overlay.tsx # 版本不兼容拦截层（「刷新页面」走 pwa-update 深度刷新清缓存重建 SW；重新连接调 clearWebConnection 清存储）
+│   │       ├── pages/
+│   │       │   ├── MobileConnectPage.tsx # 连接页 shell（模式切换、深链参数即时剥离与显式确认、先验真后持久化、targetPath 站内路径白名单、connecting 态）
+│   │       │   └── connect/          # 连接页子模块：ConfirmDeepLinkPanel（深链目标地址确认与替换提醒）、ScanPanel（应用内扫码 + 二维码图片识别兜底）、ManualPanel（URL 协议校验与默认 password 掩码的 token 输入表单）、connect-validation.ts（baseUrl 与 targetPath 纯函数校验）、qr-decode.ts（BarcodeDetector/jsQR 解码纯函数）
+│   │       ├── test/                 # 测试类型声明（jest-dom.d.ts）
+│   │       └── __tests__/            # Vitest 单测（8 文件：connect-validation、host-bridge-web、version-guard、qr-decode、ManualPanel、MobileConnectPage、ScanPanel、sw-update-handler）
 │   ├── landing/                      # @spherse/landing — GitHub Pages 项目介绍页（自定义域名 spherse.mengru.work）
 │   │   ├── vite.config.ts            # 标准 Vite 构建配置（base: "/"，自定义域名根路径部署）
 │   │   ├── vitest.config.ts          # 单测配置（jsdom 环境，release.ts 下载链接解析逻辑）
