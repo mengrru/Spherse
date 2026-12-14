@@ -172,9 +172,7 @@
 
 ## 基础设施
 
-- [ ] **补齐 PR CI 门禁盲区（`docs-only` 过滤、Browser E2E、Go Postgres 集成测试）**（`.github/workflows/{pr-build,e2e,cloud-ci,deploy-browser-dev,deploy-web-dev}.yml`）：① `pr-build.yml:28` 与 `e2e.yml:28` 用 `grep -qvE '^docs/|\.md$'` 把参与编译的 `packages/presets/**/*.md` 与 `packages/landing/src/content/**/*.md` 误判为纯文档跳过 CI，应收紧为仅放行 `^docs/` 与 README/AGENTS；② `packages/browser` E2E（`verify:web-e2e`）从未接入任何 CI；③ `cloud-ci.yml` 缺 Postgres service 容器与 `go test -tags=integration`（`internal/db/integration_test.go` 从未在 CI 跑过）；④ `deploy-browser-dev.yml`/`deploy-web-dev.yml` 缺 `paths:` 过滤导致文档提交也触发部署。
-
-- [ ] **加固 CI 供应链安全门禁**（`.github/workflows/*.yml`）：① `build-and-release.yml` 收敛 `permissions: contents: write` 到具体 job、为 `ossutil` 加 SHA256 校验、避免 `${{ }}` 直接拼 shell；② 所有 workflow Action 锁定 commit SHA，接入 `npm audit` 与 `govulncheck`/`golangci-lint`。（注：workspace 幽灵依赖、版本分叉、`@types/node` 22 对齐与 `.nvmrc` 已随 `scripts/check-deps.mjs` 完成收口，见 `docs/dev/infra/2026-12-13-workspace-deps-governance/design.md`）
+- [ ] **收口生产依赖存量 high/critical 漏洞并将 `pr-build.yml` 的 `npm audit` 翻转为阻断门禁**（`package-lock.json`、`.github/workflows/pr-build.yml`、`packages/desktop/release-pipeline.test.ts`）：当前 `pr-build.yml` 已接入 `npm audit --omit=dev --audit-level=high` 非阻断告警（`continue-on-error: true` + Step Summary），因根 `package-lock.json` 生产依赖尚有 10 条存量漏洞（1 critical `cross-spawn` + 7 high `fastify`/`@fastify/busboy`/`fast-uri`/`react-router`/`undici`/`ws`/`zod` + 2 moderate，均可通过非 breaking 的 `npm audit fix` 升级）。方向：单开 PR 升级并回归验证相关运行时依赖，确认 `npm audit --omit=dev --audit-level=high` 归零后移除 `continue-on-error: true` 升级为硬阻断门禁。参见 `docs/dev/infra/2026-12-14-ci-gates-and-supply-chain/design.md` §2.4(5)
 
 - [ ] **推进包体二期深度优化**（`packages/landing/public/screenshots/`、`packages/i18n/`、`packages/desktop/electron.vite.config.ts`）：Landing 静态截图 PNG（13.35 MiB）转 WebP/AVIF 压缩、`@spherse/i18n` 非默认语言包按需异步加载、评估 Desktop main 进程打包纯 JS 依赖进一步压缩 `app.asar`（从 38 MiB 至 ~12–18 MiB）。参见 `docs/dev/infra/2026-12-11-bundle-size-optimization/design.md`（注：单包 `pretest` 依赖链缺口已随 `scripts/ensure-workspace-deps.mjs` 修复）
 

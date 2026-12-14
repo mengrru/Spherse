@@ -12,7 +12,7 @@
 | 组件测试 | jsdom + Testing Library | React 组件渲染、ARIA 状态、交互 | `packages/app` | 秒级 |
 | 契约测试 | Node / browser | 跨层接缝：`project` 写门面、`sessions` 服务、RPC 方法组（对真实 core）、store 端口契约（node + browser 双实现共用一套套件）、HTTP/WS contract | core / rpc / server / desktop / browser | 秒级 |
 | 架构不变量 | Node（源码扫描 / 导出面快照） | 跨文件完整性、层边界负断言、包导出面 | `packages/app`（`*.structure.test.ts`）、`packages/core` 与 `packages/rpc`（各自的 `exports.test.ts`） | 秒级 |
-| E2E | 真实 Electron + Playwright | 启动链、路由、多面板集成、UI SDK | `packages/desktop/e2e/` | 分钟级 |
+| E2E | 真实 Electron / Chromium + Playwright | 启动链、路由、多面板集成、UI SDK、Browser Worker/OPFS/SW/Web Locks | `packages/desktop/e2e/`、`packages/browser/e2e/` | 分钟级 |
 | 打包 smoke | 打包产物（asar） | electron-builder 配置、native dependency、安装包可启动 | `packages/desktop/e2e/packaged-smoke.spec.ts` | 分钟级 |
 
 ## 各层职责
@@ -82,7 +82,7 @@ npm run verify:e2e    # verify + desktop 全量 E2E（合并/发布前）
 ```
 
 - 单包快速回路：`npm test -- --filter=@spherse/<pkg>`（经 Turborepo 按 DAG 自动构建/复用上游 `dist/` 与 `presets`/`sdk` 生成产物缓存）；如上游已构建就绪，也可直接运行 `npm test -w @spherse/<pkg>`。
-- pre-commit 钩子执行 `npm run lint`；PR（非 docs-only）上 CI 经 `actions/cache@v4` 缓存 `.turbo/cache` 并跑 `npm run verify` 与全量 E2E；tag push 发版保持纯净冷构建，跑 verify 与 arch 匹配 job 上的打包 smoke（发版不跑 E2E，拦截在 PR 阶段）。
+- pre-commit 钩子执行 `npm run lint`；PR（非 docs-only）上 CI 经 `.turbo/cache` 缓存跑 `npm run verify`（含非阻断 `npm audit --omit=dev --audit-level=high` 告警），`e2e.yml` 按依赖链路径分流并行执行 Electron E2E（`macos-latest`）与 Browser Playwright E2E（`ubuntu-24.04`），`services/cloud/**` 变更同时触发 `cloud-ci.yml`（Postgres 16 容器集成测试 + `golangci-lint` + `govulncheck`）；tag push 发版保持纯净冷构建，跑 verify 与 arch 匹配 job 上的打包 smoke（发版不跑 E2E，拦截在 PR 阶段）。
 
 ## 维护规则
 

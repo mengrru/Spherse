@@ -1,7 +1,7 @@
 # PR CI 门禁补齐与 CI 供应链安全加固设计
 
 - 日期：2026-12-14
-- 状态：Approved（已通过 subagent review 并吸收全部反馈）
+- 状态：Implemented（2026-12-14）
 - 关联：`docs/dev/backlog.md`（「补齐 PR CI 门禁盲区」「加固 CI 供应链安全门禁」）、`docs/dev/infra/2026-12-14-turborepo-build-orchestration/design.md`
 
 ---
