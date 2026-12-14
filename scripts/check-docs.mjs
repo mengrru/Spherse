@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const DEFAULT_MAX_LINES = 220;
@@ -12,6 +12,11 @@ const BULLET_ERROR_CHARS = 260;
 
 function toPosix(p) {
   return p.split("\\").join("/");
+}
+
+function isInsideRoot(rootDir, targetAbs) {
+  const rel = relative(resolve(rootDir), resolve(targetAbs));
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
 function listMarkdownFiles(dir, rootDir) {
@@ -175,6 +180,7 @@ export function parseProjectStructureTree(content) {
   let seenRoot = false;
   const stack = [];
   const entries = [];
+  const parseErrors = [];
 
   for (let idx = 0; idx < lines.length; idx++) {
     const line = lines[idx];
@@ -201,10 +207,22 @@ export function parseProjectStructureTree(content) {
       continue;
     }
 
+    if (/^[│ ]+$/.test(codePart)) continue;
+
     const match = /^((?:│ {3}| {4})*)(├── |└── )(.+)$/.exec(codePart);
-    if (!match) continue;
+    if (!match) {
+      parseErrors.push({ line: idx + 1, message: `malformed tree line "${codePart.trim()}"` });
+      continue;
+    }
 
     const depth = match[1].length / 4;
+    if (depth > stack.length) {
+      parseErrors.push({
+        line: idx + 1,
+        message: `skipped tree indent depth ${depth} (expected <= ${stack.length})`,
+      });
+      continue;
+    }
     const rawName = match[3].trim().replace(/\/+$/, "");
     if (!rawName) continue;
 
@@ -216,7 +234,7 @@ export function parseProjectStructureTree(content) {
     stack.push({ name: rawName, skipped });
     entries.push({ line: idx + 1, path: fullPath, skipped });
   }
-  return entries;
+  return { entries, parseErrors };
 }
 
 function stripJsComments(src) {
@@ -271,9 +289,10 @@ export function countArrayExportItems(src, constName) {
 }
 
 export function countRpcSchemaMethods(src) {
-  const decl = /export\s+const\s+rpcMethodSchemas\b[^=]*=/.exec(src);
+  const clean = stripJsComments(src);
+  const decl = /export\s+const\s+rpcMethodSchemas\b[^=]*=/.exec(clean);
   if (!decl) return null;
-  const openBrace = src.indexOf("{", decl.index + decl[0].length);
+  const openBrace = clean.indexOf("{", decl.index + decl[0].length);
   if (openBrace === -1) return null;
 
   let braceDepth = 0;
@@ -282,25 +301,14 @@ export function countRpcSchemaMethods(src) {
   let quote = null;
   let count = 0;
 
-  for (let i = openBrace; i < src.length; i++) {
-    const ch = src[i];
-    const next = src[i + 1];
+  for (let i = openBrace; i < clean.length; i++) {
+    const ch = clean[i];
     if (quote) {
       if (ch === "\\") {
         i++;
         continue;
       }
       if (ch === quote) quote = null;
-      continue;
-    }
-    if (ch === "/" && next === "/") {
-      while (i < src.length && src[i] !== "\n") i++;
-      continue;
-    }
-    if (ch === "/" && next === "*") {
-      i += 2;
-      while (i < src.length && !(src[i] === "*" && src[i + 1] === "/")) i++;
-      i++;
       continue;
     }
     if (ch === "'" || ch === '"' || ch === "`") {
@@ -428,7 +436,7 @@ export function checkDocs(rootDir) {
   const linkCheckedFiles = [...rootReadmes, ...officialFiles, ...packageReadmes, ...serviceReadmes];
   const backtickCheckedFiles = [
     ...["AGENTS.md"].filter((rel) => existsSync(join(rootDir, rel))),
-    ...officialFiles.filter((rel) => rel !== "docs/official/project-structure.md"),
+    ...officialFiles,
     ...packageReadmes,
     ...serviceReadmes,
   ];
@@ -438,7 +446,9 @@ export function checkDocs(rootDir) {
     const baseDir = dirname(join(rootDir, rel));
     for (const link of extractMarkdownLinks(content)) {
       const targetAbs = resolve(baseDir, link.target);
-      if (!existsSync(targetAbs)) {
+      if (!isInsideRoot(rootDir, targetAbs)) {
+        errors.push(`${rel}:${link.line} relative link escapes repository root "${link.target}"`);
+      } else if (!existsSync(targetAbs)) {
         errors.push(`${rel}:${link.line} broken relative link "${link.target}"`);
       }
     }
@@ -447,21 +457,33 @@ export function checkDocs(rootDir) {
   for (const rel of backtickCheckedFiles) {
     const content = readText(rel);
     for (const ref of extractBacktickPaths(content, services)) {
-      if (!existsSync(join(rootDir, ref.path))) {
+      const targetAbs = resolve(rootDir, ref.path);
+      if (!isInsideRoot(rootDir, targetAbs)) {
+        errors.push(`${rel}:${ref.line} referenced path escapes repository root \`${ref.path}\``);
+      } else if (!existsSync(targetAbs)) {
         errors.push(`${rel}:${ref.line} missing referenced path \`${ref.path}\``);
       }
     }
   }
 
   const projectStructureRel = "docs/official/project-structure.md";
-  if (existsSync(join(rootDir, projectStructureRel))) {
-    const treeEntries = parseProjectStructureTree(readText(projectStructureRel));
+  if (!existsSync(join(rootDir, projectStructureRel))) {
+    errors.push(`check-docs: required file missing "${projectStructureRel}"`);
+  } else {
+    const { entries: treeEntries, parseErrors } = parseProjectStructureTree(readText(projectStructureRel));
+    for (const err of parseErrors) {
+      errors.push(`${projectStructureRel}:${err.line} ${err.message}`);
+    }
     if (treeEntries.length === 0) {
       errors.push(`${projectStructureRel}: failed to parse any entries from directory tree`);
     } else {
       const treePathSet = new Set(treeEntries.map((e) => e.path));
       for (const entry of treeEntries) {
-        if (!entry.skipped && !existsSync(join(rootDir, entry.path))) {
+        if (entry.skipped) continue;
+        const targetAbs = resolve(rootDir, entry.path);
+        if (!isInsideRoot(rootDir, targetAbs)) {
+          errors.push(`${projectStructureRel}:${entry.line} tree path escapes repository root "${entry.path}"`);
+        } else if (!existsSync(targetAbs)) {
           errors.push(`${projectStructureRel}:${entry.line} stale tree path "${entry.path}"`);
         }
       }
@@ -483,7 +505,9 @@ export function checkDocs(rootDir) {
     }
   }
 
-  if (existsSync(join(rootDir, "AGENTS.md"))) {
+  if (!existsSync(join(rootDir, "AGENTS.md"))) {
+    errors.push('check-docs: required file missing "AGENTS.md"');
+  } else {
     const agentsDoc = readText("AGENTS.md");
     for (const pkg of workspacePackages) {
       if (!agentsDoc.includes(`\`packages/${pkg}\``)) {
@@ -498,7 +522,9 @@ export function checkDocs(rootDir) {
   }
 
   const indexRel = "docs/official/architecture/index.md";
-  if (existsSync(join(rootDir, indexRel))) {
+  if (!existsSync(join(rootDir, indexRel))) {
+    errors.push(`check-docs: required file missing "${indexRel}"`);
+  } else {
     const indexDoc = readText(indexRel);
     for (const pkg of workspacePackages) {
       const rowRx = new RegExp(`^\\|\\s*\`${escapeRegExp(pkg)}\`\\s*\\|`, "m");
@@ -514,16 +540,21 @@ export function checkDocs(rootDir) {
     }
   }
 
-  const featuresDir = join(rootDir, "packages/app/src/features");
+  const featuresDirRel = "packages/app/src/features";
+  const featuresDir = join(rootDir, featuresDirRel);
   const frontendRel = "docs/official/architecture/frontend.md";
-  if (existsSync(featuresDir) && existsSync(join(rootDir, frontendRel))) {
+  if (!existsSync(featuresDir)) {
+    errors.push(`check-docs: required directory missing "${featuresDirRel}"`);
+  } else if (!existsSync(join(rootDir, frontendRel))) {
+    errors.push(`check-docs: required file missing "${frontendRel}"`);
+  } else {
     const features = listSubdirs(featuresDir);
     const frontendDoc = readText(frontendRel);
-    assertDocCount(errors, frontendRel, frontendDoc, /当前\s*(\d+)\s*个/, features.length, "frontend features");
     const section = sliceMarkdownSection(frontendDoc, "## feature 组织");
     if (!section) {
       errors.push(`${frontendRel}: missing "## feature 组织" section`);
     } else {
+      assertDocCount(errors, frontendRel, section, /当前\s*(\d+)\s*个/, features.length, "frontend features");
       for (const feat of features) {
         const rx = new RegExp(`(?<![A-Za-z0-9-])${escapeRegExp(feat)}(?![A-Za-z0-9-])`);
         if (!rx.test(section)) {
@@ -535,7 +566,9 @@ export function checkDocs(rootDir) {
 
   const groupToolsRel = "packages/core/src/plugins/group-tools.ts";
   const groupServicesRel = "packages/core/src/plugins/group-services.ts";
-  if (existsSync(join(rootDir, groupToolsRel)) && existsSync(join(rootDir, groupServicesRel))) {
+  if (!existsSync(join(rootDir, groupToolsRel)) || !existsSync(join(rootDir, groupServicesRel))) {
+    errors.push(`check-docs: required plugin registry missing ("${groupToolsRel}" or "${groupServicesRel}")`);
+  } else {
     const toolCount = countArrayExportItems(readText(groupToolsRel), "TOOL_PLUGINS");
     const serviceCount = countArrayExportItems(readText(groupServicesRel), "SERVICE_PLUGINS");
     if (toolCount === null || serviceCount === null) {
@@ -543,7 +576,9 @@ export function checkDocs(rootDir) {
     } else {
       const browserSafePlugins = toolCount + serviceCount;
       const capRel = "docs/official/architecture/capabilities.md";
-      if (existsSync(join(rootDir, capRel))) {
+      if (!existsSync(join(rootDir, capRel))) {
+        errors.push(`check-docs: required file missing "${capRel}"`);
+      } else {
         assertDocCount(
           errors,
           capRel,
@@ -554,7 +589,9 @@ export function checkDocs(rootDir) {
         );
       }
       const glossaryRel = "docs/official/glossary.md";
-      if (existsSync(join(rootDir, glossaryRel))) {
+      if (!existsSync(join(rootDir, glossaryRel))) {
+        errors.push(`check-docs: required file missing "${glossaryRel}"`);
+      } else {
         const pluginRow = readText(glossaryRel)
           .split(/\r?\n/)
           .find((l) => l.includes("能力插件（Component）"));
@@ -575,15 +612,20 @@ export function checkDocs(rootDir) {
   }
 
   const rpcMethodsRel = "packages/contracts/src/rpc-methods.ts";
-  const rpcGroupsDir = join(rootDir, "packages/rpc/src/methods");
-  if (existsSync(join(rootDir, rpcMethodsRel)) && existsSync(rpcGroupsDir)) {
+  const rpcGroupsRel = "packages/rpc/src/methods";
+  const rpcGroupsDir = join(rootDir, rpcGroupsRel);
+  if (!existsSync(join(rootDir, rpcMethodsRel)) || !existsSync(rpcGroupsDir)) {
+    errors.push(`check-docs: required RPC source missing ("${rpcMethodsRel}" or "${rpcGroupsRel}")`);
+  } else {
     const totalMethods = countRpcSchemaMethods(readText(rpcMethodsRel));
     const groups = countRpcGroups(rpcGroupsDir);
     if (totalMethods === null) {
       errors.push(`${rpcMethodsRel}: failed to parse rpcMethodSchemas method count`);
     } else {
       const serverRel = "docs/official/architecture/server.md";
-      if (existsSync(join(rootDir, serverRel))) {
+      if (!existsSync(join(rootDir, serverRel))) {
+        errors.push(`check-docs: required file missing "${serverRel}"`);
+      } else {
         const serverDoc = readText(serverRel);
         assertDocCount(errors, serverRel, serverDoc, /共\s*(\d+)\s*个方法/, totalMethods, "RPC total methods");
         assertDocCount(
@@ -604,7 +646,9 @@ export function checkDocs(rootDir) {
         );
       }
       const rpcReadmeRel = "packages/rpc/README.md";
-      if (existsSync(join(rootDir, rpcReadmeRel))) {
+      if (!existsSync(join(rootDir, rpcReadmeRel))) {
+        errors.push(`check-docs: required file missing "${rpcReadmeRel}"`);
+      } else {
         const rpcReadme = readText(rpcReadmeRel);
         const m = /(\d+)\s*个基座方法组（(\d+)\s*个项目级\s*\+\s*(\d+)\s*个宿主级）/.exec(rpcReadme);
         if (!m) {

@@ -155,7 +155,8 @@ describe("check-docs unit helpers", () => {
       "    └── check-docs.mjs  # checker",
       "```",
     ].join("\n");
-    const entries = parseProjectStructureTree(md);
+    const { entries, parseErrors } = parseProjectStructureTree(md);
+    assert.deepEqual(parseErrors, []);
     assert.deepEqual(
       entries.map((e) => [e.path, e.skipped]),
       [
@@ -168,6 +169,21 @@ describe("check-docs unit helpers", () => {
         ["scripts/check-docs.mjs", false],
       ],
     );
+  });
+
+  it("reports malformed tree lines and skipped indent depths in project-structure tree", () => {
+    const md = [
+      "```",
+      "spherse/",
+      "├── packages/",
+      "  ├── bad-indent/",
+      "│   │   └── skipped-depth/",
+      "```",
+    ].join("\n");
+    const { parseErrors } = parseProjectStructureTree(md);
+    assert.equal(parseErrors.length, 2);
+    assert.ok(parseErrors[0].message.includes("malformed tree line"));
+    assert.ok(parseErrors[1].message.includes("skipped tree indent depth"));
   });
 
   it("counts array export items strictly after = and ignores comments and type brackets", () => {
@@ -183,6 +199,7 @@ describe("check-docs unit helpers", () => {
 
   it("counts rpcMethodSchemas top-level properties ignoring braces inside strings and comments", () => {
     const src = [
+      "// export const rpcMethodSchemas = { fake: {} };",
       "export const rpcMethodSchemas = {",
       '  "a.one": { params: Type.String({ pattern: "^[a-z]{2}(-[a-z]{2})?$" }), result: Type.Object({ x: Type.String() }) },',
       '  // "commented.out": { params: {}, result: {} },',
@@ -265,12 +282,78 @@ describe("checkDocs end-to-end fixture validation", () => {
     });
   });
 
-  it("reports file line/byte budget violations", () => {
+  it("reports file line/byte budget violations and allows data-conventions override budget", () => {
     const fx = validRepoFixture();
     fx["docs/official/architecture/core.md"] = Array.from({ length: 225 }, (_, i) => `line ${i}`).join("\n");
+    fx["docs/official/architecture/i18n.md"] = "x".repeat(29 * 1024);
+    fx["docs/official/data-conventions.md"] = Array.from({ length: 260 }, (_, i) => `row ${i}`).join("\n");
     withFixture(fx, (dir) => {
       const { errors } = checkDocs(dir);
       assert.ok(errors.some((e) => e.includes("line count 225 exceeds budget 220")));
+      assert.ok(errors.some((e) => e.includes("byte size") && e.includes("i18n.md")));
+      assert.ok(!errors.some((e) => e.includes("data-conventions.md")));
+    });
+  });
+
+  it("rejects paths escaping repository root across links, backticks, and tree entries", () => {
+    const fx = validRepoFixture();
+    fx["docs/official/architecture/core.md"] = [
+      "Escape link: [root](/etc/hosts) and [up](../../../../../../../../tmp)",
+      "Escape backtick: `packages/../../../../../../../../tmp`",
+    ].join("\n");
+    fx["docs/official/project-structure.md"] = [
+      "# Project Structure",
+      "```",
+      "spherse/",
+      "├── packages/",
+      "│   ├── core/",
+      "│   └── app/",
+      "├── services/",
+      "│   └── cloud/",
+      "├── scripts/",
+      "│   └── check-docs.mjs",
+      "└── ../../outside",
+      "```",
+    ].join("\n");
+    withFixture(fx, (dir) => {
+      const { errors } = checkDocs(dir);
+      assert.ok(errors.some((e) => e.includes('relative link escapes repository root "/etc/hosts"')));
+      assert.ok(errors.some((e) => e.includes("referenced path escapes repository root")));
+      assert.ok(errors.some((e) => e.includes('tree path escapes repository root "../../outside"')));
+    });
+  });
+
+  it("fails loudly when required source-of-truth files or docs are missing, and catches coverage/section drift", () => {
+    const fx = validRepoFixture();
+    delete fx["packages/contracts/src/rpc-methods.ts"];
+    delete fx["docs/official/project-structure.md"];
+    fx["docs/official/architecture/frontend.md"] = [
+      "当前 99 个无关表述",
+      "## feature 组织",
+      "当前 2 个：",
+      "- `chat` / `settings`",
+    ].join("\n");
+    fx["docs/official/architecture/index.md"] = "| `core` | core |\n";
+    fx["docs/official/glossary.md"] = "| 能力插件（Component） | 共 99 个 | [cap](architecture/capabilities.md) |\n";
+    withFixture(fx, (dir) => {
+      const { errors } = checkDocs(dir);
+      assert.ok(errors.some((e) => e.includes('required file missing "docs/official/project-structure.md"')));
+      assert.ok(errors.some((e) => e.includes("required RPC source missing")));
+      assert.ok(errors.some((e) => e.includes("index.md: missing package table row for `app`")));
+      assert.ok(errors.some((e) => e.includes("index.md: missing service table row for `services/cloud`")));
+      assert.ok(errors.some((e) => e.includes("glossary builtin plugins drift")));
+      assert.ok(!errors.some((e) => e.includes("frontend features drift")));
+    });
+  });
+
+  it("catches missing tree coverage, empty tree, and rpc README group count drift", () => {
+    const fx = validRepoFixture();
+    fx["docs/official/project-structure.md"] = "# Empty\n```\nspherse/\n```\n";
+    fx["packages/rpc/README.md"] = "| `./methods` | 9 个基座方法组（8 个项目级 + 1 个宿主级） |\n";
+    withFixture(fx, (dir) => {
+      const { errors } = checkDocs(dir);
+      assert.ok(errors.some((e) => e.includes("failed to parse any entries from directory tree")));
+      assert.ok(errors.some((e) => e.includes("packages/rpc/README.md: RPC group count drift")));
     });
   });
 });

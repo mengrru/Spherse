@@ -30,7 +30,7 @@
   - `get()`/`sanitize()` 同步读内存；`applyUpdate()` 串行先落盘成功再改内存
   - **write-only key**：`sanitize()` 只返回 `configured` 布尔；PUT 时 `apiKey` 缺省保持、空串清除、非空设置；非 secret 字段全量替换，`customProviders` 缺省保持
   - PUT 链（`createModelSettingsPort.apply`）：落盘 → `models.configure`（不写 `process.env`）→ `fanout.onRunConfigChange` → 返回 sanitized 视图
-  - fanout：`defaultModel` 空不下发，`sampling`/`thinkingLevel` 无条件下发；启动时先调一次 `fanout.onRunConfigChange` 使已存配置成为新开项目默认值（`__tests__/create-server.test.ts` 钉住）
+  - fanout：始终向已打开项目下发 `defaultModel || undefined`（清空时清除项目级默认）及 `sampling`/`thinkingLevel`；启动时先调一次 `fanout.onRunConfigChange` 设新开项目默认值（`__tests__/create-server.test.ts` 钉住）
 
 ## 鉴权模型
 

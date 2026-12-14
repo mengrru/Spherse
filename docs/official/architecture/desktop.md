@@ -52,7 +52,7 @@
 - **`mobileAccess` 与 `serverToken`**（顶层 key）：`getServerToken()` 按 `serverToken` → `mobileAccess.token` → 新建持久化读取，为 server 鉴权唯一来源
 - **legacy 迁移**（`migrate-legacy-settings.ts`，async，在 `ensureServer()` 前 `await`）：幂等拆分旧顶层 `settings` 至 `model-settings.json`/`hostPrefs`/`mobileAccess`；失败保留旧 key 供下次重试
 - **模型/采样传播**（全在 server 侧执行）：
-  - PUT 链：`defaultModel` 非空才下发，`sampling`/`thinkingLevel` 无条件下发并记为后续新开项目默认值（清空 `defaultModel` 后旧活跃会话保留至重启）
+  - PUT 链：始终向已打开项目下发 `defaultModel || undefined`、`sampling`、`thinkingLevel` 并记为新开项目默认值（清空 `defaultModel` 清除项目级默认，仅已存活会话无可解析模型时暂留旧 `agent.state.model`）
   - 热替换：`setDefaultModel` 仅在解析变化时改 `agent.state.model`（profile 指定优先，过期回退全局）；`setThinkingLevel` 经 pi-ai `clampThinkingLevel` 就近取档（下一轮生效）
   - `setSampling` 重赋 `streamFn`：`temperature` 走 typed 字段，`topP` 按 `model.api` 经 `onPayload` 注入（openai/anthropic 根级 `top_p`，google `config.topP`）
   - 模型解析延迟至 send 路径：`ensureModel` 抛 `ModelNotConfiguredError` → `MODEL_NOT_CONFIGURED` 事件（不关连接）
