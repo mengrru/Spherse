@@ -6,9 +6,9 @@
 
 ## token 体系
 
-- 所有 design token 统一 `--sp-*` 命名空间，定义在 `styles.css` 的 `:root`；暗色模式用 `@media (prefers-color-scheme: dark)` 对色板类 token 整套同名覆盖——纯 OS 偏好驱动，全仓库不挂 `.dark` class
-- 组件 Tailwind 类名（`bg-background` 等）**不动**：Tailwind v4 `@theme inline` 桥接层（`--color-background: var(--sp-background)`）解析到源变量，与命名解耦
-- token 分组：背景/容器、主色/交互、弱化、边框/输入/ring、状态（destructive / success / warning / diff-added）、sidebar 族、圆角与滚动条——全量清单见 `styles.css` 与 `spherse-create-ui-theme` skill
+- 所有 design token 统一 `--sp-*` 命名空间，定义在 `styles.css` 的 `:root`；暗色模式用 `@media (prefers-color-scheme: dark)` 整套同名覆盖——纯 OS 偏好驱动，全仓不挂 `.dark` class
+- 组件 Tailwind 类名（`bg-background` 等）保持不变：Tailwind v4 `@theme inline` 桥接层（`--color-background: var(--sp-background)`）解析到源变量
+- token 分组：背景/容器、主色/交互、弱化、边框/输入/ring、状态（destructive / success / warning / diff-added）、sidebar 族、圆角与滚动条——清单见 `styles.css` 与 `spherse-create-ui-theme` skill
 - 新增业务 token 的注册方式：`:root` 加 `--sp-{name}` + `@theme inline` 加 `--color-{name}` 映射
 - 暗色适配契约：业务组件不写 `dark:` 修饰符（shadcn 源码保留的 `dark:` 因无 `.dark` class 而惰性）
 
@@ -25,14 +25,14 @@
 
 ## project theme 注入链
 
-- `useCustomTheme`（挂 ProjectScope）：`<link id="custom-theme-link">` 挂 head，`?t=` 时间戳破缓存；重载 = 移除旧 link 再 append
+- `useCustomTheme`（挂 ProjectScope）：`<link id="custom-theme-link">` 挂 head，`?t=` 破缓存；`requiresPreviewTicket` 为真时等待 `usePreviewTicketStatus(projectId)` 就绪并嵌 `__ticket/<ticket>/`
 - fs-watch 严格匹配 `.spherse/theme.css` → remount `<link>`——UI 保存、外部编辑器、LLM 工具修改三种来源统一生效；重连补偿重挂
 - `ThemeQueryBridge` 独立负责把同一事件失效为设置 dialog 的 query 缓存（与 `<link>` 无关）
-- `data-app-root`（整窗根容器）与 `data-chat-root`（聊天窗口根容器，自带 `position: relative; overflow: hidden; container: chat / inline-size`）：base 层把两者的 `::before` / `::after` 预设为 `position: absolute` + `pointer-events: none`，供主题叠装饰（背景纹理、角标、水印）而不挤压 flex 布局
+- `data-app-root` 与 `data-chat-root`（自带 `position: relative; overflow: hidden; container: chat / inline-size`）的 `::before`/`::after` 预设为绝对定位且 `pointer-events: none`，供主题叠装饰不挤布局
 
 ## agent theme 注入链
 
-- `useAgentTheme`：href 经 `getPreviewUrl('.spherse/agents/{slug}/theme.css')` + `?v=<ts>` 破缓存；`Chat` 统一渲染 `<link>`——inline 与 floating chat 共用
+- `useAgentTheme`：经 `getPreviewUrl('.spherse/agents/{slug}/theme.css')` + `?v=<ts>` 构造 href（受 `usePreviewTicketStatus` 门控并带 ticket），由 `Chat` 统一渲染 `<link>`（inline 与 floating 共用）
 - fs-watch 命中 agent theme 变更 → 250ms debounce → 换 href 触发重拉；重连补偿同路径
   - 服务端 watch 类别是单层 glob `.spherse/agents/*/theme.css`；客户端过滤为 `includes("agents/") && endsWith("theme.css")`（事件源已被服务端过滤，实际无害）
 - **原生 CSS nesting 约定**：全部规则嵌套于顶层 `[data-chat-root] { ... }`（变量与 background 也写在块内），浏览器原生处理嵌套与 `@media`；暗色适配在块内嵌 `@media (prefers-color-scheme: dark)`
@@ -56,7 +56,7 @@
 | `data-project-panel` / `data-content-browser` | project-panel / content-browser | 两大面板区域 |
 | `data-project-panel-footer` | ProjectPanelFooter | 项目面板底部工具条（切换器 + 图标按钮组） |
 | `data-project-switcher` | ProjectSwitcher | 项目切换下拉触发按钮（面板 footer 与 onboarding 右上角） |
-| `data-tab-bar` / `data-tab-scroll` / `data-tab`（值为 kind，+ `data-active`） / `data-tab-drop-indicator` | TabBar / TabShell | 内容区左栏顶部标签栏、其中可横向滚动的标签列表（首页标签 `[data-tab="welcome"]` 固定在滚动区外）、单个标签与拖拽插入指示条（独立元素，不占用标签伪元素） |
+| `data-tab-bar` / `data-tab-scroll` / `data-tab`（值为 kind，+ `data-active`） / `data-tab-drop-indicator` | TabBar / TabShell | 内容区左栏顶部标签栏、横向滚动标签列表（首页标签固定在滚动区外）、单标签与拖拽插入指示条 |
 | `data-split-layout` / `data-split-main` / `data-split-divider`（拖动中 + `data-dragging`） / `data-split-pane` | SplitLayout | 内容区横向容器、左栏（恒在）、分隔条与右侧分窗（右栏内容区根仍为 `data-content-browser`） |
 | `data-toast-root` | `components/ui/sonner.tsx` | 全局 toast 视口锚点 |
 | `data-project-avatar`（+ `data-active`） | ProjectAvatar | 项目切换下拉菜单项内项目头像（菜单经 `data-project-switcher` 触发，位于 `data-project-panel-footer`） |
@@ -65,7 +65,7 @@
 
 ## 主题设置 UI
 
-- **项目主题**：项目头像右键 → ThemeSettingsDialog 编辑 CSS 文本；GET / PUT `settings/theme`（缺失返回空串）→ 写盘 → fs-watch 双路生效（`<link>` 重挂 + dialog 缓存失效）
+- **项目主题**：`ProjectSwitcher` 下拉菜单 → 项目设置 → 主题（`ThemeSettingsDialog`）；经 RPC `settings.getTheme` / `settings.updateTheme` 读写 `.spherse/theme.css`（缺失回空串），fs-watch 双路生效
 - **agent 主题**：Agent Dialog 个性化 tab；create / update 携 `themeContent`（仅显式提供才写文件）
 
 ## toast 主题化（特例）
@@ -86,5 +86,5 @@ sonner 在运行时注入**无层（unlayered）CSS**，按 Cascade Layers 规�
 ## 已知事项
 
 - 两条 theme href 构造路径不统一：project theme 手写 URL + `?t=`，agent theme 走 `getPreviewUrl` + `?v=`——语义等价（preview 路由 + 时间戳破缓存），实现各自维护
-- `@custom-variant dark`（styles.css 定义的 `.dark` class 变体）是死配置：全仓库无人挂 `.dark` class，暗色完全依赖 `prefers-color-scheme`
+- `@custom-variant dark`（`styles.css` 定义的 `.dark` class 变体）是死配置：全仓库无人挂 `.dark` class，暗色完全依赖 `prefers-color-scheme`
 - `AGENT_THEME_TEMPLATE` 常量经 sync 脚本生成并导出，但当前无运行时消费方——模板仅作为参考物料存在

@@ -26,6 +26,12 @@
 | `packages/web` | Web 版本壳（移动端 PWA） | 遵循 `docs/official/` |
 | `packages/landing` | GitHub Pages 项目介绍页 | [README](packages/landing/README.md)（文案分层：UI chrome 走 i18n catalog，长文走三语 md） |
 
+### 独立云端服务（非 npm workspace）
+
+| Service | 职责 | 守则 / CI |
+|---|---|---|
+| `services/cloud` | Go 平台控制面与 LLM 代理网关（Supabase Auth BFF、微积分账本、OpenAI 兼容流式代理；独立 `go.mod`） | 契约见 `services/cloud/openapi.yaml`，CI 见 `.github/workflows/cloud-ci.yml`，部署见 [README](services/cloud/cloudflare/README.md) |
+
 ### 读：按需加载
 
 - 全局架构、package 边界、跨包契约 → [`docs/official/architecture/index.md`](docs/official/architecture/index.md)，按任务路由查 [`docs/official/README.md`](docs/official/README.md)
@@ -34,13 +40,13 @@
 - 术语对齐 / 查一个词指什么 → [`docs/official/glossary.md`](docs/official/glossary.md)
 - 目录结构 → [`docs/official/project-structure.md`](docs/official/project-structure.md)
 - 包内规范 → 对应 package 的 README
-- 历史决策与实施记录（容易过时） → `docs/dev/`，开发新 feature 时优先参考 `docs/official/`
+- 历史决策与实施记录（容易过时） → `docs/dev/`，开发新 feature 时优先参考 `docs/official/`（根目录 `.ignore` 默认屏蔽 `docs/dev/` 过程归档、保留 `backlog.md` 与 `decisions/`；查历史记录请用 `rg --no-ignore <词> docs/dev` 或直接读取目标文件）
 
 ### 写：变更 → 必须同步的文档
 
 | 本次变更 | 需同步 |
 |---|---|
-| 新增/移动/删除文件、目录、package | `docs/official/project-structure.md` |
+| 新增/移动/删除 package、service、根脚本或包内顶层模块目录 | `docs/official/project-structure.md` |
 | 架构决策、package 边界、capability/装配、API contract 方式 | `docs/official/architecture/` 对应域文件（索引见 `docs/official/README.md`） |
 | 数据文件格式、存储位置约定 | `docs/official/data-conventions.md` |
 | 包内编码/review 规范 | 对应 `packages/{pkg}/README.md` |
@@ -94,24 +100,23 @@ npm run typecheck                             # 全仓库类型检查（所有 w
 npm run typecheck --workspace=packages/app    # 单 workspace 类型检查
 ```
 
-renderer 侧（app/browser/web/landing）的 vite/vitest 构建不做类型检查，类型错误只能通过 typecheck 发现。全包 `npm run typecheck` 由 Turborepo 调度（自动前置 `^build` 保证上游 `dist` 类型产物就绪并按包并行）；`npm run verify` 按 `lint → check:deps → test:scripts → turbo run build typecheck test → check:i18n` 流水线并行执行。
+renderer 侧（app/browser/web/landing）的 vite/vitest 构建不做类型检查，类型错误只能通过 typecheck 发现。全包 `npm run typecheck` 由 Turborepo 调度（自动前置 `^build` 保证上游 `dist` 类型产物就绪并按包并行）；`npm run verify` 按 `lint → check:deps → check:docs → test:scripts → turbo run build typecheck test → check:i18n` 流水线并行执行。
 
 **测试命令**：
 
 ```bash
 npm test                                    # Turborepo 并行运行全部 workspace 单测（带增量缓存）
-npm test -- --filter=@spherse/core          # 单包运行测试（自动按 DAG 构建/复用上游 dist/ 缓存）
+npm test -- --filter=@spherse/<pkg>         # 单包运行测试（自动按 DAG 构建/复用上游 dist/ 缓存，如 core/rpc/server/app/web/browser/desktop/i18n）
 npm run test:watch --workspace=packages/core # 监听模式
 npm run test:cov --workspace=packages/core   # 运行测试并生成覆盖率报告
-npm test -- --filter=@spherse/server        # 运行 server/API contract 测试
-npm test -- --filter=@spherse/i18n          # 运行 i18n 测试
-npm test -- --filter=@spherse/app           # 运行前端 store/组件相关测试
-npm test -- --filter=@spherse/desktop       # 运行 Electron 主进程 / IPC 相关测试
 npm run check:deps                          # 校验全部 workspace 依赖卫生、版本一致、@types/node 与 DAG 拓扑序
+npm run check:docs                          # 校验文档链接、目录索引、单一来源计数与写作规范预算
+npm run check:i18n                          # 校验三语 locale key 与插值变量一致性
 npm run test:scripts                        # 运行根 scripts 单元测试（node --test）
-npm run verify                              # lint + check:deps + test:scripts + turbo(build/typecheck/test) + i18n check
+npm run verify                              # lint + check:deps + check:docs + test:scripts + turbo(build/typecheck/test) + check:i18n
 npm run check:bundle                        # 构建后检查各端首屏与 Worker 包体预算（默认告警，--strict 报错）
 npm run verify:e2e                          # verify + Electron E2E
+npm run verify:web-e2e                      # verify + Browser Playwright E2E
 ```
 
 **打包命令**：
@@ -129,11 +134,11 @@ npm run dev:landing     # 启动 landing page 开发服务器
 npm run build:landing   # 构建 landing page（含 @spherse/i18n 依赖构建）
 ```
 
-**核心层调试**：`packages/core`、`packages/presets` 和 `packages/server` 不依赖 Electron，可以直接用 Node.js 编译或测试。
+**核心层调试**：`packages/core`、`packages/contracts`、`packages/rpc`、`packages/presets` 和 `packages/server` 不依赖 Electron，可以直接用 Node.js 编译或测试。
 
 ## 一般开发流程
 
-0. **准备分支**：在开始任何调研和分析之前，先从最新 `origin/dev` checkout 一个随机名分支并 attach 到当前 worktree（`git fetch origin dev && git worktree attach` 或等价方式）；工作区不干净时停止并告知用户
+0. **准备分支**：在开始任何调研和分析之前，先从最新 `origin/dev` 切出随机名分支（当前 worktree：`git fetch origin dev && git checkout -b <branch> origin/dev`；新建独立 worktree：`git fetch origin dev && git worktree add -b <branch> <path> origin/dev`）；工作区不干净时停止并告知用户
 1. **需求分析**：需求下发后先对照代码现状分析可行性与影响面，与用户讨论澄清歧义，商定方案；不明确不动手
 2. **design doc**：方案商定后写成 design doc，放 `docs/dev/{features,infra}/{yyyy-MM-dd-name}/`（结构参考同类目录的近期文档；放置规则见 **doc-sync** skill）；写完开 sub agent review，反馈按 critical / important / medium / minor 分级处理
 3. **实现**：复杂需求按 design doc 拆分任务并落盘 `plan.md`，逐项实现勾选；相对简单的任务直接实现。测试不强制 TDD、按场景选：不变量密集的纯逻辑（fold、access policy、错误分类等）先写测试再实现，UI / 集成路径实现后补

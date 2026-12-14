@@ -95,7 +95,7 @@ src/
 - 其他 feature 需要该状态的投影时，由拥有者 feature 导出窄 selector hook（唯一公共出口，如 chat 的 `runtime/selectors.ts` 的 `useSessionStreaming`），不得直接 import 对方的 store 或内部模块。
 - 归属按落地后的实际访问方判定，不按设计时预想的写入方：其他 feature 只经拥有者导出的 hook（含命令型 hook，如 tabs 的 `useCloseActiveTab`）读写时仍是 feature-local；只有多个 feature 必须直接操作同一份状态时才上提 `stores/`。因为上提会暴露绕过拥有者编排（导航时序、守卫等）的直接写入口。`layouts/project-lifecycle.ts` 清理 feature store 不算跨 feature 访问。
 - 全局 store 不得依赖 feature-local store。
-- store 呿名为 `use{SemanticName}Store`，作用域由文件位置表达。
+- store 命名为 `use{SemanticName}Store`，作用域由文件位置表达。
 - 关闭项目时由 `layouts/project-lifecycle.ts` 的 `closeProjectCascade` 显式清理所有 per-project store 和 query cache：新增 per-project store 必须定义 `clearProject` action 并加入该清单，`project-lifecycle.structure.test.ts` 会强制检查。
 
 ## 组件与 Feature
@@ -118,7 +118,7 @@ src/
 
 - `ProjectProvider` 在 `ProjectScope` 挂载，提供稳定的 `projectId` 与 `projectRoot`。
 - 深层组件直接通过 `useProjectCtx()` 获取项目环境，不经 props 逐层透传。
-- `HostBridgeProvider` 提供 `desktop` / `web` / `browser` 三壳宿主能力与策略；功能开关统一走 `useFeature` / `<FeatureGate>`（`lib/feature-registry.ts` 四维规则表：`surface × viewport × pointer × runtimeCapabilities`），禁止在业务代码中直接访问或解构 `bridge.surface`（由 `lib/feature-gate.structure.test.ts` 强制守卫）。
+- `HostBridgeProvider` 提供 `desktop` / `web` / `browser` 三壳宿主能力与策略；功能开关统一走 `useFeature` / `<FeatureGate>`（`lib/feature-registry.ts` 五维规则表：`surface × viewport × pointer × channels × runtimeCapabilities`），禁止在业务代码中直接访问或解构 `bridge.surface`（由 `lib/feature-gate.structure.test.ts` 强制守卫）。
 - 视口宽窄统一走 `hooks/use-viewport.ts`（`useViewport()`，768px 断点），指针精度统一走 `hooks/use-pointer.ts`（`usePointer()`）；组件内调用 UI SDK action 统一走 `useDispatchAction()`（`ui-sdk/use-dispatch-action.ts`）。
 - Context 只注入生命周期内稳定、只读的依赖；响应式业务状态使用 Query 或 store。
 
@@ -155,7 +155,7 @@ src/
 ```bash
 npm test --workspace=packages/app
 npm run lint --workspace=packages/app
-npm run build --workspace=packages/desktop
+npm run build:desktop
 ```
 
 - 修改 Query/store/reducer 时补充对应单元测试，覆盖项目隔离、失效、竞态和清理。

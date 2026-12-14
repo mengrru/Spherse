@@ -157,7 +157,7 @@ npm run test:cov --workspace=packages/core
 npm run lint --workspace=packages/core
 npm run typecheck --workspace=packages/core
 npm test --workspace=packages/core
-npm run verify                        # lint + build + 全部单测 + i18n
+npm run verify                        # lint + check:deps + check:docs + test:scripts + build/typecheck/test + check:i18n
 ```
 
 修改会话 / 能力相关代码后，按影响面选跑 E2E（见根 AGENTS.md）。
