@@ -555,7 +555,7 @@ func sanitizeAvatarURL(raw string, allowHTTP bool) *string {
 		return nil
 	}
 	scheme := strings.ToLower(u.Scheme)
-	if scheme != "https" && !(allowHTTP && scheme == "http") {
+	if scheme != "https" && (!allowHTTP || scheme != "http") {
 		return nil
 	}
 	return &trimmed

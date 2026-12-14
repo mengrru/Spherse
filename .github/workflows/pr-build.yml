@@ -17,7 +17,7 @@ jobs:
     outputs:
       docs-only: ${{ steps.filter.outputs.docs-only }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -27,7 +27,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           changed=$(git diff --name-only "$BASE_SHA"...HEAD)
-          if printf '%s\n' "$changed" | grep -vE '^$|^docs/|^AGENTS\.md$|^README(\.[^/]+)?\.md$|^(packages|services)/[^/]+/README\.md$|^\.agents/|^\.opencode/' >/dev/null; then
+          if printf '%s\n' "$changed" | grep -vE '^$|^docs/|^AGENTS\.md$|^README(\.[^/]+)?\.md$|^(packages|services)/[^/]+(/[^/]+)*/README\.md$|^\.agents/|^\.opencode/' >/dev/null; then
             echo "docs-only=false" >> "$GITHUB_OUTPUT"
           else
             echo "docs-only=true" >> "$GITHUB_OUTPUT"
@@ -42,9 +42,9 @@ jobs:
       TURBO_CACHE_DIR: .turbo/cache
       TURBO_CONCURRENCY: "2"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22.19
           cache: npm
@@ -53,7 +53,7 @@ jobs:
         run: npm ci
 
       - name: Cache Turborepo local cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .turbo/cache
           key: turbo-verify-${{ runner.os }}-${{ github.head_ref || github.ref_name }}-${{ github.sha }}
@@ -69,3 +69,21 @@ jobs:
 
       - name: Check bundle size budgets (warn-only)
         run: npm run check:bundle
+
+      - name: Audit production dependencies (warn-only)
+        continue-on-error: true
+        run: |
+          rc=0
+          output=$(npm audit --omit=dev --audit-level=high 2>&1) || rc=$?
+          printf '%s\n' "$output"
+          if [ "$rc" -ne 0 ]; then
+            {
+              echo "### npm audit warnings (--omit=dev --audit-level=high)"
+              echo ""
+              echo '```'
+              printf '%s\n' "$output"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::npm audit (--omit=dev --audit-level=high) exited with code ${rc} (vulnerabilities reported or audit command failed); see step summary."
+            exit "$rc"
+          fi

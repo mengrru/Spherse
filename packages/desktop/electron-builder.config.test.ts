@@ -46,6 +46,7 @@ interface MatrixEntry {
 
 interface WorkflowStep {
   name?: string;
+  env?: Record<string, string>;
   run?: string;
 }
 
@@ -164,9 +165,10 @@ describe("build-and-release.yml windows matrix（发版三包/404 回归）", ()
       (step) => step.name === "Upload Windows installer",
     );
     expect(uploadStep).toBeDefined();
+    expect(uploadStep?.env?.TARGET_ARCH).toBe("${{ matrix.target-arch }}");
 
     const run = uploadStep?.run ?? "";
-    expect(run).toContain("*-${{ matrix.target-arch }}.exe");
+    expect(run).toMatch(/release\/\*-"?\$\{TARGET_ARCH\}"?\.exe/);
     expect(
       run.includes("release/*.exe"),
       "不得全量 glob 上传 release/*.exe：多 win job 并发时同名资产 --clobber 互踩会 404",
@@ -177,8 +179,9 @@ describe("build-and-release.yml windows matrix（发版三包/404 回归）", ()
     const uploadStep = workflow.jobs?.build?.steps?.find(
       (step) => step.name === "Upload Windows installer",
     );
+    expect(uploadStep?.env?.TARGET_ARCH).toBe("${{ matrix.target-arch }}");
     const run = uploadStep?.run ?? "";
-    expect(run).toContain("*-${{ matrix.target-arch }}.exe.blockmap");
+    expect(run).toMatch(/release\/\*-"?\$\{TARGET_ARCH\}"?\.exe\.blockmap/);
   });
 
   it("arm64 job 的 latest.yml 重命名为 latest-arm64.yml（双 arch feed 防同名互踩）", () => {

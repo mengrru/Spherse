@@ -24,10 +24,12 @@ func makeES256KeyAndJWK(t *testing.T, kid string) (*ecdsa.PrivateKey, map[string
 	if err != nil {
 		t.Fatalf("generate ecdsa key: %v", err)
 	}
-	pad32 := func(b []byte) string {
-		padded := make([]byte, 32)
-		copy(padded[32-len(b):], b)
-		return base64.RawURLEncoding.EncodeToString(padded)
+	pubBytes, err := priv.PublicKey.Bytes()
+	if err != nil {
+		t.Fatalf("encode ecdsa public key: %v", err)
+	}
+	if len(pubBytes) != 65 || pubBytes[0] != 0x04 {
+		t.Fatalf("unexpected uncompressed P-256 public key length: %d", len(pubBytes))
 	}
 	jwk := map[string]any{
 		"kty": "EC",
@@ -35,8 +37,8 @@ func makeES256KeyAndJWK(t *testing.T, kid string) (*ecdsa.PrivateKey, map[string
 		"alg": "ES256",
 		"use": "sig",
 		"kid": kid,
-		"x":   pad32(priv.PublicKey.X.Bytes()),
-		"y":   pad32(priv.PublicKey.Y.Bytes()),
+		"x":   base64.RawURLEncoding.EncodeToString(pubBytes[1:33]),
+		"y":   base64.RawURLEncoding.EncodeToString(pubBytes[33:65]),
 	}
 	return priv, jwk
 }

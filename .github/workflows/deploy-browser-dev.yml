@@ -3,6 +3,20 @@ name: Deploy Browser Dev
 on:
   push:
     branches: [dev]
+    paths:
+      - "packages/browser/**"
+      - "packages/app/**"
+      - "packages/rpc/**"
+      - "packages/contracts/**"
+      - "packages/core/**"
+      - "packages/sdk/**"
+      - "packages/presets/**"
+      - "packages/i18n/**"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig.base.json"
+      - "turbo.json"
+      - ".github/workflows/deploy-browser-dev.yml"
   workflow_dispatch:
 
 permissions:
@@ -20,9 +34,9 @@ jobs:
     outputs:
       has_sandbox: ${{ steps.stage.outputs.has_sandbox }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22.19
 
@@ -57,7 +71,7 @@ jobs:
           fi
 
       - name: Deploy to GitHub Pages
-        uses: peaceiris/actions-gh-pages@v4
+        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./pages-out
@@ -65,7 +79,7 @@ jobs:
 
       - name: Upload HTML sandbox assets (dev)
         if: steps.stage.outputs.has_sandbox == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: browser-dev-sandbox
           path: ./sandbox-publish/dev
@@ -81,7 +95,7 @@ jobs:
       cancel-in-progress: false
     steps:
       - name: Download HTML sandbox assets (dev)
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: browser-dev-sandbox
           path: ./sandbox-publish/dev
@@ -93,7 +107,7 @@ jobs:
           touch ./sandbox-publish/.nojekyll
 
       - name: Deploy HTML sandbox (dev)
-        uses: peaceiris/actions-gh-pages@v4
+        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
         with:
           deploy_key: ${{ secrets.HTML_SANDBOX_DEPLOY_KEY }}
           external_repository: mengrru/spherse-html-sandbox

@@ -509,6 +509,7 @@ spherse/
 │       │   ├── reqlog/               # 请求级 slog 辅助：从 context 透传 request_id 与严格校验后的 CF-Ray（cf_ray）
 │       │   └── httpapi/              # Go 1.22+ ServeMux 路由、statusRecorder.Unwrap()、panic recovery、LRU 限流、MaxBytesReader、CORS/CSRF/RequireAuth/RequireLLMToken、__Host- 生产 Cookie 与 /v1/{auth,credits,llm}/*
 │       ├── cloudflare/               # 独立 Cloudflare Containers 部署脚手架（不进 npm workspaces；@cloudflare/containers Worker 包装 + wrangler.jsonc dev/prod 双环境 api-dev.spherse.app / api.spherse.app + 部署/日志指南）
+│       ├── .golangci.yml             # golangci-lint v2 静态检查配置（启用 errcheck/govet/ineffassign/staticcheck/unused，含 integration build tag）
 │       ├── openapi.yaml              # 云端 HTTP 边界 OpenAPI 3.1 契约（与 @spherse/contracts cloud-auth 对齐）
 │       ├── Dockerfile                # 多阶段静态 Go 构建镜像（BuildKit 交叉编译支持 linux/amd64）
 │       └── go.mod / go.sum           # 独立 Go 模块定义
@@ -539,15 +540,16 @@ spherse/
 │       ├── investigation/            # 调研文档（{yyyy-MM-dd-name}/ 或单文件）
 │       └── backlog.md                # 待办事项
 ├── .github/
-│   └── workflows/
-│       ├── build-and-release.yml     # Git tag 触发的 CI：mac/win/linux 并行构建 + GitHub Releases 发布 + OSS 镜像/latest.json + publish-changelog 生成上传 changelog.json + 末尾 dispatch deploy-pages 与 deploy-browser-prod 联动 web / browser 生产部署
-│       ├── pr-build.yml              # PR 触发的 CI：checkout + npm ci + .turbo/cache 缓存 + npm run verify（lint/check:deps/test:scripts/turbo build+typecheck+test/i18n check）+ check:bundle
-│       ├── e2e.yml                   # PR 触发的 CI：macOS runner 经 .turbo/cache 加速前置构建并跑 Electron E2E 全套（非 required，结果仅供参考；docs-only 跳过）
+│   ├── dependabot.yml                # Dependabot 配置：按月自动更新全仓 commit SHA 锁定的 github-actions
+│   └── workflows/                    # 全仓 workflow 统一顶层 contents: read、写权限下沉至白名单 job、40 位 commit SHA 锁定 Action、禁止 run: 内 ${{ }} 插值（由 packages/desktop/release-pipeline.test.ts 守门）
+│       ├── build-and-release.yml     # Git tag 触发的 CI：verify → create-release → mac/win/linux 并行构建 + GitHub Releases 发布 + publish-oss（ossutil SHA256 校验 + OSS 镜像/latest.json）+ publish-changelog（changelog.json）+ deploy-web 联动 dispatch deploy-pages 与 deploy-browser-prod
+│       ├── pr-build.yml              # PR 触发的 CI：docs-only 过滤 → checkout + npm ci + .turbo/cache 缓存 + npm run verify（lint/check:deps/test:scripts/turbo build+typecheck+test/i18n check）+ check:bundle + npm audit（--omit=dev --audit-level=high，warn-only）
+│       ├── e2e.yml                   # PR 触发的 CI：docs-only 与依赖链双路分流，并行执行 macOS Electron E2E（e2e）与 Ubuntu Browser Playwright E2E（browser-e2e），均经 .turbo/cache 加速前置构建
 │       ├── deploy-pages.yml          # main 分支 landing/i18n 变更或发版流水线 workflow_dispatch 触发的 CI：构建并部署到 GitHub Pages（include_web 全量部署前显式拉取 gh-pages 并恢复 dev/web 与 dev/browser；pages-deploy 并发组）
-│       ├── deploy-web-dev.yml        # dev 分支 push / 手动触发：构建 web（WEB_ENV=dev）增量部署到 GitHub Pages 的 dev/web/；与 deploy-pages 共享 pages-deploy 并发组串行写 gh-pages
-│       ├── deploy-browser-dev.yml    # dev 分支 push / 手动触发：构建 browser（SPHERSE_BROWSER_BASE=/dev/browser/，注入 CLOUD_API_BASE_URL_DEV 与 dev 沙箱配置）增量部署到 GitHub Pages 的 dev/browser/（pages-deploy 并发组），并由独立 job 将 dist/sandbox/ 跨仓库发布至 mengrru/spherse-html-sandbox 的 gh-pages/dev/（html-sandbox-deploy 并发组）
+│       ├── deploy-web-dev.yml        # dev 分支 web 依赖链 paths 变更或手动触发：构建 web（WEB_ENV=dev）增量部署到 GitHub Pages 的 dev/web/；与 deploy-pages 共享 pages-deploy 并发组串行写 gh-pages
+│       ├── deploy-browser-dev.yml    # dev 分支 browser 依赖链 paths 变更或手动触发：构建 browser（SPHERSE_BROWSER_BASE=/dev/browser/，注入 CLOUD_API_BASE_URL_DEV 与 dev 沙箱配置）增量部署到 GitHub Pages 的 dev/browser/（pages-deploy 并发组），并由独立 job 将 dist/sandbox/ 跨仓库发布至 mengrru/spherse-html-sandbox 的 gh-pages/dev/（html-sandbox-deploy 并发组）
 │       ├── deploy-browser-prod.yml   # 手动 workflow_dispatch 或发版 tag 联动触发：构建 browser 生产版（VITE_SANDBOX_ORIGIN=https://htmlsandbox.spherse.app、VITE_SANDBOX_ALLOWED_HOST_ORIGINS=https://spherse.app），原子发布沙箱至 mengrru/spherse-html-sandbox 根目录并经 wrangler 部署主应用至 Cloudflare Pages（项目 spherse，绑定 spherse.app；html-sandbox-deploy 并发组）
-│       ├── cloud-ci.yml              # services/cloud/** 变更触发的 Go CI：go vet / go test -race / go build / docker build
+│       ├── cloud-ci.yml              # services/cloud/** 变更触发的 Go CI（双并行 job，Go 1.26.x 最新补丁）：test（Postgres 16 service + go vet/go test -race -tags=integration/go build/docker build）+ security-and-lint（golangci-lint v2 + govulncheck）
 │       ├── deploy-cloud-dev.yml      # dev 分支 services/cloud/** 变更或手动触发：校验 Go → 可选 cmd/migrate → wrangler deploy --env dev（api-dev.spherse.app）
 │       └── deploy-cloud-prod.yml     # 手动 workflow_dispatch 触发：校验 Go → 可选 cmd/migrate → wrangler deploy --env prod（api.spherse.app）
 ├── .husky/
