@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 export default defineConfig({
   define: {
-    __SPHERSE_WEB_VERSION__: JSON.stringify("0.1.0"),
+    __SPHERSE_WEB_VERSION__: JSON.stringify("0.1.2"),
   },
   resolve: {
     alias: {

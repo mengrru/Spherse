@@ -49,7 +49,7 @@ function renderConnectPage(initialEntry = "/") {
 
 function mockSuccessfulServer(opts?: { projects?: Array<{ id: string; name: string }>; appVersion?: string }) {
   const projects = opts?.projects ?? [{ id: "p1", name: "Demo" }];
-  const appVersion = opts?.appVersion ?? "0.1.0";
+  const appVersion = opts?.appVersion ?? "0.1.2";
 
   vi.mocked(fetch).mockImplementation(async (input) => {
     const url = String(input);
@@ -76,6 +76,8 @@ function mockSuccessfulServer(opts?: { projects?: Array<{ id: string; name: stri
 }
 
 describe("MobileConnectPage", () => {
+  const originalFetch = globalThis.fetch;
+
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
@@ -89,7 +91,7 @@ describe("MobileConnectPage", () => {
       activeProjectId: null,
       initializing: false,
     });
-    vi.stubGlobal("fetch", vi.fn());
+    globalThis.fetch = vi.fn() as unknown as typeof fetch;
     vi.spyOn(useBusStore.getState(), "init").mockResolvedValue();
   });
 
@@ -108,6 +110,7 @@ describe("MobileConnectPage", () => {
     });
     localStorage.clear();
     clearWebConnection();
+    globalThis.fetch = originalFetch;
     vi.restoreAllMocks();
   });
 
@@ -249,5 +252,52 @@ describe("MobileConnectPage", () => {
     persistWebConnection({ baseUrl: "https://saved.example.com", token: "tok" });
     renderConnectPage("/");
     expect(screen.getByRole("button", { name: "断开连接" })).toBeInTheDocument();
+  });
+
+  it("handles in-page deep-link searchParams changes and prevents duplicate concurrent submissions", async () => {
+    const user = userEvent.setup();
+    let resolveProjects!: (res: Response) => void;
+    vi.mocked(fetch).mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes("/api/connection/info")) {
+        return Promise.resolve({ ok: true, json: async () => ({ appVersion: "0.1.2" }) } as Response);
+      }
+      if (url.includes("/api/projects")) {
+        return new Promise<Response>((resolve) => {
+          resolveProjects = resolve;
+        });
+      }
+      return Promise.resolve({ ok: true, json: async () => [] } as Response);
+    });
+
+    const { router } = renderConnectPage("/");
+    await user.click(screen.getByRole("button", { name: "手动输入" }));
+    expect(screen.getByLabelText("服务器地址")).toBeInTheDocument();
+
+    await act(async () => {
+      await router.navigate("/?base=https%3A%2F%2Fdynamic.example.com&token=dyn-tok");
+    });
+
+    const confirmBtn = await screen.findByRole("button", { name: "确认连接" });
+    await user.dblClick(confirmBtn);
+
+    expect(screen.getByText("正在连接…")).toBeInTheDocument();
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+
+    resolveProjects({ ok: true, json: async () => [] } as Response);
+    await waitFor(() => {
+      expect(toast.success).toHaveBeenCalledWith("已连接");
+    });
+  });
+
+  it("switches to scan mode and back to menu", async () => {
+    const user = userEvent.setup();
+    renderConnectPage("/");
+
+    await user.click(screen.getByRole("button", { name: "扫码连接" }));
+    expect(await screen.findByText("当前设备不支持扫码，请改用手动输入")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    expect(screen.getByRole("button", { name: "扫码连接" })).toBeInTheDocument();
   });
 });

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
@@ -132,13 +132,17 @@ describe("ScanPanel", () => {
     Object.defineProperty(video, "videoWidth", { configurable: true, value: 640 });
     Object.defineProperty(video, "videoHeight", { configurable: true, value: 480 });
 
-    await vi.advanceTimersByTimeAsync(qrDecode.SCAN_FALLBACK_INTERVAL_MS);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(qrDecode.SCAN_FALLBACK_INTERVAL_MS);
+    });
     await waitFor(() => {
       expect(screen.getByText(/仅本地地址/)).toBeInTheDocument();
     });
     expect(onDetected).not.toHaveBeenCalled();
 
-    await vi.advanceTimersByTimeAsync(qrDecode.SCAN_FALLBACK_INTERVAL_MS);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(qrDecode.SCAN_FALLBACK_INTERVAL_MS);
+    });
     await waitFor(() => {
       expect(onDetected).toHaveBeenCalledTimes(1);
     });
@@ -189,5 +193,86 @@ describe("ScanPanel", () => {
         token: "tok-2",
       });
     });
+  });
+
+  it("ignores getUserMedia rejection and pending image decode after unmount", async () => {
+    let rejectMedia!: (err: Error) => void;
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: vi.fn(
+          () =>
+            new Promise<MediaStream>((_resolve, reject) => {
+              rejectMedia = reject;
+            }),
+        ),
+      },
+    });
+
+    const { unmount } = renderScanPanel();
+    unmount();
+    rejectMedia(new DOMException("denied", "NotAllowedError"));
+    await Promise.resolve();
+
+    let resolveDecode!: (value: string | null) => void;
+    vi.spyOn(qrDecode, "decodeImageFile").mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveDecode = resolve;
+        }),
+    );
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: undefined,
+    });
+
+    const { container, unmount: unmount2, onDetected } = renderScanPanel();
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(fileInput, {
+      target: { files: [new File(["img"], "late.png", { type: "image/png" })] },
+    });
+    unmount2();
+    resolveDecode("https://spherse.mengru.work/web/#/?base=https://late.example.com&token=tok");
+    await Promise.resolve();
+    expect(onDetected).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("uses requestVideoFrameCallback when available and cancels it on unmount", async () => {
+    const stop = vi.fn();
+    const stream = { getTracks: () => [{ stop }] } as unknown as MediaStream;
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: vi.fn().mockResolvedValue(stream),
+      },
+    });
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+
+    const cancelVideoFrameCallback = vi.fn();
+    const requestVideoFrameCallback = vi.fn(() => 42);
+    Object.defineProperty(HTMLVideoElement.prototype, "requestVideoFrameCallback", {
+      configurable: true,
+      value: requestVideoFrameCallback,
+    });
+    Object.defineProperty(HTMLVideoElement.prototype, "cancelVideoFrameCallback", {
+      configurable: true,
+      value: cancelVideoFrameCallback,
+    });
+
+    try {
+      const { unmount } = renderScanPanel();
+      await waitFor(() => {
+        expect(requestVideoFrameCallback).toHaveBeenCalledTimes(1);
+      });
+      unmount();
+      expect(cancelVideoFrameCallback).toHaveBeenCalledWith(42);
+      expect(stop).toHaveBeenCalledTimes(1);
+    } finally {
+      delete (HTMLVideoElement.prototype as unknown as Record<string, unknown>)
+        .requestVideoFrameCallback;
+      delete (HTMLVideoElement.prototype as unknown as Record<string, unknown>)
+        .cancelVideoFrameCallback;
+    }
   });
 });

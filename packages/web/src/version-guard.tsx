@@ -27,14 +27,18 @@ let activeController: AbortController | null = null;
 
 const PATCH_UPDATE_TOAST_DURATION_MS = 10_000;
 
-function dismissVersionBlock(): void {
-  overlayDismissed = true;
+function unmountVersionBlock(): void {
   overlayRoot?.unmount();
   overlayHost?.remove();
   overlayHost = null;
   overlayRoot = null;
-  const callback = pendingOnDismiss;
   pendingOnDismiss = null;
+}
+
+function dismissVersionBlock(): void {
+  overlayDismissed = true;
+  const callback = pendingOnDismiss;
+  unmountVersionBlock();
   callback?.();
 }
 
@@ -42,6 +46,9 @@ function mountVersionBlock(appVersion: string, onDismiss?: () => void): void {
   if (overlayDismissed) return;
   if (overlayHost) {
     if (onDismiss) pendingOnDismiss = onDismiss;
+    overlayRoot?.render(
+      <VersionBlockOverlay appVersion={appVersion} onDismiss={dismissVersionBlock} />,
+    );
     return;
   }
   pendingOnDismiss = onDismiss ?? null;
@@ -58,12 +65,8 @@ export function resetWebVersionGuard(): void {
   guardGeneration += 1;
   activeController?.abort();
   activeController = null;
-  overlayRoot?.unmount();
-  overlayHost?.remove();
-  overlayHost = null;
-  overlayRoot = null;
+  unmountVersionBlock();
   overlayDismissed = false;
-  pendingOnDismiss = null;
   lastNotified = null;
 }
 
@@ -80,7 +83,7 @@ export async function runWebVersionGuard(
   activeController = controller;
   const timeout = setTimeout(() => controller.abort(), 10_000);
 
-  let body: { appVersion?: string | null };
+  let body: unknown;
   try {
     const base = conn.baseUrl.replace(/\/+$/, "");
     const headers: Record<string, string> = { Accept: "application/json" };
@@ -89,8 +92,11 @@ export async function runWebVersionGuard(
       headers,
       signal: controller.signal,
     });
-    if (!res.ok) return "ok";
-    body = (await res.json()) as { appVersion?: string | null };
+    if (!res.ok) {
+      if (generation === guardGeneration) unmountVersionBlock();
+      return "ok";
+    }
+    body = await res.json();
   } catch {
     return "ok";
   } finally {
@@ -102,13 +108,18 @@ export async function runWebVersionGuard(
 
   if (generation !== guardGeneration) return "ok";
 
-  const appVersion = body.appVersion ?? null;
+  const rawVersion =
+    typeof body === "object" && body !== null
+      ? (body as { appVersion?: unknown }).appVersion
+      : null;
+  const appVersion = typeof rawVersion === "string" ? rawVersion : null;
   const result = compareAppVersion(appVersion, __SPHERSE_WEB_VERSION__);
   if (result === "incompatible") {
     if (overlayDismissed) return "ok";
     mountVersionBlock(appVersion ?? "", onDismiss);
     return result;
   }
+  unmountVersionBlock();
   if (result === lastNotified) return result;
   lastNotified = result;
   if (result === "patch-mismatch") {

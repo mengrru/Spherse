@@ -81,10 +81,12 @@ describe("connection persistence and validation", () => {
     expect(readWebConnection()).toBeNull();
   });
 
-  it("falls back to in-memory connection if localStorage.setItem throws", () => {
+  it("falls back to in-memory connection even when localStorage already holds an old or legacy connection and setItem throws", () => {
+    persistWebConnection({ baseUrl: "https://old.example.com", token: "tok-old" });
     const setItemSpy = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
       throw new Error("QuotaExceededError");
     });
+
     expect(
       persistWebConnection({ baseUrl: "https://fallback.example.com", token: "tok-mem" }),
     ).toBe(false);
@@ -93,9 +95,25 @@ describe("connection persistence and validation", () => {
       token: "tok-mem",
     });
 
+    setItemSpy.mockRestore();
+    localStorage.setItem(
+      WEB_CONNECTION_STORAGE_KEY,
+      JSON.stringify({ baseUrl: "http://legacy-plain.example.com", token: "tok-legacy" }),
+    );
+    const setItemSpy2 = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+    expect(
+      persistWebConnection({ baseUrl: "https://new-after-legacy.example.com", token: "tok-2" }),
+    ).toBe(false);
+    expect(readWebConnection()).toEqual({
+      baseUrl: "https://new-after-legacy.example.com",
+      token: "tok-2",
+    });
+
     clearWebConnection();
     expect(readWebConnection()).toBeNull();
-    setItemSpy.mockRestore();
+    setItemSpy2.mockRestore();
   });
 
   it("swallows localStorage.removeItem errors inside clearWebConnection", () => {
@@ -107,15 +125,30 @@ describe("connection persistence and validation", () => {
 });
 
 describe("createWebHostBridge", () => {
+  const originalFetch = globalThis.fetch;
+  const originalCreateObjectURL = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
+  const originalRevokeObjectURL = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
+
   beforeEach(() => {
     localStorage.clear();
     clearWebConnection();
-    vi.stubGlobal("fetch", vi.fn());
+    globalThis.fetch = vi.fn() as unknown as typeof fetch;
   });
 
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+    globalThis.fetch = originalFetch;
+    if (originalCreateObjectURL) {
+      Object.defineProperty(URL, "createObjectURL", originalCreateObjectURL);
+    } else {
+      delete (URL as unknown as Record<string, unknown>).createObjectURL;
+    }
+    if (originalRevokeObjectURL) {
+      Object.defineProperty(URL, "revokeObjectURL", originalRevokeObjectURL);
+    } else {
+      delete (URL as unknown as Record<string, unknown>).revokeObjectURL;
+    }
     localStorage.clear();
     clearWebConnection();
   });
@@ -156,7 +189,8 @@ describe("createWebHostBridge", () => {
     vi.useFakeTimers();
     const createObjectURL = vi.fn(() => "blob:mock-url");
     const revokeObjectURL = vi.fn();
-    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL, revokeObjectURL }));
+    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: createObjectURL });
+    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: revokeObjectURL });
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
 
     const bridge = createWebHostBridge();
@@ -279,7 +313,7 @@ describe("createWebHostBridge", () => {
 
   it("handles last active project and unsupported desktop stubs", async () => {
     const bridge = createWebHostBridge();
-    expect(await bridge.getAppVersion()).toBe("0.1.0");
+    expect(await bridge.getAppVersion()).toBe("0.1.2");
     expect(await bridge.project!.selectDirectory()).toBeNull();
     expect(await bridge.project!.selectSkillZip()).toBeNull();
     await expect(bridge.project!.openProject("/tmp")).rejects.toThrow("not supported on web");

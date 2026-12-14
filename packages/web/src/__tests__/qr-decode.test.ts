@@ -7,6 +7,8 @@ vi.mock("jsqr", () => ({
 }));
 
 describe("qr-decode", () => {
+  const originalCreateImageBitmap = Object.getOwnPropertyDescriptor(globalThis, "createImageBitmap");
+
   beforeEach(() => {
     vi.resetModules();
     jsQrMock.mockReset();
@@ -15,6 +17,11 @@ describe("qr-decode", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    if (originalCreateImageBitmap) {
+      Object.defineProperty(globalThis, "createImageBitmap", originalCreateImageBitmap);
+    } else {
+      delete (globalThis as unknown as Record<string, unknown>).createImageBitmap;
+    }
     delete (window as unknown as { BarcodeDetector?: unknown }).BarcodeDetector;
   });
 
@@ -108,13 +115,43 @@ describe("qr-decode", () => {
     expect(await jsQrFromImageData(imageData)).toBeNull();
   });
 
+  it("recovers jsQrPromise cache when dynamic import fails once and succeeds on retry", async () => {
+    vi.resetModules();
+    let shouldFail = true;
+    vi.doMock("jsqr", () => {
+      if (shouldFail) {
+        shouldFail = false;
+        throw new Error("chunk load error");
+      }
+      return { default: (...args: unknown[]) => jsQrMock(...args) };
+    });
+
+    try {
+      const { jsQrFromImageData } = await import("../pages/connect/qr-decode");
+      const imageData = {
+        data: new Uint8ClampedArray([1, 2, 3, 4]),
+        width: 2,
+        height: 2,
+      } as ImageData;
+
+      await expect(jsQrFromImageData(imageData)).rejects.toThrow();
+
+      jsQrMock.mockReturnValueOnce({ data: "recovered-qr" });
+      expect(await jsQrFromImageData(imageData)).toBe("recovered-qr");
+    } finally {
+      vi.doMock("jsqr", () => ({
+        default: (...args: unknown[]) => jsQrMock(...args),
+      }));
+    }
+  });
+
   it("retries full resolution in decodeImageFile and always closes ImageBitmap in finally", async () => {
     const { decodeImageFile } = await import("../pages/connect/qr-decode");
     const close = vi.fn();
-    vi.stubGlobal(
-      "createImageBitmap",
-      vi.fn(async () => ({ width: 2000, height: 1500, close })),
-    );
+    Object.defineProperty(globalThis, "createImageBitmap", {
+      configurable: true,
+      value: vi.fn(async () => ({ width: 2000, height: 1500, close })),
+    });
 
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
       drawImage: vi.fn(),

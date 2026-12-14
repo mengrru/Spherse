@@ -23,12 +23,15 @@ vi.mock("@spherse/app/pwa-update", () => ({
 }));
 
 describe("runWebVersionGuard", () => {
+  const originalFetch = globalThis.fetch;
+  const originalLocation = Object.getOwnPropertyDescriptor(window, "location");
+
   beforeEach(() => {
     localStorage.clear();
     clearWebConnection();
     resetWebVersionGuard();
     vi.clearAllMocks();
-    vi.stubGlobal("fetch", vi.fn());
+    globalThis.fetch = vi.fn() as unknown as typeof fetch;
   });
 
   afterEach(() => {
@@ -37,6 +40,10 @@ describe("runWebVersionGuard", () => {
     });
     vi.useRealTimers();
     vi.restoreAllMocks();
+    globalThis.fetch = originalFetch;
+    if (originalLocation) {
+      Object.defineProperty(window, "location", originalLocation);
+    }
     localStorage.clear();
     clearWebConnection();
   });
@@ -114,7 +121,20 @@ describe("runWebVersionGuard", () => {
     expect(toast.warning).toHaveBeenCalledTimes(1);
   });
 
-  it("shows unknown warning when server omits appVersion", async () => {
+  it("shows patch-mismatch warning without update action when web is newer than desktop", async () => {
+    persistWebConnection({ baseUrl: "https://server.example.com", token: "tok" });
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ appVersion: "0.1.1" }),
+    } as Response);
+
+    expect(await runWebVersionGuard()).toBe("patch-mismatch");
+    expect(toast.warning).toHaveBeenCalledTimes(1);
+    const [, options] = vi.mocked(toast.warning).mock.calls[0];
+    expect(options).toBeUndefined();
+  });
+
+  it("shows unknown warning when server omits appVersion or returns JSON null", async () => {
     persistWebConnection({ baseUrl: "https://server.example.com", token: "tok" });
     vi.mocked(fetch).mockResolvedValueOnce({
       ok: true,
@@ -123,6 +143,15 @@ describe("runWebVersionGuard", () => {
 
     expect(await runWebVersionGuard()).toBe("unknown");
     expect(toast.warning).toHaveBeenCalledTimes(1);
+
+    resetWebVersionGuard();
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      json: async () => null,
+    } as Response);
+
+    expect(await runWebVersionGuard()).toBe("unknown");
+    expect(toast.warning).toHaveBeenCalledTimes(2);
   });
 
   it("mounts VersionBlockOverlay for incompatible server and handles reload/dismiss without double callback", async () => {
@@ -226,7 +255,7 @@ describe("runWebVersionGuard", () => {
 
     resolveNew({
       ok: true,
-      json: async () => ({ appVersion: "0.1.0" }),
+      json: async () => ({ appVersion: "0.1.2" }),
     } as Response);
     expect(await newCheck).toBe("ok");
 
@@ -236,5 +265,62 @@ describe("runWebVersionGuard", () => {
     } as Response);
     expect(await oldCheck).toBe("ok");
     expect(screen.queryByText("桌面端版本不兼容")).not.toBeInTheDocument();
+  });
+
+  it("unmounts stale incompatible overlay when a newer compatible server check succeeds", async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ appVersion: "2.0.0" }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ appVersion: "0.1.2" }),
+      } as Response);
+
+    await act(async () => {
+      expect(
+        await runWebVersionGuard(undefined, { baseUrl: "https://old.example.com", token: "old" }),
+      ).toBe("incompatible");
+    });
+    expect(await screen.findByText("桌面端版本不兼容")).toBeInTheDocument();
+
+    await act(async () => {
+      expect(
+        await runWebVersionGuard(undefined, { baseUrl: "https://new.example.com", token: "new" }),
+      ).toBe("ok");
+    });
+    expect(screen.queryByText("桌面端版本不兼容")).not.toBeInTheDocument();
+  });
+
+  it("updates mounted overlay appVersion and onDismiss callback when a newer incompatible check arrives", async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ appVersion: "2.0.0" }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ appVersion: "3.0.0" }),
+      } as Response);
+
+    await act(async () => {
+      expect(
+        await runWebVersionGuard(undefined, { baseUrl: "https://old.example.com", token: "old" }),
+      ).toBe("incompatible");
+    });
+    expect(await screen.findByText(/2\.0\.0/)).toBeInTheDocument();
+
+    const nextDismiss = vi.fn();
+    await act(async () => {
+      expect(
+        await runWebVersionGuard(nextDismiss, { baseUrl: "https://newer.example.com", token: "new" }),
+      ).toBe("incompatible");
+    });
+    expect(await screen.findByText(/3\.0\.0/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "暂不升级，继续使用" }));
+    expect(nextDismiss).toHaveBeenCalledTimes(1);
   });
 });

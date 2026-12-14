@@ -56,6 +56,7 @@ export interface WebConnection {
 }
 
 let memoryConnection: WebConnection | null = null;
+let memoryFallbackActive = false;
 
 function parseStoredConnection(raw: unknown): WebConnection | null {
   if (typeof raw !== "object" || raw === null) return null;
@@ -106,6 +107,9 @@ function createWebPrefsApi(): HostPrefsApi {
 }
 
 export function readWebConnection(): WebConnection | null {
+  if (memoryFallbackActive) {
+    return memoryConnection;
+  }
   try {
     const raw = localStorage.getItem(WEB_CONNECTION_STORAGE_KEY);
     if (raw !== null) {
@@ -123,14 +127,17 @@ export function persistWebConnection(conn: WebConnection): boolean {
   memoryConnection = validated;
   try {
     localStorage.setItem(WEB_CONNECTION_STORAGE_KEY, JSON.stringify(validated));
+    memoryFallbackActive = false;
     return true;
   } catch {
+    memoryFallbackActive = true;
     return false;
   }
 }
 
 export function clearWebConnection(): void {
   memoryConnection = null;
+  memoryFallbackActive = false;
   try {
     localStorage.removeItem(WEB_CONNECTION_STORAGE_KEY);
   } catch {

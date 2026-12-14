@@ -117,6 +117,19 @@ describe("ManualPanel", () => {
     });
   });
 
+  it("shows FieldError immediately on blur without requiring form submission", async () => {
+    const user = userEvent.setup();
+    renderManualPanel();
+
+    const baseInput = screen.getByLabelText("服务器地址");
+    await user.type(baseInput, "http://public.example.com");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    await user.tab();
+    expect(screen.getByRole("alert")).toHaveTextContent("仅本地地址");
+    expect(baseInput).toHaveAttribute("aria-invalid", "true");
+  });
+
   it("supports clear buttons and back navigation", async () => {
     const user = userEvent.setup();
     const { onBack } = renderManualPanel({
