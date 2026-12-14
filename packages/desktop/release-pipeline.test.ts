@@ -346,9 +346,48 @@ describe("全仓 workflow 供应链安全基线（权限、超时、Action SHA�
   });
 
   it.each(allWorkflows.map((w) => [w.name, w.workflow] as const))(
-    "%s 顶层仅持有只读 contents: read 权限",
-    (_name, workflow) => {
+    "%s 顶层仅持有只读 contents: read，且仅白名单内的 job 持有写权限",
+    (name, workflow) => {
       expect(workflow.permissions).toEqual({ contents: "read" });
+
+      const allowedWriteJobPermissions: Record<string, Record<string, Record<string, string>>> = {
+        "build-and-release.yml": {
+          "create-release": { contents: "write" },
+          build: { contents: "write" },
+          "deploy-web": { contents: "read", actions: "write" },
+        },
+        "deploy-pages.yml": {
+          deploy: { contents: "write" },
+        },
+        "deploy-web-dev.yml": {
+          deploy: { contents: "write" },
+        },
+        "deploy-browser-dev.yml": {
+          "deploy-pages": { contents: "write" },
+        },
+      };
+
+      const expectedByJob = allowedWriteJobPermissions[name] ?? {};
+      for (const [jobName, job] of Object.entries(
+        workflow.jobs as Record<string, { permissions?: Record<string, string> | string }>,
+      )) {
+        if (jobName in expectedByJob) {
+          expect(
+            job.permissions,
+            `${name} :: ${jobName} permissions must match whitelist`,
+          ).toEqual(expectedByJob[jobName]);
+        } else if (job.permissions !== undefined) {
+          expect(typeof job.permissions, `${name} :: ${jobName} must not use string write-all`).toBe(
+            "object",
+          );
+          for (const [scope, level] of Object.entries(job.permissions as Record<string, string>)) {
+            expect(
+              level,
+              `${name} :: ${jobName} permission ${scope} must be read or none`,
+            ).toMatch(/^(read|none)$/);
+          }
+        }
+      }
     },
   );
 
@@ -371,11 +410,17 @@ describe("全仓 workflow 供应链安全基线（权限、超时、Action SHA�
   );
 
   it.each(allWorkflows.map((w) => [w.name, w.workflow] as const))(
-    "%s 所有 Action uses 引用均锁定完整 40 位 commit SHA",
+    "%s 所有 Action 与 reusable workflow uses 引用均锁定完整 40 位 commit SHA",
     (name, workflow) => {
       for (const [jobName, job] of Object.entries(
-        workflow.jobs as Record<string, { steps?: Array<{ uses?: string }> }>,
+        workflow.jobs as Record<string, { uses?: string; steps?: Array<{ uses?: string }> }>,
       )) {
+        if (job.uses && !job.uses.startsWith("./")) {
+          expect(
+            job.uses,
+            `${name} :: ${jobName} :: ${job.uses} must pin a 40-char commit SHA`,
+          ).toMatch(/^[^@]+@[0-9a-f]{40}$/);
+        }
         for (const step of job.steps ?? []) {
           if (!step.uses || step.uses.startsWith("./")) continue;
           expect(
@@ -406,29 +451,43 @@ describe("全仓 workflow 供应链安全基线（权限、超时、Action SHA�
 });
 
 describe("build-and-release.yml: 权限最小化与 ossutil SHA256 校验", () => {
-  it("仅 create-release 与 build 持有 contents: write，其余 job 不持有写仓库权限", () => {
+  it("仅 create-release 与 build 持有 contents: write，且非 draft 发布与 publish-oss 只读前提一致", () => {
     expect(release.permissions).toEqual({ contents: "read" });
     expect(release.jobs["create-release"]?.permissions?.contents).toBe("write");
     expect(release.jobs["build"]?.permissions?.contents).toBe("write");
     expect(release.jobs["verify"]?.permissions?.contents).not.toBe("write");
     expect(release.jobs["publish-oss"]?.permissions?.contents).not.toBe("write");
     expect(release.jobs["publish-changelog"]?.permissions?.contents).not.toBe("write");
+
+    const createStep = release.jobs["create-release"].steps.find((s: { run?: string }) =>
+      String(s.run ?? "").includes("gh release create"),
+    );
+    expect(createStep).toBeDefined();
+    expect(String(createStep.run)).not.toContain("--draft");
+    expect(String(createStep.name ?? "")).not.toMatch(/\bdraft\b/i);
   });
 
-  it.each(["publish-oss", "publish-changelog"] as const)(
-    "%s 的 Install ossutil 步骤在 chmod +x 前校验 64 位 SHA256",
-    (jobName) => {
-      const job = release.jobs[jobName];
-      const step = job.steps.find((s: { name?: string }) => s.name === "Install ossutil");
-      expect(step).toBeDefined();
+  it("publish-oss 与 publish-changelog 的 Install ossutil 使用一致的版本与 64 位 SHA256 并在 chmod +x 前校验", () => {
+    const ossSteps = (["publish-oss", "publish-changelog"] as const).map((jobName) => {
+      const step = release.jobs[jobName].steps.find(
+        (s: { name?: string }) => s.name === "Install ossutil",
+      );
+      expect(step, `${jobName} missing Install ossutil step`).toBeDefined();
+      expect(step.env?.OSSUTIL_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
       expect(step.env?.OSSUTIL_SHA256).toMatch(/^[0-9a-f]{64}$/);
       const run = String(step.run ?? "");
+      expect(run).toContain("OSSUTIL_VERSION");
+      expect(run).toContain("OSSUTIL_SHA256");
       const verifyIdx = run.indexOf("sha256sum -c");
       const chmodIdx = run.indexOf("chmod +x");
       expect(verifyIdx).toBeGreaterThanOrEqual(0);
       expect(chmodIdx).toBeGreaterThan(verifyIdx);
-    },
-  );
+      return step;
+    });
+
+    expect(ossSteps[0].env.OSSUTIL_VERSION).toBe(ossSteps[1].env.OSSUTIL_VERSION);
+    expect(ossSteps[0].env.OSSUTIL_SHA256).toBe(ossSteps[1].env.OSSUTIL_SHA256);
+  });
 });
 
 describe("pr-build.yml: 生产依赖安全审计", () => {
@@ -461,13 +520,20 @@ describe("e2e.yml: Browser E2E 接入与双路路径分流", () => {
       (s: { id?: string }) => s.id === "filter",
     );
     const run = String(filterStep?.run ?? "");
-    const matches = [...run.matchAll(/grep -E '([^']+)' >\/dev\/null/g)];
-    expect(matches.length).toBeGreaterThanOrEqual(2);
-    const desktopRe = new RegExp(matches[0][1]);
-    const browserRe = new RegExp(matches[1][1]);
+    const desktopMatch =
+      /grep -E '([^']+)' >\/dev\/null;\s*then\s*\n\s*echo "run-desktop-e2e=true"/.exec(run);
+    const browserMatch =
+      /grep -E '([^']+)' >\/dev\/null;\s*then\s*\n\s*echo "run-browser-e2e=true"/.exec(run);
+    expect(desktopMatch).not.toBeNull();
+    expect(browserMatch).not.toBeNull();
+    const desktopRe = new RegExp(desktopMatch![1]);
+    const browserRe = new RegExp(browserMatch![1]);
 
     expect(desktopRe.test("packages/desktop/electron/window.ts")).toBe(true);
     expect(browserRe.test("packages/desktop/electron/window.ts")).toBe(false);
+
+    expect(desktopRe.test("packages/server/src/index.ts")).toBe(true);
+    expect(browserRe.test("packages/server/src/index.ts")).toBe(false);
 
     expect(desktopRe.test("packages/browser/src/worker/runtime.ts")).toBe(false);
     expect(browserRe.test("packages/browser/src/worker/runtime.ts")).toBe(true);
@@ -475,14 +541,27 @@ describe("e2e.yml: Browser E2E 接入与双路路径分流", () => {
     expect(desktopRe.test("packages/app/src/main.tsx")).toBe(true);
     expect(browserRe.test("packages/app/src/main.tsx")).toBe(true);
 
+    expect(desktopRe.test("packages/web/src/main.tsx")).toBe(false);
+    expect(browserRe.test("packages/web/src/main.tsx")).toBe(false);
+
     expect(desktopRe.test("services/cloud/internal/db/migrate.go")).toBe(false);
     expect(browserRe.test("services/cloud/internal/db/migrate.go")).toBe(false);
 
     expect(desktopRe.test("packages/landing/src/App.tsx")).toBe(false);
     expect(browserRe.test("packages/landing/src/App.tsx")).toBe(false);
 
-    expect(desktopRe.test(".github/workflows/e2e.yml")).toBe(true);
-    expect(browserRe.test(".github/workflows/e2e.yml")).toBe(true);
+    for (const sharedPath of [
+      "package.json",
+      "package-lock.json",
+      "tsconfig.base.json",
+      "turbo.json",
+      ".nvmrc",
+      "scripts/check-deps.mjs",
+      ".github/workflows/e2e.yml",
+    ]) {
+      expect(desktopRe.test(sharedPath), `${sharedPath} should trigger desktop E2E`).toBe(true);
+      expect(browserRe.test(sharedPath), `${sharedPath} should trigger browser E2E`).toBe(true);
+    }
   });
 
   it("e2e 与 browser-e2e 分别绑定对应分流条件，且 browser-e2e 配置缓存与 Playwright 冒烟", () => {
@@ -561,34 +640,67 @@ describe("cloud-ci.yml: Postgres 集成测试与 Go 安全/Lint 门禁", () => {
     expect(vulnStep).toBeDefined();
     expect(String(vulnStep.run ?? "")).toContain("-tags=integration");
   });
+
+  it("所有使用 actions/setup-go 的 workflow 均统一跟踪 1.26.x 最新补丁（check-latest: true）", () => {
+    let setupGoCount = 0;
+    for (const { name, workflow } of allWorkflows) {
+      for (const [jobName, job] of Object.entries(
+        workflow.jobs as Record<
+          string,
+          { steps?: Array<{ uses?: string; with?: Record<string, unknown> }> }
+        >,
+      )) {
+        for (const step of job.steps ?? []) {
+          if (!step.uses?.startsWith("actions/setup-go@")) continue;
+          setupGoCount += 1;
+          expect(step.with?.["go-version"], `${name} :: ${jobName} go-version`).toBe("1.26.x");
+          expect(step.with?.["check-latest"], `${name} :: ${jobName} check-latest`).toBe(true);
+        }
+      }
+    }
+    expect(setupGoCount).toBeGreaterThanOrEqual(4);
+  });
 });
 
 describe("deploy-browser-dev.yml 与 deploy-web-dev.yml: push paths 过滤", () => {
+  const sharedUpstreamPaths = [
+    "packages/app/**",
+    "packages/rpc/**",
+    "packages/contracts/**",
+    "packages/core/**",
+    "packages/sdk/**",
+    "packages/presets/**",
+    "packages/i18n/**",
+    "package.json",
+    "package-lock.json",
+    "tsconfig.base.json",
+    "turbo.json",
+  ];
+
   it.each([
     [
       "deploy-browser-dev.yml",
       browserDev,
-      "packages/browser/**",
+      [...sharedUpstreamPaths, "packages/browser/**", ".github/workflows/deploy-browser-dev.yml"],
       ["packages/web/**", "packages/desktop/**", "packages/server/**", "packages/landing/**", "services/cloud/**", "docs/**"],
     ],
     [
       "deploy-web-dev.yml",
       webDev,
-      "packages/web/**",
+      [...sharedUpstreamPaths, "packages/web/**", ".github/workflows/deploy-web-dev.yml"],
       ["packages/browser/**", "packages/desktop/**", "packages/server/**", "packages/landing/**", "services/cloud/**", "docs/**"],
     ],
-  ] as const)("%s 在 dev push 上声明精确展开的 paths 白名单", (_name, workflow, ownPath, excludedPaths) => {
+  ] as const)("%s 在 dev push 上声明精确展开的完整 paths 白名单", (_name, workflow, requiredPaths, excludedPaths) => {
     const triggers = workflow.on ?? workflow["on"] ?? workflow.true;
     const paths = triggers?.push?.paths as string[] | undefined;
     expect(Array.isArray(paths)).toBe(true);
-    expect(paths!.length).toBeGreaterThan(0);
+    expect(paths!.length).toBe(requiredPaths.length);
     for (const entry of paths!) {
       expect(entry.includes("{") || entry.includes("}"), `brace expansion not supported: ${entry}`).toBe(false);
     }
-    expect(paths).toContain(ownPath);
-    expect(paths).toContain("packages/app/**");
-    expect(paths).toContain("packages/core/**");
-    expect(paths).toContain("turbo.json");
+    for (const required of requiredPaths) {
+      expect(paths).toContain(required);
+    }
     for (const excluded of excludedPaths) {
       expect(paths).not.toContain(excluded);
     }

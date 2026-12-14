@@ -84,6 +84,6 @@ jobs:
               printf '%s\n' "$output"
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
-            echo "::warning::npm audit (--omit=dev --audit-level=high) reported vulnerabilities; see step summary."
+            echo "::warning::npm audit (--omit=dev --audit-level=high) exited with code ${rc} (vulnerabilities reported or audit command failed); see step summary."
             exit "$rc"
           fi
