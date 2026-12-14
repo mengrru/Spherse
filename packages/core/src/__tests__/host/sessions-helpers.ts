@@ -48,7 +48,7 @@ export type SeedEvent = {
 export async function seedEvents(store: SessionStorePort, sessionId: string, events: ReadonlyArray<SeedEvent>): Promise<void> {
   await store.appendEvents(
     sessionId,
-    events.map((event, seq) => ({ ...event, seq, time: seq + 1 }) as SessionEvent),
+    events.map((event, seq) => ({ ...event, seq, time: seq + 1 })),
     EVENT_SCHEMA_VERSION,
   );
 }
