@@ -2,7 +2,7 @@
 
 > 覆盖：能力插件（cordis Component）的扩展面——事件清单、合并规则、错误策略、审批、MCP 与 trigger 语义、外部插件契约、装卸生效时机。
 > 作用域树、服务与装配见 [core.md](core.md)；新增能力的步骤与作者规则见 `packages/core/README.md`，本文不重复。
-> 事件契约取代 `Capability` 接口的由来见 [ADR-0016](../../dev/decisions/0016-cordis-fiber-event-extension.md)。
+> 事件契约的设计决策见 [ADR-0016](../../dev/decisions/0016-cordis-fiber-event-extension.md)。
 
 ## 契约
 
@@ -14,7 +14,7 @@
 
 ## 能力一览
 
-内置插件 = `TOOL_PLUGINS` + `SERVICE_PLUGINS`（`plugins/group-tools.ts`、`group-services.ts`）；`run_command` 是 Node 专属插件（`node/run-command-plugin.ts`），由 `createProject` 加入。
+browser-safe 内置插件 14 个（`TOOL_PLUGINS` + `SERVICE_PLUGINS`，见 `plugins/group-tools.ts`、`group-services.ts`），另加 Node 专属插件 `run-command`（`node/run-command-plugin.ts`，由 `createProject` 加入），共 15 个。
 
 | 插件 | inject | 贡献 |
 |---|---|---|
@@ -67,7 +67,7 @@ turn 钩子（`parallel`，每 turn 派发）：
 | 事件 | 派发 | 载荷 |
 |---|---|---|
 | `agent/reload` | 观察 | `scope` |
-| `session/event` | 观察 | `scope`、`SessionEvent`（落库后、通知订阅者前） |
+| `session/event` | 观察 | `scope`、`SessionEvent`（落盘后、通知订阅者前） |
 | `session/closed` | 观察 | `scope` |
 | `agent/tool/before` | `waterfall` | `scope`、`ToolCallView`、`next`；返回 `{ block: true, reason }` 即否决并短路 |
 | `agent/tool/after` | 观察 | `scope`、`ToolResultView` |
@@ -81,9 +81,10 @@ turn 钩子（`parallel`，每 turn 派发）：
 | `agent/deleted` | `agents` | 广播 | `agentId`（在删除数据之前） |
 | `agent/delete-completed` | `agents` | 观察 | `agentId`（在删除数据之后） |
 | `agent/config-changed` | `agents` | 广播 | `agentId`、`kind`（`"mcp" \| "tools" \| "profile"`，当前生产只发 `"mcp"`） |
-| `fs/changed` | `project` | 观察（懒启停） | `FsWatchEvent`（`type: "add" \| "change" \| "unlink"`、`relPath`） |
+| `fs/changed` | `project` | 观察（懒启停） | `FsWatchEvent`（`kind: "add" \| "change" \| "unlink"`、`relPath`） |
 
-- `fs/changed` 由 `project` 经 cordis `internal/listener` + `project` 隔离域管理：首个监听器挂载时启动 `fsPort.watch("", …)`，最后一个卸载或项目关闭时停止；底层不支持或启动失败时在 `ctx.on` 处同步抛错；不支持 root `app.ctx` 或 `{ global: true }` 订阅（由来见 [ADR-0019](../../dev/decisions/0019-unified-fs-watch-events.md)）
+- `fs/changed` 由 `project` 经 cordis `internal/listener` + `project` 隔离域管理：首个监听器挂载时启动 `fsPort.watch("", …)`，最后一个卸载或项目关闭时停止（见 [ADR-0019](../../dev/decisions/0019-unified-fs-watch-events.md)）
+  - 底层不支持或启动失败时在 `ctx.on` 处同步抛错；不支持 root `app.ctx` 或 `{ global: true }` 订阅
 
 ## 合并规则
 
@@ -125,7 +126,7 @@ turn 钩子（`parallel`，每 turn 派发）：
   - `gate` 必填：审批门由调用方注入（会话内取 `scope.approval`），没有缺省放行
   - execute 前经 `scope.approval` 请求人工确认；拒绝结果仍是 `details.rejected: true`（前端识别）
   - yolo agent 的 `scope.approval` 是自动放行门，审批整体跳过；`ask` 不受影响
-- `agent/tool/before` 只做否决、不做改参（pi 1.3.0 的 `beforeToolCall` 只能返回 `{ block, reason }`）；审批不迁到这里
+- `agent/tool/before` 只做否决、不做改参（`pi-agent-core` `1.8.0` 的 `beforeToolCall` 只返回 `{ block, reason }`）；审批不迁到这里
 
 ## MCP
 
@@ -138,7 +139,8 @@ turn 钩子（`parallel`，每 turn 派发）：
 - 连接按 agent per-server 缓存、跨会话共享（同 agent load pass 串行化去重）；单个 server 失败进指数退避（30s 起 ×2 封顶 10min），不阻断会话；单次连接预算 20s
 - 声明 `resources` / `prompts` 的 server 额外合成 `read_resource` / `get_prompt` 工具，与发现工具共用命名空间
 - `agent/deleted` 与 `agent/config-changed` 使该 agent 的连接缓存失效并 bump revision；`agent/reload` / `session/closed` 清掉该会话的 revision memo
-- 协议层基于 `@modelcontextprotocol/client` v2（见 [ADR-0014](../../dev/decisions/0014-mcp-sdk-v2-stateless-protocol.md)）；stdio transport 经动态 import 隔离在 Node 侧；`agents.getMcp` / `agents.updateMcp` 挂在可选 RPC 组 `rpc-mcp`（`inject: ["mcp"]`），Browser 本地版不装载 `mcp` 插件且不注册 `rpc-mcp`
+- 协议层基于 `@modelcontextprotocol/client` v2（见 [ADR-0014](../../dev/decisions/0014-mcp-sdk-v2-stateless-protocol.md)），stdio transport 经动态 import 隔离在 Node 侧
+- `agents.getMcp` / `agents.updateMcp` 挂在可选 RPC 组 `rpc-mcp`（`inject: ["mcp"]`），Browser 本地版不装载 `mcp` 插件且不注册 `rpc-mcp`
 
 ## 触发器
 
@@ -153,10 +155,10 @@ turn 钩子（`parallel`，每 turn 派发）：
 |---|---|
 | 可选功能扩展基础流程 | 订阅贡献事件，基础侧零感知（memory 加 block / 工具、trigger 加工具） |
 | 可选功能暴露自己的数据或能力 | 由可选插件自己 provide 服务（`memory` / `triggers` / `data` / `mcp`），基础服务里不出现分支 |
-| 同时依赖基础与可选服务 | 把依赖可选服务的部分拆成 `inject` 该服务的子组件——插件拆成带 `inject: ["data"]`（或 `triggers` / `memory` / `mcp`）的子插件，RPC 方法做成可选组（只 inject 能力服务，见 [rpc README](../../../packages/rpc/README.md)）；cordis 保证可选服务不在就不启动、卸载时跟着卸载 |
+| 同时依赖基础与可选服务 | 把依赖可选服务的部分拆成 `inject` 该服务的子组件（插件拆子插件、RPC 做可选组，见 [rpc README](../../../packages/rpc/README.md)）；cordis 保证可选服务不在就不启动、卸载时跟着卸载 |
 
 - `ctx.get(name)` 绕过 inject、无激活门控、无生命周期联动，业务代码不得用它取依赖；生产代码里只有 `assertActive` 的错误诊断用它（`utils/assert-active.ts`），其余用例是测试对已装配服务的探测
-- lint 在 `plugins/`、`services/`、`host/`、`bridge/` 下禁用 `.get`——匹配的调用对象是 `ctx` / `home`（含以 `ctx` 结尾的名字）这类变量及其成员属性（如 `this.ctx`、`x.home`），`ctx.reflect.get` 单独禁
+- lint 在 `plugins/`、`services/`、`host/`、`bridge/` 下禁用 `.get`——匹配的调用对象是 `ctx` / `home`（含以 `ctx` 结尾的名字）及其成员属性（如 `this.ctx`、`x.home`），`ctx.reflect.get` 单独禁
 
 ## 外部插件
 
@@ -166,9 +168,9 @@ turn 钩子（`parallel`，每 turn 派发）：
   - `inject` 的数组与对象两种形式都校验，只能声明白名单内的服务：`models` 与 `PROJECT_SERVICES`（fs / sessionStore / memoryStore / project / access / agents / sessions / mcp / triggers / data / memory）
 - **装载边界**：仅 Node 形态（`createProject` 动态 import）；browser 模块图不可达，不支持外部插件
 - **失败策略两段**：manifest 校验、`main` 路径逃逸、import、形状、白名单、与内置插件重名 → warn 跳过并记入 `pluginLoadReport.skipped`（带 stage），装配继续；`apply` 运行时失败 → 项目装配失败，删目录即恢复
-  - 与内置工具同名 → 会话装配报 `ConflictError`（新的失败面）
+  - 与内置工具同名时在会话装配阶段报 `ConflictError`
 - **信任模型**：进程内全权执行、与内置平权，无沙箱；插件约定零宿主值 import（类型消费走 `import type` 自 `@spherse/core`）
-- **契约影响**：事件清单自本特性起是对外承诺——breaking 变更需评估插件生态影响
+- **契约稳定性**：事件清单是对外插件契约，breaking 变更须评估插件生态影响
 
 ## 装卸的生效时机
 

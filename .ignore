@@ -1,0 +1,3 @@
+/docs/dev/*
+!/docs/dev/backlog.md
+!/docs/dev/decisions/

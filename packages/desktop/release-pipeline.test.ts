@@ -338,6 +338,19 @@ describe("pr-build.yml 与 e2e.yml: docs-only 过滤范围与 pipefail 安全", 
       expect(re.test(file), `${file} should be treated as docs-only`).toBe(true);
     }
   });
+
+  it("pr-build.yml 的 docs-check job 不受 docs-only 跳过且零依赖运行 check-docs", () => {
+    const docsCheck = prBuild.jobs["docs-check"];
+    expect(docsCheck).toBeDefined();
+    expect(docsCheck.if).toBeUndefined();
+    expect(Number.isInteger(docsCheck["timeout-minutes"])).toBe(true);
+    expect(docsCheck["timeout-minutes"]).toBeGreaterThan(0);
+    const setupNode = docsCheck.steps.find((s: any) => s.uses?.startsWith("actions/setup-node@"));
+    expect(setupNode?.with?.cache).toBeUndefined();
+    const runStep = docsCheck.steps.find((s: any) => typeof s.run === "string" && s.run.includes("scripts/check-docs.mjs"));
+    expect(runStep).toBeDefined();
+    expect(runStep.run).toContain("node --test scripts/check-docs.test.mjs");
+  });
 });
 
 describe("全仓 workflow 供应链安全基线（权限、超时、Action SHA、禁止 shell 表达式插值）", () => {

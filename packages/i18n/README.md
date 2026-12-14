@@ -11,7 +11,7 @@ locale catalog 与翻译纯函数 + React 绑定。架构机制（子入口、�
 ## 校验与测试
 
 ```bash
-npm run check            # 三语 key 一致性 + 插值变量一致性（纳入 root verify）
+npm run check:i18n            # 三语 key 一致性 + 插值变量一致性（纳入 root verify）
 npm test --workspace=packages/i18n
 ```
 
