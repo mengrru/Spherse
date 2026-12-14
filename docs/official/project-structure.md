@@ -124,7 +124,8 @@ spherse/
 │   ├── build-changelog.mjs           # 发版 CI 用：拉取 GitHub releases 生成更新日志
 │   ├── check-bundle-size.mjs         # 构建后各端首屏与 Worker 包体预算检查
 │   ├── check-deps.mjs                # 全仓依赖卫生、版本一致与 DAG 拓扑序校验
-│   └── check-docs.mjs                # 文档链接、目录树、单一来源计数与写作预算校验
+│   ├── check-docs.mjs                # 文档链接、目录树、单一来源计数与写作预算校验
+│   └── check-repo-hygiene.mjs        # 阻断命中仓库 .gitignore 的文件被 git 跟踪
 ├── docs/
 │   ├── official/                     # 与代码同步的正式架构、数据、测试与术语文档
 │   │   ├── README.md                 # 按任务路由索引与写作规范

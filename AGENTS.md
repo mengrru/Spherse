@@ -100,7 +100,7 @@ npm run typecheck                             # 全仓库类型检查（所有 w
 npm run typecheck --workspace=packages/app    # 单 workspace 类型检查
 ```
 
-renderer 侧（app/browser/web/landing）的 vite/vitest 构建不做类型检查，类型错误只能通过 typecheck 发现。全包 `npm run typecheck` 由 Turborepo 调度（自动前置 `^build` 保证上游 `dist` 类型产物就绪并按包并行）；`npm run verify` 按 `lint → check:deps → check:docs → test:scripts → turbo run build typecheck test → check:i18n` 流水线并行执行。
+renderer 侧（app/browser/web/landing）的 vite/vitest 构建不做类型检查，类型错误只能通过 typecheck 发现。全包 `npm run typecheck` 由 Turborepo 调度（自动前置 `^build` 保证上游 `dist` 类型产物就绪并按包并行，覆盖各包源码、`tsconfig.test.json` 测试目录与 `tsconfig.e2e.json` E2E 目录）；`npm run verify` 按 `lint → check:deps → check:docs → check:hygiene → test:scripts → turbo run build typecheck test → check:i18n` 流水线并行执行。
 
 **测试命令**：
 
@@ -111,9 +111,10 @@ npm run test:watch --workspace=packages/core # 监听模式
 npm run test:cov --workspace=packages/core   # 运行测试并生成覆盖率报告
 npm run check:deps                          # 校验全部 workspace 依赖卫生、版本一致、@types/node 与 DAG 拓扑序
 npm run check:docs                          # 校验文档链接、目录索引、单一来源计数与写作规范预算
+npm run check:hygiene                       # 校验无命中仓库 .gitignore 的文件被 git 跟踪
 npm run check:i18n                          # 校验三语 locale key 与插值变量一致性
 npm run test:scripts                        # 运行根 scripts 单元测试（node --test）
-npm run verify                              # lint + check:deps + check:docs + test:scripts + turbo(build/typecheck/test) + check:i18n
+npm run verify                              # lint + check:deps + check:docs + check:hygiene + test:scripts + turbo(build/typecheck/test) + check:i18n
 npm run check:bundle                        # 构建后检查各端首屏与 Worker 包体预算（默认告警，--strict 报错）
 npm run verify:e2e                          # verify + Electron E2E
 npm run verify:web-e2e                      # verify + Browser Playwright E2E
