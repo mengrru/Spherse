@@ -66,8 +66,7 @@
        // eslint-disable-next-line @typescript-eslint/no-explicit-any
        export type AnyAgentTool = AgentTool<any>;
        ```
-     - `TypeBoxAgentTool<TParameters extends TSchema = TSchema, TDetails = unknown>` 改为默认 `unknown` 并 `extends Omit<AnyAgentTool, ...>`（或精确 `Omit<AgentTool<TSchema, TDetails>, ...>` — 需保证 `TypeBoxAgentTool` 仍可赋值给 `AnyAgentTool`）；
-     - 同步将 `packages/core/src/plugins/render/tools/render-card.ts` 的返回类型补全为 `TypeBoxAgentTool<typeof RenderCardParams, RenderCardResultDetails>`，并复查其余单参数 `TypeBoxAgentTool` 工具是否访问 `.details.*`；
+     - `TypeBoxAgentTool<TParameters extends TSchema = TSchema, TDetails = Record<string, unknown> | undefined>` 将默认 `TDetails` 从 `any` 收紧为 `Record<string, unknown> | undefined` 并 `extends Omit<AgentTool<TSchema, TDetails>, ...>`（全仓 13 个单参数工具在成功/错误分支会返回不同对象或 `undefined`，选用 `Record<string, unknown> | undefined` 可在完全消除 `any` 的同时兼容所有单参数工具及其测试，无需强行修改各工具签名；`render-card.test.ts` 同步显式断言 `expect(result.details).toBeDefined()`）；
      - `packages/core/src/services/session/events.ts:81` 的 `AgentToolResult<any>` 改为 `AgentToolResult<unknown>`；
      - 将 `packages/core/src/` 中其余全部 31 处 `AgentTool<any>` 替换为 `AnyAgentTool`。
    - `packages/rpc/src/registry/define.ts`：
@@ -112,14 +111,14 @@
    - `chat-session-hub.test.ts`（1 条）：修正第 368 行断言前收窄逻辑。
 3. **`packages/desktop`（14 条 = 根测试 10 + E2E 4）**：
    - E2E 4 条：修正 `close-to-tray.spec.ts` `env` 过滤 `undefined`、`text-selection-session.spec.ts` 将 element 收窄为 `HTMLTextAreaElement | HTMLInputElement`、`unsafe-location-guard.spec.ts` 对 `ElectronApplication` 做非空断言；
-   - 根测试 10 条：修正 `release-pipeline.test.ts` 可空查找断言；`changelog-generator.test.ts` 在 `allowJs: true` 下同步修正 `fetchImpl` mock 签名（与 `build-changelog.mjs` 兼容）与 tuple 断言。
+   - 根测试 10 条：修正 `release-pipeline.test.ts` 可空查找断言；`scripts/build-changelog.mjs` 的 `fetchAllPages` 将 `token` 默认值由 `undefined` 显式写为 `""`（与原 truthy 判断运行时等价，使 `allowJs: true` 下 TS 将 `token` 推导为可选 `string`），`changelog-generator.test.ts` 同步修正 `fetchImpl` mock 签名与 tuple 断言。
 4. **`packages/browser`（9 条）**：
    - `worker-rpc-lifecycle.browser.test.ts`：修正已迁移至 `@spherse/rpc` 的 `RpcTransport` 导入；
    - `project-registry-lifecycle.node.test.ts`：第 131 行改为通过真实公开方法（`closeAll()` 后调用 `create(...)` 等公开入口）验证 closing 状态拒绝语义，不反射强转私有 `ensureOpen`；
    - `opfs-json-worker.ts`：将 `self` 断言为 Worker 局部接口 `{ postMessage(message: unknown): void; onmessage: ... }`（切勿按 `Window.postMessage` 传第二参数 `"*"`）；
    - `cloud-auth.node.test.ts`、`e2e/browser-runtime.spec.ts`：修正回调/Mock 类型与 `unknown` 收窄。
 5. **`packages/server`（3 条）**：
-   - `packages/server/package.json` `devDependencies` 安装 `@types/ws`，补齐 `preview-tickets.test.ts:158` 回调参数类型。
+   - `packages/server/package.json` `devDependencies` 安装 `@types/ws`，`preview-tickets.test.ts:158` 的 `ws.on("unexpected-response", ...)` 回调参数即自动获得类型推导，3 条报错一并收口。
 
 ### 3.4 清理 `.vitest-attachments/` 与新增 `scripts/check-repo-hygiene.mjs`
 

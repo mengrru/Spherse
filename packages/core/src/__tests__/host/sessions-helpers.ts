@@ -41,15 +41,14 @@ export async function createTestAgent(opened: OpenedProject, content: string = T
   return opened.handle.agents.create("test-agent", content);
 }
 
-export interface SeedEvent {
-  type: SessionEventType;
-  data: SessionEventMap[SessionEventType];
-}
+export type SeedEvent = {
+  [K in SessionEventType]: { type: K; data: SessionEventMap[K] };
+}[SessionEventType];
 
 export async function seedEvents(store: SessionStorePort, sessionId: string, events: ReadonlyArray<SeedEvent>): Promise<void> {
   await store.appendEvents(
     sessionId,
-    events.map((event, seq) => ({ type: event.type, seq, time: seq + 1, data: event.data }) as never),
+    events.map((event, seq) => ({ ...event, seq, time: seq + 1 }) as SessionEvent),
     EVENT_SCHEMA_VERSION,
   );
 }

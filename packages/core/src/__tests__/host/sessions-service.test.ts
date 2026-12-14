@@ -1310,7 +1310,7 @@ describe("SessionsService — event-backed session reads", () => {
     await store.appendEvents(
       sessionId,
       tail.map(
-        (event, index) => ({ type: event.type, seq: index + 2, time: index + 3, data: event.data }) as never,
+        (event, index) => ({ ...event, seq: index + 2, time: index + 3 }),
       ),
       1,
     );

@@ -2,29 +2,37 @@ import { describe, expect, it } from "vitest";
 import { RunSnapshot } from "../../chat/chat-run-snapshot.js";
 
 type SnapshotEvent = Parameters<RunSnapshot["record"]>[0];
+type EventOf<T extends SnapshotEvent["type"]> = Extract<SnapshotEvent, { type: T }>;
+type EnrichedEvent<T extends SnapshotEvent["type"]> = Partial<EventOf<T>> & {
+  type: T;
+  message?: Record<string, unknown>;
+  messageId?: string;
+  seq?: number;
+  partialResult?: unknown;
+};
 
-function asEvent(value: Record<string, unknown>): SnapshotEvent {
+function makeEvent<T extends SnapshotEvent["type"]>(value: EnrichedEvent<T>): SnapshotEvent {
   return value as unknown as SnapshotEvent;
 }
 
-const start = asEvent({ type: "message_start", message: { role: "assistant" }, messageId: "m1" });
+const start = makeEvent({ type: "message_start", message: { role: "assistant" }, messageId: "m1" });
 const update = (text: string) =>
-  asEvent({
+  makeEvent({
     type: "message_update",
     message: { content: text },
     messageId: "m1",
   });
-const end = asEvent({ type: "message_end", message: { role: "assistant" }, messageId: "m1", seq: 5 });
+const end = makeEvent({ type: "message_end", message: { role: "assistant" }, messageId: "m1", seq: 5 });
 
 const toolStart = (toolCallId: string) =>
-  asEvent({
+  makeEvent({
     type: "tool_execution_start",
     toolCallId,
     toolName: "read_file",
     args: {},
   });
 const toolUpdate = (toolCallId: string, partial: string) =>
-  asEvent({
+  makeEvent({
     type: "tool_execution_update",
     toolCallId,
     toolName: "read_file",
@@ -32,7 +40,7 @@ const toolUpdate = (toolCallId: string, partial: string) =>
     partialResult: partial,
   });
 const toolResultEnd = (toolCallId: string) =>
-  asEvent({
+  makeEvent({
     type: "message_end",
     message: { role: "toolResult", toolCallId },
   });
@@ -59,7 +67,7 @@ describe("RunSnapshot", () => {
 
   it("keeps a message_end without messageId in the snapshot", () => {
     const snapshot = new RunSnapshot();
-    const anonymousEnd = asEvent({ type: "message_end", message: { role: "assistant" } });
+    const anonymousEnd = makeEvent({ type: "message_end", message: { role: "assistant" } });
     snapshot.record(anonymousEnd);
 
     expect(snapshot.inFlight).toEqual([anonymousEnd]);
@@ -96,7 +104,7 @@ describe("RunSnapshot", () => {
 
   it("appends unknown events and reset clears the snapshot", () => {
     const snapshot = new RunSnapshot();
-    const agentStart = asEvent({ type: "agent_start" });
+    const agentStart = makeEvent({ type: "agent_start" });
     snapshot.record(agentStart);
     expect(snapshot.inFlight).toEqual([agentStart]);
 

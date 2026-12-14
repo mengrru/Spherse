@@ -120,3 +120,34 @@ test("skips cleanly when directory is not a git repository", () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("fails loudly when git exits non-zero (e.g. broken .git file)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "spherse-broken-git-"));
+  try {
+    writeFileSync(join(dir, ".git"), "gitdir: /nonexistent/path\n");
+    const res = checkRepoHygiene(dir);
+    assert.equal(res.ok, false);
+    assert.equal(res.skipped, false);
+    assert.match(res.error ?? "", /git ls-files exited with status/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("handles spaces and non-ASCII characters in tracked ignored paths via -z", () => {
+  const dir = makeTempRepo();
+  try {
+    writeFileSync(join(dir, ".gitignore"), "artifacts/\n");
+    mkdirSync(join(dir, "artifacts"), { recursive: true });
+    const weirdFile = "artifacts/截图 with spaces.png";
+    writeFileSync(join(dir, weirdFile), "png");
+    git(dir, ["add", ".gitignore"]);
+    git(dir, ["add", "-f", weirdFile]);
+
+    const res = checkRepoHygiene(dir);
+    assert.equal(res.ok, false);
+    assert.deepEqual(res.trackedIgnored, [weirdFile]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

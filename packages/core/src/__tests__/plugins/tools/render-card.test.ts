@@ -115,6 +115,7 @@ describe("createRenderCardTool", () => {
     expect(details.html).toBe("");
     expect(details.file_path).toBe("assets/photo.png");
     expect(firstText(result)).toBe("HTML card rendered successfully");
+    expect(result.details).toBeDefined();
     expect(result.details?.cardType).toBe("html");
     expect(result.details?.file_path).toBe("assets/photo.png");
   });
@@ -246,6 +247,7 @@ describe("createRenderCardTool", () => {
       undefined as any,
     );
 
+    expect(result.details).toBeDefined();
     expect(result.details?.cardType).toBe("html");
     expect(result.details).not.toHaveProperty("html");
     expect(result.details?.title).toBe("Test");
@@ -267,6 +269,7 @@ describe("createRenderCardTool", () => {
       undefined as any,
     );
 
+    expect(result.details).toBeDefined();
     expect(result.details?.cardType).toBe("html");
     expect(result.details).not.toHaveProperty("html");
     expect(result.details?.file_path).toBe("output/report.html");
