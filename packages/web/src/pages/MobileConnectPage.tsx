@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useI18n } from "@spherse/i18n/react";
 import { toast } from "sonner";
@@ -10,19 +10,29 @@ import { useHostBridge } from "@spherse/app/host-bridge-context";
 import { useAppStore } from "@spherse/app/stores/app";
 import { useBusStore } from "@spherse/app/stores/bus";
 import { runWebVersionGuard } from "../version-guard";
-import { readWebConnection, WEB_CONNECTION_STORAGE_KEY } from "../host-bridge-web";
+import {
+  createCandidateWebHostBridge,
+  persistWebConnection,
+  readWebConnection,
+} from "../host-bridge-web";
+import { ManualPanel } from "./connect/ManualPanel";
+import { ConfirmDeepLinkPanel } from "./connect/ConfirmDeepLinkPanel";
+import {
+  baseUrlErrorTranslationKey,
+  sanitizeTargetPath,
+  validateConnectBaseUrl,
+} from "./connect/connect-validation";
+
 const ScanPanel = lazy(() =>
   import("./connect/ScanPanel").then((m) => ({ default: m.ScanPanel })),
 );
-import { ManualPanel } from "./connect/ManualPanel";
 
 type Mode = "menu" | "scan" | "manual";
 
-function persistConnection(conn: ConnectPayload): void {
-  localStorage.setItem(
-    WEB_CONNECTION_STORAGE_KEY,
-    JSON.stringify({ baseUrl: conn.baseUrl.replace(/\/+$/, ""), token: conn.token }),
-  );
+interface PendingDeepLink {
+  baseUrl: string;
+  token: string;
+  targetPath?: string;
 }
 
 export function MobileConnectPage() {
@@ -35,50 +45,116 @@ export function MobileConnectPage() {
   const [submitting, setSubmitting] = useState(false);
   const [manualBaseUrl, setManualBaseUrl] = useState("");
   const [manualToken, setManualToken] = useState("");
-  const [hasSavedConnection] = useState(() => Boolean(readWebConnection()?.baseUrl));
+  const [pendingDeepLink, setPendingDeepLink] = useState<PendingDeepLink | null>(null);
+  const [savedBaseUrl, setSavedBaseUrl] = useState<string | null>(
+    () => readWebConnection()?.baseUrl ?? null,
+  );
+  const connectingRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const handleConnect = async (conn: ConnectPayload, targetPath?: string) => {
+    if (connectingRef.current) return;
+    const urlValidation = validateConnectBaseUrl(conn.baseUrl);
+    if (!urlValidation.ok) {
+      toast.error(t(baseUrlErrorTranslationKey(urlValidation.reason)));
+      return;
+    }
+    const trimmedToken = conn.token.trim();
+    if (trimmedToken === "") {
+      toast.error(t("mobile-connect.invalidQr"));
+      return;
+    }
+
+    const normalizedConn = { baseUrl: urlValidation.normalizedUrl, token: trimmedToken };
+    const safeTargetPath = sanitizeTargetPath(targetPath ?? conn.targetPath);
+    const candidateBridge = createCandidateWebHostBridge(bridge, normalizedConn);
+
+    connectingRef.current = true;
     setSubmitting(true);
     try {
-      persistConnection(conn);
-      let finish: (() => void) | undefined;
-      const [firstProjectId, compatibility] = await Promise.all([
-        restoreProjects(bridge, { initialGate: false }),
-        runWebVersionGuard(() => finish?.()),
-      ]);
-      finish = () => {
+      const firstProjectId = await restoreProjects(candidateBridge, { initialGate: false });
+      persistWebConnection(normalizedConn);
+      if (mountedRef.current) {
+        setSavedBaseUrl(normalizedConn.baseUrl);
+      }
+      void useBusStore.getState().init(bridge);
+      const finish = () => {
+        if (!mountedRef.current) return;
         toast.success(t("mobile-connect.connected"));
-        if (targetPath) {
-          navigate(targetPath, { replace: true });
+        if (safeTargetPath) {
+          navigate(safeTargetPath, { replace: true });
         } else if (firstProjectId) {
           navigate(`/project/${firstProjectId}`, { replace: true });
         } else {
           navigate("/", { replace: true });
         }
       };
-      void useBusStore.getState().init(bridge);
+      const compatibility = await runWebVersionGuard(finish, normalizedConn);
+      if (!mountedRef.current) return;
       if (compatibility === "incompatible") return;
       finish();
     } catch (err) {
-      toast.error(t("mobile-connect.connectFailed", { error: (err as Error).message }));
+      if (mountedRef.current) {
+        toast.error(t("mobile-connect.connectFailed", { error: (err as Error).message }));
+      }
     } finally {
-      setSubmitting(false);
+      connectingRef.current = false;
+      if (mountedRef.current) {
+        setSubmitting(false);
+      }
     }
   };
 
   useEffect(() => {
+    const hasBase = searchParams.has("base");
+    const hasToken = searchParams.has("token");
+    if (!hasBase && !hasToken) return;
+
     const base = searchParams.get("base");
-    const token = searchParams.get("token");
-    if (!base || !token) return;
+    const token = searchParams.get("token")?.trim() ?? "";
     const path = searchParams.get("targetPath");
     const cleaned = new URLSearchParams(searchParams);
     cleaned.delete("base");
     cleaned.delete("token");
     cleaned.delete("targetPath");
     setSearchParams(cleaned, { replace: true });
-    void handleConnect({ baseUrl: base, token }, path ?? undefined);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+
+    if (!base || !token) return;
+    const validation = validateConnectBaseUrl(base);
+    if (!validation.ok) {
+      toast.error(t(baseUrlErrorTranslationKey(validation.reason)));
+      return;
+    }
+    setMode("menu");
+    setPendingDeepLink({
+      baseUrl: validation.normalizedUrl,
+      token,
+      targetPath: sanitizeTargetPath(path),
+    });
+  }, [searchParams, setSearchParams, t]);
+
+  const handleConfirmDeepLink = () => {
+    if (!pendingDeepLink) return;
+    const target = pendingDeepLink;
+    setPendingDeepLink(null);
+    void handleConnect({ baseUrl: target.baseUrl, token: target.token }, target.targetPath);
+  };
+
+  const handleCancelDeepLink = () => {
+    setPendingDeepLink(null);
+    setMode("menu");
+    const activeProjectId = useAppStore.getState().activeProjectId;
+    if (activeProjectId) {
+      navigate(`/project/${activeProjectId}`, { replace: true });
+    }
+  };
 
   return (
     <div className="flex h-full flex-1 flex-col items-center justify-center overflow-auto bg-background px-6 text-foreground">
@@ -92,6 +168,14 @@ export function MobileConnectPage() {
           <Loader2Icon className="size-6 animate-spin" />
           <p className="text-sm">{t("mobile-connect.connecting")}</p>
         </div>
+      ) : pendingDeepLink ? (
+        <ConfirmDeepLinkPanel
+          baseUrl={pendingDeepLink.baseUrl}
+          currentBaseUrl={savedBaseUrl}
+          submitting={submitting}
+          onConfirm={handleConfirmDeepLink}
+          onCancel={handleCancelDeepLink}
+        />
       ) : mode === "menu" ? (
         <div className="flex w-full max-w-sm flex-col gap-3">
           <div className="grid grid-cols-2 gap-3">
@@ -104,7 +188,7 @@ export function MobileConnectPage() {
               {t("mobile-connect.manual")}
             </Button>
           </div>
-          {hasSavedConnection && <WebDisconnectButton variant="panel" className="mt-4" />}
+          {savedBaseUrl && <WebDisconnectButton variant="panel" className="mt-4" />}
         </div>
       ) : mode === "scan" ? (
         <Suspense fallback={null}>

@@ -1607,6 +1607,24 @@ export const zhCN = {
   "mobile-connect.disconnectTitle": "断开连接？",
   // web 端断开连接确认弹窗正文
   "mobile-connect.disconnectDescription": "将清除已保存的连接信息并返回连接页",
+  // 移动端通过外部深度链接进入连接页时的确认卡片标题
+  "mobile-connect.confirmTitle": "确认连接到服务器",
+  // 移动端深度链接确认卡片正文，提示用户核对即将连接的目标桌面端地址
+  "mobile-connect.confirmDescription": "即将通过外部链接连接到以下桌面端，请确认地址可信：",
+  // 移动端深度链接确认卡片替换提醒：当前已存在不同服务器连接时展示，{currentBaseUrl} 为当前已保存的服务器地址
+  "mobile-connect.confirmReplaceNotice": "确认后将替换当前已保存的连接（{currentBaseUrl}）",
+  // 移动端深度链接确认卡片的主确认按钮
+  "mobile-connect.confirmConnect": "确认连接",
+  // 移动端连接页服务器地址格式非法时的错误提示（手动输入内联报错 / 扫码与深链 toast）
+  "mobile-connect.invalidBaseUrl": "请输入有效的服务器地址（如 https://... 或本地 http://localhost:...）",
+  // 移动端连接页拒绝非回环明文 http:// 服务器地址时的安全提示
+  "mobile-connect.insecureHttp": "仅本地地址（localhost / 127.0.0.1 / ::1）允许 http://，远程连接请使用 https://",
+  // 移动端连接页拒绝包含内嵌用户名/密码的 URL 时的安全提示
+  "mobile-connect.embeddedCredentials": "服务器地址不能包含用户名或密码",
+  // 移动端手动连接页访问令牌输入框右侧「显示令牌」切换按钮的 aria-label
+  "mobile-connect.showToken": "显示访问令牌",
+  // 移动端手动连接页访问令牌输入框右侧「隐藏令牌」切换按钮的 aria-label
+  "mobile-connect.hideToken": "隐藏访问令牌",
   // web 端检测到桌面端版本与 web 端主/次版本不一致时的硬拦截全屏页标题
   "web-version.incompatibleTitle": "桌面端版本不兼容",
   // 硬拦截全屏页正文，{appVersion} 为桌面端版本号，{webVersion} 为 web 端版本号；网页可能因缓存过旧，桌面端也可能待升级，故同时给出两个动作
