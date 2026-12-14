@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Component, Context as Ctx } from "../../../cordis.js";
 import { skillPlugin } from "../../../plugins/skill/index.js";
-import { closeProject, openTempProject, type OpenedProject } from "../../helpers.js";
+import { closeProject, openTempProject, type OpenedProject, firstText } from "../../helpers.js";
 import { agentStore } from "../../host/sessions-helpers.js";
 import { pluginOf, toolNames } from "../../host/plugins-helpers.js";
 import { blockKinds, collectBlocks, collectTools, fakeScope, toolByName } from "../helpers.js";
@@ -119,7 +119,7 @@ describe("skillPlugin", () => {
 
     const result = await toolByName(tools, "load_skill").execute("tc-1", { skill_name: "local-skill" }, undefined);
 
-    expect(result.content[0].text).toContain("Agent-local instructions.");
-    expect(result.content[0].text).not.toContain("Local instructions.");
+    expect(firstText(result)).toContain("Agent-local instructions.");
+    expect(firstText(result)).not.toContain("Local instructions.");
   });
 });

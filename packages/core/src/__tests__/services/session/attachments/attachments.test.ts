@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
+import type { UserMessage } from "@earendil-works/pi-ai";
 import {
   prepareAttachmentUserMessage,
   sanitizeAttachmentEvent,
@@ -11,15 +12,14 @@ import { NodeFsPort } from "../../../../node/node-fs-port.js";
 
 const image: Attachment = { type: "image", path: ".spherse/attachments/photo.png", mimeType: "image/png" };
 
-const fullUser = () =>
-  ({
-    role: "user",
-    content: [
-      { type: "text", text: "describe this" },
-      { type: "image", data: "AAAA", mimeType: "image/png" },
-    ],
-    timestamp: 1,
-  }) as unknown as AgentMessage;
+const fullUser = (): UserMessage => ({
+  role: "user",
+  content: [
+    { type: "text", text: "describe this" },
+    { type: "image", data: "AAAA", mimeType: "image/png" },
+  ],
+  timestamp: 1,
+});
 
 describe("prepareAttachmentUserMessage / stripUserAttachments", () => {
   it("prepares text plus processed blocks and strips back to text with _attachments", async () => {

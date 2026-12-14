@@ -34,7 +34,7 @@ const doc = {
 describe("runQuery", () => {
   it("filters by enum and paginates by cursor without overlap", () => {
     const p1 = runQuery(doc, manifest.queries.listTodos, { status: "pending" }, { limit: 2 });
-    expect(p1.value.map((r: { id: string }) => r.id)).toEqual(["a", "c"]);
+    expect((p1.value as Array<{ id: string }>).map((r) => r.id)).toEqual(["a", "c"]);
     expect(p1.total).toBe(3);
     expect(p1.nextAfter).toBeDefined();
 
@@ -42,12 +42,12 @@ describe("runQuery", () => {
       todos: [todo("z", "pending", 9), ...doc.todos, todo("w", "pending", 9)],
     };
     const p2 = runQuery(disturbed, manifest.queries.listTodos, { status: "pending" }, { limit: 2, after: p1.nextAfter! });
-    expect(p2.value.map((r: { id: string }) => r.id)).toEqual(["e", "w"]);
+    expect((p2.value as Array<{ id: string }>).map((r) => r.id)).toEqual(["e", "w"]);
   });
 
   it("sorts by field with dir", () => {
     const r = runQuery(doc, manifest.queries.listTodos, { sort: "priority", dir: "asc" }, { limit: 10 });
-    expect(r.value.map((r: { priority: number }) => r.priority)).toEqual([1, 1, 2, 2, 3]);
+    expect((r.value as Array<{ priority: number }>).map((r) => r.priority)).toEqual([1, 1, 2, 2, 3]);
   });
 
   it("identity implicit single lookup", () => {
@@ -77,7 +77,7 @@ describe("runQuery", () => {
     const big = { logs: [{ blob: "x".repeat(5 * 1024), id: "big1" }] };
     const r = runQuery(big, manifest.queries.listNoIdentity, {});
     expect(r.truncatedItems).toEqual([0]);
-    expect((r.value[0] as { _truncated: boolean })._truncated).toBe(true);
+    expect(((r.value as Array<{ _truncated: boolean }>)[0])._truncated).toBe(true);
   });
 
   it("rejects invalid params", () => {

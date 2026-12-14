@@ -1,4 +1,4 @@
-import type { AgentTool, StreamFn } from "@earendil-works/pi-agent-core";
+import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context } from "../../cordis.js";
 import { ConflictError } from "../../errors.js";
 import type { AgentProfile, SamplingParams } from "../../types.js";
@@ -21,6 +21,7 @@ import type {
   StreamDecorator,
 } from "./events.js";
 import { buildSystemPrompt } from "./prompt-blocks.js";
+import type { AnyAgentTool } from "./tool-types.js";
 
 export const DEFAULT_CONTRIBUTION_PRIORITY = 100;
 
@@ -71,7 +72,7 @@ export interface AssemblyInput {
 export interface AssemblyResult {
   readonly contributions: Contributions;
   readonly systemPrompt: string;
-  readonly tools: readonly AgentTool<any>[];
+  readonly tools: readonly AnyAgentTool[];
 }
 
 type ContributionEvent =
@@ -104,7 +105,7 @@ function findDuplicate(names: Iterable<string>): string | undefined {
   return undefined;
 }
 
-function mountTools(contributed: readonly AgentTool<any>[], whitelist: readonly string[]): AgentTool<any>[] {
+function mountTools(contributed: readonly AnyAgentTool[], whitelist: readonly string[]): AnyAgentTool[] {
   const duplicate = findDuplicate(contributed.map((tool) => tool.name));
   if (duplicate !== undefined) {
     throw new ConflictError(`Tool "${duplicate}" is contributed more than once by agent/tools`);
@@ -117,10 +118,10 @@ function mountTools(contributed: readonly AgentTool<any>[], whitelist: readonly 
 }
 
 function mergeFeatureTools(
-  contributed: readonly AgentTool<any>[],
-  mounted: readonly AgentTool<any>[],
+  contributed: readonly AnyAgentTool[],
+  mounted: readonly AnyAgentTool[],
   log: Context["logger"],
-): AgentTool<any>[] {
+): AnyAgentTool[] {
   const duplicate = findDuplicate(contributed.map((tool) => tool.name));
   if (duplicate !== undefined) {
     throw new ConflictError(`Feature tool "${duplicate}" is contributed more than once by agent/feature-tools`);
@@ -159,12 +160,12 @@ export async function assembleSession(input: AssemblyInput): Promise<AssemblyRes
     }
   };
 
-  const contributedTools: AgentTool<any>[] = [];
+  const contributedTools: AnyAgentTool[] = [];
   await dispatch("agent/tools", () => ctx.parallel(sessions, "agent/tools", scope, contributedTools));
   resolveToolNames(contributedTools.map((tool) => tool.name));
   const mounted = mountTools(contributedTools, profile.tools ?? []);
 
-  const contributedFeatures: AgentTool<any>[] = [];
+  const contributedFeatures: AnyAgentTool[] = [];
   await dispatch("agent/feature-tools", () =>
     ctx.parallel(sessions, "agent/feature-tools", scope, contributedFeatures),
   );

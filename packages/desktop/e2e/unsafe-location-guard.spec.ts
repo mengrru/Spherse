@@ -142,8 +142,8 @@ test("startup warns about restored projects inside the unsafe zone", async () =>
     await expect(restoredSwitcher).toBeVisible({ timeout: 30_000 });
     await restoredSwitcher.click();
     await expect(page.locator("[data-project-avatar]")).toHaveCount(1, { timeout: 30_000 });
-    await expect.poll(async () => (await recordedDialogs(app)).length).toBe(1);
-    const dialogs = await recordedDialogs(app);
+    await expect.poll(async () => (await recordedDialogs(app!)).length).toBe(1);
+    const dialogs = await recordedDialogs(app!);
     expect(dialogs[0]).toEqual({
       kind: "startupUnsafeWarning",
       detail: expect.stringContaining("my-project"),

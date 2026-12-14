@@ -18,13 +18,15 @@ test.setTimeout(60_000);
 const require = createRequire(import.meta.url);
 const electronBinary = require("electron") as unknown as string;
 
-function testEnv(userDataDir: string): NodeJS.ProcessEnv {
-  return {
-    ...process.env,
-    NODE_ENV: "test",
-    ELECTRON_ENABLE_LOGGING: "1",
-    XDG_CONFIG_HOME: userDataDir,
-  };
+function testEnv(userDataDir: string): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined) env[key] = value;
+  }
+  env.NODE_ENV = "test";
+  env.ELECTRON_ENABLE_LOGGING = "1";
+  env.XDG_CONFIG_HOME = userDataDir;
+  return env;
 }
 
 async function launch() {

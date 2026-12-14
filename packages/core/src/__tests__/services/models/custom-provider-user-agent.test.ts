@@ -10,7 +10,7 @@ let catalog: ModelsService;
 beforeAll(async () => {
   catalog = await createModels();
 });
-import type { Context, Model } from "@earendil-works/pi-ai";
+import type { Api, Context, Model } from "@earendil-works/pi-ai";
 
 const chatContext: Context = {
   messages: [{ role: "user", content: "hi", timestamp: Date.now() }],
@@ -37,7 +37,7 @@ function sseBody(): string {
 }
 
 async function captureRequestHeaders(
-  model: Model,
+  model: Model<Api>,
   options: Record<string, unknown> = {},
   body: string = sseBody(),
 ): Promise<Headers[]> {

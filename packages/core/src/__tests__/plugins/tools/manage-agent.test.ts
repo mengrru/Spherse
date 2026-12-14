@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { parseFrontmatter } from "../../../utils/frontmatter.js";
 import { createManageAgentTool, isManageAgentWriteAction } from "../../../plugins/agent-mgmt/tools/manage-agent.js";
-import { closeProject, openTempProject, type OpenedProject } from "../../helpers.js";
+import { closeProject, openTempProject, type OpenedProject, firstText } from "../../helpers.js";
 
 const KNOWN_TOOLS = { names: ["read_file", "write_file", "manage_agent"] };
 
@@ -73,13 +73,13 @@ describe("createManageAgentTool", () => {
   it("lists agents", async () => {
     const profile = await seedAgent();
     const result = await makeTool().execute("tc", { action: "list" }, undefined);
-    expect(result.content[0].text).toContain(profile.id);
-    expect(result.content[0].text).toContain("World Builder");
+    expect(firstText(result)).toContain(profile.id);
+    expect(firstText(result)).toContain("World Builder");
   });
 
   it("reports an empty project", async () => {
     const result = await makeTool().execute("tc", { action: "list" }, undefined);
-    expect(result.content[0].text).toContain("No agents");
+    expect(firstText(result)).toContain("No agents");
   });
 
   it("gets a single agent including its system prompt", async () => {
@@ -89,7 +89,7 @@ describe("createManageAgentTool", () => {
       { action: "get", agent_id: profile.id },
       undefined,
     );
-    expect(result.content[0].text).toContain("world building assistant");
+    expect(firstText(result)).toContain("world building assistant");
     expect(result.details).toMatchObject({ agentId: profile.id });
   });
 
@@ -158,7 +158,7 @@ describe("createManageAgentTool", () => {
       undefined,
     );
     expect(result.details.error).toBe(true);
-    expect(result.content[0].text).toContain("unknown tool name");
+    expect(firstText(result)).toContain("unknown tool name");
   });
 
   it("reads the known tool names lazily so a scope-resolved catalog is honored", async () => {
@@ -251,13 +251,13 @@ describe("createManageAgentTool", () => {
       `---\nname: World Builder\nquickLinks:\n  - world/characters.md\n---\n\nYou are a world building assistant.`,
     );
     const listed = await makeTool().execute("tc", { action: "list" }, undefined);
-    expect(listed.content[0].text).toContain("world/characters.md");
+    expect(firstText(listed)).toContain("world/characters.md");
     const got = await makeTool().execute(
       "tc",
       { action: "get", agent_id: profile.id },
       undefined,
     );
-    expect(got.content[0].text).toContain("world/characters.md");
+    expect(firstText(got)).toContain("world/characters.md");
   });
 
   it("reports a missing agent id", async () => {
@@ -267,7 +267,7 @@ describe("createManageAgentTool", () => {
       undefined,
     );
     expect(result.details.error).toBe(true);
-    expect(result.content[0].text).toContain("not found");
+    expect(firstText(result)).toContain("not found");
   });
 
   it("emits agent/created for create and agent/updated for update", async () => {
@@ -421,16 +421,16 @@ describe("createManageAgentTool", () => {
   it("surfaces timePerception state in list and get output", async () => {
     const profile = await seedProfileContent(PROFILE_WITH_TP_OFF);
     const listed = await makeTool().execute("tc", { action: "list" }, undefined);
-    expect(listed.content[0].text).toContain("timePerception");
-    expect(listed.content[0].text).toContain("2024-01-01T00:00:00.000Z");
-    expect(listed.content[0].text).toContain("Asia/Shanghai");
+    expect(firstText(listed)).toContain("timePerception");
+    expect(firstText(listed)).toContain("2024-01-01T00:00:00.000Z");
+    expect(firstText(listed)).toContain("Asia/Shanghai");
     const got = await makeTool().execute(
       "tc",
       { action: "get", agent_id: profile.id },
       undefined,
     );
-    expect(got.content[0].text).toContain("timePerception");
-    expect(got.content[0].text).toContain("2024-01-01T00:00:00.000Z");
+    expect(firstText(got)).toContain("timePerception");
+    expect(firstText(got)).toContain("2024-01-01T00:00:00.000Z");
   });
 
   it("keeps timePerception untouched on update when the param is omitted", async () => {

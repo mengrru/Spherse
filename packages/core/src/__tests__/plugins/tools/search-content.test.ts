@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { llmAccessPolicy } from "../../../services/access/access-policy.js";
 import { createSearchContentTool } from "../../../plugins/fs/tools/search-content.js";
-import { createTempProject, cleanupDir, writeFile } from "../../helpers.js";
+import { createTempProject, cleanupDir, writeFile, firstText } from "../../helpers.js";
 import { readDeps } from "./helpers.js";
 
 describe("createSearchContentTool", () => {
@@ -22,7 +22,7 @@ describe("createSearchContentTool", () => {
     await writeFile(projectRoot, "b.txt", "hello universe");
     const tool = createSearchContentTool(readDeps(projectRoot));
     const result = await tool.execute("tc1", { query: "hello" }, undefined as any);
-    const text = result.content[0].text as string;
+    const text = firstText(result) as string;
     expect(text).toContain("hello world");
     expect(text).toContain("hello universe");
     expect(result.details?.matches).toBe(2);
@@ -32,7 +32,7 @@ describe("createSearchContentTool", () => {
     await writeFile(projectRoot, "src/deep/a.txt", "match here");
     const tool = createSearchContentTool(readDeps(projectRoot));
     const result = await tool.execute("tc1", { query: "match" }, undefined as any);
-    expect(result.content[0].text).toContain("src/deep/a.txt:1: match here");
+    expect(firstText(result)).toContain("src/deep/a.txt:1: match here");
   });
 
   it("performs case-insensitive search", async () => {
@@ -48,7 +48,7 @@ describe("createSearchContentTool", () => {
     const tool = createSearchContentTool(readDeps(projectRoot));
     const result = await tool.execute("tc1", { query: "match", path: "sub" }, undefined as any);
     expect(result.details?.matches).toBe(1);
-    expect(result.content[0].text).toContain("deep.txt");
+    expect(firstText(result)).toContain("deep.txt");
   });
 
   it("filters by includePatterns", async () => {
@@ -61,7 +61,7 @@ describe("createSearchContentTool", () => {
       undefined as any,
     );
     expect(result.details?.matches).toBe(1);
-    expect(result.content[0].text).toContain("doc.md");
+    expect(firstText(result)).toContain("doc.md");
   });
 
   it("skips dotfiles and node_modules", async () => {
@@ -77,7 +77,7 @@ describe("createSearchContentTool", () => {
     await writeFile(projectRoot, "a.txt", "nothing relevant");
     const tool = createSearchContentTool(readDeps(projectRoot));
     const result = await tool.execute("tc1", { query: "missing" }, undefined as any);
-    expect(result.content[0].text).toContain("No matches found");
+    expect(firstText(result)).toContain("No matches found");
     expect(result.details?.matches).toBe(0);
   });
 
@@ -94,7 +94,7 @@ describe("createSearchContentTool", () => {
   it("returns error for non-existent path", async () => {
     const tool = createSearchContentTool(readDeps(projectRoot));
     const result = await tool.execute("tc1", { query: "x", path: "nope" }, undefined as any);
-    expect(result.content[0].text).toContain("Path not found");
+    expect(firstText(result)).toContain("Path not found");
   });
 
   it("skips blocked files and denies blocked search roots", async () => {
@@ -104,12 +104,12 @@ describe("createSearchContentTool", () => {
     const tool = createSearchContentTool(readDeps(projectRoot, policy));
 
     const result = await tool.execute("tc1", { query: "needle" }, undefined as any);
-    expect(result.content[0].text).toContain("public.md");
-    expect(result.content[0].text).not.toContain("secrets/key.md");
-    expect(result.content[0].text).not.toContain("needle secret");
+    expect(firstText(result)).toContain("public.md");
+    expect(firstText(result)).not.toContain("secrets/key.md");
+    expect(firstText(result)).not.toContain("needle secret");
 
     const deniedResult = await tool.execute("tc1", { query: "needle", path: "secrets" }, undefined as any);
-    expect(deniedResult.content[0].text).toContain("Access denied");
+    expect(firstText(deniedResult)).toContain("Access denied");
   });
 
   it("searches .spherse files but hides sessions.db (agentSessions unreadable)", async () => {
@@ -121,7 +121,7 @@ describe("createSearchContentTool", () => {
     const tool = createSearchContentTool(readDeps(projectRoot));
 
     const result = await tool.execute("tc1", { query: "needle", path: ".spherse", include_meta: true }, undefined as any);
-    const text = result.content[0].text as string;
+    const text = firstText(result) as string;
     expect(text).not.toContain("in db");
     expect(text).toContain("needle in profile");
     expect(text).toContain("needle in theme");
@@ -133,7 +133,7 @@ describe("createSearchContentTool", () => {
     const tool = createSearchContentTool(readDeps(projectRoot));
 
     const result = await tool.execute("tc1", { query: "needle" }, undefined as any);
-    const text = result.content[0].text as string;
+    const text = firstText(result) as string;
     expect(text).not.toContain("theme.css");
     expect(text).toContain("needle in notes");
   });
@@ -144,7 +144,7 @@ describe("createSearchContentTool", () => {
 
     const result = await tool.execute("tc1", { query: "needle", path: ".spherse" }, undefined as any);
     expect(result.details?.denied).toBe(true);
-    expect(result.content[0].text).toContain("include_meta");
+    expect(firstText(result)).toContain("include_meta");
   });
 
   it("denies searching .spherse subdirectories without include_meta", async () => {
@@ -153,7 +153,7 @@ describe("createSearchContentTool", () => {
 
     const result = await tool.execute("tc1", { query: "needle", path: ".spherse/agents" }, undefined as any);
     expect(result.details?.denied).toBe(true);
-    expect(result.content[0].text).toContain("include_meta");
+    expect(firstText(result)).toContain("include_meta");
   });
 
   it("searches .spherse recursively from root when include_meta=true", async () => {
@@ -162,7 +162,7 @@ describe("createSearchContentTool", () => {
     const tool = createSearchContentTool(readDeps(projectRoot));
 
     const result = await tool.execute("tc1", { query: "needle", include_meta: true }, undefined as any);
-    const text = result.content[0].text as string;
+    const text = firstText(result) as string;
     expect(text).toContain("needle in profile");
     expect(text).toContain("needle in notes");
   });
@@ -177,7 +177,7 @@ describe("createSearchContentTool", () => {
 
     const tool = createSearchContentTool(readDeps(projectRoot));
     const result = await tool.execute("tc1", { query: "needle" }, undefined as any);
-    const text = result.content[0].text as string;
+    const text = firstText(result) as string;
 
     expect(text).toContain("notes.txt");
     expect(text).not.toContain("store.db");
@@ -195,7 +195,7 @@ describe("createSearchContentTool", () => {
     const result = await tool.execute("tc1", { query: "needle" }, undefined as any);
 
     expect(result.details?.matches).toBe(1);
-    expect(result.content[0].text as string).toContain("img.txt");
-    expect(result.content[0].text as string).not.toContain("photo.png");
+    expect(firstText(result) as string).toContain("img.txt");
+    expect(firstText(result) as string).not.toContain("photo.png");
   });
 });

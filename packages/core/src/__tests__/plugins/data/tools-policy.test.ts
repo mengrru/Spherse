@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { firstText } from "../../helpers.js";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -63,8 +64,8 @@ describe("data tools apply the access policy to the canonical path", () => {
 
     const readResult = await read.execute("tc-1", { file }, undefined as never);
     expect(readResult.details).toMatchObject(deniedDetails);
-    expect(readResult.content[0].text).toContain("Access denied");
-    expect(readResult.content[0].text).not.toContain("listTodos");
+    expect(firstText(readResult)).toContain("Access denied");
+    expect(firstText(readResult)).not.toContain("listTodos");
 
     const queryResult = await query.execute("tc-2", { file, name: "listTodos" }, undefined as never);
     expect(queryResult.details).toMatchObject(deniedDetails);
@@ -78,7 +79,7 @@ describe("data tools apply the access policy to the canonical path", () => {
     const { read, mutate } = tools();
 
     const outline = await read.execute("tc-1", { file: abs("public.data.json") }, undefined as never);
-    expect(outline.content[0].text).toContain("addTodo");
+    expect(firstText(outline)).toContain("addTodo");
 
     const added = await mutate.execute(
       "tc-2",
@@ -97,6 +98,6 @@ describe("data tools apply the access policy to the canonical path", () => {
     const { read } = tools();
     const result = await read.execute("tc-1", { file: spell(".spherse/cards/x.data.json") }, undefined as never);
     expect(result.details).toMatchObject({ error: true });
-    expect(result.content[0].text).toContain(".spherse");
+    expect(firstText(result)).toContain(".spherse");
   });
 });

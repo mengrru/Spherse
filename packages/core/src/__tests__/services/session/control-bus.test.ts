@@ -49,7 +49,9 @@ describe("SessionControlBus", () => {
   it("emits control_request on request and control_resolved on resolve", async () => {
     const bus = new SessionControlBus();
     const events: SessionControlEvent[] = [];
-    bus.setEventSink((e) => events.push(e));
+    bus.setEventSink((e) => {
+      events.push(e);
+    });
     const p = bus.request(
       { requestId: "r4", kind: "approval", toolCallId: "tc4", toolName: "run_command", args: { command: "ls" } },
       60_000,
@@ -68,8 +70,12 @@ describe("SessionControlBus", () => {
     const bus = new SessionControlBus();
     const outer: string[] = [];
     const inner: string[] = [];
-    bus.setEventSink((e) => outer.push(e.type));
-    const previous = bus.swapEventSink((e) => inner.push(e.type));
+    bus.setEventSink((e) => {
+      outer.push(e.type);
+    });
+    const previous = bus.swapEventSink((e) => {
+      inner.push(e.type);
+    });
     const p = bus.request(
       { requestId: "r6", kind: "approval", toolCallId: "tc6", toolName: "run_command", args: {} },
       60_000,
@@ -116,7 +122,9 @@ describe("SessionControlBus", () => {
   it("emits control_request for question kind with correct shape", async () => {
     const bus = new SessionControlBus();
     const events: SessionControlEvent[] = [];
-    bus.setEventSink((e) => events.push(e));
+    bus.setEventSink((e) => {
+      events.push(e);
+    });
     const p = bus.request(
       { requestId: "q1", kind: "question", toolCallId: "tcq1", toolName: "ask_user", args: { question: "continue?" } },
       60_000,
@@ -138,7 +146,9 @@ describe("SessionControlBus", () => {
   it("resolves a question request and emits control_resolved with answer", async () => {
     const bus = new SessionControlBus();
     const events: SessionControlEvent[] = [];
-    bus.setEventSink((e) => events.push(e));
+    bus.setEventSink((e) => {
+      events.push(e);
+    });
     const p = bus.request(
       { requestId: "q2", kind: "question", toolCallId: "tcq2", toolName: "ask_user", args: { question: "pick one" } },
       60_000,
@@ -161,7 +171,9 @@ describe("SessionControlBus", () => {
   it("resolves a question request with timeout fallback when the timer fires", async () => {
     const bus = new SessionControlBus();
     const events: SessionControlEvent[] = [];
-    bus.setEventSink((e) => events.push(e));
+    bus.setEventSink((e) => {
+      events.push(e);
+    });
     const p = bus.request(
       { requestId: "q3", kind: "question", toolCallId: "tcq3", toolName: "ask_user", args: {} },
       40,
@@ -194,7 +206,9 @@ describe("SessionControlBus", () => {
   it("rejectAll emits aborted control_resolved for every pending request", async () => {
     const bus = new SessionControlBus();
     const events: SessionControlEvent[] = [];
-    bus.setEventSink((e) => events.push(e));
+    bus.setEventSink((e) => {
+      events.push(e);
+    });
     const approval = bus.request(
       { requestId: "ra", kind: "approval", toolCallId: "tc", toolName: "run_command", args: {} },
       60_000,

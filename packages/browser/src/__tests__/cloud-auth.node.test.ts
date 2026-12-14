@@ -80,7 +80,7 @@ describe("createBrowserAuthApi", () => {
 
   it("fetches /v1/auth/me with credentials include, validates contract, and handles signOut + BroadcastChannel", async () => {
     const posted: unknown[] = [];
-    let onMessage: ((event: MessageEvent) => void) | null = null;
+    const channelRef: { onMessage: ((event: MessageEvent) => void) | null } = { onMessage: null };
     const channelNames: string[] = [];
 
     const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
@@ -125,10 +125,10 @@ describe("createBrowserAuthApi", () => {
           postMessage: (msg) => posted.push(msg),
           close: vi.fn(),
           get onmessage() {
-            return onMessage;
+            return channelRef.onMessage;
           },
           set onmessage(fn) {
-            onMessage = fn;
+            channelRef.onMessage = fn;
           },
         };
       },
@@ -153,14 +153,14 @@ describe("createBrowserAuthApi", () => {
     expect(await api.getAuthState()).toEqual({ status: "signed-out" });
     expect(posted).toEqual([{ type: "sync" }, { type: "sync" }]);
 
-    onMessage?.(new MessageEvent("message", { data: { type: "sync" } }));
+    channelRef.onMessage?.(new MessageEvent("message", { data: { type: "sync" } }));
     await new Promise((r) => setTimeout(r, 10));
     expect(posted).toEqual([{ type: "sync" }, { type: "sync" }]);
   });
 
   it("maps non-2xx, invalid payload, and network errors accurately while keeping silent refresh non-destructive", async () => {
     let mode: "ok" | "bad-json" | "503" | "throw" = "ok";
-    let onMessage: ((event: MessageEvent) => void) | null = null;
+    const channelRef: { onMessage: ((event: MessageEvent) => void) | null } = { onMessage: null };
 
     const api = createBrowserAuthApi({
       apiBaseUrl: "https://api-dev.spherse.mengru.work",
@@ -177,10 +177,10 @@ describe("createBrowserAuthApi", () => {
         postMessage: vi.fn(),
         close: vi.fn(),
         get onmessage() {
-          return onMessage;
+          return channelRef.onMessage;
         },
         set onmessage(fn) {
-          onMessage = fn;
+          channelRef.onMessage = fn;
         },
       }),
       fetchImpl: vi.fn(async () => {
@@ -197,7 +197,7 @@ describe("createBrowserAuthApi", () => {
     expect((await api.getAuthState()).status).toBe("signed-in");
 
     mode = "throw";
-    onMessage?.(new MessageEvent("message", { data: { type: "sync" } }));
+    channelRef.onMessage?.(new MessageEvent("message", { data: { type: "sync" } }));
     await new Promise((r) => setTimeout(r, 10));
     expect((await api.getAuthState()).status).toBe("signed-in");
 
@@ -211,8 +211,8 @@ describe("createBrowserAuthApi", () => {
   });
 
   it("upgrades in-flight silent refresh to non-silent when refreshAuthState joins", async () => {
-    let onMessage: ((event: MessageEvent) => void) | null = null;
-    let rejectInFlight: ((err: unknown) => void) | null = null;
+    const channelRef: { onMessage: ((event: MessageEvent) => void) | null } = { onMessage: null };
+    const inFlightRef: { reject: ((err: unknown) => void) | null } = { reject: null };
     let callCount = 0;
 
     const api = createBrowserAuthApi({
@@ -230,10 +230,10 @@ describe("createBrowserAuthApi", () => {
         postMessage: vi.fn(),
         close: vi.fn(),
         get onmessage() {
-          return onMessage;
+          return channelRef.onMessage;
         },
         set onmessage(fn) {
-          onMessage = fn;
+          channelRef.onMessage = fn;
         },
       }),
       fetchImpl: vi.fn(async (input) => {
@@ -254,16 +254,16 @@ describe("createBrowserAuthApi", () => {
           });
         }
         return new Promise<Response>((_, reject) => {
-          rejectInFlight = reject;
+          inFlightRef.reject = reject;
         });
       }),
     })!;
 
     expect((await api.getAuthState()).status).toBe("signed-in");
 
-    onMessage?.(new MessageEvent("message", { data: { type: "sync" } }));
+    channelRef.onMessage?.(new MessageEvent("message", { data: { type: "sync" } }));
     const explicit = api.refreshAuthState();
-    rejectInFlight?.(new TypeError("offline"));
+    inFlightRef.reject?.(new TypeError("offline"));
 
     expect(await explicit).toEqual({ status: "error", code: "network" });
   });

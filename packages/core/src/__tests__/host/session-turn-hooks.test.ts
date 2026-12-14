@@ -15,7 +15,7 @@ import {
 } from "./sessions-helpers.js";
 import { errors, fakeTool, openHarness, pluginOf, texts, toolNames, warnings, type Harness } from "./plugins-helpers.js";
 
-type Plugins = Parameters<typeof openHarness>[0]["plugins"];
+type Plugins = NonNullable<NonNullable<Parameters<typeof openHarness>[0]>["plugins"]>;
 
 const DONE = assistantMessage("done");
 const READ_FILE_CALL = toolCallMessage([{ id: "tc-1", name: "read_file", arguments: {} }]);
@@ -29,7 +29,9 @@ const toolsPlugin = (execute?: AgentTool["execute"]) =>
 
 const toolResultOf = async (h: Harness, sessionId: string, toolName = "read_file") =>
   (await h.sessions().getSessionHistory(h.agentId, sessionId)).find(
-    (message) => message.role === "toolResult" && (message as { toolName?: string }).toolName === toolName,
+    (message) =>
+      (message as { role?: string; toolName?: string }).role === "toolResult" &&
+      (message as { toolName?: string }).toolName === toolName,
   ) as { isError?: boolean; content: unknown; details: unknown };
 
 describe("agent/turn/before", () => {
@@ -55,10 +57,10 @@ describe("agent/turn/before", () => {
       pluginOf("hooks", (ctx: Ctx) => {
         ctx.on("agent/stream-decorators", (_scope, list) => {
           list.push({
-            value: ((base: StreamFn) => ((...args: Parameters<StreamFn>) => {
+            value: (base: StreamFn) => (...args: Parameters<StreamFn>) => {
               order.push("stream");
               return base(...args);
-            })) as StreamFn,
+            },
           });
         });
         ctx.on("agent/turn/before", (_scope, turn: TurnStart) => {
@@ -243,10 +245,10 @@ describe("agent/turn/after", () => {
         ctx.on("agent/stream-decorators", (_scope, list) => {
           list.push({
             priority: 10,
-            value: ((base: StreamFn) => ((model, context, options) => {
+            value: (base: StreamFn) => (model, context, options) => {
               markers.push("decorated");
               return base(model, context, { ...options, marker: "decorated" } as never);
-            })) as StreamFn,
+            },
           });
         });
       }),
@@ -266,7 +268,11 @@ describe("agent/turn/after", () => {
     expect(summary.model).toMatchObject({ id: "gpt-4o", provider: "openai" });
     expect(summary.messages[0]).toMatchObject({ role: "system", content: prompt });
     expect(summary.messages.at(-1)).toMatchObject({ role: "user", content: "Summarize now" });
-    expect(summary.messages.map((message) => message.role)).toEqual(["system", "user", "user"]);
+    expect(summary.messages.map((message) => (message as { role?: string }).role)).toEqual([
+      "system",
+      "user",
+      "user",
+    ]);
 
     expect(contexts).toEqual([
       {
@@ -453,9 +459,9 @@ describe("agent/tool/before and agent/tool/after", () => {
           });
         }),
         pluginOf("veto-b", (ctx: Ctx) => {
-          ctx.on("agent/tool/before", () => {
+          ctx.on("agent/tool/before", async () => {
             ran.push("b");
-            return { block: true, reason: "blocked by policy" };
+            return { block: true as const, reason: "blocked by policy" };
           });
         }),
         pluginOf("veto-c", (ctx: Ctx) => {
@@ -616,10 +622,10 @@ describe("agent/reload", () => {
           });
           ctx.on("agent/stream-decorators", (_scope, list) => {
             list.push({
-              value: ((base: StreamFn) => ((...args: Parameters<StreamFn>) => {
+              value: (base: StreamFn) => (...args: Parameters<StreamFn>) => {
                 seen.push("stream");
                 return base(...args);
-              })) as StreamFn,
+              },
             });
           });
         }),

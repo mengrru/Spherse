@@ -128,6 +128,6 @@ describe("BrowserProjectRegistry remove", () => {
     expect(state.disposals).toBe(1);
     expect(registry!.list()).toEqual([]);
     expect(opfsFiles.get(REGISTRY_FILE)).toEqual(before);
-    await expect(registry!.ensureOpen("p-alpha")).rejects.toThrow("closing");
+    await expect(registry!.create("after-close")).rejects.toThrow("closing");
   });
 });

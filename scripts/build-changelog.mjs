@@ -100,7 +100,7 @@ export function buildChangelog(releases, now = new Date()) {
 
 const GITHUB_API_ORIGIN = "https://api.github.com";
 
-export async function fetchAllPages(repo, { token, fetchImpl = globalThis.fetch } = {}) {
+export async function fetchAllPages(repo, { token = "", fetchImpl = globalThis.fetch } = {}) {
   if (!fetchImpl) throw new Error("fetch is unavailable");
   const all = [];
   let page = 1;

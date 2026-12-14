@@ -6,7 +6,7 @@ describe("ModelCatalog instances", () => {
     const a = await createModels();
     const b = await createModels();
 
-    a.syncCustomProviders([{ id: "custom-one", name: "One", baseUrl: "https://one", models: ["m1"] }], {});
+    a.syncCustomProviders([{ id: "custom-one", name: "One", baseUrl: "https://one", models: ["m1"], keyless: false }], {});
 
     expect(Object.keys(a.getSupportedProviders())).toContain("custom-one");
     expect(Object.keys(b.getSupportedProviders())).not.toContain("custom-one");
@@ -15,8 +15,8 @@ describe("ModelCatalog instances", () => {
   it("resolve models independently after divergent syncs", async () => {
     const a = await createModels();
     const b = await createModels();
-    a.syncCustomProviders([{ id: "ca", name: "A", baseUrl: "https://a", models: ["mA"] }], {});
-    b.syncCustomProviders([{ id: "cb", name: "B", baseUrl: "https://b", models: ["mB"] }], {});
+    a.syncCustomProviders([{ id: "ca", name: "A", baseUrl: "https://a", models: ["mA"], keyless: false }], {});
+    b.syncCustomProviders([{ id: "cb", name: "B", baseUrl: "https://b", models: ["mB"], keyless: false }], {});
 
     expect(a.resolveModelById("ca/mA").provider).toBe("ca");
     expect(b.resolveModelById("cb/mB").provider).toBe("cb");

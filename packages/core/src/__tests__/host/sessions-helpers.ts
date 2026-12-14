@@ -49,7 +49,7 @@ export interface SeedEvent {
 export async function seedEvents(store: SessionStorePort, sessionId: string, events: ReadonlyArray<SeedEvent>): Promise<void> {
   await store.appendEvents(
     sessionId,
-    events.map((event, seq) => ({ type: event.type, seq, time: seq + 1, data: event.data })),
+    events.map((event, seq) => ({ type: event.type, seq, time: seq + 1, data: event.data }) as never),
     EVENT_SCHEMA_VERSION,
   );
 }
@@ -231,7 +231,7 @@ export function toolCallMessage(calls: ReadonlyArray<{ id: string; name: string;
 }
 
 export interface ModelStubs {
-  readonly stream: Mock<(sampling?: unknown) => StreamFn>;
+  readonly stream: Mock<ModelsService["getChatStreamFn"]>;
   readonly resolve: Mock<(modelId: string) => unknown>;
   scripted(responses: readonly AssistantMessage[]): ScriptedStream;
   gated(): GatedStream;
@@ -249,9 +249,11 @@ export function stubModels(opened: OpenedProject): ModelStubs {
   const resolve = vi.spyOn(models, "resolveModelById").mockImplementation((modelId: string) => {
     if (unresolvable.has(modelId)) throw new Error(`unknown model ${modelId}`);
     const slashIdx = modelId.indexOf("/");
-    return slashIdx >= 0
-      ? { id: modelId.slice(slashIdx + 1), provider: modelId.slice(0, slashIdx), contextWindow: CONTEXT_WINDOW }
-      : { id: modelId, provider: modelId, contextWindow: CONTEXT_WINDOW };
+    return (
+      slashIdx >= 0
+        ? { id: modelId.slice(slashIdx + 1), provider: modelId.slice(0, slashIdx), contextWindow: CONTEXT_WINDOW }
+        : { id: modelId, provider: modelId, contextWindow: CONTEXT_WINDOW }
+    ) as never;
   });
   let current: StreamFn = scriptedStream([assistantMessage("unused")]).fn;
   const relay = ((model: unknown, context: { messages?: unknown[] }, options?: { reasoning?: string }) =>

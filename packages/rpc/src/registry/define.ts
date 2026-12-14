@@ -54,6 +54,7 @@ export interface RpcGroup<C> extends Component.Object<C> {
   readonly optional: boolean;
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyRpcGroup = RpcGroup<any>;
 
 export type ChannelAttach<C> = (ctx: Context, config: C, emit: BusEmit) => () => void;
@@ -64,6 +65,7 @@ export interface RpcChannel<C> extends Component.Object<C> {
   readonly optional: boolean;
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyRpcChannel = RpcChannel<any>;
 
 interface OptionalFlag {
@@ -168,8 +170,6 @@ function defineGroup<C extends ChannelConfig>(options: DefineGroupOptions<C>, op
   };
 }
 
-type AnyGroupOptions = DefineGroupOptions<any> & OptionalFlag;
-
 interface DefineProjectGroup {
   (options: DefineGroupOptions<ProjectGroupConfig> & OptionalFlag): RpcGroup<ProjectGroupConfig>;
   <Extra extends object>(
@@ -212,9 +212,6 @@ function defineChannelSet<C extends ChannelConfig>(
   };
 }
 
-type AnyChannelsOptions = DefineChannelsOptions<any> & OptionalFlag;
-type AnyChannelOptions = DefineChannelOptions<any> & OptionalFlag;
-
 interface DefineChannels {
   (options: DefineChannelsOptions<ChannelConfig> & OptionalFlag): RpcChannel<ChannelConfig>;
   <Extra extends object>(
@@ -229,15 +226,20 @@ interface DefineChannel {
   ): RpcChannel<ChannelConfig & Extra>;
 }
 
-export const defineProjectGroup: DefineProjectGroup = (options: AnyGroupOptions) =>
-  defineGroup(options, options.optional === true);
+export const defineProjectGroup: DefineProjectGroup = <C extends ProjectGroupConfig>(
+  options: DefineGroupOptions<C> & OptionalFlag,
+) => defineGroup(options, options.optional === true);
 
-export const defineAppGroup: DefineAppGroup = (options: AnyGroupOptions) => defineGroup(options, false);
+export const defineAppGroup: DefineAppGroup = <C extends AppGroupConfig>(options: DefineGroupOptions<C>) =>
+  defineGroup(options, false);
 
-export const defineChannels: DefineChannels = (options: AnyChannelsOptions) =>
-  defineChannelSet(options, options.optional === true);
+export const defineChannels: DefineChannels = <C extends ChannelConfig>(
+  options: DefineChannelsOptions<C> & OptionalFlag,
+) => defineChannelSet(options, options.optional === true);
 
-export const defineChannel: DefineChannel = (options: AnyChannelOptions) => {
+export const defineChannel: DefineChannel = <C extends ChannelConfig>(
+  options: DefineChannelOptions<C> & OptionalFlag,
+) => {
   const { channel, attach, ...rest } = options;
   return defineChannelSet({ ...rest, channels: { [channel]: attach } }, options.optional === true);
 };

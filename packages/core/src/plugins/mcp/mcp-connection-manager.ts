@@ -1,4 +1,4 @@
-import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { AnyAgentTool } from "../../services/session/tool-types.js";
 import type { Logger } from "../../logger.js";
 import { createSilentLogger } from "../../logger.js";
 import type { McpServerConfig } from "../../store/mcp-config.js";
@@ -13,7 +13,7 @@ const NO_TRUSTED_TOOLS: ReadonlySet<string> = new Set();
 interface ServerEntry {
   config: McpServerConfig;
   connection?: McpConnection;
-  tools: AgentTool<any>[];
+  tools: AnyAgentTool[];
   info?: McpServerInfo;
   lastError?: string;
   attempts: number;
@@ -24,12 +24,12 @@ export type McpConnectFn = (
   server: McpServerConfig,
   logger: Logger,
   opts: ConnectServerOptions,
-) => Promise<{ tools: AgentTool<any>[]; connection: McpConnection; info: McpServerInfo }>;
+) => Promise<{ tools: AnyAgentTool[]; connection: McpConnection; info: McpServerInfo }>;
 
 export type McpLoadServersFn = (agentId: string) => Promise<McpServerConfig[]>;
 
 export interface McpLoadResult {
-  tools: AgentTool<any>[];
+  tools: AnyAgentTool[];
   info: McpServerInfo[];
   revision: number;
   trustedTools: ReadonlySet<string>;
@@ -71,7 +71,7 @@ export class McpConnectionManager {
 
     const servers = this.entries.get(agentId);
     if (!servers) return { tools: [], info: [], revision: this.revision(agentId), trustedTools: NO_TRUSTED_TOOLS };
-    const tools: AgentTool<any>[] = [];
+    const tools: AnyAgentTool[] = [];
     const info: McpServerInfo[] = [];
     const trustedTools = new Set<string>();
     for (const [id, entry] of servers) {

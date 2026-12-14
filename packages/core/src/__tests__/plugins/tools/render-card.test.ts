@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { llmAccessPolicy } from "../../../services/access/access-policy.js";
 import { createRenderCardTool } from "../../../plugins/render/tools/render-card.js";
-import { createTempProject, cleanupDir, writeFile } from "../../helpers.js";
+import { createTempProject, cleanupDir, writeFile, firstText } from "../../helpers.js";
 import { readDeps } from "./helpers.js";
 
 describe("createRenderCardTool", () => {
@@ -41,7 +41,7 @@ describe("createRenderCardTool", () => {
       max_height: 600,
     });
     expect(partialResult.details.file_path).toBeUndefined();
-    expect(result.content[0].text).toBe("HTML card rendered successfully");
+    expect(firstText(result)).toBe("HTML card rendered successfully");
   });
 
   it("sends card data with custom dimensions", async () => {
@@ -92,7 +92,7 @@ describe("createRenderCardTool", () => {
     const details = onUpdate.mock.calls[0][0].details;
     expect(details.html).toBe("<h2>Report</h2>");
     expect(details.file_path).toBe("output/report.html");
-    expect(result.content[0].text).toBe("HTML card rendered successfully");
+    expect(firstText(result)).toBe("HTML card rendered successfully");
   });
 
   it("does not read image file_path as UTF-8 text (avoids garbled output)", async () => {
@@ -114,9 +114,9 @@ describe("createRenderCardTool", () => {
     expect(details.type).toBe("html");
     expect(details.html).toBe("");
     expect(details.file_path).toBe("assets/photo.png");
-    expect(result.content[0].text).toBe("HTML card rendered successfully");
-    expect(result.details.cardType).toBe("html");
-    expect(result.details.file_path).toBe("assets/photo.png");
+    expect(firstText(result)).toBe("HTML card rendered successfully");
+    expect(result.details?.cardType).toBe("html");
+    expect(result.details?.file_path).toBe("assets/photo.png");
   });
 
   it("returns error when image file_path does not exist", async () => {
@@ -130,7 +130,7 @@ describe("createRenderCardTool", () => {
       onUpdate,
     );
 
-    expect(result.content[0].text).toContain("Error");
+    expect(firstText(result)).toContain("Error");
     expect(result.details?.error).toBe(true);
     expect(onUpdate).not.toHaveBeenCalled();
   });
@@ -151,7 +151,7 @@ describe("createRenderCardTool", () => {
       onUpdate,
     );
 
-    expect(result.content[0].text).toContain("Access denied");
+    expect(firstText(result)).toContain("Access denied");
     expect(onUpdate).not.toHaveBeenCalled();
   });
 
@@ -166,7 +166,7 @@ describe("createRenderCardTool", () => {
       onUpdate,
     );
 
-    expect(result.content[0].text).toContain("must provide");
+    expect(firstText(result)).toContain("must provide");
     expect(result.details?.error).toBe(true);
     expect(onUpdate).not.toHaveBeenCalled();
   });
@@ -182,7 +182,7 @@ describe("createRenderCardTool", () => {
       onUpdate,
     );
 
-    expect(result.content[0].text).toContain("Error");
+    expect(firstText(result)).toContain("Error");
     expect(result.details?.error).toBe(true);
     expect(onUpdate).not.toHaveBeenCalled();
   });
@@ -200,7 +200,7 @@ describe("createRenderCardTool", () => {
       onUpdate,
     );
 
-    expect(result.content[0].text).toContain("Access denied");
+    expect(firstText(result)).toContain("Access denied");
     expect(JSON.stringify(result.details)).not.toContain("<strong>secret</strong>");
     expect(onUpdate).not.toHaveBeenCalled();
   });
@@ -246,14 +246,14 @@ describe("createRenderCardTool", () => {
       undefined as any,
     );
 
-    expect(result.details.cardType).toBe("html");
+    expect(result.details?.cardType).toBe("html");
     expect(result.details).not.toHaveProperty("html");
-    expect(result.details.title).toBe("Test");
-    expect(result.details.width).toBe(500);
-    expect(result.details.height).toBe(300);
-    expect(result.details.max_width).toBe(800);
-    expect(result.details.max_height).toBe(600);
-    expect(result.details.file_path).toBeUndefined();
+    expect(result.details?.title).toBe("Test");
+    expect(result.details?.width).toBe(500);
+    expect(result.details?.height).toBe(300);
+    expect(result.details?.max_width).toBe(800);
+    expect(result.details?.max_height).toBe(600);
+    expect(result.details?.file_path).toBeUndefined();
   });
 
   it("excludes html from return details for file_path rendering", async () => {
@@ -267,8 +267,8 @@ describe("createRenderCardTool", () => {
       undefined as any,
     );
 
-    expect(result.details.cardType).toBe("html");
+    expect(result.details?.cardType).toBe("html");
     expect(result.details).not.toHaveProperty("html");
-    expect(result.details.file_path).toBe("output/report.html");
+    expect(result.details?.file_path).toBe("output/report.html");
   });
 });

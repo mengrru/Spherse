@@ -23,12 +23,13 @@
     "build": "tsc",
     "predev": "node scripts/sync-templates.mjs",
     "dev": "tsc --watch",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix"
   },
   "devDependencies": {
+    "@types/node": "^22.19.0",
     "typescript": "^5.7.0",
     "vitest": "^4.1.6"
   }

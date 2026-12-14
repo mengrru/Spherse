@@ -24,10 +24,10 @@ interface ProjectConfig {
 }
 
 class Project extends Service {
-  static inject = ["models"];
+  static inject = ["rc14Models"];
   cfg: ProjectConfig;
   constructor(ctx: Context, cfg: ProjectConfig) {
-    super(ctx, "project");
+    super(ctx, "rc14Project");
     this.cfg = cfg;
   }
   async [Service.init]() {
@@ -39,12 +39,12 @@ class Project extends Service {
 }
 class Sessions extends Service {
   constructor(ctx: Context) {
-    super(ctx, "sessions");
-    const root = ctx.project.cfg.root;
+    super(ctx, "rc14Sessions");
+    const root = ctx.rc14Project.cfg.root;
     ctx.effect(() => () => note(`sessions cleanup(${root})`));
     ctx.effect(() => () => {
       try {
-        void ctx.project;
+        void ctx.rc14Project;
       } catch (err) {
         note(`disposer resolving a service throws: ${(err as Error).message}`);
       }
@@ -53,7 +53,7 @@ class Sessions extends Service {
 }
 class Store extends Service {
   constructor(ctx: Context) {
-    super(ctx, "store");
+    super(ctx, "rc14Store");
     ctx.effect(() => () => note("store closed"));
   }
 }
@@ -61,7 +61,7 @@ const opened: { viaThis?: Fiber; viaHome?: Fiber } = {};
 class Pool extends Service {
   home: Context;
   constructor(ctx: Context) {
-    super(ctx, "pool");
+    super(ctx, "rc14Pool");
     this.home = ctx;
   }
   openViaThis() {
@@ -74,8 +74,8 @@ class Pool extends Service {
 class Svc extends Service {
   #secret = 1;
   constructor(ctx: Context) {
-    super(ctx, "svc");
-    ctx.on("evt", function (this: unknown) {
+    super(ctx, "rc14Svc");
+    ctx.on("rc14/evt", function (this: unknown) {
       try {
         note(`read #field via this: ${(this as Svc).#secret}`);
       } catch (err) {
@@ -87,44 +87,44 @@ class Svc extends Service {
 
 const session = (onTurn: (sessionId: string) => void) => ({
   name: "session",
-  inject: ["sessions", "project"],
+  inject: ["rc14Sessions", "rc14Project"],
   apply(ctx: Context, cfg: { sessionId: string }) {
-    ctx.provide("session", { id: cfg.sessionId });
-    ctx.on("agent/turn/before", () => onTurn(cfg.sessionId));
+    ctx.provide("rc14Session", { id: cfg.sessionId });
+    ctx.on("rc14/turn/before", () => onTurn(cfg.sessionId));
     return () => note(`session ${cfg.sessionId} disposed`);
   },
 });
 const memory = {
   name: "memory",
   apply(ctx: Context) {
-    ctx.provide("memory", {});
+    ctx.provide("rc14Memory", {});
     ctx.effect(() => () => note("memory cleanup"));
   },
 };
 const needsMemory = {
   name: "needs-memory",
-  inject: ["project", "memory"],
+  inject: ["rc14Project", "rc14Memory"],
   apply(ctx: Context) {
-    const root = ctx.project.cfg.root;
+    const root = ctx.rc14Project.cfg.root;
     note(`needs-memory active in ${root}`);
     ctx.effect(() => () => note(`needs-memory unloaded in ${root}`));
   },
 };
 const listener = {
   name: "listener",
-  inject: ["project"],
+  inject: ["rc14Project"],
   apply(ctx: Context) {
-    const root = ctx.project.cfg.root;
-    ctx.on("agent/assemble", (out: string[]) => {
+    const root = ctx.rc14Project.cfg.root;
+    ctx.on("rc14/assemble", (out: string[]) => {
       out.push(`tools@${root}`);
     });
-    ctx.on("agent/deleted", (id: string) => {
+    ctx.on("rc14/deleted", (id: string) => {
       note(`listener in ${root} saw ${id}`);
     });
   },
 };
 
-const PROJECT_SERVICES = ["project", "sessions", "memory"];
+const PROJECT_SERVICES = ["rc14Project", "rc14Sessions", "rc14Memory"];
 
 async function openProject(app: Context, root: string, extra: readonly Component[] = []) {
   const ctx = isolate(app, PROJECT_SERVICES);
@@ -136,12 +136,12 @@ async function openProject(app: Context, root: string, extra: readonly Component
 
 async function openTwoProjects() {
   const app = new Context();
-  const disposeModels = app.provide("models", { version: 1 });
+  const disposeModels = app.provide("rc14Models", { version: 1 });
   const pa = await openProject(app, "A", [Sessions, listener, memory, needsMemory]);
   const pb = await openProject(app, "B", [Sessions, listener, needsMemory]);
-  const sctxA = pa.fiber.ctx.isolate("session");
+  const sctxA = pa.fiber.ctx.isolate("rc14Session");
   const sa = use(sctxA, session((id) => note(`turn ${id}`)), { sessionId: "s1" });
-  const sb = use(pb.fiber.ctx.isolate("session"), session((id) => note(`turn ${id}`)), {
+  const sb = use(pb.fiber.ctx.isolate("rc14Session"), session((id) => note(`turn ${id}`)), {
     sessionId: "s2",
   });
   await sa;
@@ -151,23 +151,23 @@ async function openTwoProjects() {
 
 declare module "cordis" {
   interface Events {
-    obs(this: unknown, ...args: unknown[]): unknown;
-    evt(this: unknown, ...args: unknown[]): unknown;
-    "evt-2"(this: unknown, ...args: unknown[]): unknown;
-    "agent/turn/before"(this: unknown, ...args: unknown[]): unknown;
-    "agent/assemble"(this: unknown, out: string[]): void;
-    "agent/deleted"(this: unknown, id: string): void;
-    "lazy/changed"(this: unknown, payload: string): void;
+    "rc14/obs"(this: unknown, ...args: unknown[]): unknown;
+    "rc14/evt"(this: unknown, ...args: unknown[]): unknown;
+    "rc14/evt-2"(this: unknown, ...args: unknown[]): unknown;
+    "rc14/turn/before"(this: unknown, ...args: unknown[]): unknown;
+    "rc14/assemble"(this: unknown, out: string[]): void;
+    "rc14/deleted"(this: unknown, id: string): void;
+    "rc14/lazy/changed"(this: unknown, payload: string): void;
   }
   interface Context {
-    models: { version: number };
-    project: Project;
-    sessions: Sessions;
-    session: { id: string };
-    memory: Record<string, never>;
-    store: Store;
-    pool: Pool;
-    svc: Svc;
+    rc14Models: { version: number };
+    rc14Project: Project;
+    rc14Sessions: Sessions;
+    rc14Session: { id: string };
+    rc14Memory: Record<string, never>;
+    rc14Store: Store;
+    rc14Pool: Pool;
+    rc14Svc: Svc;
   }
 }
 
@@ -189,13 +189,13 @@ describe("cordis 4.0.0-rc.14 运行时语义（调研篇 18 项断言）", () =>
 
   it("#1 同一 Service 类经 isolate 在多个作用域各注册一份", async () => {
     const { sa, sb } = await openTwoProjects();
-    expect(sa.ctx.sessions).not.toBe(sb.ctx.sessions);
+    expect(sa.ctx.rc14Sessions).not.toBe(sb.ctx.rc14Sessions);
   });
 
   it("#2 兄弟 fiber 提供的服务必须声明 inject 才能读", async () => {
     const { pa } = await openTwoProjects();
-    expect(() => void pa.fiber.ctx.memory).toThrow(/without inject/);
-    expect(pa.fiber.ctx.project.cfg.root).toBe("A");
+    expect(() => void pa.fiber.ctx.rc14Memory).toThrow(/without inject/);
+    expect(pa.fiber.ctx.rc14Project.cfg.root).toBe("A");
   });
 
   it("#3 inject 未满足的组件不启动", async () => {
@@ -206,36 +206,36 @@ describe("cordis 4.0.0-rc.14 运行时语义（调研篇 18 项断言）", () =>
 
   it("#4 异步 init 失败时 await 以原始错误 reject，依赖方不启动", async () => {
     const app = new Context();
-    app.provide("models", { version: 1 });
-    const failed = use(isolate(app, ["project"]), Project, { root: "X", fail: true });
+    app.provide("rc14Models", { version: 1 });
+    const failed = use(isolate(app, ["rc14Project"]), Project, { root: "X", fail: true });
     await expect(failed).rejects.toThrow("open failed (X)");
     expect(stateOf(failed)).toBe("FAILED");
   });
 
   it("#5 isolate 一次只隔离一个服务名，需链式调用", () => {
     const app = new Context();
-    const scoped = app.isolate("project");
+    const scoped = app.isolate("rc14Project");
     new Project(scoped, { root: "A" });
-    expect(scoped.project?.cfg.root).toBe("A");
-    expect(app.project).toBeUndefined();
-    expect(app.isolate("sessions").project).toBeUndefined();
+    expect(scoped.rc14Project?.cfg.root).toBe("A");
+    expect(app.rc14Project).toBeUndefined();
+    expect(app.isolate("rc14Sessions").rc14Project).toBeUndefined();
     expect(isolate(app, ["a", "b"])).not.toBe(app);
   });
 
   it("#6 先 isolate 再 use：组件内 provide 的服务对 fiber.ctx 可见", async () => {
     const { sa } = await openTwoProjects();
-    expect(sa.ctx.session?.id).toBe("s1");
-    expect(sa.ctx.sessions).toBeDefined();
+    expect(sa.ctx.rc14Session?.id).toBe("s1");
+    expect(sa.ctx.rc14Sessions).toBeDefined();
   });
 
   it("#7 以服务实例做 thisArg 的事件只派发给同 project 的监听者", async () => {
     const { pa, pb, sa } = await openTwoProjects();
     log.length = 0;
-    sa.ctx.emit(sa.ctx.sessions, "agent/turn/before");
+    sa.ctx.emit(sa.ctx.rc14Sessions, "rc14/turn/before");
     expect(log).toEqual(["turn s1"]);
     log.length = 0;
-    pa.fiber.ctx.emit(pa.fiber.ctx.project, "agent/deleted", "x1");
-    pb.fiber.ctx.emit(pb.fiber.ctx.project, "agent/deleted", "x2");
+    pa.fiber.ctx.emit(pa.fiber.ctx.rc14Project, "rc14/deleted", "x1");
+    pb.fiber.ctx.emit(pb.fiber.ctx.rc14Project, "rc14/deleted", "x2");
     expect(log).toEqual(["listener in A saw x1", "listener in B saw x2"]);
   });
 
@@ -243,10 +243,10 @@ describe("cordis 4.0.0-rc.14 运行时语义（调研篇 18 项断言）", () =>
     const { pa, sa } = await openTwoProjects();
     await sa.dispose();
     expect(stateOf(sa)).toBe("DISPOSED");
-    pa.ctx.emit(pa.ctx.sessions, "agent/turn/before");
+    pa.ctx.emit(pa.ctx.rc14Sessions, "rc14/turn/before");
     expect(log).not.toContain("turn s1");
-    expect(() => void sa.ctx.sessions).toThrow(/inactive context/);
-    expect(pa.fiber.ctx.project.cfg.root).toBe("A");
+    expect(() => void sa.ctx.rc14Sessions).toThrow(/inactive context/);
+    expect(pa.fiber.ctx.rc14Project.cfg.root).toBe("A");
   });
 
   it("#9 project fiber dispose 级联销毁其子组件，其他 project 不受影响", async () => {
@@ -262,17 +262,17 @@ describe("cordis 4.0.0-rc.14 运行时语义（调研篇 18 项断言）", () =>
     }
     expect(log.indexOf("needs-memory unloaded in A")).toBeLessThan(log.indexOf("memory cleanup"));
     expect(log).not.toContain("project cleanup(B)");
-    expect(pb.fiber.ctx.project.cfg.root).toBe("B");
+    expect(pb.fiber.ctx.rc14Project.cfg.root).toBe("B");
   });
 
   it("#10 依赖被重新 provide 会卸载并重载整棵依赖树", async () => {
     const { app, disposeModels, pb } = await openTwoProjects();
     log.length = 0;
     await disposeModels();
-    app.provide("models", { version: 2 });
+    app.provide("rc14Models", { version: 2 });
     await vi.waitFor(() => expect(log).toContain("project init(B)"));
     expect(log.indexOf("project cleanup(B)")).toBeLessThan(log.indexOf("project init(B)"));
-    expect(pb.fiber.ctx.project.cfg.root).toBe("B");
+    expect(pb.fiber.ctx.rc14Project.cfg.root).toBe("B");
   });
 
   it("#11 可选服务：提供者卸载时依赖方先卸载，重新装载后依赖方恢复", async () => {
@@ -294,7 +294,7 @@ describe("cordis 4.0.0-rc.14 运行时语义（调研篇 18 项断言）", () =>
 
   it("#13 isolate 得到的裸 ctx 上 use 的组件不随 project fiber 销毁", async () => {
     const app = new Context();
-    app.provide("models", { version: 1 });
+    app.provide("rc14Models", { version: 1 });
     const pc = await openProject(app, "C", [Sessions]);
     const stray = use(pc.ctx, {
       name: "stray",
@@ -312,9 +312,9 @@ describe("cordis 4.0.0-rc.14 运行时语义（调研篇 18 项断言）", () =>
   it("#14 父组件自身 effect 不等子 fiber 排空；关闭顺序由 inject 链保证", async () => {
     const app = new Context();
     class SessionsWithStore extends Service {
-      static inject = ["store"];
+      static inject = ["rc14Store"];
       constructor(ctx: Context) {
-        super(ctx, "sessions");
+        super(ctx, "rc14Sessions");
         ctx.effect(() => () => note("sessions cleanup"));
       }
     }
@@ -326,7 +326,7 @@ describe("cordis 4.0.0-rc.14 运行时语义（调研篇 18 项断言）", () =>
         await ctx.use(SessionsWithStore);
         await ctx.use({
           name: "slow-session",
-          inject: ["sessions"],
+          inject: ["rc14Sessions"],
           apply() {
             return async () => {
               note("session drain start");
@@ -356,10 +356,10 @@ describe("cordis 4.0.0-rc.14 运行时语义（调研篇 18 项断言）", () =>
     await app.use(Pool);
     const caller = {
       name: "caller-plugin",
-      inject: ["pool"],
+      inject: ["rc14Pool"],
       apply(ctx: Context) {
-        ctx.pool.openViaThis();
-        ctx.pool.openViaHome();
+        ctx.rc14Pool.openViaThis();
+        ctx.rc14Pool.openViaHome();
         ctx.effect(() => () => {});
       },
     };
@@ -418,12 +418,12 @@ describe("cordis 4.0.0-rc.14 运行时语义（调研篇 18 项断言）", () =>
     const app = new Context();
     await app.use(Svc);
     const hits = new Map<unknown, number>();
-    app.on("evt-2", function (this: unknown) {
+    app.on("rc14/evt-2", function (this: unknown) {
       hits.set(this, (hits.get(this) ?? 0) + 1);
     });
-    app.emit(app.svc, "evt");
-    app.emit(app.svc, "evt-2");
-    app.emit(app.svc, "evt-2");
+    app.emit(app.rc14Svc, "rc14/evt");
+    app.emit(app.rc14Svc, "rc14/evt-2");
+    app.emit(app.rc14Svc, "rc14/evt-2");
     expect(log[0]).toMatch(/read #field via this throws: Cannot read private member/);
     expect(hits.size).toBe(2);
   });
@@ -469,11 +469,11 @@ describe("cordis 4.0.0-rc.14 运行时语义（调研篇 18 项断言）", () =>
       opens = 0;
       closes = 0;
       constructor(ctx: Context, cfg: { label: string; fail?: boolean }) {
-        super(ctx, "project");
+        super(ctx, "rc14Project");
         this.home = ctx;
         this.label = cfg.label;
         this.fail = cfg.fail ?? false;
-        const slot = ctx[symbols.isolate].project;
+        const slot = ctx[symbols.isolate].rc14Project;
         const attach = (subscriber: Context, fn: (payload: string) => void) =>
           subscriber.effect(() => {
             if (this.listeners.length === 0) {
@@ -488,8 +488,8 @@ describe("cordis 4.0.0-rc.14 运行时语义（调研篇 18 项断言）", () =>
             };
           });
         ctx.on("internal/listener", function (this: Context, name, listener) {
-          if (name !== "lazy/changed") return;
-          if (this[symbols.isolate].project !== slot) return;
+          if (name !== "rc14/lazy/changed") return;
+          if (this[symbols.isolate].rc14Project !== slot) return;
           return attach(this, listener as (payload: string) => void);
         });
       }
@@ -498,18 +498,18 @@ describe("cordis 4.0.0-rc.14 运行时语义（调研篇 18 项断言）", () =>
       }
     }
 
-    const fa = use(app.isolate("project"), LazySource, { label: "A" });
-    const fb = use(app.isolate("project"), LazySource, { label: "B" });
-    const ff = use(app.isolate("project"), LazySource, { label: "F", fail: true });
+    const fa = use(app.isolate("rc14Project"), LazySource, { label: "A" });
+    const fb = use(app.isolate("rc14Project"), LazySource, { label: "B" });
+    const ff = use(app.isolate("rc14Project"), LazySource, { label: "F", fail: true });
     await Promise.all([fa, fb, ff]);
-    const a = fa.ctx.project as unknown as LazySource;
-    const b = fb.ctx.project as unknown as LazySource;
-    const f = ff.ctx.project as unknown as LazySource;
+    const a = fa.ctx.rc14Project as unknown as LazySource;
+    const b = fb.ctx.rc14Project as unknown as LazySource;
+    const f = ff.ctx.rc14Project as unknown as LazySource;
 
     expect([a.opens, b.opens]).toEqual([0, 0]);
 
-    const off1 = fa.ctx.on("lazy/changed", (p) => note(`A1:${p}`));
-    const off2 = fa.ctx.on("lazy/changed", (p) => note(`A2:${p}`));
+    const off1 = fa.ctx.on("rc14/lazy/changed", (p) => note(`A1:${p}`));
+    const off2 = fa.ctx.on("rc14/lazy/changed", (p) => note(`A2:${p}`));
     expect(a.opens).toBe(1);
     expect(b.opens).toBe(0);
     a.fire("x");
@@ -522,7 +522,7 @@ describe("cordis 4.0.0-rc.14 运行时语义（调研篇 18 项断言）", () =>
     off2();
     expect(a.closes).toBe(1);
 
-    fb.ctx.once("lazy/changed", (p) => note(`B-once:${p}`));
+    fb.ctx.once("rc14/lazy/changed", (p) => note(`B-once:${p}`));
     expect(b.opens).toBe(1);
     b.fire("once");
     expect(log).toContain("B-once:once");
@@ -530,9 +530,9 @@ describe("cordis 4.0.0-rc.14 运行时语义（调研篇 18 项断言）", () =>
 
     const child = use(fb.ctx, {
       name: "child-sub",
-      inject: ["project"],
+      inject: ["rc14Project"],
       apply(ctx: Context) {
-        ctx.on("lazy/changed", (p) => note(`B-child:${p}`));
+        ctx.on("rc14/lazy/changed", (p) => note(`B-child:${p}`));
       },
     });
     await child;
@@ -540,7 +540,7 @@ describe("cordis 4.0.0-rc.14 运行时语义（调研篇 18 项断言）", () =>
     await child.dispose();
     expect(b.closes).toBe(2);
 
-    expect(() => ff.ctx.on("lazy/changed", () => {})).toThrow("unavailable:F");
+    expect(() => ff.ctx.on("rc14/lazy/changed", () => {})).toThrow("unavailable:F");
     expect(f.listeners).toHaveLength(0);
     expect(f.closes).toBe(0);
   });

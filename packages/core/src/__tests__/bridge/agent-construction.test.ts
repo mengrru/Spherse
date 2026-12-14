@@ -186,7 +186,7 @@ describe("wireToolHooks", () => {
   it("maps a veto from the hook to pi's block result and passes a narrow call view", async () => {
     const agent = makeAgent();
     const hooks: ToolHooks = {
-      beforeToolCall: vi.fn(async () => ({ block: true, reason: "not allowed" })),
+      beforeToolCall: vi.fn(async () => ({ block: true as const, reason: "not allowed" })),
       afterToolCall: vi.fn(),
     };
     wireToolHooks(agent, hooks, createSilentLogger());

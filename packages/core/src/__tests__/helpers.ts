@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import fsSync from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
 import { NodeFsPort } from "../node/node-fs-port.js";
 import { installSkillZip } from "../node/node-skill-install.js";
 import type { ProjectStorageOptions } from "../store/storage-port.js";
@@ -119,4 +120,15 @@ export async function useProjectService(
   const fiber = ctx.use(ProjectService, options);
   await fiber;
   return { fiber, project: fiber.ctx.project };
+}
+
+export function textOf(block: TextContent | ImageContent | undefined): string {
+  if (!block || block.type !== "text") {
+    throw new Error(`Expected text content block, got ${block?.type ?? "undefined"}`);
+  }
+  return block.text;
+}
+
+export function firstText(result: { content: readonly (TextContent | ImageContent)[] }): string {
+  return textOf(result.content[0]);
 }

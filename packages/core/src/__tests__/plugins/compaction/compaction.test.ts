@@ -52,7 +52,7 @@ function assistantMsg(opts: {
         type: "toolCall",
         id: call.id,
         name: call.name,
-        arguments: call.arguments,
+        arguments: call.arguments as never,
       });
     }
   }

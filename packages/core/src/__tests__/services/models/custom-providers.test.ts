@@ -188,9 +188,9 @@ describe("custom provider auth resolution", () => {
     const provider = catalog.getChatModels().getProvider("custom-keyless");
     expect(provider).toBeDefined();
     const result = await provider!.auth.apiKey!.resolve({
-      model: { provider: "custom-keyless" } as never,
       ctx: { env: async () => undefined, fileExists: async () => false } as never,
       credential: undefined,
+      signal: new AbortController().signal,
     });
     expect(result).toBeDefined();
     expect(result!.auth.apiKey).toBe(KEYLESS_PLACEHOLDER);
@@ -206,9 +206,9 @@ describe("custom provider auth resolution", () => {
     const provider = catalog.getChatModels().getProvider("custom-keyed");
     expect(provider).toBeDefined();
     const result = await provider!.auth.apiKey!.resolve({
-      model: { provider: "custom-keyed" } as never,
       ctx: { env: async () => undefined, fileExists: async () => false } as never,
       credential: undefined,
+      signal: new AbortController().signal,
     });
     expect(result).toBeDefined();
     expect(result!.auth.apiKey).toBe("sk-real-key-123");
@@ -224,9 +224,9 @@ describe("custom provider auth resolution", () => {
     const provider = catalog.getChatModels().getProvider("custom-missing");
     expect(provider).toBeDefined();
     const result = await provider!.auth.apiKey!.resolve({
-      model: { provider: "custom-missing" } as never,
       ctx: { env: async () => undefined, fileExists: async () => false } as never,
       credential: undefined,
+      signal: new AbortController().signal,
     });
     expect(result).toBeUndefined();
   });

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { llmAccessPolicy } from "../../../services/access/access-policy.js";
 import { createEditFileTool } from "../../../plugins/fs/tools/edit-file.js";
 import { FileWriteMutex } from "../../../utils/file-write-mutex.js";
-import { createTempProject, cleanupDir, writeFile, readFile } from "../../helpers.js";
+import { createTempProject, cleanupDir, writeFile, readFile, firstText } from "../../helpers.js";
 import { writeDeps } from "./helpers.js";
 
 describe("createEditFileTool", () => {
@@ -26,7 +26,7 @@ describe("createEditFileTool", () => {
       { path: "code.ts", old_string: "const x = 1;", new_string: "const x = 10;" },
       undefined as any,
     );
-    expect(result.content[0].text).toContain("Successfully edited");
+    expect(firstText(result)).toContain("Successfully edited");
     expect(result.details).toEqual({ path: "code.ts", replacements: 1 });
     const content = await readFile(projectRoot, "code.ts");
     expect(content).toBe("const x = 10;\nconst y = 2;");
@@ -40,7 +40,7 @@ describe("createEditFileTool", () => {
       { path: "AGENTS.md", old_string: "Old rules.", new_string: "New rules." },
       undefined as any,
     );
-    expect(result.content[0].text).toContain("Successfully edited");
+    expect(firstText(result)).toContain("Successfully edited");
     expect(await readFile(projectRoot, "AGENTS.md")).toBe("# Guide\n\nNew rules.");
   });
 
@@ -63,7 +63,7 @@ describe("createEditFileTool", () => {
       { path: "a.txt", old_string: "not here", new_string: "x" },
       undefined as any,
     );
-    expect(result.content[0].text).toContain("old_string not found");
+    expect(firstText(result)).toContain("old_string not found");
     expect(result.details).toBeUndefined();
   });
 
@@ -75,7 +75,7 @@ describe("createEditFileTool", () => {
       { path: "a.txt", old_string: "abc", new_string: "x" },
       undefined as any,
     );
-    expect(result.content[0].text).toContain("matches 3 locations");
+    expect(firstText(result)).toContain("matches 3 locations");
     expect(result.details).toBeUndefined();
   });
 
@@ -87,7 +87,7 @@ describe("createEditFileTool", () => {
       { path: "a.txt", old_string: "abc", new_string: "x", replace_all: true },
       undefined as any,
     );
-    expect(result.content[0].text).toContain("replaced 3 occurrence(s)");
+    expect(firstText(result)).toContain("replaced 3 occurrence(s)");
     expect(result.details).toEqual({ path: "a.txt", replacements: 3 });
     expect(await readFile(projectRoot, "a.txt")).toBe("x x x");
   });
@@ -99,7 +99,7 @@ describe("createEditFileTool", () => {
       { path: "nope.txt", old_string: "a", new_string: "b" },
       undefined as any,
     );
-    expect(result.content[0].text).toContain("file not found");
+    expect(firstText(result)).toContain("file not found");
     expect(result.details).toBeUndefined();
   });
 
@@ -114,7 +114,7 @@ describe("createEditFileTool", () => {
       undefined as any,
     );
 
-    expect(result.content[0].text).toContain("Access denied");
+    expect(firstText(result)).toContain("Access denied");
     expect(await readFile(projectRoot, "secrets/key.md")).toBe("old secret");
   });
 
@@ -133,7 +133,7 @@ describe("createEditFileTool", () => {
       { path: "data.json", old_string: '"a":1', new_string: '"a":2' },
       undefined as any,
     );
-    expect(result.content[0].text).toContain("Successfully edited");
+    expect(firstText(result)).toContain("Successfully edited");
     expect(await readFile(projectRoot, "data.json")).toBe('{"a":2}');
   });
 
@@ -145,7 +145,7 @@ describe("createEditFileTool", () => {
       { path: "data.json", old_string: '"a":1', new_string: '"a":1,' },
       undefined as any,
     );
-    expect(result.content[0].text).toContain("Invalid JSON");
+    expect(firstText(result)).toContain("Invalid JSON");
     expect(result.details).toEqual({ path: "data.json", jsonError: true });
     expect(await readFile(projectRoot, "data.json")).toBe('{"a":1}');
   });
@@ -158,7 +158,7 @@ describe("createEditFileTool", () => {
       { path: "data.json", old_string: '{"a":1}', new_string: "" },
       undefined as any,
     );
-    expect(result.content[0].text).toContain("Successfully edited");
+    expect(firstText(result)).toContain("Successfully edited");
     expect(await readFile(projectRoot, "data.json")).toBe("");
   });
 
@@ -170,7 +170,7 @@ describe("createEditFileTool", () => {
       { path: "notes.txt", old_string: "hello", new_string: "bye" },
       undefined as any,
     );
-    expect(result.content[0].text).toContain("Successfully edited");
+    expect(firstText(result)).toContain("Successfully edited");
     expect(await readFile(projectRoot, "notes.txt")).toBe("bye { broken");
   });
 });

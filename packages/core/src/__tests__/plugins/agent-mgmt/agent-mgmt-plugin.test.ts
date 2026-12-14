@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Component, Context as Ctx } from "../../../cordis.js";
 import { agentMgmtPlugin } from "../../../plugins/agent-mgmt/index.js";
-import { closeProject, openTempProject, type OpenedProject } from "../../helpers.js";
+import { closeProject, openTempProject, type OpenedProject, firstText } from "../../helpers.js";
 import { assistantMessage, toolCallMessage } from "../../host/sessions-helpers.js";
 import { fakeTool, openHarness, pluginOf, texts, toolNames, type Harness } from "../../host/plugins-helpers.js";
 import { collectTools, fakeScope, rejected, toolByName } from "../helpers.js";
@@ -70,7 +70,7 @@ describe("agentMgmtPlugin", () => {
     const got = await tool.execute("tc-2", { action: "get" }, undefined);
 
     expect(approval.request).not.toHaveBeenCalled();
-    expect(listed.content[0].text).toContain("Manager");
+    expect(firstText(listed)).toContain("Manager");
     expect(got.details).toMatchObject({ agentId: profile.id, action: "get" });
   });
 
@@ -95,7 +95,7 @@ describe("agentMgmtPlugin", () => {
 
     const unknown = await tool.execute("tc-1", { action: "create", name: "X", system_prompt: "y", tools: ["read_file"] }, undefined);
     expect(unknown.details.error).toBe(true);
-    expect(unknown.content[0].text).toBe("Error: unknown tool name(s): read_file. Known tools: ");
+    expect(firstText(unknown)).toBe("Error: unknown tool name(s): read_file. Known tools: ");
 
     names = ["manage_agent", "read_file"];
     const known = await tool.execute("tc-2", { action: "create", name: "X", system_prompt: "y", tools: ["read_file"] }, undefined);

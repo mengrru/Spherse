@@ -3,7 +3,7 @@ import {
   llmAccessPolicy,
   serverAccessPolicy,
 } from "../../../services/access/access-policy.js";
-import { categorizePath, type PathCategory } from "../../../services/access/path-category.js";
+import { categorizePath, type PathCategory, type PathRule } from "../../../services/access/path-category.js";
 import { AccessDeniedError } from "../../../errors.js";
 
 const PROJECT_ROOT = "/tmp/spherse-access-test";

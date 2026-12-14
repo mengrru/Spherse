@@ -901,8 +901,8 @@ describe("ProjectService — fs/changed cordis event", () => {
         throw new Error("sync boom");
       });
       const offThenable = opened.fiber.ctx.on("fs/changed", () => {
-        const thenable: PromiseLike<void> = {
-          then(_onFulfilled, onRejected) {
+        const thenable = {
+          then(_onFulfilled: unknown, onRejected?: (err: Error) => void) {
             onRejected?.(new Error("thenable boom"));
             return Promise.resolve();
           },

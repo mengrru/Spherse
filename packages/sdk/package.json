@@ -20,7 +20,7 @@
   "scripts": {
     "build": "node scripts/build.mjs && tsc",
     "dev": "node scripts/build.mjs && node scripts/dev.mjs",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "eslint .",

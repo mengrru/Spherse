@@ -7,7 +7,6 @@ import {
   navigateToSession,
   assistantTextMessage,
   mockRpcChat,
-  type MockEvent,
 } from "./helpers/chat";
 import { createSessionViaRpc } from "./helpers/rpc-real";
 
