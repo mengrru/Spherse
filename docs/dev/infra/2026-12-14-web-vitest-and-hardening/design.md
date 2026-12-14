@@ -1,7 +1,7 @@
 # `packages/web` 安全与可靠性加固 + Vitest 单元测试套件设计
 
 - 日期：2026-12-14
-- 状态：Reviewed（已吸纳 Design Review 全部 15 条反馈，进入实现）
+- 状态：Implemented（已完成实现、Code Review 修复与文档同步）
 - 关联：`docs/dev/backlog.md`（「修复 `packages/web` Deep-link 自动连接与明文传输缺陷」「为 `packages/web` 建立 Vitest 单元测试套件并接入 `npm run verify`」「BrowserPage render 期 navigate 重定向疑似失效」）、`docs/dev/features/2026-09-29-mobile-connect-ux/design.md`
 
 ---
