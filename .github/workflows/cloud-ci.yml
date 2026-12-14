@@ -21,25 +21,69 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: spherse
+          POSTGRES_PASSWORD: spherse_ci_password
+          POSTGRES_DB: spherse_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U spherse -d spherse_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+          --health-start-period 5s
     defaults:
       run:
         working-directory: services/cloud
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version-file: services/cloud/go.mod
+          go-version: "1.26.x"
+          check-latest: true
           cache-dependency-path: services/cloud/go.sum
 
       - name: Go vet
-        run: go vet ./...
+        run: go vet -tags=integration ./...
 
-      - name: Go test (race)
-        run: go test -race -count=1 ./...
+      - name: Go test (unit + Postgres integration, race)
+        env:
+          TEST_DATABASE_URL: postgres://spherse:spherse_ci_password@127.0.0.1:5432/spherse_test?sslmode=disable
+        run: go test -race -tags=integration -count=1 ./...
 
       - name: Build binary
         run: go build ./...
 
       - name: Verify Docker build
         run: docker build -t spherse-cloud:ci .
+
+  security-and-lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: services/cloud
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: "1.26.x"
+          check-latest: true
+          cache-dependency-path: services/cloud/go.sum
+
+      - name: Lint (golangci-lint)
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.16.0
+          working-directory: services/cloud
+          args: --build-tags=integration
+
+      - name: Vulnerability check (govulncheck)
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -tags=integration ./...

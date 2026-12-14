@@ -12,7 +12,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   # 发版门禁：lint + build + typecheck + 全 workspace 单测 + i18n check。
@@ -25,9 +25,9 @@ jobs:
     env:
       TURBO_CONCURRENCY: "2"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22.19
           cache: npm
@@ -46,8 +46,10 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Create draft release for tag
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -56,6 +58,8 @@ jobs:
   build:
     needs: create-release
     if: github.event_name == 'push'
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -88,9 +92,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22.19
 
@@ -116,12 +120,14 @@ jobs:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_NAME: ${{ secrets.CSC_NAME }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          ELECTRON_BUILDER_ARGS: ${{ matrix.build-args }}
         run: |
+          read -r -a BUILD_ARGS <<< "$ELECTRON_BUILDER_ARGS"
           if [[ "$RUNNER_OS" == "macOS" && -z "${CSC_LINK:-}${CSC_NAME:-}" ]]; then
             unset CSC_LINK CSC_NAME CSC_KEY_PASSWORD
-            npx electron-builder ${{ matrix.build-args }} --config.mac.identity=- --config.mac.hardenedRuntime=false --publish never
+            npx electron-builder "${BUILD_ARGS[@]}" --config.mac.identity=- --config.mac.hardenedRuntime=false --publish never
           else
-            npx electron-builder ${{ matrix.build-args }} --publish never
+            npx electron-builder "${BUILD_ARGS[@]}" --publish never
           fi
 
       - name: Install Xvfb (Linux)
@@ -151,8 +157,9 @@ jobs:
         working-directory: packages/desktop
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARCH_LABEL: ${{ matrix.arch-label }}
         run: |
-          mv release/*.dmg "release/Spherse-${GITHUB_REF_NAME#v}-${{ matrix.arch-label }}.dmg"
+          mv release/*.dmg "release/Spherse-${GITHUB_REF_NAME#v}-${ARCH_LABEL}.dmg"
           gh release upload "${GITHUB_REF_NAME}" release/*.dmg --clobber
 
       - name: Upload Windows installer
@@ -161,6 +168,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_ARCH: ${{ matrix.target-arch }}
         # 只上传本 job arch 后缀的安装包：x64/arm64 两个 matrix job 并发运行，
         # 若按 release/*.exe 全量上传，双 arch 时产物同名会并发 --clobber 互踩（曾致 HTTP 404）。
         # 同时上传 blockmap（electron-updater 增量下载）与 latest.yml（in-app 更新 feed）：
@@ -168,11 +176,11 @@ jobs:
         # arm64 job 的 yml 重命名为 latest-arm64.yml 避免与 x64 job 的 latest.yml 同名互踩。
         run: |
           shopt -s nullglob
-          exes=(release/*-${{ matrix.target-arch }}.exe)
-          blockmaps=(release/*-${{ matrix.target-arch }}.exe.blockmap)
+          exes=(release/*-"${TARGET_ARCH}".exe)
+          blockmaps=(release/*-"${TARGET_ARCH}".exe.blockmap)
           ymls=()
           if [[ -f release/latest.yml ]]; then
-            if [[ "${{ matrix.target-arch }}" == "arm64" ]]; then
+            if [[ "${TARGET_ARCH}" == "arm64" ]]; then
               mv release/latest.yml release/latest-arm64.yml
               ymls=(release/latest-arm64.yml)
             else
@@ -198,7 +206,7 @@ jobs:
     env:
       RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
 
@@ -207,8 +215,12 @@ jobs:
         run: echo "version=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
 
       - name: Install ossutil
+        env:
+          OSSUTIL_VERSION: "1.7.18"
+          OSSUTIL_SHA256: "c0d1c40cb406ae2295a4d1e6a8a0aef8b4319d609c6b8acd742348c88734b697"
         run: |
-          curl -fsSL -o /tmp/ossutil https://gosspublic.alicdn.com/ossutil/1.7.18/ossutil64
+          curl -fsSL -o /tmp/ossutil "https://gosspublic.alicdn.com/ossutil/${OSSUTIL_VERSION}/ossutil64"
+          echo "${OSSUTIL_SHA256}  /tmp/ossutil" | sha256sum -c -
           chmod +x /tmp/ossutil
 
       - name: Download release assets
@@ -256,9 +268,9 @@ jobs:
           OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
           OSS_ENDPOINT: ${{ secrets.OSS_ENDPOINT }}
           OSS_BUCKET: ${{ secrets.OSS_BUCKET }}
+          VER: ${{ steps.ver.outputs.version }}
         # 显式列出安装包与 blockmap（不含 yml）：yml 必须在所有安装包之后单独上传
         run: |
-          VER="${{ steps.ver.outputs.version }}"
           shopt -s nullglob
           for f in ./oss-out/*.dmg ./oss-out/*.exe ./oss-out/*.AppImage ./oss-out/*.exe.blockmap; do
             /tmp/ossutil cp "$f" "oss://${OSS_BUCKET}/spherse/releases/${VER}/$(basename "$f")" \
@@ -273,11 +285,11 @@ jobs:
           OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
           OSS_ENDPOINT: ${{ secrets.OSS_ENDPOINT }}
           OSS_BUCKET: ${{ secrets.OSS_BUCKET }}
+          VER: ${{ steps.ver.outputs.version }}
         # latest.yml / latest-arm64.yml 在所有安装包上传完毕后再上传（Windows in-app
         # 更新 feed，与 exe 同目录供 electron-updater 相对解析）。旧 tag 重发布时
         # release 无 yml 资产则跳过，不硬失败（与 linux 资产可选语义一致）
         run: |
-          VER="${{ steps.ver.outputs.version }}"
           shopt -s nullglob
           for f in ./oss-out/latest.yml ./oss-out/latest-arm64.yml; do
             /tmp/ossutil cp "$f" "oss://${OSS_BUCKET}/spherse/releases/${VER}/$(basename "$f")" \
@@ -293,18 +305,21 @@ jobs:
           OSS_ENDPOINT: ${{ secrets.OSS_ENDPOINT }}
           OSS_BUCKET: ${{ secrets.OSS_BUCKET }}
           OSS_PUBLIC_BASE_URL: ${{ vars.OSS_PUBLIC_BASE_URL }}
+          VER: ${{ steps.ver.outputs.version }}
+          ARM64_DMG: ${{ steps.assets.outputs.arm64_dmg }}
+          INTEL_DMG: ${{ steps.assets.outputs.intel_dmg }}
+          WIN_EXE: ${{ steps.assets.outputs.win_exe }}
+          WIN_ARM64_NAME: ${{ steps.assets.outputs.win_arm64_exe }}
+          LINUX_APPIMAGE_NAME: ${{ steps.assets.outputs.linux_appimage }}
         run: |
-          VER="${{ steps.ver.outputs.version }}"
           BASE="${OSS_PUBLIC_BASE_URL}/spherse/releases/${VER}"
-          WIN_ARM64_NAME="${{ steps.assets.outputs.win_arm64_exe }}"
-          LINUX_APPIMAGE_NAME="${{ steps.assets.outputs.linux_appimage }}"
           # 基础清单只含必需键，可选键（win.arm64 / linux.x64）按存在与否增量合并，
           # 避免 arm64 × linux 的组合分支膨胀
           jq -n \
             --arg version "$VER" \
-            --arg arm64 "${BASE}/${{ steps.assets.outputs.arm64_dmg }}" \
-            --arg intel "${BASE}/${{ steps.assets.outputs.intel_dmg }}" \
-            --arg x64 "${BASE}/${{ steps.assets.outputs.win_exe }}" \
+            --arg arm64 "${BASE}/${ARM64_DMG}" \
+            --arg intel "${BASE}/${INTEL_DMG}" \
+            --arg x64 "${BASE}/${WIN_EXE}" \
             '{version:$version, mac:{arm64:$arm64, intel:$intel}, win:{x64:$x64}}' \
             > /tmp/latest.json
           if [[ -n "$WIN_ARM64_NAME" ]]; then
@@ -333,9 +348,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22.19
 
@@ -345,8 +360,12 @@ jobs:
         run: node scripts/build-changelog.mjs --repo "${GITHUB_REPOSITORY}" --output /tmp/changelog.json
 
       - name: Install ossutil
+        env:
+          OSSUTIL_VERSION: "1.7.18"
+          OSSUTIL_SHA256: "c0d1c40cb406ae2295a4d1e6a8a0aef8b4319d609c6b8acd742348c88734b697"
         run: |
-          curl -fsSL -o /tmp/ossutil https://gosspublic.alicdn.com/ossutil/1.7.18/ossutil64
+          curl -fsSL -o /tmp/ossutil "https://gosspublic.alicdn.com/ossutil/${OSSUTIL_VERSION}/ossutil64"
+          echo "${OSSUTIL_SHA256}  /tmp/ossutil" | sha256sum -c -
           chmod +x /tmp/ossutil
 
       - name: Upload changelog to OSS

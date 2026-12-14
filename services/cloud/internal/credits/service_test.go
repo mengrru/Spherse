@@ -144,7 +144,8 @@ func (m *memoryStore) Settle(_ context.Context, req SettleRequest) (SettleResult
 	}
 	actual := max(int64(0), req.ActualMicro)
 	var debited, uncollected int64
-	if res.status == "held" {
+	switch res.status {
+	case "held":
 		acc.reserved = max(int64(0), acc.reserved-res.reservedMicro)
 		if actual <= res.reservedMicro {
 			acc.balance += res.reservedMicro - actual
@@ -156,7 +157,7 @@ func (m *memoryStore) Settle(_ context.Context, req SettleRequest) (SettleResult
 			debited = res.reservedMicro + extraDebited
 			uncollected = extra - extraDebited
 		}
-	} else if res.status == "expired" {
+	case "expired":
 		debited = min(actual, acc.balance)
 		acc.balance -= debited
 		uncollected = actual - debited

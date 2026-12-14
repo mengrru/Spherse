@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import yaml from "js-yaml";
 import { describe, expect, it } from "vitest";
@@ -31,6 +31,14 @@ const browserDev = loadWorkflow("deploy-browser-dev.yml");
 const webDev = loadWorkflow("deploy-web-dev.yml");
 const prBuild = loadWorkflow("pr-build.yml");
 const e2eWorkflow = loadWorkflow("e2e.yml");
+const cloudCi = loadWorkflow("cloud-ci.yml");
+const allWorkflowFiles = readdirSync(`${repoRoot}/.github/workflows`)
+  .filter((name) => /\.ya?ml$/.test(name))
+  .sort();
+const allWorkflows = allWorkflowFiles.map((name) => ({
+  name,
+  workflow: loadWorkflow(name),
+}));
 const deployWeb = release.jobs["deploy-web"];
 
 describe("build-and-release.yml: verify job 与全局超时", () => {
@@ -303,7 +311,7 @@ describe("pr-build.yml 与 e2e.yml: docs-only 过滤范围与 pipefail 安全", 
     expect(workflow.jobs.changes["timeout-minutes"]).toBeGreaterThan(0);
     const { run, re } = extractDocsOnlyRegex(workflow);
     expect(run).toContain('changed=$(git diff --name-only "$BASE_SHA"...HEAD)');
-    expect(run).not.toContain("grep -qvE");
+    expect(run).not.toMatch(/\bgrep\s+-[a-zA-Z]*q/);
 
     const buildRelevantMarkdown = [
       "packages/presets/skills/spherse-guide/SKILL.md",
@@ -323,10 +331,281 @@ describe("pr-build.yml 与 e2e.yml: docs-only 过滤范围与 pipefail 安全", 
       "README.en.md",
       "packages/core/README.md",
       "services/cloud/README.md",
+      "services/cloud/cloudflare/README.md",
       ".agents/skills/doc-sync/SKILL.md",
     ];
     for (const file of pureDocFiles) {
       expect(re.test(file), `${file} should be treated as docs-only`).toBe(true);
     }
+  });
+});
+
+describe("全仓 workflow 供应链安全基线（权限、超时、Action SHA、禁止 shell 表达式插值）", () => {
+  it("扫描到全部预期 workflow 文件", () => {
+    expect(allWorkflowFiles.length).toBeGreaterThanOrEqual(10);
+  });
+
+  it.each(allWorkflows.map((w) => [w.name, w.workflow] as const))(
+    "%s 顶层仅持有只读 contents: read 权限",
+    (_name, workflow) => {
+      expect(workflow.permissions).toEqual({ contents: "read" });
+    },
+  );
+
+  it.each(allWorkflows.map((w) => [w.name, w.workflow] as const))(
+    "%s 所有 job 均声明正整数 timeout-minutes",
+    (name, workflow) => {
+      const entries = Object.entries(workflow.jobs as Record<string, { "timeout-minutes"?: unknown }>);
+      expect(entries.length).toBeGreaterThan(0);
+      for (const [jobName, job] of entries) {
+        expect(
+          Number.isInteger(job["timeout-minutes"]),
+          `${name} :: ${jobName} timeout-minutes must be an integer`,
+        ).toBe(true);
+        expect(
+          job["timeout-minutes"] as number,
+          `${name} :: ${jobName} timeout-minutes must be > 0`,
+        ).toBeGreaterThan(0);
+      }
+    },
+  );
+
+  it.each(allWorkflows.map((w) => [w.name, w.workflow] as const))(
+    "%s 所有 Action uses 引用均锁定完整 40 位 commit SHA",
+    (name, workflow) => {
+      for (const [jobName, job] of Object.entries(
+        workflow.jobs as Record<string, { steps?: Array<{ uses?: string }> }>,
+      )) {
+        for (const step of job.steps ?? []) {
+          if (!step.uses || step.uses.startsWith("./")) continue;
+          expect(
+            step.uses,
+            `${name} :: ${jobName} :: ${step.uses} must pin a 40-char commit SHA`,
+          ).toMatch(/^[^@]+@[0-9a-f]{40}$/);
+        }
+      }
+    },
+  );
+
+  it.each(allWorkflows.map((w) => [w.name, w.workflow] as const))(
+    "%s 所有 step run 脚本禁止直接插值 ${{ }}（统一经 env: 传参）",
+    (name, workflow) => {
+      for (const [jobName, job] of Object.entries(
+        workflow.jobs as Record<string, { name?: string; steps?: Array<{ name?: string; run?: string }> }>,
+      )) {
+        for (const step of job.steps ?? []) {
+          if (typeof step.run !== "string") continue;
+          expect(
+            step.run.includes("${{"),
+            `${name} :: ${jobName} :: ${step.name ?? "(unnamed)"} must not interpolate \${{ }} directly in run:`,
+          ).toBe(false);
+        }
+      }
+    },
+  );
+});
+
+describe("build-and-release.yml: 权限最小化与 ossutil SHA256 校验", () => {
+  it("仅 create-release 与 build 持有 contents: write，其余 job 不持有写仓库权限", () => {
+    expect(release.permissions).toEqual({ contents: "read" });
+    expect(release.jobs["create-release"]?.permissions?.contents).toBe("write");
+    expect(release.jobs["build"]?.permissions?.contents).toBe("write");
+    expect(release.jobs["verify"]?.permissions?.contents).not.toBe("write");
+    expect(release.jobs["publish-oss"]?.permissions?.contents).not.toBe("write");
+    expect(release.jobs["publish-changelog"]?.permissions?.contents).not.toBe("write");
+  });
+
+  it.each(["publish-oss", "publish-changelog"] as const)(
+    "%s 的 Install ossutil 步骤在 chmod +x 前校验 64 位 SHA256",
+    (jobName) => {
+      const job = release.jobs[jobName];
+      const step = job.steps.find((s: { name?: string }) => s.name === "Install ossutil");
+      expect(step).toBeDefined();
+      expect(step.env?.OSSUTIL_SHA256).toMatch(/^[0-9a-f]{64}$/);
+      const run = String(step.run ?? "");
+      const verifyIdx = run.indexOf("sha256sum -c");
+      const chmodIdx = run.indexOf("chmod +x");
+      expect(verifyIdx).toBeGreaterThanOrEqual(0);
+      expect(chmodIdx).toBeGreaterThan(verifyIdx);
+    },
+  );
+});
+
+describe("pr-build.yml: 生产依赖安全审计", () => {
+  it("verify job 执行非阻断 npm audit (--omit=dev --audit-level=high) 并写入 step summary", () => {
+    const steps = prBuild.jobs.verify.steps as Array<{
+      name?: string;
+      run?: string;
+      "continue-on-error"?: boolean;
+    }>;
+    const auditStep = steps.find((s) =>
+      String(s.run ?? "").includes("npm audit --omit=dev --audit-level=high"),
+    );
+    expect(auditStep).toBeDefined();
+    expect(auditStep?.["continue-on-error"]).toBe(true);
+    expect(String(auditStep?.run ?? "")).toContain("GITHUB_STEP_SUMMARY");
+    expect(String(auditStep?.run ?? "")).toContain("::warning::");
+  });
+});
+
+describe("e2e.yml: Browser E2E 接入与双路路径分流", () => {
+  it("changes job 声明 run-desktop-e2e 与 run-browser-e2e 输出并正确分流典型路径", () => {
+    expect(e2eWorkflow.jobs.changes.outputs?.["run-desktop-e2e"]).toBe(
+      "${{ steps.filter.outputs.run-desktop-e2e }}",
+    );
+    expect(e2eWorkflow.jobs.changes.outputs?.["run-browser-e2e"]).toBe(
+      "${{ steps.filter.outputs.run-browser-e2e }}",
+    );
+
+    const filterStep = e2eWorkflow.jobs.changes.steps.find(
+      (s: { id?: string }) => s.id === "filter",
+    );
+    const run = String(filterStep?.run ?? "");
+    const matches = [...run.matchAll(/grep -E '([^']+)' >\/dev\/null/g)];
+    expect(matches.length).toBeGreaterThanOrEqual(2);
+    const desktopRe = new RegExp(matches[0][1]);
+    const browserRe = new RegExp(matches[1][1]);
+
+    expect(desktopRe.test("packages/desktop/electron/window.ts")).toBe(true);
+    expect(browserRe.test("packages/desktop/electron/window.ts")).toBe(false);
+
+    expect(desktopRe.test("packages/browser/src/worker/runtime.ts")).toBe(false);
+    expect(browserRe.test("packages/browser/src/worker/runtime.ts")).toBe(true);
+
+    expect(desktopRe.test("packages/app/src/main.tsx")).toBe(true);
+    expect(browserRe.test("packages/app/src/main.tsx")).toBe(true);
+
+    expect(desktopRe.test("services/cloud/internal/db/migrate.go")).toBe(false);
+    expect(browserRe.test("services/cloud/internal/db/migrate.go")).toBe(false);
+
+    expect(desktopRe.test("packages/landing/src/App.tsx")).toBe(false);
+    expect(browserRe.test("packages/landing/src/App.tsx")).toBe(false);
+
+    expect(desktopRe.test(".github/workflows/e2e.yml")).toBe(true);
+    expect(browserRe.test(".github/workflows/e2e.yml")).toBe(true);
+  });
+
+  it("e2e 与 browser-e2e 分别绑定对应分流条件，且 browser-e2e 配置缓存与 Playwright 冒烟", () => {
+    expect(e2eWorkflow.jobs.e2e.if).toContain("needs.changes.outputs.docs-only == 'false'");
+    expect(e2eWorkflow.jobs.e2e.if).toContain("needs.changes.outputs.run-desktop-e2e == 'true'");
+
+    const browserE2e = e2eWorkflow.jobs["browser-e2e"];
+    expect(browserE2e).toBeDefined();
+    expect(browserE2e.needs).toBe("changes");
+    expect(browserE2e["runs-on"]).toBe("ubuntu-24.04");
+    expect(browserE2e.if).toContain("needs.changes.outputs.docs-only == 'false'");
+    expect(browserE2e.if).toContain("needs.changes.outputs.run-browser-e2e == 'true'");
+
+    const steps = browserE2e.steps as Array<{
+      uses?: string;
+      with?: Record<string, string>;
+      run?: string;
+    }>;
+    const cacheStep = steps.find((s) => s.uses?.startsWith("actions/cache@"));
+    expect(cacheStep).toBeDefined();
+    expect(cacheStep?.with?.path).toBe(".turbo/cache");
+    expect(String(cacheStep?.with?.["restore-keys"] ?? "")).toContain("turbo-browser-e2e-");
+
+    const installIdx = steps.findIndex((s) =>
+      String(s.run ?? "").includes("npx playwright install chromium --only-shell"),
+    );
+    const runIdx = steps.findIndex((s) =>
+      String(s.run ?? "").includes("npm run test:e2e --workspace=packages/browser"),
+    );
+    expect(installIdx).toBeGreaterThanOrEqual(0);
+    expect(runIdx).toBeGreaterThan(installIdx);
+  });
+});
+
+describe("cloud-ci.yml: Postgres 集成测试与 Go 安全/Lint 门禁", () => {
+  it("test job 挂载带 127.0.0.1 pg_isready 健康检查的 Postgres 服务并运行 integration 测试", () => {
+    const testJob = cloudCi.jobs.test;
+    expect(testJob).toBeDefined();
+    const pg = testJob.services?.postgres;
+    expect(pg).toBeDefined();
+    expect(String(pg.image)).toMatch(/^postgres:16/);
+    expect(String(pg.options)).toContain("pg_isready -h 127.0.0.1");
+
+    const setupGo = testJob.steps.find((s: { uses?: string }) =>
+      s.uses?.startsWith("actions/setup-go@"),
+    );
+    expect(setupGo?.with?.["check-latest"]).toBe(true);
+
+    const integrationStep = testJob.steps.find((s: { run?: string }) =>
+      String(s.run ?? "").includes("-tags=integration") && String(s.run ?? "").includes("go test"),
+    );
+    expect(integrationStep).toBeDefined();
+    expect(String(integrationStep?.env?.TEST_DATABASE_URL ?? "")).toContain("127.0.0.1:5432");
+  });
+
+  it("security-and-lint job 运行 golangci-lint 与 govulncheck（含 integration tag）", () => {
+    const job = cloudCi.jobs["security-and-lint"];
+    expect(job).toBeDefined();
+    expect(job.defaults?.run?.["working-directory"]).toBe("services/cloud");
+
+    const setupGo = job.steps.find((s: { uses?: string }) =>
+      s.uses?.startsWith("actions/setup-go@"),
+    );
+    expect(setupGo?.with?.["check-latest"]).toBe(true);
+
+    const lintStep = job.steps.find((s: { uses?: string }) =>
+      s.uses?.startsWith("golangci/golangci-lint-action@"),
+    );
+    expect(lintStep).toBeDefined();
+    expect(lintStep.with?.["working-directory"]).toBe("services/cloud");
+    expect(String(lintStep.with?.args ?? "")).toContain("--build-tags=integration");
+
+    const vulnStep = job.steps.find((s: { run?: string }) =>
+      String(s.run ?? "").includes("golang.org/x/vuln/cmd/govulncheck@"),
+    );
+    expect(vulnStep).toBeDefined();
+    expect(String(vulnStep.run ?? "")).toContain("-tags=integration");
+  });
+});
+
+describe("deploy-browser-dev.yml 与 deploy-web-dev.yml: push paths 过滤", () => {
+  it.each([
+    [
+      "deploy-browser-dev.yml",
+      browserDev,
+      "packages/browser/**",
+      ["packages/web/**", "packages/desktop/**", "packages/server/**", "packages/landing/**", "services/cloud/**", "docs/**"],
+    ],
+    [
+      "deploy-web-dev.yml",
+      webDev,
+      "packages/web/**",
+      ["packages/browser/**", "packages/desktop/**", "packages/server/**", "packages/landing/**", "services/cloud/**", "docs/**"],
+    ],
+  ] as const)("%s 在 dev push 上声明精确展开的 paths 白名单", (_name, workflow, ownPath, excludedPaths) => {
+    const triggers = workflow.on ?? workflow["on"] ?? workflow.true;
+    const paths = triggers?.push?.paths as string[] | undefined;
+    expect(Array.isArray(paths)).toBe(true);
+    expect(paths!.length).toBeGreaterThan(0);
+    for (const entry of paths!) {
+      expect(entry.includes("{") || entry.includes("}"), `brace expansion not supported: ${entry}`).toBe(false);
+    }
+    expect(paths).toContain(ownPath);
+    expect(paths).toContain("packages/app/**");
+    expect(paths).toContain("packages/core/**");
+    expect(paths).toContain("turbo.json");
+    for (const excluded of excludedPaths) {
+      expect(paths).not.toContain(excluded);
+    }
+    expect(triggers?.workflow_dispatch).toBeDefined();
+  });
+});
+
+describe(".github/dependabot.yml: GitHub Actions 定期更新配置", () => {
+  it("托管 github-actions 生态以便自动刷新 SHA 锁定的 Action 版本", () => {
+    const dependabot = yaml.load(
+      readFileSync(`${repoRoot}/.github/dependabot.yml`, "utf8"),
+    ) as { version?: number; updates?: Array<{ "package-ecosystem"?: string; directory?: string }> };
+    expect(dependabot.version).toBe(2);
+    const actionsEntry = dependabot.updates?.find(
+      (u) => u["package-ecosystem"] === "github-actions",
+    );
+    expect(actionsEntry).toBeDefined();
+    expect(actionsEntry?.directory).toBe("/");
   });
 });

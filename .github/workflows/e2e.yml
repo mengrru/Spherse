@@ -12,38 +12,53 @@ permissions:
 
 jobs:
   changes:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       docs-only: ${{ steps.filter.outputs.docs-only }}
+      run-desktop-e2e: ${{ steps.filter.outputs.run-desktop-e2e }}
+      run-browser-e2e: ${{ steps.filter.outputs.run-browser-e2e }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - name: Detect docs-only change
+      - name: Detect docs-only and E2E scope
         id: filter
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           changed=$(git diff --name-only "$BASE_SHA"...HEAD)
-          if printf '%s\n' "$changed" | grep -vE '^$|^docs/|^AGENTS\.md$|^README(\.[^/]+)?\.md$|^(packages|services)/[^/]+/README\.md$|^\.agents/|^\.opencode/' >/dev/null; then
-            echo "docs-only=false" >> "$GITHUB_OUTPUT"
-          else
+          non_docs=$(printf '%s\n' "$changed" | grep -vE '^$|^docs/|^AGENTS\.md$|^README(\.[^/]+)?\.md$|^(packages|services)/[^/]+(/[^/]+)*/README\.md$|^\.agents/|^\.opencode/' || true)
+          if [ -z "$non_docs" ]; then
             echo "docs-only=true" >> "$GITHUB_OUTPUT"
+            echo "run-desktop-e2e=false" >> "$GITHUB_OUTPUT"
+            echo "run-browser-e2e=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "docs-only=false" >> "$GITHUB_OUTPUT"
+          if printf '%s\n' "$non_docs" | grep -E '^(packages/(desktop|app|server|rpc|contracts|core|sdk|presets|i18n)/|scripts/|package\.json$|package-lock\.json$|tsconfig\.base\.json$|turbo\.json$|\.nvmrc$|\.github/workflows/e2e\.yml$)' >/dev/null; then
+            echo "run-desktop-e2e=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run-desktop-e2e=false" >> "$GITHUB_OUTPUT"
+          fi
+          if printf '%s\n' "$non_docs" | grep -E '^(packages/(browser|app|rpc|contracts|core|sdk|presets|i18n)/|scripts/|package\.json$|package-lock\.json$|tsconfig\.base\.json$|turbo\.json$|\.nvmrc$|\.github/workflows/e2e\.yml$)' >/dev/null; then
+            echo "run-browser-e2e=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run-browser-e2e=false" >> "$GITHUB_OUTPUT"
           fi
 
   e2e:
     needs: changes
-    if: needs.changes.outputs.docs-only == 'false'
+    if: needs.changes.outputs.docs-only == 'false' && needs.changes.outputs.run-desktop-e2e == 'true'
     runs-on: macos-latest
     timeout-minutes: 40
     env:
       TURBO_CACHE_DIR: .turbo/cache
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22.19
           cache: npm
@@ -52,7 +67,7 @@ jobs:
         run: npm ci
 
       - name: Cache Turborepo local cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .turbo/cache
           key: turbo-e2e-${{ runner.os }}-${{ github.head_ref || github.ref_name }}-${{ github.sha }}
@@ -62,3 +77,37 @@ jobs:
 
       - name: Run Electron E2E
         run: npm run test:e2e --workspace=packages/desktop
+
+  browser-e2e:
+    needs: changes
+    if: needs.changes.outputs.docs-only == 'false' && needs.changes.outputs.run-browser-e2e == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TURBO_CACHE_DIR: .turbo/cache
+      TURBO_CONCURRENCY: "2"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.19
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Cache Turborepo local cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .turbo/cache
+          key: turbo-browser-e2e-${{ runner.os }}-${{ github.head_ref || github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            turbo-browser-e2e-${{ runner.os }}-${{ github.head_ref || github.ref_name }}-
+            turbo-browser-e2e-${{ runner.os }}-
+
+      - name: Install browser test runtime
+        run: npx playwright install chromium --only-shell
+
+      - name: Run Browser E2E
+        run: npm run test:e2e --workspace=packages/browser
