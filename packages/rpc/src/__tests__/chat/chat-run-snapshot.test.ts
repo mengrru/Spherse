@@ -3,7 +3,7 @@ import { RunSnapshot } from "../../chat/chat-run-snapshot.js";
 
 type SnapshotEvent = Parameters<RunSnapshot["record"]>[0];
 type EventOf<T extends SnapshotEvent["type"]> = Extract<SnapshotEvent, { type: T }>;
-type EnrichedEvent<T extends SnapshotEvent["type"]> = Partial<EventOf<T>> & {
+type EnrichedEvent<T extends SnapshotEvent["type"]> = Partial<Omit<EventOf<T>, "message" | "partialResult">> & {
   type: T;
   message?: Record<string, unknown>;
   messageId?: string;
