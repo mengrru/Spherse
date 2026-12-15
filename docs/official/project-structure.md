@@ -89,7 +89,7 @@ spherse/
 │   │   ├── public/                   # PWA manifest 与静态资源
 │   │   ├── src/
 │   │   │   ├── worker/               # DedicatedWorker 内 BrowserRpcApp、OPFS 注册表与专属 RPC 组
-│   │   │   ├── client/               # MessagePort transport 与 worker 生命周期连接
+│   │   │   ├── client/               # Worker RPC transport、单实例锁与前台恢复探活
 │   │   │   ├── sandbox/              # HTML 卡片隔离宿主与 OPFS 预览路由
 │   │   │   ├── sw/                   # Service Worker 虚拟资源面与预览拦截
 │   │   │   ├── auth/                 # 云端 OAuth 登录与会话集成

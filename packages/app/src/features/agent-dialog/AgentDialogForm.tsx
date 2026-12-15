@@ -1,10 +1,11 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useI18n } from "@spherse/i18n/react";
 import type { TranslationKey } from "@spherse/i18n";
 import type { ProviderCatalogItem } from "@spherse/core";
 import { parseAgentMarkdown, buildAgentMarkdown } from "./agent-markdown";
 import type { AgentFormData } from "./agent-markdown";
 import { useGlobalApiClient } from "../../lib/use-connection";
+import { useHostBridge } from "../../context/host-bridge-context";
 import { useFeature } from "../../lib/use-feature";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../../components/ui/tabs";
 import { Button } from "../../components/ui/button";
@@ -36,9 +37,11 @@ interface AgentDialogFormProps {
 
 export function AgentDialogForm({ initial, mode, onSubmit, onCancel }: AgentDialogFormProps) {
   const { t } = useI18n();
+  const bridge = useHostBridge();
   const globalClient = useGlobalApiClient();
   const promptMarketplaceEnabled = useFeature("prompt-marketplace");
   const runCommandEnabled = useFeature("agent-tool-run-command");
+  const cloudAuthEnabled = useFeature("cloud-auth") && Boolean(bridge.auth);
   const parsed = useMemo(() => parseAgentMarkdown(initial.raw), [initial.raw]);
   const [formData, setFormData] = useState<AgentFormData>(parsed.formData);
   const [themeContent, setThemeContent] = useState(initial.theme);
@@ -47,16 +50,19 @@ export function AgentDialogForm({ initial, mode, onSubmit, onCancel }: AgentDial
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [providers, setProviders] = useState<Record<string, ProviderCatalogItem> | null>(null);
   const [configuredProviders, setConfiguredProviders] = useState<Record<string, boolean>>({});
+  const settingsRequestIdRef = useRef(0);
 
   useEffect(() => {
     if (!globalClient) return;
     let cancelled = false;
+    const reqId = ++settingsRequestIdRef.current;
     Promise.all([
       globalClient.getSupportedProviders().catch(() => null),
       globalClient.getModelSettings().catch(() => null),
     ]).then(([catalog, settings]) => {
       if (cancelled) return;
       if (catalog) setProviders(catalog);
+      if (reqId !== settingsRequestIdRef.current) return;
       const configured: Record<string, boolean> = {};
       for (const [id, entry] of Object.entries(settings?.models.text.providers ?? {})) {
         if (entry.configured) configured[id] = true;
@@ -67,6 +73,31 @@ export function AgentDialogForm({ initial, mode, onSubmit, onCancel }: AgentDial
       cancelled = true;
     };
   }, [globalClient]);
+
+  useEffect(() => {
+    const auth = bridge.auth;
+    if (!cloudAuthEnabled || !auth || !globalClient) return;
+    let cancelled = false;
+    const unsubscribe = auth.onAuthStateChange((next) => {
+      if (next.status !== "signed-in" && next.status !== "signed-out") return;
+      const reqId = ++settingsRequestIdRef.current;
+      void globalClient
+        .getModelSettings()
+        .then((settings) => {
+          if (cancelled || reqId !== settingsRequestIdRef.current) return;
+          const configured: Record<string, boolean> = {};
+          for (const [id, entry] of Object.entries(settings.models.text.providers)) {
+            if (entry.configured) configured[id] = true;
+          }
+          setConfiguredProviders(configured);
+        })
+        .catch(() => {});
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [bridge.auth, cloudAuthEnabled, globalClient]);
 
   useEffect(() => {
     if (providers == null) return;

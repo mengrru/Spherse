@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { stubMatchMedia, type MatchMediaController } from "../test/match-media";
 import { getPointer, usePointer } from "./use-pointer";
 
@@ -36,5 +36,50 @@ describe("usePointer", () => {
     first.unmount();
     second.unmount();
     expect(media.listenerCount(COARSE_QUERY)).toBe(0);
+  });
+
+  it("rechecks pointer media query on pageshow when change event was missed", () => {
+    let matches = false;
+    const changeListeners = new Set<() => void>();
+    const originalMatchMedia = window.matchMedia;
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      configurable: true,
+      value: () =>
+        ({
+          get matches() {
+            return matches;
+          },
+          media: COARSE_QUERY,
+          addEventListener: (_type: string, fn: () => void) => changeListeners.add(fn),
+          removeEventListener: (_type: string, fn: () => void) => changeListeners.delete(fn),
+        }) as unknown as MediaQueryList,
+    });
+
+    const winRemoveSpy = vi.spyOn(window, "removeEventListener");
+    const docRemoveSpy = vi.spyOn(document, "removeEventListener");
+    try {
+      const { result, unmount } = renderHook(() => usePointer());
+      expect(result.current).toBe("fine");
+
+      matches = true;
+      act(() => {
+        window.dispatchEvent(new Event("pageshow"));
+      });
+      expect(result.current).toBe("coarse");
+
+      unmount();
+      expect(changeListeners.size).toBe(0);
+      expect(winRemoveSpy).toHaveBeenCalledWith("pageshow", expect.any(Function));
+      expect(docRemoveSpy).toHaveBeenCalledWith("visibilitychange", expect.any(Function));
+    } finally {
+      winRemoveSpy.mockRestore();
+      docRemoveSpy.mockRestore();
+      Object.defineProperty(window, "matchMedia", {
+        writable: true,
+        configurable: true,
+        value: originalMatchMedia,
+      });
+    }
   });
 });

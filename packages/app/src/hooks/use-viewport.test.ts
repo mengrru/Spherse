@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { stubMatchMedia, type MatchMediaController } from "../test/match-media";
 import { getViewport, useViewport } from "./use-viewport";
 
@@ -82,6 +82,86 @@ describe("useViewport", () => {
         configurable: true,
         value: original,
       });
+    }
+  });
+
+  it("refreshes viewport on pageshow and visibilitychange even when matchMedia misses a change event", () => {
+    let matches = false;
+    let staleMqlMatches = false;
+    const changeListeners = new Set<() => void>();
+    let firstCall = true;
+    const originalMatchMedia = window.matchMedia;
+    const originalVisibility = Object.getOwnPropertyDescriptor(document, "visibilityState");
+
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      configurable: true,
+      value: () => {
+        if (firstCall) {
+          firstCall = false;
+          return {
+            get matches() {
+              return staleMqlMatches;
+            },
+            media: NARROW_QUERY,
+            addEventListener: (_type: string, fn: () => void) => changeListeners.add(fn),
+            removeEventListener: (_type: string, fn: () => void) => changeListeners.delete(fn),
+          } as unknown as MediaQueryList;
+        }
+        return {
+          get matches() {
+            return matches;
+          },
+          media: NARROW_QUERY,
+          addEventListener: (_type: string, fn: () => void) => changeListeners.add(fn),
+          removeEventListener: (_type: string, fn: () => void) => changeListeners.delete(fn),
+        } as unknown as MediaQueryList;
+      },
+    });
+
+    const winRemoveSpy = vi.spyOn(window, "removeEventListener");
+    const docRemoveSpy = vi.spyOn(document, "removeEventListener");
+    try {
+      const { result, unmount } = renderHook(() => useViewport());
+      expect(result.current).toBe("wide");
+      expect(changeListeners.size).toBe(1);
+
+      matches = true;
+      staleMqlMatches = false;
+      act(() => {
+        window.dispatchEvent(new Event("pageshow"));
+      });
+      expect(result.current).toBe("narrow");
+      expect(changeListeners.size).toBe(1);
+
+      matches = false;
+      Object.defineProperty(document, "visibilityState", {
+        value: "visible",
+        configurable: true,
+      });
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      expect(result.current).toBe("wide");
+      expect(changeListeners.size).toBe(1);
+
+      unmount();
+      expect(changeListeners.size).toBe(0);
+      expect(winRemoveSpy).toHaveBeenCalledWith("pageshow", expect.any(Function));
+      expect(docRemoveSpy).toHaveBeenCalledWith("visibilitychange", expect.any(Function));
+    } finally {
+      winRemoveSpy.mockRestore();
+      docRemoveSpy.mockRestore();
+      Object.defineProperty(window, "matchMedia", {
+        writable: true,
+        configurable: true,
+        value: originalMatchMedia,
+      });
+      if (originalVisibility) {
+        Object.defineProperty(document, "visibilityState", originalVisibility);
+      } else {
+        delete (document as { visibilityState?: unknown }).visibilityState;
+      }
     }
   });
 });

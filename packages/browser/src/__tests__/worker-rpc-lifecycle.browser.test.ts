@@ -211,4 +211,21 @@ describe("browser rpc app dispose", () => {
       await app2.dispose();
     }
   });
+
+  it("ignores worker-level ping control messages on attached ports without disrupting RPC calls", async () => {
+    await wipeOpfs();
+    const app = await BrowserRpcApp.create({ appVersion: "test" });
+    const channel = new MessageChannel();
+    app.attachPort(channel.port1);
+    const client = new RpcClient(new MessagePortTransport(channel.port2));
+    try {
+      await client.connect();
+      channel.port2.postMessage({ type: "spherse-worker-ping", id: 1 });
+      const info = await client.call<{ appVersion: string | null }>("connection.info");
+      expect(info.appVersion).toBe("test");
+    } finally {
+      client.dispose();
+      await app.dispose();
+    }
+  });
 });

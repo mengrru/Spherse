@@ -29,6 +29,7 @@ export interface BrowserAuthOptions {
     onmessage: ((event: MessageEvent) => void) | null;
   };
   onSyncAuthToRuntime?: (authenticated: boolean) => Promise<void>;
+  onRuntimeReopen?: (listener: () => void) => () => void;
 }
 
 function parseAndStripCallbackNotice(
@@ -91,7 +92,12 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
   let pendingRefresh: Promise<CloudAuthState> | null = null;
   let pendingSilent = true;
   let lastCheckedAt = 0;
-  let lastSyncedAuth: boolean | null = null;
+  let authGen = 0;
+  let runtimeEpoch = 0;
+  let desiredAuth: boolean | null = null;
+  let syncedRuntimeEpoch = -1;
+  let syncedAuth: boolean | null = null;
+  let syncLoopPromise: Promise<boolean> | null = null;
   const listeners = new Set<(state: CloudAuthState) => void>();
 
   let creditsState: CloudCreditsState = { status: "idle" };
@@ -180,19 +186,55 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
     return pendingCreditsRefresh.promise;
   };
 
-  const syncRuntimeAndEmit = async (next: CloudAuthState) => {
-    if (disposed) return;
+  const needsRuntimeSync = (): boolean =>
+    desiredAuth !== null && (syncedRuntimeEpoch !== runtimeEpoch || syncedAuth !== desiredAuth);
+
+  const ensureRuntimeSynced = (): Promise<boolean> => {
+    if (disposed) return Promise.resolve(false);
+    if (!onSyncAuthToRuntime || !needsRuntimeSync()) {
+      return Promise.resolve(true);
+    }
+    if (!syncLoopPromise) {
+      const run = (async (): Promise<boolean> => {
+        let ok = true;
+        while (!disposed && needsRuntimeSync()) {
+          const targetEpoch = runtimeEpoch;
+          const targetAuth = desiredAuth!;
+          try {
+            await onSyncAuthToRuntime(targetAuth);
+            if (disposed) return false;
+            if (runtimeEpoch === targetEpoch && desiredAuth === targetAuth) {
+              syncedRuntimeEpoch = targetEpoch;
+              syncedAuth = targetAuth;
+              ok = true;
+            }
+          } catch {
+            if (disposed) return false;
+            if (runtimeEpoch !== targetEpoch || desiredAuth !== targetAuth) {
+              continue;
+            }
+            ok = false;
+            break;
+          }
+        }
+        return !disposed && ok;
+      })().finally(() => {
+        if (syncLoopPromise === run) {
+          syncLoopPromise = null;
+        }
+      });
+      syncLoopPromise = run;
+    }
+    return syncLoopPromise;
+  };
+
+  const syncRuntimeAndEmit = async (next: CloudAuthState, expectedGen: number) => {
+    if (disposed || expectedGen !== authGen) return;
     if (next.status === "signed-in" || next.status === "signed-out") {
       const authenticated = next.status === "signed-in";
-      if (onSyncAuthToRuntime && lastSyncedAuth !== authenticated) {
-        lastSyncedAuth = authenticated;
-        try {
-          await onSyncAuthToRuntime(authenticated);
-        } catch {
-          lastSyncedAuth = null;
-        }
-      }
-      if (disposed) return;
+      desiredAuth = authenticated;
+      await ensureRuntimeSynced();
+      if (disposed || expectedGen !== authGen) return;
       if (authenticated) {
         void refreshCredits();
       } else {
@@ -217,6 +259,7 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
   };
 
   const fetchAuthState = async (): Promise<CloudAuthState> => {
+    const startGen = authGen;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), AUTH_REQUEST_TIMEOUT_MS);
     try {
@@ -226,6 +269,9 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
         headers: { Accept: "application/json" },
         signal: controller.signal,
       });
+      if (disposed || startGen !== authGen) {
+        return currentState;
+      }
       lastCheckedAt = now();
       if (!res.ok) {
         if (pendingSilent && currentState.status === "signed-in") {
@@ -239,6 +285,9 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
       try {
         json = await res.json();
       } catch {
+        if (disposed || startGen !== authGen) {
+          return currentState;
+        }
         if (pendingSilent && currentState.status === "signed-in") {
           return currentState;
         }
@@ -250,6 +299,9 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
       try {
         parsed = parseCloudAuthMeResponse(json);
       } catch {
+        if (disposed || startGen !== authGen) {
+          return currentState;
+        }
         if (pendingSilent && currentState.status === "signed-in") {
           return currentState;
         }
@@ -257,16 +309,25 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
         emit(errState);
         return errState;
       }
+      if (disposed || startGen !== authGen) {
+        return currentState;
+      }
       const next: CloudAuthState = parsed.authenticated
         ? { status: "signed-in", user: parsed.user }
         : { status: "signed-out" };
-      await syncRuntimeAndEmit(next);
+      await syncRuntimeAndEmit(next, startGen);
+      if (disposed || startGen !== authGen) {
+        return currentState;
+      }
       if (pendingBroadcastOnSignIn && next.status === "signed-in") {
         pendingBroadcastOnSignIn = false;
         broadcastSync();
       }
       return next;
     } catch {
+      if (disposed || startGen !== authGen) {
+        return currentState;
+      }
       lastCheckedAt = now();
       if (pendingSilent && currentState.status === "signed-in") {
         return currentState;
@@ -292,6 +353,31 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
     return pendingRefresh;
   };
 
+  const emitSyncedStateIfStable = () => {
+    if (disposed) return;
+    if (
+      (currentState.status === "signed-in" && desiredAuth === true) ||
+      (currentState.status === "signed-out" && desiredAuth === false)
+    ) {
+      emit(currentState);
+    }
+  };
+
+  const handleRuntimeReopen = async () => {
+    if (disposed) return;
+    runtimeEpoch += 1;
+    if (desiredAuth !== null) {
+      const ok = await ensureRuntimeSynced();
+      if (ok) emitSyncedStateIfStable();
+      return;
+    }
+    void runRefresh(true);
+  };
+
+  const unsubscribeRuntimeReopen = options.onRuntimeReopen?.(() => {
+    void handleRuntimeReopen();
+  });
+
   try {
     const channelName = `spherse:cloud-auth${scope}`;
     if (options.createChannel) {
@@ -308,15 +394,49 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
     channel = null;
   }
 
-  const handleVisibilityChange = () => {
-    if (disposed || document.visibilityState !== "visible") return;
+  let hasBeenHidden = false;
+
+  const handleForegroundResume = () => {
+    if (disposed) return;
+    if (needsRuntimeSync()) {
+      void ensureRuntimeSynced().then((ok) => {
+        if (ok) emitSyncedStateIfStable();
+      });
+    }
     if (listeners.size === 0 && currentState.status === "loading") return;
     if (now() - lastCheckedAt < VISIBILITY_REFRESH_COOLDOWN_MS) return;
     void runRefresh(true);
   };
 
+  const handleVisibilityChange = () => {
+    if (disposed) return;
+    if (document.visibilityState === "hidden") {
+      hasBeenHidden = true;
+      return;
+    }
+    if (document.visibilityState !== "visible") return;
+    hasBeenHidden = false;
+    handleForegroundResume();
+  };
+
+  const handlePageHide = () => {
+    if (disposed) return;
+    hasBeenHidden = true;
+  };
+
+  const handlePageShow = (event: PageTransitionEvent) => {
+    if (disposed) return;
+    if (!event.persisted && !hasBeenHidden) return;
+    hasBeenHidden = false;
+    handleForegroundResume();
+  };
+
   if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
     document.addEventListener("visibilitychange", handleVisibilityChange);
+  }
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("pagehide", handlePageHide);
+    window.addEventListener("pageshow", handlePageShow);
   }
 
   return {
@@ -356,8 +476,12 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
           throw new Error(`logout failed with status ${res.status}`);
         }
         lastCheckedAt = now();
-        await syncRuntimeAndEmit({ status: "signed-out" });
-        broadcastSync();
+        authGen += 1;
+        const signOutGen = authGen;
+        await syncRuntimeAndEmit({ status: "signed-out" }, signOutGen);
+        if (!disposed && signOutGen === authGen) {
+          broadcastSync();
+        }
       } finally {
         clearTimeout(timer);
       }
@@ -383,8 +507,13 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
       pendingCreditsRefresh = null;
       listeners.clear();
       creditsListeners.clear();
+      unsubscribeRuntimeReopen?.();
       if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
         document.removeEventListener("visibilitychange", handleVisibilityChange);
+      }
+      if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+        window.removeEventListener("pagehide", handlePageHide);
+        window.removeEventListener("pageshow", handlePageShow);
       }
       if (channel) {
         channel.onmessage = null;
