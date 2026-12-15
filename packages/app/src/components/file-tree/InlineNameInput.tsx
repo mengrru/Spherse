@@ -5,13 +5,13 @@ import { INVALID_NAME_RE } from "./tree-model";
 export function InlineNameInput({
   depth,
   defaultValue,
-  paddingLeft,
+  paddingInlineStart,
   onSubmit,
   onCancel,
 }: {
   depth: number;
   defaultValue?: string;
-  paddingLeft?: number;
+  paddingInlineStart?: string;
   onSubmit: (name: string) => void;
   onCancel: () => void;
 }) {
@@ -23,7 +23,7 @@ export function InlineNameInput({
   }, []);
 
   return (
-    <div style={{ paddingLeft: paddingLeft ?? (depth + 1) * 16 + 8 }}>
+    <div style={{ paddingInlineStart: paddingInlineStart ?? `${depth + 1.5}rem` }}>
       <Input
         ref={inputRef}
         defaultValue={defaultValue}

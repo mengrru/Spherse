@@ -74,7 +74,7 @@ function FileRow({ item, depth }: { item: TreeItem; depth: number }) {
     return (
       <InlineNameInput
         depth={depth}
-        paddingLeft={depth * 16 + 8}
+        paddingInlineStart={`${depth + 0.5}rem`}
         defaultValue={item.name}
         onSubmit={submitRename}
         onCancel={cancelRename}
@@ -137,7 +137,7 @@ function DirectoryNode({ item, depth }: { item: TreeItem; depth: number }) {
   const renameInput = (
     <InlineNameInput
       depth={depth}
-      paddingLeft={depth * 16 + 8}
+      paddingInlineStart={`${depth + 0.5}rem`}
       defaultValue={item.name}
       onSubmit={submitRename}
       onCancel={cancelRename}
@@ -177,7 +177,7 @@ function DirectoryNode({ item, depth }: { item: TreeItem; depth: number }) {
         )}
         {expanded && query.isPending && (
           <p
-            style={{ paddingLeft: (depth + 1) * 16 + 8 }}
+            style={{ paddingInlineStart: `${depth + 1.5}rem` }}
             className="text-xs text-sidebar-foreground/70"
           >
             {t("common.loading")}

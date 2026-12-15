@@ -72,7 +72,7 @@ export function SkillPanel() {
     <>
       <div className="border-b border-sidebar-border p-2">
         <SidebarGroup className="px-0 py-0">
-          <SidebarGroupLabel className="h-7 px-0 text-[11px] font-semibold tracking-wide uppercase">
+          <SidebarGroupLabel className="h-7 px-0 text-[0.6875rem] font-semibold tracking-wide uppercase">
             {t("project-panel.skills")}
           </SidebarGroupLabel>
           <DropdownMenu>

@@ -318,6 +318,51 @@ describe("Composer container-width layout", () => {
     setContainerWidth(420);
     expect(screen.getByRole("textbox")).toHaveStyle({ height: "36px" });
   });
+
+  it("derives height bounds from computed line-height and vertical padding under scaled root rem", () => {
+    const realGetComputedStyle = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((elt, pseudoElt) => {
+      const computed = realGetComputedStyle(elt, pseudoElt);
+      if (!(elt instanceof HTMLTextAreaElement)) return computed;
+      return new Proxy(computed, {
+        get(target, prop, receiver) {
+          if (prop === "lineHeight") return "22.5px";
+          if (prop === "fontSize") return "15.75px";
+          if (prop === "paddingTop" || prop === "paddingBottom") return "9px";
+          const value = Reflect.get(target, prop, receiver);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+    });
+
+    mockedWidth = 420;
+    renderComposer({ streaming: false });
+    expect(screen.getByRole("textbox")).toHaveStyle({ height: "40.5px" });
+
+    setContainerWidth(720);
+    expect(screen.getByRole("textbox")).toHaveStyle({ height: "63px" });
+  });
+
+  it("respects explicit zero padding and estimates normal line-height from computed font-size", () => {
+    const realGetComputedStyle = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((elt, pseudoElt) => {
+      const computed = realGetComputedStyle(elt, pseudoElt);
+      if (!(elt instanceof HTMLTextAreaElement)) return computed;
+      return new Proxy(computed, {
+        get(target, prop, receiver) {
+          if (prop === "lineHeight") return "normal";
+          if (prop === "fontSize") return "16px";
+          if (prop === "paddingTop" || prop === "paddingBottom") return "0px";
+          const value = Reflect.get(target, prop, receiver);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+    });
+
+    mockedWidth = 420;
+    renderComposer({ streaming: false });
+    expect(screen.getByRole("textbox")).toHaveStyle({ height: "20px" });
+  });
 });
 
 describe("Composer attachment pipeline", () => {

@@ -55,7 +55,7 @@ export const ToolCards = memo(function ToolCards({
         })}
       </div>
       {showTime && timestamp && (
-        <time className="pt-0.5 text-[11px] text-muted-foreground whitespace-nowrap">
+        <time className="pt-0.5 text-[0.6875rem] text-muted-foreground whitespace-nowrap">
           {formatMessageTime(timestamp)}
         </time>
       )}
