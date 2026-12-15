@@ -52,7 +52,7 @@
 | `data-chat-float-root` / `-titlebar` / `-close` | FloatingFrame（动态 `data-{prefix}-float-*`） | 浮窗 chrome，前缀 chat / browser / content 三实例 |
 | `data-md-code` / `data-md-code-inline` / `data-md-quote` / `data-md-img` | CodeBlock / MarkdownContent | Markdown 元素（chat 与 document 视图共用，作用域由主题作者用父选择器表达） |
 | `data-content-doc` | ContentView | 文档视图容器 |
-| `data-project-panel` / `data-content-browser` | project-panel / content-browser | 两大面板区域 |
+| `data-project-panel` / `data-content-browser` / `data-content-browser-float-close` | project-panel / content-browser | 两大面板区域及窄屏 HTML 无标签栏时的悬浮关闭按钮 |
 | `data-project-panel-footer` | ProjectPanelFooter | 项目面板底部工具条（切换器 + 图标按钮组） |
 | `data-project-switcher` | ProjectSwitcher | 项目切换下拉触发按钮（面板 footer 与 onboarding 右上角） |
 | `data-tab-bar` / `data-tab-scroll` / `data-tab`（值为 kind，+ `data-active`） / `data-tab-drop-indicator` | TabBar / TabShell | 内容区左栏顶部标签栏、横向滚动标签列表（首页标签固定在滚动区外）、单标签与拖拽插入指示条 |

@@ -492,6 +492,7 @@ export const zhTW: Record<TranslationKey, string> = {
   "content-browser.copyPath": "複製路徑",
   "content-browser.pathCopied": "路徑已複製",
   "content-browser.refresh": "重新整理",
+  "content-browser.moreActions": "更多操作",
   "content-browser.split": "分窗",
   "content-browser.unsplit": "回到主視窗",
   "content-browser.linkNotFound": "找不到檔案：{path}",

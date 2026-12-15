@@ -65,7 +65,7 @@
 
 - [ ] **手动验证 Seedream / Google Gemini 图片生成与图生图真实调用**：Seedream（2026-10-21，含本次图生图 `image` data URI/数组）与 Google Gemini 直连图片 provider（2026-12-13，含 `inlineData` 图生图、`thought: true` 跳过与 `imageConfig.imageSize: "0.5K"` 枚举）目前均为 mock 测试，缺真实 API key smoke 验证。参见 `docs/dev/features/2026-10-21-seedream-image-provider/design.md`、`docs/dev/features/2026-12-13-image-to-image-and-attachments-hardening/design.md`
 
-- [ ] **真机验证移动端文件写开放后的触屏交互**：web 宿主 `content.editable` 已开放（2026-10-03），文件树右键菜单（Base UI 500ms 长按，同 AgentRow 长按风险）、InlineNameInput 弹软键盘的命名输入、Textarea 编辑大文件、DeleteConfirmDialog 小屏表现均未真机回归；HTML 文件在移动端按 `hideHeader` 保持只读（产品决策，例外已注明 frontend.md）。参见 `docs/dev/investigation/2026-08-28-web-disabled-features/investigation.md`
+- [ ] **真机验证移动端文件写开放后的触屏交互**：web 宿主 `content.editable` 已开放（2026-10-03），文件树右键菜单（Base UI 500ms 长按，同 AgentRow 长按风险）、InlineNameInput 弹软键盘的命名输入、Textarea 编辑大文件、DeleteConfirmDialog 小屏表现均未真机回归；HTML 文件在移动端窄屏按 `hideHeader` 保持只读（产品决策，例外已注明 frontend.md）。参见 `docs/dev/investigation/2026-08-28-web-disabled-features/investigation.md`
 
 - [ ] **真机验证标签栏右键菜单的移动端长按可达性**：标签栏 2026-10-21 首次引入右键菜单（「关闭其他标签页」，`TabContextMenu`），移动端唯一唤出方式为 Base UI ContextMenu 500ms 长按，与 iOS 系统手势的竞争、与标签横向滚动/点击的误触未真机验证（同 AgentRow / 文件树长按风险类）。参见 `docs/dev/features/2026-10-21-close-other-tabs/design.md`
 

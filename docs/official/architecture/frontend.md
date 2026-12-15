@@ -37,7 +37,7 @@
   - 启动期经 `prefetchConnectionCapabilities`（1.5s 超时兜底）预拉；`ConnectionCapabilitiesBridge` 覆盖连接/项目变更与重连刷新（同 `baseUrl` 换 token 保留缓存），瞬态退避 `[1,2,4,8,16]s`（5 次），`-32601` 停试，按递增序号丢乱序
   - `useFeature(feature)` 按规则所需维度按需订阅（非运行期与结果未翻转项零重渲染）；可选子 API 通道遵循 `useFeature(...) && Boolean(bridge.xxx)` 双守
   - `lib/feature-gate.structure.test.ts` 守卫两条不变量：① 零死 Feature Flag；② 禁业务代码直接访问 `bridge.surface`（仅 7 个门控/外链基建文件在白名单）
-  - `content` 编辑三端开放（窄屏 HTML 隐藏 Header 留给预览；UI gate 只做交互约束，非安全边界）
+  - `content` 编辑三端开放（窄屏非编辑态 HTML 隐藏 Header 留给预览，非 HTML 顶栏保留关闭按钮、其余操作收进更多菜单；UI gate 只做交互约束，非安全边界）
 
 ## 路由模型
 
@@ -45,10 +45,10 @@
   - `project/:projectId` → `ProjectScope` → index（首页）/ `chat/:sessionId` / `content` / `browser`；顶层、主内容区与分窗经 `PageTransition` + `lib/route-transition.ts` 做纯淡入过渡（遵守 `prefers-reduced-motion`）
 - Settings（App 级）与全局搜索（ProjectScope 级，Cmd/Ctrl+P）均为 `app-ui-store` 控制的 modal，非路由；`pages/` 仅做薄 route adapter，remount key 下放至各 page
 - chat `?messageId=<seq>` 由 `useLocateMessage` 加载历史并高亮后 replace 清除；nav 栈与 `lastRoute` 经 `lib/route-params.ts` 剥离该参防循环
-- **内容区标签页**（`features/tabs/`，`tabsEnabled` 开关默认开）：由路由派生，导出 `TabBar`、`TabRouteBridge`、`useCloseActiveTab`、`useCloseDeletedFileTabs`、`useTabsEnabled`、`useRouteTabTarget`
+- **内容区标签页**（`features/tabs/`，`tabsEnabled` 开关默认开）：由路由派生，导出 `TabBar`、`TabRouteBridge`、`useCloseActiveTab`、`useCloseDeletedFileTabs`、`useTabsEnabled`、`useTabsDisabled`、`useRouteTabTarget`
   - 首页为不可关闭虚拟首 tab，活跃 tab 由路由计算；关闭活跃 tab 先带 `state.closeTab` 导航，到达后才移出 store 与 nav 栈（守卫拦截不丢 tab）
   - 浏览器内链带 `replaceTab` 原位替换；浮窗与被拒 URL 不建 tab；会话/文件删除自动清对应 tab；右键「关闭其他」对活跃 tab 仍走离开守卫
-  - 窄屏 + 标签页开启 + HTML 文件隐藏 ContentBrowser header
+  - 窄屏非编辑态 HTML 统一隐藏 ContentBrowser header（标签页关闭时仅展示右上角悬浮关闭按钮，开启时由标签页承担关闭）
 - **内容区分窗**（`features/split-pane/`，`viewport: "wide"` 门控）：`SplitLayout` 保持左栏 `data-split-main` 恒在防重挂，右栏与路由解耦，复用 `TabTarget`（当前支持 `file` 的 `ReadOnlyContentBrowser`）
   - feature-local store 按项目存 `{ target, ratio }`，外部经 `useOpenSplit`/`useCloseSplit`/`useSplitTarget`/`useCloseDeletedSplit`/`useSplitPaneAvailable` 访问
   - 「移动」与「回到主窗口」均通过路由 state + `SplitRouteBridge` 经离开守卫提交；文件删除或 `file_not_found` 自动关闭分窗；分隔条支持 pointer capture / 键盘 / 双击复位

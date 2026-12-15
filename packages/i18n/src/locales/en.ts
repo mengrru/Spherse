@@ -492,6 +492,7 @@ export const en: Record<TranslationKey, string> = {
   "content-browser.copyPath": "Copy path",
   "content-browser.pathCopied": "Path copied",
   "content-browser.refresh": "Refresh",
+  "content-browser.moreActions": "More actions",
   "content-browser.split": "Split",
   "content-browser.unsplit": "Return to main window",
   "content-browser.linkNotFound": "File not found: {path}",
