@@ -28,7 +28,7 @@
   - 可选子 API：`desktopPrefs` / `project`（`openMode`、`downloadFile`、`importProjectZip`、`exportProjectZip`）/ `updater` / `devTools` / `mobile`
   - 云端与沙箱子 API：`auth`（[ADR-0021](../../dev/decisions/0021-go-cloud-platform-supabase-bff.md)）与 `previewSandbox`（[ADR-0023](../../dev/decisions/0023-html-iframe-sandbox-isolation.md)）
   - 模型配置不走 bridge，统一经 RPC `settings.getModels` / `settings.updateModels`（[ADR-0015](../../dev/decisions/0015-settings-partitioned-persistence.md)）
-- **响应式与输入原语**（`hooks/media-query-store.ts` 单例 `matchMedia`，首帧同步无闪烁）：
+- **响应式与输入原语**（`hooks/media-query-store.ts` 单例 `matchMedia`，首帧同步无闪烁，并在 `pageshow` / `visibilitychange` 主动复核防后台漏事件）：
   - `hooks/use-viewport.ts`：`Viewport = "wide" | "narrow"`（768px 断点）；`hooks/use-pointer.ts`：`Pointer = "fine" | "coarse"`
 - **五维 Feature Gate**（`lib/feature-registry.ts` + `lib/use-feature.ts` + `queries/capabilities.ts`）：
   - `FEATURE_RULES` 统一声明 32 项 `FeatureName`，按五维 `FeatureEnv` 求值：`surface × viewport × pointer × channels × runtimeCapabilities`（静态 `surfaces` 为下界，`requiresRuntime` 叠加收窄）

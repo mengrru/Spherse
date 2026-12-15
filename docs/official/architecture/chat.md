@@ -91,7 +91,8 @@ Composer.send
 ## 重连、游标重放与滚动
 
 - **心跳与恢复探测**：共享 RPC 每 30s ping、60s 无 pong 断连（suspend 跳变重置窗口）
-  - web 壳挂 `lib/web-resume-probe.ts`（hidden ≥30s / bfcache / `online` 10s 去抖调 `RpcClient.probe()`：open 态 5s 无帧重连，`failed` 触发 `reconnect()`；browser 为 no-op）
+  - web 壳挂 `lib/web-resume-probe.ts`（hidden ≥30s / bfcache / `online` 10s 去抖调 `RpcClient.probe()`：open 态 5s 无帧重连，`failed` 触发 `reconnect()`）
+  - browser 壳挂 `client/browser-resume-probe.ts`（`visibilitychange` / `pageshow` / `online` 1.5s 去抖重获单实例锁并 5s ping/pong 探活 DedicatedWorker，超时重建触发 `onReopen`）
 - **退避与终态**：`ws-connection.ts` 退避 `[1,2,5,10,30]s`（`maxRetries: 10` 转 `failed`），命中 `1008`/`4001`/`4401`/`4403` 转 `fatal` 永不重试
   - `failed`/`fatal` 经 `RpcCloseInfo` 驱动 `ConnectionBanner` 手动重连；重连后活跃 link 重订阅 chat scope
 - **v2 游标重放**（`history.status` ready 且 `cursor ≥ 0` 带 `since`）：首帧 `session_ready` → 分批 `replay_events` 按 `seq` 幂等归约 → `replay_done` 清无 `seq` 投影后放行缓冲帧与快照

@@ -23,9 +23,11 @@ const listMarketplacePrompts = vi.fn(async () => ({
   prompts: [],
 }));
 
+const mockGlobalClient = { getSupportedProviders, getModelSettings, listMarketplacePrompts };
+
 vi.mock("../../lib/use-connection", () => ({
   useApiClient: () => ({ searchFiles: vi.fn(async () => []) }),
-  useGlobalApiClient: () => ({ getSupportedProviders, getModelSettings, listMarketplacePrompts }),
+  useGlobalApiClient: () => mockGlobalClient,
 }));
 
 const initial: LoadedAgentData = { raw: "---\nname: Test\n---\n\nprompt", theme: "" };
@@ -143,6 +145,100 @@ describe("AgentDialogForm", () => {
     unmount();
     expect(authListeners.size).toBe(0);
     expect(unsubscribe).toHaveBeenCalled();
+  });
+
+  it("ignores stale initial getModelSettings response when a newer auth change settles first", async () => {
+    const authListeners = new Set<(state: CloudAuthState) => void>();
+    let resolveInitialSettings!: (value: Awaited<ReturnType<typeof getModelSettings>>) => void;
+    let callIdx = 0;
+
+    getSupportedProviders.mockResolvedValueOnce({
+      spherse: {
+        id: "spherse",
+        name: "Spherse",
+        auth: { type: "cloud", envKeys: [] },
+        models: [
+          {
+            id: "deepseek-flash",
+            name: "DeepSeek Flash",
+            provider: "spherse",
+            api: "openai-completions",
+            reasoning: false,
+            input: ["text"],
+            contextWindow: 128000,
+            maxTokens: 8192,
+          },
+        ],
+      },
+    } as never);
+    getModelSettings
+      .mockImplementationOnce(() => {
+        callIdx += 1;
+        return new Promise((resolve) => {
+          resolveInitialSettings = resolve;
+        });
+      })
+      .mockImplementationOnce(() => {
+        callIdx += 1;
+        return Promise.resolve({
+          models: {
+            text: { defaultModel: "spherse/deepseek-flash", providers: { spherse: { configured: true } } },
+            image: { defaultModel: "", providers: {} },
+          },
+          customProviders: [],
+        });
+      });
+
+    const user = userEvent.setup();
+    renderWithProviders(
+      <AgentDialogForm
+        initial={initial}
+        mode="create"
+        onSubmit={vi.fn(async () => {})}
+        onCancel={vi.fn()}
+      />,
+      {
+        bridge: createMockHostBridge({
+          surface: "browser",
+          auth: {
+            providers: ["github"],
+            getAuthState: vi.fn(async () => ({ status: "signed-out" as const })),
+            refreshAuthState: vi.fn(async () => ({ status: "signed-out" as const })),
+            onAuthStateChange: (cb) => {
+              authListeners.add(cb);
+              return () => authListeners.delete(cb);
+            },
+            signInWithOAuth: vi.fn(),
+            signOut: vi.fn(async () => {}),
+            consumeCallbackNotice: () => null,
+          },
+        }),
+        queryClient: seedFullConnectionCapabilities(createTestQueryClient()),
+      },
+    );
+
+    await waitFor(() => expect(callIdx).toBe(1));
+
+    for (const cb of authListeners) {
+      cb({
+        status: "signed-in",
+        user: { id: "u-1", email: null, displayName: "Ada", avatarUrl: null, provider: "github" },
+      });
+    }
+    await waitFor(() => expect(callIdx).toBe(2));
+
+    resolveInitialSettings({
+      models: {
+        text: { defaultModel: "", providers: { spherse: { configured: false } } },
+        image: { defaultModel: "", providers: {} },
+      },
+      customProviders: [],
+    });
+
+    const trigger = document.querySelector<HTMLElement>('[data-slot="combobox-trigger"]');
+    expect(trigger).not.toBeNull();
+    await user.click(trigger!);
+    expect(await screen.findByText("DeepSeek Flash")).toBeVisible();
   });
 
   it("preserves unknown or legacy tool ids when editing and saving an existing agent", async () => {

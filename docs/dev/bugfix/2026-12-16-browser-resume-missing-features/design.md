@@ -1,7 +1,7 @@
 # Design: 修复 Browser 版退出重返页面后部分 Feature 消失与后台恢复缺陷
 
 - 日期：2026-12-16
-- 状态：implementing（已完成设计评审，全部 2 critical / 4 important / 4 medium / 2 minor 反馈已纳入修订）
+- 状态：implemented（已完成设计评审、实现、独立 code review 全部反馈修复与文档同步）
 - 分支：`fix/browser-resume-missing-features-6d2f`（基于 `origin/dev` `b8778bd8`）
 - 复现环境：Prod（`https://spherse.app/`）、iOS Safari，确认已拿到 `v0.7.0` 后稳定复现
 
@@ -235,3 +235,19 @@
 | M9 | medium | `cloud-auth` 冷却内重试漏 `emit`、缺 `window` 守卫、`AgentDialogForm` 未订阅 `onAuthStateChange` | 采纳：同步成功后 `emit`、补 `typeof window` 守卫、`AgentDialogForm` 补订阅（§2.4） |
 | M10 | medium | `media-query-store` 重绑漏更新 `boundMatchMedia` 且需防 `window`/`document` 监听重复注册 | 采纳：重绑同步更新 `boundMatchMedia`、加 `resumeListenersBound` 标记并在 `unbind()` 全清（§2.5） |
 | m11–m12 | minor | `_headers` `no-store` 说明、`worker/index.ts` `postMessage` `try/catch`、`worker-rpc-lifecycle` 隔离、`doc-sync` 漏 `chat.md`/`desktop.md` | 全部采纳并补入 §2.1、§2.2、§4、§5 |
+
+---
+
+## 7. Code Review 处理记录
+
+对首版实现 commit `fb1d5e95` 派发独立 subagent 审查，共 0 critical / 1 important / 3 medium / 3 minor，全部采纳并修复：
+
+| # | 级别 | 问题 | 处理 |
+|---|---|---|---|
+| I1 | important | `main.tsx` 重获锁期间遇并发 `takeoverPromise` 未等待关停完成即同步 `result.lease.release()`，可提前放锁给接管方 | **已修**：抽出 `createBrowserResumeHandler`，发现 `takeoverPromise` 时先 `await pendingTakeover` 再 `finally { result.lease.release(); }`，并补单测验证放锁顺序 |
+| M1 | medium | `AgentDialogForm` 初始加载与 `onAuthStateChange` 刷新 `configuredProviders` 缺请求序号守卫，存在乱序覆写竞态 | **已修**：增加共享 `settingsRequestIdRef` 单调序号守卫并补乱序回归单测 |
+| M2 | medium | `cloud-auth.ts` 的 `handlePageShow` 仅响应 `persisted: true`（在 prod `no-store` 下几乎不触发）且缺 `pageshow` 与 `window` 清理单测 | **已修**：引入 `hasBeenHidden` 配合 `pagehide` / `pageshow`，允许 `event.persisted \|\| hasBeenHidden` 触发补同步，补齐 `pageshow` 与 `window.removeEventListener` 单测 |
+| M3 | medium | 测试覆盖缺口（`probe` `postMessage` 抛错、`reconnect` 复用启动中 Worker、`authGen` 丢过期 `fetchAuthState`、`media-query-store` 卸 `pageshow`/`visibilitychange`、`createBrowserResumeHandler` 全分支） | **已修**：全部补齐回归单测 |
+| m1 | minor | `RuntimeWorker.probe()` 在 `postMessage` 同步回 pong 时仍会挂起无效 5s `probeTimer` | **已修**：`setTimeout` 前增加 `activeProbeId !== id` 等守卫 |
+| m2 | minor | `disposeDefaultRuntimeWorker` 已无调用方，属冗余导出 | **已修**：移除冗余导出 |
+| m3 | minor | `cloud-auth.ts` 的 `ensureRuntimeSynced()` 在 `disposed === true` 时返回 `true` | **已修**：入口及循环末守卫 `disposed` 返回 `false` |

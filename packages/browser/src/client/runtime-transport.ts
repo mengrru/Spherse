@@ -373,6 +373,9 @@ export class RuntimeWorker {
       }
       return;
     }
+    if (this.shutDown || this.suspended || this.endpoint !== target || this.activeProbeId !== id) {
+      return;
+    }
     this.probeTimer = setTimeout(() => {
       if (this.shutDown || this.suspended || this.endpoint !== target || this.activeProbeId !== id) {
         return;
@@ -424,10 +427,6 @@ export function resumeDefaultRuntimeWorker(): void {
 
 export function probeDefaultRuntimeWorker(): void {
   runtimeWorker.probe();
-}
-
-export function disposeDefaultRuntimeWorker(): void {
-  runtimeWorker.dispose();
 }
 
 export class RpcWorkerTransport implements RpcTransport {

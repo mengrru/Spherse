@@ -339,7 +339,7 @@ describe("createBrowserAuthApi", () => {
   });
 
   it("re-syncs auth to runtime and notifies listeners when worker reopens", async () => {
-    let triggerReopen: (() => void) | null = null;
+    const reopenListeners = new Set<() => void>();
     const unsubscribeReopen = vi.fn();
     const synced: boolean[] = [];
     const emitted: string[] = [];
@@ -354,8 +354,11 @@ describe("createBrowserAuthApi", () => {
         synced.push(authenticated);
       },
       onRuntimeReopen: (listener) => {
-        triggerReopen = listener;
-        return unsubscribeReopen;
+        reopenListeners.add(listener);
+        return () => {
+          reopenListeners.delete(listener);
+          unsubscribeReopen();
+        };
       },
       fetchImpl: vi.fn(async (input) => {
         if (String(input).endsWith("/v1/credits/balance")) {
@@ -382,7 +385,7 @@ describe("createBrowserAuthApi", () => {
     expect(synced).toEqual([true]);
     expect(emitted).toEqual(["signed-in"]);
 
-    triggerReopen?.();
+    for (const listener of reopenListeners) listener();
     await new Promise((r) => setTimeout(r, 10));
     expect(synced).toEqual([true, true]);
     expect(emitted).toEqual(["signed-in", "signed-in"]);
@@ -392,9 +395,9 @@ describe("createBrowserAuthApi", () => {
   });
 
   it("never syncs stale signed-in state into a reopened worker during concurrent signOut", async () => {
-    let triggerReopen: (() => void) | null = null;
+    const reopenListeners = new Set<() => void>();
     const synced: boolean[] = [];
-    let rejectFirstSignOutSync: ((err: Error) => void) | null = null;
+    const rejectors: Array<(err: Error) => void> = [];
     let syncCall = 0;
 
     const api = createBrowserAuthApi({
@@ -408,13 +411,15 @@ describe("createBrowserAuthApi", () => {
         synced.push(authenticated);
         if (syncCall === 2) {
           await new Promise<void>((_, reject) => {
-            rejectFirstSignOutSync = reject;
+            rejectors.push(reject);
           });
         }
       },
       onRuntimeReopen: (listener) => {
-        triggerReopen = listener;
-        return () => {};
+        reopenListeners.add(listener);
+        return () => {
+          reopenListeners.delete(listener);
+        };
       },
       fetchImpl: vi.fn(async (input) => {
         const url = String(input);
@@ -442,8 +447,8 @@ describe("createBrowserAuthApi", () => {
 
     const signOutPromise = api.signOut();
     await new Promise((r) => setTimeout(r, 10));
-    triggerReopen?.();
-    rejectFirstSignOutSync?.(new Error("old worker closed"));
+    for (const listener of reopenListeners) listener();
+    rejectors[0]?.(new Error("old worker closed"));
     await signOutPromise;
 
     expect(synced).toEqual([true, false, false]);
@@ -516,6 +521,145 @@ describe("createBrowserAuthApi", () => {
         Object.defineProperty(globalThis, "document", prevDocument);
       } else {
         delete (globalThis as { document?: unknown }).document;
+      }
+    }
+  });
+
+  it("discards stale in-flight fetchAuthState responses superseded by signOut", async () => {
+    const synced: boolean[] = [];
+    let resolveSlowMe!: (res: Response) => void;
+    let meCalls = 0;
+
+    const api = createBrowserAuthApi({
+      apiBaseUrl: "https://api-dev.spherse.mengru.work",
+      baseUrl: "/",
+      location: { origin: "https://spherse.mengru.work", pathname: "/", search: "", hash: "#/" },
+      replaceUrl: vi.fn(),
+      navigate: vi.fn(),
+      onSyncAuthToRuntime: async (authenticated) => {
+        synced.push(authenticated);
+      },
+      fetchImpl: vi.fn(async (input) => {
+        const url = String(input);
+        if (url.endsWith("/v1/auth/me")) {
+          meCalls += 1;
+          if (meCalls === 1) {
+            return jsonResponse({
+              authenticated: true,
+              user: { id: "u-1", email: null, displayName: "Ada", avatarUrl: null, provider: "github" },
+            });
+          }
+          return new Promise<Response>((resolve) => {
+            resolveSlowMe = resolve;
+          });
+        }
+        if (url.endsWith("/v1/auth/logout")) {
+          return new Response(null, { status: 204 });
+        }
+        return jsonResponse({
+          balanceMicro: 100_000_000,
+          reservedMicro: 0,
+          initialGrantMicro: 100_000_000,
+          scale: 1_000_000,
+          currency: "credits",
+        });
+      }),
+    })!;
+
+    await api.getAuthState();
+    const staleRefresh = api.refreshAuthState();
+    await api.signOut();
+    resolveSlowMe(
+      jsonResponse({
+        authenticated: true,
+        user: { id: "u-1", email: null, displayName: "Ada", avatarUrl: null, provider: "github" },
+      }),
+    );
+    await staleRefresh;
+
+    expect(await api.getAuthState()).toEqual({ status: "signed-out" });
+    expect(synced).toEqual([true, false]);
+  });
+
+  it("retries failed runtime sync on non-persisted pageshow after pagehide and removes window listeners on dispose", async () => {
+    let nowMs = 1_000;
+    let failNextSync = true;
+    const synced: boolean[] = [];
+    const emitted: string[] = [];
+    const winListeners = new Map<string, Set<(ev: unknown) => void>>();
+    const prevWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        addEventListener: (type: string, fn: (ev: unknown) => void) => {
+          let set = winListeners.get(type);
+          if (!set) {
+            set = new Set();
+            winListeners.set(type, set);
+          }
+          set.add(fn);
+        },
+        removeEventListener: (type: string, fn: (ev: unknown) => void) => {
+          winListeners.get(type)?.delete(fn);
+        },
+      },
+    });
+
+    try {
+      const api = createBrowserAuthApi({
+        apiBaseUrl: "https://api-dev.spherse.mengru.work",
+        baseUrl: "/",
+        location: { origin: "https://spherse.mengru.work", pathname: "/", search: "", hash: "#/" },
+        replaceUrl: vi.fn(),
+        navigate: vi.fn(),
+        now: () => nowMs,
+        onSyncAuthToRuntime: async (authenticated) => {
+          synced.push(authenticated);
+          if (failNextSync) {
+            failNextSync = false;
+            throw new Error("worker suspended");
+          }
+        },
+        fetchImpl: vi.fn(async (input) => {
+          if (String(input).endsWith("/v1/auth/me")) {
+            return jsonResponse({
+              authenticated: true,
+              user: { id: "u-1", email: null, displayName: "Ada", avatarUrl: null, provider: "github" },
+            });
+          }
+          return jsonResponse({
+            balanceMicro: 100_000_000,
+            reservedMicro: 0,
+            initialGrantMicro: 100_000_000,
+            scale: 1_000_000,
+            currency: "credits",
+          });
+        }),
+      })!;
+
+      api.onAuthStateChange((state) => emitted.push(state.status));
+      await api.getAuthState();
+      expect(synced).toEqual([true]);
+
+      for (const fn of winListeners.get("pageshow") ?? []) fn({ persisted: false });
+      await new Promise((r) => setTimeout(r, 10));
+      expect(synced).toEqual([true]);
+
+      nowMs += 2_000;
+      for (const fn of winListeners.get("pagehide") ?? []) fn({ persisted: false });
+      for (const fn of winListeners.get("pageshow") ?? []) fn({ persisted: false });
+      await new Promise((r) => setTimeout(r, 10));
+      expect(synced).toEqual([true, true]);
+      expect(emitted).toEqual(["signed-in", "signed-in"]);
+
+      api.dispose?.();
+      expect(winListeners.get("pagehide")?.size ?? 0).toBe(0);
+      expect(winListeners.get("pageshow")?.size ?? 0).toBe(0);
+    } finally {
+      if (prevWindow) {
+        Object.defineProperty(globalThis, "window", prevWindow);
+      } else {
+        delete (globalThis as { window?: unknown }).window;
       }
     }
   });

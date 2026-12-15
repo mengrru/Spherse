@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { stubMatchMedia, type MatchMediaController } from "../test/match-media";
 import { getViewport, useViewport } from "./use-viewport";
 
@@ -119,6 +119,8 @@ describe("useViewport", () => {
       },
     });
 
+    const winRemoveSpy = vi.spyOn(window, "removeEventListener");
+    const docRemoveSpy = vi.spyOn(document, "removeEventListener");
     try {
       const { result, unmount } = renderHook(() => useViewport());
       expect(result.current).toBe("wide");
@@ -145,7 +147,11 @@ describe("useViewport", () => {
 
       unmount();
       expect(changeListeners.size).toBe(0);
+      expect(winRemoveSpy).toHaveBeenCalledWith("pageshow", expect.any(Function));
+      expect(docRemoveSpy).toHaveBeenCalledWith("visibilitychange", expect.any(Function));
     } finally {
+      winRemoveSpy.mockRestore();
+      docRemoveSpy.mockRestore();
       Object.defineProperty(window, "matchMedia", {
         writable: true,
         configurable: true,

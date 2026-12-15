@@ -8,7 +8,7 @@ import {
   requestBrowserInstanceTakeover,
   type BrowserInstanceLease,
 } from "./client/instance-lock.js";
-import { setupBrowserResumeProbe } from "./client/browser-resume-probe.js";
+import { createBrowserResumeHandler, setupBrowserResumeProbe } from "./client/browser-resume-probe.js";
 import {
   probeDefaultRuntimeWorker,
   resumeDefaultRuntimeWorker,
@@ -77,7 +77,6 @@ function renderGate(mode: "blocked" | "taken-over"): void {
 function mountApp(lease: BrowserInstanceLease): void {
   let activeLease = lease;
   let takeoverPromise: Promise<void> | null = null;
-  let reacquirePromise: Promise<void> | null = null;
   let activeAuthDispose: (() => void) | undefined;
   let disposeResumeProbe: (() => void) | undefined;
 
@@ -112,43 +111,25 @@ function mountApp(lease: BrowserInstanceLease): void {
   const bridge = createBrowserHostBridge();
   activeAuthDispose = bridge.auth?.dispose;
 
+  const handleResume = createBrowserResumeHandler({
+    getLease: () => activeLease,
+    setLease: (nextLease) => {
+      activeLease = nextLease;
+    },
+    getTakeoverPromise: () => takeoverPromise,
+    onTakenOver: handleTakenOver,
+    acquireLock: acquireBrowserInstanceLock,
+    onBeforePagehideRelease: suspendDefaultRuntimeWorker,
+    resumeWorker: resumeDefaultRuntimeWorker,
+    probeWorker: probeDefaultRuntimeWorker,
+    onError: (err) => {
+      console.error("[spherse] browser resume lock reacquisition failed", err);
+    },
+  });
+
   disposeResumeProbe = setupBrowserResumeProbe({
     onResume: () => {
-      if (takeoverPromise) return;
-      if (activeLease.isActive()) {
-        resumeDefaultRuntimeWorker();
-        probeDefaultRuntimeWorker();
-        return;
-      }
-      if (reacquirePromise) return;
-      reacquirePromise = (async () => {
-        try {
-          const result = await acquireBrowserInstanceLock({
-            onBeforePagehideRelease: suspendDefaultRuntimeWorker,
-            onTakenOver: handleTakenOver,
-          });
-          if (result.status === "acquired") {
-            if (takeoverPromise) {
-              result.lease.release();
-              return;
-            }
-            activeLease = result.lease;
-            if (!activeLease.isActive()) {
-              await handleTakenOver();
-              return;
-            }
-            resumeDefaultRuntimeWorker();
-            probeDefaultRuntimeWorker();
-            return;
-          }
-          await handleTakenOver();
-        } catch (err) {
-          console.error("[spherse] browser resume lock reacquisition failed", err);
-          await handleTakenOver();
-        } finally {
-          reacquirePromise = null;
-        }
-      })();
+      void handleResume();
     },
   });
 

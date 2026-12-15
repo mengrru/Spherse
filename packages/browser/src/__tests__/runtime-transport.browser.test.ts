@@ -360,4 +360,28 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
     await Promise.all([r1, r2]);
     expect(onReopen).toHaveBeenCalledTimes(1);
   });
+
+  it("resets and rebuilds immediately when probe postMessage throws, and reconnect() reuses the booting worker", async () => {
+    const { port, transport, createdCount } = await connectTransport();
+    const onClosed = vi.fn();
+    const onReopen = vi.fn();
+    transport.onClosed(onClosed);
+    transport.onReopen(onReopen);
+
+    port.postMessage.mockImplementationOnce(() => {
+      throw new Error("port dead");
+    });
+    transport.probe();
+    expect(onClosed).toHaveBeenCalledTimes(1);
+    expect(port.terminate).toHaveBeenCalledTimes(1);
+    expect(createdCount()).toBe(2);
+
+    const reconnectPromise = transport.reconnect();
+    expect(createdCount()).toBe(2);
+    expect(port.terminate).toHaveBeenCalledTimes(1);
+
+    port.emit({ type: READY_SIGNAL });
+    await reconnectPromise;
+    expect(onReopen).toHaveBeenCalledTimes(1);
+  });
 });

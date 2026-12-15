@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { stubMatchMedia, type MatchMediaController } from "../test/match-media";
 import { getPointer, usePointer } from "./use-pointer";
 
@@ -56,6 +56,8 @@ describe("usePointer", () => {
         }) as unknown as MediaQueryList,
     });
 
+    const winRemoveSpy = vi.spyOn(window, "removeEventListener");
+    const docRemoveSpy = vi.spyOn(document, "removeEventListener");
     try {
       const { result, unmount } = renderHook(() => usePointer());
       expect(result.current).toBe("fine");
@@ -68,7 +70,11 @@ describe("usePointer", () => {
 
       unmount();
       expect(changeListeners.size).toBe(0);
+      expect(winRemoveSpy).toHaveBeenCalledWith("pageshow", expect.any(Function));
+      expect(docRemoveSpy).toHaveBeenCalledWith("visibilitychange", expect.any(Function));
     } finally {
+      winRemoveSpy.mockRestore();
+      docRemoveSpy.mockRestore();
       Object.defineProperty(window, "matchMedia", {
         writable: true,
         configurable: true,

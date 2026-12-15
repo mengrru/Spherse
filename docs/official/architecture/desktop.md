@@ -98,8 +98,9 @@ browser 壳无 server 进程：先经 Web Locks 单实例门禁（`client/instan
   - 随后依次：`ChatSessionHub` → `createRunConfigFanout` → `BrowserProjectRegistry` → `fanout.onRunConfigChange`
   - 宿主级 RPC：`attachAppRpc` 挂载 5 个基座宿主组 + `rpc-browser-projects` → `assertDisjointMethodNames` → `await registry.load()`
   - 每连接一个 `RpcConnectionHandler`，共享单 `RpcDispatcher`；JSONL store 按需异步读取
-- **优雅关停与接管**：他页接管时旧页置 `RuntimeWorker` 终态栓、断 RPC、切 `<SingleInstanceGate mode="taken-over" />` 并发 `spherse-worker-shutdown`
-  - Worker 执行 `BrowserRpcApp.dispose()`（关连接 → `registry.closeAll()` 刷盘 `meta.json` 不改注册表 → `flushOpfsJsonWrites()` → `host.dispose()`）并回 ack；主线程收 ack 或 3s 超时后终止 Worker 并释锁；`pagehide` 直接终止
+- **优雅关停、接管与后台恢复**：他页接管时旧页置 `RuntimeWorker` 终态栓、断 RPC、切 `<SingleInstanceGate mode="taken-over" />` 并发 `spherse-worker-shutdown`
+  - Worker 执行 `BrowserRpcApp.dispose()`（关连接 → `registry.closeAll()` 刷盘 `meta.json` 不改注册表 → `flushOpfsJsonWrites()` → `host.dispose()`）并回 ack；主线程收 ack 或 3s 超时后终止 Worker 并释锁
+  - 非 persisted `pagehide` 先 `suspend()` 终止 Worker 并阻断无锁拉起再释锁；前台恢复经 `browser-resume-probe.ts` 重获锁并 `probe()` 重建触发 `onReopen`（总线/能力/`cloud-auth` 同步）
 - **项目生命周期**（`BrowserProjectRegistry`）：
   - `doOpen`：`openProject`（`OpfsFsPort` + JSONL，过滤 `mcp`）→ `attachProjectRpc`（10 个基座项目组 + `rpc-attachments` + `rpc-content-upload`；通道 `agent`/`session`/`trigger`/`fs-watch`）
   - 接续：`projectId` 冲突或非法（`!isValidProjectId`）时重生成 → 串行回写注册表；任一步失败先销毁 fiber

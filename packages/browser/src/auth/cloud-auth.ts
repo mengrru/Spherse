@@ -190,6 +190,7 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
     desiredAuth !== null && (syncedRuntimeEpoch !== runtimeEpoch || syncedAuth !== desiredAuth);
 
   const ensureRuntimeSynced = (): Promise<boolean> => {
+    if (disposed) return Promise.resolve(false);
     if (!onSyncAuthToRuntime || !needsRuntimeSync()) {
       return Promise.resolve(true);
     }
@@ -216,7 +217,7 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
             break;
           }
         }
-        return ok;
+        return !disposed && ok;
       })().finally(() => {
         if (syncLoopPromise === run) {
           syncLoopPromise = null;
@@ -393,6 +394,8 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
     channel = null;
   }
 
+  let hasBeenHidden = false;
+
   const handleForegroundResume = () => {
     if (disposed) return;
     if (needsRuntimeSync()) {
@@ -406,12 +409,25 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
   };
 
   const handleVisibilityChange = () => {
-    if (disposed || document.visibilityState !== "visible") return;
+    if (disposed) return;
+    if (document.visibilityState === "hidden") {
+      hasBeenHidden = true;
+      return;
+    }
+    if (document.visibilityState !== "visible") return;
+    hasBeenHidden = false;
     handleForegroundResume();
   };
 
+  const handlePageHide = () => {
+    if (disposed) return;
+    hasBeenHidden = true;
+  };
+
   const handlePageShow = (event: PageTransitionEvent) => {
-    if (disposed || !event.persisted) return;
+    if (disposed) return;
+    if (!event.persisted && !hasBeenHidden) return;
+    hasBeenHidden = false;
     handleForegroundResume();
   };
 
@@ -419,6 +435,7 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
     document.addEventListener("visibilitychange", handleVisibilityChange);
   }
   if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("pagehide", handlePageHide);
     window.addEventListener("pageshow", handlePageShow);
   }
 
@@ -495,6 +512,7 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
         document.removeEventListener("visibilitychange", handleVisibilityChange);
       }
       if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+        window.removeEventListener("pagehide", handlePageHide);
         window.removeEventListener("pageshow", handlePageShow);
       }
       if (channel) {
