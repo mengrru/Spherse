@@ -204,17 +204,24 @@ describe("DataStore concurrency", () => {
     await store.rawSet(FILE, "a", 1);
     await store.rawSet("other.data.json", "a", 1);
     const order: string[] = [];
-    await Promise.all([
-      mutex.run(FILE, async () => {
-        await new Promise((r) => setTimeout(r, 20));
-        order.push("op-end");
-      }),
-      (async () => {
-        await new Promise((r) => setTimeout(r, 5));
-        await store.rawSet("other.data.json", "b", 2);
-        order.push("store-write");
-      })(),
-    ]);
+    let entered!: () => void;
+    let release!: () => void;
+    const enteredPromise = new Promise<void>((r) => {
+      entered = r;
+    });
+    const releasePromise = new Promise<void>((r) => {
+      release = r;
+    });
+    const holdLock = mutex.run(FILE, async () => {
+      entered();
+      await releasePromise;
+      order.push("op-end");
+    });
+    await enteredPromise;
+    await store.rawSet("other.data.json", "b", 2);
+    order.push("store-write");
+    release();
+    await holdLock;
     expect(order).toEqual(["store-write", "op-end"]);
   });
 
