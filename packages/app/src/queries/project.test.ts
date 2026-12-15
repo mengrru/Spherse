@@ -6,16 +6,19 @@ import { ApiError, type ApiClient } from "../lib/api";
 import {
   clearProjectQueries,
   createProjectSession,
+  deleteProjectAgent,
   deleteProjectSession,
   fetchProjectSessionCatalog,
   getCachedSession,
   loadMoreProjectSessions,
   renameProjectSession,
   ensureProjectSession,
+  updateProjectAgent,
   useProjectSession,
 } from "./project";
 import { queryClient } from "./client";
 import { projectQueryKeys } from "./keys";
+import { useAgentThemeStore } from "../stores/agent-theme-store";
 import type { SessionInfo } from "../lib/types";
 
 function session(id: string): SessionInfo {
@@ -287,5 +290,68 @@ describe("project queries", () => {
 
     rerender({ sid: null });
     expect(result.current.data).toBeUndefined();
+  });
+
+  it("useProjectSession reconciles a cached session to null when server returns 404", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const cached = { ...session("session-gone"), title: "Gone" };
+    qc.setQueryData(projectQueryKeys.sessions("project-1"), {
+      sessions: [cached],
+      paging: {},
+    });
+
+    const client = {
+      getSession: vi.fn().mockRejectedValue(new ApiError("not found", 404)),
+      listProjectSessions: vi.fn().mockResolvedValue({ ok: true, sessions: [], byAgent: {} }),
+      listAgents: vi.fn().mockResolvedValue([]),
+    } as unknown as ApiClient;
+
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: qc }, children);
+
+    const { result } = renderHook(() => useProjectSession("project-1", client, "session-gone"), {
+      wrapper,
+    });
+
+    expect(result.current.data).toEqual(cached);
+    await waitFor(() => expect(result.current.isPlaceholderData).toBe(false));
+    expect(result.current.isSuccess).toBe(true);
+    expect(result.current.data).toBeNull();
+  });
+
+  it("ignores late updateProjectAgent and deleteProjectAgent theme bumps after project close", async () => {
+    useAgentThemeStore.setState({ byProject: {} });
+    queryClient.setQueryData(projectQueryKeys.agents("project-1"), [
+      { id: "a1", slug: "writer", name: "Writer" },
+    ]);
+
+    let resolveUpdate!: () => void;
+    let resolveDelete!: () => void;
+    const client = {
+      updateAgent: vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveUpdate = resolve;
+          }),
+      ),
+      deleteAgent: vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveDelete = resolve;
+          }),
+      ),
+    } as unknown as ApiClient;
+
+    const updatePromise = updateProjectAgent("project-1", client, "a1", "content", "body{}");
+    const deletePromise = deleteProjectAgent("project-1", client, "a1");
+
+    clearProjectQueries("project-1");
+    useAgentThemeStore.getState().clearProject("project-1");
+
+    resolveUpdate();
+    resolveDelete();
+    await Promise.all([updatePromise, deletePromise]);
+
+    expect(useAgentThemeStore.getState().byProject["project-1"]).toBeUndefined();
   });
 });

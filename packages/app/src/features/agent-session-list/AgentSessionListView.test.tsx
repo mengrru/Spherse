@@ -19,11 +19,11 @@ describe("AgentSessionListView", () => {
       { locale: "en" },
     );
 
-    expect(screen.queryByText(/no agent/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("No conversations yet")).not.toBeInTheDocument();
   });
 
   it("renders the empty state once loading completes with no agents", () => {
-    const { container } = renderWithProviders(
+    renderWithProviders(
       <AgentSessionListView
         agents={[]}
         sessions={[]}
@@ -37,6 +37,6 @@ describe("AgentSessionListView", () => {
       { locale: "en" },
     );
 
-    expect(container.textContent?.trim().length).toBeGreaterThan(0);
+    expect(screen.getByText("No conversations yet")).toBeInTheDocument();
   });
 });

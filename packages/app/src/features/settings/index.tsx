@@ -199,7 +199,8 @@ function ModelGroupTab({
             {t("settings.provider.noResults")}
           </p>
         ) : null}
-        {filteredProviderEntries.map(([id, config]) =>
+        {!loading &&
+          filteredProviderEntries.map(([id, config]) =>
           config.auth.type === "cloud" && onOpenAccountTab ? (
             <CloudProviderCard
               key={id}

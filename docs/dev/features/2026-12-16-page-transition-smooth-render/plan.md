@@ -36,7 +36,7 @@
   - `packages/app/src/features/settings/use-settings-form.ts`（`resolvedApi` 派生 `loading` 状态）+ 测试
   - `packages/app/src/features/settings/index.tsx`（加载期不闪「无结果」、固定 `h-[80dvh] max-h-[680px]` 防切 Tab 跳动）
   - `packages/app/src/components/ui/tabs.tsx`（`TabsContent` 120ms 轻淡入，关闭/隐藏态 `animate-none` 防双面板堆叠）
-- [ ] **T7. 全量验证、Code Review、文档同步与提 PR**
+- [x] **T7. 全量验证、Code Review、文档同步与提 PR**
   - 运行 `npm run verify`、`npm run check:bundle` 及受影响 E2E
   - Commit 并派 subagent 执行 `code-review`，按分级处理反馈
   - 按 `doc-sync` 核查同步文档

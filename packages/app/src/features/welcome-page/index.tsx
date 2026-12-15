@@ -96,7 +96,7 @@ export function WelcomePage({
   return (
     <div className="flex h-full items-center justify-center p-8">
       <img
-        key={reloadKey}
+        key={`${path}-${reloadKey}-${readyEpoch}`}
         src={previewUrl}
         alt={t("welcome-page.title")}
         className={cn("max-h-full max-w-full object-contain", imageReveal.className)}

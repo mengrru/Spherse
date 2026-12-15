@@ -11,7 +11,7 @@ export function scheduleIdlePreload(task: () => void): () => void {
       task();
     });
     return () => {
-      window.cancelIdleCallback(id);
+      window.cancelIdleCallback?.(id);
     };
   }
   const timer = setTimeout(task, FALLBACK_IDLE_DELAY_MS);

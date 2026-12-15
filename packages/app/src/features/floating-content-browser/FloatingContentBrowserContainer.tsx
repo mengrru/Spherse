@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 import { FloatingFrame } from "../../components/floating-frame";
@@ -6,6 +6,7 @@ import { FindScopeRoot } from "../content-browser";
 import { ContentView } from "../content-browser/ContentView";
 import { classifyFileKind } from "../content-browser/file-kind";
 import { useContentFile } from "../content-browser/hooks/useContentFile";
+import { useContentRefreshKey } from "../content-browser/hooks/useContentRefreshKey";
 import { useApiClient } from "../../lib/use-connection";
 import { useFloatingContentBrowserStore, type FloatingContentWindow } from "./store";
 
@@ -22,14 +23,10 @@ export function FloatingContentBrowserContainer({
   const navigate = useNavigate();
   const client = useApiClient(projectId);
   const { content, binary, loading, error, dataUpdatedAt } = useContentFile(projectId, client, filePath);
-  const [refreshKey, setRefreshKey] = useState(0);
+  const { refreshKey } = useContentRefreshKey(filePath, dataUpdatedAt);
   const closeFloat = useFloatingContentBrowserStore((s) => s.closeFloat);
   const setPosition = useFloatingContentBrowserStore((s) => s.setPosition);
   const setSize = useFloatingContentBrowserStore((s) => s.setSize);
-
-  useEffect(() => {
-    setRefreshKey((k) => k + 1);
-  }, [dataUpdatedAt, filePath]);
 
   useEffect(() => {
     if (!loading && content === null && error) {

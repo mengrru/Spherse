@@ -42,16 +42,20 @@ describe("useFadeReveal", () => {
     expect(result.current.className).toBe("opacity-100");
   });
 
-  it("resets back to pending when revealKey changes", () => {
+  it("resets back to pending with an alternated fallback animation when revealKey changes", () => {
     const { result, rerender } = renderHook(({ key }) => useFadeReveal(key), {
       initialProps: { key: "first" },
     });
 
-    act(() => result.current.onLoad());
-    expect(result.current.phase).toBe("loaded");
+    const firstPendingClass = result.current.className;
+    expect(firstPendingClass).toContain("sp-fade-in-a");
+
+    act(() => result.current.onAnimationStart());
+    expect(result.current.phase).toBe("revealing");
 
     rerender({ key: "second" });
     expect(result.current.phase).toBe("pending");
-    expect(result.current.className).toContain("opacity-0");
+    expect(result.current.className).toContain("sp-fade-in-b");
+    expect(result.current.className).not.toBe(firstPendingClass);
   });
 });

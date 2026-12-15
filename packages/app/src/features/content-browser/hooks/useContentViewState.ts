@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import { classifyFileKind } from "../file-kind";
+import { useContentRefreshKey } from "./useContentRefreshKey";
 
 interface ContentViewStateOptions {
   filePath: string;
@@ -12,23 +13,13 @@ interface ContentViewStateOptions {
 
 export function useContentViewState({ filePath, binary, loading, error, dataUpdatedAt, reload }: ContentViewStateOptions) {
   const [htmlView, setHtmlView] = useState<"preview" | "source">("preview");
-  const [refreshKey, setRefreshKey] = useState(0);
+  const { refreshKey, bump } = useContentRefreshKey(filePath, dataUpdatedAt);
   const [findOpen, setFindOpen] = useState(false);
-  const [prevData, setPrevData] = useState({ filePath, dataUpdatedAt });
-
-  if (prevData.filePath !== filePath) {
-    setPrevData({ filePath, dataUpdatedAt });
-  } else if (prevData.dataUpdatedAt !== dataUpdatedAt) {
-    setPrevData({ filePath, dataUpdatedAt });
-    if (prevData.dataUpdatedAt > 0 && dataUpdatedAt > 0) {
-      setRefreshKey((k) => k + 1);
-    }
-  }
 
   const refresh = useCallback(() => {
     reload();
-    setRefreshKey((k) => k + 1);
-  }, [reload]);
+    bump();
+  }, [reload, bump]);
 
   const kind = classifyFileKind(filePath);
   const findable = !error && !binary && !kind.isImage && !(kind.isHtml && htmlView === "preview");

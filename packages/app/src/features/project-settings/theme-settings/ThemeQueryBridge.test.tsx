@@ -12,7 +12,7 @@ vi.mock("../../../lib/rpc/shared", async (importOriginal) =>
   (await import("../../../test/rpc")).mockSharedRpcClient(importOriginal));
 
 beforeEach(() => {
-  useAgentThemeStore.setState({ epoch: 0, byProject: {} });
+  useAgentThemeStore.setState({ byProject: {} });
   stubMockBusSocket();
 });
 

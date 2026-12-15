@@ -4,6 +4,7 @@ import { useAppStore, type ProjectState } from "../stores/app-store";
 import { useProjectDataStore } from "../stores/project-data-store";
 import { useCustomSidePanelStore } from "../stores/custom-side-panel-store";
 import { usePreviewTicketStore } from "../stores/preview-ticket-store";
+import { useAgentThemeStore } from "../stores/agent-theme-store";
 import { useChatSessionStore } from "../features/chat/runtime/session-store";
 import { createSessionState } from "../features/chat/runtime/session-state";
 import { useAgentSessionListUiStore } from "../features/agent-session-list/store";
@@ -72,12 +73,14 @@ describe("closeProjectCascade", () => {
     useChatSessionStore.setState({ sessions: {} });
     useProjectDataStore.setState({ projects: {} });
     useAgentSessionListUiStore.setState({ collapsedAgentIdsByProject: {} });
+    useAgentThemeStore.setState({ byProject: {} });
   });
 
   it("clears every per-project surface and returns the next project id", async () => {
     seedClosedProject();
     const bridge = createBridge();
     useCustomSidePanelStore.getState().setActive("p1", false);
+    useAgentThemeStore.getState().bumpAgent("p1", "writer");
     usePreviewTicketStore.getState().setTicket("p1", {
       baseUrl: "http://localhost",
       ticket: "t1",
@@ -99,10 +102,12 @@ describe("closeProjectCascade", () => {
     expect(clearProjectNavHistory).toHaveBeenCalledWith("p1");
     expect(useCustomSidePanelStore.getState().activeByProject.p1).toBeUndefined();
     expect(usePreviewTicketStore.getState().byProject.p1).toBeUndefined();
+    expect(useAgentThemeStore.getState().byProject.p1).toBeUndefined();
   });
 
   it("leaves local state untouched when the host close fails", async () => {
     seedClosedProject();
+    useAgentThemeStore.getState().bumpAgent("p1", "writer");
     const bridge = createBridge(vi.fn().mockRejectedValue(new Error("host close failed")));
 
     await expect(closeProjectCascade(bridge, "p1")).rejects.toThrow("host close failed");
@@ -113,6 +118,7 @@ describe("closeProjectCascade", () => {
     expect(queryClient.getQueryData(projectQueryKeys.sessions("p1"))).toBeDefined();
     expect(useAgentSessionListUiStore.getState().collapsedAgentIdsByProject.p1).toBeDefined();
     expect(useProjectDataStore.getState().projects.p1).toBeDefined();
+    expect(useAgentThemeStore.getState().byProject.p1).toBeDefined();
     expect(getLastRoute("p1")).toBe("/chat");
     expect(clearProjectNavHistory).not.toHaveBeenCalled();
   });

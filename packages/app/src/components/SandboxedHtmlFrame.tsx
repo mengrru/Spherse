@@ -27,8 +27,10 @@ export interface SandboxedHtmlFrameProps {
 type BrowserRenderState =
   | { kind: "loading" }
   | { kind: "sandbox-url"; url: string; origin: string }
-  | { kind: "opaque-srcdoc"; srcDoc: string }
+  | { kind: "opaque-srcdoc"; srcDoc: string; seq: number }
   | { kind: "error" };
+
+let opaqueSrcDocSeq = 0;
 
 export function SandboxedHtmlFrame({
   projectId,
@@ -95,7 +97,8 @@ export function SandboxedHtmlFrame({
           return;
         }
         ownedBlobUrls = built.blobUrls;
-        setBrowserState({ kind: "opaque-srcdoc", srcDoc: built.srcDoc });
+        opaqueSrcDocSeq += 1;
+        setBrowserState({ kind: "opaque-srcdoc", srcDoc: built.srcDoc, seq: opaqueSrcDocSeq });
       } catch {
         if (!cancelled) {
           setBrowserState({ kind: "error" });
@@ -118,7 +121,13 @@ export function SandboxedHtmlFrame({
   }, [sandbox, ticketReady, readyEpoch, client, filePath, reloadKey]);
 
   const frameKey = sandbox
-    ? `${projectId}:${filePath}:${reloadKey}:${browserState.kind}:${browserState.kind === "sandbox-url" ? browserState.url : ""}`
+    ? `${projectId}:${filePath}:${reloadKey}:${browserState.kind}:${
+        browserState.kind === "sandbox-url"
+          ? browserState.url
+          : browserState.kind === "opaque-srcdoc"
+            ? String(browserState.seq)
+            : ""
+      }`
     : `${projectId}:${filePath}:${reloadKey}:${readyEpoch}:${directPreviewUrl}`;
   const reveal = useFadeReveal(frameKey);
   const { onLoad: revealOnLoad, onError: revealOnError } = reveal;

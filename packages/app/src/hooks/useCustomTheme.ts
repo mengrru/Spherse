@@ -15,13 +15,19 @@ const STALE_ATTR = "data-custom-theme-stale";
 let mountSeq = 0;
 const loadedLinks = new WeakSet<HTMLLinkElement>();
 
-function buildThemeHref(baseUrl: string, projectId: string, accessToken: string | null): string | null {
+function buildThemeHref(
+  baseUrl: string,
+  projectId: string,
+  accessToken: string | null,
+  seq: number,
+): string | null {
+  const token = `${Date.now()}-${seq}`;
   if (requiresPreviewTicket(baseUrl, accessToken)) {
     const ticket = getPreviewTicket(baseUrl, projectId);
     if (!ticket) return null;
-    return `${resolveResourcePath(baseUrl, `/api/projects/${projectId}/preview/__ticket/${encodeURIComponent(ticket)}/.spherse/theme.css`)}?t=${Date.now()}`;
+    return `${resolveResourcePath(baseUrl, `/api/projects/${projectId}/preview/__ticket/${encodeURIComponent(ticket)}/.spherse/theme.css`)}?t=${token}`;
   }
-  return `${resolveResourcePath(baseUrl, `/api/projects/${projectId}/preview/.spherse/theme.css`)}?t=${Date.now()}`;
+  return `${resolveResourcePath(baseUrl, `/api/projects/${projectId}/preview/.spherse/theme.css`)}?t=${token}`;
 }
 
 function removeStaleThemeLinks(): void {
@@ -106,7 +112,7 @@ export function useCustomTheme(
     const sameProject = lastProjectIdRef.current === projectId;
     lastProjectIdRef.current = projectId;
 
-    const href = buildThemeHref(baseUrl, projectId, accessToken);
+    const href = buildThemeHref(baseUrl, projectId, accessToken, mountSeq + 1);
     if (!href) {
       if (!sameProject) {
         mountSeq += 1;
@@ -121,13 +127,13 @@ export function useCustomTheme(
     if (!baseUrl || !projectId) return;
     const changedPath = (payload as { path?: string } | null)?.path?.replace(/\\/g, "/");
     if (changedPath !== THEME_CSS_PATH) return;
-    const href = buildThemeHref(baseUrl, projectId, accessToken);
+    const href = buildThemeHref(baseUrl, projectId, accessToken, mountSeq + 1);
     if (href) mountThemeLink(href, true);
   });
 
   useReconnectedSync(() => {
     if (!baseUrl || !projectId) return;
-    const href = buildThemeHref(baseUrl, projectId, accessToken);
+    const href = buildThemeHref(baseUrl, projectId, accessToken, mountSeq + 1);
     if (href) mountThemeLink(href, true);
   });
 }

@@ -6,7 +6,6 @@ interface ProjectAgentThemeRevisions {
 }
 
 interface AgentThemeStoreState {
-  epoch: number;
   byProject: Record<string, ProjectAgentThemeRevisions>;
   bumpAgent: (projectId: string, slug: string) => void;
   bumpProject: (projectId: string) => void;
@@ -14,6 +13,7 @@ interface AgentThemeStoreState {
 }
 
 let revisionSeq = 0;
+const reopenFloorByProject = new Map<string, number>();
 
 function nextRevision(): number {
   revisionSeq += 1;
@@ -31,14 +31,14 @@ export function selectAgentThemeRevision(
   projectId: string | undefined,
   slug: string | undefined,
 ): number {
-  if (!projectId || !slug) return state.epoch;
+  if (!projectId || !slug) return 0;
+  const floor = reopenFloorByProject.get(projectId) ?? 0;
   const project = state.byProject[projectId];
-  if (!project) return state.epoch;
-  return Math.max(state.epoch, project.baseRevision, project.bySlug[slug] ?? 0);
+  if (!project) return floor;
+  return Math.max(floor, project.baseRevision, project.bySlug[slug] ?? 0);
 }
 
 export const useAgentThemeStore = create<AgentThemeStoreState>((set) => ({
-  epoch: 0,
   byProject: {},
 
   bumpAgent(projectId, slug) {
@@ -74,13 +74,13 @@ export const useAgentThemeStore = create<AgentThemeStoreState>((set) => ({
   },
 
   clearProject(projectId) {
-    const rev = nextRevision();
+    reopenFloorByProject.set(projectId, nextRevision());
     set((state) => {
       if (!(projectId in state.byProject)) {
-        return { epoch: rev };
+        return state;
       }
       const { [projectId]: _removed, ...rest } = state.byProject;
-      return { epoch: rev, byProject: rest };
+      return { byProject: rest };
     });
   },
 }));
