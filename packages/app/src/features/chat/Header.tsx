@@ -23,7 +23,7 @@ export function Header({ agent, quickLinks, activeQuickLink, onQuickLink, onClos
       </span>
       {links.length > 0 && (
         <div
-          className="ms-1 flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+          className="ms-1 flex min-w-0 flex-1 items-center gap-1 overflow-x-auto animate-[sp-fade-in_130ms_ease-out_both] motion-reduce:animate-none"
           data-chat-quick-links
         >
           {links.map((path) => {

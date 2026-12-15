@@ -1,14 +1,25 @@
 import { createElement, Suspense, type ComponentType } from "react";
 import { createHashRouter, Navigate } from "react-router";
 import { App } from "./App";
+import { DelayedFallback } from "./components/DelayedFallback";
 import { GlobalErrorBoundary } from "./components/GlobalErrorBoundary";
 import { ChatPage } from "./pages/ChatPage";
 import { OnboardingPage } from "./pages/OnboardingPage";
 import { lazyWithRetry } from "./lib/lazy-with-retry";
+import {
+  loadBrowserPage,
+  loadContentBrowserPage,
+  loadProjectScope,
+  loadWelcomePage,
+} from "./route-preload";
 
 function lazyElement(loader: () => Promise<{ default: ComponentType }>) {
   const Component = lazyWithRetry(loader);
-  return createElement(Suspense, { fallback: null }, createElement(Component));
+  return createElement(
+    Suspense,
+    { fallback: createElement(DelayedFallback) },
+    createElement(Component),
+  );
 }
 
 export const router = createHashRouter([
@@ -23,15 +34,11 @@ export const router = createHashRouter([
       },
       {
         path: "project/:projectId",
-        element: lazyElement(() =>
-          import("./layouts/ProjectScope").then((m) => ({ default: m.ProjectScope })),
-        ),
+        element: lazyElement(loadProjectScope),
         children: [
           {
             index: true,
-            element: lazyElement(() =>
-              import("./pages/WelcomePagePage").then((m) => ({ default: m.WelcomePagePage })),
-            ),
+            element: lazyElement(loadWelcomePage),
           },
           {
             path: "chat/:sessionId",
@@ -39,17 +46,11 @@ export const router = createHashRouter([
           },
           {
             path: "content",
-            element: lazyElement(() =>
-              import("./pages/ContentBrowserPage").then((m) => ({
-                default: m.ContentBrowserPage,
-              })),
-            ),
+            element: lazyElement(loadContentBrowserPage),
           },
           {
             path: "browser",
-            element: lazyElement(() =>
-              import("./pages/BrowserPage").then((m) => ({ default: m.BrowserPage })),
-            ),
+            element: lazyElement(loadBrowserPage),
           },
         ],
       },

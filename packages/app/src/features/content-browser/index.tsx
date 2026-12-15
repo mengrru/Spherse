@@ -40,7 +40,7 @@ export function ContentBrowser({ filePath, onBack, onClose, onSplit }: ContentBr
   });
   const leaveGuard = useLeaveGuard(editor.isDirty);
 
-  const isEditable = !view.isImage && !file.binary && !file.loading;
+  const isEditable = !view.isImage && !file.binary && !file.error;
   const hideHeader = viewport === "narrow" && tabsEnabled && view.isHtml;
 
   return (
@@ -51,10 +51,12 @@ export function ContentBrowser({ filePath, onBack, onClose, onSplit }: ContentBr
           isHtml={view.isHtml}
           htmlView={view.htmlView}
           findable={view.findable}
+          findDisabled={view.findDisabled}
           editing={{
             isDirty: editor.isDirty,
             isEditing: editor.isEditing,
             isEditable,
+            disabled: file.loading || file.content === null,
             saving: editor.saving,
             onEnter: editor.enterEdit,
             onCancel: editor.cancelEdit,

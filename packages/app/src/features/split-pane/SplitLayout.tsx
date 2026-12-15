@@ -59,7 +59,7 @@ function SplitRegion({ projectId, split, containerRef }: SplitRegionProps) {
         aria-valuenow={mainPercent}
         data-split-divider
         data-dragging={divider.dragging || undefined}
-        className="relative w-px shrink-0 cursor-col-resize touch-none bg-border transition-colors before:absolute before:inset-y-0 before:-inset-x-1 hover:bg-primary/40 focus-visible:bg-primary/60 focus-visible:outline-none data-[dragging]:bg-primary/60"
+        className="relative z-10 w-px shrink-0 cursor-col-resize touch-none bg-border transition-colors before:absolute before:inset-y-0 before:-inset-x-1 hover:bg-primary/40 focus-visible:bg-primary/60 focus-visible:outline-none data-[dragging]:bg-primary/60"
         onPointerDown={divider.onPointerDown}
         onKeyDown={divider.onKeyDown}
         onDoubleClick={divider.onDoubleClick}

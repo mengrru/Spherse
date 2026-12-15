@@ -14,6 +14,7 @@ import { useTabsStore } from "../features/tabs/store";
 import { useSplitPaneStore } from "../features/split-pane/store";
 import { useCustomSidePanelStore } from "../stores/custom-side-panel-store";
 import { usePreviewTicketStore } from "../stores/preview-ticket-store";
+import { useAgentThemeStore } from "../stores/agent-theme-store";
 
 export async function closeProjectCascade(
   bridge: HostBridge,
@@ -31,6 +32,7 @@ export async function closeProjectCascade(
   useSplitPaneStore.getState().clearProject(projectId);
   useCustomSidePanelStore.getState().clearProject(projectId);
   usePreviewTicketStore.getState().clearProject(projectId);
+  useAgentThemeStore.getState().clearProject(projectId);
   useProjectDataStore.getState().clearProjectData(projectId);
   clearProjectNavHistory(projectId);
   clearLastRoute(projectId);

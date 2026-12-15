@@ -49,7 +49,7 @@ export function AgentSessionList() {
   const { projectId } = useProjectCtx();
   const client = useApiClient(projectId);
   const agentDialogEnabled = useFeature("agent-dialog");
-  const { agents, sessions, sessionPaging } = useProjectCatalog(projectId, client);
+  const { agents, sessions, sessionPaging, loading } = useProjectCatalog(projectId, client);
   const floatingSessionId = useFloatingSessionId(projectId);
   const [dialog, setDialog] = useState<DialogState>({ kind: "none" });
 
@@ -180,6 +180,7 @@ export function AgentSessionList() {
               collapsedAgentIds={effectiveCollapsedAgentIds}
               activeSessionId={activeSessionId}
               floatingSessionId={floatingSessionId}
+              loading={loading}
               onLoadMore={(agentId) => loadMoreProjectSessions(projectId, client, agentId)}
             />
           </AgentSessionActionsProvider>

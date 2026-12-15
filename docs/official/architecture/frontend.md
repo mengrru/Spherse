@@ -41,8 +41,8 @@
 
 ## 路由模型
 
-- Hash Router（`router.tsx`）：`/` → App shell（`GlobalErrorBoundary`）与同步加载的 `OnboardingPage`、`ChatPage`；`*` 重定向 `/`；其余子路由与重型弹窗经 `lib/lazy-with-retry.ts` 懒加载
-  - `project/:projectId` → `ProjectScope`（layout route）→ index（首页）/ `chat/:sessionId`（ChatPage）/ `content`（ContentBrowserPage）/ `browser`（BrowserPage）
+- Hash Router（`router.tsx`）：`/` → App shell（`GlobalErrorBoundary`）与同步的 `OnboardingPage`、`ChatPage`；`*` 重定向 `/`；其余子路由与重弹窗走 `lazy-with-retry`（路由 chunk 空闲预热 + `DelayedFallback`）
+  - `project/:projectId` → `ProjectScope` → index（首页）/ `chat/:sessionId` / `content` / `browser`；顶层、主内容区与分窗经 `PageTransition` + `lib/route-transition.ts` 做纯淡入过渡（遵守 `prefers-reduced-motion`）
 - Settings（App 级）与全局搜索（ProjectScope 级，Cmd/Ctrl+P）均为 `app-ui-store` 控制的 modal，非路由；`pages/` 仅做薄 route adapter，remount key 下放至各 page
 - chat `?messageId=<seq>` 由 `useLocateMessage` 加载历史并高亮后 replace 清除；nav 栈与 `lastRoute` 经 `lib/route-params.ts` 剥离该参防循环
 - **内容区标签页**（`features/tabs/`，`tabsEnabled` 开关默认开）：由路由派生，导出 `TabBar`、`TabRouteBridge`、`useCloseActiveTab`、`useCloseDeletedFileTabs`、`useTabsEnabled`、`useRouteTabTarget`
@@ -61,7 +61,7 @@
 | app-store | connection、打开项目集合、activeProjectId | desktop 落 electron settings；web 走 HTTP + `localStorage`；browser 项目落 OPFS `spherse-registry.json`、`lastActive` 落 `localStorage`（带 scope 后缀） |
 | settings-store | `locale` / `tabsEnabled`（`bridge.prefs`）与桌面专属项（`bridge.desktopPrefs`，`loaded` 区分未加载与默认） | desktop 落 `hostPrefs`；web / browser 落 `localStorage` `spherse:prefs`（带环境后缀） |
 | TanStack Query | 项目数据（agents/sessions/content/fileTree/skills/triggers/welcome-page/custom-side-panel/theme-settings）与全局 key（marketplace-projects/prompts、connection-capabilities） | 内存 cache，项目级随关项目清除 |
-| project-data-store / preview-ticket-store | `initialMessage` 运行时投影 / 按 `projectId` 缓存 Scoped Preview Ticket 与 `readyEpoch`（静默续签不递增） | 纯内存（关项目即清） |
+| project-data-store / preview-ticket-store / agent-theme-store | `initialMessage` 运行时投影 / 按 `projectId` 缓存 Scoped Preview Ticket 与 `readyEpoch`（静默续签不递增）/ 按 `projectId` 缓存 agent 主题单调版本号 | 纯内存（关项目即清） |
 | feature stores | 折叠、浮窗、tabs、split-pane、trigger 运行态、chat 运行时 | 浮窗/browser/tabs/split-pane 落 `localStorage`；折叠/trigger/chat 纯内存 |
 
 - `side-panel-store`（`spherse:side-panel:pinned`）与 `custom-side-panel-store`（`spherse:custom-side-panel:active-by-project`）独立于 `app-store`
@@ -72,7 +72,7 @@
 | 失效桥 | 通道 | 动作 |
 |---|---|---|
 | ContentQueryBridge | fs-watch | 按 `changedPath` 失效 content、全量失效 directories / fileTree（300ms 防抖，重连全量） |
-| Theme / WelcomePage / CustomSidePanel Bridge | fs-watch | `theme.css` / `project.yaml` 变更失效对应 query |
+| Theme / WelcomePage / CustomSidePanel Bridge | fs-watch | `theme.css` / `project.yaml` 变更失效对应 query；`ThemeQueryBridge` 同时按 `.spherse/agents/<slug>/theme.css` 防抖递增 `agent-theme-store` 版本号 |
 | TriggerEventBridge | trigger | 更新 running 态、失效 triggers，completed 通知并刷会话历史 |
 | `useAgentBusRefresh` / `useSessionBusRefresh` | agent / session | 跨端同步 agents 与 sessions 缓存 |
 | PreviewTicketBridge | 重连 + 定时器 | 签发 / 半 TTL 静默续签 / 重连补签 Scoped Preview Ticket |
@@ -84,7 +84,7 @@
 ## 项目生命周期
 
 - 单一清理入口 `closeProjectCascade`（`layouts/project-lifecycle.ts`）：`app-store.closeProject` → chat `disconnectProject` → `clearProjectQueries` → `stores/` 与 feature store `clearProject`
-  - 随后依次 `clearProjectData` → `clearProjectNavHistory` → `clearLastRoute`（含 `useCustomSidePanelStore`、`usePreviewTicketStore`）
+  - 随后依次 `clearProjectData` → `clearProjectNavHistory` → `clearLastRoute`（含 `useCustomSidePanelStore`、`usePreviewTicketStore`、`useAgentThemeStore`）
 - `project-lifecycle.structure.test.ts` 递归扫描全部含 `clearProject` 的 store 强制纳入该清单；`projectId` 在 URL / `ProjectContext` / query key / storage key / bus key 全链路一致
 
 ## feature 组织

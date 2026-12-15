@@ -8,6 +8,7 @@ import { useProjectCtx } from "../context/project-context";
 import { useApiClient } from "../lib/use-connection";
 import { parseMessageIdParam } from "../lib/route-params";
 import { useProjectAgents, useProjectSession } from "../queries/project";
+import { useDelayedLoading } from "../hooks/use-delayed-loading";
 
 export function ChatPage() {
   const { sessionId = "" } = useParams();
@@ -25,6 +26,7 @@ export function ChatPage() {
 
   const session = sessionQuery.data ?? null;
   const agent = session ? agents.find((a) => a.id === session.agentId) ?? null : null;
+  const showLoading = useDelayedLoading(!session || !agent);
   const initialMessage = session ? projectData?.initialMessageBySessionId[session.id] : undefined;
 
   useEffect(() => {
@@ -65,7 +67,11 @@ export function ChatPage() {
   if (!session || !agent) {
     return (
       <div className="flex h-full items-center justify-center text-muted-foreground">
-        <p>{t("common.loading")}</p>
+        {showLoading && (
+          <p className="animate-[sp-fade-in_130ms_ease-out_both] motion-reduce:animate-none">
+            {t("common.loading")}
+          </p>
+        )}
       </div>
     );
   }

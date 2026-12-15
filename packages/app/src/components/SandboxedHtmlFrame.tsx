@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useHostBridgeOrNull } from "../context/host-bridge-context";
 import { useApiClient } from "../lib/use-connection";
 import {
@@ -7,6 +7,8 @@ import {
   directoryOfPath,
   OPAQUE_IFRAME_SANDBOX,
 } from "../lib/html-sandbox";
+import { useFadeReveal } from "../hooks/use-fade-reveal";
+import { cn } from "../lib/utils";
 import { usePreviewTicketStatus } from "../stores/preview-ticket-store";
 import { useSdkIframeRef, type SdkContainer } from "../ui-sdk/iframe-registry";
 
@@ -25,8 +27,10 @@ export interface SandboxedHtmlFrameProps {
 type BrowserRenderState =
   | { kind: "loading" }
   | { kind: "sandbox-url"; url: string; origin: string }
-  | { kind: "opaque-srcdoc"; srcDoc: string }
+  | { kind: "opaque-srcdoc"; srcDoc: string; seq: number }
   | { kind: "error" };
+
+let opaqueSrcDocSeq = 0;
 
 export function SandboxedHtmlFrame({
   projectId,
@@ -93,7 +97,8 @@ export function SandboxedHtmlFrame({
           return;
         }
         ownedBlobUrls = built.blobUrls;
-        setBrowserState({ kind: "opaque-srcdoc", srcDoc: built.srcDoc });
+        opaqueSrcDocSeq += 1;
+        setBrowserState({ kind: "opaque-srcdoc", srcDoc: built.srcDoc, seq: opaqueSrcDocSeq });
       } catch {
         if (!cancelled) {
           setBrowserState({ kind: "error" });
@@ -115,6 +120,30 @@ export function SandboxedHtmlFrame({
     return client.getPreviewUrl(filePath);
   }, [sandbox, ticketReady, readyEpoch, client, filePath, reloadKey]);
 
+  const frameKey = sandbox
+    ? `${projectId}:${filePath}:${reloadKey}:${browserState.kind}:${
+        browserState.kind === "sandbox-url"
+          ? browserState.url
+          : browserState.kind === "opaque-srcdoc"
+            ? String(browserState.seq)
+            : ""
+      }`
+    : `${projectId}:${filePath}:${reloadKey}:${readyEpoch}:${directPreviewUrl}`;
+  const reveal = useFadeReveal(frameKey);
+  const { onLoad: revealOnLoad, onError: revealOnError } = reveal;
+
+  const handleLoad = useCallback(() => {
+    revealOnLoad();
+    onLoad?.();
+  }, [revealOnLoad, onLoad]);
+
+  const handleError = useCallback(() => {
+    revealOnError();
+    onError?.();
+  }, [revealOnError, onError]);
+
+  const mergedClassName = cn(className, reveal.className);
+
   if (sandbox) {
     if (browserState.kind === "sandbox-url") {
       return (
@@ -122,12 +151,14 @@ export function SandboxedHtmlFrame({
           key={`sandbox-${reloadKey}`}
           ref={iframeRef}
           src={browserState.url}
-          className={className}
+          className={mergedClassName}
           style={style}
           title={title}
           sandbox={CROSS_ORIGIN_SANDBOX_IFRAME_SANDBOX}
-          onError={onError}
-          onLoad={onLoad}
+          onError={handleError}
+          onLoad={handleLoad}
+          onAnimationStart={reveal.onAnimationStart}
+          onAnimationEnd={reveal.onAnimationEnd}
         />
       );
     }
@@ -137,12 +168,14 @@ export function SandboxedHtmlFrame({
           key={`opaque-${reloadKey}`}
           ref={iframeRef}
           srcDoc={browserState.srcDoc}
-          className={className}
+          className={mergedClassName}
           style={style}
           title={title}
           sandbox={OPAQUE_IFRAME_SANDBOX}
-          onError={onError}
-          onLoad={onLoad}
+          onError={handleError}
+          onLoad={handleLoad}
+          onAnimationStart={reveal.onAnimationStart}
+          onAnimationEnd={reveal.onAnimationEnd}
         />
       );
     }
@@ -156,12 +189,14 @@ export function SandboxedHtmlFrame({
       key={`${reloadKey}-${readyEpoch}`}
       ref={iframeRef}
       src={directPreviewUrl}
-      className={className}
+      className={mergedClassName}
       style={style}
       title={title}
       sandbox={OPAQUE_IFRAME_SANDBOX}
-      onError={onError}
-      onLoad={onLoad}
+      onError={handleError}
+      onLoad={handleLoad}
+      onAnimationStart={reveal.onAnimationStart}
+      onAnimationEnd={reveal.onAnimationEnd}
     />
   );
 }

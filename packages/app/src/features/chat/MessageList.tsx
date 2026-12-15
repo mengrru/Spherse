@@ -12,6 +12,7 @@ import { TriggerTurnGroup } from "./TriggerTurnGroup";
 import { ThoughtBlock } from "./ThoughtBlock";
 import { ToolCards } from "./ToolCards";
 import { ThinkingIndicator } from "./ThinkingIndicator";
+import { useDelayedLoading } from "../../hooks/use-delayed-loading";
 
 interface MessageListProps {
   groups: MessageGroup[];
@@ -76,6 +77,7 @@ export function MessageList({
   locateSeq = null,
 }: MessageListProps) {
   const { t } = useI18n();
+  const showLoading = useDelayedLoading(loading && groups.length === 0);
 
   const lastGroup = groups[groups.length - 1];
   const lastGroupId = lastGroup?.id;
@@ -199,7 +201,11 @@ export function MessageList({
   if (loading && groups.length === 0) {
     return (
       <div className="flex flex-1 items-center justify-center p-4">
-        <div className="text-sm text-muted-foreground">{t("common.loading")}</div>
+        {showLoading && (
+          <div className="text-sm text-muted-foreground animate-[sp-fade-in_130ms_ease-out_both] motion-reduce:animate-none">
+            {t("common.loading")}
+          </div>
+        )}
       </div>
     );
   }

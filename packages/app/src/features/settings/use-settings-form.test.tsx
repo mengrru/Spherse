@@ -322,4 +322,36 @@ describe("useSettingsForm custom providers", () => {
     expect(result.current.image.updateCustomProvider).toBeUndefined();
     expect(result.current.image.removeCustomProvider).toBeUndefined();
   });
+
+  it("tracks loading state accurately across initial load, api switches, and null api", async () => {
+    let resolveFirst!: () => void;
+    const slowApi: ModelSettingsApi = {
+      ...createApi(),
+      getModelSettings: vi.fn(
+        () =>
+          new Promise<ModelSettingsResponse>((resolve) => {
+            resolveFirst = () => resolve(emptyResponse());
+          }),
+      ),
+    };
+
+    const { result, rerender } = renderHook(
+      ({ target }) => useSettingsForm(target),
+      { initialProps: { target: null as ModelSettingsApi | null } },
+    );
+    expect(result.current.loading).toBe(false);
+
+    rerender({ target: slowApi });
+    expect(result.current.loading).toBe(true);
+
+    const fastApi = createApi();
+    rerender({ target: fastApi });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    resolveFirst();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    rerender({ target: null });
+    expect(result.current.loading).toBe(false);
+  });
 });

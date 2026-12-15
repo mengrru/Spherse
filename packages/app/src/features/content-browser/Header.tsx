@@ -8,6 +8,7 @@ export interface HeaderEditing {
   isDirty: boolean;
   isEditing: boolean;
   isEditable: boolean;
+  disabled?: boolean;
   saving: boolean;
   onEnter: () => void;
   onCancel: () => void;
@@ -19,6 +20,7 @@ interface HeaderProps {
   isHtml: boolean;
   htmlView: "preview" | "source";
   findable: boolean;
+  findDisabled?: boolean;
   editing?: HeaderEditing;
   onBack?: () => void;
   onSplit?: () => void;
@@ -34,6 +36,7 @@ export function Header({
   isHtml,
   htmlView,
   findable,
+  findDisabled = false,
   editing,
   onBack,
   onSplit,
@@ -86,6 +89,7 @@ export function Header({
           <Button
             variant="ghost"
             size="icon-sm"
+            disabled={findDisabled}
             onClick={onFindToggle}
             title={t("content-browser.find.placeholder")}
             aria-label={t("content-browser.find.placeholder")}
@@ -163,7 +167,7 @@ function EditControls({ editing }: { editing: HeaderEditing }) {
   }
   if (!editing.isEditable) return null;
   return (
-    <Button variant="outline" size="sm" onClick={editing.onEnter}>
+    <Button variant="outline" size="sm" disabled={editing.disabled} onClick={editing.onEnter}>
       {t("common.edit")}
     </Button>
   );

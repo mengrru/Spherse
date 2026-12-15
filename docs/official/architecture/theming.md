@@ -25,16 +25,15 @@
 
 ## project theme 注入链
 
-- `useCustomTheme`（挂 ProjectScope）：`<link id="custom-theme-link">` 挂 head，`?t=` 破缓存；`requiresPreviewTicket` 为真时等待 `usePreviewTicketStatus(projectId)` 就绪并嵌 `__ticket/<ticket>/`
-- fs-watch 严格匹配 `.spherse/theme.css` → remount `<link>`——UI 保存、外部编辑器、LLM 工具修改三种来源统一生效；重连补偿重挂
-- `ThemeQueryBridge` 独立负责把同一事件失效为设置 dialog 的 query 缓存（与 `<link>` 无关）
+- `useCustomTheme`（挂 ProjectScope）：`<link id="custom-theme-link">` 挂 head，`?t=<ms>-<seq>` 破缓存；`requiresPreviewTicket` 为真时等待 `usePreviewTicketStatus(projectId)` 就绪并嵌 `__ticket/<ticket>/`
+- fs-watch 严格匹配 `.spherse/theme.css`、重连或同项目 ticket 刷新 → 同项目双 `<link>` 原子热替换（保留已加载旧链标 `data-custom-theme-stale`，新链 `onload` 后按竞态序号清理旧链、`onerror` 双清，杜绝 FOUC）；切项目或卸载时立即清理全部主题链
+- `ThemeQueryBridge` 独立负责把 `.spherse/theme.css` 事件失效为设置 dialog 的 query 缓存（与 `<link>` 无关）
 - `data-app-root` 与 `data-chat-root`（自带 `position: relative; overflow: hidden; container: chat / inline-size`）的 `::before`/`::after` 预设为绝对定位且 `pointer-events: none`，供主题叠装饰不挤布局
 
 ## agent theme 注入链
 
-- `useAgentTheme`：经 `getPreviewUrl('.spherse/agents/{slug}/theme.css')` + `?v=<ts>` 构造 href（受 `usePreviewTicketStatus` 门控并带 ticket），由 `Chat` 统一渲染 `<link>`（inline 与 floating 共用）
-- fs-watch 命中 agent theme 变更 → 250ms debounce → 换 href 触发重拉；重连补偿同路径
-  - 服务端 watch 类别是单层 glob `.spherse/agents/*/theme.css`；客户端过滤为 `includes("agents/") && endsWith("theme.css")`（事件源已被服务端过滤，实际无害）
+- `useAgentTheme`：订阅 `useAgentThemeStore` 中 `(projectId, slug)` 单调版本号，经 `getPreviewUrl('.spherse/agents/{slug}/theme.css', revision)` 构造稳定 href（受 `usePreviewTicketStatus` 门控），同周期切会话复用缓存防 FOUC
+- 失效与刷新：`ThemeQueryBridge` 监听 `fs-watch` 精准匹配 `.spherse/agents/<slug>/theme.css`（250ms 防抖）及重连递增版本；`updateProjectAgent`/`deleteProjectAgent` 同步递增；关项目经 `closeProjectCascade` 清理并抬升重开下界
 - **原生 CSS nesting 约定**：全部规则嵌套于顶层 `[data-chat-root] { ... }`（变量与 background 也写在块内），浏览器原生处理嵌套与 `@media`；暗色适配在块内嵌 `@media (prefers-color-scheme: dark)`
 - 单独定制浮动窗 chrome：文件顶层再加独立 `[data-chat-float-root] { ... }` 块（floating 的 chat-root 嵌套在 float-root 内，两个块都命中）
 

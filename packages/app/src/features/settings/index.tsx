@@ -36,6 +36,7 @@ import { Tooltip, TooltipTrigger, TooltipContent } from "../../components/ui/too
 import { useHostBridge } from "../../context/host-bridge-context";
 import { useFeature } from "../../lib/use-feature";
 import { useGlobalApiClient } from "../../lib/use-connection";
+import { useDelayedLoading } from "../../hooks/use-delayed-loading";
 
 const LOCALE_LABELS: Record<string, string> = {
   "zh-CN": "简体中文",
@@ -65,7 +66,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
   const { t } = useI18n();
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="flex max-h-[80vh] flex-col sm:max-w-[520px]">
+      <DialogContent className="flex h-[80dvh] max-h-[680px] flex-col sm:max-w-[520px]">
         <DialogHeader>
           <DialogTitle>{t("settings.title")}</DialogTitle>
         </DialogHeader>
@@ -78,18 +79,21 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
 function ModelGroupTab({
   group,
   kind,
+  loading = false,
   loadError,
   cloudAuthEnabled,
   onOpenAccountTab,
 }: {
   group: GroupFormState;
   kind: "text" | "image";
+  loading?: boolean;
   loadError: boolean;
   cloudAuthEnabled: boolean;
   onOpenAccountTab?: () => void;
 }) {
   const { t } = useI18n();
   const bridge = useHostBridge();
+  const showLoading = useDelayedLoading(loading);
   const [dialog, setDialog] = useState<{ mode: "add" } | { mode: "edit"; def: CustomProviderDef } | null>(null);
   const [providerQuery, setProviderQuery] = useState("");
   const providerEntries = useMemo(
@@ -184,12 +188,19 @@ function ModelGroupTab({
         </div>
       )}
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
-        {filteredProviderEntries.length === 0 ? (
+        {loading ? (
+          showLoading ? (
+            <p className="py-6 text-center text-sm text-muted-foreground animate-[sp-fade-in_130ms_ease-out_both] motion-reduce:animate-none">
+              {t("common.loading")}
+            </p>
+          ) : null
+        ) : filteredProviderEntries.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">
             {t("settings.provider.noResults")}
           </p>
         ) : null}
-        {filteredProviderEntries.map(([id, config]) =>
+        {!loading &&
+          filteredProviderEntries.map(([id, config]) =>
           config.auth.type === "cloud" && onOpenAccountTab ? (
             <CloudProviderCard
               key={id}
@@ -318,6 +329,7 @@ function SettingsTabs() {
           <ModelGroupTab
             group={form.text}
             kind="text"
+            loading={form.loading}
             loadError={form.loadError}
             cloudAuthEnabled={cloudAuthEnabled}
             onOpenAccountTab={cloudAuthEnabled ? () => setTab("account") : undefined}
@@ -328,6 +340,7 @@ function SettingsTabs() {
           <ModelGroupTab
             group={form.image}
             kind="image"
+            loading={form.loading}
             loadError={form.loadError}
             cloudAuthEnabled={false}
           />

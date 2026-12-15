@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
 import type { Viewport } from "../../hooks/use-viewport";
 import { ContentView } from "../content-browser/ContentView";
 import { classifyFileKind } from "../content-browser/file-kind";
 import { useContentFile } from "../content-browser/hooks/useContentFile";
+import { useContentRefreshKey } from "../content-browser/hooks/useContentRefreshKey";
 import { useApiClient } from "../../lib/use-connection";
 
 export type QuickLinkAction = "panel" | "float" | "navigate";
@@ -21,11 +21,7 @@ interface QuickLinkPanelProps {
 export function QuickLinkPanel({ projectId, path }: QuickLinkPanelProps) {
   const client = useApiClient(projectId);
   const { content, binary, loading, error, dataUpdatedAt } = useContentFile(projectId, client, path);
-  const [refreshKey, setRefreshKey] = useState(0);
-
-  useEffect(() => {
-    setRefreshKey((k) => k + 1);
-  }, [dataUpdatedAt, path]);
+  const { refreshKey } = useContentRefreshKey(path, dataUpdatedAt);
 
   const { isMarkdown, isHtml, isImage } = classifyFileKind(path);
 

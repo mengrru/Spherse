@@ -34,6 +34,7 @@ export function ReadOnlyContentBrowser({ filePath, onClose, onOpenFile, onNotFou
         isHtml={view.isHtml}
         htmlView={view.htmlView}
         findable={view.findable}
+        findDisabled={view.findDisabled}
         onClose={onClose}
         onUnsplit={onUnsplit}
         onHtmlViewChange={view.setHtmlView}

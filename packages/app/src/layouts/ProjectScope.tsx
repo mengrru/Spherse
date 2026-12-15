@@ -10,6 +10,10 @@ const GlobalSearchDialog = lazyWithRetry(() =>
   import("../features/global-search").then((m) => ({ default: m.GlobalSearchDialog })),
 );
 import { Button } from "../components/ui/button";
+import { PageTransition } from "../components/PageTransition";
+import { resolveProjectTransitionKey } from "../lib/route-transition";
+import { useIdlePreload } from "../lib/idle-preload";
+import { preloadProjectRoutes } from "../route-preload";
 import { useCustomTheme } from "../hooks/useCustomTheme";
 import { useAgentBusRefresh, useSessionBusRefresh } from "../hooks/useAgentBusRefresh";
 import { useSidePanel } from "../hooks/use-side-panel";
@@ -49,6 +53,7 @@ export function ProjectScope() {
   useProjectNavHistory(projectId ?? "");
   useAgentBusRefresh(projectId, client);
   useSessionBusRefresh(projectId);
+  useIdlePreload(preloadProjectRoutes);
   useEffect(() => {
     if (projectId) void setActiveProject(bridge, projectId);
   }, [projectId, setActiveProject, bridge]);
@@ -105,9 +110,13 @@ export function ProjectScope() {
             <TabBar />
             {/* 页面根用 h-full；若直接与 TabBar 并列，内容较长时 flex 的 min-height: auto 会阻止收缩，页面被撑出一个标签栏高度、底部被裁。
                 包一层 flex-1 min-h-0 容器，让 h-full 解析为标签栏下方的剩余高度 */}
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <PageTransition
+              transitionKey={resolveProjectTransitionKey(location.pathname, location.search)}
+              duration="view"
+              className="flex min-h-0 flex-1 flex-col overflow-hidden"
+            >
               <Outlet />
-            </div>
+            </PageTransition>
           </SplitLayout>
         </main>
         {globalSearchOpen && (
