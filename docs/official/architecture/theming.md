@@ -11,6 +11,7 @@
 - token 分组：背景/容器、主色/交互、弱化、边框/输入/ring、状态（destructive / success / warning / diff-added）、sidebar 族、圆角与滚动条——清单见 `styles.css` 与 `spherse-create-ui-theme` skill
 - 新增业务 token 的注册方式：`:root` 加 `--sp-{name}` + `@theme inline` 加 `--color-{name}` 映射
 - 暗色适配契约：业务组件不写 `dark:` 修饰符（shadcn 源码保留的 `dark:` 因无 `.dark` class 而惰性）
+- **移动端根 `rem` 缩放**：`styles.css` `@layer base` 在 `@media (max-width: 767px) and (pointer: coarse)` 下设 `html { font-size: 112.5% }`（18px），桌面/平板保持 `100%`（16px）；无层 `.spherse/theme.css` 可覆盖
 
 ## 三级主题层叠
 
@@ -71,8 +72,8 @@
 
 sonner 在运行时注入**无层（unlayered）CSS**，按 Cascade Layers 规则永远赢过 `@layer` 内的 Tailwind 工具类：
 
-- 修复形态：`styles.css` 用无层 + 高特异性规则把 sonner 的 `--normal-bg/text/border` 重定向到 `--sp-*`，让 sonner 自身机制产出主题色
-- 用户 theme 仍可经 `[data-toast-root]` 前缀 + sonner 原生后代选择器覆盖
+- 修复形态：`styles.css` 用无层高特异性规则把 `--normal-bg/text/border` 指向 `--sp-*`，并将 `[data-sonner-toast][data-styled='true']` 及其 `[data-icon]`/`[data-button]` 的 `px` 尺寸改为等值 `rem` 以随移动端缩放
+- 用户 theme 仍可经 `[data-toast-root]` 前缀 + sonner 原生后代选择器覆盖（覆盖上述尺寸属性时带上 `[data-styled='true']` 以匹配特异性）
 
 ## 同步契约
 

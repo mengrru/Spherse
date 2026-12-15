@@ -3,6 +3,7 @@ import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { renderWithProviders } from "../../test/render";
+import { stubMatchMedia } from "../../test/match-media";
 import { Composer } from "./Composer";
 import { compressImage } from "./utils/compress-image";
 import type { AttachedImage } from "./types";
@@ -362,6 +363,51 @@ describe("Composer container-width layout", () => {
     mockedWidth = 420;
     renderComposer({ streaming: false });
     expect(screen.getByRole("textbox")).toHaveStyle({ height: "20px" });
+  });
+
+  it("recomputes height when viewport media query changes at a fixed container width and honors scaled expand threshold", async () => {
+    const mm = stubMatchMedia({ "(max-width: 767px)": false, "(pointer: coarse)": true });
+    let scaled = false;
+    const realGetComputedStyle = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((elt, pseudoElt) => {
+      const computed = realGetComputedStyle(elt, pseudoElt);
+      if (!(elt instanceof HTMLTextAreaElement)) return computed;
+      return new Proxy(computed, {
+        get(target, prop, receiver) {
+          if (prop === "lineHeight") return scaled ? "22.5px" : "20px";
+          if (prop === "fontSize") return scaled ? "15.75px" : "14px";
+          if (prop === "paddingTop" || prop === "paddingBottom") return scaled ? "9px" : "8px";
+          const value = Reflect.get(target, prop, receiver);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+    });
+
+    try {
+      mockedWidth = 420;
+      renderComposer({ streaming: false });
+      const textarea = screen.getByRole("textbox");
+      expect(textarea).toHaveStyle({ height: "36px" });
+
+      let mockedScrollHeight = 89;
+      Object.defineProperty(textarea, "scrollHeight", {
+        configurable: true,
+        get: () => mockedScrollHeight,
+      });
+
+      scaled = true;
+      act(() => {
+        mm.setViewport("narrow");
+      });
+      expect(textarea).toHaveStyle({ height: "89px" });
+      expect(screen.queryByRole("button", { name: "展开" })).not.toBeInTheDocument();
+
+      mockedScrollHeight = 90;
+      await user.type(textarea, "a");
+      expect(screen.getByRole("button", { name: "展开" })).toBeInTheDocument();
+    } finally {
+      mm.restore();
+    }
   });
 });
 

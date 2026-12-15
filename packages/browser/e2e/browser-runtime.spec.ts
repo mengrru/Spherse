@@ -407,14 +407,17 @@ test.describe("resource plane via SW", () => {
     await expect(cardFrame.locator("#out")).toContainText('"path":"from-card.txt"', { timeout: 15000 });
     await expect(page.getByText("from-card.txt", { exact: true })).toBeVisible({ timeout: 15000 });
   });
+});
 
-  test("scales root rem to 112.5% only on narrow coarse-pointer viewports without horizontal overflow", async ({
+test.describe("mobile root rem scaling", () => {
+  test("scales root rem to 112.5% on narrow coarse-pointer viewports without horizontal overflow", async ({
     browser,
     baseURL,
   }) => {
+    const mobileWidth = 390;
     const mobileCtx = await browser.newContext({
       baseURL,
-      viewport: { width: 390, height: 844 },
+      viewport: { width: mobileWidth, height: 844 },
       hasTouch: true,
       isMobile: true,
     });
@@ -451,11 +454,14 @@ test.describe("resource plane via SW", () => {
         .toBe(0);
       const drawerBox = await drawer.boundingBox();
       expect(drawerBox).not.toBeNull();
-      expect(drawerBox!.x + drawerBox!.width).toBeLessThanOrEqual(390.5);
+      expect(drawerBox!.x).toBeGreaterThanOrEqual(-0.5);
+      expect(drawerBox!.x + drawerBox!.width).toBeLessThanOrEqual(mobileWidth + 0.5);
     } finally {
       await mobileCtx.close();
     }
+  });
 
+  test("keeps root rem at 100% on narrow fine-pointer viewports", async ({ browser, baseURL }) => {
     const narrowDesktopCtx = await browser.newContext({
       baseURL,
       viewport: { width: 390, height: 844 },
@@ -473,7 +479,9 @@ test.describe("resource plane via SW", () => {
     } finally {
       await narrowDesktopCtx.close();
     }
+  });
 
+  test("keeps root rem at 100% on wide coarse-pointer viewports", async ({ browser, baseURL }) => {
     const wideTouchCtx = await browser.newContext({
       baseURL,
       viewport: { width: 1024, height: 768 },

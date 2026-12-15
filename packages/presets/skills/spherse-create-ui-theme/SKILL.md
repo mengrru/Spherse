@@ -548,7 +548,7 @@ toast 内部各部分由 sonner 渲染，暴露的是库自有的稳定 `data-*`
 
 | 子目标选择器 | 作用对象 |
 |------|---------|
-| `[data-toast-root] [data-sonner-toast]` | 单条 toast（`<li>`） |
+| `[data-toast-root] [data-sonner-toast][data-styled="true"]` | 单条默认样式 toast（`<li>`；覆盖 `padding` / `font-size` / `gap` 及其内 `[data-description]` / `[data-icon]` / `[data-button]` 时建议带上 `[data-styled="true"]` 以匹配内置特异性） |
 | `[data-toast-root] [data-type="success"]` | success 类型变体（`error`/`warning`/`info`/`loading` 同理） |
 | `[data-toast-root] [data-title]` | toast 标题文本 |
 | `[data-toast-root] [data-description]` | toast 描述文本 |
@@ -561,4 +561,5 @@ toast 内部各部分由 sonner 渲染，暴露的是库自有的稳定 `data-*`
 - 只覆盖你想修改的变量，其余保持默认
 - 变量名必须与上表一致，不支持自定义变量名
 - 深色模式值放在 `@media (prefers-color-scheme: dark)` 内的 `:root` 中
+- 移动端窄屏触控设备（`@media (max-width: 767px) and (pointer: coarse)`）下 `html` 根字号为 `112.5%`（`1rem = 18px`），自定义字号与间距优先使用 `rem` 以保持等比缩放
 - 修改后刷新页面即可生效，无需重启应用
