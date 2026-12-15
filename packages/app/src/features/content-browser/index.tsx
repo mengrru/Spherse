@@ -1,8 +1,10 @@
 import { useI18n } from "@spherse/i18n/react";
+import { XIcon } from "lucide-react";
+import { Button } from "../../components/ui/button";
 import { useProjectCtx } from "../../context/project-context";
 import { useApiClient } from "../../lib/use-connection";
 import { useViewport } from "../../hooks/use-viewport";
-import { useTabsEnabled } from "../tabs";
+import { useTabsDisabled } from "../tabs";
 import { ConflictBanner } from "./ConflictBanner";
 import { ConfirmDialogs } from "./ConfirmDialogs";
 import { ContentBody } from "./ContentBody";
@@ -28,7 +30,7 @@ export function ContentBrowser({ filePath, onBack, onClose, onSplit }: ContentBr
   const { projectId } = useProjectCtx();
   const client = useApiClient(projectId);
   const viewport = useViewport();
-  const tabsEnabled = useTabsEnabled();
+  const tabsDisabled = useTabsDisabled();
   const file = useContentFile(projectId, client, filePath);
   const view = useContentViewState({ filePath, ...file });
   const editor = useContentEditor({
@@ -41,10 +43,12 @@ export function ContentBrowser({ filePath, onBack, onClose, onSplit }: ContentBr
   const leaveGuard = useLeaveGuard(editor.isDirty);
 
   const isEditable = !view.isImage && !file.binary && !file.error;
-  const hideHeader = viewport === "narrow" && tabsEnabled && view.isHtml;
+  const hideHeader = viewport === "narrow" && view.isHtml && !editor.isEditing;
+  const showFloatingClose = hideHeader && tabsDisabled;
+  const effectiveView = hideHeader ? { ...view, htmlView: "preview" as const } : view;
 
   return (
-    <FindScopeRoot data-content-browser className="flex flex-col h-full">
+    <FindScopeRoot data-content-browser className="relative flex h-full flex-col">
       {!hideHeader && (
         <Header
           filePath={filePath}
@@ -70,6 +74,20 @@ export function ContentBrowser({ filePath, onBack, onClose, onSplit }: ContentBr
           onFindToggle={view.toggleFind}
         />
       )}
+      {showFloatingClose && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-lg"
+          data-content-browser-float-close
+          className="absolute top-[calc(0.75rem+var(--sp-safe-top))] end-[calc(0.75rem+var(--sp-safe-right))] rtl:end-[calc(0.75rem+var(--sp-safe-left))] z-20 rounded-full border border-border/80 bg-background/80 text-foreground shadow-sm backdrop-blur-sm after:absolute after:-inset-1.5 hover:bg-background/95 active:scale-95"
+          onClick={onClose}
+          title={t("common.close")}
+          aria-label={t("common.close")}
+        >
+          <XIcon />
+        </Button>
+      )}
       {editor.conflict && editor.isEditing && (
         <ConflictBanner
           onKeep={() => editor.setConflict(false)}
@@ -87,7 +105,7 @@ export function ContentBrowser({ filePath, onBack, onClose, onSplit }: ContentBr
         binary={file.binary}
         loading={file.loading}
         error={file.error}
-        view={view}
+        view={effectiveView}
         isEditing={editor.isEditing}
         editedContent={editor.editedContent}
         onEditedContentChange={editor.setEditedContent}

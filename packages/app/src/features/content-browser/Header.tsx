@@ -3,17 +3,11 @@ import { useI18n } from "@spherse/i18n/react";
 import { Button } from "../../components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "../../components/ui/toggle-group";
 import { ArrowLeftFromLineIcon, ArrowLeftIcon, CheckIcon, Columns2Icon, CopyIcon, RefreshCwIcon, SearchIcon, XIcon } from "lucide-react";
+import { useViewport } from "../../hooks/use-viewport";
+import { EditControls, type HeaderEditing } from "./EditControls";
+import { NarrowHeader } from "./NarrowHeader";
 
-export interface HeaderEditing {
-  isDirty: boolean;
-  isEditing: boolean;
-  isEditable: boolean;
-  disabled?: boolean;
-  saving: boolean;
-  onEnter: () => void;
-  onCancel: () => void;
-  onSave: () => void;
-}
+export type { HeaderEditing };
 
 interface HeaderProps {
   filePath: string;
@@ -31,7 +25,25 @@ interface HeaderProps {
   onFindToggle: () => void;
 }
 
-export function Header({
+export function Header(props: HeaderProps) {
+  const isNarrow = useViewport() === "narrow";
+  if (isNarrow) {
+    return (
+      <NarrowHeader
+        filePath={props.filePath}
+        findable={props.findable}
+        findDisabled={props.findDisabled}
+        editing={props.editing}
+        onClose={props.onClose}
+        onRefresh={props.onRefresh}
+        onFindToggle={props.onFindToggle}
+      />
+    );
+  }
+  return <WideHeader {...props} />;
+}
+
+function WideHeader({
   filePath,
   isHtml,
   htmlView,
@@ -148,27 +160,5 @@ export function Header({
         )}
       </div>
     </div>
-  );
-}
-
-function EditControls({ editing }: { editing: HeaderEditing }) {
-  const { t } = useI18n();
-  if (editing.isEditing) {
-    return (
-      <>
-        <Button variant="outline" size="sm" onClick={editing.onCancel}>
-          {t("common.cancel")}
-        </Button>
-        <Button size="sm" onClick={editing.onSave} disabled={!editing.isDirty || editing.saving}>
-          {editing.saving ? t("common.saving") : t("common.save")}
-        </Button>
-      </>
-    );
-  }
-  if (!editing.isEditable) return null;
-  return (
-    <Button variant="outline" size="sm" disabled={editing.disabled} onClick={editing.onEnter}>
-      {t("common.edit")}
-    </Button>
   );
 }

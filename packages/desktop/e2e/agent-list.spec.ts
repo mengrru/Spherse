@@ -291,6 +291,9 @@ test("new-session button is hover/focus-visible on wide screens and always visib
     await expect
       .poll(() => drawer.evaluate((el) => el.getBoundingClientRect().x))
       .toBeGreaterThanOrEqual(-0.5);
+    const panelBox = (await page.locator("[data-project-panel]").boundingBox())!;
+    expect(Math.round(panelBox.width)).toBe(288);
+    expect(panelBox.width).toBeLessThanOrEqual(390 * 0.8 + 0.5);
     await expect(newSessionBtn).toBeVisible({ timeout: 5000 });
 
     await expect.poll(getActionStyle).toEqual({ opacity: "1", pointerEvents: "auto" });

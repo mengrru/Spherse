@@ -1001,6 +1001,8 @@ export const zhCN = {
   "content-browser.pathCopied": "路径已复制",
   // 刷新按钮（content browser Header，图标按钮 title/aria-label）
   "content-browser.refresh": "刷新",
+  // 移动端窄屏非 HTML 文件顶部操作条的「更多操作」下拉菜单触发按钮（title/aria-label），收纳编辑、查找、刷新与复制路径
+  "content-browser.moreActions": "更多操作",
   // 分窗按钮（content browser Header 编辑按钮旁，图标按钮 title/aria-label）：将当前文件移到内容区右侧分窗中显示
   "content-browser.split": "分窗",
   // 回主窗口按钮（右侧分窗 Header 原分窗按钮位置，图标按钮 title/aria-label）：结束分窗并将该文件打开回内容区左侧主窗口

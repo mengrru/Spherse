@@ -175,7 +175,7 @@ test("closing other tabs prompts for unsaved edits of the active tab", async () 
   }
 });
 
-test("mobile hides the content browser header for html files while tabs are enabled", async () => {
+test("mobile simplifies non-html header and hides html header with floating close only when tabs are disabled", async () => {
   const project = await createFileTreeProject();
   await writeFile(path.join(project.root, "page.html"), "<!doctype html><h1>Hello page</h1>\n");
   const { app, page } = await launchFileTreeApp(project);
@@ -185,17 +185,50 @@ test("mobile hides the content browser header for html files while tabs are enab
 
     await page.setViewportSize({ width: 390, height: 780 });
     await expect(tabs(page)).toHaveText(["首页", "README"]);
-    await expect(page.getByRole("button", { name: "复制路径" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "返回" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "复制路径" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "更多操作" })).toBeVisible();
+    await expect(page.locator("[data-content-browser]").getByRole("button", { name: "关闭" })).toBeVisible();
+
+    await page.getByRole("button", { name: "更多操作" }).click();
+    await expect(page.getByRole("menuitem", { name: "编辑" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "复制路径" })).toBeVisible();
+    await page.keyboard.press("Escape");
 
     await page.evaluate((id) => {
       window.location.hash = `#/project/${id}/content?path=page.html`;
     }, project.projectId);
     await expect(tabs(page)).toHaveText(["首页", "README", "page"]);
     await expect(page.locator("[data-content-browser] iframe")).toBeVisible();
-    await expect(page.getByRole("button", { name: "复制路径" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "更多操作" })).toHaveCount(0);
+    await expect(page.locator("[data-content-browser-float-close]")).toHaveCount(0);
 
+    await page.getByRole("button", { name: "打开项目面板" }).click();
+    await page.getByRole("button", { name: "设置", exact: true }).click();
+    const settingsDialog = page.locator('[role="dialog"]');
+    await expect(settingsDialog).toBeVisible();
+    await settingsDialog.getByRole("tab", { name: "通用" }).click();
+    await settingsDialog.getByRole("switch", { name: "多标签页" }).click();
+    await page.keyboard.press("Escape");
+    await expect(settingsDialog).toHaveCount(0);
+    await page.mouse.click(360, 100);
+    await expect
+      .poll(() => page.locator("[data-side-panel-drawer]").evaluate((el) => el.hasAttribute("inert")))
+      .toBe(true);
+
+    await expect(tabBar(page)).toHaveCount(0);
+    await expect(page.locator("[data-content-browser] iframe")).toBeVisible();
+    const floatClose = page.locator("[data-content-browser-float-close]");
+    await expect(floatClose).toBeVisible();
+    await floatClose.click();
+    await expect(page.locator("[data-content-browser]")).toHaveCount(0);
+
+    await page.evaluate((id) => {
+      window.location.hash = `#/project/${id}/content?path=page.html`;
+    }, project.projectId);
     await page.setViewportSize({ width: 1200, height: 800 });
     await expect(page.getByRole("button", { name: "复制路径" })).toBeVisible();
+    await expect(page.locator("[data-content-browser-float-close]")).toHaveCount(0);
   } finally {
     await closeApp(app);
   }
