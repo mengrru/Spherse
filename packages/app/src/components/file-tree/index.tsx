@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { useProjectCtx } from "../../context/project-context";
 import { useApiClient } from "../../lib/use-connection";
 import { useProjectDirectory } from "../../queries/content";
+import { useDelayedLoading } from "../../hooks/use-delayed-loading";
 import { useFileTreeController } from "./hooks/useFileTreeController";
 import { buildTreeItems } from "./tree-model";
 import { hasFileDrag, extractDroppedFiles } from "./dnd";
@@ -48,6 +49,7 @@ export function FileTree({
   const basePath = rootPath ?? "";
   const ctrl = useFileTreeController(client, onDeleted, projectId, onRenamed);
   const rootQuery = useProjectDirectory(projectId, client, basePath);
+  const showRootLoading = useDelayedLoading(rootQuery.isPending);
   const items = useMemo(
     () => (rootQuery.data ? buildTreeItems(rootQuery.data, basePath) : []),
     [rootQuery.data, basePath],
@@ -131,7 +133,11 @@ export function FileTree({
       {...rootDragHandlers}
     >
       {rootQuery.isPending ? (
-        <p className="px-2 text-xs text-sidebar-foreground/70">{t("common.loading")}</p>
+        showRootLoading ? (
+          <p className="px-2 text-xs text-sidebar-foreground/70 animate-[sp-fade-in_130ms_ease-out_both] motion-reduce:animate-none">
+            {t("common.loading")}
+          </p>
+        ) : null
       ) : items.length === 0 ? (
         <p className="px-2 text-xs text-sidebar-foreground/70">{emptyLabel ?? t("file-tree.empty")}</p>
       ) : (

@@ -1,10 +1,11 @@
-import { screen } from "@testing-library/react";
+import { act, renderHook, screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { renderWithProviders } from "../../test/render";
 import { ContentView } from "./ContentView";
 import { FindScopeRoot } from "./FindScopeRoot";
+import { useContentViewState } from "./hooks/useContentViewState";
 
 const getContent = vi.fn();
 
@@ -166,5 +167,80 @@ describe("ContentView internal links", () => {
 
     await user.click(screen.getByRole("link", { name: "other" }));
     await vi.waitFor(() => expect(onOpenFile).toHaveBeenCalledWith("notes/other.md"));
+  });
+});
+
+describe("ContentView loading stability", () => {
+  it("mounts html preview and image views immediately while file metadata is loading", () => {
+    const htmlView = renderWithProviders(
+      <ContentView
+        {...baseProps({
+          filePath: "demo.html",
+          isMarkdown: false,
+          isHtml: true,
+          htmlView: "preview",
+          loading: true,
+          content: null,
+        })}
+      />,
+      { bridge: createMockHostBridge() },
+    );
+    expect(screen.getByTitle("HTML Preview")).toBeInTheDocument();
+    expect(screen.queryByText("加载中...")).not.toBeInTheDocument();
+    htmlView.unmount();
+
+    renderWithProviders(
+      <ContentView
+        {...baseProps({
+          filePath: "pic.png",
+          isMarkdown: false,
+          isImage: true,
+          loading: true,
+          content: null,
+        })}
+      />,
+      { bridge: createMockHostBridge() },
+    );
+    expect(screen.getByAltText("pic.png")).toBeInTheDocument();
+    expect(screen.queryByText("加载中...")).not.toBeInTheDocument();
+  });
+
+  it("delays the loading label for text views so fast reads do not flash", () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderWithProviders(
+        <ContentView {...baseProps({ loading: true, content: null })} />,
+        { bridge: createMockHostBridge() },
+      );
+      expect(screen.queryByText("加载中...")).not.toBeInTheDocument();
+
+      act(() => vi.advanceTimersByTime(150));
+      expect(screen.getByText("加载中...")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not bump refreshKey on initial load and only bumps on subsequent data updates", () => {
+    const { result, rerender } = renderHook(
+      ({ dataUpdatedAt }) =>
+        useContentViewState({
+          filePath: "demo.html",
+          binary: false,
+          loading: dataUpdatedAt === 0,
+          error: null,
+          dataUpdatedAt,
+          reload: vi.fn(),
+        }),
+      { initialProps: { dataUpdatedAt: 0 } },
+    );
+
+    expect(result.current.refreshKey).toBe(0);
+
+    rerender({ dataUpdatedAt: 1000 });
+    expect(result.current.refreshKey).toBe(0);
+
+    rerender({ dataUpdatedAt: 2000 });
+    expect(result.current.refreshKey).toBe(1);
   });
 });

@@ -3,6 +3,7 @@ import type { ApiClient } from "../../lib/api";
 import { queryClient } from "../client";
 import { projectQueryKeys } from "../keys";
 import type { AgentSummary } from "../../lib/types";
+import { useAgentThemeStore } from "../../stores/agent-theme-store";
 import { refreshProjectSessions } from "./sessions";
 
 const EMPTY_AGENTS: AgentSummary[] = [];
@@ -67,7 +68,15 @@ export async function updateProjectAgent(
   content: string,
   themeContent?: string,
 ): Promise<void> {
+  const previousSlug = getCachedAgents(projectId).find((a) => a.id === agentId)?.slug;
   await client.updateAgent(agentId, content, themeContent);
+  if (themeContent !== undefined) {
+    if (previousSlug) {
+      useAgentThemeStore.getState().bumpAgent(projectId, previousSlug);
+    } else {
+      useAgentThemeStore.getState().bumpProject(projectId);
+    }
+  }
   await refreshProjectAgents(projectId);
   await queryClient.invalidateQueries({
     queryKey: projectQueryKeys.agent(projectId, agentId),
@@ -79,7 +88,13 @@ export async function deleteProjectAgent(
   client: ApiClient,
   agentId: string,
 ): Promise<void> {
+  const deletedSlug = getCachedAgents(projectId).find((a) => a.id === agentId)?.slug;
   await client.deleteAgent(agentId);
+  if (deletedSlug) {
+    useAgentThemeStore.getState().bumpAgent(projectId, deletedSlug);
+  } else {
+    useAgentThemeStore.getState().bumpProject(projectId);
+  }
   await refreshProjectAgents(projectId);
   await queryClient.invalidateQueries({
     queryKey: projectQueryKeys.agent(projectId, agentId),

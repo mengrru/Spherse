@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HostBridgeProvider } from "../context/host-bridge-context";
 import type { HostBridge, PreviewSandboxHostApi } from "../lib/host-bridge";
@@ -52,6 +52,41 @@ describe("SandboxedHtmlFrame", () => {
       "src",
       "http://127.0.0.1:53972/api/projects/p1/preview/__ticket/t1/pages/welcome.html",
     );
+    expect(iframe.className).toContain("opacity-0");
+    fireEvent.load(iframe);
+    expect(iframe.className).toContain("opacity-100");
+    expect(iframe.className).toContain("transition-opacity");
+  });
+
+  it("resets fade state when switching filePath and forwards onLoad", () => {
+    const onLoad = vi.fn();
+    const view = render(
+      <HostBridgeProvider bridge={makeHostBridge()}>
+        <SandboxedHtmlFrame
+          projectId="p1"
+          filePath="pages/a.html"
+          title="Preview"
+          onLoad={onLoad}
+        />
+      </HostBridgeProvider>,
+    );
+
+    const iframe = screen.getByTitle("Preview");
+    fireEvent.load(iframe);
+    expect(onLoad).toHaveBeenCalledTimes(1);
+    expect(iframe.className).toContain("opacity-100");
+
+    view.rerender(
+      <HostBridgeProvider bridge={makeHostBridge()}>
+        <SandboxedHtmlFrame
+          projectId="p1"
+          filePath="pages/b.html"
+          title="Preview"
+          onLoad={onLoad}
+        />
+      </HostBridgeProvider>,
+    );
+    expect(screen.getByTitle("Preview").className).toContain("opacity-0");
   });
 
   it("uses cross-origin sandbox URL on browser when sandbox is ready and does not remount on unstable onError prop", async () => {

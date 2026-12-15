@@ -195,6 +195,33 @@
   }
 }
 
+@keyframes sp-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sp-fade-in-a {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sp-fade-in-b {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 /*
  * The `::highlight(sp-find-current)` rule is injected at runtime by
  * `find-engine.ts` (see `ensureHighlightStyle`), because lightningcss (used by

@@ -1,5 +1,5 @@
 import { createRef } from "react";
-import { screen } from "@testing-library/react";
+import { act, screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentSummary } from "../../lib/types";
@@ -331,5 +331,19 @@ describe("MessageList", () => {
 
     await user.click(screen.getByRole("button", { name: "回到底部" }));
     expect(onScrollToBottom).toHaveBeenCalledTimes(1);
+  });
+
+  it("delays loading text on empty message list without flashing the empty-conversation state", () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderList([], { loading: true });
+      expect(screen.queryByText("加载中...")).not.toBeInTheDocument();
+      expect(screen.queryByText("Helper")).not.toBeInTheDocument();
+
+      act(() => vi.advanceTimersByTime(150));
+      expect(screen.getByText("加载中...")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

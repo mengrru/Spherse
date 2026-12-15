@@ -8,7 +8,9 @@ import type { SdkContainer } from "../../ui-sdk/iframe-registry";
 import { Textarea } from "../../components/ui/textarea";
 import { useProjectCtx } from "../../context/project-context";
 import { useApiClient } from "../../lib/use-connection";
-import { mergeRefs } from "../../lib/utils";
+import { cn, mergeRefs } from "../../lib/utils";
+import { useDelayedLoading } from "../../hooks/use-delayed-loading";
+import { useFadeReveal } from "../../hooks/use-fade-reveal";
 import { usePreviewTicketStatus } from "../../stores/preview-ticket-store";
 import { useOpenExternalLink } from "../browser/open-external-url";
 import { FindBar } from "./FindBar";
@@ -124,6 +126,8 @@ export function ContentView({
   const [internalFindOpen, setInternalFindOpen] = useState(false);
   const findOpen = (findOpenProp ?? internalFindOpen) && findEnabled;
   const setFindOpen = onFindOpenChange ?? setInternalFindOpen;
+  const showLoading = useDelayedLoading(loading && !isImage && !(isHtml && htmlView === "preview"));
+  const imageReveal = useFadeReveal(`${projectId}:${filePath}:${refreshKey}:${readyEpoch}`);
 
   useEffect(() => {
     if (!findEnabled) setFindOpen(false);
@@ -142,7 +146,7 @@ export function ContentView({
     return () => window.removeEventListener("keydown", handler);
   }, [findEnabled, setFindOpen, isActiveFindScope]);
 
-  if (isHtml && htmlView === "preview" && !isEditing && !loading && !error) {
+  if (isHtml && htmlView === "preview" && !isEditing && !error) {
     return (
       <SandboxedHtmlFrame
         projectId={projectId}
@@ -155,7 +159,7 @@ export function ContentView({
     );
   }
 
-  if (isImage && !loading && !error) {
+  if (isImage && !error) {
     const imageUrl = client.getPreviewUrl(filePath);
     return (
       <div className="flex flex-1 items-center justify-center overflow-auto bg-muted p-4">
@@ -164,7 +168,11 @@ export function ContentView({
             key={`${refreshKey}-${readyEpoch}`}
             src={imageUrl}
             alt={filePath}
-            className="max-h-full max-w-full rounded-lg object-contain"
+            className={cn("max-h-full max-w-full rounded-lg object-contain", imageReveal.className)}
+            onLoad={imageReveal.onLoad}
+            onError={imageReveal.onError}
+            onAnimationStart={imageReveal.onAnimationStart}
+            onAnimationEnd={imageReveal.onAnimationEnd}
           />
         ) : null}
       </div>
@@ -192,7 +200,11 @@ export function ContentView({
         />
       )}
       <div ref={scrollAreaRef} className="flex-1 overflow-y-auto p-4">
-        {loading && <p className="p-8 text-center text-muted-foreground">{t("common.loading")}</p>}
+        {showLoading && (
+          <p className="p-8 text-center text-muted-foreground animate-[sp-fade-in_130ms_ease-out_both] motion-reduce:animate-none">
+            {t("common.loading")}
+          </p>
+        )}
         {error && <p className="p-8 text-center break-words text-destructive">{error}</p>}
         {!loading && !error && binary && <UnsupportedFileCard filePath={filePath} />}
         {!loading && !error && !binary && content !== null && (

@@ -70,7 +70,9 @@ export function useSettingsForm(api: ModelSettingsApi | null) {
   const [imageData, setImageData] = useState<GroupData>(EMPTY_GROUP);
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  const [resolvedApi, setResolvedApi] = useState<ModelSettingsApi | null>(null);
   const [customProviders, setCustomProviders] = useState<CustomProviderDef[]>([]);
+  const loading = api !== null && resolvedApi !== api;
 
   useEffect(() => {
     if (!api) return;
@@ -95,6 +97,10 @@ export function useSettingsForm(api: ModelSettingsApi | null) {
         setTextProviders({});
         setImageProviders({});
         setLoadError(true);
+      } finally {
+        if (!cancelled) {
+          setResolvedApi(api);
+        }
       }
     })();
     return () => {
@@ -303,6 +309,7 @@ export function useSettingsForm(api: ModelSettingsApi | null) {
 
   const textGroup = makeGroup("text", textProviders, textData, setTextData);
   return {
+    loading,
     saving,
     loadError,
     refreshSettings,

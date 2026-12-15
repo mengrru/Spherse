@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Outlet, useNavigate } from "react-router";
+import { Outlet, useLocation, useNavigate } from "react-router";
+import { PageTransition } from "./components/PageTransition";
+import { resolveAppTransitionKey } from "./lib/route-transition";
 import { buildProjectRoute } from "./features/project-panel/use-project-actions";
 import { SettingsModal } from "./features/settings";
 import { TooltipProvider } from "./components/ui/tooltip";
@@ -23,6 +25,19 @@ import { DEFAULT_LOCALE, translate } from "@spherse/i18n";
 import { useSettingsStore } from "./stores/settings-store";
 import { useBusStore } from "./stores/bus-store";
 import { useReconnectedSync } from "./hooks/useReconnectedSync";
+
+function AppOutletTransition() {
+  const location = useLocation();
+  return (
+    <PageTransition
+      transitionKey={resolveAppTransitionKey(location.pathname)}
+      duration="page"
+      className="flex min-h-0 flex-1 overflow-hidden"
+    >
+      <Outlet />
+    </PageTransition>
+  );
+}
 
 export function App() {
   const navigate = useNavigate();
@@ -135,7 +150,7 @@ export function App() {
       <TooltipProvider>
         <div data-app-root className="relative flex h-dvh overflow-hidden bg-background text-foreground">
           <>
-            <Outlet />
+            <AppOutletTransition />
             {settingsModalOpen && settingsEnabled && (
               <SettingsModal onClose={() => setSettingsModalOpen(false)} />
             )}

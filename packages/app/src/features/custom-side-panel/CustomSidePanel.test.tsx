@@ -93,6 +93,41 @@ describe("CustomSidePanel view switch", () => {
     expect(screen.queryByTitle("侧边面板")).not.toBeInTheDocument();
     view.unmount();
   });
+
+  it("suppresses default sidebar flash while custom side panel query is actively loading", async () => {
+    vi.mocked(useCustomSidePanel).mockReturnValue({
+      data: undefined,
+      isError: false,
+      isLoading: true,
+    } as never);
+    const view = renderWithProviders(
+      <CustomSidePanel>
+        <div>default panel content</div>
+      </CustomSidePanel>,
+    );
+    await connectMockBus();
+
+    expect(screen.queryByText("default panel content")).not.toBeInTheDocument();
+    expect(screen.queryByTitle("侧边面板")).not.toBeInTheDocument();
+    view.unmount();
+  });
+
+  it("falls back to default sidebar when query is disabled (isLoading is false)", async () => {
+    vi.mocked(useCustomSidePanel).mockReturnValue({
+      data: undefined,
+      isError: false,
+      isLoading: false,
+    } as never);
+    const view = renderWithProviders(
+      <CustomSidePanel>
+        <div>default panel content</div>
+      </CustomSidePanel>,
+    );
+    await connectMockBus();
+
+    expect(screen.getByText("default panel content")).toBeInTheDocument();
+    view.unmount();
+  });
 });
 
 describe("CustomSidePanel iframe reload", () => {

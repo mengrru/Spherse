@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, type ApiClient } from "../../lib/api";
 import { queryClient } from "../client";
 import { projectQueryKeys } from "../keys";
@@ -116,8 +116,9 @@ async function findProjectSession(
   projectId: string,
   client: ApiClient,
   sessionId: string,
+  cachedHint?: SessionInfo,
 ): Promise<SessionInfo | null> {
-  const cached = getCachedSession(projectId, sessionId);
+  const cached = cachedHint ?? getCachedSession(projectId, sessionId);
   if (cached) {
     try {
       return await client.getSession(cached.agentId, cached.id);
@@ -144,10 +145,18 @@ export function useProjectSession(
   client: ApiClient,
   sessionId: string | null | undefined,
 ) {
+  const activeQueryClient = useQueryClient();
+  const findCachedInActive = () => {
+    if (!sessionId) return undefined;
+    return activeQueryClient
+      .getQueryData<SessionCatalog>(projectQueryKeys.sessions(projectId))
+      ?.sessions.find((session) => session.id === sessionId);
+  };
   return useQuery({
     queryKey: projectQueryKeys.session(projectId, sessionId ?? ""),
-    queryFn: () => findProjectSession(projectId, client, sessionId ?? ""),
+    queryFn: () => findProjectSession(projectId, client, sessionId ?? "", findCachedInActive()),
     enabled: Boolean(sessionId),
+    placeholderData: findCachedInActive,
   });
 }
 

@@ -11,7 +11,11 @@ export function CustomSidePanel({ children }: { children: React.ReactNode }) {
   const { projectId } = useProjectCtx();
   const client = useApiClient(projectId);
   const active = useCustomSidePanelStore((state) => state.isActive(projectId));
-  const { data, isError } = useCustomSidePanel(projectId, client);
+  const { data, isError, isLoading } = useCustomSidePanel(projectId, client);
+
+  if (active && isLoading && data === undefined) {
+    return <div className="h-full w-full" />;
+  }
 
   const resolvedPath = isError ? null : data?.path;
   if (!(active && resolvedPath != null)) return <>{children}</>;

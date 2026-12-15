@@ -1,3 +1,6 @@
+import { createElement, type ReactNode } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type ApiClient } from "../lib/api";
 import {
@@ -9,6 +12,7 @@ import {
   loadMoreProjectSessions,
   renameProjectSession,
   ensureProjectSession,
+  useProjectSession,
 } from "./project";
 import { queryClient } from "./client";
 import { projectQueryKeys } from "./keys";
@@ -244,5 +248,44 @@ describe("project queries", () => {
 
     expect(found?.id).toBe("session-deep");
     expect(client.getSession).toHaveBeenCalledTimes(2);
+  });
+
+  it("useProjectSession serves cached session immediately via placeholderData and reconciles with server", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const cached = { ...session("session-1"), title: "Cached" };
+    qc.setQueryData(projectQueryKeys.sessions("project-1"), {
+      sessions: [cached],
+      paging: {},
+    });
+
+    let resolveGet!: (value: SessionInfo | null) => void;
+    const client = {
+      getSession: vi.fn(
+        () =>
+          new Promise<SessionInfo | null>((resolve) => {
+            resolveGet = resolve;
+          }),
+      ),
+      listProjectSessions: vi.fn().mockResolvedValue({ ok: true, sessions: [], byAgent: {} }),
+      listAgents: vi.fn().mockResolvedValue([]),
+    } as unknown as ApiClient;
+
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: qc }, children);
+
+    const { result, rerender } = renderHook(
+      ({ sid }: { sid: string | null }) => useProjectSession("project-1", client, sid),
+      { initialProps: { sid: "session-1" as string | null }, wrapper },
+    );
+
+    expect(result.current.data).toEqual(cached);
+    expect(result.current.isPlaceholderData).toBe(true);
+
+    resolveGet({ ...cached, title: "Verified" });
+    await waitFor(() => expect(result.current.isPlaceholderData).toBe(false));
+    expect(result.current.data?.title).toBe("Verified");
+
+    rerender({ sid: null });
+    expect(result.current.data).toBeUndefined();
   });
 });

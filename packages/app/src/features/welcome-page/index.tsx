@@ -5,6 +5,8 @@ import { useProjectCtx } from "../../context/project-context";
 import { useApiClient } from "../../lib/use-connection";
 import { useWelcomePage } from "../../queries/welcome-page";
 import { useBusSubscription } from "../../hooks/useBusSubscription";
+import { useFadeReveal } from "../../hooks/use-fade-reveal";
+import { cn } from "../../lib/utils";
 import { usePreviewTicketStatus } from "../../stores/preview-ticket-store";
 
 const HTML_EXTENSIONS = new Set(["html", "htm"]);
@@ -33,6 +35,7 @@ export function WelcomePage({
   const [reloadKey, setReloadKey] = useState(0);
 
   const path = isError ? null : data?.path;
+  const imageReveal = useFadeReveal(`${projectId}:${path ?? ""}:${reloadKey}:${readyEpoch}`);
 
   const pathRef = useRef(path);
   useEffect(() => {
@@ -96,8 +99,14 @@ export function WelcomePage({
         key={reloadKey}
         src={previewUrl}
         alt={t("welcome-page.title")}
-        className="max-h-full max-w-full object-contain"
-        onError={() => setLoadError(true)}
+        className={cn("max-h-full max-w-full object-contain", imageReveal.className)}
+        onLoad={imageReveal.onLoad}
+        onAnimationStart={imageReveal.onAnimationStart}
+        onAnimationEnd={imageReveal.onAnimationEnd}
+        onError={() => {
+          imageReveal.onError();
+          setLoadError(true);
+        }}
       />
     </div>
   );

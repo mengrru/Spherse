@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 import { ReadOnlyContentBrowser } from "../content-browser";
+import { PageTransition } from "../../components/PageTransition";
 import { useProjectCtx } from "../../context/project-context";
 import { tabKey } from "../../lib/tab-target";
 import { useReturnSplit } from "./hooks";
@@ -19,15 +20,21 @@ export function SplitPaneView({ target }: { target: SplitTarget }) {
   switch (target.kind) {
     case "file":
       return (
-        <ReadOnlyContentBrowser
-          key={key}
-          filePath={target.path}
-          onClose={close}
-          onOpenFile={openFile}
-          onNotFound={close}
-          onUnsplit={returnSplit}
-          container="split-pane"
-        />
+        <PageTransition
+          transitionKey={key}
+          duration="view"
+          className="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
+        >
+          <ReadOnlyContentBrowser
+            key={key}
+            filePath={target.path}
+            onClose={close}
+            onOpenFile={openFile}
+            onNotFound={close}
+            onUnsplit={returnSplit}
+            container="split-pane"
+          />
+        </PageTransition>
       );
     default:
       return null;

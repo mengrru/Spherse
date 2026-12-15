@@ -16,6 +16,7 @@ export interface AgentSessionListViewProps {
   collapsedAgentIds: Set<string>;
   activeSessionId: string | null;
   floatingSessionId: string | null;
+  loading?: boolean;
   onLoadMore: (agentId: string) => void;
 }
 
@@ -26,11 +27,13 @@ export function AgentSessionListView({
   collapsedAgentIds,
   activeSessionId,
   floatingSessionId,
+  loading = false,
   onLoadMore,
 }: AgentSessionListViewProps) {
   const grouped = useGroupedSessions(sessions);
 
   if (agents.length === 0) {
+    if (loading) return null;
     return <EmptyAgents />;
   }
 

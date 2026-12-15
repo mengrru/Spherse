@@ -87,4 +87,19 @@ describe("content-browser Header", () => {
     expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
   });
+
+  it("keeps find and edit buttons mounted but disabled while loading", () => {
+    renderWithProviders(
+      <Header
+        {...baseProps({
+          findable: true,
+          findDisabled: true,
+          editing: editing({ isEditable: true, disabled: true }),
+        })}
+      />,
+      { locale: "en" },
+    );
+    expect(screen.getByRole("button", { name: "Find" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Edit" })).toBeDisabled();
+  });
 });
