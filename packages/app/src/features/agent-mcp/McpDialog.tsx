@@ -189,7 +189,7 @@ export function McpDialog({ open, onOpenChange, agentId, projectId }: McpDialogP
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
                           <span className="truncate text-sm font-medium">{server.name}</span>
-                          <span className="rounded bg-muted px-1.5 py-0.5 text-[0.625rem] uppercase text-muted-foreground">
+                          <span className="rounded bg-muted px-1.5 py-0.5 text-3xs uppercase text-muted-foreground">
                             {t(`agent-mcp.transport-${server.transport}`)}
                           </span>
                         </div>

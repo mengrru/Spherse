@@ -23,17 +23,39 @@
 
 ---
 
-## 一、核心 CSS 缩放规则
+## 一、核心 CSS 缩放与字号 Design Token
 
-位置：`packages/app/src/styles.css`（`@layer base` 内紧随 `html, body, #root` 之后）：
+位置：`packages/app/src/styles.css` 与 `packages/app/src/lib/utils.ts`：
 
 ```css
-  @media (max-width: 767px) and (pointer: coarse) {
-    html {
-      font-size: 112.5%;
-    }
+:root {
+  --sp-font-size-root: 100%;
+  --sp-text-3xs: 0.625rem;
+  --sp-text-2xs: 0.6875rem;
+  --sp-text-compact: 0.8125rem;
+}
+
+@media (max-width: 767px) and (pointer: coarse) {
+  :root {
+    --sp-font-size-root: 112.5%;
   }
+}
+
+@theme inline {
+  --text-3xs: var(--sp-text-3xs);
+  --text-2xs: var(--sp-text-2xs);
+  --text-compact: var(--sp-text-compact);
+}
+
+@layer base {
+  html {
+    font-size: var(--sp-font-size-root);
+  }
+}
 ```
+
+- 在 `packages/app/src/lib/utils.ts` 中通过 `extendTailwindMerge({ extend: { theme: { text: ["3xs", "2xs", "compact"] } } })` 注册新增字号标尺，防止 `cn()` 将自定义 `text-*` 误判为颜色类与 `text-muted-foreground` 等冲突。
+- `[data-project-panel]` 的 `--text-xs` 与 Sonner Toast 的正文 `font-size` 统一引用 `var(--sp-text-compact)`。
 
 ### 级联与布局安全性分析
 1. **媒体查询断点不变**：CSS 规范规定 `@media (width >= 48rem)`（Tailwind `md:` / `sm:`）永远以浏览器初始字号（16px）计算，不受 `html { font-size }` 影响，`768px` 断点与 `useViewport()` 保持一致。`@container` 的 `@[560px]/chat` 使用 `px`，同样不受影响。
@@ -70,14 +92,14 @@
 4. **`AlertDialogContent`（`packages/app/src/components/ui/alert-dialog.tsx`）**：
    - `data-[size=default]:max-w-[min(20rem,calc(100%-2rem))] data-[size=sm]:max-w-[min(16rem,calc(100%-2rem))]`，避免 360px 屏贴边或窄屏溢出。
 
-### 2.2 字号硬编码 `px` → 等值 `rem`
+### 2.2 硬编码字号收敛至 Design Token
 
-| 原值 | 替换为 | 16px（桌面） | 18px（移动端） | 涉及文件 |
+| 原值 | 替换为 | 16px（桌面） | 18px（移动端） | 涉及范围 |
 |---|---|---:|---:|---|
-| `text-[10px]` | `text-[0.625rem]`（与 `badge.tsx` 既有写法对齐；`MemoryDialog` 内 `<Badge>` 本身已是 `0.625rem`，去掉冗余 `text-[10px]`） | `10px` | `11.25px` | `McpDialog.tsx`、`MemoryDialog.tsx`、`TriggerList.tsx`、`DefaultModelField.tsx` |
-| `text-[11px]` | `text-[0.6875rem]` | `11px` | `12.375px` | `GlobalErrorBoundary.tsx`、`agent-session-list/index.tsx`、`skill-panel/index.tsx`、`user-file-panel/index.tsx`、`ApprovalCard.tsx`、`AssistantBubble.tsx`、`CommandCard.tsx`、`chat/Header.tsx`、`ThoughtBlock.tsx`、`ToolCards.tsx`、`UserBubble.tsx`、`GlobalSearchDialog.tsx`、`StartSessionPopover.tsx` |
-| `text-[13px]` | `text-[0.8125rem]` | `13px` | `14.625px` | `markdown-components.tsx`（chat 与 document blockquote） |
-| `text-[15px]` | `text-[0.9375rem]` | `15px` | `16.875px` | `chat/Header.tsx` |
+| `text-[10px]` / `text-[0.625rem]` | `text-3xs`（`--sp-text-3xs`） | `10px` | `11.25px` | 全仓 23 处（`badge.tsx`、`button.tsx`、`context-menu.tsx`、`dropdown-menu.tsx`、`native-select.tsx`、`McpDialog`、`MemoryDialog`、`TriggerList`、`DefaultModelField`、`PromptTemplatesDialog`、`ProjectMarketDialog`、`MarketplaceDialog`、`EventLogRow`、`ProjectAvatar`、`ProjectSwitcher`、`skill-panel`；`MemoryDialog` 内 `<Badge>` 去掉冗余字号类） |
+| `text-[11px]` | `text-2xs`（`--sp-text-2xs`） | `11px` | `12.375px` | 全仓 20 处（`GlobalErrorBoundary`、`agent-session-list`、`skill-panel`、`user-file-panel`、`ApprovalCard`、`AssistantBubble`、`CommandCard`、`chat/Header`、`ThoughtBlock`、`ToolCards`、`UserBubble`、`GlobalSearchDialog`、`StartSessionPopover`） |
+| `text-[13px]` | `text-compact`（`--sp-text-compact`） | `13px` | `14.625px` | `markdown-components.tsx`（chat/document blockquote），并复用于 `[data-project-panel]` `--text-xs` 与 Sonner Toast |
+| `text-[15px]` | `text-base`（Tailwind 标准档位，避免单处特例造 token） | `16px` | `18px` | `chat/Header.tsx`（Agent 标题） |
 
 > 刻意保留为 `px` 的项（不改）：1px 边框、焦点环 `ring-[3px]`、滚动条 `--sp-scrollbar-size: 10px`、弹窗宽屏 `sm:max-w-[...px]`、代码块/Diff 的 `max-h-[400px]` / `max-h-[600px]` 上限、`Switch` Thumb `calc(100%-2px)`（对应 `1px` 双边边框）。
 

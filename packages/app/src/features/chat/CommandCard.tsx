@@ -26,9 +26,9 @@ export function CommandCardRenderer({ card, onRespondApproval }: CommandCardRend
             {card.command}
           </pre>
           {card.cwd ? (
-            <div className="mt-1 text-[0.6875rem] text-muted-foreground">{t("command.cwd")}: {card.cwd}</div>
+            <div className="mt-1 text-2xs text-muted-foreground">{t("command.cwd")}: {card.cwd}</div>
           ) : null}
-          <p className="mt-2 text-[0.6875rem] text-muted-foreground">{t("command.warning")}</p>
+          <p className="mt-2 text-2xs text-muted-foreground">{t("command.warning")}</p>
           <div className="mt-2 flex justify-end gap-2">
             <Button size="sm" variant="default" onClick={() => card.requestId && onRespondApproval?.(card.requestId, false)}>
               <XIcon className="size-3.5" />
@@ -77,7 +77,7 @@ export function CommandCardRenderer({ card, onRespondApproval }: CommandCardRend
             </button>
           ) : null}
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-1 whitespace-nowrap text-[0.6875rem]">
+        <div className="flex shrink-0 flex-col items-end gap-1 whitespace-nowrap text-2xs">
           {card.rejected ? (
             <span className="rounded bg-muted px-1.5 py-1 leading-none text-muted-foreground">{t("command.rejected")}</span>
           ) : null}

@@ -85,7 +85,7 @@ export function StartSessionPopover({
       onMouseDown={(event) => event.stopPropagation()}
     >
       <div className="flex min-h-0 flex-1 flex-col p-3">
-        <div className="mb-2 text-[0.6875rem] text-muted-foreground">
+        <div className="mb-2 text-2xs text-muted-foreground">
           {t("text-selection.quoteFrom", { path: sourcePath })}
         </div>
         <div className="mb-2 max-h-20 overflow-y-auto rounded-r border-l-2 border-primary bg-muted p-2 font-mono text-xs leading-relaxed">
@@ -116,7 +116,7 @@ export function StartSessionPopover({
                       </>
                     )}
                   </span>
-                  <span className="text-[0.6875rem] text-muted-foreground">
+                  <span className="text-2xs text-muted-foreground">
                     {session.floating
                       ? t("text-selection.sendToFloatingSession")
                       : t("text-selection.sendToCurrentSession")}
@@ -134,7 +134,7 @@ export function StartSessionPopover({
               onClick={() => onSubmit(agent.id, trimmedComment || undefined)}
             >
               <span>{agent.name}</span>
-              <span className="text-[0.6875rem] text-muted-foreground">{t("common.send")}</span>
+              <span className="text-2xs text-muted-foreground">{t("common.send")}</span>
             </Button>
           ))}
         </div>

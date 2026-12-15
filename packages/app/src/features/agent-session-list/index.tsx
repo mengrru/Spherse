@@ -149,7 +149,7 @@ export function AgentSessionList() {
   return (
     <>
       <SidebarGroup className="px-0 py-0">
-        <SidebarGroupLabel className="h-7 px-0 text-[0.6875rem] font-semibold tracking-wide uppercase">
+        <SidebarGroupLabel className="h-7 px-0 text-2xs font-semibold tracking-wide uppercase">
           {t("agent-session-list.groupLabel")}
         </SidebarGroupLabel>
         {agentDialogEnabled && (

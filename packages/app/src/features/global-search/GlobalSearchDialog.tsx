@@ -159,7 +159,7 @@ export function GlobalSearchDialog() {
           )}
           {chatHits.length > 0 && (
             <section>
-              <div className="px-2 py-1 text-[0.6875rem] font-semibold uppercase tracking-wide text-muted-foreground">
+              <div className="px-2 py-1 text-2xs font-semibold uppercase tracking-wide text-muted-foreground">
                 {t("global-search.chatResults")}
               </div>
               {chatHits.map((hit, index) => (
@@ -180,7 +180,7 @@ export function GlobalSearchDialog() {
                       {hit.snippet}
                     </span>
                   </span>
-                  <span className="shrink-0 text-[0.6875rem] text-muted-foreground">
+                  <span className="shrink-0 text-2xs text-muted-foreground">
                     {formatMessageTime(hit.time)}
                   </span>
                 </button>
@@ -189,7 +189,7 @@ export function GlobalSearchDialog() {
           )}
           {fileHits.length > 0 && (
             <section>
-              <div className="px-2 py-1 text-[0.6875rem] font-semibold uppercase tracking-wide text-muted-foreground">
+              <div className="px-2 py-1 text-2xs font-semibold uppercase tracking-wide text-muted-foreground">
                 {t("global-search.fileResults")}
               </div>
               {fileHits.map((filePath, index) => {

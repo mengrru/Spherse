@@ -130,7 +130,7 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
           }
         >
           <Avatar className="size-4 shrink-0 rounded-xs">
-            <AvatarFallback className="rounded-xs bg-background text-[0.625rem] font-semibold text-foreground">
+            <AvatarFallback className="rounded-xs bg-background text-3xs font-semibold text-foreground">
               {switcherLabel.charAt(0).toUpperCase()}
             </AvatarFallback>
           </Avatar>

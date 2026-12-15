@@ -48,7 +48,7 @@ export const EventLogRow = memo(function EventLogRow({ event }: EventLogRowProps
             <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
               {eventPreview(event)}
             </span>
-            <span className="shrink-0 font-mono text-[0.625rem] text-muted-foreground">
+            <span className="shrink-0 font-mono text-3xs text-muted-foreground">
               {time}
             </span>
           </CollapsibleTrigger>

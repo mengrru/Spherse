@@ -39,7 +39,7 @@ export function ProjectAvatar({
       <AvatarFallback
         className={cn(
           "bg-background font-semibold text-foreground",
-          size === "sm" ? "rounded-xs text-[0.625rem]" : "rounded-lg",
+          size === "sm" ? "rounded-xs text-3xs" : "rounded-lg",
         )}
       >
         {letter}

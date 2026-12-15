@@ -75,7 +75,7 @@ export function GlobalErrorBoundary() {
           <summary className="cursor-pointer select-none text-center hover:text-foreground">
             {translate(locale, "error.details")}
           </summary>
-          <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-muted p-3 font-mono text-[0.6875rem] text-foreground">
+          <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-muted p-3 font-mono text-2xs text-foreground">
             {errorDetail}
           </pre>
         </details>

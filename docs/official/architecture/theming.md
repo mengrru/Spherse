@@ -8,10 +8,10 @@
 
 - 所有 design token 统一 `--sp-*` 命名空间，定义在 `styles.css` 的 `:root`；暗色模式用 `@media (prefers-color-scheme: dark)` 整套同名覆盖——纯 OS 偏好驱动，全仓不挂 `.dark` class
 - 组件 Tailwind 类名（`bg-background` 等）保持不变：Tailwind v4 `@theme inline` 桥接层（`--color-background: var(--sp-background)`）解析到源变量
-- token 分组：背景/容器、主色/交互、弱化、边框/输入/ring、状态（destructive / success / warning / diff-added）、sidebar 族、圆角与滚动条——清单见 `styles.css` 与 `spherse-create-ui-theme` skill
+- token 分组：背景/容器、主色/交互、弱化、边框/输入/ring、状态（destructive / success / warning / diff-added）、sidebar 族、字号、圆角与滚动条——清单见 `styles.css` 与 `spherse-create-ui-theme` skill
 - 新增业务 token 的注册方式：`:root` 加 `--sp-{name}` + `@theme inline` 加 `--color-{name}` 映射
 - 暗色适配契约：业务组件不写 `dark:` 修饰符（shadcn 源码保留的 `dark:` 因无 `.dark` class 而惰性）
-- **移动端根 `rem` 缩放**：`styles.css` `@layer base` 在 `@media (max-width: 767px) and (pointer: coarse)` 下设 `html { font-size: 112.5% }`（18px），桌面/平板保持 `100%`（16px）；无层 `.spherse/theme.css` 可覆盖
+- **字号与移动端缩放 token**：`:root` 声明 `--sp-font-size-root`（默认 `100%`，窄屏触控 `112.5%`）与 `--sp-text-{3xs,2xs,compact}`，映射为 `text-3xs/2xs/compact`（`lib/utils.ts` 扩展 `twMerge`）
 
 ## 三级主题层叠
 

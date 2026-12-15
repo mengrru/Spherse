@@ -178,17 +178,17 @@ export function ProjectMarketDialog({
             >
               <div className="flex items-baseline justify-between gap-2">
                 <span className="truncate text-xs font-medium">{entry.name}</span>
-                <span className="shrink-0 font-mono text-[0.625rem] text-muted-foreground">
+                <span className="shrink-0 font-mono text-3xs text-muted-foreground">
                   v{entry.version}
                 </span>
               </div>
               <p className="line-clamp-3 flex-1 text-muted-foreground">{entry.description}</p>
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-1.5">
-                  <span className="truncate rounded-full bg-muted px-2 py-0.5 text-[0.625rem] text-muted-foreground">
+                  <span className="truncate rounded-full bg-muted px-2 py-0.5 text-3xs text-muted-foreground">
                     {entry.category}
                   </span>
-                  <span className="shrink-0 text-[0.625rem] text-muted-foreground">
+                  <span className="shrink-0 text-3xs text-muted-foreground">
                     {t("project-market.updatedAt", {
                       date: new Date(entry.updatedAt).toLocaleDateString(),
                     })}
@@ -247,7 +247,7 @@ export function ProjectMarketDialog({
           </div>
         )}
         <div className="max-h-[60vh] overflow-y-auto">{renderBody()}</div>
-        <p className="text-[0.625rem] text-muted-foreground">{t("project-market.footerNote")}</p>
+        <p className="text-3xs text-muted-foreground">{t("project-market.footerNote")}</p>
       </DialogContent>
     </Dialog>
   );

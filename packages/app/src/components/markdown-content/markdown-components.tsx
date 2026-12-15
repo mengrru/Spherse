@@ -41,7 +41,7 @@ const DOCUMENT_COMPONENTS: Components = {
     <CodeBlock className={cn("mb-3 p-3 overflow-x-auto rounded-md bg-muted font-mono text-xs", className)} {...props} />
   ),
   blockquote: ({ className, ...props }) => (
-    <blockquote data-md-quote className={cn("mb-3 rounded-e border-s-4 border-border bg-muted/50 ps-3 text-foreground/80 text-[0.8125rem] italic", className)} {...props} />
+    <blockquote data-md-quote className={cn("mb-3 rounded-e border-s-4 border-border bg-muted/50 ps-3 text-foreground/80 text-compact italic", className)} {...props} />
   ),
   table: ({ className, ...props }) => (
     <div className="mb-3 overflow-x-auto">
@@ -91,7 +91,7 @@ const CHAT_COMPONENTS: Components = {
     <CodeBlock className={cn("mb-2 p-2 overflow-x-auto rounded-md bg-muted font-mono text-xs", className)} {...props} />
   ),
   blockquote: ({ className, ...props }) => (
-    <blockquote data-md-quote className={cn("mb-3 rounded-e border-s-4 border-border bg-muted/50 ps-3 text-foreground/80 text-[0.8125rem] italic", className)} {...props} />
+    <blockquote data-md-quote className={cn("mb-3 rounded-e border-s-4 border-border bg-muted/50 ps-3 text-foreground/80 text-compact italic", className)} {...props} />
   ),
   table: ({ className, ...props }) => (
     <div className="mb-3 overflow-x-auto">
