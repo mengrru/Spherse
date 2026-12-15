@@ -16,6 +16,7 @@ interface NarrowHeaderProps {
   filePath: string;
   findable: boolean;
   findDisabled?: boolean;
+  findOpen?: boolean;
   editing?: HeaderEditing;
   onClose: () => void;
   onRefresh: () => void;
@@ -26,6 +27,7 @@ export function NarrowHeader({
   filePath,
   findable,
   findDisabled = false,
+  findOpen = false,
   editing,
   onClose,
   onRefresh,
@@ -98,7 +100,7 @@ export function NarrowHeader({
                     className="min-h-9"
                     disabled={findDisabled}
                     onClick={() => {
-                      openingFindRef.current = true;
+                      if (!findOpen) openingFindRef.current = true;
                       onFindToggle();
                     }}
                   >

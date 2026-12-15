@@ -266,6 +266,7 @@ Spherse 支持通过项目级 CSS 变量覆盖来自定义 UI 外观。在项目
 |------|---------|
 | `data-project-panel` | 项目侧边面板（agent/session 列表 + 文件树的容器，默认 `--sp-sidebar` 背景） |
 | `data-content-browser` | 内容浏览器（文档/代码查看区根容器，包含 header 与内容滚动区） |
+| `data-content-browser-float-close` | 内容浏览器悬浮关闭按钮（仅在移动端窄屏浏览非编辑态 HTML 且关闭标签栏时渲染于右上角，区别于桌面浮窗的 `data-content-float-close`） |
 | `data-tab-bar` | 内容区标签栏（位于内容区左栏最上方，开启分窗时不跨越右侧分窗；用户可在设置中关闭；默认 `bg-muted/40` + 底边框） |
 | `data-tab-scroll` | 标签栏内可横向滚动的标签列表（首页标签 `[data-tab="welcome"]` 固定在它外面，不随横向滚动移动） |
 | `data-tab`（值为 `welcome` / `chat` / `file` / `browser`，活跃项带 `data-active="true"`） | 标签栏中的单个标签（活跃标签默认 `--sp-background` 背景） |

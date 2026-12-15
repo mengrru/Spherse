@@ -115,10 +115,21 @@ describe("content-browser Header", () => {
 
 describe("content-browser Header (narrow viewport)", () => {
   let media: MatchMediaController | null = null;
+  let originalClipboard: PropertyDescriptor | undefined;
+  let clipboardOverridden = false;
 
   afterEach(() => {
     media?.restore();
     media = null;
+    if (clipboardOverridden) {
+      if (originalClipboard) {
+        Object.defineProperty(navigator, "clipboard", originalClipboard);
+      } else {
+        delete (navigator as unknown as { clipboard?: unknown }).clipboard;
+      }
+      clipboardOverridden = false;
+      originalClipboard = undefined;
+    }
     vi.clearAllMocks();
   });
 
@@ -126,14 +137,23 @@ describe("content-browser Header (narrow viewport)", () => {
     media = stubMatchMedia({ "(max-width: 767px)": true });
   }
 
+  function stubClipboard(value: { writeText: (text: string) => Promise<void> } | undefined) {
+    if (!clipboardOverridden) {
+      originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+      clipboardOverridden = true;
+    }
+    Object.defineProperty(navigator, "clipboard", {
+      value,
+      writable: true,
+      configurable: true,
+    });
+  }
+
   it("shows basename, removes back, keeps close outside, and tucks other actions into the menu", async () => {
     enableNarrow();
     const user = userEvent.setup();
     const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, "clipboard", {
-      value: { writeText },
-      configurable: true,
-    });
+    stubClipboard({ writeText });
     const onRefresh = vi.fn();
     const onFindToggle = vi.fn();
     const onClose = vi.fn();
@@ -229,5 +249,29 @@ describe("content-browser Header (narrow viewport)", () => {
     expect(editProps.onCancel).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(editProps.onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("handles clipboard rejection and missing clipboard gracefully without showing copied toast", async () => {
+    enableNarrow();
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockRejectedValue(new Error("denied"));
+    stubClipboard({ writeText });
+
+    const { rerender } = renderWithProviders(
+      <Header {...baseProps({ filePath: "docs/a.md" })} />,
+      { locale: "en" },
+    );
+
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Copy path" }));
+    expect(writeText).toHaveBeenCalledWith("docs/a.md");
+    await Promise.resolve();
+    expect(toast.success).not.toHaveBeenCalled();
+
+    stubClipboard(undefined);
+    rerender(<Header {...baseProps({ filePath: "docs/b.md" })} />);
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Copy path" }));
+    expect(toast.success).not.toHaveBeenCalled();
   });
 });

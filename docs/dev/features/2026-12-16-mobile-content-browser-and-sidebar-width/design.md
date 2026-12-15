@@ -63,7 +63,7 @@ const showFloatingClose = hideHeader && tabsDisabled;
     --sp-safe-left: env(safe-area-inset-left, 0px);
     ```
   - 在 `packages/browser/src/pwa.css` 的 `@media (pointer: coarse) { #root { ... } }` 中（`#root` 已消费四边安全区 padding）将上述变量归零（`0px`），消除 `@spherse/browser` PWA 双重叠加；`@spherse/web` 未给 `#root` 加安全区 padding，自然沿用 `env(safe-area-inset-*)`。
-  - 按钮水平定位按书写方向绑定对应物理安全区：`ltr:end-[calc(0.75rem+var(--sp-safe-right))] rtl:end-[calc(0.75rem+var(--sp-safe-left))]`，垂直定位 `top-[calc(0.75rem+var(--sp-safe-top))]`。
+  - 按钮水平定位按书写方向绑定对应物理安全区：`end-[calc(0.75rem+var(--sp-safe-right))] rtl:end-[calc(0.75rem+var(--sp-safe-left))]`，垂直定位 `top-[calc(0.75rem+var(--sp-safe-top))]`。
 - **样式、热区与主题合规**：
   - 选用 `variant="ghost"`（避免 `outline` 变体自带的 `dark:bg-input/30` 干扰背景）配合语义 token `border border-border/80 bg-background/80 text-foreground shadow-sm backdrop-blur-sm hover:bg-background/95 active:scale-95`，禁止 `dark:` 与硬编码色值。
   - 视觉尺寸采用紧凑圆形 `size="icon-lg"`（32×32px，`rounded-full`），并通过伪元素 `after:absolute after:-inset-1.5` 扩展触控热区至 44×44px，兼顾小巧少遮挡与高可点性。

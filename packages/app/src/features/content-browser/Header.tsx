@@ -15,6 +15,7 @@ interface HeaderProps {
   htmlView: "preview" | "source";
   findable: boolean;
   findDisabled?: boolean;
+  findOpen?: boolean;
   editing?: HeaderEditing;
   onBack?: () => void;
   onSplit?: () => void;
@@ -33,6 +34,7 @@ export function Header(props: HeaderProps) {
         filePath={props.filePath}
         findable={props.findable}
         findDisabled={props.findDisabled}
+        findOpen={props.findOpen}
         editing={props.editing}
         onClose={props.onClose}
         onRefresh={props.onRefresh}

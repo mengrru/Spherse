@@ -56,6 +56,7 @@ export function ContentBrowser({ filePath, onBack, onClose, onSplit }: ContentBr
           htmlView={view.htmlView}
           findable={view.findable}
           findDisabled={view.findDisabled}
+          findOpen={view.findOpen}
           editing={{
             isDirty: editor.isDirty,
             isEditing: editor.isEditing,

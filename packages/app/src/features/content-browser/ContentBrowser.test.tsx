@@ -153,6 +153,8 @@ describe("ContentBrowser responsive header and html floating close", () => {
     });
     await user.click(screen.getByRole("button", { name: "Source" }));
     expect(screen.getByText("<h1>Hi</h1>")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Find" }));
+    expect(screen.getByPlaceholderText("Find")).toBeInTheDocument();
 
     act(() => {
       media?.setViewport("narrow");
@@ -161,10 +163,11 @@ describe("ContentBrowser responsive header and html floating close", () => {
     await waitFor(() => {
       expect(screen.getByTitle("HTML Preview")).toBeInTheDocument();
     });
+    expect(screen.queryByPlaceholderText("Find")).toBeNull();
     expect(document.querySelector("[data-content-browser-float-close]")).not.toBeNull();
   });
 
-  it("keeps editing header visible if shrunk to narrow while editing HTML", async () => {
+  it("keeps editing header visible if shrunk to narrow while editing HTML and restores floating close after cancel", async () => {
     media = stubMatchMedia({ "(max-width: 767px)": false });
     useSettingsStore.setState({ loaded: true, tabsEnabled: false });
     readContent.mockResolvedValue({ path: "page.html", content: "<h1>Hi</h1>", binary: false });
@@ -185,9 +188,29 @@ describe("ContentBrowser responsive header and html floating close", () => {
     expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
     expect(document.querySelector("[data-content-browser-float-close]")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(screen.getByTitle("HTML Preview")).toBeInTheDocument();
+    });
+    expect(document.querySelector("[data-content-browser-float-close]")).not.toBeNull();
   });
 
-  it("keeps focus on FindBar input when opened from narrow More actions menu", async () => {
+  it("keeps floating close reachable on narrow HTML load errors when tabs are disabled", async () => {
+    media = stubMatchMedia({ "(max-width: 767px)": true });
+    useSettingsStore.setState({ loaded: true, tabsEnabled: false });
+    readContent.mockRejectedValue(new TypeError("network"));
+    const user = userEvent.setup();
+
+    const { onClose } = renderBrowser("broken.html");
+
+    const floatClose = document.querySelector("[data-content-browser-float-close]");
+    expect(floatClose).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps focus on FindBar input when opened from narrow More actions menu and returns focus when toggling off", async () => {
     media = stubMatchMedia({ "(max-width: 767px)": true });
     readContent.mockResolvedValue({ path: "docs/readme.md", content: "# Hello world", binary: false });
     const user = userEvent.setup();
@@ -198,12 +221,22 @@ describe("ContentBrowser responsive header and html floating close", () => {
       expect(screen.getByText("Hello world")).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole("button", { name: "More actions" }));
+    const moreButton = screen.getByRole("button", { name: "More actions" });
+    await user.click(moreButton);
     await user.click(await screen.findByRole("menuitem", { name: "Find" }));
 
     const findInput = await screen.findByPlaceholderText("Find");
     await waitFor(() => {
       expect(findInput).toHaveFocus();
+    });
+
+    await user.click(moreButton);
+    await user.click(await screen.findByRole("menuitem", { name: "Find" }));
+    await waitFor(() => {
+      expect(screen.queryByPlaceholderText("Find")).toBeNull();
+    });
+    await waitFor(() => {
+      expect(moreButton).toHaveFocus();
     });
   });
 });
