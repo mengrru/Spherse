@@ -1,8 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import "../worker/polyfills.js";
 import { busScope, type RpcClientFrame, type RpcEventFrame, type RpcServerFrame } from "@spherse/contracts";
-import type { RpcTransport } from "@spherse/core";
-import { RpcClient } from "@spherse/rpc";
+import { RpcClient, type RpcTransport } from "@spherse/rpc";
 import { BrowserRpcApp } from "../worker/rpc-app.js";
 
 const AGENT_PROFILE = `---

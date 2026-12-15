@@ -73,6 +73,8 @@ const tsFiles = [
   "packages/*/src/**/*.{ts,tsx}",
   "packages/*/electron/**/*.ts",
   "packages/*/shared/**/*.ts",
+  "packages/*/e2e/**/*.{ts,tsx}",
+  "packages/*/__tests__/**/*.{ts,tsx}",
   "packages/*/*.{ts,tsx}",
   "packages/*/scripts/**/*.mjs",
   "scripts/**/*.mjs",
@@ -112,7 +114,7 @@ export default [
       ...tsPlugin.configs.recommended.rules,
       "no-undef": "off",
       "no-unused-vars": "off",
-      "@typescript-eslint/no-explicit-any": "off",
+      "@typescript-eslint/no-explicit-any": "error",
       "@typescript-eslint/no-unused-vars": [
         "error",
         {
@@ -178,6 +180,8 @@ export default [
       "packages/presets/src/**/*.ts",
       "packages/*/electron/**/*.ts",
       "packages/*/shared/**/*.ts",
+      "packages/*/e2e/**/*.{ts,tsx}",
+      "packages/*/__tests__/**/*.{ts,tsx}",
       "packages/*/*.{ts,tsx}",
       "packages/*/scripts/**/*.mjs",
       "scripts/**/*.mjs",

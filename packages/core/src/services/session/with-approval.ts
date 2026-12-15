@@ -1,6 +1,7 @@
-import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
+import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { uuid } from "../../utils/random.js";
 import type { ApprovalGate } from "./gates.js";
+import type { AnyAgentTool } from "./tool-types.js";
 
 export type { ApprovalDecision, ApprovalGate, ApprovalRequest } from "./gates.js";
 
@@ -11,7 +12,7 @@ type Execute = (
   onUpdate?: never,
 ) => Promise<AgentToolResult<unknown>>;
 
-export function withApproval<T extends AgentTool<any>>(
+export function withApproval<T extends AnyAgentTool>(
   tool: T,
   gate: ApprovalGate,
   shouldApprove?: (params: unknown) => boolean,

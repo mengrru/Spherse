@@ -46,7 +46,9 @@ describe.skipIf(isWindows)("killProcessTree on unix", () => {
 
   it("sends SIGKILL to the process group when it outlives the grace period", async () => {
     child = await spawnStubborn();
-    const closed = new Promise<(number | null)[]>((resolve) => child!.once("close", (...args) => resolve(args)));
+    const closed = new Promise<[number | null, NodeJS.Signals | null]>((resolve) =>
+      child!.once("close", (code, signal) => resolve([code, signal])),
+    );
 
     killProcessTree(child, process.platform, 150);
 

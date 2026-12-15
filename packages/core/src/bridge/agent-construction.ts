@@ -1,4 +1,4 @@
-import { Agent, type AgentMessage, type AgentTool, type StreamFn } from "@earendil-works/pi-agent-core";
+import { Agent, type AgentMessage, type StreamFn } from "@earendil-works/pi-agent-core";
 import type { Message } from "@earendil-works/pi-ai";
 import { cleanupSessionResources } from "@earendil-works/pi-ai/session-resources";
 import type { Logger } from "../logger.js";
@@ -6,6 +6,7 @@ import type { AgentProfile } from "../types.js";
 import type { ModelsService } from "../services/models/models-service.js";
 import type { RunConfigSource } from "../services/sessions/run-config.js";
 import type { ContextProjector, ToolCallView, ToolResultView, ToolVeto } from "../services/session/events.js";
+import type { AnyAgentTool } from "../services/session/tool-types.js";
 import { createModelResolver } from "../services/session/model-resolver.js";
 
 export interface ToolHooks {
@@ -42,7 +43,7 @@ export interface AgentInput {
   readonly profile: AgentProfile;
   readonly sessionId: string;
   readonly systemPrompt: string;
-  readonly tools: readonly AgentTool<any>[];
+  readonly tools: readonly AnyAgentTool[];
   readonly contextProjectors: readonly ContextProjector[];
   readonly streamFn: StreamFn;
   readonly models: ModelsService;

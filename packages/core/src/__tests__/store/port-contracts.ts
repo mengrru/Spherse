@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { StoreClosedError } from "../../errors.js";
 import type { SessionStorePort } from "../../store/session-port.js";
 import type { MemoryStorePort } from "../../store/memory-port.js";
@@ -9,13 +10,13 @@ function userMsg(text: string, timestamp: number): AgentMessage {
   return { role: "user", content: text, timestamp } as AgentMessage;
 }
 
-function assistantMsg(text: string, timestamp: number): AgentMessage {
+function assistantMsg(text: string, timestamp: number): AssistantMessage {
   return {
     role: "assistant",
     content: [{ type: "text", text }],
     stopReason: "stop",
     timestamp,
-  } as unknown as AgentMessage;
+  } as unknown as AssistantMessage;
 }
 
 export interface SessionStoreContractSubject {

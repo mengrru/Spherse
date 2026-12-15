@@ -192,7 +192,7 @@ describe("buildChangelog", () => {
 
 describe("fetchAllPages", () => {
   it("follows Link rel=next pagination and merges pages", async () => {
-    const pages = [
+    const pages: Array<{ body: string; headers: Record<string, string> }> = [
       {
         body: JSON.stringify([{ tag_name: "v0.1.0" }, { tag_name: "v0.1.1" }]),
         headers: { link: '<https://api.github.com/repos/o/r/releases?per_page=100&page=2>; rel="next"' },
@@ -200,12 +200,12 @@ describe("fetchAllPages", () => {
       { body: JSON.stringify([{ tag_name: "v0.2.0" }]), headers: {} },
     ];
     const calls: string[] = [];
-    const fetchImpl = vi.fn(async (url: string) => {
+    const fetchImpl = vi.fn(async (url: string, _init?: RequestInit) => {
       calls.push(url);
       const page = pages[calls.length - 1];
       return new Response(page.body, { status: 200, headers: page.headers });
     });
-    const releases = await fetchAllPages("o/r", { token: "t", fetchImpl });
+    const releases = await fetchAllPages("o/r", { token: "t", fetchImpl: fetchImpl as unknown as typeof fetch });
     expect(releases.map((r: { tag_name: string }) => r.tag_name)).toEqual([
       "v0.1.0",
       "v0.1.1",
@@ -215,16 +215,17 @@ describe("fetchAllPages", () => {
       "https://api.github.com/repos/o/r/releases?per_page=100&page=1",
       "https://api.github.com/repos/o/r/releases?per_page=100&page=2",
     ]);
-    expect(fetchImpl.mock.calls[0][1].headers.Authorization).toBe("Bearer t");
+    const firstHeaders = fetchImpl.mock.calls[0]?.[1]?.headers as Record<string, string> | undefined;
+    expect(firstHeaders?.Authorization).toBe("Bearer t");
   });
 
   it("throws on non-2xx responses", async () => {
     const fetchImpl = vi.fn(async () => new Response("nope", { status: 403 }));
-    await expect(fetchAllPages("o/r", { fetchImpl })).rejects.toThrow("403");
+    await expect(fetchAllPages("o/r", { fetchImpl: fetchImpl as unknown as typeof fetch })).rejects.toThrow("403");
   });
 
   it("throws when the response is not an array", async () => {
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ message: "hi" }), { status: 200 }));
-    await expect(fetchAllPages("o/r", { fetchImpl })).rejects.toThrow("non-array");
+    await expect(fetchAllPages("o/r", { fetchImpl: fetchImpl as unknown as typeof fetch })).rejects.toThrow("non-array");
   });
 });

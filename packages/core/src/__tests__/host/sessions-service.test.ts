@@ -1262,7 +1262,12 @@ describe("SessionsService — event-backed session reads", () => {
   it("extends the page head past orphan toolResults on the event path", async () => {
     const sessionId = await setup([
       userEvent("u0"),
-      { type: "assistant/message", data: { message: { role: "assistant", content: [{ type: "toolCall", id: "tc1", name: "t" }], timestamp: 2 } } },
+      {
+        type: "assistant/message",
+        data: {
+          message: { role: "assistant", content: [{ type: "toolCall", id: "tc1", name: "t" }], timestamp: 2 } as never,
+        },
+      },
       {
         type: "tool/result",
         data: { message: { role: "toolResult", toolCallId: "tc1", toolName: "t", content: [{ type: "text", text: "r1" }], isError: false, timestamp: 3 } },
@@ -1304,7 +1309,9 @@ describe("SessionsService — event-backed session reads", () => {
     const tail = Array.from({ length: 38 }, (_, i) => (i % 2 === 0 ? userEvent(`q${i}`) : assistantEvent(`a${i}`)));
     await store.appendEvents(
       sessionId,
-      tail.map((event, index) => ({ type: event.type, seq: index + 2, time: index + 3, data: event.data })),
+      tail.map(
+        (event, index) => ({ ...event, seq: index + 2, time: index + 3 }),
+      ),
       1,
     );
     const after = await history(sessionId, 10);

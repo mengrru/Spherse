@@ -302,6 +302,7 @@ describe("ProjectConfigStore", () => {
         rm: (rel, options) => realPort.rm(rel, options),
         rename: (from, to) => realPort.rename(from, to),
         copyFile: (from, to) => realPort.copyFile(from, to),
+        copyTree: (from, to) => realPort.copyTree(from, to),
       };
       const sharedStore = new ProjectConfigStore(
         slowPort,
@@ -351,6 +352,7 @@ describe("ProjectConfigStore", () => {
         rm: (rel, options) => realPort.rm(rel, options),
         rename: (from, to) => realPort.rename(from, to),
         copyFile: (from, to) => realPort.copyFile(from, to),
+        copyTree: (from, to) => realPort.copyTree(from, to),
       };
       const flakyStore = new ProjectConfigStore(
         flakyPort,

@@ -1,22 +1,22 @@
-import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { ConflictError } from "../../errors.js";
 import type { NamespaceToolSet } from "./events.js";
+import type { AnyAgentTool } from "./tool-types.js";
 
 const SAME_NAMESPACE = "same-namespace";
 
 export class ToolNamespaces implements NamespaceToolSet {
-  private base: readonly AgentTool<any>[] = [];
-  private readonly registry = new Map<string, readonly AgentTool<any>[]>();
+  private base: readonly AnyAgentTool[] = [];
+  private readonly registry = new Map<string, readonly AnyAgentTool[]>();
 
-  constructor(private readonly commit: (tools: AgentTool<any>[]) => void) {}
+  constructor(private readonly commit: (tools: AnyAgentTool[]) => void) {}
 
-  reset(base: readonly AgentTool<any>[]): void {
+  reset(base: readonly AnyAgentTool[]): void {
     this.base = [...base];
     this.registry.clear();
     this.commit([...this.base]);
   }
 
-  replaceNamespace(namespace: string, tools: readonly AgentTool<any>[]): void {
+  replaceNamespace(namespace: string, tools: readonly AnyAgentTool[]): void {
     const next = [...tools];
     const owners = new Map<string, string>();
     for (const tool of this.base) owners.set(tool.name, "a mounted tool");
@@ -40,7 +40,7 @@ export class ToolNamespaces implements NamespaceToolSet {
     this.commit([...this.base, ...[...this.registry.values()].flat()]);
   }
 
-  toolsOf(namespace: string): readonly AgentTool<any>[] {
+  toolsOf(namespace: string): readonly AnyAgentTool[] {
     return this.registry.get(namespace) ?? [];
   }
 

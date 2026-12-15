@@ -178,9 +178,13 @@ describe("build-and-release.yml: publish-oss 的 Windows 更新 feed 上传顺�
   const uploadFeeds = steps.find((s) => s.name === "Upload update feed files to OSS (versioned path)");
   const generate = steps.find((s) => s.name === "Generate and upload latest.json");
 
+  const requireStepRun = (step: { run?: string } | undefined): string => {
+    expect(step?.run).toEqual(expect.any(String));
+    return step!.run!;
+  };
+
   it("下载步骤包含 yml 与 blockmap pattern（可选资产，旧 tag 容错）", () => {
-    expect(download).toBeDefined();
-    const run: string = download.run;
+    const run = requireStepRun(download);
     expect(run).toContain("'latest.yml'");
     expect(run).toContain("'latest-arm64.yml'");
     expect(run).toContain("'*.exe.blockmap'");
@@ -192,7 +196,7 @@ describe("build-and-release.yml: publish-oss 的 Windows 更新 feed 上传顺�
     expect(uploadInstallers).toBeDefined();
     expect(uploadFeeds).toBeDefined();
     expect(generate).toBeDefined();
-    const order = [uploadInstallers, uploadFeeds, generate].map((s) =>
+    const order = [uploadInstallers!, uploadFeeds!, generate!].map((s) =>
       steps.indexOf(s),
     );
     expect(order[0]).toBeLessThan(order[1]);
@@ -200,13 +204,13 @@ describe("build-and-release.yml: publish-oss 的 Windows 更新 feed 上传顺�
   });
 
   it("安装包上传不含 yml（yml 必须走独立后置步骤）", () => {
-    const run: string = uploadInstallers.run;
+    const run = requireStepRun(uploadInstallers);
     expect(run).not.toContain("latest.yml");
     expect(run).not.toContain("latest-arm64.yml");
   });
 
   it("yml 上传到 versioned 路径且 nullglob 容错缺失", () => {
-    const run: string = uploadFeeds.run;
+    const run = requireStepRun(uploadFeeds);
     expect(run).toContain("./oss-out/latest.yml");
     expect(run).toContain("./oss-out/latest-arm64.yml");
     expect(run).toContain("nullglob");

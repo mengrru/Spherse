@@ -1,7 +1,7 @@
 import type { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import type { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { Type } from "@sinclair/typebox";
-import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { AnyAgentTool } from "../../services/session/tool-types.js";
 import type { TextContent, ImageContent } from "@earendil-works/pi-ai";
 import type { Logger } from "../../logger.js";
 import { createSilentLogger } from "../../logger.js";
@@ -104,7 +104,7 @@ export function adaptMcpTool(
   serverId: string,
   tool: McpToolDescriptor,
   callTool: CallToolFn,
-): AgentTool<any> {
+): AnyAgentTool {
   const parameters = jsonSchemaToTypebox(tool.inputSchema);
   const name = makeMcpToolName(serverName, serverId, tool.name);
   const description =
@@ -149,7 +149,7 @@ export function adaptMcpReadResourceTool(
   serverName: string,
   serverId: string,
   readResource: ReadResourceFn,
-): AgentTool<any> {
+): AnyAgentTool {
   const name = makeMcpToolName(serverName, serverId, "read_resource");
   return {
     name,
@@ -203,7 +203,7 @@ export function adaptMcpGetPromptTool(
   serverName: string,
   serverId: string,
   getPrompt: GetPromptFn,
-): AgentTool<any> {
+): AnyAgentTool {
   const name = makeMcpToolName(serverName, serverId, "get_prompt");
   return {
     name,
@@ -315,7 +315,7 @@ async function buildTransport(config: McpServerConfig): Promise<McpTransport> {
 
 export interface ConnectResult {
   connection: McpConnection;
-  tools: AgentTool<any>[];
+  tools: AnyAgentTool[];
   info: McpServerInfo;
 }
 
@@ -495,7 +495,7 @@ export async function connectMcpServer(
   try {
     const collect = async () => {
       const toolDescriptors = await tryListTools(client, config.name, log, signal);
-      const tools: AgentTool<any>[] = toolDescriptors.map((tool) =>
+      const tools: AnyAgentTool[] = toolDescriptors.map((tool) =>
         adaptMcpTool(config.name, config.id, tool, (params, toolSignal) =>
           client.callTool(params, toolSignal ? { signal: toolSignal } : undefined) as Promise<McpCallToolResult>,
         ),

@@ -141,7 +141,7 @@ async function runAction(action: string, rootName: string): Promise<unknown> {
     }
 
     if (action === "safari-fallback-without-createWritable") {
-      const proto = FileSystemFileHandle.prototype as FileSystemFileHandle & {
+      const proto = FileSystemFileHandle.prototype as unknown as {
         createWritable?: FileSystemFileHandle["createWritable"];
         createSyncAccessHandle?: () => Promise<{
           getSize(): number;

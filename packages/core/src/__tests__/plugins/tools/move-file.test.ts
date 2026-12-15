@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { llmAccessPolicy } from "../../../services/access/access-policy.js";
 import { createMoveFileTool } from "../../../plugins/fs/tools/move-file.js";
 import { FileWriteMutex } from "../../../utils/file-write-mutex.js";
-import { createTempProject, cleanupDir, writeFile, readFile, pathExists } from "../../helpers.js";
+import { createTempProject, cleanupDir, writeFile, readFile, pathExists, firstText } from "../../helpers.js";
 import { writeDeps } from "./helpers.js";
 
 describe("createMoveFileTool", () => {
@@ -22,7 +22,7 @@ describe("createMoveFileTool", () => {
     await writeFile(projectRoot, "src.txt", "content");
     const tool = createMoveFileTool(writeDeps(projectRoot, undefined, mutex));
     const result = await tool.execute("tc1", { source: "src.txt", destination: "dest.txt" }, undefined as any);
-    expect(result.content[0].text).toContain("Successfully moved");
+    expect(firstText(result)).toContain("Successfully moved");
     expect(await readFile(projectRoot, "dest.txt")).toBe("content");
     expect(pathExists(projectRoot, "src.txt")).toBe(false);
   });
@@ -31,7 +31,7 @@ describe("createMoveFileTool", () => {
     await writeFile(projectRoot, "dir/file.txt", "content");
     const tool = createMoveFileTool(writeDeps(projectRoot, undefined, mutex));
     const result = await tool.execute("tc1", { source: "dir", destination: "dir2" }, undefined as any);
-    expect(result.content[0].text).toContain("Successfully moved");
+    expect(firstText(result)).toContain("Successfully moved");
     expect(await readFile(projectRoot, "dir2/file.txt")).toBe("content");
     expect(pathExists(projectRoot, "dir")).toBe(false);
   });
@@ -54,7 +54,7 @@ describe("createMoveFileTool", () => {
   it("returns error when source does not exist", async () => {
     const tool = createMoveFileTool(writeDeps(projectRoot, undefined, mutex));
     const result = await tool.execute("tc1", { source: "nope.txt", destination: "dest.txt" }, undefined as any);
-    expect(result.content[0].text).toContain("Source not found");
+    expect(firstText(result)).toContain("Source not found");
     expect(result.details?.exists).toBe(false);
   });
 
@@ -63,7 +63,7 @@ describe("createMoveFileTool", () => {
     await writeFile(projectRoot, "dest.txt", "b");
     const tool = createMoveFileTool(writeDeps(projectRoot, undefined, mutex));
     const result = await tool.execute("tc1", { source: "src.txt", destination: "dest.txt" }, undefined as any);
-    expect(result.content[0].text).toContain("Destination already exists");
+    expect(firstText(result)).toContain("Destination already exists");
     expect(result.details?.destinationExists).toBe(true);
   });
 
@@ -71,7 +71,7 @@ describe("createMoveFileTool", () => {
     await writeFile(projectRoot, "secrets/key.txt", "secret");
     const tool = createMoveFileTool(writeDeps(projectRoot, llmAccessPolicy(projectRoot, ["secrets"]), mutex));
     const result = await tool.execute("tc1", { source: "secrets/key.txt", destination: "public/key.txt" }, undefined as any);
-    expect(result.content[0].text).toContain("Access denied");
+    expect(firstText(result)).toContain("Access denied");
     expect(result.details?.denied).toBe(true);
   });
 
@@ -79,8 +79,8 @@ describe("createMoveFileTool", () => {
     await writeFile(projectRoot, "AGENTS.md", "# Index");
     const tool = createMoveFileTool(writeDeps(projectRoot, undefined, mutex));
     const result = await tool.execute("tc1", { source: "AGENTS.md", destination: "notes/index.md" }, undefined as any);
-    expect(result.content[0].text).toContain("Access denied");
-    expect(result.content[0].text).toContain("move source");
+    expect(firstText(result)).toContain("Access denied");
+    expect(firstText(result)).toContain("move source");
     expect(result.details?.denied).toBe(true);
     expect(await readFile(projectRoot, "AGENTS.md")).toBe("# Index");
     expect(pathExists(projectRoot, "notes/index.md")).toBe(false);
@@ -90,7 +90,7 @@ describe("createMoveFileTool", () => {
     await writeFile(projectRoot, "AGENTS.md", "# Index");
     const tool = createMoveFileTool(writeDeps(projectRoot, undefined, mutex));
     const result = await tool.execute("tc1", { source: "agents.md", destination: "notes/index.md" }, undefined as any);
-    expect(result.content[0].text).toContain("Access denied");
+    expect(firstText(result)).toContain("Access denied");
     expect(result.details?.denied).toBe(true);
   });
 
@@ -99,8 +99,8 @@ describe("createMoveFileTool", () => {
     await writeFile(projectRoot, "AGENTS.md", "# Index");
     const tool = createMoveFileTool(writeDeps(projectRoot, undefined, mutex));
     const result = await tool.execute("tc1", { source: "src.txt", destination: "AGENTS.md" }, undefined as any);
-    expect(result.content[0].text).toContain("Access denied");
-    expect(result.content[0].text).toContain("transfer destination");
+    expect(firstText(result)).toContain("Access denied");
+    expect(firstText(result)).toContain("transfer destination");
     expect(result.details?.denied).toBe(true);
     expect(await readFile(projectRoot, "AGENTS.md")).toBe("# Index");
     expect(await readFile(projectRoot, "src.txt")).toBe("content");
@@ -110,14 +110,14 @@ describe("createMoveFileTool", () => {
     await writeFile(projectRoot, "dir/file.txt", "content");
     const tool = createMoveFileTool(writeDeps(projectRoot, undefined, mutex));
     const result = await tool.execute("tc1", { source: "dir", destination: "dir/backup" }, undefined as any);
-    expect(result.content[0].text).toContain("Cannot move into itself");
+    expect(firstText(result)).toContain("Cannot move into itself");
   });
 
   it("returns error when source and destination are the same", async () => {
     await writeFile(projectRoot, "file.txt", "content");
     const tool = createMoveFileTool(writeDeps(projectRoot, undefined, mutex));
     const result = await tool.execute("tc1", { source: "file.txt", destination: "file.txt" }, undefined as any);
-    expect(result.content[0].text).toContain("Cannot move into itself");
+    expect(firstText(result)).toContain("Cannot move into itself");
   });
 
   it("rejects path traversal on source", async () => {

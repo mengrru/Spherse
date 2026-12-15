@@ -17,7 +17,7 @@ describe("stream composition", () => {
 
   it("defaults maxRetries to 1 and keeps an explicit value", async () => {
     const base = vi.fn(streamFn("base"));
-    const fn = createBaseStreamFn({ getChatStreamFn: () => base });
+    const fn = createBaseStreamFn({ getChatStreamFn: () => base }, undefined);
 
     await fn({} as never, {} as never);
     await fn({} as never, {} as never, { maxRetries: 4 });

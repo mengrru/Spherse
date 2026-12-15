@@ -9,7 +9,9 @@ describe("approval gate", () => {
     const bus = new SessionControlBus();
     const gate = createApprovalGate(bus);
     const events: SessionControlEvent[] = [];
-    bus.setEventSink((e) => events.push(e));
+    bus.setEventSink((e) => {
+      events.push(e);
+    });
 
     const pending = gate.request({
       requestId: "ap-1",
@@ -62,7 +64,9 @@ describe("ask gate", () => {
     const bus = new SessionControlBus();
     const gate = createAskGate(bus);
     const events: SessionControlEvent[] = [];
-    bus.setEventSink((e) => events.push(e));
+    bus.setEventSink((e) => {
+      events.push(e);
+    });
 
     const pending = gate.ask(
       { requestId: "q-1", toolCallId: "tc-1", toolName: "ask_user", args: { question: "next?" } },

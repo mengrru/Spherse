@@ -116,9 +116,9 @@ describe("cordis 事后挂载与可选组（调研篇 N1–N10，按 NC4 最终�
     const created = await handle.agents.create("mem-agent", PROFILE);
     const store = await memoryService(handle).store(created.id);
     const realClose = store.close.bind(store);
-    vi.spyOn(store, "close").mockImplementation(() => {
+    vi.spyOn(store, "close").mockImplementation(async () => {
       order.push("memory store closed");
-      realClose();
+      await realClose();
     });
 
     await plugin.dispose();

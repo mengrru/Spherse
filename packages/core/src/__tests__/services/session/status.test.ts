@@ -1,6 +1,12 @@
 import { describe, it, expect, vi } from "vitest";
 
-const resolveModelByIdMock = vi.fn((modelId: string) => ({ id: modelId, provider: "x", contextWindow: 32768 }));
+const resolveModelByIdMock = vi.fn(
+  (modelId: string): { id: string; provider: string; contextWindow?: number } => ({
+    id: modelId,
+    provider: "x",
+    contextWindow: 32768,
+  }),
+);
 
 import {
   resolveContextWindow,
@@ -21,8 +27,8 @@ const baseProfile: AgentProfile = {
   systemPrompt: "",
   tools: [],
   context: [],
+  filePath: "",
   createdAt: 0,
-  updatedAt: 0,
 };
 
 describe("resolveContextWindow", () => {

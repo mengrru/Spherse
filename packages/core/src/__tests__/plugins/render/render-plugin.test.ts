@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { renderPlugin } from "../../../plugins/render/index.js";
-import { closeProject, openTempProject, type OpenedProject } from "../../helpers.js";
+import { closeProject, openTempProject, type OpenedProject, firstText } from "../../helpers.js";
 import { toolNames } from "../../host/plugins-helpers.js";
 import { collectTools, fakeScope, toolByName } from "../helpers.js";
 
@@ -48,11 +48,11 @@ describe("renderPlugin", () => {
     const render = toolByName(tools, "render_card");
 
     const ok = await render.execute("tc-1", { type: "html", file_path: "output/report.html" }, undefined);
-    expect(ok.content[0].text).toBe("HTML card rendered successfully");
+    expect(firstText(ok)).toBe("HTML card rendered successfully");
     expect(ok.details).toMatchObject({ cardType: "html", file_path: "output/report.html" });
 
     const denied = await render.execute("tc-2", { type: "html", file_path: "secrets/card.html" }, undefined);
-    expect(denied.content[0].text).toContain("Access denied");
+    expect(firstText(denied)).toContain("Access denied");
     expect(JSON.stringify(denied.details)).not.toContain("<strong>secret</strong>");
   });
   it("applies the same policy to absolute in-root spellings of file_path", async () => {
@@ -67,13 +67,13 @@ describe("renderPlugin", () => {
     const abs = (rel: string) => path.join(root, rel);
 
     const ok = await render.execute("tc-1", { type: "html", file_path: abs("output/report.html") }, undefined);
-    expect(ok.content[0].text).toBe("HTML card rendered successfully");
+    expect(firstText(ok)).toBe("HTML card rendered successfully");
 
     const denied = await render.execute("tc-2", { type: "html", file_path: abs("secrets/card.html") }, undefined);
-    expect(denied.content[0].text).toContain("Access denied");
+    expect(firstText(denied)).toContain("Access denied");
 
     const meta = await render.execute("tc-3", { type: "html", file_path: abs(".spherse/agents/other/memory/core.html") }, undefined);
-    expect(meta.content[0].text).toContain("Access denied");
+    expect(firstText(meta)).toContain("Access denied");
     expect(JSON.stringify(meta.details)).not.toContain("private memory");
 
     await expect(

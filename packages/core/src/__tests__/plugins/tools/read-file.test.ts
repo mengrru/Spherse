@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { llmAccessPolicy } from "../../../services/access/access-policy.js";
 import { createReadFileTool } from "../../../plugins/fs/tools/read-file.js";
-import { cleanupDir, createTempProject, writeFile } from "../../helpers.js";
+import { cleanupDir, createTempProject, writeFile, firstText } from "../../helpers.js";
 import { readDeps } from "./helpers.js";
 
 describe("createReadFileTool", () => {
@@ -21,7 +21,7 @@ describe("createReadFileTool", () => {
     await writeFile(projectRoot, "hello.txt", "hello world");
     const tool = createReadFileTool(readDeps(projectRoot));
     const result = await tool.execute("tc1", { path: "hello.txt" }, undefined as any);
-    expect(result.content[0].text).toBe("hello world");
+    expect(firstText(result)).toBe("hello world");
     expect(result.details).toEqual({ path: "hello.txt", size: 11 });
   });
 
@@ -29,13 +29,13 @@ describe("createReadFileTool", () => {
     await writeFile(projectRoot, "docs/notes.md", "# Notes");
     const tool = createReadFileTool(readDeps(projectRoot));
     const result = await tool.execute("tc1", { path: "docs/notes.md" }, undefined as any);
-    expect(result.content[0].text).toBe("# Notes");
+    expect(firstText(result)).toBe("# Notes");
   });
 
   it("returns error for non-existent file", async () => {
     const tool = createReadFileTool(readDeps(projectRoot));
     const result = await tool.execute("tc1", { path: "missing.txt" }, undefined as any);
-    expect(result.content[0].text).toContain("Error");
+    expect(firstText(result)).toContain("Error");
     expect(result.details).toBeUndefined();
   });
 
@@ -46,9 +46,9 @@ describe("createReadFileTool", () => {
 
     const result = await tool.execute("tc1", { path: "secrets/key.md" }, undefined as any);
 
-    expect(result.content[0].text).toContain("Access denied");
-    expect(result.content[0].text).toContain("secrets/key.md");
-    expect(result.content[0].text).not.toBe("secret");
+    expect(firstText(result)).toContain("Access denied");
+    expect(firstText(result)).toContain("secrets/key.md");
+    expect(firstText(result)).not.toBe("secret");
   });
 
   it("rejects path traversal with ../", async () => {
@@ -78,10 +78,10 @@ describe("createReadFileTool", () => {
 
     const result = await tool.execute("tc1", { path: "data/store.db" }, undefined as any);
 
-    expect(result.content[0].text).toContain("binary file");
-    expect(result.content[0].text).toContain("data/store.db");
+    expect(firstText(result)).toContain("binary file");
+    expect(firstText(result)).toContain("data/store.db");
     expect(result.details).toEqual({ path: "data/store.db", binary: true, image: false, size: 10 });
-    expect(result.content[0].text).not.toContain("\u0000");
+    expect(firstText(result)).not.toContain("\u0000");
   });
 
   it("guides LLM to render_card for image files", async () => {
@@ -91,9 +91,9 @@ describe("createReadFileTool", () => {
 
     const result = await tool.execute("tc1", { path: "assets/photo.png" }, undefined as any);
 
-    expect(result.content[0].text).toContain("image file");
-    expect(result.content[0].text).toContain("render_card");
-    expect(result.content[0].text).toContain("assets/photo.png");
+    expect(firstText(result)).toContain("image file");
+    expect(firstText(result)).toContain("render_card");
+    expect(firstText(result)).toContain("assets/photo.png");
     expect(result.details).toEqual({ path: "assets/photo.png", binary: true, image: true, size: 10 });
   });
 
@@ -103,7 +103,7 @@ describe("createReadFileTool", () => {
 
     const result = await tool.execute("tc1", { path: "code.ts" }, undefined as any);
 
-    expect(result.content[0].text).toBe("export const x = 1;\n");
+    expect(firstText(result)).toBe("export const x = 1;\n");
     expect(result.details).toEqual({ path: "code.ts", size: 20 });
   });
 
@@ -113,7 +113,7 @@ describe("createReadFileTool", () => {
 
     const result = await tool.execute("tc1", { path: "empty.txt" }, undefined as any);
 
-    expect(result.content[0].text).toBe("");
+    expect(firstText(result)).toBe("");
     expect(result.details).toEqual({ path: "empty.txt", size: 0 });
   });
 
@@ -121,14 +121,14 @@ describe("createReadFileTool", () => {
     await writeFile(projectRoot, "docs/notes.md", "# Notes");
     const tool = createReadFileTool(readDeps(projectRoot));
     const result = await tool.execute("tc1", { path: path.join(projectRoot, "docs/notes.md") }, undefined as any);
-    expect(result.content[0].text).toBe("# Notes");
+    expect(firstText(result)).toBe("# Notes");
   });
 
   it("treats backslash separators like forward slashes", async () => {
     await writeFile(projectRoot, "docs/notes.md", "# Notes");
     const tool = createReadFileTool(readDeps(projectRoot));
     const result = await tool.execute("tc1", { path: "docs\\notes.md" }, undefined as any);
-    expect(result.content[0].text).toBe("# Notes");
+    expect(firstText(result)).toBe("# Notes");
   });
 
   it("denies engine-internal meta files given as absolute in-root paths", async () => {
@@ -144,8 +144,8 @@ describe("createReadFileTool", () => {
     ]) {
       const result = await tool.execute("tc1", { path: path.join(projectRoot, rel) }, undefined as any);
       expect(result.details).toMatchObject({ denied: true });
-      expect(result.content[0].text).toContain("Access denied");
-      expect(result.content[0].text).not.toContain("private memory");
+      expect(firstText(result)).toContain("Access denied");
+      expect(firstText(result)).not.toContain("private memory");
     }
   });
 
@@ -156,7 +156,7 @@ describe("createReadFileTool", () => {
     const result = await tool.execute("tc1", { path: ".spherse\\agents\\other\\mcp.json" }, undefined as any);
 
     expect(result.details).toMatchObject({ denied: true });
-    expect(result.content[0].text).toContain("Access denied");
+    expect(firstText(result)).toContain("Access denied");
   });
 
   it("denies a denied path given as an absolute in-root path, like the relative spelling", async () => {
@@ -169,8 +169,8 @@ describe("createReadFileTool", () => {
 
     expect(absolute.details).toMatchObject({ denied: true });
     expect(relative.details).toMatchObject({ denied: true });
-    expect(absolute.content[0].text).toContain('blocked by denied path "secrets"');
-    expect(absolute.content[0].text).not.toBe("secret");
+    expect(firstText(absolute)).toContain('blocked by denied path "secrets"');
+    expect(firstText(absolute)).not.toBe("secret");
   });
 
   it("rejects an absolute path outside the root even when a sibling project shares the prefix", async () => {

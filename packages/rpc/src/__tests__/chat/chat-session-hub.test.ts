@@ -63,12 +63,13 @@ const logger = {
   child: vi.fn(),
   level: "debug",
   silent: vi.fn(),
-} as never;
+};
+const hubLogger = logger as unknown as ConstructorParameters<typeof ChatSessionHub>[0];
 
 describe("ChatSessionHub", () => {
   it("keeps a run alive across socket replacement and replays its snapshot", async () => {
     const mock = createRuntime();
-    const hub = new ChatSessionHub(logger);
+    const hub = new ChatSessionHub(hubLogger);
     const firstEvents: any[] = [];
     const first = hub.attach(
       mock.runtime as never,
@@ -122,7 +123,7 @@ describe("ChatSessionHub", () => {
 
   it("routes retryLastTurn to the runtime and emits run_status", async () => {
     const mock = createRuntime();
-    const hub = new ChatSessionHub(logger);
+    const hub = new ChatSessionHub(hubLogger);
     const events: any[] = [];
     const attachment = hub.attach(
       mock.runtime as never,
@@ -156,7 +157,7 @@ describe("ChatSessionHub", () => {
 
   it("rejects retryLastTurn with ConflictError when a run is already active", async () => {
     const mock = createRuntime();
-    const hub = new ChatSessionHub(logger);
+    const hub = new ChatSessionHub(hubLogger);
     const attachment = hub.attach(
       mock.runtime as never,
       "a1",
@@ -177,7 +178,7 @@ describe("ChatSessionHub", () => {
 
   it("shrinks the run snapshot to in-flight state once messages complete", async () => {
     const mock = createRuntime();
-    const hub = new ChatSessionHub(logger);
+    const hub = new ChatSessionHub(hubLogger);
     const first = hub.attach(mock.runtime as never, "a1", "s1", () => {});
     await first.ready;
 
@@ -248,7 +249,7 @@ describe("ChatSessionHub", () => {
 
   it("withdrawLastTurn publishes turn_withdrawn with the anchor seq", async () => {
     const mock = createRuntime();
-    const hub = new ChatSessionHub(logger);
+    const hub = new ChatSessionHub(hubLogger);
     const events: any[] = [];
     const attachment = hub.attach(mock.runtime as never, "a1", "s1", (event) =>
       events.push(event),
@@ -265,7 +266,7 @@ describe("ChatSessionHub", () => {
 
   it("rejects withdrawLastTurn with ConflictError when a run is already active", async () => {
     const mock = createRuntime();
-    const hub = new ChatSessionHub(logger);
+    const hub = new ChatSessionHub(hubLogger);
     const attachment = hub.attach(mock.runtime as never, "a1", "s1", () => {});
     await attachment.ready;
 
@@ -281,7 +282,7 @@ describe("ChatSessionHub", () => {
 
   it("isolates a failed subscriber from the core run callback", async () => {
     const mock = createRuntime();
-    const hub = new ChatSessionHub(logger);
+    const hub = new ChatSessionHub(hubLogger);
     const attachment = hub.attach(
       mock.runtime as never,
       "a1",
@@ -301,7 +302,7 @@ describe("ChatSessionHub", () => {
 
   it("startDetachedRun resolves before the run completes and publishes events to subscribers", async () => {
     const mock = createRuntime();
-    const hub = new ChatSessionHub(logger);
+    const hub = new ChatSessionHub(hubLogger);
     const events: any[] = [];
     const attachment = hub.attach(mock.runtime as never, "a1", "s1", (event) =>
       events.push(event),
@@ -327,7 +328,7 @@ describe("ChatSessionHub", () => {
 
   it("startDetachedRun rejects with ConflictError when a run is already active", async () => {
     const mock = createRuntime();
-    const hub = new ChatSessionHub(logger);
+    const hub = new ChatSessionHub(hubLogger);
     const attachment = hub.attach(mock.runtime as never, "a1", "s1", () => {});
     await attachment.ready;
 
@@ -346,7 +347,7 @@ describe("ChatSessionHub", () => {
   it("startDetachedRun logs and publishes an error event when the detached run fails", async () => {
     const mock = createRuntime();
     mock.runtime.sendMessage.mockRejectedValue(new Error("provider down"));
-    const hub = new ChatSessionHub(logger);
+    const hub = new ChatSessionHub(hubLogger);
     const events: any[] = [];
     const attachment = hub.attach(mock.runtime as never, "a1", "s1", (event) =>
       events.push(event),
@@ -372,7 +373,7 @@ describe("ChatSessionHub", () => {
   it("startDetachedRun rethrows restore failures", async () => {
     const mock = createRuntime();
     mock.runtime.restoreSession.mockRejectedValue(new Error("no such session"));
-    const hub = new ChatSessionHub(logger);
+    const hub = new ChatSessionHub(hubLogger);
 
     await expect(
       hub.startDetachedRun(mock.runtime as never, "a1", "s1", "hi"),
@@ -385,7 +386,7 @@ describe("ChatSessionHub", () => {
       { type: "user/message", seq: 8, time: 1, data: { message: { role: "user", content: "hi" } } },
       { type: "turn/start", seq: 9, time: 1, data: {} },
     ]);
-    const hub = new ChatSessionHub(logger);
+    const hub = new ChatSessionHub(hubLogger);
     const events: any[] = [];
     const attachment = hub.attach(
       mock.runtime as never,
@@ -411,7 +412,7 @@ describe("ChatSessionHub", () => {
 
   it("skips the replay entirely when no since cursor is provided", async () => {
     const mock = createRuntime();
-    const hub = new ChatSessionHub(logger);
+    const hub = new ChatSessionHub(hubLogger);
     const events: any[] = [];
     const attachment = hub.attach(mock.runtime as never, "a1", "s1", (event) =>
       events.push(event),
@@ -432,7 +433,7 @@ describe("ChatSessionHub", () => {
         data: {},
       })),
     );
-    const hub = new ChatSessionHub(logger);
+    const hub = new ChatSessionHub(hubLogger);
     const events: any[] = [];
     const attachment = hub.attach(
       mock.runtime as never,
@@ -451,7 +452,7 @@ describe("ChatSessionHub", () => {
 
   it("echoes persisted user/message with clientId and trigger metadata to all subscribers", async () => {
     const mock = createRuntime();
-    const hub = new ChatSessionHub(logger);
+    const hub = new ChatSessionHub(hubLogger);
     const eventsA: any[] = [];
     const eventsB: any[] = [];
     const first = hub.attach(mock.runtime as never, "a1", "s1", (event) =>
@@ -498,7 +499,7 @@ describe("ChatSessionHub", () => {
 
   it("echoes user_message without clientId for detached runs", async () => {
     const mock = createRuntime();
-    const hub = new ChatSessionHub(logger);
+    const hub = new ChatSessionHub(hubLogger);
     const events: any[] = [];
     const attachment = hub.attach(mock.runtime as never, "a1", "s1", (event) =>
       events.push(event),
@@ -531,7 +532,7 @@ describe("ChatSessionHub", () => {
 
   it("does not leak clientId from a rejected send into later echoes", async () => {
     const mock = createRuntime();
-    const hub = new ChatSessionHub(logger);
+    const hub = new ChatSessionHub(hubLogger);
     const events: any[] = [];
     const first = hub.attach(mock.runtime as never, "a1", "s1", (event) =>
       events.push(event),
@@ -569,7 +570,7 @@ describe("ChatSessionHub", () => {
 
   it("broadcasts turn_retried when the log records turn/retried", async () => {
     const mock = createRuntime();
-    const hub = new ChatSessionHub(logger);
+    const hub = new ChatSessionHub(hubLogger);
     const events: any[] = [];
     const attachment = hub.attach(mock.runtime as never, "a1", "s1", (event) =>
       events.push(event),
@@ -600,7 +601,7 @@ describe("ChatSessionHub", () => {
 
   it("enriches the wire message stream with messageId and persisted seq", async () => {
     const mock = createRuntime();
-    const hub = new ChatSessionHub(logger);
+    const hub = new ChatSessionHub(hubLogger);
     const events: any[] = [];
     const attachment = hub.attach(mock.runtime as never, "a1", "s1", (event) =>
       events.push(event),
@@ -646,7 +647,7 @@ describe("ChatSessionHub", () => {
 
   it("keeps the in-flight run's clientId when a concurrent send hits ConflictError", async () => {
     const mock = createRuntime();
-    const hub = new ChatSessionHub(logger);
+    const hub = new ChatSessionHub(hubLogger);
     const events: any[] = [];
     const first = hub.attach(mock.runtime as never, "a1", "s1", (event) =>
       events.push(event),
@@ -688,7 +689,7 @@ describe("ChatSessionHub", () => {
       { type: "user/message", seq: 10, time: 1, data: { message: { role: "user", content: "hi" } } },
       { type: "turn/start", seq: 11, time: 1, data: {} },
     ]);
-    const hub = new ChatSessionHub(logger);
+    const hub = new ChatSessionHub(hubLogger);
     const liveEvents: any[] = [];
     const first = hub.attach(mock.runtime as never, "a1", "s1", (event) =>
       liveEvents.push(event),
@@ -729,7 +730,7 @@ describe("ChatSessionHub", () => {
     const mock = createRuntime();
     const unsubscribe = vi.fn();
     mock.runtime.subscribeSessionEvents.mockReturnValue(unsubscribe);
-    const hub = new ChatSessionHub(logger);
+    const hub = new ChatSessionHub(hubLogger);
     const attachment = hub.attach(mock.runtime as never, "a1", "s1", () => {});
     await attachment.ready;
     expect(mock.runtime.subscribeSessionEvents).toHaveBeenCalledWith(
@@ -746,7 +747,7 @@ describe("ChatSessionHub", () => {
   it("closeRuntime rejects later attaches and keeps other runtimes independent", async () => {
     const first = createRuntime();
     const second = createRuntime();
-    const hub = new ChatSessionHub(logger);
+    const hub = new ChatSessionHub(hubLogger);
     const attachment = hub.attach(first.runtime as never, "a1", "s1", () => {});
     await attachment.ready;
 
@@ -767,7 +768,7 @@ describe("ChatSessionHub", () => {
 
   it("close latches admission even for runtimes that never created a channel", async () => {
     const mock = createRuntime();
-    const hub = new ChatSessionHub(logger);
+    const hub = new ChatSessionHub(hubLogger);
     hub.close();
     hub.close();
 

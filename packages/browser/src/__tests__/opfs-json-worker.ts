@@ -1,9 +1,14 @@
 import { flushOpfsJsonWrites, readOpfsJson, writeOpfsJson } from "../worker/opfs-json.js";
 
-self.addEventListener("message", (ev: MessageEvent<{ filename: string }>) => {
+const workerScope = self as unknown as {
+  addEventListener: typeof self.addEventListener;
+  postMessage(message: unknown): void;
+};
+
+workerScope.addEventListener("message", (ev: MessageEvent<{ filename: string }>) => {
   const { filename } = ev.data;
   void (async () => {
-    const proto = FileSystemFileHandle.prototype as FileSystemFileHandle & {
+    const proto = FileSystemFileHandle.prototype as unknown as {
       createWritable?: FileSystemFileHandle["createWritable"];
     };
     const origWritable = proto.createWritable;
@@ -16,9 +21,9 @@ self.addEventListener("message", (ev: MessageEvent<{ filename: string }>) => {
       ]);
       await flushOpfsJsonWrites();
       const loaded = await readOpfsJson<{ step: number }>(filename, { step: -1 });
-      self.postMessage({ ok: true, loaded });
+      workerScope.postMessage({ ok: true, loaded });
     } catch (err) {
-      self.postMessage({ ok: false, error: err instanceof Error ? err.message : String(err) });
+      workerScope.postMessage({ ok: false, error: err instanceof Error ? err.message : String(err) });
     } finally {
       proto.createWritable = origWritable;
       try {

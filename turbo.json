@@ -17,7 +17,9 @@
         "!**/*.spec.*",
         "!vitest.config.*",
         "!vitest.setup.*",
-        "!playwright.config.*"
+        "!playwright.config.*",
+        "!tsconfig.test.json",
+        "!tsconfig.e2e.json"
       ]
     },
     "build": {
@@ -35,12 +37,15 @@
         "!**/*.spec.*",
         "!vitest.config.*",
         "!vitest.setup.*",
-        "!playwright.config.*"
+        "!playwright.config.*",
+        "!tsconfig.test.json",
+        "!tsconfig.e2e.json"
       ],
       "outputs": ["dist/**"]
     },
     "typecheck": {
       "dependsOn": ["^build", "transit"],
+      "inputs": ["$TURBO_DEFAULT$"],
       "outputs": []
     },
     "test": {

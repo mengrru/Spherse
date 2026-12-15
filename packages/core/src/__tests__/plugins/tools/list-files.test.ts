@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { llmAccessPolicy } from "../../../services/access/access-policy.js";
 import { createListFilesTool } from "../../../plugins/fs/tools/list-files.js";
-import { createTempProject, cleanupDir, writeFile, ensureDir } from "../../helpers.js";
+import { createTempProject, cleanupDir, writeFile, ensureDir, firstText } from "../../helpers.js";
 import { readDeps } from "./helpers.js";
 
 describe("createListFilesTool", () => {
@@ -21,7 +21,7 @@ describe("createListFilesTool", () => {
     await ensureDir(projectRoot, "subdir");
     const tool = createListFilesTool(readDeps(projectRoot));
     const result = await tool.execute("tc1", { path: "." }, undefined as any);
-    const text = result.content[0].text;
+    const text = firstText(result);
     expect(text).toContain("📄 a.txt");
     expect(text).toContain("📄 b.md");
     expect(text).toContain("📁 subdir");
@@ -33,7 +33,7 @@ describe("createListFilesTool", () => {
     await writeFile(projectRoot, "sub/nested.txt", "nested");
     const tool = createListFilesTool(readDeps(projectRoot));
     const result = await tool.execute("tc1", { path: ".", recursive: true }, undefined as any);
-    const text = result.content[0].text;
+    const text = firstText(result);
     expect(text).toContain("📄 top.txt");
     expect(text).toContain("📄 nested.txt");
     expect(result.details?.recursive).toBe(true);
@@ -45,7 +45,7 @@ describe("createListFilesTool", () => {
     await ensureDir(projectRoot, "a/b/c");
     const tool = createListFilesTool(readDeps(projectRoot));
     const result = await tool.execute("tc1", { path: ".", recursive: true, depth: 1 }, undefined as any);
-    const text = result.content[0].text;
+    const text = firstText(result);
     expect(text).toContain("📄 top.txt");
     expect(text).toContain("📁 a");
     expect(text).not.toContain("nested.txt");
@@ -57,7 +57,7 @@ describe("createListFilesTool", () => {
     await writeFile(projectRoot, "a/b/c/deep.txt", "deep");
     const tool = createListFilesTool(readDeps(projectRoot));
     const result = await tool.execute("tc1", { path: ".", recursive: true, depth: 2 }, undefined as any);
-    const text = result.content[0].text;
+    const text = firstText(result);
     expect(text).toContain("📄 file.txt");
     expect(text).toContain("📁 b");
     expect(text).not.toContain("deep.txt");
@@ -67,7 +67,7 @@ describe("createListFilesTool", () => {
     await writeFile(projectRoot, "sub/file.txt", "content");
     const tool = createListFilesTool(readDeps(projectRoot));
     const result = await tool.execute("tc1", { path: ".", recursive: false, depth: 5 }, undefined as any);
-    const text = result.content[0].text;
+    const text = firstText(result);
     expect(text).toContain("📁 sub");
     expect(text).not.toContain("file.txt");
   });
@@ -76,20 +76,20 @@ describe("createListFilesTool", () => {
     await writeFile(projectRoot, "a/b/c/deep.txt", "deep");
     const tool = createListFilesTool(readDeps(projectRoot));
     const result = await tool.execute("tc1", { path: ".", recursive: true }, undefined as any);
-    expect(result.content[0].text).toContain("deep.txt");
+    expect(firstText(result)).toContain("deep.txt");
   });
 
   it("shows (empty directory) for empty dir", async () => {
     await ensureDir(projectRoot, "empty");
     const tool = createListFilesTool(readDeps(projectRoot));
     const result = await tool.execute("tc1", { path: "empty" }, undefined as any);
-    expect(result.content[0].text).toBe("(empty directory)");
+    expect(firstText(result)).toBe("(empty directory)");
   });
 
   it("returns error for non-existent directory", async () => {
     const tool = createListFilesTool(readDeps(projectRoot));
     const result = await tool.execute("tc1", { path: "nope" }, undefined as any);
-    expect(result.content[0].text).toContain("Directory not found");
+    expect(firstText(result)).toContain("Directory not found");
     expect(result.details?.exists).toBe(false);
   });
 
@@ -97,7 +97,7 @@ describe("createListFilesTool", () => {
     await writeFile(projectRoot, "file.txt", "hi");
     const tool = createListFilesTool(readDeps(projectRoot));
     const result = await tool.execute("tc1", { path: "file.txt" }, undefined as any);
-    expect(result.content[0].text).toContain("Not a directory");
+    expect(firstText(result)).toContain("Not a directory");
     expect(result.details?.isDirectory).toBe(false);
   });
 
@@ -108,11 +108,11 @@ describe("createListFilesTool", () => {
     const tool = createListFilesTool(readDeps(projectRoot, policy));
 
     const rootResult = await tool.execute("tc1", { path: ".", recursive: false }, undefined as any);
-    expect(rootResult.content[0].text).not.toContain("secrets");
-    expect(rootResult.content[0].text).toContain("public.md");
+    expect(firstText(rootResult)).not.toContain("secrets");
+    expect(firstText(rootResult)).toContain("public.md");
 
     const deniedResult = await tool.execute("tc1", { path: "secrets", recursive: false }, undefined as any);
-    expect(deniedResult.content[0].text).toContain("Access denied");
+    expect(firstText(deniedResult)).toContain("Access denied");
   });
 
   it("rejects path traversal", async () => {
@@ -129,7 +129,7 @@ describe("createListFilesTool", () => {
       const tool = createListFilesTool(readDeps(projectRoot));
 
       const result = await tool.execute("tc1", { path: "." }, undefined as any);
-      const text = result.content[0].text;
+      const text = firstText(result);
       expect(text).not.toContain(".spherse");
       expect(text).toContain("content.md");
     });
@@ -140,7 +140,7 @@ describe("createListFilesTool", () => {
       const tool = createListFilesTool(readDeps(projectRoot));
 
       const result = await tool.execute("tc1", { path: ".", recursive: true }, undefined as any);
-      const text = result.content[0].text;
+      const text = firstText(result);
       expect(text).not.toContain(".spherse");
       expect(text).not.toContain("theme.css");
     });
@@ -151,7 +151,7 @@ describe("createListFilesTool", () => {
 
       const result = await tool.execute("tc1", { path: ".spherse" }, undefined as any);
       expect(result.details?.denied).toBe(true);
-      expect(result.content[0].text).toContain("include_meta");
+      expect(firstText(result)).toContain("include_meta");
     });
 
     it("denies listing .spherse subdirectories without include_meta", async () => {
@@ -160,7 +160,7 @@ describe("createListFilesTool", () => {
 
       const result = await tool.execute("tc1", { path: ".spherse/agents" }, undefined as any);
       expect(result.details?.denied).toBe(true);
-      expect(result.content[0].text).toContain("include_meta");
+      expect(firstText(result)).toContain("include_meta");
     });
 
     it("lists .spherse in root listing when include_meta=true", async () => {
@@ -169,7 +169,7 @@ describe("createListFilesTool", () => {
       const tool = createListFilesTool(readDeps(projectRoot));
 
       const result = await tool.execute("tc1", { path: ".", include_meta: true }, undefined as any);
-      const text = result.content[0].text;
+      const text = firstText(result);
       expect(text).toContain("📁 .spherse");
       expect(text).toContain("content.md");
     });
@@ -180,7 +180,7 @@ describe("createListFilesTool", () => {
       const tool = createListFilesTool(readDeps(projectRoot));
 
       const result = await tool.execute("tc1", { path: ".spherse", include_meta: true }, undefined as any);
-      const text = result.content[0].text;
+      const text = firstText(result);
       expect(text).toContain("📄 theme.css");
       expect(text).toContain("📄 project.yaml");
     });
@@ -191,7 +191,7 @@ describe("createListFilesTool", () => {
       const tool = createListFilesTool(readDeps(projectRoot));
 
       const result = await tool.execute("tc1", { path: ".spherse", include_meta: true }, undefined as any);
-      const text = result.content[0].text;
+      const text = firstText(result);
       expect(text).toContain("theme.css");
       expect(text).toContain("internal-secret.txt");
     });
@@ -202,7 +202,7 @@ describe("createListFilesTool", () => {
       const tool = createListFilesTool(readDeps(projectRoot));
 
       const result = await tool.execute("tc1", { path: ".spherse/agents", include_meta: true }, undefined as any);
-      const text = result.content[0].text;
+      const text = firstText(result);
       expect(text).toContain("my-agent");
       expect(text).toContain("other-agent");
     });
@@ -219,7 +219,7 @@ describe("createListFilesTool", () => {
         { path: ".spherse/agents/my-agent", recursive: true, include_meta: true },
         undefined as any,
       );
-      const text = result.content[0].text;
+      const text = firstText(result);
       expect(text).toContain("profile.md");
       expect(text).toContain("theme.css");
       expect(text).toContain("index.yml");
@@ -237,7 +237,7 @@ describe("createListFilesTool", () => {
         { path: ".", recursive: true, include_meta: true },
         undefined as any,
       );
-      const text = result.content[0].text;
+      const text = firstText(result);
       expect(text).toContain("my-agent");
       expect(text).toContain("other-agent");
     });

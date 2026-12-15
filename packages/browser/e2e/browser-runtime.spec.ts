@@ -150,7 +150,9 @@ test.describe("resource plane via SW", () => {
     await page.waitForTimeout(2000);
     await setupMiniRpc(page);
     const rpc = (method: string, params: Record<string, unknown>) => rpcCall(page, method, params);
-    const { projectId } = await rpc("browser.createProject", { name: `res-${Date.now()}` });
+    const { projectId } = (await rpc("browser.createProject", {
+      name: `res-${Date.now()}`,
+    })) as { projectId: string };
     await rpc("content.save", {
       projectId,
       path: "cards/demo.html",

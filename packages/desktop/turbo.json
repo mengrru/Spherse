@@ -2,6 +2,12 @@
   "$schema": "https://turborepo.dev/schema.json",
   "extends": ["//"],
   "tasks": {
+    "typecheck": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/build-changelog.mjs"
+      ]
+    },
     "test": {
       "inputs": [
         "$TURBO_EXTENDS$",

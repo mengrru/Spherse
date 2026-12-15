@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, beforeAll } from "vitest";
 import type { ModelsService } from "../../../services/models/models-service.js";
 import { createModels } from "./helpers.js";
-import type { Context, Model } from "@earendil-works/pi-ai";
+import type { Api, Context, Model } from "@earendil-works/pi-ai";
 
 let catalog: ModelsService;
 
@@ -33,7 +33,7 @@ function sseBody(): string {
   ].join("\n");
 }
 
-async function captureRequestHeaders(model: Model): Promise<Headers[]> {
+async function captureRequestHeaders(model: Model<Api>): Promise<Headers[]> {
   const requestHeaders: Headers[] = [];
   const fetch = async (_input: unknown, init?: RequestInit) => {
     requestHeaders.push(new Headers(init?.headers));

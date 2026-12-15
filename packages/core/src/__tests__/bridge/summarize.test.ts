@@ -36,7 +36,8 @@ function makeAgent(options: { tools?: AgentTool[]; project?: boolean } = {}) {
     streamFn: vi.fn() as unknown as StreamFn,
     ...(options.project
       ? {
-          convertToLlm: (messages: AgentMessage[]) => messages.filter((m) => m.role !== "notification"),
+          convertToLlm: (messages: AgentMessage[]) =>
+            messages.filter((m) => (m as { role: string }).role !== "notification"),
         }
       : {}),
   });
@@ -168,7 +169,7 @@ describe("createSummarizer — null cases", () => {
     const { summarize, log } = harness({ stream: rejecting });
     expect(await summarize({ messages, maxTokens: 10, instruction: "x" })).toBeNull();
 
-    expect(throwing.mock.calls[0]).toHaveLength(3);
+    expect(vi.mocked(throwing).mock.calls[0]).toHaveLength(3);
     expect(log.warn).toHaveBeenCalledTimes(1);
     expect((log.warn.mock.calls[0][0] as Error).message).toBe("result exploded");
     expect(log.warn.mock.calls[0][1]).toContain("summary request failed");
@@ -223,11 +224,11 @@ describe("createSummarizer — abort signals", () => {
 
     const pending = summarize({ messages, maxTokens: 10, instruction: "x" });
     await vi.advanceTimersByTimeAsync(59_999);
-    expect(abortable.mock.calls[0][2].signal.aborted).toBe(false);
+    expect(vi.mocked(abortable).mock.calls[0][2]?.signal?.aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
 
     expect(await pending).toBeNull();
-    expect(abortable.mock.calls[0][2].signal.aborted).toBe(true);
+    expect(vi.mocked(abortable).mock.calls[0][2]?.signal?.aborted).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -240,7 +241,7 @@ describe("createSummarizer — abort signals", () => {
     controller.abort();
 
     expect(await pending).toBeNull();
-    expect(abortable.mock.calls[0][2].signal.aborted).toBe(true);
+    expect(vi.mocked(abortable).mock.calls[0][2]?.signal?.aborted).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -255,6 +256,6 @@ describe("createSummarizer — abort signals", () => {
     expect(vi.getTimerCount()).toBe(0);
 
     await vi.advanceTimersByTimeAsync(120_000);
-    expect(completing.mock.calls[0][2].signal.aborted).toBe(false);
+    expect(vi.mocked(completing).mock.calls[0][2]?.signal?.aborted).toBe(false);
   });
 });

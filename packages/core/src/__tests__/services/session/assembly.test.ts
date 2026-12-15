@@ -27,7 +27,9 @@ describe("createSessionScope", () => {
   it("routes approval and ask through the control bus for a non-yolo agent", async () => {
     const bus = new SessionControlBus();
     const events: unknown[] = [];
-    bus.setEventSink((event) => events.push(event));
+    bus.setEventSink((event) => {
+      events.push(event);
+    });
     const { scope } = createSessionScope(seed(bus, false));
 
     const approval = scope.approval.request({ requestId: "r1", toolCallId: "tc", toolName: "t", args: { p: 1 } });
@@ -98,7 +100,7 @@ describe("composeSessionStream", () => {
 
   it("asks the models service once and wraps the ordered decorators so the later one is the outer layer", async () => {
     const order: string[] = [];
-    const base = vi.fn(() => {
+    const base = vi.fn((..._args: unknown[]) => {
       order.push("base");
       return "ok";
     });

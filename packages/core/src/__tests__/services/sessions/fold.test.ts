@@ -4,7 +4,7 @@ import { deriveHistoryEntries, deriveMessageEntries, deriveMessages, repairLog }
 import type { SessionEvent, SessionEventType, SessionEventMap } from "../../../services/sessions/events.js";
 
 function ev<T extends SessionEventType>(type: T, data: SessionEventMap[T], seq: number): SessionEvent {
-  return { type, seq, time: seq, data };
+  return { type, seq, time: seq, data } as SessionEvent;
 }
 
 const user = (text: string, seq: number) =>
@@ -357,9 +357,9 @@ describe("repairLog", () => {
     ];
     const repairs = repairLog(events);
     expect(repairs.map((r) => r.type)).toEqual(["tool/result", "turn/end"]);
-    const synthetic = repairs[0].data as { message: { toolCallId: string; isError: boolean } };
+    const synthetic = repairs[0].data as { message: { toolCallId: string; toolName: string; isError: boolean } };
     expect(synthetic.message.toolCallId).toBe("tc-2");
-    expect((synthetic.message as { toolName: string }).toolName).toBe("read_file");
+    expect(synthetic.message.toolName).toBe("read_file");
     expect(synthetic.message.isError).toBe(true);
     expect(repairs[0].seq).toBe(4);
     expect(repairs[1].seq).toBe(5);

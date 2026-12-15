@@ -200,8 +200,9 @@ test("text selection keyboard copy does not hijack editable targets inside popov
     const commentInput = page.getByPlaceholder("添加补充说明（可选）...");
     await commentInput.fill(commentText);
     await commentInput.evaluate((el) => {
-      el.focus();
-      el.setSelectionRange(0, el.value.length);
+      const input = el as HTMLTextAreaElement | HTMLInputElement;
+      input.focus();
+      input.setSelectionRange(0, input.value.length);
     });
 
     await app.evaluate(({ clipboard }) => clipboard.clear());

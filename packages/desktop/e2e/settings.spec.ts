@@ -51,7 +51,7 @@ function fetchModelSettings(page: Page): Promise<ModelSettings> {
 }
 
 test("connecting a second provider through the connect button keeps both keys configured", async () => {
-  const { app, page, userDataDir } = await launch();
+  const { app, page } = await launch();
   try {
     await openSettings(page);
 

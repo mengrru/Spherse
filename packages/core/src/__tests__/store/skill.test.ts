@@ -143,7 +143,7 @@ describe("SkillStore with builtin sources", () => {
         { relativePath: "SKILL.md", content: "---\nname: x\ndescription: X\n---\nBody." },
       ],
     },
-  ] as const;
+  ];
 
   it("lists builtin skills from in-memory sources", async () => {
     const store = makeSkillStore(skillDir, builtinFixture);
@@ -227,7 +227,7 @@ describe("SkillStore with builtin sources", () => {
           { relativePath: "SKILL.md", content: "---\nname: only-name\n---\ncontent" },
         ],
       },
-    ] as const;
+    ];
     const store = makeSkillStore(skillDir, badFixture);
     const skills = await store.list();
     expect(skills).toHaveLength(0);
@@ -239,7 +239,7 @@ describe("SkillStore with builtin sources", () => {
         dir: "no-skill-md",
         files: [{ relativePath: "README.md", content: "# readme" }],
       },
-    ] as const;
+    ];
     const store = makeSkillStore(skillDir, noSkillMdFixture);
     const skills = await store.list();
     expect(skills).toHaveLength(0);

@@ -3,7 +3,7 @@ import { createLoadSkillTool } from "../../../plugins/skill/tools/load-skill.js"
 import { SkillStore } from "../../../store/skill.js";
 import { NodeFsPort } from "../../../node/node-fs-port.js";
 import { FileWriteMutex } from "../../../utils/file-write-mutex.js";
-import { cleanupDir, createTempProject, writeFile } from "../../helpers.js";
+import { cleanupDir, createTempProject, writeFile, firstText } from "../../helpers.js";
 
 const GLOBAL_SKILL = "---\nname: brainstorming\ndescription: Brainstorm ideas\n---\n\nDo creative brainstorming here.";
 const AGENT_SKILL =
@@ -28,15 +28,15 @@ describe("createLoadSkillTool", () => {
   it("loads an existing skill", async () => {
     const tool = makeTool();
     const result = await tool.execute("tc1", { skill_name: "brainstorming" }, undefined);
-    expect(result.content[0].text).toContain('<skill-content name="brainstorming">');
-    expect(result.content[0].text).toContain("Do creative brainstorming here.");
+    expect(firstText(result)).toContain('<skill-content name="brainstorming">');
+    expect(firstText(result)).toContain("Do creative brainstorming here.");
     expect(result.details).toEqual({ name: "brainstorming" });
   });
 
   it("returns error for non-existent skill", async () => {
     const tool = makeTool();
     const result = await tool.execute("tc1", { skill_name: "missing" }, undefined);
-    expect(result.content[0].text).toContain('skill "missing" not found');
+    expect(firstText(result)).toContain('skill "missing" not found');
     expect(result.details).toBeUndefined();
   });
 
@@ -44,7 +44,7 @@ describe("createLoadSkillTool", () => {
     await writeFile(projectRoot, "skills/empty-dir/placeholder.txt", "");
     const tool = makeTool();
     const result = await tool.execute("tc1", { skill_name: "empty-dir" }, undefined);
-    expect(result.content[0].text).toContain("not found");
+    expect(firstText(result)).toContain("not found");
   });
 
   it("appends a manifest of project-relative companion paths for a skill with files", async () => {
@@ -53,7 +53,7 @@ describe("createLoadSkillTool", () => {
 
     const tool = makeTool();
     const result = await tool.execute("tc1", { skill_name: "brainstorming" }, undefined);
-    const text = result.content[0].text;
+    const text = firstText(result);
     expect(text).toContain("## Skill Files");
     expect(text).toContain("- skills/brainstorming/references/foo.md");
     expect(text).toContain("- skills/brainstorming/scripts/helper.js");
@@ -63,7 +63,7 @@ describe("createLoadSkillTool", () => {
   it("does not append manifest for project skill without companion files", async () => {
     const tool = makeTool();
     const result = await tool.execute("tc1", { skill_name: "brainstorming" }, undefined);
-    expect(result.content[0].text).not.toContain("## Skill Files");
+    expect(firstText(result)).not.toContain("## Skill Files");
   });
 
   describe("agent-level skill priority", () => {
@@ -87,25 +87,25 @@ describe("createLoadSkillTool", () => {
 
     it("prefers agent-level skill over global when names collide", async () => {
       const result = await makeTool(agentSkillStore).execute("tc1", { skill_name: "brainstorming" }, undefined);
-      expect(result.content[0].text).toContain("Agent-local instructions.");
-      expect(result.content[0].text).not.toContain("Do creative brainstorming here.");
+      expect(firstText(result)).toContain("Agent-local instructions.");
+      expect(firstText(result)).not.toContain("Do creative brainstorming here.");
     });
 
     it("falls back to global skill when not present at agent level", async () => {
       await writeFile(projectRoot, "skills/global-only/SKILL.md", "---\nname: global-only\ndescription: Only global\n---\n\nGlobal-only skill content.");
       const result = await makeTool(agentSkillStore).execute("tc1", { skill_name: "global-only" }, undefined);
-      expect(result.content[0].text).toContain("Global-only skill content.");
+      expect(firstText(result)).toContain("Global-only skill content.");
     });
 
     it("loads an agent-level skill that does not exist globally", async () => {
       const result = await makeTool(agentSkillStore).execute("tc1", { skill_name: "agent-only" }, undefined);
-      expect(result.content[0].text).toContain("Agent-only skill content.");
+      expect(firstText(result)).toContain("Agent-only skill content.");
       expect(result.details).toEqual({ name: "agent-only" });
     });
 
     it("returns error when skill missing from both levels", async () => {
       const result = await makeTool(agentSkillStore).execute("tc1", { skill_name: "missing" }, undefined);
-      expect(result.content[0].text).toContain('skill "missing" not found');
+      expect(firstText(result)).toContain('skill "missing" not found');
     });
   });
 });

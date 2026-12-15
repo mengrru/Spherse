@@ -1,4 +1,4 @@
-import type { Agent, AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
+import type { Agent, AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Context } from "../../cordis.js";
 import type { Logger } from "../../logger.js";
 import { NotFoundError, ValidationError } from "../../errors.js";
@@ -223,7 +223,7 @@ export class TurnRunner {
       capturedAt: new Date().toISOString(),
       systemPrompt: agent.state.systemPrompt,
       messages: llmMessages,
-      tools: agent.state.tools.map((tool: AgentTool<any>) => ({
+      tools: agent.state.tools.map((tool) => ({
         name: tool.name,
         description: tool.description ?? "",
         parameters: structuredClone(tool.parameters),

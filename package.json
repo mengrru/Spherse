@@ -29,6 +29,7 @@
     "check:bundle": "node scripts/check-bundle-size.mjs",
     "check:deps": "node scripts/check-deps.mjs",
     "check:docs": "node scripts/check-docs.mjs",
+    "check:hygiene": "node scripts/check-repo-hygiene.mjs",
     "check:i18n": "npm run check -w @spherse/i18n",
     "dev": "npm run dev -w @spherse/desktop",
     "dev:desktop": "turbo run build --filter=\"@spherse/desktop^...\" && turbo run dev --concurrency=16 --filter=@spherse/desktop...",
@@ -42,7 +43,7 @@
     "test": "turbo run test",
     "test:scripts": "node --test \"scripts/*.test.mjs\"",
     "typecheck": "turbo run typecheck",
-    "verify": "npm run lint && npm run check:deps && npm run check:docs && npm run test:scripts && turbo run build typecheck test && npm run check:i18n",
+    "verify": "npm run lint && npm run check:deps && npm run check:docs && npm run check:hygiene && npm run test:scripts && turbo run build typecheck test && npm run check:i18n",
     "verify:e2e": "npm run verify && npm run test:e2e -w @spherse/desktop",
     "prepare": "husky",
     "verify:web-e2e": "npm run verify && npm run test:e2e -w @spherse/browser"

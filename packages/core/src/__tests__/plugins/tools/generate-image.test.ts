@@ -9,7 +9,7 @@ import {
 } from "../../../plugins/fs/tools/generate-image.js";
 import { llmAccessPolicy } from "../../../services/access/access-policy.js";
 import { NodeFsPort } from "../../../node/node-fs-port.js";
-import { cleanupDir, createTempProject, pathExists } from "../../helpers.js";
+import { cleanupDir, createTempProject, pathExists, firstText } from "../../helpers.js";
 
 const MOCK_B64 = "iVBORw0KGgo=";
 const IMAGE_MODEL = "openrouter/google/test-image";
@@ -87,7 +87,7 @@ describe("createGenerateImageTool", () => {
 
     const result = await makeTool().execute("tc1", { prompt: "一只猫" }, undefined, onUpdate);
     const details = result.details as { path: string };
-    const contentText = result.content[0].text;
+    const contentText = firstText(result);
 
     expect(contentText).toContain("已保存至");
     expect(contentText).toContain(details.path);
@@ -127,7 +127,7 @@ describe("createGenerateImageTool", () => {
 
     const result = await makeTool().execute("tc1", { prompt: "x" }, undefined, onUpdate);
 
-    expect(result.content[0].text).toContain("配置");
+    expect(firstText(result)).toContain("配置");
     expect(result.details).toMatchObject({ type: "image", status: "error", errorMessage: "not-configured" });
     expect(models.generateImage).not.toHaveBeenCalled();
     expect(onUpdate).not.toHaveBeenCalled();
@@ -139,7 +139,7 @@ describe("createGenerateImageTool", () => {
 
     const result = await makeTool().execute("tc1", { prompt: "x" }, undefined, onUpdate);
 
-    expect(result.content[0].text).toContain(`无法解析模型 ${IMAGE_MODEL}`);
+    expect(firstText(result)).toContain(`无法解析模型 ${IMAGE_MODEL}`);
     expect(result.details).toMatchObject({ type: "image", status: "error", errorMessage: "model-not-found" });
     expect(onUpdate).toHaveBeenCalledTimes(1);
   });
@@ -155,7 +155,7 @@ describe("createGenerateImageTool", () => {
 
     const result = await makeTool().execute("tc1", { prompt: "x" }, undefined, onUpdate);
 
-    expect(result.content[0].text).toContain("失败");
+    expect(firstText(result)).toContain("失败");
     expect(onUpdate.mock.calls[1][0].details).toMatchObject({ type: "image", status: "error" });
   });
 
@@ -165,7 +165,7 @@ describe("createGenerateImageTool", () => {
 
     const result = await makeTool().execute("tc1", { prompt: "x" }, undefined, onUpdate);
 
-    expect(result.content[0].text).toBe("图片生成失败：network down");
+    expect(firstText(result)).toBe("图片生成失败：network down");
     expect(result.details).toEqual({ type: "image", status: "error", prompt: "x", errorMessage: "network down" });
     expect(onUpdate.mock.calls[1][0].details).toEqual(result.details);
   });
@@ -176,7 +176,7 @@ describe("createGenerateImageTool", () => {
       output: [{ type: "text", text: "no image" }],
     });
     const result = await makeTool().execute("tc1", { prompt: "x" }, undefined, undefined);
-    expect(result.content[0].text).toContain("失败");
+    expect(firstText(result)).toContain("失败");
   });
 
   it("uses the configured zhipu model when the service reports one", async () => {
@@ -222,7 +222,7 @@ describe("createGenerateImageTool", () => {
 
     const result = await makeTool().execute("tc1", { prompt: "x" }, undefined, undefined);
     expect(result.details).toMatchObject({ status: "error", errorMessage: "aborted" });
-    expect(result.content[0].text).toContain("aborted");
+    expect(firstText(result)).toContain("aborted");
   });
 
   it("loads reference images from attachments, generated-images, and project files", async () => {
@@ -274,7 +274,7 @@ describe("createGenerateImageTool", () => {
     );
 
     expect(result.details.status).toBe("error");
-    expect(result.content[0].text).toContain("不支持图生图");
+    expect(firstText(result)).toContain("不支持图生图");
     expect(models.generateImage).not.toHaveBeenCalled();
     expect(onUpdate).not.toHaveBeenCalled();
   });
@@ -292,7 +292,7 @@ describe("createGenerateImageTool", () => {
       undefined,
     );
     expect(denied.details.status).toBe("error");
-    expect(denied.content[0].text).toContain("Access denied");
+    expect(firstText(denied)).toContain("Access denied");
 
     const traversal = await makeTool().execute(
       "tc1",
@@ -309,7 +309,7 @@ describe("createGenerateImageTool", () => {
       undefined,
     );
     expect(tooMany.details.status).toBe("error");
-    expect(tooMany.content[0].text).toContain("4");
+    expect(firstText(tooMany)).toContain("4");
 
     const badFormat = await makeTool().execute(
       "tc1",
@@ -318,7 +318,7 @@ describe("createGenerateImageTool", () => {
       undefined,
     );
     expect(badFormat.details.status).toBe("error");
-    expect(badFormat.content[0].text).toContain("格式");
+    expect(firstText(badFormat)).toContain("格式");
 
     const oversizePath = path.join(projectRoot, "huge.png");
     const oversize = Buffer.alloc(MAX_REFERENCE_IMAGE_BYTES + 1);
@@ -331,7 +331,7 @@ describe("createGenerateImageTool", () => {
       undefined,
     );
     expect(tooBig.details.status).toBe("error");
-    expect(tooBig.content[0].text).toContain("单图上限");
+    expect(firstText(tooBig)).toContain("单图上限");
 
     const bigChunkSize = Math.floor(MAX_TOTAL_REFERENCE_BYTES / 3) + 1024;
     const chunkBuf = Buffer.alloc(bigChunkSize);
@@ -346,7 +346,7 @@ describe("createGenerateImageTool", () => {
       undefined,
     );
     expect(totalTooBig.details.status).toBe("error");
-    expect(totalTooBig.content[0].text).toContain("总大小");
+    expect(firstText(totalTooBig)).toContain("总大小");
     expect(models.generateImage).not.toHaveBeenCalled();
   });
 });

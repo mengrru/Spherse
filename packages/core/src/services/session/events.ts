@@ -1,8 +1,9 @@
-import type { AgentMessage, AgentTool, AgentToolResult, StreamFn } from "@earendil-works/pi-agent-core";
+import type { AgentMessage, AgentToolResult, StreamFn } from "@earendil-works/pi-agent-core";
 import type { SessionsService } from "../sessions/sessions-service.js";
 import type { SessionEventWriter } from "../sessions/event-log.js";
 import type { AttachmentProcessor } from "./attachments/index.js";
 import type { ApprovalGate, AskGate } from "./gates.js";
+import type { AnyAgentTool } from "./tool-types.js";
 import type { AgentProfile } from "../../types.js";
 
 export interface SessionScope {
@@ -32,8 +33,8 @@ export type ContextProjector = (messages: readonly AgentMessage[]) => AgentMessa
 export type PreviewTransform = (messages: readonly AgentMessage[]) => AgentMessage[];
 
 export interface NamespaceToolSet {
-  replaceNamespace(namespace: string, tools: readonly AgentTool<any>[]): void;
-  toolsOf(namespace: string): readonly AgentTool<any>[];
+  replaceNamespace(namespace: string, tools: readonly AnyAgentTool[]): void;
+  toolsOf(namespace: string): readonly AnyAgentTool[];
   namespaces(): readonly string[];
 }
 
@@ -78,7 +79,7 @@ export interface ToolResultView {
   readonly toolCallId: string;
   readonly toolName: string;
   readonly args: unknown;
-  readonly result: AgentToolResult<any>;
+  readonly result: AgentToolResult<unknown>;
   readonly isError: boolean;
 }
 
@@ -91,8 +92,8 @@ export type ToolVetoNext = () => Promise<ToolVeto | undefined>;
 
 declare module "cordis" {
   interface Events {
-    "agent/tools"(this: SessionsService, scope: SessionScope, tools: AgentTool<any>[]): Promise<void> | void;
-    "agent/feature-tools"(this: SessionsService, scope: SessionScope, tools: AgentTool<any>[]): Promise<void> | void;
+    "agent/tools"(this: SessionsService, scope: SessionScope, tools: AnyAgentTool[]): Promise<void> | void;
+    "agent/feature-tools"(this: SessionsService, scope: SessionScope, tools: AnyAgentTool[]): Promise<void> | void;
     "agent/context-blocks"(this: SessionsService, scope: SessionScope, blocks: ContextBlock[]): Promise<void> | void;
     "agent/attachment-processors"(this: SessionsService, scope: SessionScope, list: AttachmentProcessor[]): Promise<void> | void;
     "agent/stream-decorators"(this: SessionsService, scope: SessionScope, list: Prioritized<StreamDecorator>[]): Promise<void> | void;

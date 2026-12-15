@@ -1,7 +1,7 @@
 import YAML from "yaml";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { createManageProjectConfigTool } from "../../../plugins/project-config/tools/manage-project-config.js";
-import { closeProject, openTempProject, readFile, type OpenedProject } from "../../helpers.js";
+import { closeProject, openTempProject, readFile, type OpenedProject, firstText } from "../../helpers.js";
 
 describe("createManageProjectConfigTool", () => {
   let opened: OpenedProject;
@@ -21,7 +21,7 @@ describe("createManageProjectConfigTool", () => {
   it("reads settings with null welcomePage and sidePanel by default", async () => {
     const result = await makeTool().execute("tc", { action: "read" }, undefined);
     expect(result.details.error).toBeUndefined();
-    expect(JSON.parse(result.content[0].text)).toEqual({
+    expect(JSON.parse(firstText(result))).toEqual({
       welcomePage: { path: null },
       sidePanel: { path: null },
     });
@@ -76,7 +76,7 @@ describe("createManageProjectConfigTool", () => {
   it("requires welcome_page_path for update_welcome_page", async () => {
     const result = await makeTool().execute("tc", { action: "update_welcome_page" }, undefined);
     expect(result.details.error).toBe(true);
-    expect(result.content[0].text).toContain("welcome_page_path");
+    expect(firstText(result)).toContain("welcome_page_path");
   });
 
   it.each([
@@ -95,7 +95,7 @@ describe("createManageProjectConfigTool", () => {
       undefined,
     );
     expect(result.details.error).toBe(true);
-    expect(result.content[0].text).toContain("Invalid welcome page path");
+    expect(firstText(result)).toContain("Invalid welcome page path");
     const settings = await makeTool().execute("tc", { action: "read" }, undefined);
     expect(settings.details.welcomePagePath).toBeNull();
   });
@@ -108,14 +108,14 @@ describe("createManageProjectConfigTool", () => {
     );
     expect(result.details.error).toBeUndefined();
     expect(result.details.sidePanelPath).toBe("panel/index.htm");
-    expect(result.content[0].text).toContain('Side panel set to "panel/index.htm".');
+    expect(firstText(result)).toContain('Side panel set to "panel/index.htm".');
 
     const raw = YAML.parse(await readFile(opened.root, ".spherse/project.yaml"));
     expect(raw.sidePanel).toEqual({ path: "panel/index.htm" });
 
     const readBack = await makeTool().execute("tc", { action: "read" }, undefined);
     expect(readBack.details.sidePanelPath).toBe("panel/index.htm");
-    expect(JSON.parse(readBack.content[0].text)).toEqual({
+    expect(JSON.parse(firstText(readBack))).toEqual({
       welcomePage: { path: null },
       sidePanel: { path: "panel/index.htm" },
     });
@@ -134,7 +134,7 @@ describe("createManageProjectConfigTool", () => {
     );
     expect(result.details.error).toBeUndefined();
     expect(result.details.sidePanelPath).toBeNull();
-    expect(result.content[0].text).toContain("Side panel setting cleared.");
+    expect(firstText(result)).toContain("Side panel setting cleared.");
 
     const raw = YAML.parse(await readFile(opened.root, ".spherse/project.yaml"));
     expect(raw.sidePanel).toBeUndefined();
@@ -143,7 +143,7 @@ describe("createManageProjectConfigTool", () => {
   it("requires side_panel_path for update_side_panel", async () => {
     const result = await makeTool().execute("tc", { action: "update_side_panel" }, undefined);
     expect(result.details.error).toBe(true);
-    expect(result.content[0].text).toContain("side_panel_path");
+    expect(firstText(result)).toContain("side_panel_path");
   });
 
   it.each([
@@ -162,7 +162,7 @@ describe("createManageProjectConfigTool", () => {
       undefined,
     );
     expect(result.details.error).toBe(true);
-    expect(result.content[0].text).toContain("Invalid side panel path");
+    expect(firstText(result)).toContain("Invalid side panel path");
     const settings = await makeTool().execute("tc", { action: "read" }, undefined);
     expect(settings.details.sidePanelPath).toBeNull();
   });
@@ -193,6 +193,6 @@ describe("createManageProjectConfigTool", () => {
       undefined,
     );
     expect(result.details.error).toBe(true);
-    expect(result.content[0].text).toContain("Unknown action");
+    expect(firstText(result)).toContain("Unknown action");
   });
 });

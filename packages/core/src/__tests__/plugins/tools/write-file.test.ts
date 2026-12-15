@@ -3,7 +3,7 @@ import path from "node:path";
 import { llmAccessPolicy } from "../../../services/access/access-policy.js";
 import { createWriteFileTool } from "../../../plugins/fs/tools/write-file.js";
 import { FileWriteMutex } from "../../../utils/file-write-mutex.js";
-import { createTempProject, cleanupDir, readFile, pathExists, writeFile } from "../../helpers.js";
+import { createTempProject, cleanupDir, readFile, pathExists, writeFile, firstText } from "../../helpers.js";
 import { writeDeps } from "./helpers.js";
 
 describe("createWriteFileTool", () => {
@@ -22,7 +22,7 @@ describe("createWriteFileTool", () => {
   it("writes a new file", async () => {
     const tool = createWriteFileTool(writeDeps(projectRoot, undefined, mutex));
     const result = await tool.execute("tc1", { path: "out.txt", content: "hello" }, undefined as any);
-    expect(result.content[0].text).toContain("Successfully wrote");
+    expect(firstText(result)).toContain("Successfully wrote");
     expect(result.details).toEqual({ path: "out.txt", size: 5 });
     const content = await readFile(projectRoot, "out.txt");
     expect(content).toBe("hello");
@@ -31,7 +31,7 @@ describe("createWriteFileTool", () => {
   it("creates the root AGENTS.md", async () => {
     const tool = createWriteFileTool(writeDeps(projectRoot, undefined, mutex));
     const result = await tool.execute("tc1", { path: "AGENTS.md", content: "# Index" }, undefined as any);
-    expect(result.content[0].text).toContain("Successfully wrote");
+    expect(firstText(result)).toContain("Successfully wrote");
     expect(await readFile(projectRoot, "AGENTS.md")).toBe("# Index");
   });
 
@@ -39,14 +39,14 @@ describe("createWriteFileTool", () => {
     await writeFile(projectRoot, "AGENTS.md", "old");
     const tool = createWriteFileTool(writeDeps(projectRoot, undefined, mutex));
     const result = await tool.execute("tc1", { path: "AGENTS.md", content: "new" }, undefined as any);
-    expect(result.content[0].text).toContain("Successfully wrote");
+    expect(firstText(result)).toContain("Successfully wrote");
     expect(await readFile(projectRoot, "AGENTS.md")).toBe("new");
   });
 
   it("writes AGENTS.md via case variant path (case-insensitive rootIndex)", async () => {
     const tool = createWriteFileTool(writeDeps(projectRoot, undefined, mutex));
     const result = await tool.execute("tc1", { path: "agents.md", content: "x" }, undefined as any);
-    expect(result.content[0].text).toContain("Successfully wrote");
+    expect(firstText(result)).toContain("Successfully wrote");
   });
 
   it("overwrites an existing file", async () => {
@@ -80,14 +80,14 @@ describe("createWriteFileTool", () => {
   it("writes valid JSON to a .json file", async () => {
     const tool = createWriteFileTool(writeDeps(projectRoot, undefined, mutex));
     const result = await tool.execute("tc1", { path: "data.json", content: '{"a":1}' }, undefined as any);
-    expect(result.content[0].text).toContain("Successfully wrote");
+    expect(firstText(result)).toContain("Successfully wrote");
     expect(await readFile(projectRoot, "data.json")).toBe('{"a":1}');
   });
 
   it("rejects invalid JSON and does not write the file", async () => {
     const tool = createWriteFileTool(writeDeps(projectRoot, undefined, mutex));
     const result = await tool.execute("tc1", { path: "bad.json", content: '{"a":1,}' }, undefined as any);
-    expect(result.content[0].text).toContain("Invalid JSON");
+    expect(firstText(result)).toContain("Invalid JSON");
     expect(result.details).toEqual({ path: "bad.json", jsonError: true });
     expect(pathExists(projectRoot, "bad.json")).toBe(false);
   });
@@ -102,21 +102,21 @@ describe("createWriteFileTool", () => {
   it("allows empty content to a .json file", async () => {
     const tool = createWriteFileTool(writeDeps(projectRoot, undefined, mutex));
     const result = await tool.execute("tc1", { path: "empty.json", content: "" }, undefined as any);
-    expect(result.content[0].text).toContain("Successfully wrote");
+    expect(firstText(result)).toContain("Successfully wrote");
     expect(await readFile(projectRoot, "empty.json")).toBe("");
   });
 
   it("does not validate non-json files", async () => {
     const tool = createWriteFileTool(writeDeps(projectRoot, undefined, mutex));
     const result = await tool.execute("tc1", { path: "notes.txt", content: "not json {" }, undefined as any);
-    expect(result.content[0].text).toContain("Successfully wrote");
+    expect(firstText(result)).toContain("Successfully wrote");
     expect(await readFile(projectRoot, "notes.txt")).toBe("not json {");
   });
 
   it("writes a file given as an absolute path inside the project", async () => {
     const tool = createWriteFileTool(writeDeps(projectRoot, undefined, mutex));
     const result = await tool.execute("tc1", { path: path.join(projectRoot, "out/notes.txt"), content: "hello" }, undefined as any);
-    expect(result.content[0].text).toContain("Successfully wrote");
+    expect(firstText(result)).toContain("Successfully wrote");
     expect(await readFile(projectRoot, "out/notes.txt")).toBe("hello");
   });
 
@@ -144,7 +144,7 @@ describe("createWriteFileTool", () => {
     release();
     await holding;
     const result = await pending;
-    expect(result.content[0].text).toContain("Successfully wrote");
+    expect(firstText(result)).toContain("Successfully wrote");
     expect(await readFile(projectRoot, "notes/a.txt")).toBe("hi");
   });
 
@@ -154,7 +154,7 @@ describe("createWriteFileTool", () => {
     for (const rel of [".spherse/plugins/evil/manifest.json", ".spherse/agents/other/mcp.json"]) {
       const result = await tool.execute("tc1", { path: path.join(projectRoot, rel), content: "{}" }, undefined as any);
       expect(result.details).toMatchObject({ denied: true });
-      expect(result.content[0].text).toContain("Access denied");
+      expect(firstText(result)).toContain("Access denied");
     }
 
     expect(pathExists(projectRoot, ".spherse")).toBe(false);
@@ -182,7 +182,7 @@ describe("createWriteFileTool", () => {
     const result = await tool.execute("tc1", { path: path.join(projectRoot, "secrets/key.md"), content: "new" }, undefined as any);
 
     expect(result.details).toMatchObject({ denied: true });
-    expect(result.content[0].text).toContain('blocked by denied path "secrets"');
+    expect(firstText(result)).toContain('blocked by denied path "secrets"');
     expect(await readFile(projectRoot, "secrets/key.md")).toBe("old");
   });
 

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { llmAccessPolicy } from "../../../services/access/access-policy.js";
 import { createCopyFileTool } from "../../../plugins/fs/tools/copy-file.js";
 import { FileWriteMutex } from "../../../utils/file-write-mutex.js";
-import { createTempProject, cleanupDir, writeFile, readFile, ensureDir, pathExists } from "../../helpers.js";
+import { createTempProject, cleanupDir, writeFile, readFile, ensureDir, pathExists, firstText } from "../../helpers.js";
 import { writeDeps } from "./helpers.js";
 
 describe("createCopyFileTool", () => {
@@ -22,7 +22,7 @@ describe("createCopyFileTool", () => {
     await writeFile(projectRoot, "src.txt", "content");
     const tool = createCopyFileTool(writeDeps(projectRoot, undefined, mutex));
     const result = await tool.execute("tc1", { source: "src.txt", destination: "dest.txt" }, undefined as any);
-    expect(result.content[0].text).toContain("Successfully copied");
+    expect(firstText(result)).toContain("Successfully copied");
     expect(await readFile(projectRoot, "dest.txt")).toBe("content");
     expect(pathExists(projectRoot, "src.txt")).toBe(true);
   });
@@ -37,7 +37,7 @@ describe("createCopyFileTool", () => {
   it("returns error when source does not exist", async () => {
     const tool = createCopyFileTool(writeDeps(projectRoot, undefined, mutex));
     const result = await tool.execute("tc1", { source: "nope.txt", destination: "dest.txt" }, undefined as any);
-    expect(result.content[0].text).toContain("Source not found");
+    expect(firstText(result)).toContain("Source not found");
     expect(result.details?.exists).toBe(false);
   });
 
@@ -45,7 +45,7 @@ describe("createCopyFileTool", () => {
     await ensureDir(projectRoot, "mydir");
     const tool = createCopyFileTool(writeDeps(projectRoot, undefined, mutex));
     const result = await tool.execute("tc1", { source: "mydir", destination: "mydir2" }, undefined as any);
-    expect(result.content[0].text).toContain("Source is a directory");
+    expect(firstText(result)).toContain("Source is a directory");
     expect(result.details?.isDirectory).toBe(true);
   });
 
@@ -54,7 +54,7 @@ describe("createCopyFileTool", () => {
     await writeFile(projectRoot, "dest.txt", "b");
     const tool = createCopyFileTool(writeDeps(projectRoot, undefined, mutex));
     const result = await tool.execute("tc1", { source: "src.txt", destination: "dest.txt" }, undefined as any);
-    expect(result.content[0].text).toContain("Destination already exists");
+    expect(firstText(result)).toContain("Destination already exists");
     expect(result.details?.destinationExists).toBe(true);
   });
 
@@ -62,7 +62,7 @@ describe("createCopyFileTool", () => {
     await writeFile(projectRoot, "secrets/key.txt", "secret");
     const tool = createCopyFileTool(writeDeps(projectRoot, llmAccessPolicy(projectRoot, ["secrets"]), mutex));
     const result = await tool.execute("tc1", { source: "secrets/key.txt", destination: "public/key.txt" }, undefined as any);
-    expect(result.content[0].text).toContain("Access denied");
+    expect(firstText(result)).toContain("Access denied");
     expect(result.details?.denied).toBe(true);
   });
 
@@ -71,8 +71,8 @@ describe("createCopyFileTool", () => {
     await writeFile(projectRoot, "AGENTS.md", "# Index");
     const tool = createCopyFileTool(writeDeps(projectRoot, undefined, mutex));
     const result = await tool.execute("tc1", { source: "src.txt", destination: "AGENTS.md" }, undefined as any);
-    expect(result.content[0].text).toContain("Access denied");
-    expect(result.content[0].text).toContain("transfer destination");
+    expect(firstText(result)).toContain("Access denied");
+    expect(firstText(result)).toContain("transfer destination");
     expect(result.details?.denied).toBe(true);
     expect(await readFile(projectRoot, "AGENTS.md")).toBe("# Index");
   });
@@ -81,7 +81,7 @@ describe("createCopyFileTool", () => {
     await writeFile(projectRoot, "src.txt", "content");
     const tool = createCopyFileTool(writeDeps(projectRoot, undefined, mutex));
     const result = await tool.execute("tc1", { source: "src.txt", destination: "agents.md" }, undefined as any);
-    expect(result.content[0].text).toContain("Access denied");
+    expect(firstText(result)).toContain("Access denied");
     expect(result.details?.denied).toBe(true);
   });
 
@@ -89,7 +89,7 @@ describe("createCopyFileTool", () => {
     await writeFile(projectRoot, "AGENTS.md", "# Index");
     const tool = createCopyFileTool(writeDeps(projectRoot, undefined, mutex));
     const result = await tool.execute("tc1", { source: "AGENTS.md", destination: "notes/index-backup.md" }, undefined as any);
-    expect(result.content[0].text).toContain("Successfully copied");
+    expect(firstText(result)).toContain("Successfully copied");
     expect(await readFile(projectRoot, "notes/index-backup.md")).toBe("# Index");
     expect(await readFile(projectRoot, "AGENTS.md")).toBe("# Index");
   });

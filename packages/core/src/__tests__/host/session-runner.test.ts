@@ -26,7 +26,7 @@ describe("SessionRunner — context engineering", () => {
         content: [...calls.map((call) => ({ type: "toolCall", ...call }))],
         stopReason: "toolUse",
         timestamp: 2,
-      },
+      } as never,
     },
   });
   const toolResult = (toolCallId: string): ReturnType<typeof userEvent> => ({
@@ -37,6 +37,7 @@ describe("SessionRunner — context engineering", () => {
         toolCallId,
         toolName: "read_file",
         content: [{ type: "text", text: "content" }],
+        isError: false,
         timestamp: 3,
       },
     },

@@ -9,7 +9,7 @@ import { createReadFileTool } from "../../../plugins/fs/tools/read-file.js";
 import { createSearchContentTool } from "../../../plugins/fs/tools/search-content.js";
 import { createRenderCardTool } from "../../../plugins/render/tools/render-card.js";
 import { FileWriteMutex } from "../../../utils/file-write-mutex.js";
-import { cleanupDir, createTempProject, pathExists, readFile, writeFile } from "../../helpers.js";
+import { cleanupDir, createTempProject, pathExists, readFile, writeFile, firstText } from "../../helpers.js";
 import { readDeps, writeDeps } from "./helpers.js";
 
 type Spelling = (relativePath: string) => string;
@@ -62,7 +62,7 @@ describe("file tools address and judge paths by their canonical form", () => {
       holding.release();
       await locked;
       const result = await pending;
-      expect(result.content[0].text).toContain("Successfully edited");
+      expect(firstText(result)).toContain("Successfully edited");
       expect(await readFile(projectRoot, "notes/a.txt")).toBe("new");
     });
 
@@ -77,7 +77,7 @@ describe("file tools address and judge paths by their canonical form", () => {
       );
 
       expect(result.details).toMatchObject({ denied: true });
-      expect(result.content[0].text).toContain("Access denied");
+      expect(firstText(result)).toContain("Access denied");
       expect(await readFile(projectRoot, ".spherse/agents/other/profile.md")).toBe("# Other");
     });
 
@@ -91,7 +91,7 @@ describe("file tools address and judge paths by their canonical form", () => {
         undefined as never,
       );
 
-      expect(result.content[0].text).toContain("Successfully moved");
+      expect(firstText(result)).toContain("Successfully moved");
       expect(await readFile(projectRoot, "nested/dir/dest.txt")).toBe("data");
       expect(pathExists(projectRoot, "src.txt")).toBe(false);
     });
@@ -130,7 +130,7 @@ describe("file tools address and judge paths by their canonical form", () => {
         { source: spell("src.txt"), destination: spell("copy/dest.txt") },
         undefined as never,
       );
-      expect(ok.content[0].text).toContain("Successfully copied");
+      expect(firstText(ok)).toContain("Successfully copied");
 
       const asSource = await tool.execute(
         "tc1",
@@ -158,17 +158,17 @@ describe("file tools address and judge paths by their canonical form", () => {
       const tool = createListFilesTool(readDeps(projectRoot, llmAccessPolicy(projectRoot, ["secrets"])));
 
       const listed = await tool.execute("tc1", { path: spell(".") }, undefined as never);
-      expect(listed.content[0].text).toContain("📄 public.md");
-      expect(listed.content[0].text).not.toContain("secrets");
-      expect(listed.content[0].text).not.toContain(".spherse");
+      expect(firstText(listed)).toContain("📄 public.md");
+      expect(firstText(listed)).not.toContain("secrets");
+      expect(firstText(listed)).not.toContain(".spherse");
 
       const meta = await tool.execute("tc1", { path: spell(".spherse/agents"), recursive: true }, undefined as never);
       expect(meta.details).toMatchObject({ denied: true });
-      expect(meta.content[0].text).toContain("include_meta");
+      expect(firstText(meta)).toContain("include_meta");
 
       const denied = await tool.execute("tc1", { path: spell("secrets") }, undefined as never);
       expect(denied.details).toMatchObject({ denied: true });
-      expect(denied.content[0].text).toContain("Access denied");
+      expect(firstText(denied)).toContain("Access denied");
     });
 
     it("search_content searches a user directory but hides .spherse and denied directories", async () => {
@@ -178,17 +178,17 @@ describe("file tools address and judge paths by their canonical form", () => {
       const tool = createSearchContentTool(readDeps(projectRoot, llmAccessPolicy(projectRoot, ["secrets"])));
 
       const found = await tool.execute("tc1", { query: "needle" }, undefined as never);
-      expect(found.content[0].text).toContain("public.md:1: needle-in-public");
-      expect(found.content[0].text).not.toContain("needle-in-secret");
-      expect(found.content[0].text).not.toContain("needle-in-meta");
+      expect(firstText(found)).toContain("public.md:1: needle-in-public");
+      expect(firstText(found)).not.toContain("needle-in-secret");
+      expect(firstText(found)).not.toContain("needle-in-meta");
 
       const meta = await tool.execute("tc1", { query: "needle", path: spell(".spherse/agents") }, undefined as never);
       expect(meta.details).toMatchObject({ denied: true });
-      expect(meta.content[0].text).toContain("include_meta");
+      expect(firstText(meta)).toContain("include_meta");
 
       const denied = await tool.execute("tc1", { query: "needle", path: spell("secrets") }, undefined as never);
       expect(denied.details).toMatchObject({ denied: true });
-      expect(denied.content[0].text).toContain("Access denied");
+      expect(firstText(denied)).toContain("Access denied");
     });
 
     it("render_card renders a user file but not a meta file or a denied path", async () => {
@@ -198,13 +198,13 @@ describe("file tools address and judge paths by their canonical form", () => {
       const tool = createRenderCardTool(readDeps(projectRoot, llmAccessPolicy(projectRoot, ["secrets"])));
 
       const ok = await tool.execute("tc1", { type: "html", file_path: spell("output/report.html") }, undefined as never, undefined as never);
-      expect(ok.content[0].text).toBe("HTML card rendered successfully");
+      expect(firstText(ok)).toBe("HTML card rendered successfully");
 
       const meta = await tool.execute("tc1", { type: "html", file_path: spell(".spherse/agents/other/mcp.json") }, undefined as never, undefined as never);
-      expect(meta.content[0].text).toContain("Access denied");
+      expect(firstText(meta)).toContain("Access denied");
 
       const denied = await tool.execute("tc1", { type: "html", file_path: spell("secrets/card.html") }, undefined as never, undefined as never);
-      expect(denied.content[0].text).toContain("Access denied");
+      expect(firstText(denied)).toContain("Access denied");
       expect(JSON.stringify(denied.details)).not.toContain("<strong>secret</strong>");
     });
 

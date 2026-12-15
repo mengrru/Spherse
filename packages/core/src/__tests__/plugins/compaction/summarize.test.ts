@@ -45,7 +45,18 @@ describe("summarizeForCompaction", () => {
 
   function makeTurn(outcome: unknown) {
     const summarize = vi.fn().mockResolvedValue(outcome);
-    return { turn: { summarize, context: { maxOutputTokens: null } }, summarize };
+    return {
+      turn: {
+        summarize,
+        context: {
+          currentTokens: 0,
+          contextWindow: null,
+          systemPromptTokens: 0,
+          maxOutputTokens: null,
+        },
+      },
+      summarize,
+    };
   }
 
   it("requests the summary through turn.summarize with the whole fold view, the budget and the instruction", async () => {

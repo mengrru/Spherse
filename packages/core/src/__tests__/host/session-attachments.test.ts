@@ -1,7 +1,8 @@
 import path from "node:path";
 import fs from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
+import type { AgentEvent } from "@earendil-works/pi-agent-core";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { Component, Context as Ctx } from "../../cordis.js";
 import { createImageAttachmentProcessor } from "../../services/session/attachments/image-processor.js";
 import { closeProject, openTempProject, type OpenedProject } from "../helpers.js";
@@ -28,7 +29,7 @@ const reply = {
   content: [{ type: "text", text: "I see it." }],
   stopReason: "stop",
   timestamp: 1,
-} as unknown as AgentMessage;
+} as unknown as AssistantMessage;
 
 describe("SessionRunner attachment handling", () => {
   let opened: OpenedProject;
@@ -85,7 +86,10 @@ describe("SessionRunner attachment handling", () => {
     expect(JSON.stringify(persisted)).not.toContain(BASE64);
     expect(JSON.stringify(await opened.handle.agents.get(agentId)!.sessions.readEvents(sessionId))).not.toContain(BASE64);
 
-    const userMsgEnd = deltas.find((event) => event.type === "message_end" && event.message.role === "user");
+    const userMsgEnd = deltas.find(
+      (event): event is Extract<AgentEvent, { type: "message_end" }> =>
+        event.type === "message_end" && event.message.role === "user",
+    );
     expect(userMsgEnd).toBeDefined();
     expect(JSON.stringify(userMsgEnd)).not.toContain(BASE64);
     expect((userMsgEnd!.message as { _attachments?: unknown })._attachments).toEqual([attachment]);
@@ -95,7 +99,12 @@ describe("SessionRunner attachment handling", () => {
     expect(deltas.at(-1)?.type).toBe("agent_end");
 
     const live = opened.handle.sessions.getTurnContext(sessionId).messages;
-    const lastUser = [...live].reverse().find((message) => message.role === "user") as { content: unknown[]; _attachments?: unknown };
+    const lastUser = [...live]
+      .reverse()
+      .find((message) => (message as { role?: string }).role === "user") as {
+      content: unknown[];
+      _attachments?: unknown;
+    };
     expect(lastUser._attachments).toEqual([attachment]);
     expect(lastUser.content.every((block) => (block as { type: string }).type === "text")).toBe(true);
   });

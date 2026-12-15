@@ -4,7 +4,7 @@ import path from "node:path";
 import type { AssistantImages } from "@earendil-works/pi-ai";
 import type { ModelsService } from "../../../services/models/models-service.js";
 import { fsPlugin } from "../../../plugins/fs/index.js";
-import { closeProject, openTempProject, readFile, type OpenedProject } from "../../helpers.js";
+import { closeProject, openTempProject, readFile, type OpenedProject, firstText } from "../../helpers.js";
 import { sleep } from "../../host/plugins-helpers.js";
 import { rawService } from "../../host/sessions-helpers.js";
 import { collectTools, fakeScope, toolByName } from "../helpers.js";
@@ -66,10 +66,10 @@ describe("fsPlugin", () => {
     const tools = await collectTools(handle, fakeScope(profile));
 
     const read = await toolByName(tools, "read_file").execute("tc-1", { path: "./notes/../notes/a.txt" }, undefined);
-    expect(read.content[0].text).toBe("old");
+    expect(firstText(read)).toBe("old");
 
     const edited = await toolByName(tools, "edit_file").execute("tc-2", { path: "notes/a.txt", old_string: "old", new_string: "new" }, undefined);
-    expect(edited.content[0].text).toContain("Successfully edited notes/a.txt");
+    expect(firstText(edited)).toContain("Successfully edited notes/a.txt");
     expect(await readFile(root, "notes/a.txt")).toBe("new");
   });
 
@@ -94,7 +94,7 @@ describe("fsPlugin", () => {
     await holding;
     const result = await pending;
 
-    expect(result.content[0].text).toContain("Successfully wrote");
+    expect(firstText(result)).toContain("Successfully wrote");
     expect(await readFile(root, "notes/out.txt")).toBe("hi");
   });
 
@@ -107,11 +107,11 @@ describe("fsPlugin", () => {
 
     const read = await toolByName(tools, "read_file").execute("tc-1", { path: "secrets/key.txt" }, undefined);
     expect(read.details).toMatchObject({ path: "secrets/key.txt", denied: true });
-    expect(read.content[0].text).toContain("Access denied");
-    expect(read.content[0].text).not.toBe("secret");
+    expect(firstText(read)).toContain("Access denied");
+    expect(firstText(read)).not.toBe("secret");
 
     const list = await toolByName(tools, "list_files").execute("tc-2", { path: "." }, undefined);
-    expect(list.content[0].text).not.toContain("secrets");
+    expect(firstText(list)).not.toContain("secrets");
   });
 
   it("applies the agent's policy to absolute in-root spellings: denied paths and meta files stay closed", async () => {
@@ -127,12 +127,12 @@ describe("fsPlugin", () => {
 
     const denied = await toolByName(tools, "read_file").execute("tc-1", { path: abs("secrets/key.txt") }, undefined);
     expect(denied.details).toMatchObject({ denied: true });
-    expect(denied.content[0].text).toContain("Access denied");
+    expect(firstText(denied)).toContain("Access denied");
 
     for (const meta of [".spherse/agents/other/mcp.json", ".spherse/agents/other/memory/core.md"]) {
       const result = await toolByName(tools, "read_file").execute("tc-2", { path: abs(meta) }, undefined);
       expect(result.details).toMatchObject({ denied: true });
-      expect(result.content[0].text).not.toBe("private memory");
+      expect(firstText(result)).not.toBe("private memory");
     }
 
     const forged = await toolByName(tools, "write_file").execute(
@@ -152,12 +152,12 @@ describe("fsPlugin", () => {
     expect(await readFile(root, ".spherse/agents/other/mcp.json")).toBe("{\"secret\":true}");
 
     const ok = await toolByName(tools, "write_file").execute("tc-5", { path: abs("notes/a.txt"), content: "hi" }, undefined);
-    expect(ok.content[0].text).toContain("Successfully wrote");
+    expect(firstText(ok)).toContain("Successfully wrote");
     expect(await readFile(root, "notes/a.txt")).toBe("hi");
 
     const list = await toolByName(tools, "list_files").execute("tc-6", { path: abs("."), recursive: true }, undefined);
-    expect(list.content[0].text).not.toContain("secrets");
-    expect(list.content[0].text).not.toContain(".spherse");
+    expect(firstText(list)).not.toContain("secrets");
+    expect(firstText(list)).not.toContain(".spherse");
   });
 
   it("generate_image takes the image model and the provider key from ctx.models", async () => {

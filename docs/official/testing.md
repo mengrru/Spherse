@@ -73,12 +73,13 @@
 ## 验证链
 
 ```bash
-npm run verify          # lint + check:deps + check:docs + test:scripts + turbo(build/typecheck/test) + check:i18n
+npm run verify          # lint + check:deps + check:docs + check:hygiene + test:scripts + turbo(build/typecheck/test) + check:i18n
 npm run check:bundle    # 构建后检查各端首屏与 Worker 包体预算（默认告警，--strict 报错）
 npm run verify:e2e      # verify + desktop 全量 E2E（合并/发布前）
 npm run verify:web-e2e  # verify + browser Playwright E2E
 ```
 
+- 全仓单元测试目录与 E2E 目录均已纳入根 `eslint.config.js`（生产源码、E2E 与测试 helper 强制 `@typescript-eslint/no-explicit-any: "error"`，`*.test.{ts,tsx}` 暂豁免）及各包 `tsconfig.test.json` / `tsconfig.e2e.json` 类型检查。
 - 单包快速回路：`npm test -- --filter=@spherse/<pkg>`（经 Turborepo 按 DAG 自动构建/复用上游缓存）；上游已就绪时可直接 `npm test -w @spherse/<pkg>`。
 - pre-commit 跑 `npm run lint`；`pr-build.yml` 对所有 PR（含 docs-only）必跑零依赖 `docs-check`，对非 docs-only PR 经 `.turbo/cache` 跑 `npm run verify`
   - `verify` 之后另设非阻断 `check:bundle` 与 `npm audit` 告警步骤
