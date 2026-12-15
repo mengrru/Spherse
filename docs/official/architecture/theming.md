@@ -8,9 +8,10 @@
 
 - 所有 design token 统一 `--sp-*` 命名空间，定义在 `styles.css` 的 `:root`；暗色模式用 `@media (prefers-color-scheme: dark)` 整套同名覆盖——纯 OS 偏好驱动，全仓不挂 `.dark` class
 - 组件 Tailwind 类名（`bg-background` 等）保持不变：Tailwind v4 `@theme inline` 桥接层（`--color-background: var(--sp-background)`）解析到源变量
-- token 分组：背景/容器、主色/交互、弱化、边框/输入/ring、状态（destructive / success / warning / diff-added）、sidebar 族、圆角与滚动条——清单见 `styles.css` 与 `spherse-create-ui-theme` skill
+- token 分组：背景/容器、主色/交互、弱化、边框/输入/ring、状态（destructive / success / warning / diff-added）、sidebar 族、字号、圆角与滚动条——清单见 `styles.css` 与 `spherse-create-ui-theme` skill
 - 新增业务 token 的注册方式：`:root` 加 `--sp-{name}` + `@theme inline` 加 `--color-{name}` 映射
 - 暗色适配契约：业务组件不写 `dark:` 修饰符（shadcn 源码保留的 `dark:` 因无 `.dark` class 而惰性）
+- **字号与移动端缩放 token**：`:root` 声明 `--sp-font-size-root`（默认 `100%`，窄屏触控 `112.5%`）与 `--sp-text-{3xs,2xs,compact}`，映射为 `text-3xs/2xs/compact`（`lib/utils.ts` 扩展 `twMerge`）
 
 ## 三级主题层叠
 
@@ -71,8 +72,8 @@
 
 sonner 在运行时注入**无层（unlayered）CSS**，按 Cascade Layers 规则永远赢过 `@layer` 内的 Tailwind 工具类：
 
-- 修复形态：`styles.css` 用无层 + 高特异性规则把 sonner 的 `--normal-bg/text/border` 重定向到 `--sp-*`，让 sonner 自身机制产出主题色
-- 用户 theme 仍可经 `[data-toast-root]` 前缀 + sonner 原生后代选择器覆盖
+- 修复形态：`styles.css` 用无层高特异性规则把 `--normal-bg/text/border` 指向 `--sp-*`，并将 `[data-sonner-toast][data-styled='true']` 及其 `[data-icon]`/`[data-button]` 的 `px` 尺寸改为等值 `rem` 以随移动端缩放
+- 用户 theme 仍可经 `[data-toast-root]` 前缀 + sonner 原生后代选择器覆盖（覆盖上述尺寸属性时带上 `[data-styled='true']` 以匹配特异性）
 
 ## 同步契约
 

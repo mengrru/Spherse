@@ -86,7 +86,7 @@ export const AssistantBubble = memo(function AssistantBubble({
           data-chat-bubble
           className="max-w-full min-w-0 overflow-hidden rounded-lg px-3.5 py-2.5 leading-7 break-words border border-border bg-card text-card-foreground"
         >
-          <div className="text-[11px] font-semibold mb-1 opacity-70">
+          <div className="text-2xs font-semibold mb-1 opacity-70">
             {agent.alias || agent.name}
           </div>
           <div className="text-sm">
@@ -121,7 +121,7 @@ export const AssistantBubble = memo(function AssistantBubble({
           <div className="flex h-6 items-center gap-1">
             <CopyButton text={text} />
             {showTime && timestamp && (
-              <time className="text-[11px] text-muted-foreground whitespace-nowrap">
+              <time className="text-2xs text-muted-foreground whitespace-nowrap">
                 {formatMessageTime(timestamp)}
               </time>
             )}

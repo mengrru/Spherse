@@ -117,7 +117,7 @@ export function PromptTemplatesDialog({
                 {t("agent-dialog.templates.back")}
               </Button>
               <span className="truncate text-sm font-medium">{selected.title}</span>
-              <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[0.625rem] text-muted-foreground">
+              <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-3xs text-muted-foreground">
                 {selected.category}
               </span>
             </div>
@@ -142,7 +142,7 @@ export function PromptTemplatesDialog({
           >
             <div className="flex items-baseline justify-between gap-2">
               <span className="truncate text-xs font-medium">{entry.title}</span>
-              <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[0.625rem] text-muted-foreground">
+              <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-3xs text-muted-foreground">
                 {entry.category}
               </span>
             </div>

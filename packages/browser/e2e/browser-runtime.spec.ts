@@ -408,3 +408,96 @@ test.describe("resource plane via SW", () => {
     await expect(page.getByText("from-card.txt", { exact: true })).toBeVisible({ timeout: 15000 });
   });
 });
+
+test.describe("mobile root rem scaling", () => {
+  test("scales root rem to 112.5% on narrow coarse-pointer viewports without horizontal overflow", async ({
+    browser,
+    baseURL,
+  }) => {
+    const mobileWidth = 390;
+    const mobileCtx = await browser.newContext({
+      baseURL,
+      viewport: { width: mobileWidth, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    try {
+      const mobilePage = await mobileCtx.newPage();
+      await mobilePage.goto("/");
+      await mobilePage.waitForSelector("text=创建空项目", { timeout: 20000 });
+
+      const mobileRootFontSize = await mobilePage.evaluate(
+        () => window.getComputedStyle(document.documentElement).fontSize,
+      );
+      expect(mobileRootFontSize).toBe("18px");
+
+      await mobilePage.click("text=创建空项目");
+      const dialog = mobilePage.getByRole("dialog");
+      await dialog.getByLabel("项目名称").fill(`mobile-scale-${Date.now()}`);
+      await dialog.getByRole("button", { name: "创建", exact: true }).click();
+      await mobilePage.waitForURL(/#\/project\/.+/, { timeout: 30000 });
+
+      const overflow = await mobilePage.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth);
+
+      await mobilePage.getByRole("button", { name: "打开项目面板" }).click();
+      const drawer = mobilePage.locator("[data-side-panel-drawer]");
+      await expect(drawer).not.toHaveAttribute("inert", "");
+      await expect
+        .poll(async () => {
+          const box = await drawer.boundingBox();
+          return box ? Math.round(box.x) : -1;
+        })
+        .toBe(0);
+      const drawerBox = await drawer.boundingBox();
+      expect(drawerBox).not.toBeNull();
+      expect(drawerBox!.x).toBeGreaterThanOrEqual(-0.5);
+      expect(drawerBox!.x + drawerBox!.width).toBeLessThanOrEqual(mobileWidth + 0.5);
+    } finally {
+      await mobileCtx.close();
+    }
+  });
+
+  test("keeps root rem at 100% on narrow fine-pointer viewports", async ({ browser, baseURL }) => {
+    const narrowDesktopCtx = await browser.newContext({
+      baseURL,
+      viewport: { width: 390, height: 844 },
+      hasTouch: false,
+      isMobile: false,
+    });
+    try {
+      const narrowDesktopPage = await narrowDesktopCtx.newPage();
+      await narrowDesktopPage.goto("/");
+      await narrowDesktopPage.waitForSelector("text=创建空项目", { timeout: 20000 });
+      const fontSize = await narrowDesktopPage.evaluate(
+        () => window.getComputedStyle(document.documentElement).fontSize,
+      );
+      expect(fontSize).toBe("16px");
+    } finally {
+      await narrowDesktopCtx.close();
+    }
+  });
+
+  test("keeps root rem at 100% on wide coarse-pointer viewports", async ({ browser, baseURL }) => {
+    const wideTouchCtx = await browser.newContext({
+      baseURL,
+      viewport: { width: 1024, height: 768 },
+      hasTouch: true,
+      isMobile: false,
+    });
+    try {
+      const wideTouchPage = await wideTouchCtx.newPage();
+      await wideTouchPage.goto("/");
+      await wideTouchPage.waitForSelector("text=创建空项目", { timeout: 20000 });
+      const fontSize = await wideTouchPage.evaluate(
+        () => window.getComputedStyle(document.documentElement).fontSize,
+      );
+      expect(fontSize).toBe("16px");
+    } finally {
+      await wideTouchCtx.close();
+    }
+  });
+});

@@ -42,7 +42,7 @@ export function ApprovalCardRenderer({ card, onRespondApproval }: ApprovalCardRe
         <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-2 font-mono text-xs text-foreground">
           {JSON.stringify(card.args, null, 2)}
         </pre>
-        <p className="mt-2 text-[11px] text-muted-foreground">{t("approval.warning")}</p>
+        <p className="mt-2 text-2xs text-muted-foreground">{t("approval.warning")}</p>
         <div className="mt-2 flex justify-end gap-2">
           <Button
             size="sm"

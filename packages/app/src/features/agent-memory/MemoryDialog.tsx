@@ -274,11 +274,11 @@ export function MemoryDialog({ open, onOpenChange, agentId, projectId }: MemoryD
                               </p>
                               <div className="mt-1 flex flex-wrap items-center gap-1">
                                 {(entry.tags ?? []).map((tag) => (
-                                  <Badge key={tag} variant="secondary" className="text-[10px]">
+                                  <Badge key={tag} variant="secondary">
                                     {tag}
                                   </Badge>
                                 ))}
-                                <span className="ms-auto text-[10px] text-muted-foreground">
+                                <span className="ms-auto text-3xs text-muted-foreground">
                                   {formatTime(entry.updatedAt, locale)}
                                 </span>
                               </div>

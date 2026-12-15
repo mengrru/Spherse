@@ -11,19 +11,41 @@ import { useProjectCtx } from "../../context/project-context";
 import { useApiClient } from "../../lib/use-connection";
 import { usePreviewTicketStatus } from "../../stores/preview-ticket-store";
 import { usePointer } from "../../hooks/use-pointer";
+import { useViewport } from "../../hooks/use-viewport";
 import { useElementWidth } from "../../hooks/use-element-width";
 
 const CHAT_NARROW_BREAKPOINT = 560;
 
-const LINE_HEIGHT = 20;
-const PADDING_Y = 16;
-const MIN_HEIGHT = 2 * LINE_HEIGHT + PADDING_Y;
-const COMPACT_MIN_HEIGHT = LINE_HEIGHT + PADDING_Y;
-const COMPACT_EXPAND_THRESHOLD = 3 * LINE_HEIGHT + PADDING_Y + 4;
-const MID_HEIGHT = 10 * LINE_HEIGHT + PADDING_Y;
-const COMPACT_MID_HEIGHT = 5 * LINE_HEIGHT + PADDING_Y;
-const MAX_HEIGHT = 20 * LINE_HEIGHT + PADDING_Y;
-const COMPACT_MAX_HEIGHT = 12 * LINE_HEIGHT + PADDING_Y;
+const DEFAULT_LINE_HEIGHT = 20;
+const DEFAULT_PADDING_Y = 16;
+
+function parsePx(value: string): number | null {
+  if (!value.endsWith("px")) return null;
+  const parsed = Number.parseFloat(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function readTextareaMetrics(textarea: HTMLTextAreaElement): { lineHeight: number; paddingY: number } {
+  const style = window.getComputedStyle(textarea);
+  const parsedLineHeight = parsePx(style.lineHeight);
+  const parsedFontSize = parsePx(style.fontSize);
+  const hasStyledFont =
+    (parsedLineHeight !== null && parsedLineHeight > 0) ||
+    (parsedFontSize !== null && parsedFontSize > 0);
+  const lineHeight =
+    parsedLineHeight !== null && parsedLineHeight > 0
+      ? parsedLineHeight
+      : parsedFontSize !== null && parsedFontSize > 0
+        ? parsedFontSize * 1.25
+        : DEFAULT_LINE_HEIGHT;
+  const parsedPaddingTop = parsePx(style.paddingTop);
+  const parsedPaddingBottom = parsePx(style.paddingBottom);
+  const paddingY =
+    hasStyledFont && parsedPaddingTop !== null && parsedPaddingBottom !== null
+      ? parsedPaddingTop + parsedPaddingBottom
+      : DEFAULT_PADDING_Y;
+  return { lineHeight, paddingY };
+}
 
 interface ComposerProps {
   streaming: boolean;
@@ -40,13 +62,10 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
   const { readyEpoch } = usePreviewTicketStatus(projectId);
   void readyEpoch;
   const isTouchKeyboard = usePointer() === "coarse";
+  const viewport = useViewport();
   const composerRef = useRef<HTMLDivElement>(null);
   const containerWidth = useElementWidth(composerRef);
   const isCompact = containerWidth > 0 && containerWidth < CHAT_NARROW_BREAKPOINT;
-  const minHeight = isCompact ? COMPACT_MIN_HEIGHT : MIN_HEIGHT;
-  const midHeight = isCompact ? COMPACT_MID_HEIGHT : MID_HEIGHT;
-  const maxHeight = isCompact ? COMPACT_MAX_HEIGHT : MAX_HEIGHT;
-  const expandThreshold = isCompact ? COMPACT_EXPAND_THRESHOLD : MIN_HEIGHT + 4;
   const draftKey = `spherse:draft:${sessionId}`;
   const [input, setInput] = useState(() => localStorage.getItem(draftKey) ?? "");
   const [manualExpanded, setManualExpanded] = useState(false);
@@ -75,6 +94,11 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
   useLayoutEffect(() => {
     const textarea = textareaRef.current;
     if (!textarea) return;
+    const { lineHeight, paddingY } = readTextareaMetrics(textarea);
+    const minHeight = (isCompact ? 1 : 2) * lineHeight + paddingY;
+    const midHeight = (isCompact ? 5 : 10) * lineHeight + paddingY;
+    const maxHeight = (isCompact ? 12 : 20) * lineHeight + paddingY;
+    const expandThreshold = (isCompact ? 3 : 2) * lineHeight + paddingY + 4;
     const prevScrollTop = textarea.scrollTop;
     textarea.style.height = "auto";
     const natural = textarea.scrollHeight;
@@ -93,7 +117,7 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
       textarea.style.overflowY = natural > midHeight ? "auto" : "hidden";
     }
     textarea.scrollTop = prevScrollTop;
-  }, [input, manualExpanded, minHeight, midHeight, maxHeight, expandThreshold, containerWidth]);
+  }, [input, manualExpanded, isCompact, containerWidth, isTouchKeyboard, viewport]);
 
   useEffect(() => {
     if (input) {

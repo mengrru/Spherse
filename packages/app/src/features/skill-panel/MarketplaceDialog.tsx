@@ -116,13 +116,13 @@ export function MarketplaceDialog({
             >
               <div className="flex items-baseline justify-between gap-2">
                 <span className="truncate text-xs font-medium">{entry.name}</span>
-                <span className="shrink-0 font-mono text-[0.625rem] text-muted-foreground">
+                <span className="shrink-0 font-mono text-3xs text-muted-foreground">
                   v{entry.version}
                 </span>
               </div>
               <p className="line-clamp-3 flex-1 text-muted-foreground">{entry.description}</p>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[0.625rem] text-muted-foreground">
+                <span className="text-3xs text-muted-foreground">
                   {t("skill-panel.marketplace.updatedAt", {
                     date: new Date(entry.updatedAt).toLocaleDateString(),
                   })}
@@ -163,7 +163,7 @@ export function MarketplaceDialog({
           <DialogTitle>{t("skill-panel.marketplace.title")}</DialogTitle>
         </DialogHeader>
         <div className="max-h-[60vh] overflow-y-auto">{renderBody()}</div>
-        <p className="text-[0.625rem] text-muted-foreground">{t("skill-panel.marketplace.note")}</p>
+        <p className="text-3xs text-muted-foreground">{t("skill-panel.marketplace.note")}</p>
       </DialogContent>
     </Dialog>
   );

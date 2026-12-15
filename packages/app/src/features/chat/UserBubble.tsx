@@ -70,7 +70,7 @@ export const UserBubble = memo(function UserBubble({
           {onWithdraw && <WithdrawButton onWithdraw={onWithdraw} />}
           <CopyButton text={text} />
           {showTime && timestamp && (
-            <time className="text-[11px] text-muted-foreground whitespace-nowrap">
+            <time className="text-2xs text-muted-foreground whitespace-nowrap">
               {formatMessageTime(timestamp)}
             </time>
           )}

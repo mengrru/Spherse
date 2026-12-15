@@ -66,6 +66,15 @@ Spherse 支持通过项目级 CSS 变量覆盖来自定义 UI 外观。在项目
 | `--sp-warning-foreground` | `#ffffff` | `#1c1917` | 警告色上的文字色 |
 | `--sp-diff-added` | `#16a34a` | `#22c55e` | diff/文件查看器中新增内容 |
 
+### 字号
+
+| 变量 | 默认值 | 用途 |
+|------|--------|------|
+| `--sp-font-size-root` | `100%`（窄屏触控端 `112.5%`） | `html` 根字号基数，按比例缩放全站 `rem` 排版与间距 |
+| `--sp-text-3xs` | `0.625rem` | 极小标签 / 徽章 / 快捷键提示（`text-3xs`） |
+| `--sp-text-2xs` | `0.6875rem` | 辅助信息 / 时间戳 / 侧栏分组标题（`text-2xs`） |
+| `--sp-text-compact` | `0.8125rem` | 紧凑正文（`text-compact`、侧边面板列表 `--text-xs` 与全局 Toast 正文） |
+
 ### 圆角
 
 | 变量 | 默认值 | 用途 |
@@ -548,7 +557,7 @@ toast 内部各部分由 sonner 渲染，暴露的是库自有的稳定 `data-*`
 
 | 子目标选择器 | 作用对象 |
 |------|---------|
-| `[data-toast-root] [data-sonner-toast]` | 单条 toast（`<li>`） |
+| `[data-toast-root] [data-sonner-toast][data-styled="true"]` | 单条默认样式 toast（`<li>`；覆盖 `padding` / `font-size` / `gap` 及其内 `[data-description]` / `[data-icon]` / `[data-button]` 时建议带上 `[data-styled="true"]` 以匹配内置特异性） |
 | `[data-toast-root] [data-type="success"]` | success 类型变体（`error`/`warning`/`info`/`loading` 同理） |
 | `[data-toast-root] [data-title]` | toast 标题文本 |
 | `[data-toast-root] [data-description]` | toast 描述文本 |
@@ -561,4 +570,5 @@ toast 内部各部分由 sonner 渲染，暴露的是库自有的稳定 `data-*`
 - 只覆盖你想修改的变量，其余保持默认
 - 变量名必须与上表一致，不支持自定义变量名
 - 深色模式值放在 `@media (prefers-color-scheme: dark)` 内的 `:root` 中
+- 移动端窄屏触控设备（`@media (max-width: 767px) and (pointer: coarse)`）下 `--sp-font-size-root` 默认为 `112.5%`（`1rem = 18px`），自定义字号与间距优先使用 `rem` 或覆写 `--sp-font-size-root` / `--sp-text-*` 以保持等比缩放
 - 修改后刷新页面即可生效，无需重启应用

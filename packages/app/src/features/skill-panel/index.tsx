@@ -72,7 +72,7 @@ export function SkillPanel() {
     <>
       <div className="border-b border-sidebar-border p-2">
         <SidebarGroup className="px-0 py-0">
-          <SidebarGroupLabel className="h-7 px-0 text-[11px] font-semibold tracking-wide uppercase">
+          <SidebarGroupLabel className="h-7 px-0 text-2xs font-semibold tracking-wide uppercase">
             {t("project-panel.skills")}
           </SidebarGroupLabel>
           <DropdownMenu>
@@ -98,7 +98,7 @@ export function SkillPanel() {
               {canInstall && (
                 <DropdownMenuItem onClick={handleInstallClick}>
                   {t("skill-panel.install")}
-                  <span className="ms-auto text-[0.625rem] text-muted-foreground">{t("skill-panel.install.hint")}</span>
+                  <span className="ms-auto text-3xs text-muted-foreground">{t("skill-panel.install.hint")}</span>
                 </DropdownMenuItem>
               )}
             </DropdownMenuContent>

@@ -47,7 +47,7 @@ export function TriggerList({
               <Switch checked={entry.enabled} onCheckedChange={() => onToggle(entry)} className="me-1" />
               <span className="flex-1 text-sm font-medium truncate">{entry.name || (entry.type === "time" ? entry.cron : entry.eventName)}</span>
               {entry.type === "event" && (
-                <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground">
+                <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-3xs uppercase text-muted-foreground">
                   {t("agent-trigger.typeEvent")}
                 </span>
               )}

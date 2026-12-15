@@ -13,13 +13,13 @@ function TreeRow({ depth, selected, className, style, ...props }: TreeRowProps) 
       variant="ghost"
       size="default"
       className={cn(
-        "h-[30px] w-full justify-start gap-2",
+        "h-7.5 w-full justify-start gap-2",
         selected
           ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium"
           : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
         className,
       )}
-      style={{ ...style, paddingInlineStart: depth * 16 + 8 }}
+      style={{ ...style, paddingInlineStart: `${depth + 0.5}rem` }}
       {...props}
     />
   );

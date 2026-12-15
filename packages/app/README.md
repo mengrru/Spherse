@@ -134,7 +134,7 @@ src/
 
 - 使用 Tailwind CSS v4 工具类和 CSS 变量，不新增业务原生 CSS class。
 - 颜色只使用 shadcn 语义 token（如 `bg-background`、`text-foreground`、`border-border`）和 Spherse token，不硬编码颜色值。
-- 间距、圆角、阴影使用 Tailwind 标准 scale，避免 magic number。
+- 间距、圆角、阴影使用 Tailwind 标准 scale，避免 magic number；字号使用标准标尺及 `styles.css` 注册的 `text-3xs` / `text-2xs` / `text-compact` token（避免硬编码 `px`/`rem` 字号），与文字联动的几何尺寸用 `rem`，配合 `--sp-font-size-root` 在移动端等比缩放。
 - 业务组件不使用 `dark:`；暗色适配由 CSS 变量完成。
 - 使用逻辑属性支持 RTL：`ms/me`、`ps/pe`、`start/end`、`text-start/text-end`。
 - 新颜色在 `styles.css` 注册 `--sp-*` 和对应 `--color-*`。
