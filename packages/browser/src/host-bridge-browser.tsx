@@ -19,12 +19,14 @@ const LAST_ACTIVE_PROJECT_KEY = `spherse:last-active-project${storageKeyScope()}
 const PLACEHOLDER_LAST_OPENED = new Date(0).toISOString();
 
 export function createBrowserHostBridge(): HostBridge {
-  const typed = createTypedRpcClient(getSharedRpcClient(window.location.origin, () => null));
+  const rpcClient = getSharedRpcClient(window.location.origin, () => null);
+  const typed = createTypedRpcClient(rpcClient);
   const channel = resolveBrowserChannel();
   const auth = createBrowserAuthApi({
     onSyncAuthToRuntime: async (authenticated) => {
       await typed.call("settings.syncCloudAuth", { authenticated });
     },
+    onRuntimeReopen: (listener) => rpcClient.onReopen(listener),
   });
   const previewSandbox = createBrowserPreviewSandbox();
 

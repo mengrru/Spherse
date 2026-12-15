@@ -5,6 +5,7 @@ import type { ProviderCatalogItem } from "@spherse/core";
 import { parseAgentMarkdown, buildAgentMarkdown } from "./agent-markdown";
 import type { AgentFormData } from "./agent-markdown";
 import { useGlobalApiClient } from "../../lib/use-connection";
+import { useHostBridge } from "../../context/host-bridge-context";
 import { useFeature } from "../../lib/use-feature";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../../components/ui/tabs";
 import { Button } from "../../components/ui/button";
@@ -36,9 +37,11 @@ interface AgentDialogFormProps {
 
 export function AgentDialogForm({ initial, mode, onSubmit, onCancel }: AgentDialogFormProps) {
   const { t } = useI18n();
+  const bridge = useHostBridge();
   const globalClient = useGlobalApiClient();
   const promptMarketplaceEnabled = useFeature("prompt-marketplace");
   const runCommandEnabled = useFeature("agent-tool-run-command");
+  const cloudAuthEnabled = useFeature("cloud-auth") && Boolean(bridge.auth);
   const parsed = useMemo(() => parseAgentMarkdown(initial.raw), [initial.raw]);
   const [formData, setFormData] = useState<AgentFormData>(parsed.formData);
   const [themeContent, setThemeContent] = useState(initial.theme);
@@ -67,6 +70,30 @@ export function AgentDialogForm({ initial, mode, onSubmit, onCancel }: AgentDial
       cancelled = true;
     };
   }, [globalClient]);
+
+  useEffect(() => {
+    const auth = bridge.auth;
+    if (!cloudAuthEnabled || !auth || !globalClient) return;
+    let cancelled = false;
+    const unsubscribe = auth.onAuthStateChange((next) => {
+      if (next.status !== "signed-in" && next.status !== "signed-out") return;
+      void globalClient
+        .getModelSettings()
+        .then((settings) => {
+          if (cancelled) return;
+          const configured: Record<string, boolean> = {};
+          for (const [id, entry] of Object.entries(settings.models.text.providers)) {
+            if (entry.configured) configured[id] = true;
+          }
+          setConfiguredProviders(configured);
+        })
+        .catch(() => {});
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [bridge.auth, cloudAuthEnabled, globalClient]);
 
   useEffect(() => {
     if (providers == null) return;

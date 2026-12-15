@@ -8,10 +8,13 @@ import {
   requestBrowserInstanceTakeover,
   type BrowserInstanceLease,
 } from "./client/instance-lock.js";
+import { setupBrowserResumeProbe } from "./client/browser-resume-probe.js";
 import {
-  disposeDefaultRuntimeWorker,
+  probeDefaultRuntimeWorker,
+  resumeDefaultRuntimeWorker,
   RpcWorkerTransport,
   shutdownDefaultRuntimeWorker,
+  suspendDefaultRuntimeWorker,
 } from "./client/runtime-transport.js";
 import { SingleInstanceGate } from "./SingleInstanceGate.js";
 
@@ -44,7 +47,7 @@ function renderGate(mode: "blocked" | "taken-over"): void {
 
   const handleTakeover = async (): Promise<boolean> => {
     const result = await requestBrowserInstanceTakeover({
-      onBeforePagehideRelease: disposeDefaultRuntimeWorker,
+      onBeforePagehideRelease: suspendDefaultRuntimeWorker,
     });
     if (result.status !== "acquired") return false;
     if (mode === "taken-over") {
@@ -60,7 +63,7 @@ function renderGate(mode: "blocked" | "taken-over"): void {
     mode === "blocked"
       ? async (): Promise<boolean> => {
           const result = await acquireBrowserInstanceLock({
-            onBeforePagehideRelease: disposeDefaultRuntimeWorker,
+            onBeforePagehideRelease: suspendDefaultRuntimeWorker,
           });
           if (result.status !== "acquired") return false;
           mountApp(result.lease);
@@ -72,33 +75,83 @@ function renderGate(mode: "blocked" | "taken-over"): void {
 }
 
 function mountApp(lease: BrowserInstanceLease): void {
-  let takenOverHandled = false;
+  let activeLease = lease;
+  let takeoverPromise: Promise<void> | null = null;
+  let reacquirePromise: Promise<void> | null = null;
   let activeAuthDispose: (() => void) | undefined;
-  lease.onTakenOver(async () => {
-    if (takenOverHandled) return;
-    takenOverHandled = true;
-    activeAuthDispose?.();
-    activeAuthDispose = undefined;
-    const shutdownPromise = shutdownDefaultRuntimeWorker();
-    disposeSharedRpcClients();
-    try {
-      renderGate("taken-over");
-    } finally {
+  let disposeResumeProbe: (() => void) | undefined;
+
+  const handleTakenOver = (): Promise<void> => {
+    if (takeoverPromise) return takeoverPromise;
+    takeoverPromise = (async () => {
+      disposeResumeProbe?.();
+      disposeResumeProbe = undefined;
+      activeAuthDispose?.();
+      activeAuthDispose = undefined;
+      const shutdownPromise = shutdownDefaultRuntimeWorker();
       disposeSharedRpcClients();
-      await shutdownPromise;
-    }
-  });
-  if (!lease.isActive()) {
-    if (!takenOverHandled) {
-      takenOverHandled = true;
-      renderGate("taken-over");
-    }
+      try {
+        renderGate("taken-over");
+      } finally {
+        disposeSharedRpcClients();
+        await shutdownPromise;
+      }
+    })();
+    return takeoverPromise;
+  };
+
+  activeLease.onTakenOver(handleTakenOver);
+  if (!activeLease.isActive()) {
+    void handleTakenOver();
     return;
   }
+
   unmountActiveRoot();
+  resumeDefaultRuntimeWorker();
   setLocalRuntimeTransportFactory(() => new RpcWorkerTransport());
   const bridge = createBrowserHostBridge();
   activeAuthDispose = bridge.auth?.dispose;
+
+  disposeResumeProbe = setupBrowserResumeProbe({
+    onResume: () => {
+      if (takeoverPromise) return;
+      if (activeLease.isActive()) {
+        resumeDefaultRuntimeWorker();
+        probeDefaultRuntimeWorker();
+        return;
+      }
+      if (reacquirePromise) return;
+      reacquirePromise = (async () => {
+        try {
+          const result = await acquireBrowserInstanceLock({
+            onBeforePagehideRelease: suspendDefaultRuntimeWorker,
+            onTakenOver: handleTakenOver,
+          });
+          if (result.status === "acquired") {
+            if (takeoverPromise) {
+              result.lease.release();
+              return;
+            }
+            activeLease = result.lease;
+            if (!activeLease.isActive()) {
+              await handleTakenOver();
+              return;
+            }
+            resumeDefaultRuntimeWorker();
+            probeDefaultRuntimeWorker();
+            return;
+          }
+          await handleTakenOver();
+        } catch (err) {
+          console.error("[spherse] browser resume lock reacquisition failed", err);
+          await handleTakenOver();
+        } finally {
+          reacquirePromise = null;
+        }
+      })();
+    },
+  });
+
   activeRoot = createAppRoot(bridge);
   void bridge.auth?.getAuthState();
 }
@@ -106,7 +159,7 @@ function mountApp(lease: BrowserInstanceLease): void {
 async function bootBrowserApp(): Promise<void> {
   try {
     const result = await acquireBrowserInstanceLock({
-      onBeforePagehideRelease: disposeDefaultRuntimeWorker,
+      onBeforePagehideRelease: suspendDefaultRuntimeWorker,
     });
     if (result.status === "acquired") {
       mountApp(result.lease);

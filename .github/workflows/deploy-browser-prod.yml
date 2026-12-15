@@ -56,11 +56,14 @@ jobs:
           cp -r packages/browser/dist/. ./browser-publish/
           rm -rf ./browser-publish/sandbox
           cat > ./browser-publish/_headers <<'EOF'
-          /sw.js
+          /
             Cache-Control: no-cache, no-store, must-revalidate
 
           /index.html
-            Cache-Control: no-cache
+            Cache-Control: no-cache, no-store, must-revalidate
+
+          /sw.js
+            Cache-Control: no-cache, no-store, must-revalidate
 
           /assets/*
             Cache-Control: public, max-age=31536000, immutable

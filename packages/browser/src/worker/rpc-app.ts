@@ -63,6 +63,7 @@ import { consoleRpcLogger } from "./logger.js";
 import { createCloudTokenProvider } from "./cloud-token-provider.js";
 
 const SHUTDOWN_SIGNAL = "spherse-worker-shutdown";
+const PING_SIGNAL = "spherse-worker-ping";
 
 export interface BrowserMarketplaceOptions {
   fetchFn?: MarketplaceFetch;
@@ -293,7 +294,7 @@ export class BrowserRpcApp {
     port.onmessage = (ev: MessageEvent) => {
       if (this.disposed) return;
       const payload = ev.data as { type?: unknown } | undefined;
-      if (payload?.type === SHUTDOWN_SIGNAL) return;
+      if (payload?.type === SHUTDOWN_SIGNAL || payload?.type === PING_SIGNAL) return;
       handler.onMessage(ev.data);
     };
     port.onmessageerror = () => {

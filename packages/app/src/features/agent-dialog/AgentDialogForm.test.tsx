@@ -1,9 +1,9 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentDialogForm } from "./AgentDialogForm";
 import type { LoadedAgentData } from "./AgentDialog";
-import type { Surface } from "../../lib/host-bridge";
+import type { CloudAuthState, Surface } from "../../lib/host-bridge";
 import { renderWithProviders, createTestQueryClient } from "../../test/render";
 import { seedFullConnectionCapabilities } from "../../test/capabilities";
 import { createMockHostBridge } from "../../test/host-bridge";
@@ -93,6 +93,56 @@ describe("AgentDialogForm", () => {
     const [, savedContent] = onSubmit.mock.calls[0];
     expect(savedContent).toContain("run_command");
     expect(savedContent).toContain("yolo: true");
+  });
+
+  it("refreshes model settings when cloud auth state changes on browser surface", async () => {
+    const authListeners = new Set<(state: CloudAuthState) => void>();
+    const unsubscribe = vi.fn();
+    const { unmount } = renderWithProviders(
+      <AgentDialogForm
+        initial={initial}
+        mode="create"
+        onSubmit={vi.fn(async () => {})}
+        onCancel={vi.fn()}
+      />,
+      {
+        bridge: createMockHostBridge({
+          surface: "browser",
+          auth: {
+            providers: ["github"],
+            getAuthState: vi.fn(async () => ({ status: "signed-out" as const })),
+            refreshAuthState: vi.fn(async () => ({ status: "signed-out" as const })),
+            onAuthStateChange: (cb) => {
+              authListeners.add(cb);
+              return () => {
+                authListeners.delete(cb);
+                unsubscribe();
+              };
+            },
+            signInWithOAuth: vi.fn(),
+            signOut: vi.fn(async () => {}),
+            consumeCallbackNotice: () => null,
+          },
+        }),
+        queryClient: seedFullConnectionCapabilities(createTestQueryClient()),
+      },
+    );
+
+    await waitFor(() => expect(getModelSettings).toHaveBeenCalledTimes(1));
+
+    for (const cb of authListeners) {
+      cb({
+        status: "signed-in",
+        user: { id: "u-1", email: null, displayName: "Ada", avatarUrl: null, provider: "github" },
+      });
+    }
+
+    await waitFor(() => expect(getModelSettings).toHaveBeenCalledTimes(2));
+
+    expect(authListeners.size).toBe(1);
+    unmount();
+    expect(authListeners.size).toBe(0);
+    expect(unsubscribe).toHaveBeenCalled();
   });
 
   it("preserves unknown or legacy tool ids when editing and saving an existing agent", async () => {

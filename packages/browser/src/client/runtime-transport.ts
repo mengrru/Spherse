@@ -5,8 +5,15 @@ const READY_SIGNAL = "spherse-worker-ready";
 const ERROR_SIGNAL = "spherse-worker-error";
 const SHUTDOWN_SIGNAL = "spherse-worker-shutdown";
 const SHUTDOWN_ACK_SIGNAL = "spherse-worker-shutdown-ack";
+const PING_SIGNAL = "spherse-worker-ping";
+const PONG_SIGNAL = "spherse-worker-pong";
 const BOOT_TIMEOUT_MS = 30_000;
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 3_000;
+const DEFAULT_PROBE_TIMEOUT_MS = 5_000;
+
+export interface RuntimeWorkerOptions {
+  readonly probeTimeoutMs?: number;
+}
 
 interface WorkerEndpoint {
   postMessage(message: unknown): void;
@@ -38,19 +45,33 @@ function createWorkerEndpoint(): WorkerEndpoint {
 }
 
 export class RuntimeWorker {
+  private readonly probeTimeoutMs: number;
   private endpoint: WorkerEndpoint | null = null;
   private readyPromise: Promise<void> | null = null;
   private rejectPendingBoot: ((err: Error) => void) | null = null;
   private bootTimer: ReturnType<typeof setTimeout> | null = null;
+  private probeTimer: ReturnType<typeof setTimeout> | null = null;
+  private activeProbeId: number | null = null;
+  private nextProbeId = 0;
   private pagehideRegistered = false;
+  private hasAttemptedBoot = false;
+  private everOpenedOrClosed = false;
+  private endpointReady = false;
+  private suspended = false;
   private shutDown = false;
   private shutdownPromise: Promise<void> | null = null;
+  private reconnectPromise: Promise<void> | null = null;
   private readonly frameListeners = new Set<(frame: RpcServerFrame) => void>();
   private readonly closedListeners = new Set<() => void>();
+  private readonly reopenListeners = new Set<() => void>();
   private readonly handlePagehide = (event: PageTransitionEvent) => {
     if (event.persisted) return;
-    this.dispose();
+    this.suspend();
   };
+
+  constructor(options: RuntimeWorkerOptions = {}) {
+    this.probeTimeoutMs = options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+  }
 
   private clearBootTimer(): void {
     if (this.bootTimer !== null) {
@@ -59,17 +80,67 @@ export class RuntimeWorker {
     }
   }
 
+  private clearProbe(): void {
+    if (this.probeTimer !== null) {
+      clearTimeout(this.probeTimer);
+      this.probeTimer = null;
+    }
+    this.activeProbeId = null;
+  }
+
   private registerPagehide(): void {
     if (this.pagehideRegistered || typeof globalThis.addEventListener !== "function") return;
     this.pagehideRegistered = true;
     globalThis.addEventListener("pagehide", this.handlePagehide);
   }
 
-  dispose(): void {
-    if (this.pagehideRegistered && typeof globalThis.removeEventListener === "function") {
-      globalThis.removeEventListener("pagehide", this.handlePagehide);
-      this.pagehideRegistered = false;
+  private unregisterPagehide(): void {
+    if (!this.pagehideRegistered || typeof globalThis.removeEventListener !== "function") return;
+    globalThis.removeEventListener("pagehide", this.handlePagehide);
+    this.pagehideRegistered = false;
+  }
+
+  private notifyClosedListeners(): void {
+    this.everOpenedOrClosed = true;
+    for (const listener of [...this.closedListeners]) {
+      try {
+        listener();
+      } catch {
+        void 0;
+      }
     }
+  }
+
+  private notifyReopenListeners(): void {
+    for (const listener of [...this.reopenListeners]) {
+      try {
+        listener();
+      } catch {
+        void 0;
+      }
+    }
+  }
+
+  suspend(): void {
+    if (this.shutDown) return;
+    this.suspended = true;
+    this.unregisterPagehide();
+    this.clearProbe();
+    if (this.endpoint) {
+      this.resetEndpoint(this.endpoint, true, new Error("spherse runtime worker suspended"));
+    } else {
+      this.clearBootTimer();
+    }
+  }
+
+  resume(): void {
+    if (this.shutDown) return;
+    this.suspended = false;
+  }
+
+  dispose(): void {
+    this.unregisterPagehide();
+    this.clearProbe();
     if (this.endpoint) {
       this.resetEndpoint(this.endpoint, false, new Error("spherse runtime worker disposed"));
     } else {
@@ -80,6 +151,9 @@ export class RuntimeWorker {
   shutdown(timeoutMs = DEFAULT_SHUTDOWN_TIMEOUT_MS): Promise<void> {
     if (this.shutdownPromise) return this.shutdownPromise;
     this.shutDown = true;
+    this.suspended = false;
+    this.clearProbe();
+    this.clearBootTimer();
     this.shutdownPromise = (async () => {
       const target = this.endpoint;
       if (!target) {
@@ -110,7 +184,7 @@ export class RuntimeWorker {
         }
       });
       this.dispose();
-      for (const listener of [...this.closedListeners]) listener();
+      this.notifyClosedListeners();
     })();
     return this.shutdownPromise;
   }
@@ -118,10 +192,12 @@ export class RuntimeWorker {
   private resetEndpoint(target: WorkerEndpoint, notifyClosed: boolean, bootRejectError?: Error): void {
     if (this.endpoint !== target) return;
     this.clearBootTimer();
+    this.clearProbe();
     const rejectBoot = this.rejectPendingBoot;
     this.rejectPendingBoot = null;
     this.endpoint = null;
     this.readyPromise = null;
+    this.endpointReady = false;
     try {
       target.dispose();
     } catch {
@@ -131,7 +207,7 @@ export class RuntimeWorker {
       rejectBoot(bootRejectError);
     }
     if (notifyClosed) {
-      for (const listener of [...this.closedListeners]) listener();
+      this.notifyClosedListeners();
     }
   }
 
@@ -142,17 +218,26 @@ export class RuntimeWorker {
         send: () => {},
       };
     }
+    if (this.suspended) {
+      return {
+        ready: Promise.reject(new Error("spherse runtime worker suspended")),
+        send: () => {},
+      };
+    }
+    this.hasAttemptedBoot = true;
     if (!this.endpoint) {
       let endpoint: WorkerEndpoint;
       try {
         endpoint = createWorkerEndpoint();
       } catch (err) {
+        this.everOpenedOrClosed = true;
         return {
           ready: Promise.reject(err instanceof Error ? err : new Error(String(err))),
           send: () => {},
         };
       }
       this.endpoint = endpoint;
+      this.endpointReady = false;
       this.registerPagehide();
 
       let settled = false;
@@ -163,12 +248,13 @@ export class RuntimeWorker {
           reject(err);
         };
         const failBoot = (message: string) => {
-          if (this.endpoint !== endpoint) return;
+          if (this.shutDown || this.endpoint !== endpoint) return;
           if (settled) {
             this.resetEndpoint(endpoint, true);
             return;
           }
           settled = true;
+          this.everOpenedOrClosed = true;
           this.rejectPendingBoot = null;
           this.resetEndpoint(endpoint, false);
           reject(new Error(message));
@@ -180,13 +266,25 @@ export class RuntimeWorker {
 
         endpoint.addEventListener("message", (ev: MessageEvent) => {
           if (this.endpoint !== endpoint) return;
-          const data = ev.data as { type?: unknown; message?: unknown } | undefined;
+          const data = ev.data as { type?: unknown; message?: unknown; id?: unknown } | undefined;
           if (data?.type === READY_SIGNAL) {
-            if (settled) return;
+            if (this.shutDown || settled) return;
             settled = true;
+            this.endpointReady = true;
             this.rejectPendingBoot = null;
             this.clearBootTimer();
+            const shouldReopen = this.everOpenedOrClosed;
+            this.everOpenedOrClosed = true;
             resolve();
+            if (shouldReopen) {
+              this.notifyReopenListeners();
+            }
+            return;
+          }
+          if (data?.type === PONG_SIGNAL) {
+            if (typeof data.id === "number" && data.id === this.activeProbeId) {
+              this.clearProbe();
+            }
             return;
           }
           if (data?.type === ERROR_SIGNAL) {
@@ -209,7 +307,9 @@ export class RuntimeWorker {
           signal === READY_SIGNAL ||
           signal === ERROR_SIGNAL ||
           signal === SHUTDOWN_SIGNAL ||
-          signal === SHUTDOWN_ACK_SIGNAL
+          signal === SHUTDOWN_ACK_SIGNAL ||
+          signal === PING_SIGNAL ||
+          signal === PONG_SIGNAL
         ) {
           return;
         }
@@ -228,8 +328,65 @@ export class RuntimeWorker {
     };
   }
 
+  reconnect(): Promise<void> {
+    if (this.shutDown) {
+      return Promise.reject(new Error("spherse runtime worker shut down"));
+    }
+    if (this.suspended) {
+      return Promise.reject(new Error("spherse runtime worker suspended"));
+    }
+    if (this.reconnectPromise) {
+      return this.reconnectPromise;
+    }
+    if (this.endpoint && !this.endpointReady && this.readyPromise) {
+      return this.readyPromise;
+    }
+    if (this.endpoint) {
+      this.everOpenedOrClosed = true;
+      this.resetEndpoint(this.endpoint, false, new Error("spherse runtime worker reconnecting"));
+    }
+    const pending = this.acquire().ready.finally(() => {
+      if (this.reconnectPromise === pending) {
+        this.reconnectPromise = null;
+      }
+    });
+    this.reconnectPromise = pending;
+    return pending;
+  }
+
+  probe(): void {
+    if (this.shutDown || this.suspended || !this.hasAttemptedBoot) return;
+    if (!this.endpoint) {
+      this.acquire().ready.catch(() => {});
+      return;
+    }
+    if (!this.endpointReady || this.activeProbeId !== null) return;
+    const target = this.endpoint;
+    const id = ++this.nextProbeId;
+    this.activeProbeId = id;
+    try {
+      target.postMessage({ type: PING_SIGNAL, id });
+    } catch {
+      this.resetEndpoint(target, true);
+      if (!this.shutDown && !this.suspended) {
+        this.acquire().ready.catch(() => {});
+      }
+      return;
+    }
+    this.probeTimer = setTimeout(() => {
+      if (this.shutDown || this.suspended || this.endpoint !== target || this.activeProbeId !== id) {
+        return;
+      }
+      this.clearProbe();
+      this.resetEndpoint(target, true);
+      if (!this.shutDown && !this.suspended) {
+        this.acquire().ready.catch(() => {});
+      }
+    }, this.probeTimeoutMs);
+  }
+
   send(message: RpcClientFrame): void {
-    if (this.shutDown) return;
+    if (this.shutDown || this.suspended) return;
     const handle = this.acquire();
     handle.ready.catch(() => {});
     handle.send(message);
@@ -244,12 +401,29 @@ export class RuntimeWorker {
     this.closedListeners.add(listener);
     return () => this.closedListeners.delete(listener);
   }
+
+  onReopen(listener: () => void): () => void {
+    this.reopenListeners.add(listener);
+    return () => this.reopenListeners.delete(listener);
+  }
 }
 
 const runtimeWorker = new RuntimeWorker();
 
 export function shutdownDefaultRuntimeWorker(timeoutMs?: number): Promise<void> {
   return runtimeWorker.shutdown(timeoutMs);
+}
+
+export function suspendDefaultRuntimeWorker(): void {
+  runtimeWorker.suspend();
+}
+
+export function resumeDefaultRuntimeWorker(): void {
+  runtimeWorker.resume();
+}
+
+export function probeDefaultRuntimeWorker(): void {
+  runtimeWorker.probe();
 }
 
 export function disposeDefaultRuntimeWorker(): void {
@@ -263,6 +437,10 @@ export class RpcWorkerTransport implements RpcTransport {
     return this.runtime.acquire().ready;
   }
 
+  reconnect(): Promise<void> {
+    return this.runtime.reconnect();
+  }
+
   send(frame: RpcClientFrame): void {
     this.runtime.send(frame);
   }
@@ -273,6 +451,14 @@ export class RpcWorkerTransport implements RpcTransport {
 
   onClosed(handler: () => void): () => void {
     return this.runtime.onClosed(handler);
+  }
+
+  onReopen(handler: () => void): () => void {
+    return this.runtime.onReopen(handler);
+  }
+
+  probe(): void {
+    this.runtime.probe();
   }
 
   close(): void {}

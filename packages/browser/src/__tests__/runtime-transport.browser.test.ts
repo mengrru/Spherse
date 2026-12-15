@@ -5,6 +5,8 @@ const READY_SIGNAL = "spherse-worker-ready";
 const ERROR_SIGNAL = "spherse-worker-error";
 const SHUTDOWN_SIGNAL = "spherse-worker-shutdown";
 const SHUTDOWN_ACK_SIGNAL = "spherse-worker-shutdown-ack";
+const PING_SIGNAL = "spherse-worker-ping";
+const PONG_SIGNAL = "spherse-worker-pong";
 
 interface FakePort {
   postMessage: ReturnType<typeof vi.fn>;
@@ -224,5 +226,138 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("suspends on non-persisted pagehide, notifies closed, blocks acquire until resumed, and triggers onReopen after probe rebuild", async () => {
+    const { runtime, transport, port, createdCount } = await connectTransport();
+    const onClosed = vi.fn();
+    const onReopen = vi.fn();
+    transport.onClosed(onClosed);
+    transport.onReopen(onReopen);
+
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false }));
+    expect(port.terminate).toHaveBeenCalledTimes(1);
+    expect(onClosed).toHaveBeenCalledTimes(1);
+
+    await expect(transport.connect()).rejects.toThrow("spherse runtime worker suspended");
+    transport.probe();
+    expect(createdCount()).toBe(1);
+
+    runtime.resume();
+    transport.probe();
+    expect(createdCount()).toBe(2);
+    port.emit({ type: READY_SIGNAL });
+    expect(onReopen).toHaveBeenCalledTimes(1);
+  });
+
+  it("probes a healthy worker with ping/pong without resetting, and rebuilds on probe timeout", async () => {
+    vi.useFakeTimers();
+    try {
+      const { port, createdCount } = installFakeDedicatedWorker();
+      const runtime = new RuntimeWorker({ probeTimeoutMs: 500 });
+      activeRuntimes.push(runtime);
+      const transport = new RpcWorkerTransport(runtime);
+      const onClosed = vi.fn();
+      const onReopen = vi.fn();
+      transport.onClosed(onClosed);
+      transport.onReopen(onReopen);
+
+      const first = transport.connect();
+      port.emit({ type: READY_SIGNAL });
+      await first;
+      expect(onReopen).not.toHaveBeenCalled();
+
+      port.postMessage.mockImplementationOnce((msg: { type?: string; id?: number }) => {
+        if (msg?.type === PING_SIGNAL) {
+          port.emit({ type: PONG_SIGNAL, id: msg.id });
+        }
+      });
+      transport.probe();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(createdCount()).toBe(1);
+      expect(onClosed).not.toHaveBeenCalled();
+      expect(onReopen).not.toHaveBeenCalled();
+
+      transport.probe();
+      transport.probe();
+      const pingCalls = port.postMessage.mock.calls.filter(
+        ([msg]) => typeof msg === "object" && msg !== null && (msg as { type?: unknown }).type === PING_SIGNAL,
+      );
+      expect(pingCalls).toHaveLength(2);
+
+      await vi.advanceTimersByTimeAsync(500);
+      expect(onClosed).toHaveBeenCalledTimes(1);
+      expect(port.terminate).toHaveBeenCalledTimes(1);
+      expect(createdCount()).toBe(2);
+
+      port.emit({ type: READY_SIGNAL });
+      expect(onReopen).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("recovers via probe and emits onReopen even after initial cold-boot failure", async () => {
+    const { port, createdCount } = installFakeDedicatedWorker();
+    const { transport } = createIsolatedTransport();
+    const onReopen = vi.fn();
+    transport.onReopen(onReopen);
+
+    const first = transport.connect();
+    port.emit({ type: ERROR_SIGNAL, message: "cold boot failed" });
+    await expect(first).rejects.toThrow("spherse runtime worker init failed: cold boot failed");
+
+    transport.probe();
+    expect(createdCount()).toBe(2);
+    port.emit({ type: READY_SIGNAL });
+    expect(onReopen).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancels pending probe timer when shutdown starts and emits closed only once", async () => {
+    vi.useFakeTimers();
+    try {
+      const { port } = installFakeDedicatedWorker();
+      const runtime = new RuntimeWorker({ probeTimeoutMs: 200 });
+      activeRuntimes.push(runtime);
+      const transport = new RpcWorkerTransport(runtime);
+      const onClosed = vi.fn();
+      const onReopen = vi.fn();
+      transport.onClosed(onClosed);
+      transport.onReopen(onReopen);
+
+      const first = transport.connect();
+      port.emit({ type: READY_SIGNAL });
+      await first;
+
+      transport.probe();
+      const shutdownPromise = runtime.shutdown(1_000);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(port.terminate).not.toHaveBeenCalled();
+      expect(onClosed).not.toHaveBeenCalled();
+
+      port.emit({ type: SHUTDOWN_ACK_SIGNAL });
+      await shutdownPromise;
+      expect(port.terminate).toHaveBeenCalledTimes(1);
+      expect(onClosed).toHaveBeenCalledTimes(1);
+      expect(onReopen).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("coalesces concurrent reconnect() calls without killing a freshly booting worker", async () => {
+    const { port, transport, createdCount } = await connectTransport();
+    const onReopen = vi.fn();
+    transport.onReopen(onReopen);
+
+    const r1 = transport.reconnect();
+    const r2 = transport.reconnect();
+    expect(r2).toBe(r1);
+    expect(createdCount()).toBe(2);
+    expect(port.terminate).toHaveBeenCalledTimes(1);
+
+    port.emit({ type: READY_SIGNAL });
+    await Promise.all([r1, r2]);
+    expect(onReopen).toHaveBeenCalledTimes(1);
   });
 });

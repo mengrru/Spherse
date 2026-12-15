@@ -4,6 +4,8 @@ import { BrowserRpcApp, type RpcMessagePort } from "./rpc-app.js";
 const ERROR_SIGNAL = "spherse-worker-error";
 const SHUTDOWN_SIGNAL = "spherse-worker-shutdown";
 const SHUTDOWN_ACK_SIGNAL = "spherse-worker-shutdown-ack";
+const PING_SIGNAL = "spherse-worker-ping";
+const PONG_SIGNAL = "spherse-worker-pong";
 
 let appPromise: Promise<BrowserRpcApp> | null = null;
 let shuttingDown = false;
@@ -44,9 +46,18 @@ async function handleShutdown(): Promise<void> {
 }
 
 self.addEventListener("message", (ev: MessageEvent) => {
-  const data = ev.data as { type?: unknown } | undefined;
+  const data = ev.data as { type?: unknown; id?: unknown } | undefined;
   if (data?.type === SHUTDOWN_SIGNAL) {
     void handleShutdown();
+    return;
+  }
+  if (data?.type === PING_SIGNAL) {
+    if (shuttingDown) return;
+    try {
+      workerPort.postMessage({ type: PONG_SIGNAL, id: data.id });
+    } catch {
+      void 0;
+    }
   }
 });
 
