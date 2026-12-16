@@ -1,7 +1,7 @@
 # Design: 彻底修复 iOS Safari 后台 Jetsam 重载恢复旧版 HTML 导致 Feature 消失
 
 - 日期：2026-12-16
-- 状态：implementing（已完成设计评审，全部 0 critical / 4 important / 2 medium / 2 minor 反馈已纳入修订）
+- 状态：implemented（已完成设计评审、实现、独立 code review 全部 critical/important/medium 反馈修复与文档同步）
 - 分支：`fix/browser-resume-feature-loss-v2`（基于 `origin/dev` `67a47ee8`）
 - 关联：[2026-12-16-browser-resume-missing-features](../2026-12-16-browser-resume-missing-features/design.md)（PR #243）
 
@@ -151,3 +151,19 @@ PR #243 + #244（`67a47ee8`）于 2026-12-16 03:43 部署上线、`https://spher
 | M1 | medium | `src/sw/navigation.ts` 需同时通过 `tsconfig.sw.json` 与 `tsconfig.test.json` 且不向 `dist/sw.js` 引入额外共享 chunk | 采纳：`navigation.ts` 保持零跨目录 import 与共享标准类型（§2.1） |
 | M2 | medium | `main.tsx` `onResume` 中 SW 更新调用需与首屏保持一致的 `navigator.serviceWorker` 守卫 | 采纳：补齐三段守卫与 `.catch(() => {})`（§2.1） |
 | m1–m2 | minor | E2E 同步等待 `controller` 与 `cache.put` 用 `expect.poll`；§2.2 补去掉 `no-store` 不影响 bfcache 说明 | 全部采纳并补入 §2.2、§4 |
+
+---
+
+## 7. Code Review 处置记录
+
+独立 code review（subagent `V2 Code Reviewer`，基于 `67a47ee8..ccfc5e61`）产出 0 Critical / 2 Important / 3 Medium / 2 Minor：
+
+| 编号 | 级别 | 审查要点 | 处置结论 |
+|---|---|---|---|
+| I1 | important | `handleAppNavigation` `200 OK` 分支中 `sanitizeNavigationResponse`（`res.arrayBuffer()`）在降级 `try/catch` 之外，传输中途断流无法回退缓存 | 已修复：将 `sanitizeNavigationResponse` 纳入 `try/catch`，读体失败时查缓存兜底，并补回归单测 |
+| I2 | important | Playwright E2E 首跳后缓存为空再导航，无法区分 Network-First 与 Cache-First | 已修复：在 `controller !== null` 后预写入带 `stale-sentinel` 的旧 HTML 缓存，断言新导航渲染新壳且覆写清除哨兵 |
+| M1 | medium | `isCacheableHtmlResponse` 未排除 0 字节 `200 text/html` 空响应体 | 已修复：增加 `body.byteLength === 0` 守卫并补单测 |
+| M2 | medium | `sw/index.ts` 直接求值全局 `caches` 未做同步 `try/catch`，受限上下文抛 `SecurityError` 可能跳过 `clients.claim()` 或 `respondWith` | 已修复：抽取 `getAvailableCaches()` 同步容错封装 |
+| M3 | medium | 单测缺 `304`、非 `ok` 非重定向无缓存、断网/5xx 读缓存异常、子路径 `base: "/dev/browser/"` 四类边界覆盖 | 已修复：全部补入 `sw-navigation.node.test.ts` |
+| m1 | minor | `NULL_BODY_STATUSES` 在 `sw/index.ts` 与 `sw/navigation.ts` 重复定义 | 暂不合并：保持 `navigation.ts` 最小导出面，不额外导出内部常量 |
+| m2 | minor | `isAppEntryNavigation` 中 `api/projects/` 与 `sandbox/` 显式前缀排除在精确匹配前冗余 | 保持现状：作为防未来放宽入口匹配时的显式纵深防御守卫 |

@@ -70,7 +70,7 @@ async function sanitizeNavigationResponse(res: Response): Promise<SanitizedRespo
 }
 
 function isCacheableHtmlResponse(res: Response, body: ArrayBuffer | null, headers: Headers): boolean {
-  if (res.status !== 200 || res.type === "opaque" || body === null) return false;
+  if (res.status !== 200 || res.type === "opaque" || body === null || body.byteLength === 0) return false;
   const contentType = (headers.get("content-type") ?? "").toLowerCase();
   return contentType.includes("text/html");
 }
@@ -116,7 +116,14 @@ export async function handleAppNavigation(
   }
 
   if (networkResponse.ok) {
-    const sanitized = await sanitizeNavigationResponse(networkResponse);
+    let sanitized: SanitizedResponse;
+    try {
+      sanitized = await sanitizeNavigationResponse(networkResponse);
+    } catch (err) {
+      const cached = await readFallbackFromCache(options.caches, cacheName, canonicalUrl);
+      if (cached) return { response: cached };
+      throw err;
+    }
     let cacheWrite: Promise<void> | undefined;
     if (options.caches && isCacheableHtmlResponse(networkResponse, sanitized.body, sanitized.headers)) {
       const cachedHeaders = new Headers(sanitized.headers);

@@ -59,13 +59,20 @@ async function handlePreviewRequest(request: Request): Promise<Response> {
 
 const swScope = self as unknown as ServiceWorkerGlobalScope;
 
+function getAvailableCaches(): CacheStorage | null {
+  try {
+    return typeof caches !== "undefined" ? caches : null;
+  } catch {
+    return null;
+  }
+}
+
 swScope.addEventListener("install", (event) => {
   event.waitUntil(swScope.skipWaiting());
 });
 
 swScope.addEventListener("activate", (event) => {
-  const availableCaches = typeof caches !== "undefined" ? caches : null;
-  event.waitUntil(Promise.all([cleanupOldNavCaches(availableCaches, assetBase()), swScope.clients.claim()]));
+  event.waitUntil(Promise.all([cleanupOldNavCaches(getAvailableCaches(), assetBase()), swScope.clients.claim()]));
 });
 
 swScope.addEventListener("fetch", (event) => {
@@ -77,12 +84,11 @@ swScope.addEventListener("fetch", (event) => {
     return;
   }
   if (isAppEntryNavigation(event.request, url, swScope.location.origin, base)) {
-    const availableCaches = typeof caches !== "undefined" ? caches : null;
     const navPromise = handleAppNavigation({
       request: event.request,
       origin: swScope.location.origin,
       base,
-      caches: availableCaches,
+      caches: getAvailableCaches(),
     });
     event.respondWith(navPromise.then((result) => result.response));
     event.waitUntil(navPromise.then((result) => result.cacheWrite).catch(() => {}));

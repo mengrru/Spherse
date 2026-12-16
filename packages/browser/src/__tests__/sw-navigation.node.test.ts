@@ -237,7 +237,7 @@ describe("handleAppNavigation", () => {
     expect(stores.size).toBe(0);
   });
 
-  it("does not cache non-200 or non-HTML responses", async () => {
+  it("does not cache non-200, empty, or non-HTML responses", async () => {
     const { storage, stores } = createMemoryCacheStorage();
 
     const partial = await handleAppNavigation({
@@ -254,6 +254,20 @@ describe("handleAppNavigation", () => {
     expect(partial.response.status).toBe(206);
     expect(partial.cacheWrite).toBeUndefined();
 
+    const emptyHtml = await handleAppNavigation({
+      request: new Request("https://spherse.app/"),
+      origin: "https://spherse.app",
+      base: "/",
+      caches: storage,
+      fetchImpl: async () =>
+        new Response("", {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        }),
+    });
+    expect(emptyHtml.response.status).toBe(200);
+    expect(emptyHtml.cacheWrite).toBeUndefined();
+
     const json = await handleAppNavigation({
       request: new Request("https://spherse.app/"),
       origin: "https://spherse.app",
@@ -268,6 +282,115 @@ describe("handleAppNavigation", () => {
     expect(json.response.status).toBe(200);
     expect(json.cacheWrite).toBeUndefined();
     expect(stores.size).toBe(0);
+  });
+
+  it("handles 304 responses with null body safely on both cache hit and cache miss", async () => {
+    const { storage } = createMemoryCacheStorage();
+    const miss304 = await handleAppNavigation({
+      request: new Request("https://spherse.app/"),
+      origin: "https://spherse.app",
+      base: "/",
+      caches: storage,
+      fetchImpl: async () => {
+        const res = new Response(null, { status: 304 });
+        Object.defineProperty(res, "redirected", { value: true });
+        return res;
+      },
+    });
+    expect(miss304.response.status).toBe(304);
+    expect(miss304.response.redirected).toBe(false);
+
+    const seed = await handleAppNavigation({
+      request: new Request("https://spherse.app/"),
+      origin: "https://spherse.app",
+      base: "/",
+      caches: storage,
+      fetchImpl: async () =>
+        new Response("<html>cached-for-304</html>", {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        }),
+    });
+    await seed.cacheWrite;
+
+    const hit304 = await handleAppNavigation({
+      request: new Request("https://spherse.app/"),
+      origin: "https://spherse.app",
+      base: "/",
+      caches: storage,
+      fetchImpl: async () => new Response(null, { status: 304 }),
+    });
+    expect(hit304.response.status).toBe(200);
+    expect(await hit304.response.text()).toBe("<html>cached-for-304</html>");
+  });
+
+  it("falls back to cached HTML when streaming a 200 response body fails", async () => {
+    const { storage } = createMemoryCacheStorage();
+    const seed = await handleAppNavigation({
+      request: new Request("https://spherse.app/"),
+      origin: "https://spherse.app",
+      base: "/",
+      caches: storage,
+      fetchImpl: async () =>
+        new Response("<html>fallback-on-stream-err</html>", {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        }),
+    });
+    await seed.cacheWrite;
+
+    const brokenBody = new Response("<html>truncated</html>", {
+      status: 200,
+      headers: { "content-type": "text/html" },
+    });
+    vi.spyOn(brokenBody, "arrayBuffer").mockRejectedValue(new TypeError("connection reset"));
+
+    const recovered = await handleAppNavigation({
+      request: new Request("https://spherse.app/"),
+      origin: "https://spherse.app",
+      base: "/",
+      caches: storage,
+      fetchImpl: async () => brokenBody,
+    });
+    expect(recovered.response.status).toBe(200);
+    expect(await recovered.response.text()).toBe("<html>fallback-on-stream-err</html>");
+
+    const brokenWithoutCache = new Response("<html>truncated</html>", {
+      status: 200,
+      headers: { "content-type": "text/html" },
+    });
+    vi.spyOn(brokenWithoutCache, "arrayBuffer").mockRejectedValue(new TypeError("stream aborted"));
+
+    await expect(
+      handleAppNavigation({
+        request: new Request("https://spherse.app/"),
+        origin: "https://spherse.app",
+        base: "/",
+        caches: null,
+        fetchImpl: async () => brokenWithoutCache,
+      }),
+    ).rejects.toThrow("stream aborted");
+  });
+
+  it("scopes cache name and canonical entry key to subpath base", async () => {
+    const { storage, stores } = createMemoryCacheStorage();
+    const result = await handleAppNavigation({
+      request: new Request("https://spherse.mengru.work/dev/browser/index.html?v=2"),
+      origin: "https://spherse.mengru.work",
+      base: "/dev/browser/",
+      caches: storage,
+      fetchImpl: async () =>
+        new Response("<html>dev-shell</html>", {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        }),
+    });
+    await result.cacheWrite;
+
+    const cachedMap = stores.get("spherse-nav-v1:/dev/browser/");
+    expect(cachedMap).toBeDefined();
+    expect([...cachedMap!.keys()]).toEqual(["https://spherse.mengru.work/dev/browser/"]);
+    expect(await cachedMap!.get("https://spherse.mengru.work/dev/browser/")!.text()).toBe("<html>dev-shell</html>");
   });
 
   it("falls back to canonical cache on network error or 5xx with ignoreVary", async () => {
@@ -312,7 +435,7 @@ describe("handleAppNavigation", () => {
     ]);
   });
 
-  it("rethrows network error and returns sanitized error response when cache is empty", async () => {
+  it("rethrows network error and returns error responses when cache is empty", async () => {
     const { storage } = createMemoryCacheStorage();
 
     await expect(
@@ -327,7 +450,18 @@ describe("handleAppNavigation", () => {
       }),
     ).rejects.toThrow("offline");
 
-    const errRes = await handleAppNavigation({
+    const directErr = await handleAppNavigation({
+      request: new Request("https://spherse.app/"),
+      origin: "https://spherse.app",
+      base: "/",
+      caches: storage,
+      fetchImpl: async () => new Response("direct error", { status: 503 }),
+    });
+    expect(directErr.response.status).toBe(503);
+    expect(directErr.response.redirected).toBe(false);
+    expect(await directErr.response.text()).toBe("direct error");
+
+    const redirectedErr = await handleAppNavigation({
       request: new Request("https://spherse.app/"),
       origin: "https://spherse.app",
       base: "/",
@@ -341,13 +475,13 @@ describe("handleAppNavigation", () => {
         return res;
       },
     });
-    expect(errRes.response.status).toBe(503);
-    expect(errRes.response.redirected).toBe(false);
-    expect(errRes.response.headers.get("content-encoding")).toBeNull();
-    expect(await errRes.response.text()).toBe("upstream error");
+    expect(redirectedErr.response.status).toBe(503);
+    expect(redirectedErr.response.redirected).toBe(false);
+    expect(redirectedErr.response.headers.get("content-encoding")).toBeNull();
+    expect(await redirectedErr.response.text()).toBe("upstream error");
   });
 
-  it("tolerates CacheStorage failures without failing navigation", async () => {
+  it("tolerates CacheStorage failures on both write and fallback read paths", async () => {
     const brokenStorage: NavCacheStorage = {
       open: vi.fn(async () => {
         throw new Error("QuotaExceededError");
@@ -374,6 +508,28 @@ describe("handleAppNavigation", () => {
 
     expect(await result.response.text()).toBe("<html>still-works</html>");
     await expect(result.cacheWrite).resolves.toBeUndefined();
+
+    await expect(
+      handleAppNavigation({
+        request: new Request("https://spherse.app/"),
+        origin: "https://spherse.app",
+        base: "/",
+        caches: brokenStorage,
+        fetchImpl: async () => {
+          throw new TypeError("offline");
+        },
+      }),
+    ).rejects.toThrow("offline");
+
+    const fallbackErr = await handleAppNavigation({
+      request: new Request("https://spherse.app/"),
+      origin: "https://spherse.app",
+      base: "/",
+      caches: brokenStorage,
+      fetchImpl: async () => new Response("server down", { status: 500 }),
+    });
+    expect(fallbackErr.response.status).toBe(500);
+    expect(await fallbackErr.response.text()).toBe("server down");
   });
 });
 
