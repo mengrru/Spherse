@@ -1,4 +1,5 @@
-import type { FsEntry, FsPort, FsStat, FsWatchEvent, FsWatchEventKind } from "./fs-port.js";
+import { ConflictError } from "../errors.js";
+import type { FsAppendOptions, FsEntry, FsPort, FsStat, FsWatchEvent, FsWatchEventKind } from "./fs-port.js";
 
 const DRIVE_RE = /^[a-zA-Z]:/;
 const textEncoder = new TextEncoder();
@@ -464,34 +465,139 @@ export class OpfsFsPort implements FsPort {
       } catch (err) {
         if ((err as DOMException)?.name !== "NotFoundError") throw err;
       }
-      const created = await this.writeTextInternal(segments, content, relPath);
+      const { handle, created } = await this.fileForWrite(segments, relPath);
+      const syncHandle = handle as SyncCapableFileHandle;
+      if (content.length > 0 && typeof syncHandle.createSyncAccessHandle === "function") {
+        const bytes = textEncoder.encode(content);
+        let access: OpfsSyncAccessHandle;
+        try {
+          access = await syncHandle.createSyncAccessHandle();
+        } catch (err) {
+          if ((err as DOMException)?.name === "NoModificationAllowedError") {
+            return false;
+          }
+          throw err;
+        }
+        let wrote = false;
+        let failedAfterWrite = false;
+        try {
+          if (access.getSize() > 0) {
+            return false;
+          }
+          wrote = true;
+          writeAllBytes(access, bytes, 0);
+          access.flush();
+        } catch (err) {
+          if (wrote) {
+            failedAfterWrite = true;
+            try {
+              access.truncate(0);
+              access.flush();
+            } catch {
+              void 0;
+            }
+          }
+          throw err;
+        } finally {
+          access.close();
+          if (failedAfterWrite) {
+            await this.rmInternal(segments, { recursive: false }).catch(() => {});
+          }
+        }
+        this.emitCreatedDirs(created);
+        this.emitWatch(key, "add");
+        return true;
+      }
+      if (typeof syncHandle.createWritable === "function") {
+        const writable = await syncHandle.createWritable();
+        try {
+          await writable.write(content);
+          await writable.close();
+        } catch (err) {
+          await writable.abort().catch(() => {});
+          await this.rmInternal(segments, { recursive: false }).catch(() => {});
+          throw err;
+        }
+      } else if (typeof syncHandle.createSyncAccessHandle === "function") {
+        let access: OpfsSyncAccessHandle;
+        try {
+          access = await syncHandle.createSyncAccessHandle();
+        } catch (err) {
+          if ((err as DOMException)?.name === "NoModificationAllowedError") {
+            return false;
+          }
+          throw err;
+        }
+        try {
+          access.truncate(0);
+          access.flush();
+        } finally {
+          access.close();
+        }
+      } else {
+        throw new Error(`OPFS handle supports neither createWritable nor createSyncAccessHandle: ${relPath}`);
+      }
       this.emitCreatedDirs(created);
       this.emitWatch(key, "add");
       return true;
     });
   }
 
-  async appendFile(relPath: string, content: string): Promise<void> {
+  async appendFile(relPath: string, content: string, options?: FsAppendOptions): Promise<void> {
     const segments = assertRelInside(relPath);
     if (segments.length === 0) throw new Error(`FsPort rejects empty file path: ${relPath}`);
     const key = segments.join("/");
+    const expectedSize = options?.expectedSize;
     await this.withPathLock(key, async () => {
       const existed = this.watchers.size > 0 ? await this.pathExists(segments) : false;
-      const { handle, created } = await this.fileForWrite(segments, relPath);
+      let handle: FileSystemFileHandle;
+      let created: string[] = [];
+      if (expectedSize !== undefined && expectedSize > 0) {
+        try {
+          handle = await this.fileForRead(segments, relPath);
+        } catch (err) {
+          if ((err as DOMException)?.name === "NotFoundError") {
+            throw new ConflictError(
+              `Concurrent append conflict on ${relPath}: expected size ${expectedSize}, got 0`,
+            );
+          }
+          throw err;
+        }
+      } else {
+        const opened = await this.fileForWrite(segments, relPath);
+        handle = opened.handle;
+        created = opened.created;
+      }
       const syncHandle = handle as SyncCapableFileHandle;
       if (typeof syncHandle.createSyncAccessHandle === "function") {
         const bytes = textEncoder.encode(content);
-        if (bytes.byteLength > 0) {
-          const access = await syncHandle.createSyncAccessHandle();
-          let origSize: number | null = null;
+        if (bytes.byteLength > 0 || expectedSize !== undefined) {
+          let access: OpfsSyncAccessHandle;
           try {
-            origSize = access.getSize();
-            writeAllBytes(access, bytes, origSize);
-            access.flush();
+            access = await syncHandle.createSyncAccessHandle();
           } catch (err) {
-            if (origSize !== null) {
+            if (expectedSize !== undefined && (err as DOMException)?.name === "NoModificationAllowedError") {
+              throw new ConflictError(`Concurrent append lock conflict on ${relPath}`);
+            }
+            throw err;
+          }
+          let rollbackSize: number | null = null;
+          try {
+            const origSize = access.getSize();
+            if (expectedSize !== undefined && origSize !== expectedSize) {
+              throw new ConflictError(
+                `Concurrent append conflict on ${relPath}: expected size ${expectedSize}, got ${origSize}`,
+              );
+            }
+            if (bytes.byteLength > 0) {
+              rollbackSize = origSize;
+              writeAllBytes(access, bytes, origSize);
+              access.flush();
+            }
+          } catch (err) {
+            if (rollbackSize !== null) {
               try {
-                access.truncate(origSize);
+                access.truncate(rollbackSize);
                 access.flush();
               } catch {
                 void 0;
@@ -511,6 +617,16 @@ export class OpfsFsPort implements FsPort {
         size = (await handle.getFile()).size;
       } catch (err) {
         if ((err as DOMException)?.name !== "NotFoundError") throw err;
+      }
+      if (expectedSize !== undefined && size !== expectedSize) {
+        throw new ConflictError(
+          `Concurrent append conflict on ${relPath}: expected size ${expectedSize}, got ${size}`,
+        );
+      }
+      if (content.length === 0) {
+        this.emitCreatedDirs(created);
+        this.emitWatch(key, existed ? "change" : "add");
+        return;
       }
       const writable = await handle.createWritable({ keepExistingData: true });
       try {

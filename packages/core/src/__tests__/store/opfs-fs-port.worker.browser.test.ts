@@ -76,4 +76,27 @@ describe("OpfsFsPort inside DedicatedWorker (createSyncAccessHandle)", () => {
     expect(res.orphanErrorName).toBe("QuotaExceededError");
     expect(res.orphanStat).toBeNull();
   });
+
+  it("enforces expectedSize CAS in SyncAccessHandle without phantom files and keeps writeFileIfMissing atomic", async () => {
+    const res = await runInDedicatedWorker<{
+      staleConflict: boolean;
+      missingConflict: boolean;
+      phantomStat: unknown;
+      phantomDirStat: unknown;
+      content: string;
+      createdTrueCount: number;
+      chunk0Content: string;
+      lockErrorMappedToConflict: boolean;
+      lockErrorWriteIfMissingFalse: boolean;
+    }>("append-expected-size-cas");
+    expect(res.staleConflict).toBe(true);
+    expect(res.missingConflict).toBe(true);
+    expect(res.phantomStat).toBeNull();
+    expect(res.phantomDirStat).toBeNull();
+    expect(res.content).toBe("line0\nline1\n");
+    expect(res.createdTrueCount).toBe(1);
+    expect(['{"seq":0,"w":"a"}\n', '{"seq":0,"w":"b"}\n']).toContain(res.chunk0Content);
+    expect(res.lockErrorMappedToConflict).toBe(true);
+    expect(res.lockErrorWriteIfMissingFalse).toBe(false);
+  });
 });

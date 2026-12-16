@@ -258,7 +258,12 @@ export class SessionsService extends Service {
   }
 
   async withdrawLastTurn(sessionId: string): Promise<number> {
-    return this.activeEntry(sessionId).runner.withdrawLastTurn();
+    const entry = this.activeEntry(sessionId);
+    try {
+      return await entry.runner.withdrawLastTurn();
+    } finally {
+      await this.evictIfDiverged(sessionId, entry);
+    }
   }
 
   async resolveControlRequest(sessionId: string, requestId: string, decision: unknown): Promise<void> {

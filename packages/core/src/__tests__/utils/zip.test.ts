@@ -566,7 +566,10 @@ describe("sanitizeZipRootFolderName & exportProjectZip", () => {
     expect(isProjectExportSkippedEntry(".spherse/.tmp-skill-install-abc/SKILL.md", false)).toBe(true);
     expect(isProjectExportSkippedEntry(".spherse/.tmp-skill-backup-abc", true)).toBe(true);
     expect(isProjectExportSkippedEntry(".spherse/agents/a/sessions/s1/00000000.jsonl", false)).toBe(false);
+    expect(isProjectExportSkippedEntry(".spherse/agents/a/sessions/s1/00000000.jsonl.corrupt-1700000000000", false)).toBe(true);
     expect(isProjectExportSkippedEntry(".spherse/agents/a/memory/entries.jsonl", false)).toBe(false);
+    expect(isProjectExportSkippedEntry(".spherse/agents/a/memory/entries.jsonl.corrupt-1700000000000", false)).toBe(true);
+    expect(isProjectExportSkippedEntry("notes/data.corrupt-sample.json", false)).toBe(false);
     expect(isProjectExportSkippedEntry(".spherse/agents/a/mcp.json", false, "full")).toBe(false);
   });
 

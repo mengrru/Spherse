@@ -1,3 +1,4 @@
+import { ConflictError } from "../../errors.js";
 import type { SessionStorePort } from "../../store/session-port.js";
 import { EVENT_SCHEMA_VERSION, type SessionEvent, type SessionEventMap, type SessionEventType } from "./events.js";
 
@@ -193,7 +194,7 @@ export class SessionEventLog implements SessionEventWriter {
         await this.store.appendEvents(this.sessionId, events, EVENT_SCHEMA_VERSION);
       } catch (err) {
         const opIndex = removeOp();
-        if (op.streamedAfter) {
+        if (op.streamedAfter || err instanceof ConflictError) {
           this.failPersist(err);
         } else {
           this.rollbackPendingOp(op, opIndex);

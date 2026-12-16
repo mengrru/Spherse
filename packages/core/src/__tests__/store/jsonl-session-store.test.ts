@@ -5,8 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { FsPort } from "../../store/fs-port.js";
 import { NodeFsPort } from "../../node/node-fs-port.js";
-import { StoreClosedError } from "../../errors.js";
+import { ConflictError, StoreClosedError } from "../../errors.js";
 import type { SessionEvent } from "../../services/sessions/events.js";
+import { SessionEventLog } from "../../services/sessions/event-log.js";
 import { JsonlSessionStore } from "../../store/jsonl-session-store.js";
 import type { SessionChangePayload } from "../../store/session-port.js";
 
@@ -571,5 +572,279 @@ describe("JsonlSessionStore invariants", () => {
 
     await reopened.close();
     await expect(reopened.searchMessages("keyword", 10)).rejects.toBeInstanceOf(StoreClosedError);
+  });
+
+  it("rejects stale concurrent JsonlSessionStore appends via expectedSize CAS and writeFileIfMissing without duplicating seq", async () => {
+    const storeA = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    const id = await storeA.createSession("race");
+
+    const storeB = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    expect(await storeB.maxSeq(id)).toBeNull();
+
+    await storeA.appendEvents(id, [{ seq: 0, type: "turn/start", time: 1, data: {} }], 1);
+    await expect(
+      storeB.appendEvents(id, [{ seq: 0, type: "turn/start", time: 2, data: {} }], 1),
+    ).rejects.toBeInstanceOf(ConflictError);
+
+    expect(await storeB.maxSeq(id)).toBe(0);
+    await storeA.appendEvents(
+      id,
+      [{ seq: 1, type: "user/message", time: 3, data: { message: userMsg("from A", 3) } }],
+      1,
+    );
+    await expect(
+      storeB.appendEvents(id, [{ seq: 1, type: "turn/end", time: 4, data: { reason: "aborted" } }], 1),
+    ).rejects.toBeInstanceOf(ConflictError);
+
+    const fresh = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    expect((await fresh.readEvents(id)).map((e) => [e.seq, e.type])).toEqual([
+      [0, "turn/start"],
+      [1, "user/message"],
+    ]);
+
+    await storeA.close();
+    await storeB.close();
+    await fresh.close();
+  });
+
+  it("keeps appendEvents successful and schedules retry when post-append meta.json write fails", async () => {
+    let failMeta = false;
+    const warn = vi.fn();
+    const flakyFs: FsPort = Object.create(fsPort) as FsPort;
+    flakyFs.writeFile = async (relPath, content) => {
+      if (failMeta && (relPath.endsWith("meta.json.spmeta.tmp") || relPath.endsWith("meta.json"))) {
+        throw new Error("EIO: transient meta write failure");
+      }
+      return fsPort.writeFile(relPath, content);
+    };
+
+    const store = new JsonlSessionStore(flakyFs, relAgentDir, "agent-1", {
+      metaFlushIntervalMs: 0,
+      logger: {
+        level: "warn",
+        info: vi.fn(),
+        warn,
+        error: vi.fn(),
+        debug: vi.fn(),
+        trace: vi.fn(),
+        fatal: vi.fn(),
+        child: () => ({} as never),
+      },
+    });
+    const id = await store.createSession("meta-resilient");
+    const log = await SessionEventLog.open(store, id);
+
+    failMeta = true;
+    const first = await log.appendAndFlush("turn/start", {});
+    expect(first.seq).toBe(0);
+    expect(log.hasWriteError).toBe(false);
+    expect(warn).toHaveBeenCalled();
+
+    failMeta = false;
+    const second = await log.appendAndFlush("turn/end", { reason: "completed" });
+    expect(second.seq).toBe(1);
+    expect((await store.readEvents(id)).map((e) => [e.seq, e.type])).toEqual([
+      [0, "turn/start"],
+      [1, "turn/end"],
+    ]);
+    await store.close();
+  });
+
+  it("self-heals duplicate seq 7 logs on readEvents, backs up corrupt chunk, and allows subsequent appends", async () => {
+    const store = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    const id = await store.createSession("corrupt-dup-seq");
+    const baseEvents: SessionEvent[] = [
+      { seq: 0, type: "user/message", time: 1, data: { message: userMsg("m0", 1) } },
+      { seq: 1, type: "turn/start", time: 2, data: {} },
+      { seq: 2, type: "turn/end", time: 3, data: { reason: "completed" } },
+      { seq: 3, type: "user/message", time: 4, data: { message: userMsg("m1", 4) } },
+      { seq: 4, type: "turn/start", time: 5, data: {} },
+      { seq: 5, type: "turn/end", time: 6, data: { reason: "completed" } },
+      { seq: 6, type: "turn/start", time: 7, data: {} },
+      { seq: 7, type: "turn/end", time: 8, data: { reason: "aborted" } },
+    ];
+    await store.appendEvents(id, baseEvents, 1);
+    await store.close();
+
+    const sessionDir = path.join(tmpDir, relAgentDir, "sessions", id);
+    const chunkPath = path.join(sessionDir, "00000000.jsonl");
+    const rawBefore = fs.readFileSync(chunkPath, "utf-8");
+    const dupLine = JSON.stringify({
+      schemaVersion: 1,
+      seq: 7,
+      type: "user/message",
+      time: 9,
+      data: { message: userMsg("recovered payload", 9) },
+    });
+    fs.appendFileSync(chunkPath, `${dupLine}\n`, "utf-8");
+
+    const warn = vi.fn();
+    const reopened = new JsonlSessionStore(fsPort, relAgentDir, "agent-1", {
+      logger: {
+        level: "warn",
+        info: vi.fn(),
+        warn,
+        error: vi.fn(),
+        debug: vi.fn(),
+        trace: vi.fn(),
+        fatal: vi.fn(),
+        child: () => ({} as never),
+      },
+    });
+    const repaired = await reopened.readEvents(id);
+    expect(repaired.map((e) => e.seq)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(repaired[7].type).toBe("user/message");
+    expect(warn).toHaveBeenCalled();
+
+    const files = fs.readdirSync(sessionDir);
+    const backup = files.find((name) => name.startsWith("00000000.jsonl.corrupt-"));
+    expect(backup).toBeDefined();
+    expect(fs.readFileSync(path.join(sessionDir, backup!), "utf-8")).toBe(`${rawBefore}${dupLine}\n`);
+
+    await reopened.appendEvents(id, [{ seq: 8, type: "turn/end", time: 10, data: { reason: "aborted" } }], 1);
+    await reopened.close();
+
+    const third = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    expect((await third.readEvents(id)).map((e) => e.seq)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    await third.close();
+  });
+
+  it("self-heals duplicate seq when accessed via maxSeq or readEventsAfter and cleans obsolete multi-chunk files", async () => {
+    const store = new JsonlSessionStore(fsPort, relAgentDir, "agent-1", { maxChunkBytes: 180 });
+    const id = await store.createSession("multi-chunk-heal");
+    await store.appendEvents(
+      id,
+      [
+        { seq: 0, type: "user/message", time: 1, data: { message: userMsg("a".repeat(80), 1) } },
+        { seq: 1, type: "turn/start", time: 2, data: {} },
+      ],
+      1,
+    );
+    await store.appendEvents(
+      id,
+      [
+        { seq: 2, type: "user/message", time: 3, data: { message: userMsg("b".repeat(80), 3) } },
+        { seq: 3, type: "turn/end", time: 4, data: { reason: "completed" } },
+      ],
+      1,
+    );
+    await store.close();
+
+    const sessionDir = path.join(tmpDir, relAgentDir, "sessions", id);
+    const chunk0 = path.join(sessionDir, "00000000.jsonl");
+    const chunk2 = path.join(sessionDir, "00000002.jsonl");
+    fs.appendFileSync(
+      chunk0,
+      `${JSON.stringify({ schemaVersion: 1, seq: 1, type: "turn/start", time: 2, data: {} })}\n`,
+      "utf-8",
+    );
+    fs.appendFileSync(
+      chunk2,
+      `${JSON.stringify({ schemaVersion: 1, seq: 3, type: "turn/end", time: 5, data: { reason: "aborted" } })}\n`,
+      "utf-8",
+    );
+
+    const viaAfter = new JsonlSessionStore(fsPort, relAgentDir, "agent-1", { maxChunkBytes: 180 });
+    const tail = await viaAfter.readEventsAfter(id, 1, 1);
+    expect(tail.map((e) => [e.seq, e.type])).toEqual([[2, "user/message"]]);
+    expect((await viaAfter.readEvents(id)).map((e) => e.seq)).toEqual([0, 1, 2, 3]);
+    await viaAfter.close();
+
+    const coldSeedStore = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    const idColdMax = await coldSeedStore.createSession("cold-max-seq-heal");
+    await coldSeedStore.appendEvents(
+      idColdMax,
+      [
+        { seq: 0, type: "turn/start", time: 1, data: {} },
+        { seq: 1, type: "turn/end", time: 2, data: { reason: "aborted" } },
+      ],
+      1,
+    );
+    await coldSeedStore.close();
+    const coldChunkPath = path.join(tmpDir, relAgentDir, "sessions", idColdMax, "00000000.jsonl");
+    fs.appendFileSync(
+      coldChunkPath,
+      `${JSON.stringify({ schemaVersion: 1, seq: 1, type: "turn/end", time: 3, data: { reason: "completed" } })}\n`,
+      "utf-8",
+    );
+    const viaColdMax = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    expect(await viaColdMax.maxSeq(idColdMax)).toBe(1);
+    const healedCold = await viaColdMax.readEvents(idColdMax);
+    expect(healedCold).toHaveLength(2);
+    expect(healedCold[1].type === "turn/end" && healedCold[1].data.reason).toBe("completed");
+    await viaColdMax.close();
+
+    const store2 = new JsonlSessionStore(fsPort, relAgentDir, "agent-1", { maxChunkBytes: 180 });
+    const id2 = await store2.createSession("multi-chunk-shift");
+    await store2.appendEvents(
+      id2,
+      [
+        { seq: 0, type: "user/message", time: 1, data: { message: userMsg("x".repeat(80), 1) } },
+        { seq: 1, type: "turn/start", time: 2, data: {} },
+      ],
+      1,
+    );
+    await store2.appendEvents(
+      id2,
+      [{ seq: 2, type: "user/message", time: 3, data: { message: userMsg("y".repeat(80), 3) } }],
+      1,
+    );
+    await store2.close();
+
+    const dir2 = path.join(tmpDir, relAgentDir, "sessions", id2);
+    fs.appendFileSync(
+      path.join(dir2, "00000000.jsonl"),
+      `${JSON.stringify({ schemaVersion: 1, seq: 1, type: "user/message", time: 2, data: { message: userMsg("extra".repeat(20), 2) } })}\n`,
+      "utf-8",
+    );
+
+    const opsLog: string[] = [];
+    const trackedFs: FsPort = Object.create(fsPort) as FsPort;
+    trackedFs.rename = async (from, to) => {
+      if (to.endsWith(".jsonl")) opsLog.push(`write:${path.basename(to)}`);
+      return fsPort.rename(from, to);
+    };
+    trackedFs.unlink = async (rel) => {
+      if (rel.endsWith(".jsonl")) opsLog.push(`unlink:${path.basename(rel)}`);
+      return fsPort.unlink(rel);
+    };
+
+    const reopened2 = new JsonlSessionStore(trackedFs, relAgentDir, "agent-1", { maxChunkBytes: 180 });
+    const healed2 = await reopened2.readEvents(id2);
+    expect(healed2.map((e) => e.seq)).toEqual([0, 1, 2, 3]);
+    expect(opsLog).toEqual([
+      "write:00000001.jsonl",
+      "write:00000003.jsonl",
+      "write:00000000.jsonl",
+      "unlink:00000002.jsonl",
+    ]);
+    const activeChunks = fs.readdirSync(dir2).filter((name) => /^\d+\.jsonl$/.test(name)).sort();
+    expect(activeChunks).toEqual(["00000000.jsonl", "00000001.jsonl", "00000003.jsonl"]);
+    const backups2 = fs.readdirSync(dir2).filter((name) => name.includes(".jsonl.corrupt-"));
+    expect(backups2).toHaveLength(2);
+    await reopened2.close();
+
+    const storeFail = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    const idFail = await storeFail.createSession("repair-write-fail");
+    await storeFail.appendEvents(idFail, [{ seq: 0, type: "turn/start", time: 1, data: {} }], 1);
+    await storeFail.close();
+    fs.appendFileSync(
+      path.join(tmpDir, relAgentDir, "sessions", idFail, "00000000.jsonl"),
+      `${JSON.stringify({ schemaVersion: 1, seq: 0, type: "turn/start", time: 1, data: {} })}\n`,
+      "utf-8",
+    );
+    let failNextTrim = true;
+    const failingRepairFs: FsPort = Object.create(fsPort) as FsPort;
+    failingRepairFs.writeFile = async (relPath, content) => {
+      if (failNextTrim && relPath.endsWith(".sptrim.tmp")) {
+        failNextTrim = false;
+        throw new Error("ENOSPC: simulated repair rewrite failure");
+      }
+      return fsPort.writeFile(relPath, content);
+    };
+    const repairRetryStore = new JsonlSessionStore(failingRepairFs, relAgentDir, "agent-1");
+    await expect(repairRetryStore.readEvents(idFail)).rejects.toThrow(/ENOSPC/);
+    expect((await repairRetryStore.readEvents(idFail)).map((e) => e.seq)).toEqual([0]);
+    await repairRetryStore.close();
   });
 });

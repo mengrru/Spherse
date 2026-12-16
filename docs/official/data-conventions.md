@@ -147,8 +147,9 @@ aiAccess:
   - `compaction/applied`（`anchorSeq`/`digestContent`/`digestSource`/`excludedSeqs`）、`turn/retried`（`abandonedSeqs`）、`turn/withdrawn`（`seq`）
   - `control/requested` 与 `control/resolved`（审批/问答门事件；abort `rejectAll` 补发 `resolved {aborted}`；fold 忽略，pending = 未配对且后无 `turn/end`）
 - **存储不变量**：
-  - append-only、单会话 `seq` 从 0 连续；事务型落盘失败不改内存，流式失败短路并触发 abort 驱逐 runner
-  - 仅末分片末尾半行/尾空行自动截断修复（warn），非末行损坏或高于当前版本号拒绝读取；未知事件类型由 fold 白名单跳过；restore 幂等修补未闭合 turn
+  - append-only、单会话 `seq` 从 0 连续；写入经单会话统一 LRU、`expectedSize` CAS（OPFS 同步句柄原子校验，冲突抛 `ConflictError`）与 `writeFileIfMissing` 防并发双写；分片落盘后 `meta.json` 写错仅 warn 延迟重试
+  - 事务型落盘失败不改内存；流式失败或遇 `ConflictError` 均短路并驱逐 runner；未知事件类型由 fold 白名单跳过；restore 幂等修补未闭合 turn
+  - 末分片半行/空行截断修复（warn）；重复/回退 `seq` 经 `session-event-repair` 确定性归约、备份 `{chunk}.corrupt-{ts}` 并按新路径→旧路径逆序→删旧分片回写（warn）；前向断号、中段坏行或高版本仍强报错
   - `getRecentSessionHistory` 具 fold-on-write LRU 缓存；删除 agent 先排空关闭 store 再删整目录
 
 Desktop / Node 存量 SQLite 一次性迁移：`createProject()` 前由 `node/sqlite-migrator.ts` 动态 `import("node:sqlite")` 将旧 `sessions.db` / `memory.db` 写 `.migrating` 后原子切换，旧 `.db` 保留只读（`sessions.db` 损坏强报错，`memory.db` 损坏隔离为 `.corrupt-{ts}`）。
@@ -208,7 +209,7 @@ Full skill instructions in Markdown...
   - 落盘后与本地项目无异，不保留市场来源标记
 - **Browser 本地 ZIP 导入**（RPC `browser.importProject`）：经 `parseLocalProjectZip` 校验 `PROJECT_ZIP_LIMITS`（100MB / 5000 条目 / 50MB 单文件 / 250MB 总展开）、跨平台解码与 NFC 归一化，忽略 `__MACOSX`/`.DS_Store`/`Thumbs.db`
   - 必含合法 `.spherse/project.yaml`（缺失映射 `missing_project_config`）；重名追 `-2` 并回写 `project.yaml.name`，非法或冲突 `id` 重生成
-- **Browser 本地 ZIP 导出**（`exportBrowserProjectZip` → `exportProjectZip`）：流式打包单顶层目录，跳过运行期 `.sp*.tmp` 与 `.tmp-skill-*`
+- **Browser 本地 ZIP 导出**（`exportBrowserProjectZip` → `exportProjectZip`）：流式打包单顶层目录，跳过运行期 `.sp*.tmp`、`.tmp-skill-*` 与 `.spherse/agents/*/(sessions|memory)/*.corrupt-*` 备份
   - `mode: "full"` 无损含会话/记忆/配置（`spherse项目备份-{name}.zip`）；`mode: "template"` 排除全部个人数据与凭据（`sessions*`/`memory/**`/`mcp.json`/`logs.jsonl`/`attachments`/`generated-images`/`data`），文件名按 255 UTF-8 字节裁剪
 - **提示词模板市场**（全局 RPC `marketplace.prompts`，三端开放，无安装步骤）：
   - `language` 匹配 `^[a-z]{2}(-[a-z]{2})?$`（缺省 `en-us`），读 `spherse/prompts/{lang}.json`；回退链 `zh-cn → [zh-cn, en-us]`、其余 `zh-* → [L, zh-cn, en-us]`、其它 → `[L, en-us, zh-cn]`（全 404 回 `AppNotFound`）

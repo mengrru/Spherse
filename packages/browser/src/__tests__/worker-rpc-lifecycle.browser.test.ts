@@ -323,4 +323,121 @@ describe("browser rpc app dispose", () => {
       await app2.dispose();
     }
   });
+
+  it("self-heals a corrupt OPFS session event log with duplicate seq 7 on history load and session restore", async () => {
+    await wipeOpfs();
+    const app1 = await BrowserRpcApp.create({ appVersion: "test" });
+    const client1 = await connect(app1);
+    let projectId = "";
+    let agentId = "";
+    let sessionId = "";
+    let relAgentDir = "";
+    let projectDirName = "";
+    try {
+      const created = await client1.call<{ projectId: string }>("browser.createProject", { name: "heal-corrupt" });
+      projectId = created.projectId;
+      const [agent] = await client1.call<Array<{ id: string }>>("agents.list", { projectId });
+      agentId = agent.id;
+      const session = await client1.call<{ sessionId: string }>("sessions.create", {
+        projectId,
+        agentId,
+        title: "corrupt-history",
+      });
+      sessionId = session.sessionId;
+      const record = app1.registry.get(projectId)!;
+      projectDirName = record.entry.dirName;
+      const agentStore = record.handle.agents.get(agentId)!;
+      relAgentDir = agentStore.getRelAgentDir();
+      await agentStore.sessions.appendEvents(
+        sessionId,
+        [
+          { seq: 0, type: "user/message", time: 1, data: { message: { role: "user", content: "q0", timestamp: 1 } } },
+          { seq: 1, type: "turn/start", time: 2, data: {} },
+          { seq: 2, type: "turn/end", time: 3, data: { reason: "completed" } },
+          { seq: 3, type: "user/message", time: 4, data: { message: { role: "user", content: "q1", timestamp: 4 } } },
+          { seq: 4, type: "turn/start", time: 5, data: {} },
+          { seq: 5, type: "turn/end", time: 6, data: { reason: "completed" } },
+          { seq: 6, type: "turn/start", time: 7, data: {} },
+          { seq: 7, type: "turn/end", time: 8, data: { reason: "aborted" } },
+        ],
+        1,
+      );
+    } finally {
+      client1.dispose();
+      await app1.dispose();
+    }
+
+    const opfsRoot = await navigator.storage.getDirectory();
+    let dir: FileSystemDirectoryHandle = opfsRoot;
+    for (const part of ["projects", projectDirName, ...relAgentDir.split("/"), "sessions", sessionId]) {
+      if (!part) continue;
+      dir = await dir.getDirectoryHandle(part, { create: false });
+    }
+    const chunkHandle = await dir.getFileHandle("00000000.jsonl", { create: false });
+    const existingText = await (await chunkHandle.getFile()).text();
+    const duplicateSeq7 = JSON.stringify({
+      schemaVersion: 1,
+      seq: 7,
+      type: "assistant/message",
+      time: 9,
+      data: {
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "salvaged answer" }],
+          api: "openai-responses",
+          provider: "openai",
+          model: "gpt-4o",
+          usage: {
+            input: 1,
+            output: 1,
+            cacheRead: 0,
+            cacheWrite: 0,
+            totalTokens: 2,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+          },
+          stopReason: "stop",
+          timestamp: 9,
+        },
+      },
+    });
+    const writable = await chunkHandle.createWritable();
+    await writable.write(`${existingText}${duplicateSeq7}\n`);
+    await writable.close();
+
+    const app2 = await BrowserRpcApp.create({ appVersion: "test" });
+    const client2 = await connect(app2);
+    try {
+      const page = await client2.call<{ entries: Array<{ id: number; message: { role: string } }> }>(
+        "sessions.messagesPage",
+        { projectId, agentId, sessionId, limit: 20 },
+      );
+      expect(page.entries.map((entry) => [entry.id, entry.message.role])).toEqual([
+        [0, "user"],
+        [3, "user"],
+        [7, "assistant"],
+      ]);
+
+      await client2.subscribe(chatScope(projectId, agentId, sessionId));
+      await vi.waitFor(async () => {
+        const eventsAfterRestore = await app2.registry
+          .get(projectId)!
+          .handle.agents.get(agentId)!
+          .sessions.readEvents(sessionId);
+        expect(eventsAfterRestore.map((e) => [e.seq, e.type])).toEqual([
+          [0, "user/message"],
+          [1, "turn/start"],
+          [2, "turn/end"],
+          [3, "user/message"],
+          [4, "turn/start"],
+          [5, "turn/end"],
+          [6, "turn/start"],
+          [7, "assistant/message"],
+          [8, "turn/end"],
+        ]);
+      });
+    } finally {
+      client2.dispose();
+      await app2.dispose();
+    }
+  });
 });
