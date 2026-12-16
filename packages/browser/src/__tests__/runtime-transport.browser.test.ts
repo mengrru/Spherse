@@ -384,4 +384,116 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
     await reconnectPromise;
     expect(onReopen).toHaveBeenCalledTimes(1);
   });
+
+  it("notifies onReopen before resolving queued connect() waiters so resubscribe precedes queued calls", async () => {
+    const { port, transport } = await connectTransport();
+    const order: string[] = [];
+
+    transport.onReopen(() => {
+      order.push("reopen");
+      void transport.connect().then(() => {
+        order.push("resub");
+        transport.send({ type: "sub", id: 1, scope: "chat:p1:a1:s1" });
+      });
+    });
+
+    const reconnectPromise = transport.reconnect();
+    const queuedCall = transport.connect().then(() => {
+      order.push("call");
+      transport.send({ type: "call", id: 2, method: "chat.send", params: {} });
+    });
+
+    port.emit({ type: READY_SIGNAL });
+    await Promise.all([reconnectPromise, queuedCall]);
+
+    expect(order).toEqual(["reopen", "resub", "call"]);
+    const frames = port.postMessage.mock.calls.map(([msg]) => msg as { type?: string });
+    const subIdx = frames.findIndex((f) => f?.type === "sub");
+    const callIdx = frames.findIndex((f) => f?.type === "call");
+    expect(subIdx).toBeGreaterThanOrEqual(0);
+    expect(callIdx).toBeGreaterThan(subIdx);
+  });
+
+  it("emits onClosed({ reason: 'closed' }) when reconnect() tears down an active worker and tracks getCloseInfo()", async () => {
+    const { port, transport } = await connectTransport();
+    const closed: Array<unknown> = [];
+    const reopened = vi.fn();
+    transport.onClosed((info) => closed.push(info));
+    transport.onReopen(reopened);
+
+    expect(transport.getCloseInfo()).toBeNull();
+    const reconnecting = transport.reconnect();
+    expect(closed).toEqual([{ reason: "closed" }]);
+    expect(transport.getCloseInfo()).toEqual({ reason: "closed" });
+
+    port.emit({ type: READY_SIGNAL });
+    await reconnecting;
+    expect(reopened).toHaveBeenCalledTimes(1);
+    expect(transport.getCloseInfo()).toBeNull();
+  });
+
+  it("returns false from send() and refuses to post or spawn when worker is not ready, suspended, or shut down", async () => {
+    const { port, createdCount } = installFakeDedicatedWorker();
+    const { runtime, transport } = createIsolatedTransport();
+
+    expect(transport.send({ type: "ping" })).toBe(false);
+    expect(createdCount()).toBe(0);
+
+    const connecting = transport.connect();
+    expect(createdCount()).toBe(1);
+    expect(transport.send({ type: "ping" })).toBe(false);
+    expect(port.postMessage).not.toHaveBeenCalled();
+
+    port.emit({ type: READY_SIGNAL });
+    await connecting;
+    expect(transport.send({ type: "ping" })).toBe(true);
+    expect(port.postMessage).toHaveBeenCalledWith({ type: "ping" });
+
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false }));
+    expect(transport.getCloseInfo()).toEqual({ reason: "closed" });
+    expect(transport.send({ type: "ping" })).toBe(false);
+    expect(createdCount()).toBe(1);
+
+    runtime.resume();
+    await runtime.shutdown(100);
+    expect(transport.getCloseInfo()).toEqual({ reason: "closed" });
+    expect(transport.send({ type: "ping" })).toBe(false);
+  });
+
+  it("treats any valid inbound RPC server frame as liveness proof and cancels the active probe timer", async () => {
+    vi.useFakeTimers();
+    try {
+      const { port, createdCount } = installFakeDedicatedWorker();
+      const runtime = new RuntimeWorker({ probeTimeoutMs: 500 });
+      activeRuntimes.push(runtime);
+      const transport = new RpcWorkerTransport(runtime);
+      const onClosed = vi.fn();
+      const frames: unknown[] = [];
+      transport.onClosed(onClosed);
+      transport.onFrame((frame) => frames.push(frame));
+
+      const connecting = transport.connect();
+      port.emit({ type: READY_SIGNAL });
+      await connecting;
+
+      transport.probe();
+      port.emit(
+        JSON.stringify({
+          type: "event",
+          scope: "chat:p1:a1:s1",
+          event: "assistant_delta",
+          payload: { text: "hello" },
+          ts: 1,
+        }),
+      );
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(port.terminate).not.toHaveBeenCalled();
+      expect(onClosed).not.toHaveBeenCalled();
+      expect(createdCount()).toBe(1);
+      expect(frames).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

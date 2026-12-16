@@ -4,7 +4,11 @@ import { chatGroup } from "../../../methods/chat-group.js";
 import { appHarnessPool, subscribedConn } from "./app-test-support.js";
 
 const SESSION = { projectId: "p1", agentId: "a1", sessionId: "s1" };
-const NOT_SUBSCRIBED = { code: 102, message: "Not subscribed to session" };
+const NOT_SUBSCRIBED = {
+  code: 102,
+  message: "Not subscribed to session",
+  data: { code: "not_subscribed" },
+};
 
 describe("rpc-chat group", () => {
   const pool = appHarnessPool();

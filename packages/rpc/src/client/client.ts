@@ -86,22 +86,32 @@ export class RpcClient {
   call<T = unknown>(method: string, params?: Record<string, unknown>): Promise<T> {
     if (this.closed) return Promise.reject(new Error("rpc client disposed"));
     const id = this.nextId++;
-    return this.withReady(() => {
-      this.transport.send({
-        type: "call",
-        id,
-        method,
-        ...(params !== undefined ? { params } : {}),
-      });
-    }).then(
-      () =>
-        new Promise<T>((resolve, reject) => {
-          this.pendingCalls.set(id, {
-            resolve: (value) => resolve(value as T),
-            reject,
+    return new Promise<T>((resolve, reject) => {
+      void this.withReady(() => {
+        this.pendingCalls.set(id, {
+          resolve: (value) => resolve(value as T),
+          reject,
+        });
+        try {
+          const sent = this.transport.send({
+            type: "call",
+            id,
+            method,
+            ...(params !== undefined ? { params } : {}),
           });
-        }),
-    );
+          if (sent === false) {
+            this.pendingCalls.delete(id);
+            throw new Error("rpc transport not ready");
+          }
+        } catch (err) {
+          this.pendingCalls.delete(id);
+          throw err;
+        }
+      }).catch((err: unknown) => {
+        this.pendingCalls.delete(id);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      });
+    });
   }
 
   onEvent(scope: string, handler: RpcEventHandler): () => void {
@@ -121,19 +131,29 @@ export class RpcClient {
     if (this.closed) return Promise.reject(new Error("rpc client disposed"));
     const id = this.nextId++;
     this.activeSubs.set(scope, options);
-    return this.withReady(() => {
-      this.transport.send({
-        type: "sub",
-        id,
-        scope,
-        ...(options.since !== undefined ? { since: options.since } : {}),
+    return new Promise<void>((resolve, reject) => {
+      void this.withReady(() => {
+        this.pendingSubs.set(id, { resolve: () => resolve(), reject });
+        try {
+          const sent = this.transport.send({
+            type: "sub",
+            id,
+            scope,
+            ...(options.since !== undefined ? { since: options.since } : {}),
+          });
+          if (sent === false) {
+            this.pendingSubs.delete(id);
+            throw new Error("rpc transport not ready");
+          }
+        } catch (err) {
+          this.pendingSubs.delete(id);
+          throw err;
+        }
+      }).catch((err: unknown) => {
+        this.pendingSubs.delete(id);
+        reject(err instanceof Error ? err : new Error(String(err)));
       });
-    }).then(
-      () =>
-        new Promise<void>((resolve, reject) => {
-          this.pendingSubs.set(id, { resolve: () => resolve(), reject });
-        }),
-    );
+    });
   }
 
   unsubscribe(scope: string): void {
@@ -150,14 +170,23 @@ export class RpcClient {
     await Promise.all(
       [...this.activeSubs.entries()].map(([scope, options]) => {
         const id = this.nextId++;
-        this.transport.send({
-          type: "sub",
-          id,
-          scope,
-          ...(options.since !== undefined ? { since: options.since } : {}),
-        });
         return new Promise<void>((resolve, reject) => {
           this.pendingSubs.set(id, { resolve: () => resolve(), reject });
+          try {
+            const sent = this.transport.send({
+              type: "sub",
+              id,
+              scope,
+              ...(options.since !== undefined ? { since: options.since } : {}),
+            });
+            if (sent === false) {
+              this.pendingSubs.delete(id);
+              reject(new Error("rpc transport not ready"));
+            }
+          } catch (err) {
+            this.pendingSubs.delete(id);
+            reject(err instanceof Error ? err : new Error(String(err)));
+          }
         });
       }),
     );

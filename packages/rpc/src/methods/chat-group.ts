@@ -1,4 +1,4 @@
-import { parseContract, schemas } from "@spherse/contracts";
+import { parseContract, RpcErrorCode, schemas } from "@spherse/contracts";
 import { RpcAppError, type RpcConnectionState } from "../host/index.js";
 import type { ChatAttachment } from "../host/ports.js";
 import { defineAppGroup } from "../registry/index.js";
@@ -8,7 +8,11 @@ function requireAttachment(
   params: { projectId: string; agentId: string; sessionId: string },
 ): ChatAttachment {
   const attachment = conn.chatAttachment(params.projectId, params.agentId, params.sessionId);
-  if (!attachment) throw new RpcAppError(102, "Not subscribed to session");
+  if (!attachment) {
+    throw new RpcAppError(RpcErrorCode.AppInvalidState, "Not subscribed to session", {
+      code: "not_subscribed",
+    });
+  }
   return attachment;
 }
 
@@ -35,7 +39,7 @@ export const chatGroup = defineAppGroup({
       try {
         await attachment.ready;
       } catch {
-        throw new RpcAppError(102, "Session not ready");
+        throw new RpcAppError(RpcErrorCode.AppInvalidState, "Session not ready");
       }
       attachment.abort();
       return parseContract(schemas.okResponse, { ok: true });

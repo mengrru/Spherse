@@ -169,6 +169,45 @@ describe("rpc client", () => {
     new RpcClient(transport);
     expect(() => transport.emit(result(99, true, {}))).not.toThrow();
   });
+
+  it("handles synchronous responses emitted during transport.send for call, subscribe, and resubscribeAll", async () => {
+    const transport = new FakeTransport();
+    transport.send = (frame: RpcClientFrame) => {
+      transport.sent.push(frame);
+      if (frame.type === "call") {
+        transport.emit(result(frame.id, true, { synced: true }));
+      } else if (frame.type === "sub") {
+        transport.emit({ type: "snapshot", id: frame.id, events: [] });
+      }
+    };
+    const client = new RpcClient(transport);
+
+    await expect(client.call("sessions.get")).resolves.toEqual({ synced: true });
+    await expect(client.subscribe("chat:p:a:s")).resolves.toBeUndefined();
+    await expect(client.resubscribeAll()).resolves.toBeUndefined();
+  });
+
+  it("rejects call, subscribe, and resubscribeAll when transport.send returns false or throws", async () => {
+    const transport = new FakeTransport();
+    const client = new RpcClient(transport);
+
+    const initialSub = client.subscribe("chat:p:a:s");
+    await tick();
+    transport.emit({ type: "snapshot", id: 1, events: [] });
+    await initialSub;
+
+    transport.send = () => false;
+    await expect(client.call("sessions.get")).rejects.toThrow("rpc transport not ready");
+    await expect(client.subscribe("chat:p:a:s2")).rejects.toThrow("rpc transport not ready");
+    await expect(client.resubscribeAll()).rejects.toThrow("rpc transport not ready");
+
+    transport.send = () => {
+      throw new Error("port closed");
+    };
+    await expect(client.call("sessions.get")).rejects.toThrow("port closed");
+    await expect(client.subscribe("chat:p:a:s3")).rejects.toThrow("port closed");
+    await expect(client.resubscribeAll()).rejects.toThrow("port closed");
+  });
 });
 
 describe("rpc client connect gating", () => {

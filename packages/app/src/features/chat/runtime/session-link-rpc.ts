@@ -1,7 +1,19 @@
-import { chatScope } from "@spherse/contracts";
-import type { RpcClient, RpcCloseReason } from "@spherse/rpc";
+import { chatScope, RpcErrorCode } from "@spherse/contracts";
+import { RpcCallError, type RpcClient, type RpcCloseReason } from "@spherse/rpc";
 import type { SessionLink, SessionLinkHandlers, SessionLinkParams } from "./session-link";
 import { decodeServerFrame } from "./decode";
+
+function isNotSubscribedError(err: unknown): boolean {
+  if (!(err instanceof RpcCallError) || err.code !== RpcErrorCode.AppInvalidState) return false;
+  if (
+    typeof err.data === "object" &&
+    err.data !== null &&
+    (err.data as { code?: unknown }).code === "not_subscribed"
+  ) {
+    return true;
+  }
+  return err.message === "Not subscribed to session";
+}
 
 export function createRpcSessionLink(
   getParams: () => SessionLinkParams,
@@ -13,6 +25,7 @@ export function createRpcSessionLink(
   let boundRpc: RpcClient | null = null;
   let terminalReason: RpcCloseReason | null = null;
   let subGen = 0;
+  let inFlightSubscribe: Promise<boolean> | null = null;
   let removeEvent: (() => void) | undefined;
   let removeReopen: (() => void) | undefined;
   let removeClosed: (() => void) | undefined;
@@ -33,44 +46,107 @@ export function createRpcSessionLink(
     handlers.onStateChange({ state, attempt: 0, delayMs: 0, closeCode });
   };
 
-  const subscribe = (): void => {
+  const subscribe = (): Promise<boolean> => {
     const gen = ++subGen;
     emitState("connecting");
     const rpc = boundRpc ?? getRpc();
     const since = handlers.getSince();
-    rpc
+    const pending = rpc
       .subscribe(scopeOf(), since !== undefined ? { since } : {})
-      .then(() => {
-        if (disposed || gen !== subGen) return;
-        terminalReason = null;
-        open = true;
-        handlers.onOpen(since);
-        emitState("open");
-      })
-      .catch((err: unknown) => {
-        if (disposed || gen !== subGen) return;
-        emitError(err instanceof Error ? err.message : "subscribe failed");
-        if (open) {
-          open = false;
-          handlers.onClose();
+      .then(
+        () => {
+          if (disposed || gen !== subGen) return false;
+          terminalReason = null;
+          open = true;
+          handlers.onOpen(since);
+          emitState("open");
+          return true;
+        },
+        (err: unknown) => {
+          if (disposed || gen !== subGen) return false;
+          if (open) {
+            open = false;
+            handlers.onClose();
+          }
+          if (terminalReason === "closed") {
+            return false;
+          }
+          emitError(err instanceof Error ? err.message : "subscribe failed");
+          if (terminalReason !== null) return false;
+          const closeInfo = rpc.getCloseInfo();
+          if (closeInfo && (closeInfo.reason === "failed" || closeInfo.reason === "fatal")) {
+            terminalReason = closeInfo.reason;
+            emitState(closeInfo.reason, closeInfo.closeCode);
+            return false;
+          }
+          emitState("closed");
+          return false;
+        },
+      )
+      .finally(() => {
+        if (inFlightSubscribe === pending) {
+          inFlightSubscribe = null;
         }
-        if (terminalReason !== null) return;
-        const closeInfo = rpc.getCloseInfo();
-        if (closeInfo && (closeInfo.reason === "failed" || closeInfo.reason === "fatal")) {
-          terminalReason = closeInfo.reason;
-          emitState(closeInfo.reason, closeInfo.closeCode);
-          return;
-        }
-        emitState("closed");
       });
+    inFlightSubscribe = pending;
+    return pending;
+  };
+
+  const waitForInFlightSubscribe = async (): Promise<boolean> => {
+    while (!disposed && inFlightSubscribe !== null) {
+      await inFlightSubscribe;
+    }
+    return !disposed && open;
   };
 
   const sendCall = (method: string, params: Record<string, unknown>): void => {
-    void (boundRpc ?? getRpc())
-      .call(method, params)
-      .catch((err: unknown) => {
-        emitError(err instanceof Error ? err.message : `${method} failed`);
-      });
+    void (async () => {
+      if (inFlightSubscribe !== null) {
+        const ready = await waitForInFlightSubscribe();
+        if (!ready) return;
+      }
+      if (disposed) return;
+      const rpc = boundRpc ?? getRpc();
+      try {
+        await rpc.call(method, params);
+      } catch (err: unknown) {
+        if (disposed) return;
+        if (!isNotSubscribedError(err)) {
+          emitError(err instanceof Error ? err.message : `${method} failed`);
+          return;
+        }
+        console.warn("[chat-session-link] call hit not_subscribed; resubscribing and retrying once", {
+          method,
+          scope: scopeOf(),
+        });
+        if (terminalReason === "failed" || terminalReason === "fatal") {
+          emitError(err instanceof Error ? err.message : `${method} failed`);
+          return;
+        }
+        if (inFlightSubscribe === null) {
+          if (open) {
+            open = false;
+            handlers.onClose();
+          }
+          void subscribe();
+        }
+        const ready = await waitForInFlightSubscribe();
+        if (!ready) return;
+        try {
+          await (boundRpc ?? getRpc()).call(method, params);
+        } catch (retryErr: unknown) {
+          if (disposed) return;
+          if (isNotSubscribedError(retryErr)) {
+            if (open) {
+              open = false;
+              handlers.onClose();
+            }
+            emitState("closed");
+          }
+          emitError(retryErr instanceof Error ? retryErr.message : `${method} failed`);
+        }
+      }
+    })();
   };
 
   return {
@@ -94,7 +170,7 @@ export function createRpcSessionLink(
           open = false;
           handlers.onClose();
         }
-        subscribe();
+        void subscribe();
       });
       removeClosed?.();
       removeClosed = rpc.onClosed((info) => {
@@ -112,7 +188,7 @@ export function createRpcSessionLink(
         return;
       }
       void rpc.connect().catch(() => {});
-      subscribe();
+      void subscribe();
     },
     reconnect: () => {
       if (disposed) return;
@@ -129,8 +205,12 @@ export function createRpcSessionLink(
         });
         return;
       }
+      if (open) {
+        open = false;
+        handlers.onClose();
+      }
       rpc.unsubscribe(scopeOf());
-      subscribe();
+      void subscribe();
     },
     probe: () => {
       (boundRpc ?? getRpc()).probe();
@@ -180,6 +260,8 @@ export function createRpcSessionLink(
     dispose: () => {
       if (disposed) return;
       disposed = true;
+      subGen += 1;
+      inFlightSubscribe = null;
       open = false;
       removeEvent?.();
       removeReopen?.();

@@ -92,7 +92,8 @@ describe("RpcWsTransport probe", () => {
     expect(dead.closeSpy).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(dead.closeSpy).toHaveBeenCalledTimes(1);
-    expect(closed).not.toHaveBeenCalled();
+    expect(closed).toHaveBeenCalledTimes(1);
+    expect(closed).toHaveBeenCalledWith({ reason: "closed" });
 
     await vi.advanceTimersByTimeAsync(1000);
     expect(mock.instances).toHaveLength(2);
@@ -349,5 +350,72 @@ describe("RpcWsTransport retries, fatal codes, and reconnect", () => {
     await vi.advanceTimersByTimeAsync(0);
     openInstance(lastInstance());
     await expect(recovered).resolves.toBeUndefined();
+  });
+
+  it("notifies closed once on open -> waiting-backoff, keeps connect() waiting, and escalates to failed", async () => {
+    transport = new RpcWsTransport({ baseUrl: () => "http://x", maxRetries: 1 });
+    const closed: Array<RpcCloseInfo | undefined> = [];
+    transport.onClosed((info) => closed.push(info));
+
+    await connectAndOpen();
+    expect(transport.send({ type: "ping" })).toBe(true);
+
+    lastInstance().close();
+    expect(closed).toEqual([{ reason: "closed" }]);
+    expect(transport.send({ type: "ping" })).toBe(false);
+
+    let settled = false;
+    const queuedConnect = transport.connect();
+    void queuedConnect.then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
+    await Promise.resolve();
+    expect(settled).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    lastInstance().close();
+
+    await expect(queuedConnect).rejects.toThrow("rpc transport failed");
+    expect(closed).toEqual([{ reason: "closed" }, { reason: "failed" }]);
+    expect(transport.getCloseInfo()).toEqual({ reason: "failed" });
+  });
+
+  it("escalates open -> waiting-backoff -> fatal without suppressing fatal close notification", async () => {
+    transport = new RpcWsTransport({ baseUrl: () => "http://x", maxRetries: 2 });
+    const closed: Array<RpcCloseInfo | undefined> = [];
+    transport.onClosed((info) => closed.push(info));
+
+    await connectAndOpen();
+    lastInstance().close();
+    expect(closed).toEqual([{ reason: "closed" }]);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    const retryWs = lastInstance();
+    retryWs.readyState = 3;
+    retryWs.onclose?.({ code: 4401 } as CloseEvent);
+
+    expect(closed).toEqual([{ reason: "closed" }, { reason: "fatal", closeCode: 4401 }]);
+    expect(transport.getCloseInfo()).toEqual({ reason: "fatal", closeCode: 4401 });
+  });
+
+  it("does not emit closed on cold-boot connecting -> waiting-backoff before ever opening", async () => {
+    transport = new RpcWsTransport({ baseUrl: () => "http://x", maxRetries: 2 });
+    const closed = vi.fn();
+    transport.onClosed(closed);
+
+    const pending = transport.connect();
+    await vi.advanceTimersByTimeAsync(0);
+    lastInstance().close();
+    expect(closed).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1000);
+    openInstance(lastInstance());
+    await expect(pending).resolves.toBeUndefined();
+    expect(closed).not.toHaveBeenCalled();
   });
 });

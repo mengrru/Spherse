@@ -228,4 +228,36 @@ describe("browser rpc app dispose", () => {
       await app.dispose();
     }
   });
+
+  it("binds port.onmessage and port.onmessageerror before emitting spherse-worker-ready", async () => {
+    await wipeOpfs();
+    const app = await BrowserRpcApp.create({ appVersion: "test" });
+    try {
+      const received: unknown[] = [];
+      let sawHandlersAtReady = false;
+      const port = {
+        onmessage: null as ((ev: MessageEvent) => unknown) | null,
+        onmessageerror: null as ((ev: MessageEvent) => unknown) | null,
+        postMessage(data: unknown) {
+          received.push(data);
+          if (
+            typeof data === "object" &&
+            data !== null &&
+            (data as { type?: unknown }).type === "spherse-worker-ready"
+          ) {
+            sawHandlersAtReady = this.onmessage !== null && this.onmessageerror !== null;
+            this.onmessage?.({ data: { type: "ping" } } as MessageEvent);
+          }
+        },
+      };
+
+      app.attachPort(port);
+
+      expect(sawHandlersAtReady).toBe(true);
+      expect(received).toContainEqual({ type: "spherse-worker-ready" });
+      expect(received.some((item) => typeof item === "string" && JSON.parse(item).type === "pong")).toBe(true);
+    } finally {
+      await app.dispose();
+    }
+  });
 });
