@@ -1,12 +1,16 @@
 import { readOpfsPreviewResource } from "../sandbox/opfs-preview.js";
+import {
+  cleanupOldNavCaches,
+  handleAppNavigation,
+  isAppEntryNavigation,
+  normalizeAssetBase,
+} from "./navigation.js";
 
 const BLOCKED_DESTINATIONS = new Set(["document", "iframe", "frame", "object", "embed"]);
 const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
 
 function assetBase(): string {
-  const base = import.meta.env.BASE_URL;
-  if (!base || base === "./") return "/";
-  return base.endsWith("/") ? base : `${base}/`;
+  return normalizeAssetBase(import.meta.env.BASE_URL);
 }
 
 interface ParsedPreviewRequest {
@@ -55,19 +59,34 @@ async function handlePreviewRequest(request: Request): Promise<Response> {
 
 const swScope = self as unknown as ServiceWorkerGlobalScope;
 
-swScope.addEventListener("install", () => {
-  void swScope.skipWaiting();
+swScope.addEventListener("install", (event) => {
+  event.waitUntil(swScope.skipWaiting());
 });
 
 swScope.addEventListener("activate", (event) => {
-  event.waitUntil(swScope.clients.claim());
+  const availableCaches = typeof caches !== "undefined" ? caches : null;
+  event.waitUntil(Promise.all([cleanupOldNavCaches(availableCaches, assetBase()), swScope.clients.claim()]));
 });
 
 swScope.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== swScope.location.origin) return;
-  if (!url.pathname.startsWith(`${assetBase()}api/projects/`)) return;
-  event.respondWith(handlePreviewRequest(event.request));
+  const base = assetBase();
+  if (url.pathname.startsWith(`${base}api/projects/`)) {
+    event.respondWith(handlePreviewRequest(event.request));
+    return;
+  }
+  if (isAppEntryNavigation(event.request, url, swScope.location.origin, base)) {
+    const availableCaches = typeof caches !== "undefined" ? caches : null;
+    const navPromise = handleAppNavigation({
+      request: event.request,
+      origin: swScope.location.origin,
+      base,
+      caches: availableCaches,
+    });
+    event.respondWith(navPromise.then((result) => result.response));
+    event.waitUntil(navPromise.then((result) => result.cacheWrite).catch(() => {}));
+  }
 });
 
 export {};

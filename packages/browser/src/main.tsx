@@ -21,11 +21,19 @@ import { SingleInstanceGate } from "./SingleInstanceGate.js";
 if (typeof navigator !== "undefined" && "serviceWorker" in navigator && navigator.serviceWorker) {
   if (import.meta.env.MODE === "production") {
     void navigator.serviceWorker
-      .register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL, type: "module" })
+      .register(`${import.meta.env.BASE_URL}sw.js`, {
+        scope: import.meta.env.BASE_URL,
+        type: "module",
+        updateViaCache: "none",
+      })
       .catch(() => {});
   } else {
     void navigator.serviceWorker
-      .register(`${import.meta.env.BASE_URL}src/sw/index.ts`, { type: "module", scope: import.meta.env.BASE_URL })
+      .register(`${import.meta.env.BASE_URL}src/sw/index.ts`, {
+        type: "module",
+        scope: import.meta.env.BASE_URL,
+        updateViaCache: "none",
+      })
       .catch(() => {});
   }
 }
@@ -130,6 +138,12 @@ function mountApp(lease: BrowserInstanceLease): void {
   disposeResumeProbe = setupBrowserResumeProbe({
     onResume: () => {
       void handleResume();
+      if (typeof navigator !== "undefined" && "serviceWorker" in navigator && navigator.serviceWorker) {
+        void navigator.serviceWorker
+          .getRegistration(import.meta.env.BASE_URL)
+          .then((reg) => reg?.update())
+          .catch(() => {});
+      }
     },
   });
 
