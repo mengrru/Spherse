@@ -1,7 +1,7 @@
 # Design: 修复 Browser 版聊天报错 `Not subscribed to session` 及跨端订阅恢复竞态
 
 - 日期：2026-12-16
-- 状态：in-progress（已完成设计评审并修订全部 12 项反馈）
+- 状态：implemented（已完成设计评审、实现、独立代码审查与全部反馈修复）
 - 分支：`fix/browser-chat-not-subscribed-session-7a2c`（基于 `origin/dev` `67a47ee8`）
 - 复现环境：Prod（已部署最新 `main`，含 PR #241–#244）、手机浏览器，对话第 1 句成功后第 2 句报错 `Not subscribed to session`，刷新后反复复现
 
@@ -199,3 +199,20 @@ function requireAttachment(
 | M10 | medium | `BrowserRpcApp.attachPort()` 先发 `spherse-worker-ready` 后挂 `port.onmessage` | 采纳：调整为先挂 `onmessage`/`onmessageerror` 再发 ready（§2.2） |
 | m11 | minor | `RuntimeWorker.acquire().send` 也应守卫 `endpointReady` | 采纳：同步守卫（§2.2） |
 | m12 | minor | `session-link-rpc.ts` 需对 `RpcCallError` 与 `RpcErrorCode` 使用值导入 | 采纳：纳入 §2.3 |
+
+---
+
+## 6. Code Review 处理记录
+
+独立 Code Reviewer subagent 对主 commit `ac46daf6` 及周边运行时上下文审查发现 3 important / 2 medium / 1 minor + 2 项未验证疑点，逐项处理如下：
+
+| # | 级别 | 问题 | 处理 |
+|---|---|---|---|
+| R1 | important | `sendCall` 在 `subscribe()` 因瞬时断连（`terminalReason === "closed"`）静默失败后直接 `return`，或 `terminalReason === "closed"` 时仍尝试自愈重订，会导致乐观 `UserEntry` / `streaming: true` 悬空且无 Retry 入口 | 已修：`subscribe()` 返回 `SubscribeOutcome`（`"open" \| "suppressed-close" \| "errored" \| "stale"`）；`sendCall` 在 `terminalReason !== null` 时直接 `emitError` 不重订，并在等待 `inFlightSubscribe` 返回 `"suppressed-close"` 时为该次出站调用补发 `emitError`；补齐单测 |
+| R2 | important | `subscribe()` 入口发出 `emitState("connecting")`，在 `terminalReason === "closed"` 早退时未回滚 `"closed"`，导致 `useChatSession` 的 `loading` 滞留 | 已修：`terminalReason === "closed"` 早退分支补 `emitState("closed")`；补齐状态断言 |
+| R3 | important | §4 承诺的 `worker-rpc-lifecycle.browser.test.ts` 真实 `BrowserRpcApp` 重建后多轮 `chat.send` 集成回归测试遗漏 | 已修：在 `worker-rpc-lifecycle.browser.test.ts` 补齐 `app1 → dispose → app2` 重建前返回结构化 `not_subscribed`、重订阅后连续多轮 `chat.send` 成功的集成测试 |
+| R4 | medium | 传输已处于 `closed` 重连期时，晚挂载 `session-link-rpc.connect()` 会与 `onReopen` 产生乱序双 `sub`，导致服务端关闭新订阅并回退为旧代 `sub` | 已修：`connect()` 见 `existingClose?.reason === "closed"` 时置 `terminalReason = "closed"` 并 `emitState("connecting")` 等待 `rpc.connect()` / `onReopen`（若自定义 transport 未触发 `onReopen` 则在 `.then()` 兜底 `subscribe()`）；补齐单测 |
+| R5 | medium | `RpcWsTransport.reconnect()` 替换活跃连接时不通知 `closedHandlers`，与 `RuntimeWorker.reconnect()` 双端语义分叉 | 已修：`RpcWsTransport.reconnect()` 当 `this.wasOpen === true` 时同步置 `wasOpen = false`、`closeInfo = { reason: "closed" }`、`lastNotifiedCloseReason = "closed"` 并通知 `closedHandlers`（同时保留后续 `failed`/`fatal` 升级能力）；补齐单测 |
+| R6 | minor | `session-link-rpc.test.ts` 与 `runtime-transport.browser.test.ts` 存在若干关键分支覆盖缺口 | 已修：补齐 `closed`/`failed`/`fatal` 拦截、跨代 `subGen` 等待、`acquire().send()` 未就绪、`suspend()` 无 endpoint 时的 `closeInfo` 断言 |
+| U1 | 未验证疑点 | 只读审查未运行验证命令 | 已验证：补修后完整运行 `npm run verify` 与 `packages/browser` Playwright E2E 全绿 |
+| U2 | 未验证疑点 | `RuntimeWorker` 运行期 `worker.onerror` 仅 `resetEndpoint(endpoint, true)` 未自动 `acquire()` | 暂不修改：刻意保留按需重建以避免异常 Worker 陷入无限制崩溃重启循环（且 `runtime-transport.browser.test.ts` 既有契约显式要求 `onerror` 后重置并由后续 `connect()` / `probe()` 拉起） |

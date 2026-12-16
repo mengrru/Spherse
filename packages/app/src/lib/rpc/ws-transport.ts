@@ -164,8 +164,18 @@ export class RpcWsTransport implements RpcTransport {
   reconnect(): Promise<void> {
     this.connecting = false;
     this.reconnecting = true;
-    this.lastNotifiedCloseReason = null;
-    this.closeInfo = null;
+    const wasActive = this.wasOpen;
+    this.wasOpen = false;
+    if (wasActive) {
+      const info: RpcCloseInfo = { reason: "closed" };
+      this.closeInfo = info;
+      this.everOpenedOrClosed = true;
+      this.lastNotifiedCloseReason = "closed";
+      for (const handler of this.closedHandlers) handler(info);
+    } else {
+      this.lastNotifiedCloseReason = null;
+      this.closeInfo = null;
+    }
     const gen = ++this.attemptGen;
     const pending = this.waitForOpen();
     void this.connection

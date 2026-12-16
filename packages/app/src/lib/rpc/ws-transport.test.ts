@@ -418,4 +418,24 @@ describe("RpcWsTransport retries, fatal codes, and reconnect", () => {
     await expect(pending).resolves.toBeUndefined();
     expect(closed).not.toHaveBeenCalled();
   });
+
+  it("emits closed synchronously when reconnect() replaces an open socket and still escalates to fatal", async () => {
+    transport = new RpcWsTransport({ baseUrl: () => "http://x", maxRetries: 0 });
+    const closed: Array<RpcCloseInfo | undefined> = [];
+    transport.onClosed((info) => closed.push(info));
+
+    await connectAndOpen();
+    const reconnecting = transport.reconnect();
+    expect(closed).toEqual([{ reason: "closed" }]);
+    expect(transport.getCloseInfo()).toEqual({ reason: "closed" });
+
+    await vi.advanceTimersByTimeAsync(0);
+    const nextWs = lastInstance();
+    nextWs.readyState = 3;
+    nextWs.onclose?.({ code: 4401 } as CloseEvent);
+
+    await expect(reconnecting).rejects.toThrow("rpc transport fatal");
+    expect(closed).toEqual([{ reason: "closed" }, { reason: "fatal", closeCode: 4401 }]);
+    expect(transport.getCloseInfo()).toEqual({ reason: "fatal", closeCode: 4401 });
+  });
 });

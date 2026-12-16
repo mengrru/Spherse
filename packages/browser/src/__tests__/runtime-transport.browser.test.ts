@@ -442,6 +442,7 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
     const connecting = transport.connect();
     expect(createdCount()).toBe(1);
     expect(transport.send({ type: "ping" })).toBe(false);
+    expect(runtime.acquire().send({ type: "ping" })).toBe(false);
     expect(port.postMessage).not.toHaveBeenCalled();
 
     port.emit({ type: READY_SIGNAL });
@@ -458,6 +459,15 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
     await runtime.shutdown(100);
     expect(transport.getCloseInfo()).toEqual({ reason: "closed" });
     expect(transport.send({ type: "ping" })).toBe(false);
+  });
+
+  it("sets closeInfo to closed when suspend() runs before any worker has booted", () => {
+    installFakeDedicatedWorker();
+    const { runtime, transport } = createIsolatedTransport();
+
+    expect(transport.getCloseInfo()).toBeNull();
+    runtime.suspend();
+    expect(transport.getCloseInfo()).toEqual({ reason: "closed" });
   });
 
   it("treats any valid inbound RPC server frame as liveness proof and cancels the active probe timer", async () => {

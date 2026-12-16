@@ -15,6 +15,8 @@ function isNotSubscribedError(err: unknown): boolean {
   return err.message === "Not subscribed to session";
 }
 
+type SubscribeOutcome = "open" | "suppressed-close" | "errored" | "stale";
+
 export function createRpcSessionLink(
   getParams: () => SessionLinkParams,
   handlers: SessionLinkHandlers,
@@ -25,7 +27,7 @@ export function createRpcSessionLink(
   let boundRpc: RpcClient | null = null;
   let terminalReason: RpcCloseReason | null = null;
   let subGen = 0;
-  let inFlightSubscribe: Promise<boolean> | null = null;
+  let inFlightSubscribe: Promise<SubscribeOutcome> | null = null;
   let removeEvent: (() => void) | undefined;
   let removeReopen: (() => void) | undefined;
   let removeClosed: (() => void) | undefined;
@@ -46,41 +48,42 @@ export function createRpcSessionLink(
     handlers.onStateChange({ state, attempt: 0, delayMs: 0, closeCode });
   };
 
-  const subscribe = (): Promise<boolean> => {
+  const subscribe = (): Promise<SubscribeOutcome> => {
     const gen = ++subGen;
     emitState("connecting");
     const rpc = boundRpc ?? getRpc();
     const since = handlers.getSince();
-    const pending = rpc
+    const pending: Promise<SubscribeOutcome> = rpc
       .subscribe(scopeOf(), since !== undefined ? { since } : {})
       .then(
-        () => {
-          if (disposed || gen !== subGen) return false;
+        (): SubscribeOutcome => {
+          if (disposed || gen !== subGen) return "stale";
           terminalReason = null;
           open = true;
           handlers.onOpen(since);
           emitState("open");
-          return true;
+          return "open";
         },
-        (err: unknown) => {
-          if (disposed || gen !== subGen) return false;
+        (err: unknown): SubscribeOutcome => {
+          if (disposed || gen !== subGen) return "stale";
           if (open) {
             open = false;
             handlers.onClose();
           }
           if (terminalReason === "closed") {
-            return false;
+            emitState("closed");
+            return "suppressed-close";
           }
           emitError(err instanceof Error ? err.message : "subscribe failed");
-          if (terminalReason !== null) return false;
+          if (terminalReason !== null) return "errored";
           const closeInfo = rpc.getCloseInfo();
           if (closeInfo && (closeInfo.reason === "failed" || closeInfo.reason === "fatal")) {
             terminalReason = closeInfo.reason;
             emitState(closeInfo.reason, closeInfo.closeCode);
-            return false;
+            return "errored";
           }
           emitState("closed");
-          return false;
+          return "errored";
         },
       )
       .finally(() => {
@@ -92,18 +95,25 @@ export function createRpcSessionLink(
     return pending;
   };
 
-  const waitForInFlightSubscribe = async (): Promise<boolean> => {
+  const waitForInFlightSubscribe = async (): Promise<SubscribeOutcome> => {
+    let last: SubscribeOutcome = open ? "open" : "stale";
     while (!disposed && inFlightSubscribe !== null) {
-      await inFlightSubscribe;
+      last = await inFlightSubscribe;
     }
-    return !disposed && open;
+    if (disposed) return "stale";
+    return open ? "open" : last;
   };
 
   const sendCall = (method: string, params: Record<string, unknown>): void => {
     void (async () => {
       if (inFlightSubscribe !== null) {
-        const ready = await waitForInFlightSubscribe();
-        if (!ready) return;
+        const outcome = await waitForInFlightSubscribe();
+        if (outcome !== "open") {
+          if (!disposed && outcome === "suppressed-close") {
+            emitError(`${method} failed`);
+          }
+          return;
+        }
       }
       if (disposed) return;
       const rpc = boundRpc ?? getRpc();
@@ -119,7 +129,7 @@ export function createRpcSessionLink(
           method,
           scope: scopeOf(),
         });
-        if (terminalReason === "failed" || terminalReason === "fatal") {
+        if (terminalReason !== null) {
           emitError(err instanceof Error ? err.message : `${method} failed`);
           return;
         }
@@ -130,8 +140,13 @@ export function createRpcSessionLink(
           }
           void subscribe();
         }
-        const ready = await waitForInFlightSubscribe();
-        if (!ready) return;
+        const outcome = await waitForInFlightSubscribe();
+        if (outcome !== "open") {
+          if (!disposed && outcome === "suppressed-close") {
+            emitError(err instanceof Error ? err.message : `${method} failed`);
+          }
+          return;
+        }
         try {
           await (boundRpc ?? getRpc()).call(method, params);
         } catch (retryErr: unknown) {
@@ -185,6 +200,27 @@ export function createRpcSessionLink(
       });
       if (existingClose && (existingClose.reason === "failed" || existingClose.reason === "fatal")) {
         emitState(existingClose.reason, existingClose.closeCode);
+        return;
+      }
+      if (existingClose?.reason === "closed") {
+        terminalReason = "closed";
+        emitState("connecting");
+        void rpc
+          .connect()
+          .then(() => {
+            if (disposed || open || inFlightSubscribe !== null) return;
+            void subscribe();
+          })
+          .catch(() => {
+            if (disposed || open || inFlightSubscribe !== null) return;
+            const info = rpc.getCloseInfo();
+            if (info) {
+              terminalReason = info.reason;
+              emitState(info.reason, info.closeCode);
+            } else {
+              emitState("closed");
+            }
+          });
         return;
       }
       void rpc.connect().catch(() => {});
