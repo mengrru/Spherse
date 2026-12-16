@@ -109,3 +109,6 @@ browser 壳无 server 进程：先经 Web Locks 单实例门禁（`client/instan
 - **宿主差异**：不提供 `debug` 通道（-32000）；`fs-watch` 复用 `@spherse/rpc/bus` `busFsWatchChannel`
 - **独立沙箱预览**（[ADR-0023](../../dev/decisions/0023-html-iframe-sandbox-isolation.md)）：`vite.config.ts` 独立产出 `dist/sandbox/bridge.html` 与 `sandbox-sw.js`
   - `createBrowserPreviewSandbox()` 经 `MessagePort` + `bridgeSecret` 握手（5s 超时降级 Opaque `srcDoc` + `fetch-proxy`）；宿主 `sw/index.ts` 对文档类预览请求一律回 403
+- **SW 入口导航与 HTML 缓存防线**（`sw/index.ts` + `sw/navigation.ts`）：仅拦截 `base` 与 `${base}index.html` 的同源 `GET` 导航，强制 `cache: "no-store"` 网络优先并脱敏重包（消 `redirected` 与编码头）
+  - 仅 200 非空 HTML 写入 `spherse-nav-v1:${base}` 作断网/5xx/读体异常兜底，激活清理同 base 旧版
+  - `main.tsx` 注册 `updateViaCache: "none"` 并前台 `update()`；Prod `_headers` 对 HTML 用 `no-cache, must-revalidate`（去 `no-store` 以便 WebKit 覆写旧槽）

@@ -1,7 +1,7 @@
 # Design: 修复 Browser 版退出重返页面后部分 Feature 消失与后台恢复缺陷
 
 - 日期：2026-12-16
-- 状态：implemented（已完成设计评审、实现、独立 code review 全部反馈修复与文档同步）
+- 状态：implemented（已完成设计评审、实现、独立 code review 全部反馈修复与文档同步；注：iOS Safari Jetsam 自动重载命中 WebKit `NetworkCache` 存量旧 HTML 槽的后续根治见 [`2026-12-16-browser-ios-jetsam-stale-html/design.md`](../2026-12-16-browser-ios-jetsam-stale-html/design.md)）
 - 分支：`fix/browser-resume-missing-features-6d2f`（基于 `origin/dev` `b8778bd8`）
 - 复现环境：Prod（`https://spherse.app/`）、iOS Safari，确认已拿到 `v0.7.0` 后稳定复现
 

@@ -91,7 +91,7 @@ spherse/
 │   │   │   ├── worker/               # DedicatedWorker 内 BrowserRpcApp、OPFS 注册表与专属 RPC 组
 │   │   │   ├── client/               # Worker RPC transport、单实例锁与前台恢复探活
 │   │   │   ├── sandbox/              # HTML 卡片隔离宿主与 OPFS 预览路由
-│   │   │   ├── sw/                   # Service Worker 虚拟资源面与预览拦截
+│   │   │   ├── sw/                   # Service Worker 入口导航 Network-First、虚拟资源面与预览拦截
 │   │   │   ├── auth/                 # 云端 OAuth 登录与会话集成
 │   │   │   └── __tests__/            # Vitest（node + browser 双 project）
 │   │   └── e2e/                      # Browser Playwright E2E

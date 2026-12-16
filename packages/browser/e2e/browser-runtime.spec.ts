@@ -300,6 +300,56 @@ test.describe("resource plane via SW", () => {
 
   });
 
+  test("intercepts SPA entry navigation network-first in SW and overwrites stale cache with canonical HTML", async ({ page }) => {
+    await page.goto("/");
+    await page.waitForSelector("text=创建空项目", { timeout: 20000 });
+    await expect
+      .poll(async () => page.evaluate(() => navigator.serviceWorker.controller !== null), {
+        timeout: 15000,
+      })
+      .toBe(true);
+
+    await page.evaluate(async () => {
+      const cache = await caches.open("spherse-nav-v1:/");
+      await cache.put(
+        new URL("/", window.location.origin).href,
+        new Response("<!doctype html><html><body>stale-sentinel</body></html>", {
+          status: 200,
+          headers: { "content-type": "text/html; charset=utf-8" },
+        }),
+      );
+    });
+
+    await page.goto("/?auth_check=1");
+    await page.waitForSelector("text=创建空项目", { timeout: 20000 });
+    await expect(page.locator("body")).not.toContainText("stale-sentinel");
+    expect(await page.evaluate(() => window.location.search)).toBe("?auth_check=1");
+
+    await expect
+      .poll(
+        async () =>
+          page.evaluate(async () => {
+            const cache = await caches.open("spherse-nav-v1:/");
+            const keys = (await cache.keys()).map((req) => new URL(req.url).pathname + new URL(req.url).search);
+            const entry = await cache.match(new URL("/", window.location.origin).href);
+            const html = entry ? await entry.text() : "";
+            return {
+              keys,
+              hasRootDiv: html.includes('id="root"'),
+              hasStaleSentinel: html.includes("stale-sentinel"),
+              vary: entry?.headers.get("vary") ?? null,
+            };
+          }),
+        { timeout: 15000 },
+      )
+      .toEqual({
+        keys: ["/"],
+        hasRootDiv: true,
+        hasStaleSentinel: false,
+        vary: null,
+      });
+  });
+
   test("uploads files from the file tree and UI SDK into OPFS and previews them", async ({ page }) => {
     await installMiniRpcHook(page);
     await page.goto("/");

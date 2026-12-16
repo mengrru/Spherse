@@ -57,10 +57,10 @@ jobs:
           rm -rf ./browser-publish/sandbox
           cat > ./browser-publish/_headers <<'EOF'
           /
-            Cache-Control: no-cache, no-store, must-revalidate
+            Cache-Control: no-cache, must-revalidate
 
           /index.html
-            Cache-Control: no-cache, no-store, must-revalidate
+            Cache-Control: no-cache, must-revalidate
 
           /sw.js
             Cache-Control: no-cache, no-store, must-revalidate
