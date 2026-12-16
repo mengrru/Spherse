@@ -1,0 +1,1 @@
+import{r}from"./vendor-react-BaDcZ4yA.js";import{bn as c}from"./index-BijrcCO7.js";function b(e,t,s){const u=r.useRef(s);r.useEffect(()=>{u.current=s}),r.useEffect(()=>{const o=c.getState(),f=(n,a)=>u.current(n,a);return o.addHandler(e,t,f),()=>{o.removeHandler(e,t,f)}},[e,t])}export{b as u};
