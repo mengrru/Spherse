@@ -3,11 +3,16 @@ import type { SessionEvent } from "../services/sessions/events.js";
 import { EVENT_SCHEMA_VERSION } from "../services/sessions/events.js";
 import { collectAbandonedSeqs } from "../services/sessions/fold.js";
 import { matchMessageData, type MessageSearchHit } from "../services/sessions/search.js";
-import { StoreClosedError, ValidationError } from "../errors.js";
+import { ConflictError, StoreClosedError, ValidationError } from "../errors.js";
 import { createSilentLogger, type Logger } from "../logger.js";
 import { join } from "../utils/paths.js";
 import { uuid } from "../utils/random.js";
 import { isMissingFileError, type FsPort } from "./fs-port.js";
+import {
+  hasNonMonotonicSeq,
+  reconcileSessionEventSequence,
+  type SessionEventRepairStats,
+} from "./session-event-repair.js";
 import type { SessionChangeAction, SessionChangePayload, SessionStorePort } from "./session-port.js";
 
 export const SESSIONS_DIR = "sessions";
@@ -49,6 +54,11 @@ interface ChunkRef {
   startSeq: number;
   relPath: string;
   bytes: number;
+}
+
+interface SessionCacheEntry {
+  chunks: ChunkRef[];
+  lastSeq?: number;
 }
 
 export interface JsonlSessionStoreOptions {
@@ -260,8 +270,7 @@ export class JsonlSessionStore implements SessionStorePort {
   private readonly metaFlushIntervalMs: number;
   private readonly maxCachedSessions: number;
   private readonly sessions = new Map<string, SessionMetaRecord>();
-  private readonly chunkCache = new Map<string, ChunkRef[]>();
-  private readonly lastSeqCache = new Map<string, number>();
+  private readonly sessionCache = new Map<string, SessionCacheEntry>();
   private readonly metaPersistedAt = new Map<string, number>();
   private readonly dirtyMetaVersions = new Map<string, number>();
   private readonly sessionQueues = new Map<string, Promise<unknown>>();
@@ -472,8 +481,8 @@ export class JsonlSessionStore implements SessionStorePort {
   }
 
   private async listChunksUnlocked(sessionId: string): Promise<ChunkRef[]> {
-    const cached = lruGet(this.chunkCache, sessionId);
-    if (cached) return cached;
+    const cached = lruGet(this.sessionCache, sessionId);
+    if (cached) return cached.chunks;
     const dir = this.sessionDir(sessionId);
     let entries;
     try {
@@ -481,7 +490,7 @@ export class JsonlSessionStore implements SessionStorePort {
     } catch (err) {
       if (isMissingFileError(err)) {
         const empty: ChunkRef[] = [];
-        lruSet(this.chunkCache, sessionId, empty, this.maxCachedSessions);
+        lruSet(this.sessionCache, sessionId, { chunks: empty }, this.maxCachedSessions);
         return empty;
       }
       throw err;
@@ -503,8 +512,22 @@ export class JsonlSessionStore implements SessionStorePort {
       const st = await this.fsPort.stat(last.relPath);
       last.bytes = st?.size ?? 0;
     }
-    lruSet(this.chunkCache, sessionId, chunks, this.maxCachedSessions);
+    lruSet(this.sessionCache, sessionId, { chunks }, this.maxCachedSessions);
     return chunks;
+  }
+
+  private setCachedLastSeq(sessionId: string, lastSeq: number): void {
+    const cached = lruGet(this.sessionCache, sessionId);
+    if (cached) {
+      cached.lastSeq = lastSeq;
+    }
+  }
+
+  private hasDuplicateChunkStartSeq(chunks: readonly ChunkRef[]): boolean {
+    for (let i = 1; i < chunks.length; i += 1) {
+      if (chunks[i].startSeq <= chunks[i - 1].startSeq) return true;
+    }
+    return false;
   }
 
   private async readChunkUnlocked(
@@ -532,40 +555,146 @@ export class JsonlSessionStore implements SessionStorePort {
   }
 
   private async maxSeqUnlocked(sessionId: string): Promise<number | null> {
-    const cached = lruGet(this.lastSeqCache, sessionId);
-    if (cached !== undefined) return cached < 0 ? null : cached;
+    const cached = lruGet(this.sessionCache, sessionId);
+    if (cached?.lastSeq !== undefined) return cached.lastSeq < 0 ? null : cached.lastSeq;
     const chunks = await this.listChunksUnlocked(sessionId);
+    if (this.hasDuplicateChunkStartSeq(chunks)) {
+      const repaired = await this.readAllEventsUnlocked(sessionId);
+      return repaired.length > 0 ? repaired[repaired.length - 1].seq : null;
+    }
     for (let i = chunks.length - 1; i >= 0; i -= 1) {
       const events = await this.readChunkUnlocked(sessionId, chunks[i], i === chunks.length - 1);
       if (events.length > 0) {
+        if (hasNonMonotonicSeq(events) || events[0].seq < chunks[i].startSeq) {
+          const repaired = await this.readAllEventsUnlocked(sessionId);
+          return repaired.length > 0 ? repaired[repaired.length - 1].seq : null;
+        }
         const lastSeq = events[events.length - 1].seq;
-        lruSet(this.lastSeqCache, sessionId, lastSeq, this.maxCachedSessions);
+        this.setCachedLastSeq(sessionId, lastSeq);
         return lastSeq;
       }
     }
-    lruSet(this.lastSeqCache, sessionId, -1, this.maxCachedSessions);
+    this.setCachedLastSeq(sessionId, -1);
     return null;
+  }
+
+  private async persistRepairedChunksUnlocked(
+    sessionId: string,
+    oldChunks: readonly ChunkRef[],
+    events: readonly SessionEvent[],
+    stats: SessionEventRepairStats,
+  ): Promise<void> {
+    const ts = Date.now();
+    const backups: string[] = [];
+    for (const chunk of oldChunks) {
+      const backupPath = `${chunk.relPath}.corrupt-${ts}`;
+      try {
+        await this.fsPort.copyFile(chunk.relPath, backupPath);
+        backups.push(backupPath);
+      } catch (err) {
+        this.logger.warn(
+          { err, sessionId, chunk: chunk.relPath, backupPath },
+          "failed to backup corrupt session chunk before repair",
+        );
+      }
+    }
+
+    const dir = this.sessionDir(sessionId);
+    const planned: Array<{ startSeq: number; relPath: string; content: string; bytes: number }> = [];
+    let currentStartSeq = 0;
+    let currentLines: string[] = [];
+    let currentBytes = 0;
+
+    const flushCurrent = (): void => {
+      if (currentLines.length === 0) return;
+      const content = `${currentLines.join("\n")}\n`;
+      planned.push({
+        startSeq: currentStartSeq,
+        relPath: join(dir, formatSessionChunkName(currentStartSeq)),
+        content,
+        bytes: utf8Bytes(content),
+      });
+      currentLines = [];
+      currentBytes = 0;
+    };
+
+    for (const event of events) {
+      const line = serializeSessionEventLine(event, EVENT_SCHEMA_VERSION);
+      const lineBytes = utf8Bytes(line) + 1;
+      if (currentLines.length > 0 && currentBytes >= this.maxChunkBytes) {
+        flushCurrent();
+      }
+      if (currentLines.length === 0) {
+        currentStartSeq = event.seq;
+      }
+      currentLines.push(line);
+      currentBytes += lineBytes;
+    }
+    flushCurrent();
+
+    const oldPaths = new Set(oldChunks.map((chunk) => chunk.relPath));
+    const newPaths = new Set(planned.map((chunk) => chunk.relPath));
+
+    try {
+      await this.fsPort.mkdirp(dir);
+      for (const chunk of planned) {
+        if (!oldPaths.has(chunk.relPath)) {
+          await this.writeTextAtomic(chunk.relPath, chunk.content, ".sptrim.tmp");
+        }
+      }
+      for (const chunk of planned) {
+        if (oldPaths.has(chunk.relPath)) {
+          await this.writeTextAtomic(chunk.relPath, chunk.content, ".sptrim.tmp");
+        }
+      }
+      for (const oldChunk of oldChunks) {
+        if (!newPaths.has(oldChunk.relPath)) {
+          await this.fsPort.unlink(oldChunk.relPath);
+        }
+      }
+    } catch (err) {
+      this.sessionCache.delete(sessionId);
+      throw err;
+    }
+
+    const nextRefs: ChunkRef[] = planned.map((chunk) => ({
+      startSeq: chunk.startSeq,
+      relPath: chunk.relPath,
+      bytes: chunk.bytes,
+    }));
+    lruSet(
+      this.sessionCache,
+      sessionId,
+      { chunks: nextRefs, lastSeq: events.length > 0 ? events[events.length - 1].seq : -1 },
+      this.maxCachedSessions,
+    );
+    this.logger.warn(
+      { sessionId, ...stats, backups },
+      "repaired duplicate/regressed seq in session event log",
+    );
   }
 
   private async readAllEventsUnlocked(sessionId: string): Promise<SessionEvent[]> {
     const chunks = await this.listChunksUnlocked(sessionId);
     if (chunks.length === 0) {
-      lruSet(this.lastSeqCache, sessionId, -1, this.maxCachedSessions);
+      this.setCachedLastSeq(sessionId, -1);
       return [];
     }
-    const all: SessionEvent[] = [];
+    const rawEvents: SessionEvent[] = [];
     for (let i = 0; i < chunks.length; i += 1) {
       const chunkEvents = await this.readChunkUnlocked(sessionId, chunks[i], i === chunks.length - 1);
-      for (const event of chunkEvents) {
-        if (event.seq !== all.length) {
-          throw new Error(
-            `Corrupt event log for session ${sessionId}: expected seq ${all.length} got ${event.seq}`,
-          );
-        }
-        all.push(event);
-      }
+      rawEvents.push(...chunkEvents);
     }
-    lruSet(this.lastSeqCache, sessionId, all.length > 0 ? all[all.length - 1].seq : -1, this.maxCachedSessions);
+    const reconciled = reconcileSessionEventSequence(rawEvents, sessionId);
+    if (reconciled.repaired) {
+      await this.persistRepairedChunksUnlocked(sessionId, chunks, reconciled.events, reconciled.stats);
+    } else {
+      this.setCachedLastSeq(
+        sessionId,
+        reconciled.events.length > 0 ? reconciled.events[reconciled.events.length - 1].seq : -1,
+      );
+    }
+    const all = reconciled.events;
     if (all.length > 0) {
       const lastTime = all[all.length - 1].time;
       const session = this.sessions.get(sessionId);
@@ -623,8 +752,7 @@ export class JsonlSessionStore implements SessionStorePort {
       };
       await this.persistMetaUnlocked(id, record);
       this.sessions.set(id, record);
-      lruSet(this.chunkCache, id, [], this.maxCachedSessions);
-      lruSet(this.lastSeqCache, id, -1, this.maxCachedSessions);
+      lruSet(this.sessionCache, id, { chunks: [], lastSeq: -1 }, this.maxCachedSessions);
       this.emitSessionChange(id, "created");
       return id;
     });
@@ -681,8 +809,7 @@ export class JsonlSessionStore implements SessionStorePort {
       };
       await this.persistMetaUnlocked(sessionId, next);
       this.sessions.set(sessionId, next);
-      this.chunkCache.delete(sessionId);
-      this.lastSeqCache.delete(sessionId);
+      this.sessionCache.delete(sessionId);
       this.metaPersistedAt.delete(sessionId);
       this.dirtyMetaVersions.delete(sessionId);
       this.emitSessionChange(sessionId, "deleted");
@@ -720,40 +847,50 @@ export class JsonlSessionStore implements SessionStorePort {
       try {
         if (chunks.length === 0) {
           const relPath = join(dir, formatSessionChunkName(events[0].seq));
-          await this.fsPort.writeFile(relPath, payload);
+          const created = await this.fsPort.writeFileIfMissing(relPath, payload);
+          if (!created) {
+            throw new ConflictError(`Concurrent chunk creation conflict on ${relPath}`);
+          }
           chunks.push({ startSeq: events[0].seq, relPath, bytes: payloadBytes });
         } else {
           const last = chunks[chunks.length - 1];
           if (last.bytes >= this.maxChunkBytes) {
             const relPath = join(dir, formatSessionChunkName(events[0].seq));
-            await this.fsPort.writeFile(relPath, payload);
+            const created = await this.fsPort.writeFileIfMissing(relPath, payload);
+            if (!created) {
+              throw new ConflictError(`Concurrent chunk creation conflict on ${relPath}`);
+            }
             chunks.push({ startSeq: events[0].seq, relPath, bytes: payloadBytes });
           } else {
-            await this.fsPort.appendFile(last.relPath, payload);
+            await this.fsPort.appendFile(last.relPath, payload, { expectedSize: last.bytes });
             last.bytes += payloadBytes;
           }
         }
       } catch (err) {
-        this.chunkCache.delete(sessionId);
-        this.lastSeqCache.delete(sessionId);
+        this.sessionCache.delete(sessionId);
         throw err;
       }
-      lruSet(this.lastSeqCache, sessionId, events[events.length - 1].seq, this.maxCachedSessions);
+      this.setCachedLastSeq(sessionId, events[events.length - 1].seq);
 
       const session = this.sessions.get(sessionId);
       if (session) {
         const now = Date.now();
         const next: SessionMetaRecord = { ...session, updatedAt: now };
         const lastPersisted = lruGet(this.metaPersistedAt, sessionId);
+        this.sessions.set(sessionId, next);
         if (
           this.metaFlushIntervalMs <= 0 ||
           lastPersisted === undefined ||
           now - lastPersisted >= this.metaFlushIntervalMs
         ) {
-          await this.persistMetaUnlocked(sessionId, next);
-          this.sessions.set(sessionId, next);
+          try {
+            await this.persistMetaUnlocked(sessionId, next);
+          } catch (err) {
+            this.logger.warn({ err, sessionId }, "failed to persist session updatedAt after event append");
+            this.dirtyMetaVersions.set(sessionId, (this.dirtyMetaVersions.get(sessionId) ?? 0) + 1);
+            this.scheduleMetaFlush();
+          }
         } else {
-          this.sessions.set(sessionId, next);
           this.dirtyMetaVersions.set(sessionId, (this.dirtyMetaVersions.get(sessionId) ?? 0) + 1);
           this.scheduleMetaFlush();
         }
@@ -778,6 +915,10 @@ export class JsonlSessionStore implements SessionStorePort {
       this.assertOpen();
       const chunks = await this.listChunksUnlocked(sessionId);
       if (chunks.length === 0) return [];
+      if (this.hasDuplicateChunkStartSeq(chunks)) {
+        const all = await this.readAllEventsUnlocked(sessionId);
+        return all.filter((event) => event.seq > sinceSeq).slice(0, limit);
+      }
 
       let startIdx = 0;
       let lo = 0;
@@ -793,8 +934,19 @@ export class JsonlSessionStore implements SessionStorePort {
       }
 
       const collected: SessionEvent[] = [];
+      let prevSeq = -1;
       for (let i = startIdx; i < chunks.length && collected.length < limit; i += 1) {
         const chunkEvents = await this.readChunkUnlocked(sessionId, chunks[i], i === chunks.length - 1);
+        if (
+          hasNonMonotonicSeq(chunkEvents, prevSeq) ||
+          (chunkEvents.length > 0 && chunkEvents[0].seq < chunks[i].startSeq)
+        ) {
+          const all = await this.readAllEventsUnlocked(sessionId);
+          return all.filter((event) => event.seq > sinceSeq).slice(0, limit);
+        }
+        if (chunkEvents.length > 0) {
+          prevSeq = chunkEvents[chunkEvents.length - 1].seq;
+        }
         for (const event of chunkEvents) {
           if (event.seq > sinceSeq) {
             collected.push(event);

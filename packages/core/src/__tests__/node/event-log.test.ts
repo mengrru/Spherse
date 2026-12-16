@@ -2,6 +2,7 @@ import path from "node:path";
 import os from "node:os";
 import fs from "node:fs";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { ConflictError } from "../../errors.js";
 import { NodeFsPort } from "../../node/node-fs-port.js";
 import { JsonlSessionStore } from "../../store/jsonl-session-store.js";
 import { SessionEventLog } from "../../services/sessions/event-log.js";
@@ -327,5 +328,19 @@ describe("SessionEventLog", () => {
     expect(failing.hasWriteError).toBe(false);
     expect(failing.events.map((e) => [e.type, e.seq])).toEqual([["turn/end", 0]]);
     expect((await store.readEvents(sessionId)).map((e) => [e.type, e.seq])).toEqual([["turn/end", 0]]);
+  });
+
+  it("marks persistError and triggers onPersistError when appendBatchAndFlush hits ConflictError", async () => {
+    const onPersistError = vi.fn();
+    const conflicting = Object.create(store) as JsonlSessionStore;
+    conflicting.appendEvents = async () => {
+      throw new ConflictError("Concurrent append conflict");
+    };
+    const log = await SessionEventLog.open(conflicting, sessionId, { onPersistError });
+
+    await expect(log.appendAndFlush("turn/start", {})).rejects.toBeInstanceOf(ConflictError);
+    expect(log.hasWriteError).toBe(true);
+    expect(log.events).toEqual([]);
+    expect(onPersistError).toHaveBeenCalledTimes(1);
   });
 });

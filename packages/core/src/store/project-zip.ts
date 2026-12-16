@@ -11,6 +11,7 @@ import {
 } from "../utils/zip.js";
 
 const TEMP_FILE_SUFFIXES = [".spdata.tmp", ".spmeta.tmp", ".sptrim.tmp", ".spmem.tmp"] as const;
+const CORRUPT_BACKUP_RE = /^\.spherse\/agents\/[^/]+\/(?:sessions|memory)\/.*\.corrupt-[^/]+$/i;
 const TEMP_SKILL_DIR_RE = /^\.spherse\/\.tmp-skill-(?:install|backup)-[^/]*(?:\/|$)/i;
 const TEMPLATE_EXCLUDED_PATTERNS: readonly RegExp[] = [
   /^\.spherse\/agents\/[^/]+\/sessions(?:\.migrating)?(?:\/|$)/i,
@@ -45,7 +46,7 @@ export function isProjectExportSkippedEntry(
   }
   if (!isDirectory) {
     const lower = normalized.toLowerCase();
-    if (TEMP_FILE_SUFFIXES.some((suffix) => lower.endsWith(suffix))) {
+    if (TEMP_FILE_SUFFIXES.some((suffix) => lower.endsWith(suffix)) || CORRUPT_BACKUP_RE.test(normalized)) {
       return true;
     }
   }

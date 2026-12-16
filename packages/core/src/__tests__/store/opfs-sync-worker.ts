@@ -1,3 +1,4 @@
+import { ConflictError } from "../../errors.js";
 import { OpfsFsPort } from "../../store/opfs-fs-port.js";
 
 interface WorkerRequest {
@@ -185,6 +186,48 @@ async function runAction(action: string, rootName: string): Promise<unknown> {
       } finally {
         proto.createWritable = origWritable;
       }
+    }
+
+    if (action === "append-expected-size-cas") {
+      await port.writeFile("cas.jsonl", "line0\n");
+      const sizeAfter0 = (await port.stat("cas.jsonl"))!.size;
+      await port.appendFile("cas.jsonl", "line1\n", { expectedSize: sizeAfter0 });
+      const sizeAfter1 = (await port.stat("cas.jsonl"))!.size;
+
+      let staleConflict = false;
+      try {
+        await port.appendFile("cas.jsonl", "stale\n", { expectedSize: sizeAfter0 });
+      } catch (err) {
+        staleConflict = err instanceof ConflictError;
+      }
+
+      let missingConflict = false;
+      try {
+        await port.appendFile("missing-dir/never.jsonl", "nope\n", { expectedSize: 10 });
+      } catch (err) {
+        missingConflict = err instanceof ConflictError;
+      }
+      const phantomStat = await port.stat("missing-dir/never.jsonl");
+      const phantomDirStat = await port.stat("missing-dir");
+
+      await port.appendFile("cas.jsonl", "", { expectedSize: sizeAfter1 });
+      const content = await port.readFile("cas.jsonl");
+
+      const port2 = await OpfsFsPort.open(rootName);
+      const createdFirst = await port.writeFileIfMissing("chunk0.jsonl", '{"seq":0}\n');
+      const createdSecond = await port2.writeFileIfMissing("chunk0.jsonl", '{"seq":99}\n');
+      const chunk0Content = await port.readFile("chunk0.jsonl");
+
+      return {
+        staleConflict,
+        missingConflict,
+        phantomStat,
+        phantomDirStat,
+        content,
+        createdFirst,
+        createdSecond,
+        chunk0Content,
+      };
     }
 
     throw new Error(`Unknown worker action: ${action}`);

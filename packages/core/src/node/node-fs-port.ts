@@ -1,7 +1,8 @@
 import fs from "node:fs/promises";
 import fsSync from "node:fs";
 import path from "node:path";
-import { isMissingFileError, type FsEntry, type FsPort, type FsStat, type FsWatchEvent } from "../store/fs-port.js";
+import { ConflictError } from "../errors.js";
+import { isMissingFileError, type FsAppendOptions, type FsEntry, type FsPort, type FsStat, type FsWatchEvent } from "../store/fs-port.js";
 
 const WIN_RENAME_RETRY_DELAYS_MS = [20, 50, 100, 200] as const;
 
@@ -64,8 +65,18 @@ export class NodeFsPort implements FsPort {
     }
   }
 
-  async appendFile(rel: string, content: string): Promise<void> {
-    await fs.appendFile(this.abs(rel), content, "utf-8");
+  async appendFile(rel: string, content: string, options?: FsAppendOptions): Promise<void> {
+    const absPath = this.abs(rel);
+    if (options?.expectedSize !== undefined) {
+      const st = await this.stat(rel);
+      const actualSize = st?.size ?? 0;
+      if (actualSize !== options.expectedSize) {
+        throw new ConflictError(
+          `Concurrent append conflict on ${rel}: expected size ${options.expectedSize}, got ${actualSize}`,
+        );
+      }
+    }
+    await fs.appendFile(absPath, content, "utf-8");
   }
 
   async mkdirp(rel: string): Promise<void> {

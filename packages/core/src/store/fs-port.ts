@@ -23,6 +23,10 @@ export interface FsPortCapabilities {
   watch: boolean;
 }
 
+export interface FsAppendOptions {
+  expectedSize?: number;
+}
+
 export interface FsPort {
   capabilities: FsPortCapabilities;
   readFile(relPath: string): Promise<string>;
@@ -30,7 +34,7 @@ export interface FsPort {
   writeFile(relPath: string, content: string): Promise<void>;
   writeBinaryFile(relPath: string, data: Uint8Array): Promise<void>;
   writeFileIfMissing(relPath: string, content: string): Promise<boolean>;
-  appendFile(relPath: string, content: string): Promise<void>;
+  appendFile(relPath: string, content: string, options?: FsAppendOptions): Promise<void>;
   mkdirp(relPath: string): Promise<void>;
   readdir(relPath: string): Promise<FsEntry[]>;
   stat(relPath: string): Promise<FsStat | null>;
