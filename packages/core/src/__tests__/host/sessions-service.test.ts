@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ModelNotConfiguredError, NotFoundError } from "../../errors.js";
+import { ConflictError, ModelNotConfiguredError, NotFoundError } from "../../errors.js";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { AgentProfile } from "../../types.js";
 import { createAgentHost } from "../../host/create-agent-host.js";
@@ -694,6 +694,17 @@ describe("SessionsService — event facade and status", () => {
     appendSpy.mockRestore();
     await expect(sessions().withdrawLastTurn(sessionId)).resolves.toBe(0);
     expect(observed.at(-1)).toBe("4:turn/withdrawn");
+  });
+
+  it("evicts the active session runner when withdrawLastTurn hits ConflictError", async () => {
+    const sessionId = await sessions().createSession(agentId);
+    await sessions().sendMessage(sessionId, "hi", [], () => {});
+    expect(sessions().hasActiveSession(sessionId)).toBe(true);
+
+    const appendSpy = vi.spyOn(store(), "appendEvents").mockRejectedValueOnce(new ConflictError("stale writer"));
+    await expect(sessions().withdrawLastTurn(sessionId)).rejects.toBeInstanceOf(ConflictError);
+    expect(sessions().hasActiveSession(sessionId)).toBe(false);
+    appendSpy.mockRestore();
   });
 
   it("keeps the fact path alive when a session/event listener throws and logs the failure as error", async () => {

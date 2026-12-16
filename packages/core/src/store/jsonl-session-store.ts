@@ -642,7 +642,8 @@ export class JsonlSessionStore implements SessionStorePort {
           await this.writeTextAtomic(chunk.relPath, chunk.content, ".sptrim.tmp");
         }
       }
-      for (const chunk of planned) {
+      for (let i = planned.length - 1; i >= 0; i -= 1) {
+        const chunk = planned[i];
         if (oldPaths.has(chunk.relPath)) {
           await this.writeTextAtomic(chunk.relPath, chunk.content, ".sptrim.tmp");
         }
@@ -830,7 +831,7 @@ export class JsonlSessionStore implements SessionStorePort {
       const currentMax = await this.maxSeqUnlocked(sessionId);
       const expectedFirstSeq = currentMax === null ? 0 : currentMax + 1;
       if (events[0].seq !== expectedFirstSeq) {
-        throw new Error(`Event seq must continue at ${expectedFirstSeq} for session ${sessionId}`);
+        throw new ConflictError(`Event seq must continue at ${expectedFirstSeq} for session ${sessionId}`);
       }
       for (const [index, event] of events.entries()) {
         if (event.seq !== expectedFirstSeq + index) {

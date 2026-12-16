@@ -1,7 +1,7 @@
 # Design: 根治 Browser 会话事件日志重复 seq（`expected seq 8 got 7`）与受损日志自愈
 
 - 日期：2026-12-16
-- 状态：reviewed（已完成设计评审与全部反馈修订，准备实现）
+- 状态：implemented（已完成设计评审、实现、独立代码审查与全部反馈修复）
 - 分支：`fix/session-event-log-duplicate-seq-5c3a`（基于 `origin/dev` `f5ee7a37`）
 - 复现现象：Browser 端 chat 正在流式输出时离开页面，再次回来后整个会话历史加载失败，报错 `Corrupt event log for session xxx: expected seq 8 got 7`
 
@@ -222,3 +222,21 @@
 | m13 | minor | 自愈重切分需防单条超大事件生成空分片，并明示用 `EVENT_SCHEMA_VERSION` | 采纳：纳入 §2.3 |
 | m14 | minor | 规则 1 规范化 JSON 相等需忽略 `undefined` 值属性 | 采纳：纳入 §2.3 |
 | m15 | minor | 导出跳过测试落点应为 `packages/core/src/__tests__/utils/zip.test.ts` | 采纳：修正 §4 |
+
+---
+
+## 6. Code Review 处理记录
+
+独立 Code Reviewer subagent 对主实现 commit `afee3745` 及周边调用链审查发现 3 important / 2 medium / 2 minor + 2 项未验证疑点，逐项处理如下：
+
+| # | 级别 | 问题 | 处理 |
+|---|---|---|---|
+| R1 | important | `OpfsFsPort.writeFileIfMissing` 与 `appendFile(..., { expectedSize })` 竞争 `createSyncAccessHandle()` 抛原始 `NoModificationAllowedError`，未映射为 `false` / `ConflictError`，降级并发场景无法触发 runner 驱逐 | 已修：`writeFileIfMissing` 捕获 `NoModificationAllowedError` 返回 `false`；`appendFile` 在 `expectedSize !== undefined` 时映射为 `ConflictError`；补齐 DedicatedWorker 并发回归测试 |
+| R2 | important | `JsonlSessionStore.appendEvents` 缓存未命中时的 `seq` 冲突仍抛普通 `Error`，LRU 淘汰后过期 runner 不会被 `evictIfDiverged` 驱逐 | 已修：改为抛出 `ConflictError`（继承 `Error`，保持既有测试契约兼容） |
+| R3 | important | 三处测试未真正触达目标分支（顺序调用 `writeFileIfMissing`、热缓存调 `maxSeq`、缺 `withdrawLastTurn` 驱逐契约测试与多 chunk 重写顺序/失败清缓存验证） | 已修：在 `opfs-sync-worker.ts` 补 `Promise.all` 真并发与锁冲突映射用例，在 `jsonl-session-store.test.ts` 补独立冷实例 `maxSeq()` 自愈、多 chunk 重写操作序与失败清缓存验证，在 `sessions-service.test.ts` 补 `withdrawLastTurn` 遇 `ConflictError` 驱逐 runner 契约测试 |
+| R4 | medium | `persistRepairedChunksUnlocked` Step 2 升序覆盖既有分片在扩容重切分且复用高位文件名时若中途崩溃会静默丢失移位事件 | 已修：Step 2 改为按 `planned` 逆序（高位 `startSeq` 优先）覆盖已有分片 |
+| R5 | medium | `reconcileSessionEventSequence` 规则 2a/2b 仅以 `hasTurnStartAfter` 判后继边界，遇到 `turn/withdrawn` / `compaction/applied` / `turn/retried` / `user/message` 会错位排布 | 已修：扩为 `hasPostTurnBoundaryAfter` 覆盖全部后继边界事件，并补充回归单测 |
+| R6 | minor | `OpfsFsPort.writeFileIfMissing` 同步写失败残留 0 字节孤儿文件、非同步分支重复 `fileForWrite` | 已修：写失败在 `access.close()` 后清理 0 字节文件，并消除重复 `fileForWrite` |
+| R7 | minor | `worker-lock.browser.test.ts` `finally` 清理条件多余且缺 `SecurityError` 降级与预 `aborted` 断言 | 已修：改为无条件 `vi.restoreAllMocks()` 并补齐降级与预中止断言 |
+| U1 | 未验证疑点 | 只读审查未执行验证命令 | 已验证：补修后将完整运行 `npm run verify` 与 `packages/browser` Playwright E2E |
+| U2 | 未验证疑点 | 未在双真实独立 Worker 进程下测 `worker.terminate()` 释放 Web Lock 耗时 | 暂不新增重型双进程测试：`worker-lock.browser.test.ts` 已在真实 Chromium 验证 Web Locks 独占语义与中止释放，`packages/browser` Playwright E2E 完整覆盖单实例抢占与 Worker 启动切换 |

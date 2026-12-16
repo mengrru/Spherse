@@ -56,16 +56,29 @@ describe("acquireWorkerRuntimeLock", () => {
     third.release();
   });
 
-  it("falls back cleanly when navigator.locks is unavailable", async () => {
-    const locksDescriptor = Object.getOwnPropertyDescriptor(Navigator.prototype, "locks");
+  it("falls back cleanly when navigator.locks is unavailable or throws SecurityError, while honoring pre-aborted signals", async () => {
     vi.spyOn(navigator, "locks", "get").mockReturnValue(undefined as unknown as LockManager);
     try {
       const lock = await acquireWorkerRuntimeLock({ lockName: uniqueLock("fallback") });
       expect(() => lock.release()).not.toThrow();
+
+      const aborted = new AbortController();
+      aborted.abort();
+      await expect(
+        acquireWorkerRuntimeLock({ lockName: uniqueLock("fallback-aborted"), signal: aborted.signal }),
+      ).rejects.toMatchObject({ name: "AbortError" });
     } finally {
-      if (locksDescriptor) {
-        vi.restoreAllMocks();
-      }
+      vi.restoreAllMocks();
+    }
+
+    vi.spyOn(navigator.locks, "request").mockImplementation(() => {
+      throw new DOMException("blocked", "SecurityError");
+    });
+    try {
+      const lock = await acquireWorkerRuntimeLock({ lockName: uniqueLock("security-fallback") });
+      expect(() => lock.release()).not.toThrow();
+    } finally {
+      vi.restoreAllMocks();
     }
   });
 });

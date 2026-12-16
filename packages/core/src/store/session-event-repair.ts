@@ -50,9 +50,18 @@ function isTurnOpen(kept: readonly KeptEntry[]): boolean {
   return false;
 }
 
-function hasTurnStartAfter(kept: readonly KeptEntry[], index: number): boolean {
+const POST_TURN_BOUNDARY_TYPES: ReadonlySet<SessionEvent["type"]> = new Set([
+  "turn/start",
+  "turn/end",
+  "user/message",
+  "turn/withdrawn",
+  "turn/retried",
+  "compaction/applied",
+]);
+
+function hasPostTurnBoundaryAfter(kept: readonly KeptEntry[], index: number): boolean {
   for (let i = index + 1; i < kept.length; i += 1) {
-    if (kept[i].event.type === "turn/start") return true;
+    if (POST_TURN_BOUNDARY_TYPES.has(kept[i].event.type)) return true;
   }
   return false;
 }
@@ -213,7 +222,7 @@ export function reconcileSessionEventSequence(
       if (existingIdx !== -1 && kept[existingIdx].event.type === "turn/end") {
         const existingReason = kept[existingIdx].event.data.reason;
         if (existingReason === "aborted" && event.data.reason !== "aborted") {
-          if (existingIdx === kept.length - 1 || hasTurnStartAfter(kept, existingIdx)) {
+          if (existingIdx === kept.length - 1 || hasPostTurnBoundaryAfter(kept, existingIdx)) {
             kept[existingIdx] = { origSeq: event.seq, event, dataKey };
           } else {
             kept.splice(existingIdx, 1);
@@ -236,7 +245,7 @@ export function reconcileSessionEventSequence(
       kept[existingIdx].event.type === "turn/end" &&
       kept[existingIdx].event.data.reason === "aborted"
     ) {
-      if (hasTurnStartAfter(kept, existingIdx)) {
+      if (hasPostTurnBoundaryAfter(kept, existingIdx)) {
         kept.splice(existingIdx, 0, { origSeq: event.seq, event, dataKey });
       } else {
         kept.splice(existingIdx, 1);

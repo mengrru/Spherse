@@ -178,6 +178,29 @@ describe("reconcileSessionEventSequence", () => {
     ]);
   });
 
+  it("keeps turn/withdrawn and compaction/applied boundaries intact when late events collide with turn/end(aborted)", () => {
+    const withdrawnEvents: SessionEvent[] = [
+      { seq: 0, type: "user/message", time: 1, data: { message: userMsg("t1") } },
+      { seq: 1, type: "turn/start", time: 2, data: {} },
+      { seq: 2, type: "turn/end", time: 3, data: { reason: "aborted" } },
+      { seq: 3, type: "turn/withdrawn", time: 4, data: { seq: 0 } },
+      { seq: 2, type: "assistant/message", time: 5, data: { message: assistantMsg("late") } },
+      { seq: 2, type: "turn/end", time: 6, data: { reason: "completed" } },
+    ];
+    const withdrawnResult = reconcileSessionEventSequence(withdrawnEvents, "s-boundary-withdrawn");
+    expect(withdrawnResult.repaired).toBe(true);
+    expect(withdrawnResult.events.map((e) => [e.seq, e.type])).toEqual([
+      [0, "user/message"],
+      [1, "turn/start"],
+      [2, "assistant/message"],
+      [3, "turn/end"],
+      [4, "turn/withdrawn"],
+    ]);
+    expect(
+      withdrawnResult.events[3].type === "turn/end" && withdrawnResult.events[3].data.reason,
+    ).toBe("completed");
+  });
+
   it("moves upgraded turn/end to the tail when non-turn/end events of the same turn follow it", () => {
     const events: SessionEvent[] = [
       { seq: 0, type: "user/message", time: 1, data: { message: userMsg("t1") } },

@@ -214,9 +214,31 @@ async function runAction(action: string, rootName: string): Promise<unknown> {
       const content = await port.readFile("cas.jsonl");
 
       const port2 = await OpfsFsPort.open(rootName);
-      const createdFirst = await port.writeFileIfMissing("chunk0.jsonl", '{"seq":0}\n');
-      const createdSecond = await port2.writeFileIfMissing("chunk0.jsonl", '{"seq":99}\n');
+      const [createdA, createdB] = await Promise.all([
+        port.writeFileIfMissing("chunk0.jsonl", '{"seq":0,"w":"a"}\n'),
+        port2.writeFileIfMissing("chunk0.jsonl", '{"seq":0,"w":"b"}\n'),
+      ]);
       const chunk0Content = await port.readFile("chunk0.jsonl");
+
+      const proto = FileSystemFileHandle.prototype as FileSystemFileHandle & {
+        createSyncAccessHandle?: () => Promise<unknown>;
+      };
+      const origSync = proto.createSyncAccessHandle!;
+      let lockErrorMappedToConflict = false;
+      let lockErrorWriteIfMissingFalse = true;
+      proto.createSyncAccessHandle = async function () {
+        throw new DOMException("locked by peer worker", "NoModificationAllowedError");
+      };
+      try {
+        try {
+          await port.appendFile("cas.jsonl", "blocked\n", { expectedSize: sizeAfter1 });
+        } catch (err) {
+          lockErrorMappedToConflict = err instanceof ConflictError;
+        }
+        lockErrorWriteIfMissingFalse = await port.writeFileIfMissing("locked-new.jsonl", '{"seq":0}\n');
+      } finally {
+        proto.createSyncAccessHandle = origSync;
+      }
 
       return {
         staleConflict,
@@ -224,9 +246,10 @@ async function runAction(action: string, rootName: string): Promise<unknown> {
         phantomStat,
         phantomDirStat,
         content,
-        createdFirst,
-        createdSecond,
+        createdTrueCount: [createdA, createdB].filter(Boolean).length,
         chunk0Content,
+        lockErrorMappedToConflict,
+        lockErrorWriteIfMissingFalse,
       };
     }
 

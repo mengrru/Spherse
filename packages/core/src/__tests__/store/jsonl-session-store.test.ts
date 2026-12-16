@@ -747,9 +747,32 @@ describe("JsonlSessionStore invariants", () => {
     const viaAfter = new JsonlSessionStore(fsPort, relAgentDir, "agent-1", { maxChunkBytes: 180 });
     const tail = await viaAfter.readEventsAfter(id, 1, 1);
     expect(tail.map((e) => [e.seq, e.type])).toEqual([[2, "user/message"]]);
-    expect(await viaAfter.maxSeq(id)).toBe(3);
     expect((await viaAfter.readEvents(id)).map((e) => e.seq)).toEqual([0, 1, 2, 3]);
     await viaAfter.close();
+
+    const coldSeedStore = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    const idColdMax = await coldSeedStore.createSession("cold-max-seq-heal");
+    await coldSeedStore.appendEvents(
+      idColdMax,
+      [
+        { seq: 0, type: "turn/start", time: 1, data: {} },
+        { seq: 1, type: "turn/end", time: 2, data: { reason: "aborted" } },
+      ],
+      1,
+    );
+    await coldSeedStore.close();
+    const coldChunkPath = path.join(tmpDir, relAgentDir, "sessions", idColdMax, "00000000.jsonl");
+    fs.appendFileSync(
+      coldChunkPath,
+      `${JSON.stringify({ schemaVersion: 1, seq: 1, type: "turn/end", time: 3, data: { reason: "completed" } })}\n`,
+      "utf-8",
+    );
+    const viaColdMax = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    expect(await viaColdMax.maxSeq(idColdMax)).toBe(1);
+    const healedCold = await viaColdMax.readEvents(idColdMax);
+    expect(healedCold).toHaveLength(2);
+    expect(healedCold[1].type === "turn/end" && healedCold[1].data.reason).toBe("completed");
+    await viaColdMax.close();
 
     const store2 = new JsonlSessionStore(fsPort, relAgentDir, "agent-1", { maxChunkBytes: 180 });
     const id2 = await store2.createSession("multi-chunk-shift");
@@ -775,13 +798,53 @@ describe("JsonlSessionStore invariants", () => {
       "utf-8",
     );
 
-    const reopened2 = new JsonlSessionStore(fsPort, relAgentDir, "agent-1", { maxChunkBytes: 180 });
+    const opsLog: string[] = [];
+    const trackedFs: FsPort = Object.create(fsPort) as FsPort;
+    trackedFs.rename = async (from, to) => {
+      if (to.endsWith(".jsonl")) opsLog.push(`write:${path.basename(to)}`);
+      return fsPort.rename(from, to);
+    };
+    trackedFs.unlink = async (rel) => {
+      if (rel.endsWith(".jsonl")) opsLog.push(`unlink:${path.basename(rel)}`);
+      return fsPort.unlink(rel);
+    };
+
+    const reopened2 = new JsonlSessionStore(trackedFs, relAgentDir, "agent-1", { maxChunkBytes: 180 });
     const healed2 = await reopened2.readEvents(id2);
     expect(healed2.map((e) => e.seq)).toEqual([0, 1, 2, 3]);
+    expect(opsLog).toEqual([
+      "write:00000001.jsonl",
+      "write:00000003.jsonl",
+      "write:00000000.jsonl",
+      "unlink:00000002.jsonl",
+    ]);
     const activeChunks = fs.readdirSync(dir2).filter((name) => /^\d+\.jsonl$/.test(name)).sort();
     expect(activeChunks).toEqual(["00000000.jsonl", "00000001.jsonl", "00000003.jsonl"]);
     const backups2 = fs.readdirSync(dir2).filter((name) => name.includes(".jsonl.corrupt-"));
     expect(backups2).toHaveLength(2);
     await reopened2.close();
+
+    const storeFail = new JsonlSessionStore(fsPort, relAgentDir, "agent-1");
+    const idFail = await storeFail.createSession("repair-write-fail");
+    await storeFail.appendEvents(idFail, [{ seq: 0, type: "turn/start", time: 1, data: {} }], 1);
+    await storeFail.close();
+    fs.appendFileSync(
+      path.join(tmpDir, relAgentDir, "sessions", idFail, "00000000.jsonl"),
+      `${JSON.stringify({ schemaVersion: 1, seq: 0, type: "turn/start", time: 1, data: {} })}\n`,
+      "utf-8",
+    );
+    let failNextTrim = true;
+    const failingRepairFs: FsPort = Object.create(fsPort) as FsPort;
+    failingRepairFs.writeFile = async (relPath, content) => {
+      if (failNextTrim && relPath.endsWith(".sptrim.tmp")) {
+        failNextTrim = false;
+        throw new Error("ENOSPC: simulated repair rewrite failure");
+      }
+      return fsPort.writeFile(relPath, content);
+    };
+    const repairRetryStore = new JsonlSessionStore(failingRepairFs, relAgentDir, "agent-1");
+    await expect(repairRetryStore.readEvents(idFail)).rejects.toThrow(/ENOSPC/);
+    expect((await repairRetryStore.readEvents(idFail)).map((e) => e.seq)).toEqual([0]);
+    await repairRetryStore.close();
   });
 });

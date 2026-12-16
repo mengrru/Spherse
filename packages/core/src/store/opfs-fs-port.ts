@@ -469,8 +469,17 @@ export class OpfsFsPort implements FsPort {
       const syncHandle = handle as SyncCapableFileHandle;
       if (content.length > 0 && typeof syncHandle.createSyncAccessHandle === "function") {
         const bytes = textEncoder.encode(content);
-        const access = await syncHandle.createSyncAccessHandle();
+        let access: OpfsSyncAccessHandle;
+        try {
+          access = await syncHandle.createSyncAccessHandle();
+        } catch (err) {
+          if ((err as DOMException)?.name === "NoModificationAllowedError") {
+            return false;
+          }
+          throw err;
+        }
         let wrote = false;
+        let failedAfterWrite = false;
         try {
           if (access.getSize() > 0) {
             return false;
@@ -480,6 +489,7 @@ export class OpfsFsPort implements FsPort {
           access.flush();
         } catch (err) {
           if (wrote) {
+            failedAfterWrite = true;
             try {
               access.truncate(0);
               access.flush();
@@ -490,13 +500,44 @@ export class OpfsFsPort implements FsPort {
           throw err;
         } finally {
           access.close();
+          if (failedAfterWrite) {
+            await this.rmInternal(segments, { recursive: false }).catch(() => {});
+          }
         }
         this.emitCreatedDirs(created);
         this.emitWatch(key, "add");
         return true;
       }
-      const writtenCreated = await this.writeTextInternal(segments, content, relPath);
-      this.emitCreatedDirs(created.length > 0 ? created : writtenCreated);
+      if (typeof syncHandle.createWritable === "function") {
+        const writable = await syncHandle.createWritable();
+        try {
+          await writable.write(content);
+          await writable.close();
+        } catch (err) {
+          await writable.abort().catch(() => {});
+          await this.rmInternal(segments, { recursive: false }).catch(() => {});
+          throw err;
+        }
+      } else if (typeof syncHandle.createSyncAccessHandle === "function") {
+        let access: OpfsSyncAccessHandle;
+        try {
+          access = await syncHandle.createSyncAccessHandle();
+        } catch (err) {
+          if ((err as DOMException)?.name === "NoModificationAllowedError") {
+            return false;
+          }
+          throw err;
+        }
+        try {
+          access.truncate(0);
+          access.flush();
+        } finally {
+          access.close();
+        }
+      } else {
+        throw new Error(`OPFS handle supports neither createWritable nor createSyncAccessHandle: ${relPath}`);
+      }
+      this.emitCreatedDirs(created);
       this.emitWatch(key, "add");
       return true;
     });
@@ -531,7 +572,15 @@ export class OpfsFsPort implements FsPort {
       if (typeof syncHandle.createSyncAccessHandle === "function") {
         const bytes = textEncoder.encode(content);
         if (bytes.byteLength > 0 || expectedSize !== undefined) {
-          const access = await syncHandle.createSyncAccessHandle();
+          let access: OpfsSyncAccessHandle;
+          try {
+            access = await syncHandle.createSyncAccessHandle();
+          } catch (err) {
+            if (expectedSize !== undefined && (err as DOMException)?.name === "NoModificationAllowedError") {
+              throw new ConflictError(`Concurrent append lock conflict on ${relPath}`);
+            }
+            throw err;
+          }
           let rollbackSize: number | null = null;
           try {
             const origSize = access.getSize();
