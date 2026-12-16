@@ -11,7 +11,7 @@ export interface RpcTransport {
   connect(): Promise<void>;
   reconnect?(): Promise<void>;
   getCloseInfo?(): RpcCloseInfo | null;
-  send(frame: RpcClientFrame): void;
+  send(frame: RpcClientFrame): boolean | void;
   onFrame(handler: (frame: RpcServerFrame) => void): () => void;
   onClosed(handler: (info?: RpcCloseInfo) => void): () => void;
   onReopen?(handler: () => void): () => void;

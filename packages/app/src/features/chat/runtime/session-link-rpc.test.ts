@@ -120,6 +120,10 @@ describe("rpc session link", () => {
     const { link, transport } = createHarness();
     link.connect();
     await flush();
+    const sub = transport.sent.find((f): f is Extract<typeof f, { type: "sub" }> => f.type === "sub");
+    if (!sub) throw new Error("sub frame missing");
+    transport.emit({ type: "snapshot", id: sub.id, events: [] });
+    await flush();
     link.send({ type: "message", content: "hi", clientId: "c1" });
     link.send({ type: "retry" });
     link.send({ type: "withdraw" });
@@ -170,6 +174,10 @@ describe("rpc session link", () => {
     const { link, transport, handlers } = createHarness();
     link.connect();
     await flush();
+    const sub = transport.sent.find((f): f is Extract<typeof f, { type: "sub" }> => f.type === "sub");
+    if (!sub) throw new Error("sub frame missing");
+    transport.emit({ type: "snapshot", id: sub.id, events: [] });
+    await flush();
     const call = transport.sent.find((f) => f.type === "call") as { id: number };
     expect(call).toBeUndefined();
     link.send({ type: "message", content: "hi" });
@@ -179,7 +187,7 @@ describe("rpc session link", () => {
       type: "result",
       id: callFrame.id,
       ok: false,
-      error: { code: 102, message: "Not subscribed to session" },
+      error: { code: 102, message: "Session is already running" },
     });
     await flush();
     expect(handlers.onFrame).toHaveBeenCalledWith(expect.objectContaining({ kind: "event" }));
@@ -308,5 +316,347 @@ describe("rpc session link", () => {
 
     const states = vi.mocked(handlers.onStateChange).mock.calls.map(([c]) => c);
     expect(states.at(-1)).toMatchObject({ state: "failed" });
+  });
+
+  it("auto-resubscribes and silently retries once with original clientId on structured not_subscribed error", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { link, transport, handlers } = createHarness({
+        getSince: vi.fn().mockReturnValueOnce(undefined).mockReturnValue(5),
+      });
+      link.connect();
+      await flush();
+      transport.emit({ type: "snapshot", id: 1, events: [] });
+      await flush();
+
+      link.send({ type: "message", content: "second turn", clientId: "c-2" });
+      await flush();
+      const firstCall = transport.sent.find((f): f is Extract<typeof f, { type: "call" }> => f.type === "call");
+      expect(firstCall).toBeDefined();
+      transport.emit({
+        type: "result",
+        id: firstCall!.id,
+        ok: false,
+        error: { code: 102, message: "Not subscribed to session", data: { code: "not_subscribed" } },
+      });
+      await flush();
+
+      const subs = transport.sent.filter((f): f is Extract<typeof f, { type: "sub" }> => f.type === "sub");
+      expect(subs).toHaveLength(2);
+      expect(subs[1]).toMatchObject({ scope: "chat:p1:a1:s1", since: 5 });
+
+      transport.emit({ type: "snapshot", id: subs[1].id, events: [] });
+      await flush();
+
+      const calls = transport.sent.filter((f): f is Extract<typeof f, { type: "call" }> => f.type === "call");
+      expect(calls).toHaveLength(2);
+      expect(calls[1]).toMatchObject({
+        method: "chat.send",
+        params: {
+          projectId: "p1",
+          agentId: "a1",
+          sessionId: "s1",
+          content: "second turn",
+          clientId: "c-2",
+        },
+      });
+
+      transport.emit({ type: "result", id: calls[1].id, ok: true, data: { ok: true } });
+      await flush();
+
+      expect(handlers.onFrame).not.toHaveBeenCalled();
+      expect(link.isOpen()).toBe(true);
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("auto-resubscribes and retries once for legacy not_subscribed error without data field", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { link, transport, handlers } = createHarness();
+      link.connect();
+      await flush();
+      transport.emit({ type: "snapshot", id: 1, events: [] });
+      await flush();
+
+      link.send({ type: "retry" });
+      await flush();
+      const firstCall = transport.sent.find((f): f is Extract<typeof f, { type: "call" }> => f.type === "call");
+      transport.emit({
+        type: "result",
+        id: firstCall!.id,
+        ok: false,
+        error: { code: 102, message: "Not subscribed to session" },
+      });
+      await flush();
+
+      const subs = transport.sent.filter((f): f is Extract<typeof f, { type: "sub" }> => f.type === "sub");
+      expect(subs).toHaveLength(2);
+      transport.emit({ type: "snapshot", id: subs[1].id, events: [] });
+      await flush();
+
+      const calls = transport.sent.filter((f): f is Extract<typeof f, { type: "call" }> => f.type === "call");
+      expect(calls).toHaveLength(2);
+      expect(calls[1].method).toBe("chat.retry");
+      transport.emit({ type: "result", id: calls[1].id, ok: true, data: { ok: true } });
+      await flush();
+      expect(handlers.onFrame).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("coalesces concurrent not_subscribed auto-heal attempts onto a single resubscribe", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { link, transport, handlers } = createHarness();
+      link.connect();
+      await flush();
+      transport.emit({ type: "snapshot", id: 1, events: [] });
+      await flush();
+
+      link.send({ type: "message", content: "m1", clientId: "c1" });
+      link.send({ type: "abort" });
+      await flush();
+
+      const initialCalls = transport.sent.filter((f): f is Extract<typeof f, { type: "call" }> => f.type === "call");
+      expect(initialCalls).toHaveLength(2);
+
+      for (const call of initialCalls) {
+        transport.emit({
+          type: "result",
+          id: call.id,
+          ok: false,
+          error: { code: 102, message: "Not subscribed to session", data: { code: "not_subscribed" } },
+        });
+      }
+      await flush();
+
+      const subs = transport.sent.filter((f): f is Extract<typeof f, { type: "sub" }> => f.type === "sub");
+      expect(subs).toHaveLength(2);
+      transport.emit({ type: "snapshot", id: subs[1].id, events: [] });
+      await flush();
+
+      const allCalls = transport.sent.filter((f): f is Extract<typeof f, { type: "call" }> => f.type === "call");
+      expect(allCalls).toHaveLength(4);
+      for (const retryCall of allCalls.slice(2)) {
+        transport.emit({ type: "result", id: retryCall.id, ok: true, data: { ok: true } });
+      }
+      await flush();
+      expect(handlers.onFrame).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("tears down link state before emitting error when retry still fails with not_subscribed", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const order: string[] = [];
+      const { link, transport, handlers } = createHarness({
+        onClose: vi.fn(() => {
+          order.push("onClose");
+        }),
+        onStateChange: vi.fn((change) => {
+          order.push(`state:${change.state}`);
+        }),
+        onFrame: vi.fn(() => {
+          order.push("onFrame");
+        }),
+      });
+      link.connect();
+      await flush();
+      transport.emit({ type: "snapshot", id: 1, events: [] });
+      await flush();
+      order.length = 0;
+
+      link.send({ type: "message", content: "hi" });
+      await flush();
+      const firstCall = transport.sent.find((f): f is Extract<typeof f, { type: "call" }> => f.type === "call");
+      transport.emit({
+        type: "result",
+        id: firstCall!.id,
+        ok: false,
+        error: { code: 102, message: "Not subscribed to session", data: { code: "not_subscribed" } },
+      });
+      await flush();
+
+      const secondSub = transport.sent.filter((f): f is Extract<typeof f, { type: "sub" }> => f.type === "sub")[1];
+      transport.emit({ type: "snapshot", id: secondSub.id, events: [] });
+      await flush();
+
+      const retryCall = transport.sent.filter((f): f is Extract<typeof f, { type: "call" }> => f.type === "call")[1];
+      order.length = 0;
+      transport.emit({
+        type: "result",
+        id: retryCall.id,
+        ok: false,
+        error: { code: 102, message: "Not subscribed to session", data: { code: "not_subscribed" } },
+      });
+      await flush();
+
+      expect(transport.sent.filter((f) => f.type === "sub")).toHaveLength(2);
+      expect(transport.sent.filter((f) => f.type === "call")).toHaveLength(2);
+      expect(link.isOpen()).toBe(false);
+      expect(handlers.onClose).toHaveBeenCalledTimes(2);
+      expect(order).toEqual(["onClose", "state:closed", "onFrame"]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("gates send() behind in-flight subscribe after non-terminal reconnect()", async () => {
+    const { link, transport, handlers } = createHarness();
+    link.connect();
+    await flush();
+    transport.emit({ type: "snapshot", id: 1, events: [] });
+    await flush();
+    expect(link.isOpen()).toBe(true);
+
+    link.reconnect();
+    expect(link.isOpen()).toBe(false);
+    expect(handlers.onClose).toHaveBeenCalledTimes(1);
+
+    link.send({ type: "message", content: "queued-during-reconnect" });
+    await flush();
+    expect(transport.sent.filter((f) => f.type === "call")).toHaveLength(0);
+
+    const subs = transport.sent.filter((f): f is Extract<typeof f, { type: "sub" }> => f.type === "sub");
+    expect(subs).toHaveLength(2);
+    transport.emit({ type: "snapshot", id: subs[1].id, events: [] });
+    await flush();
+
+    const calls = transport.sent.filter((f): f is Extract<typeof f, { type: "call" }> => f.type === "call");
+    expect(calls).toHaveLength(1);
+    expect(calls[0].method).toBe("chat.send");
+  });
+
+  it("does not emit chat error frames when subscribe rejects due to transient closed transport", async () => {
+    const { link, transport, handlers } = createHarness();
+    link.connect();
+    await flush();
+
+    transport.emitClosed({ reason: "closed" });
+    await flush();
+
+    expect(handlers.onFrame).not.toHaveBeenCalled();
+    expect(link.isOpen()).toBe(false);
+    const states = vi.mocked(handlers.onStateChange).mock.calls.map(([c]) => c.state);
+    expect(states.at(-1)).toBe("closed");
+  });
+
+  it("emits error frame for outbound sendCall when in-flight subscribe fails due to transient close", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { link, transport, handlers } = createHarness();
+      link.connect();
+      await flush();
+      transport.emit({ type: "snapshot", id: 1, events: [] });
+      await flush();
+
+      link.send({ type: "message", content: "hi", clientId: "c1" });
+      await flush();
+      const firstCall = transport.sent.find((f): f is Extract<typeof f, { type: "call" }> => f.type === "call");
+      transport.emit({
+        type: "result",
+        id: firstCall!.id,
+        ok: false,
+        error: { code: 102, message: "Not subscribed to session", data: { code: "not_subscribed" } },
+      });
+      await flush();
+
+      transport.emitClosed({ reason: "closed" });
+      await flush();
+
+      expect(handlers.onFrame).toHaveBeenCalledTimes(1);
+      expect(handlers.onFrame).toHaveBeenCalledWith(expect.objectContaining({ kind: "event" }));
+      const states = vi.mocked(handlers.onStateChange).mock.calls.map(([c]) => c.state);
+      expect(states.at(-1)).toBe("closed");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("does not resubscribe on not_subscribed when transport is already closed, failed, or fatal", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      for (const reason of ["closed", "failed", "fatal"] as const) {
+        const { link, transport, handlers } = createHarness();
+        link.connect();
+        await flush();
+        transport.emit({ type: "snapshot", id: 1, events: [] });
+        await flush();
+
+        link.send({ type: "message", content: "hi" });
+        await flush();
+        const firstCall = transport.sent.find((f): f is Extract<typeof f, { type: "call" }> => f.type === "call");
+        transport.emitClosed({ reason });
+        transport.emit({
+          type: "result",
+          id: firstCall!.id,
+          ok: false,
+          error: { code: 102, message: "Not subscribed to session", data: { code: "not_subscribed" } },
+        });
+        await flush();
+
+        expect(transport.sent.filter((f) => f.type === "sub")).toHaveLength(1);
+        expect(handlers.onFrame).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("waits across superseded subscribe generations before dispatching queued send()", async () => {
+    const { link, transport } = createHarness();
+    link.connect();
+    await flush();
+    expect(transport.sent.filter((f) => f.type === "sub")).toHaveLength(1);
+
+    link.send({ type: "message", content: "queued" });
+    transport.emitReopen();
+    await flush();
+
+    const subs = transport.sent.filter((f): f is Extract<typeof f, { type: "sub" }> => f.type === "sub");
+    expect(subs).toHaveLength(2);
+    transport.emit({ type: "snapshot", id: subs[0].id, events: [] });
+    await flush();
+    expect(transport.sent.filter((f) => f.type === "call")).toHaveLength(0);
+
+    transport.emit({ type: "snapshot", id: subs[1].id, events: [] });
+    await flush();
+    const calls = transport.sent.filter((f): f is Extract<typeof f, { type: "call" }> => f.type === "call");
+    expect(calls).toHaveLength(1);
+    expect(calls[0].method).toBe("chat.send");
+  });
+
+  it("avoids duplicate sub when connect() runs while transport is already closed and reconnecting", async () => {
+    const { link, transport, handlers } = createHarness();
+    let releaseConnect!: () => void;
+    transport.closeInfo = { reason: "closed" };
+    transport.connect = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseConnect = resolve;
+        }),
+    );
+
+    link.connect();
+    await flush();
+    expect(transport.sent.filter((f) => f.type === "sub")).toHaveLength(0);
+
+    transport.connect = vi.fn(async () => {});
+    transport.emitReopen();
+    releaseConnect();
+    await flush();
+
+    const subs = transport.sent.filter((f): f is Extract<typeof f, { type: "sub" }> => f.type === "sub");
+    expect(subs).toHaveLength(1);
+    transport.emit({ type: "snapshot", id: subs[0].id, events: [] });
+    await flush();
+    expect(link.isOpen()).toBe(true);
+    expect(handlers.onOpen).toHaveBeenCalledTimes(1);
   });
 });

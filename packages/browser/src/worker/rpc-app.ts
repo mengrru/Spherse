@@ -290,7 +290,6 @@ export class BrowserRpcApp {
       },
     );
     this.handlers.add(handler);
-    port.postMessage({ type: "spherse-worker-ready" });
     port.onmessage = (ev: MessageEvent) => {
       if (this.disposed) return;
       const payload = ev.data as { type?: unknown } | undefined;
@@ -300,6 +299,7 @@ export class BrowserRpcApp {
     port.onmessageerror = () => {
       this.logger.debug({}, "rpc frame could not be deserialized");
     };
+    port.postMessage({ type: "spherse-worker-ready" });
   }
 
   dispose(): Promise<void> {

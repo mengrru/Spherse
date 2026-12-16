@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import "../worker/polyfills.js";
-import { busScope, type RpcClientFrame, type RpcEventFrame, type RpcServerFrame } from "@spherse/contracts";
+import { busScope, chatScope, type RpcClientFrame, type RpcEventFrame, type RpcServerFrame } from "@spherse/contracts";
 import { RpcClient, type RpcTransport } from "@spherse/rpc";
 import { BrowserRpcApp } from "../worker/rpc-app.js";
 
@@ -226,6 +226,101 @@ describe("browser rpc app dispose", () => {
     } finally {
       client.dispose();
       await app.dispose();
+    }
+  });
+
+  it("binds port.onmessage and port.onmessageerror before emitting spherse-worker-ready", async () => {
+    await wipeOpfs();
+    const app = await BrowserRpcApp.create({ appVersion: "test" });
+    try {
+      const received: unknown[] = [];
+      let sawHandlersAtReady = false;
+      const port = {
+        onmessage: null as ((ev: MessageEvent) => unknown) | null,
+        onmessageerror: null as ((ev: MessageEvent) => unknown) | null,
+        postMessage(data: unknown) {
+          received.push(data);
+          if (
+            typeof data === "object" &&
+            data !== null &&
+            (data as { type?: unknown }).type === "spherse-worker-ready"
+          ) {
+            sawHandlersAtReady = this.onmessage !== null && this.onmessageerror !== null;
+            this.onmessage?.({ data: { type: "ping" } } as MessageEvent);
+          }
+        },
+      };
+
+      app.attachPort(port);
+
+      expect(sawHandlersAtReady).toBe(true);
+      expect(received).toContainEqual({ type: "spherse-worker-ready" });
+      expect(received.some((item) => typeof item === "string" && JSON.parse(item).type === "pong")).toBe(true);
+    } finally {
+      await app.dispose();
+    }
+  });
+
+  it("supports multi-turn chat.send across BrowserRpcApp rebuild once resubscribed, and returns structured not_subscribed before resubscribe", async () => {
+    await wipeOpfs();
+    const app1 = await BrowserRpcApp.create({ appVersion: "test" });
+    const client1 = await connect(app1);
+    let projectId = "";
+    let agentId = "";
+    let sessionId = "";
+    try {
+      const created = await client1.call<{ projectId: string }>("browser.createProject", { name: "chat-rebuild" });
+      projectId = created.projectId;
+      const [agent] = await client1.call<Array<{ id: string }>>("agents.list", { projectId });
+      agentId = agent.id;
+      const session = await client1.call<{ sessionId: string }>("sessions.create", {
+        projectId,
+        agentId,
+        title: "multi-turn",
+      });
+      sessionId = session.sessionId;
+      const sendSpy1 = vi
+        .spyOn(app1.registry.get(projectId)!.handle.sessions, "sendMessage")
+        .mockResolvedValue(undefined);
+
+      const scope = chatScope(projectId, agentId, sessionId);
+      await client1.subscribe(scope);
+      await expect(
+        client1.call("chat.send", { projectId, agentId, sessionId, content: "turn-1", clientId: "c1" }),
+      ).resolves.toEqual({ ok: true });
+      expect(sendSpy1).toHaveBeenCalledTimes(1);
+    } finally {
+      client1.dispose();
+      await app1.dispose();
+    }
+
+    const app2 = await BrowserRpcApp.create({ appVersion: "test" });
+    const client2 = await connect(app2);
+    try {
+      const sendSpy2 = vi
+        .spyOn(app2.registry.get(projectId)!.handle.sessions, "sendMessage")
+        .mockResolvedValue(undefined);
+
+      await expect(
+        client2.call("chat.send", { projectId, agentId, sessionId, content: "turn-2-unsubscribed", clientId: "c2" }),
+      ).rejects.toMatchObject({
+        code: 102,
+        message: "Not subscribed to session",
+        data: { code: "not_subscribed" },
+      });
+      expect(sendSpy2).not.toHaveBeenCalled();
+
+      await client2.subscribe(chatScope(projectId, agentId, sessionId));
+      await expect(
+        client2.call("chat.send", { projectId, agentId, sessionId, content: "turn-2", clientId: "c2" }),
+      ).resolves.toEqual({ ok: true });
+      await expect(
+        client2.call("chat.send", { projectId, agentId, sessionId, content: "turn-3", clientId: "c3" }),
+      ).resolves.toEqual({ ok: true });
+      expect(sendSpy2).toHaveBeenCalledTimes(2);
+    } finally {
+      client2.dispose();
+      await app2.dispose();
     }
   });
 });

@@ -18,7 +18,7 @@ RPC 协议运行时：JSON-RPC 2.0 + 事件通道的 client / 连接处理 / 两
 | `./chat` | 只导出 `ChatSessionHub`（channel / replay / projector 是包内实现，projector 另有 `./chat-wire-projector` 子路径） | 宿主组合根 |
 | `./testing` | `mountGroup` | 测试环境 |
 
-`RpcTransport` 的可选扩展：`probe?()`（`RpcClient.probe()` 原样转发，WS 实现在 `open` 态发 ping 探活、`failed` 态触发重连，postMessage 实现未提供即 no-op）、`reconnect?()`（`RpcClient.reconnect()` 先拒绝旧在途请求再转发，缺省回落 `connect()`）、`getCloseInfo?()`（同步查询当前终态 `RpcCloseInfo`）；`onClosed` 回调接收可选 `RpcCloseInfo`（`{ reason: "closed" | "failed" | "fatal", closeCode? }`）。
+`RpcTransport` 契约与可选扩展：`send(frame)` 可返回 `boolean | void`（返回 `false` 或同步抛错时 `RpcClient` 清理已登记 pending 并立即 reject `"rpc transport not ready"`）；`probe?()`（`RpcClient.probe()` 原样转发，WS 实现在 `open` 态发 ping 探活、`failed` 态触发重连，browser 实现在 `open` 态发 worker ping 且任意合法入站 RPC 帧视为存活、未启动/超时则重建）；`reconnect?()`（`RpcClient.reconnect()` 先拒绝旧在途请求再转发，缺省回落 `connect()`；WS 与 browser 替换活跃连接时均先通知 `onClosed({ reason: "closed" })`）；`getCloseInfo?()`（同步查询当前关闭或终态 `RpcCloseInfo`）；`onClosed` 回调接收可选 `RpcCloseInfo`（`{ reason: "closed" | "failed" | "fatal", closeCode? }`），`onReopen` 在排队 `connect()` waiter 之前同步触发以确保重订阅先于排队调用发出。
 
 连接的收口信号有两个：传输层关闭（WS 的 socket close / error → `onClose()`），或客户端帧 `{ type: "close" }`（`RpcConnectionHandler` 收到即 `onClose()` 并进入终态——之后忽略该连接的帧，不回包）。没有关闭事件的传输（如 `MessagePort`）由客户端在断开前发这一帧。
 

@@ -1,7 +1,7 @@
 import { isRpcPongFrame, parseRpcServerFrame, type RpcClientFrame, type RpcServerFrame } from "@spherse/contracts";
 import { buildWsUrl } from "../api.js";
 import { WsConnection } from "../ws/ws-connection.js";
-import type { RpcCloseInfo, RpcTransport } from "@spherse/rpc";
+import type { RpcCloseInfo, RpcCloseReason, RpcTransport } from "@spherse/rpc";
 
 export const RPC_WS_MAX_RETRIES = 10;
 export const RPC_WS_FATAL_CLOSE_CODES: ReadonlySet<number> = new Set([1008, 4001, 4401, 4403]);
@@ -24,7 +24,8 @@ export class RpcWsTransport implements RpcTransport {
     resolve: () => void;
     reject: (err: Error) => void;
   }>();
-  private notifiedClosed = false;
+  private lastNotifiedCloseReason: RpcCloseReason | null = null;
+  private wasOpen = false;
   private everOpenedOrClosed = false;
   private connecting = false;
   private reconnecting = false;
@@ -71,10 +72,11 @@ export class RpcWsTransport implements RpcTransport {
           if (state === "open") {
             this.connecting = false;
             this.reconnecting = false;
+            this.wasOpen = true;
             this.closeInfo = null;
             const shouldReopen = this.everOpenedOrClosed;
             this.everOpenedOrClosed = true;
-            this.notifiedClosed = false;
+            this.lastNotifiedCloseReason = null;
             if (shouldReopen) {
               for (const handler of this.reopenHandlers) handler();
             }
@@ -82,9 +84,23 @@ export class RpcWsTransport implements RpcTransport {
             this.openWaiters.clear();
             return;
           }
+          if (state === "waiting-backoff") {
+            this.connecting = false;
+            this.reconnecting = false;
+            if (!this.wasOpen) return;
+            this.wasOpen = false;
+            const info: RpcCloseInfo = { reason: "closed" };
+            this.closeInfo = info;
+            this.everOpenedOrClosed = true;
+            if (this.lastNotifiedCloseReason === "closed") return;
+            this.lastNotifiedCloseReason = "closed";
+            for (const handler of this.closedHandlers) handler(info);
+            return;
+          }
           if (state === "closed" || state === "failed" || state === "fatal") {
             this.connecting = false;
             this.reconnecting = false;
+            this.wasOpen = false;
             const info: RpcCloseInfo = {
               reason: state,
               ...(closeCode !== undefined ? { closeCode } : {}),
@@ -92,9 +108,9 @@ export class RpcWsTransport implements RpcTransport {
             this.closeInfo = info;
             const error = new Error(`rpc transport ${state}`);
             this.rejectOpenWaiters(error);
-            if (this.notifiedClosed) return;
-            this.notifiedClosed = true;
             this.everOpenedOrClosed = true;
+            if (this.lastNotifiedCloseReason === state) return;
+            this.lastNotifiedCloseReason = state;
             for (const handler of this.closedHandlers) handler(info);
           }
         },
@@ -121,8 +137,11 @@ export class RpcWsTransport implements RpcTransport {
     if (state === "failed" || state === "fatal") {
       return Promise.reject(new Error(`rpc transport ${state}`));
     }
+    if (state === "waiting-backoff") {
+      return this.waitForOpen();
+    }
     if (state === "closed") {
-      this.notifiedClosed = false;
+      this.lastNotifiedCloseReason = null;
       this.closeInfo = null;
     }
     this.connecting = true;
@@ -145,8 +164,18 @@ export class RpcWsTransport implements RpcTransport {
   reconnect(): Promise<void> {
     this.connecting = false;
     this.reconnecting = true;
-    this.notifiedClosed = false;
-    this.closeInfo = null;
+    const wasActive = this.wasOpen;
+    this.wasOpen = false;
+    if (wasActive) {
+      const info: RpcCloseInfo = { reason: "closed" };
+      this.closeInfo = info;
+      this.everOpenedOrClosed = true;
+      this.lastNotifiedCloseReason = "closed";
+      for (const handler of this.closedHandlers) handler(info);
+    } else {
+      this.lastNotifiedCloseReason = null;
+      this.closeInfo = null;
+    }
     const gen = ++this.attemptGen;
     const pending = this.waitForOpen();
     void this.connection
@@ -175,8 +204,8 @@ export class RpcWsTransport implements RpcTransport {
     }
   }
 
-  send(frame: RpcClientFrame): void {
-    this.connection.send(JSON.stringify(frame));
+  send(frame: RpcClientFrame): boolean {
+    return this.connection.send(JSON.stringify(frame));
   }
 
   onFrame(handler: (frame: RpcServerFrame) => void): () => void {
