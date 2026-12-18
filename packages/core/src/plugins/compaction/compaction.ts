@@ -233,7 +233,7 @@ export function planCompaction(
     return noCompaction(messages);
   }
 
-  const minFirstKeptIndex = hasLeadingDigest ? units[1].end + 1 : 1;
+  const minFirstKeptIndex = hasLeadingDigest ? units[1].end + 1 : units[0].end + 1;
   const pressureMode = force || options.currentTokens > options.contextWindow * hardLimitRatio;
 
   let promptCount = 0;

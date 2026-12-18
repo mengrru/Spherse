@@ -114,8 +114,8 @@ export function createReadFileTool(deps: FileToolDeps): TypeBoxAgentTool<typeof 
         };
       }
 
-      const startLine = params.offset ?? 1;
-      const requestedLimit = params.limit ?? DEFAULT_READ_MAX_LINES;
+      const startLine = Math.max(1, Math.floor(params.offset ?? 1));
+      const requestedLimit = Math.max(1, Math.floor(params.limit ?? DEFAULT_READ_MAX_LINES));
 
       if (totalLines === 0 || startLine > totalLines) {
         const msg =

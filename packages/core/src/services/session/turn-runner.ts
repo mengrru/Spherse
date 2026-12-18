@@ -53,7 +53,7 @@ export const MAX_OVERFLOW_RECOVERIES = 2;
 export const PRE_TURN_COMPACT_RATIO = 0.85;
 
 const FALLBACK_CONTEXT_WINDOW = 32_768;
-const OVERFLOW_TARGET_TAIL_RATIOS = [0.3, 0.1] as const;
+const OVERFLOW_TARGET_TAIL_RATIOS = [0.3, 0] as const;
 
 export interface CompactContextInput {
   readonly mode: CompactionMode;
@@ -600,6 +600,9 @@ export class TurnRunner {
         if (!eventLog.hasWriteError) {
           eventLog.append("turn/end", { reason: "aborted" });
         }
+        if (!this.closing) {
+          this.syncBufferFromLog();
+        }
         onEvent({ type: "agent_end", messages: [] });
         capture.suppressedOverflow = null;
         break;
@@ -629,6 +632,9 @@ export class TurnRunner {
           capture.attemptIndex + 1,
         );
         replaySuppressed(suppressed);
+        if (!this.closing) {
+          this.syncBufferFromLog();
+        }
         capture.suppressedOverflow = null;
         break;
       }
@@ -672,7 +678,7 @@ export class TurnRunner {
 
   private async applyTurnEnd(silentOverflow: boolean): Promise<void> {
     if (this.closing) return;
-    const { agent, eventLog, lifecycle } = this.input;
+    const { agent, eventLog, lifecycle, log, sessionId } = this.input;
     if (silentOverflow && !this.turnAborted) {
       const eventsBeforeSilent = eventLog.events.length;
       const entries = deriveMessageEntries(eventLog.events);
@@ -682,11 +688,22 @@ export class TurnRunner {
         agent.state.systemPrompt,
         agent.state.tools,
       );
-      await lifecycle.compactContext({
-        mode: "overflow",
-        liveMessages: agent.state.messages,
-        currentTokens: Math.max(this.contextWindow() ?? FALLBACK_CONTEXT_WINDOW, currentTokens) + 1,
-      });
+      const controller = new AbortController();
+      this.recoveryAbortController = controller;
+      try {
+        await lifecycle.compactContext({
+          mode: "overflow",
+          liveMessages: agent.state.messages,
+          currentTokens: Math.max(this.contextWindow() ?? FALLBACK_CONTEXT_WINDOW, currentTokens) + 1,
+          signal: controller.signal,
+        });
+      } catch (err) {
+        log.warn(err, "silent overflow compaction failed: session=%s", sessionId);
+      } finally {
+        if (this.recoveryAbortController === controller) {
+          this.recoveryAbortController = null;
+        }
+      }
       if (eventLog.events.length !== eventsBeforeSilent) {
         this.syncBufferFromLog();
       }

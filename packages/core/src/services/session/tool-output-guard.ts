@@ -345,7 +345,7 @@ export async function pruneStaleToolOutputs(
       try {
         files = await fsPort.readdir(dirRel);
       } catch (err) {
-        if (isMissingFileError(err)) continue;
+        if (isCancelled?.() || isMissingFileError(err)) continue;
         log?.warn("failed to scan tool output dir %s: %o", dirRel, err);
         continue;
       }
@@ -366,6 +366,7 @@ export async function pruneStaleToolOutputs(
             remaining += 1;
           }
         } catch (err) {
+          if (isCancelled?.()) return;
           if (!isMissingFileError(err)) {
             remaining += 1;
             log?.warn("failed to prune tool output file %s: %o", fileRel, err);
@@ -377,6 +378,7 @@ export async function pruneStaleToolOutputs(
         try {
           await fsPort.rm(dirRel, { recursive: true });
         } catch (err) {
+          if (isCancelled?.()) return;
           if (!isMissingFileError(err)) {
             log?.warn("failed to remove empty tool output dir %s: %o", dirRel, err);
           }
@@ -384,7 +386,7 @@ export async function pruneStaleToolOutputs(
       }
     }
   } catch (err) {
-    if (isMissingFileError(err)) return;
+    if (isCancelled?.() || isMissingFileError(err)) return;
     log?.warn("failed to prune stale tool outputs: %o", err);
   }
 }

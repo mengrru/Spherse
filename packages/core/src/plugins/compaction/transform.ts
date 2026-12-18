@@ -1,6 +1,7 @@
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import type { Context } from "../../cordis.js";
 import type { CompactionMode, CompactionRequest, TurnEnd } from "../../services/session/events.js";
+import type { SessionEvent } from "../../services/sessions/events.js";
 import { deriveMessageEntries } from "../../services/sessions/fold.js";
 import { estimateTokens } from "../../utils/token-estimate.js";
 import {
@@ -44,6 +45,35 @@ function capMessageForSummary(message: Message, maxChars: number): Message {
       remaining = 0;
       return { ...block, text: truncateBlockText(block.text, cap) };
     }
+    if (block.type === "thinking" && typeof block.thinking === "string") {
+      if (block.thinking.length <= remaining) {
+        remaining -= block.thinking.length;
+        return block;
+      }
+      changed = true;
+      const cap = Math.max(64, remaining);
+      remaining = 0;
+      return { ...block, thinking: truncateBlockText(block.thinking, cap) };
+    }
+    if (block.type === "toolCall") {
+      let serialized = "";
+      try {
+        serialized = JSON.stringify(block.arguments ?? {});
+      } catch {
+        serialized = "";
+      }
+      if (serialized.length <= remaining) {
+        remaining -= serialized.length;
+        return block;
+      }
+      changed = true;
+      const cap = Math.max(64, remaining);
+      remaining = 0;
+      return {
+        ...block,
+        arguments: { _truncated: true, preview: truncateBlockText(serialized, cap) },
+      };
+    }
     return block;
   });
   return changed ? ({ ...message, content: nextBlocks } as Message) : message;
@@ -55,6 +85,7 @@ function messageCharSize(message: Message): number {
   let sum = 0;
   for (const block of message.content) {
     if (block.type === "text" && typeof block.text === "string") sum += block.text.length;
+    else if (block.type === "thinking" && typeof block.thinking === "string") sum += block.thinking.length;
     else if (block.type === "toolCall") {
       try {
         sum += JSON.stringify(block.arguments ?? {}).length;
@@ -81,28 +112,59 @@ function boundSummaryMessages(
 
   let totalChars = 0;
   for (const msg of capped) totalChars += messageCharSize(msg);
-  if (totalChars <= totalCharBudget) return capped;
+  if (totalChars <= totalCharBudget) return sanitizeToolCallPairs(capped).messages;
 
   const perMsgCap = Math.max(200, Math.floor(totalCharBudget / Math.max(1, capped.length)));
   const tightened = capped.map((msg) => capMessageForSummary(msg, perMsgCap));
 
-  let acc = 0;
-  const kept: Message[] = [];
-  for (let i = tightened.length - 1; i >= 0; i--) {
-    const size = messageCharSize(tightened[i]);
-    if (kept.length > 0 && acc + size > totalCharBudget) break;
-    kept.push(tightened[i]);
-    acc += size;
+  const units: Message[][] = [];
+  let i = 0;
+  while (i < tightened.length) {
+    if (tightened[i].role === "assistant") {
+      let end = i;
+      while (end + 1 < tightened.length && tightened[end + 1].role === "toolResult") {
+        end += 1;
+      }
+      units.push(tightened.slice(i, end + 1));
+      i = end + 1;
+    } else {
+      units.push([tightened[i]]);
+      i += 1;
+    }
   }
-  kept.reverse();
-  return kept;
+
+  let acc = 0;
+  const keptUnits: Message[][] = [];
+  for (let u = units.length - 1; u >= 0; u--) {
+    const unitSize = units[u].reduce((sum, msg) => sum + messageCharSize(msg), 0);
+    if (keptUnits.length > 0 && acc + unitSize > totalCharBudget) break;
+    keptUnits.push(units[u]);
+    acc += unitSize;
+  }
+  keptUnits.reverse();
+  return sanitizeToolCallPairs(keptUnits.flat()).messages;
 }
 
-function isFailedOrAbortedTail(messages: readonly Message[]): boolean {
+function isFailedOrAbortedTail(
+  messages: readonly Message[],
+  events: readonly SessionEvent[],
+  lastMessageSeq: number | undefined,
+): boolean {
   const last = messages[messages.length - 1];
-  if (!last || last.role !== "assistant") return false;
-  const stopReason = (last as AssistantMessage).stopReason;
-  return stopReason === "error" || stopReason === "aborted";
+  if (last && last.role === "assistant") {
+    const stopReason = (last as AssistantMessage).stopReason;
+    if (stopReason === "error" || stopReason === "aborted") return true;
+  }
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i];
+    if (event.type === "turn/end") {
+      if (lastMessageSeq === undefined || event.seq > lastMessageSeq) {
+        return event.data.reason === "error" || event.data.reason === "aborted";
+      }
+      break;
+    }
+  }
+  return false;
 }
 
 export async function maybeCompactLog(
@@ -120,7 +182,12 @@ export async function maybeCompactLog(
       : rawProjected;
   const messages = projected.map((entry) => entry.message as Message);
 
-  if (mode === "post-turn" && isFailedOrAbortedTail(messages)) return;
+  if (
+    mode === "post-turn" &&
+    isFailedOrAbortedTail(messages, turn.log.events, projected[projected.length - 1]?.seq)
+  ) {
+    return;
+  }
 
   const { currentTokens, contextWindow, systemPromptTokens, toolSchemaTokens = 0 } = turn.context;
   const window = contextWindow ?? FALLBACK_CONTEXT_WINDOW;
@@ -176,7 +243,8 @@ export async function maybeCompactLog(
       return;
     }
 
-    const postEstimate = fixedOverheadTokens + estimateTokens(sanitized.messages);
+    const postEstimate =
+      fixedOverheadTokens + estimateTokens(digestContent) + estimateTokens(sanitized.messages);
 
     await turn.log.appendAndFlush("compaction/applied", {
       anchorSeq,

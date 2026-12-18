@@ -111,7 +111,7 @@ describe("maybeCompactLog", () => {
       9,
       10,
       8_000,
-      12 + estimateTokens(deriveMessages(eventLog.events).slice(1) as never),
+      12 + estimateTokens(summary) + estimateTokens(deriveMessages(eventLog.events).slice(1) as never),
       "llm",
     );
   });
@@ -157,7 +157,7 @@ describe("maybeCompactLog", () => {
     expect(events[0].data.digestSource).toBe("llm");
   });
 
-  it("skips post-turn compaction when the last message is an error or aborted assistant turn", async () => {
+  it("skips post-turn compaction when the last message is an error or aborted assistant turn or turn/end is aborted", async () => {
     for (const stopReason of ["error", "aborted"] as const) {
       const eventLog = seededLog();
       eventLog.append("assistant/message", {
@@ -169,6 +169,70 @@ describe("maybeCompactLog", () => {
 
       expect(compactionEvents(eventLog)).toHaveLength(0);
       expect(summarize).not.toHaveBeenCalled();
+    }
+
+    const abortedTurnLog = seededLog();
+    abortedTurnLog.append("user/message", { message: userMessage("pending") as never });
+    abortedTurnLog.append("turn/end", { reason: "aborted" });
+    const { turn: abortedTurn, summarize: abortedSummarize } = makeTurn({
+      eventLog: abortedTurnLog,
+      context: { currentTokens: 9_500, contextWindow: 10_000 },
+    });
+    await maybeCompactLog(abortedTurn, "s", asLogger(silent()), "post-turn");
+    expect(compactionEvents(abortedTurnLog)).toHaveLength(0);
+    expect(abortedSummarize).not.toHaveBeenCalled();
+  });
+
+  it("keeps toolCall/toolResult pairs intact and truncates oversized toolCall arguments in bounded summary input", async () => {
+    const eventLog = new MemoryLog();
+    for (let i = 0; i < 6; i++) {
+      eventLog.append("user/message", { message: userMessage(`task ${i}`) as never });
+      eventLog.append("assistant/message", {
+        message: assistantMessage("", {
+          content: [
+            {
+              type: "toolCall",
+              id: `tc-${i}`,
+              name: "write_file",
+              arguments: { path: `f${i}.txt`, content: "z".repeat(20_000) },
+            },
+          ],
+        }) as never,
+      });
+      eventLog.append("tool/result", {
+        message: {
+          role: "toolResult",
+          toolCallId: `tc-${i}`,
+          toolName: "write_file",
+          content: [{ type: "text", text: "ok ".repeat(5_000) }],
+          isError: false,
+          timestamp: 3,
+        } as never,
+      });
+    }
+    const { turn, summarize } = makeTurn({
+      eventLog,
+      context: { currentTokens: 12_000, contextWindow: 10_000 },
+    });
+
+    await maybeCompactLog(turn, "s", asLogger(silent()), "overflow");
+
+    expect(summarize).toHaveBeenCalledTimes(1);
+    const sent = (summarize.mock.calls[0][0] as { messages: Array<{ role: string; toolCallId?: string; content?: unknown }> }).messages;
+    expect(sent[0]?.role).not.toBe("toolResult");
+    const callIds = new Set<string>();
+    for (const msg of sent) {
+      if (msg.role === "assistant" && Array.isArray(msg.content)) {
+        for (const block of msg.content as Array<{ type: string; id?: string; arguments?: unknown }>) {
+          if (block.type === "toolCall" && block.id) {
+            callIds.add(block.id);
+            expect(JSON.stringify(block.arguments ?? {}).length).toBeLessThan(10_000);
+          }
+        }
+      }
+      if (msg.role === "toolResult") {
+        expect(callIds.has(msg.toolCallId ?? "")).toBe(true);
+      }
     }
   });
 

@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentEvent, StreamFn } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
+import { attachmentsPlugin } from "../../plugins/attachments/index.js";
 import { compactionPlugin } from "../../plugins/compaction/index.js";
 import { fsPlugin } from "../../plugins/fs/index.js";
 import type { Context as Ctx } from "../../cordis.js";
 import type { TurnStart } from "../../services/session/events.js";
 import { TOOL_OUTPUTS_DIR } from "../../services/session/tool-output-guard.js";
+import { MAX_OVERFLOW_RECOVERIES } from "../../services/session/turn-runner.js";
 import {
   TEST_AGENT_PROFILE,
   agentStore,
@@ -461,5 +463,291 @@ Guard test agent.`;
       `${TOOL_OUTPUTS_DIR}/${sessionId}/tc-big-1.txt`,
     );
     expect(spilled).toBe(bigLines);
+  });
+
+  it("runs mid-turn prepareRequest compaction inside a multi-tool loop before the second LLM request", async () => {
+    const bigToolPlugin = pluginOf("mid-turn-tool", (ctx: Ctx) => {
+      ctx.on("agent/tools", (_scope, tools) => {
+        tools.push(
+          fakeTool("fetch_chunk", async () => ({
+            content: [{ type: "text", text: "chunk ".repeat(4_000) }],
+            details: {},
+          })),
+        );
+      });
+    });
+    const profile = `---
+name: MidTurn Agent
+tools:
+  - fetch_chunk
+---
+
+Mid-turn test.`;
+
+    harness = await openHarness({
+      plugins: [compactionPlugin, bigToolPlugin],
+      profile,
+    });
+    const h = harness;
+    h.stubs.resolve.mockImplementation(makeModelResolver(10_000));
+
+    const store = agentStore(h.opened, h.agentId).sessions;
+    const sessionId = await store.createSession();
+    await seedEvents(store, sessionId, [
+      userEvent("earlier 1 " + "a".repeat(2_000)),
+      assistantEvent("earlier reply 1 " + "b".repeat(2_000)),
+      userEvent("earlier 2 " + "c".repeat(2_000)),
+      assistantEvent("earlier reply 2 " + "d".repeat(2_000)),
+    ]);
+    await h.sessions().restoreSession(h.agentId, sessionId);
+
+    const recording = h.stubs.recording([
+      withUsage(toolCallMessage([{ id: "tc-mid-1", name: "fetch_chunk", arguments: {} }]), {
+        input: 6_000,
+        output: 100,
+      }),
+      assistantMessage(SUMMARY),
+      assistantMessage("final after mid-turn compaction"),
+    ]);
+
+    await h.sessions().sendMessage(sessionId, "fetch and analyze", [], () => {});
+
+    expect(recording.calls()).toHaveLength(3);
+    const secondLlmRequest = recording.calls()[2];
+    expect(JSON.stringify(secondLlmRequest.messages)).toContain("<compaction-digest");
+  });
+
+  it("preserves hydrated image attachments across pre-turn compaction and strips them on settle", async () => {
+    harness = await openHarness({
+      plugins: [compactionPlugin, attachmentsPlugin],
+      profile: TEST_AGENT_PROFILE,
+    });
+    const h = harness;
+    h.stubs.resolve.mockImplementation(makeModelResolver(10_000));
+
+    const pngHeader = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+    const saved = await h.opened.handle.project.saveAttachment(pngHeader, "image/png");
+
+    const store = agentStore(h.opened, h.agentId).sessions;
+    const sessionId = await store.createSession();
+    await seedEvents(store, sessionId, [
+      userEvent("u1 " + "a".repeat(4_000)),
+      assistantEvent("a1 " + "b".repeat(4_000), {
+        usage: { input: 8_200, output: 100, cacheRead: 0, cacheWrite: 0, totalTokens: 8_300 },
+      }),
+    ]);
+    await h.sessions().restoreSession(h.agentId, sessionId);
+
+    const recording = h.stubs.recording([assistantMessage(SUMMARY), assistantMessage("saw the image")]);
+
+    await h.sessions().sendMessage(
+      sessionId,
+      "describe this image",
+      [{ type: "image", path: saved.path, mimeType: "image/png" }],
+      () => {},
+    );
+
+    expect(recording.calls()).toHaveLength(2);
+    const mainCall = recording.calls()[1];
+    expect(JSON.stringify(mainCall.messages)).toContain("<compaction-digest");
+    const lastUserWire = [...mainCall.messages].reverse().find((m) => (m as { role?: string }).role === "user") as {
+      content: Array<{ type: string; data?: string }>;
+    };
+    const imgBlock = lastUserWire.content.find((b) => b.type === "image");
+    expect(imgBlock?.data?.length).toBeGreaterThan(0);
+
+    const settledMessages = h.sessions().getTurnContext(sessionId).messages;
+    const settledUser = [...settledMessages]
+      .reverse()
+      .find((m) => (m as { role?: string }).role === "user") as {
+      content: Array<{ type: string; data?: string }>;
+    };
+    expect(settledUser.content.some((b) => b.type === "image" && Boolean(b.data))).toBe(false);
+  });
+
+  it("recovers from context overflow during retryLastTurn", async () => {
+    harness = await openHarness({
+      plugins: [compactionPlugin],
+      profile: TEST_AGENT_PROFILE,
+    });
+    const h = harness;
+    h.stubs.resolve.mockImplementation(makeModelResolver(10_000));
+
+    const store = agentStore(h.opened, h.agentId).sessions;
+    const sessionId = await store.createSession();
+    await seedEvents(store, sessionId, [
+      userEvent("u1 " + "a".repeat(2_000)),
+      assistantEvent("a1 " + "b".repeat(2_000)),
+      userEvent("u2 " + "c".repeat(2_000)),
+      assistantEvent("a2 " + "d".repeat(2_000)),
+      userEvent("u3 retry me"),
+      assistantEvent("", { stopReason: "error", errorMessage: "temporary 503" }),
+    ]);
+    await h.sessions().restoreSession(h.agentId, sessionId);
+
+    const recording = h.stubs.recording([
+      overflowErrorMessage(),
+      assistantMessage(SUMMARY),
+      assistantMessage("recovered on retryLastTurn"),
+    ]);
+
+    await h.sessions().retryLastTurn(sessionId, () => {});
+
+    expect(recording.calls()).toHaveLength(3);
+    const history = await h.sessions().getSessionHistory(h.agentId, sessionId);
+    expect(history[history.length - 1]).toMatchObject({
+      role: "assistant",
+      stopReason: "stop",
+      content: [{ type: "text", text: "recovered on retryLastTurn" }],
+    });
+  });
+
+  it("stops after MAX_OVERFLOW_RECOVERIES when provider keeps rejecting with overflow", async () => {
+    harness = await openHarness({
+      plugins: [compactionPlugin],
+      profile: TEST_AGENT_PROFILE,
+    });
+    const h = harness;
+    h.stubs.resolve.mockImplementation(makeModelResolver(10_000));
+
+    const store = agentStore(h.opened, h.agentId).sessions;
+    const sessionId = await store.createSession();
+    const seed = [];
+    for (let i = 0; i < 6; i++) {
+      seed.push(userEvent(`u${i} ` + "a".repeat(800)));
+      seed.push(assistantEvent(`a${i} ` + "b".repeat(800)));
+    }
+    await seedEvents(store, sessionId, seed);
+    await h.sessions().restoreSession(h.agentId, sessionId);
+
+    let mainCalls = 0;
+    let summaryCalls = 0;
+    h.stubs.streamFn(((_model: unknown, _ctx: unknown, options?: { disableContinuation?: boolean }) => {
+      if (options?.disableContinuation) {
+        summaryCalls += 1;
+        return streamingResponse([{ type: "done" }], assistantMessage(`${SUMMARY} (pass ${summaryCalls})`));
+      }
+      mainCalls += 1;
+      const err = overflowErrorMessage(`prompt is too long attempt ${mainCalls}`);
+      return streamingResponse([{ type: "error", error: err }], err);
+    }) as unknown as StreamFn);
+
+    await h.sessions().sendMessage(sessionId, "still overflows", [], () => {});
+
+    expect(mainCalls).toBe(MAX_OVERFLOW_RECOVERIES + 1);
+    expect(summaryCalls).toBe(MAX_OVERFLOW_RECOVERIES);
+    const history = await h.sessions().getSessionHistory(h.agentId, sessionId);
+    expect(history[history.length - 1]).toMatchObject({
+      role: "assistant",
+      stopReason: "error",
+    });
+  });
+
+  it("recovers from Case 3 zero-output length overflow", async () => {
+    harness = await openHarness({
+      plugins: [compactionPlugin],
+      profile: TEST_AGENT_PROFILE,
+    });
+    const h = harness;
+    h.stubs.resolve.mockImplementation(makeModelResolver(10_000));
+
+    const store = agentStore(h.opened, h.agentId).sessions;
+    const sessionId = await store.createSession();
+    await seedEvents(store, sessionId, [
+      userEvent("u1 " + "a".repeat(2_000)),
+      assistantEvent("a1 " + "b".repeat(2_000)),
+      userEvent("u2 " + "c".repeat(2_000)),
+      assistantEvent("a2 " + "d".repeat(2_000)),
+    ]);
+    await h.sessions().restoreSession(h.agentId, sessionId);
+
+    const zeroOutputLength: AssistantMessage = {
+      ...withUsage(assistantMessage(""), { input: 9_950, output: 0 }),
+      stopReason: "length",
+    };
+
+    const recording = h.stubs.recording([
+      zeroOutputLength,
+      assistantMessage(SUMMARY),
+      assistantMessage("recovered from Case 3"),
+    ]);
+
+    await h.sessions().sendMessage(sessionId, "u3", [], () => {});
+
+    expect(recording.calls()).toHaveLength(3);
+    const history = await h.sessions().getSessionHistory(h.agentId, sessionId);
+    expect(history[history.length - 1]).toMatchObject({
+      role: "assistant",
+      stopReason: "stop",
+      content: [{ type: "text", text: "recovered from Case 3" }],
+    });
+  });
+
+  it("resyncs agent buffer and skips post-turn compaction after pure-path abort at >90% context", async () => {
+    harness = await openHarness({
+      plugins: [compactionPlugin],
+      profile: TEST_AGENT_PROFILE,
+    });
+    const h = harness;
+    h.stubs.resolve.mockImplementation(makeModelResolver(10_000));
+
+    const store = agentStore(h.opened, h.agentId).sessions;
+    const sessionId = await store.createSession();
+    await seedEvents(store, sessionId, [
+      userEvent("u1 " + "a".repeat(4_000)),
+      assistantEvent("a1 " + "b".repeat(4_000), {
+        usage: { input: 8_000, output: 100, cacheRead: 0, cacheWrite: 0, totalTokens: 8_100 },
+      }),
+      userEvent("u2 " + "c".repeat(4_000)),
+      assistantEvent("a2 " + "d".repeat(4_000), {
+        usage: { input: 8_200, output: 100, cacheRead: 0, cacheWrite: 0, totalTokens: 8_300 },
+      }),
+    ]);
+    await h.sessions().restoreSession(h.agentId, sessionId);
+
+    let resolveSummarizeStarted!: () => void;
+    const summarizeStarted = new Promise<void>((r) => {
+      resolveSummarizeStarted = r;
+    });
+
+    let callCount = 0;
+    h.stubs.streamFn(((_model: unknown, _ctx: unknown, options?: { signal?: AbortSignal }) => {
+      callCount += 1;
+      if (callCount === 1) {
+        const err = overflowErrorMessage();
+        return streamingResponse([{ type: "error", error: err }], err);
+      }
+      resolveSummarizeStarted();
+      return {
+        async *[Symbol.asyncIterator]() {},
+        result: () =>
+          new Promise<AssistantMessage>((resolve) => {
+            if (options?.signal?.aborted) {
+              resolve(assistantMessage("", "aborted"));
+              return;
+            }
+            options?.signal?.addEventListener(
+              "abort",
+              () => resolve(assistantMessage("", "aborted")),
+              { once: true },
+            );
+          }),
+      };
+    }) as unknown as StreamFn);
+
+    const turnPromise = h.sessions().sendMessage(sessionId, "u3", [], () => {});
+    await summarizeStarted;
+    h.sessions().abortSession(sessionId);
+    await turnPromise;
+
+    expect(callCount).toBe(2);
+    const liveMessages = h.sessions().getTurnContext(sessionId).messages;
+    expect(
+      liveMessages.some(
+        (m) =>
+          (m as { role?: string }).role === "assistant" &&
+          (m as { stopReason?: string }).stopReason === "error",
+      ),
+    ).toBe(false);
   });
 });
