@@ -41,6 +41,7 @@ const LLM_READ: ReadonlySet<PathCategory> = new Set<PathCategory>([
   "agentAssets",
   "agentTriggers",
   "agentTriggerLogs",
+  "toolOutputs",
   "spherseMetaDir",
   "spherseOther",
 ]);

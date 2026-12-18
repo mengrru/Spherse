@@ -1,6 +1,7 @@
 import type { Context } from "../../cordis.js";
 import type { SessionsService } from "../sessions/sessions-service.js";
 import type {
+  CompactionRequest,
   SessionScope,
   ToolCallView,
   ToolResultView,
@@ -22,6 +23,10 @@ export class SessionEvents {
 
   turnEnd(scope: SessionScope, turn: TurnEnd): Promise<void> {
     return this.ctx.parallel(this.sessions, "agent/turn/after", scope, turn);
+  }
+
+  compactContext(scope: SessionScope, request: CompactionRequest): Promise<void> {
+    return this.ctx.parallel(this.sessions, "agent/context/compact", scope, request);
   }
 
   toolBefore(scope: SessionScope, call: ToolCallView): Promise<ToolVeto | undefined> {

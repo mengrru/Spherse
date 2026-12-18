@@ -6,9 +6,15 @@ import type {
   ToolCall,
 } from "@earendil-works/pi-ai";
 import { isDigestMessage } from "../../services/sessions/digest.js";
+import { estimateTokens } from "../../utils/token-estimate.js";
 
 const MAX_MESSAGE_CHARS = 500;
 const TRUNCATE_MARKER = "…";
+const DEFAULT_THRESHOLD_RATIO = 0.75;
+const DEFAULT_HARD_LIMIT_RATIO = 0.9;
+const DEFAULT_TARGET_TAIL_RATIO = 0.3;
+const DEFAULT_KEEP_RECENT_PROMPTS = 20;
+const DEFAULT_MAX_TURNS = 40;
 
 export interface CompactionOptions {
   currentTokens: number;
@@ -16,12 +22,28 @@ export interface CompactionOptions {
   keepRecentPrompts?: number;
   maxTurns?: number;
   thresholdRatio?: number;
+  hardLimitRatio?: number;
+  targetTailRatio?: number;
+  fixedOverheadTokens?: number;
+  force?: boolean;
 }
 
 export interface CompactionPlan {
   shouldCompact: boolean;
   anchorIndex: number;
   tail: Message[];
+}
+
+interface AtomicUnit {
+  readonly start: number;
+  readonly end: number;
+  readonly role: "user" | "assistant" | "toolResult";
+  readonly isDigest: boolean;
+  readonly tokens: number;
+}
+
+function noCompaction(messages: Message[]): CompactionPlan {
+  return { shouldCompact: false, anchorIndex: -1, tail: messages };
 }
 
 function extractUserText(message: UserMessage): string {
@@ -64,45 +86,41 @@ export function generateDigest(messages: Message[]): string {
   return lines.join("\n");
 }
 
-export function planCompaction(
-  messages: Message[],
-  options: CompactionOptions,
-): CompactionPlan {
-  const thresholdRatio = options.thresholdRatio ?? 0.75;
-  const keepRecentPrompts = options.keepRecentPrompts ?? 20;
-  const maxTurns = options.maxTurns ?? 40;
-
-  const shouldCompact =
-    options.currentTokens > options.contextWindow * thresholdRatio;
-  if (!shouldCompact) {
-    return { shouldCompact: false, anchorIndex: -1, tail: messages };
+function partitionAtomicUnits(messages: readonly Message[]): AtomicUnit[] {
+  const units: AtomicUnit[] = [];
+  let i = 0;
+  while (i < messages.length) {
+    const msg = messages[i];
+    if (msg.role === "assistant") {
+      let end = i;
+      while (end + 1 < messages.length && messages[end + 1].role === "toolResult") {
+        end += 1;
+      }
+      units.push({
+        start: i,
+        end,
+        role: "assistant",
+        isDigest: false,
+        tokens: estimateTokens(messages.slice(i, end + 1)),
+      });
+      i = end + 1;
+      continue;
+    }
+    const isDigest = msg.role === "user" && isDigestMessage(msg);
+    units.push({
+      start: i,
+      end: i,
+      role: msg.role === "user" ? "user" : "toolResult",
+      isDigest,
+      tokens: estimateTokens([msg]),
+    });
+    i += 1;
   }
-
-  let promptCount = 0;
-  let turnCount = 0;
-  for (const message of messages) {
-    if (message.role === "user" && !isDigestMessage(message)) promptCount++;
-    if (message.role === "assistant") turnCount++;
-  }
-  if (promptCount <= keepRecentPrompts && turnCount <= maxTurns) {
-    return { shouldCompact: false, anchorIndex: -1, tail: messages };
-  }
-
-  const promptSplit = findPromptSplit(messages, keepRecentPrompts);
-  const turnSplit = findTurnSplit(messages, maxTurns);
-
-  const firstKeptUserIndex = Math.max(promptSplit, turnSplit);
-  if (firstKeptUserIndex <= 0) {
-    return { shouldCompact: false, anchorIndex: -1, tail: messages };
-  }
-
-  const anchorIndex = firstKeptUserIndex - 1;
-  const tail = messages.slice(anchorIndex + 1);
-  return { shouldCompact: true, anchorIndex, tail };
+  return units;
 }
 
 function findPromptSplit(
-  messages: Message[],
+  messages: readonly Message[],
   keepCount: number,
 ): number {
   let count = 0;
@@ -116,22 +134,147 @@ function findPromptSplit(
 }
 
 function findTurnSplit(
-  messages: Message[],
+  units: readonly AtomicUnit[],
   maxTurns: number,
 ): number {
   let assistantCount = 0;
-  for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i].role === "assistant") {
+  for (let u = units.length - 1; u >= 0; u--) {
+    if (units[u].role === "assistant") {
       assistantCount++;
       if (assistantCount > maxTurns) {
-        for (let j = i + 1; j < messages.length; j++) {
-          if (messages[j].role === "user") return j;
+        for (let k = u + 1; k < units.length; k++) {
+          if (units[k].role === "user") return units[k].start;
         }
-        return messages.length;
+        return u + 1 < units.length ? units[u + 1].start : units[units.length - 1].end + 1;
       }
     }
   }
   return -1;
+}
+
+function findPressureSplit(
+  messages: readonly Message[],
+  units: readonly AtomicUnit[],
+  options: {
+    readonly contextWindow: number;
+    readonly targetTailRatio: number;
+    readonly fixedOverheadTokens: number;
+    readonly force: boolean;
+    readonly hasLeadingDigest: boolean;
+  },
+): number {
+  const minKeptUnitIdx = options.hasLeadingDigest ? 2 : 1;
+  const nonDigestUnits = options.hasLeadingDigest ? units.slice(1) : units;
+  const totalNonDigestTokens = nonDigestUnits.reduce((sum, u) => sum + u.tokens, 0);
+
+  const availableBudget = Math.max(0, options.contextWindow - options.fixedOverheadTokens);
+  const ratioBudget = Math.floor(options.contextWindow * Math.max(0, options.targetTailRatio));
+  const availableTailBudget = Math.floor(availableBudget * 0.5);
+  let tailBudget = Math.min(ratioBudget, availableTailBudget);
+
+  if (totalNonDigestTokens > 0 && tailBudget >= totalNonDigestTokens) {
+    const shrinkFactor = options.targetTailRatio <= 0 ? 0 : Math.min(0.5, options.targetTailRatio);
+    tailBudget = Math.floor(totalNonDigestTokens * shrinkFactor);
+  }
+
+  let acc = 0;
+  let keptUnitStart = units.length;
+  for (let u = units.length - 1; u >= minKeptUnitIdx; u--) {
+    const unit = units[u];
+    if (tailBudget > 0 && acc + unit.tokens <= tailBudget) {
+      acc += unit.tokens;
+      keptUnitStart = u;
+    } else {
+      break;
+    }
+  }
+
+  if (keptUnitStart < units.length) {
+    return units[keptUnitStart].start;
+  }
+
+  const lastUnit = units[units.length - 1];
+  if (lastUnit.role === "user") {
+    return units.length - 1 >= minKeptUnitIdx ? lastUnit.start : -1;
+  }
+
+  if (options.force) {
+    return messages.length;
+  }
+
+  if (units.length - 1 >= minKeptUnitIdx) {
+    return lastUnit.start;
+  }
+
+  return messages.length;
+}
+
+export function planCompaction(
+  messages: Message[],
+  options: CompactionOptions,
+): CompactionPlan {
+  const thresholdRatio = options.thresholdRatio ?? DEFAULT_THRESHOLD_RATIO;
+  const hardLimitRatio = options.hardLimitRatio ?? DEFAULT_HARD_LIMIT_RATIO;
+  const targetTailRatio = options.targetTailRatio ?? DEFAULT_TARGET_TAIL_RATIO;
+  const keepRecentPrompts = options.keepRecentPrompts ?? DEFAULT_KEEP_RECENT_PROMPTS;
+  const maxTurns = options.maxTurns ?? DEFAULT_MAX_TURNS;
+  const force = options.force === true;
+
+  if (messages.length === 0) return noCompaction(messages);
+
+  const shouldCompact = force || options.currentTokens > options.contextWindow * thresholdRatio;
+  if (!shouldCompact) return noCompaction(messages);
+
+  const units = partitionAtomicUnits(messages);
+  const hasLeadingDigest = units[0].isDigest;
+  const nonDigestUnits = hasLeadingDigest ? units.slice(1) : units;
+  if (nonDigestUnits.length === 0) return noCompaction(messages);
+  if (nonDigestUnits.length === 1 && nonDigestUnits[0].role === "user") {
+    return noCompaction(messages);
+  }
+
+  const minFirstKeptIndex = hasLeadingDigest ? units[1].end + 1 : 1;
+  const pressureMode = force || options.currentTokens > options.contextWindow * hardLimitRatio;
+
+  let promptCount = 0;
+  let turnCount = 0;
+  for (const message of messages) {
+    if (message.role === "user" && !isDigestMessage(message)) promptCount++;
+    if (message.role === "assistant") turnCount++;
+  }
+
+  const promptSplit = promptCount > keepRecentPrompts ? findPromptSplit(messages, keepRecentPrompts) : -1;
+  const turnSplit = turnCount > maxTurns ? findTurnSplit(units, maxTurns) : -1;
+  const normalSplit = Math.max(promptSplit, turnSplit);
+
+  if (!pressureMode) {
+    if (promptCount <= keepRecentPrompts && turnCount <= maxTurns) {
+      return noCompaction(messages);
+    }
+    if (normalSplit < minFirstKeptIndex) {
+      return noCompaction(messages);
+    }
+    const anchorIndex = normalSplit - 1;
+    const tail = messages.slice(anchorIndex + 1);
+    return { shouldCompact: true, anchorIndex, tail };
+  }
+
+  const pressureSplit = findPressureSplit(messages, units, {
+    contextWindow: options.contextWindow,
+    targetTailRatio,
+    fixedOverheadTokens: options.fixedOverheadTokens ?? 0,
+    force,
+    hasLeadingDigest,
+  });
+
+  const firstKeptIndex = Math.max(pressureSplit, normalSplit);
+  if (firstKeptIndex < minFirstKeptIndex || firstKeptIndex > messages.length) {
+    return noCompaction(messages);
+  }
+
+  const anchorIndex = firstKeptIndex - 1;
+  const tail = messages.slice(anchorIndex + 1);
+  return { shouldCompact: true, anchorIndex, tail };
 }
 
 export interface SanitizeResult {

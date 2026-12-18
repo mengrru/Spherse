@@ -13,6 +13,7 @@ import {
 const TEMP_FILE_SUFFIXES = [".spdata.tmp", ".spmeta.tmp", ".sptrim.tmp", ".spmem.tmp"] as const;
 const CORRUPT_BACKUP_RE = /^\.spherse\/agents\/[^/]+\/(?:sessions|memory)\/.*\.corrupt-[^/]+$/i;
 const TEMP_SKILL_DIR_RE = /^\.spherse\/\.tmp-skill-(?:install|backup)-[^/]*(?:\/|$)/i;
+const TEMP_DIR_RE = /^\.spherse\/tmp(?:\/|$)/i;
 const TEMPLATE_EXCLUDED_PATTERNS: readonly RegExp[] = [
   /^\.spherse\/agents\/[^/]+\/sessions(?:\.migrating)?(?:\/|$)/i,
   /^\.spherse\/agents\/[^/]+\/sessions\.db/i,
@@ -41,7 +42,7 @@ export function isProjectExportSkippedEntry(
     .replace(/^(\.\/)+/, "")
     .replace(/^\/+/, "")
     .replace(/\/+$/, "");
-  if (TEMP_SKILL_DIR_RE.test(normalized)) {
+  if (TEMP_SKILL_DIR_RE.test(normalized) || TEMP_DIR_RE.test(normalized)) {
     return true;
   }
   if (!isDirectory) {

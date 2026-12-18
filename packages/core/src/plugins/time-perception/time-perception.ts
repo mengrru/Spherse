@@ -1,4 +1,6 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
+import type { Message } from "@earendil-works/pi-ai";
+import { isDigestMessage } from "../../services/sessions/digest.js";
 import type { TimePerceptionConfig } from "../../types.js";
 
 export function computePerceivedTime(
@@ -62,6 +64,7 @@ export function injectTimePrefix<T extends TimestampedMessage>(
   return messages.map((msg) => {
     if (msg.role !== "user") return msg;
     if (typeof msg.timestamp !== "number") return msg;
+    if (isDigestMessage(msg as unknown as Message)) return msg;
     const prefix = buildTimePrefix(msg.timestamp, config);
     return { ...msg, content: prependToContent(msg.content, prefix) } as T;
   });

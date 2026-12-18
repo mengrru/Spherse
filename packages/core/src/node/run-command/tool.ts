@@ -8,8 +8,102 @@ import { DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, clampTimeout, resolveCommandCwd } f
 import { KILL_GRACE_MS, buildSpawnTarget, killProcessTree, resolveWindowsShell } from "./spawn.js";
 
 const MAX_OUTPUT = 100 * 1024;
+const HEAD_RATIO = 0.3;
+const TRUNCATED_UPDATE_THROTTLE_MS = 250;
 
 const SIGNAL_EXIT_BASE = 128;
+
+function safeSliceHead(text: string, maxLen: number): string {
+  if (maxLen <= 0) return "";
+  if (maxLen >= text.length) return text;
+  const code = text.charCodeAt(maxLen - 1);
+  if (code >= 0xd800 && code <= 0xdbff) return text.slice(0, maxLen - 1);
+  return text.slice(0, maxLen);
+}
+
+function safeSliceTail(text: string, maxLen: number): string {
+  if (maxLen <= 0) return "";
+  if (maxLen >= text.length) return text;
+  const start = text.length - maxLen;
+  const code = text.charCodeAt(start);
+  if (code >= 0xdc00 && code <= 0xdfff) return text.slice(start + 1);
+  return text.slice(start);
+}
+
+export class HeadTailStreamBuffer {
+  private readonly maxChars: number;
+  private readonly headLimit: number;
+  private readonly tailLimit: number;
+  private raw = "";
+  private head = "";
+  private tailChunks: string[] = [];
+  private tailLength = 0;
+  private omittedChars = 0;
+  private overflowed = false;
+
+  constructor(maxChars = MAX_OUTPUT) {
+    this.maxChars = maxChars;
+    this.headLimit = Math.floor(maxChars * HEAD_RATIO);
+    this.tailLimit = Math.max(0, maxChars - this.headLimit);
+  }
+
+  get truncated(): boolean {
+    return this.overflowed;
+  }
+
+  append(chunk: string): void {
+    if (chunk.length === 0) return;
+
+    if (!this.overflowed) {
+      if (this.raw.length + chunk.length <= this.maxChars) {
+        this.raw += chunk;
+        return;
+      }
+      const combined = this.raw + chunk;
+      this.raw = "";
+      this.overflowed = true;
+      this.head = safeSliceHead(combined, this.headLimit);
+      const remainder = combined.slice(this.head.length);
+      this.pushTail(remainder);
+      return;
+    }
+
+    this.pushTail(chunk);
+  }
+
+  private pushTail(text: string): void {
+    if (text.length === 0) return;
+    if (this.tailLimit === 0) {
+      this.omittedChars += text.length;
+      return;
+    }
+    this.tailChunks.push(text);
+    this.tailLength += text.length;
+
+    while (this.tailLength > this.tailLimit && this.tailChunks.length > 0) {
+      const excess = this.tailLength - this.tailLimit;
+      const first = this.tailChunks[0];
+      if (first.length <= excess) {
+        this.tailChunks.shift();
+        this.tailLength -= first.length;
+        this.omittedChars += first.length;
+      } else {
+        const kept = safeSliceTail(first, first.length - excess);
+        const dropped = first.length - kept.length;
+        this.tailChunks[0] = kept;
+        this.tailLength -= dropped;
+        this.omittedChars += dropped;
+        break;
+      }
+    }
+  }
+
+  render(): string {
+    if (!this.overflowed) return this.raw;
+    const tail = this.tailChunks.join("");
+    return `${this.head}\n... [${this.omittedChars} chars omitted] ...\n${tail}`;
+  }
+}
 
 const RunCommandParams = Type.Object({
   command: Type.String({
@@ -107,6 +201,7 @@ function abortedResult(
 
 export interface RunCommandToolOptions {
   killGraceMs?: number;
+  maxOutputChars?: number;
 }
 
 export function createRunCommandTool(
@@ -114,6 +209,7 @@ export function createRunCommandTool(
   options: RunCommandToolOptions = {},
 ): TypeBoxAgentTool<typeof RunCommandParams, CommandCardDetails> {
   const killGraceMs = options.killGraceMs ?? KILL_GRACE_MS;
+  const maxOutputChars = options.maxOutputChars ?? MAX_OUTPUT;
   const isWindows = process.platform === "win32";
   const shellHint = isWindows
     ? "This instance runs on Windows via PowerShell. Use PowerShell syntax ($env:VAR, | object pipeline, cmdlets); avoid PowerShell 7+-only operators (&& / ||) so commands also run on the built-in Windows PowerShell 5.1"
@@ -137,11 +233,21 @@ export function createRunCommandTool(
       }
 
       const startedAt = Date.now();
-      let stdout = "";
-      let stderr = "";
-      let truncated = false;
-      const emitUpdate = () => {
-        onUpdate?.({
+      const stdoutBuf = new HeadTailStreamBuffer(maxOutputChars);
+      const stderrBuf = new HeadTailStreamBuffer(maxOutputChars);
+      let lastUpdateAt = 0;
+
+      const emitUpdate = (force = false) => {
+        if (!onUpdate) return;
+        const isTruncated = stdoutBuf.truncated || stderrBuf.truncated;
+        const now = Date.now();
+        if (!force && isTruncated && now - lastUpdateAt < TRUNCATED_UPDATE_THROTTLE_MS) {
+          return;
+        }
+        lastUpdateAt = now;
+        const stdout = stdoutBuf.render();
+        const stderr = stderrBuf.render();
+        onUpdate({
           content: [{ type: "text" as const, text: partialText(command, stdout, stderr) }],
           details: {
             cardType: "command",
@@ -186,36 +292,31 @@ export function createRunCommandTool(
             timedOut: result.timedOut,
             aborted: result.aborted,
           };
+          const truncated = stdoutBuf.truncated || stderrBuf.truncated;
           const content = finalText(command, details, result.spawnError, truncated);
           resolve({ content: [{ type: "text" as const, text: content }], details });
         };
 
         const timer = setTimeout(() => {
           cancelEscalation = killProcessTree(child, platform, killGraceMs);
-          finish({ stdout, stderr, timedOut: true });
+          finish({ stdout: stdoutBuf.render(), stderr: stderrBuf.render(), timedOut: true });
         }, timeoutMs);
 
         const onAbort = () => {
           cancelEscalation = killProcessTree(child, platform, killGraceMs);
-          finish({ stdout, stderr, aborted: true });
+          finish({ stdout: stdoutBuf.render(), stderr: stderrBuf.render(), aborted: true });
         };
         signal?.addEventListener("abort", onAbort, { once: true });
 
         const appendStdout = (chunk: Uint8Array | string) => {
-          if (stdout.length >= MAX_OUTPUT) {
-            truncated = true;
-            return;
-          }
-          stdout += (typeof chunk === "string" ? chunk : bytesToUtf8(chunk)).slice(0, MAX_OUTPUT - stdout.length);
-          emitUpdate();
+          const wasTruncated = stdoutBuf.truncated;
+          stdoutBuf.append(typeof chunk === "string" ? chunk : bytesToUtf8(chunk));
+          emitUpdate(!wasTruncated && stdoutBuf.truncated);
         };
         const appendStderr = (chunk: Uint8Array | string) => {
-          if (stderr.length >= MAX_OUTPUT) {
-            truncated = true;
-            return;
-          }
-          stderr += (typeof chunk === "string" ? chunk : bytesToUtf8(chunk)).slice(0, MAX_OUTPUT - stderr.length);
-          emitUpdate();
+          const wasTruncated = stderrBuf.truncated;
+          stderrBuf.append(typeof chunk === "string" ? chunk : bytesToUtf8(chunk));
+          emitUpdate(!wasTruncated && stderrBuf.truncated);
         };
 
         let child: ChildProcess;
@@ -227,18 +328,33 @@ export function createRunCommandTool(
             stdio: ["ignore", "pipe", "pipe"],
           });
         } catch (err) {
-          finish({ stdout, stderr: stderr + (err as Error).message, spawnError: (err as Error).message });
+          stderrBuf.append((err as Error).message);
+          finish({
+            stdout: stdoutBuf.render(),
+            stderr: stderrBuf.render(),
+            spawnError: (err as Error).message,
+          });
           return;
         }
 
         child.stdout?.on("data", appendStdout);
         child.stderr?.on("data", appendStderr);
         child.on("error", (err) => {
-          finish({ stdout, stderr: stderr + err.message, spawnError: err.message });
+          stderrBuf.append(err.message);
+          finish({
+            stdout: stdoutBuf.render(),
+            stderr: stderrBuf.render(),
+            spawnError: err.message,
+          });
         });
         child.on("close", (code, terminatedBy) => {
           cancelEscalation?.();
-          finish({ stdout, stderr, exitCode: code ?? undefined, signal: terminatedBy ?? undefined });
+          finish({
+            stdout: stdoutBuf.render(),
+            stderr: stderrBuf.render(),
+            exitCode: code ?? undefined,
+            signal: terminatedBy ?? undefined,
+          });
         });
       });
     },

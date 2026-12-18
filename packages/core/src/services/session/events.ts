@@ -60,6 +60,7 @@ export interface TurnContextUsage {
   readonly currentTokens: number;
   readonly contextWindow: number | null;
   readonly systemPromptTokens: number;
+  readonly toolSchemaTokens?: number;
   readonly maxOutputTokens: number | null;
 }
 
@@ -67,6 +68,15 @@ export interface TurnEnd {
   readonly log: TurnEventAppender;
   readonly context: TurnContextUsage;
   summarize(input: SummarizeInput): Promise<SummarizeOutcome | null>;
+}
+
+export type CompactionMode = "post-turn" | "pre-turn" | "overflow";
+
+export interface CompactionRequest extends TurnEnd {
+  readonly mode: CompactionMode;
+  readonly signal?: AbortSignal;
+  readonly targetTailRatio?: number;
+  readonly ignoreSeqs?: ReadonlySet<number>;
 }
 
 export interface ToolCallView {
@@ -101,6 +111,7 @@ declare module "cordis" {
     "agent/preview-transforms"(this: SessionsService, scope: SessionScope, list: Prioritized<PreviewTransform>[]): Promise<void> | void;
     "agent/turn/before"(this: SessionsService, scope: SessionScope, turn: TurnStart): Promise<void> | void;
     "agent/turn/after"(this: SessionsService, scope: SessionScope, turn: TurnEnd): Promise<void> | void;
+    "agent/context/compact"(this: SessionsService, scope: SessionScope, request: CompactionRequest): Promise<void> | void;
     "agent/reload"(this: SessionsService, scope: SessionScope): Promise<void> | void;
     "agent/tool/before"(this: SessionsService, scope: SessionScope, call: ToolCallView, next: ToolVetoNext): Promise<ToolVeto | undefined>;
     "agent/tool/after"(this: SessionsService, scope: SessionScope, result: ToolResultView): Promise<void> | void;

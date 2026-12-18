@@ -8,10 +8,11 @@ import type { Attachment } from "../session/attachments/index.js";
 import type { SessionScope } from "../session/events.js";
 import { SessionComponent } from "../session/session-component.js";
 import type { RunnerEventHandler, SessionRunner } from "../session/session-runner.js";
-import { computeSessionStatus, type SessionStatus } from "../session/status.js";
+import { computeSessionStatusFromEntries, type SessionStatus } from "../session/status.js";
+import { cleanupSessionToolOutputs } from "../session/tool-output-guard.js";
 import type { SessionObserver } from "./cordis-events.js";
 import type { SessionEvent, SendMessageMeta } from "./events.js";
-import { deriveHistoryEntries, deriveMessages, type DerivedMessageEntry } from "./fold.js";
+import { deriveHistoryEntries, deriveMessageEntries, type DerivedMessageEntry } from "./fold.js";
 import { RunConfigHolder, type RunConfig, type RunConfigSource } from "./run-config.js";
 import type { ProjectMessageSearchHit } from "./search.js";
 import type { TurnContextSnapshot } from "./types.js";
@@ -315,9 +316,9 @@ export class SessionsService extends Service {
     if (!(await store.sessions.getSession(sessionId))) {
       throw new NotFoundError(`Session "${sessionId}" not found`);
     }
-    const messages = deriveMessages(await store.sessions.readEvents(sessionId));
-    return computeSessionStatus(
-      messages,
+    const entries = deriveMessageEntries(await store.sessions.readEvents(sessionId));
+    return computeSessionStatusFromEntries(
+      entries,
       store.getProfile(),
       (modelId) => this.models.resolveModelById(modelId),
       this.runConfigHolder.current().defaultModel,
@@ -342,6 +343,7 @@ export class SessionsService extends Service {
     this.destroySession(sessionId).catch((err: unknown) => {
       this.home.logger.error(err);
     });
+    void cleanupSessionToolOutputs(store.fs, ".", sessionId, this.home.logger);
     await store.sessions.archiveSession(sessionId);
   }
 

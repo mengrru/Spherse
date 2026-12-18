@@ -119,7 +119,7 @@ describe("planCompaction", () => {
     expect(plan.tail[0]).toBe(messages[14]);
   });
 
-  it("does not compact when too few prompts", () => {
+  it("does not compact when too few prompts below hard limit", () => {
     const messages: Message[] = [
       userMsg("a"),
       assistantMsg({ text: "1" }),
@@ -127,7 +127,7 @@ describe("planCompaction", () => {
       assistantMsg({ text: "2" }),
     ];
     const plan = planCompaction(messages, {
-      currentTokens: 100000,
+      currentTokens: 26000,
       contextWindow: 32768,
       keepRecentPrompts: 6,
       maxTurns: 100,
@@ -137,14 +137,14 @@ describe("planCompaction", () => {
     expect(plan.tail).toBe(messages);
   });
 
-  it("does not compact with exactly keepRecentPrompts user messages", () => {
+  it("does not compact with exactly keepRecentPrompts user messages below hard limit", () => {
     const messages: Message[] = [];
     for (let i = 1; i <= 6; i++) {
       messages.push(userMsg(`turn ${i}`));
       messages.push(assistantMsg({ text: `reply ${i}` }));
     }
     const plan = planCompaction(messages, {
-      currentTokens: 100000,
+      currentTokens: 26000,
       contextWindow: 32768,
     });
     expect(plan.shouldCompact).toBe(false);
@@ -184,15 +184,16 @@ describe("planCompaction", () => {
       return messages;
     };
     const at40 = planCompaction(build(40), {
-      currentTokens: 100000,
+      currentTokens: 26000,
       contextWindow: 32768,
     });
     expect(at40.shouldCompact).toBe(false);
     const at41 = planCompaction(build(41), {
-      currentTokens: 100000,
+      currentTokens: 26000,
       contextWindow: 32768,
     });
     expect(at41.shouldCompact).toBe(true);
+    expect(at41.tail.filter((m) => m.role === "assistant").length).toBe(40);
   });
 
   it("triggers compaction by maxTurns even with few prompts", () => {
@@ -249,12 +250,144 @@ describe("planCompaction", () => {
       messages.push(assistantMsg({ text: `reply ${i}` }));
     }
     const plan = planCompaction(messages, {
-      currentTokens: 100000,
+      currentTokens: 26000,
       contextWindow: 32768,
       keepRecentPrompts: 5,
       maxTurns: 100,
     });
     expect(plan.shouldCompact).toBe(false);
+  });
+
+  it("breaks the low-turn deadlock above HARD_LIMIT_RATIO even with few prompts", () => {
+    const messages: Message[] = [
+      userMsg("u1"),
+      assistantMsg({
+        text: "calling tool 1",
+        toolCalls: [{ id: "tc1", name: "read_file", arguments: { path: "a.ts" } }],
+      }),
+      toolResultMsg({ toolCallId: "tc1", toolName: "read_file", text: "a".repeat(20_000) }),
+      userMsg("u2"),
+      assistantMsg({
+        text: "calling tool 2",
+        toolCalls: [{ id: "tc2", name: "read_file", arguments: { path: "b.ts" } }],
+      }),
+      toolResultMsg({ toolCallId: "tc2", toolName: "read_file", text: "b".repeat(20_000) }),
+      userMsg("u3"),
+    ];
+    const plan = planCompaction(messages, {
+      currentTokens: 30_000,
+      contextWindow: 32_768,
+    });
+    expect(plan.shouldCompact).toBe(true);
+    expect(plan.anchorIndex).toBeGreaterThanOrEqual(0);
+    expect(plan.tail[plan.tail.length - 1]).toBe(messages[messages.length - 1]);
+    expect(plan.tail[0]?.role).not.toBe("toolResult");
+  });
+
+  it("splits single-prompt agentic tool loops on atomic boundaries without breaking tool pairs", () => {
+    const messages: Message[] = [userMsg("do long task")];
+    for (let i = 1; i <= 8; i++) {
+      messages.push(
+        assistantMsg({
+          text: `step ${i}`,
+          toolCalls: [{ id: `tc-${i}`, name: "read_file", arguments: { i } }],
+        }),
+      );
+      messages.push(
+        toolResultMsg({
+          toolCallId: `tc-${i}`,
+          toolName: "read_file",
+          text: `result-${i}-` + "x".repeat(6_000),
+        }),
+      );
+    }
+    const plan = planCompaction(messages, {
+      currentTokens: 30_000,
+      contextWindow: 32_768,
+    });
+    expect(plan.shouldCompact).toBe(true);
+    expect(plan.tail.length).toBeGreaterThan(0);
+    expect(plan.tail[0].role).toBe("assistant");
+    const { messages: sanitized } = sanitizeToolCallPairs(plan.tail);
+    expect(sanitized.length).toBe(plan.tail.length);
+  });
+
+  it("folds an oversized final assistant+toolResult unit when force=true", () => {
+    const messages: Message[] = [
+      userMsg("read huge file"),
+      assistantMsg({
+        text: "reading",
+        toolCalls: [{ id: "tc1", name: "read_file", arguments: { path: "huge.txt" } }],
+      }),
+      toolResultMsg({ toolCallId: "tc1", toolName: "read_file", text: "x".repeat(80_000) }),
+    ];
+    const plan = planCompaction(messages, {
+      currentTokens: 40_000,
+      contextWindow: 32_768,
+      force: true,
+    });
+    expect(plan.shouldCompact).toBe(true);
+    expect(plan.anchorIndex).toBe(2);
+    expect(plan.tail).toEqual([]);
+  });
+
+  it("never returns anchorIndex=0 on a leading compaction digest and rejects degenerate [digest, single user]", () => {
+    const digestUserMsg = {
+      ...userMsg("earlier"),
+      content: "<compaction-digest>\nEarlier summary\n</compaction-digest>",
+    } as Message;
+
+    expect(
+      planCompaction([digestUserMsg], {
+        currentTokens: 40_000,
+        contextWindow: 32_768,
+        force: true,
+      }).shouldCompact,
+    ).toBe(false);
+
+    expect(
+      planCompaction([digestUserMsg, userMsg("only user prompt")], {
+        currentTokens: 40_000,
+        contextWindow: 32_768,
+        force: true,
+      }).shouldCompact,
+    ).toBe(false);
+
+    const withMultiple = [
+      digestUserMsg,
+      userMsg("u1"),
+      assistantMsg({ text: "a1" }),
+      userMsg("u2"),
+    ];
+    const plan = planCompaction(withMultiple, {
+      currentTokens: 40_000,
+      contextWindow: 32_768,
+      force: true,
+    });
+    expect(plan.shouldCompact).toBe(true);
+    expect(plan.anchorIndex).toBeGreaterThanOrEqual(1);
+    expect(plan.tail[plan.tail.length - 1]).toBe(withMultiple[3]);
+  });
+
+  it("accounts for fixedOverheadTokens when computing tailBudget under pressure", () => {
+    const messages: Message[] = [];
+    for (let i = 1; i <= 6; i++) {
+      messages.push(userMsg(`u${i} ` + "a".repeat(4_000)));
+      messages.push(assistantMsg({ text: `r${i} ` + "b".repeat(4_000) }));
+    }
+    const lowOverhead = planCompaction(messages, {
+      currentTokens: 30_000,
+      contextWindow: 32_768,
+      fixedOverheadTokens: 500,
+    });
+    const highOverhead = planCompaction(messages, {
+      currentTokens: 30_000,
+      contextWindow: 32_768,
+      fixedOverheadTokens: 28_000,
+    });
+    expect(lowOverhead.shouldCompact).toBe(true);
+    expect(highOverhead.shouldCompact).toBe(true);
+    expect(highOverhead.anchorIndex).toBeGreaterThan(lowOverhead.anchorIndex);
   });
 
   it("tail preserves message references", () => {

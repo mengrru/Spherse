@@ -31,6 +31,7 @@ import {
   sanitizeUploadFilename,
   type UploadFileResult,
 } from "./upload.js";
+import { pruneStaleToolOutputs } from "../session/tool-output-guard.js";
 
 export interface ProjectServiceOptions {
   projectRoot: string;
@@ -78,6 +79,10 @@ export class ProjectService extends Service {
     await this.open();
     this.registerFsWatchHook();
     this.home.effect(() => () => this.close());
+    void pruneStaleToolOutputs(this.fsPort, this.rootPath, {
+      isCancelled: () => this.closed,
+      log: this.home.logger,
+    });
   }
 
   private registerFsWatchHook(): void {

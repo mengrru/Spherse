@@ -128,18 +128,48 @@ describe("maybeCompactLog", () => {
     expect(logger.warn).not.toHaveBeenCalled();
   });
 
-  it("does nothing while the conversation is short enough regardless of tokens", async () => {
+  it("does nothing while the conversation is short enough below the hard limit", async () => {
     const eventLog = new MemoryLog();
     for (let i = 0; i < 5; i++) {
       eventLog.append("user/message", { message: userMessage(`u${i}`) as never });
       eventLog.append("assistant/message", { message: assistantMessage(`a${i}`) as never });
     }
-    const { turn, summarize } = makeTurn({ eventLog, context: { currentTokens: 9_999 } });
+    const { turn, summarize } = makeTurn({ eventLog, context: { currentTokens: 8_000, contextWindow: 10_000 } });
 
     await maybeCompactLog(turn, "s", asLogger(silent()));
 
     expect(compactionEvents(eventLog)).toHaveLength(0);
     expect(summarize).not.toHaveBeenCalled();
+  });
+
+  it("compacts a short conversation when currentTokens exceeds the hard limit", async () => {
+    const eventLog = new MemoryLog();
+    for (let i = 0; i < 4; i++) {
+      eventLog.append("user/message", { message: userMessage(`u${i} ` + "x".repeat(4_000)) as never });
+      eventLog.append("assistant/message", { message: assistantMessage(`a${i} ` + "y".repeat(4_000)) as never });
+    }
+    const { turn } = makeTurn({ eventLog, context: { currentTokens: 9_500, contextWindow: 10_000 } });
+
+    await maybeCompactLog(turn, "s", asLogger(silent()));
+
+    const events = compactionEvents(eventLog);
+    expect(events).toHaveLength(1);
+    expect(events[0].data.digestSource).toBe("llm");
+  });
+
+  it("skips post-turn compaction when the last message is an error or aborted assistant turn", async () => {
+    for (const stopReason of ["error", "aborted"] as const) {
+      const eventLog = seededLog();
+      eventLog.append("assistant/message", {
+        message: assistantMessage("boom", { stopReason }) as never,
+      });
+      const { turn, summarize } = makeTurn({ eventLog, context: { currentTokens: 9_500, contextWindow: 10_000 } });
+
+      await maybeCompactLog(turn, "s", asLogger(silent()), "post-turn");
+
+      expect(compactionEvents(eventLog)).toHaveLength(0);
+      expect(summarize).not.toHaveBeenCalled();
+    }
   });
 
   it("summary failure below the hard limit skips compaction without appending an event", async () => {

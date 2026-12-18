@@ -34,6 +34,7 @@ export async function summarizeForCompaction(
   turn: Pick<TurnEnd, "summarize" | "context">,
   foldMessages: readonly Message[],
   currentTokens: number,
+  signal?: AbortSignal,
 ): Promise<SummarizeResult | null> {
   const tokenBudget = computeSummaryTokenBudget(currentTokens);
   const maxTokens =
@@ -42,6 +43,7 @@ export async function summarizeForCompaction(
     messages: foldMessages,
     maxTokens,
     instruction: buildSummaryInstruction(maxTokens),
+    ...(signal !== undefined ? { signal } : {}),
   });
   if (!outcome) return null;
   if (isDegenerateDigest(outcome.text)) return null;

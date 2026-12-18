@@ -39,6 +39,8 @@ const MATRIX: MatrixRow[] = [
   { category: "agentAssets", path: ".spherse/agents/bot-abc123/assets", llmRead: true, llmWrite: true, srvRead: true, srvWrite: false },
   { category: "spherseOther", path: ".spherse/agents/bot-abc123/assetsy/bg.png", llmRead: true, llmWrite: false, srvRead: false, srvWrite: false },
   { category: "agentTriggers", path: ".spherse/agents/bot-abc123/triggers/index.yml", llmRead: true, llmWrite: false, srvRead: false, srvWrite: false },
+  { category: "toolOutputs", path: ".spherse/tmp", llmRead: true, llmWrite: false, srvRead: false, srvWrite: false },
+  { category: "toolOutputs", path: ".spherse/tmp/tool-outputs/s1/call1.txt", llmRead: true, llmWrite: false, srvRead: false, srvWrite: false },
   { category: "spherseMetaDir", path: ".spherse", llmRead: true, llmWrite: false, srvRead: false, srvWrite: false },
   { category: "agentsRoot", path: ".spherse/agents", llmRead: true, llmWrite: false, srvRead: false, srvWrite: false },
   { category: "spherseOther", path: ".spherse/unknown.txt", llmRead: true, llmWrite: false, srvRead: false, srvWrite: false },
@@ -213,9 +215,11 @@ describe("llmAccessPolicy move sources", () => {
     expect(llm.canMoveSource(".spherse/project.yaml")).toBe(true);
   });
 
-  it("still rejects unreadable categories as move source", () => {
+  it("still rejects unreadable and temp categories as move source", () => {
     expect(llm.canMoveSource(".spherse/agents/bot-abc123/mcp.json")).toBe(false);
     expect(llm.canMoveSource(".spherse/agents/bot-abc123/sessions.db")).toBe(false);
+    expect(llm.canMoveSource(".spherse/tmp")).toBe(false);
+    expect(llm.canMoveSource(".spherse/tmp/tool-outputs/s1/c1.txt")).toBe(false);
   });
 });
 

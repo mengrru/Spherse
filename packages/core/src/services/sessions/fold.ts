@@ -24,6 +24,7 @@ interface RestartState {
     anchorSeq: number;
     digestContent: string;
     eventSeq: number;
+    eventTime: number;
     excludedSeqs: Set<number>;
   };
   abandonedSeqs: Set<number>;
@@ -57,7 +58,7 @@ export function deriveMessageEntries(
       message: {
         role: "user",
         content: wrapDigestContent(restart.compaction.digestContent),
-        timestamp: 0,
+        timestamp: restart.compaction.eventTime,
       } as unknown as AgentMessage,
     });
   }
@@ -94,6 +95,7 @@ function scanRestarts(events: readonly SessionEvent[]): RestartState {
         anchorSeq: event.data.anchorSeq,
         digestContent: event.data.digestContent,
         eventSeq: event.seq,
+        eventTime: event.time,
         excludedSeqs: new Set(event.data.excludedSeqs ?? []),
       };
     }
