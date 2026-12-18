@@ -47,6 +47,7 @@ project-root/
 │   │       └── assets/            # 可选：agent 私有静态资源（LLM 读写、server 只读）
 │   ├── generated-images/          # generate_image 落盘（首次生图时创建）
 │   ├── attachments/               # 聊天图片上传落盘
+│   ├── tmp/tool-outputs/          # 惰性：超限工具输出落盘（删会话及启动 24h 清理，不进 zip 导出）
 │   ├── skills/                    # 新建项目时创建的空目录（用户自建 project skill）
 │   │   └── <skill-name>/SKILL.md
 │   └── plugins/                   # 可选：外部插件（manifest.json + ESM main，仅 Node 装配装载）
@@ -87,7 +88,7 @@ aiAccess:
 | `aiAccess.deniedPaths` | 否 | 同时禁 AI 读写的相对路径数组，校验见下 |
 
 - 解析 YAML 后无 schema 校验，未知字段静默忽略并随保存保留；模型选择在 server `ModelSettings.text.defaultModel`，不在项目配置
-- 特殊文件路径归属由 `services/access/path-category.ts` `PATH_PATTERNS` 固定（18 类 + `userFiles`）；插件可经 `access.register(rule)` 优先裁决（见 `architecture/security.md`）
+- 特殊文件路径归属由 `services/access/path-category.ts` `PATH_PATTERNS` 固定（19 类 + `userFiles`）；插件可经 `access.register(rule)` 优先裁决（见 `architecture/security.md`）
 - `welcomePage.path` 校验：`/` 分隔、去 `.` 段、拒绝对路径/尾斜杠/盘符/`..`/`.spherse`（大小写不敏感）且须归属 `userFiles`；扩展名白名单 html/htm/png/jpg/jpeg/gif/webp/svg
   - 保存不要求文件存在；渲染失败回退占位态；`sidePanel.path` 同规则，扩展名仅限 html/htm，失败回落默认面板
 - `deniedPaths` 校验：拒绝对路径、`..`、尾斜杠并去重；非 `userFiles` 保留路径不可加入
@@ -209,7 +210,7 @@ Full skill instructions in Markdown...
   - 落盘后与本地项目无异，不保留市场来源标记
 - **Browser 本地 ZIP 导入**（RPC `browser.importProject`）：经 `parseLocalProjectZip` 校验 `PROJECT_ZIP_LIMITS`（100MB / 5000 条目 / 50MB 单文件 / 250MB 总展开）、跨平台解码与 NFC 归一化，忽略 `__MACOSX`/`.DS_Store`/`Thumbs.db`
   - 必含合法 `.spherse/project.yaml`（缺失映射 `missing_project_config`）；重名追 `-2` 并回写 `project.yaml.name`，非法或冲突 `id` 重生成
-- **Browser 本地 ZIP 导出**（`exportBrowserProjectZip` → `exportProjectZip`）：流式打包单顶层目录，跳过运行期 `.sp*.tmp`、`.tmp-skill-*` 与 `.spherse/agents/*/(sessions|memory)/*.corrupt-*` 备份
+- **Browser 本地 ZIP 导出**（`exportBrowserProjectZip` → `exportProjectZip`）：流式打包单顶层目录，跳过运行期 `.sp*.tmp`、`.tmp-skill-*`、`.spherse/tmp/**` 与 `.corrupt-*` 备份
   - `mode: "full"` 无损含会话/记忆/配置（`spherse项目备份-{name}.zip`）；`mode: "template"` 排除全部个人数据与凭据（`sessions*`/`memory/**`/`mcp.json`/`logs.jsonl`/`attachments`/`generated-images`/`data`），文件名按 255 UTF-8 字节裁剪
 - **提示词模板市场**（全局 RPC `marketplace.prompts`，三端开放，无安装步骤）：
   - `language` 匹配 `^[a-z]{2}(-[a-z]{2})?$`（缺省 `en-us`），读 `spherse/prompts/{lang}.json`；回退链 `zh-cn → [zh-cn, en-us]`、其余 `zh-* → [L, zh-cn, en-us]`、其它 → `[L, en-us, zh-cn]`（全 404 回 `AppNotFound`）

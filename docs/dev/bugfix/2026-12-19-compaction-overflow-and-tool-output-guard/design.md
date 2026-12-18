@@ -1,7 +1,7 @@
 # Design: Compaction 死锁修复、Context Overflow 响应式自愈与全局工具输出守卫
 
 - 日期：2026-12-19
-- 状态：reviewed（已完成设计评审并吸收全部 C1–C5 / I1–I5 / M1–M6 / Minor 反馈，进入实现阶段）
+- 状态：implemented（已完成设计评审、实现、独立 code review 反馈修复、全量 verify 与文档同步）
 - 分支：`fix/compaction-overflow-and-tool-output-guard-5e3a`（已基于最新 `origin/dev` `99b4f47e`）
 - 关联：
   - [docs/official/architecture/core.md](../../../official/architecture/core.md)

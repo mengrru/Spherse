@@ -87,7 +87,9 @@ app ctx（createAgentHost：logger / models）          一个进程一个
 - `onCommit` 在落盘后（事务型）或同步提交时（流式）于通知订阅者前派发 `session/event`；`getActiveSessionEvents(sessionId)` 供 `ChatChannel` 零缝隙重放
 - **控制事件（重启点）**：`turn/retried`、`turn/withdrawn`、`compaction/applied`，restore 时按语义重建
   - withdraw：`turn/withdrawn {seq}` 锚定被撤回 user message，fold 推导废弃区间；末轮已被 digest 覆盖时拒绝
-  - compaction：在 `agent/turn/after` 触发，经基础 `streamFn`（`TurnEnd.summarize`）生成摘要；预算为 context tokens 的 5%（clamp 1500–16000）与模型输出上限取 min；失败且 ≤90% 跳过，>90% 回退机械拼接
+  - compaction：由 `compaction` 插件订阅 `agent/turn/after`（常规 75% 触发，跳过失败/中止末轮）与 `agent/context/compact`（`prepareRequest` 85% 预检与 `isContextOverflow` 响应式自愈，最多 2 次恢复并带缩容守卫）
+    - 超过 90% 硬上限或强制模式解除 `20 prompt / 40 turn` 否决，按原子消息单元与可用预算切分；摘要预算为 context tokens 的 5%（clamp 1500–16000）与输出上限取 min，高压失败回退机械拼接
+- **全局工具输出守卫**：`bridge` 在 `agent.afterToolCall` 拦截超 32KB 文本输出，按行做 30% Head + 70% Tail 截断（不动 `details`），非 `read_file` 输出经 `FsPort` 落盘 `.spherse/tmp/tool-outputs/` 供分页回查
 - **control 事件持久化**：审批 / 问答 gate 的 `control/requested` / `control/resolved` 经 `persistingControlSink` 走 `appendAndFlush`（persist → emit，wire 附 seq）
   - `SessionControlBus` 分 `opening` 与 `pending` 两阶段：落盘完成前不启超时定时器，提前到达的 `resolve`/`rejectAll` 串行收敛在落盘后
   - 落盘失败不放行（等待方收 rejection 终态），通知失败仅降级；abort 时 `rejectAll` 对已落盘请求补发 `resolved {aborted}`

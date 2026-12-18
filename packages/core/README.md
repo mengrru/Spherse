@@ -65,7 +65,7 @@ createAgentHost()        app ctx：logger（exporter 桥接宿主 Logger）+ mod
    | system prompt 知识块 | `agent/context-blocks` |
    | 出站请求流改写 / 上下文投影 / debug 预览重放 | `agent/stream-decorators` / `agent/context-projectors` / `agent/preview-transforms` |
    | 附件类型 | `agent/attachment-processors` |
-   | turn 级行为（命名空间工具、上下文区、压缩） | `agent/turn/before`（`TurnStart`）/ `agent/turn/after`（`TurnEnd`；会话关闭导致的 abort 不派发） |
+   | turn 级行为（命名空间工具、上下文区、压缩） | `agent/turn/before`（`TurnStart`）/ `agent/turn/after`（`TurnEnd`；会话关闭导致的 abort 不派发）/ `agent/context/compact`（`CompactionRequest`） |
    | 工具调用否决 | `agent/tool/before`（`waterfall`，必须 `return next()`） |
    | agent 删除前的级联清理（仍能读到配置）/ 配置变更的级联清理 | `agent/deleted` / `agent/config-changed` |
    | agent 删除完成后的观察（如刷新列表） | `agent/delete-completed`（数据删除之后才派发） |

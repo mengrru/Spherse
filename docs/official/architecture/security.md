@@ -36,6 +36,7 @@
 | agentMemory | `M/agents/*/memory/**` |
 | agentSessions | `M/agents/*/sessions/**`、`M/agents/*/sessions.migrating/**`、`M/agents/*/sessions.db*` |
 | agentSkills / agentAssets / agentTriggers / agentTriggerLogs | `M/agents/*/skills/**` / `assets/**` / `triggers/index.yml` / `triggers/logs.jsonl` |
+| toolOutputs | `M/tmp`、`M/tmp/tool-outputs/**`（超限工具输出落盘，仅 LLM 只读） |
 | spherseMetaDir / spherseOther | `M` / `M/**`（兜底，最后） |
 
 - 匹配顺序：`extraRules` 逐条优先 → 内置模式按上表声明序 → 未命中归 `userFiles`
@@ -59,10 +60,10 @@
 
 ### 白名单与 deniedPaths
 
-- **LLM read**（16 类）：`userFiles` / `rootIndex` / `projectConfig` / `projectTheme` / `generatedImages` / `attachments` / `skills` / `agentsRoot`
-  - 以及 `agentProfile` / `agentTheme` / `agentSkills` / `agentAssets` / `agentTriggers` / `agentTriggerLogs` / `spherseMetaDir` / `spherseOther`
+- **LLM read**（17 类）：`userFiles` / `rootIndex` / `projectConfig` / `projectTheme` / `generatedImages` / `attachments` / `skills` / `agentsRoot`
+  - 以及 `agentProfile` / `agentTheme` / `agentSkills` / `agentAssets` / `agentTriggers` / `agentTriggerLogs` / `toolOutputs` / `spherseMetaDir` / `spherseOther`
 - **LLM write**（7 类 + 规则授权）：`userFiles`、`rootIndex`（仅直接写入）、`projectTheme`、`skills`、`agentTheme`、`agentSkills`、`agentAssets`
-- **LLM transfer dest / move source**（6 / 15 类）：transfer dest = LLM write 减 `rootIndex`；move source = LLM read 减 `rootIndex`
+- **LLM transfer dest / move source**（6 / 15 类）：transfer dest = LLM write 减 `rootIndex`；move source = LLM read 减 `rootIndex` 与 `toolOutputs`
 - **server read / write**：见 [server.md](server.md)「访问策略白名单」
 - **`agentMcp` 与 `agentSessions` 不在任何白名单**：`mcp.json` 与 `sessions/**` / `sessions.migrating/**` / `sessions.db*` 对通用读写均拒，只经专用 store 访问
 - `aiAccess.deniedPaths` 同时禁读禁写，只允许配置 `userFiles` 路径；工具每次调用经 provider 重建 policy 实现热更新
@@ -71,7 +72,7 @@
 
 - **`run_command` 硬屏障是 CommandCard 逐次人工确认**（无 `shouldApprove` 谓词），辅以：
   - per-agent opt-in（须经 `profile.tools` 勾选，预设小助手不含）；`cwd` 限用户主目录或项目根内（词法边界）
-  - stdout / stderr 各 100KB 截断；超时默认 60s、上限 1800s，子进程继承 server 完整 `process.env`
+  - stdout / stderr 各 100KB Head+Tail 截断（30% 首 + 70% 尾）；超时默认 60s、上限 1800s，子进程继承 server 完整 `process.env`
   - 超时或 `AbortSignal` 杀进程树：win32 `taskkill /T /F`；unix 对进程组发 SIGTERM，5s 后仍存则补 SIGKILL（忽略 SIGTERM 或 `setsid` 脱离进程组的后代不在此列）
   - 被信号终止的命令按 `128 + 信号编号` 报告退出码并记录信号名
 - **运行时控制请求**（`services/session/control-bus.ts`）：`SessionControlBus` 支撑 turn 期间向 renderer 请求审批/问答（`requestId` 关联，`kind: "approval" | "question"`）
