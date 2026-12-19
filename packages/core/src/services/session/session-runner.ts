@@ -3,7 +3,11 @@ import type { Context } from "../../cordis.js";
 import type { AgentProfile, SamplingParams, ThinkingLevel } from "../../types.js";
 import { NotFoundError } from "../../errors.js";
 import { loggerOf, type Logger } from "../../logger.js";
-import { estimateTokens, readCurrentTokens } from "../../utils/token-estimate.js";
+import {
+  estimateTokens,
+  estimateToolsTokens,
+  readCurrentTokensFromEntries,
+} from "../../utils/token-estimate.js";
 import { settleWithin } from "../../utils/settle-within.js";
 import { constructAgent, releaseSessionResources, wireToolHooks } from "../../bridge/agent-construction.js";
 import { createSummarizer, type Summarizer } from "../../bridge/summarize.js";
@@ -14,7 +18,7 @@ import type { ProjectService } from "../project/project-service.js";
 import type { SessionObserver } from "../sessions/cordis-events.js";
 import { SessionEventLog } from "../sessions/event-log.js";
 import type { SessionEvent } from "../sessions/events.js";
-import { repairLog } from "../sessions/fold.js";
+import { deriveMessageEntries, repairLog } from "../sessions/fold.js";
 import type { RunConfigSource } from "../sessions/run-config.js";
 import type { SessionsService } from "../sessions/sessions-service.js";
 import type { TurnContextSnapshot } from "../sessions/types.js";
@@ -31,11 +35,17 @@ import type { Attachment } from "./attachments/index.js";
 import type { Contributions } from "./contributions.js";
 import { SessionControlBus } from "./control-bus.js";
 import { SessionEvents } from "./dispatch.js";
-import type { SessionScope, TurnEnd, TurnStart } from "./events.js";
+import type { CompactionRequest, SessionScope, TurnEnd, TurnStart } from "./events.js";
 import type { SessionStatus } from "./status.js";
-import { updateLeadingSystemContent, withoutLeadingSystem } from "./system-message.js";
+import { updateLeadingSystemContent } from "./system-message.js";
+import { guardToolResult } from "./tool-output-guard.js";
 import { ContextRegions, ToolNamespaces } from "./turn.js";
-import { TurnRunner, type RunnerEventHandler, type SendMessageMeta } from "./turn-runner.js";
+import {
+  TurnRunner,
+  type CompactContextInput,
+  type RunnerEventHandler,
+  type SendMessageMeta,
+} from "./turn-runner.js";
 
 export type { RunnerEventHandler } from "./turn-runner.js";
 
@@ -117,16 +127,28 @@ export class SessionRunner {
       lifecycle: {
         resolvePendingReload: () => this.resolvePendingReload(),
         prepareTurn: () => this.prepareTurn(),
+        compactContext: (input) => this.compactContext(input),
         finishTurn: () => this.finishTurn(),
       },
       contributions: () => this.contributions,
       log: this.log,
       eventLogger: parts.eventLogger,
     });
+    this.agent.prepareRequest = (request, signal) => this.turns.prepareRequest(request, signal);
     wireToolHooks(
       this.agent,
       {
         beforeToolCall: (call) => this.events.toolBefore(this.live.scope, call),
+        guardToolResult: (result) =>
+          guardToolResult({
+            toolName: result.toolName,
+            toolCallId: result.toolCallId,
+            result: result.result,
+            sessionId: deps.sessionId,
+            projectRoot: deps.project.rootPath,
+            fsPort: deps.project.fsPort,
+            log: this.log,
+          }),
         afterToolCall: (result) => this.events.toolAfter(this.live.scope, result),
       },
       parts.eventLogger,
@@ -330,16 +352,42 @@ export class SessionRunner {
     await this.events.turnStart(this.live.scope, turn);
   }
 
+  private async compactContext(input: CompactContextInput): Promise<void> {
+    const entries = deriveMessageEntries(this.eventLog.events);
+    const request: CompactionRequest = {
+      mode: input.mode,
+      log: this.eventLog,
+      entries,
+      context: {
+        currentTokens: input.currentTokens,
+        contextWindow: this.turns.contextWindow(),
+        systemPromptTokens: estimateTokens(this.agent.state.systemPrompt),
+        toolSchemaTokens: estimateToolsTokens(this.agent.state.tools),
+        maxOutputTokens: this.turns.maxOutputTokens(),
+      },
+      summarize: this.summarizer,
+      ...(input.signal !== undefined ? { signal: input.signal } : {}),
+      ...(input.targetTailRatio !== undefined ? { targetTailRatio: input.targetTailRatio } : {}),
+      ...(input.ignoreSeqs !== undefined ? { ignoreSeqs: input.ignoreSeqs } : {}),
+    };
+    await this.events.compactContext(this.live.scope, request);
+  }
+
   private async finishTurn(): Promise<void> {
+    const entries = deriveMessageEntries(this.eventLog.events);
     const turn: TurnEnd = {
       log: this.eventLog,
+      entries,
       context: {
-        currentTokens: readCurrentTokens(
-          withoutLeadingSystem(this.agent.state.messages),
+        currentTokens: readCurrentTokensFromEntries(
+          entries,
+          this.agent.state.messages,
           this.agent.state.systemPrompt,
+          this.agent.state.tools,
         ),
         contextWindow: this.turns.contextWindow(),
         systemPromptTokens: estimateTokens(this.agent.state.systemPrompt),
+        toolSchemaTokens: estimateToolsTokens(this.agent.state.tools),
         maxOutputTokens: this.turns.maxOutputTokens(),
       },
       summarize: this.summarizer,

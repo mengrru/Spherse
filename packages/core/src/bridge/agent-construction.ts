@@ -1,4 +1,9 @@
-import { Agent, type AgentMessage, type StreamFn } from "@earendil-works/pi-agent-core";
+import {
+  Agent,
+  type AfterToolCallResult,
+  type AgentMessage,
+  type StreamFn,
+} from "@earendil-works/pi-agent-core";
 import type { Message } from "@earendil-works/pi-ai";
 import { cleanupSessionResources } from "@earendil-works/pi-ai/session-resources";
 import type { Logger } from "../logger.js";
@@ -11,6 +16,7 @@ import { createModelResolver } from "../services/session/model-resolver.js";
 
 export interface ToolHooks {
   beforeToolCall(call: ToolCallView): Promise<ToolVeto | undefined>;
+  guardToolResult?(result: ToolResultView): Promise<AfterToolCallResult | undefined>;
   afterToolCall(result: ToolResultView): void;
 }
 
@@ -24,18 +30,40 @@ export function wireToolHooks(agent: Agent, hooks: ToolHooks, logger: Logger): v
     return veto ? { block: true, reason: veto.reason } : undefined;
   };
   agent.afterToolCall = async (context) => {
+    let override: AfterToolCallResult | undefined;
+    if (hooks.guardToolResult) {
+      try {
+        override = await hooks.guardToolResult({
+          toolCallId: context.toolCall.id,
+          toolName: context.toolCall.name,
+          args: context.args,
+          result: context.result,
+          isError: context.isError,
+        });
+      } catch (err) {
+        logger.error({ err }, "tool output guard failed; tool result kept");
+      }
+    }
+    const effectiveResult = override
+      ? {
+          ...context.result,
+          ...(override.content !== undefined ? { content: override.content } : {}),
+          ...(override.details !== undefined ? { details: override.details } : {}),
+        }
+      : context.result;
+    const effectiveIsError = override?.isError ?? context.isError;
     try {
       hooks.afterToolCall({
         toolCallId: context.toolCall.id,
         toolName: context.toolCall.name,
         args: context.args,
-        result: context.result,
-        isError: context.isError,
+        result: effectiveResult,
+        isError: effectiveIsError,
       });
     } catch (err) {
       logger.error({ err }, "agent/tool/after observer failed; tool result kept");
     }
-    return undefined;
+    return override;
   };
 }
 

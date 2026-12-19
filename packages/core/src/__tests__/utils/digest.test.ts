@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { wrapDigestContent } from "../../../services/sessions/digest.js";
+import { wrapDigestContent } from "../../utils/digest.js";
 
 describe("wrapDigestContent", () => {
   it("wraps plain text in compaction-digest tags", () => {

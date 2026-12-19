@@ -25,6 +25,7 @@ export type PathCategory =
   | "agentAssets"
   | "agentTriggers"
   | "agentTriggerLogs"
+  | "toolOutputs"
   | "spherseMetaDir"
   | "spherseOther"
   | (string & {});
@@ -50,6 +51,10 @@ const PATH_PATTERNS: Record<string, string | readonly string[]> = {
   agentAssets: `${PROJECT_META_DIR}/agents/*/assets/**`,
   agentTriggers: `${PROJECT_META_DIR}/agents/*/triggers/index.yml`,
   agentTriggerLogs: `${PROJECT_META_DIR}/agents/*/triggers/logs.jsonl`,
+  toolOutputs: [
+    `${PROJECT_META_DIR}/tmp`,
+    `${PROJECT_META_DIR}/tmp/tool-outputs/**`,
+  ],
   spherseMetaDir: PROJECT_META_DIR,
   spherseOther: `${PROJECT_META_DIR}/**`,
 };

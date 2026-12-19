@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
+  HeadTailStreamBuffer,
   createRunCommandTool,
   type CommandCardDetails,
 } from "../../../node/run-command/tool.js";
@@ -147,6 +148,25 @@ describe("createRunCommandTool", () => {
     expect(details.stdout).toContain(os.homedir());
   });
 
+  it("preserves head and tail (including trailing errors) and marks truncated when output exceeds maxOutputChars", async () => {
+    const tool = createRunCommandTool(projectRoot, { maxOutputChars: 400 });
+    const result = await tool.execute(
+      "tc1",
+      {
+        command:
+          'node -e \'console.log("START_HEADER"); for (let i = 0; i < 200; i++) console.log("middle-line-" + i); console.log("FINAL_ERROR_TAIL");\'',
+      },
+      undefined,
+      undefined,
+    );
+    const details = result.details as CommandCardDetails;
+    const text = (result.content[0] as { text: string }).text;
+    expect(details.stdout).toContain("START_HEADER");
+    expect(details.stdout).toContain("FINAL_ERROR_TAIL");
+    expect(details.stdout).toContain("chars omitted");
+    expect(text).toContain("[output truncated]");
+  });
+
   describe.skipIf(isWindows)("on unix", () => {
     it.each([
       ["TERM", "SIGTERM", 143],
@@ -286,5 +306,20 @@ describe("buildSpawnTarget", () => {
   it("falls back to detected windows shell name", () => {
     const t = buildSpawnTarget(command, "C:\\proj", "win32", "powershell");
     expect(t.file).toBe("powershell");
+  });
+});
+
+describe("HeadTailStreamBuffer", () => {
+  it("sets truncated immediately on the boundary chunk and retains head + rolling tail", () => {
+    const buf = new HeadTailStreamBuffer(100);
+    buf.append("HEAD_".padEnd(60, "h"));
+    expect(buf.truncated).toBe(false);
+    buf.append("MID_".padEnd(60, "m"));
+    expect(buf.truncated).toBe(true);
+    buf.append("TAIL_END");
+    const rendered = buf.render();
+    expect(rendered).toContain("HEAD_");
+    expect(rendered).toContain("TAIL_END");
+    expect(rendered).toContain("chars omitted");
   });
 });

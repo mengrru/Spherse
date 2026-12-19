@@ -99,6 +99,10 @@ export class AgentStore {
     return this.relAgentDir;
   }
 
+  get fs(): FsPort {
+    return this.fsPort;
+  }
+
   get profile(): AgentProfileStore {
     return this._profileStore;
   }

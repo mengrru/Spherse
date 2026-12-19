@@ -179,4 +179,60 @@ describe("createReadFileTool", () => {
       tool.execute("tc1", { path: `${projectRoot}-bak/secret.md` }, undefined as any),
     ).rejects.toThrow("Path traversal denied");
   });
+
+  it("supports 1-based offset and limit pagination with continuation hints", async () => {
+    const content = Array.from({ length: 10 }, (_, i) => `line ${i + 1}`).join("\n") + "\n";
+    await writeFile(projectRoot, "paged.txt", content);
+    const tool = createReadFileTool(readDeps(projectRoot));
+
+    const first = await tool.execute("tc1", { path: "paged.txt", offset: 2, limit: 3 }, undefined as any);
+    const firstText = (first.content[0] as { text: string }).text;
+    expect(firstText).toContain("line 2\nline 3\nline 4");
+    expect(firstText).not.toContain("line 1");
+    expect(firstText).not.toContain("line 5");
+    expect(firstText).toContain("Showing lines 2-4 of 10");
+    expect(firstText).toContain("offset=5, limit=3");
+    expect(first.details).toMatchObject({ totalLines: 10, startLine: 2, endLine: 4, truncated: true });
+
+    const last = await tool.execute("tc2", { path: "paged.txt", offset: 9, limit: 5 }, undefined as any);
+    const lastText = (last.content[0] as { text: string }).text;
+    expect(lastText).toContain("line 9\nline 10");
+    expect(lastText).toContain("Showing lines 9-10 of 10");
+    expect(lastText).toContain("End of file.");
+    expect(last.details).toMatchObject({ totalLines: 10, startLine: 9, endLine: 10, truncated: false });
+  });
+
+  it("reports out-of-range offset clearly", async () => {
+    await writeFile(projectRoot, "short.txt", "a\nb\n");
+    const tool = createReadFileTool(readDeps(projectRoot));
+
+    const result = await tool.execute("tc1", { path: "short.txt", offset: 10, limit: 5 }, undefined as any);
+    expect((result.content[0] as { text: string }).text).toContain("has 2 line(s); requested offset 10 is past end of file");
+    expect(result.details).toMatchObject({ totalLines: 2, offset: 10, returnedLines: 0, truncated: false });
+  });
+
+  it("auto-paginates large files within the 32KB single-page budget including footer", async () => {
+    const big = Array.from({ length: 1200 }, (_, i) => `L${i + 1}: ${"a".repeat(60)}`).join("\n");
+    await writeFile(projectRoot, "big.txt", big);
+    const tool = createReadFileTool(readDeps(projectRoot));
+
+    const result = await tool.execute("tc1", { path: "big.txt" }, undefined as any);
+    const text = (result.content[0] as { text: string }).text;
+    expect(text.length).toBeLessThanOrEqual(32_000);
+    expect(text).toContain("L1:");
+    expect(text).toContain("Use read_file with offset=");
+    expect(result.details).toMatchObject({ totalLines: 1200, startLine: 1, truncated: true });
+  });
+
+  it("truncates an oversized single-line file without suggesting an out-of-range offset", async () => {
+    await writeFile(projectRoot, "minified.js", "x".repeat(50_000));
+    const tool = createReadFileTool(readDeps(projectRoot));
+
+    const result = await tool.execute("tc1", { path: "minified.js" }, undefined as any);
+    const text = (result.content[0] as { text: string }).text;
+    expect(text.length).toBeLessThanOrEqual(32_000);
+    expect(text).toContain("Showing truncated line 1 of 1");
+    expect(text).not.toContain("offset=2");
+    expect(result.details).toMatchObject({ totalLines: 1, startLine: 1, endLine: 1, truncated: true });
+  });
 });

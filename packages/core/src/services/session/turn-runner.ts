@@ -1,12 +1,18 @@
-import type { Agent, AgentMessage } from "@earendil-works/pi-agent-core";
+import type {
+  Agent,
+  AgentMessage,
+  AgentRequestUpdate,
+  PrepareRequestContext,
+} from "@earendil-works/pi-agent-core";
+import { getCurrentSystemMessage, type Message } from "@earendil-works/pi-ai";
 import type { Context } from "../../cordis.js";
 import type { Logger } from "../../logger.js";
 import { NotFoundError, ValidationError } from "../../errors.js";
-import { readCurrentTokens } from "../../utils/token-estimate.js";
+import { readCurrentTokens, readCurrentTokensFromEntries } from "../../utils/token-estimate.js";
 import type { ProjectService } from "../project/project-service.js";
 import type { SessionEventLog } from "../sessions/event-log.js";
 import type { SessionEvent, SendMessageMeta } from "../sessions/events.js";
-import { collectAbandonedSeqs, deriveMessages } from "../sessions/fold.js";
+import { collectAbandonedSeqs, deriveMessageEntries, deriveMessages } from "../sessions/fold.js";
 import type { TurnContextSnapshot } from "../sessions/types.js";
 import {
   hydrateUserMessageAttachments,
@@ -18,16 +24,29 @@ import {
 import { createAttachmentSanitizer, type AttachmentSanitizer } from "./attachments/sanitizer.js";
 import type { Contributions } from "./contributions.js";
 import type { SessionControlBus } from "./control-bus.js";
+import {
+  MAX_OVERFLOW_RECOVERIES,
+  runSilentOverflowCompaction,
+  runTurnWithOverflowRecovery,
+  type CompactContextInput,
+} from "./overflow-recovery.js";
 import { computeTurnStats, type SessionStatus } from "./status.js";
 import { retainLeadingSystem, withoutLeadingSystem } from "./system-message.js";
-import { createAgentDispatch, persistingControlSink, type RunnerEventHandler } from "./turn-events.js";
+import type { RunnerEventHandler } from "./turn-events.js";
 
 export type { RunnerEventHandler } from "./turn-events.js";
 export type { SendMessageMeta } from "../sessions/events.js";
+export type { CompactContextInput } from "./overflow-recovery.js";
+export { MAX_OVERFLOW_RECOVERIES };
+
+export const PRE_TURN_COMPACT_RATIO = 0.85;
+
+const FALLBACK_CONTEXT_WINDOW = 32_768;
 
 export interface TurnLifecycle {
   resolvePendingReload(): Promise<void>;
   prepareTurn(): Promise<void>;
+  compactContext(input: CompactContextInput): Promise<void>;
   finishTurn(): Promise<void>;
 }
 
@@ -43,11 +62,19 @@ export interface TurnRunnerInput {
   readonly eventLogger: Logger;
 }
 
+interface ActiveHydration {
+  readonly full: AgentMessage;
+  readonly stripped: AgentMessage;
+}
+
 export class TurnRunner {
   private readonly input: TurnRunnerInput;
   private inFlight = false;
   private turnDone: Promise<void> = Promise.resolve();
   private closing = false;
+  private turnAborted = false;
+  private activeHydration: ActiveHydration | null = null;
+  private recoveryAbortController: AbortController | null = null;
 
   constructor(input: TurnRunnerInput) {
     this.input = input;
@@ -65,6 +92,56 @@ export class TurnRunner {
     this.closing = true;
   }
 
+  async prepareRequest(
+    request: PrepareRequestContext,
+    signal?: AbortSignal,
+  ): Promise<AgentRequestUpdate | undefined> {
+    if (this.closing || this.turnAborted || signal?.aborted) return undefined;
+
+    const { agent, eventLog, lifecycle, log, sessionId } = this.input;
+    const window = this.contextWindow() ?? FALLBACK_CONTEXT_WINDOW;
+    const liveMessages = request.context.messages;
+    const entries = deriveMessageEntries(eventLog.events);
+    const currentTokens = readCurrentTokensFromEntries(
+      entries,
+      liveMessages,
+      agent.state.systemPrompt,
+      agent.state.tools,
+    );
+
+    if (currentTokens <= window * PRE_TURN_COMPACT_RATIO) {
+      return undefined;
+    }
+
+    const eventsBefore = eventLog.events.length;
+    try {
+      await lifecycle.compactContext({
+        mode: "pre-turn",
+        liveMessages,
+        currentTokens,
+        signal,
+      });
+    } catch (err) {
+      log.warn(err, "pre-turn compaction failed, proceeding with current context: session=%s", sessionId);
+      return undefined;
+    }
+
+    if (eventLog.events.length === eventsBefore) return undefined;
+
+    const derived = this.applyActiveHydration(deriveMessages(eventLog.events));
+    const systemMessage = getCurrentSystemMessage(request.context.messages as Message[]);
+    const nextMessages = systemMessage
+      ? [systemMessage as AgentMessage, ...derived]
+      : derived;
+    agent.state.messages = nextMessages;
+    return {
+      context: {
+        ...request.context,
+        messages: nextMessages,
+      },
+    };
+  }
+
   async sendMessage(
     message: string,
     attachments: ReadonlyArray<Attachment>,
@@ -73,14 +150,22 @@ export class TurnRunner {
   ): Promise<void> {
     const finish = this.beginTurn();
     let sanitizer: AttachmentSanitizer | null = null;
-    let unsubscribe: (() => void) | undefined;
-    let restoreSink: (() => void) | undefined;
     try {
       await this.input.lifecycle.resolvePendingReload();
       await this.input.lifecycle.prepareTurn();
-      sanitizer = createAttachmentSanitizer(attachments);
       const userMessage = await this.prepareUserMessage(message, attachments);
-      const sanitizedUserMessage = sanitizer ? stripUserAttachments(userMessage, attachments) : userMessage;
+      const sanitizedUserMessage =
+        attachments.length > 0 ? stripUserAttachments(userMessage, attachments) : userMessage;
+      if (attachments.length > 0) {
+        sanitizer = createAttachmentSanitizer(attachments, {
+          full: userMessage,
+          stripped: sanitizedUserMessage as UserMessageWithAttachments,
+        });
+        this.activeHydration = {
+          full: userMessage as AgentMessage,
+          stripped: sanitizedUserMessage as AgentMessage,
+        };
+      }
       this.ensureNotClosing();
       await this.input.eventLog.appendBatchAndFlush([
         {
@@ -93,29 +178,15 @@ export class TurnRunner {
         },
         { type: "turn/start", data: {} },
       ]);
-      const wired = this.wireEvents(sanitizer, onEvent);
-      unsubscribe = wired.unsubscribe;
-      restoreSink = wired.restore;
-
-      let promptError: unknown;
-      try {
-        await this.input.agent.prompt(userMessage);
-      } catch (err) {
-        promptError = err;
-      }
-      await this.flushAfterAgent(promptError);
-      await this.applyTurnEnd();
-      await this.input.eventLog.flush();
+      await this.executeWithRecovery(sanitizer, onEvent, () => this.input.agent.prompt(userMessage));
     } finally {
-      this.settleTurn(finish, sanitizer, unsubscribe, restoreSink);
+      this.settleTurn(finish, sanitizer);
     }
   }
 
   async retryLastTurn(onEvent: RunnerEventHandler): Promise<void> {
     const finish = this.beginTurn();
     let sanitizer: AttachmentSanitizer | null = null;
-    let unsubscribe: (() => void) | undefined;
-    let restoreSink: (() => void) | undefined;
     try {
       await this.input.lifecycle.resolvePendingReload();
       const lastEvent = this.lastRetryableEvent();
@@ -126,35 +197,20 @@ export class TurnRunner {
         { type: "turn/retried", data: { abandonedSeqs: [lastEvent.seq] } },
         { type: "turn/start", data: {} },
       ]);
-      this.syncBufferFromLog();
       if (retryHydration) {
-        const currentMessages = this.input.agent.state.messages;
-        if (currentMessages[currentMessages.length - 1] === retryHydration.stripped) {
-          this.input.agent.state.messages = [
-            ...currentMessages.slice(0, -1),
-            retryHydration.full as AgentMessage,
-          ];
-          sanitizer = createAttachmentSanitizer(retryHydration.attachments, {
-            full: retryHydration.full,
-            stripped: retryHydration.stripped,
-          });
-        }
+        this.activeHydration = {
+          full: retryHydration.full as AgentMessage,
+          stripped: retryHydration.stripped as AgentMessage,
+        };
+        sanitizer = createAttachmentSanitizer(retryHydration.attachments, {
+          full: retryHydration.full,
+          stripped: retryHydration.stripped,
+        });
       }
-      const wired = this.wireEvents(sanitizer, onEvent);
-      unsubscribe = wired.unsubscribe;
-      restoreSink = wired.restore;
-
-      let promptError: unknown;
-      try {
-        await this.input.agent.continue();
-      } catch (err) {
-        promptError = err;
-      }
-      await this.flushAfterAgent(promptError);
-      await this.applyTurnEnd();
-      await this.input.eventLog.flush();
+      this.syncBufferFromLogWithHydration();
+      await this.executeWithRecovery(sanitizer, onEvent, () => this.input.agent.continue());
     } finally {
-      this.settleTurn(finish, sanitizer, unsubscribe, restoreSink);
+      this.settleTurn(finish, sanitizer);
     }
   }
 
@@ -177,6 +233,8 @@ export class TurnRunner {
   }
 
   abort(): void {
+    this.turnAborted = true;
+    this.recoveryAbortController?.abort();
     try {
       this.input.controlBus.rejectAll("session aborted");
     } catch (err) {
@@ -186,10 +244,18 @@ export class TurnRunner {
   }
 
   getStatus(): SessionStatus {
-    const { agent } = this.input;
+    const { agent, eventLog } = this.input;
     const messages = withoutLeadingSystem(agent.state.messages);
+    const currentTokens = eventLog?.events
+      ? readCurrentTokensFromEntries(
+          deriveMessageEntries(eventLog.events),
+          agent.state.messages,
+          agent.state.systemPrompt,
+          agent.state.tools,
+        )
+      : readCurrentTokens(messages, agent.state.systemPrompt, agent.state.tools);
     return {
-      currentTokens: readCurrentTokens(messages, agent.state.systemPrompt),
+      currentTokens,
       contextWindowLimit: this.contextWindow(),
       ...computeTurnStats(messages),
       running: this.inFlight,
@@ -236,14 +302,50 @@ export class TurnRunner {
     agent.state.messages = retainLeadingSystem(agent.state.messages, deriveMessages(eventLog.events));
   }
 
-  private wireEvents(
+  private async executeWithRecovery(
     sanitizer: AttachmentSanitizer | null,
     onEvent: RunnerEventHandler,
-  ): { unsubscribe: () => void; restore: () => void } {
-    const { agent, eventLog, controlBus, eventLogger } = this.input;
-    const unsubscribe = createAgentDispatch(agent, { eventLogger, eventLog, sanitizer, onEvent });
-    const previousSink = controlBus.swapEventSink(persistingControlSink(eventLog, onEvent, this.input.log));
-    return { unsubscribe, restore: () => controlBus.swapEventSink(previousSink) };
+    runInitial: () => Promise<void>,
+  ): Promise<void> {
+    const { agent, eventLog, controlBus, eventLogger, log, sessionId, lifecycle } = this.input;
+    const outcome = await runTurnWithOverflowRecovery({
+      agent,
+      eventLog,
+      controlBus,
+      sanitizer,
+      eventLogger,
+      log,
+      sessionId,
+      onEvent,
+      contextWindow: () => this.contextWindow(),
+      isClosing: () => this.closing,
+      isAborted: () => this.turnAborted,
+      setRecoveryAbortController: (controller) => {
+        this.recoveryAbortController = controller;
+      },
+      runInitial,
+      compactContext: (input) => lifecycle.compactContext(input),
+      syncBufferFromLog: () => this.syncBufferFromLog(),
+      syncBufferFromLogWithHydration: () => this.syncBufferFromLogWithHydration(),
+      flushAfterAgent: (promptError) => this.flushAfterAgent(promptError),
+    });
+    await this.applyTurnEnd(outcome.silentOverflow);
+    await eventLog.flush();
+  }
+
+  private syncBufferFromLogWithHydration(): void {
+    const { agent, eventLog } = this.input;
+    const derived = this.applyActiveHydration(deriveMessages(eventLog.events));
+    const systemMessage = getCurrentSystemMessage(agent.state.messages as Message[]);
+    agent.state.messages = systemMessage
+      ? [systemMessage as AgentMessage, ...derived]
+      : retainLeadingSystem(agent.state.messages, derived);
+  }
+
+  private applyActiveHydration(messages: readonly AgentMessage[]): AgentMessage[] {
+    if (!this.activeHydration) return [...messages];
+    const { full, stripped } = this.activeHydration;
+    return messages.map((msg) => (msg === stripped ? full : msg));
   }
 
   private async flushAfterAgent(promptError: unknown): Promise<void> {
@@ -258,11 +360,26 @@ export class TurnRunner {
     await this.input.eventLog.flush();
   }
 
-  private async applyTurnEnd(): Promise<void> {
+  private async applyTurnEnd(silentOverflow: boolean): Promise<void> {
     if (this.closing) return;
-    const eventsBefore = this.input.eventLog.events.length;
-    await this.input.lifecycle.finishTurn();
-    if (this.input.eventLog.events.length !== eventsBefore) {
+    const { agent, eventLog, lifecycle, log, sessionId } = this.input;
+    if (silentOverflow && !this.turnAborted) {
+      await runSilentOverflowCompaction({
+        agent,
+        eventLog,
+        log,
+        sessionId,
+        contextWindow: () => this.contextWindow(),
+        setRecoveryAbortController: (controller) => {
+          this.recoveryAbortController = controller;
+        },
+        compactContext: (input) => lifecycle.compactContext(input),
+        syncBufferFromLog: () => this.syncBufferFromLog(),
+      });
+    }
+    const eventsBefore = eventLog.events.length;
+    await lifecycle.finishTurn();
+    if (eventLog.events.length !== eventsBefore) {
       this.syncBufferFromLog();
     }
   }
@@ -333,26 +450,24 @@ export class TurnRunner {
     this.ensureNotBusy();
     let finish!: () => void;
     this.inFlight = true;
+    this.turnAborted = false;
+    this.activeHydration = null;
+    this.recoveryAbortController = null;
     this.turnDone = new Promise<void>((resolve) => {
       finish = resolve;
     });
     return finish;
   }
 
-  private settleTurn(
-    finish: () => void,
-    sanitizer: AttachmentSanitizer | null,
-    unsubscribe: (() => void) | undefined,
-    restoreSink: (() => void) | undefined,
-  ): void {
+  private settleTurn(finish: () => void, sanitizer: AttachmentSanitizer | null): void {
     try {
       if (sanitizer) {
         const result = sanitizer.finalize(this.input.agent.state.messages);
         this.input.agent.state.messages = result.messages;
       }
-      unsubscribe?.();
-      restoreSink?.();
     } finally {
+      this.activeHydration = null;
+      this.recoveryAbortController = null;
       this.inFlight = false;
       finish();
     }

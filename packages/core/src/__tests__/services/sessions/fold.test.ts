@@ -49,18 +49,24 @@ describe("deriveMessages", () => {
     ]);
   });
 
-  it("compaction restart projects digest + tail after anchor", () => {
+  it("compaction restart projects digest with compaction event timestamp + tail after anchor", () => {
     const events = [
       user("q1", 0),
       assistant("a1", 1),
       user("q2", 2),
-      ev("compaction/applied", { anchorSeq: 1, digestContent: "[user]: q1", excludedSeqs: [] }, 3),
+      {
+        type: "compaction/applied" as const,
+        seq: 3,
+        time: 1_760_000_000_000,
+        data: { anchorSeq: 1, digestContent: "[user]: q1", excludedSeqs: [] },
+      },
       assistant("a2", 4),
     ];
     const messages = deriveMessages(events);
     expect(messages.length).toBe(3);
     expect((messages[0] as { content: string }).content).toContain("<compaction-digest");
     expect((messages[0] as { content: string }).content).toContain("[user]: q1");
+    expect((messages[0] as { timestamp: number }).timestamp).toBe(1_760_000_000_000);
     expect((messages[1] as { content: string }).content).toBe("q2");
     expect((messages[2] as { content: Array<{ text: string }> }).content[0].text).toBe("a2");
   });

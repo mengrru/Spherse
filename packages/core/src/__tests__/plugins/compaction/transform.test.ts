@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SessionEvent, SessionEventType, SessionEventMap } from "../../../services/sessions/events.js";
 import type { TurnContextUsage, TurnEnd, TurnEventAppender } from "../../../services/session/events.js";
-import { deriveMessages } from "../../../services/sessions/fold.js";
+import { deriveMessageEntries, deriveMessages } from "../../../services/sessions/fold.js";
 import { estimateTokens } from "../../../utils/token-estimate.js";
 import { buildSummaryInstruction, computeSummaryTokenBudget } from "../../../plugins/compaction/summarize.js";
 import { maybeCompactLog } from "../../../plugins/compaction/transform.js";
@@ -56,6 +56,9 @@ function makeTurn(spec: TurnSpec = {}): {
   const logger = silent();
   const turn: TurnEnd = {
     log: eventLog,
+    get entries() {
+      return deriveMessageEntries(eventLog.events);
+    },
     context: {
       currentTokens: 8_000,
       contextWindow: 10_000,
@@ -111,7 +114,7 @@ describe("maybeCompactLog", () => {
       9,
       10,
       8_000,
-      12 + estimateTokens(deriveMessages(eventLog.events).slice(1) as never),
+      12 + estimateTokens(summary) + estimateTokens(deriveMessages(eventLog.events).slice(1) as never),
       "llm",
     );
   });
@@ -128,18 +131,112 @@ describe("maybeCompactLog", () => {
     expect(logger.warn).not.toHaveBeenCalled();
   });
 
-  it("does nothing while the conversation is short enough regardless of tokens", async () => {
+  it("does nothing while the conversation is short enough below the hard limit", async () => {
     const eventLog = new MemoryLog();
     for (let i = 0; i < 5; i++) {
       eventLog.append("user/message", { message: userMessage(`u${i}`) as never });
       eventLog.append("assistant/message", { message: assistantMessage(`a${i}`) as never });
     }
-    const { turn, summarize } = makeTurn({ eventLog, context: { currentTokens: 9_999 } });
+    const { turn, summarize } = makeTurn({ eventLog, context: { currentTokens: 8_000, contextWindow: 10_000 } });
 
     await maybeCompactLog(turn, "s", asLogger(silent()));
 
     expect(compactionEvents(eventLog)).toHaveLength(0);
     expect(summarize).not.toHaveBeenCalled();
+  });
+
+  it("compacts a short conversation when currentTokens exceeds the hard limit", async () => {
+    const eventLog = new MemoryLog();
+    for (let i = 0; i < 4; i++) {
+      eventLog.append("user/message", { message: userMessage(`u${i} ` + "x".repeat(4_000)) as never });
+      eventLog.append("assistant/message", { message: assistantMessage(`a${i} ` + "y".repeat(4_000)) as never });
+    }
+    const { turn } = makeTurn({ eventLog, context: { currentTokens: 9_500, contextWindow: 10_000 } });
+
+    await maybeCompactLog(turn, "s", asLogger(silent()));
+
+    const events = compactionEvents(eventLog);
+    expect(events).toHaveLength(1);
+    expect(events[0].data.digestSource).toBe("llm");
+  });
+
+  it("skips post-turn compaction when the last message is an error or aborted assistant turn or turn/end is aborted", async () => {
+    for (const stopReason of ["error", "aborted"] as const) {
+      const eventLog = seededLog();
+      eventLog.append("assistant/message", {
+        message: assistantMessage("boom", { stopReason }) as never,
+      });
+      const { turn, summarize } = makeTurn({ eventLog, context: { currentTokens: 9_500, contextWindow: 10_000 } });
+
+      await maybeCompactLog(turn, "s", asLogger(silent()), "post-turn");
+
+      expect(compactionEvents(eventLog)).toHaveLength(0);
+      expect(summarize).not.toHaveBeenCalled();
+    }
+
+    const abortedTurnLog = seededLog();
+    abortedTurnLog.append("user/message", { message: userMessage("pending") as never });
+    abortedTurnLog.append("turn/end", { reason: "aborted" });
+    const { turn: abortedTurn, summarize: abortedSummarize } = makeTurn({
+      eventLog: abortedTurnLog,
+      context: { currentTokens: 9_500, contextWindow: 10_000 },
+    });
+    await maybeCompactLog(abortedTurn, "s", asLogger(silent()), "post-turn");
+    expect(compactionEvents(abortedTurnLog)).toHaveLength(0);
+    expect(abortedSummarize).not.toHaveBeenCalled();
+  });
+
+  it("keeps toolCall/toolResult pairs intact and truncates oversized toolCall arguments in bounded summary input", async () => {
+    const eventLog = new MemoryLog();
+    for (let i = 0; i < 6; i++) {
+      eventLog.append("user/message", { message: userMessage(`task ${i}`) as never });
+      eventLog.append("assistant/message", {
+        message: assistantMessage("", {
+          content: [
+            {
+              type: "toolCall",
+              id: `tc-${i}`,
+              name: "write_file",
+              arguments: { path: `f${i}.txt`, content: "z".repeat(20_000) },
+            },
+          ],
+        }) as never,
+      });
+      eventLog.append("tool/result", {
+        message: {
+          role: "toolResult",
+          toolCallId: `tc-${i}`,
+          toolName: "write_file",
+          content: [{ type: "text", text: "ok ".repeat(5_000) }],
+          isError: false,
+          timestamp: 3,
+        } as never,
+      });
+    }
+    const { turn, summarize } = makeTurn({
+      eventLog,
+      context: { currentTokens: 12_000, contextWindow: 10_000 },
+    });
+
+    await maybeCompactLog(turn, "s", asLogger(silent()), "overflow");
+
+    expect(summarize).toHaveBeenCalledTimes(1);
+    const sent = (summarize.mock.calls[0][0] as { messages: Array<{ role: string; toolCallId?: string; content?: unknown }> }).messages;
+    expect(sent[0]?.role).not.toBe("toolResult");
+    const callIds = new Set<string>();
+    for (const msg of sent) {
+      if (msg.role === "assistant" && Array.isArray(msg.content)) {
+        for (const block of msg.content as Array<{ type: string; id?: string; arguments?: unknown }>) {
+          if (block.type === "toolCall" && block.id) {
+            callIds.add(block.id);
+            expect(JSON.stringify(block.arguments ?? {}).length).toBeLessThan(10_000);
+          }
+        }
+      }
+      if (msg.role === "toolResult") {
+        expect(callIds.has(msg.toolCallId ?? "")).toBe(true);
+      }
+    }
   });
 
   it("summary failure below the hard limit skips compaction without appending an event", async () => {

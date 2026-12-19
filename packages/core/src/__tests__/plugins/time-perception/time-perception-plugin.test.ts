@@ -116,6 +116,24 @@ describe("timePerceptionPlugin contributions", () => {
     expect((out[1] as { content: Array<{ text?: string }> }).content[0].text).toMatch(/^<time>/);
     expect((out[1] as { content: unknown[] }).content).toHaveLength(2);
   });
+
+  it("never injects a <time> prefix onto <compaction-digest> messages even if timestamp is 0", async () => {
+    const { profile, handle } = await boot(ENABLED);
+    const previews = await collectPreviews(handle, fakeScope(profile));
+    const digest = {
+      role: "user",
+      content: "<compaction-digest>\nEarlier summary\n</compaction-digest>",
+      timestamp: 0,
+    };
+    const normal = { role: "user", content: "hi", timestamp: 1_760_000_000_000 };
+
+    const out = previews[0].value([digest, normal] as never) as Array<{ content: string }>;
+
+    expect(out[0]).toBe(digest);
+    expect(out[0].content).not.toContain("<time>");
+    expect(out[0].content).not.toContain("1970");
+    expect(out[1].content).toMatch(/^<time>.*<\/time> hi$/);
+  });
 });
 
 describe("timePerceptionPlugin in an assembled session", () => {

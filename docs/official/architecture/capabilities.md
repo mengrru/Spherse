@@ -31,7 +31,7 @@ browser-safe 内置插件 14 个（`TOOL_PLUGINS` + `SERVICE_PLUGINS`，见 `plu
 | `mcp` | agents、project | provide `mcp` 服务（含配置读写代理 `getConfig` / `updateConfig`）；`agent/turn/before` 合并 `mcp__` 命名空间工具与 `<mcp-context>`（Browser 本地版装配时过滤不装载） |
 | `trigger` | agents、project、sessions | provide `triggers` 服务；`emit_trigger_event` / `manage_trigger`（写 action 经 `withApproval`）+ 调度 |
 | `data` | project、access | provide `data` 服务；`read_data` / `query_data` / `mutate_data` |
-| `compaction` | — | `agent/turn/after` 后的上下文压缩（`compaction/applied` 重启点） |
+| `compaction` | — | `agent/turn/after` 与 `agent/context/compact` 的上下文压缩（`compaction/applied` 重启点） |
 | `run-command`（仅 Node） | project | `run_command`（每次执行经 `withApproval`） |
 
 - `memory` 由插件 provide 为独立服务、以及可选组机制的由来见 [ADR-0018](../../dev/decisions/0018-rpc-method-group-components.md)
@@ -60,7 +60,8 @@ turn 钩子（`parallel`，每 turn 派发）：
 | 事件 | 载荷 |
 |---|---|
 | `agent/turn/before` | `scope`、`turn: TurnStart`（`tools.replaceNamespace(ns, tools)`、`setContextRegion(kind, text \| null)`） |
-| `agent/turn/after` | `scope`、`turn: TurnEnd`（`log` 事件 appender、`context` token 用量、`summarize()`）；会话关闭导致的 abort 不派发 |
+| `agent/turn/after` | `scope`、`turn: TurnEnd`（`log`、`entries` 投影消息、`context` token 用量含可选 `toolSchemaTokens`、`summarize()`）；会话关闭导致的 abort 不派发 |
+| `agent/context/compact` | `scope`、`request: CompactionRequest`（继承 `TurnEnd`，附 `mode: "post-turn" \| "pre-turn" \| "overflow"`、`signal?`、`targetTailRatio?`、`ignoreSeqs?`） |
 
 其他会话级事件：
 

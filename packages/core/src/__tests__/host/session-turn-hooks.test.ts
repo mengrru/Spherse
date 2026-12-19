@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentTool, StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context as Ctx } from "../../cordis.js";
-import { estimateTokens } from "../../utils/token-estimate.js";
+import { estimateTokens, estimateToolsTokens } from "../../utils/token-estimate.js";
 import type { TurnEnd, TurnStart } from "../../services/session/events.js";
 import { withApproval } from "../../services/session/with-approval.js";
 import {
@@ -279,6 +279,7 @@ describe("agent/turn/after", () => {
         currentTokens: 15,
         contextWindow: 200_000,
         systemPromptTokens: estimateTokens(prompt),
+        toolSchemaTokens: estimateToolsTokens(h.sessions().getTurnContext(sessionId).tools),
         maxOutputTokens: null,
       },
     ]);

@@ -65,7 +65,7 @@
 | Tool（AgentTool） | agent 可调用的操作，工厂函数模式 `createXxxTool(deps)`，由插件在 `agent/tools` 监听器内构造 | [architecture/capabilities.md](architecture/capabilities.md) |
 | 审批门（ApprovalGate） | 危险工具 execute 前的人工确认（`withApproval` 包装） | [architecture/security.md](architecture/security.md) |
 | 问答门（askGate） | `ask_user` 工具向用户提问的同步等待机制 | [architecture/capabilities.md](architecture/capabilities.md) |
-| category（PATH_PATTERNS） | 路径语义分类（18 类 + `userFiles` 兜底），access policy 的裁决基础 | [architecture/security.md](architecture/security.md) |
+| category（PATH_PATTERNS） | 路径语义分类（19 类 + `userFiles` 兜底），access policy 的裁决基础 | [architecture/security.md](architecture/security.md) |
 | llmAccessPolicy / serverAccessPolicy | LLM 工具与 server 路由各自的白名单裁决器，基于 category | [architecture/security.md](architecture/security.md) |
 | 规范形（canonical path） | `toProjectRelativePath(projectRoot, input)` 产出的项目内相对 POSIX 路径，策略裁决、锁 key 与 `FsPort` 入参统一使用 | [architecture/security.md](architecture/security.md) |
 | FileWriteMutex | `project` 服务持有、全链路注入的共享文件写互斥（防并发写撕裂）；锁 key 取规范形 | [architecture/core.md](architecture/core.md) |

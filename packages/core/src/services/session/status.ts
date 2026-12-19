@@ -1,7 +1,12 @@
 import type { Message } from "@earendil-works/pi-ai";
 import type { AgentProfile } from "../../types.js";
-import { estimateTokens, extractLastUsageTotalTokens } from "../../utils/token-estimate.js";
-import { isDigestMessage } from "../sessions/digest.js";
+import {
+  estimateTokens,
+  extractLastUsageTotalTokens,
+  readCurrentTokensFromEntries,
+} from "../../utils/token-estimate.js";
+import { isDigestMessage } from "../../utils/digest.js";
+import type { DerivedMessageEntry } from "../sessions/fold.js";
 export { extractLastUsageTotalTokens } from "../../utils/token-estimate.js";
 
 export interface SessionStatus {
@@ -114,6 +119,22 @@ export function computeSessionStatus(
 ): SessionStatus {
   const lastUsage = extractLastUsageTotalTokens(messages);
   const currentTokens = lastUsage ?? estimateTokens(messages as Message[]);
+  return {
+    currentTokens,
+    contextWindowLimit: resolveContextWindow(profile, resolveModelById, defaultModel),
+    ...computeTurnStats(messages),
+    running: false,
+  };
+}
+
+export function computeSessionStatusFromEntries(
+  entries: readonly DerivedMessageEntry[],
+  profile: AgentProfile,
+  resolveModelById: (modelId: string) => unknown,
+  defaultModel?: string,
+): SessionStatus {
+  const messages = entries.map((entry) => entry.message);
+  const currentTokens = readCurrentTokensFromEntries(entries, messages, "");
   return {
     currentTokens,
     contextWindowLimit: resolveContextWindow(profile, resolveModelById, defaultModel),

@@ -1,12 +1,36 @@
 import type { Message } from "@earendil-works/pi-ai";
+import { isDigestMessage } from "./digest.js";
+
+export const IMAGE_TOKEN_ESTIMATE = 1200;
+
+export interface ToolSchemaLike {
+  readonly name: string;
+  readonly description?: string;
+  readonly parameters?: unknown;
+}
+
+export interface SequencedMessageEntry {
+  readonly seq: number;
+  readonly message: unknown;
+}
 
 interface ContentBlock {
   type: string;
   text?: string;
   thinking?: string;
   content?: string;
+  name?: string;
   arguments?: unknown;
+  data?: unknown;
 }
+
+interface UsageCandidate {
+  role?: string;
+  stopReason?: string;
+  usage?: { totalTokens?: unknown };
+}
+
+const toolSchemaTokenCache = new WeakMap<readonly ToolSchemaLike[], number>();
 
 function estimateString(input: string): number {
   if (input.length === 0) return 0;
@@ -40,52 +64,158 @@ function extractTextFromBlock(block: ContentBlock): string {
       if (typeof block.thinking === "string") return block.thinking;
       if (typeof block.content === "string") return block.content;
       return "";
-    case "toolCall":
+    case "toolCall": {
+      const name = typeof block.name === "string" ? block.name : "";
       try {
-        return JSON.stringify(block.arguments ?? {});
+        return name + JSON.stringify(block.arguments ?? {});
       } catch {
-        return "";
+        return name;
       }
+    }
     default:
       return "";
   }
 }
 
-function extractMessageText(message: Message): string {
-  if (typeof message.content === "string") {
-    return message.content;
-  }
-  if (Array.isArray(message.content)) {
-    return message.content.map((b) => extractTextFromBlock(b as ContentBlock)).join("");
-  }
-  return "";
+function isActiveImageBlock(block: ContentBlock): boolean {
+  return block.type === "image" && typeof block.data === "string" && block.data.length > 0;
 }
 
-export function estimateTokens(input: string | Message[]): number {
+function extractMessageStats(message: Message): { text: string; activeImages: number } {
+  if (typeof message.content === "string") {
+    return { text: message.content, activeImages: 0 };
+  }
+  if (Array.isArray(message.content)) {
+    let text = "";
+    let activeImages = 0;
+    for (const raw of message.content) {
+      const block = raw as ContentBlock;
+      if (isActiveImageBlock(block)) {
+        activeImages += 1;
+      } else {
+        text += extractTextFromBlock(block);
+      }
+    }
+    return { text, activeImages };
+  }
+  return { text: "", activeImages: 0 };
+}
+
+function readValidUsageTotalTokens(raw: unknown): number | null {
+  const msg = raw as UsageCandidate | null | undefined;
+  if (!msg || msg.role !== "assistant") return null;
+  if (msg.stopReason === "error" || msg.stopReason === "aborted") return null;
+  const total = msg.usage?.totalTokens;
+  if (typeof total !== "number" || !Number.isFinite(total) || total <= 0) return null;
+  return total;
+}
+
+function withoutSystemMessages(messages: readonly unknown[]): unknown[] {
+  return messages.filter((msg) => (msg as { role?: unknown } | null | undefined)?.role !== "system");
+}
+
+export function estimateTokens(input: string | readonly Message[]): number {
   if (typeof input === "string") {
     return estimateString(input);
   }
   let combined = "";
+  let activeImages = 0;
   for (const message of input) {
-    combined += extractMessageText(message);
+    const stats = extractMessageStats(message);
+    combined += stats.text;
+    activeImages += stats.activeImages;
   }
-  return estimateString(combined);
+  return estimateString(combined) + activeImages * IMAGE_TOKEN_ESTIMATE;
 }
 
-export function extractLastUsageTotalTokens(messages: unknown[]): number | null {
+export function estimateToolsTokens(tools?: readonly ToolSchemaLike[]): number {
+  if (!tools || tools.length === 0) return 0;
+  const cached = toolSchemaTokenCache.get(tools);
+  if (cached !== undefined) return cached;
+  let total = 0;
+  for (const tool of tools) {
+    const payload = {
+      name: tool.name,
+      description: tool.description ?? "",
+      parameters: tool.parameters,
+    };
+    try {
+      total += estimateString(JSON.stringify(payload));
+    } catch {
+      total += estimateString(`${tool.name} ${tool.description ?? ""}`);
+    }
+  }
+  toolSchemaTokenCache.set(tools, total);
+  return total;
+}
+
+export function findLastValidUsage(
+  messages: readonly unknown[],
+): { totalTokens: number; index: number } | null {
   for (let i = messages.length - 1; i >= 0; i--) {
-    const msg = messages[i] as { role?: string; usage?: { totalTokens?: unknown } };
-    if (msg?.role === "assistant" && typeof msg?.usage?.totalTokens === "number") {
-      return msg.usage.totalTokens;
+    const totalTokens = readValidUsageTotalTokens(messages[i]);
+    if (totalTokens !== null) {
+      return { totalTokens, index: i };
     }
   }
   return null;
 }
 
-export function readCurrentTokens(messages: unknown[], systemPrompt: string): number {
-  const lastUsage = extractLastUsageTotalTokens(messages);
-  if (lastUsage !== null) return lastUsage;
-  const systemPromptTokens = estimateTokens(systemPrompt as never);
-  const messageTokens = estimateTokens(messages as never);
-  return systemPromptTokens + messageTokens;
+export function extractLastUsageTotalTokens(messages: readonly unknown[]): number | null {
+  return findLastValidUsage(messages)?.totalTokens ?? null;
+}
+
+export function readCurrentTokens(
+  messages: readonly unknown[],
+  systemPrompt: string,
+  tools?: readonly ToolSchemaLike[],
+): number {
+  const nonSystem = withoutSystemMessages(messages);
+  const lastUsage = findLastValidUsage(nonSystem);
+  if (lastUsage !== null) {
+    const trailing = nonSystem.slice(lastUsage.index + 1) as Message[];
+    return lastUsage.totalTokens + estimateTokens(trailing);
+  }
+  return (
+    estimateTokens(systemPrompt) +
+    estimateToolsTokens(tools) +
+    estimateTokens(nonSystem as Message[])
+  );
+}
+
+export function readCurrentTokensFromEntries(
+  entries: readonly SequencedMessageEntry[],
+  liveMessages: readonly unknown[],
+  systemPrompt: string,
+  tools?: readonly ToolSchemaLike[],
+): number {
+  const nonSystemLive = withoutSystemMessages(liveMessages);
+  const minValidSeq =
+    entries.length > 0 && isDigestMessage(entries[0].message as Message) ? entries[0].seq : -1;
+
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i];
+    if (entry.seq <= minValidSeq) continue;
+    const totalTokens = readValidUsageTotalTokens(entry.message);
+    if (totalTokens === null) continue;
+
+    let liveIndex = -1;
+    for (let j = nonSystemLive.length - 1; j >= 0; j--) {
+      if (nonSystemLive[j] === entry.message) {
+        liveIndex = j;
+        break;
+      }
+    }
+    if (liveIndex >= 0) {
+      return totalTokens + estimateTokens(nonSystemLive.slice(liveIndex + 1) as Message[]);
+    }
+    const trailingEntries = entries.slice(i + 1).map((e) => e.message) as Message[];
+    return totalTokens + estimateTokens(trailingEntries);
+  }
+
+  return (
+    estimateTokens(systemPrompt) +
+    estimateToolsTokens(tools) +
+    estimateTokens(nonSystemLive as Message[])
+  );
 }
