@@ -30,7 +30,9 @@ export function Header({ agent, quickLinks, activeQuickLink, onQuickLink, onFloa
         : target instanceof Node
           ? target.parentElement
           : null;
-    if (targetEl?.closest(INTERACTIVE_SELECTOR)) return;
+    if (!targetEl) return;
+    const interactive = targetEl.closest(INTERACTIVE_SELECTOR);
+    if (interactive && event.currentTarget.contains(interactive)) return;
     onFloat();
   };
 

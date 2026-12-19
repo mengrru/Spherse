@@ -195,4 +195,43 @@ describe("SessionRow double-click rename", () => {
       media.restore();
     }
   });
+
+  it("selects all text on first rAF when idle, but does not overwrite input typed before first rAF", async () => {
+    const queued: FrameRequestCallback[] = [];
+    const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      queued.push(cb);
+      return queued.length;
+    });
+    const cancelSpy = vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+    const flushRaf = () => {
+      const batch = queued.splice(0, queued.length);
+      for (const cb of batch) cb(performance.now());
+    };
+
+    try {
+      const user = userEvent.setup();
+      renderRow();
+
+      await user.dblClick(screen.getByRole("button", { name: "My session" }));
+      const firstInput = await screen.findByDisplayValue<HTMLInputElement>("My session");
+      flushRaf();
+      expect(firstInput.selectionStart).toBe(0);
+      expect(firstInput.selectionEnd).toBe("My session".length);
+
+      await user.keyboard("{Escape}");
+      queued.length = 0;
+
+      await user.dblClick(screen.getByRole("button", { name: "My session" }));
+      const secondInput = await screen.findByDisplayValue<HTMLInputElement>("My session");
+      fireEvent.change(secondInput, { target: { value: "Fast" } });
+      secondInput.setSelectionRange(4, 4);
+      flushRaf();
+      expect(secondInput.selectionStart).toBe(4);
+      expect(secondInput.selectionEnd).toBe(4);
+      expect(secondInput).toHaveValue("Fast");
+    } finally {
+      rafSpy.mockRestore();
+      cancelSpy.mockRestore();
+    }
+  });
 });

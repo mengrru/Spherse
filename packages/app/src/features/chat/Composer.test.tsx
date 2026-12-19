@@ -268,6 +268,7 @@ describe("Composer draft caret and focus", () => {
   });
 
   it("does not steal focus from an already-focused input on initial mount with loading=false", () => {
+    const setSelectionRangeSpy = vi.spyOn(HTMLTextAreaElement.prototype, "setSelectionRange");
     const externalInput = document.createElement("input");
     document.body.appendChild(externalInput);
     try {
@@ -277,6 +278,7 @@ describe("Composer draft caret and focus", () => {
       const { view } = renderComposer({ loading: false });
       expect(externalInput).toHaveFocus();
       expect(within(view.container).getByRole("textbox")).not.toHaveFocus();
+      expect(setSelectionRangeSpy).not.toHaveBeenCalled();
     } finally {
       externalInput.remove();
     }

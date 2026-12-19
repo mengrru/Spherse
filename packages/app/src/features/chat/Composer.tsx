@@ -30,8 +30,8 @@ function isEditableElement(el: Element | null): boolean {
   }
   if (el instanceof HTMLElement) {
     if (el.isContentEditable) return true;
-    const attr = el.getAttribute("contenteditable");
-    return attr === "" || attr === "true";
+    const attr = el.getAttribute("contenteditable")?.toLowerCase();
+    return attr === "" || attr === "true" || attr === "plaintext-only";
   }
   return false;
 }
