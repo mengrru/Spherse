@@ -1,6 +1,6 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Message } from "@earendil-works/pi-ai";
-import { isDigestMessage } from "../../services/sessions/digest.js";
+import { isDigestMessage } from "../../utils/digest.js";
 import type { TimePerceptionConfig } from "../../types.js";
 
 export function computePerceivedTime(

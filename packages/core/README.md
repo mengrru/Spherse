@@ -21,9 +21,9 @@ createAgentHost()        app ctx：logger（exporter 桥接宿主 Logger）+ mod
 - **`plugins/`**：14 个能力组件，只依赖 cordis 的 ctx、服务与事件；`group-tools.ts` / `group-services.ts` 给出内置清单；能力插件自带的数据服务由插件自己 provide（`mcp` / `triggers` / `data` / `memory`，各在 `plugins/<name>/` 的 `*-service.ts`）；data 错误类定义在根 `errors.ts`，`plugins/data/types.ts` re-export
 - **`bridge/`**：唯一接触 pi agent loop 的层（构造 `Agent`、delta 直连管线、pi 钩子 → 事件、摘要请求）
 - **`store/`**：端口接口（全异步 `SessionStorePort` / `MemoryStorePort`）、全端共享的 JSONL 实现（`JsonlSessionStore` 含 `expectedSize` CAS / `writeFileIfMissing` 并发写守卫与 `session-event-repair` 重复 `seq` 自愈备份、`JsonlMemoryStore`）、browser `OpfsFsPort`（DedicatedWorker 下 `appendFile` / `writeFileIfMissing` 优先 `createSyncAccessHandle()` 原地 O(1) 追加、偏移 CAS 与错误截断回滚、缺 `createWritable` 时降级同步句柄、内部 per-path/pair/tree 两级并发锁、写流异常 `abort()` 防锁死）及基于 `FsPort` 的安全 ZIP 安装与导出（`skill-zip` / `project-zip`）；**`node/`**：Node 实现（`NodeFsPort` / 存量 `.db` 的 `node:sqlite` 一次性迁移器 `sqlite-migrator` / 外部插件 loader / `run_command` / `createProject` / OS 路径函数）
-- **`utils/`**：`paths`（POSIX）、`path-safety`（项目内路径规范化与边界校验）、`zip`（基于 `fflate` 的 browser-safe 分片解压、流式打包、EOCD/CDH/LFH 完整性校验、跨平台文件名编码解码与 NFC 归一化、zip bomb 限额防护）、`assert-active`（装配后校验 fiber ACTIVE）、`file-write-mutex`、`token-estimate`、`settle-within` 等纯函数
+- **`utils/`**：`paths`（POSIX）、`path-safety`（项目内路径规范化与边界校验）、`zip`（基于 `fflate` 的 browser-safe 分片解压、流式打包与 zip bomb 限额防护）、`assert-active`、`file-write-mutex`、`token-estimate`、`digest`、`settle-within` 等纯函数
 
-依赖方向：`plugins → services ← bridge`，`host` 在顶层装配，`node` 只被 `/node` 子路径的消费者引用。`plugins/*` 之间不互相 import；服务之间只经 `inject` 声明依赖。
+依赖方向：`plugins → services ← bridge`，`host` 在顶层装配，`node` 只被 `/node` 子路径引用；`plugins/*` 不互 import，且只经 `ctx` / 服务 / 事件交互（禁新增直连 `services/` 内部函数），`utils/` 不反向依赖 `services/`（由 `eslint.config.js` 与 `architecture-boundaries.test.ts` 守门）。
 
 ## 包形态
 
@@ -130,6 +130,8 @@ createAgentHost()        app ctx：logger（exporter 桥接宿主 Logger）+ mod
 | 共享层动态 import（`src/**` 除 `node/`、`__tests__/`） | 禁 `import("node:*")`、禁相对路径 `import("./*/node/…")`；唯一豁免 `plugins/mcp/mcp-client.ts` | 动态引入同样会把 Node 模块拖进 browser 图谱 |
 | browser / rpc / app / web 的非测试源码（`.ts` / `.tsx` / `.js` / `.mjs`） | 禁 `@spherse/core/node`、禁直接 import `cordis` | 浏览器图谱不得引入 Node 专属导出；cordis 运行时只经 `@spherse/core` 使用 |
 | `packages/rpc/src/**`（测试除外） | 禁 `node:*`、`@spherse/core/node`、直接 import `cordis`（静态与动态 `import()` 都禁） | rpc 整包 browser-safe（DedicatedWorker 直接打包），组件写成对象组件 |
+| `src/utils/**` | 禁引入 `services/` / `plugins/` / `bridge/` / `host/` | `utils/` 为底层纯函数层，防止反向依赖 |
+| `src/services/**`、`src/bridge/**`、`src/store/**` | 禁引入 `plugins/`（`services/project/` 另禁引入 `session/` / `sessions/` / `agents/`） | 守住单向依赖方向，防止反向耦合 |
 | core 以外的全部包（`packages/*/src/**`、`packages/desktop/electron/**`，测试除外） | 禁直接 import `cordis` | 同上：cordis 运行时只经 `@spherse/core` 使用 |
 
 - `plugins/mcp/mcp-client.ts` 的豁免：它经动态 import 引入 `@modelcontextprotocol/client/stdio` 与 `node:process`（Node 侧的 MCP stdio client），browser 形态下该分支不可达、vite 把两者标为 external
@@ -149,7 +151,7 @@ npm run test:cov --workspace=packages/core
 - **路径与写门面**：`utils/path-safety.test.ts`（规范形与拒绝规则）、`utils/image-mime.test.ts`（图片魔数嗅探）、`node/os-path.test.ts`（注入 `path.win32` 验证 OS 版 `isPathInside` / `resolveOsPath`）、`plugins/tools/canonical-paths.test.ts`（文件工具按规范形寻址、裁决与取锁）、`plugins/data/tools-policy.test.ts`、`host/project-service.test.ts`（写门面的策略、rename、`updateIndex` / `appendFile` 持锁）、`services/project/upload.test.ts`（上传文件名清洗、大小写不敏感去重、`.spherse` 拒绝与同目录并发上传互斥）、`services/project/attachments.test.ts`（附件魔数校验、8-hex 命名、防删目录与越界拒绝）
 - **装配校验**：`utils/assert-active.test.ts`——`assertActive` 只报未就绪的依赖
 - **能力服务**：`plugins/memory/memory-service.test.ts`（per-agent 惰性 store、删 agent 时在会话排空之后异步关 store、项目关闭时关全部 store；agent 删除进行中与服务卸载后两种情形下所有入口拒绝——抛 `NotFoundError`、不新建 store）
-- **导出面**：`exports.test.ts` 钉住各子路径的运行时导出清单、用 AST 快照类型导出并核对 `package.json`
+- **导出面与架构边界**：`exports.test.ts` 钉住子路径导出与 AST 类型快照；`architecture-boundaries.test.ts` 钉住 `plugins/*` 隔离、`utils/` / `services/` / `bridge/` 依赖方向与插件值 import 白名单
 
 ## 验证
 

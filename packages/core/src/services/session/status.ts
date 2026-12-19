@@ -5,7 +5,7 @@ import {
   extractLastUsageTotalTokens,
   readCurrentTokensFromEntries,
 } from "../../utils/token-estimate.js";
-import { isDigestMessage } from "../sessions/digest.js";
+import { isDigestMessage } from "../../utils/digest.js";
 import type { DerivedMessageEntry } from "../sessions/fold.js";
 export { extractLastUsageTotalTokens } from "../../utils/token-estimate.js";
 

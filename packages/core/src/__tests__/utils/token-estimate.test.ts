@@ -8,7 +8,7 @@ import {
   readCurrentTokens,
   readCurrentTokensFromEntries,
 } from "../../utils/token-estimate.js";
-import { wrapDigestContent } from "../../services/sessions/digest.js";
+import { wrapDigestContent } from "../../utils/digest.js";
 
 describe("estimateTokens (string mode)", () => {
   it("returns 0 for empty string", () => {

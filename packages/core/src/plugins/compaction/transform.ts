@@ -2,7 +2,6 @@ import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import type { Context } from "../../cordis.js";
 import type { CompactionMode, CompactionRequest, TurnEnd } from "../../services/session/events.js";
 import type { SessionEvent } from "../../services/sessions/events.js";
-import { deriveMessageEntries } from "../../services/sessions/fold.js";
 import { estimateTokens } from "../../utils/token-estimate.js";
 import {
   generateDigest,
@@ -175,7 +174,7 @@ export async function maybeCompactLog(
 ): Promise<void> {
   const request = turn as Partial<CompactionRequest>;
   const ignoreSeqs = request.ignoreSeqs;
-  const rawProjected = deriveMessageEntries(turn.log.events);
+  const rawProjected = turn.entries;
   const projected =
     ignoreSeqs && ignoreSeqs.size > 0
       ? rawProjected.filter((entry) => !ignoreSeqs.has(entry.seq))

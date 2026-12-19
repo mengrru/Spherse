@@ -5,7 +5,7 @@ import type {
   ToolResultMessage,
   ToolCall,
 } from "@earendil-works/pi-ai";
-import { isDigestMessage } from "../../services/sessions/digest.js";
+import { isDigestMessage } from "../../utils/digest.js";
 import { estimateTokens } from "../../utils/token-estimate.js";
 
 const MAX_MESSAGE_CHARS = 500;

@@ -15,7 +15,7 @@ import {
   computeTurnStats,
 } from "../../../services/session/status.js";
 import { deriveMessages } from "../../../services/sessions/fold.js";
-import { wrapDigestContent } from "../../../services/sessions/digest.js";
+import { wrapDigestContent } from "../../../utils/digest.js";
 import type { SessionEvent } from "../../../services/sessions/events.js";
 import type { AgentProfile } from "../../../types.js";
 

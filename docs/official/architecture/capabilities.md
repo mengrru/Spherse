@@ -60,7 +60,7 @@ turn 钩子（`parallel`，每 turn 派发）：
 | 事件 | 载荷 |
 |---|---|
 | `agent/turn/before` | `scope`、`turn: TurnStart`（`tools.replaceNamespace(ns, tools)`、`setContextRegion(kind, text \| null)`） |
-| `agent/turn/after` | `scope`、`turn: TurnEnd`（`log` 事件 appender、`context` token 用量含可选 `toolSchemaTokens`、`summarize()`）；会话关闭导致的 abort 不派发 |
+| `agent/turn/after` | `scope`、`turn: TurnEnd`（`log`、`entries` 投影消息、`context` token 用量含可选 `toolSchemaTokens`、`summarize()`）；会话关闭导致的 abort 不派发 |
 | `agent/context/compact` | `scope`、`request: CompactionRequest`（继承 `TurnEnd`，附 `mode: "post-turn" \| "pre-turn" \| "overflow"`、`signal?`、`targetTailRatio?`、`ignoreSeqs?`） |
 
 其他会话级事件：

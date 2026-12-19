@@ -31,7 +31,7 @@ import {
   sanitizeUploadFilename,
   type UploadFileResult,
 } from "./upload.js";
-import { pruneStaleToolOutputs } from "../session/tool-output-guard.js";
+import { pruneStaleToolOutputs } from "../../store/tool-output-store.js";
 
 export interface ProjectServiceOptions {
   projectRoot: string;

@@ -6,7 +6,7 @@ import { compactionPlugin } from "../../plugins/compaction/index.js";
 import { fsPlugin } from "../../plugins/fs/index.js";
 import type { Context as Ctx } from "../../cordis.js";
 import type { TurnStart } from "../../services/session/events.js";
-import { TOOL_OUTPUTS_DIR } from "../../services/session/tool-output-guard.js";
+import { TOOL_OUTPUTS_DIR } from "../../store/tool-output-store.js";
 import { MAX_OVERFLOW_RECOVERIES } from "../../services/session/turn-runner.js";
 import {
   TEST_AGENT_PROFILE,

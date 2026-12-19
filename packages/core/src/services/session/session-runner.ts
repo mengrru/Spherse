@@ -353,9 +353,11 @@ export class SessionRunner {
   }
 
   private async compactContext(input: CompactContextInput): Promise<void> {
+    const entries = deriveMessageEntries(this.eventLog.events);
     const request: CompactionRequest = {
       mode: input.mode,
       log: this.eventLog,
+      entries,
       context: {
         currentTokens: input.currentTokens,
         contextWindow: this.turns.contextWindow(),
@@ -375,6 +377,7 @@ export class SessionRunner {
     const entries = deriveMessageEntries(this.eventLog.events);
     const turn: TurnEnd = {
       log: this.eventLog,
+      entries,
       context: {
         currentTokens: readCurrentTokensFromEntries(
           entries,

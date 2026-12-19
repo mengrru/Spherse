@@ -64,8 +64,14 @@ export interface TurnContextUsage {
   readonly maxOutputTokens: number | null;
 }
 
+export interface TurnMessageEntry {
+  readonly seq: number;
+  readonly message: AgentMessage;
+}
+
 export interface TurnEnd {
   readonly log: TurnEventAppender;
+  readonly entries: readonly TurnMessageEntry[];
   readonly context: TurnContextUsage;
   summarize(input: SummarizeInput): Promise<SummarizeOutcome | null>;
 }

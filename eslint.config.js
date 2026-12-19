@@ -39,6 +39,33 @@ const ncNodeImpl = [
   "@spherse/core/node",
   "@spherse/core/node/*",
 ];
+const coreSharedImportPatterns = [
+  {
+    group: ["node:*"],
+    message:
+      "core 共享层必须 browser-safe（DedicatedWorker 直接打包）；Node 专属实现放 src/node/（design D-NC12）",
+  },
+  {
+    group: ncNodeImpl,
+    message:
+      "共享层不得引入 src/node/ 的 Node 专属实现（相对路径与包自引用同样禁止）；Node 实现只经 /node 子路径交给 server / desktop 组合根（design D-NC12）",
+  },
+  {
+    group: ["cordis", "cordis/*"],
+    message:
+      "cordis 只能经 src/cordis.ts 接入并再导出（design D-NC1）",
+  },
+];
+const coreNoPluginsPattern = {
+  group: [
+    "../plugins/**",
+    "../../plugins/**",
+    "../../../plugins/**",
+    "../../../../plugins/**",
+  ],
+  message:
+    "services/ / bridge/ / utils/ / store/ 不得反向依赖 plugins/（依赖方向：plugins → services ← bridge）",
+};
 const ncNoNodeDynamic = [
   {
     selector: `ImportExpression[source.type='Literal'][source.value=/^node:/]`,
@@ -233,21 +260,71 @@ export default [
       "no-restricted-imports": [
         "error",
         {
+          patterns: coreSharedImportPatterns,
+        },
+      ],
+    },
+  },
+  {
+    files: ["packages/core/src/utils/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
           patterns: [
+            ...coreSharedImportPatterns,
+            coreNoPluginsPattern,
             {
-              group: ["node:*"],
-              message:
-                "core 共享层必须 browser-safe（DedicatedWorker 直接打包）；Node 专属实现放 src/node/（design D-NC12）",
+              group: [
+                "../services/**",
+                "../../services/**",
+                "../bridge/**",
+                "../../bridge/**",
+                "../host/**",
+                "../../host/**",
+              ],
+              message: "utils/ 为底层纯函数层，不得反向依赖 services/ / bridge/ / host/",
             },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: [
+      "packages/core/src/services/**/*.ts",
+      "packages/core/src/bridge/**/*.ts",
+      "packages/core/src/store/**/*.ts",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [...coreSharedImportPatterns, coreNoPluginsPattern],
+        },
+      ],
+    },
+  },
+  {
+    files: ["packages/core/src/services/project/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            ...coreSharedImportPatterns,
+            coreNoPluginsPattern,
             {
-              group: ncNodeImpl,
+              group: [
+                "../session/**",
+                "../../session/**",
+                "../sessions/**",
+                "../../sessions/**",
+                "../agents/**",
+                "../../agents/**",
+              ],
               message:
-                "共享层不得引入 src/node/ 的 Node 专属实现（相对路径与包自引用同样禁止）；Node 实现只经 /node 子路径交给 server / desktop 组合根（design D-NC12）",
-            },
-            {
-              group: ["cordis", "cordis/*"],
-              message:
-                "cordis 只能经 src/cordis.ts 接入并再导出（design D-NC1）",
+                "services/project 为基础服务层，不得反向依赖上层 services/{session,sessions,agents}/",
             },
           ],
         },

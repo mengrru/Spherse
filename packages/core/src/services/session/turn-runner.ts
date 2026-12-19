@@ -1,26 +1,14 @@
 import type {
   Agent,
-  AgentEvent,
   AgentMessage,
   AgentRequestUpdate,
   PrepareRequestContext,
 } from "@earendil-works/pi-agent-core";
-import {
-  getCurrentSystemMessage,
-  isContextOverflow,
-  type AssistantMessage,
-  type Message,
-} from "@earendil-works/pi-ai";
+import { getCurrentSystemMessage, type Message } from "@earendil-works/pi-ai";
 import type { Context } from "../../cordis.js";
 import type { Logger } from "../../logger.js";
 import { NotFoundError, ValidationError } from "../../errors.js";
-import { logAgentEvent } from "../../bridge/agent-events.js";
-import { dispatchDelta, type DeltaStages } from "../../bridge/delta-pipeline.js";
-import {
-  estimateTokens,
-  readCurrentTokens,
-  readCurrentTokensFromEntries,
-} from "../../utils/token-estimate.js";
+import { readCurrentTokens, readCurrentTokensFromEntries } from "../../utils/token-estimate.js";
 import type { ProjectService } from "../project/project-service.js";
 import type { SessionEventLog } from "../sessions/event-log.js";
 import type { SessionEvent, SendMessageMeta } from "../sessions/events.js";
@@ -36,33 +24,24 @@ import {
 import { createAttachmentSanitizer, type AttachmentSanitizer } from "./attachments/sanitizer.js";
 import type { Contributions } from "./contributions.js";
 import type { SessionControlBus } from "./control-bus.js";
-import type { CompactionMode } from "./events.js";
+import {
+  MAX_OVERFLOW_RECOVERIES,
+  runSilentOverflowCompaction,
+  runTurnWithOverflowRecovery,
+  type CompactContextInput,
+} from "./overflow-recovery.js";
 import { computeTurnStats, type SessionStatus } from "./status.js";
 import { retainLeadingSystem, withoutLeadingSystem } from "./system-message.js";
-import {
-  persistAgentEvent,
-  persistingControlSink,
-  subscribeAgentEvents,
-  type RunnerEventHandler,
-} from "./turn-events.js";
+import type { RunnerEventHandler } from "./turn-events.js";
 
 export type { RunnerEventHandler } from "./turn-events.js";
 export type { SendMessageMeta } from "../sessions/events.js";
+export type { CompactContextInput } from "./overflow-recovery.js";
+export { MAX_OVERFLOW_RECOVERIES };
 
-export const MAX_OVERFLOW_RECOVERIES = 2;
 export const PRE_TURN_COMPACT_RATIO = 0.85;
 
 const FALLBACK_CONTEXT_WINDOW = 32_768;
-const OVERFLOW_TARGET_TAIL_RATIOS = [0.3, 0] as const;
-
-export interface CompactContextInput {
-  readonly mode: CompactionMode;
-  readonly liveMessages: readonly AgentMessage[];
-  readonly currentTokens: number;
-  readonly targetTailRatio?: number;
-  readonly ignoreSeqs?: ReadonlySet<number>;
-  readonly signal?: AbortSignal;
-}
 
 export interface TurnLifecycle {
   resolvePendingReload(): Promise<void>;
@@ -86,30 +65,6 @@ export interface TurnRunnerInput {
 interface ActiveHydration {
   readonly full: AgentMessage;
   readonly stripped: AgentMessage;
-}
-
-interface SuppressedOverflow {
-  readonly kind: "pure" | "degraded";
-  readonly events: AgentEvent[];
-  readonly failedSeq?: number;
-}
-
-interface RecoveryCapture {
-  attemptIndex: number;
-  bufferedStart: AgentEvent | null;
-  flushedStart: boolean;
-  suppressedOverflow: SuppressedOverflow | null;
-  silentOverflow: boolean;
-}
-
-function isRecoverableOverflowMessage(
-  message: AssistantMessage,
-  contextWindow: number | undefined,
-): boolean {
-  if (!isContextOverflow(message, contextWindow)) return false;
-  if (message.stopReason === "error") return true;
-  if (message.stopReason === "length" && message.usage.output === 0) return true;
-  return false;
 }
 
 export class TurnRunner {
@@ -195,8 +150,6 @@ export class TurnRunner {
   ): Promise<void> {
     const finish = this.beginTurn();
     let sanitizer: AttachmentSanitizer | null = null;
-    let unsubscribe: (() => void) | undefined;
-    let restoreSink: (() => void) | undefined;
     try {
       await this.input.lifecycle.resolvePendingReload();
       await this.input.lifecycle.prepareTurn();
@@ -225,26 +178,15 @@ export class TurnRunner {
         },
         { type: "turn/start", data: {} },
       ]);
-      const wired = this.wireRecoveryEvents(sanitizer, onEvent);
-      unsubscribe = wired.unsubscribe;
-      restoreSink = wired.restore;
-
-      await this.runWithOverflowRecovery(
-        () => this.input.agent.prompt(userMessage),
-        wired.capture,
-        wired.emitThroughPipeline,
-        onEvent,
-      );
+      await this.executeWithRecovery(sanitizer, onEvent, () => this.input.agent.prompt(userMessage));
     } finally {
-      this.settleTurn(finish, sanitizer, unsubscribe, restoreSink);
+      this.settleTurn(finish, sanitizer);
     }
   }
 
   async retryLastTurn(onEvent: RunnerEventHandler): Promise<void> {
     const finish = this.beginTurn();
     let sanitizer: AttachmentSanitizer | null = null;
-    let unsubscribe: (() => void) | undefined;
-    let restoreSink: (() => void) | undefined;
     try {
       await this.input.lifecycle.resolvePendingReload();
       const lastEvent = this.lastRetryableEvent();
@@ -266,18 +208,9 @@ export class TurnRunner {
         });
       }
       this.syncBufferFromLogWithHydration();
-      const wired = this.wireRecoveryEvents(sanitizer, onEvent);
-      unsubscribe = wired.unsubscribe;
-      restoreSink = wired.restore;
-
-      await this.runWithOverflowRecovery(
-        () => this.input.agent.continue(),
-        wired.capture,
-        wired.emitThroughPipeline,
-        onEvent,
-      );
+      await this.executeWithRecovery(sanitizer, onEvent, () => this.input.agent.continue());
     } finally {
-      this.settleTurn(finish, sanitizer, unsubscribe, restoreSink);
+      this.settleTurn(finish, sanitizer);
     }
   }
 
@@ -369,6 +302,37 @@ export class TurnRunner {
     agent.state.messages = retainLeadingSystem(agent.state.messages, deriveMessages(eventLog.events));
   }
 
+  private async executeWithRecovery(
+    sanitizer: AttachmentSanitizer | null,
+    onEvent: RunnerEventHandler,
+    runInitial: () => Promise<void>,
+  ): Promise<void> {
+    const { agent, eventLog, controlBus, eventLogger, log, sessionId, lifecycle } = this.input;
+    const outcome = await runTurnWithOverflowRecovery({
+      agent,
+      eventLog,
+      controlBus,
+      sanitizer,
+      eventLogger,
+      log,
+      sessionId,
+      onEvent,
+      contextWindow: () => this.contextWindow(),
+      isClosing: () => this.closing,
+      isAborted: () => this.turnAborted,
+      setRecoveryAbortController: (controller) => {
+        this.recoveryAbortController = controller;
+      },
+      runInitial,
+      compactContext: (input) => lifecycle.compactContext(input),
+      syncBufferFromLog: () => this.syncBufferFromLog(),
+      syncBufferFromLogWithHydration: () => this.syncBufferFromLogWithHydration(),
+      flushAfterAgent: (promptError) => this.flushAfterAgent(promptError),
+    });
+    await this.applyTurnEnd(outcome.silentOverflow);
+    await eventLog.flush();
+  }
+
   private syncBufferFromLogWithHydration(): void {
     const { agent, eventLog } = this.input;
     const derived = this.applyActiveHydration(deriveMessages(eventLog.events));
@@ -382,286 +346,6 @@ export class TurnRunner {
     if (!this.activeHydration) return [...messages];
     const { full, stripped } = this.activeHydration;
     return messages.map((msg) => (msg === stripped ? full : msg));
-  }
-
-  private wireRecoveryEvents(
-    sanitizer: AttachmentSanitizer | null,
-    onEvent: RunnerEventHandler,
-  ): {
-    unsubscribe: () => void;
-    restore: () => void;
-    capture: RecoveryCapture;
-    emitThroughPipeline: (event: AgentEvent) => void;
-  } {
-    const { agent, eventLog, controlBus, eventLogger } = this.input;
-    const pipeline: DeltaStages = {
-      log: (event) => logAgentEvent(eventLogger, event),
-      sanitize: sanitizer ? sanitizer.transform : (event) => event,
-      persist: (event) => persistAgentEvent(eventLog, event),
-    };
-    const emitThroughPipeline = (event: AgentEvent): void => {
-      dispatchDelta(event, pipeline, onEvent);
-    };
-
-    const capture: RecoveryCapture = {
-      attemptIndex: 0,
-      bufferedStart: null,
-      flushedStart: false,
-      suppressedOverflow: null,
-      silentOverflow: false,
-    };
-
-    const flushBufferedStart = (): void => {
-      if (capture.bufferedStart !== null) {
-        const startEvent = capture.bufferedStart;
-        capture.bufferedStart = null;
-        capture.flushedStart = true;
-        emitThroughPipeline(startEvent);
-      }
-    };
-
-    const unsubscribe = subscribeAgentEvents(agent, (event) => {
-      if (event.type === "agent_start") {
-        if (capture.attemptIndex === 0) {
-          emitThroughPipeline(event);
-        }
-        return;
-      }
-
-      if (event.type === "message_start") {
-        if (event.message.role === "assistant") {
-          capture.bufferedStart = event;
-          capture.flushedStart = false;
-          return;
-        }
-        emitThroughPipeline(event);
-        return;
-      }
-
-      if (event.type === "message_update") {
-        flushBufferedStart();
-        emitThroughPipeline(event);
-        return;
-      }
-
-      if (event.type === "message_end") {
-        if (event.message.role !== "assistant") {
-          emitThroughPipeline(event);
-          return;
-        }
-        const assistantMsg = event.message as AssistantMessage;
-        const cw = this.contextWindow() ?? undefined;
-        if (isContextOverflow(assistantMsg, cw) && assistantMsg.stopReason === "stop") {
-          capture.silentOverflow = true;
-          flushBufferedStart();
-          emitThroughPipeline(event);
-          return;
-        }
-        const canRecover =
-          isRecoverableOverflowMessage(assistantMsg, cw) &&
-          capture.attemptIndex < MAX_OVERFLOW_RECOVERIES &&
-          !this.closing &&
-          !this.turnAborted &&
-          !eventLog.hasWriteError;
-
-        if (!canRecover) {
-          flushBufferedStart();
-          emitThroughPipeline(event);
-          return;
-        }
-
-        if (!capture.flushedStart) {
-          const startEvent = capture.bufferedStart;
-          capture.bufferedStart = null;
-          capture.suppressedOverflow = {
-            kind: "pure",
-            events: startEvent ? [startEvent, event] : [event],
-          };
-          return;
-        }
-
-        emitThroughPipeline(event);
-        const lastLogged = eventLog.events[eventLog.events.length - 1];
-        const failedSeq = lastLogged?.type === "assistant/message" ? lastLogged.seq : undefined;
-        capture.suppressedOverflow = {
-          kind: "degraded",
-          events: [],
-          failedSeq,
-        };
-        return;
-      }
-
-      if (event.type === "turn_end") {
-        if (capture.suppressedOverflow !== null) {
-          capture.suppressedOverflow.events.push(event);
-          return;
-        }
-        emitThroughPipeline(event);
-        return;
-      }
-
-      if (event.type === "agent_end") {
-        if (capture.suppressedOverflow !== null) {
-          capture.suppressedOverflow.events.push(event);
-          return;
-        }
-        flushBufferedStart();
-        emitThroughPipeline(event);
-        return;
-      }
-
-      emitThroughPipeline(event);
-    });
-
-    const previousSink = controlBus.swapEventSink(persistingControlSink(eventLog, onEvent, this.input.log));
-    return {
-      unsubscribe,
-      restore: () => controlBus.swapEventSink(previousSink),
-      capture,
-      emitThroughPipeline,
-    };
-  }
-
-  private async runWithOverflowRecovery(
-    runInitial: () => Promise<void>,
-    capture: RecoveryCapture,
-    emitThroughPipeline: (event: AgentEvent) => void,
-    onEvent: RunnerEventHandler,
-  ): Promise<void> {
-    const { eventLog, lifecycle, log, sessionId } = this.input;
-    const replaySuppressed = (suppressed: SuppressedOverflow): void => {
-      for (const evt of suppressed.events) {
-        emitThroughPipeline(evt);
-      }
-    };
-
-    while (true) {
-      let promptError: unknown;
-      try {
-        if (capture.attemptIndex === 0) {
-          await runInitial();
-        } else {
-          await this.input.agent.continue();
-        }
-      } catch (err) {
-        promptError = err;
-      }
-
-      if (promptError !== undefined) {
-        if (capture.suppressedOverflow !== null) {
-          replaySuppressed(capture.suppressedOverflow);
-          capture.suppressedOverflow = null;
-        }
-        await this.flushAfterAgent(promptError);
-      }
-
-      const suppressed = capture.suppressedOverflow;
-      if (suppressed === null) {
-        break;
-      }
-
-      if (this.closing || this.turnAborted || eventLog.hasWriteError) {
-        replaySuppressed(suppressed);
-        capture.suppressedOverflow = null;
-        break;
-      }
-
-      const ignoreSeqs =
-        suppressed.failedSeq !== undefined ? new Set([suppressed.failedSeq]) : undefined;
-      const entriesBefore = deriveMessageEntries(eventLog.events).filter(
-        (entry) => !ignoreSeqs?.has(entry.seq),
-      );
-      const messagesBefore = entriesBefore.map((entry) => entry.message as Message);
-      const tokensBefore = estimateTokens(messagesBefore);
-      const window = this.contextWindow() ?? FALLBACK_CONTEXT_WINDOW;
-      const eventsBefore = eventLog.events.length;
-
-      const controller = new AbortController();
-      this.recoveryAbortController = controller;
-      try {
-        await lifecycle.compactContext({
-          mode: "overflow",
-          liveMessages: messagesBefore as AgentMessage[],
-          currentTokens: Math.max(window, tokensBefore) + 1,
-          targetTailRatio:
-            OVERFLOW_TARGET_TAIL_RATIOS[capture.attemptIndex] ?? 0,
-          ignoreSeqs,
-          signal: controller.signal,
-        });
-      } catch (err) {
-        log.warn(err, "overflow recovery compaction failed: session=%s", sessionId);
-      } finally {
-        if (this.recoveryAbortController === controller) {
-          this.recoveryAbortController = null;
-        }
-      }
-
-      if (this.closing || this.turnAborted) {
-        if (!eventLog.hasWriteError) {
-          eventLog.append("turn/end", { reason: "aborted" });
-        }
-        if (!this.closing) {
-          this.syncBufferFromLog();
-        }
-        onEvent({ type: "agent_end", messages: [] });
-        capture.suppressedOverflow = null;
-        break;
-      }
-
-      const compacted =
-        eventLog.events.length > eventsBefore &&
-        eventLog.events
-          .slice(eventsBefore)
-          .some((event) => event.type === "compaction/applied");
-      const entriesAfter = deriveMessageEntries(eventLog.events).filter(
-        (entry) => !ignoreSeqs?.has(entry.seq),
-      );
-      const messagesAfter = entriesAfter.map((entry) => entry.message as Message);
-      const tokensAfter = estimateTokens(messagesAfter);
-      const lastAfter = messagesAfter[messagesAfter.length - 1];
-      const shrank =
-        compacted &&
-        (tokensAfter < tokensBefore || entriesAfter.length < entriesBefore.length) &&
-        lastAfter !== undefined &&
-        lastAfter.role !== "assistant";
-
-      if (!shrank) {
-        log.warn(
-          "overflow recovery could not shrink context further, surfacing provider error: session=%s attempt=%d",
-          sessionId,
-          capture.attemptIndex + 1,
-        );
-        replaySuppressed(suppressed);
-        if (!this.closing) {
-          this.syncBufferFromLog();
-        }
-        capture.suppressedOverflow = null;
-        break;
-      }
-
-      if (suppressed.kind === "degraded" && suppressed.failedSeq !== undefined) {
-        await eventLog.appendAndFlush("turn/retried", {
-          abandonedSeqs: [suppressed.failedSeq],
-        });
-      }
-
-      this.syncBufferFromLogWithHydration();
-      capture.suppressedOverflow = null;
-      capture.bufferedStart = null;
-      capture.flushedStart = false;
-      capture.attemptIndex += 1;
-      log.info(
-        "context overflow recovered via compaction, continuing turn: session=%s attempt=%d tokensBefore=%d tokensAfter=%d",
-        sessionId,
-        capture.attemptIndex,
-        tokensBefore,
-        tokensAfter,
-      );
-    }
-
-    await this.flushAfterAgent(undefined);
-    await this.applyTurnEnd(capture.silentOverflow);
-    await this.input.eventLog.flush();
   }
 
   private async flushAfterAgent(promptError: unknown): Promise<void> {
@@ -680,33 +364,18 @@ export class TurnRunner {
     if (this.closing) return;
     const { agent, eventLog, lifecycle, log, sessionId } = this.input;
     if (silentOverflow && !this.turnAborted) {
-      const eventsBeforeSilent = eventLog.events.length;
-      const entries = deriveMessageEntries(eventLog.events);
-      const currentTokens = readCurrentTokensFromEntries(
-        entries,
-        agent.state.messages,
-        agent.state.systemPrompt,
-        agent.state.tools,
-      );
-      const controller = new AbortController();
-      this.recoveryAbortController = controller;
-      try {
-        await lifecycle.compactContext({
-          mode: "overflow",
-          liveMessages: agent.state.messages,
-          currentTokens: Math.max(this.contextWindow() ?? FALLBACK_CONTEXT_WINDOW, currentTokens) + 1,
-          signal: controller.signal,
-        });
-      } catch (err) {
-        log.warn(err, "silent overflow compaction failed: session=%s", sessionId);
-      } finally {
-        if (this.recoveryAbortController === controller) {
-          this.recoveryAbortController = null;
-        }
-      }
-      if (eventLog.events.length !== eventsBeforeSilent) {
-        this.syncBufferFromLog();
-      }
+      await runSilentOverflowCompaction({
+        agent,
+        eventLog,
+        log,
+        sessionId,
+        contextWindow: () => this.contextWindow(),
+        setRecoveryAbortController: (controller) => {
+          this.recoveryAbortController = controller;
+        },
+        compactContext: (input) => lifecycle.compactContext(input),
+        syncBufferFromLog: () => this.syncBufferFromLog(),
+      });
     }
     const eventsBefore = eventLog.events.length;
     await lifecycle.finishTurn();
@@ -790,12 +459,7 @@ export class TurnRunner {
     return finish;
   }
 
-  private settleTurn(
-    finish: () => void,
-    sanitizer: AttachmentSanitizer | null,
-    unsubscribe: (() => void) | undefined,
-    restoreSink: (() => void) | undefined,
-  ): void {
+  private settleTurn(finish: () => void, sanitizer: AttachmentSanitizer | null): void {
     try {
       if (sanitizer) {
         const result = sanitizer.finalize(this.input.agent.state.messages);
@@ -804,8 +468,6 @@ export class TurnRunner {
     } finally {
       this.activeHydration = null;
       this.recoveryAbortController = null;
-      unsubscribe?.();
-      restoreSink?.();
       this.inFlight = false;
       finish();
     }

@@ -1,6 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
-import { wrapDigestContent } from "./digest.js";
+import { wrapDigestContent } from "../../utils/digest.js";
 import { MESSAGE_EVENT_TYPES, type SessionEvent } from "./events.js";
 import type { ControlRequestKind } from "./types.js";
 

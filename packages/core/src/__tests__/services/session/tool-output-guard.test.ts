@@ -5,13 +5,15 @@ import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { NodeFsPort } from "../../../node/node-fs-port.js";
 import {
   DEFAULT_MAX_TOOL_OUTPUT_CHARS,
-  TOOL_OUTPUTS_DIR,
-  cleanupSessionToolOutputs,
   guardToolResult,
-  pruneStaleToolOutputs,
-  sanitizeSessionDirSegment,
   truncateToolOutputText,
 } from "../../../services/session/tool-output-guard.js";
+import {
+  TOOL_OUTPUTS_DIR,
+  cleanupSessionToolOutputs,
+  pruneStaleToolOutputs,
+  sanitizeSessionDirSegment,
+} from "../../../store/tool-output-store.js";
 import { createReadFileTool } from "../../../plugins/fs/tools/read-file.js";
 import { llmAccessPolicy } from "../../../services/access/access-policy.js";
 import { cleanupDir, createTempProject } from "../../helpers.js";

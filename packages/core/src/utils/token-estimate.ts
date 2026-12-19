@@ -1,5 +1,5 @@
 import type { Message } from "@earendil-works/pi-ai";
-import { isDigestMessage } from "../services/sessions/digest.js";
+import { isDigestMessage } from "./digest.js";
 
 export const IMAGE_TOKEN_ESTIMATE = 1200;
 

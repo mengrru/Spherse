@@ -9,7 +9,7 @@ import type { SessionScope } from "../session/events.js";
 import { SessionComponent } from "../session/session-component.js";
 import type { RunnerEventHandler, SessionRunner } from "../session/session-runner.js";
 import { computeSessionStatusFromEntries, type SessionStatus } from "../session/status.js";
-import { cleanupSessionToolOutputs } from "../session/tool-output-guard.js";
+import { cleanupSessionToolOutputs } from "../../store/tool-output-store.js";
 import type { SessionObserver } from "./cordis-events.js";
 import type { SessionEvent, SendMessageMeta } from "./events.js";
 import { deriveHistoryEntries, deriveMessageEntries, type DerivedMessageEntry } from "./fold.js";

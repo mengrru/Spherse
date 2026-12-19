@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SessionEvent, SessionEventType, SessionEventMap } from "../../../services/sessions/events.js";
 import type { TurnContextUsage, TurnEnd, TurnEventAppender } from "../../../services/session/events.js";
-import { deriveMessages } from "../../../services/sessions/fold.js";
+import { deriveMessageEntries, deriveMessages } from "../../../services/sessions/fold.js";
 import { estimateTokens } from "../../../utils/token-estimate.js";
 import { buildSummaryInstruction, computeSummaryTokenBudget } from "../../../plugins/compaction/summarize.js";
 import { maybeCompactLog } from "../../../plugins/compaction/transform.js";
@@ -56,6 +56,9 @@ function makeTurn(spec: TurnSpec = {}): {
   const logger = silent();
   const turn: TurnEnd = {
     log: eventLog,
+    get entries() {
+      return deriveMessageEntries(eventLog.events);
+    },
     context: {
       currentTokens: 8_000,
       contextWindow: 10_000,
