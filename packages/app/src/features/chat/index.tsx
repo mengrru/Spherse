@@ -8,6 +8,7 @@ import { useFeature } from "../../lib/use-feature";
 import { useViewport } from "../../hooks/use-viewport";
 import { useProjectAgentProfile } from "../../queries/project";
 import { useFloatingContentBrowserStore } from "../floating-content-browser/store";
+import { useDispatchAction } from "../../ui-sdk";
 import { toast } from "sonner";
 import { useI18n } from "@spherse/i18n/react";
 import { Composer } from "./Composer";
@@ -43,7 +44,9 @@ export function Chat({ sessionId, agent, onNavigateToPath, initialMessage, onClo
   const navigate = useNavigate();
   const viewport = useViewport();
   const isNarrow = viewport === "narrow";
-  const floatEnabled = useFeature("floating-content-browser");
+  const floatingContentEnabled = useFeature("floating-content-browser");
+  const floatingChatEnabled = useFeature("floating-chat");
+  const dispatchAction = useDispatchAction();
   const openFloat = useFloatingContentBrowserStore((s) => s.openFloat);
   const profileQuery = useProjectAgentProfile(projectId, client, agent.id, !hideHeader);
   const quickLinks = useMemo(() => profileQuery.data?.quickLinks ?? [], [profileQuery.data?.quickLinks]);
@@ -114,6 +117,10 @@ export function Chat({ sessionId, agent, onNavigateToPath, initialMessage, onClo
     onClose?.();
   }, [onClose]);
 
+  const handleFloat = useCallback(() => {
+    void dispatchAction("floatSession", { sessionId });
+  }, [dispatchAction, sessionId]);
+
   const handleRespondApproval = useCallback(
     (requestId: string, approved: boolean) => {
       const delivered = respondApproval(requestId, approved);
@@ -145,7 +152,7 @@ export function Chat({ sessionId, agent, onNavigateToPath, initialMessage, onClo
 
   const handleQuickLink = useCallback(
     (path: string) => {
-      const action = resolveQuickLinkAction(viewport, floatEnabled);
+      const action = resolveQuickLinkAction(viewport, floatingContentEnabled);
       if (action === "panel") {
         setActiveQuickLink((current) => (current === path ? null : path));
         return;
@@ -156,7 +163,7 @@ export function Chat({ sessionId, agent, onNavigateToPath, initialMessage, onClo
       }
       navigate(`/project/${projectId}/content?path=${encodeURIComponent(path)}`);
     },
-    [viewport, floatEnabled, openFloat, projectId, navigate],
+    [viewport, floatingContentEnabled, openFloat, projectId, navigate],
   );
 
   return (
@@ -170,6 +177,7 @@ export function Chat({ sessionId, agent, onNavigateToPath, initialMessage, onClo
               quickLinks={quickLinks.length > 0 ? quickLinks : undefined}
               activeQuickLink={isNarrow ? activeQuickLink : null}
               onQuickLink={handleQuickLink}
+              onFloat={floatingChatEnabled ? handleFloat : undefined}
               onClose={onClose ? handleClose : undefined}
             />
             {isNarrow && activeQuickLink !== null && (

@@ -38,28 +38,43 @@ function makeActions(): AgentSessionActions {
   };
 }
 
-function open(overrides: { floating?: boolean; surface?: Surface } = {}) {
+function renderRow(overrides: {
+  session?: SessionInfo;
+  active?: boolean;
+  floating?: boolean;
+  surface?: Surface;
+} = {}) {
   const actions = makeActions();
+  const targetSession = overrides.session ?? session;
   renderWithProviders(
     <AgentSessionActionsProvider actions={actions}>
-      <SessionRow session={session} active={false} floating={overrides.floating ?? false} />
+      <SessionRow
+        session={targetSession}
+        active={overrides.active ?? false}
+        floating={overrides.floating ?? false}
+      />
     </AgentSessionActionsProvider>,
     {
       locale: "en",
       bridge: createMockHostBridge({ surface: overrides.surface ?? "desktop" }),
     },
   );
+  return { actions, session: targetSession };
+}
+
+function open(overrides: { floating?: boolean; surface?: Surface } = {}) {
+  const result = renderRow(overrides);
   fireEvent.contextMenu(screen.getByText("My session"));
-  return { actions };
+  return result;
 }
 
 describe("SessionRow context menu order", () => {
-  it("places Rename before Float when floating chat is available", async () => {
+  it("places Float before Rename when floating chat is available", async () => {
     open();
     const names = (await screen.findAllByRole("menuitem")).map((el) => el.textContent);
     expect(names).toEqual([
-      "Rename",
       "Float",
+      "Rename",
       "Copy session ID",
       "Export chat log",
       "Session status",
@@ -67,19 +82,19 @@ describe("SessionRow context menu order", () => {
     ]);
   });
 
-  it("shows Cancel Float second when the session is already floated", async () => {
+  it("shows Cancel Float first when the session is already floated", async () => {
     open({ floating: true });
     const names = (await screen.findAllByRole("menuitem")).map((el) => el.textContent);
-    expect(names[0]).toBe("Rename");
-    expect(names[1]).toBe("Cancel Float");
+    expect(names[0]).toBe("Cancel Float");
+    expect(names[1]).toBe("Rename");
   });
 
-  it("shows Float on wide web surface", async () => {
+  it("shows Float before Rename on wide web surface", async () => {
     open({ surface: "web" });
     const names = (await screen.findAllByRole("menuitem")).map((el) => el.textContent);
     expect(names).toEqual([
-      "Rename",
       "Float",
+      "Rename",
       "Copy session ID",
       "Export chat log",
       "Session status",
@@ -87,7 +102,7 @@ describe("SessionRow context menu order", () => {
     ]);
   });
 
-  it("keeps Rename available when Float is gated off on narrow viewports", async () => {
+  it("keeps Rename first when Float is gated off on narrow viewports", async () => {
     const media = stubMatchMedia({ "(max-width: 767px)": true });
     try {
       open({ surface: "desktop" });
@@ -113,5 +128,71 @@ describe("SessionRow context menu order", () => {
     fireEvent.contextMenu(screen.getByText("My session"));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Float" }));
     expect(actions.floatSession).toHaveBeenCalledWith(session);
+  });
+});
+
+describe("SessionRow double-click rename", () => {
+  it("enters inline rename on double-click and skips duplicate selectSession on the second click", async () => {
+    const user = userEvent.setup();
+    const { actions } = renderRow();
+
+    await user.dblClick(screen.getByRole("button", { name: "My session" }));
+    expect(actions.selectSession).toHaveBeenCalledTimes(1);
+    expect(actions.selectSession).toHaveBeenCalledWith(session);
+
+    const input = await screen.findByDisplayValue("My session");
+    await user.clear(input);
+    await user.type(input, "Renamed by dblclick{Enter}");
+    expect(actions.renameSession).toHaveBeenCalledWith(session, "Renamed by dblclick");
+  });
+
+  it("still selects the session on single click and keyboard activation", async () => {
+    const user = userEvent.setup();
+    const { actions } = renderRow();
+
+    const rowButton = screen.getByRole("button", { name: "My session" });
+    await user.click(rowButton);
+    expect(actions.selectSession).toHaveBeenCalledTimes(1);
+
+    rowButton.focus();
+    await user.keyboard("{Enter}");
+    expect(actions.selectSession).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not reset the draft when double-clicking inside the rename input", async () => {
+    const user = userEvent.setup();
+    renderRow();
+
+    await user.dblClick(screen.getByRole("button", { name: "My session" }));
+    const input = await screen.findByDisplayValue("My session");
+    await user.clear(input);
+    await user.type(input, "Draft title");
+
+    await user.dblClick(input);
+    expect(input).toHaveValue("Draft title");
+  });
+
+  it("supports double-click rename for floating sessions and sessions without custom title", async () => {
+    const user = userEvent.setup();
+    const untitled: SessionInfo = { ...session, id: "s2", title: undefined };
+    renderRow({ session: untitled, floating: true });
+
+    const rowButton = screen.getByRole("button");
+    await user.dblClick(rowButton);
+    const input = await screen.findByRole("textbox");
+    expect(input).toHaveValue("");
+  });
+
+  it("disables double-click rename on narrow viewports", async () => {
+    const media = stubMatchMedia({ "(max-width: 767px)": true });
+    try {
+      const user = userEvent.setup();
+      renderRow();
+
+      await user.dblClick(screen.getByRole("button", { name: "My session" }));
+      expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    } finally {
+      media.restore();
+    }
   });
 });
