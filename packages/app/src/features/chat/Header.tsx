@@ -1,3 +1,4 @@
+import type { MouseEvent } from "react";
 import type { AgentSummary } from "../../lib/types";
 import { Button } from "../../components/ui/button";
 import { XIcon } from "lucide-react";
@@ -5,19 +6,45 @@ import { useI18n } from "@spherse/i18n/react";
 import { cn } from "../../lib/utils";
 import { fileDisplayName } from "../../lib/file-name";
 
+const INTERACTIVE_SELECTOR = "button, a, input, textarea, select, [role='button']";
+
 interface HeaderProps {
   agent: AgentSummary;
   quickLinks?: string[];
   activeQuickLink?: string | null;
   onQuickLink?: (path: string) => void;
+  onFloat?: () => void;
   onClose?: () => void;
 }
 
-export function Header({ agent, quickLinks, activeQuickLink, onQuickLink, onClose }: HeaderProps) {
+export function Header({ agent, quickLinks, activeQuickLink, onQuickLink, onFloat, onClose }: HeaderProps) {
   const { t } = useI18n();
   const links = quickLinks?.filter((p, i, arr) => arr.indexOf(p) === i) ?? [];
+
+  const handleDoubleClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (!onFloat) return;
+    const target = event.target;
+    const targetEl =
+      target instanceof Element
+        ? target
+        : target instanceof Node
+          ? target.parentElement
+          : null;
+    if (!targetEl) return;
+    const interactive = targetEl.closest(INTERACTIVE_SELECTOR);
+    if (interactive && event.currentTarget.contains(interactive)) return;
+    onFloat();
+  };
+
   return (
-    <div className="flex items-center gap-2 border-b border-border bg-background px-3 py-2 @[560px]/chat:px-4" data-chat-header>
+    <div
+      className={cn(
+        "flex items-center gap-2 border-b border-border bg-background px-3 py-2 @[560px]/chat:px-4",
+        onFloat && "select-none",
+      )}
+      data-chat-header
+      onDoubleClick={onFloat ? handleDoubleClick : undefined}
+    >
       <span className={cn("min-w-0 truncate font-semibold text-base", links.length > 0 && "max-w-[50%] shrink-0")}>
         {agent.name}
       </span>

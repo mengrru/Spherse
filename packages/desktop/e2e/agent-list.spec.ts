@@ -204,6 +204,36 @@ test("escape cancels rename without saving", async () => {
   }
 });
 
+test("double-click unselected session row enters inline rename without losing focus to composer", async () => {
+  const project = await createSingleAgentProject();
+  const { app, page } = await launchApp(project);
+
+  try {
+    const sessionId = await createSessionViaRpc(page, project.projectId, "writer-1");
+    await navigateToProject(page, project.projectId);
+    await expandAgent(page, "Writer");
+
+    const sessionRow = getSessionRow(page, sessionId);
+    await sessionRow.waitFor({ state: "visible", timeout: 10000 });
+
+    await sessionRow.dblclick();
+
+    const input = page.locator("[data-slot='input']").first();
+    await expect(input).toBeVisible({ timeout: 5000 });
+    await expect(page.locator("[data-chat-composer]")).toBeVisible({ timeout: 5000 });
+    await expect(page.locator("[data-chat-composer] textarea")).toBeEnabled({ timeout: 5000 });
+    await expect(input).toBeFocused();
+
+    await input.fill("Double Click Renamed");
+    await input.press("Enter");
+
+    await expect(sessionRow).toContainText("Double Click Renamed", { timeout: 5000 });
+    await expect(page.getByRole("tab", { name: "Double Click Renamed" })).toBeVisible({ timeout: 5000 });
+  } finally {
+    await closeApp(app);
+  }
+});
+
 test("all agents are collapsed by default", async () => {
   const project = await createMultiAgentProject();
   const { app, page } = await launchApp(project);

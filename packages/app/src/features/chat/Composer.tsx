@@ -19,6 +19,23 @@ const CHAT_NARROW_BREAKPOINT = 560;
 const DEFAULT_LINE_HEIGHT = 20;
 const DEFAULT_PADDING_Y = 16;
 
+function isEditableElement(el: Element | null): boolean {
+  if (!el) return false;
+  if (
+    el instanceof HTMLInputElement ||
+    el instanceof HTMLTextAreaElement ||
+    el instanceof HTMLSelectElement
+  ) {
+    return true;
+  }
+  if (el instanceof HTMLElement) {
+    if (el.isContentEditable) return true;
+    const attr = el.getAttribute("contenteditable")?.toLowerCase();
+    return attr === "" || attr === "true" || attr === "plaintext-only";
+  }
+  return false;
+}
+
 function parsePx(value: string): number | null {
   if (!value.endsWith("px")) return null;
   const parsed = Number.parseFloat(value);
@@ -153,7 +170,9 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
 
   useEffect(() => {
     const textarea = textareaRef.current;
-    if (textarea) textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+    if (!textarea) return;
+    if (document.activeElement !== textarea && isEditableElement(document.activeElement)) return;
+    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
   }, []);
 
   useEffect(() => {
@@ -165,6 +184,9 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
     }
     if (isTouchKeyboard || !shouldFocusOnReadyRef.current) return;
     shouldFocusOnReadyRef.current = false;
+    if (document.activeElement !== textareaRef.current && isEditableElement(document.activeElement)) {
+      return;
+    }
     textareaRef.current?.focus();
   }, [loading, isTouchKeyboard]);
 

@@ -14,7 +14,7 @@ const appRoot = path.resolve(__dirname, "..");
 const mainEntry = path.join(appRoot, "dist", "main", "index.js");
 const rendererEntry = path.join(appRoot, "dist", "renderer", "index.html");
 
-async function createFloatingChatProject() {
+async function createFloatingChatProject(options: { quickLinks?: string[] } = {}) {
   const root = await mkdtemp(path.join(tmpdir(), "spherse-e2e-float-"));
   await mkdir(path.join(root, ".spherse", "agents"), { recursive: true });
   const projectId = Math.random().toString(36).slice(2, 10);
@@ -23,6 +23,13 @@ async function createFloatingChatProject() {
     `id: ${projectId}\nname: Test\ncreated: ${Date.now()}\ndefaultModel: gemini-2.5-pro\n`,
   );
   await writeFile(path.join(root, "AGENTS.md"), "# Test\n");
+  if (options.quickLinks) {
+    for (const rel of options.quickLinks) {
+      const full = path.join(root, rel);
+      await mkdir(path.dirname(full), { recursive: true });
+      await writeFile(full, "# Doc\n");
+    }
+  }
   await mkdir(path.join(root, ".spherse", "agents", "assistant"), { recursive: true });
   await writeFile(
     path.join(root, ".spherse", "agents", "assistant", "profile.md"),
@@ -33,6 +40,9 @@ async function createFloatingChatProject() {
       "type: assistant",
       "model: deepseek-v4-flash",
       "tools: []",
+      ...(options.quickLinks?.length
+        ? ["quickLinks:", ...options.quickLinks.map((q) => `  - ${q}`)]
+        : []),
       "---",
       "You help with everything.",
       "",
@@ -434,6 +444,62 @@ test("switching project clears floating chat", async () => {
     await switchToProject(page, projectAName);
     await page.waitForTimeout(1000);
     await expect(page.locator("[data-chat-float-root]")).toBeVisible({ timeout: 5000 });
+  } finally {
+    await closeApp(app);
+  }
+});
+
+test("double-click chat header opens floating chat and titlebar double-click restores it", async () => {
+  const project = await createFloatingChatProject();
+  const { app, page } = await launchApp(project);
+
+  try {
+    const sessionId = await createSessionViaRpc(page, project.projectId, "assistant-1");
+    await navigateToProject(page, project.projectId);
+    await expandAgent(page);
+
+    const sessionRow = getSessionRow(page, sessionId);
+    await sessionRow.waitFor({ state: "visible", timeout: 10000 });
+    await sessionRow.click();
+
+    const chatHeader = page.locator("[data-chat-header]");
+    await expect(chatHeader).toBeVisible({ timeout: 5000 });
+    await chatHeader.dblclick();
+
+    await expect(page.locator("[data-chat-float-root]")).toBeVisible({ timeout: 5000 });
+    await expect(page.locator("[data-chat-header]")).toHaveCount(0, { timeout: 5000 });
+
+    await page.locator("[data-chat-float-titlebar]").dblclick();
+    await expect(page.locator("[data-chat-float-root]")).toHaveCount(0, { timeout: 5000 });
+    await expect(page).toHaveURL(
+      new RegExp(`#/project/${project.projectId}/chat/${sessionId}`),
+      { timeout: 5000 },
+    );
+  } finally {
+    await closeApp(app);
+  }
+});
+
+test("double-click quick link button in chat header does not open floating chat", async () => {
+  const project = await createFloatingChatProject({ quickLinks: ["notes/world.md"] });
+  const { app, page } = await launchApp(project);
+
+  try {
+    const sessionId = await createSessionViaRpc(page, project.projectId, "assistant-1");
+    await navigateToProject(page, project.projectId);
+    await expandAgent(page);
+
+    const sessionRow = getSessionRow(page, sessionId);
+    await sessionRow.waitFor({ state: "visible", timeout: 10000 });
+    await sessionRow.click();
+
+    const quickLinkBtn = page.locator("[data-chat-quick-links]").getByRole("button", { name: "world" });
+    await expect(quickLinkBtn).toBeVisible({ timeout: 5000 });
+    await quickLinkBtn.dblclick();
+
+    await page.waitForTimeout(300);
+    await expect(page.locator("[data-chat-float-root]")).toHaveCount(0);
+    await expect(page.locator("[data-chat-header]")).toBeVisible();
   } finally {
     await closeApp(app);
   }

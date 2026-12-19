@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentSummary } from "../../lib/types";
@@ -84,5 +84,67 @@ describe("Chat Header", () => {
     renderWithProviders(<Header agent={agent} quickLinks={["Makefile", ".gitignore"]} />);
     expect(screen.getByRole("button", { name: "Makefile" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: ".gitignore" })).toBeInTheDocument();
+  });
+
+  it("calls onFloat when double-clicking the header or agent name and sets select-none", async () => {
+    const user = userEvent.setup();
+    const onFloat = vi.fn();
+    renderWithProviders(<Header agent={agent} onFloat={onFloat} />);
+
+    const header = document.querySelector("[data-chat-header]")!;
+    expect(header.className).toContain("select-none");
+
+    await user.dblClick(header);
+    expect(onFloat).toHaveBeenCalledTimes(1);
+
+    await user.dblClick(screen.getByText("Writer"));
+    expect(onFloat).toHaveBeenCalledTimes(2);
+  });
+
+  it("calls onFloat when double-clicking empty space inside quick links container", async () => {
+    const user = userEvent.setup();
+    const onFloat = vi.fn();
+    renderWithProviders(
+      <Header agent={agent} quickLinks={["notes/world.md"]} onQuickLink={vi.fn()} onFloat={onFloat} />,
+    );
+
+    const quickLinksContainer = document.querySelector("[data-chat-quick-links]")!;
+    await user.dblClick(quickLinksContainer);
+    expect(onFloat).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores double-clicks on quick link buttons (including text nodes) and close button (including svg)", async () => {
+    const user = userEvent.setup();
+    const onFloat = vi.fn();
+    const onQuickLink = vi.fn();
+    const onClose = vi.fn();
+    renderWithProviders(
+      <Header
+        agent={agent}
+        quickLinks={["notes/world.md"]}
+        onQuickLink={onQuickLink}
+        onFloat={onFloat}
+        onClose={onClose}
+      />,
+    );
+
+    const quickLinkBtn = screen.getByRole("button", { name: "world" });
+    await user.dblClick(quickLinkBtn);
+    fireEvent.doubleClick(quickLinkBtn.firstChild!);
+
+    const closeBtn = screen.getByRole("button", { name: "关闭" });
+    await user.dblClick(closeBtn);
+    const closeSvg = closeBtn.querySelector("svg")!;
+    fireEvent.doubleClick(closeSvg);
+
+    expect(onFloat).not.toHaveBeenCalled();
+  });
+
+  it("does not apply select-none or throw on double-click when onFloat is omitted", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<Header agent={agent} />);
+    const header = document.querySelector("[data-chat-header]")!;
+    expect(header.className).not.toContain("select-none");
+    await user.dblClick(header);
   });
 });

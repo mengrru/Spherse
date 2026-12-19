@@ -1,4 +1,4 @@
-import { act, cleanup, screen } from "@testing-library/react";
+import { act, cleanup, screen, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
@@ -249,6 +249,54 @@ describe("Composer draft caret and focus", () => {
     rerenderComposer(view, {}, onSend, onAbort);
     expect(textarea.selectionStart).toBe(2);
     expect(textarea.selectionEnd).toBe(5);
+  });
+
+  it("does not steal focus from another focused input when loading finishes", () => {
+    const externalInput = document.createElement("input");
+    document.body.appendChild(externalInput);
+    try {
+      const { view, onSend, onAbort } = renderComposer({ loading: true });
+      externalInput.focus();
+      expect(externalInput).toHaveFocus();
+
+      rerenderComposer(view, { loading: false }, onSend, onAbort);
+      expect(externalInput).toHaveFocus();
+      expect(within(view.container).getByRole("textbox")).not.toHaveFocus();
+    } finally {
+      externalInput.remove();
+    }
+  });
+
+  it("does not steal focus from an already-focused input on initial mount with loading=false", () => {
+    const setSelectionRangeSpy = vi.spyOn(HTMLTextAreaElement.prototype, "setSelectionRange");
+    const externalInput = document.createElement("input");
+    document.body.appendChild(externalInput);
+    try {
+      externalInput.focus();
+      expect(externalInput).toHaveFocus();
+
+      const { view } = renderComposer({ loading: false });
+      expect(externalInput).toHaveFocus();
+      expect(within(view.container).getByRole("textbox")).not.toHaveFocus();
+      expect(setSelectionRangeSpy).not.toHaveBeenCalled();
+    } finally {
+      externalInput.remove();
+    }
+  });
+
+  it("still auto-focuses the composer when focus is on a non-editable button", () => {
+    const sidebarButton = document.createElement("button");
+    document.body.appendChild(sidebarButton);
+    try {
+      const { view, onSend, onAbort } = renderComposer({ loading: true });
+      sidebarButton.focus();
+      expect(sidebarButton).toHaveFocus();
+
+      rerenderComposer(view, { loading: false }, onSend, onAbort);
+      expect(screen.getByRole("textbox")).toHaveFocus();
+    } finally {
+      sidebarButton.remove();
+    }
   });
 });
 

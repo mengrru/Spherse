@@ -15,6 +15,7 @@ import {
 import { useI18n } from "@spherse/i18n/react";
 import { useSessionStreaming } from "../chat/runtime/selectors";
 import { useFeature } from "../../lib/use-feature";
+import { useViewport } from "../../hooks/use-viewport";
 import { useAgentSessionActions } from "./actions-context";
 import { sessionFallbackTitle } from "../../lib/session-title";
 
@@ -60,31 +61,42 @@ export function SessionRow({ session, active, floating }: SessionRowProps) {
   const { t } = useI18n();
   const actions = useAgentSessionActions();
   const floatingChatEnabled = useFeature("floating-chat");
+  const isNarrow = useViewport() === "narrow";
   const [state, dispatch] = useReducer(renameReducer, { mode: "idle" } satisfies RenameState);
   const inputRef = useRef<HTMLInputElement>(null);
   const skipBlurRef = useRef(false);
+  const userEditedRef = useRef(false);
   const fallbackTitle = sessionFallbackTitle(session);
   const streaming = useSessionStreaming(session.id);
   const isStreaming = !active && streaming;
 
   useEffect(() => {
-    if (state.mode === "idle") return;
+    if (state.mode !== "editing") return;
     skipBlurRef.current = true;
-    requestAnimationFrame(() => {
+    let innerFrameId: number | null = null;
+    const outerFrameId = requestAnimationFrame(() => {
       const input = inputRef.current;
       if (!input) {
         skipBlurRef.current = false;
         return;
       }
-      input.focus();
-      input.select();
-      requestAnimationFrame(() => {
+      if (!userEditedRef.current) {
+        input.focus();
+        input.select();
+      }
+      innerFrameId = requestAnimationFrame(() => {
         skipBlurRef.current = false;
       });
     });
+    return () => {
+      cancelAnimationFrame(outerFrameId);
+      if (innerFrameId !== null) cancelAnimationFrame(innerFrameId);
+      skipBlurRef.current = false;
+    };
   }, [state.mode]);
 
   function startEditing() {
+    userEditedRef.current = false;
     dispatch({ type: "start", draft: session.title ?? "" });
   }
 
@@ -138,6 +150,7 @@ export function SessionRow({ session, active, floating }: SessionRowProps) {
             className="h-6 text-xs"
             autoFocus
             onChange={(e) => {
+              userEditedRef.current = true;
               dispatch({ type: "setDraft", value: e.target.value });
             }}
             onKeyDown={handleKeyDown}
@@ -159,7 +172,18 @@ export function SessionRow({ session, active, floating }: SessionRowProps) {
           <TreeRow
             depth={1}
             selected={active}
-            onClick={() => actions.selectSession(session)}
+            onClick={(e) => {
+              if (e.detail > 1) return;
+              actions.selectSession(session);
+            }}
+            onDoubleClick={
+              isNarrow
+                ? undefined
+                : (e) => {
+                    e.preventDefault();
+                    startEditing();
+                  }
+            }
           >
             <span className="overflow-hidden text-ellipsis whitespace-nowrap">
               {session.title ?? fallbackTitle}
@@ -170,9 +194,6 @@ export function SessionRow({ session, active, floating }: SessionRowProps) {
           </TreeRow>
         </ContextMenuTrigger>
         <ContextMenuContent>
-          <ContextMenuItem onClick={startEditing}>
-            {t("common.rename")}
-          </ContextMenuItem>
           {floatingChatEnabled && (floating ? (
             <ContextMenuItem onClick={actions.cancelFloat}>
               {t("agent-session-list.cancelFloat")}
@@ -182,6 +203,9 @@ export function SessionRow({ session, active, floating }: SessionRowProps) {
               {t("agent-session-list.floatSession")}
             </ContextMenuItem>
           ))}
+          <ContextMenuItem onClick={startEditing}>
+            {t("common.rename")}
+          </ContextMenuItem>
           <ContextMenuSeparator />
           <ContextMenuItem
             onClick={() => {
