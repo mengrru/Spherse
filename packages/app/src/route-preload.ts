@@ -1,4 +1,5 @@
 import type { ComponentType } from "react";
+import { matchPath } from "react-router";
 
 type ModuleLoader = () => Promise<{ default: ComponentType }>;
 
@@ -43,18 +44,25 @@ export function preloadProjectRoutes(): void {
   void preloadOncePromise(loadBrowserPage);
 }
 
-export function preloadRouteForPath(route: string): Promise<void> {
+export function resolveRoutePreloadLoaders(route: string): ModuleLoader[] {
   const pathname = route.split(/[?#]/, 1)[0].replace(/\/+$/, "") || "/";
-  const match = pathname.match(/^\/project\/[^/]+(?:\/([^/]+))?/);
-  if (!match) return Promise.resolve();
-  const tasks: Promise<void>[] = [preloadOncePromise(loadProjectScope)];
-  const child = match[1];
-  if (!child) {
-    tasks.push(preloadOncePromise(loadWelcomePage));
-  } else if (child === "content") {
-    tasks.push(preloadOncePromise(loadContentBrowserPage));
-  } else if (child === "browser") {
-    tasks.push(preloadOncePromise(loadBrowserPage));
+  if (matchPath("/project/:projectId", pathname)) {
+    return [loadProjectScope, loadWelcomePage];
   }
-  return Promise.all(tasks).then(() => undefined);
+  if (matchPath("/project/:projectId/chat/:sessionId", pathname)) {
+    return [loadProjectScope];
+  }
+  if (matchPath("/project/:projectId/content", pathname)) {
+    return [loadProjectScope, loadContentBrowserPage];
+  }
+  if (matchPath("/project/:projectId/browser", pathname)) {
+    return [loadProjectScope, loadBrowserPage];
+  }
+  return [];
+}
+
+export function preloadRouteForPath(route: string): Promise<void> {
+  const loaders = resolveRoutePreloadLoaders(route);
+  if (loaders.length === 0) return Promise.resolve();
+  return Promise.all(loaders.map((loader) => preloadOncePromise(loader))).then(() => undefined);
 }

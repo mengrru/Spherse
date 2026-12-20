@@ -128,6 +128,11 @@ export const useAppStore = create<AppStore>((set, get) => ({
       const connection = await fetchConnection(bridge);
       resolvedConnection = connection;
       if (!connection.baseUrl) {
+        if (opts?.onBeforeReady) {
+          await opts
+            .onBeforeReady(connection, { projects: new Map(), activeProjectId: null })
+            .catch(() => {});
+        }
         set((state) => ({
           ...(initialGate ? { initializing: false } : {}),
           ...(state.restoreError !== null ? { restoreError: null } : {}),

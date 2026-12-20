@@ -435,4 +435,224 @@ describe("App startup runtime recovery", () => {
     expect(router.state.location.pathname).toBe("/");
     expect(projectMounts).toBe(0);
   });
+
+  it("navigates directly to restored project lastRoute with query params without mounting OnboardingPage", async () => {
+    localStorage.setItem("spherse:last-route:p1", "/content?path=notes%2Fa.md");
+    let onboardingMounts = 0;
+    function CountingOnboarding() {
+      onboardingMounts += 1;
+      return <div>Onboarding Route</div>;
+    }
+
+    const bridge = createMockHostBridge({
+      surface: "desktop",
+      project: {
+        openMode: "directory",
+        selectDirectory: vi.fn(async () => null),
+        selectSkillZip: vi.fn(async () => null),
+        openProject: vi.fn(async () => ({ projectId: "p1" })),
+        restoreProjects: vi.fn(async () => [
+          {
+            id: "p1",
+            path: "/projects/p1",
+            name: "World 1",
+            lastOpened: "2026-12-21T00:00:00.000Z",
+          },
+        ]),
+        addOpenProject: vi.fn(async () => {}),
+        closeProject: vi.fn(async () => {}),
+        openProjectFolder: vi.fn(async () => {}),
+        openFileExternal: vi.fn(async () => {}),
+        setLastActiveProject: vi.fn(async () => {}),
+        getLastActiveProject: vi.fn(async () => "p1"),
+      },
+    });
+
+    const queryClient = createTestQueryClient();
+    const router = createMemoryRouter(
+      [
+        {
+          path: "/",
+          element: <App />,
+          children: [
+            { index: true, element: <CountingOnboarding /> },
+            {
+              path: "project/:projectId",
+              children: [{ path: "content", element: <div>Content Route</div> }],
+            },
+          ],
+        },
+      ],
+      { initialEntries: ["/"] },
+    );
+
+    try {
+      render(
+        <QueryClientProvider client={queryClient}>
+          <HostBridgeProvider bridge={bridge}>
+            <RouterProvider router={router} />
+          </HostBridgeProvider>
+        </QueryClientProvider>,
+      );
+
+      expect(await screen.findByText("Content Route")).toBeInTheDocument();
+      expect(router.state.location.pathname).toBe("/project/p1/content");
+      expect(router.state.location.search).toBe("?path=notes%2Fa.md");
+      expect(preloadRouteForPathMock).toHaveBeenCalledWith("/project/p1/content?path=notes%2Fa.md");
+      expect(onboardingMounts).toBe(0);
+    } finally {
+      localStorage.removeItem("spherse:last-route:p1");
+    }
+  });
+
+  it("preserves web deep link query on index route even when projects exist, and redirects unconnected project route without mounting it", async () => {
+    const connectedBridge = createMockHostBridge({
+      surface: "web",
+      startup: { redirectMissingProjectToIndex: true, restoreFailureNotice: "connect-failed" },
+      project: {
+        selectDirectory: vi.fn(async () => null),
+        selectSkillZip: vi.fn(async () => null),
+        openProject: vi.fn(async () => ({ projectId: "p1" })),
+        restoreProjects: vi.fn(async () => [
+          {
+            id: "p1",
+            path: "/projects/p1",
+            name: "World 1",
+            lastOpened: "2026-12-21T00:00:00.000Z",
+          },
+        ]),
+        addOpenProject: vi.fn(async () => {}),
+        closeProject: vi.fn(async () => {}),
+        openProjectFolder: vi.fn(async () => {}),
+        openFileExternal: vi.fn(async () => {}),
+        setLastActiveProject: vi.fn(async () => {}),
+        getLastActiveProject: vi.fn(async () => "p1"),
+      },
+    });
+
+    const deepLinkRouter = createMemoryRouter(
+      [
+        {
+          path: "/",
+          element: <App />,
+          children: [
+            { index: true, element: <div>Connect Route</div> },
+            { path: "project/:projectId", element: <div>Project Route</div> },
+          ],
+        },
+      ],
+      { initialEntries: ["/?base=https%3A%2F%2Fremote.example&token=tok"] },
+    );
+
+    const { unmount } = render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <HostBridgeProvider bridge={connectedBridge}>
+          <RouterProvider router={deepLinkRouter} />
+        </HostBridgeProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText("Connect Route")).toBeInTheDocument();
+    expect(deepLinkRouter.state.location.pathname).toBe("/");
+    expect(deepLinkRouter.state.location.search).toBe("?base=https%3A%2F%2Fremote.example&token=tok");
+    unmount();
+
+    useAppStore.setState({
+      connection: { baseUrl: "", accessToken: null },
+      projects: new Map(),
+      activeProjectId: null,
+      initializing: true,
+      restoreError: null,
+    });
+    let projectMounts = 0;
+    function CountingProject() {
+      projectMounts += 1;
+      return <div>Project Route</div>;
+    }
+    const unconnectedBridge = createMockHostBridge({
+      surface: "web",
+      getServerBaseUrl: vi.fn(async () => ""),
+      startup: { redirectMissingProjectToIndex: true, restoreFailureNotice: "connect-failed" },
+    });
+    const unconnectedRouter = createMemoryRouter(
+      [
+        {
+          path: "/",
+          element: <App />,
+          children: [
+            { index: true, element: <div>Connect Route</div> },
+            { path: "project/:projectId", element: <CountingProject /> },
+          ],
+        },
+      ],
+      { initialEntries: ["/project/p1"] },
+    );
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <HostBridgeProvider bridge={unconnectedBridge}>
+          <RouterProvider router={unconnectedRouter} />
+        </HostBridgeProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText("Connect Route")).toBeInTheDocument();
+    expect(unconnectedRouter.state.location.pathname).toBe("/");
+    expect(projectMounts).toBe(0);
+  });
+
+  it("never deadlocks on loading when a corrupted lastRoute resolves back to root", async () => {
+    localStorage.setItem("spherse:last-route:p1", "/../..");
+    const bridge = createMockHostBridge({
+      surface: "browser",
+      startup: { redirectMissingProjectToIndex: true, restoreFailureNotice: "runtime-recovery" },
+      project: {
+        openMode: "create-name",
+        selectDirectory: vi.fn(async () => null),
+        selectSkillZip: vi.fn(async () => null),
+        openProject: vi.fn(async () => ({ projectId: "p1" })),
+        restoreProjects: vi.fn(async () => [
+          {
+            id: "p1",
+            path: "/projects/p1",
+            name: "World 1",
+            lastOpened: "2026-12-21T00:00:00.000Z",
+          },
+        ]),
+        addOpenProject: vi.fn(async () => {}),
+        closeProject: vi.fn(async () => {}),
+        openProjectFolder: vi.fn(async () => {}),
+        openFileExternal: vi.fn(async () => {}),
+        setLastActiveProject: vi.fn(async () => {}),
+        getLastActiveProject: vi.fn(async () => "p1"),
+      },
+    });
+    const router = createMemoryRouter(
+      [
+        {
+          path: "/",
+          element: <App />,
+          children: [
+            { index: true, element: <div>Onboarding Route</div> },
+            { path: "project/:projectId", element: <div>Project Route</div> },
+          ],
+        },
+      ],
+      { initialEntries: ["/"] },
+    );
+
+    try {
+      render(
+        <QueryClientProvider client={createTestQueryClient()}>
+          <HostBridgeProvider bridge={bridge}>
+            <RouterProvider router={router} />
+          </HostBridgeProvider>
+        </QueryClientProvider>,
+      );
+
+      expect(await screen.findByText("Onboarding Route")).toBeInTheDocument();
+    } finally {
+      localStorage.removeItem("spherse:last-route:p1");
+    }
+  });
 });

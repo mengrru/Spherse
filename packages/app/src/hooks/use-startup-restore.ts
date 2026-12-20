@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useLocation, useNavigate } from "react-router";
+import { matchPath, resolvePath, useLocation, useNavigate } from "react-router";
 import { DEFAULT_LOCALE, translate } from "@spherse/i18n";
 import { toast } from "sonner";
 import { useHostBridge } from "../context/host-bridge-context";
-import { isIndexRoute } from "../lib/route-params";
 import { createRpcGlobalApiClient } from "../lib/rpc/api-adapter";
 import { getSharedRpcClient } from "../lib/rpc/shared";
 import { prefetchConnectionCapabilities } from "../queries/capabilities";
@@ -19,6 +18,7 @@ import { useSettingsStore } from "../stores/settings-store";
 import { useReconnectedSync } from "./useReconnectedSync";
 
 const ROUTE_PRELOAD_TIMEOUT_MS = 1_500;
+const PENDING_AUTO_ROUTE_FALLBACK_MS = 500;
 
 interface UseStartupRestoreOptions {
   resolveProjectRoute: (projectId: string, lastRoute?: string) => string;
@@ -30,10 +30,19 @@ interface RunRestoreOptions {
   isRetry: boolean;
 }
 
+interface RouteSnapshot {
+  readonly pathname: string;
+  readonly search: string;
+}
+
 function normalizePathname(path: string): string {
-  const withoutQuery = path.split(/[?#]/, 1)[0] || "/";
-  const trimmed = withoutQuery.replace(/\/+$/, "");
+  const resolved = resolvePath(path || "/").pathname;
+  const trimmed = resolved.replace(/\/+$/, "");
   return trimmed || "/";
+}
+
+function isProjectPathname(pathname: string): boolean {
+  return matchPath("/project/:projectId/*", pathname) !== null;
 }
 
 function preloadRouteWithTimeout(route: string, timeoutMs = ROUTE_PRELOAD_TIMEOUT_MS): Promise<void> {
@@ -47,19 +56,20 @@ function preloadRouteWithTimeout(route: string, timeoutMs = ROUTE_PRELOAD_TIMEOU
 }
 
 function resolveStartupTargetRoute(options: {
-  hash: string;
+  location: RouteSnapshot;
   restored: RestoredProjectsSnapshot;
   redirectMissingProjectToIndex: boolean;
   resolveProjectRoute: (projectId: string, lastRoute?: string) => string;
 }): string | null {
-  const { hash, restored, redirectMissingProjectToIndex, resolveProjectRoute } = options;
+  const { location, restored, redirectMissingProjectToIndex, resolveProjectRoute } = options;
+  const normalizedPath = normalizePathname(location.pathname);
   if (!restored.activeProjectId) {
-    if (redirectMissingProjectToIndex && !isIndexRoute(hash)) {
+    if (redirectMissingProjectToIndex && normalizedPath !== "/") {
       return "/";
     }
     return null;
   }
-  if (hash.startsWith("/project/") || hash.startsWith("/?")) {
+  if (isProjectPathname(normalizedPath) || (normalizedPath === "/" && location.search !== "")) {
     return null;
   }
   const project = restored.projects.get(restored.activeProjectId);
@@ -80,19 +90,32 @@ export function useStartupRestore({ resolveProjectRoute }: UseStartupRestoreOpti
   const restoreGenRef = useRef(0);
   const inFlightRef = useRef(false);
   const resolveProjectRouteRef = useRef(resolveProjectRoute);
-  const locationPathnameRef = useRef(normalizePathname(location.pathname));
+  const currentPathname = normalizePathname(location.pathname);
+  const locationRef = useRef<RouteSnapshot>({
+    pathname: currentPathname,
+    search: location.search,
+  });
 
   useEffect(() => {
     resolveProjectRouteRef.current = resolveProjectRoute;
   }, [resolveProjectRoute]);
 
-  const currentPathname = normalizePathname(location.pathname);
   useEffect(() => {
-    locationPathnameRef.current = currentPathname;
+    locationRef.current = { pathname: currentPathname, search: location.search };
     if (pendingFromPathname !== null && currentPathname !== pendingFromPathname) {
       setPendingFromPathname(null);
     }
-  }, [currentPathname, pendingFromPathname]);
+  }, [currentPathname, location.search, pendingFromPathname]);
+
+  useEffect(() => {
+    if (pendingFromPathname === null) return;
+    const timer = setTimeout(() => {
+      setPendingFromPathname(null);
+    }, PENDING_AUTO_ROUTE_FALLBACK_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [pendingFromPathname]);
 
   const prefetchCaps = useCallback(
     (conn: ConnectionConfig) => {
@@ -115,9 +138,8 @@ export function useStartupRestore({ resolveProjectRoute }: UseStartupRestoreOpti
       inFlightRef.current = true;
       if (initialGate) setPendingFromPathname(null);
       if (trackRetrying) setRetrying(true);
-      let navigatedBeforeReady = false;
       try {
-        const projectId = await restoreProjects(bridge, {
+        await restoreProjects(bridge, {
           initialGate,
           recordRestoreError: isRuntimeRecovery,
           ...(reconnectFirst
@@ -132,46 +154,48 @@ export function useStartupRestore({ resolveProjectRoute }: UseStartupRestoreOpti
               }
             : {}),
           onBeforeReady: async (conn, restored) => {
-            const hash = window.location.hash.replace(/^#/, "") || "/";
-            const targetRoute = resolveStartupTargetRoute({
-              hash,
+            const initialLocation = locationRef.current;
+            const initialTarget = resolveStartupTargetRoute({
+              location: initialLocation,
               restored,
               redirectMissingProjectToIndex: Boolean(bridge.startup?.redirectMissingProjectToIndex),
               resolveProjectRoute: resolveProjectRouteRef.current,
             });
-            const preloadTarget = targetRoute ?? (hash.startsWith("/project/") ? hash : null);
+            const preloadTarget =
+              initialTarget ??
+              (isProjectPathname(initialLocation.pathname) ? initialLocation.pathname : null);
             await Promise.all([
               prefetchCaps(conn),
               preloadTarget ? preloadRouteWithTimeout(preloadTarget) : Promise.resolve(),
             ]);
-            if (!mountedRef.current || gen !== restoreGenRef.current || !targetRoute) return;
+            if (!mountedRef.current || gen !== restoreGenRef.current) return;
+            const liveLocation = locationRef.current;
+            const targetRoute = resolveStartupTargetRoute({
+              location: liveLocation,
+              restored,
+              redirectMissingProjectToIndex: Boolean(bridge.startup?.redirectMissingProjectToIndex),
+              resolveProjectRoute: resolveProjectRouteRef.current,
+            });
+            if (!targetRoute) return;
             const targetPathname = normalizePathname(targetRoute);
-            if (initialGate && locationPathnameRef.current !== targetPathname) {
-              setPendingFromPathname(locationPathnameRef.current);
+            const fromPathname = liveLocation.pathname;
+            const shouldGate = (initialGate || trackRetrying) && fromPathname !== targetPathname;
+            if (shouldGate) {
+              setPendingFromPathname(fromPathname);
             }
-            navigatedBeforeReady = true;
-            void Promise.resolve(navigate(targetRoute, { replace: true }));
+            try {
+              await Promise.resolve(navigate(targetRoute, { replace: true }));
+            } catch {
+              if (mountedRef.current && gen === restoreGenRef.current) {
+                setPendingFromPathname(null);
+              }
+            }
           },
         });
         if (!mountedRef.current || gen !== restoreGenRef.current) return;
         if (!initialGate) {
           void useBusStore.getState().init(bridge);
         }
-        if (navigatedBeforeReady) return;
-        const hash = window.location.hash.replace(/^#/, "") || "/";
-        if (!projectId) {
-          if (bridge.startup?.redirectMissingProjectToIndex && !isIndexRoute(hash)) {
-            const fromPathname = locationPathnameRef.current;
-            if (initialGate && fromPathname !== "/") {
-              setPendingFromPathname(fromPathname);
-            }
-            navigate("/", { replace: true });
-          }
-          return;
-        }
-        if (hash.startsWith("/project/") || hash.startsWith("/?")) return;
-        const project = useAppStore.getState().projects.get(projectId);
-        navigate(resolveProjectRouteRef.current(projectId, project?.lastRoute), { replace: true });
       } catch (err: unknown) {
         if (!mountedRef.current || gen !== restoreGenRef.current) return;
         setPendingFromPathname(null);
@@ -192,9 +216,8 @@ export function useStartupRestore({ resolveProjectRoute }: UseStartupRestoreOpti
             toast.error(translate(currentLocale, "onboarding.error.unexpected"));
           }
         }
-        const hash = window.location.hash.replace(/^#/, "") || "/";
-        if (bridge.startup?.redirectMissingProjectToIndex && !isIndexRoute(hash)) {
-          navigate("/", { replace: true });
+        if (bridge.startup?.redirectMissingProjectToIndex && locationRef.current.pathname !== "/") {
+          void Promise.resolve(navigate("/", { replace: true })).catch(() => {});
         }
       } finally {
         if (gen === restoreGenRef.current) {
@@ -230,13 +253,13 @@ export function useStartupRestore({ resolveProjectRoute }: UseStartupRestoreOpti
       .refreshProjects(bridge)
       .then(() => {
         const state = useAppStore.getState();
-        const match = window.location.hash.replace(/^#/, "").match(/^\/project\/([^/]+)/);
-        const routeProjectId = match?.[1];
+        const match = matchPath("/project/:projectId/*", locationRef.current.pathname);
+        const routeProjectId = match?.params.projectId;
         if (routeProjectId && !state.projects.has(routeProjectId)) {
           if (state.activeProjectId) {
-            navigate(`/project/${state.activeProjectId}`, { replace: true });
+            void Promise.resolve(navigate(`/project/${state.activeProjectId}`, { replace: true })).catch(() => {});
           } else {
-            navigate("/", { replace: true });
+            void Promise.resolve(navigate("/", { replace: true })).catch(() => {});
           }
         }
       })
