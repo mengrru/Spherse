@@ -131,5 +131,6 @@ describe("sync-templates", () => {
       expect(html).toContain("zh-TW");
       expect(html).toContain("en: {");
     }
+    expect(QUICKSTART_FLOATING_ASSISTANT_HTML).not.toMatch(/^\s*color-scheme\s*:/m);
   });
 });

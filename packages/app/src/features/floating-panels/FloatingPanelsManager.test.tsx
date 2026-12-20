@@ -185,6 +185,7 @@ describe("FloatingPanelsManager", () => {
     await waitFor(() => {
       expect(screen.getByTitle("Assistant")).toBeInTheDocument();
     });
+    expect((screen.getByTitle("Assistant") as HTMLIFrameElement).style.colorScheme).toBe("light");
 
     const panelRoot = document.querySelector('[data-floating-panel-id="fp-qs"]') as HTMLElement;
     expect(panelRoot.style.width).toBe("256px");

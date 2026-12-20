@@ -104,7 +104,7 @@ Content Browser 支持：
 
 - 配置方式：左下角项目切换菜单 →「设置 → 浮动面板」→ 添加、显示/隐藏、编辑名称与路径、重置位置或删除；也可以由启用了 `manage_project_config` 工具的 Agent 通过 `add_floating_panel` / `update_floating_panel` / `remove_floating_panel` 管理（建议先确保目标 HTML 文件已存在再添加），并可通过 `floating_panel_default_size`（`{ width, height }`，宽 `120–2400`、高 `80–1800`）与 `floating_panel_default_position`（`{ anchor: "top-left" | "top-right" | "bottom-left" | "bottom-right", offsetX?, offsetY? }`，边距 `0–4000` 默认 `20`）指定面板初始默认尺寸与停靠角落（未手动拖拽/缩放或点击「重置位置」时生效）。
 - 外框唤出与交互：桌面端鼠标悬停约 250ms 在面板外缘自动浮出极简外框（可拖动位置、拉边缩放大小、刷新、隐藏或右键打开菜单），移出自动收起；移动端轻触面板唤出外框，点击面板外空白处收起。位置与尺寸按本机记忆，隐藏态会卸载面板释放资源。
-- 编写浮动面板 HTML 前加载 `spherse-write-html`：不设不透明 `body` 背景即可透明悬浮，SDK 全量可用且 `spherse.getHost().container === "floating-panel"`；同样没有会话上下文（`spherse.runtime` 恒为 `null`，不要 `await spherse.getRuntime()`）。
+- 编写浮动面板 HTML 前加载 `spherse-write-html`：不设不透明 `body` 背景即可透明悬浮；不要在 `:root` 设置 `color-scheme: dark` 或 `light dark`（否则暗色模式下与宿主 iframe 不一致会被浏览器强涂不透明背景），暗色适配用 CSS 变量配合 `@media (prefers-color-scheme: dark)` 或 `spherse.on("host:change")` 完成。SDK 全量可用且 `spherse.getHost().container === "floating-panel"`；同样没有会话上下文（`spherse.runtime` 恒为 `null`，不要 `await spherse.getRuntime()`）。
 
 ### 工具与审批
 
