@@ -1,6 +1,7 @@
 export type SdkContainer =
   | "home"
   | "side-panel"
+  | "floating-panel"
   | "chat-card"
   | "content-preview"
   | "floating-content"

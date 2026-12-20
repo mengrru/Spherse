@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { normalizeSidePanelPath, normalizeWelcomePagePath } from "./project-page-paths";
+import {
+  normalizeFloatingPanelPath,
+  normalizeSidePanelPath,
+  normalizeWelcomePagePath,
+} from "./project-page-paths";
 
 describe("normalizeWelcomePagePath", () => {
   it("normalizes separators and redundant dot segments", () => {
@@ -67,5 +71,15 @@ describe("normalizeSidePanelPath", () => {
     ]) {
       expect(normalizeSidePanelPath(invalid)).toBeNull();
     }
+  });
+});
+
+describe("normalizeFloatingPanelPath", () => {
+  it("accepts html/htm user paths and rejects images or meta paths", () => {
+    expect(normalizeFloatingPanelPath("./widgets/clock.html")).toBe("widgets/clock.html");
+    expect(normalizeFloatingPanelPath("widgets/hud.htm")).toBe("widgets/hud.htm");
+    expect(normalizeFloatingPanelPath("poster.png")).toBeNull();
+    expect(normalizeFloatingPanelPath(".spherse/hud.html")).toBeNull();
+    expect(normalizeFloatingPanelPath("../hud.html")).toBeNull();
   });
 });

@@ -1,5 +1,12 @@
 export const PROJECT_META_DIR = ".spherse";
 
+export interface FloatingPanelConfig {
+  id: string;
+  path: string;
+  name?: string;
+  hidden?: boolean;
+}
+
 export interface ProjectConfig {
   id: string;
   name: string;
@@ -7,6 +14,7 @@ export interface ProjectConfig {
   aiAccess?: { deniedPaths: string[] };
   welcomePage?: { path: string };
   sidePanel?: { path: string };
+  floatingPanels?: FloatingPanelConfig[];
 }
 
 export interface TimePerceptionConfig {

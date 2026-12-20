@@ -11,6 +11,10 @@ const SETTINGS_METHODS = [
   "settings.updateWelcomePage",
   "settings.getSidePanel",
   "settings.updateSidePanel",
+  "settings.getFloatingPanels",
+  "settings.addFloatingPanel",
+  "settings.updateFloatingPanel",
+  "settings.removeFloatingPanel",
   "settings.getTheme",
   "settings.updateTheme",
 ];
@@ -27,7 +31,7 @@ describe("rpc-settings-project on a real core project", () => {
 
   afterEach(() => pool.closeAll());
 
-  it("registers the eight project-level settings methods and none of the model settings methods", async () => {
+  it("registers the twelve project-level settings methods and none of the model settings methods", async () => {
     const project = await pool.open({ groups: [settingsProjectGroup] });
 
     expect(settingsProjectGroup).toMatchObject({ name: "rpc-settings-project", inject: ["project"], optional: false });
@@ -120,6 +124,37 @@ describe("rpc-settings-project on a real core project", () => {
     expect(dataOf(await project.call("settings.updateSidePanel", { path: null }))).toEqual({ ok: true, path: null });
     expect(projectYaml(project)).not.toContain("panel/index.html");
     expect(dataOf(await project.call("settings.getSidePanel"))).toEqual({ ok: true, path: null });
+  });
+
+  it("settings.getFloatingPanels / add / update / remove persist panels with validation", async () => {
+    const project = await pool.open({ groups: [settingsProjectGroup] });
+
+    expect(dataOf(await project.call("settings.getFloatingPanels"))).toEqual({ ok: true, panels: [] });
+
+    const added = dataOf<{ ok: boolean; panel: { id: string; path: string; name?: string }; panels: unknown[] }>(
+      await project.call("settings.addFloatingPanel", { path: "./widgets/status.html", name: "Status" }),
+    );
+    expect(added.ok).toBe(true);
+    expect(added.panel.path).toBe("widgets/status.html");
+    expect(added.panel.name).toBe("Status");
+    expect(projectYaml(project)).toContain("floatingPanels:");
+
+    const updated = dataOf<{ ok: boolean; panel: { id: string; path: string; hidden?: boolean }; panels: unknown[] }>(
+      await project.call("settings.updateFloatingPanel", { id: added.panel.id, hidden: true, name: null }),
+    );
+    expect(updated.panel).toEqual({ id: added.panel.id, path: "widgets/status.html", hidden: true });
+
+    expect(await project.call("settings.addFloatingPanel", { path: "poster.png" })).toMatchObject({
+      ok: false,
+      error: { code: -32602, message: "Invalid floating panel path: poster.png" },
+    });
+
+    const removed = dataOf<{ ok: boolean; removed: { id: string }; panels: unknown[] }>(
+      await project.call("settings.removeFloatingPanel", { id: added.panel.id }),
+    );
+    expect(removed.removed.id).toBe(added.panel.id);
+    expect(removed.panels).toEqual([]);
+    expect(projectYaml(project)).not.toContain("floatingPanels:");
   });
 
   it("settings.getTheme / updateTheme read and write the project theme through the fs port and the write facade", async () => {

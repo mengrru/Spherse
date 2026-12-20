@@ -434,6 +434,31 @@ export const RESULT_SAMPLES = {
   "settings.updateWelcomePage": [{ ok: true, path: "welcome.html" }, { ok: true, path: null }],
   "settings.getSidePanel": [{ ok: true, path: null }],
   "settings.updateSidePanel": [{ ok: true, path: null }, { ok: true, path: "panel.html" }],
+  "settings.getFloatingPanels": [
+    { ok: true, panels: [] },
+    { ok: true, panels: [{ id: "fp1", path: "widgets/clock.html", name: "Clock", hidden: false }] },
+  ],
+  "settings.addFloatingPanel": [
+    {
+      ok: true,
+      panel: { id: "fp1", path: "widgets/clock.html", name: "Clock" },
+      panels: [{ id: "fp1", path: "widgets/clock.html", name: "Clock" }],
+    },
+  ],
+  "settings.updateFloatingPanel": [
+    {
+      ok: true,
+      panel: { id: "fp1", path: "widgets/clock.html", hidden: true },
+      panels: [{ id: "fp1", path: "widgets/clock.html", hidden: true }],
+    },
+  ],
+  "settings.removeFloatingPanel": [
+    {
+      ok: true,
+      removed: { id: "fp1", path: "widgets/clock.html" },
+      panels: [],
+    },
+  ],
   "settings.getTheme": [{ ok: true, content: "" }, { ok: true, content: "body { color: red; }" }],
   "settings.updateTheme": [OK],
   "skills.create": [

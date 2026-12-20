@@ -41,6 +41,11 @@ const SidePanelSettingsDialog = lazyWithRetry(() =>
     default: m.SidePanelSettingsDialog,
   })),
 );
+const FloatingPanelsSettingsDialog = lazyWithRetry(() =>
+  import("../project-settings/floating-panels-settings").then((m) => ({
+    default: m.FloatingPanelsSettingsDialog,
+  })),
+);
 const ProjectMarketDialog = lazyWithRetry(() =>
   import("../project-market/ProjectMarketDialog").then((m) => ({
     default: m.ProjectMarketDialog,
@@ -94,6 +99,11 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
     ? projects.get(sidePanelSettingsProjectId)
     : null;
   const sidePanelSettingsClient = useApiClient(sidePanelSettingsProjectId);
+  const [floatingPanelsSettingsProjectId, setFloatingPanelsSettingsProjectId] = useState<string | null>(null);
+  const floatingPanelsSettingsProject = floatingPanelsSettingsProjectId
+    ? projects.get(floatingPanelsSettingsProjectId)
+    : null;
+  const floatingPanelsSettingsClient = useApiClient(floatingPanelsSettingsProjectId);
 
   const globalClient = useGlobalApiClient();
   const activeProjectClient = useApiClient(activeProjectId);
@@ -184,6 +194,9 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => setSidePanelSettingsProjectId(activeProjectId)}>
                     {t("project-panel.settings.sidePanel")}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setFloatingPanelsSettingsProjectId(activeProjectId)}>
+                    {t("project-panel.settings.floatingPanels")}
                   </DropdownMenuItem>
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
@@ -290,6 +303,17 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
             client={sidePanelSettingsClient}
             open={true}
             onOpenChange={(open) => { if (!open) setSidePanelSettingsProjectId(null); }}
+          />
+        </Suspense>
+      )}
+      {floatingPanelsSettingsProject && floatingPanelsSettingsClient && floatingPanelsSettingsProjectId && (
+        <Suspense fallback={null}>
+          <FloatingPanelsSettingsDialog
+            key={floatingPanelsSettingsProjectId}
+            projectId={floatingPanelsSettingsProjectId}
+            client={floatingPanelsSettingsClient}
+            open={true}
+            onOpenChange={(open) => { if (!open) setFloatingPanelsSettingsProjectId(null); }}
           />
         </Suspense>
       )}

@@ -60,7 +60,7 @@
 |---|---|---|
 | app-store | connection、打开项目集合、activeProjectId | desktop 落 electron settings；web 走 HTTP + `localStorage`；browser 项目落 OPFS `spherse-registry.json`、`lastActive` 落 `localStorage`（带 scope 后缀） |
 | settings-store | `locale` / `tabsEnabled`（`bridge.prefs`）与桌面专属项（`bridge.desktopPrefs`，`loaded` 区分未加载与默认） | desktop 落 `hostPrefs`；web / browser 落 `localStorage` `spherse:prefs`（带环境后缀） |
-| TanStack Query | 项目数据（agents/sessions/content/fileTree/skills/triggers/welcome-page/custom-side-panel/theme-settings）与全局 key（marketplace-projects/prompts、connection-capabilities） | 内存 cache，项目级随关项目清除 |
+| TanStack Query | 项目数据（agents/sessions/content/fileTree/skills/triggers/welcome-page/custom-side-panel/floating-panels/theme-settings）与全局 key（marketplace-projects/prompts、connection-capabilities） | 内存 cache，项目级随关项目清除 |
 | project-data-store / preview-ticket-store / agent-theme-store | `initialMessage` 运行时投影 / 按 `projectId` 缓存 Scoped Preview Ticket 与 `readyEpoch`（静默续签不递增）/ 按 `projectId` 缓存 agent 主题单调版本号 | 纯内存（关项目即清） |
 | feature stores | 折叠、浮窗、tabs、split-pane、trigger 运行态、chat 运行时 | 浮窗/browser/tabs/split-pane 落 `localStorage`；折叠/trigger/chat 纯内存 |
 
@@ -72,7 +72,7 @@
 | 失效桥 | 通道 | 动作 |
 |---|---|---|
 | ContentQueryBridge | fs-watch | 按 `changedPath` 失效 content、全量失效 directories / fileTree（300ms 防抖，重连全量） |
-| Theme / WelcomePage / CustomSidePanel Bridge | fs-watch | `theme.css` / `project.yaml` 变更失效对应 query；`ThemeQueryBridge` 同时按 `.spherse/agents/<slug>/theme.css` 防抖递增 `agent-theme-store` 版本号 |
+| Theme / WelcomePage / CustomSidePanel / FloatingPanels Bridge | fs-watch | `theme.css` / `project.yaml` 变更失效对应 query；`ThemeQueryBridge` 同时按 `.spherse/agents/<slug>/theme.css` 防抖递增 `agent-theme-store` 版本号 |
 | TriggerEventBridge | trigger | 更新 running 态、失效 triggers，completed 通知并刷会话历史 |
 | `useAgentBusRefresh` / `useSessionBusRefresh` | agent / session | 跨端同步 agents 与 sessions 缓存 |
 | PreviewTicketBridge | 重连 + 定时器 | 签发 / 半 TTL 静默续签 / 重连补签 Scoped Preview Ticket |
@@ -89,9 +89,9 @@
 
 ## feature 组织
 
-- `features/` 按业务域组织，当前 26 个，按组：
+- `features/` 按业务域组织，当前 27 个，按组：
   - 工作区：`side-panel`、`project-panel`、`custom-side-panel`、`user-file-panel`、`skill-panel`、`agent-session-list`、`agent-dialog`、`agent-mcp`、`agent-memory`、`agent-trigger`
-  - 内容与浏览：`content-browser`、`browser`、`welcome-page`、`text-selection-session`、`tabs`、`split-pane`、`global-search`
+  - 内容与浏览：`content-browser`、`browser`、`welcome-page`、`floating-panels`、`text-selection-session`、`tabs`、`split-pane`、`global-search`
   - 会话：`chat`、`floating-chat`、`floating-content-browser`
   - 应用与连接：`settings`、`project-settings`、`project-market`、`onboarding`、`debug-tools`、`web-disconnect`
 - `layouts/`：`ProjectScope`、`ProjectRuntimeBridges`、`ConnectionCapabilitiesBridge`、`PreviewTicketBridge` 与 `project-lifecycle.ts`

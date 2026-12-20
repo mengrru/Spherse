@@ -94,7 +94,7 @@
 
 三端内嵌 HTML 隔离决策见 [ADR-0023](../../dev/decisions/0023-html-iframe-sandbox-isolation.md)。
 
-- **Desktop / Web 统一 Opaque Origin**：`HtmlCard`、`WelcomePage`、`CustomSidePanel` 与 `ContentView` HTML 预览全部采用 `sandbox="allow-scripts allow-forms"`
+- **Desktop / Web 统一 Opaque Origin**：`HtmlCard`、`WelcomePage`、`CustomSidePanel`、`FloatingPanels` 与 `ContentView` HTML 预览全部采用 `sandbox="allow-scripts allow-forms"`
   - 无 `allow-same-origin` / `allow-top-navigation` / `allow-popups` / `allow-modals` / `allow-downloads`，无法触达宿主 DOM、存储、`electronAPI` 或同站 Cookie
 - **Scoped Preview Ticket**：预览资源经 `/api/projects/:projectId/preview/__ticket/:ticket/*` 鉴权（仅当前项目 `GET`/`HEAD`，4h TTL，关项目吊销），拒绝访问其他 `/api/*` 与 `/ws/rpc`
   - 响应头：全部附 `X-Content-Type-Options: nosniff`；HTML 附 `Content-Security-Policy: sandbox allow-scripts allow-forms`；SVG 附 `Content-Security-Policy: sandbox`
@@ -119,4 +119,4 @@
 - **部分免走通配策略的工具**：`memory_*` 工具直连 `MemoryStore`（`agentMemory` 对文件工具读写均拒）；`generate_image` 对 `reference_images` 执行 `policy.assertRead`，仅固定输出路径（`.spherse/generated-images/`）跳过 `assertWrite`
 - **`web_search` 外发查询**：搜索词发送至 DeepSeek 并计费，与 agent 主模型无关；工具 hint 已告知用户
 - `list_files` / `search_content` 默认跳过 dotfile、`node_modules`、`.git` 与 `.spherse`（`.spherse` 须 `include_meta` 开启）
-- `manage_project_config` 的 `update_welcome_page` 与 `update_side_panel` 豁免审批（风险与 `write_file` 同级）
+- `manage_project_config` 的 `update_welcome_page`、`update_side_panel` 与 `add/update/remove_floating_panel` 豁免审批（风险与 `write_file` 同级）

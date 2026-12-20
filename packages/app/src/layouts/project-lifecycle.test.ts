@@ -8,6 +8,7 @@ import { useAgentThemeStore } from "../stores/agent-theme-store";
 import { useChatSessionStore } from "../features/chat/runtime/session-store";
 import { createSessionState } from "../features/chat/runtime/session-state";
 import { useAgentSessionListUiStore } from "../features/agent-session-list/store";
+import { useFloatingPanelsStore } from "../features/floating-panels/store";
 import { queryClient } from "../queries/client";
 import { projectQueryKeys } from "../queries/keys";
 import { getLastRoute, setLastRoute } from "../lib/localstorage/last-route";
@@ -74,12 +75,14 @@ describe("closeProjectCascade", () => {
     useProjectDataStore.setState({ projects: {} });
     useAgentSessionListUiStore.setState({ collapsedAgentIdsByProject: {} });
     useAgentThemeStore.setState({ byProject: {} });
+    useFloatingPanelsStore.setState({ layoutsByProject: {}, zOrderByProject: {} });
   });
 
   it("clears every per-project surface and returns the next project id", async () => {
     seedClosedProject();
     const bridge = createBridge();
     useCustomSidePanelStore.getState().setActive("p1", false);
+    useFloatingPanelsStore.getState().setPosition("p1", "fp1", { x: 40, y: 50 }, { width: 320, height: 240 });
     useAgentThemeStore.getState().bumpAgent("p1", "writer");
     usePreviewTicketStore.getState().setTicket("p1", {
       baseUrl: "http://localhost",
@@ -101,6 +104,8 @@ describe("closeProjectCascade", () => {
     expect(getLastRoute("p1")).toBeNull();
     expect(clearProjectNavHistory).toHaveBeenCalledWith("p1");
     expect(useCustomSidePanelStore.getState().activeByProject.p1).toBeUndefined();
+    expect(useFloatingPanelsStore.getState().layoutsByProject.p1).toBeUndefined();
+    expect(useFloatingPanelsStore.getState().zOrderByProject.p1).toBeUndefined();
     expect(usePreviewTicketStore.getState().byProject.p1).toBeUndefined();
     expect(useAgentThemeStore.getState().byProject.p1).toBeUndefined();
   });

@@ -15,6 +15,9 @@ import type {
   AiAccessSettingsResponse,
   WelcomePageSettingsResponse,
   SidePanelSettingsResponse,
+  FloatingPanelsSettingsResponse,
+  FloatingPanelMutationResponse,
+  FloatingPanelRemoveResponse,
   ThemeSettingsResponse,
   AgentMcpConfig,
   McpServerConfig,
@@ -172,6 +175,17 @@ export interface ApiClient {
   updateWelcomePageSettings(path: string | null): Promise<WelcomePageSettingsResponse>;
   getSidePanelSettings(): Promise<SidePanelSettingsResponse>;
   updateSidePanelSettings(path: string | null): Promise<SidePanelSettingsResponse>;
+  getFloatingPanelSettings(): Promise<FloatingPanelsSettingsResponse>;
+  addFloatingPanel(input: {
+    path: string;
+    name?: string;
+    hidden?: boolean;
+  }): Promise<FloatingPanelMutationResponse>;
+  updateFloatingPanel(
+    id: string,
+    patch: { path?: string; name?: string | null; hidden?: boolean },
+  ): Promise<FloatingPanelMutationResponse>;
+  removeFloatingPanel(id: string): Promise<FloatingPanelRemoveResponse>;
   getThemeSettings(): Promise<ThemeSettingsResponse>;
   updateThemeSettings(content: string): Promise<{ ok: boolean }>;
 

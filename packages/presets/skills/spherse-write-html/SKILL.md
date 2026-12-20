@@ -44,7 +44,7 @@ Spherse 中的 HTML 有两种加载方式，决定了数据能否通过 `fetch` 
 
 | 模式 | 加载方式 | 能否 `fetch` 同目录文件 | 典型场景 |
 |------|----------|------------------------|----------|
-| **文件模式** | HTML 落在项目目录，经隔离沙箱 preview 路由加载 | ✅ 可以 | 项目首页、自定义侧边面板、Content Browser 预览、HtmlCard 带 `file_path` |
+| **文件模式** | HTML 落在项目目录，经隔离沙箱 preview 路由加载 | ✅ 可以 | 项目首页、自定义侧边面板、浮动面板、Content Browser 预览、HtmlCard 带 `file_path` |
 | **字符串模式** | 纯 HTML 字符串经隔离 `srcDoc` 加载 | ❌ 不可以 | Chat HtmlCard 无 `file_path` |
 
 判断方法：如果页面是作为**文件**写入用户项目目录（而非内联字符串），按「文件模式」处理。
@@ -222,7 +222,7 @@ spherse.openExternalLink("https://example.com");
 </html>
 ```
 
-> - 此模式仅适用于**聊天 HtmlCard**（项目首页 / 自定义侧边面板 / Content Browser 预览中 `spherse.runtime` 为 `null`）。
+> - 此模式仅适用于**聊天 HtmlCard**（项目首页 / 自定义侧边面板 / 浮动面板 / Content Browser 预览中 `spherse.runtime` 为 `null`）。
 > - 提交内容应是有意义的、可被会话/agent 理解的自然语言，而非原始参数。
 
 ## 其它 App 能力调用

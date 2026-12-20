@@ -66,7 +66,7 @@ spherse/
 │   ├── app/                          # @spherse/app — 共享 React renderer（桌面/Web/Browser 三壳复用）
 │   │   ├── README.md                 # 前端架构、状态分层、样式与测试必读守则
 │   │   └── src/
-│   │       ├── features/             # 26 个自治业务域（清单见 docs/official/architecture/frontend.md）
+│   │       ├── features/             # 27 个自治业务域（清单见 docs/official/architecture/frontend.md）
 │   │       ├── pages/                # 薄路由 adapter（Onboarding / Project / Chat / Content / Browser）
 │   │       ├── layouts/              # ProjectScope、运行时桥与 project-lifecycle 清理编排
 │   │       ├── stores/               # 全局与跨 feature Zustand store

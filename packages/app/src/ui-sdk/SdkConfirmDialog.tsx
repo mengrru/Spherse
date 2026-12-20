@@ -16,6 +16,7 @@ import { useSdkConfirmStore } from "./confirm-store";
 const CONTAINER_LABEL_KEYS: Record<SdkContainer, TranslationKey> = {
   home: "ui-sdk.container.home",
   "side-panel": "ui-sdk.container.sidePanel",
+  "floating-panel": "ui-sdk.container.floatingPanel",
   "chat-card": "ui-sdk.container.chatCard",
   "content-preview": "ui-sdk.container.contentPreview",
   "floating-content": "ui-sdk.container.floatingContent",

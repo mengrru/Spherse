@@ -5,7 +5,7 @@ description: 在 Spherse 的 HTML 内容中使用注入的 window.spherse SDK �
 
 # UI SDK — `window.spherse`
 
-Spherse 中的 HTML 内容（项目首页、自定义侧边面板、Content Browser 预览、聊天 HtmlCard）都在 iframe 中展示。**App 会自动向每个 HTML 注入一个零依赖的 SDK 脚本**，暴露 `window.spherse`（另有别名 `window.Spherse`，其它大小写不可用）。你**不需要**手写 `postMessage`、不需要内联 Promise wrapper、不需要引入任何脚本标签 —— 直接用即可。
+Spherse 中的 HTML 内容（项目首页、自定义侧边面板、浮动面板、Content Browser 预览、聊天 HtmlCard）都在 iframe 中展示。**App 会自动向每个 HTML 注入一个零依赖的 SDK 脚本**，暴露 `window.spherse`（另有别名 `window.Spherse`，其它大小写不可用）。你**不需要**手写 `postMessage`、不需要内联 Promise wrapper、不需要引入任何脚本标签 —— 直接用即可。
 
 ## 快速上手
 
@@ -47,7 +47,7 @@ SDK 已由 App 注入，**不要**再自己写 `<script>` 加载它，也**不�
 
 ## 宿主环境与能力探测（全容器可用）
 
-`spherse.getHost()` 在**所有容器**（项目首页、自定义侧边面板、文件预览、浮窗、分栏、聊天 HtmlCard）都会 resolve，返回当前宿主环境快照：
+`spherse.getHost()` 在**所有容器**（项目首页、自定义侧边面板、浮动面板、文件预览、浮窗、分栏、聊天 HtmlCard）都会 resolve，返回当前宿主环境快照：
 
 ```typescript
 {
@@ -55,7 +55,7 @@ SDK 已由 App 注入，**不要**再自己写 `<script>` 加载它，也**不�
   viewport: "wide" | "narrow",
   locale: string,                  // 如 "zh-CN" / "en"
   colorScheme: "light" | "dark",   // 跟随宿主浅色/深色外观
-  container: "home" | "side-panel" | "chat-card" | "content-preview" | "floating-content" | "split-pane",
+  container: "home" | "side-panel" | "floating-panel" | "chat-card" | "content-preview" | "floating-content" | "split-pane",
   project: { id: string, name: string },
   capabilities: {
     floatingChat: boolean,
@@ -74,7 +74,7 @@ SDK 已由 App 注入，**不要**再自己写 `<script>` 加载它，也**不�
 
 ## 运行时上下文（聊天 HtmlCard 专属）
 
-当 HTML 作为**聊天 HtmlCard** 渲染时，`spherse.runtime` 携带当前会话信息；项目首页、自定义侧边面板与 Content Browser 预览中为 `null`，且这些场景下 `await spherse.getRuntime()` 永远不会 resolve——不要在页面加载时调用它。
+当 HTML 作为**聊天 HtmlCard** 渲染时，`spherse.runtime` 携带当前会话信息；项目首页、自定义侧边面板、浮动面板与 Content Browser 预览中为 `null`，且这些场景下 `await spherse.getRuntime()` 永远不会 resolve——不要在页面加载时调用它。
 
 - **交互式卡片**（用户点击才触发）：直接读 `spherse.runtime`
 - **加载即使用**：用 `await spherse.getRuntime()`（内部已处理竞态，无需自己注册 message 监听）

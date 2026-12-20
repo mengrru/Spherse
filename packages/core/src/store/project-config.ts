@@ -4,16 +4,24 @@ import {
   normalizeDeniedPath,
   normalizeDeniedPaths,
 } from "../services/access/denied-paths.js";
-import type { ProjectConfig } from "../types.js";
+import type { FloatingPanelConfig, ProjectConfig } from "../types.js";
 import { type Logger, createSilentLogger } from "../logger.js";
-import { ValidationError, ProjectConfigNotFoundError, ProjectConfigParseError } from "../errors.js";
+import {
+  NotFoundError,
+  ValidationError,
+  ProjectConfigNotFoundError,
+  ProjectConfigParseError,
+} from "../errors.js";
 import { categorizePath } from "../services/access/path-category.js";
 import type { FileWriteMutex } from "../utils/file-write-mutex.js";
 import type { FsPort } from "./fs-port.js";
 
 const WELCOME_PAGE_EXTENSIONS = new Set(["html", "htm", "png", "jpg", "jpeg", "gif", "webp", "svg"]);
-const SIDE_PANEL_EXTENSIONS = new Set(["html", "htm"]);
+const HTML_PAGE_EXTENSIONS = new Set(["html", "htm"]);
 const DRIVE_PREFIX_RE = /^[a-zA-Z]:/;
+const FLOATING_PANEL_ID_RE = /^[a-zA-Z0-9_-]{1,32}$/;
+const MAX_FLOATING_PANELS = 20;
+const MAX_FLOATING_PANEL_NAME_LENGTH = 64;
 
 function normalizeProjectPagePath(input: string, extensions: ReadonlySet<string>): string | null {
   const trimmed = input.trim().replace(/\\/g, "/");
@@ -43,7 +51,68 @@ function normalizeProjectPagePath(input: string, extensions: ReadonlySet<string>
 }
 
 const normalizeWelcomePagePath = (input: string) => normalizeProjectPagePath(input, WELCOME_PAGE_EXTENSIONS);
-const normalizeSidePanelPath = (input: string) => normalizeProjectPagePath(input, SIDE_PANEL_EXTENSIONS);
+const normalizeSidePanelPath = (input: string) => normalizeProjectPagePath(input, HTML_PAGE_EXTENSIONS);
+const normalizeFloatingPanelPath = (input: string) => normalizeProjectPagePath(input, HTML_PAGE_EXTENSIONS);
+
+function normalizeFloatingPanelName(input: string | undefined | null): string | undefined {
+  if (input === undefined || input === null) return undefined;
+  const trimmed = input.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.length > MAX_FLOATING_PANEL_NAME_LENGTH) {
+    throw new ValidationError(
+      `Floating panel name must be at most ${MAX_FLOATING_PANEL_NAME_LENGTH} characters`,
+    );
+  }
+  return trimmed;
+}
+
+function cloneFloatingPanel(panel: FloatingPanelConfig): FloatingPanelConfig {
+  return {
+    id: panel.id,
+    path: panel.path,
+    ...(panel.name !== undefined ? { name: panel.name } : {}),
+    ...(panel.hidden === true ? { hidden: true } : {}),
+  };
+}
+
+function sanitizeFloatingPanels(raw: unknown): FloatingPanelConfig[] {
+  if (!Array.isArray(raw)) return [];
+  const result: FloatingPanelConfig[] = [];
+  const seenIds = new Set<string>();
+  const seenPaths = new Set<string>();
+
+  for (const item of raw) {
+    if (result.length >= MAX_FLOATING_PANELS) break;
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const candidate = item as Record<string, unknown>;
+    if (typeof candidate.id !== "string") continue;
+    const id = candidate.id.trim();
+    if (!FLOATING_PANEL_ID_RE.test(id) || seenIds.has(id)) continue;
+    if (typeof candidate.path !== "string") continue;
+    const normalizedPath = normalizeFloatingPanelPath(candidate.path);
+    if (!normalizedPath || seenPaths.has(normalizedPath)) continue;
+
+    let name: string | undefined;
+    if (typeof candidate.name === "string") {
+      const trimmed = candidate.name.trim();
+      if (trimmed) {
+        name = trimmed.slice(0, MAX_FLOATING_PANEL_NAME_LENGTH);
+      }
+    }
+    const hidden = candidate.hidden === true ? true : undefined;
+
+    seenIds.add(id);
+    seenPaths.add(normalizedPath);
+    result.push({
+      id,
+      path: normalizedPath,
+      ...(name !== undefined ? { name } : {}),
+      ...(hidden ? { hidden: true } : {}),
+    });
+  }
+
+  return result;
+}
 
 export class ProjectConfigStore {
   private fsPort: FsPort;
@@ -186,6 +255,138 @@ export class ProjectConfigStore {
       const { sidePanel: _, ...rest } = this.get();
       await this.writeUnlocked(rest as ProjectConfig);
       return { path: null };
+    });
+  }
+
+  getFloatingPanelSettings(): { panels: FloatingPanelConfig[] } {
+    return { panels: sanitizeFloatingPanels(this.get().floatingPanels).map(cloneFloatingPanel) };
+  }
+
+  async addFloatingPanel(input: {
+    path: string;
+    name?: string;
+    hidden?: boolean;
+  }): Promise<{ panel: FloatingPanelConfig; panels: FloatingPanelConfig[] }> {
+    const normalizedPath = normalizeFloatingPanelPath(input.path);
+    if (!normalizedPath) {
+      throw new ValidationError(`Invalid floating panel path: ${input.path}`);
+    }
+    const name = normalizeFloatingPanelName(input.name);
+    const hidden = input.hidden === true ? true : undefined;
+
+    return this.fileWriteMutex.run(this.relConfigPath, async () => {
+      const current = sanitizeFloatingPanels(this.get().floatingPanels);
+      if (current.length >= MAX_FLOATING_PANELS) {
+        throw new ValidationError(`Maximum of ${MAX_FLOATING_PANELS} floating panels allowed`);
+      }
+      if (current.some((item) => item.path === normalizedPath)) {
+        throw new ValidationError(`Duplicate floating panel path: ${normalizedPath}`);
+      }
+
+      const existingIds = new Set(current.map((item) => item.id));
+      let id = nanoid(8);
+      while (existingIds.has(id)) {
+        id = nanoid(8);
+      }
+
+      const panel: FloatingPanelConfig = {
+        id,
+        path: normalizedPath,
+        ...(name !== undefined ? { name } : {}),
+        ...(hidden ? { hidden: true } : {}),
+      };
+      const nextPanels = [...current, panel];
+      await this.writeUnlocked({ ...this.get(), floatingPanels: nextPanels });
+      return {
+        panel: cloneFloatingPanel(panel),
+        panels: nextPanels.map(cloneFloatingPanel),
+      };
+    });
+  }
+
+  async updateFloatingPanel(
+    id: string,
+    patch: { path?: string; name?: string | null; hidden?: boolean },
+  ): Promise<{ panel: FloatingPanelConfig; panels: FloatingPanelConfig[] }> {
+    const trimmedId = id.trim();
+    if (!FLOATING_PANEL_ID_RE.test(trimmedId)) {
+      throw new NotFoundError(`Floating panel not found: ${id}`);
+    }
+    if (patch.path === undefined && patch.name === undefined && patch.hidden === undefined) {
+      throw new ValidationError("At least one field (path, name, or hidden) must be provided");
+    }
+
+    let normalizedPath: string | undefined;
+    if (patch.path !== undefined) {
+      const parsed = normalizeFloatingPanelPath(patch.path);
+      if (!parsed) {
+        throw new ValidationError(`Invalid floating panel path: ${patch.path}`);
+      }
+      normalizedPath = parsed;
+    }
+
+    const hasNamePatch = patch.name !== undefined;
+    const normalizedName = hasNamePatch ? normalizeFloatingPanelName(patch.name) : undefined;
+
+    return this.fileWriteMutex.run(this.relConfigPath, async () => {
+      const current = sanitizeFloatingPanels(this.get().floatingPanels);
+      const index = current.findIndex((item) => item.id === trimmedId);
+      if (index < 0) {
+        throw new NotFoundError(`Floating panel not found: ${id}`);
+      }
+
+      const existing = current[index];
+      const nextPath = normalizedPath ?? existing.path;
+      if (current.some((item, i) => i !== index && item.path === nextPath)) {
+        throw new ValidationError(`Duplicate floating panel path: ${nextPath}`);
+      }
+
+      const nextName = hasNamePatch ? normalizedName : existing.name;
+      const nextHidden = patch.hidden !== undefined ? (patch.hidden ? true : undefined) : existing.hidden;
+
+      const updated: FloatingPanelConfig = {
+        id: existing.id,
+        path: nextPath,
+        ...(nextName !== undefined ? { name: nextName } : {}),
+        ...(nextHidden ? { hidden: true } : {}),
+      };
+      const nextPanels = current.map((item, i) => (i === index ? updated : item));
+      await this.writeUnlocked({ ...this.get(), floatingPanels: nextPanels });
+      return {
+        panel: cloneFloatingPanel(updated),
+        panels: nextPanels.map(cloneFloatingPanel),
+      };
+    });
+  }
+
+  async removeFloatingPanel(
+    id: string,
+  ): Promise<{ removed: FloatingPanelConfig; panels: FloatingPanelConfig[] }> {
+    const trimmedId = id.trim();
+    if (!FLOATING_PANEL_ID_RE.test(trimmedId)) {
+      throw new NotFoundError(`Floating panel not found: ${id}`);
+    }
+
+    return this.fileWriteMutex.run(this.relConfigPath, async () => {
+      const current = sanitizeFloatingPanels(this.get().floatingPanels);
+      const index = current.findIndex((item) => item.id === trimmedId);
+      if (index < 0) {
+        throw new NotFoundError(`Floating panel not found: ${id}`);
+      }
+
+      const removed = current[index];
+      const nextPanels = current.filter((_, i) => i !== index);
+      if (nextPanels.length > 0) {
+        await this.writeUnlocked({ ...this.get(), floatingPanels: nextPanels });
+      } else {
+        const { floatingPanels: _, ...rest } = this.get();
+        await this.writeUnlocked(rest as ProjectConfig);
+      }
+
+      return {
+        removed: cloneFloatingPanel(removed),
+        panels: nextPanels.map(cloneFloatingPanel),
+      };
     });
   }
 }

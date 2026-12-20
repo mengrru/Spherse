@@ -418,6 +418,8 @@ export const zhCN = {
   "project-panel.settings.theme": "主题",
   // 项目切换下拉菜单 → 设置 → 侧边面板（二级菜单项，打开侧边面板设置弹窗）
   "project-panel.settings.sidePanel": "侧边面板",
+  // 项目切换下拉菜单 → 设置 → 浮动面板（二级菜单项，打开浮动面板设置弹窗）
+  "project-panel.settings.floatingPanels": "浮动面板",
   // 项目切换下拉菜单：显示自定义侧边面板（未配置路径时置灰）
   "project-panel.showCustomSidePanel": "显示自定义侧边面板",
   // 项目切换下拉菜单：切回默认项目面板
@@ -1350,6 +1352,74 @@ export const zhCN = {
   // 侧边面板页面加载失败占位文案
   "custom-side-panel.loadFailed": "侧边面板加载失败",
 
+  // --- Floating Panels Settings & Overlay ---
+  // 浮动面板设置弹窗标题
+  "floating-panels-settings.title": "设置浮动面板",
+  // 浮动面板设置弹窗说明文案，{max} 为数量上限
+  "floating-panels-settings.description": "添加项目内 HTML 文件作为全屏浮动面板（最多 {max} 个）。",
+  // 浮动面板当前数量与上限计数，{count} 为当前数量，{max} 为上限
+  "floating-panels-settings.count": "{count} / {max}",
+  // 添加浮动面板时的 HTML 路径输入框标签
+  "floating-panels-settings.pathLabel": "HTML 文件路径",
+  // 添加浮动面板时的 HTML 路径输入框占位提示
+  "floating-panels-settings.pathPlaceholder": "例如 widgets/clock.html",
+  // 添加或编辑浮动面板时的名称输入框标签
+  "floating-panels-settings.nameLabel": "名称（可选）",
+  // 添加或编辑浮动面板时的名称输入框占位提示
+  "floating-panels-settings.namePlaceholder": "默认显示文件名",
+  // 添加浮动面板按钮
+  "floating-panels-settings.add": "添加",
+  // 达到浮动面板上限时的提示，{max} 为数量上限
+  "floating-panels-settings.limitReached": "已达到上限（最多 {max} 个浮动面板）",
+  // 暂无浮动面板配置时的空态文案
+  "floating-panels-settings.empty": "暂未配置浮动面板",
+  // 浮动面板列表项已隐藏状态徽标
+  "floating-panels-settings.hidden": "已隐藏",
+  // 浮动面板列表项显示按钮
+  "floating-panels-settings.show": "显示",
+  // 浮动面板列表项隐藏按钮
+  "floating-panels-settings.hide": "隐藏",
+  // 浮动面板列表项编辑按钮
+  "floating-panels-settings.edit": "编辑",
+  // 浮动面板列表项重置位置与大小按钮
+  "floating-panels-settings.resetPosition": "重置位置与大小",
+  // 浮动面板列表项删除按钮
+  "floating-panels-settings.delete": "删除",
+  // 浮动面板路径校验失败提示
+  "floating-panels-settings.invalidPath": "路径无效，请使用项目内相对路径并确保文件扩展名为 HTML 格式",
+  // 浮动面板重复路径校验失败提示
+  "floating-panels-settings.duplicatePath": "该 HTML 文件已添加到浮动面板中",
+  // 浮动面板名称超长提示
+  "floating-panels-settings.nameTooLong": "名称不能超过 64 个字符",
+  // 浮动面板添加成功提示
+  "floating-panels-settings.added": "浮动面板已添加",
+  // 浮动面板更新成功提示
+  "floating-panels-settings.updated": "浮动面板已更新",
+  // 浮动面板删除成功提示
+  "floating-panels-settings.removed": "浮动面板已删除",
+  // 重置浮动面板位置与大小后的提示
+  "floating-panels-settings.resetDone": "已重置面板位置与大小",
+  // 读取浮动面板设置失败提示，{message} 为错误信息
+  "floating-panels-settings.loadFailed": "读取浮动面板设置失败：{message}",
+  // 保存浮动面板设置失败提示，{message} 为错误信息
+  "floating-panels-settings.saveFailed": "保存失败：{message}",
+  // 浮动面板 iframe 的无障碍标题兜底
+  "floating-panel.title": "浮动面板",
+  // 触屏端未激活浮动面板的透明点击捕获层无障碍标签，{name} 为面板名
+  "floating-panel.activateLabel": "点击显示浮动面板外框：{name}",
+  // 浮动面板外框工具栏与右键菜单：刷新
+  "floating-panel.refresh": "刷新",
+  // 浮动面板外框右键菜单：重置位置
+  "floating-panel.resetPosition": "重置位置",
+  // 浮动面板外框工具栏与右键菜单：隐藏
+  "floating-panel.hide": "隐藏",
+  // 浮动面板隐藏失败提示，{message} 为错误信息
+  "floating-panel.hideFailed": "隐藏面板失败：{message}",
+  // 浮动面板页面加载失败占位文案
+  "floating-panel.loadFailed": "浮动面板加载失败",
+  // 浮动面板加载失败占位卡片重试按钮
+  "floating-panel.retry": "重试",
+
   // --- Pages ---
   // 项目不存在时的提示文案
   "pages.projectNotFound": "项目不存在",
@@ -1677,6 +1747,8 @@ export const zhCN = {
   "ui-sdk.container.home": "项目首页",
   // ui.confirm 来源容器名：自定义侧边面板
   "ui-sdk.container.sidePanel": "侧边面板",
+  // ui.confirm 来源容器名：项目浮动面板
+  "ui-sdk.container.floatingPanel": "浮动面板",
   // ui.confirm 来源容器名：聊天内 HTML 卡片
   "ui-sdk.container.chatCard": "聊天卡片",
   // ui.confirm 来源容器名：文件预览页

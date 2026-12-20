@@ -31,6 +31,7 @@ describe("ProjectRuntimeBridges structure", () => {
       "FloatingChatManager",
       "FloatingContentBrowserManager",
       "BrowserManager",
+      "FloatingPanelsManager",
       "UiSdkBridge",
       "PreviewTicketBridge",
       "TriggerEventBridge",
@@ -38,6 +39,7 @@ describe("ProjectRuntimeBridges structure", () => {
       "ThemeQueryBridge",
       "WelcomePageQueryBridge",
       "CustomSidePanelQueryBridge",
+      "FloatingPanelsQueryBridge",
       "TabRouteBridge",
       "SplitRouteBridge",
     ]) {
