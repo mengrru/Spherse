@@ -7,7 +7,7 @@ import { useHostBridge } from "../context/host-bridge-context";
 import { createRpcGlobalApiClient } from "../lib/rpc/api-adapter";
 import { getSharedRpcClient } from "../lib/rpc/shared";
 import { prefetchConnectionCapabilities } from "../queries/capabilities";
-import { preloadRouteForPath } from "../route-preload";
+import { preloadProjectScope } from "../route-preload";
 import {
   useAppStore,
   type ConnectionConfig,
@@ -17,7 +17,6 @@ import { useBusStore } from "../stores/bus-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { useReconnectedSync } from "./useReconnectedSync";
 
-const ROUTE_PRELOAD_TIMEOUT_MS = 1_500;
 const PENDING_AUTO_ROUTE_FALLBACK_MS = 500;
 
 interface UseStartupRestoreOptions {
@@ -43,16 +42,6 @@ function normalizePathname(path: string): string {
 
 function isProjectPathname(pathname: string): boolean {
   return matchPath("/project/:projectId/*", pathname) !== null;
-}
-
-function preloadRouteWithTimeout(route: string, timeoutMs = ROUTE_PRELOAD_TIMEOUT_MS): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeoutPromise = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, timeoutMs);
-  });
-  return Promise.race([preloadRouteForPath(route).catch(() => {}), timeoutPromise]).finally(() => {
-    if (timer !== undefined) clearTimeout(timer);
-  });
 }
 
 function resolveStartupTargetRoute(options: {
@@ -154,20 +143,10 @@ export function useStartupRestore({ resolveProjectRoute }: UseStartupRestoreOpti
               }
             : {}),
           onBeforeReady: async (conn, restored) => {
-            const initialLocation = locationRef.current;
-            const initialTarget = resolveStartupTargetRoute({
-              location: initialLocation,
-              restored,
-              redirectMissingProjectToIndex: Boolean(bridge.startup?.redirectMissingProjectToIndex),
-              resolveProjectRoute: resolveProjectRouteRef.current,
-            });
-            const preloadTarget =
-              initialTarget ??
-              (isProjectPathname(initialLocation.pathname) ? initialLocation.pathname : null);
-            await Promise.all([
-              prefetchCaps(conn),
-              preloadTarget ? preloadRouteWithTimeout(preloadTarget) : Promise.resolve(),
-            ]);
+            if (restored.activeProjectId || isProjectPathname(locationRef.current.pathname)) {
+              preloadProjectScope();
+            }
+            await prefetchCaps(conn);
             if (!mountedRef.current || gen !== restoreGenRef.current) return;
             const liveLocation = locationRef.current;
             const targetRoute = resolveStartupTargetRoute({
@@ -179,8 +158,7 @@ export function useStartupRestore({ resolveProjectRoute }: UseStartupRestoreOpti
             if (!targetRoute) return;
             const targetPathname = normalizePathname(targetRoute);
             const fromPathname = liveLocation.pathname;
-            const shouldGate = (initialGate || trackRetrying) && fromPathname !== targetPathname;
-            if (shouldGate) {
+            if ((initialGate || trackRetrying) && fromPathname !== targetPathname) {
               setPendingFromPathname(fromPathname);
             }
             try {

@@ -42,8 +42,8 @@
 
 ## 路由模型
 
-- Hash Router（`router.tsx`）：`/` → App shell（`GlobalErrorBoundary`）与同步的 `OnboardingPage`、`ChatPage`；`*` 重定向 `/`；其余子路由与重弹窗走 `lazy-with-retry`
-  - 冷启动 `onBeforeReady` 经 `preloadRouteForPath` 预加载目标路由 chunk，并由 `awaitingAutoRoute` 门控加载遮罩直至自动跳转提交（消冷启动闪 Onboarding）
+- Hash Router（`router.tsx`）：`/` → App shell（`GlobalErrorBoundary`）与同步的 `OnboardingPage`、`ChatPage`；`*` 重定向 `/`；其余子路由与重弹窗走 `lazy-with-retry`（路由 chunk 空闲预热 + `DelayedFallback`）
+  - 冷启动 `onBeforeReady` 预热 `ProjectScope` 并提前 `navigate`，由 `awaitingAutoRoute` 门控加载遮罩直至自动跳转提交（消冷启动闪 Onboarding）
   - `project/:projectId` → `ProjectScope` → index（首页）/ `chat/:sessionId` / `content` / `browser`；顶层、主内容区与分窗经 `PageTransition` + `lib/route-transition.ts` 做纯淡入过渡（遵守 `prefers-reduced-motion`）
 - Settings（App 级）与全局搜索（ProjectScope 级，Cmd/Ctrl+P）均为 `app-ui-store` 控制的 modal，非路由；`pages/` 仅做薄 route adapter，remount key 下放至各 page
 - chat `?messageId=<seq>` 由 `useLocateMessage` 加载历史并高亮后 replace 清除；nav 栈与 `lastRoute` 经 `lib/route-params.ts` 剥离该参防循环
