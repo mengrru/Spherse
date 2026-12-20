@@ -241,7 +241,7 @@ export class RuntimeWorker {
         this.dispose();
         return;
       }
-      await new Promise<void>((resolve) => {
+      const stopTarget = new Promise<void>((resolve) => {
         let done = false;
         const finish = () => {
           if (done) return;
@@ -264,6 +264,7 @@ export class RuntimeWorker {
           finish();
         }
       });
+      await Promise.all([inFlightStop ? inFlightStop.promise : Promise.resolve(), stopTarget]);
       this.dispose();
       this.notifyClosedListeners();
     })();

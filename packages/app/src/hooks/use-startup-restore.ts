@@ -56,24 +56,25 @@ export function useStartupRestore({ resolveProjectRoute }: UseStartupRestoreOpti
   const runRestore = useCallback(
     async ({ initialGate, reconnectFirst, isRetry }: RunRestoreOptions) => {
       const gen = ++restoreGenRef.current;
+      const isRuntimeRecovery = bridge.startup?.restoreFailureNotice === "runtime-recovery";
+      const trackRetrying = isRetry || (!initialGate && useAppStore.getState().restoreError !== null);
       inFlightRef.current = true;
-      if (isRetry) setRetrying(true);
+      if (trackRetrying) setRetrying(true);
       try {
-        if (reconnectFirst) {
-          const liveConn = useAppStore.getState().connection;
-          const baseUrl = liveConn.baseUrl || (await bridge.getServerBaseUrl().catch(() => ""));
-          if (!mountedRef.current || gen !== restoreGenRef.current) return;
-          if (baseUrl) {
-            const rpcClient = getSharedRpcClient(baseUrl, () => {
-              const live = useAppStore.getState().connection;
-              return live.baseUrl === baseUrl ? live.accessToken : null;
-            });
-            await rpcClient.reconnect().catch(() => {});
-            if (!mountedRef.current || gen !== restoreGenRef.current) return;
-          }
-        }
         const projectId = await restoreProjects(bridge, {
           initialGate,
+          recordRestoreError: isRuntimeRecovery,
+          ...(reconnectFirst
+            ? {
+                onBeforeRestore: async (conn: ConnectionConfig) => {
+                  const rpcClient = getSharedRpcClient(conn.baseUrl, () => {
+                    const live = useAppStore.getState().connection;
+                    return live.baseUrl === conn.baseUrl ? live.accessToken : conn.accessToken;
+                  });
+                  await rpcClient.reconnect();
+                },
+              }
+            : {}),
           onBeforeReady: prefetchCaps,
         });
         if (!mountedRef.current || gen !== restoreGenRef.current) return;
@@ -116,7 +117,7 @@ export function useStartupRestore({ resolveProjectRoute }: UseStartupRestoreOpti
       } finally {
         if (gen === restoreGenRef.current) {
           inFlightRef.current = false;
-          if (mountedRef.current && isRetry) {
+          if (mountedRef.current && trackRetrying) {
             setRetrying(false);
           }
         }

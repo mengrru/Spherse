@@ -12,6 +12,7 @@ import { useBusStore } from "./stores/bus-store";
 import { useSettingsStore } from "./stores/settings-store";
 import { App } from "./App";
 
+const connectMock = vi.hoisted(() => vi.fn(async () => {}));
 const reconnectMock = vi.hoisted(() => vi.fn(async () => {}));
 
 vi.mock("sonner", () => ({
@@ -28,7 +29,7 @@ vi.mock("./lib/rpc/shared", async (importOriginal) => {
   return {
     ...actual,
     getSharedRpcClient: vi.fn(() => ({
-      connect: vi.fn(async () => {}),
+      connect: connectMock,
       reconnect: reconnectMock,
       call: vi.fn(async () => ({ app: [], projects: [] })),
       onEvent: vi.fn(() => () => {}),
@@ -48,6 +49,8 @@ describe("App startup runtime recovery", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    connectMock.mockResolvedValue(undefined);
+    reconnectMock.mockResolvedValue(undefined);
     window.location.hash = "#/project/p1";
     useAppStore.setState({
       connection: { baseUrl: "", accessToken: null },
@@ -191,5 +194,63 @@ describe("App startup runtime recovery", () => {
       expect(screen.getByText("Project Route")).toBeInTheDocument();
     });
     expect(reconnectMock).not.toHaveBeenCalled();
+  });
+
+  it("does not spawn a second restore when reconnect fails on retry, keeps reload enabled, and suppresses overlapping bus resync", async () => {
+    const restoreProjects = vi.fn(async () => {
+      throw new Error("spherse runtime worker boot timeout");
+    });
+    const bridge = createMockHostBridge({
+      surface: "browser",
+      startup: {
+        redirectMissingProjectToIndex: true,
+        restoreFailureNotice: "runtime-recovery",
+      },
+      project: {
+        openMode: "create-name",
+        selectDirectory: vi.fn(async () => null),
+        selectSkillZip: vi.fn(async () => null),
+        openProject: vi.fn(async () => ({ projectId: "p1" })),
+        restoreProjects,
+        addOpenProject: vi.fn(async () => {}),
+        closeProject: vi.fn(async () => {}),
+        openProjectFolder: vi.fn(async () => {}),
+        openFileExternal: vi.fn(async () => {}),
+        setLastActiveProject: vi.fn(async () => {}),
+        getLastActiveProject: vi.fn(async () => "p1"),
+      },
+    });
+
+    connectMock.mockRejectedValueOnce(new Error("spherse runtime worker boot timeout"));
+    let rejectReconnect!: (err: Error) => void;
+    reconnectMock.mockImplementationOnce(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectReconnect = reject;
+        }),
+    );
+
+    const user = userEvent.setup();
+    renderAppWithBridge(bridge);
+    expect(await screen.findByText("本地运行环境启动超时")).toBeInTheDocument();
+    expect(restoreProjects).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("button", { name: "重试" }));
+    expect(screen.getByRole("button", { name: "正在重试…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "刷新页面" })).toBeEnabled();
+    expect(screen.queryByText("加载中...")).not.toBeInTheDocument();
+
+    act(() => {
+      useBusStore.setState({ status: "open", resumedAt: Date.now() + 200 });
+    });
+    expect(restoreProjects).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      rejectReconnect(new Error("spherse runtime worker init failed: OPFS locked"));
+    });
+
+    expect(await screen.findByText("本地运行环境启动失败")).toBeInTheDocument();
+    expect(restoreProjects).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "重试" })).toBeEnabled();
   });
 });

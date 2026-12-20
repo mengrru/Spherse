@@ -1,7 +1,7 @@
 # Design: 修复手机 Safari 登录超时报错、跳回异常 Onboarding 与刷新无法恢复
 
 - 日期：2026-12-21
-- 状态：approved（已完成独立 Design Review 全部 13 条反馈修订）
+- 状态：implemented（已完成设计评审、实现、独立 code review 全部 critical/important/medium/minor 反馈修复与文档同步）
 - 分支：`fix/mobile-safari-oauth-timeout-and-recovery-8c1e`（基于 `origin/dev` `c4f26a1a`）
 - 复现环境：iOS Safari（无代理直连 GitHub 慢/易超时）、Browser 版（`https://spherse.app/`）
 
@@ -229,3 +229,22 @@
 | M8 | medium | `cloud-auth.ts` body 读取超时误判 `invalid_response`、timer 清理偏晚、`DOMException` 跨 realm `instanceof` | 已修：HTTP 读完即清 timer、`res.json()` 内层 `catch` 检 `timedOut`、`signOut` 抛 `name = "TimeoutError"` 的标准 `Error`（§3.4） |
 | M9 | medium | 关闭 `SettingsModal` 后按浏览器停止按钮可能留下 `suspended` Worker | 已修：`gracefulStop` 不置 `suspended = true`，主线程仍持租约时后续调用自动拉起新 Worker（§3.2） |
 | m10–m13 | minor | 行号/路径修正、`TimeoutError` 归类、既有单测更新清单、`openapi.yaml` 完整枚举 | 全部采纳并补入 §1、§3.3、§3.4、§5 |
+
+---
+
+## 7. Code Review 处理记录
+
+独立 Code Reviewer subagent 对首版实现 commit `10770f7d` 审查产出 1 Critical / 2 Important / 2 Medium / 3 Minor + 2 项未验证疑点，全部实质问题已采纳修复：
+
+| # | 级别 | 问题 | 处理 |
+|---|---|---|---|
+| C1 | critical | `app-store.restoreProjects` 失败分支无条件覆写 `connection`、调 `syncSharedRpcForConnectionChange` 销毁在用 RPC 客户端并写入 `restoreError`，破坏 Web 端 `MobileConnectPage` 候选连接校验契约 | **已修**：新增显式 `recordRestoreError?: boolean`（默认 `false`），仅 `useStartupRestore` 在 `runtime-recovery` 宿主传入 `true`，且仅在当前 `connection.baseUrl === ""` 时保留已解析连接；并在 `MobileConnectPage.test.tsx` 与 `app-store.test.ts` 补齐回归断言 |
+| I1 | important | 非 `runtime-recovery` 宿主启动恢复失败后 `restoreError` 残留冻结 `ConnectionCapabilitiesBridge`，且零项目场景下 `hasRestoreError: true -> false` 未补拉能力 | **已修**：仅 `runtime-recovery` 宿主记录 `restoreError`；`ConnectionCapabilitiesBridge` 在 `!cached`（即使 `activeProjectId === null`）时也触发拉取，并补单测验证 |
+| I2 | important | `retryRestore` 吞掉 `rpcClient.reconnect()` 异常后继续调 `restoreProjects`，导致单次重试失败连续拉起两次 Worker 等 30s | **已修**：`RestoreProjectsOptions` 新增 `onBeforeRestore`，将 `rpcClient.reconnect()` 纳入 `restoreProjects` 的单一 `try/catch`，失败直接归类写入 `restoreError` 不再触发二次启动，并补 `App.test.tsx` 回归单测 |
+| M1 | medium | `RuntimeWorker.shutdown()` 在 `gracefulStop` 在途且新 `endpoint` 已启动时仅等新 Worker ack 即 `dispose()` 强杀旧 Worker | **已修**：`shutdown()` 通过 `Promise.all` 同时等待 `inFlightStop.promise` 与新 `target` ack 后再 `dispose()`，并补并发单测 |
+| M2 | medium | 缺 Phase 2 steal 中止/二次抢占、`gracefulStop` 超时/并发、`App` 重试失败与 `inFlightRef` 抑制、`net.Error` 超时与 `jwks.go` `%w` unwrap 单测 | **已修**：全量补齐 6 个测试文件中的对应回归用例 |
+| m1 | minor | `<StartupRecoveryView />` 在 `retrying` 期间禁用「刷新页面」按钮 | **已修**：移除刷新按钮的 `disabled={retrying}` |
+| m2 | minor | 后台 `useReconnectedSync` 自动恢复进行中点击「重试」无视觉反馈 | **已修**：非首启恢复若存在 `restoreError` 同步置 `retrying = true` |
+| m3 | minor | `useAppStore.clearRestoreError` 全仓无调用方 | **已修**：移除未使用的 `clearRestoreError` 公共 action |
+| U1 | 未验证疑点 | 异步 `gracefulStop`（≤1s）后调用 `window.location.assign` 在真机 iOS Safari 实测表现 | 已记录至 `docs/dev/backlog.md` 作为真机回归核验项 |
+| U2 | 未验证疑点 | `worker/index.ts` 已在 `handleShutdown` 中超过 5s 后触发 `onStolen` 立即 `self.close()` 的取舍 | 保持现状：新 Worker 已获锁运行，旧 Worker 立即退出比继续并发写 OPFS 更安全，且由存储层 CAS fencing 兜底 |

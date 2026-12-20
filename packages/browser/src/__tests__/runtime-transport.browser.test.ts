@@ -177,6 +177,65 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
     }
   });
 
+  it("falls back to terminating on gracefulStop timeout and waits for both old and new workers when shutdown overlaps acquire", async () => {
+    vi.useFakeTimers();
+    try {
+      const terminated: number[] = [];
+      const ackListeners = new Map<number, Set<(ev: MessageEvent) => void>>();
+      let nextWorkerId = 0;
+
+      class MultiFakeWorker {
+        readonly id = ++nextWorkerId;
+        postMessage = vi.fn();
+        terminate = vi.fn(() => {
+          terminated.push(this.id);
+        });
+        addEventListener(_type: string, listener: (ev: MessageEvent) => void) {
+          let set = ackListeners.get(this.id);
+          if (!set) {
+            set = new Set();
+            ackListeners.set(this.id, set);
+          }
+          set.add(listener);
+        }
+        removeEventListener(_type: string, listener: (ev: MessageEvent) => void) {
+          ackListeners.get(this.id)?.delete(listener);
+        }
+        onerror: ((event: ErrorEvent) => void) | null = null;
+      }
+
+      const emitFor = (id: number, data: unknown) => {
+        for (const fn of [...(ackListeners.get(id) ?? [])]) {
+          fn({ data } as MessageEvent);
+        }
+      };
+
+      vi.stubGlobal("Worker", MultiFakeWorker);
+      const { runtime, transport } = createIsolatedTransport();
+
+      const firstBoot = transport.connect();
+      emitFor(1, { type: READY_SIGNAL });
+      await firstBoot;
+
+      const stopFirst = runtime.gracefulStop(500);
+      const secondBoot = transport.connect();
+      emitFor(2, { type: READY_SIGNAL });
+      await secondBoot;
+
+      const shutdownPromise = runtime.shutdown(1_000);
+      emitFor(2, { type: SHUTDOWN_ACK_SIGNAL });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(terminated).toEqual([]);
+
+      await vi.advanceTimersByTimeAsync(500);
+      await Promise.all([stopFirst, shutdownPromise]);
+      expect(terminated).toEqual([1, 2]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("gracefully shuts down on ack and never resurrects a new worker on subsequent acquire", async () => {
     const { runtime, transport, port, createdCount } = await connectTransport();
     const onClosed = vi.fn();

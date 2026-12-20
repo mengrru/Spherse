@@ -35,7 +35,7 @@ export function StartupRecoveryView({
             <RefreshCwIcon className={retrying ? "size-4 animate-spin" : "size-4"} />
             {t(retrying ? "app.startup.retrying" : "app.startup.retry")}
           </Button>
-          <Button variant="outline" disabled={retrying} onClick={onReload}>
+          <Button variant="outline" onClick={onReload}>
             {t("app.startup.reload")}
           </Button>
         </div>

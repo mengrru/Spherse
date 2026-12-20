@@ -554,7 +554,24 @@ describe("useAppStore restoreProjects initialGate", () => {
     expect(useAppStore.getState().initializing).toBe(false);
   });
 
-  it("resets initializing to false even when restore throws (default gate)", async () => {
+  it("resets initializing to false without polluting connection or restoreError by default", async () => {
+    useAppStore.setState({
+      connection: { baseUrl: "https://existing.example", accessToken: "keep-tok" },
+      restoreError: null,
+    });
+    const bridge = createRestoringBridge(async () => {
+      throw new Error("network down");
+    });
+    await expect(useAppStore.getState().restoreProjects(bridge)).rejects.toThrow("network down");
+    expect(useAppStore.getState().initializing).toBe(false);
+    expect(useAppStore.getState().connection).toEqual({
+      baseUrl: "https://existing.example",
+      accessToken: "keep-tok",
+    });
+    expect(useAppStore.getState().restoreError).toBeNull();
+  });
+
+  it("records restoreError and retains resolved connection on empty state when recordRestoreError is true", async () => {
     useAppStore.setState({
       connection: { baseUrl: "", accessToken: null },
       restoreError: null,
@@ -562,9 +579,9 @@ describe("useAppStore restoreProjects initialGate", () => {
     const bridge = createRestoringBridge(async () => {
       throw new Error("spherse runtime worker boot timeout");
     });
-    await expect(useAppStore.getState().restoreProjects(bridge)).rejects.toThrow(
-      "spherse runtime worker boot timeout",
-    );
+    await expect(
+      useAppStore.getState().restoreProjects(bridge, { recordRestoreError: true }),
+    ).rejects.toThrow("spherse runtime worker boot timeout");
     expect(useAppStore.getState().initializing).toBe(false);
     expect(useAppStore.getState().connection.baseUrl).toBe("http://localhost:5173");
     expect(useAppStore.getState().restoreError).toEqual({
@@ -577,14 +594,16 @@ describe("useAppStore restoreProjects initialGate", () => {
     const bridge = createRestoringBridge(async () => {
       throw new Error("OPFS unavailable");
     });
-    await expect(useAppStore.getState().restoreProjects(bridge)).rejects.toThrow("OPFS unavailable");
+    await expect(
+      useAppStore.getState().restoreProjects(bridge, { recordRestoreError: true }),
+    ).rejects.toThrow("OPFS unavailable");
     expect(useAppStore.getState().restoreError).toEqual({
       kind: "failed",
       message: "OPFS unavailable",
     });
 
     const okBridge = createRestoringBridge();
-    await useAppStore.getState().restoreProjects(okBridge, { initialGate: false });
+    await useAppStore.getState().restoreProjects(okBridge, { initialGate: false, recordRestoreError: true });
     expect(useAppStore.getState().restoreError).toBeNull();
   });
 

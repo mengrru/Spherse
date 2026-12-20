@@ -24,6 +24,12 @@ import (
 	"github.com/mengrru/Spherse/services/cloud/internal/supabase"
 )
 
+type fakeNetTimeoutError struct{}
+
+func (fakeNetTimeoutError) Error() string   { return "i/o timeout" }
+func (fakeNetTimeoutError) Timeout() bool   { return true }
+func (fakeNetTimeoutError) Temporary() bool { return true }
+
 type stubUpstream struct {
 	exchangeFn func(ctx context.Context, code, verifier string) (*supabase.TokenResponse, error)
 }
@@ -261,6 +267,15 @@ func TestLoginAndCallbackFlowAndDownstreamFailureRedirect(t *testing.T) {
 	router.ServeHTTP(timeoutRec, timeoutReq)
 	if got := timeoutRec.Header().Get("Location"); got != "https://spherse.mengru.work/dev/browser/?auth_error=upstream_timeout#/project/p1" {
 		t.Fatalf("exchange deadline exceeded must redirect with upstream_timeout, got %q", got)
+	}
+
+	exchangeErr = fakeNetTimeoutError{}
+	netTimeoutReq := httptest.NewRequest(http.MethodGet, "/v1/auth/callback?code=code-ok", nil)
+	netTimeoutReq.AddCookie(txCookie)
+	netTimeoutRec := httptest.NewRecorder()
+	router.ServeHTTP(netTimeoutRec, netTimeoutReq)
+	if got := netTimeoutRec.Header().Get("Location"); got != "https://spherse.mengru.work/dev/browser/?auth_error=upstream_timeout#/project/p1" {
+		t.Fatalf("net.Error timeout must redirect with upstream_timeout, got %q", got)
 	}
 
 	exchangeErr = context.Canceled

@@ -154,4 +154,71 @@ describe("acquireWorkerRuntimeLock", () => {
     await expect(waiter).rejects.toMatchObject({ name: "AbortError" });
     first.release();
   });
+
+  it("notifies onStolen when a previously stolen lock is stolen again, and aborts cleanly if signal fires during phase 2 steal", async () => {
+    const lockName = uniqueLock("worker-steal-chain");
+    const first = await acquireWorkerRuntimeLock({ lockName, waitTimeoutMs: 5_000 });
+    let secondStolen = 0;
+    const second = await acquireWorkerRuntimeLock({
+      lockName,
+      waitTimeoutMs: 30,
+      onStolen: () => {
+        secondStolen += 1;
+      },
+    });
+    expect(second.stolen).toBe(true);
+
+    const third = await acquireWorkerRuntimeLock({ lockName, waitTimeoutMs: 30 });
+    expect(third.stolen).toBe(true);
+    await vi.waitFor(() => {
+      expect(secondStolen).toBe(1);
+    });
+    third.release();
+    second.release();
+    first.release();
+
+    const phase2LockName = uniqueLock("worker-phase2-abort");
+    const origRequest = navigator.locks.request.bind(navigator.locks);
+    let releasePhase2Grant!: () => void;
+    let phase2Released = false;
+    const requestSpy = vi.spyOn(navigator.locks, "request").mockImplementation(((
+      name: string,
+      options: LockOptions,
+      callback: LockGrantedCallback<unknown>,
+    ) => {
+      if (name === phase2LockName && options?.steal) {
+        return new Promise<void>((resolve) => {
+          releasePhase2Grant = () => {
+            void Promise.resolve(callback({ name, mode: "exclusive" })).then(() => {
+              phase2Released = true;
+              resolve();
+            });
+          };
+        });
+      }
+      return origRequest(name, options, callback);
+    }) as typeof navigator.locks.request);
+
+    try {
+      const holder = await acquireWorkerRuntimeLock({ lockName: phase2LockName, waitTimeoutMs: 0 });
+      const controller = new AbortController();
+      const pending = acquireWorkerRuntimeLock({
+        lockName: phase2LockName,
+        signal: controller.signal,
+        waitTimeoutMs: 25,
+      });
+      await vi.waitFor(() => {
+        expect(releasePhase2Grant).toBeTypeOf("function");
+      });
+      controller.abort();
+      await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+      releasePhase2Grant();
+      await vi.waitFor(() => {
+        expect(phase2Released).toBe(true);
+      });
+      holder.release();
+    } finally {
+      requestSpy.mockRestore();
+    }
+  });
 });

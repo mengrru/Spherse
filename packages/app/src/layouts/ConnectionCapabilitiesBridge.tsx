@@ -154,11 +154,11 @@ export function ConnectionCapabilitiesBridge() {
       return;
     }
 
-    if (globalClient && activeProjectId && !unsupportedRef.current && !inFlightRef.current && retryTimerRef.current === null) {
+    if (globalClient && !unsupportedRef.current && !inFlightRef.current && retryTimerRef.current === null) {
       const cached = queryClient.getQueryData<ConnectionCapabilitiesResponse>(
         connectionQueryKeys.capabilities(),
       );
-      if (!cached || !hasProjectCapabilities(cached, activeProjectId)) {
+      if (!cached || (activeProjectId && !hasProjectCapabilities(cached, activeProjectId))) {
         fetchCapabilities(true);
       }
     }

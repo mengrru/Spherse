@@ -94,14 +94,14 @@
 browser 壳无 server 进程：先经 Web Locks 单实例门禁（`client/instance-lock.ts`，按 `storageKeyScope()` 隔离 `/browser/` 与 `/dev/browser/`，400ms 宽限 + `BroadcastChannel` 接管），获锁后在 DedicatedWorker（`packages/browser/src/worker/`）运行完整 runtime，解锁 OPFS `createSyncAccessHandle()` 原地追加。
 
 - **入口与启动**（`worker/index.ts` + `worker/worker-lock.ts` + `BrowserRpcApp.create`）：顶层同步监听 `spherse-worker-shutdown`
-  - 访问 OPFS 前先获 Worker 级独占 Web Lock（`spherse:worker-runtime${scope}`，确保旧 Worker 彻底退出后新 Worker 才接棒；关停经 `AbortController` 中止等锁）
+  - 访问 OPFS 前先获 Worker 级独占 Web Lock（`spherse:worker-runtime${scope}`，5s 正常等待后经 `{ steal: true }` 自愈接管 WebKit 孤儿锁；被抢占方收 `AbortError` 立即停机并 `self.close()`；关停经 `AbortController` 中止等锁）
   - 顺序：`createAgentHost()` → 读 OPFS `${storageScope()}spherse-model-settings.json` 并 `applyModelSettings` → 配置 `VITE_CLOUD_API_BASE_URL` 时 `configureCloudProvider`
   - 随后依次：`ChatSessionHub` → `createRunConfigFanout` → `BrowserProjectRegistry` → `fanout.onRunConfigChange`
   - 宿主级 RPC：`attachAppRpc` 挂载 5 个基座宿主组 + `rpc-browser-projects` → `assertDisjointMethodNames` → `await registry.load()`
   - 每连接一个 `RpcConnectionHandler`，共享单 `RpcDispatcher`；JSONL store 按需异步读取
 - **优雅关停、接管与后台恢复**：他页接管时旧页置 `RuntimeWorker` 终态栓、断 RPC、切 `<SingleInstanceGate mode="taken-over" />` 并发 `spherse-worker-shutdown`
-  - Worker 执行 `BrowserRpcApp.dispose()`（关连接 → `registry.closeAll()` 刷盘 `meta.json` 不改注册表 → `flushOpfsJsonWrites()` → `host.dispose()`）并释放 Worker 级 Web Lock 后回 ack；主线程收 ack 或 3s 超时后终止 Worker 并释锁
-  - 非 persisted `pagehide` 先 `suspend()` 终止 Worker 并阻断无锁拉起再释锁；前台恢复经 `browser-resume-probe.ts` 重获锁并 `probe()` 重建触发 `onReopen`（总线/能力/`cloud-auth` 同步）
+  - Worker 执行 `BrowserRpcApp.dispose()`（关连接 → `registry.closeAll()` 刷盘 `meta.json` → `flushOpfsJsonWrites()` → `host.dispose()`）并释 Worker 锁回 ack；主线程收 ack 或 3s 超时终止 Worker（冷启超时 15s）
+  - 任意 `pagehide`（含 BFCache）均先 `suspend()` 再释锁；OAuth 跳离前 `gracefulStop(1s)` 释锁、取消经租约恢复；前台经 `browser-resume-probe.ts` 重获锁并 `probe()` 触发 `onReopen`
 - **项目生命周期**（`BrowserProjectRegistry`）：
   - `doOpen`：`openProject`（`OpfsFsPort` + JSONL，过滤 `mcp`）→ `attachProjectRpc`（10 个基座项目组 + `rpc-attachments` + `rpc-content-upload`；通道 `agent`/`session`/`trigger`/`fs-watch`）
   - 接续：`projectId` 冲突或非法（`!isValidProjectId`）时重生成 → 串行回写注册表；任一步失败先销毁 fiber

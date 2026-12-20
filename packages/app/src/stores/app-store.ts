@@ -26,6 +26,8 @@ export interface StartupRestoreError {
 
 interface RestoreProjectsOptions {
   initialGate?: boolean;
+  recordRestoreError?: boolean;
+  onBeforeRestore?: (connection: ConnectionConfig) => Promise<void>;
   onBeforeReady?: (connection: ConnectionConfig) => Promise<void>;
 }
 
@@ -35,7 +37,6 @@ interface AppStore {
   activeProjectId: string | null;
   initializing: boolean;
   restoreError: StartupRestoreError | null;
-  clearRestoreError: () => void;
   restoreProjects: (bridge: HostBridge, opts?: RestoreProjectsOptions) => Promise<string | null>;
   refreshProjects: (bridge: HostBridge) => Promise<void>;
   refreshConnection: (bridge: HostBridge) => Promise<void>;
@@ -108,15 +109,12 @@ export const useAppStore = create<AppStore>((set, get) => ({
   initializing: true,
   restoreError: null,
 
-  clearRestoreError() {
-    if (get().restoreError !== null) {
-      set({ restoreError: null });
-    }
-  },
-
   async restoreProjects(bridge, opts) {
     const initialGate = opts?.initialGate !== false;
-    if (initialGate) set({ initializing: true, restoreError: null });
+    const recordRestoreError = opts?.recordRestoreError === true;
+    if (initialGate) {
+      set(recordRestoreError ? { initializing: true, restoreError: null } : { initializing: true });
+    }
     let resolvedConnection: ConnectionConfig | null = null;
     try {
       const connection = await fetchConnection(bridge);
@@ -124,11 +122,14 @@ export const useAppStore = create<AppStore>((set, get) => ({
       if (!connection.baseUrl) {
         set((state) => ({
           ...(initialGate ? { initializing: false } : {}),
-          restoreError: null,
+          ...(state.restoreError !== null ? { restoreError: null } : {}),
           ...(connectionEquals(state.connection, connection) ? {} : { connection }),
         }));
         syncSharedRpcForConnectionChange(connection);
         return null;
+      }
+      if (opts?.onBeforeRestore) {
+        await opts.onBeforeRestore(connection);
       }
       const restored = (await bridge.project?.restoreProjects()) ?? [];
       const projects = new Map<string, ProjectState>();
@@ -159,17 +160,24 @@ export const useAppStore = create<AppStore>((set, get) => ({
       syncSharedRpcForConnectionChange(connection);
       return nextActiveId;
     } catch (err) {
-      const restoreError = classifyRestoreError(err);
-      const connectionToKeep = resolvedConnection && resolvedConnection.baseUrl ? resolvedConnection : null;
-      set((state) => ({
-        ...(initialGate ? { initializing: false } : {}),
-        restoreError,
-        ...(connectionToKeep && !connectionEquals(state.connection, connectionToKeep)
-          ? { connection: connectionToKeep }
-          : {}),
-      }));
-      if (connectionToKeep) {
-        syncSharedRpcForConnectionChange(connectionToKeep);
+      if (recordRestoreError) {
+        const restoreError = classifyRestoreError(err);
+        const keptConnection =
+          resolvedConnection !== null &&
+          resolvedConnection.baseUrl !== "" &&
+          get().connection.baseUrl === ""
+            ? resolvedConnection
+            : null;
+        set({
+          ...(initialGate ? { initializing: false } : {}),
+          restoreError,
+          ...(keptConnection ? { connection: keptConnection } : {}),
+        });
+        if (keptConnection) {
+          syncSharedRpcForConnectionChange(keptConnection);
+        }
+      } else if (initialGate) {
+        set({ initializing: false });
       }
       throw err;
     }
