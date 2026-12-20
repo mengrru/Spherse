@@ -212,6 +212,21 @@ describe("OnboardingPage browser host", () => {
 
   it("creates a quick-start project in one click without a naming dialog and guards against rapid re-entry", async () => {
     const { createQuickStartProject } = renderBrowserOnboarding();
+    refreshProjects.mockImplementationOnce(async () => {
+      useAppStore.setState({
+        projects: new Map([
+          [
+            "p-quickstart",
+            {
+              id: "p-quickstart",
+              name: "你好，世界",
+              path: "/p-quickstart",
+              lastOpened: "2026-12-20T00:00:00.000Z",
+            },
+          ],
+        ]),
+      });
+    });
     let release!: (value: { projectId: string }) => void;
     createQuickStartProject.mockImplementationOnce(
       () => new Promise((resolve) => (release = resolve)),
@@ -232,8 +247,9 @@ describe("OnboardingPage browser host", () => {
     release({ projectId: "p-quickstart" });
     await vi.waitFor(() => {
       expect(refreshProjects).toHaveBeenCalledTimes(1);
-      expect(setActiveProject).toHaveBeenCalledWith(expect.anything(), "p-quickstart");
+      expect(quickStartCard).not.toBeDisabled();
     });
+    expect(setActiveProject).not.toHaveBeenCalled();
   });
 
   it("recovers quick-start button state after a creation failure", async () => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router";
 import { useI18n } from "@spherse/i18n/react";
 import { toast } from "sonner";
@@ -11,6 +11,28 @@ interface UseQuickStartProjectOptions {
   onBeforeNavigate?: (projectId: string) => void;
 }
 
+let quickStartInFlight = false;
+const listeners = new Set<() => void>();
+
+function setQuickStartInFlight(next: boolean) {
+  if (quickStartInFlight === next) return;
+  quickStartInFlight = next;
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
+function subscribeQuickStart(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function getQuickStartInFlight() {
+  return quickStartInFlight;
+}
+
 export function useQuickStartProject(options?: UseQuickStartProjectOptions) {
   const { t } = useI18n();
   const navigate = useNavigate();
@@ -18,8 +40,11 @@ export function useQuickStartProject(options?: UseQuickStartProjectOptions) {
   const locale = useSettingsStore((s) => s.locale);
   const quickStartFeature = useFeature("browser-quick-start");
   const available = quickStartFeature && Boolean(bridge.project?.createQuickStartProject);
-  const [creating, setCreating] = useState(false);
-  const busyRef = useRef(false);
+  const creating = useSyncExternalStore(
+    subscribeQuickStart,
+    getQuickStartInFlight,
+    getQuickStartInFlight,
+  );
   const mountedRef = useRef(true);
   const onBeforeNavigateRef = useRef(options?.onBeforeNavigate);
 
@@ -36,27 +61,25 @@ export function useQuickStartProject(options?: UseQuickStartProjectOptions) {
 
   const createQuickStart = useCallback(async () => {
     const createQuickStartProject = bridge.project?.createQuickStartProject;
-    if (busyRef.current || !createQuickStartProject) return;
-    busyRef.current = true;
-    setCreating(true);
+    if (quickStartInFlight || !createQuickStartProject) return;
+    setQuickStartInFlight(true);
     try {
       const { projectId } = await createQuickStartProject({
         name: t("onboarding.quickStart.defaultProjectName"),
         locale,
       });
       if (!projectId) throw new Error("quick start project creation returned no id");
-      const store = useAppStore.getState();
-      await store.refreshProjects(bridge);
-      if (!mountedRef.current) return;
-      await store.setActiveProject(bridge, projectId);
+      await useAppStore.getState().refreshProjects(bridge);
+      if (!useAppStore.getState().projects.has(projectId)) {
+        throw new Error("created project missing after refresh");
+      }
       if (!mountedRef.current) return;
       onBeforeNavigateRef.current?.(projectId);
       navigate(`/project/${projectId}`);
     } catch {
       toast.error(t("onboarding.error.unexpected"));
     } finally {
-      busyRef.current = false;
-      if (mountedRef.current) setCreating(false);
+      setQuickStartInFlight(false);
     }
   }, [bridge, locale, navigate, t]);
 
