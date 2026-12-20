@@ -10,11 +10,11 @@
     --fg: #171717;
     --bubble-bg: rgba(255, 255, 255, 0.96);
     --bubble-border: rgba(23, 23, 23, 0.12);
-    --bubble-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+    --bubble-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
     --avatar-bg: #171717;
     --avatar-fg: #fafafa;
     --avatar-ring: rgba(23, 23, 23, 0.16);
-    --avatar-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
+    --avatar-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
     --dismiss-hover: rgba(23, 23, 23, 0.08);
   }
 
@@ -23,11 +23,11 @@
       --fg: #fafafa;
       --bubble-bg: rgba(38, 38, 38, 0.96);
       --bubble-border: rgba(255, 255, 255, 0.14);
-      --bubble-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+      --bubble-shadow: 0 4px 12px rgba(0, 0, 0, 0.42);
       --avatar-bg: #fafafa;
       --avatar-fg: #171717;
       --avatar-ring: rgba(255, 255, 255, 0.2);
-      --avatar-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+      --avatar-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
       --dismiss-hover: rgba(255, 255, 255, 0.12);
     }
   }
@@ -37,11 +37,11 @@
     --fg: #171717;
     --bubble-bg: rgba(255, 255, 255, 0.96);
     --bubble-border: rgba(23, 23, 23, 0.12);
-    --bubble-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+    --bubble-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
     --avatar-bg: #171717;
     --avatar-fg: #fafafa;
     --avatar-ring: rgba(23, 23, 23, 0.16);
-    --avatar-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
+    --avatar-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
     --dismiss-hover: rgba(23, 23, 23, 0.08);
   }
 
@@ -50,11 +50,11 @@
     --fg: #fafafa;
     --bubble-bg: rgba(38, 38, 38, 0.96);
     --bubble-border: rgba(255, 255, 255, 0.14);
-    --bubble-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+    --bubble-shadow: 0 4px 12px rgba(0, 0, 0, 0.42);
     --avatar-bg: #fafafa;
     --avatar-fg: #171717;
     --avatar-ring: rgba(255, 255, 255, 0.2);
-    --avatar-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+    --avatar-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
     --dismiss-hover: rgba(255, 255, 255, 0.12);
   }
 
@@ -81,7 +81,7 @@
   #widget {
     width: 100%;
     height: 100%;
-    padding: 6px 8px 8px;
+    padding: 16px 18px 22px 18px;
     display: flex;
     flex-direction: column;
     align-items: flex-end;
@@ -343,10 +343,6 @@
           prompt: "帮我给当前项目换一套赛博朋克风格的 UI 主题，直接应用生效。",
         },
         {
-          short: "🏠 做一个项目欢迎页",
-          prompt: "帮我给这个项目创建一个好看的交互式欢迎页，并设为项目首页（welcomePage），放上几个常用快捷入口。",
-        },
-        {
           short: "✅ 建个本地待办清单",
           prompt: "帮我在项目里做一个简洁好用的待办清单页面（支持勾选、增删和持久化数据），做好后帮我打开。",
         },
@@ -357,6 +353,10 @@
         {
           short: "🎨 给小助手换个新造型",
           prompt: "帮我把项目里的悬浮小助手（quick-start/floating-assistant.html）换一个更有创意的可爱造型和气泡样式，保留它原有的点击对话和气泡切换功能。",
+        },
+        {
+          short: "🏠 做一个好看的首页",
+          prompt: "帮我给这个项目创建一个好看的交互式首页，并设为项目首页（welcomePage），放上几个常用快捷入口。",
         },
       ],
     },
@@ -376,10 +376,6 @@
           prompt: "幫我為目前專案換一套賽博龐克風格的 UI 主題，並直接套用生效。",
         },
         {
-          short: "🏠 做一個專案歡迎頁",
-          prompt: "幫我為這個專案建立一個好看的互動式歡迎頁，設為專案首頁（welcomePage），放上幾個常用快捷入口。",
-        },
-        {
           short: "✅ 建個本地待辦清單",
           prompt: "幫我在專案裡做一個簡潔好用的待辦清單頁面（支援勾選、增刪與持久化資料），做好後幫我開啟。",
         },
@@ -390,6 +386,10 @@
         {
           short: "🎨 幫小助手換個新造型",
           prompt: "幫我把專案裡的懸浮小助手（quick-start/floating-assistant.html）換一個更有創意的可愛造型和氣泡樣式，保留原本點擊對話和氣泡切換的功能。",
+        },
+        {
+          short: "🏠 做一個好看的首頁",
+          prompt: "幫我為這個專案建立一個好看的互動式首頁，設為專案首頁（welcomePage），放上幾個常用快捷入口。",
         },
       ],
     },
@@ -409,10 +409,6 @@
           prompt: "Create and apply a cyberpunk UI theme for this project so it takes effect immediately.",
         },
         {
-          short: "🏠 Build a welcome page",
-          prompt: "Build a polished interactive welcome page for this project with handy quick actions, and set it as the project home page (welcomePage).",
-        },
-        {
           short: "✅ Make a local to-do app",
           prompt: "Build a clean to-do list HTML page with add, check off, delete, and persistent project data, then open it for me.",
         },
@@ -423,6 +419,10 @@
         {
           short: "🎨 Restyle this assistant",
           prompt: "Redesign the floating assistant widget (quick-start/floating-assistant.html) with a more creative, cute character and speech bubble style while keeping its click-to-chat and rotating bubble actions.",
+        },
+        {
+          short: "🏠 Build a sleek home page",
+          prompt: "Build a polished interactive home page for this project with handy quick actions, and set it as the project home page (welcomePage).",
         },
       ],
     },

@@ -1639,7 +1639,7 @@ export const zhCN = {
   // 引导卡片3描述：面向已有项目备份压缩包的浏览器端用户
   "onboarding.desc.importZip": "选择本地项目备份（.zip）并导入到浏览器",
   // 快速开始一键创建时的默认项目名称（重复创建会自动递增后缀）
-  "onboarding.quickStart.defaultProjectName": "快速开始",
+  "onboarding.quickStart.defaultProjectName": "第一个spherse项目",
   // 引导页操作（打开/创建）发生未预期异常时的通用错误提示
   "onboarding.error.unexpected": "操作失败，请重试",
   "onboarding.browser.createProject": "创建项目",

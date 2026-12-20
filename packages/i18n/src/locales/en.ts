@@ -797,7 +797,7 @@ export const en: Record<TranslationKey, string> = {
   "onboarding.desc.createEmpty": "Create a blank project and build from scratch in the browser",
   "onboarding.desc.openMarket": "Not sure where to start? Pick a ready-made world, download it and dive right in",
   "onboarding.desc.importZip": "Select a local project backup (.zip) to import into the browser",
-  "onboarding.quickStart.defaultProjectName": "Quick Start",
+  "onboarding.quickStart.defaultProjectName": "First Spherse Project",
   "onboarding.error.unexpected": "Operation failed. Please try again.",
   "onboarding.browser.createProject": "Create project",
   "onboarding.browser.projectName": "Project name",

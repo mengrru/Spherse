@@ -223,7 +223,7 @@ describe("OnboardingPage browser host", () => {
     await user.click(quickStartCard);
     expect(createQuickStartProject).toHaveBeenCalledTimes(1);
     expect(createQuickStartProject).toHaveBeenCalledWith({
-      name: "快速开始",
+      name: "第一个spherse项目",
       locale: "zh-CN",
     });
 

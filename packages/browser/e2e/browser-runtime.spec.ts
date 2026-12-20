@@ -11,11 +11,13 @@ test.describe("browser runtime e2e", () => {
 
     await page.getByRole("button", { name: /快速开始/ }).click();
     await page.waitForURL(/#\/project\/.+/, { timeout: 30000 });
-    await expect(page.locator("[data-project-switcher]")).toContainText("快速开始", { timeout: 15000 });
+    await expect(page.locator("[data-project-switcher]")).toContainText("第一个spherse项目", { timeout: 15000 });
+    await expect(page.getByRole("tablist")).toHaveCount(0);
 
     const sideFrame = page.frameLocator('iframe[title="侧边面板"]');
     await expect(sideFrame.locator("#cta")).toContainText("和小助手对话", { timeout: 20000 });
     await expect(sideFrame.locator(".prompt")).toHaveCount(5, { timeout: 15000 });
+    await expect(sideFrame.locator(".prompt").last()).toContainText("给这个项目做一个好看的首页");
     await expect(sideFrame.locator("#noteText")).toContainText("登录账号或手动添加 API Key");
 
     const floatingRoot = page.locator("[data-floating-panel-root]");
@@ -23,11 +25,11 @@ test.describe("browser runtime e2e", () => {
     const viewport = page.viewportSize();
     const floatingBox = await floatingRoot.boundingBox();
     expect(floatingBox).not.toBeNull();
-    expect(Math.round(floatingBox!.width)).toBe(256);
-    expect(Math.round(floatingBox!.height)).toBe(148);
+    expect(Math.round(floatingBox!.width)).toBe(280);
+    expect(Math.round(floatingBox!.height)).toBe(176);
     if (viewport) {
-      expect(Math.round(floatingBox!.x)).toBe(viewport.width - 256 - 20);
-      expect(Math.round(floatingBox!.y)).toBe(viewport.height - 148 - 96);
+      expect(Math.round(floatingBox!.x)).toBe(viewport.width - 280 - 20);
+      expect(Math.round(floatingBox!.y)).toBe(viewport.height - 176 - 96);
     }
 
     const floatingFrame = page.frameLocator('iframe[title="小助手"]');
@@ -170,7 +172,7 @@ test.describe("browser runtime e2e", () => {
 
     await expect(page1.getByText("当前标签页已暂停")).toBeVisible({ timeout: 15000 });
     await page2.waitForURL(/#\/project\/.+/, { timeout: 30000 });
-    await expect(page2.locator("[data-project-switcher]")).toContainText("快速开始", { timeout: 15000 });
+    await expect(page2.locator("[data-project-switcher]")).toContainText("第一个spherse项目", { timeout: 15000 });
 
     await page2.close();
     await page1.close();

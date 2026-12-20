@@ -6,8 +6,8 @@ export const QUICKSTART_SIDE_PANEL_PATH = "quick-start/side-panel.html";
 export const QUICKSTART_FLOATING_ASSISTANT_PATH = "quick-start/floating-assistant.html";
 export const QUICKSTART_STATE_PATH = "quick-start/state.data.json";
 export const QUICKSTART_FLOATING_ASSISTANT_DEFAULT_SIZE = {
-  width: 256,
-  height: 148,
+  width: 280,
+  height: 176,
 } as const;
 export const QUICKSTART_FLOATING_ASSISTANT_DEFAULT_POSITION = {
   anchor: "bottom-right",

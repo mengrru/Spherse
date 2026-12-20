@@ -45,7 +45,7 @@
   - `project/:projectId` → `ProjectScope` → index（首页）/ `chat/:sessionId` / `content` / `browser`；顶层、主内容区与分窗经 `PageTransition` + `lib/route-transition.ts` 做纯淡入过渡（遵守 `prefers-reduced-motion`）
 - Settings（App 级）与全局搜索（ProjectScope 级，Cmd/Ctrl+P）均为 `app-ui-store` 控制的 modal，非路由；`pages/` 仅做薄 route adapter，remount key 下放至各 page
 - chat `?messageId=<seq>` 由 `useLocateMessage` 加载历史并高亮后 replace 清除；nav 栈与 `lastRoute` 经 `lib/route-params.ts` 剥离该参防循环
-- **内容区标签页**（`features/tabs/`，`tabsEnabled` 开关默认开）：由路由派生，导出 `TabBar`、`TabRouteBridge`、`useCloseActiveTab`、`useCloseDeletedFileTabs`、`useTabsEnabled`、`useTabsDisabled`、`useRouteTabTarget`
+- **内容区标签页**（`features/tabs/`，`tabsEnabled` 开关桌面/Web 默认开，browser 默认关）：由路由派生，导出 `TabBar`、`TabRouteBridge`、`useCloseActiveTab`、`useCloseDeletedFileTabs`、`useTabsEnabled`、`useTabsDisabled`、`useRouteTabTarget`
   - 首页为不可关闭虚拟首 tab，活跃 tab 由路由计算；关闭活跃 tab 先带 `state.closeTab` 导航，到达后才移出 store 与 nav 栈（守卫拦截不丢 tab）
   - 浏览器内链带 `replaceTab` 原位替换；浮窗与被拒 URL 不建 tab；会话/文件删除自动清对应 tab；右键「关闭其他」对活跃 tab 仍走离开守卫
   - 窄屏非编辑态 HTML 统一隐藏 ContentBrowser header（标签页关闭时仅展示右上角悬浮关闭按钮，开启时由标签页承担关闭）

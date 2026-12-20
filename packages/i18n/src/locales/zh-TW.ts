@@ -797,7 +797,7 @@ export const zhTW: Record<TranslationKey, string> = {
   "onboarding.desc.createEmpty": "建立一個空白專案，在瀏覽器中從零開始搭建",
   "onboarding.desc.openMarket": "不知道從哪兒開始？挑一個現成的世界，下載開啟就能玩",
   "onboarding.desc.importZip": "選擇本機專案備份（.zip）並匯入到瀏覽器",
-  "onboarding.quickStart.defaultProjectName": "快速開始",
+  "onboarding.quickStart.defaultProjectName": "第一個spherse專案",
   "onboarding.error.unexpected": "操作失敗，請重試",
   "onboarding.browser.createProject": "建立專案",
   "onboarding.browser.projectName": "專案名稱",

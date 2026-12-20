@@ -180,7 +180,7 @@ describe("BrowserProjectRegistry duplicate ids", () => {
     expect(panels[0]).toMatchObject({
       path: "quick-start/floating-assistant.html",
       name: "小助手",
-      defaultSize: { width: 256, height: 148 },
+      defaultSize: { width: 280, height: 176 },
       defaultPosition: { anchor: "bottom-right", offsetX: 20, offsetY: 96 },
     });
 

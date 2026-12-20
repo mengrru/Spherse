@@ -112,9 +112,9 @@ export function createBrowserHostBridge(): HostBridge {
       try {
         const raw = localStorage.getItem(PREFS_STORAGE_KEY);
         const stored = raw ? (JSON.parse(raw) as { locale?: string; tabsEnabled?: boolean }) : null;
-        return { locale: stored?.locale ?? "zh-CN", tabsEnabled: stored?.tabsEnabled ?? true };
+        return { locale: stored?.locale ?? "zh-CN", tabsEnabled: stored?.tabsEnabled ?? false };
       } catch {
-        return { locale: "zh-CN", tabsEnabled: true };
+        return { locale: "zh-CN", tabsEnabled: false };
       }
     },
     async savePrefs(prefs) {
