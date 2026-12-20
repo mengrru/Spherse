@@ -16,21 +16,17 @@ export const QUICKSTART_FLOATING_ASSISTANT_DEFAULT_POSITION = {
 } as const;
 
 interface QuickStartLocaleCopy {
-  sessionTitle: string;
   floatingPanelName: string;
 }
 
 const LOCALE_COPY: Record<QuickStartLocale, QuickStartLocaleCopy> = {
   "zh-CN": {
-    sessionTitle: "快速开始",
     floatingPanelName: "小助手",
   },
   "zh-TW": {
-    sessionTitle: "快速開始",
     floatingPanelName: "小助手",
   },
   en: {
-    sessionTitle: "Quick Start",
     floatingPanelName: "Assistant",
   },
 };
@@ -66,11 +62,9 @@ export async function applyQuickStartTemplate(
     throw new Error("Quick Start template requires a preset agent");
   }
 
-  const [{ QUICKSTART_SIDE_PANEL_HTML, QUICKSTART_FLOATING_ASSISTANT_HTML }, sessionId] =
-    await Promise.all([
-      import("@spherse/presets/quickstart"),
-      handle.sessions.createSession(assistant.id, "manual", copy.sessionTitle),
-    ]);
+  const { QUICKSTART_SIDE_PANEL_HTML, QUICKSTART_FLOATING_ASSISTANT_HTML } = await import(
+    "@spherse/presets/quickstart"
+  );
 
   const sidePanelHtml = injectInitialLocale(QUICKSTART_SIDE_PANEL_HTML, normalizedLocale);
   const floatingAssistantHtml = injectInitialLocale(
@@ -81,7 +75,6 @@ export async function applyQuickStartTemplate(
     {
       binding: {
         agentId: assistant.id,
-        sessionId,
       },
     },
     null,

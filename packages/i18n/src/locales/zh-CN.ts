@@ -1640,6 +1640,10 @@ export const zhCN = {
   "onboarding.desc.importZip": "选择本地项目备份（.zip）并导入到浏览器",
   // 快速开始一键创建时的默认项目名称（重复创建会自动递增后缀）
   "onboarding.quickStart.defaultProjectName": "第一个spherse项目",
+  // 引导页右上角设置图标提示（browser 端，支持云账号登录或自填模型 API Key）
+  "onboarding.settingsTooltip.authOrApiKey": "请先在这里登录或填写模型 API 密钥",
+  // 引导页右上角设置图标提示（desktop/web 端，无云登录时仅提示填写模型 API Key）
+  "onboarding.settingsTooltip.apiKey": "请先在这里填写模型 API 密钥",
   // 引导页操作（打开/创建）发生未预期异常时的通用错误提示
   "onboarding.error.unexpected": "操作失败，请重试",
   "onboarding.browser.createProject": "创建项目",

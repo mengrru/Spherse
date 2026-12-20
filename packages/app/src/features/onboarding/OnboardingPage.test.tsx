@@ -153,6 +153,7 @@ describe("OnboardingPage project market", () => {
     expect(screen.queryByRole("button", { name: /快速开始/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /创建空项目/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /导入备份/ })).not.toBeInTheDocument();
+    expect(screen.getByText("请先在这里填写模型 API 密钥")).toBeInTheDocument();
   });
 
   it("hides the market card when there is no server connection", () => {
@@ -198,6 +199,7 @@ describe("OnboardingPage browser host", () => {
     renderBrowserOnboarding();
     expect(screen.queryByRole("button", { name: /打开或创建项目/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /创建空项目/ })).not.toBeInTheDocument();
+    expect(screen.getByText("请先在这里登录或填写模型 API 密钥")).toBeInTheDocument();
     const quickStartCard = screen.getByRole("button", { name: /快速开始/ });
     const marketCard = screen.getByRole("button", { name: /逛逛项目市场/ });
     const importCard = screen.getByRole("button", { name: /导入备份/ });

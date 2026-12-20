@@ -195,14 +195,14 @@ describe("BrowserProjectRegistry duplicate ids", () => {
 
     const state = JSON.parse(
       fs.readFileSync(path.join(projectDir, "quick-start", "state.data.json"), "utf-8"),
-    ) as { binding: { agentId: string; sessionId: string } };
+    ) as { binding: { agentId: string; sessionId?: string } };
     expect(state.binding.agentId).toBeTruthy();
-    expect(state.binding.sessionId).toBeTruthy();
+    expect(state.binding.sessionId).toBeUndefined();
 
     const agentStore = firstRecord!.handle.agents.get(state.binding.agentId);
     expect(agentStore).toBeDefined();
     const sessions = await agentStore!.sessions.listSessions();
-    expect(sessions.some((s) => s.id === state.binding.sessionId && s.title === "快速开始")).toBe(true);
+    expect(sessions).toEqual([]);
 
     const secondId = await opened.create("快速开始", { template: "quickstart", locale: "en" });
     expect(secondId).not.toBe(firstId);

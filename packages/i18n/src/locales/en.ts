@@ -798,6 +798,8 @@ export const en: Record<TranslationKey, string> = {
   "onboarding.desc.openMarket": "Not sure where to start? Pick a ready-made world, download it and dive right in",
   "onboarding.desc.importZip": "Select a local project backup (.zip) to import into the browser",
   "onboarding.quickStart.defaultProjectName": "First Spherse Project",
+  "onboarding.settingsTooltip.authOrApiKey": "Sign in or add a model API key here first",
+  "onboarding.settingsTooltip.apiKey": "Add a model API key here first",
   "onboarding.error.unexpected": "Operation failed. Please try again.",
   "onboarding.browser.createProject": "Create project",
   "onboarding.browser.projectName": "Project name",

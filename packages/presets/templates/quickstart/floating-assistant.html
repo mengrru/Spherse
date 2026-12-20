@@ -531,26 +531,22 @@
     return [];
   }
 
-  function isValidBinding(val) {
-    return Boolean(
-      val &&
-      typeof val === "object" &&
-      typeof val.agentId === "string" &&
-      val.agentId &&
-      typeof val.sessionId === "string" &&
-      val.sessionId
-    );
+  function normalizeBinding(val) {
+    if (!val || typeof val !== "object") return null;
+    const agentId = typeof val.agentId === "string" && val.agentId ? val.agentId : "";
+    const sessionId = typeof val.sessionId === "string" && val.sessionId ? val.sessionId : "";
+    if (!agentId && !sessionId) return null;
+    return {
+      ...(agentId ? { agentId } : {}),
+      ...(sessionId ? { sessionId } : {}),
+    };
   }
 
   async function readBinding(sdk) {
     try {
       const value = await sdk.data.get({ file: STATE_FILE, key: STATE_KEY });
-      if (isValidBinding(value)) {
-        cachedBinding = { agentId: value.agentId, sessionId: value.sessionId };
-        return cachedBinding;
-      }
-      cachedBinding = null;
-      return null;
+      cachedBinding = normalizeBinding(value);
+      return cachedBinding;
     } catch (_) {
       return cachedBinding;
     }
@@ -585,26 +581,15 @@
     }
   }
 
-  async function ensureBoundSession(sdk) {
+  async function resolveExistingBoundSession(sdk) {
     const existing = await readBinding(sdk);
-    if (existing && (await sessionExists(sdk, existing))) {
+    if (existing && existing.agentId && existing.sessionId && (await sessionExists(sdk, existing))) {
       return existing;
     }
-
-    const agent = await resolveAgent(sdk, existing ? existing.agentId : null);
-    if (!agent) {
-      toast("warning", t().noAgentToast);
-      return null;
-    }
-
-    const created = await sdk.createSession({
-      agentId: agent.id,
-      name: t().sessionTitle,
-      open: false,
-    });
-    const next = { agentId: agent.id, sessionId: created.sessionId };
-    await writeBinding(sdk, next);
-    return next;
+    return {
+      existing: null,
+      preferredAgentId: existing && existing.agentId ? existing.agentId : null,
+    };
   }
 
   function errorCodeOf(err) {
@@ -631,9 +616,21 @@
       const sdk = getSdk();
       if (!sdk) return;
       try {
-        const binding = await ensureBoundSession(sdk);
-        if (!binding) return;
-        sdk.openSession(binding.sessionId);
+        const resolved = await resolveExistingBoundSession(sdk);
+        if (resolved && resolved.sessionId) {
+          sdk.openSession(resolved.sessionId);
+          return;
+        }
+        const agent = await resolveAgent(sdk, resolved ? resolved.preferredAgentId : null);
+        if (!agent) {
+          toast("warning", t().noAgentToast);
+          return;
+        }
+        const created = await sdk.createSession({
+          agentId: agent.id,
+          name: t().sessionTitle,
+        });
+        await writeBinding(sdk, { agentId: agent.id, sessionId: created.sessionId });
       } catch (_) {
         toast("error", t().openFailedToast);
       }
@@ -647,11 +644,24 @@
       const sdk = getSdk();
       if (!sdk) return;
       try {
-        const binding = await ensureBoundSession(sdk);
-        if (!binding) return;
+        const resolved = await resolveExistingBoundSession(sdk);
+        if (!resolved || !resolved.sessionId) {
+          const agent = await resolveAgent(sdk, resolved ? resolved.preferredAgentId : null);
+          if (!agent) {
+            toast("warning", t().noAgentToast);
+            return;
+          }
+          const created = await sdk.createSession({
+            agentId: agent.id,
+            message: promptText,
+            name: t().sessionTitle,
+          });
+          await writeBinding(sdk, { agentId: agent.id, sessionId: created.sessionId });
+          return;
+        }
         try {
           await sdk.sendMessage({
-            sessionId: binding.sessionId,
+            sessionId: resolved.sessionId,
             message: promptText,
             open: true,
           });
@@ -662,8 +672,8 @@
             return;
           }
           if (code.includes("session_not_found")) {
-            cachedBinding = null;
-            const agent = await resolveAgent(sdk, binding.agentId);
+            cachedBinding = resolved.agentId ? { agentId: resolved.agentId } : null;
+            const agent = await resolveAgent(sdk, resolved.agentId);
             if (!agent) {
               toast("warning", t().noAgentToast);
               return;
@@ -713,7 +723,7 @@
     try {
       sdk.events.on("session:update", (ev) => {
         if (ev && ev.action === "deleted" && cachedBinding && ev.sessionId === cachedBinding.sessionId) {
-          cachedBinding = null;
+          cachedBinding = cachedBinding.agentId ? { agentId: cachedBinding.agentId } : null;
         }
       });
     } catch (_) {}

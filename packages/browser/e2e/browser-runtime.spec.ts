@@ -8,6 +8,7 @@ test.describe("browser runtime e2e", () => {
     await page.goto("/");
     await page.waitForSelector("text=快速开始", { timeout: 20000 });
     await expect(page.getByRole("button", { name: /创建空项目/ })).toHaveCount(0);
+    await expect(page.getByText("请先在这里登录或填写模型 API 密钥")).toBeVisible();
 
     await page.getByRole("button", { name: /快速开始/ }).click();
     await page.waitForURL(/#\/project\/.+/, { timeout: 30000 });
@@ -36,10 +37,14 @@ test.describe("browser runtime e2e", () => {
     await expect(floatingFrame.locator("#bubbleAction")).toBeVisible({ timeout: 20000 });
     await expect(floatingFrame.locator("#avatarBtn")).toBeVisible({ timeout: 20000 });
 
-    await sideFrame.locator("#cta").click();
+    await sideFrame.locator(".prompt").first().click();
     await page.waitForURL(/#\/project\/[^/]+\/chat\/([^/?#]+)/, { timeout: 20000 });
     const firstSessionId = page.url().match(/#\/project\/[^/]+\/chat\/([^/?#]+)/)?.[1] ?? "";
     expect(firstSessionId).toBeTruthy();
+    await expect(page.locator("main")).toContainText(
+      "帮我给当前项目换一套赛博朋克风格的 UI 主题，直接应用生效。",
+      { timeout: 15000 },
+    );
 
     const projectId = page.url().match(/#\/project\/([^/?#]+)/)?.[1] ?? "";
     await page.goto(`/#/project/${projectId}`);
