@@ -3,6 +3,20 @@ export const zhCN = {
   "app.loading": "加载中...",
   // web/桌面端断线重连后自动补拉数据失败时右下角 toast 提示（补偿会在下次重连时再次尝试）
   "app.resumeSyncFailed": "连接不可用，部分数据可能未及时刷新",
+  // Browser 本地运行时启动超时恢复页主标题
+  "app.startup.timeoutTitle": "本地运行环境启动超时",
+  // Browser 本地运行时启动超时恢复页说明文案
+  "app.startup.timeoutDesc": "浏览器本地运行环境未能及时就绪，请点击重试或刷新页面（本地项目数据不会丢失）。",
+  // Browser 本地运行时启动失败恢复页主标题
+  "app.startup.failedTitle": "本地运行环境启动失败",
+  // Browser 本地运行时启动失败恢复页说明文案
+  "app.startup.failedDesc": "初始化本地运行环境时遇到异常，请点击重试或刷新页面恢复。",
+  // 启动恢复页重试按钮
+  "app.startup.retry": "重试",
+  // 启动恢复页重试中按钮文案
+  "app.startup.retrying": "正在重试…",
+  // 启动恢复页刷新页面按钮
+  "app.startup.reload": "刷新页面",
   // 设置弹窗标题
   "settings.title": "设置",
   // 设置弹窗中的文本模型 tab 标签
@@ -267,6 +281,10 @@ export const zhCN = {
   "settings.account.signInGitHub": "使用 GitHub 登录",
   // 账号 tab 点击登录后跳转中的按钮文案
   "settings.account.redirecting": "正在跳转…",
+  // 账号 tab 点击登录后超过 10s 未完成跳转时的慢网络提示文案
+  "settings.account.signInSlowHint": "连接 GitHub 登录服务较慢，若长时间无响应请检查网络或代理设置后重试。",
+  // 账号 tab 慢跳转状态下的取消登录按钮
+  "settings.account.cancelSignIn": "取消",
   // 账号 tab 已登录态的第三方来源标识，{provider} 为提供商名称
   "settings.account.signedInVia": "通过 {provider} 登录",
   // 账号 tab 用户未设置显示名与邮箱时的兜底称呼
@@ -277,6 +295,10 @@ export const zhCN = {
   "settings.account.signingOut": "正在退出…",
   // 账号 tab 退出登录失败时的 toast
   "settings.account.signOutFailed": "退出登录失败，请稍后重试",
+  // 账号 tab 退出登录请求超时时的 toast
+  "settings.account.signOutTimeout": "退出登录超时，请检查网络后重试",
+  // 账号 tab 请求云端服务超时时的错误说明
+  "settings.account.errorTimeout": "连接云端服务超时，请检查网络后重试（本地数据不受影响）。",
   // 账号 tab 网络不可达时的错误说明
   "settings.account.errorNetwork": "无法连接云端服务，请检查网络后重试（本地数据不受影响）。",
   // 账号 tab 服务端异常或响应非法时的错误说明
@@ -289,10 +311,14 @@ export const zhCN = {
   "settings.account.cancelled": "已取消登录授权",
   // OAuth 回调临时会话过期时的 toast
   "settings.account.sessionExpired": "登录会话已过期，请重新尝试",
+  // OAuth 回调云端与上游登录服务交互超时时的 toast
+  "settings.account.oauthTimeout": "连接登录服务超时，请检查网络后重试",
   // OAuth 回调其他失败时的 toast
   "settings.account.oauthFailed": "登录失败，请稍后重试",
   // OAuth 回调完成但未能读取到会话 Cookie 时的 toast
   "settings.account.cookieBlocked": "未能保存登录状态，请检查浏览器是否拦截了 Cookie",
+  // OAuth 回调完成但拉取 /v1/auth/me 超时时的 toast
+  "settings.account.signInVerifyTimeout": "登录完成但验证状态超时，请稍后在设置中重试",
   // OAuth 回调完成但拉取 /v1/auth/me 失败时的 toast
   "settings.account.signInVerifyFailed": "登录完成但暂时无法验证状态，请稍后在设置中重试",
 
@@ -1650,6 +1676,8 @@ export const zhCN = {
   "onboarding.settingsTooltip.authOrApiKey": "登录或填写模型 API 密钥",
   // 引导页右上角设置图标提示（desktop/web 端，无云登录时仅提示填写模型 API Key）
   "onboarding.settingsTooltip.apiKey": "填写模型 API 密钥",
+  // 引导页浏览器端运行能力尚未就绪时的等待提示文案
+  "onboarding.connectingRuntime": "正在准备本地运行环境…",
   // 引导页操作（打开/创建）发生未预期异常时的通用错误提示
   "onboarding.error.unexpected": "操作失败，请重试",
   "onboarding.browser.createProject": "创建项目",

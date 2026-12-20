@@ -142,7 +142,10 @@ func (v *JWKSVerifier) Verify(ctx context.Context, tokenString string) (*Verifie
 			return nil, fmt.Errorf("%w: %v", ErrUnknownKID, err)
 		}
 		if errors.Is(err, keyfunc.ErrKeyfunc) || errors.Is(err, context.DeadlineExceeded) {
-			return nil, fmt.Errorf("%w: %v", ErrJWKSUnavailable, err)
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) && !errors.Is(err, context.DeadlineExceeded) {
+				return nil, fmt.Errorf("%w: %w: %w", ErrJWKSUnavailable, ctx.Err(), err)
+			}
+			return nil, fmt.Errorf("%w: %w", ErrJWKSUnavailable, err)
 		}
 		return nil, err
 	}

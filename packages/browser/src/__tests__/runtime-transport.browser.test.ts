@@ -104,12 +104,136 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
     expect(port.terminate).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the DedicatedWorker when entering bfcache (persisted pagehide)", async () => {
-    const { port } = await connectTransport();
+  it("suspends and terminates the DedicatedWorker on persisted pagehide so bfcache never retains locks", async () => {
+    const { port, transport } = await connectTransport();
+    const onClosed = vi.fn();
+    transport.onClosed(onClosed);
 
     window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
 
-    expect(port.terminate).not.toHaveBeenCalled();
+    expect(port.terminate).toHaveBeenCalledTimes(1);
+    expect(onClosed).toHaveBeenCalledTimes(1);
+    await expect(transport.connect()).rejects.toThrow("spherse runtime worker suspended");
+  });
+
+  it("gracefully stops the active worker without suspending, coordinates with shutdown, and lets a fresh worker boot", async () => {
+    const { runtime, transport, port, createdCount } = await connectTransport();
+    const onClosed = vi.fn();
+    const onReopen = vi.fn();
+    transport.onClosed(onClosed);
+    transport.onReopen(onReopen);
+
+    port.postMessage.mockImplementation((msg: { type?: string }) => {
+      if (msg?.type === SHUTDOWN_SIGNAL) {
+        queueMicrotask(() => port.emit({ type: SHUTDOWN_ACK_SIGNAL }));
+      }
+    });
+
+    await runtime.gracefulStop(1_000);
+    expect(port.postMessage).toHaveBeenCalledWith({ type: SHUTDOWN_SIGNAL });
+    expect(port.terminate).toHaveBeenCalledTimes(1);
+    expect(onClosed).toHaveBeenCalledTimes(1);
+
+    const nextConnect = transport.connect();
+    expect(createdCount()).toBe(2);
+    port.emit({ type: READY_SIGNAL });
+    await expect(nextConnect).resolves.toBeUndefined();
+    expect(onReopen).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not double-emit onClosed when shutdown overlaps an in-flight gracefulStop", async () => {
+    vi.useFakeTimers();
+    try {
+      const { runtime, transport, port } = await connectTransport();
+      const onClosed = vi.fn();
+      transport.onClosed(onClosed);
+
+      const stopPromise = runtime.gracefulStop(500);
+      expect(onClosed).toHaveBeenCalledTimes(1);
+
+      const shutdownPromise = runtime.shutdown(1_000);
+      await vi.advanceTimersByTimeAsync(500);
+      await Promise.all([stopPromise, shutdownPromise]);
+
+      expect(port.terminate).toHaveBeenCalledTimes(1);
+      expect(onClosed).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("force-finishes an in-flight gracefulStop immediately when suspend runs", async () => {
+    vi.useFakeTimers();
+    try {
+      const { runtime, port } = await connectTransport();
+      const stopPromise = runtime.gracefulStop(1_000);
+      expect(port.terminate).not.toHaveBeenCalled();
+
+      runtime.suspend();
+      await stopPromise;
+      expect(port.terminate).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("falls back to terminating on gracefulStop timeout and waits for both old and new workers when shutdown overlaps acquire", async () => {
+    vi.useFakeTimers();
+    try {
+      const terminated: number[] = [];
+      const ackListeners = new Map<number, Set<(ev: MessageEvent) => void>>();
+      let nextWorkerId = 0;
+
+      class MultiFakeWorker {
+        readonly id = ++nextWorkerId;
+        postMessage = vi.fn();
+        terminate = vi.fn(() => {
+          terminated.push(this.id);
+        });
+        addEventListener(_type: string, listener: (ev: MessageEvent) => void) {
+          let set = ackListeners.get(this.id);
+          if (!set) {
+            set = new Set();
+            ackListeners.set(this.id, set);
+          }
+          set.add(listener);
+        }
+        removeEventListener(_type: string, listener: (ev: MessageEvent) => void) {
+          ackListeners.get(this.id)?.delete(listener);
+        }
+        onerror: ((event: ErrorEvent) => void) | null = null;
+      }
+
+      const emitFor = (id: number, data: unknown) => {
+        for (const fn of [...(ackListeners.get(id) ?? [])]) {
+          fn({ data } as MessageEvent);
+        }
+      };
+
+      vi.stubGlobal("Worker", MultiFakeWorker);
+      const { runtime, transport } = createIsolatedTransport();
+
+      const firstBoot = transport.connect();
+      emitFor(1, { type: READY_SIGNAL });
+      await firstBoot;
+
+      const stopFirst = runtime.gracefulStop(500);
+      const secondBoot = transport.connect();
+      emitFor(2, { type: READY_SIGNAL });
+      await secondBoot;
+
+      const shutdownPromise = runtime.shutdown(1_000);
+      emitFor(2, { type: SHUTDOWN_ACK_SIGNAL });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(terminated).toEqual([]);
+
+      await vi.advanceTimersByTimeAsync(500);
+      await Promise.all([stopFirst, shutdownPromise]);
+      expect(terminated).toEqual([1, 2]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("gracefully shuts down on ack and never resurrects a new worker on subsequent acquire", async () => {
@@ -216,7 +340,7 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
 
       const first = transport.connect();
       const rejection = expect(first).rejects.toThrow("spherse runtime worker boot timeout");
-      await vi.advanceTimersByTimeAsync(30_000);
+      await vi.advanceTimersByTimeAsync(15_000);
       await rejection;
       expect(port.terminate).toHaveBeenCalledTimes(1);
 

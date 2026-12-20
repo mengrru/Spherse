@@ -730,4 +730,31 @@ describe("ConnectionCapabilitiesBridge backoff retry and prefetch", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(qc2.getQueryData(connectionQueryKeys.capabilities())).toBeUndefined();
   });
+
+  it("pauses capability fetches while restoreError is set and resumes once cleared even with no active project", async () => {
+    const rpc = installFakeRpc();
+    await rpc.client.connect();
+    const queryClient = createTestQueryClient();
+
+    useAppStore.setState({
+      connection: { baseUrl: "http://localhost:53972", accessToken: null },
+      projects: new Map(),
+      activeProjectId: null,
+      restoreError: { kind: "timeout", message: "boot timeout" },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ConnectionCapabilitiesBridge />
+      </QueryClientProvider>,
+    );
+    await flushMicrotasks();
+    expect(capabilityCalls(rpc.transport)).toHaveLength(0);
+
+    act(() => {
+      useAppStore.setState({ restoreError: null });
+    });
+    await flushMicrotasks();
+    expect(capabilityCalls(rpc.transport)).toHaveLength(1);
+  });
 });

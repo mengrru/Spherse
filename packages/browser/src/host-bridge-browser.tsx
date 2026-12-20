@@ -8,6 +8,7 @@ import type {
 import { getSharedRpcClient } from "@spherse/app/lib/rpc/shared";
 import { createTypedRpcClient } from "@spherse/rpc";
 import { createBrowserAuthApi } from "./auth/cloud-auth.js";
+import { gracefulStopDefaultRuntimeWorker } from "./client/runtime-transport.js";
 import { createBrowserPreviewSandbox } from "./sandbox/host-sandbox.js";
 import { resolveBrowserChannel } from "./channel.js";
 import { storageKeyScope } from "./storage-scope.js";
@@ -18,7 +19,11 @@ const PREFS_STORAGE_KEY = `spherse:prefs${storageKeyScope()}`;
 const LAST_ACTIVE_PROJECT_KEY = `spherse:last-active-project${storageKeyScope()}`;
 const PLACEHOLDER_LAST_OPENED = new Date(0).toISOString();
 
-export function createBrowserHostBridge(): HostBridge {
+export interface BrowserHostBridgeOptions {
+  readonly onResumeRuntime?: () => void;
+}
+
+export function createBrowserHostBridge(options: BrowserHostBridgeOptions = {}): HostBridge {
   const rpcClient = getSharedRpcClient(window.location.origin, () => null);
   const typed = createTypedRpcClient(rpcClient);
   const channel = resolveBrowserChannel();
@@ -27,6 +32,8 @@ export function createBrowserHostBridge(): HostBridge {
       await typed.call("settings.syncCloudAuth", { authenticated });
     },
     onRuntimeReopen: (listener) => rpcClient.onReopen(listener),
+    onBeforeOAuthNavigate: () => gracefulStopDefaultRuntimeWorker(),
+    onCancelOAuthNavigate: options.onResumeRuntime,
   });
   const previewSandbox = createBrowserPreviewSandbox();
 
@@ -134,7 +141,7 @@ export function createBrowserHostBridge(): HostBridge {
     channel,
     startup: {
       redirectMissingProjectToIndex: true,
-      restoreFailureNotice: "unexpected",
+      restoreFailureNotice: "runtime-recovery",
     },
     getServerBaseUrl: async () => window.location.origin,
     getServerAccessToken: async () => null,
