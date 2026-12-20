@@ -11,7 +11,7 @@
   - desktop 注入 `createElectronHostBridge()`（`surface: "desktop"`，`openMode: "directory"`）
   - web 注入 `createWebHostBridge()`（`surface: "web"`），另挂恢复探针与版本守卫
   - browser 经 Web Locks 单实例门禁（`SingleInstanceGate`）注入 `createBrowserHostBridge()`（`surface: "browser"`，`openMode: "create-name"`，RPC 走 DedicatedWorker）
-- browser 首页复用 OnboardingPage：默认经 `browser-quick-start` 提供一键「快速开始」（`browser.createProject` `template: "quickstart"`），项目菜单保留命名建空项目，支持市场安装、`.zip` 导入导出；`agent-mcp` 全链路关闭
+- browser 首页复用 OnboardingPage：经 `browser-quick-start` 在首页与设置→帮助提供「快速开始」（`browser.createProject` `template: "quickstart"`），项目菜单保留命名建空项目，支持市场与 `.zip` 导入导出；`agent-mcp` 关闭
 - 壳只经 `@spherse/app` `package.json` `exports` 白名单导入（[ADR-0009](../../dev/decisions/0009-app-exports-whitelist.md)），ESLint 禁壳源码深度 import `@/`
 - **web 壳连接引导**：index 路由渲染 `bridge.renderConnectPage()`（扫码 / 二维码图片 / 手动输入，`lib/connect-payload.ts`）
   - URL 校验仅放行 `https://` 与 loopback `http://`（拒内嵌凭据），先经内存候选桥验证连通与鉴权后再落 `localStorage` `spherse:connection`（读端同校验 fail-closed）；断开清除并整页重载
