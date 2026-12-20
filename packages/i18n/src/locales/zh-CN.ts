@@ -306,6 +306,12 @@ export const zhCN = {
   "settings.help.description": "查看 Spherse 的使用文档、配置指南与示例。",
   // 帮助 tab 内打开文档的按钮文案，点击在系统浏览器打开 landing /docs 页
   "settings.help.openDocs": "查看文档",
+  // 帮助 tab 内（仅 browser surface）快速开始引导项目小节标题
+  "settings.help.quickStartTitle": "快速开始",
+  // 帮助 tab 内（仅 browser surface）快速开始引导项目说明文案
+  "settings.help.quickStartDescription": "创建一个带引导面板与悬浮小助手的入门项目，随时跟着边聊边玩。",
+  // 帮助 tab 内（仅 browser surface）创建引导项目的按钮文案
+  "settings.help.createQuickStart": "创建引导项目",
   // 关于 tab → 当前版本号前的标签
   "settings.about.version": "当前版本",
   // 关于页 web 端显示的桌面端（所连 server）版本行
