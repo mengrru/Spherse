@@ -13,6 +13,10 @@
     "./skills": {
       "types": "./dist/generated/preset-skills.d.ts",
       "import": "./dist/generated/preset-skills.js"
+    },
+    "./quickstart": {
+      "types": "./dist/generated/quickstart.d.ts",
+      "import": "./dist/generated/quickstart.js"
     }
   },
   "files": [

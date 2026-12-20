@@ -84,3 +84,21 @@ const presetSkillsTsContent = `export const PRESET_SKILL_SOURCES: { dir: string;
 `;
 writeFileSync(join(generatedDir, "preset-skills.ts"), presetSkillsTsContent, "utf-8");
 console.log("synced: preset skills → src/generated/preset-skills.ts (PRESET_SKILL_SOURCES)");
+
+const quickstartDir = join(templatesDir, "quickstart");
+const quickstartFiles = [
+  ["side-panel.html", "QUICKSTART_SIDE_PANEL_HTML"],
+  ["floating-assistant.html", "QUICKSTART_FLOATING_ASSISTANT_HTML"],
+];
+const quickstartLines = [];
+for (const [filename, constName] of quickstartFiles) {
+  const filePath = join(quickstartDir, filename);
+  if (!existsSync(filePath)) {
+    console.error(`quickstart template not found: templates/quickstart/${filename}`);
+    process.exit(1);
+  }
+  const content = readFileSync(filePath, "utf-8");
+  quickstartLines.push(`export const ${constName} = ${JSON.stringify(content)};`);
+}
+writeFileSync(join(generatedDir, "quickstart.ts"), `${quickstartLines.join("\n\n")}\n`, "utf-8");
+console.log("synced: templates/quickstart/* → src/generated/quickstart.ts");

@@ -160,4 +160,81 @@ describe("BrowserProjectRegistry duplicate ids", () => {
     expect(opened.getInfo("p-beta")?.name).toBe("beta");
     expect(warn).not.toHaveBeenCalled();
   });
+
+  it("creates a quickstart project with guided side panel, floating assistant, shared session binding, and deduplicated names", async () => {
+    const { registry: opened } = createRegistry(host, { groups: [createProbe().group] });
+    registry = opened;
+
+    const firstId = await opened.create("快速开始", { template: "quickstart", locale: "zh-CN" });
+    const firstRecord = opened.get(firstId);
+    expect(firstRecord).toBeDefined();
+    expect(firstRecord!.entry.name).toBe("快速开始");
+    expect(firstRecord!.entry.dirName).toBe("quick-start");
+
+    expect(firstRecord!.handle.project.getSidePanelSettings()).toEqual({
+      path: "quick-start/side-panel.html",
+    });
+    const { panels } = firstRecord!.handle.project.getFloatingPanelSettings();
+    expect(panels).toHaveLength(1);
+    expect(panels[0]).toMatchObject({
+      path: "quick-start/floating-assistant.html",
+      name: "小助手",
+      defaultSize: { width: 256, height: 148 },
+      defaultPosition: { anchor: "bottom-right", offsetX: 20, offsetY: 96 },
+    });
+
+    const projectDir = path.join(root, "projects", "quick-start");
+    const sideHtml = fs.readFileSync(path.join(projectDir, "quick-start", "side-panel.html"), "utf-8");
+    const floatingHtml = fs.readFileSync(
+      path.join(projectDir, "quick-start", "floating-assistant.html"),
+      "utf-8",
+    );
+    expect(sideHtml).toContain('lang="zh-CN" data-initial-locale="zh-CN"');
+    expect(floatingHtml).toContain('lang="zh-CN" data-initial-locale="zh-CN"');
+
+    const state = JSON.parse(
+      fs.readFileSync(path.join(projectDir, "quick-start", "state.data.json"), "utf-8"),
+    ) as { binding: { agentId: string; sessionId: string } };
+    expect(state.binding.agentId).toBeTruthy();
+    expect(state.binding.sessionId).toBeTruthy();
+
+    const agentStore = firstRecord!.handle.agents.get(state.binding.agentId);
+    expect(agentStore).toBeDefined();
+    const sessions = await agentStore!.sessions.listSessions();
+    expect(sessions.some((s) => s.id === state.binding.sessionId && s.title === "快速开始")).toBe(true);
+
+    const secondId = await opened.create("快速开始", { template: "quickstart", locale: "en" });
+    expect(secondId).not.toBe(firstId);
+    const secondRecord = opened.get(secondId);
+    expect(secondRecord?.entry.name).toBe("快速开始-2");
+    expect(secondRecord?.entry.dirName).toBe("quick-start-2");
+    expect(secondRecord?.handle.project.getFloatingPanelSettings().panels[0]?.name).toBe("Assistant");
+    const secondSideHtml = fs.readFileSync(
+      path.join(root, "projects", "quick-start-2", "quick-start", "side-panel.html"),
+      "utf-8",
+    );
+    expect(secondSideHtml).toContain('lang="en" data-initial-locale="en"');
+  });
+
+  it("rolls back quickstart project creation and destroys OPFS directory when template write fails", async () => {
+    let createdPort: ProjectFsPort | null = null;
+    openFsPort.mockImplementation(async (dirName: string) => {
+      const port = new ProjectFsPort(path.join(root, dirName));
+      port.failWritePath = "quick-start/floating-assistant.html";
+      createdPort = port;
+      return port;
+    });
+    const { registry: opened } = createRegistry(host, { groups: [createProbe().group] });
+    registry = opened;
+
+    await expect(
+      opened.create("Quick Start", { template: "quickstart", locale: "en" }),
+    ).rejects.toThrow("simulated write failure");
+
+    expect(opened.list()).toEqual([]);
+    expect(createdPort).not.toBeNull();
+    expect(createdPort!.destroyed).toBe(true);
+    expect(fs.existsSync(path.join(root, "projects", "quick-start"))).toBe(false);
+    expect(opfsFiles.get(REGISTRY_FILE)).toBeUndefined();
+  });
 });

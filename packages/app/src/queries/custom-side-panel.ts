@@ -9,10 +9,12 @@ export type CustomSidePanelResolution = { path: string | null };
 async function resolveCustomSidePanel(client: ApiClient): Promise<CustomSidePanelResolution> {
   const settings = await client.getSidePanelSettings();
   if (!settings.path) return { path: null };
-  const url = client.getPreviewUrl(settings.path);
-  if (!url) throw new Error("Preview ticket unavailable");
-  const res = await fetch(url);
-  return { path: res.ok ? settings.path : null };
+  try {
+    const info = await client.stat(settings.path);
+    return { path: info && !info.isDirectory ? settings.path : null };
+  } catch {
+    return { path: null };
+  }
 }
 
 export function customSidePanelQueryOptions(projectId: string, client: ApiClient, enabled = true) {

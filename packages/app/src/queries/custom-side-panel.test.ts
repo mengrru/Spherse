@@ -8,18 +8,16 @@ import {
   updateCustomSidePanelSettings,
 } from "./custom-side-panel";
 
-function fakeClient(settings: { path: string | null }): ApiClient {
+function fakeClient(
+  settings: { path: string | null },
+  statImpl?: (filePath: string) => Promise<{ isDirectory: boolean; size: number; mtime: number }>,
+): ApiClient {
   return {
     getSidePanelSettings: vi.fn().mockResolvedValue(settings),
-    getPreviewUrl: (filePath: string) => `http://preview/${filePath}`,
+    stat: vi.fn(
+      statImpl ?? (async () => ({ isDirectory: false, size: 120, mtime: 1 })),
+    ),
   } as unknown as ApiClient;
-}
-
-function stubProbeFetch(okByUrl: Record<string, boolean>) {
-  return vi.fn((input: RequestInfo | URL) => {
-    const url = String(input);
-    return Promise.resolve({ ok: okByUrl[url] ?? false } as Response);
-  });
 }
 
 describe("custom side panel query", () => {
@@ -38,38 +36,46 @@ describe("custom side panel query", () => {
     expect(options.gcTime).toBe(Number.POSITIVE_INFINITY);
   });
 
-  it("resolves the configured path when its file exists", async () => {
+  it("resolves the configured path when its file exists via RPC stat", async () => {
     const client = fakeClient({ path: "panel/index.html" });
-    vi.stubGlobal("fetch", stubProbeFetch({ "http://preview/panel/index.html": true }));
 
     const data = await queryClient.fetchQuery(customSidePanelQueryOptions("p1", client));
 
     expect(data).toEqual({ path: "panel/index.html" });
+    expect(client.stat).toHaveBeenCalledWith("panel/index.html");
   });
 
-  it("resolves a null path when nothing is configured, without index.html fallback", async () => {
+  it("resolves a null path when nothing is configured, without probing", async () => {
     const client = fakeClient({ path: null });
-    const fetchMock = stubProbeFetch({ "http://preview/index.html": true });
-    vi.stubGlobal("fetch", fetchMock);
 
     const data = await queryClient.fetchQuery(customSidePanelQueryOptions("p1", client));
 
     expect(data).toEqual({ path: null });
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(client.stat).not.toHaveBeenCalled();
   });
 
-  it("resolves a null path when the configured file is unreachable", async () => {
-    const client = fakeClient({ path: "gone.html" });
-    vi.stubGlobal("fetch", stubProbeFetch({}));
+  it("resolves a null path when the configured file is missing or is a directory", async () => {
+    const missingClient = fakeClient({ path: "gone.html" }, async () => {
+      throw new Error("not found");
+    });
+    expect(await queryClient.fetchQuery(customSidePanelQueryOptions("p1", missingClient))).toEqual({
+      path: null,
+    });
 
-    const data = await queryClient.fetchQuery(customSidePanelQueryOptions("p1", client));
-
-    expect(data).toEqual({ path: null });
+    const dirClient = fakeClient({ path: "folder.html" }, async () => ({
+      isDirectory: true,
+      size: 0,
+      mtime: 1,
+    }));
+    expect(await queryClient.fetchQuery(customSidePanelQueryOptions("p2", dirClient))).toEqual({
+      path: null,
+    });
   });
 
   it("propagates settings fetch errors instead of caching them as a missing panel", async () => {
     const client = {
       getSidePanelSettings: vi.fn().mockRejectedValue(new Error("offline")),
+      stat: vi.fn(),
     } as unknown as ApiClient;
 
     await expect(
@@ -79,7 +85,6 @@ describe("custom side panel query", () => {
 
   it("refetches after the settings dialog invalidates the cache", async () => {
     const client = fakeClient({ path: "panel/index.html" });
-    vi.stubGlobal("fetch", stubProbeFetch({ "http://preview/panel/index.html": true }));
 
     await queryClient.fetchQuery(customSidePanelQueryOptions("p1", client));
     await invalidateCustomSidePanel("p1");
@@ -92,7 +97,7 @@ describe("custom side panel query", () => {
     const client = {
       getSidePanelSettings: vi.fn().mockResolvedValue({ path: null }),
       updateSidePanelSettings: vi.fn().mockResolvedValue({ path: "panel/index.html" }),
-      getPreviewUrl: (filePath: string) => `http://preview/${filePath}`,
+      stat: vi.fn().mockResolvedValue({ isDirectory: false, size: 120, mtime: 1 }),
     } as unknown as ApiClient;
 
     await queryClient.fetchQuery(customSidePanelQueryOptions("p1", client));
@@ -107,10 +112,6 @@ describe("custom side panel query", () => {
   it("keeps per-project resolutions isolated", async () => {
     const clientA = fakeClient({ path: "a.html" });
     const clientB = fakeClient({ path: "b.html" });
-    vi.stubGlobal(
-      "fetch",
-      stubProbeFetch({ "http://preview/a.html": true, "http://preview/b.html": true }),
-    );
 
     const a = await queryClient.fetchQuery(customSidePanelQueryOptions("p1", clientA));
     const b = await queryClient.fetchQuery(customSidePanelQueryOptions("p2", clientB));

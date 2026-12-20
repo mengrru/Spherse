@@ -1,10 +1,25 @@
 export const PROJECT_META_DIR = ".spherse";
 
+export type FloatingPanelAnchor = "top-left" | "top-right" | "bottom-left" | "bottom-right";
+
+export interface FloatingPanelDefaultSize {
+  width: number;
+  height: number;
+}
+
+export interface FloatingPanelDefaultPosition {
+  anchor: FloatingPanelAnchor;
+  offsetX?: number;
+  offsetY?: number;
+}
+
 export interface FloatingPanelConfig {
   id: string;
   path: string;
   name?: string;
   hidden?: boolean;
+  defaultSize?: FloatingPanelDefaultSize;
+  defaultPosition?: FloatingPanelDefaultPosition;
 }
 
 export interface ProjectConfig {

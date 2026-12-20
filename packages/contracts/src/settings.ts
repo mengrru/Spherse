@@ -1,12 +1,43 @@
 import { Type, type Static } from "@sinclair/typebox";
 
 export const MAX_FLOATING_PANELS = 20;
+export const MIN_FLOATING_PANEL_WIDTH = 120;
+export const MIN_FLOATING_PANEL_HEIGHT = 80;
+export const MAX_FLOATING_PANEL_DEFAULT_WIDTH = 2400;
+export const MAX_FLOATING_PANEL_DEFAULT_HEIGHT = 1800;
+export const MAX_FLOATING_PANEL_OFFSET = 4000;
+
+const floatingPanelAnchor = Type.Union([
+  Type.Literal("top-left"),
+  Type.Literal("top-right"),
+  Type.Literal("bottom-left"),
+  Type.Literal("bottom-right"),
+]);
+
+const floatingPanelDefaultSize = Type.Object({
+  width: Type.Number({
+    minimum: MIN_FLOATING_PANEL_WIDTH,
+    maximum: MAX_FLOATING_PANEL_DEFAULT_WIDTH,
+  }),
+  height: Type.Number({
+    minimum: MIN_FLOATING_PANEL_HEIGHT,
+    maximum: MAX_FLOATING_PANEL_DEFAULT_HEIGHT,
+  }),
+});
+
+const floatingPanelDefaultPosition = Type.Object({
+  anchor: floatingPanelAnchor,
+  offsetX: Type.Optional(Type.Number({ minimum: 0, maximum: MAX_FLOATING_PANEL_OFFSET })),
+  offsetY: Type.Optional(Type.Number({ minimum: 0, maximum: MAX_FLOATING_PANEL_OFFSET })),
+});
 
 const floatingPanelConfig = Type.Object({
   id: Type.String(),
   path: Type.String(),
   name: Type.Optional(Type.String()),
   hidden: Type.Optional(Type.Boolean()),
+  defaultSize: Type.Optional(floatingPanelDefaultSize),
+  defaultPosition: Type.Optional(floatingPanelDefaultPosition),
 });
 
 const providerModelItem = Type.Object({
@@ -113,6 +144,9 @@ export const schemas = {
     ok: Type.Boolean(),
     path: Type.Union([Type.Null(), Type.String()]),
   }),
+  floatingPanelAnchor,
+  floatingPanelDefaultSize,
+  floatingPanelDefaultPosition,
   floatingPanelConfig,
   floatingPanelsSettingsResponse: Type.Object({
     ok: Type.Boolean(),
@@ -122,12 +156,16 @@ export const schemas = {
     path: Type.String({ minLength: 1 }),
     name: Type.Optional(Type.String()),
     hidden: Type.Optional(Type.Boolean()),
+    defaultSize: Type.Optional(floatingPanelDefaultSize),
+    defaultPosition: Type.Optional(floatingPanelDefaultPosition),
   }),
   floatingPanelUpdateRequest: Type.Object({
     id: Type.String({ minLength: 1 }),
     path: Type.Optional(Type.String()),
     name: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     hidden: Type.Optional(Type.Boolean()),
+    defaultSize: Type.Optional(Type.Union([floatingPanelDefaultSize, Type.Null()])),
+    defaultPosition: Type.Optional(Type.Union([floatingPanelDefaultPosition, Type.Null()])),
   }),
   floatingPanelRemoveRequest: Type.Object({
     id: Type.String({ minLength: 1 }),
@@ -173,6 +211,9 @@ export type WelcomePageSettingsRequest = Static<typeof schemas.welcomePageSettin
 export type WelcomePageSettingsResponse = Static<typeof schemas.welcomePageSettingsResponse>;
 export type SidePanelSettingsRequest = Static<typeof schemas.sidePanelSettingsRequest>;
 export type SidePanelSettingsResponse = Static<typeof schemas.sidePanelSettingsResponse>;
+export type FloatingPanelAnchorContract = Static<typeof floatingPanelAnchor>;
+export type FloatingPanelDefaultSizeContract = Static<typeof floatingPanelDefaultSize>;
+export type FloatingPanelDefaultPositionContract = Static<typeof floatingPanelDefaultPosition>;
 export type FloatingPanelConfigContract = Static<typeof schemas.floatingPanelConfig>;
 export type FloatingPanelsSettingsResponse = Static<typeof schemas.floatingPanelsSettingsResponse>;
 export type FloatingPanelAddRequest = Static<typeof schemas.floatingPanelAddRequest>;

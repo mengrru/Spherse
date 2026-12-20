@@ -73,6 +73,7 @@ describe("package entries", () => {
         "CUSTOM_PROVIDER_DEFAULTS",
         "DataFileCorruptedError",
         "DataValidationError",
+        "FLOATING_PANEL_LIMITS",
         "ForbiddenKeyError",
         "ManifestStaleError",
         "MigrationRequiredError",

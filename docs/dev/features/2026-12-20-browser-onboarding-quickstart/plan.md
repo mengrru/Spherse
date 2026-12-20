@@ -1,0 +1,21 @@
+# 实现计划：Browser 快速开始与浮动面板默认布局配置
+
+- [x] 1. 浮动面板默认尺寸与位置配置（`@spherse/core`、`@spherse/contracts`、`@spherse/rpc`、`@spherse/app`）
+  - [x] `packages/core`：类型、`FLOATING_PANEL_LIMITS`、`ProjectConfigStore` 校验/深拷贝/脏数据隔离、`ProjectService`、`manage_project_config` 工具与单测
+  - [x] `packages/contracts` & `packages/rpc`：常量、TypeBox schema、`browser.createProject` 参数扩展、`settings-project-group` 透传与一致性交叉单测
+  - [x] `packages/server`：真实项目契约测试补充 `defaultSize` / `defaultPosition`
+  - [x] `packages/app`：`types.ts`、`api.ts`、`api-adapter.ts`、`queries/floating-panels.ts`、`defaults.ts`、`FloatingPanelsManager.tsx` 与单测
+- [x] 2. Quick Start 模板与技能同步（`@spherse/presets`）
+  - [x] `templates/quickstart/side-panel.html`（三语、主题同步、5 条定稿 prompt、共享 session 懒自愈、底部静态登录/API Key 提示）
+  - [x] `templates/quickstart/floating-assistant.html`（透明紧凑、自动切换气泡 Action、悬浮小助手按钮、与侧边面板绑定同一 session）
+  - [x] `scripts/sync-templates.mjs`、`package.json` `./quickstart` 子路径、`skills/spherse-guide/SKILL.md` 与 `sync-templates.test.ts`
+- [x] 3. Browser 快速开始项目创建与 Onboarding 改造（`@spherse/browser`、`@spherse/app`、`@spherse/i18n`）
+  - [x] `packages/browser`：`package.json`、`src/worker/quickstart.ts`、`registry.ts`（延迟发布 + 有序回滚 + 去重命名）、`browser-projects-group.ts`、`host-bridge-browser.tsx` 与单测
+  - [x] `packages/app`：`feature-registry.ts`、`host-bridge.ts`、`OnboardingPage.tsx`、`queries/custom-side-panel.ts`、`test/capabilities.ts`、`feature-registry.test.ts`、`OnboardingPage.test.tsx`
+  - [x] `packages/i18n`：`zh-CN.ts`、`zh-TW.ts`、`en.ts`
+- [ ] 4. 全量验证、Browser E2E、Code Review 与 Doc Sync
+  - [x] 迁移并补充 `packages/browser/e2e/browser-runtime.spec.ts`
+  - [x] 运行 `npm run verify`、`npm run check:bundle` 及 Browser E2E
+  - [ ] commit 并派 `code-review` subagent 审查，处理有效反馈并追加 commit
+  - [ ] 运行 `doc-sync` 同步正式文档与 `docs/dev/backlog.md`
+  - [ ] 检查 `origin/dev` 并按需 rebase、push、创建 PR、贴出分级 review report、通知 `t4`

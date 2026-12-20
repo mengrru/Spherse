@@ -18,6 +18,8 @@ import type {
   AiAccessSettingsResponse,
   ContentResponse,
   FileEntry,
+  FloatingPanelDefaultPosition,
+  FloatingPanelDefaultSize,
   McpServerConfig,
   SidePanelSettingsResponse,
   ThemeSettingsResponse,
@@ -383,7 +385,13 @@ export function createRpcApiClient(
     async getFloatingPanelSettings() {
       return call("settings.getFloatingPanels", { projectId }, schemas.floatingPanelsSettingsResponse);
     },
-    async addFloatingPanel(input: { path: string; name?: string; hidden?: boolean }) {
+    async addFloatingPanel(input: {
+      path: string;
+      name?: string;
+      hidden?: boolean;
+      defaultSize?: FloatingPanelDefaultSize;
+      defaultPosition?: FloatingPanelDefaultPosition;
+    }) {
       return call(
         "settings.addFloatingPanel",
         {
@@ -391,13 +399,21 @@ export function createRpcApiClient(
           path: input.path,
           ...(input.name !== undefined ? { name: input.name } : {}),
           ...(input.hidden !== undefined ? { hidden: input.hidden } : {}),
+          ...(input.defaultSize !== undefined ? { defaultSize: input.defaultSize } : {}),
+          ...(input.defaultPosition !== undefined ? { defaultPosition: input.defaultPosition } : {}),
         },
         schemas.floatingPanelMutationResponse,
       );
     },
     async updateFloatingPanel(
       id: string,
-      patch: { path?: string; name?: string | null; hidden?: boolean },
+      patch: {
+        path?: string;
+        name?: string | null;
+        hidden?: boolean;
+        defaultSize?: FloatingPanelDefaultSize | null;
+        defaultPosition?: FloatingPanelDefaultPosition | null;
+      },
     ) {
       return call(
         "settings.updateFloatingPanel",
@@ -407,6 +423,8 @@ export function createRpcApiClient(
           ...(patch.path !== undefined ? { path: patch.path } : {}),
           ...(patch.name !== undefined ? { name: patch.name } : {}),
           ...(patch.hidden !== undefined ? { hidden: patch.hidden } : {}),
+          ...(patch.defaultSize !== undefined ? { defaultSize: patch.defaultSize } : {}),
+          ...(patch.defaultPosition !== undefined ? { defaultPosition: patch.defaultPosition } : {}),
         },
         schemas.floatingPanelMutationResponse,
       );

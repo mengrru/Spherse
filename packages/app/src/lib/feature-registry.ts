@@ -21,6 +21,7 @@ export type FeatureName =
   | "open-project-folder"
   | "project-zip-import"
   | "project-export"
+  | "browser-quick-start"
   | "project-marketplace"
   | "skill-marketplace"
   | "skill-local-install"
@@ -81,6 +82,10 @@ export const FEATURE_RULES: Record<FeatureName, FeatureRule> = {
     requiresRuntime: ["browser.importProject"],
   },
   "project-export": { surfaces: BROWSER_ONLY },
+  "browser-quick-start": {
+    surfaces: BROWSER_ONLY,
+    requiresRuntime: ["browser.createProject"],
+  },
   "project-marketplace": {
     surfaces: LOCAL_HOST,
     requiresRuntime: ["marketplace.projects", "marketplace.installProject"],

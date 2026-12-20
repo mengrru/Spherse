@@ -141,6 +141,7 @@ export interface ProjectHostApi {
   selectDirectory(): Promise<string | null>;
   selectSkillZip(): Promise<string | null>;
   openProject(projectRoot: string): Promise<{ projectId: string } | null>;
+  createQuickStartProject?(options: { name: string; locale: string }): Promise<{ projectId: string }>;
   importProjectZip?(file: File): Promise<{ projectId: string }>;
   exportProjectZip?(projectId: string, mode?: ProjectExportMode): Promise<{ filename: string }>;
   restoreProjects(): Promise<RestoredProject[]>;

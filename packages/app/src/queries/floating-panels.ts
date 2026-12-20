@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ApiClient } from "../lib/api";
 import type {
+  FloatingPanelDefaultPosition,
+  FloatingPanelDefaultSize,
   FloatingPanelMutationResponse,
   FloatingPanelRemoveResponse,
   FloatingPanelsSettingsResponse,
@@ -48,7 +50,13 @@ function writeCacheIfCurrent(
 export async function addFloatingPanelSetting(
   projectId: string,
   client: ApiClient,
-  input: { path: string; name?: string; hidden?: boolean },
+  input: {
+    path: string;
+    name?: string;
+    hidden?: boolean;
+    defaultSize?: FloatingPanelDefaultSize;
+    defaultPosition?: FloatingPanelDefaultPosition;
+  },
 ): Promise<FloatingPanelMutationResponse> {
   const generation = getProjectGeneration(projectId);
   const result = await client.addFloatingPanel(input);
@@ -60,7 +68,13 @@ export async function updateFloatingPanelSetting(
   projectId: string,
   client: ApiClient,
   id: string,
-  patch: { path?: string; name?: string | null; hidden?: boolean },
+  patch: {
+    path?: string;
+    name?: string | null;
+    hidden?: boolean;
+    defaultSize?: FloatingPanelDefaultSize | null;
+    defaultPosition?: FloatingPanelDefaultPosition | null;
+  },
 ): Promise<FloatingPanelMutationResponse> {
   const generation = getProjectGeneration(projectId);
   const result = await client.updateFloatingPanel(id, patch);

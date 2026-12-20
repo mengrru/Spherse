@@ -1,6 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import {
+  MAX_FLOATING_PANEL_DEFAULT_HEIGHT,
+  MAX_FLOATING_PANEL_DEFAULT_WIDTH,
+  MAX_FLOATING_PANEL_OFFSET,
+  MAX_FLOATING_PANELS,
+  MIN_FLOATING_PANEL_HEIGHT,
+  MIN_FLOATING_PANEL_WIDTH,
+} from "@spherse/contracts";
+import { FLOATING_PANEL_LIMITS } from "@spherse/core";
 import { settingsProjectGroup } from "../../../methods/settings-project-group.js";
 import { dataOf, projectPool, type GroupedProject } from "./support.js";
 
@@ -126,21 +135,55 @@ describe("rpc-settings-project on a real core project", () => {
     expect(dataOf(await project.call("settings.getSidePanel"))).toEqual({ ok: true, path: null });
   });
 
+  it("keeps core FLOATING_PANEL_LIMITS in sync with @spherse/contracts constants", () => {
+    expect(FLOATING_PANEL_LIMITS).toEqual({
+      maxPanels: MAX_FLOATING_PANELS,
+      minWidth: MIN_FLOATING_PANEL_WIDTH,
+      minHeight: MIN_FLOATING_PANEL_HEIGHT,
+      maxDefaultWidth: MAX_FLOATING_PANEL_DEFAULT_WIDTH,
+      maxDefaultHeight: MAX_FLOATING_PANEL_DEFAULT_HEIGHT,
+      maxOffset: MAX_FLOATING_PANEL_OFFSET,
+    });
+  });
+
   it("settings.getFloatingPanels / add / update / remove persist panels with validation", async () => {
     const project = await pool.open({ groups: [settingsProjectGroup] });
 
     expect(dataOf(await project.call("settings.getFloatingPanels"))).toEqual({ ok: true, panels: [] });
 
-    const added = dataOf<{ ok: boolean; panel: { id: string; path: string; name?: string }; panels: unknown[] }>(
-      await project.call("settings.addFloatingPanel", { path: "./widgets/status.html", name: "Status" }),
+    const added = dataOf<{
+      ok: boolean;
+      panel: {
+        id: string;
+        path: string;
+        name?: string;
+        defaultSize?: { width: number; height: number };
+        defaultPosition?: { anchor: string; offsetX?: number; offsetY?: number };
+      };
+      panels: unknown[];
+    }>(
+      await project.call("settings.addFloatingPanel", {
+        path: "./widgets/status.html",
+        name: "Status",
+        defaultSize: { width: 256, height: 148 },
+        defaultPosition: { anchor: "bottom-right", offsetX: 20, offsetY: 96 },
+      }),
     );
     expect(added.ok).toBe(true);
     expect(added.panel.path).toBe("widgets/status.html");
     expect(added.panel.name).toBe("Status");
+    expect(added.panel.defaultSize).toEqual({ width: 256, height: 148 });
+    expect(added.panel.defaultPosition).toEqual({ anchor: "bottom-right", offsetX: 20, offsetY: 96 });
     expect(projectYaml(project)).toContain("floatingPanels:");
 
     const updated = dataOf<{ ok: boolean; panel: { id: string; path: string; hidden?: boolean }; panels: unknown[] }>(
-      await project.call("settings.updateFloatingPanel", { id: added.panel.id, hidden: true, name: null }),
+      await project.call("settings.updateFloatingPanel", {
+        id: added.panel.id,
+        hidden: true,
+        name: null,
+        defaultSize: null,
+        defaultPosition: null,
+      }),
     );
     expect(updated.panel).toEqual({ id: added.panel.id, path: "widgets/status.html", hidden: true });
 

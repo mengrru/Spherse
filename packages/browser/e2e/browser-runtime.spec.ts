@@ -2,15 +2,46 @@ import { expect, test } from "@playwright/test";
 import { installMiniRpcHook, rpcCall, setupMiniRpc } from "./helpers/mini-rpc";
 
 test.describe("browser runtime e2e", () => {
-  test("boots the shell, creates a project and renders the project view", async ({ page }) => {
+  test("boots the shell, quick-starts a project with guided side panel, floating assistant, and shared session", async ({
+    page,
+  }) => {
     await page.goto("/");
-    await page.waitForSelector("text=创建空项目", { timeout: 20000 });
-    await page.click("text=创建空项目");
-    const dialog = page.getByRole("dialog");
-    await dialog.getByLabel("项目名称").fill(`e2e-${Date.now()}`);
-    await dialog.getByRole("button", { name: "创建", exact: true }).click();
+    await page.waitForSelector("text=快速开始", { timeout: 20000 });
+    await expect(page.getByRole("button", { name: /创建空项目/ })).toHaveCount(0);
+
+    await page.getByRole("button", { name: /快速开始/ }).click();
     await page.waitForURL(/#\/project\/.+/, { timeout: 30000 });
-    await expect(page.locator("body")).toContainText("对话", { timeout: 20000 });
+    await expect(page.locator("[data-project-switcher]")).toContainText("快速开始", { timeout: 15000 });
+
+    const sideFrame = page.frameLocator('iframe[title="侧边面板"]');
+    await expect(sideFrame.locator("#cta")).toContainText("和小助手对话", { timeout: 20000 });
+    await expect(sideFrame.locator(".prompt")).toHaveCount(5, { timeout: 15000 });
+    await expect(sideFrame.locator("#noteText")).toContainText("登录账号或手动添加 API Key");
+
+    const floatingRoot = page.locator("[data-floating-panel-root]");
+    await expect(floatingRoot).toBeVisible({ timeout: 20000 });
+    const floatingBox = await floatingRoot.boundingBox();
+    expect(floatingBox).not.toBeNull();
+    expect(Math.round(floatingBox!.width)).toBe(256);
+    expect(Math.round(floatingBox!.height)).toBe(148);
+
+    const floatingFrame = page.frameLocator('iframe[title="小助手"]');
+    await expect(floatingFrame.locator("#bubbleAction")).toBeVisible({ timeout: 20000 });
+    await expect(floatingFrame.locator("#avatarBtn")).toBeVisible({ timeout: 20000 });
+
+    await sideFrame.locator("#cta").click();
+    await page.waitForURL(/#\/project\/[^/]+\/chat\/([^/?#]+)/, { timeout: 20000 });
+    const firstSessionId = page.url().match(/#\/project\/[^/]+\/chat\/([^/?#]+)/)?.[1] ?? "";
+    expect(firstSessionId).toBeTruthy();
+
+    const projectId = page.url().match(/#\/project\/([^/?#]+)/)?.[1] ?? "";
+    await page.goto(`/#/project/${projectId}`);
+    await expect(page).toHaveURL(new RegExp(`#/project/${projectId}$`));
+
+    await floatingFrame.locator("#avatarBtn").click();
+    await page.waitForURL(/#\/project\/[^/]+\/chat\/([^/?#]+)/, { timeout: 20000 });
+    const secondSessionId = page.url().match(/#\/project\/[^/]+\/chat\/([^/?#]+)/)?.[1] ?? "";
+    expect(secondSessionId).toBe(firstSessionId);
   });
 
   test("redirects unknown hash fragments and boots via DedicatedWorker when SharedWorker and SW are unavailable", async ({ page }) => {
@@ -20,29 +51,31 @@ test.describe("browser runtime e2e", () => {
     });
 
     await page.goto("/#wechat_redirect");
-    await page.waitForSelector("text=创建空项目", { timeout: 20000 });
+    await page.waitForSelector("text=快速开始", { timeout: 20000 });
     await expect(page.locator("body")).not.toContainText("应用出现了问题");
 
-    await page.click("text=创建空项目");
-    const dialog = page.getByRole("dialog");
-    await dialog.getByLabel("项目名称").fill(`webview-${Date.now()}`);
-    await dialog.getByRole("button", { name: "创建", exact: true }).click();
+    await page.getByRole("button", { name: /快速开始/ }).click();
     await page.waitForURL(/#\/project\/.+/, { timeout: 30000 });
-    await expect(page.locator("body")).toContainText("对话", { timeout: 20000 });
+    const sideFrame = page.frameLocator('iframe[title="侧边面板"]');
+    await expect(sideFrame.locator("#cta")).toContainText("和小助手对话", { timeout: 20000 });
   });
 
   test("exports a project as zip and re-imports it from the project menu", async ({ page }) => {
     await page.goto("/");
-    await page.waitForSelector("text=创建空项目", { timeout: 20000 });
+    await page.waitForSelector("text=快速开始", { timeout: 20000 });
     await expect(page.getByRole("button", { name: /打开或创建项目/ })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /导入备份/ })).toBeVisible();
 
+    await page.getByRole("button", { name: /快速开始/ }).click();
+    await page.waitForURL(/#\/project\/.+/, { timeout: 30000 });
+
     const projectName = `zip-e2e-${Date.now()}`;
-    await page.click("text=创建空项目");
+    await page.locator("[data-project-switcher]").click();
+    await page.getByRole("menuitem", { name: "从本地创建" }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("项目名称").fill(projectName);
     await dialog.getByRole("button", { name: "创建", exact: true }).click();
-    await page.waitForURL(/#\/project\/.+/, { timeout: 30000 });
+    await expect(page.locator("[data-project-switcher]")).toContainText(projectName, { timeout: 20000 });
 
     const originalId = page.url().match(/#\/project\/([^/?#]+)/)?.[1] ?? "";
     expect(originalId).toBeTruthy();
@@ -119,13 +152,9 @@ test.describe("browser runtime e2e", () => {
   test("enforces single-tab Web Lock gate and cleanly transfers ownership on takeover", async ({ context }) => {
     const page1 = await context.newPage();
     await page1.goto("/");
-    await page1.waitForSelector("text=创建空项目", { timeout: 20000 });
+    await page1.waitForSelector("text=快速开始", { timeout: 20000 });
 
-    const projectName = `takeover-${Date.now()}`;
-    await page1.click("text=创建空项目");
-    const dialog = page1.getByRole("dialog");
-    await dialog.getByLabel("项目名称").fill(projectName);
-    await dialog.getByRole("button", { name: "创建", exact: true }).click();
+    await page1.getByRole("button", { name: /快速开始/ }).click();
     await page1.waitForURL(/#\/project\/.+/, { timeout: 30000 });
 
     const page2 = await context.newPage();
@@ -136,7 +165,7 @@ test.describe("browser runtime e2e", () => {
 
     await expect(page1.getByText("当前标签页已暂停")).toBeVisible({ timeout: 15000 });
     await page2.waitForURL(/#\/project\/.+/, { timeout: 30000 });
-    await expect(page2.locator("[data-project-switcher]")).toContainText(projectName, { timeout: 15000 });
+    await expect(page2.locator("[data-project-switcher]")).toContainText("快速开始", { timeout: 15000 });
 
     await page2.close();
     await page1.close();
@@ -302,7 +331,7 @@ test.describe("resource plane via SW", () => {
 
   test("intercepts SPA entry navigation network-first in SW and overwrites stale cache with canonical HTML", async ({ page }) => {
     await page.goto("/");
-    await page.waitForSelector("text=创建空项目", { timeout: 20000 });
+    await page.waitForSelector("text=快速开始", { timeout: 20000 });
     await expect
       .poll(async () => page.evaluate(() => navigator.serviceWorker.controller !== null), {
         timeout: 15000,
@@ -321,7 +350,7 @@ test.describe("resource plane via SW", () => {
     });
 
     await page.goto("/?auth_check=1");
-    await page.waitForSelector("text=创建空项目", { timeout: 20000 });
+    await page.waitForSelector("text=快速开始", { timeout: 20000 });
     await expect(page.locator("body")).not.toContainText("stale-sentinel");
     expect(await page.evaluate(() => window.location.search)).toBe("?auth_check=1");
 
@@ -353,12 +382,17 @@ test.describe("resource plane via SW", () => {
   test("uploads files from the file tree and UI SDK into OPFS and previews them", async ({ page }) => {
     await installMiniRpcHook(page);
     await page.goto("/");
-    await page.waitForSelector("text=创建空项目", { timeout: 20000 });
-    await page.click("text=创建空项目");
-    const dialog = page.getByRole("dialog");
-    await dialog.getByLabel("项目名称").fill(`upload-e2e-${Date.now()}`);
-    await dialog.getByRole("button", { name: "创建", exact: true }).click();
+    await page.waitForSelector("text=快速开始", { timeout: 20000 });
+    await page.getByRole("button", { name: /快速开始/ }).click();
     await page.waitForURL(/#\/project\/.+/, { timeout: 30000 });
+
+    const projectName = `upload-e2e-${Date.now()}`;
+    await page.locator("[data-project-switcher]").click();
+    await page.getByRole("menuitem", { name: "从本地创建" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("项目名称").fill(projectName);
+    await dialog.getByRole("button", { name: "创建", exact: true }).click();
+    await expect(page.locator("[data-project-switcher]")).toContainText(projectName, { timeout: 20000 });
 
     const agentsRow = page.getByText("AGENTS.md", { exact: true });
     await expect(agentsRow).toBeVisible({ timeout: 20000 });
@@ -474,17 +508,14 @@ test.describe("mobile root rem scaling", () => {
     try {
       const mobilePage = await mobileCtx.newPage();
       await mobilePage.goto("/");
-      await mobilePage.waitForSelector("text=创建空项目", { timeout: 20000 });
+      await mobilePage.waitForSelector("text=快速开始", { timeout: 20000 });
 
       const mobileRootFontSize = await mobilePage.evaluate(
         () => window.getComputedStyle(document.documentElement).fontSize,
       );
       expect(mobileRootFontSize).toBe("18px");
 
-      await mobilePage.click("text=创建空项目");
-      const dialog = mobilePage.getByRole("dialog");
-      await dialog.getByLabel("项目名称").fill(`mobile-scale-${Date.now()}`);
-      await dialog.getByRole("button", { name: "创建", exact: true }).click();
+      await mobilePage.getByRole("button", { name: /快速开始/ }).click();
       await mobilePage.waitForURL(/#\/project\/.+/, { timeout: 30000 });
 
       const overflow = await mobilePage.evaluate(() => ({
@@ -521,7 +552,7 @@ test.describe("mobile root rem scaling", () => {
     try {
       const narrowDesktopPage = await narrowDesktopCtx.newPage();
       await narrowDesktopPage.goto("/");
-      await narrowDesktopPage.waitForSelector("text=创建空项目", { timeout: 20000 });
+      await narrowDesktopPage.waitForSelector("text=快速开始", { timeout: 20000 });
       const fontSize = await narrowDesktopPage.evaluate(
         () => window.getComputedStyle(document.documentElement).fontSize,
       );
@@ -541,7 +572,7 @@ test.describe("mobile root rem scaling", () => {
     try {
       const wideTouchPage = await wideTouchCtx.newPage();
       await wideTouchPage.goto("/");
-      await wideTouchPage.waitForSelector("text=创建空项目", { timeout: 20000 });
+      await wideTouchPage.waitForSelector("text=快速开始", { timeout: 20000 });
       const fontSize = await wideTouchPage.evaluate(
         () => window.getComputedStyle(document.documentElement).fontSize,
       );

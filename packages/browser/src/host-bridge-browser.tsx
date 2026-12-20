@@ -53,6 +53,14 @@ export function createBrowserHostBridge(): HostBridge {
       const result = await typed.call("browser.createProject", { name });
       return { projectId: result.projectId };
     },
+    async createQuickStartProject(options: { name: string; locale: string }) {
+      const result = await typed.call("browser.createProject", {
+        name: options.name,
+        template: "quickstart",
+        locale: options.locale,
+      });
+      return { projectId: result.projectId };
+    },
     async importProjectZip(file: File) {
       const result = await typed.call("browser.importProject", { file, filename: file.name });
       return { projectId: result.projectId };

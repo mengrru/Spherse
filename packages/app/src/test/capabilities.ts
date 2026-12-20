@@ -7,6 +7,7 @@ export const ALL_APP_CAPABILITIES: readonly string[] = [
   "marketplace.installProject",
   "marketplace.prompts",
   "skills.listMarketplace",
+  "browser.createProject",
   "browser.importProject",
 ];
 

@@ -102,4 +102,34 @@ describe("sync-templates", () => {
     );
     expect(AGENTS_INDEX_TEMPLATE).toBe(sourceFile);
   });
+
+  it("generates quickstart.ts with self-contained side-panel and floating-assistant templates", async () => {
+    const content = fs.readFileSync(path.join(generatedDir, "quickstart.ts"), "utf-8");
+    expect(content).toContain("export const QUICKSTART_SIDE_PANEL_HTML");
+    expect(content).toContain("export const QUICKSTART_FLOATING_ASSISTANT_HTML");
+
+    const { QUICKSTART_SIDE_PANEL_HTML, QUICKSTART_FLOATING_ASSISTANT_HTML } = await import(
+      "../src/generated/quickstart.js"
+    );
+
+    const sideSource = fs.readFileSync(
+      path.join(rootDir, "templates", "quickstart", "side-panel.html"),
+      "utf-8",
+    );
+    const floatingSource = fs.readFileSync(
+      path.join(rootDir, "templates", "quickstart", "floating-assistant.html"),
+      "utf-8",
+    );
+    expect(QUICKSTART_SIDE_PANEL_HTML).toBe(sideSource);
+    expect(QUICKSTART_FLOATING_ASSISTANT_HTML).toBe(floatingSource);
+
+    for (const html of [QUICKSTART_SIDE_PANEL_HTML, QUICKSTART_FLOATING_ASSISTANT_HTML]) {
+      expect(html).not.toContain("window.parent");
+      expect(html).toContain("quick-start/state.data.json");
+      expect(html).toContain("host:change");
+      expect(html).toContain("zh-CN");
+      expect(html).toContain("zh-TW");
+      expect(html).toContain("en: {");
+    }
+  });
 });

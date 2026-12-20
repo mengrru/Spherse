@@ -479,7 +479,11 @@ export const rpcMethodSchemas = {
     result: schemas.uploadResponse,
   },
   "browser.createProject": {
-    params: Type.Object({ name: Type.String({ minLength: 1, maxLength: 64 }) }),
+    params: Type.Object({
+      name: Type.String({ minLength: 1, maxLength: 64 }),
+      template: Type.Optional(Type.Union([Type.Literal("empty"), Type.Literal("quickstart")])),
+      locale: Type.Optional(Type.String({ minLength: 1, maxLength: 32 })),
+    }),
     result: Type.Object({ projectId: Type.String() }),
   },
   "browser.importProject": {

@@ -1620,7 +1620,9 @@ export const zhCN = {
   "onboarding.subtitle": "搭建属于你自己的世界",
   // 引导卡片1按钮（desktop surface）：打开已有项目或新建项目（合并入口，点击后弹出目录选择器，可选择已有文件夹，也可在其中新建文件夹）
   "onboarding.action.openOrCreate": "打开或创建项目",
-  // 引导卡片1按钮（仅 browser surface）：在浏览器本地创建空项目，点击后弹出名称输入对话框
+  // 引导卡片1按钮（仅 browser surface）：一键创建预置引导面板与悬浮小助手的快速开始项目
+  "onboarding.action.quickStart": "⚡ 快速开始",
+  // 引导卡片1按钮（仅 browser surface 降级态）：在浏览器本地创建空项目，点击后弹出名称输入对话框
   "onboarding.action.createEmpty": "创建空项目",
   // 引导卡片2按钮：打开项目市场（弹窗浏览并下载市场项目），口语化邀请 + emoji，引导新用户优先尝试
   "onboarding.action.openMarket": "🛍️ 逛逛项目市场",
@@ -1628,12 +1630,16 @@ export const zhCN = {
   "onboarding.action.importZip": "导入备份",
   // 引导卡片1描述（desktop surface）：以提问区分两类用户（已有项目 / 从零开始）
   "onboarding.desc.openOrCreate": "手头已有项目文件夹？直接打开它；或新建一个文件夹，从零开始搭建",
-  // 引导卡片1描述（仅 browser surface）：说明在浏览器本地从零创建空白项目
+  // 引导卡片1描述（仅 browser surface）：说明一键创建带引导面板与悬浮小助手的新手项目
+  "onboarding.desc.quickStart": "一键创建带引导面板与悬浮小助手的新手项目，马上开始体验",
+  // 引导卡片1描述（仅 browser surface 降级态）：说明在浏览器本地从零创建空白项目
   "onboarding.desc.createEmpty": "新建一个空白项目，在浏览器中从零开始搭建",
   // 引导卡片2描述：面向不知从何下手的新用户，强调下载即玩
   "onboarding.desc.openMarket": "不知道从哪儿开始？挑一个现成的世界，下载打开就能玩",
   // 引导卡片3描述：面向已有项目备份压缩包的浏览器端用户
   "onboarding.desc.importZip": "选择本地项目备份（.zip）并导入到浏览器",
+  // 快速开始一键创建时的默认项目名称（重复创建会自动递增后缀）
+  "onboarding.quickStart.defaultProjectName": "快速开始",
   // 引导页操作（打开/创建）发生未预期异常时的通用错误提示
   "onboarding.error.unexpected": "操作失败，请重试",
   "onboarding.browser.createProject": "创建项目",

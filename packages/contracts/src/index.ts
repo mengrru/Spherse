@@ -97,7 +97,14 @@ export type {
 export { MAX_PROJECT_ZIP_BYTES, PROJECT_ZIP_ERROR_CODES } from "./project-zip.js";
 export type { ProjectZipErrorCode } from "./project-zip.js";
 
-export { MAX_FLOATING_PANELS } from "./settings.js";
+export {
+  MAX_FLOATING_PANELS,
+  MIN_FLOATING_PANEL_WIDTH,
+  MIN_FLOATING_PANEL_HEIGHT,
+  MAX_FLOATING_PANEL_DEFAULT_WIDTH,
+  MAX_FLOATING_PANEL_DEFAULT_HEIGHT,
+  MAX_FLOATING_PANEL_OFFSET,
+} from "./settings.js";
 export type {
   ProviderCatalogItemContract,
   ProviderCatalogContract,
@@ -107,6 +114,9 @@ export type {
   WelcomePageSettingsResponse,
   SidePanelSettingsRequest,
   SidePanelSettingsResponse,
+  FloatingPanelAnchorContract,
+  FloatingPanelDefaultSizeContract,
+  FloatingPanelDefaultPositionContract,
   FloatingPanelConfigContract,
   FloatingPanelsSettingsResponse,
   FloatingPanelAddRequest,

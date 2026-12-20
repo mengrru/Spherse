@@ -22,6 +22,14 @@ import {
   type RpcRegistry,
 } from "@spherse/rpc/registry";
 import { readOpfsJson, storageScope, writeOpfsJson } from "./opfs-json.js";
+import { applyQuickStartTemplate } from "./quickstart.js";
+
+export type BrowserProjectTemplate = "empty" | "quickstart";
+
+export interface CreateProjectOptions {
+  template?: BrowserProjectTemplate;
+  locale?: string;
+}
 
 const REGISTRY_FILE = `${storageScope()}spherse-registry.json`;
 const MAX_INSTALL_NAME_ATTEMPTS = 100;
@@ -117,6 +125,7 @@ export class BrowserProjectRegistry<Extra extends object = object> {
   private entries: RegistryEntry[] = [];
   private readonly records = new Map<string, ProjectRecord>();
   private readonly pendingOpens = new Map<string, Promise<ProjectRecord>>();
+  private readonly pendingCreates = new Set<Promise<unknown>>();
   private readonly removing = new Map<string, Promise<void>>();
   private readonly reservedDirs = new Set<string>();
   private readonly reservedNames = new Set<string>();
@@ -227,10 +236,13 @@ export class BrowserProjectRegistry<Extra extends object = object> {
     throw new ConflictError(`unable to find a free target directory for "${baseName}"`);
   }
 
-  private async reserveInstallTarget(baseName: string): Promise<{ displayName: string; dirName: string }> {
-    const displayName = this.reserveDisplayName(baseName);
+  private async reserveInstallTarget(
+    displayBaseName: string,
+    dirBaseName = displayBaseName,
+  ): Promise<{ displayName: string; dirName: string }> {
+    const displayName = this.reserveDisplayName(displayBaseName);
     try {
-      const dirName = await this.reserveFreeDirName(baseName);
+      const dirName = await this.reserveFreeDirName(dirBaseName);
       return { displayName, dirName };
     } catch (err) {
       this.reservedNames.delete(displayName);
@@ -238,9 +250,12 @@ export class BrowserProjectRegistry<Extra extends object = object> {
     }
   }
 
-  async create(name: string): Promise<string> {
+  async create(name: string, options?: CreateProjectOptions): Promise<string> {
     const trimmed = name.trim();
     if (trimmed.length === 0) throw new Error("project name is required");
+    if (options?.template === "quickstart") {
+      return this.createQuickStart(trimmed, options.locale);
+    }
     const existingByName = this.entries.find((entry) => entry.name === trimmed);
     if (existingByName) {
       const record = await this.ensureOpen(existingByName);
@@ -263,6 +278,61 @@ export class BrowserProjectRegistry<Extra extends object = object> {
     } finally {
       this.reservedDirs.delete(dirName);
       this.reservedNames.delete(trimmed);
+    }
+  }
+
+  private async createQuickStart(baseName: string, locale?: string): Promise<string> {
+    if (this.closing) {
+      throw new Error("Browser project registry is closing");
+    }
+    const task = (async () => {
+      const { displayName, dirName } = await this.reserveInstallTarget(baseName, "quick-start");
+      const storeKeyPrefix = `${storageScope()}projects/${dirName}`;
+      let fsPort: OpfsFsPort | undefined;
+      let record: ProjectRecord | undefined;
+      let releaseReservedProjectId: (() => void) | undefined;
+      try {
+        fsPort = await OpfsFsPort.open(storeKeyPrefix);
+        const entry: RegistryEntry = {
+          id: "",
+          name: displayName,
+          dirName,
+          createdAt: Date.now(),
+          lastOpened: new Date().toISOString(),
+        };
+        const opened = await this.doOpen(entry, { fsPort, deferPublish: true });
+        record = opened.record;
+        releaseReservedProjectId = opened.releaseReservedProjectId;
+        await applyQuickStartTemplate(record.handle, locale);
+        await this.persistUpdate((current) => [...current, record!.entry]);
+        this.failedWarmupByDir.delete(entry.dirName);
+        this.records.set(record.projectId, record);
+        return record.projectId;
+      } catch (err) {
+        if (record) {
+          this.records.delete(record.projectId);
+          await closeProject(record.handle, this.chatHub, this.rpcLogger).catch(() => {});
+        }
+        await fsPort?.destroy().catch(() => {});
+        if (isQuotaExceededError(err)) {
+          throw new RpcAppError(
+            RpcErrorCode.AppInvalidState,
+            "Browser storage quota exceeded while creating project",
+            { code: PROJECT_ZIP_ERROR_CODES.QUOTA_EXCEEDED },
+          );
+        }
+        throw err;
+      } finally {
+        releaseReservedProjectId?.();
+        this.reservedNames.delete(displayName);
+        this.reservedDirs.delete(dirName);
+      }
+    })();
+    this.pendingCreates.add(task);
+    try {
+      return await task;
+    } finally {
+      this.pendingCreates.delete(task);
     }
   }
 
@@ -350,7 +420,7 @@ export class BrowserProjectRegistry<Extra extends object = object> {
     const pending = this.pendingOpens.get(entry.dirName);
     if (pending) return pending;
     const removal = this.removing.get(entry.dirName);
-    const open = (): Promise<ProjectRecord> => this.doOpen(entry);
+    const open = (): Promise<ProjectRecord> => this.doOpen(entry).then((res) => res.record);
     const openPromise = removal ? removal.then(open) : open();
     const tracked = openPromise.then(
       (record) => {
@@ -376,10 +446,13 @@ export class BrowserProjectRegistry<Extra extends object = object> {
     return false;
   }
 
-  private async doOpen(entry: RegistryEntry): Promise<ProjectRecord> {
+  private async doOpen(
+    entry: RegistryEntry,
+    options?: { fsPort?: OpfsFsPort; deferPublish?: boolean },
+  ): Promise<{ record: ProjectRecord; releaseReservedProjectId?: () => void }> {
     const projectRoot = `/${storageScope()}projects/${entry.dirName}`;
     const storeKeyPrefix = `${storageScope()}projects/${entry.dirName}`;
-    const fsPort = await OpfsFsPort.open(storeKeyPrefix);
+    const fsPort = options?.fsPort ?? (await OpfsFsPort.open(storeKeyPrefix));
     const handle = await openProject(this.host.ctx, {
       projectRoot,
       projectName: entry.name,
@@ -391,6 +464,7 @@ export class BrowserProjectRegistry<Extra extends object = object> {
     let projectId: string;
     let reservedId: string | undefined;
     let record: ProjectRecord;
+    let handoffReservedId = false;
     try {
       rpc = await attachProjectRpc<Extra>(handle, {
         chatHub: this.chatHub,
@@ -414,6 +488,16 @@ export class BrowserProjectRegistry<Extra extends object = object> {
       record = { projectId, entry: { ...entry, id: projectId }, handle, rpc };
 
       record.entry.lastOpened = new Date().toISOString();
+      if (options?.deferPublish) {
+        handoffReservedId = true;
+        const idToRelease = reservedId;
+        return {
+          record,
+          releaseReservedProjectId: () => {
+            this.reservedProjectIds.delete(idToRelease);
+          },
+        };
+      }
       await this.persistUpdate((current) => {
         const persistedIndex = current.findIndex((candidate) => candidate.dirName === entry.dirName);
         if (persistedIndex < 0) return null;
@@ -427,11 +511,11 @@ export class BrowserProjectRegistry<Extra extends object = object> {
       await handle.fiber.dispose();
       throw err;
     } finally {
-      if (reservedId !== undefined) {
+      if (reservedId !== undefined && !handoffReservedId) {
         this.reservedProjectIds.delete(reservedId);
       }
     }
-    return record;
+    return { record };
   }
 
   get(projectId: string): ProjectRecord | undefined {
@@ -526,6 +610,7 @@ export class BrowserProjectRegistry<Extra extends object = object> {
     this.closeAllPromise = (async () => {
       await Promise.allSettled([
         ...this.pendingOpens.values(),
+        ...this.pendingCreates.values(),
         ...this.removing.values(),
         this.persistChain,
       ]);

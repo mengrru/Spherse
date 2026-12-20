@@ -30,14 +30,28 @@ describe("settings floating panels rpc methods", () => {
     const add = await project.call("settings.addFloatingPanel", {
       path: "./widgets/clock.html",
       name: "Clock",
+      defaultSize: { width: 220, height: 140 },
+      defaultPosition: { anchor: "top-right", offsetX: 12, offsetY: 16 },
     });
     expect(add).toMatchObject({
       type: "result",
       ok: true,
       data: {
         ok: true,
-        panel: { path: "widgets/clock.html", name: "Clock" },
-        panels: [{ path: "widgets/clock.html", name: "Clock" }],
+        panel: {
+          path: "widgets/clock.html",
+          name: "Clock",
+          defaultSize: { width: 220, height: 140 },
+          defaultPosition: { anchor: "top-right", offsetX: 12, offsetY: 16 },
+        },
+        panels: [
+          {
+            path: "widgets/clock.html",
+            name: "Clock",
+            defaultSize: { width: 220, height: 140 },
+            defaultPosition: { anchor: "top-right", offsetX: 12, offsetY: 16 },
+          },
+        ],
       },
     });
     const panelId = (add as { data: { panel: { id: string } } }).data.panel.id;
@@ -48,13 +62,21 @@ describe("settings floating panels rpc methods", () => {
       id: panelId,
       hidden: true,
       name: "Mini Clock",
+      defaultSize: { width: 240, height: 150 },
+      defaultPosition: null,
     });
     expect(update).toMatchObject({
       type: "result",
       ok: true,
       data: {
         ok: true,
-        panel: { id: panelId, path: "widgets/clock.html", name: "Mini Clock", hidden: true },
+        panel: {
+          id: panelId,
+          path: "widgets/clock.html",
+          name: "Mini Clock",
+          hidden: true,
+          defaultSize: { width: 240, height: 150 },
+        },
       },
     });
 
@@ -64,7 +86,15 @@ describe("settings floating panels rpc methods", () => {
       ok: true,
       data: {
         ok: true,
-        panels: [{ id: panelId, path: "widgets/clock.html", name: "Mini Clock", hidden: true }],
+        panels: [
+          {
+            id: panelId,
+            path: "widgets/clock.html",
+            name: "Mini Clock",
+            hidden: true,
+            defaultSize: { width: 240, height: 150 },
+          },
+        ],
       },
     });
 
