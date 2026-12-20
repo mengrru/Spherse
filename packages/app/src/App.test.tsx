@@ -1,9 +1,11 @@
+import type { ReactNode } from "react";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { createMemoryRouter, RouterProvider, type RouteObject } from "react-router";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { toast } from "sonner";
+import type { HostBridge, RestoredProject } from "./lib/host-bridge";
 import { HostBridgeProvider } from "./context/host-bridge-context";
 import { createMockHostBridge } from "./test/host-bridge";
 import { createTestQueryClient } from "./test/render";
@@ -44,14 +46,87 @@ vi.mock("./lib/rpc/shared", async (importOriginal) => {
   };
 });
 
-describe("App startup runtime recovery", () => {
-  const origHash = window.location.hash;
+const SAMPLE_PROJECT: RestoredProject = {
+  id: "p1",
+  path: "/projects/p1",
+  name: "World 1",
+  lastOpened: "2026-12-21T00:00:00.000Z",
+};
 
+function makeBridge(options: {
+  surface?: HostBridge["surface"];
+  baseUrl?: string;
+  startup?: HostBridge["startup"];
+  restoreProjects?: () => Promise<RestoredProject[]>;
+  lastActiveProject?: string | null;
+} = {}) {
+  const surface = options.surface ?? "browser";
+  const restoreProjects = vi.fn(options.restoreProjects ?? (async () => [SAMPLE_PROJECT]));
+  const bridge = createMockHostBridge({
+    surface,
+    ...(options.baseUrl !== undefined ? { getServerBaseUrl: vi.fn(async () => options.baseUrl!) } : {}),
+    startup:
+      options.startup ??
+      (surface === "browser"
+        ? { redirectMissingProjectToIndex: true, restoreFailureNotice: "runtime-recovery" }
+        : undefined),
+    project: {
+      openMode: surface === "browser" ? "create-name" : "directory",
+      selectDirectory: vi.fn(async () => null),
+      selectSkillZip: vi.fn(async () => null),
+      openProject: vi.fn(async () => ({ projectId: "p1" })),
+      restoreProjects,
+      addOpenProject: vi.fn(async () => {}),
+      closeProject: vi.fn(async () => {}),
+      openProjectFolder: vi.fn(async () => {}),
+      openFileExternal: vi.fn(async () => {}),
+      setLastActiveProject: vi.fn(async () => {}),
+      getLastActiveProject: vi.fn(async () => options.lastActiveProject ?? "p1"),
+    },
+  });
+  return { bridge, restoreProjects };
+}
+
+function renderAppRoute(
+  bridge: HostBridge,
+  options: {
+    initialEntry?: string;
+    indexElement?: ReactNode;
+    projectElement?: ReactNode;
+    projectChildren?: RouteObject[];
+  } = {},
+) {
+  const router = createMemoryRouter(
+    [
+      {
+        path: "/",
+        element: <App />,
+        children: [
+          { index: true, element: options.indexElement ?? <div>Onboarding Route</div> },
+          options.projectChildren
+            ? { path: "project/:projectId", children: options.projectChildren }
+            : { path: "project/:projectId", element: options.projectElement ?? <div>Project Route</div> },
+        ],
+      },
+    ],
+    { initialEntries: [options.initialEntry ?? "/project/p1"] },
+  );
+
+  const view = render(
+    <QueryClientProvider client={createTestQueryClient()}>
+      <HostBridgeProvider bridge={bridge}>
+        <RouterProvider router={router} />
+      </HostBridgeProvider>
+    </QueryClientProvider>,
+  );
+  return { view, router };
+}
+
+describe("App startup runtime recovery and auto-navigation", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     connectMock.mockResolvedValue(undefined);
     reconnectMock.mockResolvedValue(undefined);
-    window.location.hash = "#/project/p1";
     useAppStore.setState({
       connection: { baseUrl: "", accessToken: null },
       projects: new Map(),
@@ -64,74 +139,21 @@ describe("App startup runtime recovery", () => {
   });
 
   afterEach(() => {
-    window.location.hash = origHash;
+    localStorage.removeItem("spherse:last-route:p1");
     useBusStore.getState().teardown();
   });
 
-  function renderAppWithBridge(bridge: ReturnType<typeof createMockHostBridge>) {
-    const queryClient = createTestQueryClient();
-    const router = createMemoryRouter(
-      [
-        {
-          path: "/",
-          element: <App />,
-          children: [
-            { index: true, element: <div>Onboarding Route</div> },
-            { path: "project/:projectId", element: <div>Project Route</div> },
-          ],
-        },
-      ],
-      { initialEntries: ["/project/p1"] },
-    );
-
-    const view = render(
-      <QueryClientProvider client={queryClient}>
-        <HostBridgeProvider bridge={bridge}>
-          <RouterProvider router={router} />
-        </HostBridgeProvider>
-      </QueryClientProvider>,
-    );
-    return { view, router };
-  }
-
   it("renders StartupRecoveryView on browser runtime boot timeout without toast or redirect to onboarding, and recovers on retry", async () => {
     let shouldFail = true;
-    const restoreProjects = vi.fn(async () => {
-      if (shouldFail) {
-        throw new Error("spherse runtime worker boot timeout");
-      }
-      return [
-        {
-          id: "p1",
-          path: "/projects/p1",
-          name: "World 1",
-          lastOpened: "2026-12-21T00:00:00.000Z",
-        },
-      ];
-    });
-    const bridge = createMockHostBridge({
-      surface: "browser",
-      startup: {
-        redirectMissingProjectToIndex: true,
-        restoreFailureNotice: "runtime-recovery",
-      },
-      project: {
-        openMode: "create-name",
-        selectDirectory: vi.fn(async () => null),
-        selectSkillZip: vi.fn(async () => null),
-        openProject: vi.fn(async () => ({ projectId: "p1" })),
-        restoreProjects,
-        addOpenProject: vi.fn(async () => {}),
-        closeProject: vi.fn(async () => {}),
-        openProjectFolder: vi.fn(async () => {}),
-        openFileExternal: vi.fn(async () => {}),
-        setLastActiveProject: vi.fn(async () => {}),
-        getLastActiveProject: vi.fn(async () => "p1"),
+    const { bridge } = makeBridge({
+      restoreProjects: async () => {
+        if (shouldFail) throw new Error("spherse runtime worker boot timeout");
+        return [SAMPLE_PROJECT];
       },
     });
 
     const user = userEvent.setup();
-    const { router } = renderAppWithBridge(bridge);
+    const { router } = renderAppRoute(bridge, { initialEntry: "/project/p1" });
 
     expect(await screen.findByText("本地运行环境启动超时")).toBeInTheDocument();
     expect(toast.error).not.toHaveBeenCalled();
@@ -151,38 +173,14 @@ describe("App startup runtime recovery", () => {
 
   it("auto-recovers from StartupRecoveryView when bus reconnects in the background", async () => {
     let shouldFail = true;
-    const bridge = createMockHostBridge({
-      surface: "browser",
-      startup: {
-        redirectMissingProjectToIndex: true,
-        restoreFailureNotice: "runtime-recovery",
-      },
-      project: {
-        openMode: "create-name",
-        selectDirectory: vi.fn(async () => null),
-        selectSkillZip: vi.fn(async () => null),
-        openProject: vi.fn(async () => ({ projectId: "p1" })),
-        restoreProjects: vi.fn(async () => {
-          if (shouldFail) throw new Error("worker init failed");
-          return [
-            {
-              id: "p1",
-              path: "/projects/p1",
-              name: "World 1",
-              lastOpened: "2026-12-21T00:00:00.000Z",
-            },
-          ];
-        }),
-        addOpenProject: vi.fn(async () => {}),
-        closeProject: vi.fn(async () => {}),
-        openProjectFolder: vi.fn(async () => {}),
-        openFileExternal: vi.fn(async () => {}),
-        setLastActiveProject: vi.fn(async () => {}),
-        getLastActiveProject: vi.fn(async () => "p1"),
+    const { bridge } = makeBridge({
+      restoreProjects: async () => {
+        if (shouldFail) throw new Error("worker init failed");
+        return [SAMPLE_PROJECT];
       },
     });
 
-    renderAppWithBridge(bridge);
+    renderAppRoute(bridge, { initialEntry: "/project/p1" });
     expect(await screen.findByText("本地运行环境启动失败")).toBeInTheDocument();
 
     shouldFail = false;
@@ -197,30 +195,6 @@ describe("App startup runtime recovery", () => {
   });
 
   it("does not spawn a second restore when reconnect fails on retry, keeps reload enabled, and suppresses overlapping bus resync", async () => {
-    const restoreProjects = vi.fn(async () => {
-      throw new Error("spherse runtime worker boot timeout");
-    });
-    const bridge = createMockHostBridge({
-      surface: "browser",
-      startup: {
-        redirectMissingProjectToIndex: true,
-        restoreFailureNotice: "runtime-recovery",
-      },
-      project: {
-        openMode: "create-name",
-        selectDirectory: vi.fn(async () => null),
-        selectSkillZip: vi.fn(async () => null),
-        openProject: vi.fn(async () => ({ projectId: "p1" })),
-        restoreProjects,
-        addOpenProject: vi.fn(async () => {}),
-        closeProject: vi.fn(async () => {}),
-        openProjectFolder: vi.fn(async () => {}),
-        openFileExternal: vi.fn(async () => {}),
-        setLastActiveProject: vi.fn(async () => {}),
-        getLastActiveProject: vi.fn(async () => "p1"),
-      },
-    });
-
     connectMock.mockRejectedValueOnce(new Error("spherse runtime worker boot timeout"));
     let rejectReconnect!: (err: Error) => void;
     reconnectMock.mockImplementationOnce(
@@ -230,8 +204,14 @@ describe("App startup runtime recovery", () => {
         }),
     );
 
+    const { bridge, restoreProjects } = makeBridge({
+      restoreProjects: async () => {
+        throw new Error("spherse runtime worker boot timeout");
+      },
+    });
+
     const user = userEvent.setup();
-    renderAppWithBridge(bridge);
+    renderAppRoute(bridge, { initialEntry: "/project/p1" });
     expect(await screen.findByText("本地运行环境启动超时")).toBeInTheDocument();
     expect(restoreProjects).toHaveBeenCalledTimes(1);
 
@@ -252,5 +232,75 @@ describe("App startup runtime recovery", () => {
     expect(await screen.findByText("本地运行环境启动失败")).toBeInTheDocument();
     expect(restoreProjects).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: "重试" })).toBeEnabled();
+  });
+
+  it("navigates directly from root to restored project (including query lastRoute) without mounting OnboardingPage", async () => {
+    localStorage.setItem("spherse:last-route:p1", "/content?path=notes%2Fa.md");
+    let onboardingMounts = 0;
+    function CountingOnboarding() {
+      onboardingMounts += 1;
+      return <div>Onboarding Route</div>;
+    }
+
+    const { bridge } = makeBridge({ surface: "desktop" });
+    const { router } = renderAppRoute(bridge, {
+      initialEntry: "/",
+      indexElement: <CountingOnboarding />,
+      projectChildren: [{ path: "content", element: <div>Content Route</div> }],
+    });
+
+    expect(await screen.findByText("Content Route")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/project/p1/content");
+    expect(router.state.location.search).toBe("?path=notes%2Fa.md");
+    expect(onboardingMounts).toBe(0);
+  });
+
+  it("renders OnboardingPage normally when no projects exist and redirects missing or unconnected project routes without flashing them", async () => {
+    const empty = makeBridge({ restoreProjects: async () => [], lastActiveProject: null });
+    const { router: rootRouter, view: rootView } = renderAppRoute(empty.bridge, { initialEntry: "/" });
+    expect(await screen.findByText("Onboarding Route")).toBeInTheDocument();
+    expect(rootRouter.state.location.pathname).toBe("/");
+    rootView.unmount();
+
+    useAppStore.setState({ initializing: true, projects: new Map(), activeProjectId: null });
+    let projectMounts = 0;
+    function CountingProject() {
+      projectMounts += 1;
+      return <div>Project Route</div>;
+    }
+    const unconnected = makeBridge({
+      surface: "web",
+      baseUrl: "",
+      startup: { redirectMissingProjectToIndex: true, restoreFailureNotice: "connect-failed" },
+    });
+    const { router: webRouter } = renderAppRoute(unconnected.bridge, {
+      initialEntry: "/project/gone",
+      indexElement: <div>Connect Route</div>,
+      projectElement: <CountingProject />,
+    });
+
+    expect(await screen.findByText("Connect Route")).toBeInTheDocument();
+    expect(webRouter.state.location.pathname).toBe("/");
+    expect(projectMounts).toBe(0);
+  });
+
+  it("preserves web deep link query on index and never deadlocks when a corrupted lastRoute resolves back to root", async () => {
+    const web = makeBridge({
+      surface: "web",
+      startup: { redirectMissingProjectToIndex: true, restoreFailureNotice: "connect-failed" },
+    });
+    const { router: deepRouter, view: deepView } = renderAppRoute(web.bridge, {
+      initialEntry: "/?base=https%3A%2F%2Fremote.example&token=tok",
+      indexElement: <div>Connect Route</div>,
+    });
+    expect(await screen.findByText("Connect Route")).toBeInTheDocument();
+    expect(deepRouter.state.location.search).toBe("?base=https%3A%2F%2Fremote.example&token=tok");
+    deepView.unmount();
+
+    useAppStore.setState({ initializing: true, projects: new Map(), activeProjectId: null });
+    localStorage.setItem("spherse:last-route:p1", "/../..");
+    const corrupted = makeBridge();
+    renderAppRoute(corrupted.bridge, { initialEntry: "/" });
+    expect(await screen.findByText("Onboarding Route")).toBeInTheDocument();
   });
 });
