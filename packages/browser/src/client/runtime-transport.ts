@@ -3,17 +3,20 @@ import type { RpcCloseInfo, RpcTransport } from "@spherse/rpc";
 
 const READY_SIGNAL = "spherse-worker-ready";
 const ERROR_SIGNAL = "spherse-worker-error";
+const CLOSED_SIGNAL = "spherse-worker-closed";
 const SHUTDOWN_SIGNAL = "spherse-worker-shutdown";
 const SHUTDOWN_ACK_SIGNAL = "spherse-worker-shutdown-ack";
 const PING_SIGNAL = "spherse-worker-ping";
 const PONG_SIGNAL = "spherse-worker-pong";
-const BOOT_TIMEOUT_MS = 15_000;
+const BOOT_TIMEOUT_MS = 20_000;
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 3_000;
 const DEFAULT_GRACEFUL_STOP_TIMEOUT_MS = 1_000;
 const DEFAULT_PROBE_TIMEOUT_MS = 5_000;
+const DEFAULT_STALL_PROBE_DELAY_MS = 4_000;
 
 export interface RuntimeWorkerOptions {
   readonly probeTimeoutMs?: number;
+  readonly stallProbeDelayMs?: number;
 }
 
 interface WorkerEndpoint {
@@ -47,13 +50,16 @@ function createWorkerEndpoint(): WorkerEndpoint {
 
 export class RuntimeWorker {
   private readonly probeTimeoutMs: number;
+  private readonly stallProbeDelayMs: number;
   private endpoint: WorkerEndpoint | null = null;
   private readyPromise: Promise<void> | null = null;
   private rejectPendingBoot: ((err: Error) => void) | null = null;
   private bootTimer: ReturnType<typeof setTimeout> | null = null;
   private probeTimer: ReturnType<typeof setTimeout> | null = null;
+  private stallTimer: ReturnType<typeof setTimeout> | null = null;
   private activeProbeId: number | null = null;
   private nextProbeId = 0;
+  private readonly pendingRequests = new Map<number, number>();
   private pagehideRegistered = false;
   private hasAttemptedBoot = false;
   private everOpenedOrClosed = false;
@@ -73,6 +79,8 @@ export class RuntimeWorker {
 
   constructor(options: RuntimeWorkerOptions = {}) {
     this.probeTimeoutMs = options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+    const rawStallDelay = options.stallProbeDelayMs ?? DEFAULT_STALL_PROBE_DELAY_MS;
+    this.stallProbeDelayMs = Number.isFinite(rawStallDelay) && rawStallDelay > 0 ? rawStallDelay : 0;
   }
 
   private clearBootTimer(): void {
@@ -88,6 +96,48 @@ export class RuntimeWorker {
       this.probeTimer = null;
     }
     this.activeProbeId = null;
+  }
+
+  private clearStallTimer(): void {
+    if (this.stallTimer !== null) {
+      clearTimeout(this.stallTimer);
+      this.stallTimer = null;
+    }
+  }
+
+  private clearPendingRequests(): void {
+    this.clearStallTimer();
+    this.pendingRequests.clear();
+  }
+
+  private scheduleStallTimer(): void {
+    this.clearStallTimer();
+    if (
+      this.stallProbeDelayMs <= 0 ||
+      this.shutDown ||
+      this.suspended ||
+      !this.endpoint ||
+      !this.endpointReady ||
+      this.activeProbeId !== null ||
+      this.pendingRequests.size === 0
+    ) {
+      return;
+    }
+    const target = this.endpoint;
+    this.stallTimer = setTimeout(() => {
+      this.stallTimer = null;
+      if (
+        this.shutDown ||
+        this.suspended ||
+        this.endpoint !== target ||
+        !this.endpointReady ||
+        this.activeProbeId !== null ||
+        this.pendingRequests.size === 0
+      ) {
+        return;
+      }
+      this.probe();
+    }, this.stallProbeDelayMs);
   }
 
   private registerPagehide(): void {
@@ -135,6 +185,7 @@ export class RuntimeWorker {
     this.closeInfo = { reason: "closed" };
     this.unregisterPagehide();
     this.clearProbe();
+    this.clearPendingRequests();
     this.pendingStop?.forceFinish();
     if (this.endpoint) {
       console.warn("[spherse-runtime-worker] resetting worker", { reason: "suspend" });
@@ -152,6 +203,7 @@ export class RuntimeWorker {
     }
     this.clearBootTimer();
     this.clearProbe();
+    this.clearPendingRequests();
     const rejectBoot = this.rejectPendingBoot;
     this.rejectPendingBoot = null;
     this.endpoint = null;
@@ -216,6 +268,7 @@ export class RuntimeWorker {
   dispose(): void {
     this.unregisterPagehide();
     this.clearProbe();
+    this.clearPendingRequests();
     this.pendingStop?.forceFinish();
     if (this.endpoint) {
       this.resetEndpoint(this.endpoint, false, new Error("spherse runtime worker disposed"));
@@ -231,6 +284,7 @@ export class RuntimeWorker {
     this.closeInfo = { reason: "closed" };
     this.clearProbe();
     this.clearBootTimer();
+    this.clearPendingRequests();
     this.shutdownPromise = (async () => {
       const target = this.endpoint;
       const inFlightStop = this.pendingStop;
@@ -275,6 +329,7 @@ export class RuntimeWorker {
     if (this.endpoint !== target) return;
     this.clearBootTimer();
     this.clearProbe();
+    this.clearPendingRequests();
     const rejectBoot = this.rejectPendingBoot;
     this.rejectPendingBoot = null;
     this.endpoint = null;
@@ -350,7 +405,7 @@ export class RuntimeWorker {
 
         endpoint.addEventListener("message", (ev: MessageEvent) => {
           if (this.endpoint !== endpoint) return;
-          const data = ev.data as { type?: unknown; message?: unknown; id?: unknown } | undefined;
+          const data = ev.data as { type?: unknown; message?: unknown; id?: unknown; reason?: unknown } | undefined;
           if (data?.type === READY_SIGNAL) {
             if (this.shutDown || settled) return;
             settled = true;
@@ -369,7 +424,17 @@ export class RuntimeWorker {
           if (data?.type === PONG_SIGNAL) {
             if (typeof data.id === "number" && data.id === this.activeProbeId) {
               this.clearProbe();
+              this.scheduleStallTimer();
             }
+            return;
+          }
+          if (data?.type === CLOSED_SIGNAL) {
+            const detail = typeof data.reason === "string" && data.reason ? data.reason : "closed";
+            failBoot(`spherse runtime worker closed: ${detail}`);
+            return;
+          }
+          if (data?.type === SHUTDOWN_ACK_SIGNAL) {
+            failBoot("spherse runtime worker closed: shutdown-ack");
             return;
           }
           if (data?.type === ERROR_SIGNAL) {
@@ -391,6 +456,7 @@ export class RuntimeWorker {
         if (
           signal === READY_SIGNAL ||
           signal === ERROR_SIGNAL ||
+          signal === CLOSED_SIGNAL ||
           signal === SHUTDOWN_SIGNAL ||
           signal === SHUTDOWN_ACK_SIGNAL ||
           signal === PING_SIGNAL ||
@@ -404,9 +470,15 @@ export class RuntimeWorker {
         } catch {
           return;
         }
+        if (frame.type === "result" || frame.type === "snapshot") {
+          const remaining = (this.pendingRequests.get(frame.id) ?? 0) - 1;
+          if (remaining <= 0) this.pendingRequests.delete(frame.id);
+          else this.pendingRequests.set(frame.id, remaining);
+        }
         if (this.activeProbeId !== null) {
           this.clearProbe();
         }
+        this.scheduleStallTimer();
         for (const listener of [...this.frameListeners]) listener(frame);
       });
     }
@@ -453,6 +525,7 @@ export class RuntimeWorker {
     const target = this.endpoint;
     const id = ++this.nextProbeId;
     this.activeProbeId = id;
+    this.clearStallTimer();
     try {
       target.postMessage({ type: PING_SIGNAL, id });
     } catch {
@@ -482,6 +555,14 @@ export class RuntimeWorker {
   send(message: RpcClientFrame): boolean {
     if (this.shutDown || this.suspended || !this.endpoint || !this.endpointReady) return false;
     this.endpoint.postMessage(message);
+    if (message.type === "close") {
+      this.clearPendingRequests();
+    } else if (message.type === "call" || message.type === "sub" || message.type === "unsub") {
+      this.pendingRequests.set(message.id, (this.pendingRequests.get(message.id) ?? 0) + 1);
+      if (this.stallTimer === null && this.activeProbeId === null) {
+        this.scheduleStallTimer();
+      }
+    }
     return true;
   }
 

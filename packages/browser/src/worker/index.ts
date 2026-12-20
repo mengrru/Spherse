@@ -3,6 +3,7 @@ import { BrowserRpcApp, type RpcMessagePort } from "./rpc-app.js";
 import { acquireWorkerRuntimeLock, type WorkerRuntimeLock } from "./worker-lock.js";
 
 const ERROR_SIGNAL = "spherse-worker-error";
+const CLOSED_SIGNAL = "spherse-worker-closed";
 const SHUTDOWN_SIGNAL = "spherse-worker-shutdown";
 const SHUTDOWN_ACK_SIGNAL = "spherse-worker-shutdown-ack";
 const PING_SIGNAL = "spherse-worker-ping";
@@ -25,7 +26,13 @@ function getApp(): Promise<BrowserRpcApp | null> {
       const lock = await acquireWorkerRuntimeLock({
         signal: shutdownAbortController.signal,
         onStolen: () => {
+          if (shuttingDown) return;
           console.warn("[spherse-worker] worker runtime lock stolen; shutting down");
+          try {
+            workerPort.postMessage({ type: CLOSED_SIGNAL, reason: "lock-stolen" });
+          } catch {
+            void 0;
+          }
           void handleShutdown().finally(() => {
             try {
               self.close();

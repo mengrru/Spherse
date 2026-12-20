@@ -1,3 +1,4 @@
+import { isOpfsLockError, isTransientOpfsReadError, retryOnOpfsLock } from "../opfs-lock-retry.js";
 import { opfsStorageScope } from "../storage-scope.js";
 
 interface OpfsSyncAccessHandle {
@@ -13,38 +14,23 @@ type SyncCapableFileHandle = FileSystemFileHandle & {
 };
 
 const textEncoder = new TextEncoder();
-const fileQueues = new Map<string, Promise<unknown>>();
+let opChain: Promise<void> = Promise.resolve();
 
 export function storageScope(): string {
   return opfsStorageScope();
 }
 
-function normalizeOpfsFilename(filename: string): string {
-  return filename
-    .split("/")
-    .filter((segment) => segment.length > 0)
-    .join("/");
-}
-
-function enqueueFileOp<T>(filename: string, fn: () => Promise<T>): Promise<T> {
-  const key = normalizeOpfsFilename(filename);
-  const prev = fileQueues.get(key) ?? Promise.resolve();
-  const task = prev.then(fn, fn);
-  let tail: Promise<void> | null = null;
-  const cleanup = (): void => {
-    if (fileQueues.get(key) === tail) {
-      fileQueues.delete(key);
-    }
-  };
-  tail = task.then(cleanup, cleanup);
-  fileQueues.set(key, tail);
+function enqueueOp<T>(fn: () => Promise<T>): Promise<T> {
+  const task = opChain.then(fn, fn);
+  opChain = task.then(
+    () => undefined,
+    () => undefined,
+  );
   return task;
 }
 
 export async function flushOpfsJsonWrites(): Promise<void> {
-  while (fileQueues.size > 0) {
-    await Promise.allSettled([...fileQueues.values()]);
-  }
+  await opChain;
 }
 
 function writeAllBytes(access: OpfsSyncAccessHandle, bytes: Uint8Array<ArrayBuffer>): void {
@@ -71,7 +57,7 @@ async function resolveOpfsFile(filename: string, create: boolean): Promise<FileS
 }
 
 export function readOpfsJson<T>(filename: string, fallback: T): Promise<T> {
-  return enqueueFileOp(filename, async () => {
+  return enqueueOp(async () => {
     let fileHandle: FileSystemFileHandle;
     try {
       fileHandle = await resolveOpfsFile(filename, false);
@@ -80,8 +66,14 @@ export function readOpfsJson<T>(filename: string, fallback: T): Promise<T> {
       if (name === "NotFoundError" || name === "TypeMismatchError") return fallback;
       throw err;
     }
-    const file = await fileHandle.getFile();
-    const text = await file.text();
+    const text = await retryOnOpfsLock(
+      async () => {
+        const file = await fileHandle.getFile();
+        return file.text();
+      },
+      undefined,
+      isTransientOpfsReadError,
+    );
     if (text.trim().length === 0) return fallback;
     try {
       return JSON.parse(text) as T;
@@ -92,11 +84,15 @@ export function readOpfsJson<T>(filename: string, fallback: T): Promise<T> {
 }
 
 export function writeOpfsJson(filename: string, value: unknown): Promise<void> {
-  return enqueueFileOp(filename, async () => {
+  return enqueueOp(async () => {
     const fileHandle = (await resolveOpfsFile(filename, true)) as SyncCapableFileHandle;
     const payload = JSON.stringify(value, null, 2);
     if (typeof fileHandle.createWritable === "function") {
-      const writable = await fileHandle.createWritable();
+      const writable = await retryOnOpfsLock(
+        () => fileHandle.createWritable!(),
+        undefined,
+        isOpfsLockError,
+      );
       try {
         await writable.write(payload);
         await writable.close();
@@ -107,7 +103,11 @@ export function writeOpfsJson(filename: string, value: unknown): Promise<void> {
       return;
     }
     if (typeof fileHandle.createSyncAccessHandle === "function") {
-      const access = await fileHandle.createSyncAccessHandle();
+      const access = await retryOnOpfsLock(
+        () => fileHandle.createSyncAccessHandle!(),
+        undefined,
+        isOpfsLockError,
+      );
       try {
         const bytes = textEncoder.encode(payload);
         access.truncate(0);

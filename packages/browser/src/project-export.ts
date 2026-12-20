@@ -97,7 +97,9 @@ export async function exportBrowserProjectZip(
   const info = await getProjectInfo(projectId);
   const storeKeyPrefix = resolveProjectStoreKeyPrefix(info.rootPath);
   await assertOpfsDirectoryExists(storeKeyPrefix);
-  const fsPort = wrapFsPortWithLockRetry(await OpfsFsPort.open(storeKeyPrefix));
+  const fsPort = wrapFsPortWithLockRetry(
+    await OpfsFsPort.open(storeKeyPrefix, { lockRetryDelaysMs: [] }),
+  );
   const rootFolderName = sanitizeZipRootFolderName(info.name);
   const zipBytes = await exportProjectZip(fsPort, { rootFolderName, mode });
   const blob = new Blob([zipBytes as Uint8Array<ArrayBuffer>], { type: "application/zip" });

@@ -3,6 +3,7 @@ import { RpcWorkerTransport, RuntimeWorker } from "../client/runtime-transport.j
 
 const READY_SIGNAL = "spherse-worker-ready";
 const ERROR_SIGNAL = "spherse-worker-error";
+const CLOSED_SIGNAL = "spherse-worker-closed";
 const SHUTDOWN_SIGNAL = "spherse-worker-shutdown";
 const SHUTDOWN_ACK_SIGNAL = "spherse-worker-shutdown-ack";
 const PING_SIGNAL = "spherse-worker-ping";
@@ -340,7 +341,7 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
 
       const first = transport.connect();
       const rejection = expect(first).rejects.toThrow("spherse runtime worker boot timeout");
-      await vi.advanceTimersByTimeAsync(15_000);
+      await vi.advanceTimersByTimeAsync(20_000);
       await rejection;
       expect(port.terminate).toHaveBeenCalledTimes(1);
 
@@ -626,6 +627,150 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
       expect(onClosed).not.toHaveBeenCalled();
       expect(createdCount()).toBe(1);
       expect(frames).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("resets endpoint immediately on unsolicited CLOSED_SIGNAL or SHUTDOWN_ACK_SIGNAL without auto-recreating, and avoids double onClosed during shutdown", async () => {
+    const { port, transport, createdCount } = await connectTransport();
+    const onClosed = vi.fn();
+    transport.onClosed(onClosed);
+
+    port.emit({ type: CLOSED_SIGNAL, reason: "lock-stolen" });
+    expect(onClosed).toHaveBeenCalledTimes(1);
+    expect(port.terminate).toHaveBeenCalledTimes(1);
+    expect(createdCount()).toBe(1);
+    expect(transport.getCloseInfo()).toEqual({ reason: "closed" });
+
+    const reboot = transport.connect();
+    expect(createdCount()).toBe(2);
+    port.emit({ type: READY_SIGNAL });
+    await expect(reboot).resolves.toBeUndefined();
+
+    port.emit({ type: SHUTDOWN_ACK_SIGNAL });
+    expect(onClosed).toHaveBeenCalledTimes(2);
+    expect(port.terminate).toHaveBeenCalledTimes(2);
+    expect(createdCount()).toBe(2);
+
+    const bootAttempt = transport.connect();
+    port.emit({ type: CLOSED_SIGNAL, reason: "lock-stolen" });
+    await expect(bootAttempt).rejects.toThrow("spherse runtime worker closed: lock-stolen");
+
+    const thirdBoot = transport.connect();
+    port.emit({ type: READY_SIGNAL });
+    await thirdBoot;
+
+    const { runtime: shutdownRuntime, transport: shutdownTransport, port: shutdownPort } = await connectTransport();
+    const shutdownClosed = vi.fn();
+    shutdownTransport.onClosed(shutdownClosed);
+    const shuttingDown = shutdownRuntime.shutdown(1_000);
+    shutdownPort.emit({ type: CLOSED_SIGNAL, reason: "lock-stolen" });
+    shutdownPort.emit({ type: SHUTDOWN_ACK_SIGNAL });
+    await shuttingDown;
+    expect(shutdownClosed).toHaveBeenCalledTimes(1);
+  });
+
+  it("probes stalled foreground requests, keeps alive workers running on pong, and stops probing when idle or closed", async () => {
+    vi.useFakeTimers();
+    try {
+      const { port, createdCount } = installFakeDedicatedWorker();
+      const runtime = new RuntimeWorker({ probeTimeoutMs: 500, stallProbeDelayMs: 400 });
+      activeRuntimes.push(runtime);
+      const transport = new RpcWorkerTransport(runtime);
+      const onClosed = vi.fn();
+      transport.onClosed(onClosed);
+
+      const boot = transport.connect();
+      port.emit({ type: READY_SIGNAL });
+      await boot;
+
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(port.postMessage).not.toHaveBeenCalled();
+
+      port.postMessage.mockImplementation((msg: { type?: string; id?: number }) => {
+        if (msg?.type === PING_SIGNAL) {
+          port.emit({ type: PONG_SIGNAL, id: msg.id });
+        }
+      });
+
+      transport.send({ type: "call", id: 1, method: "content.list", params: {} });
+      transport.send({ type: "call", id: 1, method: "content.list", params: {} });
+
+      await vi.advanceTimersByTimeAsync(400);
+      const pingsAfterFirst = port.postMessage.mock.calls.filter(
+        ([msg]) => typeof msg === "object" && msg !== null && (msg as { type?: unknown }).type === PING_SIGNAL,
+      );
+      expect(pingsAfterFirst).toHaveLength(1);
+
+      await vi.advanceTimersByTimeAsync(400);
+      const pingsAfterSecond = port.postMessage.mock.calls.filter(
+        ([msg]) => typeof msg === "object" && msg !== null && (msg as { type?: unknown }).type === PING_SIGNAL,
+      );
+      expect(pingsAfterSecond).toHaveLength(2);
+      expect(onClosed).not.toHaveBeenCalled();
+      expect(createdCount()).toBe(1);
+
+      port.emit(JSON.stringify({ type: "result", id: 1, ok: true, data: [] }));
+      await vi.advanceTimersByTimeAsync(400);
+      const pingsWhileOneRemains = port.postMessage.mock.calls.filter(
+        ([msg]) => typeof msg === "object" && msg !== null && (msg as { type?: unknown }).type === PING_SIGNAL,
+      );
+      expect(pingsWhileOneRemains).toHaveLength(3);
+
+      port.emit(JSON.stringify({ type: "result", id: 1, ok: true, data: [] }));
+      await vi.advanceTimersByTimeAsync(2_000);
+      const pingsWhenIdle = port.postMessage.mock.calls.filter(
+        ([msg]) => typeof msg === "object" && msg !== null && (msg as { type?: unknown }).type === PING_SIGNAL,
+      );
+      expect(pingsWhenIdle).toHaveLength(3);
+
+      transport.send({ type: "call", id: 2, method: "content.read", params: {} });
+      transport.send({ type: "close" });
+      await vi.advanceTimersByTimeAsync(2_000);
+      const pingsAfterClose = port.postMessage.mock.calls.filter(
+        ([msg]) => typeof msg === "object" && msg !== null && (msg as { type?: unknown }).type === PING_SIGNAL,
+      );
+      expect(pingsAfterClose).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("detects a silently dead or frozen worker during foreground requests and automatically rebuilds it", async () => {
+    vi.useFakeTimers();
+    try {
+      const { port, createdCount } = installFakeDedicatedWorker();
+      const runtime = new RuntimeWorker({ probeTimeoutMs: 500, stallProbeDelayMs: 400 });
+      activeRuntimes.push(runtime);
+      const transport = new RpcWorkerTransport(runtime);
+      const onClosed = vi.fn();
+      const onReopen = vi.fn();
+      transport.onClosed(onClosed);
+      transport.onReopen(onReopen);
+
+      const boot = transport.connect();
+      port.emit({ type: READY_SIGNAL });
+      await boot;
+
+      transport.send({ type: "sub", id: 10, scope: "chat:p1:a1:s1" });
+      await vi.advanceTimersByTimeAsync(399);
+      expect(onClosed).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1);
+      const pings = port.postMessage.mock.calls.filter(
+        ([msg]) => typeof msg === "object" && msg !== null && (msg as { type?: unknown }).type === PING_SIGNAL,
+      );
+      expect(pings).toHaveLength(1);
+      expect(onClosed).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(500);
+      expect(onClosed).toHaveBeenCalledTimes(1);
+      expect(port.terminate).toHaveBeenCalledTimes(1);
+      expect(createdCount()).toBe(2);
+
+      port.emit({ type: READY_SIGNAL });
+      expect(onReopen).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }

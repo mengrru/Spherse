@@ -36,4 +36,38 @@ describe("opfs-json concurrency and Safari createSyncAccessHandle fallback", () 
     });
     expect(result).toEqual({ step: 3 });
   });
+
+  it("retries transient OPFS lock errors on readOpfsJson and writeOpfsJson", async () => {
+    const filename = `opfs-json-retry-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.json`;
+    const proto = FileSystemFileHandle.prototype;
+    const origGetFile = proto.getFile;
+    const origCreateWritable = proto.createWritable;
+    try {
+      let writeFailures = 2;
+      proto.createWritable = async function (options?: FileSystemCreateWritableOptions) {
+        if (writeFailures > 0) {
+          writeFailures -= 1;
+          throw new DOMException("transient write lock", "NoModificationAllowedError");
+        }
+        return origCreateWritable.call(this, options);
+      };
+      await writeOpfsJson(filename, { ok: true });
+
+      let readFailures = 2;
+      proto.getFile = async function () {
+        if (readFailures > 0) {
+          readFailures -= 1;
+          throw new DOMException("transient read lock", readFailures === 1 ? "NotReadableError" : "NoModificationAllowedError");
+        }
+        return origGetFile.call(this);
+      };
+      const value = await readOpfsJson<{ ok: boolean }>(filename, { ok: false });
+      expect(value).toEqual({ ok: true });
+    } finally {
+      proto.getFile = origGetFile;
+      proto.createWritable = origCreateWritable;
+      const root = await navigator.storage.getDirectory();
+      await root.removeEntry(filename).catch(() => {});
+    }
+  });
 });

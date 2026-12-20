@@ -3,6 +3,13 @@ import type { FsAppendOptions, FsEntry, FsPort, FsStat, FsWatchEvent, FsWatchEve
 
 const DRIVE_RE = /^[a-zA-Z]:/;
 const textEncoder = new TextEncoder();
+const DEFAULT_OPFS_OP_TIMEOUT_MS = 15_000;
+const DEFAULT_LOCK_RETRY_DELAYS_MS: readonly number[] = [20, 40, 80, 160, 320];
+
+export interface OpfsFsPortOptions {
+  readonly opTimeoutMs?: number;
+  readonly lockRetryDelaysMs?: readonly number[];
+}
 
 interface OpfsSyncAccessHandle {
   getSize(): number;
@@ -16,6 +23,74 @@ type SyncCapableFileHandle = FileSystemFileHandle & {
   createSyncAccessHandle?: () => Promise<OpfsSyncAccessHandle>;
   createWritable?: FileSystemFileHandle["createWritable"];
 };
+
+function isOpfsLockError(err: unknown): boolean {
+  return (err as { name?: unknown } | null)?.name === "NoModificationAllowedError";
+}
+
+function isTransientOpfsReadError(err: unknown): boolean {
+  const name = (err as { name?: unknown } | null)?.name;
+  return name === "NoModificationAllowedError" || name === "NotReadableError";
+}
+
+function isInvalidHandleError(err: unknown): boolean {
+  const name = (err as { name?: unknown } | null)?.name;
+  return name === "InvalidStateError" || name === "UnknownError";
+}
+
+function createOpTimeoutError(timeoutMs: number): Error {
+  const err = new Error(`OPFS operation timed out after ${timeoutMs}ms`);
+  err.name = "TimeoutError";
+  return err;
+}
+
+function assertNotAborted(signal: AbortSignal, timeoutMs: number): void {
+  if (signal.aborted) {
+    throw createOpTimeoutError(timeoutMs);
+  }
+}
+
+function sleepAbortable(ms: number, signal: AbortSignal, timeoutMs: number): Promise<void> {
+  if (signal.aborted) {
+    return Promise.reject(createOpTimeoutError(timeoutMs));
+  }
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(createOpTimeoutError(timeoutMs));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+async function retryTransientOpfs<T>(
+  fn: () => Promise<T>,
+  delaysMs: readonly number[],
+  shouldRetry: (err: unknown) => boolean,
+  signal: AbortSignal,
+  timeoutMs: number,
+): Promise<T> {
+  let attempt = 0;
+  for (;;) {
+    assertNotAborted(signal, timeoutMs);
+    try {
+      return await fn();
+    } catch (err) {
+      if (signal.aborted) {
+        throw createOpTimeoutError(timeoutMs);
+      }
+      if (!shouldRetry(err) || attempt >= delaysMs.length) {
+        throw err;
+      }
+      const delay = delaysMs[attempt++];
+      await sleepAbortable(delay, signal, timeoutMs);
+    }
+  }
+}
 
 function writeAllBytes(access: OpfsSyncAccessHandle, bytes: Uint8Array<ArrayBuffer>, startOffset: number): void {
   let written = 0;
@@ -64,111 +139,125 @@ function dirnameSegments(segments: string[]): string[] {
 
 export class OpfsFsPort implements FsPort {
   readonly capabilities = { atomicRename: false, watch: true };
-  private readonly root: FileSystemDirectoryHandle;
+  private root: FileSystemDirectoryHandle | null;
   private readonly rootName: string;
+  private readonly opTimeoutMs: number;
+  private readonly lockRetryDelaysMs: readonly number[];
   private readonly watchers = new Set<OpfsWatcher>();
-  private readonly pathChains = new Map<string, Promise<unknown>>();
-  private treeChain: Promise<void> = Promise.resolve();
-  private activeTreeBarrier: Promise<void> | null = null;
+  private opChain: Promise<void> = Promise.resolve();
 
-  private constructor(root: FileSystemDirectoryHandle, rootName: string) {
+  private constructor(
+    root: FileSystemDirectoryHandle,
+    rootName: string,
+    options: OpfsFsPortOptions = {},
+  ) {
     this.root = root;
     this.rootName = rootName;
+    const rawTimeout = options.opTimeoutMs ?? DEFAULT_OPFS_OP_TIMEOUT_MS;
+    this.opTimeoutMs = Number.isFinite(rawTimeout) && rawTimeout > 0 ? rawTimeout : 0;
+    this.lockRetryDelaysMs = options.lockRetryDelaysMs ?? DEFAULT_LOCK_RETRY_DELAYS_MS;
   }
 
-  private async withPathLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
-    while (this.activeTreeBarrier) {
-      await this.activeTreeBarrier;
-    }
-    const prev = this.pathChains.get(key) ?? Promise.resolve();
-    const task = prev.then(fn, fn);
-    let tail: Promise<void> | null = null;
-    const cleanup = (): void => {
-      if (this.pathChains.get(key) === tail) {
-        this.pathChains.delete(key);
-      }
-    };
-    tail = task.then(cleanup, cleanup);
-    this.pathChains.set(key, tail);
-    return task;
-  }
-
-  private async withPathPairLock<T>(keyA: string, keyB: string, fn: () => Promise<T>): Promise<T> {
-    if (keyA === keyB) return this.withPathLock(keyA, fn);
-    while (this.activeTreeBarrier) {
-      await this.activeTreeBarrier;
-    }
-    const prevA = this.pathChains.get(keyA) ?? Promise.resolve();
-    const prevB = this.pathChains.get(keyB) ?? Promise.resolve();
-    const task = Promise.allSettled([prevA, prevB]).then(() => fn());
-    let tail: Promise<void> | null = null;
-    const cleanup = (): void => {
-      if (this.pathChains.get(keyA) === tail) {
-        this.pathChains.delete(keyA);
-      }
-      if (this.pathChains.get(keyB) === tail) {
-        this.pathChains.delete(keyB);
-      }
-    };
-    tail = task.then(cleanup, cleanup);
-    this.pathChains.set(keyA, tail);
-    this.pathChains.set(keyB, tail);
-    return task;
-  }
-
-  private withTreeLock<T>(fn: () => Promise<T>): Promise<T> {
-    const run = async (): Promise<T> => {
-      let releaseBarrier!: () => void;
-      const barrier = new Promise<void>((resolve) => {
-        releaseBarrier = resolve;
-      });
-      this.activeTreeBarrier = barrier;
+  private enqueueOp<T>(fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const prev = this.opChain;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    this.opChain = gate;
+    return (async (): Promise<T> => {
+      await prev;
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const work = fn(controller.signal);
+      work.catch(() => {});
       try {
-        while (this.pathChains.size > 0) {
-          await Promise.allSettled([...this.pathChains.values()]);
+        if (this.opTimeoutMs > 0) {
+          return await Promise.race([
+            work,
+            new Promise<never>((_resolve, reject) => {
+              timer = setTimeout(() => {
+                timer = null;
+                this.root = null;
+                controller.abort();
+                reject(createOpTimeoutError(this.opTimeoutMs));
+              }, this.opTimeoutMs);
+            }),
+          ]);
         }
-        return await fn();
+        return await work;
+      } catch (err) {
+        if (isInvalidHandleError(err)) {
+          this.root = null;
+        }
+        throw err;
       } finally {
-        if (this.activeTreeBarrier === barrier) {
-          this.activeTreeBarrier = null;
+        if (timer !== null) {
+          clearTimeout(timer);
         }
-        releaseBarrier();
+        release();
       }
-    };
-    const task = this.treeChain.then(run, run);
-    this.treeChain = task.then(
-      () => undefined,
-      () => undefined,
-    );
-    return task;
+    })();
   }
 
-  static async open(rootDirName: string): Promise<OpfsFsPort> {
+  private retryRead<T>(fn: () => Promise<T>, signal: AbortSignal): Promise<T> {
+    return retryTransientOpfs(fn, this.lockRetryDelaysMs, isTransientOpfsReadError, signal, this.opTimeoutMs);
+  }
+
+  private retryWrite<T>(fn: () => Promise<T>, signal: AbortSignal): Promise<T> {
+    return retryTransientOpfs(fn, this.lockRetryDelaysMs, isOpfsLockError, signal, this.opTimeoutMs);
+  }
+
+  private async getRoot(create: boolean, signal: AbortSignal): Promise<FileSystemDirectoryHandle> {
+    assertNotAborted(signal, this.opTimeoutMs);
+    if (this.root !== null) {
+      return this.root;
+    }
+    const opfsRoot = await navigator.storage.getDirectory();
+    let dir: FileSystemDirectoryHandle = opfsRoot;
+    for (const part of this.rootName.split("/")) {
+      if (part === "") continue;
+      assertNotAborted(signal, this.opTimeoutMs);
+      dir = await dir.getDirectoryHandle(part, { create });
+    }
+    if (!signal.aborted) {
+      this.root = dir;
+    }
+    return dir;
+  }
+
+  static async open(rootDirName: string, options?: OpfsFsPortOptions): Promise<OpfsFsPort> {
     const opfsRoot = await navigator.storage.getDirectory();
     let root: FileSystemDirectoryHandle = opfsRoot;
     for (const part of rootDirName.split("/")) {
       if (part === "") continue;
       root = await root.getDirectoryHandle(part, { create: true });
     }
-    return new OpfsFsPort(root, rootDirName);
+    return new OpfsFsPort(root, rootDirName, options);
   }
 
   async destroy(): Promise<void> {
-    await this.withTreeLock(async () => {
+    await this.enqueueOp(async (signal) => {
       this.watchers.clear();
+      this.root = null;
       const segments = this.rootName.split("/").filter((part) => part !== "");
       if (segments.length === 0) return;
+      assertNotAborted(signal, this.opTimeoutMs);
       const opfsRoot = await navigator.storage.getDirectory();
       let parent: FileSystemDirectoryHandle = opfsRoot;
       for (const part of segments.slice(0, -1)) {
+        assertNotAborted(signal, this.opTimeoutMs);
         parent = await parent.getDirectoryHandle(part);
       }
-      await parent.removeEntry(segments[segments.length - 1], { recursive: true });
+      await this.retryWrite(async () => {
+        assertNotAborted(signal, this.opTimeoutMs);
+        await parent.removeEntry(segments[segments.length - 1], { recursive: true });
+      }, signal);
     });
   }
 
-  private emitWatch(relPath: string, kind: FsWatchEventKind): void {
-    if (relPath === "" || this.watchers.size === 0) return;
+  private emitWatch(relPath: string, kind: FsWatchEventKind, signal: AbortSignal): void {
+    if (signal.aborted || relPath === "" || this.watchers.size === 0) return;
     const event: FsWatchEvent = { relPath, kind };
     for (const watcher of [...this.watchers]) {
       if (watcher.prefix !== "" && relPath !== watcher.prefix && !relPath.startsWith(`${watcher.prefix}/`)) {
@@ -182,33 +271,44 @@ export class OpfsFsPort implements FsPort {
     }
   }
 
-  private emitCreatedDirs(created: readonly string[]): void {
+  private emitCreatedDirs(created: readonly string[], signal: AbortSignal): void {
+    if (signal.aborted) return;
     for (const rel of created) {
-      this.emitWatch(rel, "add");
+      this.emitWatch(rel, "add", signal);
     }
   }
 
-  private async dirFor(segments: string[], create: boolean): Promise<FileSystemDirectoryHandle> {
-    let dir = this.root;
+  private async dirFor(
+    segments: string[],
+    create: boolean,
+    signal: AbortSignal,
+  ): Promise<FileSystemDirectoryHandle> {
+    let dir = await this.getRoot(create, signal);
     for (const part of segments) {
+      assertNotAborted(signal, this.opTimeoutMs);
       dir = await dir.getDirectoryHandle(part, { create });
     }
     return dir;
   }
 
-  private async ensureDir(segments: string[]): Promise<{ dir: FileSystemDirectoryHandle; created: string[] }> {
+  private async ensureDir(
+    segments: string[],
+    signal: AbortSignal,
+  ): Promise<{ dir: FileSystemDirectoryHandle; created: string[] }> {
     if (this.watchers.size === 0) {
-      return { dir: await this.dirFor(segments, true), created: [] };
+      return { dir: await this.dirFor(segments, true, signal), created: [] };
     }
-    let dir = this.root;
+    let dir = await this.getRoot(true, signal);
     const created: string[] = [];
     const acc: string[] = [];
     for (const part of segments) {
+      assertNotAborted(signal, this.opTimeoutMs);
       acc.push(part);
       try {
         dir = await dir.getDirectoryHandle(part, { create: false });
       } catch (err) {
         if ((err as DOMException)?.name !== "NotFoundError") throw err;
+        assertNotAborted(signal, this.opTimeoutMs);
         dir = await dir.getDirectoryHandle(part, { create: true });
         created.push(acc.join("/"));
       }
@@ -216,43 +316,53 @@ export class OpfsFsPort implements FsPort {
     return { dir, created };
   }
 
-  private async fileForRead(segments: string[], originalRel: string): Promise<FileSystemFileHandle> {
+  private async fileForRead(
+    segments: string[],
+    originalRel: string,
+    signal: AbortSignal,
+  ): Promise<FileSystemFileHandle> {
     if (segments.length === 0) throw new Error(`FsPort rejects empty file path: ${originalRel}`);
-    const dir = await this.dirFor(dirnameSegments(segments), false);
+    const dir = await this.dirFor(dirnameSegments(segments), false, signal);
+    assertNotAborted(signal, this.opTimeoutMs);
     return dir.getFileHandle(segments[segments.length - 1], { create: false });
   }
 
   private async fileForWrite(
     segments: string[],
     originalRel: string,
+    signal: AbortSignal,
   ): Promise<{ handle: FileSystemFileHandle; created: string[] }> {
     if (segments.length === 0) throw new Error(`FsPort rejects empty file path: ${originalRel}`);
-    const { dir, created } = await this.ensureDir(dirnameSegments(segments));
+    const { dir, created } = await this.ensureDir(dirnameSegments(segments), signal);
+    assertNotAborted(signal, this.opTimeoutMs);
     const handle = await dir.getFileHandle(segments[segments.length - 1], { create: true });
+    assertNotAborted(signal, this.opTimeoutMs);
     return { handle, created };
   }
 
-  private async statSegments(segments: string[]): Promise<FsStat | null> {
+  private async statSegments(segments: string[], signal: AbortSignal): Promise<FsStat | null> {
     if (segments.length === 0) {
       return { isFile: false, isDirectory: true, size: 0, mtime: 0 };
     }
     let dir: FileSystemDirectoryHandle;
     try {
-      dir = await this.dirFor(dirnameSegments(segments), false);
+      dir = await this.dirFor(dirnameSegments(segments), false, signal);
     } catch (err) {
       if ((err as DOMException)?.name === "NotFoundError") return null;
       throw err;
     }
     const name = segments[segments.length - 1];
     try {
+      assertNotAborted(signal, this.opTimeoutMs);
       const file = await dir.getFileHandle(name);
-      const blob = await file.getFile();
+      const blob = await this.retryRead(() => file.getFile(), signal);
       return { isFile: true, isDirectory: false, size: blob.size, mtime: blob.lastModified };
     } catch (err) {
       const name_ = (err as DOMException)?.name;
       if (name_ !== "NotFoundError" && name_ !== "TypeMismatchError") throw err;
     }
     try {
+      assertNotAborted(signal, this.opTimeoutMs);
       await dir.getDirectoryHandle(name);
       return { isFile: false, isDirectory: true, size: 0, mtime: 0 };
     } catch (err) {
@@ -262,26 +372,73 @@ export class OpfsFsPort implements FsPort {
     }
   }
 
-  private async pathExists(segments: string[]): Promise<boolean> {
-    return (await this.statSegments(segments)) !== null;
+  private async pathExists(segments: string[], signal: AbortSignal): Promise<boolean> {
+    return (await this.statSegments(segments, signal)) !== null;
   }
 
-  private async readdirSegments(segments: string[]): Promise<FsEntry[]> {
-    const dir = segments.length === 0 ? this.root : await this.dirFor(segments, false);
-    const entries: FsEntry[] = [];
-    for await (const handle of dir.values()) {
-      entries.push({ name: handle.name, isDirectory: handle.kind === "directory" });
+  private async readdirSegments(segments: string[], signal: AbortSignal): Promise<FsEntry[]> {
+    const dir =
+      segments.length === 0
+        ? await this.getRoot(false, signal)
+        : await this.dirFor(segments, false, signal);
+    return this.retryRead(async () => {
+      const entries: FsEntry[] = [];
+      for await (const handle of dir.values()) {
+        assertNotAborted(signal, this.opTimeoutMs);
+        entries.push({ name: handle.name, isDirectory: handle.kind === "directory" });
+      }
+      return entries;
+    }, signal);
+  }
+
+  private async acquireSyncHandle(
+    syncHandle: SyncCapableFileHandle,
+    signal: AbortSignal,
+  ): Promise<OpfsSyncAccessHandle> {
+    const access = await this.retryWrite(() => syncHandle.createSyncAccessHandle!(), signal);
+    if (signal.aborted) {
+      try {
+        access.close();
+      } catch {
+        void 0;
+      }
+      throw createOpTimeoutError(this.opTimeoutMs);
     }
-    return entries;
+    return access;
   }
 
-  private async writeTextInternal(segments: string[], content: string, originalRel: string): Promise<string[]> {
-    const { handle, created } = await this.fileForWrite(segments, originalRel);
+  private async acquireWritable(
+    syncHandle: SyncCapableFileHandle,
+    signal: AbortSignal,
+    options?: FileSystemCreateWritableOptions,
+  ): Promise<FileSystemWritableFileStream> {
+    const writable = await this.retryWrite(
+      () => (options !== undefined ? syncHandle.createWritable!(options) : syncHandle.createWritable!()),
+      signal,
+    );
+    if (signal.aborted) {
+      await writable.abort().catch(() => {});
+      throw createOpTimeoutError(this.opTimeoutMs);
+    }
+    return writable;
+  }
+
+  private async writeTextInternal(
+    segments: string[],
+    content: string,
+    originalRel: string,
+    signal: AbortSignal,
+  ): Promise<string[]> {
+    const { handle, created } = await this.fileForWrite(segments, originalRel, signal);
     const syncHandle = handle as SyncCapableFileHandle;
     if (typeof syncHandle.createWritable === "function") {
-      const writable = await syncHandle.createWritable();
+      const writable = await this.acquireWritable(syncHandle, signal);
       try {
         await writable.write(content);
+        if (signal.aborted) {
+          await writable.abort().catch(() => {});
+          throw createOpTimeoutError(this.opTimeoutMs);
+        }
         await writable.close();
       } catch (err) {
         await writable.abort().catch(() => {});
@@ -290,8 +447,9 @@ export class OpfsFsPort implements FsPort {
       return created;
     }
     if (typeof syncHandle.createSyncAccessHandle === "function") {
-      const access = await syncHandle.createSyncAccessHandle();
+      const access = await this.acquireSyncHandle(syncHandle, signal);
       try {
+        assertNotAborted(signal, this.opTimeoutMs);
         const bytes = textEncoder.encode(content);
         access.truncate(0);
         if (bytes.byteLength > 0) {
@@ -311,20 +469,25 @@ export class OpfsFsPort implements FsPort {
     data: Uint8Array,
     originalRel: string,
     existed: boolean,
+    signal: AbortSignal,
   ): Promise<string[]> {
-    const { handle, created } = await this.fileForWrite(segments, originalRel);
+    const { handle, created } = await this.fileForWrite(segments, originalRel, signal);
     const payload = toOwnedUint8Array(data);
     const syncHandle = handle as SyncCapableFileHandle;
     if (typeof syncHandle.createWritable === "function") {
       let writable: FileSystemWritableFileStream | undefined;
       try {
-        writable = await syncHandle.createWritable();
+        writable = await this.acquireWritable(syncHandle, signal);
         await writable.write(payload);
+        if (signal.aborted) {
+          await writable.abort().catch(() => {});
+          throw createOpTimeoutError(this.opTimeoutMs);
+        }
         await writable.close();
       } catch (err) {
         await writable?.abort().catch(() => {});
-        if (!existed) {
-          await this.rmInternal(segments, { recursive: false }).catch(() => {});
+        if (!existed && !signal.aborted) {
+          await this.rmInternal(segments, { recursive: false }, signal).catch(() => {});
         }
         throw err;
       }
@@ -333,7 +496,8 @@ export class OpfsFsPort implements FsPort {
     if (typeof syncHandle.createSyncAccessHandle === "function") {
       let access: OpfsSyncAccessHandle | undefined;
       try {
-        access = await syncHandle.createSyncAccessHandle();
+        access = await this.acquireSyncHandle(syncHandle, signal);
+        assertNotAborted(signal, this.opTimeoutMs);
         access.truncate(0);
         if (payload.byteLength > 0) {
           writeAllBytes(access, payload, 0);
@@ -350,25 +514,37 @@ export class OpfsFsPort implements FsPort {
           }
           access = undefined;
         }
-        if (!existed) {
-          await this.rmInternal(segments, { recursive: false }).catch(() => {});
+        if (!existed && !signal.aborted) {
+          await this.rmInternal(segments, { recursive: false }, signal).catch(() => {});
         }
         throw err;
       }
       return created;
     }
-    if (!existed) {
-      await this.rmInternal(segments, { recursive: false }).catch(() => {});
+    if (!existed && !signal.aborted) {
+      await this.rmInternal(segments, { recursive: false }, signal).catch(() => {});
     }
     throw new Error(`OPFS handle supports neither createWritable nor createSyncAccessHandle: ${originalRel}`);
   }
 
-  private async rmInternal(segments: string[], options: { recursive: boolean }): Promise<boolean> {
+  private async rmInternal(
+    segments: string[],
+    options: { recursive: boolean },
+    signal: AbortSignal,
+  ): Promise<boolean> {
     if (segments.length === 0) return false;
     try {
-      const dir = await this.dirFor(dirnameSegments(segments), false);
-      await dir.removeEntry(segments[segments.length - 1], { recursive: options.recursive });
-      return true;
+      const dir = await this.dirFor(dirnameSegments(segments), false, signal);
+      return await this.retryWrite(async () => {
+        assertNotAborted(signal, this.opTimeoutMs);
+        try {
+          await dir.removeEntry(segments[segments.length - 1], { recursive: options.recursive });
+          return true;
+        } catch (err) {
+          if ((err as DOMException)?.name === "NotFoundError") return false;
+          throw err;
+        }
+      }, signal);
     } catch (err) {
       if ((err as DOMException)?.name !== "NotFoundError") throw err;
       return false;
@@ -380,12 +556,15 @@ export class OpfsFsPort implements FsPort {
     toSegments: string[],
     originalFrom: string,
     originalTo: string,
+    signal: AbortSignal,
   ): Promise<string[]> {
-    const handle = await this.fileForRead(fromSegments, originalFrom);
-    const file = await handle.getFile();
-    const data = new Uint8Array(await file.arrayBuffer());
-    const existed = await this.pathExists(toSegments);
-    return this.writeBinaryInternal(toSegments, data, originalTo, existed);
+    const handle = await this.fileForRead(fromSegments, originalFrom, signal);
+    const data = await this.retryRead(async () => {
+      const file = await handle.getFile();
+      return new Uint8Array(await file.arrayBuffer());
+    }, signal);
+    const existed = await this.pathExists(toSegments, signal);
+    return this.writeBinaryInternal(toSegments, data, originalTo, existed, signal);
   }
 
   private async copyTreeInternal(
@@ -393,40 +572,46 @@ export class OpfsFsPort implements FsPort {
     toSegments: string[],
     originalFrom: string,
     originalTo: string,
+    signal: AbortSignal,
     knownFromStat?: FsStat,
   ): Promise<void> {
-    const fromStat = knownFromStat ?? (await this.statSegments(fromSegments));
+    assertNotAborted(signal, this.opTimeoutMs);
+    const fromStat = knownFromStat ?? (await this.statSegments(fromSegments, signal));
     if (!fromStat) throw new Error(`FsPort copyTree source missing: ${originalFrom}`);
     if (fromStat.isFile) {
-      await this.copyFileInternal(fromSegments, toSegments, originalFrom, originalTo);
+      await this.copyFileInternal(fromSegments, toSegments, originalFrom, originalTo, signal);
       return;
     }
-    const entries = await this.readdirSegments(fromSegments);
-    await this.dirFor(toSegments, true);
+    const entries = await this.readdirSegments(fromSegments, signal);
+    await this.dirFor(toSegments, true, signal);
     for (const entry of entries) {
+      assertNotAborted(signal, this.opTimeoutMs);
       await this.copyTreeInternal(
         [...fromSegments, entry.name],
         [...toSegments, entry.name],
         originalFrom,
         originalTo,
+        signal,
       );
     }
   }
 
   async readFile(relPath: string): Promise<string> {
     const segments = assertRelInside(relPath);
-    return this.withPathLock(segments.join("/"), async () => {
-      const handle = await this.fileForRead(segments, relPath);
-      return (await handle.getFile()).text();
+    return this.enqueueOp(async (signal) => {
+      const handle = await this.fileForRead(segments, relPath, signal);
+      return this.retryRead(async () => (await handle.getFile()).text(), signal);
     });
   }
 
   async readBinaryFile(relPath: string): Promise<Uint8Array> {
     const segments = assertRelInside(relPath);
-    return this.withPathLock(segments.join("/"), async () => {
-      const handle = await this.fileForRead(segments, relPath);
-      const file = await handle.getFile();
-      return new Uint8Array(await file.arrayBuffer());
+    return this.enqueueOp(async (signal) => {
+      const handle = await this.fileForRead(segments, relPath, signal);
+      return this.retryRead(async () => {
+        const file = await handle.getFile();
+        return new Uint8Array(await file.arrayBuffer());
+      }, signal);
     });
   }
 
@@ -434,11 +619,11 @@ export class OpfsFsPort implements FsPort {
     const segments = assertRelInside(relPath);
     if (segments.length === 0) throw new Error(`FsPort rejects empty file path: ${relPath}`);
     const key = segments.join("/");
-    await this.withPathLock(key, async () => {
-      const existed = this.watchers.size > 0 ? await this.pathExists(segments) : false;
-      const created = await this.writeTextInternal(segments, content, relPath);
-      this.emitCreatedDirs(created);
-      this.emitWatch(key, existed ? "change" : "add");
+    await this.enqueueOp(async (signal) => {
+      const existed = this.watchers.size > 0 ? await this.pathExists(segments, signal) : false;
+      const created = await this.writeTextInternal(segments, content, relPath, signal);
+      this.emitCreatedDirs(created, signal);
+      this.emitWatch(key, existed ? "change" : "add", signal);
     });
   }
 
@@ -446,11 +631,11 @@ export class OpfsFsPort implements FsPort {
     const segments = assertRelInside(relPath);
     if (segments.length === 0) throw new Error(`FsPort rejects empty file path: ${relPath}`);
     const key = segments.join("/");
-    await this.withPathLock(key, async () => {
-      const existed = await this.pathExists(segments);
-      const created = await this.writeBinaryInternal(segments, data, relPath, existed);
-      this.emitCreatedDirs(created);
-      this.emitWatch(key, existed ? "change" : "add");
+    await this.enqueueOp(async (signal) => {
+      const existed = await this.pathExists(segments, signal);
+      const created = await this.writeBinaryInternal(segments, data, relPath, existed, signal);
+      this.emitCreatedDirs(created, signal);
+      this.emitWatch(key, existed ? "change" : "add", signal);
     });
   }
 
@@ -458,22 +643,22 @@ export class OpfsFsPort implements FsPort {
     const segments = assertRelInside(relPath);
     if (segments.length === 0) throw new Error(`FsPort rejects empty file path: ${relPath}`);
     const key = segments.join("/");
-    return this.withPathLock(key, async () => {
+    return this.enqueueOp(async (signal) => {
       try {
-        await this.fileForRead(segments, relPath);
+        await this.fileForRead(segments, relPath, signal);
         return false;
       } catch (err) {
         if ((err as DOMException)?.name !== "NotFoundError") throw err;
       }
-      const { handle, created } = await this.fileForWrite(segments, relPath);
+      const { handle, created } = await this.fileForWrite(segments, relPath, signal);
       const syncHandle = handle as SyncCapableFileHandle;
       if (content.length > 0 && typeof syncHandle.createSyncAccessHandle === "function") {
         const bytes = textEncoder.encode(content);
         let access: OpfsSyncAccessHandle;
         try {
-          access = await syncHandle.createSyncAccessHandle();
+          access = await this.acquireSyncHandle(syncHandle, signal);
         } catch (err) {
-          if ((err as DOMException)?.name === "NoModificationAllowedError") {
+          if (!signal.aborted && isOpfsLockError(err)) {
             return false;
           }
           throw err;
@@ -481,6 +666,7 @@ export class OpfsFsPort implements FsPort {
         let wrote = false;
         let failedAfterWrite = false;
         try {
+          assertNotAborted(signal, this.opTimeoutMs);
           if (access.getSize() > 0) {
             return false;
           }
@@ -500,35 +686,42 @@ export class OpfsFsPort implements FsPort {
           throw err;
         } finally {
           access.close();
-          if (failedAfterWrite) {
-            await this.rmInternal(segments, { recursive: false }).catch(() => {});
+          if (failedAfterWrite && !signal.aborted) {
+            await this.rmInternal(segments, { recursive: false }, signal).catch(() => {});
           }
         }
-        this.emitCreatedDirs(created);
-        this.emitWatch(key, "add");
+        this.emitCreatedDirs(created, signal);
+        this.emitWatch(key, "add", signal);
         return true;
       }
       if (typeof syncHandle.createWritable === "function") {
-        const writable = await syncHandle.createWritable();
+        const writable = await this.acquireWritable(syncHandle, signal);
         try {
           await writable.write(content);
+          if (signal.aborted) {
+            await writable.abort().catch(() => {});
+            throw createOpTimeoutError(this.opTimeoutMs);
+          }
           await writable.close();
         } catch (err) {
           await writable.abort().catch(() => {});
-          await this.rmInternal(segments, { recursive: false }).catch(() => {});
+          if (!signal.aborted) {
+            await this.rmInternal(segments, { recursive: false }, signal).catch(() => {});
+          }
           throw err;
         }
       } else if (typeof syncHandle.createSyncAccessHandle === "function") {
         let access: OpfsSyncAccessHandle;
         try {
-          access = await syncHandle.createSyncAccessHandle();
+          access = await this.acquireSyncHandle(syncHandle, signal);
         } catch (err) {
-          if ((err as DOMException)?.name === "NoModificationAllowedError") {
+          if (!signal.aborted && isOpfsLockError(err)) {
             return false;
           }
           throw err;
         }
         try {
+          assertNotAborted(signal, this.opTimeoutMs);
           access.truncate(0);
           access.flush();
         } finally {
@@ -537,8 +730,8 @@ export class OpfsFsPort implements FsPort {
       } else {
         throw new Error(`OPFS handle supports neither createWritable nor createSyncAccessHandle: ${relPath}`);
       }
-      this.emitCreatedDirs(created);
-      this.emitWatch(key, "add");
+      this.emitCreatedDirs(created, signal);
+      this.emitWatch(key, "add", signal);
       return true;
     });
   }
@@ -548,13 +741,13 @@ export class OpfsFsPort implements FsPort {
     if (segments.length === 0) throw new Error(`FsPort rejects empty file path: ${relPath}`);
     const key = segments.join("/");
     const expectedSize = options?.expectedSize;
-    await this.withPathLock(key, async () => {
-      const existed = this.watchers.size > 0 ? await this.pathExists(segments) : false;
+    await this.enqueueOp(async (signal) => {
+      const existed = this.watchers.size > 0 ? await this.pathExists(segments, signal) : false;
       let handle: FileSystemFileHandle;
       let created: string[] = [];
       if (expectedSize !== undefined && expectedSize > 0) {
         try {
-          handle = await this.fileForRead(segments, relPath);
+          handle = await this.fileForRead(segments, relPath, signal);
         } catch (err) {
           if ((err as DOMException)?.name === "NotFoundError") {
             throw new ConflictError(
@@ -564,7 +757,7 @@ export class OpfsFsPort implements FsPort {
           throw err;
         }
       } else {
-        const opened = await this.fileForWrite(segments, relPath);
+        const opened = await this.fileForWrite(segments, relPath, signal);
         handle = opened.handle;
         created = opened.created;
       }
@@ -574,15 +767,16 @@ export class OpfsFsPort implements FsPort {
         if (bytes.byteLength > 0 || expectedSize !== undefined) {
           let access: OpfsSyncAccessHandle;
           try {
-            access = await syncHandle.createSyncAccessHandle();
+            access = await this.acquireSyncHandle(syncHandle, signal);
           } catch (err) {
-            if (expectedSize !== undefined && (err as DOMException)?.name === "NoModificationAllowedError") {
+            if (!signal.aborted && expectedSize !== undefined && isOpfsLockError(err)) {
               throw new ConflictError(`Concurrent append lock conflict on ${relPath}`);
             }
             throw err;
           }
           let rollbackSize: number | null = null;
           try {
+            assertNotAborted(signal, this.opTimeoutMs);
             const origSize = access.getSize();
             if (expectedSize !== undefined && origSize !== expectedSize) {
               throw new ConflictError(
@@ -608,13 +802,13 @@ export class OpfsFsPort implements FsPort {
             access.close();
           }
         }
-        this.emitCreatedDirs(created);
-        this.emitWatch(key, existed ? "change" : "add");
+        this.emitCreatedDirs(created, signal);
+        this.emitWatch(key, existed ? "change" : "add", signal);
         return;
       }
       let size = 0;
       try {
-        size = (await handle.getFile()).size;
+        size = (await this.retryRead(() => handle.getFile(), signal)).size;
       } catch (err) {
         if ((err as DOMException)?.name !== "NotFoundError") throw err;
       }
@@ -624,67 +818,64 @@ export class OpfsFsPort implements FsPort {
         );
       }
       if (content.length === 0) {
-        this.emitCreatedDirs(created);
-        this.emitWatch(key, existed ? "change" : "add");
+        this.emitCreatedDirs(created, signal);
+        this.emitWatch(key, existed ? "change" : "add", signal);
         return;
       }
-      const writable = await handle.createWritable({ keepExistingData: true });
+      const writable = await this.acquireWritable(syncHandle, signal, { keepExistingData: true });
       try {
         await writable.write({ type: "write", position: size, data: content });
+        if (signal.aborted) {
+          await writable.abort().catch(() => {});
+          throw createOpTimeoutError(this.opTimeoutMs);
+        }
         await writable.close();
       } catch (err) {
         await writable.abort().catch(() => {});
         throw err;
       }
-      this.emitCreatedDirs(created);
-      this.emitWatch(key, existed ? "change" : "add");
+      this.emitCreatedDirs(created, signal);
+      this.emitWatch(key, existed ? "change" : "add", signal);
     });
   }
 
   async mkdirp(relPath: string): Promise<void> {
     const segments = assertRelInside(relPath);
     if (segments.length === 0) return;
-    await this.withPathLock(segments.join("/"), async () => {
-      const { created } = await this.ensureDir(segments);
-      this.emitCreatedDirs(created);
+    await this.enqueueOp(async (signal) => {
+      const { created } = await this.ensureDir(segments, signal);
+      this.emitCreatedDirs(created, signal);
     });
   }
 
   async readdir(relPath: string): Promise<FsEntry[]> {
     const segments = assertRelInside(relPath);
-    return this.withPathLock(segments.join("/"), () => this.readdirSegments(segments));
+    return this.enqueueOp((signal) => this.readdirSegments(segments, signal));
   }
 
   async stat(relPath: string): Promise<FsStat | null> {
     const segments = assertRelInside(relPath);
-    return this.withPathLock(segments.join("/"), () => this.statSegments(segments));
+    return this.enqueueOp((signal) => this.statSegments(segments, signal));
   }
 
   async unlink(relPath: string): Promise<void> {
     const segments = assertRelInside(relPath);
     if (segments.length === 0) return;
     const key = segments.join("/");
-    await this.withPathLock(key, async () => {
-      let removed = false;
-      try {
-        const dir = await this.dirFor(dirnameSegments(segments), false);
-        await dir.removeEntry(segments[segments.length - 1]);
-        removed = true;
-      } catch (err) {
-        if ((err as DOMException)?.name !== "NotFoundError") throw err;
-      }
+    await this.enqueueOp(async (signal) => {
+      const removed = await this.rmInternal(segments, { recursive: false }, signal);
       if (removed) {
-        this.emitWatch(key, "unlink");
+        this.emitWatch(key, "unlink", signal);
       }
     });
   }
 
   async rm(relPath: string, options: { recursive: boolean }): Promise<void> {
     const segments = assertRelInside(relPath);
-    await this.withTreeLock(async () => {
-      const removed = await this.rmInternal(segments, options);
+    await this.enqueueOp(async (signal) => {
+      const removed = await this.rmInternal(segments, options, signal);
       if (removed) {
-        this.emitWatch(segments.join("/"), "unlink");
+        this.emitWatch(segments.join("/"), "unlink", signal);
       }
     });
   }
@@ -700,17 +891,18 @@ export class OpfsFsPort implements FsPort {
     if (relTo.startsWith(`${relFrom}/`)) {
       throw new Error(`FsPort cannot move directory into itself: ${from} -> ${to}`);
     }
-    await this.withTreeLock(async () => {
-      const fromStat = await this.statSegments(fromSegments);
+    await this.enqueueOp(async (signal) => {
+      const fromStat = await this.statSegments(fromSegments, signal);
       if (!fromStat) throw new Error(`FsPort rename source missing: ${from}`);
       if (relFrom === relTo) return;
-      const toExisted = this.watchers.size > 0 ? await this.pathExists(toSegments) : false;
-      const { created } = await this.ensureDir(dirnameSegments(toSegments));
-      await this.copyTreeInternal(fromSegments, toSegments, from, to, fromStat);
-      await this.rmInternal(fromSegments, { recursive: true });
-      this.emitCreatedDirs(created);
-      this.emitWatch(relFrom, "unlink");
-      this.emitWatch(relTo, toExisted ? "change" : "add");
+      const toExisted = this.watchers.size > 0 ? await this.pathExists(toSegments, signal) : false;
+      const { created } = await this.ensureDir(dirnameSegments(toSegments), signal);
+      await this.copyTreeInternal(fromSegments, toSegments, from, to, signal, fromStat);
+      assertNotAborted(signal, this.opTimeoutMs);
+      await this.rmInternal(fromSegments, { recursive: true }, signal);
+      this.emitCreatedDirs(created, signal);
+      this.emitWatch(relFrom, "unlink", signal);
+      this.emitWatch(relTo, toExisted ? "change" : "add", signal);
     });
   }
 
@@ -719,13 +911,12 @@ export class OpfsFsPort implements FsPort {
     const toSegments = assertRelInside(to);
     if (fromSegments.length === 0) throw new Error(`FsPort rejects empty file path: ${from}`);
     if (toSegments.length === 0) throw new Error(`FsPort rejects empty file path: ${to}`);
-    const relFrom = fromSegments.join("/");
     const relTo = toSegments.join("/");
-    await this.withPathPairLock(relFrom, relTo, async () => {
-      const existed = this.watchers.size > 0 ? await this.pathExists(toSegments) : false;
-      const created = await this.copyFileInternal(fromSegments, toSegments, from, to);
-      this.emitCreatedDirs(created);
-      this.emitWatch(relTo, existed ? "change" : "add");
+    await this.enqueueOp(async (signal) => {
+      const existed = this.watchers.size > 0 ? await this.pathExists(toSegments, signal) : false;
+      const created = await this.copyFileInternal(fromSegments, toSegments, from, to, signal);
+      this.emitCreatedDirs(created, signal);
+      this.emitWatch(relTo, existed ? "change" : "add", signal);
     });
   }
 
@@ -740,14 +931,14 @@ export class OpfsFsPort implements FsPort {
     if (relFrom === relTo || relTo.startsWith(`${relFrom}/`)) {
       throw new Error(`FsPort cannot copy directory into itself: ${from} -> ${to}`);
     }
-    await this.withTreeLock(async () => {
-      const fromStat = await this.statSegments(fromSegments);
+    await this.enqueueOp(async (signal) => {
+      const fromStat = await this.statSegments(fromSegments, signal);
       if (!fromStat) throw new Error(`FsPort rename source missing: ${from}`);
-      const existed = this.watchers.size > 0 ? await this.pathExists(toSegments) : false;
-      const { created } = await this.ensureDir(dirnameSegments(toSegments));
-      await this.copyTreeInternal(fromSegments, toSegments, from, to, fromStat);
-      this.emitCreatedDirs(created);
-      this.emitWatch(relTo, existed ? "change" : "add");
+      const existed = this.watchers.size > 0 ? await this.pathExists(toSegments, signal) : false;
+      const { created } = await this.ensureDir(dirnameSegments(toSegments), signal);
+      await this.copyTreeInternal(fromSegments, toSegments, from, to, signal, fromStat);
+      this.emitCreatedDirs(created, signal);
+      this.emitWatch(relTo, existed ? "change" : "add", signal);
     });
   }
 

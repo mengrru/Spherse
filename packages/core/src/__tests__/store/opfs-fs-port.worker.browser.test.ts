@@ -99,4 +99,45 @@ describe("OpfsFsPort inside DedicatedWorker (createSyncAccessHandle)", () => {
     expect(res.lockErrorMappedToConflict).toBe(true);
     expect(res.lockErrorWriteIfMissingFalse).toBe(false);
   });
+
+  it("serializes cross-path OPFS operations within one port instance so sync handles and reads never overlap", async () => {
+    const res = await runInDedicatedWorker<{
+      maxActive: number;
+      a: string;
+      c: string;
+      log: string;
+    }>("serialize-cross-path-ops");
+    expect(res.maxActive).toBe(1);
+    expect(res.a).toBe("a");
+    expect(res.c).toBe("c");
+    expect(res.log).toBe("line0\nline1\n");
+  });
+
+  it("retries transient NoModificationAllowedError and NotReadableError across read, stat, write, CAS append, and unlink", async () => {
+    const res = await runInDedicatedWorker<{
+      readText: string;
+      statSize: number;
+      logText: string;
+      tempStat: unknown;
+    }>("transient-lock-retry");
+    expect(res.readText).toBe("v2");
+    expect(res.statSize).toBe(2);
+    expect(res.logText).toBe("l0\nl1\n");
+    expect(res.tempStat).toBeNull();
+  });
+
+  it("recovers queue and root handle on OPFS timeout without late overwrite, orphan deletion, or stale watch events", async () => {
+    const res = await runInDedicatedWorker<{
+      timeoutErrName: string;
+      lateClosed: boolean;
+      finalBytes: number[];
+      eventsAfterRecoveryCount: number;
+      eventsAfterLateResolveCount: number;
+    }>("timeout-recovery-and-abort-guards");
+    expect(res.timeoutErrName).toBe("TimeoutError");
+    expect(res.lateClosed).toBe(true);
+    expect(res.finalBytes).toEqual([9, 9, 9]);
+    expect(res.eventsAfterRecoveryCount).toBe(1);
+    expect(res.eventsAfterLateResolveCount).toBe(1);
+  });
 });
