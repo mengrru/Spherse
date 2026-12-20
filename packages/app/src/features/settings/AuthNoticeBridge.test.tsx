@@ -100,11 +100,32 @@ describe("AuthNoticeBridge", () => {
     unmount2();
 
     const failedAuth = makeAuthApi({ kind: "error", code: "oauth_failed" }, { status: "signed-out" });
-    renderWithProviders(<AuthNoticeBridge />, {
+    const { unmount: unmount3 } = renderWithProviders(<AuthNoticeBridge />, {
       bridge: createMockHostBridge({ surface: "browser", channel: "local", auth: failedAuth }),
       locale: "zh-CN",
     });
     expect(toast.error).toHaveBeenCalledWith("登录失败，请稍后重试");
+    unmount3();
+
+    const timeoutAuth = makeAuthApi({ kind: "error", code: "upstream_timeout" }, { status: "signed-out" });
+    renderWithProviders(<AuthNoticeBridge />, {
+      bridge: createMockHostBridge({ surface: "browser", channel: "local", auth: timeoutAuth }),
+      locale: "zh-CN",
+    });
+    expect(toast.error).toHaveBeenCalledWith("连接登录服务超时，请检查网络后重试");
+  });
+
+  it("shows timeout toast when signed-in callback verification times out", async () => {
+    useSettingsStore.setState({ loaded: true });
+    const auth = makeAuthApi({ kind: "signed-in" }, { status: "error", code: "timeout" });
+    renderWithProviders(<AuthNoticeBridge />, {
+      bridge: createMockHostBridge({ surface: "browser", channel: "prod", auth }),
+      locale: "zh-CN",
+    });
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith("登录完成但验证状态超时，请稍后在设置中重试");
+    });
   });
 
   it("does nothing on non-browser surfaces and activates on browser prod channel", () => {

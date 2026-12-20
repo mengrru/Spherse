@@ -7,8 +7,9 @@ const SHUTDOWN_SIGNAL = "spherse-worker-shutdown";
 const SHUTDOWN_ACK_SIGNAL = "spherse-worker-shutdown-ack";
 const PING_SIGNAL = "spherse-worker-ping";
 const PONG_SIGNAL = "spherse-worker-pong";
-const BOOT_TIMEOUT_MS = 30_000;
+const BOOT_TIMEOUT_MS = 15_000;
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 3_000;
+const DEFAULT_GRACEFUL_STOP_TIMEOUT_MS = 1_000;
 const DEFAULT_PROBE_TIMEOUT_MS = 5_000;
 
 export interface RuntimeWorkerOptions {
@@ -60,13 +61,13 @@ export class RuntimeWorker {
   private suspended = false;
   private shutDown = false;
   private shutdownPromise: Promise<void> | null = null;
+  private pendingStop: { promise: Promise<void>; forceFinish: () => void } | null = null;
   private reconnectPromise: Promise<void> | null = null;
   private closeInfo: RpcCloseInfo | null = null;
   private readonly frameListeners = new Set<(frame: RpcServerFrame) => void>();
   private readonly closedListeners = new Set<(info?: RpcCloseInfo) => void>();
   private readonly reopenListeners = new Set<() => void>();
-  private readonly handlePagehide = (event: PageTransitionEvent) => {
-    if (event.persisted) return;
+  private readonly handlePagehide = () => {
     this.suspend();
   };
 
@@ -134,12 +135,77 @@ export class RuntimeWorker {
     this.closeInfo = { reason: "closed" };
     this.unregisterPagehide();
     this.clearProbe();
+    this.pendingStop?.forceFinish();
     if (this.endpoint) {
       console.warn("[spherse-runtime-worker] resetting worker", { reason: "suspend" });
       this.resetEndpoint(this.endpoint, true, new Error("spherse runtime worker suspended"));
     } else {
       this.clearBootTimer();
     }
+  }
+
+  gracefulStop(timeoutMs = DEFAULT_GRACEFUL_STOP_TIMEOUT_MS): Promise<void> {
+    if (this.shutDown) return Promise.resolve();
+    const target = this.endpoint;
+    if (!target) {
+      return this.pendingStop?.promise ?? Promise.resolve();
+    }
+    this.clearBootTimer();
+    this.clearProbe();
+    const rejectBoot = this.rejectPendingBoot;
+    this.rejectPendingBoot = null;
+    this.endpoint = null;
+    this.readyPromise = null;
+    this.endpointReady = false;
+    this.closeInfo = { reason: "closed" };
+    if (rejectBoot) {
+      rejectBoot(new Error("spherse runtime worker stopped"));
+    }
+    this.notifyClosedListeners();
+
+    const prevStop = this.pendingStop;
+    prevStop?.forceFinish();
+
+    let forceFinish!: () => void;
+    const stopPromise = new Promise<void>((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        target.removeEventListener?.("message", onMessage);
+        try {
+          target.dispose();
+        } catch {
+          void 0;
+        }
+        resolve();
+      };
+      forceFinish = finish;
+      const onMessage = (ev: MessageEvent) => {
+        const data = ev.data as { type?: unknown } | undefined;
+        if (data?.type === SHUTDOWN_ACK_SIGNAL) {
+          finish();
+        }
+      };
+      const timer = setTimeout(finish, timeoutMs);
+      target.addEventListener("message", onMessage);
+      try {
+        target.postMessage({ type: SHUTDOWN_SIGNAL });
+      } catch {
+        finish();
+      }
+    });
+    const entry = {
+      promise: stopPromise.finally(() => {
+        if (this.pendingStop === entry) {
+          this.pendingStop = null;
+        }
+      }),
+      forceFinish,
+    };
+    this.pendingStop = entry;
+    return entry.promise;
   }
 
   resume(): void {
@@ -150,6 +216,7 @@ export class RuntimeWorker {
   dispose(): void {
     this.unregisterPagehide();
     this.clearProbe();
+    this.pendingStop?.forceFinish();
     if (this.endpoint) {
       this.resetEndpoint(this.endpoint, false, new Error("spherse runtime worker disposed"));
     } else {
@@ -166,7 +233,11 @@ export class RuntimeWorker {
     this.clearBootTimer();
     this.shutdownPromise = (async () => {
       const target = this.endpoint;
+      const inFlightStop = this.pendingStop;
       if (!target) {
+        if (inFlightStop) {
+          await inFlightStop.promise;
+        }
         this.dispose();
         return;
       }
@@ -433,6 +504,10 @@ const runtimeWorker = new RuntimeWorker();
 
 export function shutdownDefaultRuntimeWorker(timeoutMs?: number): Promise<void> {
   return runtimeWorker.shutdown(timeoutMs);
+}
+
+export function gracefulStopDefaultRuntimeWorker(timeoutMs?: number): Promise<void> {
+  return runtimeWorker.gracefulStop(timeoutMs);
 }
 
 export function suspendDefaultRuntimeWorker(): void {

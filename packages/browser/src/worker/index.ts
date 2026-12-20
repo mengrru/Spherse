@@ -22,7 +22,22 @@ function releaseWorkerLock(): void {
 function getApp(): Promise<BrowserRpcApp | null> {
   if (!appPromise) {
     const pending = (async (): Promise<BrowserRpcApp | null> => {
-      const lock = await acquireWorkerRuntimeLock({ signal: shutdownAbortController.signal });
+      const lock = await acquireWorkerRuntimeLock({
+        signal: shutdownAbortController.signal,
+        onStolen: () => {
+          console.warn("[spherse-worker] worker runtime lock stolen; shutting down");
+          void handleShutdown().finally(() => {
+            try {
+              self.close();
+            } catch {
+              void 0;
+            }
+          });
+        },
+      });
+      if (lock.stolen) {
+        console.warn("[spherse-worker] recovered stale worker runtime lock via steal");
+      }
       if (shuttingDown) {
         lock.release();
         return null;

@@ -253,6 +253,38 @@ func TestLoginAndCallbackFlowAndDownstreamFailureRedirect(t *testing.T) {
 	if got := failRec.Header().Get("Location"); got != "https://spherse.mengru.work/dev/browser/?auth_error=oauth_failed#/project/p1" {
 		t.Fatalf("downstream failure must redirect to return_to with oauth_failed, got %q", got)
 	}
+
+	exchangeErr = fmt.Errorf("call supabase token endpoint: %w", context.DeadlineExceeded)
+	timeoutReq := httptest.NewRequest(http.MethodGet, "/v1/auth/callback?code=code-ok", nil)
+	timeoutReq.AddCookie(txCookie)
+	timeoutRec := httptest.NewRecorder()
+	router.ServeHTTP(timeoutRec, timeoutReq)
+	if got := timeoutRec.Header().Get("Location"); got != "https://spherse.mengru.work/dev/browser/?auth_error=upstream_timeout#/project/p1" {
+		t.Fatalf("exchange deadline exceeded must redirect with upstream_timeout, got %q", got)
+	}
+
+	exchangeErr = context.Canceled
+	canceledReq := httptest.NewRequest(http.MethodGet, "/v1/auth/callback?code=code-ok", nil)
+	canceledReq.AddCookie(txCookie)
+	canceledRec := httptest.NewRecorder()
+	router.ServeHTTP(canceledRec, canceledReq)
+	if got := canceledRec.Header().Get("Location"); got != "https://spherse.mengru.work/dev/browser/?auth_error=oauth_failed#/project/p1" {
+		t.Fatalf("context.Canceled must not be classified as upstream_timeout, got %q", got)
+	}
+
+	exchangeErr = nil
+	origCreate := sess.createFn
+	sess.createFn = func(_ context.Context, _ *supabase.TokenResponse, _, _ string) (string, session.UserProfile, error) {
+		return "", session.UserProfile{}, fmt.Errorf("verify access token: %w: %w", supabase.ErrJWKSUnavailable, context.DeadlineExceeded)
+	}
+	jwksTimeoutReq := httptest.NewRequest(http.MethodGet, "/v1/auth/callback?code=code-ok", nil)
+	jwksTimeoutReq.AddCookie(txCookie)
+	jwksTimeoutRec := httptest.NewRecorder()
+	router.ServeHTTP(jwksTimeoutRec, jwksTimeoutReq)
+	if got := jwksTimeoutRec.Header().Get("Location"); got != "https://spherse.mengru.work/dev/browser/?auth_error=upstream_timeout#/project/p1" {
+		t.Fatalf("session create JWKS timeout must redirect with upstream_timeout, got %q", got)
+	}
+	sess.createFn = origCreate
 }
 
 func TestMeResponseContractAndCookieRenewal(t *testing.T) {

@@ -663,6 +663,162 @@ describe("createBrowserAuthApi", () => {
       }
     }
   });
+
+  it("parses upstream_timeout callback notice and strips query param", () => {
+    const replaceUrl = vi.fn();
+    const api = createBrowserAuthApi({
+      apiBaseUrl: "https://api-dev.spherse.mengru.work",
+      baseUrl: "/",
+      location: {
+        origin: "https://spherse.mengru.work",
+        pathname: "/",
+        search: "?auth_error=upstream_timeout",
+        hash: "#/project/p1",
+      },
+      replaceUrl,
+      navigate: vi.fn(),
+    })!;
+
+    expect(replaceUrl).toHaveBeenCalledWith("/#/project/p1");
+    expect(api.consumeCallbackNotice()).toEqual({ kind: "error", code: "upstream_timeout" });
+  });
+
+  it("classifies /v1/auth/me request and body-read timeouts as timeout, while slow runtime sync does not trip timeout", async () => {
+    vi.useFakeTimers();
+    try {
+      const api = createBrowserAuthApi({
+        apiBaseUrl: "https://api-dev.spherse.mengru.work",
+        baseUrl: "/",
+        location: { origin: "https://spherse.mengru.work", pathname: "/", search: "", hash: "#/" },
+        replaceUrl: vi.fn(),
+        navigate: vi.fn(),
+        fetchImpl: vi.fn((_input, init) => {
+          return new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              reject(new DOMException("Aborted", "AbortError"));
+            });
+          });
+        }),
+      })!;
+
+      const pending = api.getAuthState();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await pending).toEqual({ status: "error", code: "timeout" });
+
+      const bodyTimeoutApi = createBrowserAuthApi({
+        apiBaseUrl: "https://api-dev.spherse.mengru.work",
+        baseUrl: "/",
+        location: { origin: "https://spherse.mengru.work", pathname: "/", search: "", hash: "#/" },
+        replaceUrl: vi.fn(),
+        navigate: vi.fn(),
+        fetchImpl: vi.fn(async (_input, init) => {
+          return {
+            ok: true,
+            status: 200,
+            json: () =>
+              new Promise((_resolve, reject) => {
+                init?.signal?.addEventListener("abort", () => {
+                  reject(new DOMException("Aborted", "AbortError"));
+                });
+              }),
+          } as unknown as Response;
+        }),
+      })!;
+
+      const bodyPending = bodyTimeoutApi.getAuthState();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await bodyPending).toEqual({ status: "error", code: "timeout" });
+
+      let releaseSync!: () => void;
+      const slowSyncApi = createBrowserAuthApi({
+        apiBaseUrl: "https://api-dev.spherse.mengru.work",
+        baseUrl: "/",
+        location: { origin: "https://spherse.mengru.work", pathname: "/", search: "", hash: "#/" },
+        replaceUrl: vi.fn(),
+        navigate: vi.fn(),
+        onSyncAuthToRuntime: () =>
+          new Promise<void>((resolve) => {
+            releaseSync = resolve;
+          }),
+        fetchImpl: vi.fn(async () => jsonResponse({ authenticated: false })),
+      })!;
+
+      const syncPending = slowSyncApi.getAuthState();
+      await vi.advanceTimersByTimeAsync(12_000);
+      releaseSync();
+      expect(await syncPending).toEqual({ status: "signed-out" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("throws TimeoutError when signOut times out", async () => {
+    vi.useFakeTimers();
+    try {
+      const api = createBrowserAuthApi({
+        apiBaseUrl: "https://api-dev.spherse.mengru.work",
+        baseUrl: "/",
+        location: { origin: "https://spherse.mengru.work", pathname: "/", search: "", hash: "#/" },
+        replaceUrl: vi.fn(),
+        navigate: vi.fn(),
+        fetchImpl: vi.fn((_input, init) => {
+          return new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              reject(new DOMException("Aborted", "AbortError"));
+            });
+          });
+        }),
+      })!;
+
+      const signOutPromise = api.signOut();
+      const expectation = expect(signOutPromise).rejects.toMatchObject({ name: "TimeoutError" });
+      await vi.advanceTimersByTimeAsync(10_000);
+      await expectation;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("awaits onBeforeOAuthNavigate before navigating and allows cancelOAuthSignIn to abort navigation and resume runtime", async () => {
+    let releaseBefore!: () => void;
+    const navigate = vi.fn();
+    const stopNavigation = vi.fn();
+    const onCancelOAuthNavigate = vi.fn();
+
+    const api = createBrowserAuthApi({
+      apiBaseUrl: "https://api-dev.spherse.mengru.work",
+      baseUrl: "/",
+      location: { origin: "https://spherse.mengru.work", pathname: "/", search: "", hash: "#/project/p1" },
+      replaceUrl: vi.fn(),
+      navigate,
+      stopNavigation,
+      onBeforeOAuthNavigate: () =>
+        new Promise<void>((resolve) => {
+          releaseBefore = resolve;
+        }),
+      onCancelOAuthNavigate,
+    })!;
+
+    api.signInWithOAuth("github");
+    expect(navigate).not.toHaveBeenCalled();
+
+    api.cancelOAuthSignIn?.();
+    expect(stopNavigation).toHaveBeenCalledTimes(1);
+    expect(onCancelOAuthNavigate).toHaveBeenCalledTimes(1);
+
+    releaseBefore();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(navigate).not.toHaveBeenCalled();
+
+    api.signInWithOAuth("github");
+    releaseBefore();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(navigate).toHaveBeenCalledWith(
+      "https://api-dev.spherse.mengru.work/v1/auth/login?provider=github&return_to=https%3A%2F%2Fspherse.mengru.work%2F%23%2Fproject%2Fp1",
+    );
+  });
 });
 
 describe("resolveBrowserChannel", () => {

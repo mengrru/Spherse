@@ -81,4 +81,77 @@ describe("acquireWorkerRuntimeLock", () => {
       vi.restoreAllMocks();
     }
   });
+
+  it("recovers a stuck exclusive lock via steal after waitTimeoutMs and notifies the previous holder via onStolen", async () => {
+    const lockName = uniqueLock("worker-steal");
+    let stolenCount = 0;
+    const first = await acquireWorkerRuntimeLock({
+      lockName,
+      waitTimeoutMs: 5_000,
+      onStolen: () => {
+        stolenCount += 1;
+      },
+    });
+    expect(first.stolen).toBe(false);
+
+    const second = await acquireWorkerRuntimeLock({
+      lockName,
+      waitTimeoutMs: 60,
+    });
+    try {
+      expect(second.stolen).toBe(true);
+      await vi.waitFor(() => {
+        expect(stolenCount).toBe(1);
+      });
+    } finally {
+      second.release();
+      first.release();
+    }
+  });
+
+  it("does not steal when caller signal aborts before waitTimeoutMs", async () => {
+    const lockName = uniqueLock("worker-no-steal-on-abort");
+    let stolenCount = 0;
+    const first = await acquireWorkerRuntimeLock({
+      lockName,
+      waitTimeoutMs: 5_000,
+      onStolen: () => {
+        stolenCount += 1;
+      },
+    });
+    const controller = new AbortController();
+    const waiter = acquireWorkerRuntimeLock({
+      lockName,
+      signal: controller.signal,
+      waitTimeoutMs: 120,
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    controller.abort();
+    await expect(waiter).rejects.toMatchObject({ name: "AbortError" });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(stolenCount).toBe(0);
+    first.release();
+  });
+
+  it("disables timeout and steal when waitTimeoutMs is non-positive", async () => {
+    const lockName = uniqueLock("worker-no-timeout");
+    const first = await acquireWorkerRuntimeLock({ lockName, waitTimeoutMs: 0 });
+    const controller = new AbortController();
+    let acquired = false;
+    const waiter = acquireWorkerRuntimeLock({
+      lockName,
+      signal: controller.signal,
+      waitTimeoutMs: 0,
+    }).then((lock) => {
+      acquired = true;
+      return lock;
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(acquired).toBe(false);
+    controller.abort();
+    await expect(waiter).rejects.toMatchObject({ name: "AbortError" });
+    first.release();
+  });
 });

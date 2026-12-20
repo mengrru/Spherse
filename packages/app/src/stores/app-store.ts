@@ -19,6 +19,11 @@ export interface ProjectState {
   lastOpened: string;
 }
 
+export interface StartupRestoreError {
+  readonly kind: "timeout" | "failed";
+  readonly message: string;
+}
+
 interface RestoreProjectsOptions {
   initialGate?: boolean;
   onBeforeReady?: (connection: ConnectionConfig) => Promise<void>;
@@ -29,6 +34,8 @@ interface AppStore {
   projects: Map<string, ProjectState>;
   activeProjectId: string | null;
   initializing: boolean;
+  restoreError: StartupRestoreError | null;
+  clearRestoreError: () => void;
   restoreProjects: (bridge: HostBridge, opts?: RestoreProjectsOptions) => Promise<string | null>;
   refreshProjects: (bridge: HostBridge) => Promise<void>;
   refreshConnection: (bridge: HostBridge) => Promise<void>;
@@ -87,20 +94,37 @@ async function registerProject(
   await bridge.project?.setLastActiveProject(projectId);
 }
 
+function classifyRestoreError(err: unknown): StartupRestoreError {
+  const message = err instanceof Error ? err.message : String(err);
+  const name = (err as { name?: unknown } | null)?.name;
+  const isTimeout = name === "TimeoutError" || /timeout|timed out/i.test(message);
+  return { kind: isTimeout ? "timeout" : "failed", message };
+}
+
 export const useAppStore = create<AppStore>((set, get) => ({
   connection: { baseUrl: "", accessToken: null },
   projects: new Map(),
   activeProjectId: null,
   initializing: true,
+  restoreError: null,
+
+  clearRestoreError() {
+    if (get().restoreError !== null) {
+      set({ restoreError: null });
+    }
+  },
 
   async restoreProjects(bridge, opts) {
     const initialGate = opts?.initialGate !== false;
-    if (initialGate) set({ initializing: true });
+    if (initialGate) set({ initializing: true, restoreError: null });
+    let resolvedConnection: ConnectionConfig | null = null;
     try {
       const connection = await fetchConnection(bridge);
+      resolvedConnection = connection;
       if (!connection.baseUrl) {
         set((state) => ({
           ...(initialGate ? { initializing: false } : {}),
+          restoreError: null,
           ...(connectionEquals(state.connection, connection) ? {} : { connection }),
         }));
         syncSharedRpcForConnectionChange(connection);
@@ -129,12 +153,24 @@ export const useAppStore = create<AppStore>((set, get) => ({
         connection,
         projects,
         activeProjectId: nextActiveId,
+        restoreError: null,
         ...(initialGate ? { initializing: false } : {}),
       });
       syncSharedRpcForConnectionChange(connection);
       return nextActiveId;
     } catch (err) {
-      if (initialGate) set({ initializing: false });
+      const restoreError = classifyRestoreError(err);
+      const connectionToKeep = resolvedConnection && resolvedConnection.baseUrl ? resolvedConnection : null;
+      set((state) => ({
+        ...(initialGate ? { initializing: false } : {}),
+        restoreError,
+        ...(connectionToKeep && !connectionEquals(state.connection, connectionToKeep)
+          ? { connection: connectionToKeep }
+          : {}),
+      }));
+      if (connectionToKeep) {
+        syncSharedRpcForConnectionChange(connectionToKeep);
+      }
       throw err;
     }
   },
@@ -188,6 +224,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
       return {
         projects,
         activeProjectId,
+        restoreError: null,
         ...(connectionEquals(state.connection, connection) ? {} : { connection }),
       };
     });

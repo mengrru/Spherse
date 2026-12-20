@@ -555,11 +555,37 @@ describe("useAppStore restoreProjects initialGate", () => {
   });
 
   it("resets initializing to false even when restore throws (default gate)", async () => {
-    const bridge = createRestoringBridge(async () => {
-      throw new Error("network down");
+    useAppStore.setState({
+      connection: { baseUrl: "", accessToken: null },
+      restoreError: null,
     });
-    await expect(useAppStore.getState().restoreProjects(bridge)).rejects.toThrow("network down");
+    const bridge = createRestoringBridge(async () => {
+      throw new Error("spherse runtime worker boot timeout");
+    });
+    await expect(useAppStore.getState().restoreProjects(bridge)).rejects.toThrow(
+      "spherse runtime worker boot timeout",
+    );
     expect(useAppStore.getState().initializing).toBe(false);
+    expect(useAppStore.getState().connection.baseUrl).toBe("http://localhost:5173");
+    expect(useAppStore.getState().restoreError).toEqual({
+      kind: "timeout",
+      message: "spherse runtime worker boot timeout",
+    });
+  });
+
+  it("classifies generic restore failures as failed and clears restoreError on subsequent success", async () => {
+    const bridge = createRestoringBridge(async () => {
+      throw new Error("OPFS unavailable");
+    });
+    await expect(useAppStore.getState().restoreProjects(bridge)).rejects.toThrow("OPFS unavailable");
+    expect(useAppStore.getState().restoreError).toEqual({
+      kind: "failed",
+      message: "OPFS unavailable",
+    });
+
+    const okBridge = createRestoringBridge();
+    await useAppStore.getState().restoreProjects(okBridge, { initialGate: false });
+    expect(useAppStore.getState().restoreError).toBeNull();
   });
 
   it("never touches initializing when initialGate is false", async () => {
