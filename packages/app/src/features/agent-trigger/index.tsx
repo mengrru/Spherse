@@ -1,7 +1,7 @@
 import { useState } from "react";import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs";
-import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
+import { InfoTooltip } from "../../components/InfoTooltip";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -34,7 +34,7 @@ import {
 } from "./trigger-form-helpers";
 import { EMPTY_RUNNING_TRIGGER_IDS } from "./constants";
 import { useI18n } from "@spherse/i18n/react";
-import { InfoIcon, PlusIcon } from "lucide-react";
+import { PlusIcon } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { useProjectAgents } from "../../queries/project";
 
@@ -137,15 +137,9 @@ export function TriggerDialog({ open, onOpenChange, agentId, projectId }: Trigge
             {agentName
               ? `${t("agent-trigger.dialogTitle")} | ${agentName}`
               : t("agent-trigger.dialogTitle")}
-            <Tooltip>
-              <TooltipTrigger
-                aria-label={t("agent-trigger.dialogTitleHint")}
-                className="inline-flex cursor-help text-muted-foreground"
-              >
-                <InfoIcon className="size-3.5" />
-              </TooltipTrigger>
-              <TooltipContent>{t("agent-trigger.dialogTitleHint")}</TooltipContent>
-            </Tooltip>
+            <InfoTooltip label={t("agent-trigger.dialogTitleHint")}>
+              {t("agent-trigger.dialogTitleHint")}
+            </InfoTooltip>
           </DialogTitle>
         </DialogHeader>
 
