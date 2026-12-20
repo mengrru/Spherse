@@ -1,6 +1,5 @@
-import { InfoIcon } from "lucide-react";
-import { FieldLabel } from "../../components/ui/field";
-import { Tooltip, TooltipTrigger, TooltipContent } from "../../components/ui/tooltip";
+import { FieldTitle } from "../../components/ui/field";
+import { InfoTooltip } from "../../components/InfoTooltip";
 
 export function HintLabel({
   children,
@@ -10,14 +9,9 @@ export function HintLabel({
   hint: string;
 }) {
   return (
-    <FieldLabel>
+    <FieldTitle>
       {children}
-      <Tooltip>
-        <TooltipTrigger aria-label={hint} className="inline-flex cursor-help text-muted-foreground">
-          <InfoIcon className="size-3.5" />
-        </TooltipTrigger>
-        <TooltipContent>{hint}</TooltipContent>
-      </Tooltip>
-    </FieldLabel>
+      <InfoTooltip label={hint}>{hint}</InfoTooltip>
+    </FieldTitle>
   );
 }

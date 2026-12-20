@@ -64,7 +64,10 @@ export function FloatingPanelsManager() {
         const stored = layouts?.[panel.id];
         const effectiveRect = stored
           ? clampFloatingPanelRect(stored.position, stored.size, viewport.width, viewport.height)
-          : getDefaultFloatingPanelRect(index, viewport.width, viewport.height);
+          : getDefaultFloatingPanelRect(index, viewport.width, viewport.height, {
+              defaultSize: panel.defaultSize,
+              defaultPosition: panel.defaultPosition,
+            });
         const orderIndex = zOrder ? zOrder.indexOf(panel.id) : -1;
         const zIndex = orderIndex >= 0 ? orderIndex + 2 : 1;
 

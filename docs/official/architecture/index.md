@@ -38,7 +38,7 @@ desktop / web / browser（壳）
    └→ app（renderer）→ contracts / rpc / core
 desktop → server / core / contracts；server → rpc → contracts → core
 browser（DedicatedWorker）直接装配 rpc 与 core
-叶子库按需引用：presets → core、app；sdk → app、server、browser；i18n → app、desktop、browser、web、landing。
+叶子库按需引用：presets → core、app、browser；sdk → app、server、browser；i18n → app、desktop、browser、web、landing。
 ```
 
 ## 前端三壳复用

@@ -53,6 +53,14 @@ export function createBrowserHostBridge(): HostBridge {
       const result = await typed.call("browser.createProject", { name });
       return { projectId: result.projectId };
     },
+    async createQuickStartProject(options: { name: string; locale: string }) {
+      const result = await typed.call("browser.createProject", {
+        name: options.name,
+        template: "quickstart",
+        locale: options.locale,
+      });
+      return { projectId: result.projectId };
+    },
     async importProjectZip(file: File) {
       const result = await typed.call("browser.importProject", { file, filename: file.name });
       return { projectId: result.projectId };
@@ -104,9 +112,9 @@ export function createBrowserHostBridge(): HostBridge {
       try {
         const raw = localStorage.getItem(PREFS_STORAGE_KEY);
         const stored = raw ? (JSON.parse(raw) as { locale?: string; tabsEnabled?: boolean }) : null;
-        return { locale: stored?.locale ?? "zh-CN", tabsEnabled: stored?.tabsEnabled ?? true };
+        return { locale: stored?.locale ?? "zh-CN", tabsEnabled: stored?.tabsEnabled ?? false };
       } catch {
-        return { locale: "zh-CN", tabsEnabled: true };
+        return { locale: "zh-CN", tabsEnabled: false };
       }
     },
     async savePrefs(prefs) {

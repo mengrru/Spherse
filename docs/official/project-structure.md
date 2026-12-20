@@ -21,7 +21,7 @@ spherse/
 │   ├── presets/                      # @spherse/presets — 内置模板、预置 agent 与 builtin skill
 │   │   ├── README.md                 # sync 产物与维护守则
 │   │   ├── presets.json              # 预置 skill 与 agent 清单
-│   │   ├── templates/                # agent / theme / AGENTS.md 模板源文件
+│   │   ├── templates/                # agent / theme / AGENTS.md / quickstart 模板源文件
 │   │   ├── skills/                   # 7 个内置只读 skill 源（SKILL.md）
 │   │   ├── scripts/                  # sync-templates.mjs（构建期生成 TS 常量）
 │   │   ├── src/

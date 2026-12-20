@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../../components/ui/collapsible";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Field, FieldLabel } from "../../components/ui/field";
-import { Tooltip, TooltipTrigger, TooltipContent } from "../../components/ui/tooltip";
-import { ChevronDownIcon, InfoIcon } from "lucide-react";
+import { InfoTooltip } from "../../components/InfoTooltip";
+import { ChevronDownIcon } from "lucide-react";
 import { useI18n } from "@spherse/i18n/react";
 import { parseTemperature } from "./parse-temperature";
 import { parseTopP } from "./parse-top-p";
@@ -37,6 +37,7 @@ function ParamField({
   config: ParamFieldConfig;
   onSet: (value?: number) => void;
 }) {
+  const inputId = useId();
   const [local, setLocal] = useState<string>(value == null ? "" : String(value));
   useEffect(() => {
     setLocal(value == null ? "" : String(value));
@@ -51,22 +52,13 @@ function ParamField({
 
   return (
     <Field className="mt-3">
-      <FieldLabel className="items-center">
+      <FieldLabel htmlFor={inputId} className="items-center">
         {config.label}
-        <Tooltip>
-          <TooltipTrigger
-            aria-label={config.hint}
-            className="inline-flex cursor-help text-muted-foreground"
-          >
-            <InfoIcon className="size-3.5" />
-          </TooltipTrigger>
-          <TooltipContent>
-            <span>{config.hint}</span>
-          </TooltipContent>
-        </Tooltip>
+        <InfoTooltip label={config.hint}>{config.hint}</InfoTooltip>
       </FieldLabel>
       <div className="flex items-center gap-2">
         <Input
+          id={inputId}
           type="number"
           min={config.min}
           max={config.max}

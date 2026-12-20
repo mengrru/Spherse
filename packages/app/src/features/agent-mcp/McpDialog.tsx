@@ -23,7 +23,7 @@ import {
 } from "../../components/ui/alert-dialog";
 import { Button } from "../../components/ui/button";
 import { Switch } from "../../components/ui/switch";
-import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
+import { InfoTooltip } from "../../components/InfoTooltip";
 import {
   configToDraft,
   draftToConfig,
@@ -131,15 +131,12 @@ export function McpDialog({ open, onOpenChange, agentId, projectId }: McpDialogP
         <DialogHeader>
           <DialogTitle className="flex items-center gap-1.5">
             {agentName ? `${t("agent-mcp.dialogTitle")} | ${agentName}` : t("agent-mcp.dialogTitle")}
-            <Tooltip>
-              <TooltipTrigger
-                aria-label={t("agent-mcp.securityHint")}
-                className="inline-flex cursor-help text-muted-foreground"
-              >
-                <AlertTriangleIcon className="size-3.5" />
-              </TooltipTrigger>
-              <TooltipContent className="max-w-xs">{t("agent-mcp.securityHint")}</TooltipContent>
-            </Tooltip>
+            <InfoTooltip
+              label={t("agent-mcp.securityHint")}
+              icon={<AlertTriangleIcon className="size-3.5" />}
+            >
+              {t("agent-mcp.securityHint")}
+            </InfoTooltip>
           </DialogTitle>
         </DialogHeader>
 

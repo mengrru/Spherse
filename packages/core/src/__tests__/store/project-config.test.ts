@@ -422,6 +422,115 @@ describe("ProjectConfigStore", () => {
       });
     });
 
+    it("persists, validates, deep-clones, clears, and sanitizes defaultSize and defaultPosition", async () => {
+      const added = await store.addFloatingPanel({
+        path: "widgets/mini.html",
+        name: "Mini",
+        defaultSize: { width: 256.4, height: 147.6 },
+        defaultPosition: { anchor: "bottom-right", offsetX: 20, offsetY: 96 },
+      });
+      expect(added.panel).toEqual({
+        id: added.panel.id,
+        path: "widgets/mini.html",
+        name: "Mini",
+        defaultSize: { width: 256, height: 148 },
+        defaultPosition: { anchor: "bottom-right", offsetX: 20, offsetY: 96 },
+      });
+
+      added.panel.defaultSize!.width = 999;
+      added.panel.defaultPosition!.offsetX = 999;
+      expect(store.getFloatingPanelSettings().panels[0]).toEqual({
+        id: added.panel.id,
+        path: "widgets/mini.html",
+        name: "Mini",
+        defaultSize: { width: 256, height: 148 },
+        defaultPosition: { anchor: "bottom-right", offsetX: 20, offsetY: 96 },
+      });
+
+      const updated = await store.updateFloatingPanel(added.panel.id, {
+        defaultSize: { width: 220, height: 140 },
+        defaultPosition: { anchor: "top-right", offsetX: 0 },
+      });
+      expect(updated.panel.defaultSize).toEqual({ width: 220, height: 140 });
+      expect(updated.panel.defaultPosition).toEqual({ anchor: "top-right", offsetX: 0 });
+
+      const cleared = await store.updateFloatingPanel(added.panel.id, {
+        defaultSize: null,
+        defaultPosition: null,
+      });
+      expect(cleared.panel.defaultSize).toBeUndefined();
+      expect(cleared.panel.defaultPosition).toBeUndefined();
+
+      await expect(
+        store.addFloatingPanel({
+          path: "widgets/bad-size.html",
+          defaultSize: { width: 80, height: 120 },
+        }),
+      ).rejects.toThrow("Floating panel defaultSize");
+      await expect(
+        store.addFloatingPanel({
+          path: "widgets/bad-pos.html",
+          defaultPosition: { anchor: "center" as never },
+        }),
+      ).rejects.toThrow("Floating panel defaultPosition.anchor");
+      await expect(
+        store.addFloatingPanel({
+          path: "widgets/bad-offset.html",
+          defaultPosition: { anchor: "top-left", offsetX: -5 },
+        }),
+      ).rejects.toThrow("Floating panel defaultPosition.offsetX");
+      await expect(
+        store.addFloatingPanel({
+          path: "widgets/bad-small-neg-offset.html",
+          defaultPosition: { anchor: "top-left", offsetY: -0.4 },
+        }),
+      ).rejects.toThrow("Floating panel defaultPosition.offsetY");
+
+      await fs.writeFile(
+        configPath,
+        [
+          "id: test-id-01",
+          "name: TestProject",
+          "created: 1",
+          "floatingPanels:",
+          "  - id: keep1",
+          "    path: widgets/mini.html",
+          "    defaultSize:",
+          "      width: 50",
+          "      height: 120",
+          "    defaultPosition:",
+          "      anchor: bottom-left",
+          "      offsetX: -1",
+          "  - id: keep2",
+          "    path: widgets/good.html",
+          "    defaultSize:",
+          "      width: 240",
+          "      height: 150",
+          "    defaultPosition:",
+          "      anchor: top-left",
+          "      offsetY: 12",
+        ].join("\n"),
+        "utf-8",
+      );
+
+      const reader = new ProjectConfigStore(
+        new NodeFsPort(tmpRoot),
+        ".spherse/project.yaml",
+        new FileWriteMutex(),
+        createSilentLogger(),
+      );
+      await reader.read();
+      expect(reader.getFloatingPanelSettings().panels).toEqual([
+        { id: "keep1", path: "widgets/mini.html" },
+        {
+          id: "keep2",
+          path: "widgets/good.html",
+          defaultSize: { width: 240, height: 150 },
+          defaultPosition: { anchor: "top-left", offsetY: 12 },
+        },
+      ]);
+    });
+
     it("serializes concurrent addFloatingPanel calls without losing entries", async () => {
       await Promise.all([
         store.addFloatingPanel({ path: "w1.html" }),

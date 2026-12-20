@@ -197,6 +197,8 @@ describe("createManageProjectConfigTool", () => {
         action: "add_floating_panel",
         floating_panel_path: "./widgets/hud.html",
         floating_panel_name: "HUD",
+        floating_panel_default_size: { width: 220, height: 140 },
+        floating_panel_default_position: { anchor: "top-right", offsetX: 16, offsetY: 24 },
       },
       undefined,
     );
@@ -204,12 +206,20 @@ describe("createManageProjectConfigTool", () => {
     expect(added.details.floatingPanel).toMatchObject({
       path: "widgets/hud.html",
       name: "HUD",
+      defaultSize: { width: 220, height: 140 },
+      defaultPosition: { anchor: "top-right", offsetX: 16, offsetY: 24 },
     });
     const id = added.details.floatingPanel!.id;
 
     const readBack = await tool.execute("tc-read", { action: "read" }, undefined);
     expect(readBack.details.floatingPanels).toEqual([
-      { id, path: "widgets/hud.html", name: "HUD" },
+      {
+        id,
+        path: "widgets/hud.html",
+        name: "HUD",
+        defaultSize: { width: 220, height: 140 },
+        defaultPosition: { anchor: "top-right", offsetX: 16, offsetY: 24 },
+      },
     ]);
 
     const updated = await tool.execute(
@@ -219,6 +229,8 @@ describe("createManageProjectConfigTool", () => {
         floating_panel_id: id,
         floating_panel_hidden: true,
         floating_panel_name: null,
+        floating_panel_default_size: null,
+        floating_panel_default_position: null,
       },
       undefined,
     );

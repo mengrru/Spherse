@@ -31,8 +31,8 @@ import { SUPPORTED_LOCALES, normalizeLocale } from "@spherse/i18n";
 import { useI18n } from "@spherse/i18n/react";
 import type { CustomProviderDef } from "@spherse/core";
 import type { ThemeMode } from "../../lib/host-bridge";
-import { InfoIcon, Plus, SearchIcon } from "lucide-react";
-import { Tooltip, TooltipTrigger, TooltipContent } from "../../components/ui/tooltip";
+import { Plus, SearchIcon } from "lucide-react";
+import { InfoTooltip } from "../../components/InfoTooltip";
 import { useHostBridge } from "../../context/host-bridge-context";
 import { useFeature } from "../../lib/use-feature";
 import { useGlobalApiClient } from "../../lib/use-connection";
@@ -150,30 +150,22 @@ function ModelGroupTab({
       <SectionTitle className={kind === "text" ? "mt-5 flex shrink-0 items-center gap-1.5" : "mt-5 shrink-0"}>
         {t("settings.models.providers")}
         {kind === "text" && (
-          <Tooltip>
-            <TooltipTrigger
-              aria-label={t("settings.models.providersHintAria")}
-              className="inline-flex cursor-help text-muted-foreground"
-            >
-              <InfoIcon className="size-3.5" />
-            </TooltipTrigger>
-            <TooltipContent>
-              <span>
-                {t("settings.models.providersHintPre")}
-                <a
-                  className="text-background underline underline-offset-2"
-                  href="https://platform.deepseek.com/api_keys"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    void bridge.openExternal("https://platform.deepseek.com/api_keys");
-                  }}
-                >
-                  DeepSeek
-                </a>
-                {t("settings.models.providersHintPost")}
-              </span>
-            </TooltipContent>
-          </Tooltip>
+          <InfoTooltip label={t("settings.models.providersHintAria")}>
+            <span>
+              {t("settings.models.providersHintPre")}
+              <a
+                className="text-background underline underline-offset-2"
+                href="https://platform.deepseek.com/api_keys"
+                onClick={(e) => {
+                  e.preventDefault();
+                  void bridge.openExternal("https://platform.deepseek.com/api_keys");
+                }}
+              >
+                DeepSeek
+              </a>
+              {t("settings.models.providersHintPost")}
+            </span>
+          </InfoTooltip>
         )}
       </SectionTitle>
       {showProviderSearch && (

@@ -1,7 +1,7 @@
+import { useId } from "react";
 import { Field, FieldLabel } from "../../components/ui/field";
 import { NativeSelect, NativeSelectOption } from "../../components/ui/native-select";
-import { Tooltip, TooltipTrigger, TooltipContent } from "../../components/ui/tooltip";
-import { InfoIcon } from "lucide-react";
+import { InfoTooltip } from "../../components/InfoTooltip";
 import { useI18n } from "@spherse/i18n/react";
 import { SectionTitle } from "./SectionTitle";
 import type { ThinkingLevel } from "@spherse/core";
@@ -16,23 +16,19 @@ export function ThinkingLevelField({
   onChange: (level: ThinkingLevel) => void;
 }) {
   const { t } = useI18n();
+  const selectId = useId();
   return (
     <Field className="mt-3">
-      <SectionTitle as={FieldLabel} className="items-center">
-        {t("settings.models.thinkingLevel")}
-        <Tooltip>
-          <TooltipTrigger
-            aria-label={t("settings.models.thinkingLevelHint")}
-            className="inline-flex cursor-help text-muted-foreground"
-          >
-            <InfoIcon className="size-3.5" />
-          </TooltipTrigger>
-          <TooltipContent>
-            <span>{t("settings.models.thinkingLevelHint")}</span>
-          </TooltipContent>
-        </Tooltip>
+      <SectionTitle className="flex items-center gap-2">
+        <FieldLabel htmlFor={selectId} className="text-sm leading-none">
+          {t("settings.models.thinkingLevel")}
+        </FieldLabel>
+        <InfoTooltip label={t("settings.models.thinkingLevelHint")}>
+          {t("settings.models.thinkingLevelHint")}
+        </InfoTooltip>
       </SectionTitle>
       <NativeSelect
+        id={selectId}
         className="w-full"
         value={value ?? "medium"}
         onChange={(e) => onChange(e.target.value as ThinkingLevel)}

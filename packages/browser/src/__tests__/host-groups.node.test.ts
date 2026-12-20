@@ -372,6 +372,20 @@ describe("rpc-browser-projects on a real agent host", () => {
     expect(port.createProject).toHaveBeenCalledTimes(1);
     expect(port.createProject).toHaveBeenCalledWith("demo");
 
+    expect(
+      dataOf(
+        await harness.dispatch("browser.createProject", {
+          name: "快速开始",
+          template: "quickstart",
+          locale: "zh-CN",
+        }),
+      ),
+    ).toEqual({ projectId: "id-快速开始" });
+    expect(port.createProject).toHaveBeenLastCalledWith("快速开始", {
+      template: "quickstart",
+      locale: "zh-CN",
+    });
+
     const file = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04])], "demo.zip", { type: "application/zip" });
     expect(dataOf(await harness.dispatch("browser.importProject", { file }))).toEqual({
       projectId: "id-imported",

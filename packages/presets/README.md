@@ -14,6 +14,7 @@
 | `PRESET_SKILLS` | `presets.json` 的 `presetSkills` | 无运行时代码消费，仅为声明列表（驱动 builtin 合并的是 `PRESET_SKILL_SOURCES`） |
 | `PRESET_AGENTS` | `presets.json` 的 `presetAgents` + `templates/preset-agents/<dir>.md` 完整内容（含 frontmatter `name`） | `initPresets()` |
 | `PRESET_SKILL_SOURCES` | 递归读取 `skills/` 下声明的 skill 目录 | `SkillStore` 通过 `@spherse/presets/skills` 子路径按需异步加载并内存合并为 builtin skill（根入口保留兼容导出） |
+| `QUICKSTART_SIDE_PANEL_HTML` / `QUICKSTART_FLOATING_ASSISTANT_HTML` | `templates/quickstart/side-panel.html` 与 `floating-assistant.html` | `@spherse/browser` Worker 创建快速开始项目时经 `@spherse/presets/quickstart` 子路径按需动态加载（不在根入口导出） |
 
 声明缺失（skill dir 在 `skills/` 下不存在、agent `.md` 缺失或缺 frontmatter `name`）时构建报错退出。
 

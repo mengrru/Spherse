@@ -62,6 +62,8 @@ export const settingsProjectGroup = defineProjectGroup({
             path: params.path,
             name: params.name,
             hidden: params.hidden,
+            defaultSize: params.defaultSize,
+            defaultPosition: params.defaultPosition,
           })),
         });
     },
@@ -74,6 +76,8 @@ export const settingsProjectGroup = defineProjectGroup({
             path: params.path,
             name: params.name,
             hidden: params.hidden,
+            defaultSize: params.defaultSize,
+            defaultPosition: params.defaultPosition,
           })),
         });
     },

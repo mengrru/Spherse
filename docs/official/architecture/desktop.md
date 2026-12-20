@@ -106,6 +106,7 @@ browser 壳无 server 进程：先经 Web Locks 单实例门禁（`client/instan
   - `doOpen`：`openProject`（`OpfsFsPort` + JSONL，过滤 `mcp`）→ `attachProjectRpc`（10 个基座项目组 + `rpc-attachments` + `rpc-content-upload`；通道 `agent`/`session`/`trigger`/`fs-watch`）
   - 接续：`projectId` 冲突或非法（`!isValidProjectId`）时重生成 → 串行回写注册表；任一步失败先销毁 fiber
   - `remove`：摘 record → 写注册表 → `closeProject(handle, chatHub)`；写失败仍关闭项目并抛错；快路径要求 id 与目录名双匹配
+  - 快速开始：`create(name, { template: "quickstart", locale })` 自动递增去重，延迟发布期叠加 `@spherse/presets/quickstart`、写初始 `agentId` 绑定并配 `sidePanel` / `floatingPanels`，失败先关句柄再毁 OPFS 目录
   - ZIP 导入导出：`installFromZip` 支撑市场安装，`importFromZip` 支撑 `browser.importProject` 本地备份导入（跳过 `sessions.db*`/`memory.db*`、自动避让目录、失败回滚）；主线程导出与预览读经 `opfs-lock-retry.ts` 5 次退避重试
 - **宿主差异**：不提供 `debug` 通道（-32000）；`fs-watch` 复用 `@spherse/rpc/bus` `busFsWatchChannel`
 - **独立沙箱预览**（[ADR-0023](../../dev/decisions/0023-html-iframe-sandbox-isolation.md)）：`vite.config.ts` 独立产出 `dist/sandbox/bridge.html` 与 `sandbox-sw.js`

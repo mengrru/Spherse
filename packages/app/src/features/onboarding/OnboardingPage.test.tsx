@@ -26,6 +26,7 @@ vi.mock("../../lib/use-connection", async () => {
 
 let openProject: ReturnType<typeof vi.fn>;
 let refreshProjects: ReturnType<typeof vi.fn>;
+let setActiveProject: ReturnType<typeof vi.fn>;
 
 beforeAll(async () => {
   await import("../project-market/ProjectMarketDialog");
@@ -34,9 +35,11 @@ beforeAll(async () => {
 beforeEach(() => {
   openProject = vi.fn();
   refreshProjects = vi.fn(async () => {});
+  setActiveProject = vi.fn(async () => {});
   useAppStore.setState({
     openProject,
     refreshProjects,
+    setActiveProject,
     connection: { baseUrl: "http://localhost:4567", accessToken: null },
   } as never);
 });
@@ -52,14 +55,19 @@ function renderOnboarding() {
   });
 }
 
-function renderBrowserOnboarding() {
+function renderBrowserOnboarding(options?: { withQuickStart?: boolean }) {
+  const withQuickStart = options?.withQuickStart ?? true;
   const openProjectRpc = vi.fn(async (name: string) => ({ projectId: `p-${name}` }));
+  const createQuickStartProject = vi.fn(
+    async (_opts: { name: string; locale: string }) => ({ projectId: "p-quickstart" }),
+  );
   const importProjectZip = vi.fn(async () => ({ projectId: "p-imported" }));
   const project: ProjectHostApi = {
     openMode: "create-name",
     selectDirectory: vi.fn(async () => null),
     selectSkillZip: vi.fn(async () => null),
     openProject: openProjectRpc,
+    ...(withQuickStart ? { createQuickStartProject } : {}),
     importProjectZip,
     restoreProjects: vi.fn(async () => []),
     addOpenProject: vi.fn(async () => {}),
@@ -73,7 +81,7 @@ function renderBrowserOnboarding() {
     bridge: createMockHostBridge({ surface: "browser", project }),
     queryClient: seedFullConnectionCapabilities(createTestQueryClient()),
   });
-  return { openProjectRpc, importProjectZip };
+  return { openProjectRpc, createQuickStartProject, importProjectZip };
 }
 
 describe("OnboardingPage re-entry guard", () => {
@@ -140,10 +148,12 @@ describe("OnboardingPage project market", () => {
     expect(screen.queryByText(/探索更多/)).not.toBeInTheDocument();
   });
 
-  it("hides the browser-only create-empty and import-backup cards on desktop", () => {
+  it("hides the browser-only quick-start, create-empty, and import-backup cards on desktop", () => {
     renderOnboarding();
+    expect(screen.queryByRole("button", { name: /快速开始/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /创建空项目/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /导入备份/ })).not.toBeInTheDocument();
+    expect(screen.getByText("填写模型 API 密钥")).toBeInTheDocument();
   });
 
   it("hides the market card when there is no server connection", () => {
@@ -185,21 +195,62 @@ describe("OnboardingPage project switcher", () => {
 });
 
 describe("OnboardingPage browser host", () => {
-  it("renders create-empty, market, and import-backup cards and hides open-or-create on the browser host", () => {
+  it("renders quick-start, market, and import-backup cards and hides open-or-create and create-empty on the browser host", () => {
     renderBrowserOnboarding();
     expect(screen.queryByRole("button", { name: /打开或创建项目/ })).not.toBeInTheDocument();
-    const createCard = screen.getByRole("button", { name: /创建空项目/ });
+    expect(screen.queryByRole("button", { name: /创建空项目/ })).not.toBeInTheDocument();
+    expect(screen.getByText("登录或填写模型 API 密钥")).toBeInTheDocument();
+    const quickStartCard = screen.getByRole("button", { name: /快速开始/ });
     const marketCard = screen.getByRole("button", { name: /逛逛项目市场/ });
     const importCard = screen.getByRole("button", { name: /导入备份/ });
-    expect(createCard).toBeInTheDocument();
+    expect(quickStartCard).toBeInTheDocument();
     expect(marketCard).toBeInTheDocument();
     expect(importCard).toBeInTheDocument();
-    expect(createCard.compareDocumentPosition(marketCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(quickStartCard.compareDocumentPosition(marketCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(marketCard.compareDocumentPosition(importCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("creates a project by name through the inline dialog on the browser host", async () => {
-    const { openProjectRpc } = renderBrowserOnboarding();
+  it("creates a quick-start project in one click without a naming dialog and guards against rapid re-entry", async () => {
+    const { createQuickStartProject } = renderBrowserOnboarding();
+    let release!: (value: { projectId: string }) => void;
+    createQuickStartProject.mockImplementationOnce(
+      () => new Promise((resolve) => (release = resolve)),
+    );
+    const user = userEvent.setup();
+
+    const quickStartCard = screen.getByRole("button", { name: /快速开始/ });
+    await user.click(quickStartCard);
+    expect(screen.queryByLabelText("项目名称")).not.toBeInTheDocument();
+    expect(quickStartCard).toBeDisabled();
+    await user.click(quickStartCard);
+    expect(createQuickStartProject).toHaveBeenCalledTimes(1);
+    expect(createQuickStartProject).toHaveBeenCalledWith({
+      name: "你好，世界",
+      locale: "zh-CN",
+    });
+
+    release({ projectId: "p-quickstart" });
+    await vi.waitFor(() => {
+      expect(refreshProjects).toHaveBeenCalledTimes(1);
+      expect(setActiveProject).toHaveBeenCalledWith(expect.anything(), "p-quickstart");
+    });
+  });
+
+  it("recovers quick-start button state after a creation failure", async () => {
+    const { createQuickStartProject } = renderBrowserOnboarding();
+    createQuickStartProject.mockRejectedValueOnce(new Error("boom"));
+    const user = userEvent.setup();
+
+    const quickStartCard = screen.getByRole("button", { name: /快速开始/ });
+    await user.click(quickStartCard);
+    await vi.waitFor(() => expect(quickStartCard).not.toBeDisabled());
+
+    await user.click(quickStartCard);
+    await vi.waitFor(() => expect(createQuickStartProject).toHaveBeenCalledTimes(2));
+  });
+
+  it("falls back to create-empty dialog when createQuickStartProject is unavailable", async () => {
+    const { openProjectRpc } = renderBrowserOnboarding({ withQuickStart: false });
     const user = userEvent.setup();
 
     await user.click(screen.getByRole("button", { name: /创建空项目/ }));
@@ -210,8 +261,8 @@ describe("OnboardingPage browser host", () => {
     expect(refreshProjects).toHaveBeenCalledTimes(1);
   });
 
-  it("resets the project name draft when the create dialog is cancelled and reopened", async () => {
-    renderBrowserOnboarding();
+  it("resets the project name draft when the fallback create dialog is cancelled and reopened", async () => {
+    renderBrowserOnboarding({ withQuickStart: false });
     const user = userEvent.setup();
 
     await user.click(screen.getByRole("button", { name: /创建空项目/ }));

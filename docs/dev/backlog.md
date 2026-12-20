@@ -52,6 +52,7 @@
 - [ ] **验证三处未验证的并发疑点**（`packages/core/src/services/sessions/sessions-service.ts`、`services/agents/agents-service.ts`）：① `releaseSession` 后 `session/closed` 异步迟到，可能清掉同 id 新会话（重新 restore）的状态（如 mcp 插件按 sessionId 记的 revision memo）；② `createSession` 进行中删 agent：`evictAgent` 只清当时已登记的 entry 与 pending restore，`openEntry` 完成后仍会把会话 fiber 放回池中；③ `AgentsService.delete` 的 `fsPort.rm` 失败时 store 已关闭却仍在注册表。先写复现测试确认，再决定修复（close 事件带 generation、rm 失败回滚或摘除）。
 - [ ] **修复 web 恢复探测的关闭握手阻塞**（`packages/app/src/lib/ws/ws-connection.ts`）：`WsConnection.probe()` 判死后调 `ws.close()`，重连要等 `onclose`；对端静默不可达时浏览器的关闭握手可能长时间不派发 `onclose`，恢复时间退化为与旧轨一致而非严格 5s。方向：探测超时后主动摘掉旧 socket 并立即进入退避重连（旧 socket 的迟到事件按 socket 身份丢弃）。
 - [ ] **修复可选组再次激活时 `apply` 抛错后的 FAILED 终态与宿主无感知**（`packages/rpc/src/registry/define.ts`、`registry.ts`；cordis fiber 语义）：可选 RPC 组 / 通道随能力服务卸载回到 PENDING，服务回来后重新 `apply`；此时 `apply` 若抛错（生产路径上只能由运行期的方法 / 通道重名触发——`registerMethod` / `registerChannel` 登记时抛错），fiber 进入 FAILED 终态，之后能力插件再装载也不恢复，该组的方法持续 -32601。宿主对此无感知，只有一条 logger.error 与 cordis `internal/status` 上报。方向：宿主订阅 `internal/status`，对 FAILED 的 RPC 组件告警或重建；或把运行期重名提前到装载前对活表预检。NC4 code review 发现，未修。
+- [ ] **将 `welcome-page.ts` 探活迁至 RPC `client.stat` 以兼容无 ServiceWorker 的 Browser 降级环境**（`packages/app/src/queries/welcome-page.ts`）：`custom-side-panel.ts` 已迁至 RPC `client.stat`（仅 404/403/400 回落 null，瞬态错误抛错重试），而 `welcome-page.ts` 仍通过 `fetch(client.getPreviewUrl(target))` 探活，在无 SW 的 Browser 降级环境（如内置 WebView / DedicatedWorker 降级）下可能无法正确探活自定义欢迎页或默认 `index.html`。方向：复用 `client.stat` 探活并区分 404/403/400 与瞬态错误。
 
 ## 重构
 

@@ -1,6 +1,38 @@
 import { Type } from "@sinclair/typebox";
-import type { FloatingPanelConfig } from "../../../types.js";
+import type {
+  FloatingPanelConfig,
+  FloatingPanelDefaultPosition,
+  FloatingPanelDefaultSize,
+} from "../../../types.js";
 import type { TypeBoxAgentTool } from "../../../services/session/tool-types.js";
+
+const FloatingPanelDefaultSizeParam = Type.Object({
+  width: Type.Number({
+    description: "Default width in pixels (120 to 2400).",
+  }),
+  height: Type.Number({
+    description: "Default height in pixels (80 to 1800).",
+  }),
+});
+
+const FloatingPanelDefaultPositionParam = Type.Object({
+  anchor: Type.Union([
+    Type.Literal("top-left"),
+    Type.Literal("top-right"),
+    Type.Literal("bottom-left"),
+    Type.Literal("bottom-right"),
+  ]),
+  offsetX: Type.Optional(
+    Type.Number({
+      description: "Optional horizontal offset in pixels from the anchored edge (0 to 4000, default 20).",
+    }),
+  ),
+  offsetY: Type.Optional(
+    Type.Number({
+      description: "Optional vertical offset in pixels from the anchored edge (0 to 4000, default 20).",
+    }),
+  ),
+});
 
 const ManageProjectConfigParams = Type.Object({
   action: Type.Union(
@@ -17,8 +49,8 @@ const ManageProjectConfigParams = Type.Object({
         "`read` returns the current project-level settings (`welcomePage`, `sidePanel`, and `floatingPanels`). " +
         "`update_welcome_page` sets or clears the project home page (historically named welcome page) shown on the project home route. " +
         "`update_side_panel` sets or clears the custom side panel HTML shown in the left project panel. " +
-        "`add_floating_panel` adds a project-level floating HTML panel (up to 20 per project). " +
-        "`update_floating_panel` updates an existing floating panel's path, name, or hidden state by id. " +
+        "`add_floating_panel` adds a project-level floating HTML panel (up to 20 per project), with optional defaultSize and defaultPosition. " +
+        "`update_floating_panel` updates an existing floating panel's path, name, hidden state, defaultSize, or defaultPosition by id. " +
         "`remove_floating_panel` removes a floating panel by id.",
     },
   ),
@@ -61,6 +93,18 @@ const ManageProjectConfigParams = Type.Object({
         "Optional hidden state for `add_floating_panel` or `update_floating_panel`. When `true`, the panel stays configured but is not rendered until shown.",
     }),
   ),
+  floating_panel_default_size: Type.Optional(
+    Type.Union([FloatingPanelDefaultSizeParam, Type.Null()], {
+      description:
+        "Optional initial size `{ width, height }` in pixels (used before user drags/resizes or after layout reset; width 120..2400, height 80..1800). Pass `null` on update to clear.",
+    }),
+  ),
+  floating_panel_default_position: Type.Optional(
+    Type.Union([FloatingPanelDefaultPositionParam, Type.Null()], {
+      description:
+        "Optional initial corner anchor `{ anchor: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right', offsetX?, offsetY? }` (used before user drags or after layout reset; offsets 0..4000, default 20). Pass `null` on update to clear.",
+    }),
+  ),
 });
 
 export interface ManageProjectConfigDetails {
@@ -88,10 +132,18 @@ export interface ProjectConfigSettings {
     path: string;
     name?: string;
     hidden?: boolean;
+    defaultSize?: FloatingPanelDefaultSize;
+    defaultPosition?: FloatingPanelDefaultPosition;
   }): Promise<{ panel: FloatingPanelConfig; panels: FloatingPanelConfig[] }>;
   updateFloatingPanel(
     id: string,
-    patch: { path?: string; name?: string | null; hidden?: boolean },
+    patch: {
+      path?: string;
+      name?: string | null;
+      hidden?: boolean;
+      defaultSize?: FloatingPanelDefaultSize | null;
+      defaultPosition?: FloatingPanelDefaultPosition | null;
+    },
   ): Promise<{ panel: FloatingPanelConfig; panels: FloatingPanelConfig[] }>;
   removeFloatingPanel(id: string): Promise<{ removed: FloatingPanelConfig; panels: FloatingPanelConfig[] }>;
 }
@@ -193,6 +245,8 @@ export function createManageProjectConfigTool(
               path: params.floating_panel_path,
               name: params.floating_panel_name ?? undefined,
               hidden: params.floating_panel_hidden,
+              defaultSize: params.floating_panel_default_size ?? undefined,
+              defaultPosition: params.floating_panel_default_position ?? undefined,
             });
             return ok(
               action,
@@ -214,6 +268,8 @@ export function createManageProjectConfigTool(
               path: params.floating_panel_path,
               name: params.floating_panel_name,
               hidden: params.floating_panel_hidden,
+              defaultSize: params.floating_panel_default_size,
+              defaultPosition: params.floating_panel_default_position,
             });
             return ok(
               action,

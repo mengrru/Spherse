@@ -164,4 +164,49 @@ describe("FloatingPanelsManager", () => {
       expect(screen.getByTitle("Missing")).toBeInTheDocument();
     });
   });
+
+  it("uses panel defaultSize and defaultPosition initially and restores them after resetLayout", async () => {
+    const client = createClient([
+      {
+        id: "fp-qs",
+        path: "quick-start/floating-assistant.html",
+        name: "Assistant",
+        defaultSize: { width: 256, height: 148 },
+        defaultPosition: { anchor: "top-left", offsetX: 14, offsetY: 28 },
+      },
+    ]);
+    mockClientRef.current = client;
+
+    renderWithProviders(<FloatingPanelsManager />, {
+      locale: "en",
+      queryClient: createTestQueryClient(),
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTitle("Assistant")).toBeInTheDocument();
+    });
+    expect((screen.getByTitle("Assistant") as HTMLIFrameElement).style.colorScheme).toBe("light");
+
+    const panelRoot = document.querySelector('[data-floating-panel-id="fp-qs"]') as HTMLElement;
+    expect(panelRoot.style.width).toBe("256px");
+    expect(panelRoot.style.height).toBe("148px");
+    expect(panelRoot.style.left).toBe("14px");
+    expect(panelRoot.style.top).toBe("28px");
+
+    act(() => {
+      useFloatingPanelsStore
+        .getState()
+        .setSize("p1", "fp-qs", { width: 400, height: 300 }, { x: 120, y: 150 });
+    });
+    expect(panelRoot.style.width).toBe("400px");
+    expect(panelRoot.style.left).toBe("120px");
+
+    act(() => {
+      useFloatingPanelsStore.getState().resetLayout("p1", "fp-qs");
+    });
+    expect(panelRoot.style.width).toBe("256px");
+    expect(panelRoot.style.height).toBe("148px");
+    expect(panelRoot.style.left).toBe("14px");
+    expect(panelRoot.style.top).toBe("28px");
+  });
 });

@@ -2,7 +2,12 @@ import { nanoid } from "nanoid";
 import { AGENTS_INDEX_TEMPLATE } from "@spherse/presets";
 import { Service, symbols, type Context } from "../../cordis.js";
 import "./events.js";
-import { PROJECT_META_DIR, type FloatingPanelConfig } from "../../types.js";
+import {
+  PROJECT_META_DIR,
+  type FloatingPanelConfig,
+  type FloatingPanelDefaultPosition,
+  type FloatingPanelDefaultSize,
+} from "../../types.js";
 import { loggerOf, type Logger } from "../../logger.js";
 import { basename, dirname, join } from "../../utils/paths.js";
 import { FileWriteMutex } from "../../utils/file-write-mutex.js";
@@ -467,6 +472,8 @@ export class ProjectService extends Service {
     path: string;
     name?: string;
     hidden?: boolean;
+    defaultSize?: FloatingPanelDefaultSize;
+    defaultPosition?: FloatingPanelDefaultPosition;
   }): Promise<{
     panel: FloatingPanelConfig;
     panels: FloatingPanelConfig[];
@@ -476,7 +483,13 @@ export class ProjectService extends Service {
 
   async updateFloatingPanel(
     id: string,
-    patch: { path?: string; name?: string | null; hidden?: boolean },
+    patch: {
+      path?: string;
+      name?: string | null;
+      hidden?: boolean;
+      defaultSize?: FloatingPanelDefaultSize | null;
+      defaultPosition?: FloatingPanelDefaultPosition | null;
+    },
   ): Promise<{
     panel: FloatingPanelConfig;
     panels: FloatingPanelConfig[];

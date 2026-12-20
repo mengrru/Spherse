@@ -4,7 +4,13 @@ import {
   normalizeDeniedPath,
   normalizeDeniedPaths,
 } from "../services/access/denied-paths.js";
-import type { FloatingPanelConfig, ProjectConfig } from "../types.js";
+import type {
+  FloatingPanelAnchor,
+  FloatingPanelConfig,
+  FloatingPanelDefaultPosition,
+  FloatingPanelDefaultSize,
+  ProjectConfig,
+} from "../types.js";
 import { type Logger, createSilentLogger } from "../logger.js";
 import {
   NotFoundError,
@@ -20,8 +26,22 @@ const WELCOME_PAGE_EXTENSIONS = new Set(["html", "htm", "png", "jpg", "jpeg", "g
 const HTML_PAGE_EXTENSIONS = new Set(["html", "htm"]);
 const DRIVE_PREFIX_RE = /^[a-zA-Z]:/;
 const FLOATING_PANEL_ID_RE = /^[a-zA-Z0-9_-]{1,32}$/;
-const MAX_FLOATING_PANELS = 20;
 const MAX_FLOATING_PANEL_NAME_LENGTH = 64;
+const VALID_FLOATING_PANEL_ANCHORS = new Set<FloatingPanelAnchor>([
+  "top-left",
+  "top-right",
+  "bottom-left",
+  "bottom-right",
+]);
+
+export const FLOATING_PANEL_LIMITS = {
+  maxPanels: 20,
+  minWidth: 120,
+  minHeight: 80,
+  maxDefaultWidth: 2400,
+  maxDefaultHeight: 1800,
+  maxOffset: 4000,
+} as const;
 
 function normalizeProjectPagePath(input: string, extensions: ReadonlySet<string>): string | null {
   const trimmed = input.trim().replace(/\\/g, "/");
@@ -66,12 +86,112 @@ function normalizeFloatingPanelName(input: string | undefined | null): string | 
   return trimmed;
 }
 
+function normalizeFloatingPanelDefaultSize(
+  input: unknown,
+  strict: boolean,
+): FloatingPanelDefaultSize | undefined {
+  if (input === undefined || input === null) return undefined;
+  if (typeof input !== "object" || Array.isArray(input)) {
+    if (strict) throw new ValidationError("Floating panel defaultSize must be an object");
+    return undefined;
+  }
+  const rec = input as Record<string, unknown>;
+  const { width, height } = rec;
+  if (
+    typeof width !== "number" ||
+    !Number.isFinite(width) ||
+    typeof height !== "number" ||
+    !Number.isFinite(height)
+  ) {
+    if (strict) {
+      throw new ValidationError("Floating panel defaultSize width and height must be finite numbers");
+    }
+    return undefined;
+  }
+  const roundedWidth = Math.round(width);
+  const roundedHeight = Math.round(height);
+  if (
+    roundedWidth < FLOATING_PANEL_LIMITS.minWidth ||
+    roundedWidth > FLOATING_PANEL_LIMITS.maxDefaultWidth ||
+    roundedHeight < FLOATING_PANEL_LIMITS.minHeight ||
+    roundedHeight > FLOATING_PANEL_LIMITS.maxDefaultHeight
+  ) {
+    if (strict) {
+      throw new ValidationError(
+        `Floating panel defaultSize must be within ${FLOATING_PANEL_LIMITS.minWidth}..${FLOATING_PANEL_LIMITS.maxDefaultWidth} x ${FLOATING_PANEL_LIMITS.minHeight}..${FLOATING_PANEL_LIMITS.maxDefaultHeight}`,
+      );
+    }
+    return undefined;
+  }
+  return { width: roundedWidth, height: roundedHeight };
+}
+
+function normalizeFloatingPanelDefaultPosition(
+  input: unknown,
+  strict: boolean,
+): FloatingPanelDefaultPosition | undefined {
+  if (input === undefined || input === null) return undefined;
+  if (typeof input !== "object" || Array.isArray(input)) {
+    if (strict) throw new ValidationError("Floating panel defaultPosition must be an object");
+    return undefined;
+  }
+  const rec = input as Record<string, unknown>;
+  const { anchor, offsetX, offsetY } = rec;
+  if (typeof anchor !== "string" || !VALID_FLOATING_PANEL_ANCHORS.has(anchor as FloatingPanelAnchor)) {
+    if (strict) {
+      throw new ValidationError(
+        "Floating panel defaultPosition.anchor must be one of top-left, top-right, bottom-left, bottom-right",
+      );
+    }
+    return undefined;
+  }
+  const parseOffset = (value: unknown, field: "offsetX" | "offsetY"): number | undefined => {
+    if (value === undefined) return undefined;
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      if (strict) {
+        throw new ValidationError(`Floating panel defaultPosition.${field} must be a finite number`);
+      }
+      return Number.NaN;
+    }
+    if (value < 0) {
+      if (strict) {
+        throw new ValidationError(
+          `Floating panel defaultPosition.${field} must be between 0 and ${FLOATING_PANEL_LIMITS.maxOffset}`,
+        );
+      }
+      return Number.NaN;
+    }
+    const rounded = Math.round(value);
+    if (rounded > FLOATING_PANEL_LIMITS.maxOffset) {
+      if (strict) {
+        throw new ValidationError(
+          `Floating panel defaultPosition.${field} must be between 0 and ${FLOATING_PANEL_LIMITS.maxOffset}`,
+        );
+      }
+      return Number.NaN;
+    }
+    return rounded === 0 ? 0 : rounded;
+  };
+  const parsedOffsetX = parseOffset(offsetX, "offsetX");
+  const parsedOffsetY = parseOffset(offsetY, "offsetY");
+  if (Number.isNaN(parsedOffsetX) || Number.isNaN(parsedOffsetY)) {
+    return undefined;
+  }
+  return {
+    anchor: anchor as FloatingPanelAnchor,
+    ...(parsedOffsetX !== undefined ? { offsetX: parsedOffsetX } : {}),
+    ...(parsedOffsetY !== undefined ? { offsetY: parsedOffsetY } : {}),
+  };
+}
+
 function cloneFloatingPanel(panel: FloatingPanelConfig): FloatingPanelConfig {
   return {
     id: panel.id,
     path: panel.path,
     ...(panel.name !== undefined ? { name: panel.name } : {}),
     ...(panel.hidden === true ? { hidden: true } : {}),
+    ...(panel.defaultSize !== undefined ? { defaultSize: { ...panel.defaultSize } } : {}),
+    ...(panel.defaultPosition !== undefined ? { defaultPosition: { ...panel.defaultPosition } } : {}),
   };
 }
 
@@ -82,7 +202,7 @@ function sanitizeFloatingPanels(raw: unknown): FloatingPanelConfig[] {
   const seenPaths = new Set<string>();
 
   for (const item of raw) {
-    if (result.length >= MAX_FLOATING_PANELS) break;
+    if (result.length >= FLOATING_PANEL_LIMITS.maxPanels) break;
     if (!item || typeof item !== "object" || Array.isArray(item)) continue;
     const candidate = item as Record<string, unknown>;
     if (typeof candidate.id !== "string") continue;
@@ -100,6 +220,8 @@ function sanitizeFloatingPanels(raw: unknown): FloatingPanelConfig[] {
       }
     }
     const hidden = candidate.hidden === true ? true : undefined;
+    const defaultSize = normalizeFloatingPanelDefaultSize(candidate.defaultSize, false);
+    const defaultPosition = normalizeFloatingPanelDefaultPosition(candidate.defaultPosition, false);
 
     seenIds.add(id);
     seenPaths.add(normalizedPath);
@@ -108,6 +230,8 @@ function sanitizeFloatingPanels(raw: unknown): FloatingPanelConfig[] {
       path: normalizedPath,
       ...(name !== undefined ? { name } : {}),
       ...(hidden ? { hidden: true } : {}),
+      ...(defaultSize !== undefined ? { defaultSize } : {}),
+      ...(defaultPosition !== undefined ? { defaultPosition } : {}),
     });
   }
 
@@ -266,6 +390,8 @@ export class ProjectConfigStore {
     path: string;
     name?: string;
     hidden?: boolean;
+    defaultSize?: FloatingPanelDefaultSize;
+    defaultPosition?: FloatingPanelDefaultPosition;
   }): Promise<{ panel: FloatingPanelConfig; panels: FloatingPanelConfig[] }> {
     const normalizedPath = normalizeFloatingPanelPath(input.path);
     if (!normalizedPath) {
@@ -273,11 +399,15 @@ export class ProjectConfigStore {
     }
     const name = normalizeFloatingPanelName(input.name);
     const hidden = input.hidden === true ? true : undefined;
+    const defaultSize = normalizeFloatingPanelDefaultSize(input.defaultSize, true);
+    const defaultPosition = normalizeFloatingPanelDefaultPosition(input.defaultPosition, true);
 
     return this.fileWriteMutex.run(this.relConfigPath, async () => {
       const current = sanitizeFloatingPanels(this.get().floatingPanels);
-      if (current.length >= MAX_FLOATING_PANELS) {
-        throw new ValidationError(`Maximum of ${MAX_FLOATING_PANELS} floating panels allowed`);
+      if (current.length >= FLOATING_PANEL_LIMITS.maxPanels) {
+        throw new ValidationError(
+          `Maximum of ${FLOATING_PANEL_LIMITS.maxPanels} floating panels allowed`,
+        );
       }
       if (current.some((item) => item.path === normalizedPath)) {
         throw new ValidationError(`Duplicate floating panel path: ${normalizedPath}`);
@@ -294,6 +424,8 @@ export class ProjectConfigStore {
         path: normalizedPath,
         ...(name !== undefined ? { name } : {}),
         ...(hidden ? { hidden: true } : {}),
+        ...(defaultSize !== undefined ? { defaultSize } : {}),
+        ...(defaultPosition !== undefined ? { defaultPosition } : {}),
       };
       const nextPanels = [...current, panel];
       await this.writeUnlocked({ ...this.get(), floatingPanels: nextPanels });
@@ -306,14 +438,28 @@ export class ProjectConfigStore {
 
   async updateFloatingPanel(
     id: string,
-    patch: { path?: string; name?: string | null; hidden?: boolean },
+    patch: {
+      path?: string;
+      name?: string | null;
+      hidden?: boolean;
+      defaultSize?: FloatingPanelDefaultSize | null;
+      defaultPosition?: FloatingPanelDefaultPosition | null;
+    },
   ): Promise<{ panel: FloatingPanelConfig; panels: FloatingPanelConfig[] }> {
     const trimmedId = id.trim();
     if (!FLOATING_PANEL_ID_RE.test(trimmedId)) {
       throw new NotFoundError(`Floating panel not found: ${id}`);
     }
-    if (patch.path === undefined && patch.name === undefined && patch.hidden === undefined) {
-      throw new ValidationError("At least one field (path, name, or hidden) must be provided");
+    if (
+      patch.path === undefined &&
+      patch.name === undefined &&
+      patch.hidden === undefined &&
+      patch.defaultSize === undefined &&
+      patch.defaultPosition === undefined
+    ) {
+      throw new ValidationError(
+        "At least one field (path, name, hidden, defaultSize, or defaultPosition) must be provided",
+      );
     }
 
     let normalizedPath: string | undefined;
@@ -327,6 +473,14 @@ export class ProjectConfigStore {
 
     const hasNamePatch = patch.name !== undefined;
     const normalizedName = hasNamePatch ? normalizeFloatingPanelName(patch.name) : undefined;
+    const hasDefaultSizePatch = patch.defaultSize !== undefined;
+    const normalizedDefaultSize = hasDefaultSizePatch
+      ? normalizeFloatingPanelDefaultSize(patch.defaultSize, true)
+      : undefined;
+    const hasDefaultPositionPatch = patch.defaultPosition !== undefined;
+    const normalizedDefaultPosition = hasDefaultPositionPatch
+      ? normalizeFloatingPanelDefaultPosition(patch.defaultPosition, true)
+      : undefined;
 
     return this.fileWriteMutex.run(this.relConfigPath, async () => {
       const current = sanitizeFloatingPanels(this.get().floatingPanels);
@@ -343,12 +497,18 @@ export class ProjectConfigStore {
 
       const nextName = hasNamePatch ? normalizedName : existing.name;
       const nextHidden = patch.hidden !== undefined ? (patch.hidden ? true : undefined) : existing.hidden;
+      const nextDefaultSize = hasDefaultSizePatch ? normalizedDefaultSize : existing.defaultSize;
+      const nextDefaultPosition = hasDefaultPositionPatch
+        ? normalizedDefaultPosition
+        : existing.defaultPosition;
 
       const updated: FloatingPanelConfig = {
         id: existing.id,
         path: nextPath,
         ...(nextName !== undefined ? { name: nextName } : {}),
         ...(nextHidden ? { hidden: true } : {}),
+        ...(nextDefaultSize !== undefined ? { defaultSize: nextDefaultSize } : {}),
+        ...(nextDefaultPosition !== undefined ? { defaultPosition: nextDefaultPosition } : {}),
       };
       const nextPanels = current.map((item, i) => (i === index ? updated : item));
       await this.writeUnlocked({ ...this.get(), floatingPanels: nextPanels });

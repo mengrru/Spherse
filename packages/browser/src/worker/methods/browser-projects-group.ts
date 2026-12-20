@@ -3,8 +3,13 @@ import { ProjectConfigNotFoundError } from "@spherse/core/errors";
 import { RpcAppError } from "@spherse/rpc/host";
 import { defineAppGroup } from "@spherse/rpc/registry";
 
+export interface BrowserCreateProjectOptions {
+  template?: "empty" | "quickstart";
+  locale?: string;
+}
+
 export interface BrowserProjectsGroupConfig {
-  createProject(name: string): Promise<string>;
+  createProject(name: string, options?: BrowserCreateProjectOptions): Promise<string>;
   importProject(
     zipBytes: Uint8Array,
     options?: { filename?: string },
@@ -25,9 +30,16 @@ function zipTooLargeError(): RpcAppError {
 export const browserProjectsGroup = defineAppGroup<BrowserProjectsGroupConfig>({
   name: "rpc-browser-projects",
   methods: {
-    "browser.createProject": (_ctx, config) => async (params) => ({
-      projectId: await config.createProject(params.name),
-    }),
+    "browser.createProject": (_ctx, config) => async (params) => {
+      const hasOptions = params.template !== undefined || params.locale !== undefined;
+      const projectId = hasOptions
+        ? await config.createProject(params.name, {
+            ...(params.template !== undefined ? { template: params.template } : {}),
+            ...(params.locale !== undefined ? { locale: params.locale } : {}),
+          })
+        : await config.createProject(params.name);
+      return { projectId };
+    },
     "browser.importProject": (_ctx, config) => async (params) => {
       if (!(params.file instanceof Blob)) {
         throw new RpcAppError(

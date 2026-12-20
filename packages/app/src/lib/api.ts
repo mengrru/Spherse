@@ -16,6 +16,8 @@ import type {
   WelcomePageSettingsResponse,
   SidePanelSettingsResponse,
   FloatingPanelsSettingsResponse,
+  FloatingPanelDefaultPosition,
+  FloatingPanelDefaultSize,
   FloatingPanelMutationResponse,
   FloatingPanelRemoveResponse,
   ThemeSettingsResponse,
@@ -180,10 +182,18 @@ export interface ApiClient {
     path: string;
     name?: string;
     hidden?: boolean;
+    defaultSize?: FloatingPanelDefaultSize;
+    defaultPosition?: FloatingPanelDefaultPosition;
   }): Promise<FloatingPanelMutationResponse>;
   updateFloatingPanel(
     id: string,
-    patch: { path?: string; name?: string | null; hidden?: boolean },
+    patch: {
+      path?: string;
+      name?: string | null;
+      hidden?: boolean;
+      defaultSize?: FloatingPanelDefaultSize | null;
+      defaultPosition?: FloatingPanelDefaultPosition | null;
+    },
   ): Promise<FloatingPanelMutationResponse>;
   removeFloatingPanel(id: string): Promise<FloatingPanelRemoveResponse>;
   getThemeSettings(): Promise<ThemeSettingsResponse>;

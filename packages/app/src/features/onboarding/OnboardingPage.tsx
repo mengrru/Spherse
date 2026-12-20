@@ -1,10 +1,11 @@
-import { Suspense, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { useI18n } from "@spherse/i18n/react";
 import { toast } from "sonner";
 import { SettingsIcon } from "lucide-react";
 import { useAppStore } from "../../stores/app-store";
 import { useAppUiStore } from "../../stores/app-ui-store";
+import { useSettingsStore } from "../../stores/settings-store";
 import { useHostBridge } from "../../context/host-bridge-context";
 import { useGlobalApiClient } from "../../lib/use-connection";
 import { useFeature } from "../../lib/use-feature";
@@ -14,6 +15,7 @@ import { ProjectSwitcher } from "../project-panel/ProjectSwitcher";
 import { useProjectZipActions } from "../project-panel/use-project-zip-actions";
 import { DebugTools } from "../debug-tools";
 import { Button } from "../../components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
 
 const ProjectMarketDialog = lazyWithRetry(() =>
   import("../project-market/ProjectMarketDialog").then((m) => ({
@@ -28,18 +30,36 @@ export function OnboardingPage() {
   const projects = useAppStore((state) => state.projects);
   const openProject = useAppStore((state) => state.openProject);
   const openSettings = useAppUiStore((s) => s.openSettings);
+  const settingsModalOpen = useAppUiStore((s) => s.settingsModalOpen);
+  const locale = useSettingsStore((s) => s.locale);
   const globalClient = useGlobalApiClient();
   const settingsEnabled = useFeature("settings");
+  const cloudAuthEnabled = useFeature("cloud-auth");
   const marketEnabled = useFeature("project-marketplace");
   const zipImportEnabled = useFeature("project-zip-import");
+  const quickStartFeature = useFeature("browser-quick-start");
   const isCreateNameMode = bridge.project?.openMode === "create-name";
+  const showQuickStart = quickStartFeature && Boolean(bridge.project?.createQuickStartProject);
   const showMarket = Boolean(globalClient && marketEnabled);
   const [marketOpen, setMarketOpen] = useState(false);
   const [marketMounted, setMarketMounted] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const [creatingQuickStart, setCreatingQuickStart] = useState(false);
+  const [settingsTooltipOpen, setSettingsTooltipOpen] = useState(true);
+  const showSettingsTooltip =
+    settingsTooltipOpen && !settingsModalOpen && !marketOpen && !createOpen;
   const zipInputRef = useRef<HTMLInputElement>(null);
   const { importing, handleImportZipFile } = useProjectZipActions();
   const busyRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const cardCount = 1 + (showMarket ? 1 : 0) + (zipImportEnabled ? 1 : 0);
   const gridClassName =
     cardCount >= 3
@@ -53,11 +73,35 @@ export function OnboardingPage() {
     busyRef.current = true;
     try {
       const projectId = await openProject(bridge);
-      if (projectId) navigate(`/project/${projectId}`);
+      if (projectId && mountedRef.current) navigate(`/project/${projectId}`);
     } catch {
       toast.error(t("onboarding.error.unexpected"));
     } finally {
       busyRef.current = false;
+    }
+  };
+
+  const handleQuickStart = async () => {
+    const createQuickStartProject = bridge.project?.createQuickStartProject;
+    if (busyRef.current || !createQuickStartProject) return;
+    busyRef.current = true;
+    setCreatingQuickStart(true);
+    try {
+      const { projectId } = await createQuickStartProject({
+        name: t("onboarding.quickStart.defaultProjectName"),
+        locale,
+      });
+      if (!projectId) throw new Error("quick start project creation returned no id");
+      const store = useAppStore.getState();
+      await store.refreshProjects(bridge);
+      if (!mountedRef.current) return;
+      await store.setActiveProject(bridge, projectId);
+      if (mountedRef.current) navigate(`/project/${projectId}`);
+    } catch {
+      toast.error(t("onboarding.error.unexpected"));
+    } finally {
+      busyRef.current = false;
+      if (mountedRef.current) setCreatingQuickStart(false);
     }
   };
 
@@ -67,14 +111,28 @@ export function OnboardingPage() {
         {projects.size > 0 && <ProjectSwitcher className="flex-none" align="end" />}
         <DebugTools />
         {settingsEnabled && (
-          <Button
-            variant="ghost"
-            size="icon-lg"
-            onClick={() => openSettings()}
-            title={t("project-panel.settingsTooltip")}
-          >
-            <SettingsIcon />
-          </Button>
+          <Tooltip open={showSettingsTooltip} onOpenChange={setSettingsTooltipOpen}>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-lg"
+                  onClick={() => {
+                    setSettingsTooltipOpen(false);
+                    openSettings();
+                  }}
+                  aria-label={t("project-panel.settingsTooltip")}
+                >
+                  <SettingsIcon />
+                </Button>
+              }
+            />
+            <TooltipContent side="bottom" align="end">
+              {cloudAuthEnabled
+                ? t("onboarding.settingsTooltip.authOrApiKey")
+                : t("onboarding.settingsTooltip.apiKey")}
+            </TooltipContent>
+          </Tooltip>
         )}
       </div>
       <header className="mb-8 text-center">
@@ -82,7 +140,14 @@ export function OnboardingPage() {
         <p className="text-sm text-muted-foreground">{t("onboarding.subtitle")}</p>
       </header>
       <div className={gridClassName}>
-        {isCreateNameMode ? (
+        {showQuickStart ? (
+          <ActionCard
+            title={t("onboarding.action.quickStart")}
+            desc={t("onboarding.desc.quickStart")}
+            disabled={creatingQuickStart}
+            onClick={() => void handleQuickStart()}
+          />
+        ) : isCreateNameMode ? (
           <ActionCard
             title={t("onboarding.action.createEmpty")}
             desc={t("onboarding.desc.createEmpty")}
@@ -136,7 +201,7 @@ export function OnboardingPage() {
           />
         </Suspense>
       )}
-      {isCreateNameMode && (
+      {isCreateNameMode && !showQuickStart && (
         <BrowserCreateProjectDialog open={createOpen} onOpenChange={setCreateOpen} />
       )}
     </div>

@@ -19,6 +19,7 @@
     "@spherse/contracts": "*",
     "@spherse/core": "*",
     "@spherse/i18n": "*",
+    "@spherse/presets": "*",
     "@spherse/rpc": "*",
     "@spherse/sdk": "*",
     "@spherse/app": "*",
