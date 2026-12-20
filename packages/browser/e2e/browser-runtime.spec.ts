@@ -42,7 +42,7 @@ test.describe("browser runtime e2e", () => {
     const firstSessionId = page.url().match(/#\/project\/[^/]+\/chat\/([^/?#]+)/)?.[1] ?? "";
     expect(firstSessionId).toBeTruthy();
     await expect(page.locator("main")).toContainText(
-      "帮我给当前项目换一套赛博朋克风格的 UI 主题，直接应用生效。",
+      "帮我给当前项目换一套赛博朋克风格的主题，并直接应用。",
       { timeout: 15000 },
     );
 
