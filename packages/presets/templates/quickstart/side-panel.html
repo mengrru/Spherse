@@ -428,9 +428,7 @@
     if (!sdk || !sdk.toast) return;
     try {
       sdk.toast({ variant, message });
-    } catch (_) {
-      // ignore
-    }
+    } catch (_) {}
   }
 
   function pickList(res) {
@@ -472,9 +470,7 @@
     cachedBinding = binding;
     try {
       await sdk.data.set({ file: STATE_FILE, key: STATE_KEY, value: binding });
-    } catch (_) {
-      // keep in-memory cache as fallback
-    }
+    } catch (_) {}
   }
 
   async function resolveAgent(sdk, preferredAgentId) {
@@ -614,30 +610,22 @@
     if (!sdk) return;
     try {
       sdk.events.on("host:change", applyHost);
-    } catch (_) {
-      // ignore
-    }
+    } catch (_) {}
     try {
       sdk.getHost().then(applyHost).catch(() => {});
-    } catch (_) {
-      // ignore
-    }
+    } catch (_) {}
     try {
       sdk.events.on("file:update", { path: STATE_FILE }, () => {
         void readBinding(sdk);
       });
-    } catch (_) {
-      // ignore
-    }
+    } catch (_) {}
     try {
       sdk.events.on("session:update", (ev) => {
         if (ev && ev.action === "deleted" && cachedBinding && ev.sessionId === cachedBinding.sessionId) {
           cachedBinding = null;
         }
       });
-    } catch (_) {
-      // ignore
-    }
+    } catch (_) {}
     void readBinding(sdk);
   }
 

@@ -88,6 +88,7 @@ export function OnboardingPage() {
       if (!projectId) throw new Error("quick start project creation returned no id");
       const store = useAppStore.getState();
       await store.refreshProjects(bridge);
+      if (!mountedRef.current) return;
       await store.setActiveProject(bridge, projectId);
       if (mountedRef.current) navigate(`/project/${projectId}`);
     } catch {

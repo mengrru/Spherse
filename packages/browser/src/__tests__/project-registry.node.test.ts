@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PROJECT_ZIP_ERROR_CODES, RpcErrorCode } from "@spherse/contracts";
 import type { AgentHost } from "@spherse/core";
 
 const { openFsPort, opfsFiles } = vi.hoisted(() => ({ openFsPort: vi.fn(), opfsFiles: new Map<string, unknown>() }));
@@ -236,5 +237,73 @@ describe("BrowserProjectRegistry duplicate ids", () => {
     expect(createdPort!.destroyed).toBe(true);
     expect(fs.existsSync(path.join(root, "projects", "quick-start"))).toBe(false);
     expect(opfsFiles.get(REGISTRY_FILE)).toBeUndefined();
+  });
+
+  it("maps QuotaExceededError during quickstart creation and cleans up", async () => {
+    const createdPorts: ProjectFsPort[] = [];
+    openFsPort.mockImplementation(async (dirName: string) => {
+      const port = new ProjectFsPort(path.join(root, dirName));
+      port.failWritePath = "quick-start/side-panel.html";
+      const quotaErr = new Error("quota exceeded");
+      quotaErr.name = "QuotaExceededError";
+      port.failWriteError = quotaErr;
+      createdPorts.push(port);
+      return port;
+    });
+    const { registry: opened } = createRegistry(host, { groups: [createProbe().group] });
+    registry = opened;
+
+    await expect(
+      opened.create("Quick Start", { template: "quickstart", locale: "en" }),
+    ).rejects.toMatchObject({
+      code: RpcErrorCode.AppInvalidState,
+      data: { code: PROJECT_ZIP_ERROR_CODES.QUOTA_EXCEEDED },
+    });
+    expect(opened.list()).toEqual([]);
+    expect(createdPorts).toHaveLength(1);
+    expect(createdPorts[0].destroyed).toBe(true);
+  });
+
+  it("waits for an in-flight quickstart creation during closeAll and rejects new creations after closing", async () => {
+    let hitGate!: () => void;
+    const gateHit = new Promise<void>((resolve) => {
+      hitGate = resolve;
+    });
+    let releaseGate!: () => void;
+    const gateHold = new Promise<void>((resolve) => {
+      releaseGate = resolve;
+    });
+    openFsPort.mockImplementation(async (dirName: string) => {
+      const port = new ProjectFsPort(path.join(root, dirName));
+      port.writeGatePath = "quick-start/side-panel.html";
+      port.onWriteGateHit = hitGate;
+      port.writeGatePromise = gateHold;
+      return port;
+    });
+    const probe = createProbe();
+    const { registry: opened } = createRegistry(host, { groups: [probe.group] });
+    registry = opened;
+
+    const createPromise = opened.create("Quick Start", { template: "quickstart", locale: "en" });
+    await gateHit;
+
+    expect(opened.list()).toEqual([]);
+    let closeDone = false;
+    const closePromise = opened.closeAll().then(() => {
+      closeDone = true;
+    });
+    await Promise.resolve();
+    expect(closeDone).toBe(false);
+
+    releaseGate();
+    await createPromise;
+    await closePromise;
+
+    expect(opened.list()).toEqual([]);
+    expect(probe.state.opened).toHaveLength(1);
+    expect(probe.state.opened[0].isClosed()).toBe(true);
+    await expect(
+      opened.create("Quick Start", { template: "quickstart", locale: "en" }),
+    ).rejects.toThrow("Browser project registry is closing");
   });
 });

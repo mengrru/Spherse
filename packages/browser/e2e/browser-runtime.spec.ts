@@ -20,10 +20,15 @@ test.describe("browser runtime e2e", () => {
 
     const floatingRoot = page.locator("[data-floating-panel-root]");
     await expect(floatingRoot).toBeVisible({ timeout: 20000 });
+    const viewport = page.viewportSize();
     const floatingBox = await floatingRoot.boundingBox();
     expect(floatingBox).not.toBeNull();
     expect(Math.round(floatingBox!.width)).toBe(256);
     expect(Math.round(floatingBox!.height)).toBe(148);
+    if (viewport) {
+      expect(Math.round(floatingBox!.x)).toBe(viewport.width - 256 - 20);
+      expect(Math.round(floatingBox!.y)).toBe(viewport.height - 148 - 96);
+    }
 
     const floatingFrame = page.frameLocator('iframe[title="小助手"]');
     await expect(floatingFrame.locator("#bubbleAction")).toBeVisible({ timeout: 20000 });

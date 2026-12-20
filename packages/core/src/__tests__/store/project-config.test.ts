@@ -479,6 +479,12 @@ describe("ProjectConfigStore", () => {
           defaultPosition: { anchor: "top-left", offsetX: -5 },
         }),
       ).rejects.toThrow("Floating panel defaultPosition.offsetX");
+      await expect(
+        store.addFloatingPanel({
+          path: "widgets/bad-small-neg-offset.html",
+          defaultPosition: { anchor: "top-left", offsetY: -0.4 },
+        }),
+      ).rejects.toThrow("Floating panel defaultPosition.offsetY");
 
       await fs.writeFile(
         configPath,

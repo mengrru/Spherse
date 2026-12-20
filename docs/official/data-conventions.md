@@ -89,13 +89,14 @@ aiAccess:
 | `created` | 是 | Unix epoch ms |
 | `welcomePage.path` | 否 | 项目根路由自定义首页（历史持久化字段名），校验见下 |
 | `sidePanel.path` | 否 | ProjectPanel 自定义侧边面板（透明 iframe），校验见下 |
-| `floatingPanels` | 否 | 项目级浮动 HTML 面板数组（上限 20，每项 `{ id, path, name?, hidden? }`），校验见下 |
+| `floatingPanels` | 否 | 项目级浮动 HTML 面板数组（上限 20，每项 `{ id, path, name?, hidden?, defaultSize?, defaultPosition? }`），校验见下 |
 | `aiAccess.deniedPaths` | 否 | 同时禁 AI 读写的相对路径数组，校验见下 |
 
 - 解析 YAML 后无 schema 校验，未知字段静默忽略并随保存保留；模型选择在 server `ModelSettings.text.defaultModel`，不在项目配置
 - 特殊文件路径归属由 `services/access/path-category.ts` `PATH_PATTERNS` 固定（19 类 + `userFiles`）；插件可经 `access.register(rule)` 优先裁决（见 `architecture/security.md`）
 - `welcomePage.path` 校验：`/` 分隔、去 `.` 段、拒绝对路径/尾斜杠/盘符/`..`/`.spherse`（大小写不敏感）且须归属 `userFiles`；扩展名白名单 html/htm/png/jpg/jpeg/gif/webp/svg
-  - 保存不要求文件存在；渲染失败回退占位态；`sidePanel.path` 与 `floatingPanels[].path` 同规则，扩展名仅限 html/htm（`floatingPanels` 上限 20、同项目路径去重、`name` ≤ 64 字、位置与尺寸存端侧 `localStorage`）
+  - 保存不要求文件存在；渲染失败回退占位态；`sidePanel.path` 与 `floatingPanels[].path` 同规则，扩展名仅限 html/htm（`floatingPanels` 上限 20、同项目去重、`name` ≤ 64 字）
+  - `floatingPanels` 可选 `defaultSize`（宽 120–2400 / 高 80–1800）与 `defaultPosition`（四角 `anchor` + 0–4000 边距）；用户拖拽/缩放后的布局存端侧 `localStorage` 并优先于默认值
 - `deniedPaths` 校验：拒绝对路径、`..`、尾斜杠并去重；非 `userFiles` 保留路径不可加入
 
 ## Agent 定义（profile.md）

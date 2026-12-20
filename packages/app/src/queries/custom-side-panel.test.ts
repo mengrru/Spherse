@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ApiClient } from "../lib/api";
+import { ApiError, type ApiClient } from "../lib/api";
 import { queryClient } from "./client";
 import { projectQueryKeys } from "./keys";
 import {
@@ -54,11 +54,18 @@ describe("custom side panel query", () => {
     expect(client.stat).not.toHaveBeenCalled();
   });
 
-  it("resolves a null path when the configured file is missing or is a directory", async () => {
+  it("resolves a null path when the configured file is missing (404/403/400) or is a directory", async () => {
     const missingClient = fakeClient({ path: "gone.html" }, async () => {
-      throw new Error("not found");
+      throw new ApiError("Not found", 404);
     });
     expect(await queryClient.fetchQuery(customSidePanelQueryOptions("p1", missingClient))).toEqual({
+      path: null,
+    });
+
+    const forbiddenClient = fakeClient({ path: "secret.html" }, async () => {
+      throw new ApiError("Access denied", 403);
+    });
+    expect(await queryClient.fetchQuery(customSidePanelQueryOptions("p3", forbiddenClient))).toEqual({
       path: null,
     });
 
@@ -70,6 +77,16 @@ describe("custom side panel query", () => {
     expect(await queryClient.fetchQuery(customSidePanelQueryOptions("p2", dirClient))).toEqual({
       path: null,
     });
+  });
+
+  it("propagates transient stat errors instead of caching a null path", async () => {
+    const serverErrorClient = fakeClient({ path: "panel/index.html" }, async () => {
+      throw new ApiError("Worker offline", 500);
+    });
+    await expect(
+      queryClient.fetchQuery(customSidePanelQueryOptions("p1", serverErrorClient)),
+    ).rejects.toThrow("Worker offline");
+    expect(queryClient.getQueryData(projectQueryKeys.customSidePanel("p1"))).toBeUndefined();
   });
 
   it("propagates settings fetch errors instead of caching them as a missing panel", async () => {

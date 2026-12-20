@@ -14,6 +14,10 @@ export const AGENT_PROFILE = "---\nname: Barrier Agent\n---\nUsed by the browser
 export class ProjectFsPort extends NodeFsPort {
   failConfigWrites = false;
   failWritePath: string | null = null;
+  failWriteError: Error | null = null;
+  writeGatePath: string | null = null;
+  onWriteGateHit: (() => void) | null = null;
+  writeGatePromise: Promise<void> | null = null;
   destroyed = false;
 
   constructor(private readonly dirPath: string) {
@@ -22,7 +26,13 @@ export class ProjectFsPort extends NodeFsPort {
 
   override async writeFile(relPath: string, content: string): Promise<void> {
     if (this.failConfigWrites && relPath.endsWith("project.yaml")) throw new Error("disk full");
-    if (this.failWritePath && relPath === this.failWritePath) throw new Error("simulated write failure");
+    if (this.writeGatePath && relPath === this.writeGatePath) {
+      this.onWriteGateHit?.();
+      if (this.writeGatePromise) await this.writeGatePromise;
+    }
+    if (this.failWritePath && relPath === this.failWritePath) {
+      throw this.failWriteError ?? new Error("simulated write failure");
+    }
     await super.writeFile(relPath, content);
   }
 

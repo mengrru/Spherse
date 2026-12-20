@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import type { ApiClient } from "../lib/api";
+import { ApiError, type ApiClient } from "../lib/api";
 import { usePreviewTicketStatus } from "../stores/preview-ticket-store";
 import { queryClient } from "./client";
 import { projectQueryKeys } from "./keys";
@@ -12,8 +12,11 @@ async function resolveCustomSidePanel(client: ApiClient): Promise<CustomSidePane
   try {
     const info = await client.stat(settings.path);
     return { path: info && !info.isDirectory ? settings.path : null };
-  } catch {
-    return { path: null };
+  } catch (err) {
+    if (err instanceof ApiError && (err.status === 404 || err.status === 403 || err.status === 400)) {
+      return { path: null };
+    }
+    throw err;
   }
 }
 

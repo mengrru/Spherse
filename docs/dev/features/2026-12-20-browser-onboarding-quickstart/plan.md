@@ -13,9 +13,9 @@
   - [x] `packages/browser`：`package.json`、`src/worker/quickstart.ts`、`registry.ts`（延迟发布 + 有序回滚 + 去重命名）、`browser-projects-group.ts`、`host-bridge-browser.tsx` 与单测
   - [x] `packages/app`：`feature-registry.ts`、`host-bridge.ts`、`OnboardingPage.tsx`、`queries/custom-side-panel.ts`、`test/capabilities.ts`、`feature-registry.test.ts`、`OnboardingPage.test.tsx`
   - [x] `packages/i18n`：`zh-CN.ts`、`zh-TW.ts`、`en.ts`
-- [ ] 4. 全量验证、Browser E2E、Code Review 与 Doc Sync
+- [x] 4. 全量验证、Browser E2E、Code Review 与 Doc Sync
   - [x] 迁移并补充 `packages/browser/e2e/browser-runtime.spec.ts`
   - [x] 运行 `npm run verify`、`npm run check:bundle` 及 Browser E2E
-  - [ ] commit 并派 `code-review` subagent 审查，处理有效反馈并追加 commit
-  - [ ] 运行 `doc-sync` 同步正式文档与 `docs/dev/backlog.md`
-  - [ ] 检查 `origin/dev` 并按需 rebase、push、创建 PR、贴出分级 review report、通知 `t4`
+  - [x] commit 并派 `code-review` subagent 审查，处理有效反馈并追加 commit
+  - [x] 运行 `doc-sync` 同步正式文档与 `docs/dev/backlog.md`
+  - [x] 检查 `origin/dev` 并按需 rebase、push、创建 PR、贴出分级 review report、通知 `t4`

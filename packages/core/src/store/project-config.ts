@@ -153,8 +153,7 @@ function normalizeFloatingPanelDefaultPosition(
       }
       return Number.NaN;
     }
-    const rounded = Math.round(value);
-    if (rounded < 0 || rounded > FLOATING_PANEL_LIMITS.maxOffset) {
+    if (value < 0) {
       if (strict) {
         throw new ValidationError(
           `Floating panel defaultPosition.${field} must be between 0 and ${FLOATING_PANEL_LIMITS.maxOffset}`,
@@ -162,7 +161,16 @@ function normalizeFloatingPanelDefaultPosition(
       }
       return Number.NaN;
     }
-    return rounded;
+    const rounded = Math.round(value);
+    if (rounded > FLOATING_PANEL_LIMITS.maxOffset) {
+      if (strict) {
+        throw new ValidationError(
+          `Floating panel defaultPosition.${field} must be between 0 and ${FLOATING_PANEL_LIMITS.maxOffset}`,
+        );
+      }
+      return Number.NaN;
+    }
+    return rounded === 0 ? 0 : rounded;
   };
   const parsedOffsetX = parseOffset(offsetX, "offsetX");
   const parsedOffsetY = parseOffset(offsetY, "offsetY");

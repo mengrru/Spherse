@@ -89,6 +89,7 @@
 - `packages/app/src/features/floating-panels/defaults.ts` & `FloatingPanelsManager.tsx`：引用 `@spherse/contracts` 最小宽高常量；`getDefaultFloatingPanelRect` 按「先钳尺寸 → 再算锚点坐标 → 最后钳坐标」支持 `defaultSize` / `defaultPosition`。
 - `packages/app/src/lib/feature-registry.ts`、`lib/host-bridge.ts`、`test/capabilities.ts`、`lib/feature-registry.test.ts`：新增 `browser-quick-start` 与 `createQuickStartProject`。
 - `packages/app/src/features/onboarding/OnboardingPage.tsx`：Browser 端第一张卡改为「快速开始」一键创建（带 `creatingQuickStart`、`busyRef`、`mountedRef`、`refreshProjects` + `setActiveProject` + 导航）。
+- `packages/app/src/queries/custom-side-panel.ts`：探活方式由依赖 SW 的 `fetch(getPreviewUrl)` 迁至 RPC `client.stat`（仅对 `ApiError` 404/403/400 返回 `{ path: null }`，瞬态错误继续抛出不永久缓存），保证无 ServiceWorker 降级环境下自定义侧边面板依然可用。
 - `packages/i18n/src/locales/{zh-CN,zh-TW,en}.ts`：新增快速开始卡片标题、描述与默认项目名三语文案。
 
 ## 影响面与验证计划

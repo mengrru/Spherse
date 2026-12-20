@@ -106,6 +106,7 @@
 
   .bubble-shell.hidden {
     opacity: 0;
+    visibility: hidden;
     transform: translateY(6px) scale(.96);
     pointer-events: none;
   }
@@ -478,6 +479,9 @@
     reopenChipEl.textContent = c.reopenLabel;
     bubbleShellEl.classList.toggle("hidden", dismissed);
     bubbleShellEl.setAttribute("aria-hidden", dismissed ? "true" : "false");
+    bubbleShellEl.inert = dismissed;
+    bubbleActionEl.tabIndex = dismissed ? -1 : 0;
+    bubbleDismissEl.tabIndex = dismissed ? -1 : 0;
     reopenChipEl.classList.toggle("visible", dismissed);
   }
 
@@ -486,6 +490,11 @@
       clearInterval(rotateTimer);
       rotateTimer = null;
     }
+    if (swapTimer) {
+      clearTimeout(swapTimer);
+      swapTimer = null;
+    }
+    bubbleShellEl.classList.remove("swapping");
     if (dismissed) return;
     rotateTimer = setInterval(() => {
       if (paused || dismissed || document.hidden) return;
@@ -509,9 +518,7 @@
     if (!sdk || !sdk.toast) return;
     try {
       sdk.toast({ variant, message });
-    } catch (_) {
-      // ignore
-    }
+    } catch (_) {}
   }
 
   function pickList(res) {
@@ -553,9 +560,7 @@
     cachedBinding = binding;
     try {
       await sdk.data.set({ file: STATE_FILE, key: STATE_KEY, value: binding });
-    } catch (_) {
-      // keep in-memory cache as fallback
-    }
+    } catch (_) {}
   }
 
   async function resolveAgent(sdk, preferredAgentId) {
@@ -696,30 +701,22 @@
     if (!sdk) return;
     try {
       sdk.events.on("host:change", applyHost);
-    } catch (_) {
-      // ignore
-    }
+    } catch (_) {}
     try {
       sdk.getHost().then(applyHost).catch(() => {});
-    } catch (_) {
-      // ignore
-    }
+    } catch (_) {}
     try {
       sdk.events.on("file:update", { path: STATE_FILE }, () => {
         void readBinding(sdk);
       });
-    } catch (_) {
-      // ignore
-    }
+    } catch (_) {}
     try {
       sdk.events.on("session:update", (ev) => {
         if (ev && ev.action === "deleted" && cachedBinding && ev.sessionId === cachedBinding.sessionId) {
           cachedBinding = null;
         }
       });
-    } catch (_) {
-      // ignore
-    }
+    } catch (_) {}
     void readBinding(sdk);
   }
 
