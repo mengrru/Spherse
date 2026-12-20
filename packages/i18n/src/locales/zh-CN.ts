@@ -1630,8 +1630,8 @@ export const zhCN = {
   "onboarding.action.importZip": "导入备份",
   // 引导卡片1描述（desktop surface）：以提问区分两类用户（已有项目 / 从零开始）
   "onboarding.desc.openOrCreate": "手头已有项目文件夹？直接打开它；或新建一个文件夹，从零开始搭建",
-  // 引导卡片1描述（仅 browser surface）：说明一键创建带引导面板与悬浮小助手的新手项目
-  "onboarding.desc.quickStart": "一键创建带引导面板与悬浮小助手的新手项目，马上开始体验",
+  // 引导卡片1描述（仅 browser surface）：面向新用户的轻快引导，强调点开即可跟着小助手上手体验
+  "onboarding.desc.quickStart": "新建你的第一个世界，跟着小助手边聊边玩",
   // 引导卡片1描述（仅 browser surface 降级态）：说明在浏览器本地从零创建空白项目
   "onboarding.desc.createEmpty": "新建一个空白项目，在浏览器中从零开始搭建",
   // 引导卡片2描述：面向不知从何下手的新用户，强调下载即玩
@@ -1641,9 +1641,9 @@ export const zhCN = {
   // 快速开始一键创建时的默认项目名称（重复创建会自动递增后缀）
   "onboarding.quickStart.defaultProjectName": "第一个spherse项目",
   // 引导页右上角设置图标提示（browser 端，支持云账号登录或自填模型 API Key）
-  "onboarding.settingsTooltip.authOrApiKey": "请先在这里登录或填写模型 API 密钥",
+  "onboarding.settingsTooltip.authOrApiKey": "登录或填写模型 API 密钥",
   // 引导页右上角设置图标提示（desktop/web 端，无云登录时仅提示填写模型 API Key）
-  "onboarding.settingsTooltip.apiKey": "请先在这里填写模型 API 密钥",
+  "onboarding.settingsTooltip.apiKey": "填写模型 API 密钥",
   // 引导页操作（打开/创建）发生未预期异常时的通用错误提示
   "onboarding.error.unexpected": "操作失败，请重试",
   "onboarding.browser.createProject": "创建项目",

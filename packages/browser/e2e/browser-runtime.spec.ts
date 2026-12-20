@@ -8,7 +8,7 @@ test.describe("browser runtime e2e", () => {
     await page.goto("/");
     await page.waitForSelector("text=快速开始", { timeout: 20000 });
     await expect(page.getByRole("button", { name: /创建空项目/ })).toHaveCount(0);
-    await expect(page.getByText("请先在这里登录或填写模型 API 密钥")).toBeVisible();
+    await expect(page.getByText("登录或填写模型 API 密钥")).toBeVisible();
 
     await page.getByRole("button", { name: /快速开始/ }).click();
     await page.waitForURL(/#\/project\/.+/, { timeout: 30000 });
