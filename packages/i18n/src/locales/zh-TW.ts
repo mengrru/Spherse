@@ -414,6 +414,7 @@ export const zhTW: Record<TranslationKey, string> = {
   "agent-memory.confirmDeleteTitle": "刪除記憶條目",
   "agent-memory.confirmDeleteDescription": "確定要刪除這條記憶嗎？刪除後不可恢復。",
   "chat.composerPlaceholder": "輸入訊息... (Shift+Enter 換行)",
+  "chat.composerPlaceholderCompact": "輸入訊息...",
   "chat.collapse": "收起",
   "chat.expand": "展開",
   "chat.startConversation": "傳送一則訊息開始對話",

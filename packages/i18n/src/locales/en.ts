@@ -414,6 +414,7 @@ export const en: Record<TranslationKey, string> = {
   "agent-memory.confirmDeleteTitle": "Delete memory entry",
   "agent-memory.confirmDeleteDescription": "Delete this memory entry? This cannot be undone.",
   "chat.composerPlaceholder": "Type a message... (Shift+Enter for new line)",
+  "chat.composerPlaceholderCompact": "Type a message...",
   "chat.collapse": "Collapse",
   "chat.expand": "Expand",
   "chat.startConversation": "Send a message to start the conversation",

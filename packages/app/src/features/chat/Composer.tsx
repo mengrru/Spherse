@@ -83,6 +83,7 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
   const composerRef = useRef<HTMLDivElement>(null);
   const containerWidth = useElementWidth(composerRef);
   const isCompact = containerWidth > 0 && containerWidth < CHAT_NARROW_BREAKPOINT;
+  const isCompactPlaceholder = isCompact || viewport === "narrow" || isTouchKeyboard;
   const draftKey = `spherse:draft:${sessionId}`;
   const [input, setInput] = useState(() => localStorage.getItem(draftKey) ?? "");
   const [manualExpanded, setManualExpanded] = useState(false);
@@ -298,7 +299,7 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
             onCompositionEnd={() => {
               composingRef.current = false;
             }}
-            placeholder={t("chat.composerPlaceholder")}
+            placeholder={t(isCompactPlaceholder ? "chat.composerPlaceholderCompact" : "chat.composerPlaceholder")}
             enterKeyHint={isTouchKeyboard ? "enter" : "send"}
             onKeyDown={(event) => {
               if (

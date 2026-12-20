@@ -1,9 +1,10 @@
+import type { Locale } from "@spherse/i18n";
 import { act, cleanup, screen, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { renderWithProviders } from "../../test/render";
-import { stubMatchMedia } from "../../test/match-media";
+import { stubMatchMedia, type MatchMediaController } from "../../test/match-media";
 import { Composer } from "./Composer";
 import { compressImage } from "./utils/compress-image";
 import type { AttachedImage } from "./types";
@@ -85,6 +86,7 @@ afterEach(() => {
 interface ComposerProps {
   streaming?: boolean;
   loading?: boolean;
+  locale?: Locale;
 }
 
 function renderComposer(props: ComposerProps) {
@@ -98,6 +100,7 @@ function renderComposer(props: ComposerProps) {
       onSend={onSend}
       onAbort={onAbort}
     />,
+    { locale: props.locale },
   );
   return { onSend, onAbort, view };
 }
@@ -636,5 +639,104 @@ describe("Composer attachment pipeline", () => {
       expect(deleteAttachment).toHaveBeenCalledWith(".spherse/attachments/draft-session-1.jpg"),
     );
     expect(screen.queryByRole("button", { name: "移除图片" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Composer responsive placeholder", () => {
+  let mm: MatchMediaController;
+
+  beforeEach(() => {
+    mm = stubMatchMedia({ "(max-width: 767px)": false, "(pointer: coarse)": false });
+  });
+
+  afterEach(() => {
+    cleanup();
+    mm.restore();
+  });
+
+  it("shows the full placeholder with newline shortcut hint in wide containers with fine pointer", () => {
+    mockedWidth = 800;
+    renderComposer({});
+    expect(screen.getByRole("textbox")).toHaveAttribute(
+      "placeholder",
+      "输入消息... (Shift+Enter 换行)",
+    );
+  });
+
+  it("switches between compact and full placeholder across the 560px container breakpoint", () => {
+    mockedWidth = 559;
+    renderComposer({});
+    expect(screen.getByRole("textbox")).toHaveAttribute("placeholder", "输入消息...");
+
+    setContainerWidth(560);
+    expect(screen.getByRole("textbox")).toHaveAttribute(
+      "placeholder",
+      "输入消息... (Shift+Enter 换行)",
+    );
+
+    setContainerWidth(559);
+    expect(screen.getByRole("textbox")).toHaveAttribute("placeholder", "输入消息...");
+  });
+
+  it("uses the compact placeholder on narrow viewports even when the container is wide", () => {
+    mockedWidth = 800;
+    mm.setViewport("narrow");
+    renderComposer({});
+    expect(screen.getByRole("textbox")).toHaveAttribute("placeholder", "输入消息...");
+
+    act(() => {
+      mm.setViewport("wide");
+    });
+    expect(screen.getByRole("textbox")).toHaveAttribute(
+      "placeholder",
+      "输入消息... (Shift+Enter 换行)",
+    );
+  });
+
+  it("uses the compact placeholder on coarse pointer devices even on wide viewports and containers", () => {
+    mockedWidth = 800;
+    mm.setPointer("coarse");
+    renderComposer({});
+    expect(screen.getByRole("textbox")).toHaveAttribute("placeholder", "输入消息...");
+
+    act(() => {
+      mm.setPointer("fine");
+    });
+    expect(screen.getByRole("textbox")).toHaveAttribute(
+      "placeholder",
+      "输入消息... (Shift+Enter 换行)",
+    );
+  });
+
+  it("falls back to viewport and pointer when container width is 0", () => {
+    mockedWidth = 0;
+    renderComposer({});
+    expect(screen.getByRole("textbox")).toHaveAttribute(
+      "placeholder",
+      "输入消息... (Shift+Enter 换行)",
+    );
+
+    act(() => {
+      mm.setViewport("narrow");
+    });
+    expect(screen.getByRole("textbox")).toHaveAttribute("placeholder", "输入消息...");
+
+    act(() => {
+      mm.setViewport("wide");
+      mm.setPointer("coarse");
+    });
+    expect(screen.getByRole("textbox")).toHaveAttribute("placeholder", "输入消息...");
+  });
+
+  it("renders localized compact and full placeholders in English", () => {
+    mockedWidth = 420;
+    renderComposer({ locale: "en" });
+    expect(screen.getByRole("textbox")).toHaveAttribute("placeholder", "Type a message...");
+
+    setContainerWidth(800);
+    expect(screen.getByRole("textbox")).toHaveAttribute(
+      "placeholder",
+      "Type a message... (Shift+Enter for new line)",
+    );
   });
 });

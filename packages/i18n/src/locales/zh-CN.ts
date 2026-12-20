@@ -842,8 +842,10 @@ export const zhCN = {
   "agent-memory.confirmDeleteDescription": "确定要删除这条记忆吗？删除后不可恢复。",
 
   // --- Chat ---
-  // 聊天输入框占位提示
+  // 聊天输入框占位提示（宽屏非触屏桌面场景，含换行快捷键提示）
   "chat.composerPlaceholder": "输入消息... (Shift+Enter 换行)",
+  // 聊天输入框精简占位提示（窄屏、窄容器或触屏场景，省略换行快捷键提示）
+  "chat.composerPlaceholderCompact": "输入消息...",
   // 折叠按钮
   "chat.collapse": "收起",
   // 展开按钮
