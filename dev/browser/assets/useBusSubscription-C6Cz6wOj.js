@@ -1,0 +1,1 @@
+import{r}from"./vendor-react-PH44fRWv.js";import{bX as c}from"./main-vYMV-wvd.js";function b(e,t,s){const u=r.useRef(s);r.useEffect(()=>{u.current=s}),r.useEffect(()=>{const o=c.getState(),f=(a,n)=>u.current(a,n);return o.addHandler(e,t,f),()=>{o.removeHandler(e,t,f)}},[e,t])}export{b as u};
