@@ -34,7 +34,7 @@ async function launch(): Promise<{ app: ElectronApplication; page: Page; userDat
 }
 
 async function openSettings(page: Page) {
-  await page.locator('[title="设置"]').click();
+  await page.getByRole("button", { name: "设置" }).click();
   await page.getByRole("dialog").waitFor({ timeout: 10_000 });
 }
 
