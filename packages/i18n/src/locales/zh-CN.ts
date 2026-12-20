@@ -1639,7 +1639,7 @@ export const zhCN = {
   // 引导卡片3描述：面向已有项目备份压缩包的浏览器端用户
   "onboarding.desc.importZip": "选择本地项目备份（.zip）并导入到浏览器",
   // 快速开始一键创建时的默认项目名称（重复创建会自动递增后缀）
-  "onboarding.quickStart.defaultProjectName": "第一个spherse项目",
+  "onboarding.quickStart.defaultProjectName": "你好，世界",
   // 引导页右上角设置图标提示（browser 端，支持云账号登录或自填模型 API Key）
   "onboarding.settingsTooltip.authOrApiKey": "登录或填写模型 API 密钥",
   // 引导页右上角设置图标提示（desktop/web 端，无云登录时仅提示填写模型 API Key）

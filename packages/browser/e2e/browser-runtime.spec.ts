@@ -12,7 +12,7 @@ test.describe("browser runtime e2e", () => {
 
     await page.getByRole("button", { name: /快速开始/ }).click();
     await page.waitForURL(/#\/project\/.+/, { timeout: 30000 });
-    await expect(page.locator("[data-project-switcher]")).toContainText("第一个spherse项目", { timeout: 15000 });
+    await expect(page.locator("[data-project-switcher]")).toContainText("你好，世界", { timeout: 15000 });
     await expect(page.getByRole("tablist")).toHaveCount(0);
 
     const sideFrame = page.frameLocator('iframe[title="侧边面板"]');
@@ -177,7 +177,7 @@ test.describe("browser runtime e2e", () => {
 
     await expect(page1.getByText("当前标签页已暂停")).toBeVisible({ timeout: 15000 });
     await page2.waitForURL(/#\/project\/.+/, { timeout: 30000 });
-    await expect(page2.locator("[data-project-switcher]")).toContainText("第一个spherse项目", { timeout: 15000 });
+    await expect(page2.locator("[data-project-switcher]")).toContainText("你好，世界", { timeout: 15000 });
 
     await page2.close();
     await page1.close();
