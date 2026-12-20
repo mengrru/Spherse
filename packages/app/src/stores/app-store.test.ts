@@ -623,24 +623,29 @@ describe("useAppStore restoreProjects initialGate", () => {
     expect(useAppStore.getState().activeProjectId).toBe("project-a");
   });
 
-  it("awaits onBeforeReady with resolved connection before clearing initializing", async () => {
+  it("awaits onBeforeReady with resolved connection and restored snapshot before clearing initializing", async () => {
     const gate = deferred();
     const events: string[] = [];
     const bridge = createRestoringBridge();
     const pending = useAppStore.getState().restoreProjects(bridge, {
-      onBeforeReady: async (conn) => {
-        events.push(`before-ready:${conn.baseUrl}:${useAppStore.getState().initializing}`);
+      onBeforeReady: async (conn, restored) => {
+        events.push(
+          `before-ready:${conn.baseUrl}:${restored.activeProjectId}:${restored.projects.size}:${useAppStore.getState().initializing}`,
+        );
         await gate.promise;
         events.push("before-ready-done");
       },
     });
     await vi.waitFor(() => {
-      expect(events).toEqual(["before-ready:http://localhost:5173:true"]);
+      expect(events).toEqual(["before-ready:http://localhost:5173:project-a:1:true"]);
     });
     expect(useAppStore.getState().initializing).toBe(true);
     gate.resolve();
     await pending;
     expect(useAppStore.getState().initializing).toBe(false);
-    expect(events).toEqual(["before-ready:http://localhost:5173:true", "before-ready-done"]);
+    expect(events).toEqual([
+      "before-ready:http://localhost:5173:project-a:1:true",
+      "before-ready-done",
+    ]);
   });
 });

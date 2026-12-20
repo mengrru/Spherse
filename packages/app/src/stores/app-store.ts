@@ -24,11 +24,19 @@ export interface StartupRestoreError {
   readonly message: string;
 }
 
+export interface RestoredProjectsSnapshot {
+  readonly projects: Map<string, ProjectState>;
+  readonly activeProjectId: string | null;
+}
+
 interface RestoreProjectsOptions {
   initialGate?: boolean;
   recordRestoreError?: boolean;
   onBeforeRestore?: (connection: ConnectionConfig) => Promise<void>;
-  onBeforeReady?: (connection: ConnectionConfig) => Promise<void>;
+  onBeforeReady?: (
+    connection: ConnectionConfig,
+    restored: RestoredProjectsSnapshot,
+  ) => Promise<void>;
 }
 
 interface AppStore {
@@ -148,7 +156,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
       const fallbackId = projects.keys().next().value ?? null;
       const nextActiveId = lastActiveId && projects.has(lastActiveId) ? lastActiveId : fallbackId;
       if (opts?.onBeforeReady) {
-        await opts.onBeforeReady(connection).catch(() => {});
+        await opts.onBeforeReady(connection, { projects, activeProjectId: nextActiveId }).catch(() => {});
       }
       set({
         connection,
