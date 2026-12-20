@@ -99,6 +99,19 @@ const projectService = {
   updateWelcomePageSettings: vi.fn(async () => ({ path: "next.md" })),
   getSidePanelSettings: vi.fn(() => ({ path: null })),
   updateSidePanelSettings: vi.fn(async () => ({ path: "panel.md" })),
+  getFloatingPanelSettings: vi.fn(() => ({ panels: [] })),
+  addFloatingPanel: vi.fn(async () => ({
+    panel: { id: "fp1", path: "widget.html" },
+    panels: [{ id: "fp1", path: "widget.html" }],
+  })),
+  updateFloatingPanel: vi.fn(async () => ({
+    panel: { id: "fp1", path: "widget.html", hidden: true },
+    panels: [{ id: "fp1", path: "widget.html", hidden: true }],
+  })),
+  removeFloatingPanel: vi.fn(async () => ({
+    removed: { id: "fp1", path: "widget.html" },
+    panels: [],
+  })),
   fsPort: new NodeFsPort(alphaRoot),
   writeFile: vi.fn(async () => {}),
 };

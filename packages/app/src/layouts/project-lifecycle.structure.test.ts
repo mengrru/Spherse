@@ -44,6 +44,7 @@ describe("closeProjectCascade structure", () => {
       "useTriggerStore",
       "useFloatingChatStore",
       "useFloatingContentBrowserStore",
+      "useFloatingPanelsStore",
       "useBrowserStore",
       "useTabsStore",
       "useSplitPaneStore",

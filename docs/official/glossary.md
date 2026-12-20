@@ -122,6 +122,7 @@
 | 内容区标签页（tab） | 右侧内容区顶部标签栏一项，由当前 chat/file/browser 路由派生并按项目持久化，非活跃不渲染 | [architecture/frontend.md](architecture/frontend.md) |
 | 项目首页（home page） | 项目根路由主入口与固定首标签（`project.yaml` `welcomePage.path`，缺省 `index.html`；`navigate` `{ kind: "welcome" }` 与 `[data-tab="welcome"]`） | [data-conventions.md](data-conventions.md) |
 | 自定义侧边面板（custom side panel） | `ProjectPanel` 的可切换透明 iframe 视图（`project.yaml` `sidePanel.path`，保留底部工具条），区别于整条左侧栏 `side panel` | [data-conventions.md](data-conventions.md) |
+| 浮动面板（floating panel） | 项目级全屏透明悬浮 HTML 面板（`project.yaml` `floatingPanels`，上限 20，平时无外框、桌面悬停/触屏轻触唤出宿主外框） | [data-conventions.md](data-conventions.md) |
 | chat session store | chat 的 Zustand store（`useChatSessionStore`），持有 Entry 状态、连接投影、分页与 actions | [architecture/chat.md](architecture/chat.md) |
 | timePerception | agent 时间感知配置：感知时间 = 真实时间经锚点 / 流速变换 | [data-conventions.md](data-conventions.md) |
 | memory | per-agent 跨会话记忆：`core.md` + `entries.jsonl`，由 5 个 `memory_*` LLM 工具与 RPC `memory.*` 读写，`profile.md` `memory.enabled` 门控 | [architecture/capabilities.md](architecture/capabilities.md) |

@@ -1,5 +1,14 @@
 import { Type, type Static } from "@sinclair/typebox";
 
+export const MAX_FLOATING_PANELS = 20;
+
+const floatingPanelConfig = Type.Object({
+  id: Type.String(),
+  path: Type.String(),
+  name: Type.Optional(Type.String()),
+  hidden: Type.Optional(Type.Boolean()),
+});
+
 const providerModelItem = Type.Object({
   id: Type.String(),
   name: Type.String(),
@@ -104,6 +113,35 @@ export const schemas = {
     ok: Type.Boolean(),
     path: Type.Union([Type.Null(), Type.String()]),
   }),
+  floatingPanelConfig,
+  floatingPanelsSettingsResponse: Type.Object({
+    ok: Type.Boolean(),
+    panels: Type.Array(floatingPanelConfig),
+  }),
+  floatingPanelAddRequest: Type.Object({
+    path: Type.String({ minLength: 1 }),
+    name: Type.Optional(Type.String()),
+    hidden: Type.Optional(Type.Boolean()),
+  }),
+  floatingPanelUpdateRequest: Type.Object({
+    id: Type.String({ minLength: 1 }),
+    path: Type.Optional(Type.String()),
+    name: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    hidden: Type.Optional(Type.Boolean()),
+  }),
+  floatingPanelRemoveRequest: Type.Object({
+    id: Type.String({ minLength: 1 }),
+  }),
+  floatingPanelMutationResponse: Type.Object({
+    ok: Type.Boolean(),
+    panel: floatingPanelConfig,
+    panels: Type.Array(floatingPanelConfig),
+  }),
+  floatingPanelRemoveResponse: Type.Object({
+    ok: Type.Boolean(),
+    removed: floatingPanelConfig,
+    panels: Type.Array(floatingPanelConfig),
+  }),
   themeSettingsRequest: Type.Object({
     content: Type.String(),
   }),
@@ -135,6 +173,13 @@ export type WelcomePageSettingsRequest = Static<typeof schemas.welcomePageSettin
 export type WelcomePageSettingsResponse = Static<typeof schemas.welcomePageSettingsResponse>;
 export type SidePanelSettingsRequest = Static<typeof schemas.sidePanelSettingsRequest>;
 export type SidePanelSettingsResponse = Static<typeof schemas.sidePanelSettingsResponse>;
+export type FloatingPanelConfigContract = Static<typeof schemas.floatingPanelConfig>;
+export type FloatingPanelsSettingsResponse = Static<typeof schemas.floatingPanelsSettingsResponse>;
+export type FloatingPanelAddRequest = Static<typeof schemas.floatingPanelAddRequest>;
+export type FloatingPanelUpdateRequest = Static<typeof schemas.floatingPanelUpdateRequest>;
+export type FloatingPanelRemoveRequest = Static<typeof schemas.floatingPanelRemoveRequest>;
+export type FloatingPanelMutationResponse = Static<typeof schemas.floatingPanelMutationResponse>;
+export type FloatingPanelRemoveResponse = Static<typeof schemas.floatingPanelRemoveResponse>;
 export type ThemeSettingsRequest = Static<typeof schemas.themeSettingsRequest>;
 export type ThemeSettingsResponse = Static<typeof schemas.themeSettingsResponse>;
 export type CustomProviderDefContract = Static<typeof customProviderDef>;

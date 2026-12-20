@@ -58,5 +58,16 @@ describe("projectConfigPlugin", () => {
     );
     expect(updateSidePanel.details).toMatchObject({ action: "update_side_panel", sidePanelPath: "panel/index.html" });
     expect(handle.project.getSidePanelSettings()).toEqual({ path: "panel/index.html" });
+
+    const addFloating = await tool.execute(
+      "tc-4",
+      { action: "add_floating_panel", floating_panel_path: "widgets/clock.html", floating_panel_name: "Clock" },
+      undefined,
+    );
+    expect(addFloating.details).toMatchObject({
+      action: "add_floating_panel",
+      floatingPanel: { path: "widgets/clock.html", name: "Clock" },
+    });
+    expect(handle.project.getFloatingPanelSettings().panels).toHaveLength(1);
   });
 });

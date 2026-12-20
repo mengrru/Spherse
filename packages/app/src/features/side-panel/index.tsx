@@ -35,7 +35,7 @@ export function SidePanel() {
       <>
         <Button
           variant="outline"
-          className="fixed start-0 top-1/2 z-40 flex h-14 w-5 -translate-y-1/2 flex-col items-center justify-center rounded-e-md border-s-0 bg-muted shadow-sm"
+          className="fixed start-0 top-1/2 z-[46] flex h-14 w-5 -translate-y-1/2 flex-col items-center justify-center rounded-e-md border-s-0 bg-muted shadow-sm"
           onClick={showMobile}
           aria-label={t("side-panel.openTooltip")}
           title={t("side-panel.openTooltip")}
@@ -45,7 +45,7 @@ export function SidePanel() {
           <ChevronRightIcon className="size-4" />
         </Button>
         <div
-          className={`fixed inset-0 z-40 bg-black/80 supports-backdrop-filter:backdrop-blur-xs transition-opacity duration-200 ${
+          className={`fixed inset-0 z-50 bg-black/80 supports-backdrop-filter:backdrop-blur-xs transition-opacity duration-200 ${
             mobileOpen ? "opacity-100" : "pointer-events-none opacity-0"
           }`}
           onClick={hideMobile}

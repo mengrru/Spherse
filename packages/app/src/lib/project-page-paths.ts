@@ -35,3 +35,7 @@ export function normalizeWelcomePagePath(input: string): string | null {
 export function normalizeSidePanelPath(input: string): string | null {
   return normalizeProjectPagePath(input, SIDE_PANEL_EXTENSIONS);
 }
+
+export function normalizeFloatingPanelPath(input: string): string | null {
+  return normalizeProjectPagePath(input, SIDE_PANEL_EXTENSIONS);
+}

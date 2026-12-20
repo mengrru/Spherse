@@ -1,15 +1,26 @@
 import { Type } from "@sinclair/typebox";
+import type { FloatingPanelConfig } from "../../../types.js";
 import type { TypeBoxAgentTool } from "../../../services/session/tool-types.js";
-import { ValidationError } from "../../../errors.js";
+import { NotFoundError, ValidationError } from "../../../errors.js";
 
 const ManageProjectConfigParams = Type.Object({
   action: Type.Union(
-    [Type.Literal("read"), Type.Literal("update_welcome_page"), Type.Literal("update_side_panel")],
+    [
+      Type.Literal("read"),
+      Type.Literal("update_welcome_page"),
+      Type.Literal("update_side_panel"),
+      Type.Literal("add_floating_panel"),
+      Type.Literal("update_floating_panel"),
+      Type.Literal("remove_floating_panel"),
+    ],
     {
       description:
-        "`read` returns the current project-level settings (`welcomePage` and `sidePanel`). " +
+        "`read` returns the current project-level settings (`welcomePage`, `sidePanel`, and `floatingPanels`). " +
         "`update_welcome_page` sets or clears the project home page (historically named welcome page) shown on the project home route. " +
-        "`update_side_panel` sets or clears the custom side panel HTML shown in the left project panel.",
+        "`update_side_panel` sets or clears the custom side panel HTML shown in the left project panel. " +
+        "`add_floating_panel` adds a project-level floating HTML panel (up to 20 per project). " +
+        "`update_floating_panel` updates an existing floating panel's path, name, or hidden state by id. " +
+        "`remove_floating_panel` removes a floating panel by id.",
     },
   ),
   welcome_page_path: Type.Optional(
@@ -28,6 +39,29 @@ const ManageProjectConfigParams = Type.Object({
         "Pass `null` to clear the setting and restore the default project panel.",
     }),
   ),
+  floating_panel_id: Type.Optional(
+    Type.String({
+      description: "Required for `update_floating_panel` and `remove_floating_panel`. The panel `id` returned by `read` or `add_floating_panel`.",
+    }),
+  ),
+  floating_panel_path: Type.Optional(
+    Type.String({
+      description:
+        "Required for `add_floating_panel`, optional for `update_floating_panel`. Project-relative path of an HTML file (`html` or `htm`, user file outside `.spherse/`, unique among the project's floating panels), e.g. `widgets/status.html`.",
+    }),
+  ),
+  floating_panel_name: Type.Optional(
+    Type.Union([Type.String(), Type.Null()], {
+      description:
+        "Optional display name (up to 64 characters) for `add_floating_panel` or `update_floating_panel`. Pass `null` or empty string on update to clear the custom name.",
+    }),
+  ),
+  floating_panel_hidden: Type.Optional(
+    Type.Boolean({
+      description:
+        "Optional hidden state for `add_floating_panel` or `update_floating_panel`. When `true`, the panel stays configured but is not rendered until shown.",
+    }),
+  ),
 });
 
 export interface ManageProjectConfigDetails {
@@ -35,6 +69,8 @@ export interface ManageProjectConfigDetails {
   action: string;
   welcomePagePath?: string | null;
   sidePanelPath?: string | null;
+  floatingPanels?: FloatingPanelConfig[];
+  floatingPanel?: FloatingPanelConfig;
   error?: boolean;
 }
 
@@ -48,6 +84,17 @@ export interface ProjectConfigSettings {
   updateWelcomePageSettings(path: string | null): Promise<{ path: string | null }>;
   getSidePanelSettings(): { path: string | null };
   updateSidePanelSettings(path: string | null): Promise<{ path: string | null }>;
+  getFloatingPanelSettings(): { panels: FloatingPanelConfig[] };
+  addFloatingPanel(input: {
+    path: string;
+    name?: string;
+    hidden?: boolean;
+  }): Promise<{ panel: FloatingPanelConfig; panels: FloatingPanelConfig[] }>;
+  updateFloatingPanel(
+    id: string,
+    patch: { path?: string; name?: string | null; hidden?: boolean },
+  ): Promise<{ panel: FloatingPanelConfig; panels: FloatingPanelConfig[] }>;
+  removeFloatingPanel(id: string): Promise<{ removed: FloatingPanelConfig; panels: FloatingPanelConfig[] }>;
 }
 
 function ok(
@@ -75,10 +122,11 @@ export function createManageProjectConfigTool(
     name: "manage_project_config",
     label: "Manage Project Config",
     description:
-      "Read and update project-level settings of this Spherse project: the project home page (`welcomePage`, action `update_welcome_page`, HTML or image shown on the project home route) " +
-      "and the custom side panel (`sidePanel`, action `update_side_panel`, HTML-only transparent iframe shown in the left project panel). " +
-      "Paths are validated: project-relative user files, not inside `.spherse/`, no `..` or drive prefix; home page allows html/htm/png/jpg/jpeg/gif/webp/svg, side panel allows html/htm only. " +
-      "Ensure the target file already exists before calling `update_welcome_page` or `update_side_panel` so the UI immediately loads it on config change. " +
+      "Read and update project-level settings of this Spherse project: the project home page (`welcomePage`, action `update_welcome_page`, HTML or image shown on the project home route), " +
+      "the custom side panel (`sidePanel`, action `update_side_panel`, HTML-only transparent iframe shown in the left project panel), " +
+      "and project-level floating panels (`floatingPanels`, actions `add_floating_panel` / `update_floating_panel` / `remove_floating_panel`, up to 20 HTML-only frameless floating overlays). " +
+      "Paths are validated: project-relative user files, not inside `.spherse/`, no `..` or drive prefix; home page allows html/htm/png/jpg/jpeg/gif/webp/svg, side panel and floating panels allow html/htm only. " +
+      "Ensure the target file already exists before updating config so the UI immediately loads it on config change. " +
       "Project theme CSS is NOT managed here — write `.spherse/theme.css` directly with `write_file` / `copy_file`.",
     parameters: ManageProjectConfigParams,
     async execute(_toolCallId, params) {
@@ -88,10 +136,16 @@ export function createManageProjectConfigTool(
           case "read": {
             const welcomePage = project.getWelcomePageSettings();
             const sidePanel = project.getSidePanelSettings();
-            return ok(action, JSON.stringify({ welcomePage, sidePanel }, null, 2), {
-              welcomePagePath: welcomePage.path,
-              sidePanelPath: sidePanel.path,
-            });
+            const { panels: floatingPanels } = project.getFloatingPanelSettings();
+            return ok(
+              action,
+              JSON.stringify({ welcomePage, sidePanel, floatingPanels }, null, 2),
+              {
+                welcomePagePath: welcomePage.path,
+                sidePanelPath: sidePanel.path,
+                floatingPanels,
+              },
+            );
           }
           case "update_welcome_page": {
             if (params.welcome_page_path === undefined) {
@@ -129,12 +183,71 @@ export function createManageProjectConfigTool(
               { sidePanelPath: settings.path },
             );
           }
+          case "add_floating_panel": {
+            if (params.floating_panel_path === undefined) {
+              return fail(
+                action,
+                "`floating_panel_path` is required for `add_floating_panel`.",
+              );
+            }
+            const result = await project.addFloatingPanel({
+              path: params.floating_panel_path,
+              name: params.floating_panel_name ?? undefined,
+              hidden: params.floating_panel_hidden,
+            });
+            return ok(
+              action,
+              `Floating panel "${result.panel.path}" added (id: ${result.panel.id}).`,
+              {
+                floatingPanel: result.panel,
+                floatingPanels: result.panels,
+              },
+            );
+          }
+          case "update_floating_panel": {
+            if (!params.floating_panel_id) {
+              return fail(
+                action,
+                "`floating_panel_id` is required for `update_floating_panel`.",
+              );
+            }
+            const result = await project.updateFloatingPanel(params.floating_panel_id, {
+              path: params.floating_panel_path,
+              name: params.floating_panel_name,
+              hidden: params.floating_panel_hidden,
+            });
+            return ok(
+              action,
+              `Floating panel "${result.panel.id}" updated.`,
+              {
+                floatingPanel: result.panel,
+                floatingPanels: result.panels,
+              },
+            );
+          }
+          case "remove_floating_panel": {
+            if (!params.floating_panel_id) {
+              return fail(
+                action,
+                "`floating_panel_id` is required for `remove_floating_panel`.",
+              );
+            }
+            const result = await project.removeFloatingPanel(params.floating_panel_id);
+            return ok(
+              action,
+              `Floating panel "${result.removed.id}" removed.`,
+              {
+                floatingPanel: result.removed,
+                floatingPanels: result.panels,
+              },
+            );
+          }
           default: {
             return fail(String(action), `Unknown action "${String(action)}".`);
           }
         }
       } catch (err) {
-        if (err instanceof ValidationError) {
+        if (err instanceof ValidationError || err instanceof NotFoundError) {
           return fail(action, err.message);
         }
         return fail(action, (err as Error).message);

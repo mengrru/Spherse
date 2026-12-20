@@ -20,139 +20,184 @@ interface UseResizeOptions {
   onCommit: (size: Size, pos: Position) => void;
   minWidth: number;
   minHeight: number;
+  clampToViewport?: boolean;
+  onStart?: () => void;
+  onEnd?: () => void;
 }
 
-export function useResize({ size, position, onSizeChange, onPositionChange, onCommit, minWidth, minHeight }: UseResizeOptions) {
-  const resizeRef = useRef<{ startX: number; startY: number; startW: number; startH: number; startPosX: number; startPosY: number; edge: ResizeEdge; pointerId: number; lastW: number; lastH: number; lastX: number; lastY: number } | null>(null);
+export function useResize({
+  size,
+  position,
+  onSizeChange,
+  onPositionChange,
+  onCommit,
+  minWidth,
+  minHeight,
+  clampToViewport = false,
+  onStart,
+  onEnd,
+}: UseResizeOptions) {
+  const resizeRef = useRef<{
+    startX: number;
+    startY: number;
+    startW: number;
+    startH: number;
+    startPosX: number;
+    startPosY: number;
+    edge: ResizeEdge;
+    pointerId: number;
+    lastW: number;
+    lastH: number;
+    lastX: number;
+    lastY: number;
+  } | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
 
   useEffect(() => () => cleanupRef.current?.(), []);
 
-  const createHandler = useCallback((edge: ResizeEdge) => (e: React.PointerEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    resizeRef.current = {
-      startX: e.clientX,
-      startY: e.clientY,
-      startW: size.width,
-      startH: size.height,
-      startPosX: position.x,
-      startPosY: position.y,
-      edge,
-      pointerId: e.pointerId,
-      lastW: size.width,
-      lastH: size.height,
-      lastX: position.x,
-      lastY: position.y,
-    };
-
-    const target = e.currentTarget;
-    try {
-      target.setPointerCapture(e.pointerId);
-    } catch (err) {
-      console.warn("setPointerCapture failed — resize may freeze outside window bounds", err);
-    }
-
-    const handlePointerMove = (ev: Event) => {
-      if (!resizeRef.current || !(ev instanceof PointerEvent)) return;
-      const dx = ev.clientX - resizeRef.current.startX;
-      const dy = ev.clientY - resizeRef.current.startY;
-      const { startW, startH, startPosX, startPosY, edge } = resizeRef.current;
-
-      let newW = startW;
-      let newH = startH;
-      let newX = startPosX;
-      let newY = startPosY;
-
-      if (edge.includes("e")) newW = Math.max(minWidth, startW + dx);
-      if (edge.includes("w")) {
-        const proposedW = startW - dx;
-        if (proposedW >= minWidth) {
-          newW = proposedW;
-          newX = startPosX + dx;
-        }
+  const createHandler = useCallback(
+    (edge: ResizeEdge) => (e: React.PointerEvent) => {
+      if (e.pointerType === "mouse" && e.button !== 0) {
+        return;
       }
-      if (edge.includes("s")) newH = Math.max(minHeight, startH + dy);
-      if (edge.includes("n")) {
-        const proposedH = startH - dy;
-        if (proposedH >= minHeight) {
-          newH = proposedH;
-          newY = startPosY + dy;
-        }
-      }
+      e.preventDefault();
+      e.stopPropagation();
+      resizeRef.current = {
+        startX: e.clientX,
+        startY: e.clientY,
+        startW: size.width,
+        startH: size.height,
+        startPosX: position.x,
+        startPosY: position.y,
+        edge,
+        pointerId: e.pointerId,
+        lastW: size.width,
+        lastH: size.height,
+        lastX: position.x,
+        lastY: position.y,
+      };
+      onStart?.();
 
-      resizeRef.current.lastW = newW;
-      resizeRef.current.lastH = newH;
-      resizeRef.current.lastX = newX;
-      resizeRef.current.lastY = newY;
-
-      onSizeChange({ width: newW, height: newH });
-      onPositionChange({ x: newX, y: newY });
-    };
-
-    const cleanup = () => {
-      resizeRef.current = null;
-      cleanupRef.current = null;
-      target.removeEventListener("pointermove", handlePointerMove);
-      target.removeEventListener("pointerup", handlePointerUp);
-      target.removeEventListener("pointercancel", handlePointerCancel);
-    };
-
-    const handlePointerUp = (ev: Event) => {
-      if (!resizeRef.current || !(ev instanceof PointerEvent)) return;
-      const dx = ev.clientX - resizeRef.current.startX;
-      const dy = ev.clientY - resizeRef.current.startY;
-      const { startW, startH, startPosX, startPosY, edge } = resizeRef.current;
-
-      let newW = startW;
-      let newH = startH;
-      let newX = startPosX;
-      let newY = startPosY;
-
-      if (edge.includes("e")) newW = Math.max(minWidth, startW + dx);
-      if (edge.includes("w")) {
-        const proposedW = startW - dx;
-        if (proposedW >= minWidth) {
-          newW = proposedW;
-          newX = startPosX + dx;
-        }
-      }
-      if (edge.includes("s")) newH = Math.max(minHeight, startH + dy);
-      if (edge.includes("n")) {
-        const proposedH = startH - dy;
-        if (proposedH >= minHeight) {
-          newH = proposedH;
-          newY = startPosY + dy;
-        }
-      }
-
-      const id = resizeRef.current.pointerId;
-      cleanup();
+      const target = e.currentTarget;
       try {
-        target.releasePointerCapture(id);
-      } catch {
-        // pointer not captured or already released
+        target.setPointerCapture(e.pointerId);
+      } catch (err) {
+        console.warn("setPointerCapture failed — resize may freeze outside window bounds", err);
       }
-      onCommit({ width: newW, height: newH }, { x: newX, y: newY });
-    };
 
-    const handlePointerCancel = () => {
-      if (!resizeRef.current) return;
-      const { lastW, lastH, lastX, lastY, pointerId } = resizeRef.current;
-      cleanup();
-      try {
-        target.releasePointerCapture(pointerId);
-      } catch {
-        // pointer not captured or already released
-      }
-      onCommit({ width: lastW, height: lastH }, { x: lastX, y: lastY });
-    };
+      const computeRect = (ev: PointerEvent) => {
+        if (!resizeRef.current) return null;
+        const dx = ev.clientX - resizeRef.current.startX;
+        const dy = ev.clientY - resizeRef.current.startY;
+        const { startW, startH, startPosX, startPosY, edge: activeEdge } = resizeRef.current;
 
-    target.addEventListener("pointermove", handlePointerMove);
-    target.addEventListener("pointerup", handlePointerUp);
-    target.addEventListener("pointercancel", handlePointerCancel);
-    cleanupRef.current = cleanup;
-  }, [size.width, size.height, position.x, position.y, minWidth, minHeight, onSizeChange, onPositionChange, onCommit]);
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const effectiveMinW = clampToViewport ? Math.min(minWidth, vw) : minWidth;
+        const effectiveMinH = clampToViewport ? Math.min(minHeight, vh) : minHeight;
+
+        let newW = startW;
+        let newH = startH;
+        let newX = startPosX;
+        let newY = startPosY;
+
+        if (activeEdge.includes("e")) {
+          const maxW = clampToViewport ? Math.max(effectiveMinW, vw - startPosX) : Number.POSITIVE_INFINITY;
+          newW = Math.min(maxW, Math.max(effectiveMinW, startW + dx));
+        }
+        if (activeEdge.includes("w")) {
+          const maxW = clampToViewport ? Math.max(effectiveMinW, startPosX + startW) : Number.POSITIVE_INFINITY;
+          newW = Math.min(maxW, Math.max(effectiveMinW, startW - dx));
+          newX = startPosX + (startW - newW);
+        }
+        if (activeEdge.includes("s")) {
+          const maxH = clampToViewport ? Math.max(effectiveMinH, vh - startPosY) : Number.POSITIVE_INFINITY;
+          newH = Math.min(maxH, Math.max(effectiveMinH, startH + dy));
+        }
+        if (activeEdge.includes("n")) {
+          const maxH = clampToViewport ? Math.max(effectiveMinH, startPosY + startH) : Number.POSITIVE_INFINITY;
+          newH = Math.min(maxH, Math.max(effectiveMinH, startH - dy));
+          newY = startPosY + (startH - newH);
+        }
+
+        return { width: newW, height: newH, x: newX, y: newY };
+      };
+
+      const handlePointerMove = (ev: Event) => {
+        if (!resizeRef.current || !(ev instanceof PointerEvent)) return;
+        const rect = computeRect(ev);
+        if (!rect) return;
+        resizeRef.current.lastW = rect.width;
+        resizeRef.current.lastH = rect.height;
+        resizeRef.current.lastX = rect.x;
+        resizeRef.current.lastY = rect.y;
+
+        onSizeChange({ width: rect.width, height: rect.height });
+        onPositionChange({ x: rect.x, y: rect.y });
+      };
+
+      let ended = false;
+      const cleanup = () => {
+        if (ended) return;
+        ended = true;
+        resizeRef.current = null;
+        cleanupRef.current = null;
+        target.removeEventListener("pointermove", handlePointerMove);
+        target.removeEventListener("pointerup", handlePointerUp);
+        target.removeEventListener("pointercancel", handlePointerCancel);
+        onEnd?.();
+      };
+
+      const handlePointerUp = (ev: Event) => {
+        if (!resizeRef.current || !(ev instanceof PointerEvent)) return;
+        const rect = computeRect(ev) ?? {
+          width: resizeRef.current.lastW,
+          height: resizeRef.current.lastH,
+          x: resizeRef.current.lastX,
+          y: resizeRef.current.lastY,
+        };
+        const id = resizeRef.current.pointerId;
+        cleanup();
+        try {
+          target.releasePointerCapture(id);
+        } catch {
+          // pointer not captured or already released
+        }
+        onCommit({ width: rect.width, height: rect.height }, { x: rect.x, y: rect.y });
+      };
+
+      const handlePointerCancel = () => {
+        if (!resizeRef.current) return;
+        const { lastW, lastH, lastX, lastY, pointerId } = resizeRef.current;
+        cleanup();
+        try {
+          target.releasePointerCapture(pointerId);
+        } catch {
+          // pointer not captured or already released
+        }
+        onCommit({ width: lastW, height: lastH }, { x: lastX, y: lastY });
+      };
+
+      target.addEventListener("pointermove", handlePointerMove);
+      target.addEventListener("pointerup", handlePointerUp);
+      target.addEventListener("pointercancel", handlePointerCancel);
+      cleanupRef.current = cleanup;
+    },
+    [
+      size.width,
+      size.height,
+      position.x,
+      position.y,
+      minWidth,
+      minHeight,
+      clampToViewport,
+      onSizeChange,
+      onPositionChange,
+      onCommit,
+      onStart,
+      onEnd,
+    ],
+  );
 
   return { createHandler };
 }

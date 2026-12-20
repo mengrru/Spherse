@@ -45,6 +45,46 @@ export const settingsProjectGroup = defineProjectGroup({
           ...(await project.updateSidePanelSettings(params.path)),
         });
     },
+    "settings.getFloatingPanels": (ctx) => {
+      const project = ctx.project;
+      return () =>
+        parseContract(schemas.floatingPanelsSettingsResponse, {
+          ok: true,
+          ...project.getFloatingPanelSettings(),
+        });
+    },
+    "settings.addFloatingPanel": (ctx) => {
+      const project = ctx.project;
+      return async (params) =>
+        parseContract(schemas.floatingPanelMutationResponse, {
+          ok: true,
+          ...(await project.addFloatingPanel({
+            path: params.path,
+            name: params.name,
+            hidden: params.hidden,
+          })),
+        });
+    },
+    "settings.updateFloatingPanel": (ctx) => {
+      const project = ctx.project;
+      return async (params) =>
+        parseContract(schemas.floatingPanelMutationResponse, {
+          ok: true,
+          ...(await project.updateFloatingPanel(params.id, {
+            path: params.path,
+            name: params.name,
+            hidden: params.hidden,
+          })),
+        });
+    },
+    "settings.removeFloatingPanel": (ctx) => {
+      const project = ctx.project;
+      return async (params) =>
+        parseContract(schemas.floatingPanelRemoveResponse, {
+          ok: true,
+          ...(await project.removeFloatingPanel(params.id)),
+        });
+    },
     "settings.getTheme": (ctx) => {
       const project = ctx.project;
       return async () => {

@@ -1,5 +1,6 @@
 import { FloatingChatManager } from "../features/floating-chat";
 import { FloatingContentBrowserManager } from "../features/floating-content-browser";
+import { FloatingPanelsManager, FloatingPanelsQueryBridge } from "../features/floating-panels";
 import { BrowserManager } from "../features/browser";
 import { TriggerEventBridge } from "../features/agent-trigger/TriggerEventBridge";
 import { FeatureGate } from "../components/FeatureGate";
@@ -24,6 +25,7 @@ export function ProjectRuntimeBridges() {
       <FeatureGate feature="floating-browser">
         <BrowserManager />
       </FeatureGate>
+      <FloatingPanelsManager />
       <UiSdkBridge />
       <PreviewTicketBridge />
       <FeatureGate feature="agent-trigger">
@@ -33,6 +35,7 @@ export function ProjectRuntimeBridges() {
       <ThemeQueryBridge />
       <WelcomePageQueryBridge />
       <CustomSidePanelQueryBridge />
+      <FloatingPanelsQueryBridge />
       <TabRouteBridge />
       <FeatureGate feature="content-split-pane">
         <SplitRouteBridge />

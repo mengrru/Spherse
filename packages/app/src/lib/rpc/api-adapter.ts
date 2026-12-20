@@ -380,6 +380,40 @@ export function createRpcApiClient(
     async updateSidePanelSettings(path: string | null) {
       return call("settings.updateSidePanel", { projectId, path }, schemas.sidePanelSettingsResponse);
     },
+    async getFloatingPanelSettings() {
+      return call("settings.getFloatingPanels", { projectId }, schemas.floatingPanelsSettingsResponse);
+    },
+    async addFloatingPanel(input: { path: string; name?: string; hidden?: boolean }) {
+      return call(
+        "settings.addFloatingPanel",
+        {
+          projectId,
+          path: input.path,
+          ...(input.name !== undefined ? { name: input.name } : {}),
+          ...(input.hidden !== undefined ? { hidden: input.hidden } : {}),
+        },
+        schemas.floatingPanelMutationResponse,
+      );
+    },
+    async updateFloatingPanel(
+      id: string,
+      patch: { path?: string; name?: string | null; hidden?: boolean },
+    ) {
+      return call(
+        "settings.updateFloatingPanel",
+        {
+          projectId,
+          id,
+          ...(patch.path !== undefined ? { path: patch.path } : {}),
+          ...(patch.name !== undefined ? { name: patch.name } : {}),
+          ...(patch.hidden !== undefined ? { hidden: patch.hidden } : {}),
+        },
+        schemas.floatingPanelMutationResponse,
+      );
+    },
+    async removeFloatingPanel(id: string) {
+      return call("settings.removeFloatingPanel", { projectId, id }, schemas.floatingPanelRemoveResponse);
+    },
     async getThemeSettings() {
       return call<ThemeSettingsResponse>("settings.getTheme", { projectId }, schemas.themeSettingsResponse).catch(
         (err: unknown) => catching<ThemeSettingsResponse>({ ok: false, content: "" }, err),

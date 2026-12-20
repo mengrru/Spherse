@@ -98,6 +98,14 @@ Content Browser 支持：
 
 生成面板 HTML 前加载 `spherse-write-html`：面板为窄栏且背景透明（不设 `body` 背景可透出应用侧边栏背景色），SDK 全量可用但没有会话上下文——`spherse.runtime` 恒为 `null`，不要 `await spherse.getRuntime()`（永远不会 resolve）。
 
+### 浮动面板
+
+项目级全屏浮动 HTML 接入点，单个项目最多可配置 **20** 个浮动面板（仅支持 `html` / `htm`，不支持图片），平时无外框、背景透明悬浮在工作区之上，适合常驻状态条、小挂件、快捷工具或装饰元素。
+
+- 配置方式：左下角项目切换菜单 →「设置 → 浮动面板」→ 添加、显示/隐藏、编辑名称与路径、重置位置或删除；也可以由启用了 `manage_project_config` 工具的 Agent 通过 `add_floating_panel` / `update_floating_panel` / `remove_floating_panel` 管理（建议先确保目标 HTML 文件已存在再添加）。
+- 外框唤出与交互：桌面端鼠标悬停约 250ms 在面板外缘自动浮出极简外框（可拖动位置、拉边缩放大小、刷新、隐藏或右键打开菜单），移出自动收起；移动端轻触面板唤出外框，点击面板外空白处收起。位置与尺寸按本机记忆，隐藏态会卸载面板释放资源。
+- 编写浮动面板 HTML 前加载 `spherse-write-html`：不设不透明 `body` 背景即可透明悬浮，SDK 全量可用且 `spherse.getHost().container === "floating-panel"`；同样没有会话上下文（`spherse.runtime` 恒为 `null`，不要 `await spherse.getRuntime()`）。
+
 ### 工具与审批
 
 常见工具类别：
@@ -182,7 +190,7 @@ MCP Server 可能执行本地程序或接收敏感 headers/env，只配置可信
 
 ### HTML Workspace 与 UI SDK
 
-HTML 可作为项目首页、自定义侧边面板、Content Browser 页面或聊天 HtmlCard。Spherse 会自动注入 `window.spherse`，页面不需要加载 SDK 脚本，也不应手写 `postMessage` wrapper。
+HTML 可作为项目首页、自定义侧边面板、浮动面板、Content Browser 页面或聊天 HtmlCard。Spherse 会自动注入 `window.spherse`，页面不需要加载 SDK 脚本，也不应手写 `postMessage` wrapper。
 
 HTML 可以：
 
@@ -195,7 +203,7 @@ HTML 可以：
 - 读写并按 `$manifest` 查询/变更 `*.data.json`
 - 订阅文件/目录、导航、宿主、会话与 Agent 变化
 
-只有聊天 HtmlCard 能通过 `spherse.runtime` / `getRuntime()` 获得当前 `projectId`、`agentId` 和 `sessionId`；项目首页、自定义侧边面板和普通文件预览没有会话上下文。
+只有聊天 HtmlCard 能通过 `spherse.runtime` / `getRuntime()` 获得当前 `projectId`、`agentId` 和 `sessionId`；项目首页、自定义侧边面板、浮动面板和普通文件预览没有会话上下文。
 
 生成或修改 HTML 前加载 `spherse-write-html`，查询 SDK 细节时加载 `spherse-use-ui-sdk`。
 

@@ -9,6 +9,7 @@ import { useAgentSessionListUiStore } from "../features/agent-session-list/store
 import { useTriggerStore } from "../features/agent-trigger/store";
 import { useFloatingChatStore } from "../features/floating-chat/store";
 import { useFloatingContentBrowserStore } from "../features/floating-content-browser/store";
+import { useFloatingPanelsStore } from "../features/floating-panels/store";
 import { useBrowserStore } from "../features/browser/store";
 import { useTabsStore } from "../features/tabs/store";
 import { useSplitPaneStore } from "../features/split-pane/store";
@@ -27,6 +28,7 @@ export async function closeProjectCascade(
   useTriggerStore.getState().clearProject(projectId);
   useFloatingChatStore.getState().clearProject(projectId);
   useFloatingContentBrowserStore.getState().clearProject(projectId);
+  useFloatingPanelsStore.getState().clearProject(projectId);
   useBrowserStore.getState().clearProject(projectId);
   useTabsStore.getState().clearProject(projectId);
   useSplitPaneStore.getState().clearProject(projectId);

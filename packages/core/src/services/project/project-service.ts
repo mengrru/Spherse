@@ -2,7 +2,7 @@ import { nanoid } from "nanoid";
 import { AGENTS_INDEX_TEMPLATE } from "@spherse/presets";
 import { Service, symbols, type Context } from "../../cordis.js";
 import "./events.js";
-import { PROJECT_META_DIR } from "../../types.js";
+import { PROJECT_META_DIR, type FloatingPanelConfig } from "../../types.js";
 import { loggerOf, type Logger } from "../../logger.js";
 import { basename, dirname, join } from "../../utils/paths.js";
 import { FileWriteMutex } from "../../utils/file-write-mutex.js";
@@ -457,6 +457,38 @@ export class ProjectService extends Service {
 
   async updateSidePanelSettings(path: string | null): Promise<{ path: string | null }> {
     return this.config.updateSidePanelSettings(path);
+  }
+
+  getFloatingPanelSettings(): { panels: FloatingPanelConfig[] } {
+    return this.config.getFloatingPanelSettings();
+  }
+
+  async addFloatingPanel(input: {
+    path: string;
+    name?: string;
+    hidden?: boolean;
+  }): Promise<{
+    panel: FloatingPanelConfig;
+    panels: FloatingPanelConfig[];
+  }> {
+    return this.config.addFloatingPanel(input);
+  }
+
+  async updateFloatingPanel(
+    id: string,
+    patch: { path?: string; name?: string | null; hidden?: boolean },
+  ): Promise<{
+    panel: FloatingPanelConfig;
+    panels: FloatingPanelConfig[];
+  }> {
+    return this.config.updateFloatingPanel(id, patch);
+  }
+
+  async removeFloatingPanel(id: string): Promise<{
+    removed: FloatingPanelConfig;
+    panels: FloatingPanelConfig[];
+  }> {
+    return this.config.removeFloatingPanel(id);
   }
 }
 

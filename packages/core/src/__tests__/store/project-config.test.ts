@@ -281,6 +281,161 @@ describe("ProjectConfigStore", () => {
     });
   });
 
+  describe("Floating panels settings", () => {
+    beforeEach(async () => {
+      await store.write(VALID_CONFIG);
+    });
+
+    it("returns empty array by default", () => {
+      expect(store.getFloatingPanelSettings()).toEqual({ panels: [] });
+    });
+
+    it("adds, updates, and removes floating panels and persists to project.yaml", async () => {
+      const added = await store.addFloatingPanel({
+        path: "./widgets/clock.html",
+        name: "  Clock  ",
+      });
+      expect(added.panel.id).toHaveLength(8);
+      expect(added.panel.path).toBe("widgets/clock.html");
+      expect(added.panel.name).toBe("Clock");
+      expect(added.panel.hidden).toBeUndefined();
+      expect(added.panels).toHaveLength(1);
+
+      const updated = await store.updateFloatingPanel(added.panel.id, {
+        path: "widgets/clock.html",
+        hidden: true,
+        name: "World Clock",
+      });
+      expect(updated.panel).toEqual({
+        id: added.panel.id,
+        path: "widgets/clock.html",
+        name: "World Clock",
+        hidden: true,
+      });
+
+      const clearedName = await store.updateFloatingPanel(added.panel.id, {
+        name: null,
+        hidden: false,
+      });
+      expect(clearedName.panel).toEqual({
+        id: added.panel.id,
+        path: "widgets/clock.html",
+      });
+
+      const reader = new ProjectConfigStore(
+        new NodeFsPort(tmpRoot),
+        ".spherse/project.yaml",
+        new FileWriteMutex(),
+        createSilentLogger(),
+      );
+      await reader.read();
+      expect(reader.getFloatingPanelSettings()).toEqual({
+        panels: [{ id: added.panel.id, path: "widgets/clock.html" }],
+      });
+
+      const removed = await store.removeFloatingPanel(added.panel.id);
+      expect(removed.removed).toEqual({ id: added.panel.id, path: "widgets/clock.html" });
+      expect(removed.panels).toEqual([]);
+      const raw = await readFile(tmpRoot, ".spherse/project.yaml");
+      expect(raw).not.toContain("floatingPanels");
+    });
+
+    it("rejects invalid paths, duplicate paths, oversized names, empty patches, and unknown ids", async () => {
+      for (const badPath of ["", "../a.html", "/abs.html", "C:/a.html", ".SPHERSE/a.html", "img.png"]) {
+        await expect(store.addFloatingPanel({ path: badPath })).rejects.toThrow(
+          `Invalid floating panel path: ${badPath}`,
+        );
+      }
+
+      const first = await store.addFloatingPanel({ path: "a.html" });
+      const second = await store.addFloatingPanel({ path: "b.htm" });
+
+      await expect(store.addFloatingPanel({ path: "./a.html" })).rejects.toThrow(
+        "Duplicate floating panel path: a.html",
+      );
+      await expect(store.updateFloatingPanel(second.panel.id, { path: "a.html" })).rejects.toThrow(
+        "Duplicate floating panel path: a.html",
+      );
+      await expect(store.addFloatingPanel({ path: "c.html", name: "x".repeat(65) })).rejects.toThrow(
+        "at most 64 characters",
+      );
+      await expect(store.updateFloatingPanel(first.panel.id, {})).rejects.toThrow(
+        "At least one field",
+      );
+      await expect(store.updateFloatingPanel("missing-id", { hidden: true })).rejects.toMatchObject({
+        name: "NotFoundError",
+      });
+      await expect(store.removeFloatingPanel("missing-id")).rejects.toMatchObject({
+        name: "NotFoundError",
+      });
+    });
+
+    it("enforces the 20 floating panel limit", async () => {
+      for (let i = 0; i < 20; i += 1) {
+        await store.addFloatingPanel({ path: `p${i}.html` });
+      }
+      expect(store.getFloatingPanelSettings().panels).toHaveLength(20);
+      await expect(store.addFloatingPanel({ path: "p20.html" })).rejects.toThrow(
+        "Maximum of 20 floating panels allowed",
+      );
+    });
+
+    it("defensively sanitizes hand-edited project.yaml floatingPanels entries", async () => {
+      await fs.writeFile(
+        configPath,
+        [
+          "id: test-id-01",
+          "name: TestProject",
+          "created: 1",
+          "floatingPanels:",
+          "  - id: valid1",
+          "    path: ./a.html",
+          "    name: '  Good  '",
+          "    hidden: true",
+          "  - id: valid1",
+          "    path: dup-id.html",
+          "  - id: valid2",
+          "    path: a.html",
+          "  - id: bad-path",
+          "    path: .spherse/secret.html",
+          "  - id: ''",
+          "    path: blank-id.html",
+          "  - id: valid3",
+          "    path: b.htm",
+          "    hidden: 'yes'",
+        ].join("\n"),
+        "utf-8",
+      );
+
+      const reader = new ProjectConfigStore(
+        new NodeFsPort(tmpRoot),
+        ".spherse/project.yaml",
+        new FileWriteMutex(),
+        createSilentLogger(),
+      );
+      await reader.read();
+      expect(reader.getFloatingPanelSettings()).toEqual({
+        panels: [
+          { id: "valid1", path: "a.html", name: "Good", hidden: true },
+          { id: "valid3", path: "b.htm" },
+        ],
+      });
+    });
+
+    it("serializes concurrent addFloatingPanel calls without losing entries", async () => {
+      await Promise.all([
+        store.addFloatingPanel({ path: "w1.html" }),
+        store.addFloatingPanel({ path: "w2.html" }),
+        store.addFloatingPanel({ path: "w3.html" }),
+      ]);
+      expect(store.getFloatingPanelSettings().panels.map((p) => p.path).sort()).toEqual([
+        "w1.html",
+        "w2.html",
+        "w3.html",
+      ]);
+    });
+  });
+
   describe("Concurrent writes and failure isolation", () => {
     it("serializes concurrent welcomePage and sidePanel updates without losing either field", async () => {
       const realPort = new NodeFsPort(tmpRoot);

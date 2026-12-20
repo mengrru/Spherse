@@ -402,6 +402,22 @@ export const rpcMethodSchemas = {
     params: Type.Object({ projectId: Type.String(), ...schemas.sidePanelSettingsRequest.properties }),
     result: schemas.sidePanelSettingsResponse,
   },
+  "settings.getFloatingPanels": {
+    params: Type.Object({ projectId: Type.String() }),
+    result: schemas.floatingPanelsSettingsResponse,
+  },
+  "settings.addFloatingPanel": {
+    params: Type.Object({ projectId: Type.String(), ...schemas.floatingPanelAddRequest.properties }),
+    result: schemas.floatingPanelMutationResponse,
+  },
+  "settings.updateFloatingPanel": {
+    params: Type.Object({ projectId: Type.String(), ...schemas.floatingPanelUpdateRequest.properties }),
+    result: schemas.floatingPanelMutationResponse,
+  },
+  "settings.removeFloatingPanel": {
+    params: Type.Object({ projectId: Type.String(), ...schemas.floatingPanelRemoveRequest.properties }),
+    result: schemas.floatingPanelRemoveResponse,
+  },
   "settings.getTheme": {
     params: Type.Object({ projectId: Type.String() }),
     result: schemas.themeSettingsResponse,

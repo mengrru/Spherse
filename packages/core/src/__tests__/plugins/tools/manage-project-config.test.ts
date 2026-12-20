@@ -18,15 +18,17 @@ describe("createManageProjectConfigTool", () => {
     return createManageProjectConfigTool(opened.handle.project);
   }
 
-  it("reads settings with null welcomePage and sidePanel by default", async () => {
+  it("reads settings with null welcomePage, null sidePanel, and empty floatingPanels by default", async () => {
     const result = await makeTool().execute("tc", { action: "read" }, undefined);
     expect(result.details.error).toBeUndefined();
     expect(JSON.parse(firstText(result))).toEqual({
       welcomePage: { path: null },
       sidePanel: { path: null },
+      floatingPanels: [],
     });
     expect(result.details.welcomePagePath).toBeNull();
     expect(result.details.sidePanelPath).toBeNull();
+    expect(result.details.floatingPanels).toEqual([]);
   });
 
   it("sets the welcome page to a valid user file path", async () => {
@@ -118,6 +120,7 @@ describe("createManageProjectConfigTool", () => {
     expect(JSON.parse(firstText(readBack))).toEqual({
       welcomePage: { path: null },
       sidePanel: { path: "panel/index.htm" },
+      floatingPanels: [],
     });
   });
 
@@ -184,6 +187,74 @@ describe("createManageProjectConfigTool", () => {
     expect(raw.created).toBeTypeOf("number");
     expect(raw.welcomePage).toEqual({ path: "index.html" });
     expect(raw.sidePanel).toEqual({ path: "panel/nav.html" });
+  });
+
+  it("adds, updates, reads, and removes floating panels", async () => {
+    const tool = makeTool();
+    const added = await tool.execute(
+      "tc-add",
+      {
+        action: "add_floating_panel",
+        floating_panel_path: "./widgets/hud.html",
+        floating_panel_name: "HUD",
+      },
+      undefined,
+    );
+    expect(added.details.error).toBeUndefined();
+    expect(added.details.floatingPanel).toMatchObject({
+      path: "widgets/hud.html",
+      name: "HUD",
+    });
+    const id = added.details.floatingPanel!.id;
+
+    const readBack = await tool.execute("tc-read", { action: "read" }, undefined);
+    expect(readBack.details.floatingPanels).toEqual([
+      { id, path: "widgets/hud.html", name: "HUD" },
+    ]);
+
+    const updated = await tool.execute(
+      "tc-upd",
+      {
+        action: "update_floating_panel",
+        floating_panel_id: id,
+        floating_panel_hidden: true,
+        floating_panel_name: null,
+      },
+      undefined,
+    );
+    expect(updated.details.error).toBeUndefined();
+    expect(updated.details.floatingPanel).toEqual({
+      id,
+      path: "widgets/hud.html",
+      hidden: true,
+    });
+
+    const removed = await tool.execute(
+      "tc-rm",
+      { action: "remove_floating_panel", floating_panel_id: id },
+      undefined,
+    );
+    expect(removed.details.error).toBeUndefined();
+    expect(removed.details.floatingPanels).toEqual([]);
+  });
+
+  it("validates floating panel tool parameters and errors", async () => {
+    const tool = makeTool();
+    expect((await tool.execute("tc", { action: "add_floating_panel" }, undefined)).details.error).toBe(true);
+    expect(
+      (await tool.execute("tc", { action: "add_floating_panel", floating_panel_path: "img.png" }, undefined)).details
+        .error,
+    ).toBe(true);
+    expect((await tool.execute("tc", { action: "update_floating_panel" }, undefined)).details.error).toBe(true);
+    expect(
+      (await tool.execute("tc", { action: "update_floating_panel", floating_panel_id: "nope", floating_panel_hidden: true }, undefined))
+        .details.error,
+    ).toBe(true);
+    expect((await tool.execute("tc", { action: "remove_floating_panel" }, undefined)).details.error).toBe(true);
+    expect(
+      (await tool.execute("tc", { action: "remove_floating_panel", floating_panel_id: "nope" }, undefined)).details
+        .error,
+    ).toBe(true);
   });
 
   it("returns an error for unknown action", async () => {

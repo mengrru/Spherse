@@ -22,10 +22,15 @@ export function useProjectDirectory(
   });
 }
 
-export function useProjectFileTree(projectId: string, client: ApiClient) {
+export function useProjectFileTree(
+  projectId: string,
+  client: ApiClient,
+  options?: { enabled?: boolean },
+) {
   return useQuery({
     queryKey: projectQueryKeys.fileTree(projectId),
     queryFn: () => client.getFileTree(),
+    enabled: options?.enabled,
   });
 }
 
