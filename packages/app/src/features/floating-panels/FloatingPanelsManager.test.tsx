@@ -92,6 +92,15 @@ describe("FloatingPanelsManager", () => {
     await waitFor(() => {
       expect(client.updateFloatingPanel).toHaveBeenCalledWith("fp1", { hidden: true });
     });
+
+    const refreshBtn = screen.getByRole("button", { name: "Refresh" });
+    fireEvent.mouseDown(refreshBtn);
+    fireEvent.click(refreshBtn);
+    fireEvent.pointerLeave(panelRoot, { pointerType: "mouse" });
+    act(() => {
+      vi.advanceTimersByTime(220);
+    });
+    expect(panelRoot.dataset.chromeVisible).toBe("false");
   });
 
   it("uses tap-shield on coarse pointers, keeps chrome open on self iframe focus, and collapses on outside tap", async () => {

@@ -9,25 +9,24 @@ import { queryClient } from "./client";
 import { projectQueryKeys } from "./keys";
 import { getProjectGeneration, isCurrentProjectGeneration } from "./project/lifecycle";
 
-export function floatingPanelsQueryOptions(projectId: string, client: ApiClient, enabled = true) {
+export function floatingPanelsQueryOptions(
+  projectId: string | null,
+  client: ApiClient | null,
+  enabled = true,
+) {
   return {
-    queryKey: projectQueryKeys.floatingPanels(projectId),
-    queryFn: () => client.getFloatingPanelSettings(),
-    gcTime: Number.POSITIVE_INFINITY,
-    enabled,
-  };
-}
-
-export function useFloatingPanels(projectId: string | null, client: ApiClient | null) {
-  return useQuery({
     queryKey: projectQueryKeys.floatingPanels(projectId ?? ""),
     queryFn: () => {
       if (!client) throw new Error("API client unavailable");
       return client.getFloatingPanelSettings();
     },
     gcTime: Number.POSITIVE_INFINITY,
-    enabled: projectId != null && client != null,
-  });
+    enabled: enabled && projectId != null && client != null,
+  };
+}
+
+export function useFloatingPanels(projectId: string | null, client: ApiClient | null) {
+  return useQuery(floatingPanelsQueryOptions(projectId, client));
 }
 
 export async function invalidateFloatingPanels(projectId: string): Promise<void> {

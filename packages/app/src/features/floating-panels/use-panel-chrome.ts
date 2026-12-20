@@ -3,6 +3,15 @@ import { useCallback, useEffect, useRef, useState, type FocusEvent, type Pointer
 const HOVER_SHOW_DELAY_MS = 250;
 const HOVER_HIDE_DELAY_MS = 200;
 
+function isKeyboardFocusTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  try {
+    return target.matches(":focus-visible");
+  } catch {
+    return false;
+  }
+}
+
 interface UsePanelChromeOptions {
   isCoarse: boolean;
   isActiveTouchPanel: boolean;
@@ -31,6 +40,15 @@ export function usePanelChrome({
   const pointerInsideRef = useRef(false);
   const showTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onFocusPanelRef = useRef(onFocusPanel);
+  const onDeactivateTouchPanelRef = useRef(onDeactivateTouchPanel);
+  const onActivateTouchPanelRef = useRef(onActivateTouchPanel);
+
+  useEffect(() => {
+    onFocusPanelRef.current = onFocusPanel;
+    onDeactivateTouchPanelRef.current = onDeactivateTouchPanel;
+    onActivateTouchPanelRef.current = onActivateTouchPanel;
+  }, [onFocusPanel, onDeactivateTouchPanel, onActivateTouchPanel]);
 
   const clearTimers = useCallback(() => {
     if (showTimerRef.current) {
@@ -95,11 +113,14 @@ export function usePanelChrome({
     }, HOVER_HIDE_DELAY_MS);
   }, [isCoarse, interacting, contextMenuOpen]);
 
-  const handleFocus = useCallback(() => {
-    if (!isCoarse) {
-      setFocusedWithin(true);
-    }
-  }, [isCoarse]);
+  const handleFocus = useCallback(
+    (e: FocusEvent<HTMLDivElement>) => {
+      if (!isCoarse && isKeyboardFocusTarget(e.target)) {
+        setFocusedWithin(true);
+      }
+    },
+    [isCoarse],
+  );
 
   const handleBlur = useCallback(
     (e: FocusEvent<HTMLDivElement>) => {
@@ -117,31 +138,31 @@ export function usePanelChrome({
       const target = event.target as Node | null;
       if (target && panelRootRef.current?.contains(target)) return;
       if (target instanceof Element && target.closest('[data-slot="context-menu-content"]')) return;
-      onDeactivateTouchPanel();
+      onDeactivateTouchPanelRef.current();
     };
 
     document.addEventListener("pointerdown", handleOutsidePointerDown, true);
     return () => {
       document.removeEventListener("pointerdown", handleOutsidePointerDown, true);
     };
-  }, [isCoarse, isActiveTouchPanel, interacting, contextMenuOpen, panelRootRef, onDeactivateTouchPanel]);
+  }, [isCoarse, isActiveTouchPanel, interacting, contextMenuOpen, panelRootRef]);
 
   useEffect(() => {
     const handleWindowBlur = () => {
       const active = document.activeElement;
       const focusedInsideSelf = Boolean(active && panelRootRef.current?.contains(active));
       if (focusedInsideSelf) {
-        onFocusPanel();
+        onFocusPanelRef.current();
         return;
       }
       if (isCoarse && isActiveTouchPanel && !interacting && !contextMenuOpen) {
-        onDeactivateTouchPanel();
+        onDeactivateTouchPanelRef.current();
       }
     };
 
     window.addEventListener("blur", handleWindowBlur);
     return () => window.removeEventListener("blur", handleWindowBlur);
-  }, [isCoarse, isActiveTouchPanel, interacting, contextMenuOpen, panelRootRef, onDeactivateTouchPanel, onFocusPanel]);
+  }, [isCoarse, isActiveTouchPanel, interacting, contextMenuOpen, panelRootRef]);
 
   const chromeVisible =
     forceChrome ||
@@ -152,9 +173,9 @@ export function usePanelChrome({
   const showTapShield = isCoarse && !chromeVisible;
 
   const handleTapShieldClick = useCallback(() => {
-    onFocusPanel();
-    onActivateTouchPanel();
-  }, [onFocusPanel, onActivateTouchPanel]);
+    onFocusPanelRef.current();
+    onActivateTouchPanelRef.current();
+  }, []);
 
   return {
     chromeVisible,

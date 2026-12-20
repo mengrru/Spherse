@@ -1,4 +1,4 @@
-import { useMemo, useState, type KeyboardEvent } from "react";
+import { useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { Input } from "../../../components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "../../../components/ui/popover";
 import { normalizeFloatingPanelPath } from "../../../lib/project-page-paths";
@@ -31,6 +31,7 @@ export function HtmlPathInput({
   ariaLabel,
 }: HtmlPathInputProps) {
   const [focused, setFocused] = useState(false);
+  const popoverContentRef = useRef<HTMLDivElement | null>(null);
 
   const suggestions = useMemo(() => {
     if (!focused || disabled) return [];
@@ -57,6 +58,12 @@ export function HtmlPathInput({
     }
   };
 
+  const handleBlur = (e: FocusEvent<HTMLInputElement>) => {
+    const nextTarget = e.relatedTarget as Node | null;
+    if (nextTarget && popoverContentRef.current?.contains(nextTarget)) return;
+    setFocused(false);
+  };
+
   return (
     <Popover open={open} onOpenChange={(next) => { if (!next) setFocused(false); }}>
       <PopoverTrigger nativeButton={false} render={<div />} onClick={(e) => e.preventDefault()}>
@@ -67,7 +74,7 @@ export function HtmlPathInput({
           aria-label={ariaLabel}
           placeholder={placeholder}
           onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
+          onBlur={handleBlur}
           onChange={(e) => {
             onChange(e.target.value);
             setFocused(true);
@@ -83,20 +90,22 @@ export function HtmlPathInput({
         className="gap-0 p-1"
         style={{ width: "var(--anchor-width, 240px)" }}
       >
-        {suggestions.map((filePath) => (
-          <button
-            key={filePath}
-            type="button"
-            className="w-full rounded-sm px-2 py-1.5 text-start text-xs transition-colors hover:bg-accent hover:text-accent-foreground"
-            onMouseDown={(e) => {
-              e.preventDefault();
-              onChange(filePath);
-              setFocused(false);
-            }}
-          >
-            {filePath}
-          </button>
-        ))}
+        <div ref={popoverContentRef}>
+          {suggestions.map((filePath) => (
+            <button
+              key={filePath}
+              type="button"
+              className="w-full rounded-sm px-2 py-1.5 text-start text-xs transition-colors hover:bg-accent hover:text-accent-foreground"
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => {
+                onChange(filePath);
+                setFocused(false);
+              }}
+            >
+              {filePath}
+            </button>
+          ))}
+        </div>
       </PopoverContent>
     </Popover>
   );

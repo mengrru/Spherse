@@ -9,7 +9,8 @@ function normalizePath(p: string): string {
 export function usePanelReload(projectId: string, client: ApiClient | null, path: string) {
   const [reloadKey, setReloadKey] = useState(0);
   const [loadError, setLoadError] = useState(false);
-  const [fileAvailable, setFileAvailable] = useState<boolean | null>(null);
+  const [verifiedPath, setVerifiedPath] = useState<string | null>(null);
+  const [failedPath, setFailedPath] = useState<string | null>(null);
 
   const pathRef = useRef(path);
   useEffect(() => {
@@ -27,13 +28,19 @@ export function usePanelReload(projectId: string, client: ApiClient | null, path
       .stat(path)
       .then((stat) => {
         if (cancelled) return;
-        const ok = !stat.isDirectory;
-        setFileAvailable(ok);
-        if (!ok) setLoadError(true);
+        if (!stat.isDirectory) {
+          setVerifiedPath(path);
+          setFailedPath(null);
+        } else {
+          setVerifiedPath((prev) => (prev === path ? null : prev));
+          setFailedPath(path);
+          setLoadError(true);
+        }
       })
       .catch(() => {
         if (cancelled) return;
-        setFileAvailable(false);
+        setVerifiedPath((prev) => (prev === path ? null : prev));
+        setFailedPath(path);
         setLoadError(true);
       });
 
@@ -50,6 +57,7 @@ export function usePanelReload(projectId: string, client: ApiClient | null, path
     if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
     reloadTimerRef.current = setTimeout(() => {
       setLoadError(false);
+      setFailedPath(null);
       setReloadKey((k) => k + 1);
     }, 300);
   });
@@ -62,6 +70,7 @@ export function usePanelReload(projectId: string, client: ApiClient | null, path
 
   const refresh = useCallback(() => {
     setLoadError(false);
+    setFailedPath(null);
     setReloadKey((k) => k + 1);
   }, []);
 
@@ -69,10 +78,12 @@ export function usePanelReload(projectId: string, client: ApiClient | null, path
     setLoadError(true);
   }, []);
 
+  const isFailed = loadError || failedPath === path;
+
   return {
     reloadKey,
-    loadError: loadError || fileAvailable === false,
-    readyToRenderFrame: fileAvailable === true && !loadError,
+    loadError: isFailed,
+    readyToRenderFrame: verifiedPath === path && !isFailed,
     refresh,
     markLoadError,
   };

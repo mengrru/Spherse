@@ -1,11 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
 import { PlusIcon } from "lucide-react";
-import { toast } from "sonner";
 import { MAX_FLOATING_PANELS } from "@spherse/contracts";
 import { useI18n } from "@spherse/i18n/react";
 import type { ApiClient } from "../../../lib/api";
-import type { FloatingPanelConfig } from "../../../lib/types";
-import { normalizeFloatingPanelPath } from "../../../lib/project-page-paths";
 import { Button } from "../../../components/ui/button";
 import {
   Dialog,
@@ -16,18 +12,9 @@ import {
 } from "../../../components/ui/dialog";
 import { Field, FieldGroup, FieldLabel } from "../../../components/ui/field";
 import { Input } from "../../../components/ui/input";
-import { useProjectFileTree } from "../../../queries/content";
-import {
-  addFloatingPanelSetting,
-  removeFloatingPanelSetting,
-  updateFloatingPanelSetting,
-  useFloatingPanels,
-} from "../../../queries/floating-panels";
-import { useResetFloatingPanelLayout } from "../../floating-panels";
 import { FloatingPanelRow } from "./FloatingPanelRow";
 import { HtmlPathInput } from "./HtmlPathInput";
-
-const MAX_PANEL_NAME_LENGTH = 64;
+import { useFloatingPanelsSettings } from "./use-floating-panels-settings";
 
 export function FloatingPanelsSettingsDialog({
   projectId,
@@ -41,128 +28,7 @@ export function FloatingPanelsSettingsDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useI18n();
-  const [newPath, setNewPath] = useState("");
-  const [newName, setNewName] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  const panelsQuery = useFloatingPanels(open ? projectId : null, open ? client : null);
-  const fileTreeQuery = useProjectFileTree(projectId, client, { enabled: open });
-  const resetFloatingPanelLayout = useResetFloatingPanelLayout();
-
-  useEffect(() => {
-    if (!open || !panelsQuery.isError) return;
-    toast.error(
-      t("floating-panels-settings.loadFailed", {
-        message: (panelsQuery.error as Error)?.message ?? "",
-      }),
-    );
-  }, [open, panelsQuery.isError, panelsQuery.error, t]);
-
-  const panels = useMemo(() => panelsQuery.data?.panels ?? [], [panelsQuery.data?.panels]);
-  const fileTree = useMemo(() => fileTreeQuery.data ?? [], [fileTreeQuery.data]);
-  const existingPaths = useMemo(() => new Set(panels.map((p) => p.path)), [panels]);
-  const limitReached = panels.length >= MAX_FLOATING_PANELS;
-
-  const handleAdd = async () => {
-    if (busy || limitReached) return;
-    const normalized = normalizeFloatingPanelPath(newPath);
-    if (!normalized) {
-      toast.error(t("floating-panels-settings.invalidPath"));
-      return;
-    }
-    if (existingPaths.has(normalized)) {
-      toast.error(t("floating-panels-settings.duplicatePath"));
-      return;
-    }
-    const trimmedName = newName.trim();
-    if (trimmedName.length > MAX_PANEL_NAME_LENGTH) {
-      toast.error(t("floating-panels-settings.nameTooLong"));
-      return;
-    }
-
-    setBusy(true);
-    try {
-      await addFloatingPanelSetting(projectId, client, {
-        path: normalized,
-        ...(trimmedName ? { name: trimmedName } : {}),
-      });
-      setNewPath("");
-      setNewName("");
-      toast.success(t("floating-panels-settings.added"));
-    } catch (err) {
-      toast.error(t("floating-panels-settings.saveFailed", { message: (err as Error).message }));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleToggleHidden = async (panel: FloatingPanelConfig) => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await updateFloatingPanelSetting(projectId, client, panel.id, { hidden: !panel.hidden });
-      toast.success(t("floating-panels-settings.updated"));
-    } catch (err) {
-      toast.error(t("floating-panels-settings.saveFailed", { message: (err as Error).message }));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleSaveEdit = async (
-    panel: FloatingPanelConfig,
-    draft: { path: string; name: string },
-  ): Promise<boolean> => {
-    if (busy) return false;
-    const normalized = normalizeFloatingPanelPath(draft.path);
-    if (!normalized) {
-      toast.error(t("floating-panels-settings.invalidPath"));
-      return false;
-    }
-    if (panels.some((other) => other.id !== panel.id && other.path === normalized)) {
-      toast.error(t("floating-panels-settings.duplicatePath"));
-      return false;
-    }
-    const trimmedName = draft.name.trim();
-    if (trimmedName.length > MAX_PANEL_NAME_LENGTH) {
-      toast.error(t("floating-panels-settings.nameTooLong"));
-      return false;
-    }
-
-    setBusy(true);
-    try {
-      await updateFloatingPanelSetting(projectId, client, panel.id, {
-        path: normalized,
-        name: trimmedName ? trimmedName : null,
-      });
-      toast.success(t("floating-panels-settings.updated"));
-      return true;
-    } catch (err) {
-      toast.error(t("floating-panels-settings.saveFailed", { message: (err as Error).message }));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleResetLayout = (panel: FloatingPanelConfig) => {
-    resetFloatingPanelLayout(projectId, panel.id);
-    toast.success(t("floating-panels-settings.resetDone"));
-  };
-
-  const handleDelete = async (panel: FloatingPanelConfig) => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await removeFloatingPanelSetting(projectId, client, panel.id);
-      resetFloatingPanelLayout(projectId, panel.id);
-      toast.success(t("floating-panels-settings.removed"));
-    } catch (err) {
-      toast.error(t("floating-panels-settings.saveFailed", { message: (err as Error).message }));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const state = useFloatingPanelsSettings(projectId, client, open);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -172,7 +38,7 @@ export function FloatingPanelsSettingsDialog({
             <DialogTitle>{t("floating-panels-settings.title")}</DialogTitle>
             <span className="rounded-md bg-muted px-2 py-0.5 text-2xs font-medium text-muted-foreground">
               {t("floating-panels-settings.count", {
-                count: panels.length,
+                count: state.panels.length,
                 max: MAX_FLOATING_PANELS,
               })}
             </span>
@@ -189,36 +55,36 @@ export function FloatingPanelsSettingsDialog({
               <Field>
                 <FieldLabel>{t("floating-panels-settings.pathLabel")}</FieldLabel>
                 <HtmlPathInput
-                  value={newPath}
-                  onChange={setNewPath}
-                  onSubmit={() => void handleAdd()}
-                  fileTree={fileTree}
-                  excludePaths={existingPaths}
+                  value={state.newPath}
+                  onChange={state.setNewPath}
+                  onSubmit={() => void state.handleAdd()}
+                  fileTree={state.fileTree}
+                  excludePaths={state.existingPaths}
                   placeholder={t("floating-panels-settings.pathPlaceholder")}
                   ariaLabel={t("floating-panels-settings.pathLabel")}
-                  disabled={busy || limitReached}
+                  disabled={state.formDisabled}
                 />
               </Field>
               <Field>
                 <FieldLabel>{t("floating-panels-settings.nameLabel")}</FieldLabel>
                 <Input
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
+                  value={state.newName}
+                  onChange={(e) => state.setNewName(e.target.value)}
                   placeholder={t("floating-panels-settings.namePlaceholder")}
                   aria-label={t("floating-panels-settings.nameLabel")}
-                  disabled={busy || limitReached}
+                  disabled={state.formDisabled}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();
-                      void handleAdd();
+                      void state.handleAdd();
                     }
                   }}
                 />
               </Field>
               <Button
                 type="button"
-                disabled={busy || limitReached || !newPath.trim()}
-                onClick={() => void handleAdd()}
+                disabled={state.formDisabled || !state.newPath.trim()}
+                onClick={() => void state.handleAdd()}
               >
                 <PlusIcon className="size-3.5" />
                 {t("floating-panels-settings.add")}
@@ -226,33 +92,41 @@ export function FloatingPanelsSettingsDialog({
             </div>
           </FieldGroup>
 
-          {limitReached && (
+          {state.limitReached && (
             <p className="text-xs text-warning">
               {t("floating-panels-settings.limitReached", { max: MAX_FLOATING_PANELS })}
             </p>
           )}
 
           <div className="max-h-72 space-y-2 overflow-y-auto pe-0.5">
-            {panels.length === 0 ? (
+            {state.isPending ? (
+              <div className="rounded-md border border-dashed border-border py-6 text-center text-xs text-muted-foreground">
+                {t("common.loading")}
+              </div>
+            ) : state.isError ? (
+              <div className="rounded-md border border-destructive/30 bg-destructive/5 py-6 text-center text-xs text-destructive">
+                {t("floating-panels-settings.loadFailed", { message: state.errorMessage })}
+              </div>
+            ) : state.panels.length === 0 ? (
               <div className="rounded-md border border-dashed border-border py-6 text-center text-xs text-muted-foreground">
                 {t("floating-panels-settings.empty")}
               </div>
             ) : (
-              panels.map((panel) => {
+              state.panels.map((panel) => {
                 const otherPaths = new Set(
-                  panels.filter((other) => other.id !== panel.id).map((other) => other.path),
+                  state.panels.filter((other) => other.id !== panel.id).map((other) => other.path),
                 );
                 return (
                   <FloatingPanelRow
                     key={panel.id}
                     panel={panel}
-                    fileTree={fileTree}
+                    fileTree={state.fileTree}
                     otherPaths={otherPaths}
-                    busy={busy}
-                    onToggleHidden={(p) => void handleToggleHidden(p)}
-                    onSaveEdit={handleSaveEdit}
-                    onResetLayout={handleResetLayout}
-                    onDelete={(p) => void handleDelete(p)}
+                    busy={state.busy}
+                    onToggleHidden={(p) => void state.handleToggleHidden(p)}
+                    onSaveEdit={state.handleSaveEdit}
+                    onResetLayout={state.handleResetLayout}
+                    onDelete={(p) => void state.handleDelete(p)}
                   />
                 );
               })

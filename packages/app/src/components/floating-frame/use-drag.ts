@@ -41,6 +41,7 @@ export function useDrag({
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent) => {
+      if (dragRef.current) return;
       if (e.pointerType === "mouse" && e.button !== 0) {
         return;
       }
@@ -61,11 +62,14 @@ export function useDrag({
       onStart?.();
 
       const target = e.currentTarget;
+      let captured = false;
       try {
         target.setPointerCapture(e.pointerId);
+        captured = true;
       } catch (err) {
-        console.warn("setPointerCapture failed — drag may freeze outside window bounds", err);
+        console.warn("setPointerCapture failed — falling back to window pointer listeners", err);
       }
+      const listenerTarget: EventTarget = captured ? target : window;
 
       const maxX = Math.max(0, window.innerWidth - containerWidth);
       const maxY = Math.max(0, window.innerHeight - containerHeight);
@@ -81,6 +85,7 @@ export function useDrag({
 
       const handlePointerMove = (ev: Event) => {
         if (!dragRef.current || !(ev instanceof PointerEvent)) return;
+        if (ev.pointerId !== dragRef.current.pointerId) return;
         const next = computePos(ev);
         if (!next) return;
         dragRef.current.lastX = next.x;
@@ -94,40 +99,60 @@ export function useDrag({
         ended = true;
         dragRef.current = null;
         cleanupRef.current = null;
-        target.removeEventListener("pointermove", handlePointerMove);
-        target.removeEventListener("pointerup", handlePointerUp);
-        target.removeEventListener("pointercancel", handlePointerCancel);
+        listenerTarget.removeEventListener("pointermove", handlePointerMove);
+        listenerTarget.removeEventListener("pointerup", handlePointerUp);
+        listenerTarget.removeEventListener("pointercancel", handlePointerCancel);
+        if (captured) {
+          target.removeEventListener("lostpointercapture", handleLostCapture);
+        }
         onEnd?.();
       };
 
       const handlePointerUp = (ev: Event) => {
         if (!dragRef.current || !(ev instanceof PointerEvent)) return;
+        if (ev.pointerId !== dragRef.current.pointerId) return;
         const next = computePos(ev) ?? { x: dragRef.current.lastX, y: dragRef.current.lastY };
         const id = dragRef.current.pointerId;
         cleanup();
-        try {
-          target.releasePointerCapture(id);
-        } catch {
-          // pointer not captured or already released
+        if (captured) {
+          try {
+            target.releasePointerCapture(id);
+          } catch {
+            // pointer not captured or already released
+          }
         }
         onCommit(next);
       };
 
-      const handlePointerCancel = () => {
+      const handlePointerCancel = (ev: Event) => {
         if (!dragRef.current) return;
+        if (ev instanceof PointerEvent && ev.pointerId !== dragRef.current.pointerId) return;
         const { lastX, lastY, pointerId } = dragRef.current;
         cleanup();
-        try {
-          target.releasePointerCapture(pointerId);
-        } catch {
-          // pointer not captured or already released
+        if (captured) {
+          try {
+            target.releasePointerCapture(pointerId);
+          } catch {
+            // pointer not captured or already released
+          }
         }
         onCommit({ x: lastX, y: lastY });
       };
 
-      target.addEventListener("pointermove", handlePointerMove);
-      target.addEventListener("pointerup", handlePointerUp);
-      target.addEventListener("pointercancel", handlePointerCancel);
+      const handleLostCapture = (ev: Event) => {
+        if (!dragRef.current) return;
+        if (ev instanceof PointerEvent && ev.pointerId !== dragRef.current.pointerId) return;
+        const { lastX, lastY } = dragRef.current;
+        cleanup();
+        onCommit({ x: lastX, y: lastY });
+      };
+
+      listenerTarget.addEventListener("pointermove", handlePointerMove);
+      listenerTarget.addEventListener("pointerup", handlePointerUp);
+      listenerTarget.addEventListener("pointercancel", handlePointerCancel);
+      if (captured) {
+        target.addEventListener("lostpointercapture", handleLostCapture);
+      }
       cleanupRef.current = cleanup;
     },
     [position.x, position.y, containerWidth, containerHeight, onPositionChange, onCommit, ignoreSelector, onStart, onEnd],

@@ -123,4 +123,46 @@ describe("useDrag & useResize hardening", () => {
     expect(onStart).toHaveBeenCalledTimes(2);
     expect(onEnd).toHaveBeenCalledTimes(2);
   });
+
+  it("ignores secondary pointers and ends cleanly via window fallback when setPointerCapture throws", () => {
+    const onStart = vi.fn();
+    const onEnd = vi.fn();
+    const onCommit = vi.fn();
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    render(<DragHarness onStart={onStart} onEnd={onEnd} onCommit={onCommit} />);
+    const handle = screen.getByTestId("handle");
+    handle.setPointerCapture = vi.fn(() => {
+      throw new Error("capture unsupported");
+    });
+
+    fireEvent.pointerDown(handle, { pointerType: "touch", button: 0, pointerId: 10, clientX: 100, clientY: 100 });
+    fireEvent.pointerDown(handle, { pointerType: "touch", button: 0, pointerId: 11, clientX: 120, clientY: 120 });
+    expect(onStart).toHaveBeenCalledTimes(1);
+
+    fireEvent.pointerUp(window, { pointerType: "touch", button: 0, pointerId: 11, clientX: 200, clientY: 200 });
+    expect(onEnd).toHaveBeenCalledTimes(0);
+
+    fireEvent.pointerUp(window, { pointerType: "touch", button: 0, pointerId: 10, clientX: 150, clientY: 140 });
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    expect(onCommit).toHaveBeenCalledWith({ x: 150, y: 140 });
+    warnSpy.mockRestore();
+  });
+
+  it("cleans up drag and fires onEnd on lostpointercapture", () => {
+    const onStart = vi.fn();
+    const onEnd = vi.fn();
+    const onCommit = vi.fn();
+
+    render(<DragHarness onStart={onStart} onEnd={onEnd} onCommit={onCommit} />);
+    const handle = screen.getByTestId("handle");
+    handle.setPointerCapture = vi.fn();
+
+    fireEvent.pointerDown(handle, { pointerType: "mouse", button: 0, pointerId: 7, clientX: 100, clientY: 100 });
+    expect(onStart).toHaveBeenCalledTimes(1);
+
+    fireEvent(handle, new Event("lostpointercapture"));
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    expect(onCommit).toHaveBeenCalledWith({ x: 100, y: 100 });
+  });
 });

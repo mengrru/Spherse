@@ -40,4 +40,31 @@ describe("useFloatingPanelsStore", () => {
     expect(useFloatingPanelsStore.getState().zOrderByProject.p1).toEqual(["keep"]);
     expect(useFloatingPanelsStore.getState().layoutsByProject.p2.other).toBeDefined();
   });
+
+  it("ignores corrupt or undersized localStorage entries on cold reload", async () => {
+    localStorage.setItem(
+      "spherse:floating-panels:layout",
+      JSON.stringify({
+        layoutsByProject: {
+          p1: {
+            good: { position: { x: 10, y: 20 }, size: { width: 200, height: 150 } },
+            tooSmall: { position: { x: 0, y: 0 }, size: { width: 10, height: 10 } },
+            badNum: { position: { x: "NaN", y: 0 }, size: { width: 200, height: 150 } },
+          },
+        },
+        zOrderByProject: {
+          p1: ["good", "good", "", 42, "other"],
+        },
+      }),
+    );
+
+    const { vi } = await import("vitest");
+    vi.resetModules();
+    const freshModule = await import("./store");
+    const state = freshModule.useFloatingPanelsStore.getState();
+    expect(state.layoutsByProject.p1).toEqual({
+      good: { position: { x: 10, y: 20 }, size: { width: 200, height: 150 } },
+    });
+    expect(state.zOrderByProject.p1).toEqual(["good", "other"]);
+  });
 });

@@ -103,7 +103,9 @@ describe("FloatingPanelsSettingsDialog", () => {
     expect(client.addFloatingPanel).not.toHaveBeenCalled();
 
     await user.clear(pathInput);
-    await user.type(pathInput, "widgets/notes.html");
+    await user.type(pathInput, "notes");
+    const suggestion = await screen.findByRole("button", { name: "widgets/notes.html" });
+    await user.click(suggestion);
     await user.type(nameInput, "Notes");
     await user.click(screen.getByRole("button", { name: "Add" }));
 
@@ -114,6 +116,23 @@ describe("FloatingPanelsSettingsDialog", () => {
       });
     });
     expect(await screen.findByText("Notes")).toBeInTheDocument();
+
+    const editButtons = screen.getAllByRole("button", { name: "Edit" });
+    await user.click(editButtons[0]);
+    const editPathInputs = screen.getAllByLabelText("HTML File Path");
+    const editNameInputs = screen.getAllByLabelText("Name (optional)");
+    await user.clear(editPathInputs[1]);
+    await user.type(editPathInputs[1], "widgets/clock-v2.html");
+    await user.clear(editNameInputs[1]);
+    await user.type(editNameInputs[1], "Clock V2");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(client.updateFloatingPanel).toHaveBeenCalledWith("fp1", {
+        path: "widgets/clock-v2.html",
+        name: "Clock V2",
+      });
+    });
+    expect(await screen.findByText("Clock V2")).toBeInTheDocument();
 
     const hideButtons = screen.getAllByRole("button", { name: "Hide" });
     await user.click(hideButtons[0]);
@@ -152,6 +171,27 @@ describe("FloatingPanelsSettingsDialog", () => {
     expect(
       await screen.findByText(`Limit reached (maximum ${MAX_FLOATING_PANELS} floating panels)`),
     ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+    expect(screen.getByLabelText("HTML File Path")).toBeDisabled();
+  });
+
+  it("shows error state and disables add form when loading panels fails", async () => {
+    const client = {
+      ...createStatefulClient([]),
+      getFloatingPanelSettings: vi.fn().mockRejectedValue(new Error("rpc offline")),
+    } as unknown as ApiClient;
+
+    renderWithProviders(
+      <FloatingPanelsSettingsDialog
+        projectId="p1"
+        client={client}
+        open={true}
+        onOpenChange={() => {}}
+      />,
+      { locale: "en", queryClient: createTestQueryClient() },
+    );
+
+    expect(await screen.findByText("Failed to load floating panels: rpc offline")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
     expect(screen.getByLabelText("HTML File Path")).toBeDisabled();
   });

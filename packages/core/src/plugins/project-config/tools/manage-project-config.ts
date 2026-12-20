@@ -1,7 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import type { FloatingPanelConfig } from "../../../types.js";
 import type { TypeBoxAgentTool } from "../../../services/session/tool-types.js";
-import { NotFoundError, ValidationError } from "../../../errors.js";
 
 const ManageProjectConfigParams = Type.Object({
   action: Type.Union(
@@ -247,10 +246,7 @@ export function createManageProjectConfigTool(
           }
         }
       } catch (err) {
-        if (err instanceof ValidationError || err instanceof NotFoundError) {
-          return fail(action, err.message);
-        }
-        return fail(action, (err as Error).message);
+        return fail(action, err instanceof Error ? err.message : String(err));
       }
     },
   };

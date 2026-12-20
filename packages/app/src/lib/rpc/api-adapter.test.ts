@@ -397,6 +397,63 @@ describe("rpc api adapter mapping", () => {
     expect(notFoundErr).toMatchObject({ status: 404, code: CONTENT_ERROR_CODES.FILE_NOT_FOUND });
   });
 
+  it("forwards floating panel RPC methods and propagates getFloatingPanelSettings errors", async () => {
+    const rpc = new FakeRpc();
+    const client = createRpcApiClient("http://x", "p1", null, rpc as never);
+
+    rpc.respond("settings.getFloatingPanels", {
+      ok: true,
+      panels: [{ id: "fp1", path: "widgets/clock.html", name: "Clock" }],
+    });
+    await expect(client.getFloatingPanelSettings()).resolves.toEqual({
+      ok: true,
+      panels: [{ id: "fp1", path: "widgets/clock.html", name: "Clock" }],
+    });
+
+    rpc.respond("settings.addFloatingPanel", {
+      ok: true,
+      panel: { id: "fp2", path: "widgets/notes.html" },
+      panels: [
+        { id: "fp1", path: "widgets/clock.html", name: "Clock" },
+        { id: "fp2", path: "widgets/notes.html" },
+      ],
+    });
+    await client.addFloatingPanel({ path: "widgets/notes.html" });
+    expect(rpc.lastOf("settings.addFloatingPanel")?.params).toEqual({
+      projectId: "p1",
+      path: "widgets/notes.html",
+    });
+
+    rpc.respond("settings.updateFloatingPanel", {
+      ok: true,
+      panel: { id: "fp2", path: "widgets/notes.html", hidden: true },
+      panels: [{ id: "fp2", path: "widgets/notes.html", hidden: true }],
+    });
+    await client.updateFloatingPanel("fp2", { hidden: true, name: null });
+    expect(rpc.lastOf("settings.updateFloatingPanel")?.params).toEqual({
+      projectId: "p1",
+      id: "fp2",
+      name: null,
+      hidden: true,
+    });
+
+    rpc.respond("settings.removeFloatingPanel", {
+      ok: true,
+      removed: { id: "fp2", path: "widgets/notes.html" },
+      panels: [],
+    });
+    await client.removeFloatingPanel("fp2");
+    expect(rpc.lastOf("settings.removeFloatingPanel")?.params).toEqual({
+      projectId: "p1",
+      id: "fp2",
+    });
+
+    rpc.call = vi.fn(async () => {
+      throw new RpcCallError("Disconnected", RpcErrorCode.InternalError);
+    });
+    await expect(client.getFloatingPanelSettings()).rejects.toBeInstanceOf(ApiError);
+  });
+
   describe("local runtime RPC upload & attachments", () => {
     afterEach(() => {
       setLocalRuntimeTransportFactory(null);

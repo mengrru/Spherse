@@ -29,6 +29,6 @@
 
 - [x] **Phase 5: Verification, Code Review & Doc Sync**
   - [x] 跑 `npm run verify`、`npm run check:bundle` 及受影响 Electron / Browser E2E
-  - [ ] Commit 后加载 `code-review` skill 派 subagent 审查并处理反馈
-  - [ ] 加载 `doc-sync` skill 复核 `docs/official/`、`packages/presets/skills/` 与 `docs/dev/backlog.md`
-  - [ ] 检查 `origin/dev` 并视情况 rebase、复跑 verify、push、提 PR 并贴分级 review report、通知 `t4`
+  - [x] Commit 后加载 `code-review` skill 派 subagent 审查并处理反馈
+  - [x] 加载 `doc-sync` skill 复核 `docs/official/`、`packages/presets/skills/` 与 `docs/dev/backlog.md`
+  - [x] 检查 `origin/dev` 并视情况 rebase、复跑 verify、push、提 PR 并贴分级 review report、通知 `t4`
