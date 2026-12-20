@@ -158,7 +158,7 @@ export class OpfsFsPort implements FsPort {
     this.lockRetryDelaysMs = options.lockRetryDelaysMs ?? DEFAULT_LOCK_RETRY_DELAYS_MS;
   }
 
-  private enqueueOp<T>(fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  private enqueueOp<T>(fn: (signal: AbortSignal, touch: () => void) => Promise<T>): Promise<T> {
     const prev = this.opChain;
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -169,21 +169,32 @@ export class OpfsFsPort implements FsPort {
       await prev;
       const controller = new AbortController();
       let timer: ReturnType<typeof setTimeout> | null = null;
-      const work = fn(controller.signal);
+      let onTimeout: (() => void) | null = null;
+      const touch = (): void => {
+        if (this.opTimeoutMs <= 0 || controller.signal.aborted || onTimeout === null) return;
+        if (timer !== null) {
+          clearTimeout(timer);
+        }
+        timer = setTimeout(onTimeout, this.opTimeoutMs);
+      };
+      let timeoutPromise: Promise<never> | null = null;
+      if (this.opTimeoutMs > 0) {
+        timeoutPromise = new Promise<never>((_resolve, reject) => {
+          onTimeout = () => {
+            timer = null;
+            onTimeout = null;
+            this.root = null;
+            controller.abort();
+            reject(createOpTimeoutError(this.opTimeoutMs));
+          };
+          timer = setTimeout(onTimeout, this.opTimeoutMs);
+        });
+      }
+      const work = fn(controller.signal, touch);
       work.catch(() => {});
       try {
-        if (this.opTimeoutMs > 0) {
-          return await Promise.race([
-            work,
-            new Promise<never>((_resolve, reject) => {
-              timer = setTimeout(() => {
-                timer = null;
-                this.root = null;
-                controller.abort();
-                reject(createOpTimeoutError(this.opTimeoutMs));
-              }, this.opTimeoutMs);
-            }),
-          ]);
+        if (timeoutPromise !== null) {
+          return await Promise.race([work, timeoutPromise]);
         }
         return await work;
       } catch (err) {
@@ -192,6 +203,7 @@ export class OpfsFsPort implements FsPort {
         }
         throw err;
       } finally {
+        onTimeout = null;
         if (timer !== null) {
           clearTimeout(timer);
         }
@@ -573,17 +585,21 @@ export class OpfsFsPort implements FsPort {
     originalFrom: string,
     originalTo: string,
     signal: AbortSignal,
+    touch: () => void,
     knownFromStat?: FsStat,
   ): Promise<void> {
     assertNotAborted(signal, this.opTimeoutMs);
+    touch();
     const fromStat = knownFromStat ?? (await this.statSegments(fromSegments, signal));
     if (!fromStat) throw new Error(`FsPort copyTree source missing: ${originalFrom}`);
     if (fromStat.isFile) {
       await this.copyFileInternal(fromSegments, toSegments, originalFrom, originalTo, signal);
+      touch();
       return;
     }
     const entries = await this.readdirSegments(fromSegments, signal);
     await this.dirFor(toSegments, true, signal);
+    touch();
     for (const entry of entries) {
       assertNotAborted(signal, this.opTimeoutMs);
       await this.copyTreeInternal(
@@ -592,6 +608,7 @@ export class OpfsFsPort implements FsPort {
         originalFrom,
         originalTo,
         signal,
+        touch,
       );
     }
   }
@@ -695,8 +712,9 @@ export class OpfsFsPort implements FsPort {
         return true;
       }
       if (typeof syncHandle.createWritable === "function") {
-        const writable = await this.acquireWritable(syncHandle, signal);
+        let writable: FileSystemWritableFileStream | undefined;
         try {
+          writable = await this.acquireWritable(syncHandle, signal);
           await writable.write(content);
           if (signal.aborted) {
             await writable.abort().catch(() => {});
@@ -704,7 +722,10 @@ export class OpfsFsPort implements FsPort {
           }
           await writable.close();
         } catch (err) {
-          await writable.abort().catch(() => {});
+          await writable?.abort().catch(() => {});
+          if (!signal.aborted && isOpfsLockError(err)) {
+            return false;
+          }
           if (!signal.aborted) {
             await this.rmInternal(segments, { recursive: false }, signal).catch(() => {});
           }
@@ -822,7 +843,15 @@ export class OpfsFsPort implements FsPort {
         this.emitWatch(key, existed ? "change" : "add", signal);
         return;
       }
-      const writable = await this.acquireWritable(syncHandle, signal, { keepExistingData: true });
+      let writable: FileSystemWritableFileStream;
+      try {
+        writable = await this.acquireWritable(syncHandle, signal, { keepExistingData: true });
+      } catch (err) {
+        if (!signal.aborted && expectedSize !== undefined && isOpfsLockError(err)) {
+          throw new ConflictError(`Concurrent append lock conflict on ${relPath}`);
+        }
+        throw err;
+      }
       try {
         await writable.write({ type: "write", position: size, data: content });
         if (signal.aborted) {
@@ -891,14 +920,15 @@ export class OpfsFsPort implements FsPort {
     if (relTo.startsWith(`${relFrom}/`)) {
       throw new Error(`FsPort cannot move directory into itself: ${from} -> ${to}`);
     }
-    await this.enqueueOp(async (signal) => {
+    await this.enqueueOp(async (signal, touch) => {
       const fromStat = await this.statSegments(fromSegments, signal);
       if (!fromStat) throw new Error(`FsPort rename source missing: ${from}`);
       if (relFrom === relTo) return;
       const toExisted = this.watchers.size > 0 ? await this.pathExists(toSegments, signal) : false;
       const { created } = await this.ensureDir(dirnameSegments(toSegments), signal);
-      await this.copyTreeInternal(fromSegments, toSegments, from, to, signal, fromStat);
+      await this.copyTreeInternal(fromSegments, toSegments, from, to, signal, touch, fromStat);
       assertNotAborted(signal, this.opTimeoutMs);
+      touch();
       await this.rmInternal(fromSegments, { recursive: true }, signal);
       this.emitCreatedDirs(created, signal);
       this.emitWatch(relFrom, "unlink", signal);
@@ -931,12 +961,12 @@ export class OpfsFsPort implements FsPort {
     if (relFrom === relTo || relTo.startsWith(`${relFrom}/`)) {
       throw new Error(`FsPort cannot copy directory into itself: ${from} -> ${to}`);
     }
-    await this.enqueueOp(async (signal) => {
+    await this.enqueueOp(async (signal, touch) => {
       const fromStat = await this.statSegments(fromSegments, signal);
       if (!fromStat) throw new Error(`FsPort rename source missing: ${from}`);
       const existed = this.watchers.size > 0 ? await this.pathExists(toSegments, signal) : false;
       const { created } = await this.ensureDir(dirnameSegments(toSegments), signal);
-      await this.copyTreeInternal(fromSegments, toSegments, from, to, signal, fromStat);
+      await this.copyTreeInternal(fromSegments, toSegments, from, to, signal, touch, fromStat);
       this.emitCreatedDirs(created, signal);
       this.emitWatch(relTo, existed ? "change" : "add", signal);
     });

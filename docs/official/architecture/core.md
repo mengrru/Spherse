@@ -100,7 +100,7 @@ app ctx（createAgentHost：logger / models）          一个进程一个
 - **配置热重载**：agent 更新发 `agent/updated` 标记活跃会话 reload pending；下一 turn 前 `applyReload` 重装贡献并派发 `agent/reload`（失败保留旧配置，不中断在跑 turn）
   - `mcp.json` 保存同时发 `agent/updated` 与 `agent/config-changed(mcp)`（使连接缓存失效）
 - **store 分层**：`store/` 放端口接口、共享 JSONL store 与 `OpfsFsPort`；`node/` 放 `NodeFsPort` 与 `sqlite-migrator.ts`；共享层不 import `node:*`（[ADR-0022](../../dev/decisions/0022-jsonl-session-memory-storage.md)）
-  - `OpfsFsPort` 拦截写原语派发 `FsWatchEvent`（`capabilities.watch = true`，写错时 `writable.abort()` 释放锁），与 `NodeFsPort.watch` 共用契约（见 [ADR-0019](../../dev/decisions/0019-unified-fs-watch-events.md)）
+  - `OpfsFsPort` 单实例 FIFO 串行全操作（含瞬态锁重试、15s 单步超时/递归续期与 `AbortSignal` 守卫、失效根句柄刷新），写原语派发 `FsWatchEvent`（见 [ADR-0019](../../dev/decisions/0019-unified-fs-watch-events.md)）
   - `SessionStorePort` 与 `MemoryStorePort` 均为纯异步接口，`close()` 排空写队列后对后续调用抛 `StoreClosedError`
 - **聚合根约束**：`AgentsService` 持 `Map<agentId, AgentStore>`（聚合 profile / sessions / triggers / skills / mcp），记忆 store 由 `MemoryService` 惰性持有；store 不持运行时状态，聚合根仅暴露 getter
 - **变更事件**（经 `@spherse/rpc/bus` 转发至 RPC bus 对应通道）：

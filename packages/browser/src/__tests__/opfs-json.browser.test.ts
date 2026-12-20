@@ -37,6 +37,38 @@ describe("opfs-json concurrency and Safari createSyncAccessHandle fallback", () 
     expect(result).toEqual({ step: 3 });
   });
 
+  it("retries createSyncAccessHandle locks and serializes cross-file ops inside a DedicatedWorker", async () => {
+    const filename = `opfs-json-safari-fifo-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.json`;
+    const result = await new Promise<{
+      maxActive: number;
+      loadedA: { slot: string };
+      loadedB: { slot: string };
+    }>((resolve, reject) => {
+      const worker = new Worker(new URL("./opfs-json-worker.ts", import.meta.url), {
+        type: "module",
+      });
+      worker.onerror = (err) => {
+        worker.terminate();
+        reject(new Error(err.message || "worker error"));
+      };
+      worker.onmessage = (
+        ev: MessageEvent<{
+          ok: boolean;
+          result?: { maxActive: number; loadedA: { slot: string }; loadedB: { slot: string } };
+          error?: string;
+        }>,
+      ) => {
+        worker.terminate();
+        if (ev.data.ok) resolve(ev.data.result!);
+        else reject(new Error(ev.data.error ?? "worker failed"));
+      };
+      worker.postMessage({ filename, mode: "retry-and-serialize" });
+    });
+    expect(result.maxActive).toBe(1);
+    expect(result.loadedA).toEqual({ slot: "a2" });
+    expect(result.loadedB).toEqual({ slot: "b1" });
+  });
+
   it("retries transient OPFS lock errors on readOpfsJson and writeOpfsJson", async () => {
     const filename = `opfs-json-retry-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.json`;
     const proto = FileSystemFileHandle.prototype;

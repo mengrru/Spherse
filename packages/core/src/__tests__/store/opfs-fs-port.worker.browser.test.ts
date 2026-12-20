@@ -103,11 +103,13 @@ describe("OpfsFsPort inside DedicatedWorker (createSyncAccessHandle)", () => {
   it("serializes cross-path OPFS operations within one port instance so sync handles and reads never overlap", async () => {
     const res = await runInDedicatedWorker<{
       maxActive: number;
+      trackedCount: number;
       a: string;
       c: string;
       log: string;
     }>("serialize-cross-path-ops");
     expect(res.maxActive).toBe(1);
+    expect(res.trackedCount).toBeGreaterThanOrEqual(5);
     expect(res.a).toBe("a");
     expect(res.c).toBe("c");
     expect(res.log).toBe("line0\nline1\n");
@@ -139,5 +141,26 @@ describe("OpfsFsPort inside DedicatedWorker (createSyncAccessHandle)", () => {
     expect(res.finalBytes).toEqual([9, 9, 9]);
     expect(res.eventsAfterRecoveryCount).toBe(1);
     expect(res.eventsAfterLateResolveCount).toBe(1);
+  });
+
+  it("starts timeout per slot, renews watchdog during copyTree, refreshes root handle, and preserves rename source on abort", async () => {
+    const res = await runInDedicatedWorker<{
+      queuedBothSucceeded: boolean;
+      copyTouchSucceeded: boolean;
+      invalidStateErrName: string;
+      readAfterInvalid: string;
+      refreshedAfterInvalidState: boolean;
+      renameTimeoutErrName: string;
+      srcPreserved: boolean;
+      refreshedAfterTimeout: boolean;
+    }>("timeout-slot-refresh-rename-and-copy-touch");
+    expect(res.queuedBothSucceeded).toBe(true);
+    expect(res.copyTouchSucceeded).toBe(true);
+    expect(res.invalidStateErrName).toBe("InvalidStateError");
+    expect(res.readAfterInvalid).toBe("one");
+    expect(res.refreshedAfterInvalidState).toBe(true);
+    expect(res.renameTimeoutErrName).toBe("TimeoutError");
+    expect(res.srcPreserved).toBe(true);
+    expect(res.refreshedAfterTimeout).toBe(true);
   });
 });

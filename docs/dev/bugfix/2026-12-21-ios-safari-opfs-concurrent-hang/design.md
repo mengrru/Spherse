@@ -1,7 +1,7 @@
 # Design: 修复 iOS Safari 聊天时打开默认侧边面板导致 OPFS / Worker 读写全挂
 
 - 日期：2026-12-21
-- 状态：reviewed（已采纳独立设计评审全部 critical / important / medium / minor 反馈并修订）
+- 状态：implemented（已完成实现、回归测试、全量 verify / E2E 与独立代码评审修订）
 - 分支：`fix/ios-safari-opfs-concurrent-hang-6a3f`（基于 `origin/dev` `604d1966`）
 - 复现环境：iOS Safari、Browser 版（`https://spherse.app/`）
 
@@ -62,7 +62,7 @@
    - 所有公共方法入口先做同步路径校验 `assertRelInside`（与既有参数错误语义一致），再通过 `enqueueOp<T>(fn: (signal: AbortSignal) => Promise<T>)` 排队串行执行。
    - **收益**：同一 `OpfsFsPort` 内任意时刻至多有一个 OPFS 操作在途，彻底消除同 Worker 内 `createSyncAccessHandle()` 与 `dir.values()` / `getFile()` / `removeEntry()` 并发争用，且结构上彻底移除 `activeTreeBarrier` 死锁面；所有 `watch` 回调仍在操作末尾同步触发，保持既有确定性事件序（且无重入公共方法风险）。
 3. **单操作超时计时起点、中止守卫与防误删**：
-   - **计时起点**：在 `enqueueOp` 中**拿到 FIFO 槽位（`await prev` 之后）即将执行 `fn(controller.signal)` 时才启动 `setTimeout(..., opTimeoutMs)`**，防止突发并发排队时队尾合法操作被前序操作拖死。
+   - **计时起点与递归续期**：在 `enqueueOp` 中**拿到 FIFO 槽位（`await prev` 之后）即将执行 `fn(controller.signal, touch)` 时才启动 `setTimeout(..., opTimeoutMs)`**，防止突发并发排队时队尾合法操作被前序操作拖死；`copyTreeInternal` / `rename` 在每个文件/目录条目处理前后调用 `touch()` 续期看门狗，防止健康大目录复制/移动被固定 15s 误杀，同时单次挂起仍受 15s 上限约束。
    - **防毒化与防 unhandledRejection**：
      - 每次操作创建独立 `AbortController`；
      - 为底层 `work = fn(controller.signal)` 预先挂 `work.catch(() => {})` 避免超时后迟到拒绝引发 unhandledRejection；
@@ -134,7 +134,7 @@
 设计要点：
 1. **Worker 自停显式通知主线程（复用 `failBoot` 守卫，不自动 `acquire()` 防抢锁风暴）**：
    - 新增控制信号 `CLOSED_SIGNAL = "spherse-worker-closed"`：
-     - `worker/index.ts` 的 `onStolen` 开头检查 `if (shuttingDown) return;`，立即向 `workerPort.postMessage({ type: CLOSED_SIGNAL, reason: "lock-stolen" })`，随后执行 `handleShutdown()` 并 `self.close()`；
+     - `worker/index.ts` 的 `onStolen` 开头检查 `if (shuttingDown) return;`，立即置 `shuttingDown = true`、`shutdownAbortController.abort()`、`releaseWorkerLock()`、向 `workerPort.postMessage({ type: CLOSED_SIGNAL, reason: "lock-stolen" })`，随后直接 `self.close()`（不再在失锁后执行 `handleShutdown()` 写盘 OPFS）；
    - `runtime-transport.ts` 在活连接第一 `message` 监听中捕获 `CLOSED_SIGNAL` 与非预期 `SHUTDOWN_ACK_SIGNAL`，统一走 `failBoot(...)`（已内置 `if (this.shutDown || this.endpoint !== endpoint) return;`、`console.warn` 日志、未 `settled` 拒启动、已 `settled` 调 `resetEndpoint(endpoint, true)`，与 `shutdown()` / `gracefulStop()` 并发绝不双发 `onClosed`）。
    - **设计意图说明**：收到 `CLOSED_SIGNAL`（被抢锁自停）仅 `resetEndpoint(endpoint, true)` 而**不自动 `acquire()` 重建**，避免两页签互相 `steal` 造成无限抢锁风暴；后续由用户交互/单实例门禁/重连按需拉起。
    - 第二帧分发监听将 `CLOSED_SIGNAL` 加入控制信号过滤列表，不进入 `parseRpcServerFrame`。
@@ -228,3 +228,20 @@
 | M10 | medium | 需写明 `CLOSED_SIGNAL` 不自动 `acquire()` 的防抢锁风暴设计意图 | 已修：补充于 §3.4 |
 | M11 | medium | `OpfsFsPortOptions` 须模块内 `export` 满足 `.d.ts` 但不从 `index.ts` 重导出；`project-export.ts` 避免双层重试放大 | 已修：补充于 §3.1 |
 | m12 | minor | 行号（`runtime-transport.ts:395`）、路径（`packages/browser/src/sandbox/opfs-preview.ts`）、快速测试配置与无注释红线 | 全部修正入文 |
+
+---
+
+## 8. Code Review 处理记录
+
+独立 Implementation Code Reviewer subagent 对 `604d1966..94a9aeb4` 审查产出 0 Critical / 0 Important / 3 Medium / 3 Minor / 2 Unverified，逐条处理如下：
+
+| # | 级别 | 问题 | 处理 |
+|---|---|---|---|
+| M1 | medium | `OpfsFsPort.rename`/`copyTree` 将整棵 `copyTreeInternal` 包在单一固定 15s 超时内，健康大目录复制/移动可能误超时 | 已修：`enqueueOp` 提供 `touch()` 续期回调，`copyTreeInternal` 按文件/目录步进续期并补回归测试 |
+| M2 | medium | `opfs-json.browser.test.ts` 未覆盖 `createWritable = undefined` 下的 `createSyncAccessHandle` 锁重试与跨文件 FIFO 串行（`maxActive === 1`） | 已修：扩展 `opfs-json-worker.ts` 与 `opfs-json.browser.test.ts` 补齐 DedicatedWorker 内同步句柄锁重试与跨文件串行断言 |
+| M3 | medium | `opfs-sync-worker.ts` 中 `serialize-cross-path-ops` 未插桩 `dir.values`/`createWritable`；超时恢复测试未分别验证入槽后再计时、根句柄重新 `getDirectory()` 与 `rename` 半途超时不删源目录 | 已修：全量插桩 `createSyncAccessHandle`/`createWritable`/`getFile`/`dir.values`，并新增 `timeout-slot-refresh-rename-and-copy-touch` 覆盖全部 4 项断言 |
+| m1 | minor | `worker/index.ts` `onStolen` 在发完 `CLOSED_SIGNAL` 后继续跑 `handleShutdown()` 写 OPFS，存在失锁后写盘及与主线程 `terminate()` 竞态风险 | 已修：`onStolen` 立即置 `shuttingDown = true`、`abort()`、`releaseWorkerLock()`、发 `CLOSED_SIGNAL` 后直接 `self.close()` |
+| m2 | minor | `OpfsFsPort.writeFileIfMissing` 与 `appendFile` 的 `createWritable` 分支对 `NoModificationAllowedError` 的处理未与 `createSyncAccessHandle` 分支完全对齐 | 已修：`writeFileIfMissing` 移入 `try` 并将锁错映射 `false`（不删他方文件），`appendFile` 将 `expectedSize` 锁错映射为 `ConflictError` |
+| m3 | minor | `worker-rpc.browser.test.ts` 的 `.spdata.tmp` 过滤断言在 `DataStore` 改为 OPFS 直写后变成空校验 | 已修：在同用例中显式写入并删除 `docs/.app.data.json.spdata.tmp`，真实覆盖 `fs-watch` 过滤逻辑 |
+| U1 | unverified | iOS Safari 真机行为（WebKit 同步 IPC 冻结、后台切换、高并发侧边栏操作）无法在桌面 Chromium 自动化模拟 | 已登记至 `docs/dev/backlog.md`「验证补全」，合并后真机回归 |
+| U2 | unverified | `doc-sync` 尚未同步 `packages/core/README.md` 与 `docs/official/` 对应文档 | 已同步全部受影响文档并通过 `npm run check:docs` |

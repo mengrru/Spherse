@@ -469,6 +469,8 @@ describe("browser worker rpc", () => {
     await client.call("content.delete", { projectId, path: "docs/renamed.md" });
     await client.call("settings.updateTheme", { projectId, content: ":root { --accent: red; }" });
     await client.call("data.rawSet", { projectId, file: "docs/app.data.json", key: "count", value: 1 });
+    await client.call("content.save", { projectId, path: "docs/.app.data.json.spdata.tmp", content: "tmp" });
+    await client.call("content.delete", { projectId, path: "docs/.app.data.json.spdata.tmp" });
 
     const expectedPayloads = [
       { eventType: "rename", path: "docs" },

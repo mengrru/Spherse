@@ -260,14 +260,20 @@ async function runAction(action: string, rootName: string): Promise<unknown> {
 
       const fileProto = FileSystemFileHandle.prototype as FileSystemFileHandle & {
         createSyncAccessHandle?: () => Promise<unknown>;
+        createWritable: FileSystemFileHandle["createWritable"];
         getFile: FileSystemFileHandle["getFile"];
       };
+      const dirProto = FileSystemDirectoryHandle.prototype;
       const origSync = fileProto.createSyncAccessHandle!;
+      const origWritable = fileProto.createWritable;
       const origGetFile = fileProto.getFile;
+      const origValues = dirProto.values;
       let active = 0;
       let maxActive = 0;
+      let trackedCount = 0;
 
       const track = async <T>(fn: () => Promise<T>): Promise<T> => {
+        trackedCount += 1;
         active += 1;
         if (active > maxActive) maxActive = active;
         try {
@@ -281,8 +287,28 @@ async function runAction(action: string, rootName: string): Promise<unknown> {
       fileProto.createSyncAccessHandle = function () {
         return track(() => origSync.call(this));
       };
+      fileProto.createWritable = function (options?: FileSystemCreateWritableOptions) {
+        return track(() => origWritable.call(this, options));
+      };
       fileProto.getFile = function () {
         return track(() => origGetFile.call(this));
+      };
+      dirProto.values = function () {
+        const inner = origValues.call(this);
+        return (async function* (): FileSystemDirectoryHandleAsyncIterator<FileSystemHandle> {
+          trackedCount += 1;
+          active += 1;
+          if (active > maxActive) maxActive = active;
+          try {
+            await new Promise((r) => setTimeout(r, 5));
+            for await (const entry of inner) {
+              yield entry;
+            }
+          } finally {
+            active -= 1;
+          }
+          return undefined;
+        })();
       };
 
       try {
@@ -295,11 +321,14 @@ async function runAction(action: string, rootName: string): Promise<unknown> {
         ]);
       } finally {
         fileProto.createSyncAccessHandle = origSync;
+        fileProto.createWritable = origWritable;
         fileProto.getFile = origGetFile;
+        dirProto.values = origValues;
       }
 
       return {
         maxActive,
+        trackedCount,
         a: await port.readFile("dir/a.txt"),
         c: await port.readFile("dir/c.txt"),
         log: await port.readFile("sessions/s1/00000000.jsonl"),
@@ -454,6 +483,130 @@ async function runAction(action: string, rootName: string): Promise<unknown> {
         stopWatch();
         fileProto.createWritable = origWritable;
         fileProto.createSyncAccessHandle = origSync;
+        await timedPort.destroy();
+      }
+    }
+
+    if (action === "timeout-slot-refresh-rename-and-copy-touch") {
+      const storage = navigator.storage;
+      const origGetDirectory = storage.getDirectory.bind(storage);
+      let getDirectoryCalls = 0;
+      storage.getDirectory = () => {
+        getDirectoryCalls += 1;
+        return origGetDirectory();
+      };
+
+      const timedPort = await OpfsFsPort.open(`${rootName}-advanced`, {
+        opTimeoutMs: 70,
+        lockRetryDelaysMs: [],
+      });
+      const fileProto = FileSystemFileHandle.prototype as unknown as {
+        createWritable?: FileSystemFileHandle["createWritable"];
+        createSyncAccessHandle?: () => Promise<{
+          getSize(): number;
+          truncate(size: number): void;
+          write(buf: BufferSource, opts?: { at?: number }): number;
+          flush(): void;
+          close(): void;
+        }>;
+        getFile: FileSystemFileHandle["getFile"];
+      };
+      const origWritable = fileProto.createWritable;
+      const origSync = fileProto.createSyncAccessHandle!;
+      const origGetFile = fileProto.getFile;
+      fileProto.createWritable = undefined;
+
+      try {
+        let syncDelayMs = 45;
+        fileProto.createSyncAccessHandle = async function () {
+          if (syncDelayMs > 0) {
+            await new Promise((r) => setTimeout(r, syncDelayMs));
+          }
+          return origSync.call(this);
+        };
+        await Promise.all([
+          timedPort.writeFile("queued/one.txt", "one"),
+          timedPort.writeFile("queued/two.txt", "two"),
+        ]);
+        const queuedBothSucceeded =
+          (await timedPort.readFile("queued/one.txt")) === "one" &&
+          (await timedPort.readFile("queued/two.txt")) === "two";
+
+        syncDelayMs = 0;
+        await timedPort.writeFile("large/f1.txt", "1");
+        await timedPort.writeFile("large/f2.txt", "2");
+        await timedPort.writeFile("large/f3.txt", "3");
+        await timedPort.writeFile("large/f4.txt", "4");
+
+        syncDelayMs = 30;
+        await timedPort.copyTree("large", "large-copy");
+        syncDelayMs = 0;
+        const copyTouchSucceeded = (await timedPort.readFile("large-copy/f4.txt")) === "4";
+
+        const callsBeforeInvalidState = getDirectoryCalls;
+        let failInvalidOnce = true;
+        fileProto.getFile = async function () {
+          if (failInvalidOnce) {
+            failInvalidOnce = false;
+            throw new DOMException("stale handle", "InvalidStateError");
+          }
+          return origGetFile.call(this);
+        };
+        let invalidStateErrName = "";
+        try {
+          await timedPort.readFile("queued/one.txt");
+        } catch (err) {
+          invalidStateErrName = (err as { name?: string })?.name ?? "";
+        }
+        const readAfterInvalid = await timedPort.readFile("queued/one.txt");
+        const callsAfterInvalidState = getDirectoryCalls;
+
+        await timedPort.writeFile("src-dir/a.txt", "a");
+        await timedPort.writeFile("src-dir/b.txt", "b");
+
+        let releaseRenameStuck!: () => void;
+        const renameStuckGate = new Promise<void>((r) => {
+          releaseRenameStuck = r;
+        });
+        let renameWriteCount = 0;
+        fileProto.createSyncAccessHandle = async function () {
+          renameWriteCount += 1;
+          if (renameWriteCount === 2) {
+            await renameStuckGate;
+          }
+          return origSync.call(this);
+        };
+
+        const callsBeforeRenameTimeout = getDirectoryCalls;
+        let renameTimeoutErrName = "";
+        try {
+          await timedPort.rename("src-dir", "dst-dir");
+        } catch (err) {
+          renameTimeoutErrName = (err as { name?: string })?.name ?? "";
+        }
+        releaseRenameStuck();
+        await new Promise((r) => setTimeout(r, 30));
+        fileProto.createSyncAccessHandle = origSync;
+
+        const srcA = await timedPort.readFile("src-dir/a.txt");
+        const srcB = await timedPort.readFile("src-dir/b.txt");
+        const callsAfterRenameTimeout = getDirectoryCalls;
+
+        return {
+          queuedBothSucceeded,
+          copyTouchSucceeded,
+          invalidStateErrName,
+          readAfterInvalid,
+          refreshedAfterInvalidState: callsAfterInvalidState > callsBeforeInvalidState,
+          renameTimeoutErrName,
+          srcPreserved: srcA === "a" && srcB === "b",
+          refreshedAfterTimeout: callsAfterRenameTimeout > callsBeforeRenameTimeout,
+        };
+      } finally {
+        fileProto.createWritable = origWritable;
+        fileProto.createSyncAccessHandle = origSync;
+        fileProto.getFile = origGetFile;
+        storage.getDirectory = origGetDirectory;
         await timedPort.destroy();
       }
     }

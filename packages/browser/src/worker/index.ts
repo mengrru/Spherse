@@ -27,19 +27,20 @@ function getApp(): Promise<BrowserRpcApp | null> {
         signal: shutdownAbortController.signal,
         onStolen: () => {
           if (shuttingDown) return;
-          console.warn("[spherse-worker] worker runtime lock stolen; shutting down");
+          shuttingDown = true;
+          shutdownAbortController.abort();
+          releaseWorkerLock();
+          console.warn("[spherse-worker] worker runtime lock stolen; closing");
           try {
             workerPort.postMessage({ type: CLOSED_SIGNAL, reason: "lock-stolen" });
           } catch {
             void 0;
           }
-          void handleShutdown().finally(() => {
-            try {
-              self.close();
-            } catch {
-              void 0;
-            }
-          });
+          try {
+            self.close();
+          } catch {
+            void 0;
+          }
         },
       });
       if (lock.stolen) {
