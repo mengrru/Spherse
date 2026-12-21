@@ -12,8 +12,9 @@ const PING_SIGNAL = "spherse-worker-ping";
 const PONG_SIGNAL = "spherse-worker-pong";
 const BIN_REQ_SIGNAL = "spherse-worker-bin-req";
 const BIN_RES_SIGNAL = "spherse-worker-bin-res";
-const BOOT_TIMEOUT_MS = 30_000;
+const BOOT_TIMEOUT_MS = 15_000;
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 3_000;
+const DEFAULT_GRACEFUL_STOP_TIMEOUT_MS = 1_000;
 const DEFAULT_PROBE_TIMEOUT_MS = 5_000;
 const PREVIEW_BIN_TIMEOUT_MS = 15_000;
 const EXPORT_BIN_TIMEOUT_MS = 60_000;
@@ -36,6 +37,11 @@ interface PendingBinaryRequest {
   readonly resolve: (res: WorkerBinResponseMessage) => void;
   readonly reject: (err: Error) => void;
   readonly timer: ReturnType<typeof setTimeout>;
+}
+
+interface PendingGracefulStop {
+  readonly promise: Promise<void>;
+  readonly forceFinish: () => void;
 }
 
 export interface RuntimeWorkerOptions {
@@ -93,13 +99,13 @@ export class RuntimeWorker {
   private suspended = false;
   private shutDown = false;
   private shutdownPromise: Promise<void> | null = null;
+  private readonly pendingStops = new Set<PendingGracefulStop>();
   private reconnectPromise: Promise<void> | null = null;
   private closeInfo: RpcCloseInfo | null = null;
   private readonly frameListeners = new Set<(frame: RpcServerFrame) => void>();
   private readonly closedListeners = new Set<(info?: RpcCloseInfo) => void>();
   private readonly reopenListeners = new Set<() => void>();
-  private readonly handlePagehide = (event: PageTransitionEvent) => {
-    if (event.persisted) return;
+  private readonly handlePagehide = () => {
     this.suspend();
   };
 
@@ -173,6 +179,13 @@ export class RuntimeWorker {
     return this.closeInfo;
   }
 
+  private forceFinishPendingStops(): void {
+    if (this.pendingStops.size === 0) return;
+    for (const stop of [...this.pendingStops]) {
+      stop.forceFinish();
+    }
+  }
+
   suspend(): void {
     if (this.shutDown) return;
     this.suspended = true;
@@ -180,12 +193,78 @@ export class RuntimeWorker {
     this.unregisterPagehide();
     this.clearProbe();
     this.rejectPendingBinaryRequests(new Error("spherse runtime worker suspended"));
+    this.forceFinishPendingStops();
     if (this.endpoint) {
       console.warn("[spherse-runtime-worker] resetting worker", { reason: "suspend" });
       this.resetEndpoint(this.endpoint, true, new Error("spherse runtime worker suspended"));
     } else {
       this.clearBootTimer();
     }
+  }
+
+  gracefulStop(timeoutMs = DEFAULT_GRACEFUL_STOP_TIMEOUT_MS): Promise<void> {
+    if (this.shutDown) {
+      return this.shutdownPromise ?? Promise.resolve();
+    }
+    const target = this.endpoint;
+    if (!target) {
+      if (this.pendingStops.size === 0) return Promise.resolve();
+      return Promise.all([...this.pendingStops].map((stop) => stop.promise)).then(() => {});
+    }
+    this.clearBootTimer();
+    this.clearProbe();
+    this.rejectPendingBinaryRequests(new Error("spherse runtime worker stopped"));
+    const rejectBoot = this.rejectPendingBoot;
+    this.rejectPendingBoot = null;
+    this.endpoint = null;
+    this.readyPromise = null;
+    this.endpointReady = false;
+    this.reconnectPromise = null;
+    this.closeInfo = { reason: "closed" };
+    if (rejectBoot) {
+      rejectBoot(new Error("spherse runtime worker stopped"));
+    }
+    this.notifyClosedListeners();
+
+    let done = false;
+    let forceFinish!: () => void;
+    let entry: PendingGracefulStop | null = null;
+    const stopPromise = new Promise<void>((resolve) => {
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        target.removeEventListener?.("message", onMessage);
+        if (entry) {
+          this.pendingStops.delete(entry);
+        }
+        try {
+          target.dispose();
+        } catch {
+          void 0;
+        }
+        resolve();
+      };
+      forceFinish = finish;
+      const onMessage = (ev: MessageEvent) => {
+        const data = ev.data as { type?: unknown } | undefined;
+        if (data?.type === SHUTDOWN_ACK_SIGNAL) {
+          finish();
+        }
+      };
+      const timer = setTimeout(finish, timeoutMs);
+      target.addEventListener("message", onMessage);
+      try {
+        target.postMessage({ type: SHUTDOWN_SIGNAL });
+      } catch {
+        finish();
+      }
+    });
+    if (!done) {
+      entry = { promise: stopPromise, forceFinish };
+      this.pendingStops.add(entry);
+    }
+    return stopPromise;
   }
 
   resume(): void {
@@ -197,6 +276,7 @@ export class RuntimeWorker {
     this.unregisterPagehide();
     this.clearProbe();
     this.rejectPendingBinaryRequests(new Error("spherse runtime worker disposed"));
+    this.forceFinishPendingStops();
     if (this.endpoint) {
       this.resetEndpoint(this.endpoint, false, new Error("spherse runtime worker disposed"));
     } else {
@@ -214,11 +294,15 @@ export class RuntimeWorker {
     this.rejectPendingBinaryRequests(new Error("spherse runtime worker shut down"));
     this.shutdownPromise = (async () => {
       const target = this.endpoint;
+      const inFlightStops = [...this.pendingStops].map((stop) => stop.promise);
       if (!target) {
+        if (inFlightStops.length > 0) {
+          await Promise.all(inFlightStops);
+        }
         this.dispose();
         return;
       }
-      await new Promise<void>((resolve) => {
+      const stopTarget = new Promise<void>((resolve) => {
         let done = false;
         const finish = () => {
           if (done) return;
@@ -241,6 +325,7 @@ export class RuntimeWorker {
           finish();
         }
       });
+      await Promise.all([...inFlightStops, stopTarget]);
       this.dispose();
       this.notifyClosedListeners();
     })();
@@ -567,6 +652,10 @@ const runtimeWorker = new RuntimeWorker();
 
 export function shutdownDefaultRuntimeWorker(timeoutMs?: number): Promise<void> {
   return runtimeWorker.shutdown(timeoutMs);
+}
+
+export function gracefulStopDefaultRuntimeWorker(timeoutMs?: number): Promise<void> {
+  return runtimeWorker.gracefulStop(timeoutMs);
 }
 
 export function suspendDefaultRuntimeWorker(): void {

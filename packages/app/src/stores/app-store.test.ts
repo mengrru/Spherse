@@ -598,4 +598,51 @@ describe("useAppStore restoreProjects initialGate", () => {
     expect(useAppStore.getState().initializing).toBe(false);
     expect(events).toEqual(["before-ready:http://localhost:5173:true", "before-ready-done"]);
   });
+
+  it("records restoreError and preserves connection only when recordRestoreError is true, and clears it on recovery", async () => {
+    useAppStore.setState({
+      connection: { baseUrl: "", accessToken: null },
+      restoreError: null,
+      initializing: true,
+    });
+    const timeoutBridge = createRestoringBridge(async () => {
+      throw new Error("spherse runtime worker boot timeout");
+    });
+
+    await expect(
+      useAppStore.getState().restoreProjects(timeoutBridge, { recordRestoreError: false }),
+    ).rejects.toThrow("boot timeout");
+    expect(useAppStore.getState().restoreError).toBeNull();
+    expect(useAppStore.getState().connection.baseUrl).toBe("");
+
+    await expect(
+      useAppStore.getState().restoreProjects(timeoutBridge, { recordRestoreError: true }),
+    ).rejects.toThrow("boot timeout");
+    expect(useAppStore.getState().restoreError).toEqual({
+      kind: "timeout",
+      message: "spherse runtime worker boot timeout",
+    });
+    expect(useAppStore.getState().connection.baseUrl).toBe("http://localhost:5173");
+
+    const okBridge = createRestoringBridge(async () => []);
+    await expect(
+      useAppStore.getState().restoreProjects(okBridge, {
+        initialGate: false,
+        recordRestoreError: true,
+        onBeforeRestore: async () => {
+          throw new Error("reconnect failed");
+        },
+      }),
+    ).rejects.toThrow("reconnect failed");
+    expect(useAppStore.getState().restoreError).toEqual({
+      kind: "failed",
+      message: "reconnect failed",
+    });
+
+    await useAppStore.getState().restoreProjects(okBridge, {
+      initialGate: false,
+      recordRestoreError: true,
+    });
+    expect(useAppStore.getState().restoreError).toBeNull();
+  });
 });

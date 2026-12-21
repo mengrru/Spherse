@@ -663,6 +663,83 @@ describe("createBrowserAuthApi", () => {
       }
     }
   });
+
+  it("awaits onBeforeOAuthNavigate before navigating, still navigates on hook error, and cancels stale navigations on re-entry or dispose", async () => {
+    let releaseHook!: () => void;
+    const navigated: string[] = [];
+    const onBeforeOAuthNavigate = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseHook = resolve;
+        }),
+    );
+
+    const api = createBrowserAuthApi({
+      apiBaseUrl: "https://api-dev.spherse.mengru.work",
+      baseUrl: "/dev/browser/",
+      location: {
+        origin: "https://spherse.mengru.work",
+        pathname: "/dev/browser/",
+        search: "",
+        hash: "#/project/p1",
+      },
+      replaceUrl: vi.fn(),
+      fetchImpl: vi.fn(async () => jsonResponse({ authenticated: false })),
+      navigate: (url) => navigated.push(url),
+      onBeforeOAuthNavigate,
+    })!;
+
+    api.signInWithOAuth("github");
+    expect(onBeforeOAuthNavigate).toHaveBeenCalledTimes(1);
+    expect(navigated).toEqual([]);
+    releaseHook();
+    await vi.waitFor(() => expect(navigated).toHaveLength(1));
+
+    const throwingNavigated: string[] = [];
+    const apiThrow = createBrowserAuthApi({
+      apiBaseUrl: "https://api-dev.spherse.mengru.work",
+      baseUrl: "/dev/browser/",
+      location: {
+        origin: "https://spherse.mengru.work",
+        pathname: "/dev/browser/",
+        search: "",
+        hash: "#/",
+      },
+      replaceUrl: vi.fn(),
+      fetchImpl: vi.fn(async () => jsonResponse({ authenticated: false })),
+      navigate: (url) => throwingNavigated.push(url),
+      onBeforeOAuthNavigate: () => {
+        throw new Error("sync failure");
+      },
+    })!;
+    apiThrow.signInWithOAuth("github");
+    await vi.waitFor(() => expect(throwingNavigated).toHaveLength(1));
+
+    let releaseDisposed!: () => void;
+    const disposedNavigated: string[] = [];
+    const apiDispose = createBrowserAuthApi({
+      apiBaseUrl: "https://api-dev.spherse.mengru.work",
+      baseUrl: "/dev/browser/",
+      location: {
+        origin: "https://spherse.mengru.work",
+        pathname: "/dev/browser/",
+        search: "",
+        hash: "#/",
+      },
+      replaceUrl: vi.fn(),
+      fetchImpl: vi.fn(async () => jsonResponse({ authenticated: false })),
+      navigate: (url) => disposedNavigated.push(url),
+      onBeforeOAuthNavigate: () =>
+        new Promise<void>((resolve) => {
+          releaseDisposed = resolve;
+        }),
+    })!;
+    apiDispose.signInWithOAuth("github");
+    apiDispose.dispose?.();
+    releaseDisposed();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(disposedNavigated).toEqual([]);
+  });
 });
 
 describe("resolveBrowserChannel", () => {

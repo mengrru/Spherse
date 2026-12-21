@@ -104,12 +104,12 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
     expect(port.terminate).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the DedicatedWorker when entering bfcache (persisted pagehide)", async () => {
+  it("suspends and terminates the DedicatedWorker on persisted pagehide (bfcache)", async () => {
     const { port } = await connectTransport();
 
     window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
 
-    expect(port.terminate).not.toHaveBeenCalled();
+    expect(port.terminate).toHaveBeenCalledTimes(1);
   });
 
   it("gracefully shuts down on ack and never resurrects a new worker on subsequent acquire", async () => {
@@ -216,7 +216,7 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
 
       const first = transport.connect();
       const rejection = expect(first).rejects.toThrow("spherse runtime worker boot timeout");
-      await vi.advanceTimersByTimeAsync(30_000);
+      await vi.advanceTimersByTimeAsync(15_000);
       await rejection;
       expect(port.terminate).toHaveBeenCalledTimes(1);
 
@@ -617,5 +617,64 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
       port.triggerError("boom");
       await expect(pending).rejects.toThrow("spherse runtime worker closed");
     }
+    {
+      const { port, runtime } = await connectTransport();
+      const pending = runtime.readPreviewResource("p1", "d.html");
+      await vi.waitFor(() =>
+        expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "spherse-worker-bin-req" })),
+      );
+      const stopPromise = runtime.gracefulStop(100);
+      await expect(pending).rejects.toThrow("spherse runtime worker stopped");
+      port.emit({ type: SHUTDOWN_ACK_SIGNAL });
+      await stopPromise;
+      expect(port.terminate).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("gracefulStop waits for ack, allows seamless respawn without suspend, and awaits in-flight stops on concurrent calls and shutdown", async () => {
+    const { port, runtime, transport, createdCount } = await connectTransport();
+    const onClosed = vi.fn();
+    transport.onClosed(onClosed);
+
+    const stop1 = runtime.gracefulStop(500);
+    const stop2 = runtime.gracefulStop(500);
+    expect(onClosed).toHaveBeenCalledTimes(1);
+    expect(port.terminate).not.toHaveBeenCalled();
+
+    const respawn = transport.connect();
+    expect(createdCount()).toBe(2);
+    port.emit({ type: READY_SIGNAL });
+    await expect(respawn).resolves.toBeUndefined();
+
+    const shutdownPromise = runtime.shutdown(500);
+    port.emit({ type: SHUTDOWN_ACK_SIGNAL });
+    await Promise.all([stop1, stop2, shutdownPromise]);
+    expect(port.terminate).toHaveBeenCalledTimes(2);
+  });
+
+  it("gracefulStop force-terminates on timeout, handles synchronous postMessage throw cleanly, and no-ops when idle", async () => {
+    const { runtime, transport } = createIsolatedTransport();
+    const onClosed = vi.fn();
+    transport.onClosed(onClosed);
+    await runtime.gracefulStop(100);
+    expect(onClosed).not.toHaveBeenCalled();
+
+    vi.useFakeTimers();
+    try {
+      const { port, runtime: r2 } = await connectTransport();
+      const timedStop = r2.gracefulStop(200);
+      await vi.advanceTimersByTimeAsync(200);
+      await timedStop;
+      expect(port.terminate).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const { port: p3, runtime: r3 } = await connectTransport();
+    p3.postMessage.mockImplementationOnce(() => {
+      throw new Error("port closed");
+    });
+    await r3.gracefulStop(200);
+    expect(p3.terminate).toHaveBeenCalledTimes(1);
   });
 });

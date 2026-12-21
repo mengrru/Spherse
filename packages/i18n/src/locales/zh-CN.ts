@@ -3,6 +3,13 @@ export const zhCN = {
   "app.loading": "加载中...",
   // web/桌面端断线重连后自动补拉数据失败时右下角 toast 提示（补偿会在下次重连时再次尝试）
   "app.resumeSyncFailed": "连接不可用，部分数据可能未及时刷新",
+  "app.startup.timeoutTitle": "本地运行环境启动超时",
+  "app.startup.timeoutDesc": "浏览器本地运行环境未能及时就绪，请点击重试或刷新页面（本地项目数据不会丢失）。",
+  "app.startup.failedTitle": "本地运行环境启动失败",
+  "app.startup.failedDesc": "初始化本地运行环境时遇到异常，请点击重试或刷新页面恢复。",
+  "app.startup.retry": "重试",
+  "app.startup.retrying": "正在重试…",
+  "app.startup.reload": "刷新页面",
   // 设置弹窗标题
   "settings.title": "设置",
   // 设置弹窗中的文本模型 tab 标签
@@ -1650,6 +1657,7 @@ export const zhCN = {
   "onboarding.settingsTooltip.authOrApiKey": "登录或填写模型 API 密钥",
   // 引导页右上角设置图标提示（desktop/web 端，无云登录时仅提示填写模型 API Key）
   "onboarding.settingsTooltip.apiKey": "填写模型 API 密钥",
+  "onboarding.connectingRuntime": "正在准备本地运行环境…",
   // 引导页操作（打开/创建）发生未预期异常时的通用错误提示
   "onboarding.error.unexpected": "操作失败，请重试",
   "onboarding.browser.createProject": "创建项目",

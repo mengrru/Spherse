@@ -300,4 +300,29 @@ describe("OnboardingPage browser host", () => {
     await vi.waitFor(() => expect(importProjectZip).toHaveBeenCalledWith(zipFile));
     expect(refreshProjects).toHaveBeenCalledTimes(1);
   });
+
+  it("shows waiting state instead of create-empty fallback when browser runtime capabilities have not loaded", () => {
+    const project: ProjectHostApi = {
+      openMode: "create-name",
+      selectDirectory: vi.fn(async () => null),
+      selectSkillZip: vi.fn(async () => null),
+      openProject: vi.fn(async () => null),
+      createQuickStartProject: vi.fn(async () => ({ projectId: "p-q" })),
+      importProjectZip: vi.fn(async () => ({ projectId: "p-i" })),
+      restoreProjects: vi.fn(async () => []),
+      addOpenProject: vi.fn(async () => {}),
+      closeProject: vi.fn(async () => {}),
+      openProjectFolder: vi.fn(async () => {}),
+      openFileExternal: vi.fn(async () => {}),
+      setLastActiveProject: vi.fn(async () => {}),
+      getLastActiveProject: vi.fn(async () => null),
+    };
+    renderWithProviders(<OnboardingPage />, {
+      bridge: createMockHostBridge({ surface: "browser", project }),
+      queryClient: createTestQueryClient(),
+    });
+
+    expect(screen.getByRole("status")).toHaveTextContent("正在准备本地运行环境…");
+    expect(screen.queryByRole("button", { name: /创建空项目/ })).not.toBeInTheDocument();
+  });
 });

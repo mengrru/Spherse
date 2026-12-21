@@ -76,7 +76,7 @@ export type OpenProjectMode = "directory" | "create-name";
 
 export interface StartupPolicy {
   readonly redirectMissingProjectToIndex?: boolean;
-  readonly restoreFailureNotice?: "connect-failed" | "unexpected";
+  readonly restoreFailureNotice?: "connect-failed" | "unexpected" | "runtime-recovery";
 }
 
 export interface GeneralPrefs {
