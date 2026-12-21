@@ -9,7 +9,7 @@ import {
 } from "@spherse/contracts";
 import { RpcClient, type RpcTransport } from "@spherse/rpc";
 import type { RpcLogger } from "@spherse/rpc/host";
-import { buildProjectExportFilename, exportBrowserProjectZip } from "../project-export.js";
+import { buildProjectExportFilename } from "../project-export.js";
 import { BrowserRpcApp } from "../worker/rpc-app.js";
 
 class MessagePortTransport implements RpcTransport {
@@ -257,16 +257,14 @@ describe("Browser project zip import and export (OPFS + real runtime)", () => {
       1,
     );
 
-    const exported = await exportBrowserProjectZip(projectId, (id) =>
-      client.call<{ id: string; name: string; rootPath: string }>("connection.projectInfo", { projectId: id }),
-    );
+    const exported = await app.exportProjectZip(projectId);
+    const exportedBlob = new Blob([exported.body], { type: "application/zip" });
     expect(exported.filename).toBe("spherse项目备份-我的魔法世界.zip");
-    expect(exported.blob.type).toBe("application/zip");
-    expect(exported.blob.size).toBeGreaterThan(0);
+    expect(exportedBlob.size).toBeGreaterThan(0);
 
     const imported = await client.call<{ projectId: string; projectRoot: string; name: string }>(
       "browser.importProject",
-      { file: new File([exported.blob], exported.filename, { type: "application/zip" }) },
+      { file: new File([exportedBlob], exported.filename, { type: "application/zip" }) },
     );
 
     expect(imported.projectId).not.toBe(projectId);
@@ -373,16 +371,13 @@ describe("Browser project zip import and export (OPFS + real runtime)", () => {
     await record.handle.project.fsPort.mkdirp(".spherse/generated-images");
     await record.handle.project.fsPort.writeBinaryFile(".spherse/generated-images/img.png", new Uint8Array([4, 5, 6]));
 
-    const exported = await exportBrowserProjectZip(
-      projectId,
-      (id) => client.call<{ id: string; name: string; rootPath: string }>("connection.projectInfo", { projectId: id }),
-      { mode: "template" },
-    );
+    const exported = await app.exportProjectZip(projectId, { mode: "template" });
+    const exportedBlob = new Blob([exported.body], { type: "application/zip" });
     expect(exported.filename).toBe("spherse项目备份-可分享世界-template.zip");
 
     const imported = await client.call<{ projectId: string; projectRoot: string; name: string }>(
       "browser.importProject",
-      { file: new File([exported.blob], exported.filename, { type: "application/zip" }) },
+      { file: new File([exportedBlob], exported.filename, { type: "application/zip" }) },
     );
     expect(imported.name).toBe("可分享世界-2");
 
@@ -522,27 +517,10 @@ describe("Browser project zip import and export (OPFS + real runtime)", () => {
     expect(await listOpfsProjectDirs()).toEqual(dirsBefore);
   });
 
-  it("rejects invalid or out-of-scope export rootPaths and missing OPFS dirs without creating directories", async () => {
+  it("rejects exporting an unknown project without creating orphan OPFS directories", async () => {
     const dirsBefore = await listOpfsProjectDirs();
 
-    for (const badRoot of [
-      "/projects/../escape",
-      "/projects/a\\b",
-      "/projects/",
-      "/projects/a/nested",
-      "/other/world",
-    ]) {
-      await expect(
-        exportBrowserProjectZip("p1", async () => ({ name: "Bad", rootPath: badRoot })),
-      ).rejects.toThrow();
-    }
-
-    await expect(
-      exportBrowserProjectZip("missing-id", async () => ({
-        name: "Missing",
-        rootPath: "/projects/does-not-exist",
-      })),
-    ).rejects.toThrow();
+    await expect(app.exportProjectZip("missing-id")).rejects.toThrow(/Project not found/);
 
     expect(await listOpfsProjectDirs()).toEqual(dirsBefore);
   });
@@ -640,12 +618,9 @@ describe("Browser project zip import and export (OPFS + real runtime)", () => {
     expect(secondNfd.name).toBe("café-2");
   });
 
-  it("retries transient NoModificationAllowedError during OPFS export and propagates non-lock errors immediately", async () => {
+  it("retries transient NoModificationAllowedError during Worker OPFS export and propagates non-lock errors immediately", async () => {
     const created = await client.call<{ projectId: string }>("browser.createProject", { name: "lock-retry-export" });
     await client.call("content.save", { projectId: created.projectId, path: "note.md", content: "hello-retry" });
-    const info = await client.call<{ name: string; rootPath: string }>("connection.projectInfo", {
-      projectId: created.projectId,
-    });
 
     const proto = FileSystemFileHandle.prototype;
     const origGetFile = proto.getFile;
@@ -658,9 +633,9 @@ describe("Browser project zip import and export (OPFS + real runtime)", () => {
       return origGetFile.call(this);
     };
     try {
-      const exported = await exportBrowserProjectZip(created.projectId, async () => info);
+      const exported = await app.exportProjectZip(created.projectId);
       expect(transientFailures).toBe(0);
-      const unzipped = unzipSync(new Uint8Array(await exported.blob.arrayBuffer()));
+      const unzipped = unzipSync(new Uint8Array(exported.body));
       const noteKey = Object.keys(unzipped).find((key) => key.endsWith("/note.md"));
       expect(noteKey).toBeDefined();
       expect(strFromU8(unzipped[noteKey!])).toBe("hello-retry");
@@ -677,7 +652,7 @@ describe("Browser project zip import and export (OPFS + real runtime)", () => {
       return origGetFile.call(this);
     };
     try {
-      await expect(exportBrowserProjectZip(created.projectId, async () => info)).rejects.toMatchObject({
+      await expect(app.exportProjectZip(created.projectId)).rejects.toMatchObject({
         name: "DataError",
       });
       expect(nonLockAttempts).toBe(1);

@@ -8,7 +8,11 @@ import type {
 import { getSharedRpcClient } from "@spherse/app/lib/rpc/shared";
 import { createTypedRpcClient } from "@spherse/rpc";
 import { createBrowserAuthApi } from "./auth/cloud-auth.js";
-import { gracefulStopDefaultRuntimeWorker } from "./client/runtime-transport.js";
+import {
+  exportProjectZipFromDefaultRuntimeWorker,
+  gracefulStopDefaultRuntimeWorker,
+  readPreviewFromDefaultRuntimeWorker,
+} from "./client/runtime-transport.js";
 import { createBrowserPreviewSandbox } from "./sandbox/host-sandbox.js";
 import { resolveBrowserChannel } from "./channel.js";
 import { storageKeyScope } from "./storage-scope.js";
@@ -35,7 +39,9 @@ export function createBrowserHostBridge(options: BrowserHostBridgeOptions = {}):
     onBeforeOAuthNavigate: () => gracefulStopDefaultRuntimeWorker(),
     onCancelOAuthNavigate: options.onResumeRuntime,
   });
-  const previewSandbox = createBrowserPreviewSandbox();
+  const previewSandbox = createBrowserPreviewSandbox({
+    readPreview: readPreviewFromDefaultRuntimeWorker,
+  });
 
   const saveBlob = async (filename: string, blob: Blob): Promise<void> => {
     const url = URL.createObjectURL(blob);
@@ -73,12 +79,7 @@ export function createBrowserHostBridge(options: BrowserHostBridgeOptions = {}):
       return { projectId: result.projectId };
     },
     async exportProjectZip(projectId: string, mode?: ProjectExportMode) {
-      const { exportBrowserProjectZip } = await import("./project-export.js");
-      const { filename, blob } = await exportBrowserProjectZip(
-        projectId,
-        (id) => typed.call("connection.projectInfo", { projectId: id }),
-        mode ? { mode } : undefined,
-      );
+      const { filename, blob } = await exportProjectZipFromDefaultRuntimeWorker(projectId, mode);
       await saveBlob(filename, blob);
       return { filename };
     },

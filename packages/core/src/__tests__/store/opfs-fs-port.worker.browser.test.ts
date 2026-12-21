@@ -23,7 +23,7 @@ function runInDedicatedWorker<T>(action: string): Promise<T> {
 }
 
 describe("OpfsFsPort inside DedicatedWorker (createSyncAccessHandle)", () => {
-  it("uses createSyncAccessHandle instead of createWritable for appendFile without write amplification", async () => {
+  it("uses createSyncAccessHandle instead of createWritable for writes and appendFile inside DedicatedWorker", async () => {
     const res = await runInDedicatedWorker<{
       syncCalls: number;
       writableCalls: number;
@@ -31,7 +31,7 @@ describe("OpfsFsPort inside DedicatedWorker (createSyncAccessHandle)", () => {
       firstLine: string;
       lastLine: string;
     }>("append-uses-sync-handle");
-    expect(res.syncCalls).toBe(60);
+    expect(res.syncCalls).toBe(62);
     expect(res.writableCalls).toBe(0);
     expect(res.lineCount).toBe(60);
     expect(res.firstLine).toBe('{"seq":0}');
@@ -88,6 +88,8 @@ describe("OpfsFsPort inside DedicatedWorker (createSyncAccessHandle)", () => {
       chunk0Content: string;
       lockErrorMappedToConflict: boolean;
       lockErrorWriteIfMissingFalse: boolean;
+      nonEmptyRaceReturnedFalse: boolean;
+      nonEmptyRaceTruncated: boolean;
     }>("append-expected-size-cas");
     expect(res.staleConflict).toBe(true);
     expect(res.missingConflict).toBe(true);
@@ -98,5 +100,95 @@ describe("OpfsFsPort inside DedicatedWorker (createSyncAccessHandle)", () => {
     expect(['{"seq":0,"w":"a"}\n', '{"seq":0,"w":"b"}\n']).toContain(res.chunk0Content);
     expect(res.lockErrorMappedToConflict).toBe(true);
     expect(res.lockErrorWriteIfMissingFalse).toBe(false);
+    expect(res.nonEmptyRaceReturnedFalse).toBe(false);
+    expect(res.nonEmptyRaceTruncated).toBe(false);
+  });
+
+  it("serializes cross-path and cross-instance OPFS operations globally so sync handles and reads never overlap", async () => {
+    const res = await runInDedicatedWorker<{
+      maxActive: number;
+      trackedCount: number;
+      a: string;
+      c: string;
+      log: string;
+      peer: string;
+      rootJson: string;
+    }>("serialize-cross-path-ops");
+    expect(res.maxActive).toBe(1);
+    expect(res.trackedCount).toBeGreaterThanOrEqual(9);
+    expect(res.a).toBe("a");
+    expect(res.c).toBe("c");
+    expect(res.log).toBe("line0\nline1\n");
+    expect(res.peer).toBe("peer1");
+    expect(res.rootJson).toBe('{"ok":true}');
+  });
+
+  it("retries transient NoModificationAllowedError and NotReadableError across read, stat, write, CAS append, and unlink", async () => {
+    const res = await runInDedicatedWorker<{
+      readText: string;
+      statSize: number;
+      logText: string;
+      tempStat: unknown;
+    }>("transient-lock-retry");
+    expect(res.readText).toBe("v2");
+    expect(res.statSize).toBe(2);
+    expect(res.logText).toBe("l0\nl1\n");
+    expect(res.tempStat).toBeNull();
+  });
+
+  it("supports single-slot readFileSlice, refreshes cached root on InvalidStateError, and tracks active OPFS step duration", async () => {
+    const res = await runInDedicatedWorker<{
+      fullText: string | null;
+      rangedText: string | null;
+      skippedSize: number;
+      skippedDataIsNull: boolean;
+      missingIsNull: boolean;
+      dirAsFileIsNull: boolean;
+      statThroughFileIsNull: boolean;
+      invalidStateErrName: string;
+      readAfterInvalid: string;
+      refreshedAfterInvalidState: boolean;
+      observedDuration: number;
+      durationAfterFinish: number;
+    }>("slice-refresh-and-active-duration");
+    expect(res.fullText).toBe("0123456789");
+    expect(res.rangedText).toBe("2345");
+    expect(res.skippedSize).toBe(10);
+    expect(res.skippedDataIsNull).toBe(true);
+    expect(res.missingIsNull).toBe(true);
+    expect(res.dirAsFileIsNull).toBe(true);
+    expect(res.statThroughFileIsNull).toBe(true);
+    expect(res.invalidStateErrName).toBe("InvalidStateError");
+    expect(res.readAfterInvalid).toBe("0123456789");
+    expect(res.refreshedAfterInvalidState).toBe(true);
+    expect(res.observedDuration).toBeGreaterThanOrEqual(15);
+    expect(res.durationAfterFinish).toBe(0);
+  });
+
+  it("preserves strict FIFO causal read/write ordering, avoids watch re-entrancy deadlocks, and survives mixed streaming stress", async () => {
+    const res = await runInDedicatedWorker<{
+      maxActive: number;
+      causalReads: string[];
+      missingErr: string;
+      casErr: string;
+      reentrantCount: number;
+      logLineCount: number;
+      firstLogLine: string;
+      lastLogLine: string;
+      finalMetaUpdatedAt: number;
+      finalPeerStep: number;
+      finalRootStep: number;
+    }>("fifo-ordering-and-deadlock-freedom");
+    expect(res.maxActive).toBe(1);
+    expect(res.causalReads).toEqual(["v1", "v1-v2", "v3"]);
+    expect(res.missingErr).toBe("NotFoundError");
+    expect(res.casErr).toBe("ConflictError");
+    expect(res.reentrantCount).toBe(6);
+    expect(res.logLineCount).toBe(30);
+    expect(res.firstLogLine).toBe('{"seq":0}');
+    expect(res.lastLogLine).toBe('{"seq":29}');
+    expect(res.finalMetaUpdatedAt).toBe(29);
+    expect(res.finalPeerStep).toBe(27);
+    expect(res.finalRootStep).toBe(27);
   });
 });

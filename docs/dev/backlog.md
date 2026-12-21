@@ -60,6 +60,8 @@
 
 ## 验证补全
 
+- [ ] **真机验证 iOS Safari 单一 OPFS Gateway 与前台卡死自愈**（`packages/core/src/store/{opfs-driver,opfs-fs-port}.ts`、`plugins/data/data-store.ts`、`packages/browser/src/worker/{index,opfs-json,rpc-app,registry}.ts`、`sandbox/host-sandbox.ts`、`client/runtime-transport.ts`）：实测 iOS Safari 下 ① 聊天流式输出期间反复打开/切换默认侧边面板并展开文件夹、切换文件与 HTML 预览、导出 ZIP，验证单一 Worker OPFS Gateway 无读写挂死；② 切换其他 chat 页与快速开始引导面板读写 `*.data.json` 正常；③ 后台切回或 Worker 异常退出后前台停滞探活与自动重建无须手动刷新。参见 `docs/dev/bugfix/2026-12-21-ios-safari-opfs-concurrent-hang/design.md`
+
 - [ ] **真机验证 iOS Safari 慢网络 OAuth 登录跳转、取消恢复与 Worker 僵尸锁自愈**（`packages/browser/src/auth/cloud-auth.ts`、`worker/worker-lock.ts`、`client/runtime-transport.ts`、`packages/app/src/features/settings/AccountPanel.tsx`）：实测无代理手机 Safari 下 ① 点击 GitHub 登录先执行异步 `gracefulStop(1s)` 再 `window.location.assign` 的响应与拦截表现；② 超过 10s 慢连接提示 + 取消后恢复工作流；③ 跨源跳转回跳与同 Tab 刷新场景下 `spherse:worker-runtime` 释锁与 5s `steal: true` 自愈。参见 `docs/dev/bugfix/2026-12-21-mobile-safari-oauth-timeout-and-recovery/design.md`
 
 - [ ] **补齐 `services/cloud` 未测路径与建立核心包覆盖率基线**：① `services/cloud` 缺 `/healthz` & `/readyz`、Session GC / `scheduleTouchLastSeen`、多实例 `AcquireRefreshLease` 退避重试、损坏密文撤销、`HandleCallback` 异常 `oauth_tx` 与端到端 429 单测；② 建立核心包（`core`/`rpc`/`server`/`app`）CI 覆盖率基线监控（注：`packages/sdk` `api.ts`/`data.ts` 单测已补齐）。

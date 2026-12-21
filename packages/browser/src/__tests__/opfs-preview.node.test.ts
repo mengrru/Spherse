@@ -149,6 +149,9 @@ describe("opfs-preview helpers", () => {
                 return {
                   size: 20,
                   lastModified: 1_700_000_000_001,
+                  arrayBuffer: async () => {
+                    throw new DOMException("modified mid-read", "NotReadableError");
+                  },
                   text: async () => {
                     throw new DOMException("modified mid-read", "NotReadableError");
                   },

@@ -1,4 +1,10 @@
-import { createAgentHost, type AgentHost, type Logger } from "@spherse/core";
+import {
+  createAgentHost,
+  NotFoundError,
+  type AgentHost,
+  type Logger,
+  type ProjectExportMode,
+} from "@spherse/core";
 import {
   RpcConnectionHandler,
   RpcDispatcher,
@@ -61,9 +67,27 @@ import {
 import { flushOpfsJsonWrites, readOpfsJson, storageScope, writeOpfsJson } from "./opfs-json.js";
 import { consoleRpcLogger } from "./logger.js";
 import { createCloudTokenProvider } from "./cloud-token-provider.js";
+import {
+  servePreviewResource,
+  type OpfsPreviewResponse,
+  type ReadOpfsPreviewOptions,
+} from "../sandbox/opfs-preview.js";
+import { exportProjectZipBytes, toStandaloneArrayBuffer } from "../project-export.js";
 
 const SHUTDOWN_SIGNAL = "spherse-worker-shutdown";
 const PING_SIGNAL = "spherse-worker-ping";
+const BIN_REQ_SIGNAL = "spherse-worker-bin-req";
+const BIN_RES_SIGNAL = "spherse-worker-bin-res";
+
+interface WorkerBinRequestMessage {
+  readonly type: typeof BIN_REQ_SIGNAL;
+  readonly id: number;
+  readonly op: "preview" | "export-zip";
+  readonly projectId: string;
+  readonly relPath?: string;
+  readonly options?: ReadOpfsPreviewOptions;
+  readonly mode?: ProjectExportMode;
+}
 
 export interface BrowserMarketplaceOptions {
   fetchFn?: MarketplaceFetch;
@@ -277,6 +301,116 @@ export class BrowserRpcApp {
     }
   }
 
+  readPreviewResource(
+    projectId: string,
+    rawRelPath: string,
+    options?: ReadOpfsPreviewOptions,
+  ): Promise<OpfsPreviewResponse> {
+    const record = this.registry.get(projectId);
+    const virtualRoot = record
+      ? record.handle.project.rootPath
+      : `/${storageScope()}projects/unknown-${projectId}`;
+    return servePreviewResource(
+      virtualRoot,
+      rawRelPath,
+      async (canonicalPath, select) => {
+        if (!record) return null;
+        return record.fsPort.readFileSlice(canonicalPath, select);
+      },
+      options,
+    );
+  }
+
+  async exportProjectZip(
+    projectId: string,
+    options?: { readonly mode?: ProjectExportMode },
+  ): Promise<{ readonly filename: string; readonly body: ArrayBuffer }> {
+    const record = this.registry.get(projectId);
+    if (!record) {
+      throw new NotFoundError(`Project not found: ${projectId}`);
+    }
+    const { filename, bytes } = await exportProjectZipBytes(
+      record.fsPort,
+      record.entry.name,
+      options,
+    );
+    return {
+      filename,
+      body: toStandaloneArrayBuffer(bytes),
+    };
+  }
+
+  private postBinResponse(port: RpcMessagePort, payload: Record<string, unknown>, body?: ArrayBuffer): void {
+    try {
+      if (body && body.byteLength > 0) {
+        port.postMessage(payload, [body]);
+      } else {
+        port.postMessage(payload);
+      }
+    } catch {
+      void 0;
+    }
+  }
+
+  private async handleBinRequest(port: RpcMessagePort, req: WorkerBinRequestMessage): Promise<void> {
+    if (this.disposed) {
+      this.postBinResponse(port, {
+        type: BIN_RES_SIGNAL,
+        id: req.id,
+        ok: false,
+        error: "browser rpc app disposed",
+      });
+      return;
+    }
+    try {
+      if (req.op === "preview") {
+        const preview = await this.readPreviewResource(req.projectId, req.relPath ?? "", req.options);
+        const body = preview.body;
+        this.postBinResponse(
+          port,
+          {
+            type: BIN_RES_SIGNAL,
+            id: req.id,
+            ok: true,
+            preview,
+          },
+          body,
+        );
+        return;
+      }
+      if (req.op === "export-zip") {
+        const zip = await this.exportProjectZip(
+          req.projectId,
+          req.mode ? { mode: req.mode } : undefined,
+        );
+        this.postBinResponse(
+          port,
+          {
+            type: BIN_RES_SIGNAL,
+            id: req.id,
+            ok: true,
+            zip,
+          },
+          zip.body,
+        );
+        return;
+      }
+      this.postBinResponse(port, {
+        type: BIN_RES_SIGNAL,
+        id: req.id,
+        ok: false,
+        error: `Unsupported binary op: ${String(req.op)}`,
+      });
+    } catch (err) {
+      this.postBinResponse(port, {
+        type: BIN_RES_SIGNAL,
+        id: req.id,
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
   attachPort(port: RpcMessagePort): void {
     if (this.disposed) return;
     const handler = new RpcConnectionHandler(
@@ -291,8 +425,12 @@ export class BrowserRpcApp {
     );
     this.handlers.add(handler);
     port.onmessage = (ev: MessageEvent) => {
+      const payload = ev.data as { type?: unknown; id?: unknown } | undefined;
+      if (payload?.type === BIN_REQ_SIGNAL && typeof payload.id === "number") {
+        void this.handleBinRequest(port, payload as WorkerBinRequestMessage);
+        return;
+      }
       if (this.disposed) return;
-      const payload = ev.data as { type?: unknown } | undefined;
       if (payload?.type === SHUTDOWN_SIGNAL || payload?.type === PING_SIGNAL) return;
       handler.onMessage(ev.data);
     };
@@ -323,7 +461,7 @@ export class BrowserRpcApp {
 }
 
 export interface RpcMessagePort {
-  postMessage(data: unknown): void;
+  postMessage(data: unknown, transfer?: Transferable[]): void;
   onmessage: ((ev: MessageEvent) => unknown) | null;
   onmessageerror: ((ev: MessageEvent) => unknown) | null;
 }
