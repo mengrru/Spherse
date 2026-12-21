@@ -76,7 +76,7 @@ export type OpenProjectMode = "directory" | "create-name";
 
 export interface StartupPolicy {
   readonly redirectMissingProjectToIndex?: boolean;
-  readonly restoreFailureNotice?: "connect-failed" | "unexpected" | "runtime-recovery";
+  readonly restoreFailureNotice?: "connect-failed" | "unexpected";
 }
 
 export interface GeneralPrefs {
@@ -177,11 +177,11 @@ export type CloudAuthState =
   | { status: "loading" }
   | { status: "signed-out" }
   | { status: "signed-in"; user: CloudAuthUser }
-  | { status: "error"; code: "timeout" | "network" | "server" | "invalid_response" };
+  | { status: "error"; code: "network" | "server" | "invalid_response" };
 
 export type CloudAuthCallbackNotice =
   | { kind: "signed-in" }
-  | { kind: "error"; code: "cancelled" | "session_expired" | "upstream_timeout" | "oauth_failed" };
+  | { kind: "error"; code: "cancelled" | "session_expired" | "oauth_failed" };
 
 export type CloudCreditsState =
   | { status: "idle" }
@@ -195,7 +195,6 @@ export interface AuthHostApi {
   refreshAuthState(): Promise<CloudAuthState>;
   onAuthStateChange(callback: (state: CloudAuthState) => void): () => void;
   signInWithOAuth(provider: CloudAuthProvider): void;
-  cancelOAuthSignIn?(): void;
   signOut(): Promise<void>;
   consumeCallbackNotice(): CloudAuthCallbackNotice | null;
   getCreditsState?(): CloudCreditsState;

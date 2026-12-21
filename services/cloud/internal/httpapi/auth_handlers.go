@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -26,9 +25,6 @@ const (
 	hostOAuthTxCookieName   = "__Host-spherse_oauth_tx"
 	legacyOAuthTxCookiePath = "/v1/auth/callback"
 	oauthTxTTL              = 5 * time.Minute
-	oauthCallbackTimeout    = 11 * time.Second
-	oauthGrantMaxTimeout    = 2 * time.Second
-	oauthGrantMinRemaining  = 500 * time.Millisecond
 	sessionMaxAgeSec        = int(session.SessionTTL / time.Second)
 )
 
@@ -184,47 +180,27 @@ func (h *AuthHandlers) HandleCallback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	reqLogger := reqlog.Logger(r.Context(), h.logger)
-	cbCtx, cbCancel := context.WithTimeout(r.Context(), oauthCallbackTimeout)
-	defer cbCancel()
-
-	tokenResp, err := h.upstream.ExchangePKCE(cbCtx, authCode, tx.CodeVerifier)
+	tokenResp, err := h.upstream.ExchangePKCE(r.Context(), authCode, tx.CodeVerifier)
 	if err != nil {
 		reqLogger.Error("pkce code exchange failed", "err", err)
-		errCode := "oauth_failed"
-		if isUpstreamTimeout(err) {
-			errCode = "upstream_timeout"
-		}
-		http.Redirect(w, r, config.AppendQuery(returnURL, "auth_error", errCode), http.StatusFound)
+		http.Redirect(w, r, config.AppendQuery(returnURL, "auth_error", "oauth_failed"), http.StatusFound)
 		return
 	}
 
 	prevSID := readCookieValue(r, h.sessionCookieName())
-	rawSID, profile, err := h.sessions.Create(cbCtx, tokenResp, tx.Provider, prevSID)
+	rawSID, profile, err := h.sessions.Create(r.Context(), tokenResp, tx.Provider, prevSID)
 	if err != nil {
 		reqLogger.Error("create session failed", "err", err)
-		errCode := "oauth_failed"
-		if isUpstreamTimeout(err) {
-			errCode = "upstream_timeout"
-		}
-		http.Redirect(w, r, config.AppendQuery(returnURL, "auth_error", errCode), http.StatusFound)
+		http.Redirect(w, r, config.AppendQuery(returnURL, "auth_error", "oauth_failed"), http.StatusFound)
 		return
 	}
 
 	if h.granter != nil && profile.ID != "" {
-		grantTimeout := oauthGrantMaxTimeout
-		if deadline, hasDeadline := cbCtx.Deadline(); hasDeadline {
-			remaining := time.Until(deadline)
-			if remaining < grantTimeout {
-				grantTimeout = remaining
-			}
+		grantCtx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		if _, grantErr := h.granter.EnsureGrant(grantCtx, profile.ID); grantErr != nil {
+			reqLogger.Warn("best-effort signup credit grant failed during callback", "user_id", profile.ID, "err", grantErr)
 		}
-		if grantTimeout >= oauthGrantMinRemaining {
-			grantCtx, cancel := context.WithTimeout(r.Context(), grantTimeout)
-			if _, grantErr := h.granter.EnsureGrant(grantCtx, profile.ID); grantErr != nil {
-				reqLogger.Warn("best-effort signup credit grant failed during callback", "user_id", profile.ID, "err", grantErr)
-			}
-			cancel()
-		}
+		cancel()
 	}
 
 	h.setSessionCookie(w, rawSID)
@@ -398,17 +374,6 @@ func (h *AuthHandlers) clearOAuthTxCookie(w http.ResponseWriter) {
 		Secure:   h.cfg.SecureCookies(),
 		SameSite: http.SameSiteLaxMode,
 	})
-}
-
-func isUpstreamTimeout(err error) bool {
-	if err == nil || errors.Is(err, context.Canceled) {
-		return false
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return true
-	}
-	var netErr net.Error
-	return errors.As(err, &netErr) && netErr.Timeout()
 }
 
 func readCookieValue(r *http.Request, name string) string {

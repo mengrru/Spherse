@@ -11,8 +11,7 @@
   - desktop 注入 `createElectronHostBridge()`（`surface: "desktop"`，`openMode: "directory"`）
   - web 注入 `createWebHostBridge()`（`surface: "web"`），另挂恢复探针与版本守卫
   - browser 经 Web Locks 单实例门禁（`SingleInstanceGate`）注入 `createBrowserHostBridge()`（`surface: "browser"`，`openMode: "create-name"`，RPC 走 DedicatedWorker）
-- browser 首页复用 OnboardingPage：经 `browser-quick-start` 在首页与设置→帮助提供「快速开始」（`runtimeCapabilities` 未就绪时等待不回落「创建空项目」）；支持市场与 `.zip` 导入导出、`agent-mcp` 关闭
-  - browser 启动恢复失败走 `StartupPolicy.restoreFailureNotice: "runtime-recovery"` 保留原路由渲染 `StartupRecoveryView`（提供重试与刷新）
+- browser 首页复用 OnboardingPage：经 `browser-quick-start` 在首页与设置→帮助提供「快速开始」（`browser.createProject` `template: "quickstart"`），项目菜单保留命名建空项目，支持市场与 `.zip` 导入导出；`agent-mcp` 关闭
 - 壳只经 `@spherse/app` `package.json` `exports` 白名单导入（[ADR-0009](../../dev/decisions/0009-app-exports-whitelist.md)），ESLint 禁壳源码深度 import `@/`
 - **web 壳连接引导**：index 路由渲染 `bridge.renderConnectPage()`（扫码 / 二维码图片 / 手动输入，`lib/connect-payload.ts`）
   - URL 校验仅放行 `https://` 与 loopback `http://`（拒内嵌凭据），先经内存候选桥验证连通与鉴权后再落 `localStorage` `spherse:connection`（读端同校验 fail-closed）；断开清除并整页重载
@@ -35,7 +34,7 @@
   - `FEATURE_RULES` 统一声明 33 项 `FeatureName`，按五维 `FeatureEnv` 求值：`surface × viewport × pointer × channels × runtimeCapabilities`（静态 `surfaces` 为下界，`requiresRuntime` 叠加收窄）
   - 运行期能力缓存（`["connection", "capabilities"]`，`gcTime: Infinity`）经 `WeakMap` 预合并 `app ∪ project.methods`，呈四态 **Fail-Closed**：
     - 未加载/断连/`-32601` → `null`（false）；`ProjectProvider` 外或新项目未入快照 → `app`；命中快照 → `app ∪ project.methods`
-  - 启动期经 `prefetchConnectionCapabilities`（1.5s 超时兜底）预拉；`ConnectionCapabilitiesBridge` 覆盖连接/项目变更与重连刷新（同 `baseUrl` 换 token 保留缓存；`restoreError` 期间暂停探测，恢复后补拉），瞬态退避 `[1,2,4,8,16]s`（5 次），`-32601` 停试，按递增序号丢乱序
+  - 启动期经 `prefetchConnectionCapabilities`（1.5s 超时兜底）预拉；`ConnectionCapabilitiesBridge` 覆盖连接/项目变更与重连刷新（同 `baseUrl` 换 token 保留缓存），瞬态退避 `[1,2,4,8,16]s`（5 次），`-32601` 停试，按递增序号丢乱序
   - `useFeature(feature)` 按规则所需维度按需订阅（非运行期与结果未翻转项零重渲染）；可选子 API 通道遵循 `useFeature(...) && Boolean(bridge.xxx)` 双守
   - `lib/feature-gate.structure.test.ts` 守卫两条不变量：① 零死 Feature Flag；② 禁业务代码直接访问 `bridge.surface`（仅 7 个门控/外链基建文件在白名单）
   - `content` 编辑三端开放（窄屏非编辑态 HTML 隐藏 Header 留给预览，非 HTML 顶栏保留关闭按钮、其余操作收进更多菜单；UI gate 只做交互约束，非安全边界）
@@ -43,7 +42,6 @@
 ## 路由模型
 
 - Hash Router（`router.tsx`）：`/` → App shell（`GlobalErrorBoundary`）与同步的 `OnboardingPage`、`ChatPage`；`*` 重定向 `/`；其余子路由与重弹窗走 `lazy-with-retry`（路由 chunk 空闲预热 + `DelayedFallback`）
-  - 冷启动 `onBeforeReady` 预热 `ProjectScope` 并提前 `navigate`，由 `awaitingAutoRoute` 门控加载遮罩直至自动跳转提交（消冷启动闪 Onboarding）
   - `project/:projectId` → `ProjectScope` → index（首页）/ `chat/:sessionId` / `content` / `browser`；顶层、主内容区与分窗经 `PageTransition` + `lib/route-transition.ts` 做纯淡入过渡（遵守 `prefers-reduced-motion`）
 - Settings（App 级）与全局搜索（ProjectScope 级，Cmd/Ctrl+P）均为 `app-ui-store` 控制的 modal，非路由；`pages/` 仅做薄 route adapter，remount key 下放至各 page
 - chat `?messageId=<seq>` 由 `useLocateMessage` 加载历史并高亮后 replace 清除；nav 栈与 `lastRoute` 经 `lib/route-params.ts` 剥离该参防循环

@@ -8,11 +8,6 @@ import type {
 import { getSharedRpcClient } from "@spherse/app/lib/rpc/shared";
 import { createTypedRpcClient } from "@spherse/rpc";
 import { createBrowserAuthApi } from "./auth/cloud-auth.js";
-import {
-  exportProjectZipFromDefaultRuntimeWorker,
-  gracefulStopDefaultRuntimeWorker,
-  readPreviewFromDefaultRuntimeWorker,
-} from "./client/runtime-transport.js";
 import { createBrowserPreviewSandbox } from "./sandbox/host-sandbox.js";
 import { resolveBrowserChannel } from "./channel.js";
 import { storageKeyScope } from "./storage-scope.js";
@@ -23,11 +18,7 @@ const PREFS_STORAGE_KEY = `spherse:prefs${storageKeyScope()}`;
 const LAST_ACTIVE_PROJECT_KEY = `spherse:last-active-project${storageKeyScope()}`;
 const PLACEHOLDER_LAST_OPENED = new Date(0).toISOString();
 
-export interface BrowserHostBridgeOptions {
-  readonly onResumeRuntime?: () => void;
-}
-
-export function createBrowserHostBridge(options: BrowserHostBridgeOptions = {}): HostBridge {
+export function createBrowserHostBridge(): HostBridge {
   const rpcClient = getSharedRpcClient(window.location.origin, () => null);
   const typed = createTypedRpcClient(rpcClient);
   const channel = resolveBrowserChannel();
@@ -36,12 +27,8 @@ export function createBrowserHostBridge(options: BrowserHostBridgeOptions = {}):
       await typed.call("settings.syncCloudAuth", { authenticated });
     },
     onRuntimeReopen: (listener) => rpcClient.onReopen(listener),
-    onBeforeOAuthNavigate: () => gracefulStopDefaultRuntimeWorker(),
-    onCancelOAuthNavigate: options.onResumeRuntime,
   });
-  const previewSandbox = createBrowserPreviewSandbox({
-    readPreview: readPreviewFromDefaultRuntimeWorker,
-  });
+  const previewSandbox = createBrowserPreviewSandbox();
 
   const saveBlob = async (filename: string, blob: Blob): Promise<void> => {
     const url = URL.createObjectURL(blob);
@@ -79,7 +66,12 @@ export function createBrowserHostBridge(options: BrowserHostBridgeOptions = {}):
       return { projectId: result.projectId };
     },
     async exportProjectZip(projectId: string, mode?: ProjectExportMode) {
-      const { filename, blob } = await exportProjectZipFromDefaultRuntimeWorker(projectId, mode);
+      const { exportBrowserProjectZip } = await import("./project-export.js");
+      const { filename, blob } = await exportBrowserProjectZip(
+        projectId,
+        (id) => typed.call("connection.projectInfo", { projectId: id }),
+        mode ? { mode } : undefined,
+      );
       await saveBlob(filename, blob);
       return { filename };
     },
@@ -142,7 +134,7 @@ export function createBrowserHostBridge(options: BrowserHostBridgeOptions = {}):
     channel,
     startup: {
       redirectMissingProjectToIndex: true,
-      restoreFailureNotice: "runtime-recovery",
+      restoreFailureNotice: "unexpected",
     },
     getServerBaseUrl: async () => window.location.origin,
     getServerAccessToken: async () => null,

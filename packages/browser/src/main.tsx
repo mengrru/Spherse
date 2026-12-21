@@ -116,6 +116,8 @@ function mountApp(lease: BrowserInstanceLease): void {
   unmountActiveRoot();
   resumeDefaultRuntimeWorker();
   setLocalRuntimeTransportFactory(() => new RpcWorkerTransport());
+  const bridge = createBrowserHostBridge();
+  activeAuthDispose = bridge.auth?.dispose;
 
   const handleResume = createBrowserResumeHandler({
     getLease: () => activeLease,
@@ -132,13 +134,6 @@ function mountApp(lease: BrowserInstanceLease): void {
       console.error("[spherse] browser resume lock reacquisition failed", err);
     },
   });
-
-  const bridge = createBrowserHostBridge({
-    onResumeRuntime: () => {
-      void handleResume();
-    },
-  });
-  activeAuthDispose = bridge.auth?.dispose;
 
   disposeResumeProbe = setupBrowserResumeProbe({
     onResume: () => {

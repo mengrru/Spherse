@@ -199,10 +199,6 @@ describe("MobileConnectPage", () => {
   it("does not overwrite existing saved connection or trigger version guard when verification fails", async () => {
     const user = userEvent.setup();
     persistWebConnection({ baseUrl: "https://good.example.com", token: "good-tok" });
-    useAppStore.setState({
-      connection: { baseUrl: "https://good.example.com", accessToken: "good-tok" },
-      restoreError: null,
-    });
 
     vi.mocked(fetch).mockResolvedValue({
       ok: false,
@@ -225,11 +221,6 @@ describe("MobileConnectPage", () => {
       baseUrl: "https://good.example.com",
       token: "good-tok",
     });
-    expect(useAppStore.getState().connection).toEqual({
-      baseUrl: "https://good.example.com",
-      accessToken: "good-tok",
-    });
-    expect(useAppStore.getState().restoreError).toBeNull();
     const calledUrls = vi.mocked(fetch).mock.calls.map((c) => String(c[0]));
     expect(calledUrls.some((u) => u.includes("/api/connection/info"))).toBe(false);
   });

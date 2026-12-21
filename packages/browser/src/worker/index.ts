@@ -1,15 +1,12 @@
 import "./polyfills.js";
-import { OpfsFsPort } from "@spherse/core";
 import { BrowserRpcApp, type RpcMessagePort } from "./rpc-app.js";
 import { acquireWorkerRuntimeLock, type WorkerRuntimeLock } from "./worker-lock.js";
 
 const ERROR_SIGNAL = "spherse-worker-error";
-const CLOSED_SIGNAL = "spherse-worker-closed";
 const SHUTDOWN_SIGNAL = "spherse-worker-shutdown";
 const SHUTDOWN_ACK_SIGNAL = "spherse-worker-shutdown-ack";
 const PING_SIGNAL = "spherse-worker-ping";
 const PONG_SIGNAL = "spherse-worker-pong";
-const OPFS_STALL_THRESHOLD_MS = 15_000;
 
 let appPromise: Promise<BrowserRpcApp | null> | null = null;
 let workerLock: WorkerRuntimeLock | null = null;
@@ -25,29 +22,7 @@ function releaseWorkerLock(): void {
 function getApp(): Promise<BrowserRpcApp | null> {
   if (!appPromise) {
     const pending = (async (): Promise<BrowserRpcApp | null> => {
-      const lock = await acquireWorkerRuntimeLock({
-        signal: shutdownAbortController.signal,
-        onStolen: () => {
-          if (shuttingDown) return;
-          shuttingDown = true;
-          shutdownAbortController.abort();
-          releaseWorkerLock();
-          console.warn("[spherse-worker] worker runtime lock stolen; closing");
-          try {
-            workerPort.postMessage({ type: CLOSED_SIGNAL, reason: "lock-stolen" });
-          } catch {
-            void 0;
-          }
-          try {
-            self.close();
-          } catch {
-            void 0;
-          }
-        },
-      });
-      if (lock.stolen) {
-        console.warn("[spherse-worker] recovered stale worker runtime lock via steal");
-      }
+      const lock = await acquireWorkerRuntimeLock({ signal: shutdownAbortController.signal });
       if (shuttingDown) {
         lock.release();
         return null;
@@ -108,13 +83,6 @@ self.addEventListener("message", (ev: MessageEvent) => {
   }
   if (data?.type === PING_SIGNAL) {
     if (shuttingDown) return;
-    const activeOpMs = OpfsFsPort.getActiveOpDurationMs();
-    if (activeOpMs >= OPFS_STALL_THRESHOLD_MS) {
-      console.warn("[spherse-worker] withholding pong due to stalled OPFS operation", {
-        activeOpMs,
-      });
-      return;
-    }
     try {
       workerPort.postMessage({ type: PONG_SIGNAL, id: data.id });
     } catch {

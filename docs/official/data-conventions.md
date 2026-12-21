@@ -9,7 +9,7 @@ settings 按分区持久化（见 [ADR-0015](../dev/decisions/0015-settings-part
 
 | 数据 | 位置 | 格式与不变量 |
 |---|---|---|
-| 模型配置 | server 侧 `model-settings.json`（desktop 由 `CreateServerOptions.modelSettingsPath` 注入，缺省纯内存）；browser 侧 OPFS `${storageScope()}spherse-model-settings.json` | `{ text, image, customProviders }`（core `ModelSettings`）；含明文 API key，永不经 API 回传（`settings.getModels` 只回 `configured` 布尔并合并云供应商 `spherse` 运行态）；`providers.spherse` 不落盘且 `customProviders` 禁 `"spherse"`；desktop/server 走 tmp+rename 原子写，browser 经 `opfs-json.ts` → `OpfsFsPort("")` 接入 Worker 全局 `OpfsDriver` FIFO 队列（统一优先 `createSyncAccessHandle`）；desktop `reset-app-data` 一并删除 |
+| 模型配置 | server 侧 `model-settings.json`（desktop 由 `CreateServerOptions.modelSettingsPath` 注入，缺省纯内存）；browser 侧 OPFS `${storageScope()}spherse-model-settings.json` | `{ text, image, customProviders }`（core `ModelSettings`）；含明文 API key，永不经 API 回传（`settings.getModels` 只回 `configured` 布尔并合并云供应商 `spherse` 运行态）；`providers.spherse` 不落盘且 `customProviders` 禁 `"spherse"`；desktop/server 走 tmp+rename 原子写，browser 走 `opfs-json.ts` 串行队列（降级 `createSyncAccessHandle`）；desktop `reset-app-data` 一并删除 |
 | desktop host prefs | electron-store `settings.json` 顶层 `hostPrefs` | `{ locale, tabsEnabled, theme, debugToolsEnabled, closeToTray }`，经 general（`locale`+`tabsEnabled`）与 desktop（其余三项）两条 IPC 读写 |
 | mobileAccess | 同文件顶层 `mobileAccess` | `{ enabled, mode?, publicDomain? }`（token 存于顶层 `serverToken`） |
 | serverToken / openProjects / lastActiveProject | 同文件顶层 key | host 侧数据；`serverToken` 为 server 鉴权唯一凭据 |
@@ -229,7 +229,7 @@ Full skill instructions in Markdown...
 - **二进制处理**：前 8KB null-byte 嗅探；`read_file` 拒绝、`search_content` 跳过、RPC content 回 `binary: true`；非预览白名单渲染 `UnsupportedFileCard`（desktop 支持默认应用打开与下载，web 支持下载，browser 隐藏下载）
 - **活网页数据**（`*.data.json`，HTML SDK `data.*` 与 agent 工具共用 `DataStore` 单例）：
   - 禁放 `.spherse/`（core 仅对 agent/RPC 豁免 `.spherse/data/cards/`，SDK host 全部拒绝）；顶层 `$` 键平台保留（写抛 `ForbiddenKeyError`）
-  - 写入不变量：`FileWriteMutex`、`atomicRename: true` 时 tmp+rename 原子写（OPFS `atomicRename: false` 时直接 `writeBinaryFile`）、`sha256` + `ifVersion` 乐观锁、`idempotencyKey`（LRU 1024）、20MB 上限、事件带 `origin`
+  - 写入不变量：tmp+rename 原子写、`FileWriteMutex`、`sha256` + `ifVersion` 乐观锁、`idempotencyKey`（LRU 1024）、20MB 上限、事件带 `origin`
   - 结构性集合修改走 `$manifest`（`data.mutate`/`mutate_data` 锁内 item 级原子）；agent 首次用 `read_data` 取 outline（4096 字截断）；锁内现场校验 manifest，失配报 `manifest_stale`/`unknown_entry`
   - 撕裂 JSON 报 `file_corrupted` 不自动修；RPC 错误映射：`version_conflict`/`manifest_stale` 409、`unknown_entry` 404、`validation_failed`/`forbidden_key` 400、`file_corrupted` 422
 

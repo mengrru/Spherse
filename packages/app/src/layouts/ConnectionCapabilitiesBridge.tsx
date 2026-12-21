@@ -28,7 +28,6 @@ export function ConnectionCapabilitiesBridge() {
   const accessToken = useAppStore((s) => s.connection.accessToken);
   const projectsKey = useAppStore((s) => Array.from(s.projects.keys()).sort().join("\0"));
   const activeProjectId = useAppStore((s) => s.activeProjectId);
-  const hasRestoreError = useAppStore((s) => s.restoreError !== null);
   const resumedAt = useBusStore((s) => s.resumedAt);
   const globalClient = useGlobalApiClient();
   const queryClient = useQueryClient();
@@ -103,13 +102,6 @@ export function ConnectionCapabilitiesBridge() {
   }, [clearRetryTimer]);
 
   useEffect(() => {
-    if (hasRestoreError) {
-      requestIdRef.current += 1;
-      clearRetryTimer();
-      inFlightRef.current = false;
-      return;
-    }
-
     if (connKey !== prevConnKeyRef.current) {
       const prevBaseUrl = prevBaseUrlRef.current;
       const isInitialMount = prevConnKeyRef.current === null;
@@ -154,20 +146,20 @@ export function ConnectionCapabilitiesBridge() {
       return;
     }
 
-    if (globalClient && !unsupportedRef.current && !inFlightRef.current && retryTimerRef.current === null) {
+    if (globalClient && activeProjectId && !unsupportedRef.current && !inFlightRef.current && retryTimerRef.current === null) {
       const cached = queryClient.getQueryData<ConnectionCapabilitiesResponse>(
         connectionQueryKeys.capabilities(),
       );
-      if (!cached || (activeProjectId && !hasProjectCapabilities(cached, activeProjectId))) {
+      if (!cached || !hasProjectCapabilities(cached, activeProjectId)) {
         fetchCapabilities(true);
       }
     }
-  }, [connKey, baseUrl, projectsKey, activeProjectId, hasRestoreError, globalClient, queryClient, fetchCapabilities, clearRetryTimer]);
+  }, [connKey, baseUrl, projectsKey, activeProjectId, globalClient, queryClient, fetchCapabilities, clearRetryTimer]);
 
   useEffect(() => {
     const prev = prevResumedAtRef.current;
     prevResumedAtRef.current = resumedAt;
-    if (hasRestoreError || resumedAt === null || resumedAt === prev) return;
+    if (resumedAt === null || resumedAt === prev) return;
     if (prev !== null) {
       unsupportedRef.current = false;
       fetchCapabilities(true);
@@ -179,7 +171,7 @@ export function ConnectionCapabilitiesBridge() {
     if (!cached && !inFlightRef.current && retryTimerRef.current === null && !unsupportedRef.current) {
       fetchCapabilities(true);
     }
-  }, [resumedAt, hasRestoreError, queryClient, fetchCapabilities]);
+  }, [resumedAt, queryClient, fetchCapabilities]);
 
   return null;
 }
