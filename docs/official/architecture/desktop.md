@@ -93,7 +93,8 @@
 
 browser 壳无 server 进程：先经 Web Locks 单实例门禁（`client/instance-lock.ts`，按 `storageKeyScope()` 隔离 `/browser/` 与 `/dev/browser/`，400ms 宽限 + `BroadcastChannel` 接管），获锁后在 DedicatedWorker（`packages/browser/src/worker/`）运行完整 runtime，解锁 OPFS `createSyncAccessHandle()` 原地追加。
 
-- **入口与启动**（`worker/index.ts` + `worker/worker-lock.ts` + `BrowserRpcApp.create`）：顶层同步监听 `spherse-worker-shutdown`
+- **入口与启动**（`worker/index.ts` + `worker/bootstrap.ts` + `worker/worker-lock.ts` + `BrowserRpcApp.create`）：顶层同步监听 `spherse-worker-shutdown`
+  - `vite.config.ts` 将非入口共享依赖拆入 `worker-shared-*.js` 避免动态 chunk 反向 import 入口触发 WebKit 重评估，且 `bootstrap.ts` 以 `globalThis[Symbol.for(...)]` 守卫单次启动
   - 访问 OPFS 前先获 Worker 级独占锁（`spherse:worker-runtime${scope}`）：正常等待 5s，超时后以 `steal: true` 接管僵尸锁；被抢占旧 Worker 经 `onStolen` 优雅退出并 `self.close()`
   - 顺序：`createAgentHost()` → 读 OPFS `${storageScope()}spherse-model-settings.json` 并 `applyModelSettings` → 配置 `VITE_CLOUD_API_BASE_URL` 时 `configureCloudProvider`
   - 随后依次：`ChatSessionHub` → `createRunConfigFanout` → `BrowserProjectRegistry` → `fanout.onRunConfigChange`

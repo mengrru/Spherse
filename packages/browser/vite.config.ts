@@ -11,6 +11,37 @@ const allowedSandboxHostOrigins = process.env.VITE_SANDBOX_ALLOWED_HOST_ORIGINS 
 
 const BRIDGE_TS_PATH = resolve(__dirname, "./src/sandbox/bridge.ts");
 const SANDBOX_SW_TS_PATH = resolve(__dirname, "./src/sw/sandbox-sw.ts");
+const WORKER_POLYFILLS_SUFFIX = "/packages/browser/src/worker/polyfills.ts";
+const workerStaticReachCache = new WeakMap<object, Set<string>>();
+
+function getWorkerStaticFromEntry(
+  getModuleInfo: (id: string) => { isEntry?: boolean; importedIds?: readonly string[] } | null,
+  getModuleIds: () => IterableIterator<string>,
+): Set<string> {
+  const cached = workerStaticReachCache.get(getModuleInfo);
+  if (cached) return cached;
+  const reachable = new Set<string>();
+  const queue: string[] = [];
+  for (const moduleId of getModuleIds()) {
+    const mod = getModuleInfo(moduleId);
+    if (mod?.isEntry) {
+      reachable.add(moduleId);
+      queue.push(moduleId);
+    }
+  }
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    const mod = getModuleInfo(current);
+    for (const dep of mod?.importedIds ?? []) {
+      if (!reachable.has(dep)) {
+        reachable.add(dep);
+        queue.push(dep);
+      }
+    }
+  }
+  workerStaticReachCache.set(getModuleInfo, reachable);
+  return reachable;
+}
 
 async function compileBridgeHtml(): Promise<string> {
   const source = readFileSync(BRIDGE_TS_PATH, "utf8");
@@ -142,6 +173,18 @@ export default defineConfig({
     rollupOptions: {
       output: {
         entryFileNames: "assets/worker-[hash].js",
+        manualChunks(id, { getModuleInfo, getModuleIds }) {
+          if (id.replace(/\\/g, "/").endsWith(WORKER_POLYFILLS_SUFFIX)) {
+            return "worker-shared";
+          }
+          const info = getModuleInfo(id);
+          if (!info || info.isEntry || info.dynamicImporters.length > 0) return undefined;
+          const staticFromEntry = getWorkerStaticFromEntry(getModuleInfo, getModuleIds);
+          if (!staticFromEntry.has(id)) return undefined;
+          return info.importers.some((importer) => !staticFromEntry.has(importer))
+            ? "worker-shared"
+            : undefined;
+        },
       },
       external: (id: string) =>
         id === "@modelcontextprotocol/client/stdio" ||

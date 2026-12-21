@@ -116,7 +116,7 @@ npm run check:hygiene                       # 校验无命中仓库 .gitignore �
 npm run check:i18n                          # 校验三语 locale key 与插值变量一致性
 npm run test:scripts                        # 运行根 scripts 单元测试（node --test）
 npm run verify                              # lint + check:deps + check:docs + check:hygiene + test:scripts + turbo(build/typecheck/test) + check:i18n
-npm run check:bundle                        # 构建后检查各端首屏与 Worker 包体预算（默认告警，--strict 报错）
+npm run check:bundle                        # 构建后检查各端首屏与 Worker 包体预算（预算默认告警、--strict 报错；Worker 入口零反向 import 恒硬阻断）
 npm run verify:e2e                          # verify + Electron E2E
 npm run verify:web-e2e                      # verify + Browser Playwright E2E
 ```

@@ -75,7 +75,7 @@
 
 ```bash
 npm run verify          # lint + check:deps + check:docs + check:hygiene + test:scripts + turbo(build/typecheck/test) + check:i18n
-npm run check:bundle    # 构建后检查各端首屏与 Worker 包体预算（默认告警，--strict 报错）
+npm run check:bundle    # 构建后检查各端首屏与 Worker 包体预算（预算默认告警、--strict 报错；Worker 入口零反向 import 恒硬阻断）
 npm run verify:e2e      # verify + desktop 全量 E2E（合并/发布前）
 npm run verify:web-e2e  # verify + browser Playwright E2E
 ```

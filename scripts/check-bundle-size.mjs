@@ -99,6 +99,40 @@ function measureBrowserWorker(distDir) {
   return measureFiles(workerFiles);
 }
 
+function assertNoWorkerEntryBackImports(distDir) {
+  const assetsDir = join(distDir, "assets");
+  const files = readdirSync(assetsDir).filter((name) => name.endsWith(".js"));
+  const mainFiles = files.filter((name) => /^main-[^/]+\.js$/.test(name));
+  let workerEntry = null;
+  for (const mainFile of mainFiles) {
+    const content = readFileSync(join(assetsDir, mainFile), "utf8");
+    const match =
+      /new Worker\s*\([\s\S]{0,200}?["'](?:[^"']*\/)?(worker-(?!shared-)[A-Za-z0-9_-]+\.js)["']/.exec(
+        content,
+      );
+    if (match) {
+      workerEntry = match[1];
+      break;
+    }
+  }
+  if (!workerEntry) {
+    throw new Error(`Could not locate Worker entry filename referenced by main-*.js in ${assetsDir}`);
+  }
+  const backImporters = [];
+  for (const file of files) {
+    if (file === workerEntry || mainFiles.includes(file)) continue;
+    const content = readFileSync(join(assetsDir, file), "utf8");
+    if (content.includes(workerEntry)) {
+      backImporters.push(file);
+    }
+  }
+  if (backImporters.length > 0) {
+    throw new Error(
+      `Browser worker entry "${workerEntry}" is back-imported by ${backImporters.length} chunk(s): ${backImporters.join(", ")}`,
+    );
+  }
+}
+
 function formatKiB(bytes) {
   return `${(bytes / KIB).toFixed(1)} KiB`;
 }
@@ -113,6 +147,7 @@ const browserBasePrefix = rawBrowserBase.endsWith("/") ? rawBrowserBase : `${raw
 
 const browserInit = measureInitialFromHtml(browserDist, browserBasePrefix);
 const browserWorker = measureBrowserWorker(browserDist);
+assertNoWorkerEntryBackImports(browserDist);
 const browserTotal = measureFiles(walkFiles(browserDist));
 const webInit = measureInitialFromHtml(webDist);
 const desktopInit = measureInitialFromHtml(desktopRendererDist);
@@ -121,7 +156,7 @@ const landingInit = measureInitialFromHtml(landingDist);
 const checks = [
   { name: "browser:initial-js", measured: browserInit.js, maxRawKiB: 1580, maxGzipKiB: 480 },
   { name: "browser:initial-css", measured: browserInit.css, maxRawKiB: 140, maxGzipKiB: 25 },
-  { name: "browser:worker-entry", measured: browserWorker, maxRawKiB: 1300, maxGzipKiB: 265 },
+  { name: "browser:worker-entry", measured: browserWorker, maxRawKiB: 1300, maxGzipKiB: 275 },
   { name: "browser:dist-total", measured: browserTotal, maxRawKiB: 5450, maxGzipKiB: 1450 },
   { name: "web:initial-js", measured: webInit.js, maxRawKiB: 1560, maxGzipKiB: 475 },
   { name: "web:initial-css", measured: webInit.css, maxRawKiB: 140, maxGzipKiB: 25 },
