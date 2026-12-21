@@ -10,6 +10,7 @@ import { createTypedRpcClient } from "@spherse/rpc";
 import { createBrowserAuthApi } from "./auth/cloud-auth.js";
 import {
   exportProjectZipFromDefaultRuntimeWorker,
+  gracefulStopDefaultRuntimeWorker,
   readPreviewFromDefaultRuntimeWorker,
 } from "./client/runtime-transport.js";
 import { createBrowserPreviewSandbox } from "./sandbox/host-sandbox.js";
@@ -31,6 +32,7 @@ export function createBrowserHostBridge(): HostBridge {
       await typed.call("settings.syncCloudAuth", { authenticated });
     },
     onRuntimeReopen: (listener) => rpcClient.onReopen(listener),
+    onBeforeOAuthNavigate: () => gracefulStopDefaultRuntimeWorker(),
   });
   const previewSandbox = createBrowserPreviewSandbox({
     readPreview: readPreviewFromDefaultRuntimeWorker,
@@ -135,7 +137,7 @@ export function createBrowserHostBridge(): HostBridge {
     channel,
     startup: {
       redirectMissingProjectToIndex: true,
-      restoreFailureNotice: "unexpected",
+      restoreFailureNotice: "runtime-recovery",
     },
     getServerBaseUrl: async () => window.location.origin,
     getServerAccessToken: async () => null,

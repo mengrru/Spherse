@@ -128,8 +128,7 @@ export async function acquireBrowserInstanceLock(
               release();
             };
 
-            const onPagehide = (event: PageTransitionEvent): void => {
-              if (event.persisted) return;
+            const onPagehide = (): void => {
               try {
                 options.onBeforePagehideRelease?.();
               } finally {

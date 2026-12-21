@@ -58,7 +58,7 @@
 
 | 层 | 内容 | 持久化 |
 |---|---|---|
-| app-store | connection、打开项目集合、activeProjectId | desktop 落 electron settings；web 走 HTTP + `localStorage`；browser 项目落 OPFS `spherse-registry.json`、`lastActive` 落 `localStorage`（带 scope 后缀） |
+| app-store | connection、打开项目集合、activeProjectId、`restoreError` | desktop 落 electron settings；web 走 HTTP + `localStorage`；browser 项目落 OPFS `spherse-registry.json`、`lastActive` 落 `localStorage`（带 scope 后缀） |
 | settings-store | `locale` / `tabsEnabled`（`bridge.prefs`）与桌面专属项（`bridge.desktopPrefs`，`loaded` 区分未加载与默认） | desktop 落 `hostPrefs`；web / browser 落 `localStorage` `spherse:prefs`（带环境后缀） |
 | TanStack Query | 项目数据（agents/sessions/content/fileTree/skills/triggers/welcome-page/custom-side-panel/floating-panels/theme-settings）与全局 key（marketplace-projects/prompts、connection-capabilities） | 内存 cache，项目级随关项目清除 |
 | project-data-store / preview-ticket-store / agent-theme-store | `initialMessage` 运行时投影 / 按 `projectId` 缓存 Scoped Preview Ticket 与 `readyEpoch`（静默续签不递增）/ 按 `projectId` 缓存 agent 主题单调版本号 | 纯内存（关项目即清） |
@@ -79,7 +79,8 @@
 | UiSdkBridge | fs-watch | 校验 `iframe-registry.ts` 分发 action / preview-fetch，300ms 防抖定向转发事件（见 [ui-sdk.md](ui-sdk.md)） |
 
 - 项目级桥统一挂 `ProjectRuntimeBridges`；App 级挂 `ApprovalNoticeBridge`、`UpdateNoticeBridge`、`AuthNoticeBridge` 与 `ConnectionCapabilitiesBridge`
-- 重连置 `resumedAt`，各桥经 `useReconnectedSync` 批量失效重拉；App 级重连刷项目列表并对消失项目重定向
+- 启动恢复由 `useStartupRestore` 编排；`runtime-recovery` 宿主启动失败进 `<StartupRecoveryView />`（重试/刷新）且延迟挂载 `AuthNoticeBridge`；browser 引导页能力未就绪时展示等待态
+- 重连置 `resumedAt`，各桥经 `useReconnectedSync` 批量失效重拉；App 级重连按需恢复 `restoreError` 或刷项目列表并对消失项目重定向
 
 ## 项目生命周期
 

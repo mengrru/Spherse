@@ -28,8 +28,103 @@ describe("acquireWorkerRuntimeLock", () => {
     const second = await secondPromise;
     try {
       expect(order).toEqual(["first-acquired", "second-acquired"]);
+      expect(first.stolen).toBe(false);
+      expect(second.stolen).toBe(false);
     } finally {
       second.release();
+    }
+  });
+
+  it("steals a stale lock after waitTimeoutMs and notifies prior holders (including Phase 2 holders) via onStolen", async () => {
+    const lockName = uniqueLock("worker-steal");
+    let firstStolen = 0;
+    const first = await acquireWorkerRuntimeLock({
+      lockName,
+      waitTimeoutMs: 500,
+      onStolen: () => {
+        firstStolen += 1;
+      },
+    });
+    expect(first.stolen).toBe(false);
+
+    let secondStolen = 0;
+    const second = await acquireWorkerRuntimeLock({
+      lockName,
+      waitTimeoutMs: 40,
+      onStolen: () => {
+        secondStolen += 1;
+      },
+    });
+    expect(second.stolen).toBe(true);
+    await vi.waitFor(() => expect(firstStolen).toBe(1));
+
+    const third = await acquireWorkerRuntimeLock({
+      lockName,
+      waitTimeoutMs: 40,
+    });
+    try {
+      expect(third.stolen).toBe(true);
+      await vi.waitFor(() => expect(secondStolen).toBe(1));
+    } finally {
+      third.release();
+      second.release();
+      first.release();
+    }
+  });
+
+  it("disables steal recovery when waitTimeoutMs is <= 0", async () => {
+    const lockName = uniqueLock("worker-no-timeout");
+    const first = await acquireWorkerRuntimeLock({ lockName, waitTimeoutMs: 0 });
+    const controller = new AbortController();
+    const waiter = acquireWorkerRuntimeLock({
+      lockName,
+      waitTimeoutMs: 0,
+      signal: controller.signal,
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    controller.abort();
+    await expect(waiter).rejects.toMatchObject({ name: "AbortError" });
+    first.release();
+  });
+
+  it("aborts immediately during Phase 2 steal if caller signal aborts before steal completes", async () => {
+    const lockName = uniqueLock("worker-steal-abort");
+    let stealCallback: (() => Promise<void>) | null = null;
+    const origRequest = navigator.locks.request.bind(navigator.locks);
+    vi.spyOn(navigator.locks, "request").mockImplementation(((
+      name: string,
+      options: LockOptions,
+      callback: LockGrantedCallback<unknown>,
+    ) => {
+      if (options?.steal) {
+        return new Promise<unknown>((resolve) => {
+          stealCallback = async () => {
+            await callback({ name, mode: "exclusive" });
+            resolve(undefined);
+          };
+        });
+      }
+      return origRequest(name, options, callback);
+    }) as typeof navigator.locks.request);
+
+    try {
+      const first = await acquireWorkerRuntimeLock({ lockName, waitTimeoutMs: 500 });
+      const controller = new AbortController();
+      const pending = acquireWorkerRuntimeLock({
+        lockName,
+        waitTimeoutMs: 25,
+        signal: controller.signal,
+      });
+
+      await vi.waitFor(() => expect(stealCallback).not.toBeNull());
+      controller.abort();
+      await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+
+      await stealCallback!();
+      first.release();
+    } finally {
+      vi.restoreAllMocks();
     }
   });
 

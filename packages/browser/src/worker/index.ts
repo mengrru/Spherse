@@ -11,6 +11,7 @@ const PONG_SIGNAL = "spherse-worker-pong";
 let appPromise: Promise<BrowserRpcApp | null> | null = null;
 let workerLock: WorkerRuntimeLock | null = null;
 let shuttingDown = false;
+let shutdownPromise: Promise<void> | null = null;
 const shutdownAbortController = new AbortController();
 
 function releaseWorkerLock(): void {
@@ -22,7 +23,27 @@ function releaseWorkerLock(): void {
 function getApp(): Promise<BrowserRpcApp | null> {
   if (!appPromise) {
     const pending = (async (): Promise<BrowserRpcApp | null> => {
-      const lock = await acquireWorkerRuntimeLock({ signal: shutdownAbortController.signal });
+      const lock = await acquireWorkerRuntimeLock({
+        signal: shutdownAbortController.signal,
+        onStolen: () => {
+          console.warn("[spherse-worker] worker runtime lock stolen; shutting down");
+          void handleShutdown().finally(() => {
+            try {
+              workerPort.postMessage({ type: ERROR_SIGNAL, message: "worker runtime lock stolen" });
+            } catch {
+              void 0;
+            }
+            try {
+              self.close();
+            } catch {
+              void 0;
+            }
+          });
+        },
+      });
+      if (lock.stolen) {
+        console.warn("[spherse-worker] recovered stale worker runtime lock via steal");
+      }
       if (shuttingDown) {
         lock.release();
         return null;
@@ -51,28 +72,31 @@ function getApp(): Promise<BrowserRpcApp | null> {
 
 const workerPort = self as unknown as RpcMessagePort;
 
-async function handleShutdown(): Promise<void> {
-  if (shuttingDown) return;
+function handleShutdown(): Promise<void> {
+  if (shutdownPromise) return shutdownPromise;
   shuttingDown = true;
   shutdownAbortController.abort();
-  try {
-    const current = appPromise;
-    if (current) {
-      const app = await current.catch(() => null);
-      if (app) {
-        await app.dispose();
+  shutdownPromise = (async () => {
+    try {
+      const current = appPromise;
+      if (current) {
+        const app = await current.catch(() => null);
+        if (app) {
+          await app.dispose();
+        }
+      }
+    } catch (err) {
+      console.error({ err }, "browser rpc app shutdown failed");
+    } finally {
+      releaseWorkerLock();
+      try {
+        workerPort.postMessage({ type: SHUTDOWN_ACK_SIGNAL });
+      } catch {
+        void 0;
       }
     }
-  } catch (err) {
-    console.error({ err }, "browser rpc app shutdown failed");
-  } finally {
-    releaseWorkerLock();
-    try {
-      workerPort.postMessage({ type: SHUTDOWN_ACK_SIGNAL });
-    } catch {
-      void 0;
-    }
-  }
+  })();
+  return shutdownPromise;
 }
 
 self.addEventListener("message", (ev: MessageEvent) => {

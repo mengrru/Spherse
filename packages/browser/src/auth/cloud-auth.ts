@@ -17,6 +17,7 @@ export interface BrowserAuthOptions {
   baseUrl?: string;
   fetchImpl?: typeof fetch;
   navigate?: (url: string) => void;
+  onBeforeOAuthNavigate?: () => Promise<void>;
   location?: {
     origin: string;
     pathname: string;
@@ -85,6 +86,7 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
   const scope = storageKeyScope(options.baseUrl);
   const normalizedBase = assetBase(options.baseUrl);
   const onSyncAuthToRuntime = options.onSyncAuthToRuntime;
+  const onBeforeOAuthNavigate = options.onBeforeOAuthNavigate;
 
   let pendingNotice: CloudAuthCallbackNotice | null = parseAndStripCallbackNotice(loc, replaceUrl);
   let pendingBroadcastOnSignIn = pendingNotice?.kind === "signed-in";
@@ -93,6 +95,7 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
   let pendingSilent = true;
   let lastCheckedAt = 0;
   let authGen = 0;
+  let oauthNavGen = 0;
   let runtimeEpoch = 0;
   let desiredAuth: boolean | null = null;
   let syncedRuntimeEpoch = -1;
@@ -457,10 +460,24 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
       };
     },
     signInWithOAuth(provider) {
+      if (disposed) return;
       const safeHash = loc.hash.startsWith("#/") ? loc.hash : "";
       const returnTo = `${loc.origin}${normalizedBase}${safeHash}`;
       const loginUrl = `${apiBase}/v1/auth/login?provider=${encodeURIComponent(provider)}&return_to=${encodeURIComponent(returnTo)}`;
-      navigate(loginUrl);
+      const navGen = ++oauthNavGen;
+      if (!onBeforeOAuthNavigate) {
+        navigate(loginUrl);
+        return;
+      }
+      void (async () => {
+        try {
+          await onBeforeOAuthNavigate();
+        } catch {
+          void 0;
+        }
+        if (disposed || navGen !== oauthNavGen) return;
+        navigate(loginUrl);
+      })();
     },
     async signOut() {
       const controller = new AbortController();
@@ -503,6 +520,7 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
     },
     dispose() {
       disposed = true;
+      oauthNavGen += 1;
       creditsEpoch += 1;
       pendingCreditsRefresh = null;
       listeners.clear();
