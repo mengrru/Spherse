@@ -164,4 +164,31 @@ describe("OpfsFsPort inside DedicatedWorker (createSyncAccessHandle)", () => {
     expect(res.observedDuration).toBeGreaterThanOrEqual(15);
     expect(res.durationAfterFinish).toBe(0);
   });
+
+  it("preserves strict FIFO causal read/write ordering, avoids watch re-entrancy deadlocks, and survives mixed streaming stress", async () => {
+    const res = await runInDedicatedWorker<{
+      maxActive: number;
+      causalReads: string[];
+      missingErr: string;
+      casErr: string;
+      reentrantCount: number;
+      logLineCount: number;
+      firstLogLine: string;
+      lastLogLine: string;
+      finalMetaUpdatedAt: number;
+      finalPeerStep: number;
+      finalRootStep: number;
+    }>("fifo-ordering-and-deadlock-freedom");
+    expect(res.maxActive).toBe(1);
+    expect(res.causalReads).toEqual(["v1", "v1-v2", "v3"]);
+    expect(res.missingErr).toBe("NotFoundError");
+    expect(res.casErr).toBe("ConflictError");
+    expect(res.reentrantCount).toBe(6);
+    expect(res.logLineCount).toBe(30);
+    expect(res.firstLogLine).toBe('{"seq":0}');
+    expect(res.lastLogLine).toBe('{"seq":29}');
+    expect(res.finalMetaUpdatedAt).toBe(29);
+    expect(res.finalPeerStep).toBe(27);
+    expect(res.finalRootStep).toBe(27);
+  });
 });

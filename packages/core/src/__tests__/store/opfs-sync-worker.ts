@@ -522,6 +522,136 @@ async function runAction(action: string, rootName: string): Promise<unknown> {
       }
     }
 
+    if (action === "fifo-ordering-and-deadlock-freedom") {
+      const peerPort = await OpfsFsPort.open(`${rootName}-peer`);
+      const rootPort = await OpfsFsPort.open("");
+      const rootMetaPath = `${rootName}-stress-meta.json`;
+      await port.writeFile("stories/ch1/scene.md", "scene-0");
+      await port.writeFile("cards/panel.html", "<h1>Panel</h1>");
+
+      const fileProto = FileSystemFileHandle.prototype as FileSystemFileHandle & {
+        createSyncAccessHandle?: () => Promise<unknown>;
+        getFile: FileSystemFileHandle["getFile"];
+      };
+      const dirProto = FileSystemDirectoryHandle.prototype;
+      const origSync = fileProto.createSyncAccessHandle!;
+      const origGetFile = fileProto.getFile;
+      const origValues = dirProto.values;
+
+      let active = 0;
+      let maxActive = 0;
+      const track = async <T>(fn: () => Promise<T>): Promise<T> => {
+        active += 1;
+        if (active > maxActive) maxActive = active;
+        try {
+          await new Promise((r) => setTimeout(r, 2));
+          return await fn();
+        } finally {
+          active -= 1;
+        }
+      };
+
+      fileProto.createSyncAccessHandle = function () {
+        return track(() => origSync.call(this));
+      };
+      fileProto.getFile = function () {
+        return track(() => origGetFile.call(this));
+      };
+      dirProto.values = function () {
+        const inner = origValues.call(this);
+        return (async function* (): FileSystemDirectoryHandleAsyncIterator<FileSystemHandle> {
+          active += 1;
+          if (active > maxActive) maxActive = active;
+          try {
+            await new Promise((r) => setTimeout(r, 2));
+            for await (const entry of inner) {
+              yield entry;
+            }
+          } finally {
+            active -= 1;
+          }
+          return undefined;
+        })();
+      };
+
+      const reentrantReads: Promise<unknown>[] = [];
+      const stopWatch = port.watch("", (ev) => {
+        if (ev.relPath === "seq.txt") {
+          reentrantReads.push(port.stat("seq.txt"));
+          reentrantReads.push(port.readFile("seq.txt"));
+        }
+      });
+
+      try {
+        const w1 = port.writeFile("seq.txt", "v1");
+        const r1 = port.readFile("seq.txt");
+        const a2 = port.appendFile("seq.txt", "-v2");
+        const r2 = port.readFile("seq.txt");
+        const badRead = port.readFile("does-not-exist.txt").then(
+          () => "unexpected",
+          (err: unknown) => (err as { name?: string })?.name ?? "error",
+        );
+        const badCas = port.appendFile("seq.txt", "-bad", { expectedSize: 9999 }).then(
+          () => "unexpected",
+          (err: unknown) => (err instanceof ConflictError ? "ConflictError" : "other"),
+        );
+        const w3 = port.writeFile("seq.txt", "v3");
+        const r3 = port.readFile("seq.txt");
+
+        const [, read1, , read2, missingErr, casErr, , read3] = await Promise.all([
+          w1,
+          r1,
+          a2,
+          r2,
+          badRead,
+          badCas,
+          w3,
+          r3,
+        ]);
+        await Promise.all(reentrantReads);
+
+        const stressOps: Promise<unknown>[] = [];
+        for (let i = 0; i < 30; i += 1) {
+          stressOps.push(port.appendFile("sessions/s1/00000000.jsonl", `{"seq":${i}}\n`));
+          stressOps.push(port.writeFile("sessions/s1/meta.json", JSON.stringify({ updatedAt: i })));
+          stressOps.push(port.readdir("stories"));
+          stressOps.push(port.stat("stories/ch1/scene.md"));
+          stressOps.push(port.readFileSlice("cards/panel.html"));
+          if (i % 3 === 0) {
+            stressOps.push(peerPort.writeFile("data/state.data.json", JSON.stringify({ step: i })));
+            stressOps.push(rootPort.writeFile(rootMetaPath, JSON.stringify({ step: i })));
+          }
+        }
+        await Promise.all(stressOps);
+
+        const logLines = (await port.readFile("sessions/s1/00000000.jsonl")).trim().split("\n");
+        const finalMeta = JSON.parse(await port.readFile("sessions/s1/meta.json")) as { updatedAt: number };
+        const finalPeer = JSON.parse(await peerPort.readFile("data/state.data.json")) as { step: number };
+        const finalRoot = JSON.parse(await rootPort.readFile(rootMetaPath)) as { step: number };
+
+        return {
+          maxActive,
+          causalReads: [read1, read2, read3],
+          missingErr,
+          casErr,
+          reentrantCount: reentrantReads.length,
+          logLineCount: logLines.length,
+          firstLogLine: logLines[0],
+          lastLogLine: logLines[logLines.length - 1],
+          finalMetaUpdatedAt: finalMeta.updatedAt,
+          finalPeerStep: finalPeer.step,
+          finalRootStep: finalRoot.step,
+        };
+      } finally {
+        stopWatch();
+        fileProto.createSyncAccessHandle = origSync;
+        fileProto.getFile = origGetFile;
+        dirProto.values = origValues;
+        await rootPort.unlink(rootMetaPath).catch(() => {});
+        await peerPort.destroy();
+      }
+    }
+
     throw new Error(`Unknown worker action: ${action}`);
   } finally {
     await port.destroy();
