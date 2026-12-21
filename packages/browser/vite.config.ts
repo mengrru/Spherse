@@ -142,6 +142,22 @@ export default defineConfig({
     rollupOptions: {
       output: {
         entryFileNames: "assets/worker-[hash].js",
+        manualChunks(id, { getModuleInfo }) {
+          const info = getModuleInfo(id);
+          if (!info || info.isEntry || info.dynamicImporters.length > 0) return undefined;
+          const isStaticFromEntry = (moduleId: string, seen = new Set<string>()): boolean => {
+            if (seen.has(moduleId)) return false;
+            seen.add(moduleId);
+            const mod = getModuleInfo(moduleId);
+            if (!mod) return false;
+            if (mod.isEntry) return true;
+            return mod.importers.some((importer) => isStaticFromEntry(importer, seen));
+          };
+          if (!isStaticFromEntry(id)) return undefined;
+          return info.importers.some((importer) => !isStaticFromEntry(importer))
+            ? "worker-shared"
+            : undefined;
+        },
       },
       external: (id: string) =>
         id === "@modelcontextprotocol/client/stdio" ||
