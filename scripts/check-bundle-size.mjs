@@ -106,7 +106,10 @@ function assertNoWorkerEntryBackImports(distDir) {
   let workerEntry = null;
   for (const mainFile of mainFiles) {
     const content = readFileSync(join(assetsDir, mainFile), "utf8");
-    const match = /new Worker\s*\(\s*new URL\(\s*["'][^"']*\/(worker-[A-Za-z0-9_-]+\.js)["']/.exec(content);
+    const match =
+      /new Worker\s*\([\s\S]{0,200}?["'](?:[^"']*\/)?(worker-(?!shared-)[A-Za-z0-9_-]+\.js)["']/.exec(
+        content,
+      );
     if (match) {
       workerEntry = match[1];
       break;

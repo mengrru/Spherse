@@ -93,10 +93,28 @@ describe("startBrowserWorker", () => {
     await vi.waitFor(() => expect(fake.close).toHaveBeenCalledTimes(1));
     expect(dispose).toHaveBeenCalledTimes(1);
     expect(release).toHaveBeenCalledTimes(1);
-    expect(fake.posted).toContainEqual({ type: "spherse-worker-shutdown-ack" });
-    expect(fake.posted).toContainEqual({
-      type: "spherse-worker-error",
-      message: "worker runtime lock stolen",
+    expect(fake.posted).toEqual([
+      { type: "spherse-worker-shutdown-ack" },
+      { type: "spherse-worker-error", message: "worker runtime lock stolen" },
+    ]);
+  });
+
+  it("releases worker lock and posts ERROR_SIGNAL when createApp fails", async () => {
+    const guardTarget: Record<symbol, unknown> = {};
+    const fake = createFakeWorkerScope();
+    const release = vi.fn();
+    const acquireLock = vi.fn(async (): Promise<WorkerRuntimeLock> => ({ stolen: false, release }));
+    const createApp = vi.fn(async (): Promise<WorkerAppLike> => {
+      throw new Error("OPFS init failed");
     });
+
+    startBrowserWorker({ guardTarget, scope: fake.scope, acquireLock, createApp });
+
+    await vi.waitFor(() =>
+      expect(fake.posted).toEqual([
+        { type: "spherse-worker-error", message: "OPFS init failed" },
+      ]),
+    );
+    expect(release).toHaveBeenCalledTimes(1);
   });
 });
