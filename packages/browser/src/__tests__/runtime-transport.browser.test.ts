@@ -775,4 +775,59 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
       vi.useRealTimers();
     }
   });
+
+  it("handles worker binary preview/export requests, keeps stall probe armed across RPC close, and rejects on worker reset", async () => {
+    vi.useFakeTimers();
+    try {
+      const { port, createdCount } = installFakeDedicatedWorker();
+      const runtime = new RuntimeWorker({ probeTimeoutMs: 500, stallProbeDelayMs: 400 });
+      activeRuntimes.push(runtime);
+      const transport = new RpcWorkerTransport(runtime);
+      const frames: unknown[] = [];
+      transport.onFrame((frame) => frames.push(frame));
+
+      const boot = transport.connect();
+      port.emit({ type: READY_SIGNAL });
+      await boot;
+
+      const previewReq = runtime.readPreviewResource("p1", "cards/demo.html", { urlEncoded: true });
+      await vi.advanceTimersByTimeAsync(0);
+      const binCall = port.postMessage.mock.calls.find(
+        ([msg]) => typeof msg === "object" && msg !== null && (msg as { type?: unknown }).type === "spherse-worker-bin-req",
+      )?.[0] as { id: number; op: string; projectId: string; relPath: string } | undefined;
+      expect(binCall).toMatchObject({ op: "preview", projectId: "p1", relPath: "cards/demo.html" });
+
+      const body = new TextEncoder().encode("<h1>ok</h1>").buffer;
+      port.emit({
+        type: "spherse-worker-bin-res",
+        id: binCall!.id,
+        ok: true,
+        preview: { status: 200, contentType: "text/html", headers: { "Content-Type": "text/html" }, body },
+      });
+      const previewRes = await previewReq;
+      expect(previewRes.status).toBe(200);
+      expect(new TextDecoder().decode(previewRes.body)).toBe("<h1>ok</h1>");
+      expect(frames).toEqual([]);
+
+      const stalledExport = runtime.exportProjectZip("p1", "template");
+      const stalledOutcome = stalledExport.then(
+        () => "resolved",
+        (err: Error) => err.message,
+      );
+      await vi.advanceTimersByTimeAsync(0);
+
+      transport.send({ type: "close" });
+      await vi.advanceTimersByTimeAsync(400);
+      const pings = port.postMessage.mock.calls.filter(
+        ([msg]) => typeof msg === "object" && msg !== null && (msg as { type?: unknown }).type === PING_SIGNAL,
+      );
+      expect(pings).toHaveLength(1);
+
+      await vi.advanceTimersByTimeAsync(500);
+      expect(await stalledOutcome).toContain("spherse runtime worker closed");
+      expect(createdCount()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

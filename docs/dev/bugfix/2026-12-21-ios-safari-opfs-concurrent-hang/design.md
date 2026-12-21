@@ -1,247 +1,232 @@
-# Design: 修复 iOS Safari 聊天时打开默认侧边面板导致 OPFS / Worker 读写全挂
+# Design: 单一 OPFS Gateway 架构收敛与 iOS Safari 并发挂死根治
 
 - 日期：2026-12-21
-- 状态：implemented（已完成实现、回归测试、全量 verify / E2E 与独立代码评审修订）
+- 状态：reviewed（已采纳独立设计评审全部 3 Critical / 5 Important / 4 Medium / 2 Minor 反馈）
 - 分支：`fix/ios-safari-opfs-concurrent-hang-6a3f`（基于 `origin/dev` `604d1966`）
 - 复现环境：iOS Safari、Browser 版（`https://spherse.app/`）
 
 ---
 
-## 1. 背景与根因分析
+## 1. 背景与根因
 
 ### 1.1 复现现象
-用户反馈：iOS Safari 聊天时打开默认侧边面板并展开文件夹，可能出现：
+iOS Safari（Browser 版）在聊天期间打开默认侧边面板并展开文件夹时，可能出现：
 1. 展开文件夹一直显示「加载中」（`content.list` pending 不返回）；
-2. 当前 chat 停在「思考中」（事件流中断、疑似 event log 写不进去）；
+2. 当前 chat 停在「思考中」（事件流中断）；
 3. 切换到其它 chat 页顶部一直显示「连接已断开，正在重连…」；
 4. 切换到其它 HTML 或文件一直显示「加载中」；
 5. 整个 OPFS 读写不可用，必须手动刷新页面才能恢复。
 
-### 1.2 决定性证据与双层根因
-
-切换到其它 chat 页时，`session-link-rpc.ts:53-56` 将状态置为 `connecting`（展示「连接已断开，正在重连…」）并发送 `{ type: "sub", scope: "chat:..." }`。Worker 侧 `RpcConnectionHandler.handleChatSub`（`packages/rpc/src/host/connection.ts:169-214`）是 **100% 同步**回复 `{ type: "snapshot", id, events: [] }` 的，不 `await` 任何 OPFS I/O。该订阅一直收不到 `snapshot`，同时 `content.list` / `content.read` 均停留在 pending（未快速 reject），证明：**主线程 `RuntimeWorker` 仍认为 `endpointReady === true`，但 DedicatedWorker 本身已停止处理任何 `onmessage`（要么静默死亡，要么线程被同步 OPFS IPC 冻死）**。
-
-端到端核查确认由两层缺陷叠加构成：
-
-1. **诱因层（iOS Safari OPFS 并发争用与写放大）**
-   - iOS Safari（WebKit）不支持 `FileSystemFileHandle.createWritable()`，`OpfsFsPort`（`packages/core/src/store/opfs-fs-port.ts`）的所有写操作（`writeFile`、`writeBinaryFile`、`writeFileIfMissing`、`appendFile`）均走独占 `createSyncAccessHandle()`（同步 IPC 至 WebKit Storage 进程）。
-   - `OpfsFsPort` 当前仅按单路径 `pathChains` 串行，不同文件/目录（如聊天持续 `appendFile(".../00000000.jsonl")` / `writeFile(".../meta.json")` 与展开目录 `stat` / `readdir` `dir.values()`）会在同一 Worker 内并发撞车，且零瞬态锁重试（`NoModificationAllowedError` / `NotReadableError`）、零单操作超时、永久缓存 `this.root` 不刷新；一旦单次底层 OPFS 调用挂起叠加 `withTreeLock`，`activeTreeBarrier` 将永久堵死全项目读写。
-   - `DataStore.persistLocked`（`packages/core/src/plugins/data/data-store.ts:117-120`）未像 `JsonlSessionStore` / `JsonlMemoryStore` 那样检查 `fsPort.capabilities.atomicRename`，在 OPFS（`atomicRename: false`）上仍无条件执行 `writeBinaryFile(tmp)` + `fsPort.rename(tmp, rel)`，把单次写入放大为 3 次 OPFS 操作并触发全局 `withTreeLock` 屏障。
-   - `packages/browser/src/worker/opfs-json.ts`（Worker 读写 `spherse-registry.json` / `spherse-model-settings.json`）缺乏瞬态锁重试且按文件拆队列，与主线程/SW `packages/browser/src/sandbox/opfs-preview.ts` 读 `spherse-registry.json` 存在短暂锁竞争。
-   - `OpfsFsPort.appendFile`（`opfs-fs-port.ts:577-582`）遇到瞬态 `NoModificationAllowedError` 零重试即转为致命 `ConflictError`，易误触发 `SessionEventLog.failPersist` 驱逐活会话。
-
-2. **自愈盲区层（Worker 静默死亡或同步冻死后主线程永久黑洞）**
-   - PR #259 在 `packages/browser/src/worker/index.ts:27-36` 新增 `onStolen` → `handleShutdown()` → `self.close()`，但 `self.close()` 不触发主线程 `worker.onerror`，且 `packages/browser/src/client/runtime-transport.ts:385-400`（第 395 行）在活连接上直接丢弃 `SHUTDOWN_ACK_SIGNAL`；一旦活 Worker 主动退出，主线程永久维持 `endpointReady === true` 并向死 Worker 投递 RPC。
-   - 前台运行期间 `RuntimeWorker.probe()` 从不运行（仅在切后台回来的 `visibilitychange` / `pageshow` / `online` 触发一次），`RpcClient.call` / `subscribe` 无停滞探活；一旦 Worker 被 WebKit 静默杀掉或卡死在同步 OPFS IPC，主线程永不重置重建。
-   - PR #259 将 `BOOT_TIMEOUT_MS` 缩至 `15_000ms`，而 `worker-lock.ts` 僵尸锁恢复需先等 `5_000ms` 再 `steal: true`，仅留 `10_000ms` 给移动 Safari 冷启动 `registry.load()` 预热多项目。
+### 1.2 结构性根因（架构错配 + 自愈盲区）
+1. **无单一 OPFS Owner，4 处入口各自直连 OPFS 撞锁**：
+   - 每个打开项目各自一个 `OpfsFsPort` 实例（原本仅按单路径 `pathChains` 串行）；
+   - Worker 内 `opfs-json.ts` 另写一套 125 行 `createSyncAccessHandle`/`createWritable` 读写 `spherse-registry.json` 与 `spherse-model-settings.json`；
+   - Worker 内 `registry.ts` `opfsProjectDirExists` 绕过队列直调 `navigator.storage.getDirectory()`；
+   - 主线程 `host-sandbox.ts`（HTML 卡片 / 侧边面板 / 欢迎页 / 预览）与 `project-export.ts`（ZIP 导出）直接从主线程碰 OPFS，跨线程撞击 Worker 的独占 `createSyncAccessHandle()`；
+   - `DataStore.persistLocked` 在 OPFS（`atomicRename: false`）上仍走 `.spdata.tmp` + `rename` 放大写入。
+2. **Chrome / Safari 写入路径分裂与过度臃肿**：
+   - `OpfsFsPort` 同时在每个写方法里维护 `createWritable` 与 `createSyncAccessHandle` 双套实现，且优先 `createWritable`，导致 Chrome 与 Safari 在 Worker 内走完全不同的写入路径，问题仅在 iOS Safari 真机暴露；
+   - 第一版在 `OpfsFsPort` 内部叠了 `opTimeoutMs` + `AbortSignal` + `touch()` 续命状态机（膨胀至 ~980 行），与外层 `RuntimeWorker` 停滞探活重启职责重复。
+3. **Worker 静默退出 / 冻结后主线程无感知**：
+   - PR #259 `onStolen` 触发 `self.close()` 不触发主线程 `worker.onerror`，且活连接丢弃 `SHUTDOWN_ACK_SIGNAL`；
+   - 前台运行期无停滞探活，Worker 死亡或同步 OPFS IPC 冻死后主线程永久维持 `endpointReady === true`；
+   - `BOOT_TIMEOUT_MS`（`15_000ms`）扣除 `worker-lock` 5s 宽限等待后仅剩 10s。
 
 ---
 
-## 2. 已确认决策
+## 2. 架构目标与核心原则
 
-1. **采用方案 2B（保持单一 `packages/browser/src/sandbox/opfs-preview.ts` 通路，不额外引入第二套 Worker 二进制预览通道）**：`host-sandbox.ts` 与 `sw/index.ts` 继续共用 `opfs-preview.ts` 与 `retryOnOpfsLock`，避免与 SW 双通路维护负担。
-2. **层 1（`packages/core`）**：`OpfsFsPort` 单实例全操作 FIFO 串行 + 瞬态锁退避重试 + 单操作超时防毒化与按需根句柄刷新；`DataStore` 尊重 `fsPort.capabilities.atomicRename`。
-3. **层 3（`packages/browser`）**：Worker 自停主线程即时感知 + 前台在途请求停滞自动探活与自动重建自愈 + `BOOT_TIMEOUT_MS` 调至 `20_000ms` + `opfs-json.ts` 单一 FIFO 串行与瞬态锁重试 + 明确诊断日志。
+1. **单一 OPFS Owner（Worker 内唯一全局调度队列）**：
+   - **主线程 0 处直接访问 OPFS**：HTML 侧边面板/卡片/文件预览（`host-sandbox.ts`）与 ZIP 导出（`project-export.ts`）全部通过 `RuntimeWorker` 二进制通道经 DedicatedWorker 读写并 Transferable `ArrayBuffer` 零拷贝回传；
+   - **Worker 内单一全局队列**：所有项目 `OpfsFsPort`、`opfs-json.ts`、`registry.ts` 目录探测、Worker 内预览读取与 ZIP 导出，**全部共享同一个模块级 `OpfsDriver` 全局 FIFO 队列**；
+   - **Service Worker（`sw/index.ts`）最小必要直读**：`sw/index.ts` 仅服务同源非文档子资源（如页面重载早期尚未建立 Worker 连接时的 `<link id="custom-theme-link">` 与 `<img>`），继续复用 `opfs-preview.ts` 共享响应构建与轻退避读重试；文档/iframe 预览一律经 `host-sandbox.ts` → Worker Gateway。
+2. **统一 DedicatedWorker 写入路径（消除 Chrome/Safari 分叉）**：
+   - `OpfsDriver` 对所有写操作（`writeBytes`、`appendBytes`、`writeBytesIfEmpty`）**一律优先使用 `createSyncAccessHandle()`**（Chrome/Firefox/Safari 的 DedicatedWorker 全部原生支持），仅在无 `createSyncAccessHandle` 的非 Worker 环境（如 Window 上下文 Vitest 单测）回退 `createWritable()`。
+3. **职责分离与 Crash-Only 恢复**：
+   - 底层 `OpfsDriver` 保持极简（单全局 FIFO 队列 + 缓存根句柄遇 `InvalidStateError`/`UnknownError` 自动刷新 + 瞬态锁重试 + 同步句柄统一原语 + 极简 `activeStepStartedAt` 单步耗时探针），**彻底移除 `OpfsFsPort` 内部 `opTimeoutMs`/`AbortSignal`/`touch()` 状态机**；
+   - 上层 `OpfsFsPort` 瘦身为纯薄壳 prefix 视图（路径校验、prefix 拼接、递归 `copyTree`/`rename`、`watch` 事件、单槽 `readFileSlice`、静态只读 `getActiveOpDurationMs()`）；
+   - 真正的 Worker 冻结或 OPFS 异步 IPC 挂死统一交由外层 `RuntimeWorker` 恢复：`worker/index.ts` 在 `PING_SIGNAL` 检查 `OpfsFsPort.getActiveOpDurationMs() >= 15_000` 时拒绝回 `PONG`，使「JS 线程冻死」与「异步 OPFS Promise 永不 settle」两种故障收敛到同一条 `4s stallTimer` → `5s probe-timeout` → 强杀重建 + `onReopen` 恢复路径。
 
 ---
 
 ## 3. 详细设计
 
-### 3.1 `OpfsFsPort` 串行化、瞬态锁重试、超时防毒化与根句柄刷新
+### 3.1 `@spherse/core`：`opfs-driver.ts` + 薄壳 `opfs-fs-port.ts`
 
-改动文件：
-- `packages/core/src/store/opfs-fs-port.ts`
+新增文件：
+- `packages/core/src/store/opfs-driver.ts`（包内私有模块，不加入 `packages/core/src/index.ts` 导出面）
 
-设计要点：
-1. **构造选项（向后兼容，不扩大 `@spherse/core` 根导出面）**：
-   - 在 `opfs-fs-port.ts` 内 `export interface OpfsFsPortOptions`（满足 `.d.ts` 声明引用、不在 `packages/core/src/index.ts` 重导出以保持 `exports.test.ts` 快照不变），作为 `OpfsFsPort.open(rootDirName: string, options?: OpfsFsPortOptions)` 可选参数：
-     - `readonly opTimeoutMs?: number`（默认 `15_000`；`<= 0` 或非有限值时禁用超时）；
-     - `readonly lockRetryDelaysMs?: readonly number[]`（默认 `[20, 40, 80, 160, 320]`）。
-2. **单一 FIFO 串行队列（替代 `pathChains` + `treeChain` + `activeTreeBarrier`）**：
-   - 维护 `private opChain: Promise<void> = Promise.resolve();`。
-   - 所有公共方法入口先做同步路径校验 `assertRelInside`（与既有参数错误语义一致），再通过 `enqueueOp<T>(fn: (signal: AbortSignal) => Promise<T>)` 排队串行执行。
-   - **收益**：同一 `OpfsFsPort` 内任意时刻至多有一个 OPFS 操作在途，彻底消除同 Worker 内 `createSyncAccessHandle()` 与 `dir.values()` / `getFile()` / `removeEntry()` 并发争用，且结构上彻底移除 `activeTreeBarrier` 死锁面；所有 `watch` 回调仍在操作末尾同步触发，保持既有确定性事件序（且无重入公共方法风险）。
-3. **单操作超时计时起点、中止守卫与防误删**：
-   - **计时起点与递归续期**：在 `enqueueOp` 中**拿到 FIFO 槽位（`await prev` 之后）即将执行 `fn(controller.signal, touch)` 时才启动 `setTimeout(..., opTimeoutMs)`**，防止突发并发排队时队尾合法操作被前序操作拖死；`copyTreeInternal` / `rename` 在每个文件/目录条目处理前后调用 `touch()` 续期看门狗，防止健康大目录复制/移动被固定 15s 误杀，同时单次挂起仍受 15s 上限约束。
-   - **防毒化与防 unhandledRejection**：
-     - 每次操作创建独立 `AbortController`；
-     - 为底层 `work = fn(controller.signal)` 预先挂 `work.catch(() => {})` 避免超时后迟到拒绝引发 unhandledRejection；
-     - 超时时调 `controller.abort()`、置 `this.root = null` 并以 `name = "TimeoutError"` 的 `Error` reject；
-     - `finally` 清除 timer 并释放队列 `release()`，保证单次超时绝不毒化后续排队操作。
-   - **全路径中止守卫（绝不迟到写盘、绝不误删后继文件、绝不泄漏句柄）**：
-     - 将 `signal: AbortSignal` 透传至所有内部方法；
-     - 在每个写/删/提交边界前检查 `assertNotAborted(signal)`：
-       - `fileForWrite` / `ensureDir` 之后；
-       - `createSyncAccessHandle()` 返回后：若 `signal.aborted`，立刻 `access.close()` 并抛超时错；
-       - `createWritable()` 返回后及 `writable.write(...)` 返回后、`writable.close()` 之前：若 `signal.aborted`，立刻 `await writable.abort().catch(() => {})` 并抛超时错；
-       - `dir.removeEntry(...)` 之前；
-       - `copyTreeInternal` 每次递归/循环与 `rename` 执行 `rmInternal(fromSegments)` 之前（防止大目录半拷贝超时后还删源目录）；
-       - `emitCreatedDirs` / `emitWatch` 之前；
-     - **孤儿文件清理守卫**：`writeBinaryInternal` 与 `writeFileIfMissing` 的错误分支中，所有 `this.rmInternal(...)` 孤儿清理均以 `if (!signal.aborted)` 保护——防止超时释放队列后，迟到错误把后续操作刚写入的同名文件误删（非超时写错仍正常清理孤儿文件以保持既有契约）。
-4. **参数化根句柄刷新 `getRoot(create: boolean, signal?: AbortSignal)`**：
-   - 保留 `private root: FileSystemDirectoryHandle | null`。
-   - `destroy()` 执行结束后将 `this.root = null`。
-   - `getRoot(create, signal)`：
-     - 若 `this.root !== null` 直接返回；
-     - 否则经 `navigator.storage.getDirectory()` 逐段 `getDirectoryHandle(part, { create })`：
-       - 只读/遍历/stat/unlink/rm 路径传 `create = false`（目录已删除时遇 `NotFoundError` 按原语义返回 `null` / 抛 `NotFoundError` / no-op，**绝不复活已销毁目录**）；
-       - 写/mkdirp/copyTree 目标路径传 `create = true`；
-     - 回填缓存前检查 `if (!signal?.aborted) this.root = dir;`（防止超时迟到的旧 `getRoot` 覆盖新根句柄）。
-   - 遇到 `InvalidStateError` / `UnknownError` 或超时时置 `this.root = null`，供下次操作自动刷新。
-5. **全分支瞬态 OPFS 锁重试**：
-   - 内置 `retryTransientOpfs(fn, delays, shouldRetry, signal)`（睡眠监听 `signal` 立即中止，绝不拖延超时）：
-     - 读/遍历/stat 路径（`readFile`、`readBinaryFile`、`statSegments`、`readdirSegments`、`copyFileInternal` 源读、`appendFile` 的 `createWritable` 降级分支 `handle.getFile()`）：对 `NoModificationAllowedError` / `NotReadableError` 重试；
-     - 写句柄获取路径（`writeTextInternal`、`writeBinaryInternal`、`writeFileIfMissing` 含非空与空内容两分支、`appendFile` 同步与 `createWritable` 两分支）：对 `NoModificationAllowedError` 重试；仅在**获取句柄阶段**重试，绝不在已写入字节后重试；
-     - 删除路径（`unlink`、`rmInternal` 的 `dir.removeEntry`）：对 `NoModificationAllowedError` 重试（`NotFoundError` 保持幂等返回）；
-     - `appendFile(..., { expectedSize })` 与 `writeFileIfMissing` 在重试耗尽后保持既有契约：前者将 `NoModificationAllowedError` 映射为 `ConflictError`，后者返回 `false`。
-   - 备注：`packages/browser/src/project-export.ts` 既有的 `wrapFsPortWithLockRetry` 可传 `{ lockRetryDelaysMs: [] }` 给 `OpfsFsPort.open` 以避免内外 5×5 重试放大（同时保持导出重试语义完全一致）。
+改造文件：
+- `packages/core/src/store/opfs-fs-port.ts`（保持 `@spherse/core` 根导出面 `OpfsFsPort` 完全不变，不改 `exports.test.ts`）
+- `packages/core/src/plugins/data/data-store.ts`（已改：`persistLocked` 检查 `fsPort.capabilities.atomicRename`）
 
-### 3.2 `DataStore` 尊重 `fsPort.capabilities.atomicRename`
+#### `opfs-driver.ts` 职责（~175 行）
+1. **全局单队列、根句柄缓存与单步耗时探针**：
+   - 模块级 `let opChain: Promise<void> = Promise.resolve();`、`let cachedRoot: FileSystemDirectoryHandle | null = null;`、`let activeStepStartedAt: number | null = null;`；
+   - `trackOpfsStep<T>(fn: () => Promise<T>): Promise<T>` 包裹每次底层 OPFS Web API 调用（开始置 `activeStepStartedAt = Date.now()`，`finally` 置 `null`）；`getActiveOpfsStepDurationMs(): number` 供 `OpfsFsPort.getActiveOpDurationMs()` 查询（长 `copyTree`/ZIP 导出按文件步进持续刷新，绝不误杀；单次底层 OPFS Promise 挂死超过 15s 即被 `PING` 拒答触发外层强杀重建）；
+   - `enqueueOpfs<T>(fn: (root: FileSystemDirectoryHandle) => Promise<T>): Promise<T>`：
+     - 严格 FIFO 串行排队，单次抛错不毒化后续队列；
+     - 惰性获取并缓存 `navigator.storage.getDirectory()`；
+     - 捕获 `InvalidStateError` / `UnknownError` 时置 `cachedRoot = null`，下次操作自动刷新。
+2. **统一瞬态锁重试**：
+   - `DEFAULT_LOCK_RETRY_DELAYS_MS = [20, 40, 80, 160, 320]`（供跨上下文偶发 SW 只读碰撞容错）：
+     - 读/遍历/stat 重试 `NoModificationAllowedError` / `NotReadableError`；
+     - 写句柄获取与 `removeEntry` 重试 `NoModificationAllowedError`（仅在获取句柄阶段重试，绝不在已写字节后重试）。
+3. **统一底层原语（优先 `createSyncAccessHandle`，缺省回退 `createWritable`）**：
+   - `resolveOpfsDir(root, segments, create)` / `resolveOpfsFile(root, segments, create)`
+   - `readOpfsFile(handle)` / `readOpfsText(handle)` / `readOpfsBytes(handle)` / `readOpfsDir(dir)`
+   - `writeOpfsBytes(handle, bytes)`：合并文本与二进制写入为单一实现；`toOwnedUint8Array` 保持满缓冲零拷贝契约；`createSyncAccessHandle` 写后 `flush()` + `finally { close() }`；回退 `createWritable` 写错 `abort()`。
+   - `writeOpfsBytesIfEmpty(handle, bytes)`：
+     - 优先 `createSyncAccessHandle`：锁错返回 `false`；`access.getSize() > 0` 返回 `false`；否则写入并 `flush()`，中途失败回滚 `truncate(0)` 并向调用方抛错以便清理孤儿文件；
+     - 回退 `createWritable`：锁错返回 `false`；写错 `abort()` 并抛错以便清理孤儿文件。
+   - `appendOpfsBytes(handle, relPath, bytes, expectedSize?)`：
+     - 优先 `createSyncAccessHandle`：`expectedSize !== undefined` 时锁错映射 `ConflictError`，校验 `origSize === expectedSize`，原地 `write(..., { at: origSize })` + `flush()`，中途失败 `truncate(origSize)`；
+     - 回退 `createWritable({ keepExistingData: true })`：先读 `size` 校验 `expectedSize`，锁错映射 `ConflictError`，写错 `abort()`。
+   - `removeOpfsEntry(dir, name, recursive)`：锁错重试，`NotFoundError` 返回 `false`。
 
-改动文件：
-- `packages/core/src/plugins/data/data-store.ts`
-
-设计要点：
-- `persistLocked`（`data-store.ts:116-120`）改为与 `JsonlSessionStore.writeTextAtomic` / `JsonlMemoryStore.writeEntriesAtomic` 一致：
+#### `opfs-fs-port.ts` 职责（~250 行）
+- `OpfsFsPort.open(rootDirName: string, options?: OpfsFsPortOptions)`（仅保留轻量模块内 `OpfsFsPortOptions = { readonly lockRetryDelaysMs?: readonly number[] }` 供测试注入短退避，不重导出至 `index.ts`）：
+  - 将 `rootDirName` 按 `/` 切分为 `prefixSegments`（允许空串 `""` 表示 OPFS 根本身，供 `opfs-json.ts` 与 `registry.ts` 直接复用）；
+  - 当 `prefixSegments.length > 0` 时在 `enqueueOpfs` 内确保根目录存在。
+- 所有 `FsPort` 方法（`readFile`、`readBinaryFile`、`writeFile`、`writeBinaryFile`、`writeFileIfMissing`、`appendFile`、`mkdirp`、`readdir`、`stat`、`unlink`、`rm`、`rename`、`copyFile`、`copyTree`）与 `destroy()` 均通过 `enqueueOpfs` 执行：
+  - `destroy()` 当 `prefixSegments.length === 0` 时仅清 watchers（绝不删整个 OPFS 根），非空时删除对应叶子目录；
+  - `stat` 与 `readFileSlice` 均将 `NotFoundError` / `TypeMismatchError` 映射为 `null`；
+  - `writeBinaryFile` / `writeFileIfMissing` 在新建文件写入抛错（不含 `writeFileIfMissing` 正常返回 `false`）时清理孤儿文件（已有文件不删）；
+  - `watch` 事件语义与既有契约测试 100% 一致；
+  - 静态只读 `OpfsFsPort.getActiveOpDurationMs(): number` 透出当前底层 OPFS 步骤持续时长。
+- **新增协议无关单槽读取方法**（供 Worker 预览零 TOCTOU、零整文件拷贝读取 Range / 304）：
   ```ts
-  await fsPort.mkdirp(dirname(rel));
-  if (fsPort.capabilities.atomicRename) {
-    const tmp = tmpRelFor(rel);
-    await fsPort.writeBinaryFile(tmp, bytes);
-    await fsPort.rename(tmp, rel);
-  } else {
-    await fsPort.writeBinaryFile(rel, bytes);
-  }
+  async readFileSlice(
+    relPath: string,
+    select?: (meta: { size: number; mtime: number }) => "skip" | { start: number; end: number } | null,
+  ): Promise<{ size: number; mtime: number; data: ArrayBuffer | null } | null>
   ```
-- Desktop / Node（`atomicRename: true`）行为零变化；Browser OPFS（`atomicRename: false`）省去 `.spdata.tmp` 写 + 读 + 写 + 删 4 步，改为受 `FileWriteMutex` 与 `OpfsFsPort` FIFO 队列保护的单次 `writeBinaryFile`。
-
-### 3.3 `opfs-json.ts` 单一 FIFO 串行与瞬态锁重试
-
-改动文件：
-- `packages/browser/src/worker/opfs-json.ts`
-
-设计要点：
-- 将 per-file `fileQueues` 简化为单一 FIFO 串行链 `opChain`（`flushOpfsJsonWrites` 直接等待该链收敛），避免 `spherse-registry.json` 与 `spherse-model-settings.json` 在同 Worker 内并发触发 `createSyncAccessHandle()`；
-- `readOpfsJson` 的 `fileHandle.getFile()` + `file.text()` 接入 `retryOnOpfsLock(..., isTransientOpfsReadError)`；
-- `writeOpfsJson` 的 `createWritable()` / `createSyncAccessHandle()` 句柄获取接入 `retryOnOpfsLock(..., isOpfsLockError)`。
-
-### 3.4 Worker 自停主线程即时感知 + 前台停滞自动探活与重建
-
-改动文件：
-- `packages/browser/src/worker/index.ts`
-- `packages/browser/src/client/runtime-transport.ts`
-
-设计要点：
-1. **Worker 自停显式通知主线程（复用 `failBoot` 守卫，不自动 `acquire()` 防抢锁风暴）**：
-   - 新增控制信号 `CLOSED_SIGNAL = "spherse-worker-closed"`：
-     - `worker/index.ts` 的 `onStolen` 开头检查 `if (shuttingDown) return;`，立即置 `shuttingDown = true`、`shutdownAbortController.abort()`、`releaseWorkerLock()`、向 `workerPort.postMessage({ type: CLOSED_SIGNAL, reason: "lock-stolen" })`，随后直接 `self.close()`（不再在失锁后执行 `handleShutdown()` 写盘 OPFS）；
-   - `runtime-transport.ts` 在活连接第一 `message` 监听中捕获 `CLOSED_SIGNAL` 与非预期 `SHUTDOWN_ACK_SIGNAL`，统一走 `failBoot(...)`（已内置 `if (this.shutDown || this.endpoint !== endpoint) return;`、`console.warn` 日志、未 `settled` 拒启动、已 `settled` 调 `resetEndpoint(endpoint, true)`，与 `shutdown()` / `gracefulStop()` 并发绝不双发 `onClosed`）。
-   - **设计意图说明**：收到 `CLOSED_SIGNAL`（被抢锁自停）仅 `resetEndpoint(endpoint, true)` 而**不自动 `acquire()` 重建**，避免两页签互相 `steal` 造成无限抢锁风暴；后续由用户交互/单实例门禁/重连按需拉起。
-   - 第二帧分发监听将 `CLOSED_SIGNAL` 加入控制信号过滤列表，不进入 `parseRpcServerFrame`。
-2. **前台在途请求停滞自动探活（Stall Probe）**：
-   - `RuntimeWorkerOptions` 新增可选 `readonly stallProbeDelayMs?: number`（默认 `4_000`ms；`<= 0` 或非有限值时禁用）。
-   - `RuntimeWorker` 维护：
-     - `private readonly pendingRequests = new Map<number, number>();`（按请求 ID 引用计数，兼容多 `RpcClient` 共享同一 `RuntimeWorker` 实例而不发生 ID 冲突）；
-     - `private stallTimer: ReturnType<typeof setTimeout> | null = null;`
-   - **严格时序与边界规则**：
-     - `send(message)` 在 `this.endpoint.postMessage(message)` **成功返回之后**再更新状态：
-       - 若 `message.type === "close"`：清空 `pendingRequests` 并 `clearStallTimer()`（防止关连接后残留 ID 导致每 4s 空转 ping/pong）；
-       - 若 `message.type === "call" || message.type === "sub" || message.type === "unsub"`：将 `message.id` 引用计数 +1；若当前无 `stallTimer` 且 `activeProbeId === null`，调用 `scheduleStallTimer()`；
-     - `scheduleStallTimer()` 开头总是先 `clearStallTimer()`，仅在 `stallProbeDelayMs > 0 && pendingRequests.size > 0 && activeProbeId === null && endpointReady && !shutDown && !suspended` 时设 `setTimeout(..., stallProbeDelayMs)`；
-     - `probe()` 在置 `this.activeProbeId = id` 后、调用 `target.postMessage({ type: PING_SIGNAL, id })` **之前**调用 `clearStallTimer()`（防止测试或环境同步回 `PONG` 时重排的 `stallTimer` 被紧接着误清）；
-     - 收到匹配 `PONG_SIGNAL` 时：先 `clearProbe()`，再调 `scheduleStallTimer()`（若仍有在途长请求则继续护航下一周期）；
-     - 收到合法 `RpcServerFrame` 时：**先**处理内部状态（若为 `result`/`snapshot` 将对应 `frame.id` 计数 -1 并在归零时删除；若 `activeProbeId !== null` 调 `clearProbe()`；调 `scheduleStallTimer()` 刷新/清除停滞计时），**最后**再遍历调用 `frameListeners`（避免 listener 内同步 `send()` 或 `resetEndpoint()` 与定时器操作重入冲突）；
-     - `stallTimer` 到期时调 `this.probe()`；若 `probeTimeoutMs`（5s）内无 `PONG` 或合法帧，触发 `probe-timeout`：`resetEndpoint(target, true)` 强杀卡死/静默死亡 Worker 并立即 `this.acquire().ready.catch(() => {})` 重建新 Worker，就绪后发 `onReopen` 自动恢复 chat / bus / 文件树；
-     - `resetEndpoint` / `gracefulStop` / `suspend` / `shutdown` / `dispose` 一律清空 `pendingRequests` 与 `stallTimer`。
-3. **启动超时余量调整**：
-   - `BOOT_TIMEOUT_MS` 由 `15_000` 调整至 `20_000`（5s Worker Web Lock 宽限等待 + `steal: true` 后仍留足 15s 给 iOS Safari 冷启动预热全部项目）。
+  - 在**单个 FIFO 槽位**内打开文件句柄并将 `getFile() -> select({ size, mtime }) -> arrayBuffer()` 整体包裹于 `retryRead`，一次读取 `size` / `lastModified` 并按 `select` 决定返回 `null`（304 跳过读体）、`file.slice(start, end + 1).arrayBuffer()`（206 Range）或 `file.arrayBuffer()`（200 全量）；文件缺失或同名目录（`NotFoundError`/`TypeMismatchError`）返回 `null`。
 
 ---
 
-## 4. 边界条件矩阵
+### 3.2 `packages/browser`：全面收口到 Worker OPFS Gateway
+
+#### 1. `packages/browser/src/worker/opfs-json.ts`（125 行 → ~40 行）
+- 删除手写的 `createSyncAccessHandle`/`createWritable`/`writeAllBytes`/`resolveOpfsFile`/`opChain`；
+- 惰性获取单例 `getWorkerOpfsRootPort()`（`OpfsFsPort.open("")`，reject 时清零 `rootPortPromise = null` 防止瞬态失败永久毒化）；
+- `readOpfsJson(filename, fallback)`：调用 `(await getWorkerOpfsRootPort()).readFile(filename)`，捕获 `NotFoundError` / `TypeMismatchError` / 空文本 / `JSON.parse` 失败返回 `fallback`；
+- `writeOpfsJson(filename, value)`（非 `async` 壳函数）：同步构造完整写任务 `task`，立即将吞错包装 `tracked = task.then(() => undefined, () => undefined)` 加入 `pendingWrites`（`finally` 删除），再返回原始 `task`；
+- `flushOpfsJsonWrites()`：`while (pendingWrites.size > 0) { await Promise.allSettled([...pendingWrites]); }` 循环排空且永不抛错。
+
+#### 2. `packages/browser/src/worker/registry.ts`
+- `ProjectRecord` 显式保存 `readonly fsPort: OpfsFsPort`，避免 `BrowserRpcApp` 强转 `FsPort`；
+- `opfsProjectDirExists(dirName)` 保留首行 `if (typeof navigator === "undefined" || !navigator.storage?.getDirectory) return false;` 守卫（兼容 Node 单测），浏览器环境下改经 `(await getWorkerOpfsRootPort()).stat(`${storageScope()}projects/${dirName}`) !== null` 判断（同时避开同名普通文件）。
+
+#### 3. `packages/browser/src/sandbox/opfs-preview.ts`（抽纯共享逻辑、保 `sw.js` 零值引入 `OpfsFsPort`）
+- 抽出 `servePreviewResource(projectId, virtualRoot, rawRelPath, reader, options)` 共享函数，统一封装路径解码、防编码斜杠走私、SDK 脚本直出、`toProjectRelativePath` + `serverAccessPolicy` 校验、扩展名白名单、ETag/304、HTML SDK 注入、SVG CSP、Byte Range 206（`select` 每次重试回调开头重置局部 `chosenRange` 防尺寸变化错配）；
+- `reader` 仅使用纯结构类型（绝不值 import `OpfsFsPort`，保 `tsconfig.sw.json` 与 `sw.js` 打包隔离）：
+  ```ts
+  export type PreviewFileReader = (
+    canonicalRelPath: string,
+    select: (meta: { size: number; mtime: number }) => "skip" | { start: number; end: number } | null,
+  ) => Promise<{ size: number; mtime: number; data: ArrayBuffer | null } | null>;
+  ```
+- 保留 `readOpfsPreviewResource` 专供 `sw/index.ts`（及对应单测）使用；
+- 新增 `readProjectPreviewResource(projectId, virtualRoot, readFileSlice, rawRelPath, options)` 专供 Worker 内 `BrowserRpcApp` 调用：直接使用内存中的 `record.fsPort.readFileSlice(...)`，**零 `spherse-registry.json` 读取、全走全局 `OpfsDriver` FIFO 队列**！
+
+#### 4. `packages/browser/src/project-export.ts`（110 行 → ~50 行）
+- 删除主线程 `assertOpfsDirectoryExists`、`resolveProjectStoreKeyPrefix`、`OpfsFsPort.open` 与 `wrapFsPortWithLockRetry`；
+- 保留纯工具 `buildProjectExportFilename(rootFolderName, mode)`，新增 `exportProjectZipBytes(fsPort: FsPort, projectName: string, mode?: ProjectExportMode): Promise<{ filename: string; bytes: Uint8Array }>`，由 Worker 内 `BrowserRpcApp.exportProjectZip(projectId, mode)` 直接对内存中 `record.handle.project.fsPort` 调用（经同一全局 `OpfsDriver` FIFO 队列打包，零主线程 OPFS 接触）。
+
+#### 5. `RuntimeWorker` + `BrowserRpcApp` 二进制请求通道与停滞自愈
+改动文件：
+- `packages/browser/src/worker/index.ts`
+- `packages/browser/src/worker/rpc-app.ts`
+- `packages/browser/src/client/runtime-transport.ts`
+- `packages/browser/src/sandbox/host-sandbox.ts`
+- `packages/browser/src/host-bridge-browser.tsx`
+
+协议与生命周期设计：
+- 新增两条内部控制信号：
+  - `BIN_REQ_SIGNAL = "spherse-worker-bin-req"`（main → worker）：
+    - `{ type: BIN_REQ_SIGNAL, id: number, op: "preview", projectId: string, relPath: string, options?: ReadOpfsPreviewOptions }`
+    - `{ type: BIN_REQ_SIGNAL, id: number, op: "export-zip", projectId: string, mode?: ProjectExportMode }`
+  - `BIN_RES_SIGNAL = "spherse-worker-bin-res"`（worker → main，携带 Transferable `[body]` 零拷贝）：
+    - `{ type: BIN_RES_SIGNAL, id: number, ok: true, preview: OpfsPreviewResponse }`
+    - `{ type: BIN_RES_SIGNAL, id: number, ok: true, zip: { filename: string; body: ArrayBuffer } }`
+    - `{ type: BIN_RES_SIGNAL, id: number, ok: false, error: string }`
+- **`BrowserRpcApp`**：
+  - `RpcMessagePort.postMessage(data: unknown, transfer?: Transferable[]): void`；
+  - `readPreviewResource(projectId, rawRelPath, options)`：委托 `servePreviewResource(projectId, virtualRoot, rawRelPath, reader, options)`（`virtualRoot = record ? record.handle.project.rootPath : \`/${storageScope()}projects/unknown-${projectId}\``，`reader` 在 `!record` 时返回 `null`），100% 保持原 400 → 403 → SDK 200 → policy 403 → ext 403 → 404 裁决顺序；
+  - `exportProjectZip(projectId, options)`：查 `this.registry.get(projectId)`（缺失抛 `NotFoundError`），调用 `exportProjectZipBytes(record.fsPort, record.entry.name, mode)` 并经 `toStandaloneArrayBuffer` 产出独立可转移 `ArrayBuffer`；
+  - `attachPort` 拦截 `BIN_REQ_SIGNAL`：若 `this.disposed` 或未知 `op` 且带数字 `id`，立即回发 `{ type: BIN_RES_SIGNAL, id, ok: false, error }`；正常回包仅在 `body.byteLength > 0` 时调用两参 `port.postMessage(msg, [body])`，否则单参 `port.postMessage(msg)`（均以 `try/catch` 兜底）。
+- **`worker/index.ts`**：
+  - `PING_SIGNAL` 收到时若 `OpfsFsPort.getActiveOpDurationMs() >= 15_000`，记 warn 并拒绝回 `PONG_SIGNAL`，让外层 `RuntimeWorker` 经 `probe-timeout` 自动强杀重建。
+- **`RuntimeWorker`**（保留 `BOOT_TIMEOUT_MS = 20_000`、`CLOSED_SIGNAL` / `SHUTDOWN_ACK_SIGNAL` 走 `failBoot`、`onStolen` 立即退出不写 OPFS、前台 `4s` 停滞探活）：
+  - 新增 `pendingBinaryRequests = new Map<number, { resolve: (res: WorkerBinResponse) => void; reject: (err: Error) => void }>()` 与 `nextBinaryReqId`；
+  - 严格拆分 `clearPendingRpcRequests()`（仅清 `pendingRequests` 并调 `scheduleStallTimer()`，用于 `send({ type: "close" })`）与 `rejectPendingBinaryRequests(err)`（用于 `resetEndpoint` / `gracefulStop` / `suspend` / `shutdown` / `dispose`）；
+  - `requestBinary(payload)`:
+    1. `await this.acquire().ready`；
+    2. 二次校验 `!this.shutDown && !this.suspended && this.endpoint && this.endpointReady`，登记 `pendingBinaryRequests`，用 `try/catch` 调用 `postMessage`（同步抛错立即删除登记、调 `scheduleStallTimer()` 并 reject）；
+    3. 收到 `BIN_RES_SIGNAL` 时摘除记录、若正在探活则 `clearProbe()`、刷新 `scheduleStallTimer()`、resolve/reject；
+  - `BIN_RES_SIGNAL` 加入 RPC 帧监听忽略列表；`scheduleStallTimer()` 条件为 `pendingRequests.size > 0 || pendingBinaryRequests.size > 0`；
+  - 导出默认单例便捷函数 `readPreviewFromDefaultRuntimeWorker(...)` 与 `exportProjectZipFromDefaultRuntimeWorker(...)`；
+  - **`host-sandbox.ts`**：`readPreview` 为 `createBrowserPreviewSandbox` 必填参数，彻底移除 `host-sandbox.ts` 对 `opfs-preview.ts` 的直接引入（为首屏减重 ~20 KiB）；`bindHostPort` 异常回包状态码统一为 `503`；
+  - **`host-bridge-browser.tsx`**：向 `createBrowserPreviewSandbox` 注入 `readPreviewFromDefaultRuntimeWorker`，`exportProjectZip` 直接调用 `exportProjectZipFromDefaultRuntimeWorker(projectId, mode)`，主线程 0 处直接碰 OPFS。
+
+---
+
+## 4. 边界条件与不变量
 
 | 场景 | 预期行为 |
 |---|---|
-| 聊天流式 `appendFile` + `meta.json` 写与侧边栏 `readdir`/`stat` 并发 | `OpfsFsPort` 单一 FIFO 串行排队，Worker 内零并发 `createSyncAccessHandle` vs `dir.values()`/`getFile()` 撞车 |
-| `DataStore` 在 OPFS（`atomicRename: false`）写入 `quick-start/state.data.json` | 直接 `writeBinaryFile(rel, bytes)`，不写 `.spdata.tmp`、不调 `rename` |
-| 跨线程 `opfs-preview.ts` 读与 Worker 写同文件短暂碰上 `NoModificationAllowedError` | `OpfsFsPort` / `opfs-json.ts` 短退避重试成功，不误抛致命 `ConflictError` 驱逐会话 |
-| `appendFile(..., { expectedSize })` / `writeFileIfMissing` 持续被对端持锁 | 5 次退避重试耗尽后仍保持原契约：前者抛 `ConflictError`、后者返回 `false` |
-| 单次底层 OPFS 调用在 WebKit 永久挂起 | `await prev` 后启动的 `opTimeoutMs` 到期 → reject `TimeoutError`、置空 `this.root`、中止迟到写/删/孤儿清理/watch 并立即关闭迟到句柄、释放队列，后续操作刷新根句柄恢复 |
-| `destroy()` 后调用 `stat` / `readdir` / `readFile` | `getRoot(false)` 遇 `NotFoundError` 按原语义处理，绝不复活已删除目录 |
-| Worker 触发 `onStolen` 自停并 `self.close()` | Worker 立即发 `CLOSED_SIGNAL`，主线程经 `failBoot` 即刻 `resetEndpoint(endpoint, true)`（与 `shutdown()` 并发不双发 `onClosed`），不自动重建防抢锁风暴 |
-| Worker 在前台静默被 WebKit 杀掉或卡死在同步 OPFS IPC | 在途 `content.list`/`content.read`/`sub` 经 4s 停滞检测触发 `probe()`，5s 无 `PONG` 自动强杀重建并触发 `onReopen` 自愈，无需手动刷新 |
-| 正常慢 LLM 请求 / 耗时工具调用（> 10s） | 每 4s 轻量 `PING` → 活 Worker 毫秒级回 `PONG` 重置停滞计时，绝不误杀 |
-| 页面空闲无在途 RPC 或发送 `{ type: "close" }` | `pendingRequests` 清空，零 `stallTimer` 定时器 |
+| 聊天流式 `appendFile` + 打开侧边面板 + 展开文件夹 + 切换 HTML 预览并发 | 全部走 Worker 内单一全局 `OpfsDriver` FIFO 队列，100% 单线程单队列，零并发 `createSyncAccessHandle` 撞车 |
+| Chrome / Firefox / iOS Safari DedicatedWorker 写文件 | 全部统一走 `createSyncAccessHandle()`（仅无该 API 的 Window 测试回退 `createWritable`），消除浏览器路径分叉 |
+| 多项目并存 + `spherse-registry.json` + `spherse-model-settings.json` + `opfsProjectDirExists` | 全部经 `OpfsFsPort` → 全局唯一 `OpfsDriver` FIFO 队列串行 |
+| 导出 ZIP（full / template）期间聊天或编辑持续写入 | 在 Worker 内复用项目现有 `OpfsFsPort` 经全局 FIFO 队列读取，零主线程 OPFS 访问，零 `wrapFsPortWithLockRetry` |
+| SW 同源子资源请求（`theme.css` / `<img>`）恰逢 Worker 写入 | `sw/index.ts` 与 `opfs-driver.ts` 双方保留轻量瞬态锁退避重试，无报错 |
+| 页面被他页接管后（`SingleInstanceGate` 关停 Worker）旧沙箱 iframe 发起预览 | `RuntimeWorker` 已 `shutDown`，`requestBinary` 立即 reject，返回 503，绝不从已退位页签直碰 OPFS |
+| 预览中或导出中 Worker 被 WebKit 静默杀掉或同步 IPC 冻死 | `pendingBinaryRequests.size > 0` 触发 4s `stallTimer` → `probe()` → 5s 无响应强杀重建，旧请求立刻 reject（503/错误提示）且新 Worker 就绪后自动恢复 |
+| `OpfsFsPort` 遇到 `InvalidStateError` / `UnknownError` | `OpfsDriver` 置空 `cachedRoot`，下次操作自动重调 `navigator.storage.getDirectory()` 刷新 |
+| 预览请求不存在的 `projectId` 或请求 `SDK_FILENAME` | `SDK_FILENAME` 直接返回脚本（不依赖项目）；缺失项目返回 404；路径越界/禁止扩展名返回 403，语义与原 `opfs-preview` 100% 对等 |
 
 ---
 
 ## 5. 测试与验证计划
 
-1. **`packages/core` 单测与浏览器 Worker 测试**：
-   - `packages/core/src/__tests__/store/opfs-sync-worker.ts` + `opfs-fs-port.worker.browser.test.ts`：
-     - 验证串行化不变量（同一 `OpfsFsPort` 并发操作不同路径不重叠进入底层 OPFS）；
-     - 验证瞬态 `NoModificationAllowedError` / `NotReadableError` 自动重试成功（`readFile`、`stat`、`writeFile`、`appendFile(..., { expectedSize })`、`unlink`），且持久锁冲突耗尽后仍保持 `ConflictError` / `false` 契约；
-     - 验证单次 OPFS 挂起超时（低 `opTimeoutMs`）：排队等待期不提前超时、超时后队列不毒化、刷新根句柄恢复、迟到 `createSyncAccessHandle` 立即 `close()` 且不覆写/不误删后继新文件/不发 watch 事件。
-   - `packages/core/src/__tests__/plugins/data/data-store-write.test.ts`：
-     - 新增 `atomicRename: false` 路径单测：验证直接走 `writeBinaryFile(rel, bytes)`、不写 `.spdata.tmp`、不调用 `rename`，并发写与 `ifVersion` / `onChange` 语义不变。
-2. **`packages/browser` 单测**：
-   - `packages/browser/src/__tests__/runtime-transport.browser.test.ts`：
-     - 更新 `BOOT_TIMEOUT_MS` 断言至 `20_000`；
-     - 覆盖活 Worker 发出 `CLOSED_SIGNAL` / 非预期 `SHUTDOWN_ACK_SIGNAL`（含启动期与已就绪期、与 `shutdown()` 并发不双发 `onClosed`、不自动重建）；
-     - 覆盖前台停滞探活：在途 `call`/`sub` 超过 `stallProbeDelayMs` 自动发 `PING`、同步/异步 `PONG` 均不误杀且持续护航、合法 `RpcServerFrame` 重置计时、多客户端同 `id` 引用计数不冲突、`{ type: "close" }` 与空闲无 pending 不发 `PING`；
-     - 覆盖静默死 Worker / 冻结 Worker：`stallTimer` → `probe-timeout` → 自动 `onClosed` + 重建新 Worker → `READY` 触发 `onReopen`。
-   - `packages/browser/src/__tests__/opfs-json.browser.test.ts`：
-     - 覆盖 `readOpfsJson` / `writeOpfsJson` 遇瞬态 `NoModificationAllowedError` / `NotReadableError` 自动重试成功。
+1. **`packages/core` 测试**：
+   - `opfs-fs-port.worker.browser.test.ts` + `opfs-sync-worker.ts`：
+     - 验证 DedicatedWorker 内 `writeFile` / `writeBinaryFile` / `appendFile` / `writeFileIfMissing` 全走 `createSyncAccessHandle()`（`writableCalls === 0`）；
+     - 验证**跨 `OpfsFsPort` 实例**（Project A + Project B + root port）并发读写在全局 `OpfsDriver` FIFO 队列下 `maxActive === 1`；
+     - 验证 `readFileSlice` 单槽读全量、Range 切片、`"skip"`（304 零读体）与缺失返回 `null`；
+     - 验证瞬态 `NoModificationAllowedError`/`NotReadableError` 重试与持久锁冲突契约（`ConflictError` / `false`）；
+     - 验证 `InvalidStateError` 自动刷新 `navigator.storage.getDirectory()` 根句柄。
+   - `fs-port.contract.browser.test.ts`、`session-store-port.contract.browser.test.ts`、`memory-store-port.contract.browser.test.ts`、`data-store-write.test.ts` 全绿。
+2. **`packages/browser` 测试**：
+   - `opfs-json.browser.test.ts` + `opfs-json-worker.ts`：验证 DedicatedWorker 内走统一 `OpfsFsPort`/`OpfsDriver` 串行读写与跨 `OpfsFsPort` 串行；
+   - `project-import-export.browser.test.ts`：验证 `BrowserRpcApp.exportProjectZip` 完整导出/模板导出/重新导入与错误路径；
+   - `runtime-transport.browser.test.ts`：覆盖 `requestBinary`（preview / export-zip Transferable 回传、触发 `stallTimer` 探活、Worker 重置时立即 reject `pendingBinaryRequests`）及既有 `CLOSED_SIGNAL` / 停滞探活回归；
+   - `opfs-preview.node.test.ts` + `worker-rpc.browser.test.ts`：验证 Worker 侧 `BrowserRpcApp.readPreviewResource` 与 SW 侧 `readOpfsPreviewResource` 策略完全一致（路径规范化、SDK 注入、304、206 Range、SVG CSP、403/404）。
 3. **全量验证链**：
    - `npm run verify`
-   - `npm run test:e2e --workspace=packages/browser`
+   - `npm run check:bundle`（核验主线程减重与 Worker 包体在预算内）
+   - `npm run test:e2e --workspace=packages/browser`（含沙箱 iframe 预览、SW 资源面、ZIP 导出导入、单实例接管全部 10 条 E2E）。
 
 ---
 
-## 6. 文档同步计划
+## 6. Design Review 处理记录（Gateway 架构评审）
 
-完成后按 `doc-sync` 检查并更新：
-- `docs/official/architecture/desktop.md`（browser 壳 Worker 自停感知、前台停滞探活自愈、`BOOT_TIMEOUT_MS` 20s、`opfs-json.ts` 串行重试）
-- `docs/official/architecture/core.md`（`OpfsFsPort` 串行队列、瞬态锁重试与超时保护）
-- `docs/official/architecture/chat.md`（browser 壳前台在途停滞探活补充）
-- `docs/official/data-conventions.md`（活网页数据 `*.data.json` 在 `atomicRename: false` 下的直接写入说明）
-- `packages/core/README.md`（更新 `OpfsFsPort` 并发模型描述，替换旧 per-path/pair/tree 表述）
-- `docs/dev/backlog.md`（补充真机回归核验条目，如有）
-
----
-
-## 7. Design Review 处理记录
-
-独立 Design Doc Reviewer subagent 对初稿审查产出 2 Critical / 4 Important / 5 Medium / 1 Minor，全部采纳并修订入本版：
+独立 Design Doc Reviewer subagent 对本版设计审查产出 3 Critical / 5 Important / 4 Medium / 2 Minor，全部采纳：
 
 | # | 级别 | 问题 | 处理 |
 |---|---|---|---|
-| C1 | critical | `OpfsFsPort` 超时迟到错误触发孤儿清理 `rmInternal` 会误删后继操作刚写入的同名文件，且 `writable.write()` 后未在 `close()` 前检 `signal.aborted` | 已修：全内部路径透传 `AbortSignal`，在每个写/删/提交边界前检 `signal.aborted`（迟到 `writable` 走 `abort()`），孤儿清理均以 `!signal.aborted` 守卫（§3.1） |
-| C2 | critical | `getRoot()` 固定 `{ create: true }` 会破坏 `destroy()` 后只读不重建目录的契约，且迟到 `getRoot` 可能覆盖新根句柄 | 已修：`getRoot(create, signal)` 参数化区分读写，回填缓存前检 `!signal?.aborted`，`destroy()` 置空 `this.root`（§3.1） |
-| I3 | important | `opTimeoutMs` 若在入队即计时会在突发并发排队时误杀队尾合法操作 | 已修：明确在 `await prev` 获得槽位后才启动超时定时器（§3.1） |
-| I4 | important | 遗漏 `copyFileInternal`、`appendFile` writable 分支、`writeFileIfMissing` 空内容分支与 `dir.removeEntry` 重试，以及 `copyTreeInternal`/`rename` 删源前中止守卫 | 已修：全部分支纳入统一重试与中止守卫（§3.1） |
-| I5 | important | 活连接处理 `CLOSED_SIGNAL` 若不校验 `!this.shutDown` 会与 `shutdown()` 并发双发 `onClosed` | 已修：统一复用 `failBoot()` 且 `worker/index.ts` `onStolen` 先判 `if (shuttingDown) return`（§3.4） |
-| I6 | important | `probe()` 清 `stallTimer` 须在 `postMessage` 前避免误清同步 `PONG` 重排；`RpcServerFrame` 须先更新状态再调 `frameListeners` | 已修：严格固定调用顺序（§3.4） |
-| M7 | medium | `pendingRequestIds` 在 `{ type: "close" }` / 多客户端同 ID / `postMessage` 抛错下可能泄漏或冲突 | 已修：改用 `Map<number, number>` 引用计数、发送后更新、`close` 时清空（§3.4） |
-| M8 | medium | `opfs-json.ts` per-file `fileQueues` 仍有跨文件同 Worker 并发 `createSyncAccessHandle` 风险 | 已修：简化为单一 FIFO 链（§3.3） |
-| M9 | medium | doc-sync 清单遗漏 `packages/core/README.md`、`docs/official/architecture/core.md`、`chat.md` | 已修：全部纳入 §6 |
-| M10 | medium | 需写明 `CLOSED_SIGNAL` 不自动 `acquire()` 的防抢锁风暴设计意图 | 已修：补充于 §3.4 |
-| M11 | medium | `OpfsFsPortOptions` 须模块内 `export` 满足 `.d.ts` 但不从 `index.ts` 重导出；`project-export.ts` 避免双层重试放大 | 已修：补充于 §3.1 |
-| m12 | minor | 行号（`runtime-transport.ts:395`）、路径（`packages/browser/src/sandbox/opfs-preview.ts`）、快速测试配置与无注释红线 | 全部修正入文 |
-
----
-
-## 8. Code Review 处理记录
-
-独立 Implementation Code Reviewer subagent 对 `604d1966..94a9aeb4` 审查产出 0 Critical / 0 Important / 3 Medium / 3 Minor / 2 Unverified，逐条处理如下：
-
-| # | 级别 | 问题 | 处理 |
-|---|---|---|---|
-| M1 | medium | `OpfsFsPort.rename`/`copyTree` 将整棵 `copyTreeInternal` 包在单一固定 15s 超时内，健康大目录复制/移动可能误超时 | 已修：`enqueueOp` 提供 `touch()` 续期回调，`copyTreeInternal` 按文件/目录步进续期并补回归测试 |
-| M2 | medium | `opfs-json.browser.test.ts` 未覆盖 `createWritable = undefined` 下的 `createSyncAccessHandle` 锁重试与跨文件 FIFO 串行（`maxActive === 1`） | 已修：扩展 `opfs-json-worker.ts` 与 `opfs-json.browser.test.ts` 补齐 DedicatedWorker 内同步句柄锁重试与跨文件串行断言 |
-| M3 | medium | `opfs-sync-worker.ts` 中 `serialize-cross-path-ops` 未插桩 `dir.values`/`createWritable`；超时恢复测试未分别验证入槽后再计时、根句柄重新 `getDirectory()` 与 `rename` 半途超时不删源目录 | 已修：全量插桩 `createSyncAccessHandle`/`createWritable`/`getFile`/`dir.values`，并新增 `timeout-slot-refresh-rename-and-copy-touch` 覆盖全部 4 项断言 |
-| m1 | minor | `worker/index.ts` `onStolen` 在发完 `CLOSED_SIGNAL` 后继续跑 `handleShutdown()` 写 OPFS，存在失锁后写盘及与主线程 `terminate()` 竞态风险 | 已修：`onStolen` 立即置 `shuttingDown = true`、`abort()`、`releaseWorkerLock()`、发 `CLOSED_SIGNAL` 后直接 `self.close()` |
-| m2 | minor | `OpfsFsPort.writeFileIfMissing` 与 `appendFile` 的 `createWritable` 分支对 `NoModificationAllowedError` 的处理未与 `createSyncAccessHandle` 分支完全对齐 | 已修：`writeFileIfMissing` 移入 `try` 并将锁错映射 `false`（不删他方文件），`appendFile` 将 `expectedSize` 锁错映射为 `ConflictError` |
-| m3 | minor | `worker-rpc.browser.test.ts` 的 `.spdata.tmp` 过滤断言在 `DataStore` 改为 OPFS 直写后变成空校验 | 已修：在同用例中显式写入并删除 `docs/.app.data.json.spdata.tmp`，真实覆盖 `fs-watch` 过滤逻辑 |
-| U1 | unverified | iOS Safari 真机行为（WebKit 同步 IPC 冻结、后台切换、高并发侧边栏操作）无法在桌面 Chromium 自动化模拟 | 已登记至 `docs/dev/backlog.md`「验证补全」，合并后真机回归 |
-| U2 | unverified | `doc-sync` 尚未同步 `packages/core/README.md` 与 `docs/official/` 对应文档 | 已同步全部受影响文档并通过 `npm run check:docs` |
+| C1 | critical | 移除 `OpfsFsPort` 超时后，若 OPFS 异步 Promise 永不 settle 而 JS 事件循环存活，`PING` 仍回 `PONG` 导致队列死锁无法重建 | 已修：`opfs-driver.ts` 维护极简 `activeStepStartedAt`（~10 行）并经 `OpfsFsPort.getActiveOpDurationMs()` 暴露；`worker/index.ts` `PING` 检测到单步 ≥15s 拒答 `PONG`，统一走外层 `probe-timeout` 重建 |
+| C2 | critical | `registry.ts` `opfsProjectDirExists` 去掉 `navigator.storage?.getDirectory` 守卫会破坏 Node 单测并污染缓存 | 已修：保留 `navigator.storage?.getDirectory` 守卫；`getWorkerOpfsRootPort()` reject 时清零 `rootPortPromise` |
+| C3 | critical | `RuntimeWorker.send({ type: "close" })` 调用 `clearPendingRequests()` 若清 `stallTimer` 或清二进制请求会导致误杀或丢失探活 | 已修：拆分为 `clearPendingRpcRequests()`（清后重调 `scheduleStallTimer()`）与 `rejectPendingBinaryRequests()`（仅生命周期关闭调用） |
+| I1 | important | `ProjectService.fsPort` 类型为 `FsPort` 无 `readFileSlice`，且 `opfs-preview.ts` 不得值引入 `OpfsFsPort` 以免拖入 `sw.js` | 已修：`ProjectRecord` 显式持有 `readonly fsPort: OpfsFsPort`，`opfs-preview.ts` 仅用纯结构回调 |
+| I2 | important | `opfs-json.ts` `flushOpfsJsonWrites()` 存在冷启动漏等与抛错中断 `dispose()` 风险 | 已修：`writeOpfsJson` 同步登记吞错 wrapper，`flushOpfsJsonWrites()` `while` 循环 `Promise.allSettled` 排空永不抛错 |
+| I3 | important | `BrowserRpcApp.readPreviewResource` 先判缺失返回 404 会破坏原 400/403 优先级 | 已修：直接委托 `servePreviewResource`（缺失项目传 `unknown-${projectId}` 虚拟根与空 reader） |
+| I4 | important | Transferable 切片/SharedArrayBuffer、`postMessage(msg, undefined)` 报错及 `postMessage` 异常泄漏 | 已修：`toStandaloneArrayBuffer` + 按 `byteLength > 0` 分支 1/2 参调用 + `try/catch` 清理 |
+| I5 | important | `host-sandbox.ts` 默认回退 `readOpfsPreviewResource` 会留着主线程直连与 ~20 KiB 首屏体积，catch 状态码 500 与 503 失配 | 已修：`readPreview` 改为必填，删去 `host-sandbox.ts` 对 `opfs-preview.ts` 的引入，catch 统一返回 `503` |
+| M1 | medium | `stat`/`readFileSlice` 缺 `TypeMismatchError` 映射，重试需包住 `getFile+select+arrayBuffer` | 已修：补齐 `TypeMismatchError` → `null`，`retryRead` 包裹整段读取且 `select` 每次重置 `chosenRange` |
+| M2 | medium | 保留 `OpfsFsPortOptions.lockRetryDelaysMs` 与 `writeFileIfMissing` 0 字节孤儿清理 | 已修：保留轻量 `OpfsFsPortOptions`，抛错时一律清孤儿 |
+| M3 | medium | `attachPort` `disposed` 静默丢弃 `BIN_REQ_SIGNAL`、`runtime-transport.ts` 缺过滤 `BIN_RES_SIGNAL` | 已修：`disposed`/未知 `op` 均回错，忽略列表补 `BIN_RES_SIGNAL` 并刷新活跃态 |
+| M4 | medium | 全局 FIFO 下双 `OpfsFsPort` 不再覆盖 `access.getSize() > 0` 分支 | 已修：在 `opfs-sync-worker.ts` 补专项用例 |
+| m1 | minor | `opfsProjectDirExists` 判 `stat !== null` 可顺带避开同名普通文件 | 已修 |
+| m2 | minor | 同步 `packages/core/README.md` 与验证 `npm run check:bundle` | 已修 |

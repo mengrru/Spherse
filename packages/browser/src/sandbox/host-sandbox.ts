@@ -4,7 +4,18 @@ import type {
   SandboxCardDescriptor,
 } from "@spherse/app/host-bridge";
 import { resolveSandboxConfig, type ResolvedSandboxConfig } from "./config.js";
-import { readOpfsPreviewResource } from "./opfs-preview.js";
+import type { OpfsPreviewResponse, ReadOpfsPreviewOptions } from "./opfs-preview.js";
+
+export type PreviewResourceReader = (
+  projectId: string,
+  relPath: string,
+  options?: ReadOpfsPreviewOptions,
+) => Promise<OpfsPreviewResponse>;
+
+export interface BrowserPreviewSandboxOptions {
+  readonly readPreview: PreviewResourceReader;
+  readonly configOverride?: ResolvedSandboxConfig | null;
+}
 
 const BRIDGE_READY_TIMEOUT_MS = 5_000;
 const encoder = new TextEncoder();
@@ -62,9 +73,10 @@ function generateId(): string {
 }
 
 export function createBrowserPreviewSandbox(
-  configOverride?: ResolvedSandboxConfig | null,
+  options: BrowserPreviewSandboxOptions,
 ): PreviewSandboxHostApi {
-  const config = configOverride !== undefined ? configOverride : resolveSandboxConfig();
+  const { readPreview } = options;
+  const config = options.configOverride !== undefined ? options.configOverride : resolveSandboxConfig();
   const hostId = generateId();
   const bridgeSecret = generateId();
   const cards = new Map<string, StoredCard>();
@@ -156,28 +168,37 @@ export function createBrowserPreviewSandbox(
             return;
           }
 
-          const res = await readOpfsPreviewResource(req.projectId, req.relPath ?? "", {
+          const res = await readPreview(req.projectId, req.relPath ?? "", {
             range: req.range ?? null,
             ifNoneMatch: req.ifNoneMatch ?? null,
             urlEncoded: true,
           });
           const transferableBody = res.body.slice(0);
-          port.postMessage(
-            {
+          if (transferableBody.byteLength > 0) {
+            port.postMessage(
+              {
+                id: req.id,
+                status: res.status,
+                headers: res.headers,
+                body: transferableBody,
+              },
+              [transferableBody],
+            );
+          } else {
+            port.postMessage({
               id: req.id,
               status: res.status,
               headers: res.headers,
               body: transferableBody,
-            },
-            [transferableBody],
-          );
+            });
+          }
         } catch {
           try {
-            const body = encodeFreshBuffer("Internal preview error");
+            const body = encodeFreshBuffer("Resource temporarily unavailable");
             port.postMessage(
               {
                 id: req.id,
-                status: 500,
+                status: 503,
                 headers: { "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff" },
                 body,
               },
@@ -298,7 +319,7 @@ export function createBrowserPreviewSandbox(
       relPath: string,
       options?: { range?: string | null; ifNoneMatch?: string | null },
     ): Promise<PreviewResourceResult> {
-      const res = await readOpfsPreviewResource(projectId, relPath, options);
+      const res = await readPreview(projectId, relPath, options);
       return {
         status: res.status,
         contentType: res.contentType,

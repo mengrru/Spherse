@@ -60,7 +60,7 @@
 
 ## 验证补全
 
-- [ ] **真机验证 iOS Safari 聊天期间打开侧边面板 / 展开文件夹并发 OPFS 读写与前台卡死自愈**（`packages/core/src/store/opfs-fs-port.ts`、`plugins/data/data-store.ts`、`packages/browser/src/worker/{index,opfs-json}.ts`、`client/runtime-transport.ts`）：实测 iOS Safari 下 ① 聊天流式输出期间反复打开/切换默认侧边面板并展开文件夹、切换文件与 HTML 预览，验证无 OPFS 读写挂死；② 切换其他 chat 页与快速开始引导面板读写 `*.data.json` 正常；③ 后台切回或 Worker 异常退出后前台停滞探活与自动重建无须手动刷新。参见 `docs/dev/bugfix/2026-12-21-ios-safari-opfs-concurrent-hang/design.md`
+- [ ] **真机验证 iOS Safari 单一 OPFS Gateway 与前台卡死自愈**（`packages/core/src/store/{opfs-driver,opfs-fs-port}.ts`、`plugins/data/data-store.ts`、`packages/browser/src/worker/{index,opfs-json,rpc-app,registry}.ts`、`sandbox/host-sandbox.ts`、`client/runtime-transport.ts`）：实测 iOS Safari 下 ① 聊天流式输出期间反复打开/切换默认侧边面板并展开文件夹、切换文件与 HTML 预览、导出 ZIP，验证单一 Worker OPFS Gateway 无读写挂死；② 切换其他 chat 页与快速开始引导面板读写 `*.data.json` 正常；③ 后台切回或 Worker 异常退出后前台停滞探活与自动重建无须手动刷新。参见 `docs/dev/bugfix/2026-12-21-ios-safari-opfs-concurrent-hang/design.md`
 
 - [ ] **真机验证 iOS Safari 慢网络 OAuth 登录跳转、取消恢复与 Worker 僵尸锁自愈**（`packages/browser/src/auth/cloud-auth.ts`、`worker/worker-lock.ts`、`client/runtime-transport.ts`、`packages/app/src/features/settings/AccountPanel.tsx`）：实测无代理手机 Safari 下 ① 点击 GitHub 登录先执行异步 `gracefulStop(1s)` 再 `window.location.assign` 的响应与拦截表现；② 超过 10s 慢连接提示 + 取消后恢复工作流；③ 跨源跳转回跳与同 Tab 刷新场景下 `spherse:worker-runtime` 释锁与 5s `steal: true` 自愈。参见 `docs/dev/bugfix/2026-12-21-mobile-safari-oauth-timeout-and-recovery/design.md`
 

@@ -40,6 +40,8 @@ async function runAction(action: string, rootName: string): Promise<unknown> {
         return origWritable.call(this, options);
       };
       try {
+        await port.writeFile("docs/write-sync.txt", "sync-text");
+        await port.writeBinaryFile("docs/write-sync.bin", new Uint8Array([1, 2, 3]));
         for (let i = 0; i < 60; i += 1) {
           await port.appendFile("sessions/s1/00000000.jsonl", `{"seq":${i}}\n`);
         }
@@ -221,21 +223,45 @@ async function runAction(action: string, rootName: string): Promise<unknown> {
       const chunk0Content = await port.readFile("chunk0.jsonl");
 
       const proto = FileSystemFileHandle.prototype as FileSystemFileHandle & {
-        createSyncAccessHandle?: () => Promise<unknown>;
+        createSyncAccessHandle?: () => Promise<{
+          getSize(): number;
+          truncate(size: number): void;
+          write(buf: BufferSource, opts?: { at?: number }): number;
+          flush(): void;
+          close(): void;
+        }>;
       };
       const origSync = proto.createSyncAccessHandle!;
       let lockErrorMappedToConflict = false;
       let lockErrorWriteIfMissingFalse = true;
+      let nonEmptyRaceReturnedFalse = true;
+      let nonEmptyRaceTruncated = false;
       proto.createSyncAccessHandle = async function () {
         throw new DOMException("locked by peer worker", "NoModificationAllowedError");
       };
+      const fastPort = await OpfsFsPort.open(rootName, { lockRetryDelaysMs: [1] });
       try {
         try {
-          await port.appendFile("cas.jsonl", "blocked\n", { expectedSize: sizeAfter1 });
+          await fastPort.appendFile("cas.jsonl", "blocked\n", { expectedSize: sizeAfter1 });
         } catch (err) {
           lockErrorMappedToConflict = err instanceof ConflictError;
         }
-        lockErrorWriteIfMissingFalse = await port.writeFileIfMissing("locked-new.jsonl", '{"seq":0}\n');
+        lockErrorWriteIfMissingFalse = await fastPort.writeFileIfMissing("locked-new.jsonl", '{"seq":0}\n');
+
+        proto.createSyncAccessHandle = async function () {
+          const real = await origSync.call(this);
+          return {
+            getSize: () => 42,
+            truncate: (size: number) => {
+              nonEmptyRaceTruncated = true;
+              real.truncate(size);
+            },
+            write: (buf: BufferSource, opts?: { at?: number }) => real.write(buf, opts),
+            flush: () => real.flush(),
+            close: () => real.close(),
+          };
+        };
+        nonEmptyRaceReturnedFalse = await fastPort.writeFileIfMissing("raced-nonempty.jsonl", '{"seq":0}\n');
       } finally {
         proto.createSyncAccessHandle = origSync;
       }
@@ -250,13 +276,19 @@ async function runAction(action: string, rootName: string): Promise<unknown> {
         chunk0Content,
         lockErrorMappedToConflict,
         lockErrorWriteIfMissingFalse,
+        nonEmptyRaceReturnedFalse,
+        nonEmptyRaceTruncated,
       };
     }
 
     if (action === "serialize-cross-path-ops") {
+      const peerPort = await OpfsFsPort.open(`${rootName}-peer`);
+      const rootPort = await OpfsFsPort.open("");
+      const rootJsonPath = `${rootName}-meta.json`;
       await port.writeFile("dir/a.txt", "a");
       await port.writeFile("dir/b.txt", "b");
       await port.writeFile("sessions/s1/00000000.jsonl", "line0\n");
+      await peerPort.writeFile("peer.txt", "peer0");
 
       const fileProto = FileSystemFileHandle.prototype as FileSystemFileHandle & {
         createSyncAccessHandle?: () => Promise<unknown>;
@@ -318,6 +350,10 @@ async function runAction(action: string, rootName: string): Promise<unknown> {
           port.stat("dir/b.txt"),
           port.readdir("dir"),
           port.writeFile("dir/c.txt", "c"),
+          peerPort.writeFile("peer.txt", "peer1"),
+          peerPort.readFile("peer.txt"),
+          rootPort.writeFile(rootJsonPath, '{"ok":true}'),
+          rootPort.readFile(rootJsonPath),
         ]);
       } finally {
         fileProto.createSyncAccessHandle = origSync;
@@ -326,13 +362,18 @@ async function runAction(action: string, rootName: string): Promise<unknown> {
         dirProto.values = origValues;
       }
 
-      return {
+      const result = {
         maxActive,
         trackedCount,
         a: await port.readFile("dir/a.txt"),
         c: await port.readFile("dir/c.txt"),
         log: await port.readFile("sessions/s1/00000000.jsonl"),
+        peer: await peerPort.readFile("peer.txt"),
+        rootJson: await rootPort.readFile(rootJsonPath),
       };
+      await rootPort.unlink(rootJsonPath);
+      await peerPort.destroy();
+      return result;
     }
 
     if (action === "transient-lock-retry") {
@@ -407,87 +448,7 @@ async function runAction(action: string, rootName: string): Promise<unknown> {
       }
     }
 
-    if (action === "timeout-recovery-and-abort-guards") {
-      const timedPort = await OpfsFsPort.open(`${rootName}-timeout`, {
-        opTimeoutMs: 40,
-        lockRetryDelaysMs: [1],
-      });
-      const fileProto = FileSystemFileHandle.prototype as unknown as {
-        createWritable?: FileSystemFileHandle["createWritable"];
-        createSyncAccessHandle?: () => Promise<{
-          getSize(): number;
-          truncate(size: number): void;
-          write(buf: BufferSource, opts?: { at?: number }): number;
-          flush(): void;
-          close(): void;
-        }>;
-      };
-      const origWritable = fileProto.createWritable;
-      const origSync = fileProto.createSyncAccessHandle!;
-      const events: Array<{ relPath: string; kind: string }> = [];
-      const stopWatch = timedPort.watch("", (ev) => events.push(ev));
-
-      fileProto.createWritable = undefined;
-      try {
-        let releaseStuck!: () => void;
-        const stuckGate = new Promise<void>((r) => {
-          releaseStuck = r;
-        });
-        let lateClosed = false;
-        let stuckOnce = true;
-
-        fileProto.createSyncAccessHandle = async function () {
-          if (stuckOnce) {
-            stuckOnce = false;
-            await stuckGate;
-            const real = await origSync.call(this);
-            return {
-              getSize: () => real.getSize(),
-              truncate: (size: number) => real.truncate(size),
-              write: (buf: BufferSource, opts?: { at?: number }) => real.write(buf, opts),
-              flush: () => real.flush(),
-              close: () => {
-                lateClosed = true;
-                real.close();
-              },
-            };
-          }
-          return origSync.call(this);
-        };
-
-        const timedOutPromise = timedPort.writeBinaryFile("race.bin", new Uint8Array([1, 1, 1]));
-        const queuedRecoveryPromise = timedPort.writeBinaryFile("race.bin", new Uint8Array([9, 9, 9]));
-
-        let timeoutErrName = "";
-        try {
-          await timedOutPromise;
-        } catch (err) {
-          timeoutErrName = (err as { name?: string })?.name ?? "";
-        }
-
-        await queuedRecoveryPromise;
-        const eventsAfterRecovery = [...events];
-
-        releaseStuck();
-        await new Promise((r) => setTimeout(r, 30));
-
-        const finalBytes = Array.from(await timedPort.readBinaryFile("race.bin"));
-        return {
-          timeoutErrName,
-          lateClosed,
-          finalBytes,
-          eventsAfterRecoveryCount: eventsAfterRecovery.length,
-          eventsAfterLateResolveCount: events.length,
-        };
-      } finally {
-        stopWatch();
-        fileProto.createWritable = origWritable;
-        fileProto.createSyncAccessHandle = origSync;
-        await timedPort.destroy();
-      }
-    }
-
-    if (action === "timeout-slot-refresh-rename-and-copy-touch") {
+    if (action === "slice-refresh-and-active-duration") {
       const storage = navigator.storage;
       const origGetDirectory = storage.getDirectory.bind(storage);
       let getDirectoryCalls = 0;
@@ -495,53 +456,19 @@ async function runAction(action: string, rootName: string): Promise<unknown> {
         getDirectoryCalls += 1;
         return origGetDirectory();
       };
-
-      const timedPort = await OpfsFsPort.open(`${rootName}-advanced`, {
-        opTimeoutMs: 70,
-        lockRetryDelaysMs: [],
-      });
-      const fileProto = FileSystemFileHandle.prototype as unknown as {
-        createWritable?: FileSystemFileHandle["createWritable"];
-        createSyncAccessHandle?: () => Promise<{
-          getSize(): number;
-          truncate(size: number): void;
-          write(buf: BufferSource, opts?: { at?: number }): number;
-          flush(): void;
-          close(): void;
-        }>;
-        getFile: FileSystemFileHandle["getFile"];
-      };
-      const origWritable = fileProto.createWritable;
-      const origSync = fileProto.createSyncAccessHandle!;
+      const fileProto = FileSystemFileHandle.prototype;
       const origGetFile = fileProto.getFile;
-      fileProto.createWritable = undefined;
 
       try {
-        let syncDelayMs = 45;
-        fileProto.createSyncAccessHandle = async function () {
-          if (syncDelayMs > 0) {
-            await new Promise((r) => setTimeout(r, syncDelayMs));
-          }
-          return origSync.call(this);
-        };
-        await Promise.all([
-          timedPort.writeFile("queued/one.txt", "one"),
-          timedPort.writeFile("queued/two.txt", "two"),
-        ]);
-        const queuedBothSucceeded =
-          (await timedPort.readFile("queued/one.txt")) === "one" &&
-          (await timedPort.readFile("queued/two.txt")) === "two";
+        await port.writeFile("media/sample.txt", "0123456789");
+        await port.mkdirp("media/as-dir");
 
-        syncDelayMs = 0;
-        await timedPort.writeFile("large/f1.txt", "1");
-        await timedPort.writeFile("large/f2.txt", "2");
-        await timedPort.writeFile("large/f3.txt", "3");
-        await timedPort.writeFile("large/f4.txt", "4");
-
-        syncDelayMs = 30;
-        await timedPort.copyTree("large", "large-copy");
-        syncDelayMs = 0;
-        const copyTouchSucceeded = (await timedPort.readFile("large-copy/f4.txt")) === "4";
+        const full = await port.readFileSlice("media/sample.txt");
+        const ranged = await port.readFileSlice("media/sample.txt", () => ({ start: 2, end: 5 }));
+        const skipped = await port.readFileSlice("media/sample.txt", () => "skip");
+        const missing = await port.readFileSlice("media/missing.txt");
+        const dirAsFile = await port.readFileSlice("media/as-dir");
+        const statThroughFile = await port.stat("media/sample.txt/child");
 
         const callsBeforeInvalidState = getDirectoryCalls;
         let failInvalidOnce = true;
@@ -554,60 +481,44 @@ async function runAction(action: string, rootName: string): Promise<unknown> {
         };
         let invalidStateErrName = "";
         try {
-          await timedPort.readFile("queued/one.txt");
+          await port.readFile("media/sample.txt");
         } catch (err) {
           invalidStateErrName = (err as { name?: string })?.name ?? "";
         }
-        const readAfterInvalid = await timedPort.readFile("queued/one.txt");
+        const readAfterInvalid = await port.readFile("media/sample.txt");
         const callsAfterInvalidState = getDirectoryCalls;
 
-        await timedPort.writeFile("src-dir/a.txt", "a");
-        await timedPort.writeFile("src-dir/b.txt", "b");
-
-        let releaseRenameStuck!: () => void;
-        const renameStuckGate = new Promise<void>((r) => {
-          releaseRenameStuck = r;
-        });
-        let renameWriteCount = 0;
-        fileProto.createSyncAccessHandle = async function () {
-          renameWriteCount += 1;
-          if (renameWriteCount === 2) {
-            await renameStuckGate;
+        let observedDuration = 0;
+        let delayOnce = true;
+        fileProto.getFile = async function () {
+          if (delayOnce) {
+            delayOnce = false;
+            await new Promise((r) => setTimeout(r, 25));
+            observedDuration = OpfsFsPort.getActiveOpDurationMs();
           }
-          return origSync.call(this);
+          return origGetFile.call(this);
         };
+        await port.readFile("media/sample.txt");
+        const durationAfterFinish = OpfsFsPort.getActiveOpDurationMs();
 
-        const callsBeforeRenameTimeout = getDirectoryCalls;
-        let renameTimeoutErrName = "";
-        try {
-          await timedPort.rename("src-dir", "dst-dir");
-        } catch (err) {
-          renameTimeoutErrName = (err as { name?: string })?.name ?? "";
-        }
-        releaseRenameStuck();
-        await new Promise((r) => setTimeout(r, 30));
-        fileProto.createSyncAccessHandle = origSync;
-
-        const srcA = await timedPort.readFile("src-dir/a.txt");
-        const srcB = await timedPort.readFile("src-dir/b.txt");
-        const callsAfterRenameTimeout = getDirectoryCalls;
-
+        const decoder = new TextDecoder();
         return {
-          queuedBothSucceeded,
-          copyTouchSucceeded,
+          fullText: full?.data ? decoder.decode(full.data) : null,
+          rangedText: ranged?.data ? decoder.decode(ranged.data) : null,
+          skippedSize: skipped?.size ?? -1,
+          skippedDataIsNull: skipped?.data === null,
+          missingIsNull: missing === null,
+          dirAsFileIsNull: dirAsFile === null,
+          statThroughFileIsNull: statThroughFile === null,
           invalidStateErrName,
           readAfterInvalid,
           refreshedAfterInvalidState: callsAfterInvalidState > callsBeforeInvalidState,
-          renameTimeoutErrName,
-          srcPreserved: srcA === "a" && srcB === "b",
-          refreshedAfterTimeout: callsAfterRenameTimeout > callsBeforeRenameTimeout,
+          observedDuration,
+          durationAfterFinish,
         };
       } finally {
-        fileProto.createWritable = origWritable;
-        fileProto.createSyncAccessHandle = origSync;
         fileProto.getFile = origGetFile;
         storage.getDirectory = origGetDirectory;
-        await timedPort.destroy();
       }
     }
 

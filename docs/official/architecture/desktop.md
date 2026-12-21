@@ -98,16 +98,16 @@ browser 壳无 server 进程：先经 Web Locks 单实例门禁（`client/instan
   - 顺序：`createAgentHost()` → 读 OPFS `${storageScope()}spherse-model-settings.json` 并 `applyModelSettings` → 配置 `VITE_CLOUD_API_BASE_URL` 时 `configureCloudProvider`
   - 随后依次：`ChatSessionHub` → `createRunConfigFanout` → `BrowserProjectRegistry` → `fanout.onRunConfigChange`
   - 宿主级 RPC：`attachAppRpc` 挂载 5 个基座宿主组 + `rpc-browser-projects` → `assertDisjointMethodNames` → `await registry.load()`
-  - 每连接一个 `RpcConnectionHandler`，共享单 `RpcDispatcher`；JSONL store 按需异步读取；`opfs-json.ts` 经单一 FIFO 链串行并带瞬态锁重试
+  - 每连接一个 `RpcConnectionHandler`，共享单 `RpcDispatcher`；JSONL store 按需异步读取；`opfs-json.ts`、预览读取与 ZIP 导出均复用 Worker 内全局 `OpfsDriver` FIFO 队列
 - **优雅关停、接管与后台恢复**：他页接管时旧页置 `RuntimeWorker` 终态栓、断 RPC、切 `<SingleInstanceGate mode="taken-over" />` 并发 `spherse-worker-shutdown`
   - Worker 执行 `BrowserRpcApp.dispose()`（关连接 → `registry.closeAll()` 刷盘 `meta.json` → `flushOpfsJsonWrites()` → `host.dispose()`）并释 Worker 锁回 ack；主线程收 ack 或 3s 超时终止 Worker（冷启超时 20s）
-  - 任意 `pagehide`（含 BFCache）均先 `suspend()` 再释锁；OAuth 跳离前 `gracefulStop(1s)` 释锁、取消经租约恢复；前台切回经 `browser-resume-probe.ts` 重获锁并 `probe()`，前台在途 RPC 停滞 4s 亦自动 `probe()` 并在 5s 无响应时强杀重建触发 `onReopen`
+  - 任意 `pagehide`（含 BFCache）均先 `suspend()` 再释锁；OAuth 跳离前 `gracefulStop(1s)` 释锁、取消经租约恢复；前台切回与在途 RPC/二进制请求停滞 4s 均自动 `probe()`（单步 OPFS 卡超 15s 拒答 pong），超时强杀重建触发 `onReopen`
 - **项目生命周期**（`BrowserProjectRegistry`）：
   - `doOpen`：`openProject`（`OpfsFsPort` + JSONL，过滤 `mcp`）→ `attachProjectRpc`（10 个基座项目组 + `rpc-attachments` + `rpc-content-upload`；通道 `agent`/`session`/`trigger`/`fs-watch`）
   - 接续：`projectId` 冲突或非法（`!isValidProjectId`）时重生成 → 串行回写注册表；任一步失败先销毁 fiber
   - `remove`：摘 record → 写注册表 → `closeProject(handle, chatHub)`；写失败仍关闭项目并抛错；快路径要求 id 与目录名双匹配
   - 快速开始：`create(name, { template: "quickstart", locale })` 自动递增去重，延迟发布期叠加 `@spherse/presets/quickstart`、写初始 `agentId` 绑定并配 `sidePanel` / `floatingPanels`，失败先关句柄再毁 OPFS 目录
-  - ZIP 导入导出：`installFromZip` 支撑市场安装，`importFromZip` 支撑 `browser.importProject` 本地备份导入（跳过 `sessions.db*`/`memory.db*`、自动避让目录、失败回滚）；主线程导出与预览读经 `opfs-lock-retry.ts` 5 次退避重试
+  - ZIP 导入导出：`installFromZip` 支撑市场安装，`importFromZip` 支撑 `browser.importProject` 本地备份导入（跳过 `sessions.db*`/`memory.db*`、自动避让目录、失败回滚）；ZIP 导出与沙箱预览均经 Worker 二进制通道零拷贝回传，主线程零直接 OPFS 访问
 - **宿主差异**：不提供 `debug` 通道（-32000）；`fs-watch` 复用 `@spherse/rpc/bus` `busFsWatchChannel`
 - **独立沙箱预览**（[ADR-0023](../../dev/decisions/0023-html-iframe-sandbox-isolation.md)）：`vite.config.ts` 独立产出 `dist/sandbox/bridge.html` 与 `sandbox-sw.js`
   - `createBrowserPreviewSandbox()` 经 `MessagePort` + `bridgeSecret` 握手（5s 超时降级 Opaque `srcDoc` + `fetch-proxy`）；宿主 `sw/index.ts` 对文档类预览请求一律回 403

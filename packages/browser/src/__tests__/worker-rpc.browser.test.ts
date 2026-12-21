@@ -822,4 +822,45 @@ describe("browser rpc project removal", () => {
       expect.objectContaining({ id: projectId, name: "ephemeral" }),
     ]);
   });
+
+  it("serves preview resources via Worker Gateway with policy, SDK injection, Range, ETag 304, and SVG CSP parity", async () => {
+    const { projectId } = await client.call<{ projectId: string }>("browser.createProject", { name: "preview-gw" });
+    await client.call("content.save", {
+      projectId,
+      path: "cards/demo.html",
+      content: "<html><head></head><body><h1>Worker Preview</h1></body></html>",
+    });
+    await client.call("content.save", {
+      projectId,
+      path: "cards/logo.svg",
+      content: "<svg>0123456789</svg>",
+    });
+
+    const html = await app.readPreviewResource(projectId, "cards/demo.html", { urlEncoded: true });
+    expect(html.status).toBe(200);
+    expect(new TextDecoder().decode(html.body)).toContain("data-spherse-sdk");
+
+    const notModified = await app.readPreviewResource(projectId, "cards/demo.html", {
+      ifNoneMatch: html.headers.ETag,
+    });
+    expect(notModified.status).toBe(304);
+    expect(notModified.body.byteLength).toBe(0);
+
+    const ranged = await app.readPreviewResource(projectId, "cards/logo.svg", { range: "bytes=0-4" });
+    expect(ranged.status).toBe(206);
+    expect(new TextDecoder().decode(ranged.body)).toBe("<svg>");
+    expect(ranged.headers["Content-Security-Policy"]).toBe("sandbox");
+
+    const sdkUnknown = await app.readPreviewResource("unknown-proj", "cards/__spherse-sdk.js");
+    expect(sdkUnknown.status).toBe(200);
+
+    const deniedUnknown = await app.readPreviewResource("unknown-proj", ".spherse/secret.json");
+    expect(deniedUnknown.status).toBe(403);
+
+    const badEncoding = await app.readPreviewResource("unknown-proj", "%E0%A4%A", { urlEncoded: true });
+    expect(badEncoding.status).toBe(400);
+
+    const missingProject = await app.readPreviewResource("unknown-proj", "cards/demo.html");
+    expect(missingProject.status).toBe(404);
+  });
 });

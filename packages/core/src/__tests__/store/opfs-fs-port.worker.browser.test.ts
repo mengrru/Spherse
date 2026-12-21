@@ -23,7 +23,7 @@ function runInDedicatedWorker<T>(action: string): Promise<T> {
 }
 
 describe("OpfsFsPort inside DedicatedWorker (createSyncAccessHandle)", () => {
-  it("uses createSyncAccessHandle instead of createWritable for appendFile without write amplification", async () => {
+  it("uses createSyncAccessHandle instead of createWritable for writes and appendFile inside DedicatedWorker", async () => {
     const res = await runInDedicatedWorker<{
       syncCalls: number;
       writableCalls: number;
@@ -31,7 +31,7 @@ describe("OpfsFsPort inside DedicatedWorker (createSyncAccessHandle)", () => {
       firstLine: string;
       lastLine: string;
     }>("append-uses-sync-handle");
-    expect(res.syncCalls).toBe(60);
+    expect(res.syncCalls).toBe(62);
     expect(res.writableCalls).toBe(0);
     expect(res.lineCount).toBe(60);
     expect(res.firstLine).toBe('{"seq":0}');
@@ -88,6 +88,8 @@ describe("OpfsFsPort inside DedicatedWorker (createSyncAccessHandle)", () => {
       chunk0Content: string;
       lockErrorMappedToConflict: boolean;
       lockErrorWriteIfMissingFalse: boolean;
+      nonEmptyRaceReturnedFalse: boolean;
+      nonEmptyRaceTruncated: boolean;
     }>("append-expected-size-cas");
     expect(res.staleConflict).toBe(true);
     expect(res.missingConflict).toBe(true);
@@ -98,21 +100,27 @@ describe("OpfsFsPort inside DedicatedWorker (createSyncAccessHandle)", () => {
     expect(['{"seq":0,"w":"a"}\n', '{"seq":0,"w":"b"}\n']).toContain(res.chunk0Content);
     expect(res.lockErrorMappedToConflict).toBe(true);
     expect(res.lockErrorWriteIfMissingFalse).toBe(false);
+    expect(res.nonEmptyRaceReturnedFalse).toBe(false);
+    expect(res.nonEmptyRaceTruncated).toBe(false);
   });
 
-  it("serializes cross-path OPFS operations within one port instance so sync handles and reads never overlap", async () => {
+  it("serializes cross-path and cross-instance OPFS operations globally so sync handles and reads never overlap", async () => {
     const res = await runInDedicatedWorker<{
       maxActive: number;
       trackedCount: number;
       a: string;
       c: string;
       log: string;
+      peer: string;
+      rootJson: string;
     }>("serialize-cross-path-ops");
     expect(res.maxActive).toBe(1);
-    expect(res.trackedCount).toBeGreaterThanOrEqual(5);
+    expect(res.trackedCount).toBeGreaterThanOrEqual(9);
     expect(res.a).toBe("a");
     expect(res.c).toBe("c");
     expect(res.log).toBe("line0\nline1\n");
+    expect(res.peer).toBe("peer1");
+    expect(res.rootJson).toBe('{"ok":true}');
   });
 
   it("retries transient NoModificationAllowedError and NotReadableError across read, stat, write, CAS append, and unlink", async () => {
@@ -128,39 +136,32 @@ describe("OpfsFsPort inside DedicatedWorker (createSyncAccessHandle)", () => {
     expect(res.tempStat).toBeNull();
   });
 
-  it("recovers queue and root handle on OPFS timeout without late overwrite, orphan deletion, or stale watch events", async () => {
+  it("supports single-slot readFileSlice, refreshes cached root on InvalidStateError, and tracks active OPFS step duration", async () => {
     const res = await runInDedicatedWorker<{
-      timeoutErrName: string;
-      lateClosed: boolean;
-      finalBytes: number[];
-      eventsAfterRecoveryCount: number;
-      eventsAfterLateResolveCount: number;
-    }>("timeout-recovery-and-abort-guards");
-    expect(res.timeoutErrName).toBe("TimeoutError");
-    expect(res.lateClosed).toBe(true);
-    expect(res.finalBytes).toEqual([9, 9, 9]);
-    expect(res.eventsAfterRecoveryCount).toBe(1);
-    expect(res.eventsAfterLateResolveCount).toBe(1);
-  });
-
-  it("starts timeout per slot, renews watchdog during copyTree, refreshes root handle, and preserves rename source on abort", async () => {
-    const res = await runInDedicatedWorker<{
-      queuedBothSucceeded: boolean;
-      copyTouchSucceeded: boolean;
+      fullText: string | null;
+      rangedText: string | null;
+      skippedSize: number;
+      skippedDataIsNull: boolean;
+      missingIsNull: boolean;
+      dirAsFileIsNull: boolean;
+      statThroughFileIsNull: boolean;
       invalidStateErrName: string;
       readAfterInvalid: string;
       refreshedAfterInvalidState: boolean;
-      renameTimeoutErrName: string;
-      srcPreserved: boolean;
-      refreshedAfterTimeout: boolean;
-    }>("timeout-slot-refresh-rename-and-copy-touch");
-    expect(res.queuedBothSucceeded).toBe(true);
-    expect(res.copyTouchSucceeded).toBe(true);
+      observedDuration: number;
+      durationAfterFinish: number;
+    }>("slice-refresh-and-active-duration");
+    expect(res.fullText).toBe("0123456789");
+    expect(res.rangedText).toBe("2345");
+    expect(res.skippedSize).toBe(10);
+    expect(res.skippedDataIsNull).toBe(true);
+    expect(res.missingIsNull).toBe(true);
+    expect(res.dirAsFileIsNull).toBe(true);
+    expect(res.statThroughFileIsNull).toBe(true);
     expect(res.invalidStateErrName).toBe("InvalidStateError");
-    expect(res.readAfterInvalid).toBe("one");
+    expect(res.readAfterInvalid).toBe("0123456789");
     expect(res.refreshedAfterInvalidState).toBe(true);
-    expect(res.renameTimeoutErrName).toBe("TimeoutError");
-    expect(res.srcPreserved).toBe(true);
-    expect(res.refreshedAfterTimeout).toBe(true);
+    expect(res.observedDuration).toBeGreaterThanOrEqual(15);
+    expect(res.durationAfterFinish).toBe(0);
   });
 });
