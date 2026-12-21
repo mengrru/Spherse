@@ -68,17 +68,21 @@ describe("OpfsFsPort inside DedicatedWorker (OpfsDriver + createSyncAccessHandle
     expect(res.dirListings).toBe(30);
   });
 
-  it("retries transient NoModificationAllowedError and NotReadableError and recovers transparently from InvalidStateError on cached root", async () => {
+  it("retries transient NoModificationAllowedError and NotReadableError, recovers stale root before side effects, and never replays mid-write UnknownError", async () => {
     const res = await runInDedicatedWorker<{
       writeAttempts: number;
       readAttempts: number;
       recoveredText: string;
       getDirectoryCalls: number;
+      midAppendCalls: number;
+      midAppendFailed: boolean;
     }>("transient-retry-and-stale-root");
     expect(res.writeAttempts).toBe(3);
     expect(res.readAttempts).toBe(3);
     expect(res.recoveredText).toBe("after-stale-root");
     expect(res.getDirectoryCalls).toBeGreaterThanOrEqual(2);
+    expect(res.midAppendFailed).toBe(true);
+    expect(res.midAppendCalls).toBe(1);
   });
 
   it("truncates back to original size and closes handle when sync append fails mid-write", async () => {

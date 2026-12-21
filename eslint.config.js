@@ -250,36 +250,6 @@ export default [
     },
   },
   {
-    files: ["packages/storage/src/**/*.ts"],
-    ignores: [
-      "packages/storage/src/**/__tests__/**",
-      "packages/storage/src/**/*.test.ts",
-    ],
-    rules: {
-      "no-restricted-imports": [
-        "error",
-        {
-          patterns: [
-            {
-              group: ["node:*", "cordis", "cordis/*", "@spherse/*"],
-              message:
-                "@spherse/storage 是零依赖底层存储包（browser-safe）：禁止引入 node:*、cordis 或其他 @spherse/* 包",
-            },
-          ],
-        },
-      ],
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector:
-            "ImportExpression[source.type='Literal'][source.value=/^(?:node:|cordis(?:\\/|$)|@spherse\\/)/]",
-          message:
-            "@spherse/storage 是零依赖底层存储包（browser-safe）：禁止动态引入 node:*、cordis 或其他 @spherse/* 包",
-        },
-      ],
-    },
-  },
-  {
     files: ["packages/core/src/**/*.ts"],
     ignores: [
       "packages/core/src/node/**",
@@ -448,6 +418,36 @@ export default [
                 "浏览器图谱（DedicatedWorker / renderer / rpc 基座）不得引入 Node 专属导出（Node 实现只在 server / desktop 组合根经 @spherse/core/node 使用，design D-NC12、ADR-0017），也不得直接 import cordis（ADR-0016：cordis 运行时只经 @spherse/core 使用）",
             },
           ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["packages/storage/src/**/*.ts"],
+    ignores: [
+      "packages/storage/src/**/__tests__/**",
+      "packages/storage/src/**/*.test.ts",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["node:*", "cordis", "cordis/*", "@spherse/*"],
+              message:
+                "@spherse/storage 是零依赖底层存储包（browser-safe）：禁止引入 node:*、cordis 或其他 @spherse/* 包",
+            },
+          ],
+        },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "ImportExpression[source.type='Literal'][source.value=/^(?:node:|cordis(?:\\/|$)|@spherse\\/)/]",
+          message:
+            "@spherse/storage 是零依赖底层存储包（browser-safe）：禁止动态引入 node:*、cordis 或其他 @spherse/* 包",
         },
       ],
     },

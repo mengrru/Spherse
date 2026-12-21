@@ -30,6 +30,11 @@ export type OpfsSliceSelector = (meta: {
 let opChain: Promise<void> = Promise.resolve();
 let cachedRoot: FileSystemDirectoryHandle | null = null;
 let cachedGetDirectory: (() => Promise<FileSystemDirectoryHandle>) | null = null;
+let activeOpSideEffectOccurred = false;
+
+export function markOpfsSideEffect(): void {
+  activeOpSideEffectOccurred = true;
+}
 
 export function isOpfsLockError(err: unknown): boolean {
   return (err as { name?: unknown } | null)?.name === "NoModificationAllowedError";
@@ -100,6 +105,7 @@ export function enqueueOpfs<T>(fn: (root: FileSystemDirectoryHandle) => Promise<
   opChain = gate;
   return (async (): Promise<T> => {
     await prev;
+    activeOpSideEffectOccurred = false;
     try {
       const { root, wasCached } = await acquireRoot();
       try {
@@ -109,7 +115,7 @@ export function enqueueOpfs<T>(fn: (root: FileSystemDirectoryHandle) => Promise<
           throw err;
         }
         invalidateCachedRoot();
-        if (!wasCached) {
+        if (!wasCached || activeOpSideEffectOccurred) {
           throw err;
         }
         const { root: freshRoot } = await acquireRoot();
@@ -123,6 +129,7 @@ export function enqueueOpfs<T>(fn: (root: FileSystemDirectoryHandle) => Promise<
         }
       }
     } finally {
+      activeOpSideEffectOccurred = false;
       release();
     }
   })();
@@ -185,6 +192,7 @@ export async function readOpfsSlice(
       const meta = { size: file.size, mtime: file.lastModified };
       let mode: ReturnType<OpfsSliceSelector> = null;
       if (select) {
+        markOpfsSideEffect();
         try {
           mode = select(meta);
         } catch (err) {
@@ -252,6 +260,7 @@ export async function writeOpfsBytes(
   const syncHandle = handle as SyncCapableFileHandle;
   if (typeof syncHandle.createSyncAccessHandle === "function") {
     const access = await retryOpfsWrite(() => syncHandle.createSyncAccessHandle!(), delaysMs);
+    markOpfsSideEffect();
     try {
       access.truncate(0);
       if (payload.byteLength > 0) {
@@ -265,6 +274,7 @@ export async function writeOpfsBytes(
   }
   if (typeof syncHandle.createWritable === "function") {
     const writable = await retryOpfsWrite(() => syncHandle.createWritable!(), delaysMs);
+    markOpfsSideEffect();
     try {
       await writable.write(payload);
       await writable.close();
@@ -298,6 +308,7 @@ export async function writeOpfsBytesIfEmpty(
       if (access.getSize() > 0) {
         return false;
       }
+      markOpfsSideEffect();
       if (payload.byteLength > 0) {
         wrote = true;
         writeAllBytes(access, payload, 0);
@@ -336,6 +347,7 @@ export async function writeOpfsBytesIfEmpty(
       throw err;
     }
     try {
+      markOpfsSideEffect();
       await writable.write(payload);
       await writable.close();
       return true;
@@ -378,6 +390,7 @@ export async function appendOpfsBytes(
         );
       }
       if (payload.byteLength > 0) {
+        markOpfsSideEffect();
         rollbackSize = origSize;
         writeAllBytes(access, payload, origSize);
         access.flush();
@@ -425,6 +438,7 @@ export async function appendOpfsBytes(
       throw err;
     }
     try {
+      markOpfsSideEffect();
       await writable.write({ type: "write", position: size, data: payload });
       await writable.close();
     } catch (err) {
@@ -442,6 +456,7 @@ export async function removeOpfsEntry(
   recursive: boolean,
   delaysMs: readonly number[],
 ): Promise<boolean> {
+  markOpfsSideEffect();
   return retryOpfsWrite(async () => {
     try {
       await dir.removeEntry(name, { recursive });

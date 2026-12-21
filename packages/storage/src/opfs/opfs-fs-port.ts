@@ -5,6 +5,7 @@ import {
   DEFAULT_LOCK_RETRY_DELAYS_MS,
   enqueueOpfs,
   isOpfsLockError,
+  markOpfsSideEffect,
   readOpfsBytes,
   readOpfsDir,
   readOpfsFile,
@@ -118,6 +119,7 @@ export class OpfsFsPort implements FsPort {
         dir = await dir.getDirectoryHandle(part, { create: false });
       } catch (err) {
         if ((err as DOMException)?.name !== "NotFoundError") throw err;
+        markOpfsSideEffect();
         dir = await dir.getDirectoryHandle(part, { create: true });
         created.push(acc.join("/"));
       }
@@ -134,6 +136,34 @@ export class OpfsFsPort implements FsPort {
     const { dir, created } = await this.ensureDir(root, segments.slice(0, -1));
     const handle = await dir.getFileHandle(segments[segments.length - 1], { create: true });
     return { dir, handle, created };
+  }
+
+  private async entryExists(
+    root: FileSystemDirectoryHandle,
+    segments: readonly string[],
+  ): Promise<boolean> {
+    if (segments.length === 0) return true;
+    let dir: FileSystemDirectoryHandle;
+    try {
+      dir = await resolveOpfsDir(root, this.fullSegments(segments.slice(0, -1)), false);
+    } catch (err) {
+      if (isMissingOrMismatch(err)) return false;
+      throw err;
+    }
+    const name = segments[segments.length - 1];
+    try {
+      await dir.getFileHandle(name, { create: false });
+      return true;
+    } catch (err) {
+      if (!isMissingOrMismatch(err)) throw err;
+    }
+    try {
+      await dir.getDirectoryHandle(name, { create: false });
+      return true;
+    } catch (err) {
+      if (!isMissingOrMismatch(err)) throw err;
+      return false;
+    }
   }
 
   private async statSegments(
@@ -190,7 +220,7 @@ export class OpfsFsPort implements FsPort {
   ): Promise<string[]> {
     const src = await resolveOpfsFile(root, this.fullSegments(fromSegments), false);
     const data = await readOpfsBytes(src, this.lockRetryDelaysMs);
-    const existed = (await this.statSegments(root, toSegments)) !== null;
+    const existed = await this.entryExists(root, toSegments);
     const { dir, handle, created } = await this.fileForWrite(root, toSegments, originalTo);
     try {
       await writeOpfsBytes(handle, data, originalTo, this.lockRetryDelaysMs);
@@ -293,7 +323,7 @@ export class OpfsFsPort implements FsPort {
   ): Promise<void> {
     const key = segments.join("/");
     const result = await enqueueOpfs(async (root) => {
-      const existed = (await this.statSegments(root, segments)) !== null;
+      const existed = await this.entryExists(root, segments);
       const { dir, handle, created } = await this.fileForWrite(root, segments, relPath);
       try {
         await writeOpfsBytes(handle, data, relPath, this.lockRetryDelaysMs);
@@ -362,7 +392,7 @@ export class OpfsFsPort implements FsPort {
     const expectedSize = options?.expectedSize;
     const bytes = textEncoder.encode(content);
     const result = await enqueueOpfs(async (root) => {
-      const existed = this.watchers.size > 0 ? (await this.statSegments(root, segments)) !== null : false;
+      const existed = this.watchers.size > 0 ? await this.entryExists(root, segments) : false;
       let handle: FileSystemFileHandle;
       let created: string[] = [];
       if (expectedSize !== undefined && expectedSize > 0) {
@@ -444,7 +474,7 @@ export class OpfsFsPort implements FsPort {
       const fromStat = await this.statSegments(root, fromSegments);
       if (!fromStat) throw new Error(`FsPort rename source missing: ${from}`);
       if (relFrom === relTo) return null;
-      const toExisted = this.watchers.size > 0 ? (await this.statSegments(root, toSegments)) !== null : false;
+      const toExisted = this.watchers.size > 0 ? await this.entryExists(root, toSegments) : false;
       const { created } = await this.ensureDir(root, toSegments.slice(0, -1));
       await this.copyTreeInternal(root, fromSegments, toSegments, from, to, fromStat);
       await this.rmInternal(root, fromSegments, true);
@@ -463,7 +493,7 @@ export class OpfsFsPort implements FsPort {
     if (toSegments.length === 0) throw new Error(`FsPort rejects empty file path: ${to}`);
     const relTo = toSegments.join("/");
     const result = await enqueueOpfs(async (root) => {
-      const existed = this.watchers.size > 0 ? (await this.statSegments(root, toSegments)) !== null : false;
+      const existed = this.watchers.size > 0 ? await this.entryExists(root, toSegments) : false;
       const created = await this.copyFileInternal(root, fromSegments, toSegments, to);
       return { created, kind: (existed ? "change" : "add") as FsWatchEventKind };
     });
@@ -485,7 +515,7 @@ export class OpfsFsPort implements FsPort {
     const result = await enqueueOpfs(async (root) => {
       const fromStat = await this.statSegments(root, fromSegments);
       if (!fromStat) throw new Error(`FsPort copyTree source missing: ${from}`);
-      const existed = this.watchers.size > 0 ? (await this.statSegments(root, toSegments)) !== null : false;
+      const existed = this.watchers.size > 0 ? await this.entryExists(root, toSegments) : false;
       const { created } = await this.ensureDir(root, toSegments.slice(0, -1));
       await this.copyTreeInternal(root, fromSegments, toSegments, from, to, fromStat);
       return { created, kind: (existed ? "change" : "add") as FsWatchEventKind };

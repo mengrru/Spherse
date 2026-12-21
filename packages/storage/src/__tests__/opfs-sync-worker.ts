@@ -156,7 +156,13 @@ async function runAction(action: string, rootName: string): Promise<unknown> {
 
     if (action === "transient-retry-and-stale-root") {
       const proto = FileSystemFileHandle.prototype as FileSystemFileHandle & {
-        createSyncAccessHandle?: () => Promise<unknown>;
+        createSyncAccessHandle?: () => Promise<{
+          getSize(): number;
+          truncate(size: number): void;
+          write(buf: BufferSource, opts?: { at?: number }): number;
+          flush(): void;
+          close(): void;
+        }>;
       };
       const origSync = proto.createSyncAccessHandle!;
       const origGetFile = proto.getFile;
@@ -221,7 +227,39 @@ async function runAction(action: string, rootName: string): Promise<unknown> {
         shouldStale = true;
         await port.writeFile("stale.txt", "after-stale-root");
         const recoveredText = await port.readFile("stale.txt");
-        return { writeAttempts, readAttempts, recoveredText, getDirectoryCalls };
+
+        await port.writeFile("no-replay.jsonl", "seed\n");
+        let midAppendCalls = 0;
+        proto.createSyncAccessHandle = async function () {
+          const real = await origSync.call(this);
+          return {
+            getSize: () => real.getSize(),
+            truncate: (size: number) => real.truncate(size),
+            write: (buf: BufferSource, opts?: { at?: number }) => {
+              midAppendCalls += 1;
+              real.write(buf, opts);
+              throw new DOMException("disk io unknown", "UnknownError");
+            },
+            flush: () => real.flush(),
+            close: () => real.close(),
+          };
+        };
+        let midAppendFailed = false;
+        try {
+          await port.appendFile("no-replay.jsonl", "once\n");
+        } catch (err) {
+          midAppendFailed = (err as { name?: string })?.name === "UnknownError";
+        } finally {
+          proto.createSyncAccessHandle = origSync;
+        }
+        return {
+          writeAttempts,
+          readAttempts,
+          recoveredText,
+          getDirectoryCalls,
+          midAppendCalls,
+          midAppendFailed,
+        };
       } finally {
         storageProto.getDirectory = origGetDirectory;
       }

@@ -575,4 +575,47 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
       vi.useRealTimers();
     }
   });
+
+  it("rejects in-flight binary requests on suspend, dispose, shutdown, and worker error", async () => {
+    {
+      const { port, runtime } = await connectTransport();
+      const pending = runtime.readPreviewResource("p1", "a.html");
+      await vi.waitFor(() =>
+        expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "spherse-worker-bin-req" })),
+      );
+      runtime.suspend();
+      await expect(pending).rejects.toThrow("spherse runtime worker suspended");
+      expect(port.terminate).toHaveBeenCalledTimes(1);
+    }
+    {
+      const { port, runtime } = await connectTransport();
+      const pending = runtime.exportProjectZip("p1");
+      await vi.waitFor(() =>
+        expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "spherse-worker-bin-req" })),
+      );
+      runtime.dispose();
+      await expect(pending).rejects.toThrow("spherse runtime worker disposed");
+      expect(port.terminate).toHaveBeenCalledTimes(1);
+    }
+    {
+      const { port, runtime } = await connectTransport();
+      const pending = runtime.readPreviewResource("p1", "b.html");
+      await vi.waitFor(() =>
+        expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "spherse-worker-bin-req" })),
+      );
+      const shutdownPromise = runtime.shutdown(100);
+      await expect(pending).rejects.toThrow("spherse runtime worker shut down");
+      port.emit({ type: SHUTDOWN_ACK_SIGNAL });
+      await shutdownPromise;
+    }
+    {
+      const { port, runtime } = await connectTransport();
+      const pending = runtime.readPreviewResource("p1", "c.html");
+      await vi.waitFor(() =>
+        expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "spherse-worker-bin-req" })),
+      );
+      port.triggerError("boom");
+      await expect(pending).rejects.toThrow("spherse runtime worker closed");
+    }
+  });
 });
