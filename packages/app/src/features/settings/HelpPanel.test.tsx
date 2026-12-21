@@ -241,9 +241,24 @@ describe("HelpPanel", () => {
     expect(screen.getByTestId("location")).toHaveTextContent("/project/existing");
   });
 
+  it("opens documentation via host bridge from a standard button matching the guide button", async () => {
+    const { openExternal } = renderHelpPanel({ surface: "browser" });
+    const user = userEvent.setup();
+
+    const docsBtn = screen.getByRole("button", { name: "查看文档" });
+    const guideBtn = screen.getByRole("button", { name: "创建引导项目" });
+    expect(docsBtn).toHaveAttribute("data-slot", "button");
+    expect(guideBtn).toHaveAttribute("data-slot", "button");
+    expect(docsBtn.className).toBe(guideBtn.className);
+
+    await user.click(docsBtn);
+    expect(openExternal).toHaveBeenCalledTimes(1);
+    expect(openExternal).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\//));
+  });
+
   it("hides the guide project entry on desktop, web, missing bridge method, or missing runtime capability", () => {
     const desktop = renderHelpPanel({ surface: "desktop" });
-    expect(screen.getByRole("link", { name: "查看文档" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "查看文档" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "创建引导项目" })).not.toBeInTheDocument();
     desktop.unmount();
 

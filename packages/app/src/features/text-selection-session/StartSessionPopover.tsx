@@ -81,6 +81,7 @@ export function StartSessionPopover({
       ref={ref}
       className="fixed z-50 flex flex-col overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-xl"
       style={getPopoverPosition(position)}
+      data-text-selection-popover
       data-testid="text-selection-popover"
       onMouseDown={(event) => event.stopPropagation()}
     >

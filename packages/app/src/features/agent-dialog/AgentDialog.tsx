@@ -51,8 +51,8 @@ export function AgentDialog({ mode, agentId, onSubmit, onCancel }: AgentDialogPr
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onCancel(); }}>
-      <DialogContent className="h-[80vh] flex flex-col sm:max-w-[600px]">
-        <DialogHeader>
+      <DialogContent className="flex h-[80dvh] flex-col overflow-hidden sm:max-w-[600px]">
+        <DialogHeader className="shrink-0">
           <DialogTitle>
             {mode === "create" ? t("agent-dialog.createTitle") : t("agent-dialog.editTitle")}
           </DialogTitle>

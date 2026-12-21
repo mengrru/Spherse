@@ -37,7 +37,7 @@ export function ModelProviderItem({
       <div className="mb-2 flex items-center justify-between gap-3">
         <div className="flex flex-col gap-0.5">
           <div className="flex items-center gap-2">
-            <span className="text-sm font-medium">{config.name}</span>
+            <span className="text-xs font-medium">{config.name}</span>
             {isCustom ? (
               <Badge variant="outline">{t("settings.provider.customBadge")}</Badge>
             ) : null}

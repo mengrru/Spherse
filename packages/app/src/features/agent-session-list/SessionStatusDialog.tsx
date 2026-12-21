@@ -97,11 +97,13 @@ export function SessionStatusDialog({ session, open, onOpenChange }: SessionStat
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
+      <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+        <DialogHeader className="shrink-0">
           <DialogTitle>{t("session.statusTitle")}</DialogTitle>
           <DialogDescription>{session.title ?? t("session.untitled")}</DialogDescription>
         </DialogHeader>
+
+        <div className="min-h-0 flex-1 overflow-y-auto">
 
         {state.mode === "loading" && (
           <div className="flex items-center justify-center py-6 text-muted-foreground">
@@ -180,6 +182,7 @@ export function SessionStatusDialog({ session, open, onOpenChange }: SessionStat
             </StatusRow>
           </div>
         )}
+        </div>
       </DialogContent>
     </Dialog>
   );

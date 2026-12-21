@@ -32,8 +32,8 @@ export function FloatingPanelsSettingsDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[540px]">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden sm:max-w-[540px]">
+        <DialogHeader className="shrink-0">
           <div className="flex items-center justify-between gap-2 pe-6">
             <DialogTitle>{t("floating-panels-settings.title")}</DialogTitle>
             <span className="rounded-md bg-muted px-2 py-0.5 text-2xs font-medium text-muted-foreground">
@@ -45,7 +45,7 @@ export function FloatingPanelsSettingsDialog({
           </div>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <div className="-mx-1 min-h-0 flex-1 space-y-4 overflow-y-auto px-1 py-0.5">
           <p className="text-sm text-muted-foreground">
             {t("floating-panels-settings.description", { max: MAX_FLOATING_PANELS })}
           </p>
@@ -134,7 +134,7 @@ export function FloatingPanelsSettingsDialog({
           </div>
         </div>
 
-        <DialogFooter>
+        <DialogFooter className="shrink-0">
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             {t("common.close")}
           </Button>

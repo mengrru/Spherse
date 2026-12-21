@@ -40,11 +40,11 @@ export function AiReadDenylistDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[480px]">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden sm:max-w-[480px]">
+        <DialogHeader className="shrink-0">
           <DialogTitle>{t("ai-read-denylist.title")}</DialogTitle>
         </DialogHeader>
-        <div className="space-y-4">
+        <div className="-mx-1 min-h-0 flex-1 space-y-4 overflow-y-auto px-1 py-0.5">
           <p className="text-sm text-muted-foreground">
             {t("ai-read-denylist.description")}
           </p>
@@ -84,7 +84,7 @@ export function AiReadDenylistDialog({
             )}
           </div>
         </div>
-        <DialogFooter>
+        <DialogFooter className="shrink-0">
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             {t("common.cancel")}
           </Button>

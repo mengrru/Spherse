@@ -20,7 +20,7 @@ export function ThinkingLevelField({
   return (
     <Field className="mt-3">
       <SectionTitle className="flex items-center gap-2">
-        <FieldLabel htmlFor={selectId} className="text-sm leading-none">
+        <FieldLabel htmlFor={selectId} className="leading-none">
           {t("settings.models.thinkingLevel")}
         </FieldLabel>
         <InfoTooltip label={t("settings.models.thinkingLevelHint")}>

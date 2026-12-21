@@ -170,15 +170,16 @@ export function CustomProviderDialog({
         if (!openValue) onClose();
       }}
     >
-      <DialogContent className="sm:max-w-[480px]">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden sm:max-w-[480px]">
+        <DialogHeader className="shrink-0">
           <DialogTitle>
             {initial
               ? t("settings.provider.dialog.titleEdit")
               : t("settings.provider.dialog.titleAdd")}
           </DialogTitle>
         </DialogHeader>
-        <FieldGroup>
+        <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 py-0.5">
+          <FieldGroup>
           <Field>
             <FieldLabel htmlFor="custom-provider-name">
               {t("settings.provider.dialog.name")}
@@ -211,6 +212,7 @@ export function CustomProviderDialog({
             </FieldLabel>
             <Textarea
               id="custom-provider-models"
+              className="max-h-36 overflow-y-auto"
               value={modelsText}
               onChange={(event) => setModelsText(event.target.value)}
               placeholder={t("settings.provider.dialog.modelsPlaceholder")}
@@ -268,6 +270,7 @@ export function CustomProviderDialog({
             </FieldLabel>
             <Textarea
               id="custom-provider-headers"
+              className="max-h-28 overflow-y-auto"
               value={headersText}
               onChange={(event) => setHeadersText(event.target.value)}
               placeholder={t("settings.provider.dialog.headersPlaceholder")}
@@ -281,7 +284,7 @@ export function CustomProviderDialog({
           </Field>
           <div className="flex items-center justify-between gap-3">
             <div className="flex flex-col gap-1">
-              <span className="text-sm font-medium leading-none">
+              <span className="text-xs font-medium leading-none">
                 {t("settings.provider.dialog.keyless")}
               </span>
               <span className="text-xs text-muted-foreground">
@@ -290,8 +293,9 @@ export function CustomProviderDialog({
             </div>
             <Switch checked={keyless} onCheckedChange={setKeyless} />
           </div>
-        </FieldGroup>
-        <DialogFooter>
+          </FieldGroup>
+        </div>
+        <DialogFooter className="shrink-0">
           <Button type="button" variant="outline" onClick={onClose}>
             {t("settings.provider.dialog.cancel")}
           </Button>

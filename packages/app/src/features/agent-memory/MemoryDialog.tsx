@@ -162,7 +162,7 @@ export function MemoryDialog({ open, onOpenChange, agentId, projectId }: MemoryD
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[80vh] flex-col sm:max-w-[640px]">
+      <DialogContent className="flex h-[80vh] flex-col overflow-hidden sm:max-w-[640px]">
         <DialogHeader>
           <DialogTitle>
             {agentName ? `${t("agent-memory.dialogTitle")} | ${agentName}` : t("agent-memory.dialogTitle")}

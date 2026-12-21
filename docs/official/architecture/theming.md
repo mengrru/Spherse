@@ -59,6 +59,7 @@
 | `data-tab-bar` / `data-tab-scroll` / `data-tab`（值为 kind，+ `data-active`） / `data-tab-drop-indicator` | TabBar / TabShell | 内容区左栏顶部标签栏、横向滚动标签列表（首页标签固定在滚动区外）、单标签与拖拽插入指示条 |
 | `data-split-layout` / `data-split-main` / `data-split-divider`（拖动中 + `data-dragging`） / `data-split-pane` | SplitLayout | 内容区横向容器、左栏（恒在）、分隔条与右侧分窗（右栏内容区根仍为 `data-content-browser`） |
 | `data-toast-root` | `components/ui/sonner.tsx` | 全局 toast 视口锚点 |
+| `data-text-selection-toolbar` / `data-text-selection-popover` | `features/text-selection-session/` | 文档划词后的快捷工具条与发起会话浮层（Portal 到 `document.body`） |
 | `data-project-avatar`（+ `data-active`） | ProjectAvatar | 项目切换下拉菜单项内项目头像（菜单经 `data-project-switcher` 触发，位于 `data-project-panel-footer`） |
 
 部分钩子有 structure 测试守卫（Header / ProjectPanel / sonner / CodeBlock 等）。

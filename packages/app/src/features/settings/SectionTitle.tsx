@@ -10,7 +10,7 @@ export function SectionTitle({
 }) {
   return (
     <Component
-      className={cn("mb-2 text-sm font-medium leading-none", className)}
+      className={cn("text-xs font-medium leading-none", className)}
       {...props}
     />
   );

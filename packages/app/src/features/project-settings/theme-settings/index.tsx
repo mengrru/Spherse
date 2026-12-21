@@ -56,12 +56,12 @@ export function ThemeSettingsDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[640px]">
-        <DialogHeader>
+      <DialogContent className="flex h-[80dvh] max-h-[85dvh] flex-col overflow-hidden sm:max-w-[640px]">
+        <DialogHeader className="shrink-0">
           <DialogTitle>{t("theme-settings.title")}</DialogTitle>
         </DialogHeader>
-        <div className="min-w-0 space-y-4">
-          <p className="text-sm text-muted-foreground">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
+          <p className="shrink-0 text-sm text-muted-foreground">
             {t("theme-settings.description")}
           </p>
           <Textarea
@@ -70,10 +70,10 @@ export function ThemeSettingsDialog({
             placeholder={t("theme-settings.placeholder")}
             disabled={isPending}
             wrap="off"
-            className="h-[55vh] field-sizing-fixed overflow-x-auto font-mono text-xs"
+            className="min-h-0 flex-1 field-sizing-fixed overflow-auto font-mono text-xs"
           />
         </div>
-        <DialogFooter>
+        <DialogFooter className="shrink-0">
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             {t("common.cancel")}
           </Button>

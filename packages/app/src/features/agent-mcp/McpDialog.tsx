@@ -127,7 +127,7 @@ export function McpDialog({ open, onOpenChange, agentId, projectId }: McpDialogP
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[80vh] flex-col sm:max-w-[600px]">
+      <DialogContent className="flex h-[80vh] flex-col overflow-hidden sm:max-w-[600px]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-1.5">
             {agentName ? `${t("agent-mcp.dialogTitle")} | ${agentName}` : t("agent-mcp.dialogTitle")}

@@ -160,11 +160,11 @@ export function AgentDialogForm({ initial, mode, onSubmit, onCancel }: AgentDial
   return (
     <>
       <Tabs defaultValue="basic" className="min-h-0 flex-1 flex flex-col">
-        <TabsList className="mx-4 mt-1 mb-2">
+        <TabsList className="mt-1 mb-2">
           <TabsTrigger value="basic">{t("agent-dialog.tabBasic")}</TabsTrigger>
           <TabsTrigger value="personalization">{t("agent-dialog.tabPersonalization")}</TabsTrigger>
         </TabsList>
-        <TabsContent value="basic" className="flex-1 min-h-0 overflow-y-auto px-4">
+        <TabsContent value="basic" className="-mx-1 flex-1 min-h-0 overflow-y-auto px-1 py-0.5">
           <FieldGroup>
             <Field>
               <FieldLabel>{t("agent-dialog.nameLabel")}</FieldLabel>
@@ -236,8 +236,8 @@ export function AgentDialogForm({ initial, mode, onSubmit, onCancel }: AgentDial
             {error && <p className="text-xs text-destructive">{error}</p>}
           </FieldGroup>
         </TabsContent>
-        <TabsContent value="personalization" className="flex-1 min-h-0 flex flex-col px-4">
-          <FieldGroup className="flex-1 min-h-0 flex flex-col">
+        <TabsContent value="personalization" className="-mx-1 flex flex-1 min-h-0 flex-col overflow-y-auto px-1 py-0.5">
+          <FieldGroup className="flex flex-1 flex-col">
             <Field>
               <HintLabel hint={t("agent-dialog.aliasHint")}>{t("agent-dialog.aliasLabel")}</HintLabel>
               <Input
@@ -255,10 +255,10 @@ export function AgentDialogForm({ initial, mode, onSubmit, onCancel }: AgentDial
               hint={t("agent-dialog.quickLinksHint")}
               placeholder={t("agent-dialog.quickLinksPlaceholder")}
             />
-            <Field className="min-h-0 flex-1">
+            <Field className="flex-1">
               <HintLabel hint={t("agent-dialog.themeScopeHint")}>{t("agent-dialog.themeLabel")}</HintLabel>
               <Textarea
-                className="flex-1 min-h-40 resize-none font-mono text-xs"
+                className="min-h-40 flex-1 field-sizing-fixed resize-none font-mono text-xs"
                 value={themeContent}
                 onChange={(e) => setThemeContent(e.target.value)}
                 placeholder={t("agent-dialog.themePlaceholder")}
@@ -268,7 +268,7 @@ export function AgentDialogForm({ initial, mode, onSubmit, onCancel }: AgentDial
           </FieldGroup>
         </TabsContent>
       </Tabs>
-      <DialogFooter>
+      <DialogFooter className="shrink-0">
         <Button variant="outline" onClick={onCancel}>
           {t("common.cancel")}
         </Button>

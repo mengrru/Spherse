@@ -18,24 +18,22 @@ export function HelpPanel() {
   return (
     <FieldGroup className="gap-5">
       <div className="flex flex-col items-start gap-2">
-        <SectionTitle className="mb-0">{t("settings.help.title")}</SectionTitle>
-        <p className="text-sm text-muted-foreground">{t("settings.help.description")}</p>
-        <a
-          href={DOCS_URL}
-          onClick={(e) => {
-            e.preventDefault();
-            void bridge.openExternal(DOCS_URL);
-          }}
-          className="mt-1 inline-flex items-center justify-center rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/80"
+        <SectionTitle>{t("settings.help.title")}</SectionTitle>
+        <p className="text-xs text-muted-foreground">{t("settings.help.description")}</p>
+        <Button
+          type="button"
+          variant="outline"
+          className="mt-1"
+          onClick={() => void bridge.openExternal(DOCS_URL)}
         >
           {t("settings.help.openDocs")}
-        </a>
+        </Button>
       </div>
 
       {showQuickStart && (
         <div className="flex flex-col items-start gap-2 border-t border-border pt-5">
-          <SectionTitle className="mb-0">{t("settings.help.quickStartTitle")}</SectionTitle>
-          <p className="text-sm text-muted-foreground">{t("settings.help.quickStartDescription")}</p>
+          <SectionTitle>{t("settings.help.quickStartTitle")}</SectionTitle>
+          <p className="text-xs text-muted-foreground">{t("settings.help.quickStartDescription")}</p>
           <Button
             type="button"
             variant="outline"

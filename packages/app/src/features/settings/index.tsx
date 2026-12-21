@@ -66,7 +66,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
   const { t } = useI18n();
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="flex h-[80dvh] max-h-[680px] flex-col sm:max-w-[520px]">
+      <DialogContent className="flex h-[80dvh] max-h-[680px] flex-col overflow-hidden sm:max-w-[520px]">
         <DialogHeader>
           <DialogTitle>{t("settings.title")}</DialogTitle>
         </DialogHeader>
@@ -147,7 +147,7 @@ function ModelGroupTab({
           onSetSampling={(value) => { void group.patchSampling(value); }}
         />
       )}
-      <SectionTitle className={kind === "text" ? "mt-5 flex shrink-0 items-center gap-1.5" : "mt-5 shrink-0"}>
+      <SectionTitle className={kind === "text" ? "mt-5 mb-2 flex shrink-0 items-center gap-1.5" : "mt-5 mb-2 shrink-0"}>
         {t("settings.models.providers")}
         {kind === "text" && (
           <InfoTooltip label={t("settings.models.providersHintAria")}>
@@ -182,12 +182,12 @@ function ModelGroupTab({
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
         {loading ? (
           showLoading ? (
-            <p className="py-6 text-center text-sm text-muted-foreground animate-[sp-fade-in_130ms_ease-out_both] motion-reduce:animate-none">
+            <p className="py-6 text-center text-xs text-muted-foreground animate-[sp-fade-in_130ms_ease-out_both] motion-reduce:animate-none">
               {t("common.loading")}
             </p>
           ) : null
         ) : filteredProviderEntries.length === 0 ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">
+          <p className="py-6 text-center text-xs text-muted-foreground">
             {t("settings.provider.noResults")}
           </p>
         ) : null}
@@ -360,7 +360,7 @@ function SettingsTabs() {
               <FieldGroup className="mt-5">
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex flex-col gap-1">
-                    <span className="text-sm font-medium leading-none">{t("settings.debugTools")}</span>
+                    <span className="text-xs font-medium leading-none">{t("settings.debugTools")}</span>
                     <span className="text-xs text-muted-foreground">{t("settings.debugToolsDesc")}</span>
                   </div>
                   <Switch
@@ -374,7 +374,7 @@ function SettingsTabs() {
           <FieldGroup className="mt-5">
             <div className="flex items-center justify-between gap-3">
               <div className="flex flex-col gap-1">
-                <span className="text-sm font-medium leading-none">{t("settings.contentTabs")}</span>
+                <span className="text-xs font-medium leading-none">{t("settings.contentTabs")}</span>
                 <span className="text-xs text-muted-foreground">{t("settings.contentTabsDesc")}</span>
               </div>
               <Switch
@@ -388,7 +388,7 @@ function SettingsTabs() {
             <FieldGroup className="mt-5">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex flex-col gap-1">
-                  <span className="text-sm font-medium leading-none">{t("settings.closeToTray")}</span>
+                  <span className="text-xs font-medium leading-none">{t("settings.closeToTray")}</span>
                   <span className="text-xs text-muted-foreground">{t("settings.closeToTrayDesc")}</span>
                 </div>
                 <Switch

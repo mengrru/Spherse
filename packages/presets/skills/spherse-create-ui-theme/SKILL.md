@@ -417,12 +417,39 @@ Dialog 的主体与遮罩通过 Portal 渲染，不保留触发位置的 DOM 祖
 | `[data-slot="tooltip-content"]` | Tooltip 提示内容 |
 | `[data-slot="popover-trigger"]` | Popover 气泡的触发元素，不一定是按钮 |
 | `[data-slot="popover-content"]` | Popover 气泡内容，如 Agent 编辑中的文件建议列表 |
+| `[data-text-selection-toolbar]` | 文档划词后的快捷工具条（复制 / 发起会话） |
+| `[data-text-selection-popover]` | 文档划词后的发起会话浮层 |
 
-两类内容都通过 Portal 渲染；内容的开关状态用 `[data-open]` / `[data-closed]`，方向可用 `[data-side="top"]` 等属性，触发元素打开时带 `[data-popup-open]`。不要使用 `data-state="delayed-open"` 等其他组件库的状态约定。
+两类共享组件都通过 Portal 渲染；开关状态用 `[data-open]` / `[data-closed]`，方向可用 `[data-side="top"]` 等属性，触发元素打开时带 `[data-popup-open]`。不要使用 `data-state="delayed-open"` 等其他组件库的状态约定。
 
-Popover 默认使用 `--sp-popover` / `--sp-popover-foreground`；Tooltip 则使用 `--sp-foreground` 背景与 `--sp-background` 文字。Tooltip 箭头单独使用 foreground 配色且没有专用 `data-slot`，只改内容背景不会同步改变箭头颜色。
+Popover 与划词浮层默认使用 `--sp-popover` / `--sp-popover-foreground`；Tooltip 则使用 `--sp-foreground` 背景与 `--sp-background` 文字（箭头无专用 `data-slot`，只改内容背景不会同步改箭头色）。原生 `title` 提示不可通过 CSS 定制；保留浮层定位所需的尺寸约束与 `--anchor-width` 等变量。
 
-这些入口仅覆盖共享 Tooltip / Popover 组件，不覆盖原生 `title` 提示或自定义浮层（如文本选择后的发起会话面板）。保留浮层定位所需的尺寸约束与 `--anchor-width` 等变量。
+## 菜单（DropdownMenu / ContextMenu）
+
+项目切换菜单、文件树/会话/标签栏/浮窗右键菜单、Skill 与调试菜单均使用 Base UI Menu / ContextMenu，通过 Portal 渲染到 `document.body`（**不要依赖 `[data-app-root]` 或 `[data-project-panel]` 作为祖先**）。
+
+| 选择器 | 作用对象 |
+|--------|---------|
+| `[data-slot="dropdown-menu-content"]` / `[data-slot="dropdown-menu-sub-content"]` | 下拉菜单主体与二级子菜单（二者 `data-slot` 不同，统一定制需同时选中） |
+| `[data-slot="context-menu-content"]` / `[data-slot="context-menu-sub-content"]` | 右键菜单主体与二级子菜单 |
+| `[data-slot="dropdown-menu-item"]` / `[data-slot="context-menu-item"]` | 菜单项（危险项带 `[data-variant="destructive"]`） |
+| `[data-slot="dropdown-menu-sub-trigger"]` / `[data-slot="context-menu-sub-trigger"]` | 子菜单触发项（展开时带 `[data-popup-open]`） |
+| `[data-slot="dropdown-menu-label"]` / `[data-slot="context-menu-label"]` | 分组标题 |
+| `[data-slot="dropdown-menu-separator"]` / `[data-slot="context-menu-separator"]` | 分隔线 |
+| `[data-slot="dropdown-menu-shortcut"]` / `[data-slot="context-menu-shortcut"]` | 快捷键提示 |
+| `[data-slot="dropdown-menu-checkbox-item"]` / `[data-slot="dropdown-menu-radio-item"]`（`context-menu-*` 同理） | 勾选 / 单选菜单项（状态用 `[data-checked]` / `[data-unchecked]`） |
+
+菜单默认使用 `--sp-popover` / `--sp-popover-foreground`，外框描边为 `ring-foreground/10`（非 `--sp-border`，若需改边框请显式覆写 `box-shadow` 或 `border`），悬停/键盘聚焦使用 `--sp-accent` / `--sp-accent-foreground`。Base UI 状态属性：`[data-open]` / `[data-closed]`、`[data-side="..."]`、`[data-highlighted]`、`[data-disabled]`、`[data-popup-open]`。
+
+## 下拉选择器（Select / Combobox / NativeSelect）
+
+| 选择器 | 作用对象 |
+|--------|---------|
+| `[data-slot="select-trigger"]` / `[data-slot="select-content"]` / `[data-slot="select-item"]` | Base UI Select 触发器、弹层与选项 |
+| `[data-slot="combobox-trigger"]` / `[data-slot="combobox-content"]` / `[data-slot="combobox-input"]` / `[data-slot="combobox-item"]` | 模型选择 Combobox 触发器、弹层、搜索框与选项 |
+| `[data-slot="native-select"]` | 原生 `<select>` 触发框（系统下拉列表受浏览器限制） |
+
+Select / Combobox 弹层同样通过 Portal 渲染、默认使用 `--sp-popover` / `--sp-popover-foreground` 与 `ring-foreground/10`，选项状态使用 `[data-highlighted]`、`[data-selected]`、`[data-disabled]`。
 
 ## 搜索入口
 

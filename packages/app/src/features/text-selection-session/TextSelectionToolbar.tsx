@@ -23,6 +23,7 @@ export function TextSelectionToolbar({ position, selectedText, onStart, onCopy, 
       ref={ref}
       className="fixed z-50 flex -translate-x-1/2 overflow-hidden rounded-md border border-border bg-popover text-popover-foreground shadow-lg ring-1 ring-border/60"
       style={{ left: position.x, top: position.y }}
+      data-text-selection-toolbar
       data-testid="text-selection-toolbar"
       onMouseUp={(e) => e.stopPropagation()}
     >
