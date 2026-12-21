@@ -27,8 +27,6 @@ export function AuthNoticeBridge() {
         toast.info(tRef.current("settings.account.cancelled"));
       } else if (notice.code === "session_expired") {
         toast.error(tRef.current("settings.account.sessionExpired"));
-      } else if (notice.code === "upstream_timeout") {
-        toast.error(tRef.current("settings.account.oauthTimeout"));
       } else {
         toast.error(tRef.current("settings.account.oauthFailed"));
       }
@@ -44,13 +42,7 @@ export function AuthNoticeBridge() {
       } else if (state.status === "signed-out") {
         toast.error(tRef.current("settings.account.cookieBlocked"));
       } else if (state.status === "error") {
-        toast.error(
-          tRef.current(
-            state.code === "timeout"
-              ? "settings.account.signInVerifyTimeout"
-              : "settings.account.signInVerifyFailed",
-          ),
-        );
+        toast.error(tRef.current("settings.account.signInVerifyFailed"));
       }
     });
 

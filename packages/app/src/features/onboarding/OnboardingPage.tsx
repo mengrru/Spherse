@@ -9,7 +9,6 @@ import { useHostBridge } from "../../context/host-bridge-context";
 import { useGlobalApiClient } from "../../lib/use-connection";
 import { useFeature } from "../../lib/use-feature";
 import { useQuickStartProject } from "../../hooks/use-quick-start-project";
-import { useRuntimeCapabilities } from "../../queries/capabilities";
 import { lazyWithRetry } from "../../lib/lazy-with-retry";
 import { BrowserCreateProjectDialog } from "./BrowserCreateProjectDialog";
 import { ProjectSwitcher } from "../project-panel/ProjectSwitcher";
@@ -37,9 +36,7 @@ export function OnboardingPage() {
   const cloudAuthEnabled = useFeature("cloud-auth");
   const marketEnabled = useFeature("project-marketplace");
   const zipImportEnabled = useFeature("project-zip-import");
-  const runtimeCapabilities = useRuntimeCapabilities();
   const isCreateNameMode = bridge.project?.openMode === "create-name";
-  const waitingForRuntime = isCreateNameMode && runtimeCapabilities === null;
   const {
     available: showQuickStart,
     creating: creatingQuickStart,
@@ -119,50 +116,46 @@ export function OnboardingPage() {
         <h1 className="mb-2 text-3xl font-semibold">{t("onboarding.title")}</h1>
         <p className="text-sm text-muted-foreground">{t("onboarding.subtitle")}</p>
       </header>
-      {waitingForRuntime ? (
-        <p className="text-sm text-muted-foreground">{t("onboarding.connectingRuntime")}</p>
-      ) : (
-        <div className={gridClassName}>
-          {showQuickStart ? (
-            <ActionCard
-              title={t("onboarding.action.quickStart")}
-              desc={t("onboarding.desc.quickStart")}
-              disabled={creatingQuickStart}
-              onClick={() => void handleQuickStart()}
-            />
-          ) : isCreateNameMode ? (
-            <ActionCard
-              title={t("onboarding.action.createEmpty")}
-              desc={t("onboarding.desc.createEmpty")}
-              onClick={() => setCreateOpen(true)}
-            />
-          ) : (
-            <ActionCard
-              title={t("onboarding.action.openOrCreate")}
-              desc={t("onboarding.desc.openOrCreate")}
-              onClick={() => void handleSelectDirectory()}
-            />
-          )}
-          {showMarket && (
-            <ActionCard
-              title={t("onboarding.action.openMarket")}
-              desc={t("onboarding.desc.openMarket")}
-              onClick={() => {
-                setMarketMounted(true);
-                setMarketOpen(true);
-              }}
-            />
-          )}
-          {zipImportEnabled && (
-            <ActionCard
-              title={t("onboarding.action.importZip")}
-              desc={t("onboarding.desc.importZip")}
-              disabled={importing}
-              onClick={() => zipInputRef.current?.click()}
-            />
-          )}
-        </div>
-      )}
+      <div className={gridClassName}>
+        {showQuickStart ? (
+          <ActionCard
+            title={t("onboarding.action.quickStart")}
+            desc={t("onboarding.desc.quickStart")}
+            disabled={creatingQuickStart}
+            onClick={() => void handleQuickStart()}
+          />
+        ) : isCreateNameMode ? (
+          <ActionCard
+            title={t("onboarding.action.createEmpty")}
+            desc={t("onboarding.desc.createEmpty")}
+            onClick={() => setCreateOpen(true)}
+          />
+        ) : (
+          <ActionCard
+            title={t("onboarding.action.openOrCreate")}
+            desc={t("onboarding.desc.openOrCreate")}
+            onClick={() => void handleSelectDirectory()}
+          />
+        )}
+        {showMarket && (
+          <ActionCard
+            title={t("onboarding.action.openMarket")}
+            desc={t("onboarding.desc.openMarket")}
+            onClick={() => {
+              setMarketMounted(true);
+              setMarketOpen(true);
+            }}
+          />
+        )}
+        {zipImportEnabled && (
+          <ActionCard
+            title={t("onboarding.action.importZip")}
+            desc={t("onboarding.desc.importZip")}
+            disabled={importing}
+            onClick={() => zipInputRef.current?.click()}
+          />
+        )}
+      </div>
       {zipImportEnabled && (
         <input
           ref={zipInputRef}
@@ -185,7 +178,7 @@ export function OnboardingPage() {
           />
         </Suspense>
       )}
-      {isCreateNameMode && !waitingForRuntime && !showQuickStart && (
+      {isCreateNameMode && !showQuickStart && (
         <BrowserCreateProjectDialog open={createOpen} onOpenChange={setCreateOpen} />
       )}
     </div>

@@ -554,57 +554,12 @@ describe("useAppStore restoreProjects initialGate", () => {
     expect(useAppStore.getState().initializing).toBe(false);
   });
 
-  it("resets initializing to false without polluting connection or restoreError by default", async () => {
-    useAppStore.setState({
-      connection: { baseUrl: "https://existing.example", accessToken: "keep-tok" },
-      restoreError: null,
-    });
+  it("resets initializing to false even when restore throws (default gate)", async () => {
     const bridge = createRestoringBridge(async () => {
       throw new Error("network down");
     });
     await expect(useAppStore.getState().restoreProjects(bridge)).rejects.toThrow("network down");
     expect(useAppStore.getState().initializing).toBe(false);
-    expect(useAppStore.getState().connection).toEqual({
-      baseUrl: "https://existing.example",
-      accessToken: "keep-tok",
-    });
-    expect(useAppStore.getState().restoreError).toBeNull();
-  });
-
-  it("records restoreError and retains resolved connection on empty state when recordRestoreError is true", async () => {
-    useAppStore.setState({
-      connection: { baseUrl: "", accessToken: null },
-      restoreError: null,
-    });
-    const bridge = createRestoringBridge(async () => {
-      throw new Error("spherse runtime worker boot timeout");
-    });
-    await expect(
-      useAppStore.getState().restoreProjects(bridge, { recordRestoreError: true }),
-    ).rejects.toThrow("spherse runtime worker boot timeout");
-    expect(useAppStore.getState().initializing).toBe(false);
-    expect(useAppStore.getState().connection.baseUrl).toBe("http://localhost:5173");
-    expect(useAppStore.getState().restoreError).toEqual({
-      kind: "timeout",
-      message: "spherse runtime worker boot timeout",
-    });
-  });
-
-  it("classifies generic restore failures as failed and clears restoreError on subsequent success", async () => {
-    const bridge = createRestoringBridge(async () => {
-      throw new Error("OPFS unavailable");
-    });
-    await expect(
-      useAppStore.getState().restoreProjects(bridge, { recordRestoreError: true }),
-    ).rejects.toThrow("OPFS unavailable");
-    expect(useAppStore.getState().restoreError).toEqual({
-      kind: "failed",
-      message: "OPFS unavailable",
-    });
-
-    const okBridge = createRestoringBridge();
-    await useAppStore.getState().restoreProjects(okBridge, { initialGate: false, recordRestoreError: true });
-    expect(useAppStore.getState().restoreError).toBeNull();
   });
 
   it("never touches initializing when initialGate is false", async () => {
@@ -623,29 +578,24 @@ describe("useAppStore restoreProjects initialGate", () => {
     expect(useAppStore.getState().activeProjectId).toBe("project-a");
   });
 
-  it("awaits onBeforeReady with resolved connection and restored snapshot before clearing initializing", async () => {
+  it("awaits onBeforeReady with resolved connection before clearing initializing", async () => {
     const gate = deferred();
     const events: string[] = [];
     const bridge = createRestoringBridge();
     const pending = useAppStore.getState().restoreProjects(bridge, {
-      onBeforeReady: async (conn, restored) => {
-        events.push(
-          `before-ready:${conn.baseUrl}:${restored.activeProjectId}:${restored.projects.size}:${useAppStore.getState().initializing}`,
-        );
+      onBeforeReady: async (conn) => {
+        events.push(`before-ready:${conn.baseUrl}:${useAppStore.getState().initializing}`);
         await gate.promise;
         events.push("before-ready-done");
       },
     });
     await vi.waitFor(() => {
-      expect(events).toEqual(["before-ready:http://localhost:5173:project-a:1:true"]);
+      expect(events).toEqual(["before-ready:http://localhost:5173:true"]);
     });
     expect(useAppStore.getState().initializing).toBe(true);
     gate.resolve();
     await pending;
     expect(useAppStore.getState().initializing).toBe(false);
-    expect(events).toEqual([
-      "before-ready:http://localhost:5173:project-a:1:true",
-      "before-ready-done",
-    ]);
+    expect(events).toEqual(["before-ready:http://localhost:5173:true", "before-ready-done"]);
   });
 });

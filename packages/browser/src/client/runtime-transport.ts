@@ -1,41 +1,18 @@
-import type { ProjectExportMode } from "@spherse/core";
 import { parseRpcServerFrame, type RpcClientFrame, type RpcServerFrame } from "@spherse/contracts";
 import type { RpcCloseInfo, RpcTransport } from "@spherse/rpc";
-import type { BrowserProjectExportResult } from "../project-export.js";
-import type { OpfsPreviewResponse, ReadOpfsPreviewOptions } from "../sandbox/opfs-preview.js";
 
 const READY_SIGNAL = "spherse-worker-ready";
 const ERROR_SIGNAL = "spherse-worker-error";
-const CLOSED_SIGNAL = "spherse-worker-closed";
 const SHUTDOWN_SIGNAL = "spherse-worker-shutdown";
 const SHUTDOWN_ACK_SIGNAL = "spherse-worker-shutdown-ack";
 const PING_SIGNAL = "spherse-worker-ping";
 const PONG_SIGNAL = "spherse-worker-pong";
-const BIN_REQ_SIGNAL = "spherse-worker-bin-req";
-const BIN_RES_SIGNAL = "spherse-worker-bin-res";
-const BOOT_TIMEOUT_MS = 20_000;
+const BOOT_TIMEOUT_MS = 30_000;
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 3_000;
-const DEFAULT_GRACEFUL_STOP_TIMEOUT_MS = 1_000;
 const DEFAULT_PROBE_TIMEOUT_MS = 5_000;
-const DEFAULT_STALL_PROBE_DELAY_MS = 4_000;
-
-interface WorkerBinResponseMessage {
-  readonly type: typeof BIN_RES_SIGNAL;
-  readonly id: number;
-  readonly ok: boolean;
-  readonly preview?: OpfsPreviewResponse;
-  readonly zip?: { readonly filename: string; readonly body: ArrayBuffer };
-  readonly error?: string;
-}
-
-interface PendingBinaryRequest {
-  readonly resolve: (res: WorkerBinResponseMessage) => void;
-  readonly reject: (err: Error) => void;
-}
 
 export interface RuntimeWorkerOptions {
   readonly probeTimeoutMs?: number;
-  readonly stallProbeDelayMs?: number;
 }
 
 interface WorkerEndpoint {
@@ -69,18 +46,13 @@ function createWorkerEndpoint(): WorkerEndpoint {
 
 export class RuntimeWorker {
   private readonly probeTimeoutMs: number;
-  private readonly stallProbeDelayMs: number;
   private endpoint: WorkerEndpoint | null = null;
   private readyPromise: Promise<void> | null = null;
   private rejectPendingBoot: ((err: Error) => void) | null = null;
   private bootTimer: ReturnType<typeof setTimeout> | null = null;
   private probeTimer: ReturnType<typeof setTimeout> | null = null;
-  private stallTimer: ReturnType<typeof setTimeout> | null = null;
   private activeProbeId: number | null = null;
   private nextProbeId = 0;
-  private nextBinaryReqId = 0;
-  private readonly pendingRequests = new Map<number, number>();
-  private readonly pendingBinaryRequests = new Map<number, PendingBinaryRequest>();
   private pagehideRegistered = false;
   private hasAttemptedBoot = false;
   private everOpenedOrClosed = false;
@@ -88,20 +60,18 @@ export class RuntimeWorker {
   private suspended = false;
   private shutDown = false;
   private shutdownPromise: Promise<void> | null = null;
-  private pendingStop: { promise: Promise<void>; forceFinish: () => void } | null = null;
   private reconnectPromise: Promise<void> | null = null;
   private closeInfo: RpcCloseInfo | null = null;
   private readonly frameListeners = new Set<(frame: RpcServerFrame) => void>();
   private readonly closedListeners = new Set<(info?: RpcCloseInfo) => void>();
   private readonly reopenListeners = new Set<() => void>();
-  private readonly handlePagehide = () => {
+  private readonly handlePagehide = (event: PageTransitionEvent) => {
+    if (event.persisted) return;
     this.suspend();
   };
 
   constructor(options: RuntimeWorkerOptions = {}) {
     this.probeTimeoutMs = options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
-    const rawStallDelay = options.stallProbeDelayMs ?? DEFAULT_STALL_PROBE_DELAY_MS;
-    this.stallProbeDelayMs = Number.isFinite(rawStallDelay) && rawStallDelay > 0 ? rawStallDelay : 0;
   }
 
   private clearBootTimer(): void {
@@ -117,67 +87,6 @@ export class RuntimeWorker {
       this.probeTimer = null;
     }
     this.activeProbeId = null;
-  }
-
-  private clearStallTimer(): void {
-    if (this.stallTimer !== null) {
-      clearTimeout(this.stallTimer);
-      this.stallTimer = null;
-    }
-  }
-
-  private clearPendingRpcRequests(): void {
-    this.pendingRequests.clear();
-    this.scheduleStallTimer();
-  }
-
-  private rejectPendingBinaryRequests(err: Error): void {
-    if (this.pendingBinaryRequests.size === 0) return;
-    const entries = [...this.pendingBinaryRequests.values()];
-    this.pendingBinaryRequests.clear();
-    for (const entry of entries) {
-      entry.reject(err);
-    }
-  }
-
-  private clearAllPending(binaryError: Error): void {
-    this.clearStallTimer();
-    this.pendingRequests.clear();
-    this.rejectPendingBinaryRequests(binaryError);
-  }
-
-  private hasPendingWork(): boolean {
-    return this.pendingRequests.size > 0 || this.pendingBinaryRequests.size > 0;
-  }
-
-  private scheduleStallTimer(): void {
-    this.clearStallTimer();
-    if (
-      this.stallProbeDelayMs <= 0 ||
-      this.shutDown ||
-      this.suspended ||
-      !this.endpoint ||
-      !this.endpointReady ||
-      this.activeProbeId !== null ||
-      !this.hasPendingWork()
-    ) {
-      return;
-    }
-    const target = this.endpoint;
-    this.stallTimer = setTimeout(() => {
-      this.stallTimer = null;
-      if (
-        this.shutDown ||
-        this.suspended ||
-        this.endpoint !== target ||
-        !this.endpointReady ||
-        this.activeProbeId !== null ||
-        !this.hasPendingWork()
-      ) {
-        return;
-      }
-      this.probe();
-    }, this.stallProbeDelayMs);
   }
 
   private registerPagehide(): void {
@@ -225,79 +134,12 @@ export class RuntimeWorker {
     this.closeInfo = { reason: "closed" };
     this.unregisterPagehide();
     this.clearProbe();
-    this.clearAllPending(new Error("spherse runtime worker suspended"));
-    this.pendingStop?.forceFinish();
     if (this.endpoint) {
       console.warn("[spherse-runtime-worker] resetting worker", { reason: "suspend" });
       this.resetEndpoint(this.endpoint, true, new Error("spherse runtime worker suspended"));
     } else {
       this.clearBootTimer();
     }
-  }
-
-  gracefulStop(timeoutMs = DEFAULT_GRACEFUL_STOP_TIMEOUT_MS): Promise<void> {
-    if (this.shutDown) return Promise.resolve();
-    const target = this.endpoint;
-    if (!target) {
-      return this.pendingStop?.promise ?? Promise.resolve();
-    }
-    this.clearBootTimer();
-    this.clearProbe();
-    this.clearAllPending(new Error("spherse runtime worker stopped"));
-    const rejectBoot = this.rejectPendingBoot;
-    this.rejectPendingBoot = null;
-    this.endpoint = null;
-    this.readyPromise = null;
-    this.endpointReady = false;
-    this.closeInfo = { reason: "closed" };
-    if (rejectBoot) {
-      rejectBoot(new Error("spherse runtime worker stopped"));
-    }
-    this.notifyClosedListeners();
-
-    const prevStop = this.pendingStop;
-    prevStop?.forceFinish();
-
-    let forceFinish!: () => void;
-    const stopPromise = new Promise<void>((resolve) => {
-      let done = false;
-      const finish = () => {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        target.removeEventListener?.("message", onMessage);
-        try {
-          target.dispose();
-        } catch {
-          void 0;
-        }
-        resolve();
-      };
-      forceFinish = finish;
-      const onMessage = (ev: MessageEvent) => {
-        const data = ev.data as { type?: unknown } | undefined;
-        if (data?.type === SHUTDOWN_ACK_SIGNAL) {
-          finish();
-        }
-      };
-      const timer = setTimeout(finish, timeoutMs);
-      target.addEventListener("message", onMessage);
-      try {
-        target.postMessage({ type: SHUTDOWN_SIGNAL });
-      } catch {
-        finish();
-      }
-    });
-    const entry = {
-      promise: stopPromise.finally(() => {
-        if (this.pendingStop === entry) {
-          this.pendingStop = null;
-        }
-      }),
-      forceFinish,
-    };
-    this.pendingStop = entry;
-    return entry.promise;
   }
 
   resume(): void {
@@ -308,8 +150,6 @@ export class RuntimeWorker {
   dispose(): void {
     this.unregisterPagehide();
     this.clearProbe();
-    this.clearAllPending(new Error("spherse runtime worker disposed"));
-    this.pendingStop?.forceFinish();
     if (this.endpoint) {
       this.resetEndpoint(this.endpoint, false, new Error("spherse runtime worker disposed"));
     } else {
@@ -324,18 +164,13 @@ export class RuntimeWorker {
     this.closeInfo = { reason: "closed" };
     this.clearProbe();
     this.clearBootTimer();
-    this.clearAllPending(new Error("spherse runtime worker shut down"));
     this.shutdownPromise = (async () => {
       const target = this.endpoint;
-      const inFlightStop = this.pendingStop;
       if (!target) {
-        if (inFlightStop) {
-          await inFlightStop.promise;
-        }
         this.dispose();
         return;
       }
-      const stopTarget = new Promise<void>((resolve) => {
+      await new Promise<void>((resolve) => {
         let done = false;
         const finish = () => {
           if (done) return;
@@ -358,7 +193,6 @@ export class RuntimeWorker {
           finish();
         }
       });
-      await Promise.all([inFlightStop ? inFlightStop.promise : Promise.resolve(), stopTarget]);
       this.dispose();
       this.notifyClosedListeners();
     })();
@@ -369,7 +203,6 @@ export class RuntimeWorker {
     if (this.endpoint !== target) return;
     this.clearBootTimer();
     this.clearProbe();
-    this.clearAllPending(bootRejectError ?? new Error("spherse runtime worker closed"));
     const rejectBoot = this.rejectPendingBoot;
     this.rejectPendingBoot = null;
     this.endpoint = null;
@@ -445,7 +278,7 @@ export class RuntimeWorker {
 
         endpoint.addEventListener("message", (ev: MessageEvent) => {
           if (this.endpoint !== endpoint) return;
-          const data = ev.data as { type?: unknown; message?: unknown; id?: unknown; reason?: unknown } | undefined;
+          const data = ev.data as { type?: unknown; message?: unknown; id?: unknown } | undefined;
           if (data?.type === READY_SIGNAL) {
             if (this.shutDown || settled) return;
             settled = true;
@@ -464,32 +297,7 @@ export class RuntimeWorker {
           if (data?.type === PONG_SIGNAL) {
             if (typeof data.id === "number" && data.id === this.activeProbeId) {
               this.clearProbe();
-              this.scheduleStallTimer();
             }
-            return;
-          }
-          if (data?.type === BIN_RES_SIGNAL) {
-            const res = data as unknown as WorkerBinResponseMessage;
-            if (typeof res.id !== "number") return;
-            const pending = this.pendingBinaryRequests.get(res.id);
-            this.pendingBinaryRequests.delete(res.id);
-            if (this.activeProbeId !== null) {
-              this.clearProbe();
-            }
-            this.scheduleStallTimer();
-            if (pending) {
-              if (res.ok) pending.resolve(res);
-              else pending.reject(new Error(res.error || "worker binary request failed"));
-            }
-            return;
-          }
-          if (data?.type === CLOSED_SIGNAL) {
-            const detail = typeof data.reason === "string" && data.reason ? data.reason : "closed";
-            failBoot(`spherse runtime worker closed: ${detail}`);
-            return;
-          }
-          if (data?.type === SHUTDOWN_ACK_SIGNAL) {
-            failBoot("spherse runtime worker closed: shutdown-ack");
             return;
           }
           if (data?.type === ERROR_SIGNAL) {
@@ -511,13 +319,10 @@ export class RuntimeWorker {
         if (
           signal === READY_SIGNAL ||
           signal === ERROR_SIGNAL ||
-          signal === CLOSED_SIGNAL ||
           signal === SHUTDOWN_SIGNAL ||
           signal === SHUTDOWN_ACK_SIGNAL ||
           signal === PING_SIGNAL ||
-          signal === PONG_SIGNAL ||
-          signal === BIN_REQ_SIGNAL ||
-          signal === BIN_RES_SIGNAL
+          signal === PONG_SIGNAL
         ) {
           return;
         }
@@ -527,15 +332,9 @@ export class RuntimeWorker {
         } catch {
           return;
         }
-        if (frame.type === "result" || frame.type === "snapshot") {
-          const remaining = (this.pendingRequests.get(frame.id) ?? 0) - 1;
-          if (remaining <= 0) this.pendingRequests.delete(frame.id);
-          else this.pendingRequests.set(frame.id, remaining);
-        }
         if (this.activeProbeId !== null) {
           this.clearProbe();
         }
-        this.scheduleStallTimer();
         for (const listener of [...this.frameListeners]) listener(frame);
       });
     }
@@ -582,7 +381,6 @@ export class RuntimeWorker {
     const target = this.endpoint;
     const id = ++this.nextProbeId;
     this.activeProbeId = id;
-    this.clearStallTimer();
     try {
       target.postMessage({ type: PING_SIGNAL, id });
     } catch {
@@ -609,75 +407,9 @@ export class RuntimeWorker {
     }, this.probeTimeoutMs);
   }
 
-  private async requestBinary(payload: Record<string, unknown>): Promise<WorkerBinResponseMessage> {
-    await this.acquire().ready;
-    if (this.shutDown || this.suspended || !this.endpoint || !this.endpointReady) {
-      throw new Error("spherse runtime worker unavailable");
-    }
-    const target = this.endpoint;
-    const id = ++this.nextBinaryReqId;
-    return new Promise<WorkerBinResponseMessage>((resolve, reject) => {
-      this.pendingBinaryRequests.set(id, { resolve, reject });
-      try {
-        target.postMessage({ ...payload, type: BIN_REQ_SIGNAL, id });
-      } catch (err) {
-        this.pendingBinaryRequests.delete(id);
-        this.scheduleStallTimer();
-        reject(err instanceof Error ? err : new Error(String(err)));
-        return;
-      }
-      if (this.stallTimer === null && this.activeProbeId === null) {
-        this.scheduleStallTimer();
-      }
-    });
-  }
-
-  async readPreviewResource(
-    projectId: string,
-    relPath: string,
-    options?: ReadOpfsPreviewOptions,
-  ): Promise<OpfsPreviewResponse> {
-    const res = await this.requestBinary({
-      op: "preview",
-      projectId,
-      relPath,
-      ...(options !== undefined ? { options } : {}),
-    });
-    if (!res.preview) {
-      throw new Error("worker preview response missing payload");
-    }
-    return res.preview;
-  }
-
-  async exportProjectZip(
-    projectId: string,
-    mode?: ProjectExportMode,
-  ): Promise<BrowserProjectExportResult> {
-    const res = await this.requestBinary({
-      op: "export-zip",
-      projectId,
-      ...(mode !== undefined ? { mode } : {}),
-    });
-    if (!res.zip) {
-      throw new Error("worker export response missing payload");
-    }
-    return {
-      filename: res.zip.filename,
-      blob: new Blob([res.zip.body], { type: "application/zip" }),
-    };
-  }
-
   send(message: RpcClientFrame): boolean {
     if (this.shutDown || this.suspended || !this.endpoint || !this.endpointReady) return false;
     this.endpoint.postMessage(message);
-    if (message.type === "close") {
-      this.clearPendingRpcRequests();
-    } else if (message.type === "call" || message.type === "sub" || message.type === "unsub") {
-      this.pendingRequests.set(message.id, (this.pendingRequests.get(message.id) ?? 0) + 1);
-      if (this.stallTimer === null && this.activeProbeId === null) {
-        this.scheduleStallTimer();
-      }
-    }
     return true;
   }
 
@@ -703,10 +435,6 @@ export function shutdownDefaultRuntimeWorker(timeoutMs?: number): Promise<void> 
   return runtimeWorker.shutdown(timeoutMs);
 }
 
-export function gracefulStopDefaultRuntimeWorker(timeoutMs?: number): Promise<void> {
-  return runtimeWorker.gracefulStop(timeoutMs);
-}
-
 export function suspendDefaultRuntimeWorker(): void {
   runtimeWorker.suspend();
 }
@@ -717,21 +445,6 @@ export function resumeDefaultRuntimeWorker(): void {
 
 export function probeDefaultRuntimeWorker(): void {
   runtimeWorker.probe();
-}
-
-export function readPreviewFromDefaultRuntimeWorker(
-  projectId: string,
-  relPath: string,
-  options?: ReadOpfsPreviewOptions,
-): Promise<OpfsPreviewResponse> {
-  return runtimeWorker.readPreviewResource(projectId, relPath, options);
-}
-
-export function exportProjectZipFromDefaultRuntimeWorker(
-  projectId: string,
-  mode?: ProjectExportMode,
-): Promise<BrowserProjectExportResult> {
-  return runtimeWorker.exportProjectZip(projectId, mode);
 }
 
 export class RpcWorkerTransport implements RpcTransport {

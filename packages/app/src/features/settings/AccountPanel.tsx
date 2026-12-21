@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useI18n } from "@spherse/i18n/react";
 import { LogOutIcon, RefreshCwIcon, UserIcon } from "lucide-react";
@@ -7,8 +7,6 @@ import type { CloudAuthState, CloudAuthUser, CloudCreditsState } from "../../lib
 import { Button } from "../../components/ui/button";
 import { SectionTitle } from "./SectionTitle";
 import { formatCreditsRemaining, formatCreditsTotal } from "./format-credits";
-
-const SIGN_IN_SLOW_HINT_MS = 10_000;
 
 function formatProviderLabel(provider: string): string {
   if (provider.toLowerCase() === "github") return "GitHub";
@@ -55,8 +53,6 @@ export function AccountPanel() {
     () => auth?.getCreditsState?.() ?? { status: "idle" },
   );
   const [busy, setBusy] = useState<null | "signing-in" | "signing-out" | "retrying">(null);
-  const [signInSlow, setSignInSlow] = useState(false);
-  const hadPageHideRef = useRef(false);
 
   useEffect(() => {
     if (!auth) return;
@@ -82,51 +78,21 @@ export function AccountPanel() {
   }, [auth]);
 
   useEffect(() => {
-    const handlePageHide = () => {
-      hadPageHideRef.current = true;
-    };
     const handlePageShow = (event: PageTransitionEvent) => {
-      if (event.persisted || hadPageHideRef.current) {
-        hadPageHideRef.current = false;
-        setBusy(null);
-        setSignInSlow(false);
-      }
+      if (event.persisted) setBusy(null);
     };
-    window.addEventListener("pagehide", handlePageHide);
     window.addEventListener("pageshow", handlePageShow);
     return () => {
-      window.removeEventListener("pagehide", handlePageHide);
       window.removeEventListener("pageshow", handlePageShow);
     };
   }, []);
-
-  useEffect(() => {
-    if (busy !== "signing-in") {
-      setSignInSlow(false);
-      return;
-    }
-    const timer = setTimeout(() => {
-      setSignInSlow(true);
-    }, SIGN_IN_SLOW_HINT_MS);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [busy]);
 
   if (!auth) return null;
 
   const handleGitHubSignIn = () => {
     if (busy !== null) return;
-    hadPageHideRef.current = false;
-    setSignInSlow(false);
     setBusy("signing-in");
     auth.signInWithOAuth("github");
-  };
-
-  const handleCancelSignIn = () => {
-    auth.cancelOAuthSignIn?.();
-    setBusy(null);
-    setSignInSlow(false);
   };
 
   const handleSignOut = async () => {
@@ -134,11 +100,8 @@ export function AccountPanel() {
     setBusy("signing-out");
     try {
       await auth.signOut();
-    } catch (err) {
-      const isTimeout = (err as { name?: unknown } | null)?.name === "TimeoutError";
-      toast.error(
-        t(isTimeout ? "settings.account.signOutTimeout" : "settings.account.signOutFailed"),
-      );
+    } catch {
+      toast.error(t("settings.account.signOutFailed"));
     } finally {
       setBusy(null);
     }
@@ -167,24 +130,12 @@ export function AccountPanel() {
         <div className="flex flex-col gap-4 rounded-md border border-border bg-card p-4">
           <p className="text-sm text-muted-foreground">{t("settings.account.signedOutDesc")}</p>
           {auth.providers.includes("github") && (
-            <div className="flex flex-col gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <Button onClick={handleGitHubSignIn} disabled={busy !== null}>
-                  {busy === "signing-in"
-                    ? t("settings.account.redirecting")
-                    : t("settings.account.signInGitHub")}
-                </Button>
-                {busy === "signing-in" && signInSlow && (
-                  <Button variant="outline" size="sm" onClick={handleCancelSignIn}>
-                    {t("settings.account.cancelSignIn")}
-                  </Button>
-                )}
-              </div>
-              {busy === "signing-in" && signInSlow && (
-                <p className="text-xs text-muted-foreground" role="status">
-                  {t("settings.account.signInSlowHint")}
-                </p>
-              )}
+            <div>
+              <Button onClick={handleGitHubSignIn} disabled={busy !== null}>
+                {busy === "signing-in"
+                  ? t("settings.account.redirecting")
+                  : t("settings.account.signInGitHub")}
+              </Button>
             </div>
           )}
         </div>
@@ -246,11 +197,9 @@ export function AccountPanel() {
       {state.status === "error" && (
         <div className="flex flex-col gap-3 rounded-md border border-destructive/40 bg-destructive/10 p-4">
           <p className="text-sm text-destructive">
-            {state.code === "timeout"
-              ? t("settings.account.errorTimeout")
-              : state.code === "network"
-                ? t("settings.account.errorNetwork")
-                : t("settings.account.errorServer")}
+            {state.code === "network"
+              ? t("settings.account.errorNetwork")
+              : t("settings.account.errorServer")}
           </p>
           <div>
             <Button

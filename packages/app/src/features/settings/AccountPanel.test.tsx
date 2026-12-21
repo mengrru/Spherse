@@ -31,7 +31,6 @@ function createMockAuth(initial: CloudAuthState) {
       };
     }),
     signInWithOAuth: vi.fn(),
-    cancelOAuthSignIn: vi.fn(),
     signOut: vi.fn(async () => {
       state = { status: "signed-out" };
       for (const listener of listeners) listener(state);
@@ -207,85 +206,5 @@ describe("AccountPanel", () => {
       useAppUiStore.getState().openSettings("account");
     });
     expect(await screen.findByRole("button", { name: "使用 GitHub 登录" })).toBeInTheDocument();
-  });
-
-  it("shows slow sign-in hint after 10s, allows cancelling sign-in, and does not prematurely abort on visibilitychange", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      const user = userEvent.setup();
-      const auth = createMockAuth({ status: "signed-out" });
-      const bridge = createMockHostBridge({ surface: "browser", auth: auth.api });
-
-      renderWithProviders(<AccountPanel />, { bridge });
-
-      const btn = await screen.findByRole("button", { name: "使用 GitHub 登录" });
-      await user.click(btn);
-      expect(screen.getByRole("button", { name: "正在跳转…" })).toBeDisabled();
-
-      document.dispatchEvent(new Event("visibilitychange"));
-      expect(auth.api.cancelOAuthSignIn).not.toHaveBeenCalled();
-      expect(screen.getByRole("button", { name: "正在跳转…" })).toBeDisabled();
-
-      act(() => {
-        vi.advanceTimersByTime(10_000);
-      });
-      expect(screen.getByRole("status")).toHaveTextContent(/连接 GitHub 登录服务较慢/);
-
-      await user.click(screen.getByRole("button", { name: "取消" }));
-      expect(auth.api.cancelOAuthSignIn).toHaveBeenCalledTimes(1);
-      expect(screen.getByRole("button", { name: "使用 GitHub 登录" })).toBeEnabled();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("resets busy state on persisted pageshow without calling cancelOAuthSignIn", async () => {
-    const user = userEvent.setup();
-    const auth = createMockAuth({ status: "signed-out" });
-    const bridge = createMockHostBridge({ surface: "browser", auth: auth.api });
-
-    renderWithProviders(<AccountPanel />, { bridge });
-    await user.click(await screen.findByRole("button", { name: "使用 GitHub 登录" }));
-    expect(screen.getByRole("button", { name: "正在跳转…" })).toBeDisabled();
-
-    act(() => {
-      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
-    });
-    expect(auth.api.cancelOAuthSignIn).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "使用 GitHub 登录" })).toBeEnabled();
-  });
-
-  it("renders timeout error copy distinct from network/server errors and shows timeout toast on sign-out timeout", async () => {
-    const user = userEvent.setup();
-    const timeoutAuth = createMockAuth({ status: "error", code: "timeout" });
-    const { unmount } = renderWithProviders(<AccountPanel />, {
-      bridge: createMockHostBridge({ surface: "browser", auth: timeoutAuth.api }),
-    });
-    expect(await screen.findByText(/连接云端服务超时/)).toBeInTheDocument();
-    unmount();
-
-    const invalidAuth = createMockAuth({ status: "error", code: "invalid_response" });
-    const { unmount: unmount2 } = renderWithProviders(<AccountPanel />, {
-      bridge: createMockHostBridge({ surface: "browser", auth: invalidAuth.api }),
-    });
-    expect(await screen.findByText(/云端服务暂时不可用/)).toBeInTheDocument();
-    unmount2();
-
-    const signOutTimeoutAuth = createMockAuth({
-      status: "signed-in",
-      user: { id: "u-1", email: null, displayName: "Ada", avatarUrl: null, provider: "github" },
-    });
-    signOutTimeoutAuth.api.signOut = vi.fn(async () => {
-      const err = new Error("timeout");
-      err.name = "TimeoutError";
-      throw err;
-    });
-    renderWithProviders(<AccountPanel />, {
-      bridge: createMockHostBridge({ surface: "browser", auth: signOutTimeoutAuth.api }),
-    });
-    await user.click(await screen.findByRole("button", { name: "退出登录" }));
-    await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith("退出登录超时，请检查网络后重试");
-    });
   });
 });

@@ -21,7 +21,7 @@ import {
   type ProjectChatHub,
   type RpcRegistry,
 } from "@spherse/rpc/registry";
-import { getWorkerOpfsRootPort, readOpfsJson, storageScope, writeOpfsJson } from "./opfs-json.js";
+import { readOpfsJson, storageScope, writeOpfsJson } from "./opfs-json.js";
 import { applyQuickStartTemplate } from "./quickstart.js";
 
 export type BrowserProjectTemplate = "empty" | "quickstart";
@@ -54,7 +54,6 @@ export interface ProjectRecord {
   projectId: string;
   entry: RegistryEntry;
   handle: OpenProjectHandle;
-  fsPort: OpfsFsPort;
   rpc: RpcRegistry;
 }
 
@@ -104,8 +103,18 @@ function isQuotaExceededError(err: unknown): boolean {
 
 async function opfsProjectDirExists(dirName: string): Promise<boolean> {
   if (typeof navigator === "undefined" || !navigator.storage?.getDirectory) return false;
-  const rootPort = await getWorkerOpfsRootPort();
-  return (await rootPort.stat(`${storageScope()}projects/${dirName}`)) !== null;
+  try {
+    let dir = await navigator.storage.getDirectory();
+    for (const part of `${storageScope()}projects/${dirName}`.split("/")) {
+      if (!part) continue;
+      dir = await dir.getDirectoryHandle(part, { create: false });
+    }
+    return true;
+  } catch (err) {
+    const name = (err as DOMException)?.name;
+    if (name === "NotFoundError" || name === "TypeMismatchError") return false;
+    throw err;
+  }
 }
 
 export function isBrowserIgnoredProjectEntry(relPath: string): boolean {
@@ -476,7 +485,7 @@ export class BrowserProjectRegistry<Extra extends object = object> {
       }
       this.reservedProjectIds.add(projectId);
       reservedId = projectId;
-      record = { projectId, entry: { ...entry, id: projectId }, handle, fsPort, rpc };
+      record = { projectId, entry: { ...entry, id: projectId }, handle, rpc };
 
       record.entry.lastOpened = new Date().toISOString();
       if (options?.deferPublish) {

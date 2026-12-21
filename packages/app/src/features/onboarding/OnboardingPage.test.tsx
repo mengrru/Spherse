@@ -55,9 +55,8 @@ function renderOnboarding() {
   });
 }
 
-function renderBrowserOnboarding(options?: { withQuickStart?: boolean; seedCapabilities?: boolean }) {
+function renderBrowserOnboarding(options?: { withQuickStart?: boolean }) {
   const withQuickStart = options?.withQuickStart ?? true;
-  const seedCapabilities = options?.seedCapabilities ?? true;
   const openProjectRpc = vi.fn(async (name: string) => ({ projectId: `p-${name}` }));
   const createQuickStartProject = vi.fn(
     async (_opts: { name: string; locale: string }) => ({ projectId: "p-quickstart" }),
@@ -78,13 +77,9 @@ function renderBrowserOnboarding(options?: { withQuickStart?: boolean; seedCapab
     setLastActiveProject: vi.fn(async () => {}),
     getLastActiveProject: vi.fn(async () => null),
   };
-  const queryClient = createTestQueryClient();
-  if (seedCapabilities) {
-    seedFullConnectionCapabilities(queryClient);
-  }
   renderWithProviders(<OnboardingPage />, {
     bridge: createMockHostBridge({ surface: "browser", project }),
-    queryClient,
+    queryClient: seedFullConnectionCapabilities(createTestQueryClient()),
   });
   return { openProjectRpc, createQuickStartProject, importProjectZip };
 }
@@ -304,13 +299,5 @@ describe("OnboardingPage browser host", () => {
 
     await vi.waitFor(() => expect(importProjectZip).toHaveBeenCalledWith(zipFile));
     expect(refreshProjects).toHaveBeenCalledTimes(1);
-  });
-
-  it("shows preparing state instead of a lone create-empty card when browser runtime capabilities are not ready", () => {
-    renderBrowserOnboarding({ seedCapabilities: false });
-
-    expect(screen.getByText("正在准备本地运行环境…")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /创建空项目/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /快速开始/ })).not.toBeInTheDocument();
   });
 });

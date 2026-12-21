@@ -84,29 +84,6 @@ describe("browser single-instance Web Lock", () => {
     if (next.status === "acquired") leasesToRelease.push(next.lease);
   });
 
-  it("also releases lock and invokes onBeforePagehideRelease on persisted pagehide", async () => {
-    const lockName = uniqueLock("lock-pagehide-persisted");
-    const order: string[] = [];
-    const first = await acquireBrowserInstanceLock({
-      lockName,
-      timeoutMs: 200,
-      onBeforePagehideRelease: () => {
-        order.push("worker-suspended");
-      },
-    });
-    expect(first.status).toBe("acquired");
-    if (first.status !== "acquired") return;
-    leasesToRelease.push(first.lease);
-
-    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
-    expect(order).toEqual(["worker-suspended"]);
-    expect(first.lease.isActive()).toBe(false);
-
-    const next = await acquireBrowserInstanceLock({ lockName, timeoutMs: 200 });
-    expect(next.status).toBe("acquired");
-    if (next.status === "acquired") leasesToRelease.push(next.lease);
-  });
-
   it("does not self-eject when requestBrowserInstanceTakeover acquires an already-free lock", async () => {
     const lockName = uniqueLock("lock-self-takeover");
     const res = await requestBrowserInstanceTakeover({ lockName, timeoutMs: 1_000 });

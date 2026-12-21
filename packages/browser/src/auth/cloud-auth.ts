@@ -17,9 +17,6 @@ export interface BrowserAuthOptions {
   baseUrl?: string;
   fetchImpl?: typeof fetch;
   navigate?: (url: string) => void;
-  stopNavigation?: () => void;
-  onBeforeOAuthNavigate?: () => Promise<void>;
-  onCancelOAuthNavigate?: () => void;
   location?: {
     origin: string;
     pathname: string;
@@ -58,7 +55,6 @@ function parseAndStripCallbackNotice(
   if (authErrorParam !== null) {
     if (authErrorParam === "cancelled") return { kind: "error", code: "cancelled" };
     if (authErrorParam === "session_expired") return { kind: "error", code: "session_expired" };
-    if (authErrorParam === "upstream_timeout") return { kind: "error", code: "upstream_timeout" };
     return { kind: "error", code: "oauth_failed" };
   }
   if (authParam === "signed_in") {
@@ -85,15 +81,6 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
     ((url: string) => {
       window.location.assign(url);
     });
-  const stopNavigation =
-    options.stopNavigation ??
-    (() => {
-      if (typeof window !== "undefined" && typeof window.stop === "function") {
-        window.stop();
-      }
-    });
-  const onBeforeOAuthNavigate = options.onBeforeOAuthNavigate;
-  const onCancelOAuthNavigate = options.onCancelOAuthNavigate;
   const now = options.now ?? (() => Date.now());
   const scope = storageKeyScope(options.baseUrl);
   const normalizedBase = assetBase(options.baseUrl);
@@ -106,7 +93,6 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
   let pendingSilent = true;
   let lastCheckedAt = 0;
   let authGen = 0;
-  let oauthNavGen = 0;
   let runtimeEpoch = 0;
   let desiredAuth: boolean | null = null;
   let syncedRuntimeEpoch = -1;
@@ -275,11 +261,7 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
   const fetchAuthState = async (): Promise<CloudAuthState> => {
     const startGen = authGen;
     const controller = new AbortController();
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, AUTH_REQUEST_TIMEOUT_MS);
+    const timer = setTimeout(() => controller.abort(), AUTH_REQUEST_TIMEOUT_MS);
     try {
       const res = await fetchImpl(`${apiBase}/v1/auth/me`, {
         method: "GET",
@@ -288,12 +270,10 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
         signal: controller.signal,
       });
       if (disposed || startGen !== authGen) {
-        clearTimeout(timer);
         return currentState;
       }
       lastCheckedAt = now();
       if (!res.ok) {
-        clearTimeout(timer);
         if (pendingSilent && currentState.status === "signed-in") {
           return currentState;
         }
@@ -304,11 +284,7 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
       let json: unknown;
       try {
         json = await res.json();
-      } catch (readErr) {
-        clearTimeout(timer);
-        if (timedOut) {
-          throw readErr;
-        }
+      } catch {
         if (disposed || startGen !== authGen) {
           return currentState;
         }
@@ -319,7 +295,6 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
         emit(errState);
         return errState;
       }
-      clearTimeout(timer);
       let parsed;
       try {
         parsed = parseCloudAuthMeResponse(json);
@@ -350,7 +325,6 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
       }
       return next;
     } catch {
-      clearTimeout(timer);
       if (disposed || startGen !== authGen) {
         return currentState;
       }
@@ -358,7 +332,7 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
       if (pendingSilent && currentState.status === "signed-in") {
         return currentState;
       }
-      const errState: CloudAuthState = { status: "error", code: timedOut ? "timeout" : "network" };
+      const errState: CloudAuthState = { status: "error", code: "network" };
       emit(errState);
       return errState;
     } finally {
@@ -486,35 +460,11 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
       const safeHash = loc.hash.startsWith("#/") ? loc.hash : "";
       const returnTo = `${loc.origin}${normalizedBase}${safeHash}`;
       const loginUrl = `${apiBase}/v1/auth/login?provider=${encodeURIComponent(provider)}&return_to=${encodeURIComponent(returnTo)}`;
-      oauthNavGen += 1;
-      const navGen = oauthNavGen;
-      if (!onBeforeOAuthNavigate) {
-        navigate(loginUrl);
-        return;
-      }
-      void onBeforeOAuthNavigate()
-        .catch(() => {})
-        .finally(() => {
-          if (disposed || navGen !== oauthNavGen) return;
-          navigate(loginUrl);
-        });
-    },
-    cancelOAuthSignIn() {
-      oauthNavGen += 1;
-      try {
-        stopNavigation();
-      } catch {
-        void 0;
-      }
-      onCancelOAuthNavigate?.();
+      navigate(loginUrl);
     },
     async signOut() {
       const controller = new AbortController();
-      let timedOut = false;
-      const timer = setTimeout(() => {
-        timedOut = true;
-        controller.abort();
-      }, AUTH_REQUEST_TIMEOUT_MS);
+      const timer = setTimeout(() => controller.abort(), AUTH_REQUEST_TIMEOUT_MS);
       try {
         const res = await fetchImpl(`${apiBase}/v1/auth/logout`, {
           method: "POST",
@@ -522,7 +472,6 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
           headers: { "X-Spherse-Client": "browser" },
           signal: controller.signal,
         });
-        clearTimeout(timer);
         if (!res.ok) {
           throw new Error(`logout failed with status ${res.status}`);
         }
@@ -533,14 +482,6 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
         if (!disposed && signOutGen === authGen) {
           broadcastSync();
         }
-      } catch (err) {
-        clearTimeout(timer);
-        if (timedOut) {
-          const timeoutErr = new Error("Sign out request timed out");
-          timeoutErr.name = "TimeoutError";
-          throw timeoutErr;
-        }
-        throw err;
       } finally {
         clearTimeout(timer);
       }

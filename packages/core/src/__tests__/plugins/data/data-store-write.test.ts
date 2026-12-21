@@ -242,46 +242,4 @@ describe("DataStore concurrency", () => {
     expect(order).toEqual(["op-end", "store-write"]);
     expect((await store.outline("nested/board.data.json")).file).toBe("nested/board.data.json");
   });
-
-  it("writes directly without tmp file or rename when fsPort.capabilities.atomicRename is false", async () => {
-    const basePort = new NodeFsPort(dir);
-    let renameCalls = 0;
-    const writtenPaths: string[] = [];
-    const nonAtomicPort = Object.assign(Object.create(basePort), {
-      capabilities: { atomicRename: false, watch: true },
-      writeBinaryFile: async (relPath: string, data: Uint8Array) => {
-        writtenPaths.push(relPath);
-        return basePort.writeBinaryFile(relPath, data);
-      },
-      rename: async (from: string, to: string) => {
-        renameCalls += 1;
-        return basePort.rename(from, to);
-      },
-    });
-    const nonAtomicStore = createDataStore({
-      projectRoot: dir,
-      fsPort: nonAtomicPort,
-      fileWriteMutex: new FileWriteMutex(),
-      logger: createSilentLogger(),
-    });
-    const nonAtomicEvents: DataChangeEvent[] = [];
-    nonAtomicStore.onChange((e) => nonAtomicEvents.push(e));
-
-    const first = await nonAtomicStore.rawSet("quick-start/state.data.json", "binding", { agentId: "a1" });
-    const second = await nonAtomicStore.rawSet(
-      "quick-start/state.data.json",
-      "binding",
-      { agentId: "a1", sessionId: "s1" },
-      { ifVersion: first.version },
-    );
-
-    expect(renameCalls).toBe(0);
-    expect(writtenPaths).toEqual(["quick-start/state.data.json", "quick-start/state.data.json"]);
-    expect(second.version).not.toBe(first.version);
-    expect(nonAtomicEvents).toHaveLength(2);
-    expect(await fs.readdir(path.join(dir, "quick-start"))).toEqual(["state.data.json"]);
-    expect(JSON.parse(await fs.readFile(abs("quick-start/state.data.json"), "utf8"))).toEqual({
-      binding: { agentId: "a1", sessionId: "s1" },
-    });
-  });
 });
