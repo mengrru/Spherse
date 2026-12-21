@@ -80,7 +80,6 @@ describe("package entries", () => {
         "ModelCatalog",
         "ModelNotConfiguredError",
         "NotFoundError",
-        "OpfsFsPort",
         "PROJECT_ZIP_LIMITS",
         "SKILL_ZIP_LIMITS",
         "SPHERSE_CLOUD_DEFAULT_MODEL",
@@ -92,6 +91,7 @@ describe("package entries", () => {
         "assertActive",
         "assertInsideProject",
         "createAgentHost",
+        "createStoragePlugin",
         "exportProjectZip",
         "extractMarketplaceProjectArchive",
         "parseLocalProjectZip",
@@ -171,7 +171,6 @@ describe("package entries", () => {
         "PathCategory",
         "PluginLoadReport",
         "PluginLoadStage",
-        "PlatformStorageComponent",
         "PreviewTransform",
         "Prioritized",
         "ProjectExportMode",
@@ -198,6 +197,7 @@ describe("package entries", () => {
         "ThinkingContent",
         "SessionsService",
         "SkippedPlugin",
+        "StoragePlugin",
         "StreamDecorator",
         "SummarizeInput",
         "SummarizeOutcome",
@@ -296,14 +296,17 @@ describe("package entries", () => {
     );
   });
 
-  it("exposes one error identity across the root, /errors and the data plugin", async () => {
-    const [root, errors, data] = await Promise.all([
+  it("exposes one error identity across the root, /errors, @spherse/storage and the data plugin", async () => {
+    const [root, errors, data, storage] = await Promise.all([
       import("../index.js"),
       import("../errors.js"),
       import("../plugins/data/index.js"),
+      import("@spherse/storage"),
     ]);
 
     expect(root.ValidationError).toBe(errors.ValidationError);
+    expect(root.ConflictError).toBe(storage.ConflictError);
+    expect(errors.ConflictError).toBe(storage.ConflictError);
     expect(root.VersionConflictError).toBe(data.VersionConflictError);
     expect(errors.VersionConflictError).toBe(data.VersionConflictError);
   });

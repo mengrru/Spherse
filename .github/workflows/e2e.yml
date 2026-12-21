@@ -37,12 +37,12 @@ jobs:
             exit 0
           fi
           echo "docs-only=false" >> "$GITHUB_OUTPUT"
-          if printf '%s\n' "$non_docs" | grep -E '^(packages/(desktop|app|server|rpc|contracts|core|sdk|presets|i18n)/|scripts/|package\.json$|package-lock\.json$|tsconfig\.base\.json$|turbo\.json$|\.nvmrc$|\.github/workflows/e2e\.yml$)' >/dev/null; then
+          if printf '%s\n' "$non_docs" | grep -E '^(packages/(desktop|app|server|rpc|contracts|core|storage|sdk|presets|i18n)/|scripts/|package\.json$|package-lock\.json$|tsconfig\.base\.json$|turbo\.json$|\.nvmrc$|\.github/workflows/e2e\.yml$)' >/dev/null; then
             echo "run-desktop-e2e=true" >> "$GITHUB_OUTPUT"
           else
             echo "run-desktop-e2e=false" >> "$GITHUB_OUTPUT"
           fi
-          if printf '%s\n' "$non_docs" | grep -E '^(packages/(browser|app|rpc|contracts|core|sdk|presets|i18n)/|scripts/|package\.json$|package-lock\.json$|tsconfig\.base\.json$|turbo\.json$|\.nvmrc$|\.github/workflows/e2e\.yml$)' >/dev/null; then
+          if printf '%s\n' "$non_docs" | grep -E '^(packages/(browser|app|rpc|contracts|core|storage|sdk|presets|i18n)/|scripts/|package\.json$|package-lock\.json$|tsconfig\.base\.json$|turbo\.json$|\.nvmrc$|\.github/workflows/e2e\.yml$)' >/dev/null; then
             echo "run-browser-e2e=true" >> "$GITHUB_OUTPUT"
           else
             echo "run-browser-e2e=false" >> "$GITHUB_OUTPUT"

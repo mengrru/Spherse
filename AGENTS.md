@@ -13,6 +13,7 @@
 
 | Package | 职责 | 包级守则 |
 |---|---|---|
+| `packages/storage` | 零依赖跨平台存储契约与后端驱动（`.`：`FsPort` / `ConflictError`；`./opfs`：单队列 `OpfsDriver` + `OpfsFsPort`） | [README](packages/storage/README.md) |
 | `packages/core` | Agent 运行时核心逻辑（cordis 4.x：服务 + 事件契约 + 能力组件；根入口 browser-safe，`/node` 子路径放 Node 专属实现） | [README](packages/core/README.md) |
 | `packages/contracts` | 跨进程边界 wire 协议（HTTP/WS schema + parser，server 与 renderer 共同依赖） | [README](packages/contracts/README.md) |
 | `packages/rpc` | RPC 协议运行时：client / transport、连接处理与两级派发、browser-safe 方法组基座（带 `inject` 的对象组件）、bus 通道组件、模型配置 store / 端口、marketplace 客户端、chat hub | [README](packages/rpc/README.md) |

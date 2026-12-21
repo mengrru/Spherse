@@ -9,7 +9,7 @@ settings 按分区持久化（见 [ADR-0015](../dev/decisions/0015-settings-part
 
 | 数据 | 位置 | 格式与不变量 |
 |---|---|---|
-| 模型配置 | server 侧 `model-settings.json`（desktop 由 `CreateServerOptions.modelSettingsPath` 注入，缺省纯内存）；browser 侧 OPFS `${storageScope()}spherse-model-settings.json` | `{ text, image, customProviders }`（core `ModelSettings`）；含明文 API key，永不经 API 回传（`settings.getModels` 只回 `configured` 布尔并合并云供应商 `spherse` 运行态）；`providers.spherse` 不落盘且 `customProviders` 禁 `"spherse"`；desktop/server 走 tmp+rename 原子写，browser 走 `opfs-json.ts` 串行队列（降级 `createSyncAccessHandle`）；desktop `reset-app-data` 一并删除 |
+| 模型配置 | server 侧 `model-settings.json`（desktop 由 `CreateServerOptions.modelSettingsPath` 注入，缺省纯内存）；browser 侧 OPFS `${storageScope()}spherse-model-settings.json` | `{ text, image, customProviders }`（core `ModelSettings`）；含明文 API key，永不经 API 回传（`settings.getModels` 只回 `configured` 布尔并合并云供应商 `spherse` 运行态）；`providers.spherse` 不落盘且 `customProviders` 禁 `"spherse"`；desktop/server 走 tmp+rename 原子写，browser 经 `opfs-json.ts` 委托 `@spherse/storage/opfs` 单队列 `OpfsFsPort`；desktop `reset-app-data` 一并删除 |
 | desktop host prefs | electron-store `settings.json` 顶层 `hostPrefs` | `{ locale, tabsEnabled, theme, debugToolsEnabled, closeToTray }`，经 general（`locale`+`tabsEnabled`）与 desktop（其余三项）两条 IPC 读写 |
 | mobileAccess | 同文件顶层 `mobileAccess` | `{ enabled, mode?, publicDomain? }`（token 存于顶层 `serverToken`） |
 | serverToken / openProjects / lastActiveProject | 同文件顶层 key | host 侧数据；`serverToken` 为 server 鉴权唯一凭据 |
@@ -216,7 +216,7 @@ Full skill instructions in Markdown...
   - 落盘后与本地项目无异，不保留市场来源标记
 - **Browser 本地 ZIP 导入**（RPC `browser.importProject`）：经 `parseLocalProjectZip` 校验 `PROJECT_ZIP_LIMITS`（100MB / 5000 条目 / 50MB 单文件 / 250MB 总展开）、跨平台解码与 NFC 归一化，忽略 `__MACOSX`/`.DS_Store`/`Thumbs.db`
   - 必含合法 `.spherse/project.yaml`（缺失映射 `missing_project_config`）；重名追 `-2` 并回写 `project.yaml.name`，非法或冲突 `id` 重生成
-- **Browser 本地 ZIP 导出**（`exportBrowserProjectZip` → `exportProjectZip`）：流式打包单顶层目录，跳过运行期 `.sp*.tmp`、`.tmp-skill-*`、`.spherse/tmp/**` 与 `.corrupt-*` 备份
+- **Browser 本地 ZIP 导出**（Worker `exportProjectZip` → `exportProjectZipBytes`）：流式打包单顶层目录，跳过运行期 `.sp*.tmp`、`.tmp-skill-*`、`.spherse/tmp/**` 与 `.corrupt-*` 备份
   - `mode: "full"` 无损含会话/记忆/配置（`spherse项目备份-{name}.zip`）；`mode: "template"` 排除全部个人数据与凭据（`sessions*`/`memory/**`/`mcp.json`/`logs.jsonl`/`attachments`/`generated-images`/`data`），文件名按 255 UTF-8 字节裁剪
 - **提示词模板市场**（全局 RPC `marketplace.prompts`，三端开放，无安装步骤）：
   - `language` 匹配 `^[a-z]{2}(-[a-z]{2})?$`（缺省 `en-us`），读 `spherse/prompts/{lang}.json`；回退链 `zh-cn → [zh-cn, en-us]`、其余 `zh-* → [L, zh-cn, en-us]`、其它 → `[L, en-us, zh-cn]`（全 404 回 `AppNotFound`）
@@ -229,7 +229,7 @@ Full skill instructions in Markdown...
 - **二进制处理**：前 8KB null-byte 嗅探；`read_file` 拒绝、`search_content` 跳过、RPC content 回 `binary: true`；非预览白名单渲染 `UnsupportedFileCard`（desktop 支持默认应用打开与下载，web 支持下载，browser 隐藏下载）
 - **活网页数据**（`*.data.json`，HTML SDK `data.*` 与 agent 工具共用 `DataStore` 单例）：
   - 禁放 `.spherse/`（core 仅对 agent/RPC 豁免 `.spherse/data/cards/`，SDK host 全部拒绝）；顶层 `$` 键平台保留（写抛 `ForbiddenKeyError`）
-  - 写入不变量：tmp+rename 原子写、`FileWriteMutex`、`sha256` + `ifVersion` 乐观锁、`idempotencyKey`（LRU 1024）、20MB 上限、事件带 `origin`
+  - 写入不变量：按 `fsPort.capabilities.atomicRename` 走 tmp+rename 原子写或 OPFS 直写、`FileWriteMutex`、`sha256` + `ifVersion` 乐观锁、`idempotencyKey`（LRU 1024）、20MB 上限、事件带 `origin`
   - 结构性集合修改走 `$manifest`（`data.mutate`/`mutate_data` 锁内 item 级原子）；agent 首次用 `read_data` 取 outline（4096 字截断）；锁内现场校验 manifest，失配报 `manifest_stale`/`unknown_entry`
   - 撕裂 JSON 报 `file_corrupted` 不自动修；RPC 错误映射：`version_conflict`/`manifest_stale` 409、`unknown_entry` 404、`validation_failed`/`forbidden_key` 400、`file_corrupted` 422
 

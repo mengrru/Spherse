@@ -1,5 +1,8 @@
+import type { ProjectExportMode } from "@spherse/core";
 import { parseRpcServerFrame, type RpcClientFrame, type RpcServerFrame } from "@spherse/contracts";
 import type { RpcCloseInfo, RpcTransport } from "@spherse/rpc";
+import type { BrowserProjectExportResult } from "../project-export.js";
+import type { OpfsPreviewResponse, ReadOpfsPreviewOptions } from "../sandbox/opfs-preview.js";
 
 const READY_SIGNAL = "spherse-worker-ready";
 const ERROR_SIGNAL = "spherse-worker-error";
@@ -7,12 +10,38 @@ const SHUTDOWN_SIGNAL = "spherse-worker-shutdown";
 const SHUTDOWN_ACK_SIGNAL = "spherse-worker-shutdown-ack";
 const PING_SIGNAL = "spherse-worker-ping";
 const PONG_SIGNAL = "spherse-worker-pong";
+const BIN_REQ_SIGNAL = "spherse-worker-bin-req";
+const BIN_RES_SIGNAL = "spherse-worker-bin-res";
 const BOOT_TIMEOUT_MS = 30_000;
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 3_000;
 const DEFAULT_PROBE_TIMEOUT_MS = 5_000;
+const PREVIEW_BIN_TIMEOUT_MS = 15_000;
+const EXPORT_BIN_TIMEOUT_MS = 60_000;
+
+interface WorkerBinResponseError {
+  readonly message: string;
+  readonly name?: string;
+}
+
+interface WorkerBinResponseMessage {
+  readonly type: typeof BIN_RES_SIGNAL;
+  readonly id: number;
+  readonly ok: boolean;
+  readonly preview?: OpfsPreviewResponse;
+  readonly zip?: { readonly filename: string; readonly body: ArrayBuffer };
+  readonly error?: string | WorkerBinResponseError;
+}
+
+interface PendingBinaryRequest {
+  readonly resolve: (res: WorkerBinResponseMessage) => void;
+  readonly reject: (err: Error) => void;
+  readonly timer: ReturnType<typeof setTimeout>;
+}
 
 export interface RuntimeWorkerOptions {
   readonly probeTimeoutMs?: number;
+  readonly previewTimeoutMs?: number;
+  readonly exportTimeoutMs?: number;
 }
 
 interface WorkerEndpoint {
@@ -46,6 +75,8 @@ function createWorkerEndpoint(): WorkerEndpoint {
 
 export class RuntimeWorker {
   private readonly probeTimeoutMs: number;
+  private readonly previewTimeoutMs: number;
+  private readonly exportTimeoutMs: number;
   private endpoint: WorkerEndpoint | null = null;
   private readyPromise: Promise<void> | null = null;
   private rejectPendingBoot: ((err: Error) => void) | null = null;
@@ -53,6 +84,8 @@ export class RuntimeWorker {
   private probeTimer: ReturnType<typeof setTimeout> | null = null;
   private activeProbeId: number | null = null;
   private nextProbeId = 0;
+  private nextBinaryReqId = 0;
+  private readonly pendingBinaryRequests = new Map<number, PendingBinaryRequest>();
   private pagehideRegistered = false;
   private hasAttemptedBoot = false;
   private everOpenedOrClosed = false;
@@ -72,6 +105,18 @@ export class RuntimeWorker {
 
   constructor(options: RuntimeWorkerOptions = {}) {
     this.probeTimeoutMs = options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+    this.previewTimeoutMs = options.previewTimeoutMs ?? PREVIEW_BIN_TIMEOUT_MS;
+    this.exportTimeoutMs = options.exportTimeoutMs ?? EXPORT_BIN_TIMEOUT_MS;
+  }
+
+  private rejectPendingBinaryRequests(err: Error): void {
+    if (this.pendingBinaryRequests.size === 0) return;
+    const entries = [...this.pendingBinaryRequests.values()];
+    this.pendingBinaryRequests.clear();
+    for (const entry of entries) {
+      clearTimeout(entry.timer);
+      entry.reject(err);
+    }
   }
 
   private clearBootTimer(): void {
@@ -134,6 +179,7 @@ export class RuntimeWorker {
     this.closeInfo = { reason: "closed" };
     this.unregisterPagehide();
     this.clearProbe();
+    this.rejectPendingBinaryRequests(new Error("spherse runtime worker suspended"));
     if (this.endpoint) {
       console.warn("[spherse-runtime-worker] resetting worker", { reason: "suspend" });
       this.resetEndpoint(this.endpoint, true, new Error("spherse runtime worker suspended"));
@@ -150,6 +196,7 @@ export class RuntimeWorker {
   dispose(): void {
     this.unregisterPagehide();
     this.clearProbe();
+    this.rejectPendingBinaryRequests(new Error("spherse runtime worker disposed"));
     if (this.endpoint) {
       this.resetEndpoint(this.endpoint, false, new Error("spherse runtime worker disposed"));
     } else {
@@ -164,6 +211,7 @@ export class RuntimeWorker {
     this.closeInfo = { reason: "closed" };
     this.clearProbe();
     this.clearBootTimer();
+    this.rejectPendingBinaryRequests(new Error("spherse runtime worker shut down"));
     this.shutdownPromise = (async () => {
       const target = this.endpoint;
       if (!target) {
@@ -203,6 +251,7 @@ export class RuntimeWorker {
     if (this.endpoint !== target) return;
     this.clearBootTimer();
     this.clearProbe();
+    this.rejectPendingBinaryRequests(bootRejectError ?? new Error("spherse runtime worker closed"));
     const rejectBoot = this.rejectPendingBoot;
     this.rejectPendingBoot = null;
     this.endpoint = null;
@@ -300,6 +349,20 @@ export class RuntimeWorker {
             }
             return;
           }
+          if (data?.type === BIN_RES_SIGNAL) {
+            const res = data as unknown as WorkerBinResponseMessage;
+            if (typeof res.id !== "number") return;
+            const pending = this.pendingBinaryRequests.get(res.id);
+            if (!pending) return;
+            this.pendingBinaryRequests.delete(res.id);
+            clearTimeout(pending.timer);
+            if (res.ok) {
+              pending.resolve(res);
+            } else {
+              pending.reject(toBinaryResponseError(res.error));
+            }
+            return;
+          }
           if (data?.type === ERROR_SIGNAL) {
             const detail = typeof data.message === "string" && data.message ? data.message : "unknown";
             failBoot(`spherse runtime worker init failed: ${detail}`);
@@ -322,7 +385,9 @@ export class RuntimeWorker {
           signal === SHUTDOWN_SIGNAL ||
           signal === SHUTDOWN_ACK_SIGNAL ||
           signal === PING_SIGNAL ||
-          signal === PONG_SIGNAL
+          signal === PONG_SIGNAL ||
+          signal === BIN_REQ_SIGNAL ||
+          signal === BIN_RES_SIGNAL
         ) {
           return;
         }
@@ -407,6 +472,75 @@ export class RuntimeWorker {
     }, this.probeTimeoutMs);
   }
 
+  private async requestBinary(
+    payload: Record<string, unknown>,
+    timeoutMs: number,
+  ): Promise<WorkerBinResponseMessage> {
+    await this.acquire().ready;
+    if (this.shutDown || this.suspended || !this.endpoint || !this.endpointReady) {
+      throw new Error("spherse runtime worker unavailable");
+    }
+    const target = this.endpoint;
+    const id = ++this.nextBinaryReqId;
+    return new Promise<WorkerBinResponseMessage>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (!this.pendingBinaryRequests.delete(id)) return;
+        const err = new Error("worker binary request timeout");
+        err.name = "TimeoutError";
+        reject(err);
+      }, timeoutMs);
+      this.pendingBinaryRequests.set(id, { resolve, reject, timer });
+      try {
+        target.postMessage({ ...payload, type: BIN_REQ_SIGNAL, id });
+      } catch (err) {
+        this.pendingBinaryRequests.delete(id);
+        clearTimeout(timer);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
+    });
+  }
+
+  async readPreviewResource(
+    projectId: string,
+    relPath: string,
+    options?: ReadOpfsPreviewOptions,
+  ): Promise<OpfsPreviewResponse> {
+    const res = await this.requestBinary(
+      {
+        op: "preview",
+        projectId,
+        relPath,
+        ...(options !== undefined ? { options } : {}),
+      },
+      this.previewTimeoutMs,
+    );
+    if (!res.preview) {
+      throw new Error("worker preview response missing payload");
+    }
+    return res.preview;
+  }
+
+  async exportProjectZip(
+    projectId: string,
+    mode?: ProjectExportMode,
+  ): Promise<BrowserProjectExportResult> {
+    const res = await this.requestBinary(
+      {
+        op: "export-zip",
+        projectId,
+        ...(mode !== undefined ? { mode } : {}),
+      },
+      this.exportTimeoutMs,
+    );
+    if (!res.zip) {
+      throw new Error("worker export response missing payload");
+    }
+    return {
+      filename: res.zip.filename,
+      blob: new Blob([res.zip.body], { type: "application/zip" }),
+    };
+  }
+
   send(message: RpcClientFrame): boolean {
     if (this.shutDown || this.suspended || !this.endpoint || !this.endpointReady) return false;
     this.endpoint.postMessage(message);
@@ -447,6 +581,21 @@ export function probeDefaultRuntimeWorker(): void {
   runtimeWorker.probe();
 }
 
+export function readPreviewFromDefaultRuntimeWorker(
+  projectId: string,
+  relPath: string,
+  options?: ReadOpfsPreviewOptions,
+): Promise<OpfsPreviewResponse> {
+  return runtimeWorker.readPreviewResource(projectId, relPath, options);
+}
+
+export function exportProjectZipFromDefaultRuntimeWorker(
+  projectId: string,
+  mode?: ProjectExportMode,
+): Promise<BrowserProjectExportResult> {
+  return runtimeWorker.exportProjectZip(projectId, mode);
+}
+
 export class RpcWorkerTransport implements RpcTransport {
   constructor(private readonly runtime: RuntimeWorker = runtimeWorker) {}
 
@@ -483,6 +632,17 @@ export class RpcWorkerTransport implements RpcTransport {
   }
 
   close(): void {}
+}
+
+function toBinaryResponseError(error: string | WorkerBinResponseError | undefined): Error {
+  if (typeof error === "string") {
+    return new Error(error || "worker binary request failed");
+  }
+  const err = new Error(error?.message || "worker binary request failed");
+  if (error?.name) {
+    err.name = error.name;
+  }
+  return err;
 }
 
 function safeJsonParse(text: string): unknown {

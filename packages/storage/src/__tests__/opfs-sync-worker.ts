@@ -1,5 +1,5 @@
-import { ConflictError } from "../../errors.js";
-import { OpfsFsPort } from "../../store/opfs-fs-port.js";
+import { ConflictError } from "../errors.js";
+import { OpfsFsPort } from "../opfs/opfs-fs-port.js";
 
 interface WorkerRequest {
   readonly id: number;
@@ -21,7 +21,7 @@ self.addEventListener("message", (ev: MessageEvent<WorkerRequest>) => {
 });
 
 async function runAction(action: string, rootName: string): Promise<unknown> {
-  const port = await OpfsFsPort.open(rootName);
+  const port = await OpfsFsPort.open(rootName, { lockRetryDelaysMs: [1, 2] });
   try {
     if (action === "append-uses-sync-handle") {
       const proto = FileSystemFileHandle.prototype as FileSystemFileHandle & {
@@ -40,6 +40,7 @@ async function runAction(action: string, rootName: string): Promise<unknown> {
         return origWritable.call(this, options);
       };
       try {
+        await port.writeFile("doc.txt", "sync-written");
         for (let i = 0; i < 60; i += 1) {
           await port.appendFile("sessions/s1/00000000.jsonl", `{"seq":${i}}\n`);
         }
@@ -50,12 +51,14 @@ async function runAction(action: string, rootName: string): Promise<unknown> {
       }
       const text = await port.readFile("sessions/s1/00000000.jsonl");
       const lines = text.trim().split("\n");
+      const docText = await port.readFile("doc.txt");
       return {
         syncCalls,
         writableCalls,
         lineCount: lines.length,
         firstLine: lines[0],
         lastLine: lines[lines.length - 1],
+        docText,
       };
     }
 
@@ -92,6 +95,138 @@ async function runAction(action: string, rootName: string): Promise<unknown> {
       };
     }
 
+    if (action === "fifo-streaming-and-watcher-stress") {
+      await port.writeFile("preview/panel.html", "<html><body>side panel</body></html>");
+      await port.writeFile("notes/readme.md", "# Notes\n");
+      const watcherPromises: Promise<void>[] = [];
+      let watcherReads = 0;
+      const closeWatch = port.watch("sessions", (event) => {
+        if (event.relPath === "sessions/s1/00000000.jsonl") {
+          watcherPromises.push(
+            port.readFile(event.relPath).then(() => {
+              watcherReads += 1;
+            }),
+          );
+        }
+      });
+      const readLineCounts: number[] = [];
+      let sliceBytesTotal = 0;
+      let dirListings = 0;
+      const tasks: Promise<unknown>[] = [];
+      try {
+        for (let i = 0; i < 30; i += 1) {
+          tasks.push(port.appendFile("sessions/s1/00000000.jsonl", `{"seq":${i}}\n`));
+          tasks.push(
+            port.readFile("sessions/s1/00000000.jsonl").then((text) => {
+              readLineCounts.push(text.trim().split("\n").length);
+            }),
+          );
+          tasks.push(
+            port.readFileSlice("preview/panel.html").then((slice) => {
+              if (slice?.data) sliceBytesTotal += slice.data.byteLength;
+            }),
+          );
+          tasks.push(
+            port.readdir("notes").then(() => {
+              dirListings += 1;
+            }),
+          );
+        }
+        await Promise.all(tasks);
+        await Promise.all(watcherPromises);
+      } finally {
+        closeWatch();
+      }
+      let monotonicReads = readLineCounts.length === 30;
+      for (let i = 1; i < readLineCounts.length; i += 1) {
+        if (readLineCounts[i] < readLineCounts[i - 1]) {
+          monotonicReads = false;
+          break;
+        }
+      }
+      const finalLines = (await port.readFile("sessions/s1/00000000.jsonl")).trim().split("\n");
+      return {
+        lineCount: finalLines.length,
+        monotonicReads,
+        watcherReads,
+        sliceBytesTotal,
+        dirListings,
+      };
+    }
+
+    if (action === "transient-retry-and-stale-root") {
+      const proto = FileSystemFileHandle.prototype as FileSystemFileHandle & {
+        createSyncAccessHandle?: () => Promise<unknown>;
+      };
+      const origSync = proto.createSyncAccessHandle!;
+      const origGetFile = proto.getFile;
+      let writeAttempts = 0;
+      let readAttempts = 0;
+      proto.createSyncAccessHandle = async function () {
+        writeAttempts += 1;
+        if (writeAttempts < 3) {
+          throw new DOMException("transient write lock", "NoModificationAllowedError");
+        }
+        return origSync.call(this);
+      };
+      try {
+        await port.writeFile("retry.txt", "retried-ok");
+      } finally {
+        proto.createSyncAccessHandle = origSync;
+      }
+
+      proto.getFile = async function () {
+        readAttempts += 1;
+        if (readAttempts < 3) {
+          throw new DOMException("transient read lock", "NotReadableError");
+        }
+        return origGetFile.call(this);
+      };
+      try {
+        const val = await port.readFile("retry.txt");
+        if (val !== "retried-ok") throw new Error(`unexpected read value: ${val}`);
+      } finally {
+        proto.getFile = origGetFile;
+      }
+
+      const storageProto = Object.getPrototypeOf(navigator.storage) as StorageManager;
+      const origGetDirectory = storageProto.getDirectory;
+      let getDirectoryCalls = 0;
+      let shouldStale = false;
+      storageProto.getDirectory = async function () {
+        getDirectoryCalls += 1;
+        const real = await origGetDirectory.call(this);
+        if (getDirectoryCalls === 1) {
+          const origGetDir = real.getDirectoryHandle.bind(real);
+          return new Proxy(real, {
+            get(target, prop, receiver) {
+              if (prop === "getDirectoryHandle") {
+                return async (name: string, opts?: FileSystemGetDirectoryOptions) => {
+                  if (shouldStale) {
+                    shouldStale = false;
+                    throw new DOMException("stale handle", "InvalidStateError");
+                  }
+                  return origGetDir(name, opts);
+                };
+              }
+              const v = Reflect.get(target, prop, receiver);
+              return typeof v === "function" ? v.bind(target) : v;
+            },
+          });
+        }
+        return real;
+      };
+      try {
+        await port.stat("retry.txt");
+        shouldStale = true;
+        await port.writeFile("stale.txt", "after-stale-root");
+        const recoveredText = await port.readFile("stale.txt");
+        return { writeAttempts, readAttempts, recoveredText, getDirectoryCalls };
+      } finally {
+        storageProto.getDirectory = origGetDirectory;
+      }
+    }
+
     if (action === "append-rollback-on-error") {
       await port.writeFile("rollback.jsonl", "keep\n");
       const proto = FileSystemFileHandle.prototype as FileSystemFileHandle & {
@@ -113,7 +248,11 @@ async function runAction(action: string, rootName: string): Promise<unknown> {
           truncate: (size: number) => real.truncate(size),
           write: (buf: BufferSource, opts?: { at?: number }) => {
             calls += 1;
-            const bytes = new Uint8Array(buf instanceof ArrayBuffer ? buf : buf.buffer, buf instanceof ArrayBuffer ? 0 : buf.byteOffset, buf.byteLength);
+            const bytes = new Uint8Array(
+              buf instanceof ArrayBuffer ? buf : buf.buffer,
+              buf instanceof ArrayBuffer ? 0 : buf.byteOffset,
+              buf.byteLength,
+            );
             if (calls === 1 && bytes.byteLength > 2) {
               real.write(bytes.subarray(0, 2), opts);
               return 2;
@@ -213,7 +352,7 @@ async function runAction(action: string, rootName: string): Promise<unknown> {
       await port.appendFile("cas.jsonl", "", { expectedSize: sizeAfter1 });
       const content = await port.readFile("cas.jsonl");
 
-      const port2 = await OpfsFsPort.open(rootName);
+      const port2 = await OpfsFsPort.open(rootName, { lockRetryDelaysMs: [1, 2] });
       const [createdA, createdB] = await Promise.all([
         port.writeFileIfMissing("chunk0.jsonl", '{"seq":0,"w":"a"}\n'),
         port2.writeFileIfMissing("chunk0.jsonl", '{"seq":0,"w":"b"}\n'),

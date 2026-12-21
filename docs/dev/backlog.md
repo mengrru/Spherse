@@ -79,6 +79,8 @@
 
 ## 技术债（重构与收敛）
 
+- [ ] **将 `NodeFsPort` 迁入 `@spherse/storage/node` 以彻底完成存储后端收敛**（`packages/core/src/node/node-fs-port.ts`、`packages/storage/`）：Step 1 已拆分 `@spherse/storage` 并将 `FsPort` 契约与 `OpfsFsPort` 迁出 `@spherse/core`，`NodeFsPort` 暂留 `@spherse/core/node` 以避免第一步牵动 desktop/server；后续在独立 PR 将 `NodeFsPort` 与 `fs-port-contracts.ts` 一并收敛到 `@spherse/storage/node`，消除双份契约测试。参见 `docs/dev/decisions/0024-storage-package-opfs-gateway.md`
+
 - [ ] **将 `api-adapter.ts` 逐步迁移为 `@spherse/rpc` `createTypedRpcClient`**（`packages/app/src/lib/rpc/api-adapter.ts`、`packages/app/src/lib/api.ts`）：`api-adapter.ts`（559 LOC）以手写字符串 method 名与手动 `schemas.*` 解析包装 65 个方法，而 `packages/browser` 已使用 `createTypedRpcClient`；方向：按域迁移调用方至强类型 RPC client，下线遗留 REST 风格胶水层。
 
 - [ ] **补齐剩余包/服务级 README 与升级 `check-i18n.mjs`**（`packages/{browser,desktop,sdk,web}`、`services/cloud`、`packages/i18n/scripts/check-i18n.mjs`）：① 为 `browser`/`desktop`/`sdk`/`web`/`services/cloud` 补齐包级 `README.md`；② `check-i18n.mjs` 改用模块校验替代正则并覆盖 `packages/landing/src/i18n/`。（原条目下 `project-structure.md` 治理、`docs/official/` 漂移修正、`.ignore` 屏蔽 `docs/dev/` 与 `scripts/check-docs.mjs` 已完成。）

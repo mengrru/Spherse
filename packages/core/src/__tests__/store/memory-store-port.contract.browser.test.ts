@@ -1,6 +1,6 @@
 import { describe } from "vitest";
 import { JsonlMemoryStore } from "../../store/jsonl-memory-store.js";
-import { OpfsFsPort } from "../../store/opfs-fs-port.js";
+import { OpfsFsPort } from "@spherse/storage/opfs";
 import { runMemoryStorePortContract } from "./port-contracts.js";
 
 describe("JsonlMemoryStore (OpfsFsPort)", () => {

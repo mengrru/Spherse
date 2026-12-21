@@ -9,6 +9,7 @@ on:
       - "packages/rpc/**"
       - "packages/contracts/**"
       - "packages/core/**"
+      - "packages/storage/**"
       - "packages/sdk/**"
       - "packages/presets/**"
       - "packages/i18n/**"

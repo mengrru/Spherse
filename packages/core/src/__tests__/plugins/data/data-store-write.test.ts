@@ -169,6 +169,45 @@ describe("DataStore rawSet/rawDelete", () => {
     await store.rawSet(FILE, "a", 1);
     expect(await fs.readdir(dir)).not.toContain(".game.data.json.spdata.tmp");
   });
+
+  it("writes directly without tmp+rename when fsPort.capabilities.atomicRename is false", async () => {
+    const nodePort = new NodeFsPort(dir);
+    const calls: string[] = [];
+    const directPort = {
+      ...nodePort,
+      capabilities: { atomicRename: false, watch: false },
+      readFile: (p: string) => nodePort.readFile(p),
+      readBinaryFile: (p: string) => nodePort.readBinaryFile(p),
+      writeFile: (p: string, c: string) => nodePort.writeFile(p, c),
+      writeBinaryFile: async (p: string, data: Uint8Array) => {
+        calls.push(`writeBinaryFile:${p}`);
+        return nodePort.writeBinaryFile(p, data);
+      },
+      writeFileIfMissing: (p: string, c: string) => nodePort.writeFileIfMissing(p, c),
+      appendFile: (p: string, c: string, opts?: { expectedSize?: number }) => nodePort.appendFile(p, c, opts),
+      mkdirp: (p: string) => nodePort.mkdirp(p),
+      readdir: (p: string) => nodePort.readdir(p),
+      stat: (p: string) => nodePort.stat(p),
+      unlink: (p: string) => nodePort.unlink(p),
+      rm: (p: string, opts: { recursive: boolean }) => nodePort.rm(p, opts),
+      rename: async (from: string, to: string) => {
+        calls.push(`rename:${from}->${to}`);
+        return nodePort.rename(from, to);
+      },
+      copyFile: (from: string, to: string) => nodePort.copyFile(from, to),
+      copyTree: (from: string, to: string) => nodePort.copyTree(from, to),
+    };
+    const directStore = createDataStore({
+      projectRoot: dir,
+      fsPort: directPort,
+      fileWriteMutex: new FileWriteMutex(),
+      logger: createSilentLogger(),
+    });
+    const res = await directStore.rawSet("direct.data.json", "hp", 100);
+    expect(res.version).toMatch(/^[0-9a-f]{64}$/);
+    expect(calls).toEqual(["writeBinaryFile:direct.data.json"]);
+    expect(JSON.parse(await fs.readFile(abs("direct.data.json"), "utf8"))).toEqual({ hp: 100 });
+  });
 });
 
 describe("DataStore concurrency", () => {

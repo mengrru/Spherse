@@ -9,7 +9,7 @@ import {
   type RpcClientFrame,
   type RpcServerFrame,
 } from "@spherse/contracts";
-import { OpfsFsPort } from "@spherse/core";
+import { OpfsFsPort } from "@spherse/storage/opfs";
 import { RpcClient, type RpcTransport } from "@spherse/rpc";
 import type { RpcLogger } from "@spherse/rpc/host";
 import type { MarketplaceFetch } from "@spherse/rpc/marketplace";

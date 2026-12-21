@@ -685,6 +685,7 @@ describe("deploy-browser-dev.yml 与 deploy-web-dev.yml: push paths 过滤", () 
     "packages/rpc/**",
     "packages/contracts/**",
     "packages/core/**",
+    "packages/storage/**",
     "packages/sdk/**",
     "packages/presets/**",
     "packages/i18n/**",

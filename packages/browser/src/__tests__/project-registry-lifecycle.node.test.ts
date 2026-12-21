@@ -8,10 +8,9 @@ const { openFsPort, opfsFiles, opfsWriteError } = vi.hoisted(() => ({
   opfsWriteError: { reason: undefined as unknown },
 }));
 
-vi.mock("@spherse/core", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@spherse/core")>();
-  return { ...actual, OpfsFsPort: { open: openFsPort } };
-});
+vi.mock("@spherse/storage/opfs", () => ({
+  OpfsFsPort: { open: openFsPort },
+}));
 
 vi.mock("../worker/opfs-json.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../worker/opfs-json.js")>();

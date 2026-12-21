@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { strToU8, zipSync } from "fflate";
 import { ConflictError, ValidationError } from "../../errors.js";
-import { OpfsFsPort } from "../../store/opfs-fs-port.js";
+import { OpfsFsPort } from "@spherse/storage/opfs";
 import { SkillStore } from "../../store/skill.js";
 import { FileWriteMutex } from "../../utils/file-write-mutex.js";
 import { installBrowserPolyfills } from "../host/browser-polyfills.js";

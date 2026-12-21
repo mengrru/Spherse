@@ -22,20 +22,22 @@ function runInDedicatedWorker<T>(action: string): Promise<T> {
   });
 }
 
-describe("OpfsFsPort inside DedicatedWorker (createSyncAccessHandle)", () => {
-  it("uses createSyncAccessHandle instead of createWritable for appendFile without write amplification", async () => {
+describe("OpfsFsPort inside DedicatedWorker (OpfsDriver + createSyncAccessHandle)", () => {
+  it("uses createSyncAccessHandle instead of createWritable for writes and appends", async () => {
     const res = await runInDedicatedWorker<{
       syncCalls: number;
       writableCalls: number;
       lineCount: number;
       firstLine: string;
       lastLine: string;
+      docText: string;
     }>("append-uses-sync-handle");
-    expect(res.syncCalls).toBe(60);
+    expect(res.syncCalls).toBe(61);
     expect(res.writableCalls).toBe(0);
     expect(res.lineCount).toBe(60);
     expect(res.firstLine).toBe('{"seq":0}');
     expect(res.lastLine).toBe('{"seq":59}');
+    expect(res.docText).toBe("sync-written");
   });
 
   it("serializes concurrent path and tree operations without NoModificationAllowedError or deadlock", async () => {
@@ -49,6 +51,34 @@ describe("OpfsFsPort inside DedicatedWorker (createSyncAccessHandle)", () => {
     expect(res.movedStat).toBeNull();
     expect(res.treeMovedContent).toBe("1");
     expect(res.treeRmStat).toBeNull();
+  });
+
+  it("preserves FIFO ordering across streaming appends and concurrent reads/slices without watcher re-entrancy deadlock", async () => {
+    const res = await runInDedicatedWorker<{
+      lineCount: number;
+      monotonicReads: boolean;
+      watcherReads: number;
+      sliceBytesTotal: number;
+      dirListings: number;
+    }>("fifo-streaming-and-watcher-stress");
+    expect(res.lineCount).toBe(30);
+    expect(res.monotonicReads).toBe(true);
+    expect(res.watcherReads).toBe(30);
+    expect(res.sliceBytesTotal).toBeGreaterThan(0);
+    expect(res.dirListings).toBe(30);
+  });
+
+  it("retries transient NoModificationAllowedError and NotReadableError and recovers transparently from InvalidStateError on cached root", async () => {
+    const res = await runInDedicatedWorker<{
+      writeAttempts: number;
+      readAttempts: number;
+      recoveredText: string;
+      getDirectoryCalls: number;
+    }>("transient-retry-and-stale-root");
+    expect(res.writeAttempts).toBe(3);
+    expect(res.readAttempts).toBe(3);
+    expect(res.recoveredText).toBe("after-stale-root");
+    expect(res.getDirectoryCalls).toBeGreaterThanOrEqual(2);
   });
 
   it("truncates back to original size and closes handle when sync append fails mid-write", async () => {
