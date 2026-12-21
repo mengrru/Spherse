@@ -104,84 +104,83 @@ export function SessionStatusDialog({ session, open, onOpenChange }: SessionStat
         </DialogHeader>
 
         <div className="min-h-0 flex-1 overflow-y-auto">
+          {state.mode === "loading" && (
+            <div className="flex items-center justify-center py-6 text-muted-foreground">
+              <Loader2 className="me-2 h-4 w-4 animate-spin" />
+              <span>{t("session.statusLoading")}</span>
+            </div>
+          )}
 
-        {state.mode === "loading" && (
-          <div className="flex items-center justify-center py-6 text-muted-foreground">
-            <Loader2 className="me-2 h-4 w-4 animate-spin" />
-            <span>{t("session.statusLoading")}</span>
-          </div>
-        )}
+          {state.mode === "error" && (
+            <div className="py-2 text-sm text-destructive">{t("session.statusLoadFailed")}</div>
+          )}
 
-        {state.mode === "error" && (
-          <div className="py-2 text-sm text-destructive">{t("session.statusLoadFailed")}</div>
-        )}
-
-        {state.mode === "loaded" && status && (
-          <div className="flex flex-col gap-3">
-            <StatusRow label={t("session.statusContextTokens")}>
-              <span className="text-sm font-medium tabular-nums">
-                {formatNumber(status.currentTokens)}
-                {limit !== null && (
-                  <span className="text-muted-foreground">
-                    {" / "}
-                    {formatNumber(limit)}
-                  </span>
-                )}
-              </span>
-            </StatusRow>
-            <StatusRow label={t("session.statusContextLimit")}>
-              <span className="text-sm font-medium tabular-nums">
-                {limit !== null ? formatNumber(limit) : unknown}
-              </span>
-            </StatusRow>
-            {ratio !== null && (
-              <div className="flex items-center gap-2">
-                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-                  <div
-                    className="h-full rounded-full bg-primary transition-all"
-                    style={{ width: `${ratio}%` }}
-                  />
+          {state.mode === "loaded" && status && (
+            <div className="flex flex-col gap-3">
+              <StatusRow label={t("session.statusContextTokens")}>
+                <span className="text-sm font-medium tabular-nums">
+                  {formatNumber(status.currentTokens)}
+                  {limit !== null && (
+                    <span className="text-muted-foreground">
+                      {" / "}
+                      {formatNumber(limit)}
+                    </span>
+                  )}
+                </span>
+              </StatusRow>
+              <StatusRow label={t("session.statusContextLimit")}>
+                <span className="text-sm font-medium tabular-nums">
+                  {limit !== null ? formatNumber(limit) : unknown}
+                </span>
+              </StatusRow>
+              {ratio !== null && (
+                <div className="flex items-center gap-2">
+                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+                    <div
+                      className="h-full rounded-full bg-primary transition-all"
+                      style={{ width: `${ratio}%` }}
+                    />
+                  </div>
+                  <span className="text-xs tabular-nums text-muted-foreground">{ratio}%</span>
                 </div>
-                <span className="text-xs tabular-nums text-muted-foreground">{ratio}%</span>
-              </div>
-            )}
-            <StatusRow label={t("session.statusTurnCacheHitRate")}>
-              <span className="text-sm font-medium tabular-nums">
-                {typeof status.cacheHitRate === "number"
-                  ? `${(status.cacheHitRate * 100).toFixed(1)}%`
-                  : unknown}
-              </span>
-              {typeof status.cacheHitRate === "number" &&
-                typeof turnCacheRead === "number" &&
-                typeof turnInput === "number" && (
-                  <span className="text-xs tabular-nums text-muted-foreground">
-                    {t("session.statusCacheHitRateDetail", {
-                      read: formatNumber(turnCacheRead),
-                      total: formatNumber(turnCacheRead + turnInput),
-                    })}
-                  </span>
-                )}
-            </StatusRow>
-            <StatusRow label={t("session.statusTurnTokens")}>
-              <div className="grid grid-cols-2 gap-x-4 gap-y-1">
-                <TurnTokenCell label={t("session.statusTurnInput")} value={turnInput} unknownLabel={unknown} />
-                <TurnTokenCell label={t("session.statusTurnOutput")} value={status.turnOutputTokens} unknownLabel={unknown} />
-                <TurnTokenCell label={t("session.statusTurnCacheRead")} value={turnCacheRead} unknownLabel={unknown} />
-                <TurnTokenCell label={t("session.statusTurnCacheWrite")} value={status.turnCacheWriteTokens} unknownLabel={unknown} />
-              </div>
-            </StatusRow>
-            <StatusRow label={t("session.statusUserMessages")}>
-              <span className="text-sm font-medium tabular-nums">
-                {typeof status.userMessageCount === "number" ? formatNumber(status.userMessageCount) : unknown}
-              </span>
-            </StatusRow>
-            <StatusRow label={t("session.statusTotalMessages")}>
-              <span className="text-sm font-medium tabular-nums">
-                {typeof status.messageCount === "number" ? formatNumber(status.messageCount) : unknown}
-              </span>
-            </StatusRow>
-          </div>
-        )}
+              )}
+              <StatusRow label={t("session.statusTurnCacheHitRate")}>
+                <span className="text-sm font-medium tabular-nums">
+                  {typeof status.cacheHitRate === "number"
+                    ? `${(status.cacheHitRate * 100).toFixed(1)}%`
+                    : unknown}
+                </span>
+                {typeof status.cacheHitRate === "number" &&
+                  typeof turnCacheRead === "number" &&
+                  typeof turnInput === "number" && (
+                    <span className="text-xs tabular-nums text-muted-foreground">
+                      {t("session.statusCacheHitRateDetail", {
+                        read: formatNumber(turnCacheRead),
+                        total: formatNumber(turnCacheRead + turnInput),
+                      })}
+                    </span>
+                  )}
+              </StatusRow>
+              <StatusRow label={t("session.statusTurnTokens")}>
+                <div className="grid grid-cols-2 gap-x-4 gap-y-1">
+                  <TurnTokenCell label={t("session.statusTurnInput")} value={turnInput} unknownLabel={unknown} />
+                  <TurnTokenCell label={t("session.statusTurnOutput")} value={status.turnOutputTokens} unknownLabel={unknown} />
+                  <TurnTokenCell label={t("session.statusTurnCacheRead")} value={turnCacheRead} unknownLabel={unknown} />
+                  <TurnTokenCell label={t("session.statusTurnCacheWrite")} value={status.turnCacheWriteTokens} unknownLabel={unknown} />
+                </div>
+              </StatusRow>
+              <StatusRow label={t("session.statusUserMessages")}>
+                <span className="text-sm font-medium tabular-nums">
+                  {typeof status.userMessageCount === "number" ? formatNumber(status.userMessageCount) : unknown}
+                </span>
+              </StatusRow>
+              <StatusRow label={t("session.statusTotalMessages")}>
+                <span className="text-sm font-medium tabular-nums">
+                  {typeof status.messageCount === "number" ? formatNumber(status.messageCount) : unknown}
+                </span>
+              </StatusRow>
+            </div>
+          )}
         </div>
       </DialogContent>
     </Dialog>

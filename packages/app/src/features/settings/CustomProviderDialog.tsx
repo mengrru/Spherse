@@ -180,119 +180,119 @@ export function CustomProviderDialog({
         </DialogHeader>
         <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 py-0.5">
           <FieldGroup>
-          <Field>
-            <FieldLabel htmlFor="custom-provider-name">
-              {t("settings.provider.dialog.name")}
-            </FieldLabel>
-            <Input
-              id="custom-provider-name"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              placeholder={t("settings.provider.dialog.namePlaceholder")}
-              aria-invalid={Boolean(nameError)}
-            />
-            {nameError ? <FieldError>{nameError}</FieldError> : null}
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="custom-provider-base-url">
-              {t("settings.provider.dialog.baseUrl")}
-            </FieldLabel>
-            <Input
-              id="custom-provider-base-url"
-              value={baseUrl}
-              onChange={(event) => setBaseUrl(event.target.value)}
-              placeholder={t("settings.provider.dialog.baseUrlPlaceholder")}
-              aria-invalid={Boolean(baseUrlError)}
-            />
-            {baseUrlError ? <FieldError>{baseUrlError}</FieldError> : null}
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="custom-provider-models">
-              {t("settings.provider.dialog.models")}
-            </FieldLabel>
-            <Textarea
-              id="custom-provider-models"
-              className="max-h-36 overflow-y-auto"
-              value={modelsText}
-              onChange={(event) => setModelsText(event.target.value)}
-              placeholder={t("settings.provider.dialog.modelsPlaceholder")}
-              aria-invalid={Boolean(modelsError)}
-            />
-            <FieldDescription>
-              {t("settings.provider.dialog.modelsHint")}
-            </FieldDescription>
-            {modelsError ? <FieldError>{modelsError}</FieldError> : null}
-          </Field>
-          <div className="grid grid-cols-2 gap-3">
             <Field>
-              <FieldLabel htmlFor="custom-provider-context-window">
-                {t("settings.provider.dialog.contextWindow")}
+              <FieldLabel htmlFor="custom-provider-name">
+                {t("settings.provider.dialog.name")}
               </FieldLabel>
               <Input
-                id="custom-provider-context-window"
-                type="number"
-                inputMode="numeric"
-                min={1}
-                value={contextWindowText}
-                onChange={(event) => setContextWindowText(event.target.value)}
-                placeholder={t("settings.provider.dialog.contextWindowPlaceholder", {
-                  value: customProviderDefaults.contextWindow,
-                })}
-                aria-invalid={Boolean(contextWindowError)}
+                id="custom-provider-name"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                placeholder={t("settings.provider.dialog.namePlaceholder")}
+                aria-invalid={Boolean(nameError)}
               />
-              {contextWindowError ? <FieldError>{contextWindowError}</FieldError> : null}
+              {nameError ? <FieldError>{nameError}</FieldError> : null}
             </Field>
             <Field>
-              <FieldLabel htmlFor="custom-provider-max-tokens">
-                {t("settings.provider.dialog.maxTokens")}
+              <FieldLabel htmlFor="custom-provider-base-url">
+                {t("settings.provider.dialog.baseUrl")}
               </FieldLabel>
               <Input
-                id="custom-provider-max-tokens"
-                type="number"
-                inputMode="numeric"
-                min={1}
-                value={maxTokensText}
-                onChange={(event) => setMaxTokensText(event.target.value)}
-                placeholder={t("settings.provider.dialog.maxTokensPlaceholder", {
-                  value: customProviderDefaults.maxTokens,
-                })}
-                aria-invalid={Boolean(maxTokensError)}
+                id="custom-provider-base-url"
+                value={baseUrl}
+                onChange={(event) => setBaseUrl(event.target.value)}
+                placeholder={t("settings.provider.dialog.baseUrlPlaceholder")}
+                aria-invalid={Boolean(baseUrlError)}
               />
-              {maxTokensError ? <FieldError>{maxTokensError}</FieldError> : null}
+              {baseUrlError ? <FieldError>{baseUrlError}</FieldError> : null}
             </Field>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {t("settings.provider.dialog.limitsHint")}
-          </p>
-          <Field>
-            <FieldLabel htmlFor="custom-provider-headers">
-              {t("settings.provider.dialog.headers")}
-            </FieldLabel>
-            <Textarea
-              id="custom-provider-headers"
-              className="max-h-28 overflow-y-auto"
-              value={headersText}
-              onChange={(event) => setHeadersText(event.target.value)}
-              placeholder={t("settings.provider.dialog.headersPlaceholder")}
-              aria-invalid={Boolean(headersError)}
-              rows={2}
-            />
-            <FieldDescription>
-              {t("settings.provider.dialog.headersHint")}
-            </FieldDescription>
-            {headersError ? <FieldError>{headersError}</FieldError> : null}
-          </Field>
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex flex-col gap-1">
-              <span className="text-xs font-medium leading-none">
-                {t("settings.provider.dialog.keyless")}
-              </span>
-              <span className="text-xs text-muted-foreground">
-                {t("settings.provider.dialog.keylessDesc")}
-              </span>
+            <Field>
+              <FieldLabel htmlFor="custom-provider-models">
+                {t("settings.provider.dialog.models")}
+              </FieldLabel>
+              <Textarea
+                id="custom-provider-models"
+                className="max-h-36 overflow-y-auto"
+                value={modelsText}
+                onChange={(event) => setModelsText(event.target.value)}
+                placeholder={t("settings.provider.dialog.modelsPlaceholder")}
+                aria-invalid={Boolean(modelsError)}
+              />
+              <FieldDescription>
+                {t("settings.provider.dialog.modelsHint")}
+              </FieldDescription>
+              {modelsError ? <FieldError>{modelsError}</FieldError> : null}
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field>
+                <FieldLabel htmlFor="custom-provider-context-window">
+                  {t("settings.provider.dialog.contextWindow")}
+                </FieldLabel>
+                <Input
+                  id="custom-provider-context-window"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  value={contextWindowText}
+                  onChange={(event) => setContextWindowText(event.target.value)}
+                  placeholder={t("settings.provider.dialog.contextWindowPlaceholder", {
+                    value: customProviderDefaults.contextWindow,
+                  })}
+                  aria-invalid={Boolean(contextWindowError)}
+                />
+                {contextWindowError ? <FieldError>{contextWindowError}</FieldError> : null}
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="custom-provider-max-tokens">
+                  {t("settings.provider.dialog.maxTokens")}
+                </FieldLabel>
+                <Input
+                  id="custom-provider-max-tokens"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  value={maxTokensText}
+                  onChange={(event) => setMaxTokensText(event.target.value)}
+                  placeholder={t("settings.provider.dialog.maxTokensPlaceholder", {
+                    value: customProviderDefaults.maxTokens,
+                  })}
+                  aria-invalid={Boolean(maxTokensError)}
+                />
+                {maxTokensError ? <FieldError>{maxTokensError}</FieldError> : null}
+              </Field>
             </div>
-            <Switch checked={keyless} onCheckedChange={setKeyless} />
-          </div>
+            <p className="text-xs text-muted-foreground">
+              {t("settings.provider.dialog.limitsHint")}
+            </p>
+            <Field>
+              <FieldLabel htmlFor="custom-provider-headers">
+                {t("settings.provider.dialog.headers")}
+              </FieldLabel>
+              <Textarea
+                id="custom-provider-headers"
+                className="max-h-28 overflow-y-auto"
+                value={headersText}
+                onChange={(event) => setHeadersText(event.target.value)}
+                placeholder={t("settings.provider.dialog.headersPlaceholder")}
+                aria-invalid={Boolean(headersError)}
+                rows={2}
+              />
+              <FieldDescription>
+                {t("settings.provider.dialog.headersHint")}
+              </FieldDescription>
+              {headersError ? <FieldError>{headersError}</FieldError> : null}
+            </Field>
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-col gap-1">
+                <span className="text-xs font-medium leading-none">
+                  {t("settings.provider.dialog.keyless")}
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {t("settings.provider.dialog.keylessDesc")}
+                </span>
+              </div>
+              <Switch checked={keyless} onCheckedChange={setKeyless} />
+            </div>
           </FieldGroup>
         </div>
         <DialogFooter className="shrink-0">

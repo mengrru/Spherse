@@ -420,7 +420,7 @@ Dialog 的主体与遮罩通过 Portal 渲染，不保留触发位置的 DOM 祖
 | `[data-text-selection-toolbar]` | 文档划词后的快捷工具条（复制 / 发起会话） |
 | `[data-text-selection-popover]` | 文档划词后的发起会话浮层 |
 
-两类共享组件都通过 Portal 渲染；开关状态用 `[data-open]` / `[data-closed]`，方向可用 `[data-side="top"]` 等属性，触发元素打开时带 `[data-popup-open]`。不要使用 `data-state="delayed-open"` 等其他组件库的状态约定。
+两类共享组件都通过 Portal 渲染；开关状态用 `[data-open]` / `[data-closed]`，方向可用 `[data-side="top"]` 等属性，触发元素打开时带 `[data-popup-open]`。不要使用 `data-state="delayed-open"` 等其他组件库的状态约定。划词工具条与发起会话浮层同样经 Portal 渲染到 `document.body`（不要依赖 `[data-app-root]` 或 `[data-content-browser]` 作为祖先），且无 `[data-open]` / `[data-side]` 属性。
 
 Popover 与划词浮层默认使用 `--sp-popover` / `--sp-popover-foreground`；Tooltip 则使用 `--sp-foreground` 背景与 `--sp-background` 文字（箭头无专用 `data-slot`，只改内容背景不会同步改箭头色）。原生 `title` 提示不可通过 CSS 定制；保留浮层定位所需的尺寸约束与 `--anchor-width` 等变量。
 

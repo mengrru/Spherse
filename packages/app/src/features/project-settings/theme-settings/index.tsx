@@ -56,7 +56,7 @@ export function ThemeSettingsDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[80dvh] max-h-[85dvh] flex-col overflow-hidden sm:max-w-[640px]">
+      <DialogContent className="flex h-[80dvh] flex-col overflow-hidden sm:max-w-[640px]">
         <DialogHeader className="shrink-0">
           <DialogTitle>{t("theme-settings.title")}</DialogTitle>
         </DialogHeader>

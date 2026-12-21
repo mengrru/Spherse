@@ -67,7 +67,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="flex h-[80dvh] max-h-[680px] flex-col overflow-hidden sm:max-w-[520px]">
-        <DialogHeader>
+        <DialogHeader className="shrink-0">
           <DialogTitle>{t("settings.title")}</DialogTitle>
         </DialogHeader>
         <SettingsTabs />

@@ -102,4 +102,11 @@ describe("GlobalSearchDialog", () => {
       ),
     );
   });
+
+  it("overrides DialogContent centering and outer scroll with top-anchored flex layout", () => {
+    renderDialog();
+    const content = document.querySelector<HTMLElement>('[data-slot="dialog-content"]');
+    expect(content).toHaveClass("top-[12%]", "translate-y-0", "max-h-[76dvh]", "overflow-hidden");
+    expect(content).not.toHaveClass("overflow-y-auto", "-translate-y-1/2");
+  });
 });

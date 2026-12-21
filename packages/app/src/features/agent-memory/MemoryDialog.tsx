@@ -162,8 +162,8 @@ export function MemoryDialog({ open, onOpenChange, agentId, projectId }: MemoryD
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[80vh] flex-col overflow-hidden sm:max-w-[640px]">
-        <DialogHeader>
+      <DialogContent className="flex h-[80dvh] flex-col overflow-hidden sm:max-w-[640px]">
+        <DialogHeader className="shrink-0">
           <DialogTitle>
             {agentName ? `${t("agent-memory.dialogTitle")} | ${agentName}` : t("agent-memory.dialogTitle")}
           </DialogTitle>
@@ -314,7 +314,7 @@ export function MemoryDialog({ open, onOpenChange, agentId, projectId }: MemoryD
           )}
         </div>
 
-        <DialogFooter>
+        <DialogFooter className="shrink-0">
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             {t("common.cancel")}
           </Button>

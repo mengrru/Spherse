@@ -99,15 +99,15 @@ export function TurnContextDialog({ projectId, client, sessionId, onClose }: Tur
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="flex h-[85vh] flex-col gap-3 overflow-hidden sm:max-w-3xl">
-        <DialogHeader className="flex-row items-center justify-between gap-2 pe-8">
+      <DialogContent className="flex h-[85dvh] flex-col gap-3 overflow-hidden sm:max-w-3xl">
+        <DialogHeader className="shrink-0 flex-row items-center justify-between gap-2 pe-8">
           <DialogTitle>{t("debug.turnContext")}</DialogTitle>
           <Button size="sm" onClick={handleDownload} disabled={downloading}>
             <DownloadIcon />
             {t("debug.downloadTurnContext")}
           </Button>
         </DialogHeader>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <div className="relative min-w-0 flex-1">
             <SearchIcon className="pointer-events-none absolute start-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -130,7 +130,7 @@ export function TurnContextDialog({ projectId, client, sessionId, onClose }: Tur
             {t("debug.eventLogCount", { count: filtered.length })}
           </span>
         </div>
-        <div className="flex-1 overflow-auto rounded-md border border-border">
+        <div className="min-h-0 flex-1 overflow-auto rounded-md border border-border">
           {loading ? (
             <div className="p-4 text-xs text-muted-foreground">{t("common.loading")}</div>
           ) : loadFailed && !events ? (

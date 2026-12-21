@@ -1,7 +1,7 @@
 # UI 主题菜单覆盖、按钮统一、弹窗内边距、设置字号与高度上限修复
 
 - 日期：2026-12-21
-- 状态：设计已评审，进入实现
+- 状态：已完成实现与审查
 
 ## 背景与已确认方案
 
@@ -49,8 +49,9 @@
   3. `CustomProviderDialog.tsx`：`DialogContent` 改为 `flex max-h-[85dvh] flex-col overflow-hidden sm:max-w-[480px]`；`DialogHeader` / `DialogFooter` 加 `shrink-0`；中间 `FieldGroup` 放进 `<div className="min-h-0 flex-1 overflow-y-auto -mx-1 px-1 py-0.5">`；两个 `Textarea` 增加 `max-h-36 overflow-y-auto`（models）与 `max-h-28 overflow-y-auto`（headers）。
   4. 同类 5 处弹窗同步加固：
      - `CreateSkillDialog.tsx`、`FloatingPanelsSettingsDialog`、`AiReadDenylistDialog.tsx`：`flex max-h-[85dvh] flex-col overflow-hidden` + header/footer `shrink-0` + 中间内容区 `min-h-0 flex-1 overflow-y-auto -mx-1 px-1 py-0.5`。
-     - `ThemeSettingsDialog`：`flex h-[80dvh] max-h-[85dvh] flex-col overflow-hidden sm:max-w-[640px]` + header/footer `shrink-0` + 中间区 `flex min-h-0 min-w-0 flex-1 flex-col gap-4` + `Textarea` `min-h-0 flex-1 field-sizing-fixed overflow-auto font-mono text-xs`。
+     - `ThemeSettingsDialog`：`flex h-[80dvh] flex-col overflow-hidden sm:max-w-[640px]` + header/footer `shrink-0` + 中间区 `flex min-h-0 min-w-0 flex-1 flex-col gap-4` + `Textarea` `min-h-0 flex-1 field-sizing-fixed overflow-auto font-mono text-xs`。
      - `SessionStatusDialog.tsx`（无 footer，保留默认 `sm:max-w-sm`）：`flex max-h-[85dvh] flex-col overflow-hidden` + header `shrink-0` + 主体包裹 `min-h-0 flex-1 overflow-y-auto`。
+  5. 既有 5 处固定高度 `flex-col` 弹窗（`SettingsModal`、`McpDialog`、`MemoryDialog`、`TriggerDialog`、`TurnContextDialog`）：同步补充 `overflow-hidden` 避免继承基座双滚动条，header/footer/工具条补齐 `shrink-0`，`h-[80vh]`/`h-[85vh]` 统一为 `dvh`（`TurnContextDialog` 列表补 `min-h-0`）。
 
 ## 验证计划
 

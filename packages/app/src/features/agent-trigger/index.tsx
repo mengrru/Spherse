@@ -131,8 +131,8 @@ export function TriggerDialog({ open, onOpenChange, agentId, projectId }: Trigge
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[80vh] flex-col overflow-hidden sm:max-w-[600px]">
-        <DialogHeader>
+      <DialogContent className="flex h-[80dvh] flex-col overflow-hidden sm:max-w-[600px]">
+        <DialogHeader className="shrink-0">
           <DialogTitle className="flex items-center gap-1.5">
             {agentName
               ? `${t("agent-trigger.dialogTitle")} | ${agentName}`
@@ -144,7 +144,7 @@ export function TriggerDialog({ open, onOpenChange, agentId, projectId }: Trigge
         </DialogHeader>
 
         <Tabs value={activeTab} onValueChange={setActiveTab} className="flex min-h-0 flex-1 flex-col">
-          <div className="mb-3 flex items-center">
+          <div className="mb-3 flex shrink-0 items-center">
             <TabsList>
               <TabsTrigger value="config">{t("agent-trigger.tabConfig")}</TabsTrigger>
               <TabsTrigger value="logs">{t("agent-trigger.tabLogs")}</TabsTrigger>

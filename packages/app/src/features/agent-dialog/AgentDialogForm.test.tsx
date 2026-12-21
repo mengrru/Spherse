@@ -268,7 +268,11 @@ describe("AgentDialogForm", () => {
     const personalizationPanel = document.querySelector<HTMLElement>(
       '[data-slot="tabs-content"]:not([hidden])',
     );
+    const themeFieldGroup = personalizationPanel?.querySelector<HTMLElement>('[data-slot="field-group"]');
+    const themeTextarea = personalizationPanel?.querySelector<HTMLElement>('[data-slot="textarea"]');
     expect(personalizationPanel).not.toHaveClass("px-4");
     expect(personalizationPanel).toHaveClass("overflow-y-auto");
+    expect(themeFieldGroup).not.toHaveClass("min-h-0");
+    expect(themeTextarea).toHaveClass("field-sizing-fixed");
   });
 });
