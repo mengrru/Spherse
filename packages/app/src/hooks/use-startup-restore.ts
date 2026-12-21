@@ -28,7 +28,6 @@ export function useStartupRestore({ resolveProjectRoute }: UseStartupRestoreOpti
   const queryClient = useQueryClient();
   const bridge = useHostBridge();
   const restoreProjects = useAppStore((state) => state.restoreProjects);
-  const locale = useSettingsStore((state) => state.locale);
   const [retrying, setRetrying] = useState(false);
 
   const mountedRef = useRef(true);
@@ -161,7 +160,9 @@ export function useStartupRestore({ resolveProjectRoute }: UseStartupRestoreOpti
       })
       .catch((err: unknown) => {
         console.warn("[app] resume project refresh failed:", err);
-        toast.error(translate(locale ?? DEFAULT_LOCALE, "app.resumeSyncFailed"));
+        toast.error(
+          translate(useSettingsStore.getState().locale ?? DEFAULT_LOCALE, "app.resumeSyncFailed"),
+        );
       });
   });
 

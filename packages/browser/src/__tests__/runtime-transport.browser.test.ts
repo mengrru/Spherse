@@ -12,6 +12,7 @@ interface FakePort {
   postMessage: ReturnType<typeof vi.fn>;
   terminate: ReturnType<typeof vi.fn>;
   emit(data: unknown): void;
+  emitAt(workerIndex: number, data: unknown): void;
   triggerError(message: string): void;
 }
 
@@ -25,23 +26,26 @@ function createIsolatedTransport(): { runtime: RuntimeWorker; transport: RpcWork
 
 function installFakeDedicatedWorker(): { port: FakePort; createdCount: () => number } {
   let count = 0;
+  const workerListeners: Array<Set<(ev: MessageEvent) => void>> = [];
   let activeListeners = new Set<(ev: MessageEvent) => void>();
   let onerror: ((event: ErrorEvent) => void) | null = null;
   const postMessage = vi.fn();
   const terminate = vi.fn();
 
   class FakeWorker {
+    private readonly listeners = new Set<(ev: MessageEvent) => void>();
     constructor() {
       count += 1;
-      activeListeners = new Set();
+      workerListeners.push(this.listeners);
+      activeListeners = this.listeners;
     }
     postMessage = postMessage;
     terminate = terminate;
     addEventListener(_type: string, listener: (ev: MessageEvent) => void) {
-      activeListeners.add(listener);
+      this.listeners.add(listener);
     }
     removeEventListener(_type: string, listener: (ev: MessageEvent) => void) {
-      activeListeners.delete(listener);
+      this.listeners.delete(listener);
     }
     set onerror(fn: ((event: ErrorEvent) => void) | null) {
       onerror = fn;
@@ -58,6 +62,11 @@ function installFakeDedicatedWorker(): { port: FakePort; createdCount: () => num
       terminate,
       emit: (data) => {
         for (const listener of [...activeListeners]) listener({ data } as MessageEvent);
+      },
+      emitAt: (workerIndex, data) => {
+        const listeners = workerListeners[workerIndex];
+        if (!listeners) return;
+        for (const listener of [...listeners]) listener({ data } as MessageEvent);
       },
       triggerError: (message) => {
         onerror?.({ message } as ErrorEvent);
@@ -632,24 +641,64 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
   });
 
   it("gracefulStop waits for ack, allows seamless respawn without suspend, and awaits in-flight stops on concurrent calls and shutdown", async () => {
-    const { port, runtime, transport, createdCount } = await connectTransport();
-    const onClosed = vi.fn();
-    transport.onClosed(onClosed);
+    vi.useFakeTimers();
+    try {
+      const { port, runtime, transport, createdCount } = await connectTransport();
+      const onClosed = vi.fn();
+      transport.onClosed(onClosed);
 
-    const stop1 = runtime.gracefulStop(500);
-    const stop2 = runtime.gracefulStop(500);
-    expect(onClosed).toHaveBeenCalledTimes(1);
-    expect(port.terminate).not.toHaveBeenCalled();
+      const stop1 = runtime.gracefulStop(5_000);
+      const stop2 = runtime.gracefulStop(5_000);
+      expect(onClosed).toHaveBeenCalledTimes(1);
+      expect(port.terminate).not.toHaveBeenCalled();
 
-    const respawn = transport.connect();
-    expect(createdCount()).toBe(2);
+      const respawn = transport.connect();
+      expect(createdCount()).toBe(2);
+      port.emitAt(1, { type: READY_SIGNAL });
+      await expect(respawn).resolves.toBeUndefined();
+
+      let shutdownDone = false;
+      const shutdownPromise = runtime.shutdown(5_000).then(() => {
+        shutdownDone = true;
+      });
+      port.emitAt(1, { type: SHUTDOWN_ACK_SIGNAL });
+      await Promise.resolve();
+      expect(shutdownDone).toBe(false);
+
+      port.emitAt(0, { type: SHUTDOWN_ACK_SIGNAL });
+      await Promise.all([stop1, stop2, shutdownPromise]);
+      expect(shutdownDone).toBe(true);
+      expect(port.terminate).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("gracefulStop handles re-entrant suspend inside onClosed without leaking timers or handles", async () => {
+    const { port, runtime, transport } = await connectTransport();
+    transport.onClosed(() => {
+      runtime.suspend();
+    });
+
+    await runtime.gracefulStop(5_000);
+    expect(port.terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it("emits onReopen and allows probe recovery when suspended before the first cold boot", async () => {
+    const { port, createdCount } = installFakeDedicatedWorker();
+    const { runtime, transport } = createIsolatedTransport();
+    const onReopen = vi.fn();
+    transport.onReopen(onReopen);
+
+    runtime.suspend();
+    await expect(transport.connect()).rejects.toThrow("spherse runtime worker suspended");
+    expect(createdCount()).toBe(0);
+
+    runtime.resume();
+    runtime.probe();
+    expect(createdCount()).toBe(1);
     port.emit({ type: READY_SIGNAL });
-    await expect(respawn).resolves.toBeUndefined();
-
-    const shutdownPromise = runtime.shutdown(500);
-    port.emit({ type: SHUTDOWN_ACK_SIGNAL });
-    await Promise.all([stop1, stop2, shutdownPromise]);
-    expect(port.terminate).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(onReopen).toHaveBeenCalledTimes(1));
   });
 
   it("gracefulStop force-terminates on timeout, handles synchronous postMessage throw cleanly, and no-ops when idle", async () => {

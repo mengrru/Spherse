@@ -117,7 +117,11 @@ function requestStealLock(
       if (granted) {
         if (!released && isAbortError(err)) {
           release();
-          onStolen?.();
+          try {
+            onStolen?.();
+          } catch {
+            void 0;
+          }
         }
         return;
       }
@@ -231,7 +235,11 @@ export async function acquireWorkerRuntimeLock(
       if (granted) {
         if (!released && isAbortError(err)) {
           release();
-          onStolen?.();
+          try {
+            onStolen?.();
+          } catch {
+            void 0;
+          }
         }
         return;
       }

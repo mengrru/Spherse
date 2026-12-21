@@ -460,6 +460,7 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
       };
     },
     signInWithOAuth(provider) {
+      if (disposed) return;
       const safeHash = loc.hash.startsWith("#/") ? loc.hash : "";
       const returnTo = `${loc.origin}${normalizedBase}${safeHash}`;
       const loginUrl = `${apiBase}/v1/auth/login?provider=${encodeURIComponent(provider)}&return_to=${encodeURIComponent(returnTo)}`;

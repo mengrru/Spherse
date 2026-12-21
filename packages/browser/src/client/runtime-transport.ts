@@ -206,10 +206,11 @@ export class RuntimeWorker {
     if (this.shutDown) {
       return this.shutdownPromise ?? Promise.resolve();
     }
+    const priorStops = [...this.pendingStops].map((stop) => stop.promise);
     const target = this.endpoint;
     if (!target) {
-      if (this.pendingStops.size === 0) return Promise.resolve();
-      return Promise.all([...this.pendingStops].map((stop) => stop.promise)).then(() => {});
+      if (priorStops.length === 0) return Promise.resolve();
+      return Promise.all(priorStops).then(() => {});
     }
     this.clearBootTimer();
     this.clearProbe();
@@ -224,7 +225,6 @@ export class RuntimeWorker {
     if (rejectBoot) {
       rejectBoot(new Error("spherse runtime worker stopped"));
     }
-    this.notifyClosedListeners();
 
     let done = false;
     let forceFinish!: () => void;
@@ -263,6 +263,10 @@ export class RuntimeWorker {
     if (!done) {
       entry = { promise: stopPromise, forceFinish };
       this.pendingStops.add(entry);
+    }
+    this.notifyClosedListeners();
+    if (priorStops.length > 0) {
+      return Promise.all([...priorStops, stopPromise]).then(() => {});
     }
     return stopPromise;
   }
@@ -363,6 +367,8 @@ export class RuntimeWorker {
       };
     }
     if (this.suspended) {
+      this.hasAttemptedBoot = true;
+      this.everOpenedOrClosed = true;
       return {
         ready: Promise.reject(new Error("spherse runtime worker suspended")),
         send: () => false,
@@ -511,6 +517,8 @@ export class RuntimeWorker {
       this.everOpenedOrClosed = true;
       console.warn("[spherse-runtime-worker] resetting worker", { reason: "reconnect" });
       this.resetEndpoint(this.endpoint, true, new Error("spherse runtime worker reconnecting"));
+    } else if (this.closeInfo !== null) {
+      this.everOpenedOrClosed = true;
     }
     const pending = this.acquire().ready.finally(() => {
       if (this.reconnectPromise === pending) {

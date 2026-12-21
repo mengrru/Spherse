@@ -715,8 +715,60 @@ describe("createBrowserAuthApi", () => {
     apiThrow.signInWithOAuth("github");
     await vi.waitFor(() => expect(throwingNavigated).toHaveLength(1));
 
+    const rejectedNavigated: string[] = [];
+    const apiReject = createBrowserAuthApi({
+      apiBaseUrl: "https://api-dev.spherse.mengru.work",
+      baseUrl: "/dev/browser/",
+      location: {
+        origin: "https://spherse.mengru.work",
+        pathname: "/dev/browser/",
+        search: "",
+        hash: "#/",
+      },
+      replaceUrl: vi.fn(),
+      fetchImpl: vi.fn(async () => jsonResponse({ authenticated: false })),
+      navigate: (url) => rejectedNavigated.push(url),
+      onBeforeOAuthNavigate: () => Promise.reject(new Error("async failure")),
+    })!;
+    apiReject.signInWithOAuth("github");
+    await vi.waitFor(() => expect(rejectedNavigated).toHaveLength(1));
+
+    const resolvers: Array<() => void> = [];
+    const reentrantNavigated: string[] = [];
+    const apiReentrant = createBrowserAuthApi({
+      apiBaseUrl: "https://api-dev.spherse.mengru.work",
+      baseUrl: "/dev/browser/",
+      location: {
+        origin: "https://spherse.mengru.work",
+        pathname: "/dev/browser/",
+        search: "",
+        hash: "#/",
+      },
+      replaceUrl: vi.fn(),
+      fetchImpl: vi.fn(async () => jsonResponse({ authenticated: false })),
+      navigate: (url) => reentrantNavigated.push(url),
+      onBeforeOAuthNavigate: () =>
+        new Promise<void>((resolve) => {
+          resolvers.push(resolve);
+        }),
+    })!;
+    apiReentrant.signInWithOAuth("github");
+    apiReentrant.signInWithOAuth("github");
+    expect(resolvers).toHaveLength(2);
+    resolvers[0]();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(reentrantNavigated).toEqual([]);
+    resolvers[1]();
+    await vi.waitFor(() => expect(reentrantNavigated).toHaveLength(1));
+
     let releaseDisposed!: () => void;
     const disposedNavigated: string[] = [];
+    const disposeHook = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseDisposed = resolve;
+        }),
+    );
     const apiDispose = createBrowserAuthApi({
       apiBaseUrl: "https://api-dev.spherse.mengru.work",
       baseUrl: "/dev/browser/",
@@ -729,13 +781,12 @@ describe("createBrowserAuthApi", () => {
       replaceUrl: vi.fn(),
       fetchImpl: vi.fn(async () => jsonResponse({ authenticated: false })),
       navigate: (url) => disposedNavigated.push(url),
-      onBeforeOAuthNavigate: () =>
-        new Promise<void>((resolve) => {
-          releaseDisposed = resolve;
-        }),
+      onBeforeOAuthNavigate: disposeHook,
     })!;
     apiDispose.signInWithOAuth("github");
     apiDispose.dispose?.();
+    apiDispose.signInWithOAuth("github");
+    expect(disposeHook).toHaveBeenCalledTimes(1);
     releaseDisposed();
     await new Promise((r) => setTimeout(r, 10));
     expect(disposedNavigated).toEqual([]);

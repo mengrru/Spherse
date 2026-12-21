@@ -3,12 +3,19 @@ export const zhCN = {
   "app.loading": "加载中...",
   // web/桌面端断线重连后自动补拉数据失败时右下角 toast 提示（补偿会在下次重连时再次尝试）
   "app.resumeSyncFailed": "连接不可用，部分数据可能未及时刷新",
+  // Browser 本地运行时启动超时恢复页主标题（App.tsx 渲染 StartupRecoveryView 时）
   "app.startup.timeoutTitle": "本地运行环境启动超时",
+  // Browser 本地运行时启动超时恢复页说明文案（引导用户点击重试或刷新页面，安抚数据安全）
   "app.startup.timeoutDesc": "浏览器本地运行环境未能及时就绪，请点击重试或刷新页面（本地项目数据不会丢失）。",
+  // Browser 本地运行时启动异常恢复页主标题（非超时类初始化失败时展示）
   "app.startup.failedTitle": "本地运行环境启动失败",
+  // Browser 本地运行时启动异常恢复页说明文案（提示用户点击重试或刷新恢复）
   "app.startup.failedDesc": "初始化本地运行环境时遇到异常，请点击重试或刷新页面恢复。",
+  // 启动恢复页主操作按钮（触发重连并重试恢复项目列表）
   "app.startup.retry": "重试",
+  // 启动恢复页重试进行中的按钮禁用态文案
   "app.startup.retrying": "正在重试…",
+  // 启动恢复页次操作按钮（强制刷新当前页面）
   "app.startup.reload": "刷新页面",
   // 设置弹窗标题
   "settings.title": "设置",
@@ -1657,6 +1664,7 @@ export const zhCN = {
   "onboarding.settingsTooltip.authOrApiKey": "登录或填写模型 API 密钥",
   // 引导页右上角设置图标提示（desktop/web 端，无云登录时仅提示填写模型 API Key）
   "onboarding.settingsTooltip.apiKey": "填写模型 API 密钥",
+  // 引导页浏览器端运行能力尚未就绪时的居中状态等待文案（防止在能力未加载前误露单张创建空项目卡片）
   "onboarding.connectingRuntime": "正在准备本地运行环境…",
   // 引导页操作（打开/创建）发生未预期异常时的通用错误提示
   "onboarding.error.unexpected": "操作失败，请重试",

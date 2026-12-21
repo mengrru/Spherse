@@ -103,7 +103,12 @@ export function ConnectionCapabilitiesBridge() {
   }, [clearRetryTimer]);
 
   useEffect(() => {
-    if (hasRestoreError) return;
+    if (hasRestoreError) {
+      clearRetryTimer();
+      requestIdRef.current += 1;
+      inFlightRef.current = false;
+      return;
+    }
     if (connKey !== prevConnKeyRef.current) {
       const prevBaseUrl = prevBaseUrlRef.current;
       const isInitialMount = prevConnKeyRef.current === null;

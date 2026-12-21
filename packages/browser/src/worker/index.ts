@@ -29,6 +29,11 @@ function getApp(): Promise<BrowserRpcApp | null> {
           console.warn("[spherse-worker] worker runtime lock stolen; shutting down");
           void handleShutdown().finally(() => {
             try {
+              workerPort.postMessage({ type: ERROR_SIGNAL, message: "worker runtime lock stolen" });
+            } catch {
+              void 0;
+            }
+            try {
               self.close();
             } catch {
               void 0;

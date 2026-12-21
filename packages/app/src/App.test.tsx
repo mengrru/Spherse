@@ -145,6 +145,7 @@ describe("App startup recovery", () => {
 
     await waitFor(() => {
       expect(screen.getByTestId("project-route")).toBeInTheDocument();
+      expect(consumeCallbackNotice).toHaveBeenCalledTimes(1);
     });
     expect(mockReconnect).toHaveBeenCalledTimes(1);
     expect(restoreProjects).toHaveBeenCalledTimes(2);
@@ -193,6 +194,41 @@ describe("App startup recovery", () => {
       expect(screen.getByTestId("project-route")).toBeInTheDocument();
     });
     expect(mockReconnect).not.toHaveBeenCalled();
+    expect(restoreProjects).toHaveBeenCalledTimes(2);
+  });
+
+  it("suppresses useReconnectedSync while a manual retryRestore is already in flight", async () => {
+    let releaseRetry!: () => void;
+    const restoreProjects = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("spherse runtime worker boot timeout"))
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            releaseRetry = () =>
+              resolve([
+                { id: "p1", path: "/p1", name: "Demo", lastOpened: "2026-01-01T00:00:00.000Z" },
+              ]);
+          }),
+      );
+    const bridge = makeBrowserBridge({ restoreProjects });
+    const user = userEvent.setup();
+
+    renderApp(bridge);
+    expect(await screen.findByRole("alert")).toHaveTextContent("本地运行环境启动超时");
+
+    await user.click(screen.getByRole("button", { name: "重试" }));
+    await waitFor(() => expect(restoreProjects).toHaveBeenCalledTimes(2));
+
+    act(() => {
+      useBusStore.setState({ status: "open", resumedAt: Date.now() });
+    });
+    expect(restoreProjects).toHaveBeenCalledTimes(2);
+
+    releaseRetry();
+    await waitFor(() => {
+      expect(screen.getByTestId("project-route")).toBeInTheDocument();
+    });
     expect(restoreProjects).toHaveBeenCalledTimes(2);
   });
 });
