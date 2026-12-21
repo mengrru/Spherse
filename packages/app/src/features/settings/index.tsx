@@ -179,7 +179,7 @@ function ModelGroupTab({
           />
         </div>
       )}
-      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
+      <div className="flex min-h-52 flex-1 flex-col gap-2 overflow-y-auto">
         {loading ? (
           showLoading ? (
             <p className="py-6 text-center text-xs text-muted-foreground animate-[sp-fade-in_130ms_ease-out_both] motion-reduce:animate-none">
@@ -317,7 +317,7 @@ function SettingsTabs() {
           </TabsList>
         </div>
 
-        <TabsContent value="models" className="mt-3 flex min-h-0 flex-col">
+        <TabsContent value="models" className="-mx-1 mt-3 flex min-h-0 flex-col overflow-y-auto px-1 py-0.5">
           <ModelGroupTab
             group={form.text}
             kind="text"
@@ -328,7 +328,7 @@ function SettingsTabs() {
           />
         </TabsContent>
 
-        <TabsContent value="image" className="mt-3 flex min-h-0 flex-col">
+        <TabsContent value="image" className="-mx-1 mt-3 flex min-h-0 flex-col overflow-y-auto px-1 py-0.5">
           <ModelGroupTab
             group={form.image}
             kind="image"
