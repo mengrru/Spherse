@@ -207,7 +207,7 @@ export async function writeOpfsBytes(
       await trackOpfsStep(() => writable.write(payload));
       await trackOpfsStep(() => writable.close());
     } catch (err) {
-      await writable.abort().catch(() => {});
+      await trackOpfsStep(() => writable.abort()).catch(() => {});
       throw err;
     }
     return;
@@ -257,6 +257,15 @@ export async function writeOpfsBytesIfEmpty(
     }
   }
   if (typeof syncHandle.createWritable === "function") {
+    let existingSize = 0;
+    try {
+      existingSize = (await readOpfsFile(handle, delaysMs)).size;
+    } catch (err) {
+      if ((err as DOMException)?.name !== "NotFoundError") throw err;
+    }
+    if (existingSize > 0) {
+      return false;
+    }
     let writable: FileSystemWritableFileStream;
     try {
       writable = await retryOpfsWrite(() => syncHandle.createWritable!(), delaysMs);
@@ -269,7 +278,7 @@ export async function writeOpfsBytesIfEmpty(
       await trackOpfsStep(() => writable.close());
       return true;
     } catch (err) {
-      await writable.abort().catch(() => {});
+      await trackOpfsStep(() => writable.abort()).catch(() => {});
       throw err;
     }
   }
@@ -357,7 +366,7 @@ export async function appendOpfsBytes(
       await trackOpfsStep(() => writable.write({ type: "write", position: size, data: payload }));
       await trackOpfsStep(() => writable.close());
     } catch (err) {
-      await writable.abort().catch(() => {});
+      await trackOpfsStep(() => writable.abort()).catch(() => {});
       throw err;
     }
     return;

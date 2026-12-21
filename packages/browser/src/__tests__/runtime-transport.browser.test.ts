@@ -826,6 +826,35 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
       await vi.advanceTimersByTimeAsync(500);
       expect(await stalledOutcome).toContain("spherse runtime worker closed");
       expect(createdCount()).toBe(2);
+
+      port.emit({ type: READY_SIGNAL });
+      const errReq = runtime.readPreviewResource("p1", "a.html");
+      await vi.advanceTimersByTimeAsync(0);
+      const errCall = port.postMessage.mock.calls.at(-1)?.[0] as { id: number };
+      port.emit({ type: "spherse-worker-bin-res", id: errCall.id, ok: false, error: "preview boom" });
+      await expect(errReq).rejects.toThrow("preview boom");
+
+      port.postMessage.mockImplementationOnce(() => {
+        throw new Error("sync post fail");
+      });
+      await expect(runtime.exportProjectZip("p1")).rejects.toThrow("sync post fail");
+      const pingsBeforeIdle = port.postMessage.mock.calls.filter(
+        ([msg]) => typeof msg === "object" && msg !== null && (msg as { type?: unknown }).type === PING_SIGNAL,
+      ).length;
+      await vi.advanceTimersByTimeAsync(1_000);
+      const pingsAfterIdle = port.postMessage.mock.calls.filter(
+        ([msg]) => typeof msg === "object" && msg !== null && (msg as { type?: unknown }).type === PING_SIGNAL,
+      ).length;
+      expect(pingsAfterIdle).toBe(pingsBeforeIdle);
+
+      runtime.suspend();
+      await expect(runtime.readPreviewResource("p1", "a.html")).rejects.toThrow(/suspended/);
+      expect(createdCount()).toBe(2);
+
+      runtime.resume();
+      await runtime.shutdown(100);
+      await expect(runtime.exportProjectZip("p1")).rejects.toThrow(/shut down/);
+      expect(createdCount()).toBe(2);
     } finally {
       vi.useRealTimers();
     }

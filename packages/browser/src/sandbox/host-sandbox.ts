@@ -173,7 +173,8 @@ export function createBrowserPreviewSandbox(
             ifNoneMatch: req.ifNoneMatch ?? null,
             urlEncoded: true,
           });
-          const transferableBody = res.body.slice(0);
+          const transferableBody =
+            res.body instanceof ArrayBuffer ? res.body : new Uint8Array(res.body).buffer;
           if (transferableBody.byteLength > 0) {
             port.postMessage(
               {

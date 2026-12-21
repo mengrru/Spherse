@@ -863,4 +863,87 @@ describe("browser rpc project removal", () => {
     const missingProject = await app.readPreviewResource("unknown-proj", "cards/demo.html");
     expect(missingProject.status).toBe(404);
   });
+
+  it("bridges binary preview and export-zip requests across MessageChannel attachPort including 304, errors, and post-dispose rejection", async () => {
+    const { projectId } = await client.call<{ projectId: string }>("browser.createProject", { name: "bin-wire" });
+    await client.call("content.save", {
+      projectId,
+      path: "cards/index.html",
+      content: "<html><head></head><body>wire-ok</body></html>",
+    });
+
+    const channel = new MessageChannel();
+    const responses = new Map<number, (data: Record<string, unknown>) => void>();
+    let readyResolve!: () => void;
+    const readyPromise = new Promise<void>((resolve) => {
+      readyResolve = resolve;
+    });
+    channel.port2.onmessage = (ev: MessageEvent) => {
+      const data = ev.data as Record<string, unknown> | null;
+      if (data?.type === "spherse-worker-ready") {
+        readyResolve();
+        return;
+      }
+      if (data?.type === "spherse-worker-bin-res" && typeof data.id === "number") {
+        const resolve = responses.get(data.id);
+        responses.delete(data.id);
+        resolve?.(data);
+      }
+    };
+    app.attachPort(channel.port1);
+    await readyPromise;
+
+    const sendBin = (id: number, payload: Record<string, unknown>) =>
+      new Promise<Record<string, unknown>>((resolve) => {
+        responses.set(id, resolve);
+        channel.port2.postMessage({ type: "spherse-worker-bin-req", id, ...payload });
+      });
+
+    const htmlRes = await sendBin(1, { op: "preview", projectId, relPath: "cards/index.html" });
+    expect(htmlRes.ok).toBe(true);
+    const htmlPreview = htmlRes.preview as { status: number; headers: Record<string, string>; body: ArrayBuffer };
+    expect(htmlPreview.status).toBe(200);
+    expect(new TextDecoder().decode(htmlPreview.body)).toContain("wire-ok");
+
+    const notModRes = await sendBin(2, {
+      op: "preview",
+      projectId,
+      relPath: "cards/index.html",
+      options: { ifNoneMatch: htmlPreview.headers.ETag },
+    });
+    expect(notModRes.ok).toBe(true);
+    const notModPreview = notModRes.preview as { status: number; body: ArrayBuffer };
+    expect(notModPreview.status).toBe(304);
+    expect(notModPreview.body.byteLength).toBe(0);
+
+    const zipRes = await sendBin(3, { op: "export-zip", projectId, mode: "full" });
+    expect(zipRes.ok).toBe(true);
+    const zipPayload = zipRes.zip as { filename: string; body: ArrayBuffer };
+    expect(zipPayload.filename).toContain("bin-wire");
+    expect(zipPayload.body.byteLength).toBeGreaterThan(0);
+
+    const missingZip = await sendBin(4, { op: "export-zip", projectId: "nope" });
+    expect(missingZip).toMatchObject({ ok: false, error: "Project not found: nope" });
+
+    const unknownOp = await sendBin(5, { op: "nope", projectId });
+    expect(unknownOp).toMatchObject({ ok: false, error: "Unsupported binary op: nope" });
+
+    const isolatedApp = await BrowserRpcApp.create({ logger: recordingLogger().logger });
+    const disposedCh = new MessageChannel();
+    const disposedReply = new Promise<Record<string, unknown>>((resolve) => {
+      disposedCh.port2.onmessage = (ev: MessageEvent) => {
+        const data = ev.data as Record<string, unknown> | null;
+        if (data?.type === "spherse-worker-bin-res") resolve(data);
+      };
+    });
+    isolatedApp.attachPort(disposedCh.port1);
+    await isolatedApp.dispose();
+    disposedCh.port2.postMessage({ type: "spherse-worker-bin-req", id: 9, op: "preview", projectId });
+    expect(await disposedReply).toMatchObject({ id: 9, ok: false, error: "browser rpc app disposed" });
+
+    disposedCh.port1.close();
+    disposedCh.port2.close();
+    channel.port1.close();
+    channel.port2.close();
+  });
 });

@@ -1,7 +1,7 @@
 # Design: 单一 OPFS Gateway 架构收敛与 iOS Safari 并发挂死根治
 
 - 日期：2026-12-21
-- 状态：reviewed（已采纳独立设计评审全部 3 Critical / 5 Important / 4 Medium / 2 Minor 反馈）
+- 状态：implemented（已完成单一 OPFS Gateway 重构、独立设计评审、独立代码评审全部修订与全量验证）
 - 分支：`fix/ios-safari-opfs-concurrent-hang-6a3f`（基于 `origin/dev` `604d1966`）
 - 复现环境：iOS Safari、Browser 版（`https://spherse.app/`）
 
@@ -127,8 +127,8 @@ iOS Safari（Browser 版）在聊天期间打开默认侧边面板并展开文�
     select: (meta: { size: number; mtime: number }) => "skip" | { start: number; end: number } | null,
   ) => Promise<{ size: number; mtime: number; data: ArrayBuffer | null } | null>;
   ```
-- 保留 `readOpfsPreviewResource` 专供 `sw/index.ts`（及对应单测）使用；
-- 新增 `readProjectPreviewResource(projectId, virtualRoot, readFileSlice, rawRelPath, options)` 专供 Worker 内 `BrowserRpcApp` 调用：直接使用内存中的 `record.fsPort.readFileSlice(...)`，**零 `spherse-registry.json` 读取、全走全局 `OpfsDriver` FIFO 队列**！
+- 保留 `readOpfsPreviewResource` 专供 `sw/index.ts`（及对应单测）使用，且仅在 400 / 403 / SDK 快路径之后延迟解析注册表；
+- Worker 内 `BrowserRpcApp.readPreviewResource` 直接委托 `servePreviewResource(...)` 并复用内存中的 `record.fsPort.readFileSlice(...)`，**零 `spherse-registry.json` 读取、全走全局 `OpfsDriver` FIFO 队列**！
 
 #### 4. `packages/browser/src/project-export.ts`（110 行 → ~50 行）
 - 删除主线程 `assertOpfsDirectoryExists`、`resolveProjectStoreKeyPrefix`、`OpfsFsPort.open` 与 `wrapFsPortWithLockRetry`；
@@ -230,3 +230,22 @@ iOS Safari（Browser 版）在聊天期间打开默认侧边面板并展开文�
 | M4 | medium | 全局 FIFO 下双 `OpfsFsPort` 不再覆盖 `access.getSize() > 0` 分支 | 已修：在 `opfs-sync-worker.ts` 补专项用例 |
 | m1 | minor | `opfsProjectDirExists` 判 `stat !== null` 可顺带避开同名普通文件 | 已修 |
 | m2 | minor | 同步 `packages/core/README.md` 与验证 `npm run check:bundle` | 已修 |
+
+---
+
+## 7. Code Review 处理记录（Gateway 实现评审）
+
+独立 Gateway Code Reviewer subagent 对 `604d1966..ed3424df` 审查产出 0 Critical / 3 Important / 3 Medium / 3 Minor / 3 Unverified，逐条处理如下：
+
+| # | 级别 | 问题 | 处理 |
+|---|---|---|---|
+| I1 | important | SW `readOpfsPreviewResource` 在 400 / 403 / SDK 快路径前提前读 OPFS 注册表 | 已修：`servePreviewResource` 支持延迟 `resolveVirtualRoot`，仅在 400 / 403 / SDK 之后按需读注册表 |
+| I2 | important | `writeOpfsBytesIfEmpty` 的 `createWritable` 回退分支未先判空 | 已修：打开 `createWritable` 前先经 `readOpfsFile` 检查 `size > 0` 返回 `false` |
+| I3 | important | 缺 `MessageChannel` 跨 `attachPort` 的 `BIN_REQ_SIGNAL` 契约测试与 `requestBinary` 异常分支测试 | 已修：在 `worker-rpc.browser.test.ts` 与 `runtime-transport.browser.test.ts` 补齐 200 / 304 / export-zip / 未知 `op` / `disposed` / 同步抛错 / `ok: false` / `suspend` / `shutdown` 断言 |
+| M1 | medium | `OpfsFsPort.writeFile` 新建文件失败未清理 0 字节孤儿文件 | 已修：`writeFile` 与 `writeBinaryFile` 合并共用 `writeBytesWithCleanup` |
+| M2 | medium | `createWritable` 异常路径 `writable.abort()` 未包 `trackOpfsStep` | 已修：全部 3 处改为 `trackOpfsStep(() => writable.abort()).catch(() => {})` |
+| M3 | medium | `OpfsFsPort.destroy()` 在父目录已不存在时抛 `NotFoundError` | 已修：捕获父目录 `NotFoundError` 幂等返回 |
+| m1 | minor | `copyTree` 报错文案误写 `rename` | 已修：改为 `FsPort copyTree source missing` |
+| m2 | minor | `host-sandbox.ts` 对已转移 `res.body` 额外整缓冲 `slice(0)` 拷贝 | 已修：直接转移独占 `ArrayBuffer` |
+| m3 | minor | 设计文档 §3.2.3 `readProjectPreviewResource` 命名与实际直接委托 `servePreviewResource` 略有漂移 | 已修：同步 §3.2.3 描述 |
+| U1–U3 | unverified | 静态评审未跑命令；iOS Safari 真机表现待回归（已入 `backlog.md`）；`createSyncAccessHandle` 覆写已有文件时 `truncate(0)` 中途 `QuotaExceededError` 属 Safari 同步句柄固有权衡 | 验证全量通过（`verify` + `check:bundle` + Browser E2E 10/10）；真机项与权衡已留档 |

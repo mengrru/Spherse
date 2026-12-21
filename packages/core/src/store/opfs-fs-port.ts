@@ -249,7 +249,13 @@ export class OpfsFsPort implements FsPort {
     await enqueueOpfs(async (root) => {
       this.watchers.clear();
       if (this.prefixSegments.length === 0) return;
-      const parent = await resolveOpfsDir(root, this.prefixSegments.slice(0, -1), false);
+      let parent: FileSystemDirectoryHandle;
+      try {
+        parent = await resolveOpfsDir(root, this.prefixSegments.slice(0, -1), false);
+      } catch (err) {
+        if ((err as DOMException)?.name === "NotFoundError") return;
+        throw err;
+      }
       await removeOpfsEntry(
         parent,
         this.prefixSegments[this.prefixSegments.length - 1],
@@ -303,23 +309,11 @@ export class OpfsFsPort implements FsPort {
     });
   }
 
-  async writeFile(relPath: string, content: string): Promise<void> {
-    const segments = assertRelInside(relPath);
-    if (segments.length === 0) throw new Error(`FsPort rejects empty file path: ${relPath}`);
-    const key = segments.join("/");
-    const bytes = textEncoder.encode(content);
-    await enqueueOpfs(async (root) => {
-      const existed = this.watchers.size > 0 ? (await this.statSegments(root, segments)) !== null : false;
-      const { handle, created } = await this.fileForWrite(root, segments, relPath);
-      await writeOpfsBytes(handle, bytes, relPath, this.lockRetryDelaysMs);
-      this.emitCreatedDirs(created);
-      this.emitWatch(key, existed ? "change" : "add");
-    });
-  }
-
-  async writeBinaryFile(relPath: string, data: Uint8Array): Promise<void> {
-    const segments = assertRelInside(relPath);
-    if (segments.length === 0) throw new Error(`FsPort rejects empty file path: ${relPath}`);
+  private async writeBytesWithCleanup(
+    segments: readonly string[],
+    data: Uint8Array,
+    relPath: string,
+  ): Promise<void> {
     const key = segments.join("/");
     await enqueueOpfs(async (root) => {
       const existed = (await this.statSegments(root, segments)) !== null;
@@ -337,6 +331,18 @@ export class OpfsFsPort implements FsPort {
       this.emitCreatedDirs(created);
       this.emitWatch(key, existed ? "change" : "add");
     });
+  }
+
+  async writeFile(relPath: string, content: string): Promise<void> {
+    const segments = assertRelInside(relPath);
+    if (segments.length === 0) throw new Error(`FsPort rejects empty file path: ${relPath}`);
+    await this.writeBytesWithCleanup(segments, textEncoder.encode(content), relPath);
+  }
+
+  async writeBinaryFile(relPath: string, data: Uint8Array): Promise<void> {
+    const segments = assertRelInside(relPath);
+    if (segments.length === 0) throw new Error(`FsPort rejects empty file path: ${relPath}`);
+    await this.writeBytesWithCleanup(segments, data, relPath);
   }
 
   async writeFileIfMissing(relPath: string, content: string): Promise<boolean> {
@@ -457,7 +463,7 @@ export class OpfsFsPort implements FsPort {
     }
     await enqueueOpfs(async (root) => {
       const fromStat = await this.statSegments(root, fromSegments);
-      if (!fromStat) throw new Error(`FsPort rename source missing: ${from}`);
+      if (!fromStat) throw new Error(`FsPort copyTree source missing: ${from}`);
       if (relFrom === relTo) return;
       const toExisted = this.watchers.size > 0 ? (await this.statSegments(root, toSegments)) !== null : false;
       const { created } = await this.ensureDir(root, toSegments.slice(0, -1));
@@ -496,7 +502,7 @@ export class OpfsFsPort implements FsPort {
     }
     await enqueueOpfs(async (root) => {
       const fromStat = await this.statSegments(root, fromSegments);
-      if (!fromStat) throw new Error(`FsPort rename source missing: ${from}`);
+      if (!fromStat) throw new Error(`FsPort copyTree source missing: ${from}`);
       const existed = this.watchers.size > 0 ? (await this.statSegments(root, toSegments)) !== null : false;
       const { created } = await this.ensureDir(root, toSegments.slice(0, -1));
       await this.copyTreeInternal(root, fromSegments, toSegments, from, to, fromStat);

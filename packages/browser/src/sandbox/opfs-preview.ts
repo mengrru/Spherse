@@ -233,7 +233,7 @@ function hasEncodedPathSeparator(rawSegmentPath: string): boolean {
 }
 
 export async function servePreviewResource(
-  virtualRoot: string,
+  resolveVirtualRoot: string | (() => Promise<string>),
   rawRelPath: string,
   reader: PreviewFileReader,
   options: ReadOpfsPreviewOptions = {},
@@ -259,6 +259,9 @@ export async function servePreviewResource(
       },
     };
   }
+
+  const virtualRoot =
+    typeof resolveVirtualRoot === "function" ? await resolveVirtualRoot() : resolveVirtualRoot;
 
   let canonicalPath: string;
   try {
@@ -378,12 +381,14 @@ export async function readOpfsPreviewResource(
   options: ReadOpfsPreviewOptions = {},
 ): Promise<OpfsPreviewResponse> {
   const scope = options.storageScopePrefix ?? defaultStorageScope();
-  let dirName = await findProjectDirName(projectId, scope);
-  if (!dirName) {
-    invalidateOpfsPreviewRegistry();
-    dirName = await findProjectDirName(projectId, scope);
-  }
-  const virtualRoot = `/${scope}projects/${dirName ?? `unknown-${projectId}`}`;
+  const resolveVirtualRoot = async (): Promise<string> => {
+    let dirName = await findProjectDirName(projectId, scope);
+    if (!dirName) {
+      invalidateOpfsPreviewRegistry();
+      dirName = await findProjectDirName(projectId, scope);
+    }
+    return `/${scope}projects/${dirName ?? `unknown-${projectId}`}`;
+  };
 
   const reader: PreviewFileReader = async (canonicalPath, select) => {
     let fileHandle: FileSystemFileHandle | null;
@@ -418,5 +423,5 @@ export async function readOpfsPreviewResource(
     );
   };
 
-  return servePreviewResource(virtualRoot, rawRelPath, reader, options);
+  return servePreviewResource(resolveVirtualRoot, rawRelPath, reader, options);
 }
