@@ -218,4 +218,18 @@ describe("CustomProviderDialog", () => {
       keyless: false,
     });
   });
+
+  it("constrains dialog height with a scrollable form body and pinned header/footer", () => {
+    renderDialog();
+
+    const content = document.querySelector<HTMLElement>('[data-slot="dialog-content"]');
+    const header = document.querySelector<HTMLElement>('[data-slot="dialog-header"]');
+    const footer = document.querySelector<HTMLElement>('[data-slot="dialog-footer"]');
+    const fieldGroup = document.querySelector<HTMLElement>('[data-slot="field-group"]');
+
+    expect(content).toHaveClass("flex", "flex-col", "max-h-[85dvh]", "overflow-hidden");
+    expect(header).toHaveClass("shrink-0");
+    expect(footer).toHaveClass("shrink-0");
+    expect(fieldGroup?.parentElement).toHaveClass("min-h-0", "flex-1", "overflow-y-auto");
+  });
 });

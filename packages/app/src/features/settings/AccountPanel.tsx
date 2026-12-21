@@ -123,12 +123,12 @@ export function AccountPanel() {
       <SectionTitle>{t("settings.account.title")}</SectionTitle>
 
       {state.status === "loading" && (
-        <p className="text-sm text-muted-foreground">{t("settings.account.loading")}</p>
+        <p className="text-xs text-muted-foreground">{t("settings.account.loading")}</p>
       )}
 
       {state.status === "signed-out" && (
         <div className="flex flex-col gap-4 rounded-md border border-border bg-card p-4">
-          <p className="text-sm text-muted-foreground">{t("settings.account.signedOutDesc")}</p>
+          <p className="text-xs text-muted-foreground">{t("settings.account.signedOutDesc")}</p>
           {auth.providers.includes("github") && (
             <div>
               <Button onClick={handleGitHubSignIn} disabled={busy !== null}>
@@ -196,7 +196,7 @@ export function AccountPanel() {
 
       {state.status === "error" && (
         <div className="flex flex-col gap-3 rounded-md border border-destructive/40 bg-destructive/10 p-4">
-          <p className="text-sm text-destructive">
+          <p className="text-xs text-destructive">
             {state.code === "network"
               ? t("settings.account.errorNetwork")
               : t("settings.account.errorServer")}

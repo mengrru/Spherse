@@ -163,7 +163,7 @@ export function MobileAccessPanel() {
       {mode === "quick" && (
         <div className="flex items-center justify-between gap-3 mt-3">
           <div className="flex flex-col gap-1">
-            <span className="text-sm font-medium leading-none">{t("settings.mobile.enable")}</span>
+            <span className="text-xs font-medium leading-none">{t("settings.mobile.enable")}</span>
           </div>
           <Switch
             checked={enabled}
@@ -190,7 +190,7 @@ export function MobileAccessPanel() {
           <Field className="mt-4">
             <SectionTitle as={FieldLabel}>{t("settings.mobile.tunnelStatus")}</SectionTitle>
             <div className="flex items-center gap-2">
-              <span className="text-sm">{t(statusTranslationKey(tunnelStatus))}</span>
+              <span className="text-xs">{t(statusTranslationKey(tunnelStatus))}</span>
               <Button
                 variant="outline"
                 size="sm"

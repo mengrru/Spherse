@@ -54,9 +54,9 @@ export function UpdateChecker() {
   return (
     <FieldGroup>
       <SectionTitle>{t("settings.about.version")}</SectionTitle>
-      <p className="text-sm text-muted-foreground">v{appVersion}</p>
+      <p className="text-xs text-muted-foreground">v{appVersion}</p>
       {remoteConnectionEnabled && (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           {t("settings.about.desktopVersion")}
           {desktopVersion ? `v${desktopVersion}` : "—"}
         </p>
@@ -96,7 +96,7 @@ export function UpdateChecker() {
         )}
         {state.status === "error" && (
           <div className="flex flex-col gap-2">
-            <p className="text-sm text-destructive">
+            <p className="text-xs text-destructive">
               {state.errorPhase === "download"
                 ? t("settings.update.downloadError")
                 : t("settings.about.checkFailed")}
@@ -118,7 +118,7 @@ export function UpdateChecker() {
         )}
         {state.status === "downloading" && (
           <div className="flex flex-col gap-2">
-            <p className="text-sm text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {t("settings.update.downloading", {
                 percent: state.percent ?? 0,
               })}
@@ -158,7 +158,7 @@ export function UpdateChecker() {
           </DialogHeader>
           {state.releaseNotes && (
             <div className="max-h-[40vh] overflow-y-auto">
-              <p className="mb-2 text-sm font-medium">
+              <p className="mb-2 text-xs font-medium">
                 {t("settings.update.releaseNotes")}
               </p>
               <MarkdownContent variant="chat" onLinkClick={(href, event) => {

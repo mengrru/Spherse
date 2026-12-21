@@ -127,8 +127,8 @@ export function McpDialog({ open, onOpenChange, agentId, projectId }: McpDialogP
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[80vh] flex-col sm:max-w-[600px]">
-        <DialogHeader>
+      <DialogContent className="flex h-[80dvh] flex-col overflow-hidden sm:max-w-[600px]">
+        <DialogHeader className="shrink-0">
           <DialogTitle className="flex items-center gap-1.5">
             {agentName ? `${t("agent-mcp.dialogTitle")} | ${agentName}` : t("agent-mcp.dialogTitle")}
             <InfoTooltip
@@ -223,7 +223,7 @@ export function McpDialog({ open, onOpenChange, agentId, projectId }: McpDialogP
           )}
         </div>
 
-        <DialogFooter>
+        <DialogFooter className="shrink-0">
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             {t("common.cancel")}
           </Button>

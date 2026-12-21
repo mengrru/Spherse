@@ -254,4 +254,25 @@ describe("AgentDialogForm", () => {
     expect(savedContent).toContain("read_file");
     expect(savedContent).toContain("append_changelog");
   });
+
+  it("aligns tabs and content edges without extra mx-4 or px-4 inset", async () => {
+    const user = userEvent.setup();
+    renderForm("desktop");
+
+    const tabsList = document.querySelector<HTMLElement>('[data-slot="tabs-list"]');
+    const basicPanel = document.querySelector<HTMLElement>('[data-slot="tabs-content"]');
+    expect(tabsList).not.toHaveClass("mx-4");
+    expect(basicPanel).not.toHaveClass("px-4");
+
+    await user.click(screen.getByRole("tab", { name: "个性化" }));
+    const personalizationPanel = document.querySelector<HTMLElement>(
+      '[data-slot="tabs-content"]:not([hidden])',
+    );
+    const themeFieldGroup = personalizationPanel?.querySelector<HTMLElement>('[data-slot="field-group"]');
+    const themeTextarea = personalizationPanel?.querySelector<HTMLElement>('[data-slot="textarea"]');
+    expect(personalizationPanel).not.toHaveClass("px-4");
+    expect(personalizationPanel).toHaveClass("overflow-y-auto");
+    expect(themeFieldGroup).not.toHaveClass("min-h-0");
+    expect(themeTextarea).toHaveClass("field-sizing-fixed");
+  });
 });

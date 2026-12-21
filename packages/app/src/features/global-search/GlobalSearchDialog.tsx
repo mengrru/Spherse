@@ -121,11 +121,11 @@ export function GlobalSearchDialog() {
       <DialogContent
         showCloseButton={false}
         initialFocus={inputRef}
-        className="top-[12%] translate-y-0 gap-0 p-0 sm:max-w-xl"
+        className="top-[12%] flex max-h-[76dvh] translate-y-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
         data-global-search-dialog
       >
         <DialogTitle className="sr-only">{t("global-search.search")}</DialogTitle>
-        <div className="flex items-center gap-2 border-b border-border px-3 py-2.5">
+        <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2.5">
           <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
           <Input
             ref={inputRef}
@@ -136,7 +136,7 @@ export function GlobalSearchDialog() {
             className="h-8 border-0 shadow-none focus-visible:ring-0 text-sm"
           />
         </div>
-        <div ref={listRef} className="max-h-[60vh] overflow-y-auto p-1.5">
+        <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto p-1.5">
           {!query && (
             <div className="px-2 py-6 text-center text-xs text-muted-foreground">
               {t("global-search.initialHint")}

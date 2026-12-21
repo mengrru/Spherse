@@ -64,7 +64,7 @@ export function CloudProviderCard({ config, onOpenAccountTab }: CloudProviderCar
     <div className="rounded-lg border border-border p-3" data-cloud-provider-card>
       <div className="mb-2 flex items-center justify-between gap-3">
         <div className="flex flex-col gap-0.5">
-          <span className="text-sm font-medium">{config.name}</span>
+          <span className="text-xs font-medium">{config.name}</span>
           {modelNames ? (
             <span className="text-xs text-muted-foreground">{modelNames}</span>
           ) : null}

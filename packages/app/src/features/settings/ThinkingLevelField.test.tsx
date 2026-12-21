@@ -26,4 +26,12 @@ describe("ThinkingLevelField", () => {
     await user.selectOptions(screen.getByRole("combobox"), "high");
     expect(onChange).toHaveBeenCalledWith("high");
   });
+
+  it("uses text-xs typography for the field title without text-sm override", () => {
+    renderWithProviders(<ThinkingLevelField value="medium" onChange={vi.fn()} />);
+    const label = document.querySelector<HTMLElement>('[data-slot="field-label"]');
+    expect(label).not.toHaveClass("text-sm");
+    expect(label?.parentElement).toHaveClass("text-xs", "font-medium");
+    expect(label?.parentElement).not.toHaveClass("text-sm");
+  });
 });
