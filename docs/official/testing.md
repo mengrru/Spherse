@@ -8,10 +8,10 @@
 
 | 层 | 运行环境 | 覆盖对象 | 归属 | 反馈 |
 |---|---|---|---|---|
-| 纯逻辑单测 | Node / jsdom | store、query、reducer、纯函数、hook 数据流、SW 沙箱、根脚本 | core / server / app / web / contracts / sdk / `scripts/` | 秒级 |
+| 纯逻辑单测 | Node / jsdom | store、query、reducer、纯函数、hook 数据流、SW 沙箱、根脚本 | storage / core / server / app / web / contracts / sdk / `scripts/` | 秒级 |
 | 组件测试 | jsdom + Testing Library | React 组件渲染、ARIA 状态、交互 | `packages/app`、`packages/web` | 秒级 |
-| 契约测试 | Node / browser | 跨层接缝：`project` 写门面、`sessions` 服务、RPC 方法组（对真实 core）、store 端口契约、HTTP/WS contract | core / rpc / server / desktop / browser | 秒级 |
-| 架构不变量 | Node（源码扫描 / 导出面快照） | 跨文件完整性、层边界负断言、包导出面、文档漂移 | `packages/app`（`*.structure.test.ts`）、`core`/`rpc`（`exports.test.ts`）、`scripts/check-docs.mjs` | 秒级 |
+| 契约测试 | Node / browser | 跨层接缝：`project` 写门面、`sessions` 服务、RPC 方法组（对真实 core）、store 端口契约、HTTP/WS contract | storage / core / rpc / server / desktop / browser | 秒级 |
+| 架构不变量 | Node（源码扫描 / 导出面快照） | 跨文件完整性、层边界负断言、包导出面、文档漂移 | `packages/app`（`*.structure.test.ts`）、`storage`/`core`/`rpc`（`exports.test.ts`）、`scripts/check-docs.mjs` | 秒级 |
 | E2E | 真实 Electron / Chromium + Playwright | 启动链、路由、多面板集成、UI SDK、Browser Worker/OPFS/SW/Web Locks | `packages/desktop/e2e/`、`packages/browser/e2e/` | 分钟级 |
 | 打包 smoke | 打包产物（asar） | electron-builder 配置、native dependency、安装包可启动 | `packages/desktop/e2e/packaged-smoke.spec.ts` | 分钟级 |
 
@@ -37,6 +37,7 @@
 - **server**：`write-facade-contract.test.ts`、`rpc-session-change-events.test.ts`、`registry-contract.test.ts`、`rpc-channels.test.ts`、`ws-rpc.test.ts` 与 `create-server.test.ts`（组合根与 runConfig 扇出）。
 - **desktop**：`packages/desktop/electron/server-assembly.test.ts` 经真实 server 与 `/api/rpc-debug` 覆盖写门面与 `sessions` 服务。
 - **browser**：`packages/browser/src/__tests__/` 分 `node`（`*.node.test.ts`）与 `browser`（`*.browser.test.ts`，Playwright Chromium）两 project，覆盖宿主专属组、MessageChannel 完整 RPC、OPFS 持久化与注册表生命周期。
+- **storage**：`packages/storage/src/__tests__/` 分 `node`（`exports.test.ts`）与 `browser`（`opfs-fs-port.browser.test.ts` 契约 + `opfs-fs-port.worker.browser.test.ts` DedicatedWorker 同步句柄与 FIFO 并发压测）。
 - **core**：`packages/core/src/__tests__/cordis/` 存放 cordis rc.14 语义探针（事后挂载、可选组），升级依赖时最先告警。
 - **RPC 测试辅助**：`@spherse/rpc/testing` 的 `mountGroup(group, { services, config })` 在真实 `createAgentHost().ctx` 上挂单组/通道测 handler（无需起完整项目磁盘 I/O；`models` 用真服务）。
   - server 的 `openTestProject(root, options)`（`packages/server/src/__tests__/test-core.ts`）用真实 core 打开项目并挂全部 server 组/通道，经真实 `RpcDispatcher` 断言。

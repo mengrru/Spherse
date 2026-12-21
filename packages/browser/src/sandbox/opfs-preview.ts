@@ -39,6 +39,7 @@ export const PREVIEW_CONTENT_TYPES: Record<string, string> = {
 
 const ALLOWED_EXTENSIONS = new Set(Object.keys(PREVIEW_CONTENT_TYPES));
 const encoder = new TextEncoder();
+const decoder = new TextDecoder();
 
 interface RegistryFile {
   projects: Array<{ id: string; name: string; dirName: string; createdAt: string; lastOpened?: string }>;
@@ -57,6 +58,22 @@ export interface ReadOpfsPreviewOptions {
   storageScopePrefix?: string;
   urlEncoded?: boolean;
 }
+
+export type PreviewSliceSelector = (meta: {
+  readonly size: number;
+  readonly mtime: number;
+}) => "skip" | { readonly start: number; readonly end: number } | null;
+
+export interface PreviewFileSlice {
+  readonly size: number;
+  readonly mtime: number;
+  readonly data: ArrayBuffer | null;
+}
+
+export type PreviewFileReader = (
+  canonicalRelPath: string,
+  select: PreviewSliceSelector,
+) => Promise<PreviewFileSlice | null>;
 
 function defaultStorageScope(): string {
   const base = import.meta.env.BASE_URL;
@@ -215,12 +232,12 @@ function hasEncodedPathSeparator(rawSegmentPath: string): boolean {
   return false;
 }
 
-export async function readOpfsPreviewResource(
-  projectId: string,
+export async function servePreviewResource(
+  resolveVirtualRoot: string | (() => Promise<string>),
   rawRelPath: string,
+  reader: PreviewFileReader,
   options: ReadOpfsPreviewOptions = {},
 ): Promise<OpfsPreviewResponse> {
-  const scope = options.storageScopePrefix ?? defaultStorageScope();
   const relPath = decodePreviewRelPath(rawRelPath, options.urlEncoded === true);
   if (relPath === null) {
     return textError(400, "Invalid path encoding");
@@ -243,12 +260,8 @@ export async function readOpfsPreviewResource(
     };
   }
 
-  let dirName = await findProjectDirName(projectId, scope);
-  if (!dirName) {
-    invalidateOpfsPreviewRegistry();
-    dirName = await findProjectDirName(projectId, scope);
-  }
-  const virtualRoot = `/${scope}projects/${dirName ?? `unknown-${projectId}`}`;
+  const virtualRoot =
+    typeof resolveVirtualRoot === "function" ? await resolveVirtualRoot() : resolveVirtualRoot;
 
   let canonicalPath: string;
   try {
@@ -266,99 +279,149 @@ export async function readOpfsPreviewResource(
     return textError(403, "File type not allowed");
   }
 
-  let fileHandle: FileSystemFileHandle | null;
+  const isHtml = ext === "html" || ext === "htm";
+  let chosenRange: { start: number; end: number } | null = null;
+  let notModified = false;
+
   try {
-    fileHandle = await openProjectFileHandle(projectId, canonicalPath, scope);
-    if (!fileHandle) throw new Error("missing");
-  } catch {
-    invalidateOpfsPreviewRegistry();
-    try {
-      fileHandle = await openProjectFileHandle(projectId, canonicalPath, scope);
-      if (!fileHandle) throw new Error("missing");
-    } catch {
+    const slice = await reader(canonicalPath, (meta) => {
+      chosenRange = null;
+      notModified = false;
+      const etag = `"${meta.size}-${meta.mtime}"`;
+      if (options.ifNoneMatch && options.ifNoneMatch === etag) {
+        notModified = true;
+        return "skip";
+      }
+      if (!isHtml && options.range) {
+        const range = parseByteRange(options.range, meta.size);
+        if (range) {
+          chosenRange = range;
+          return range;
+        }
+      }
+      return null;
+    });
+
+    if (!slice) {
       return textError(404, "Not found");
     }
-  }
 
-  const handle = fileHandle;
-  try {
-    return await retryOnOpfsLock(
-      async (): Promise<OpfsPreviewResponse> => {
-        const file = await handle.getFile();
-        const etag = `"${file.size}-${file.lastModified}"`;
-        if (options.ifNoneMatch && options.ifNoneMatch === etag) {
-          return {
-            status: 304,
-            contentType: PREVIEW_CONTENT_TYPES[ext],
-            body: new ArrayBuffer(0),
-            headers: {
-              "Cache-Control": "no-cache",
-              ETag: etag,
-              "X-Content-Type-Options": "nosniff",
-            },
-          };
-        }
+    const etag = `"${slice.size}-${slice.mtime}"`;
+    if (notModified || slice.data === null) {
+      return {
+        status: 304,
+        contentType: PREVIEW_CONTENT_TYPES[ext],
+        body: new ArrayBuffer(0),
+        headers: {
+          "Cache-Control": "no-cache",
+          ETag: etag,
+          "X-Content-Type-Options": "nosniff",
+        },
+      };
+    }
 
-        const isHtml = ext === "html" || ext === "htm";
-        if (isHtml) {
-          const source = await file.text();
-          const payload = injectHeadScript(source, `<script src="${SDK_FILENAME}" ${SDK_MARK}></script>`, SDK_MARK);
-          return {
-            status: 200,
-            contentType: PREVIEW_CONTENT_TYPES[ext],
-            body: encodeFreshBuffer(payload),
-            headers: {
-              "Content-Type": PREVIEW_CONTENT_TYPES[ext],
-              "Cache-Control": "no-cache",
-              ETag: etag,
-              "X-Content-Type-Options": "nosniff",
-            },
-          };
-        }
-
-        const baseHeaders: Record<string, string> = {
+    if (isHtml) {
+      const source = decoder.decode(slice.data);
+      const payload = injectHeadScript(source, `<script src="${SDK_FILENAME}" ${SDK_MARK}></script>`, SDK_MARK);
+      return {
+        status: 200,
+        contentType: PREVIEW_CONTENT_TYPES[ext],
+        body: encodeFreshBuffer(payload),
+        headers: {
           "Content-Type": PREVIEW_CONTENT_TYPES[ext],
           "Cache-Control": "no-cache",
           ETag: etag,
-          "Accept-Ranges": "bytes",
           "X-Content-Type-Options": "nosniff",
-        };
-        if (ext === "svg") {
-          baseHeaders["Content-Security-Policy"] = "sandbox";
-        }
+        },
+      };
+    }
 
-        const range = options.range ? parseByteRange(options.range, file.size) : null;
-        if (range) {
-          const { start, end } = range;
-          const blob = file.slice(start, end + 1);
-          const body = await blob.arrayBuffer();
-          return {
-            status: 206,
-            contentType: PREVIEW_CONTENT_TYPES[ext],
-            body,
-            headers: {
-              ...baseHeaders,
-              "Content-Range": `bytes ${start}-${end}/${file.size}`,
-              "Content-Length": String(end - start + 1),
-            },
-          };
-        }
+    const baseHeaders: Record<string, string> = {
+      "Content-Type": PREVIEW_CONTENT_TYPES[ext],
+      "Cache-Control": "no-cache",
+      ETag: etag,
+      "Accept-Ranges": "bytes",
+      "X-Content-Type-Options": "nosniff",
+    };
+    if (ext === "svg") {
+      baseHeaders["Content-Security-Policy"] = "sandbox";
+    }
 
-        const body = await file.arrayBuffer();
-        return {
-          status: 200,
-          contentType: PREVIEW_CONTENT_TYPES[ext],
-          body,
-          headers: baseHeaders,
-        };
-      },
-      undefined,
-      isTransientOpfsReadError,
-    );
+    const activeRange = chosenRange as { start: number; end: number } | null;
+    if (activeRange !== null) {
+      return {
+        status: 206,
+        contentType: PREVIEW_CONTENT_TYPES[ext],
+        body: slice.data,
+        headers: {
+          ...baseHeaders,
+          "Content-Range": `bytes ${activeRange.start}-${activeRange.end}/${slice.size}`,
+          "Content-Length": String(activeRange.end - activeRange.start + 1),
+        },
+      };
+    }
+
+    return {
+      status: 200,
+      contentType: PREVIEW_CONTENT_TYPES[ext],
+      body: slice.data,
+      headers: baseHeaders,
+    };
   } catch (err) {
     if ((err as { name?: unknown } | null)?.name === "NotFoundError") {
       return textError(404, "Not found");
     }
     return textError(503, "Resource temporarily unavailable");
   }
+}
+
+export async function readOpfsPreviewResource(
+  projectId: string,
+  rawRelPath: string,
+  options: ReadOpfsPreviewOptions = {},
+): Promise<OpfsPreviewResponse> {
+  const scope = options.storageScopePrefix ?? defaultStorageScope();
+  const resolveVirtualRoot = async (): Promise<string> => {
+    let dirName = await findProjectDirName(projectId, scope);
+    if (!dirName) {
+      invalidateOpfsPreviewRegistry();
+      dirName = await findProjectDirName(projectId, scope);
+    }
+    return `/${scope}projects/${dirName ?? `unknown-${projectId}`}`;
+  };
+
+  const reader: PreviewFileReader = async (canonicalPath, select) => {
+    let fileHandle: FileSystemFileHandle | null;
+    try {
+      fileHandle = await openProjectFileHandle(projectId, canonicalPath, scope);
+      if (!fileHandle) throw new Error("missing");
+    } catch {
+      invalidateOpfsPreviewRegistry();
+      try {
+        fileHandle = await openProjectFileHandle(projectId, canonicalPath, scope);
+        if (!fileHandle) return null;
+      } catch {
+        return null;
+      }
+    }
+    const handle = fileHandle;
+    return retryOnOpfsLock(
+      async () => {
+        const file = await handle.getFile();
+        const meta = { size: file.size, mtime: file.lastModified };
+        const mode = select(meta);
+        if (mode === "skip") {
+          return { ...meta, data: null };
+        }
+        const data = mode
+          ? await file.slice(mode.start, mode.end + 1).arrayBuffer()
+          : await file.arrayBuffer();
+        return { ...meta, data };
+      },
+      undefined,
+      isTransientOpfsReadError,
+    );
+  };
+
+  return servePreviewResource(resolveVirtualRoot, rawRelPath, reader, options);
 }

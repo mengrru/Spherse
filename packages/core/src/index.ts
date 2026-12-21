@@ -34,7 +34,6 @@ export {
 export { shouldSkipDirEntry } from "./utils/fs-walk.js";
 export { isBinaryBuffer, BINARY_SAMPLE_SIZE } from "./utils/binary-detect.js";
 export { settleWithin } from "./utils/settle-within.js";
-export { OpfsFsPort } from "./store/opfs-fs-port.js";
 export {
   parseMarketplaceProjectZip,
   parseLocalProjectZip,
@@ -120,6 +119,7 @@ export type {
 
 export { openProject } from "./host/open-project.js";
 export { createAgentHost } from "./host/create-agent-host.js";
+export { createStoragePlugin } from "./host/platform-storage.js";
 export { assertActive } from "./utils/assert-active.js";
 export type { AgentHost } from "./host/create-agent-host.js";
 export type {
@@ -132,7 +132,7 @@ export type {
   SkippedPlugin,
 } from "./host/open-project.js";
 export type { ProviderCatalog } from "./types.js";
-export type { PlatformStorageComponent } from "./host/platform-storage.js";
+export type { StoragePlugin } from "./host/platform-storage.js";
 export type { McpService } from "./plugins/mcp/mcp-service.js";
 export type { DataService } from "./plugins/data/data-service.js";
 export type { SessionsService };

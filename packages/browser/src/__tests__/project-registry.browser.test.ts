@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../worker/polyfills.js";
-import { OpfsFsPort } from "@spherse/core";
+import { OpfsFsPort } from "@spherse/storage/opfs";
 import type { RpcLogger } from "@spherse/rpc/host";
 import { BrowserRpcApp } from "../worker/rpc-app.js";
 import { readOpfsJson, storageScope, writeOpfsJson } from "../worker/opfs-json.js";

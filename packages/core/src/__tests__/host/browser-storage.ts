@@ -1,4 +1,4 @@
-import { OpfsFsPort } from "../../store/opfs-fs-port.js";
+import { OpfsFsPort } from "@spherse/storage/opfs";
 import type { ProjectStorageOptions } from "../../store/storage-port.js";
 
 export interface BrowserStorage {

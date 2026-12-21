@@ -6,10 +6,9 @@ import type { AgentHost } from "@spherse/core";
 
 const { openFsPort, opfsFiles } = vi.hoisted(() => ({ openFsPort: vi.fn(), opfsFiles: new Map<string, unknown>() }));
 
-vi.mock("@spherse/core", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@spherse/core")>();
-  return { ...actual, OpfsFsPort: { open: openFsPort } };
-});
+vi.mock("@spherse/storage/opfs", () => ({
+  OpfsFsPort: { open: openFsPort },
+}));
 
 vi.mock("../worker/opfs-json.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../worker/opfs-json.js")>();

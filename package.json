@@ -10,6 +10,7 @@
     "packages/i18n",
     "packages/presets",
     "packages/sdk",
+    "packages/storage",
     "packages/core",
     "packages/contracts",
     "packages/rpc",

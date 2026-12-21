@@ -8,7 +8,7 @@ import { TOOL_PLUGINS } from "../../plugins/group-tools.js";
 import { SERVICE_PLUGINS } from "../../plugins/group-services.js";
 import { memoryPlugin } from "../../plugins/memory/index.js";
 import { memoryService } from "../plugins/memory/memory-helpers.js";
-import { PLATFORM_SERVICES, resolveProjectStorage } from "../../host/platform-storage.js";
+import { createStoragePlugin, PLATFORM_SERVICES, resolveProjectStorage } from "../../host/platform-storage.js";
 import { AccessService } from "../../services/access/access-service.js";
 import { AgentsService } from "../../services/agents/agents-service.js";
 import { ProjectService } from "../../services/project/project-service.js";
@@ -454,6 +454,23 @@ describe("openProject — failure safety", () => {
       /component "needs-missing" is not ACTIVE after await \(state=PENDING\); it is waiting for injected services: nope, also-missing$/,
     );
 
+    expect(registeredNames(host.ctx)).toEqual(APP_ONLY);
+  });
+
+  it("mounts storage via createStoragePlugin passed to openProject", async () => {
+    const plugin = createStoragePlugin(makeStorage(projectRoot));
+    const handle = await openProject(host.ctx, {
+      projectRoot,
+      storage: plugin,
+    });
+    try {
+      expect(handle.ctx.get("fs")).toBe(plugin.storage.fsPort);
+      expect(handle.project.fsPort).toBe(plugin.storage.fsPort);
+      await handle.project.writeFile("plugin-check.md", "via-plugin");
+      expect(await handle.project.fsPort.readFile("plugin-check.md")).toBe("via-plugin");
+    } finally {
+      await handle.fiber.dispose();
+    }
     expect(registeredNames(host.ctx)).toEqual(APP_ONLY);
   });
 });

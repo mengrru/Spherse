@@ -6,7 +6,12 @@ import { SessionsService } from "../services/sessions/sessions-service.js";
 import type { RunConfig } from "../services/sessions/run-config.js";
 import type { ProjectStorageOptions } from "../store/storage-port.js";
 import { assertActive } from "../utils/assert-active.js";
-import { PLATFORM_SERVICES, PlatformStorageComponent, resolveProjectStorage } from "./platform-storage.js";
+import {
+  createStoragePlugin,
+  isStoragePlugin,
+  PLATFORM_SERVICES,
+  type StoragePlugin,
+} from "./platform-storage.js";
 import { initPresets } from "./presets.js";
 import { TOOL_PLUGINS } from "../plugins/group-tools.js";
 import { SERVICE_PLUGINS } from "../plugins/group-services.js";
@@ -50,7 +55,7 @@ export interface OpenProjectOptions {
   projectRoot: string;
   projectName?: string;
   runConfig?: ProjectRunConfig;
-  storage: ProjectStorageOptions;
+  storage: ProjectStorageOptions | StoragePlugin;
   plugins?: Component[] | ((builtin: readonly Component[]) => Component[]);
   pluginLoadReport?: PluginLoadReport;
 }
@@ -80,15 +85,17 @@ export interface OpenProjectHandle {
 export const ProjectComponent = {
   name: "project",
   async apply(ctx: Context, options: ProjectComponentConfig) {
-    const resolvedStorage = resolveProjectStorage(options.storage);
-    const storage = ctx.use(PlatformStorageComponent, resolvedStorage);
+    const storagePlugin = isStoragePlugin(options.storage)
+      ? options.storage
+      : createStoragePlugin(options.storage);
+    const storage = ctx.use(storagePlugin);
     await storage;
     assertActive(storage);
 
     const projectFiber = ctx.use(ProjectService, {
       projectRoot: options.projectRoot,
       projectName: options.projectName,
-      storage: resolvedStorage,
+      storage: storagePlugin.storage,
     });
     await projectFiber;
     assertActive(projectFiber);

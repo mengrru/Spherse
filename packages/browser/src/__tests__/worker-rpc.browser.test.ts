@@ -509,6 +509,78 @@ describe("browser worker rpc", () => {
     removeA();
   });
 
+  it("serves preview resources and project zip exports over the Worker binary channel", async () => {
+    await client.call("content.save", {
+      projectId,
+      path: "panel.html",
+      content: "<html><head></head><body>ok</body></html>",
+    });
+    await client.call("content.save", {
+      projectId,
+      path: "notes/hello.css",
+      content: "body { color: red; }",
+    });
+
+    const channel = new MessageChannel();
+    app.attachPort(channel.port1);
+    const sendBin = (payload: Record<string, unknown>) =>
+      new Promise<Record<string, unknown>>((resolve) => {
+        const id = Math.floor(Math.random() * 1_000_000) + 1;
+        const onMsg = (ev: MessageEvent) => {
+          const data = ev.data as { type?: unknown; id?: unknown } | undefined;
+          if (data?.type !== "spherse-worker-bin-res" || data.id !== id) return;
+          channel.port2.removeEventListener("message", onMsg);
+          resolve(data as Record<string, unknown>);
+        };
+        channel.port2.addEventListener("message", onMsg);
+        channel.port2.start();
+        channel.port2.postMessage({ ...payload, type: "spherse-worker-bin-req", id });
+      });
+
+    const htmlRes = await sendBin({ op: "preview", projectId, relPath: "panel.html" });
+    expect(htmlRes.ok).toBe(true);
+    const htmlPreview = htmlRes.preview as { status: number; body: ArrayBuffer; headers: Record<string, string> };
+    expect(htmlPreview.status).toBe(200);
+    expect(new TextDecoder().decode(htmlPreview.body)).toContain("spherse-sdk.js");
+
+    const etagRes = await sendBin({
+      op: "preview",
+      projectId,
+      relPath: "notes/hello.css",
+      options: { ifNoneMatch: (await app.readPreviewResource(projectId, "notes/hello.css")).headers.ETag },
+    });
+    expect((etagRes.preview as { status: number }).status).toBe(304);
+
+    const rangeRes = await sendBin({
+      op: "preview",
+      projectId,
+      relPath: "notes/hello.css",
+      options: { range: "bytes=0-3" },
+    });
+    const rangePreview = rangeRes.preview as { status: number; body: ArrayBuffer };
+    expect(rangePreview.status).toBe(206);
+    expect(new TextDecoder().decode(rangePreview.body)).toBe("body");
+
+    const missingRes = await sendBin({ op: "preview", projectId: "unknown-proj", relPath: "panel.html" });
+    expect((missingRes.preview as { status: number }).status).toBe(404);
+
+    const badEncRes = await sendBin({
+      op: "preview",
+      projectId,
+      relPath: "%E0%A4%A",
+      options: { urlEncoded: true },
+    });
+    expect((badEncRes.preview as { status: number }).status).toBe(400);
+
+    const zipRes = await sendBin({ op: "export-zip", projectId });
+    expect(zipRes.ok).toBe(true);
+    const zip = zipRes.zip as { filename: string; body: ArrayBuffer };
+    expect(zip.filename).toMatch(/\.zip$/);
+    expect(zip.body.byteLength).toBeGreaterThan(0);
+
+    channel.port2.close();
+  });
+
   it("answers unsupported bus channels with -32000 and unknown projects with 100", async () => {
     const raw = attachRawPort(app);
 

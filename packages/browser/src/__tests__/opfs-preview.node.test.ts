@@ -146,12 +146,14 @@ describe("opfs-preview helpers", () => {
                 throw new DOMException("locked", "NoModificationAllowedError");
               }
               if (getFileCalls === 2) {
+                const failRead = async () => {
+                  throw new DOMException("modified mid-read", "NotReadableError");
+                };
                 return {
                   size: 20,
                   lastModified: 1_700_000_000_001,
-                  text: async () => {
-                    throw new DOMException("modified mid-read", "NotReadableError");
-                  },
+                  text: failRead,
+                  arrayBuffer: failRead,
                 } as unknown as File;
               }
               return new File(["<html><head></head><body>fresh-snapshot</body></html>"], name, {

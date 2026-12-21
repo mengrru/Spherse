@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { FsWatchEvent } from "../../store/fs-port.js";
-import { OpfsFsPort } from "../../store/opfs-fs-port.js";
+import type { FsWatchEvent } from "../fs-port.js";
+import { OpfsFsPort } from "../opfs/opfs-fs-port.js";
 import { runFsPortContract } from "./fs-port-contracts.js";
 
 function randomRoot(prefix: string): string {
@@ -9,14 +9,14 @@ function randomRoot(prefix: string): string {
 
 describe("OpfsFsPort", () => {
   runFsPortContract("OpfsFsPort", async () => {
-    const port = await OpfsFsPort.open(randomRoot("fs-port-contract"));
+    const port = await OpfsFsPort.open(randomRoot("fs-port-contract"), { lockRetryDelaysMs: [1, 2] });
     return {
       port,
       close: () => port.destroy(),
     };
   });
 
-  it("opens nested root dir names and destroys only the leaf", async () => {
+  it("opens nested root dir names and destroys only the leaf idempotently", async () => {
     const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const sibling = await OpfsFsPort.open(`fs-port-nested-${stamp}/sibling`);
     const leaf = await OpfsFsPort.open(`fs-port-nested-${stamp}/parent/leaf`);
@@ -24,6 +24,7 @@ describe("OpfsFsPort", () => {
     await sibling.writeFile("file.txt", "sibling");
     expect(await leaf.readFile("file.txt")).toBe("leaf");
 
+    await leaf.destroy();
     await leaf.destroy();
     expect(await leaf.stat("file.txt")).toBeNull();
 
@@ -34,6 +35,11 @@ describe("OpfsFsPort", () => {
     expect(await sibling.readFile("file.txt")).toBe("sibling");
     await sibling.destroy();
     await root.removeEntry(`fs-port-nested-${stamp}`, { recursive: true });
+  });
+
+  it("treats destroy on empty root prefix as a safe no-op", async () => {
+    const rootPort = await OpfsFsPort.open("");
+    await expect(rootPort.destroy()).resolves.toBeUndefined();
   });
 
   it("normalizes backslash paths and rejects drive letters and empty file paths", async () => {
@@ -153,6 +159,36 @@ describe("OpfsFsPort", () => {
     }
   });
 
+  it("supports readFileSlice for full reads, inclusive byte ranges, skip, and missing paths", async () => {
+    const port = await OpfsFsPort.open(randomRoot("opfs-slice"));
+    try {
+      await port.writeFile("sample.txt", "0123456789");
+      const full = await port.readFileSlice("sample.txt");
+      expect(full).not.toBeNull();
+      expect(full!.size).toBe(10);
+      expect(new TextDecoder().decode(full!.data!)).toBe("0123456789");
+
+      const ranged = await port.readFileSlice("sample.txt", () => ({ start: 2, end: 5 }));
+      expect(ranged!.size).toBe(10);
+      expect(new TextDecoder().decode(ranged!.data!)).toBe("2345");
+
+      const skipped = await port.readFileSlice("sample.txt", () => "skip");
+      expect(skipped!.size).toBe(10);
+      expect(skipped!.data).toBeNull();
+
+      expect(await port.readFileSlice("missing.txt")).toBeNull();
+      expect(await port.readFileSlice("")).toBeNull();
+
+      await expect(
+        port.readFileSlice("sample.txt", () => {
+          throw new DOMException("selector boom", "NotReadableError");
+        }),
+      ).rejects.toThrow(/selector boom/);
+    } finally {
+      await port.destroy();
+    }
+  });
+
   it("keeps closing watchers after destroy safe without emitting spurious events", async () => {
     const port = await OpfsFsPort.open(randomRoot("opfs-destroy"));
     await port.writeFile("item.txt", "v1");
@@ -164,12 +200,11 @@ describe("OpfsFsPort", () => {
   });
 
   it("aborts and removes newly created orphan files when writeBinaryFile fails mid-write", async () => {
-    const port = await OpfsFsPort.open(randomRoot("opfs-abort"));
+    const port = await OpfsFsPort.open(randomRoot("opfs-abort"), { lockRetryDelaysMs: [1] });
     try {
       await port.writeBinaryFile("existing.bin", new Uint8Array([9, 8, 7]));
 
       const origCreateWritable = FileSystemFileHandle.prototype.createWritable;
-      const abort = async () => {};
       let abortCalls = 0;
       FileSystemFileHandle.prototype.createWritable = async function () {
         return {
@@ -179,7 +214,6 @@ describe("OpfsFsPort", () => {
           close: async () => {},
           abort: async () => {
             abortCalls += 1;
-            await abort();
           },
         } as unknown as FileSystemWritableFileStream;
       };

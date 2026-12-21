@@ -27,7 +27,7 @@ app ctx（createAgentHost：logger / models）          一个进程一个
 |---|---|---|---|
 | `logger` | app | `createAgentHost` | cordis 内置 logger；exporter 桥接宿主 `Logger` |
 | `models` | app | `ModelsService` | `ModelCatalog`：模型目录、chat stream、图片模型；`configure()` 原地更新配置 |
-| `fs`、`sessionStore`、`memoryStore` | project | `PlatformStorageComponent` | 三个平台端口：`FsPort`（`NodeFsPort` / `OpfsFsPort`）与默认 JSONL store 工厂（见 [ADR-0022](../../dev/decisions/0022-jsonl-session-memory-storage.md)） |
+| `fs`、`sessionStore`、`memoryStore` | project | `PlatformStorageComponent` / `createStoragePlugin` | 三个平台端口：`FsPort`（`@spherse/storage` 契约，`NodeFsPort` / `@spherse/storage/opfs` `OpfsFsPort`）与默认 JSONL store 工厂（[ADR-0022](../../dev/decisions/0022-jsonl-session-memory-storage.md)、[ADR-0024](../../dev/decisions/0024-storage-package-opfs-gateway.md)） |
 | `project` | project | `ProjectService` | 项目配置、skills、AGENTS.md、写门面、`fs/changed` 懒监听；持有 storage 选项与 `FileWriteMutex` |
 | `access` | project | `AccessService` | `register(rule)` 返回 disposer；提供 `forAgent(profile)` 与 `serverPolicy()` 两视图 |
 | `agents` | project | `AgentsService` | `AgentStore` 聚合、agent CRUD；发 `agent/*` 与 `session/updated` |
@@ -51,7 +51,7 @@ app ctx（createAgentHost：logger / models）          一个进程一个
 - 根入口（browser-safe）统一导出 `createAgentHost` / `openProject` / `assertActive` 及核心服务类型；完整导出面见 `packages/core/README.md`
 - 平台形态差异：
   - desktop / server：`createProject`（`/node`）= 存量 `node:sqlite` 迁移 + `NodeFsPort` + JSONL store 工厂 + 内置插件 + `run_command` + 外部插件 → `openProject`
-  - browser：`openProject(app.ctx, { storage: { fsPort } })`（默认补齐 JSONL store 工厂），经 `plugins` 过滤掉 `mcp`，不含 `run_command` 与外部插件
+  - browser：`openProject(app.ctx, { storage: createStoragePlugin({ fsPort }) })`（默认补齐 JSONL store 工厂），经 `plugins` 过滤掉 `mcp`，不含 `run_command` 与外部插件
 - 会话装配（创建 / 恢复 / reload）：`SessionRunner` 派发 7 个贡献事件并合并（见 [capabilities.md](capabilities.md)），随后构造 pi `Agent`
 
 ## 关闭时序
@@ -99,8 +99,8 @@ app ctx（createAgentHost：logger / models）          一个进程一个
 
 - **配置热重载**：agent 更新发 `agent/updated` 标记活跃会话 reload pending；下一 turn 前 `applyReload` 重装贡献并派发 `agent/reload`（失败保留旧配置，不中断在跑 turn）
   - `mcp.json` 保存同时发 `agent/updated` 与 `agent/config-changed(mcp)`（使连接缓存失效）
-- **store 分层**：`store/` 放端口接口、共享 JSONL store 与 `OpfsFsPort`；`node/` 放 `NodeFsPort` 与 `sqlite-migrator.ts`；共享层不 import `node:*`（[ADR-0022](../../dev/decisions/0022-jsonl-session-memory-storage.md)）
-  - `OpfsFsPort` 拦截写原语派发 `FsWatchEvent`（`capabilities.watch = true`，写错时 `writable.abort()` 释放锁），与 `NodeFsPort.watch` 共用契约（见 [ADR-0019](../../dev/decisions/0019-unified-fs-watch-events.md)）
+- **store 分层**：`FsPort` 契约与 `OpfsFsPort` 在 `@spherse/storage`（[ADR-0024](../../dev/decisions/0024-storage-package-opfs-gateway.md)）；core `store/` 放领域端口与 JSONL store，`node/` 放 `NodeFsPort` 与迁移器
+  - `@spherse/storage/opfs` 经单队列 `OpfsDriver` 串行并在队列释锁后发 `FsWatchEvent`（[ADR-0019](../../dev/decisions/0019-unified-fs-watch-events.md)）
   - `SessionStorePort` 与 `MemoryStorePort` 均为纯异步接口，`close()` 排空写队列后对后续调用抛 `StoreClosedError`
 - **聚合根约束**：`AgentsService` 持 `Map<agentId, AgentStore>`（聚合 profile / sessions / triggers / skills / mcp），记忆 store 由 `MemoryService` 惰性持有；store 不持运行时状态，聚合根仅暴露 getter
 - **变更事件**（经 `@spherse/rpc/bus` 转发至 RPC bus 对应通道）：

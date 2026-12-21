@@ -506,4 +506,116 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
       vi.useRealTimers();
     }
   });
+
+  it("proxies preview and zip export over the binary worker channel and preserves error names", async () => {
+    const { port, runtime, transport } = await connectTransport();
+    const frames: unknown[] = [];
+    transport.onFrame((frame) => frames.push(frame));
+
+    port.postMessage.mockImplementation((msg: { type?: string; id?: number; op?: string }) => {
+      if (msg?.type === "spherse-worker-bin-req" && msg.op === "preview") {
+        const body = new TextEncoder().encode("<h1>hi</h1>").buffer;
+        port.emit({
+          type: "spherse-worker-bin-res",
+          id: msg.id,
+          ok: true,
+          preview: {
+            status: 200,
+            contentType: "text/html",
+            body,
+            headers: { "Content-Type": "text/html" },
+          },
+        });
+      } else if (msg?.type === "spherse-worker-bin-req" && msg.op === "export-zip") {
+        port.emit({
+          type: "spherse-worker-bin-res",
+          id: msg.id,
+          ok: false,
+          error: { message: "corrupted", name: "DataError" },
+        });
+      }
+    });
+
+    const preview = await runtime.readPreviewResource("p1", "panel.html", { urlEncoded: true });
+    expect(preview.status).toBe(200);
+    expect(new TextDecoder().decode(preview.body)).toBe("<h1>hi</h1>");
+    expect(frames).toHaveLength(0);
+
+    await expect(runtime.exportProjectZip("p1")).rejects.toMatchObject({
+      name: "DataError",
+      message: "corrupted",
+    });
+  });
+
+  it("times out a stuck binary request without terminating or resetting the worker", async () => {
+    vi.useFakeTimers();
+    try {
+      const { port, createdCount } = installFakeDedicatedWorker();
+      const runtime = new RuntimeWorker({ previewTimeoutMs: 250 });
+      activeRuntimes.push(runtime);
+      const onClosed = vi.fn();
+      runtime.onClosed(onClosed);
+
+      const ready = runtime.acquire().ready;
+      port.emit({ type: READY_SIGNAL });
+      await ready;
+
+      const pending = runtime.readPreviewResource("p1", "slow.html");
+      const assertion = expect(pending).rejects.toMatchObject({
+        name: "TimeoutError",
+        message: "worker binary request timeout",
+      });
+      await vi.advanceTimersByTimeAsync(300);
+      await assertion;
+
+      expect(port.terminate).not.toHaveBeenCalled();
+      expect(onClosed).not.toHaveBeenCalled();
+      expect(createdCount()).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("rejects in-flight binary requests on suspend, dispose, shutdown, and worker error", async () => {
+    {
+      const { port, runtime } = await connectTransport();
+      const pending = runtime.readPreviewResource("p1", "a.html");
+      await vi.waitFor(() =>
+        expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "spherse-worker-bin-req" })),
+      );
+      runtime.suspend();
+      await expect(pending).rejects.toThrow("spherse runtime worker suspended");
+      expect(port.terminate).toHaveBeenCalledTimes(1);
+    }
+    {
+      const { port, runtime } = await connectTransport();
+      const pending = runtime.exportProjectZip("p1");
+      await vi.waitFor(() =>
+        expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "spherse-worker-bin-req" })),
+      );
+      runtime.dispose();
+      await expect(pending).rejects.toThrow("spherse runtime worker disposed");
+      expect(port.terminate).toHaveBeenCalledTimes(1);
+    }
+    {
+      const { port, runtime } = await connectTransport();
+      const pending = runtime.readPreviewResource("p1", "b.html");
+      await vi.waitFor(() =>
+        expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "spherse-worker-bin-req" })),
+      );
+      const shutdownPromise = runtime.shutdown(100);
+      await expect(pending).rejects.toThrow("spherse runtime worker shut down");
+      port.emit({ type: SHUTDOWN_ACK_SIGNAL });
+      await shutdownPromise;
+    }
+    {
+      const { port, runtime } = await connectTransport();
+      const pending = runtime.readPreviewResource("p1", "c.html");
+      await vi.waitFor(() =>
+        expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "spherse-worker-bin-req" })),
+      );
+      port.triggerError("boom");
+      await expect(pending).rejects.toThrow("spherse runtime worker closed");
+    }
+  });
 });

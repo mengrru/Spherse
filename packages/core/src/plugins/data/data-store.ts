@@ -115,9 +115,13 @@ export function createDataStore(opts: CreateDataStoreOptions): DataStore {
       throw new Error(`data file exceeds 20MB limit: ${rel}`);
     }
     await fsPort.mkdirp(dirname(rel));
-    const tmp = tmpRelFor(rel);
-    await fsPort.writeBinaryFile(tmp, bytes);
-    await fsPort.rename(tmp, rel);
+    if (fsPort.capabilities.atomicRename) {
+      const tmp = tmpRelFor(rel);
+      await fsPort.writeBinaryFile(tmp, bytes);
+      await fsPort.rename(tmp, rel);
+    } else {
+      await fsPort.writeBinaryFile(rel, bytes);
+    }
     const version = await sha256Hex(bytes);
     outlineCache.invalidateFile(rel);
     pendingEvents.push({

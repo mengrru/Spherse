@@ -423,6 +423,36 @@ export default [
     },
   },
   {
+    files: ["packages/storage/src/**/*.ts"],
+    ignores: [
+      "packages/storage/src/**/__tests__/**",
+      "packages/storage/src/**/*.test.ts",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["node:*", "cordis", "cordis/*", "@spherse/*"],
+              message:
+                "@spherse/storage 是零依赖底层存储包（browser-safe）：禁止引入 node:*、cordis 或其他 @spherse/* 包",
+            },
+          ],
+        },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "ImportExpression[source.type='Literal'][source.value=/^(?:node:|cordis(?:\\/|$)|@spherse\\/)/]",
+          message:
+            "@spherse/storage 是零依赖底层存储包（browser-safe）：禁止动态引入 node:*、cordis 或其他 @spherse/* 包",
+        },
+      ],
+    },
+  },
+  {
     files: ["packages/rpc/src/**/*.{ts,tsx,js,mjs}"],
     ignores: ["packages/rpc/src/**/__tests__/**", "packages/rpc/src/**/*.test.{ts,tsx}"],
     rules: {
