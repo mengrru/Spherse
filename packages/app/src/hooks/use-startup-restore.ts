@@ -8,6 +8,7 @@ import { isIndexRoute } from "../lib/route-params";
 import { createRpcGlobalApiClient } from "../lib/rpc/api-adapter";
 import { getSharedRpcClient } from "../lib/rpc/shared";
 import { prefetchConnectionCapabilities } from "../queries/capabilities";
+import { preloadProjectScope } from "../route-preload";
 import { useAppStore, type ConnectionConfig } from "../stores/app-store";
 import { useBusStore } from "../stores/bus-store";
 import { useSettingsStore } from "../stores/settings-store";
@@ -15,7 +16,6 @@ import { useReconnectedSync } from "./useReconnectedSync";
 
 interface UseStartupRestoreOptions {
   resolveProjectRoute: (projectId: string, lastRoute?: string) => string;
-  preloadRoute?: (routePath: string) => Promise<void>;
 }
 
 interface RunRestoreOptions {
@@ -26,7 +26,6 @@ interface RunRestoreOptions {
 
 export function useStartupRestore({
   resolveProjectRoute,
-  preloadRoute,
 }: UseStartupRestoreOptions) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -41,7 +40,6 @@ export function useStartupRestore({
   const inFlightRef = useRef(false);
   const locationRef = useRef(location);
   const resolveProjectRouteRef = useRef(resolveProjectRoute);
-  const preloadRouteRef = useRef(preloadRoute);
 
   useLayoutEffect(() => {
     locationRef.current = location;
@@ -49,8 +47,7 @@ export function useStartupRestore({
 
   useLayoutEffect(() => {
     resolveProjectRouteRef.current = resolveProjectRoute;
-    preloadRouteRef.current = preloadRoute;
-  }, [resolveProjectRoute, preloadRoute]);
+  }, [resolveProjectRoute]);
 
   useEffect(() => {
     if (pendingFromLocation !== null && location !== pendingFromLocation) {
@@ -127,11 +124,10 @@ export function useStartupRestore({
             } else if (bridge.startup?.redirectMissingProjectToIndex && !isIndexRoute(currentPath)) {
               targetRoute = "/";
             }
-            const effectiveRoute = targetRoute ?? currentPath;
-            await Promise.all([
-              prefetchCaps(conn).catch(() => {}),
-              preloadRouteRef.current?.(effectiveRoute).catch(() => {}),
-            ]);
+            if (activeProjectId) {
+              preloadProjectScope();
+            }
+            await prefetchCaps(conn).catch(() => {});
             if (!mountedRef.current || gen !== restoreGenRef.current) return;
             if (targetRoute !== null) {
               await navigateWithGate(targetRoute);

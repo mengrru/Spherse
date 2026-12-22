@@ -41,7 +41,7 @@
 
 ## 路由模型
 
-- Hash Router（`router.tsx`）：`/` → App shell（`GlobalErrorBoundary`）与同步的 `OnboardingPage`、`ChatPage`；`*` 重定向 `/`；其余子路由与重弹窗走 `lazy-with-retry`（组件级预加载缓存直渲 + 空闲预热 + `DelayedFallback`）
+- Hash Router（`router.tsx`）：`/` → App shell（`GlobalErrorBoundary`）与同步的 `OnboardingPage`、`ChatPage`；`*` 重定向 `/`；其余子路由与重弹窗走 `lazy-with-retry`（路由 chunk 空闲预热 + `DelayedFallback`）
   - `project/:projectId` → `ProjectScope` → index（首页）/ `chat/:sessionId` / `content` / `browser`；顶层、主内容区与分窗经 `PageTransition` + `lib/route-transition.ts` 做纯淡入过渡（遵守 `prefers-reduced-motion`）
 - Settings（App 级）与全局搜索（ProjectScope 级，Cmd/Ctrl+P）均为 `app-ui-store` 控制的 modal，非路由；`pages/` 仅做薄 route adapter，remount key 下放至各 page
 - chat `?messageId=<seq>` 由 `useLocateMessage` 加载历史并高亮后 replace 清除；nav 栈与 `lastRoute` 经 `lib/route-params.ts` 剥离该参防循环
@@ -79,7 +79,7 @@
 | UiSdkBridge | fs-watch | 校验 `iframe-registry.ts` 分发 action / preview-fetch，300ms 防抖定向转发事件（见 [ui-sdk.md](ui-sdk.md)） |
 
 - 项目级桥统一挂 `ProjectRuntimeBridges`；App 级挂 `ApprovalNoticeBridge`、`UpdateNoticeBridge`、`AuthNoticeBridge` 与 `ConnectionCapabilitiesBridge`
-- 启动恢复由 `useStartupRestore` 编排：释放 `initializing` 前先预加载目标路由并经 Location 身份门禁跳转防首页闪烁；`runtime-recovery` 失败进 `<StartupRecoveryView />` 并延迟 `AuthNoticeBridge`
+- 启动恢复由 `useStartupRestore` 编排：释放 `initializing` 前先经 Location 身份门禁跳转防首页闪烁并预热 `ProjectScope`；`runtime-recovery` 失败进 `<StartupRecoveryView />` 并延迟 `AuthNoticeBridge`
 - 重连置 `resumedAt`，各桥经 `useReconnectedSync` 批量失效重拉；App 级重连按需恢复 `restoreError` 或刷项目列表并对消失项目重定向
 
 ## 项目生命周期

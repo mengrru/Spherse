@@ -19,7 +19,6 @@ import { useHostBridge } from "./context/host-bridge-context";
 import { useFeature } from "./lib/use-feature";
 import { useSettingsStore } from "./stores/settings-store";
 import { useStartupRestore } from "./hooks/use-startup-restore";
-import { preloadRouteForPath } from "./route-preload";
 
 function AppOutletTransition() {
   const location = useLocation();
@@ -45,7 +44,6 @@ export function App() {
   const loadPrefs = useSettingsStore((state) => state.loadPrefs);
   const { retrying, pendingNavigation, retryRestore } = useStartupRestore({
     resolveProjectRoute: buildProjectRoute,
-    preloadRoute: preloadRouteForPath,
   });
 
   useEffect(() => {

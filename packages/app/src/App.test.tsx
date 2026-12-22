@@ -14,7 +14,7 @@ import { useSettingsStore } from "./stores/settings-store";
 import type { AuthHostApi, HostBridge, ProjectHostApi } from "./lib/host-bridge";
 import { App } from "./App";
 
-const mockPreloadRouteForPath = vi.hoisted(() => vi.fn(async () => {}));
+const mockPreloadProjectScope = vi.hoisted(() => vi.fn());
 const mockReconnect = vi.hoisted(() => vi.fn(async () => {}));
 const mockGetSharedRpcClient = vi.hoisted(() =>
   vi.fn(() => ({
@@ -26,7 +26,7 @@ const mockGetSharedRpcClient = vi.hoisted(() =>
 );
 
 vi.mock("./route-preload", () => ({
-  preloadRouteForPath: mockPreloadRouteForPath,
+  preloadProjectScope: mockPreloadProjectScope,
 }));
 
 vi.mock("./lib/rpc/shared", () => ({
@@ -317,18 +317,18 @@ describe("App startup anti-flash navigation", () => {
     vi.restoreAllMocks();
   });
 
-  it("navigates directly to the restored project and preloads its route without mounting index onboarding", async () => {
+  it("navigates directly to the restored project and warms ProjectScope without mounting index onboarding", async () => {
     localStorage.setItem("spherse:last-route:p1", "/chat/s1");
-    let releasePreload!: () => void;
-    mockPreloadRouteForPath.mockImplementationOnce(
+    let releaseRestore!: () => void;
+    const restoreProjects = vi.fn(
       () =>
-        new Promise<void>((resolve) => {
-          releasePreload = resolve;
+        new Promise((resolve) => {
+          releaseRestore = () =>
+            resolve([
+              { id: "p1", path: "/p1", name: "Demo", lastOpened: "2026-01-01T00:00:00.000Z" },
+            ]);
         }),
     );
-    const restoreProjects = vi.fn().mockResolvedValue([
-      { id: "p1", path: "/p1", name: "Demo", lastOpened: "2026-01-01T00:00:00.000Z" },
-    ]);
     const bridge = makeBrowserBridge({ restoreProjects });
     const onIndexMount = vi.fn();
     const onProjectMount = vi.fn();
@@ -336,15 +336,16 @@ describe("App startup anti-flash navigation", () => {
     const { router } = renderAppWithProbes(bridge, { onIndexMount, onProjectMount });
 
     await waitFor(() => {
-      expect(mockPreloadRouteForPath).toHaveBeenCalledWith("/project/p1/chat/s1");
+      expect(restoreProjects).toHaveBeenCalledTimes(1);
     });
     expect(useAppStore.getState().initializing).toBe(true);
     expect(onIndexMount).not.toHaveBeenCalled();
 
-    releasePreload();
+    releaseRestore();
     await waitFor(() => {
       expect(screen.getByTestId("project-route")).toHaveTextContent("/project/p1/chat/s1");
     });
+    expect(mockPreloadProjectScope).toHaveBeenCalledTimes(1);
     expect(onIndexMount).not.toHaveBeenCalled();
     expect(onProjectMount).toHaveBeenCalledTimes(1);
 

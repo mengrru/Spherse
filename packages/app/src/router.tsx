@@ -1,4 +1,4 @@
-import { createElement, Suspense, useState } from "react";
+import { createElement, Suspense, type ComponentType } from "react";
 import { createHashRouter, Navigate } from "react-router";
 import { App } from "./App";
 import { DelayedFallback } from "./components/DelayedFallback";
@@ -7,28 +7,19 @@ import { ChatPage } from "./pages/ChatPage";
 import { OnboardingPage } from "./pages/OnboardingPage";
 import { lazyWithRetry } from "./lib/lazy-with-retry";
 import {
-  getPreloadedComponent,
   loadBrowserPage,
   loadContentBrowserPage,
   loadProjectScope,
   loadWelcomePage,
-  type ModuleLoader,
 } from "./route-preload";
 
-export function createLazyRouteElement(loader: ModuleLoader) {
-  const LazyComponent = lazyWithRetry(loader);
-  function PreloadAwareRoute() {
-    const [{ Component }] = useState(() => ({
-      Component: getPreloadedComponent(loader),
-    }));
-    if (Component) return createElement(Component);
-    return createElement(
-      Suspense,
-      { fallback: createElement(DelayedFallback) },
-      createElement(LazyComponent),
-    );
-  }
-  return createElement(PreloadAwareRoute);
+function lazyElement(loader: () => Promise<{ default: ComponentType }>) {
+  const Component = lazyWithRetry(loader);
+  return createElement(
+    Suspense,
+    { fallback: createElement(DelayedFallback) },
+    createElement(Component),
+  );
 }
 
 export const router = createHashRouter([
@@ -43,11 +34,11 @@ export const router = createHashRouter([
       },
       {
         path: "project/:projectId",
-        element: createLazyRouteElement(loadProjectScope),
+        element: lazyElement(loadProjectScope),
         children: [
           {
             index: true,
-            element: createLazyRouteElement(loadWelcomePage),
+            element: lazyElement(loadWelcomePage),
           },
           {
             path: "chat/:sessionId",
@@ -55,11 +46,11 @@ export const router = createHashRouter([
           },
           {
             path: "content",
-            element: createLazyRouteElement(loadContentBrowserPage),
+            element: lazyElement(loadContentBrowserPage),
           },
           {
             path: "browser",
-            element: createLazyRouteElement(loadBrowserPage),
+            element: lazyElement(loadBrowserPage),
           },
         ],
       },
