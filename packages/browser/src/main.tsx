@@ -43,6 +43,16 @@ if (typeof navigator !== "undefined" && "serviceWorker" in navigator && navigato
 let activeRoot: Root | null = null;
 const swPreviewBridge = createSwPreviewBridge(readPreviewFromDefaultRuntimeWorker);
 
+function suspendRuntimeAndBridge(): void {
+  swPreviewBridge.deactivate();
+  suspendDefaultRuntimeWorker();
+}
+
+function resumeRuntimeAndBridge(): void {
+  resumeDefaultRuntimeWorker();
+  swPreviewBridge.activate();
+}
+
 function unmountActiveRoot(): void {
   if (!activeRoot) return;
   activeRoot.unmount();
@@ -59,7 +69,7 @@ function renderGate(mode: "blocked" | "taken-over"): void {
 
   const handleTakeover = async (): Promise<boolean> => {
     const result = await requestBrowserInstanceTakeover({
-      onBeforePagehideRelease: suspendDefaultRuntimeWorker,
+      onBeforePagehideRelease: suspendRuntimeAndBridge,
     });
     if (result.status !== "acquired") return false;
     if (mode === "taken-over") {
@@ -75,7 +85,7 @@ function renderGate(mode: "blocked" | "taken-over"): void {
     mode === "blocked"
       ? async (): Promise<boolean> => {
           const result = await acquireBrowserInstanceLock({
-            onBeforePagehideRelease: suspendDefaultRuntimeWorker,
+            onBeforePagehideRelease: suspendRuntimeAndBridge,
           });
           if (result.status !== "acquired") return false;
           mountApp(result.lease);
@@ -133,8 +143,8 @@ function mountApp(lease: BrowserInstanceLease): void {
     getTakeoverPromise: () => takeoverPromise,
     onTakenOver: handleTakenOver,
     acquireLock: acquireBrowserInstanceLock,
-    onBeforePagehideRelease: suspendDefaultRuntimeWorker,
-    resumeWorker: resumeDefaultRuntimeWorker,
+    onBeforePagehideRelease: suspendRuntimeAndBridge,
+    resumeWorker: resumeRuntimeAndBridge,
     probeWorker: probeDefaultRuntimeWorker,
     onError: (err) => {
       console.error("[spherse] browser resume lock reacquisition failed", err);
@@ -160,7 +170,7 @@ function mountApp(lease: BrowserInstanceLease): void {
 async function bootBrowserApp(): Promise<void> {
   try {
     const result = await acquireBrowserInstanceLock({
-      onBeforePagehideRelease: suspendDefaultRuntimeWorker,
+      onBeforePagehideRelease: suspendRuntimeAndBridge,
     });
     if (result.status === "acquired") {
       mountApp(result.lease);

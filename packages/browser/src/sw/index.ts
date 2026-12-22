@@ -62,7 +62,10 @@ async function handlePreviewRequest(event: FetchEvent): Promise<Response> {
         urlEncoded: true,
       },
     },
-    { signal: request.signal },
+    {
+      signal: request.signal,
+      scopeUrl: swScope.registration?.scope ?? new URL(assetBase(), swScope.location.origin).href,
+    },
   );
 }
 

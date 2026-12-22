@@ -112,6 +112,15 @@ export function createSwPreviewBridge(
         res.body,
       );
     } catch {
+      if (mode !== "active") {
+        sendReply(replyPort, {
+          ok: false,
+          status: 503,
+          message: "Preview gateway inactive in this window",
+          retryable: true,
+        });
+        return;
+      }
       sendReply(replyPort, {
         ok: false,
         status: 503,
@@ -121,10 +130,18 @@ export function createSwPreviewBridge(
   };
 
   const onMessage = (ev: MessageEvent) => {
-    if (target?.controller && ev.source && ev.source !== target.controller) return;
     if (!isSwPreviewRequest(ev.data)) return;
     const replyPort = ev.ports[0];
     if (!replyPort) return;
+    if (target?.controller && ev.source && ev.source !== target.controller) {
+      sendReply(replyPort, {
+        ok: false,
+        status: 503,
+        message: "Preview gateway controller mismatch",
+        retryable: true,
+      });
+      return;
+    }
     void handleRequest(ev.data, replyPort);
   };
 
