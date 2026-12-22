@@ -11,11 +11,13 @@ import {
 import { createBrowserResumeHandler, setupBrowserResumeProbe } from "./client/browser-resume-probe.js";
 import {
   probeDefaultRuntimeWorker,
+  readPreviewFromDefaultRuntimeWorker,
   resumeDefaultRuntimeWorker,
   RpcWorkerTransport,
   shutdownDefaultRuntimeWorker,
   suspendDefaultRuntimeWorker,
 } from "./client/runtime-transport.js";
+import { createSwPreviewBridge } from "./client/sw-preview-bridge.js";
 import { SingleInstanceGate } from "./SingleInstanceGate.js";
 
 if (typeof navigator !== "undefined" && "serviceWorker" in navigator && navigator.serviceWorker) {
@@ -39,6 +41,7 @@ if (typeof navigator !== "undefined" && "serviceWorker" in navigator && navigato
 }
 
 let activeRoot: Root | null = null;
+const swPreviewBridge = createSwPreviewBridge(readPreviewFromDefaultRuntimeWorker);
 
 function unmountActiveRoot(): void {
   if (!activeRoot) return;
@@ -47,6 +50,7 @@ function unmountActiveRoot(): void {
 }
 
 function renderGate(mode: "blocked" | "taken-over"): void {
+  swPreviewBridge.deactivate();
   const rootEl = document.getElementById("root");
   if (!rootEl) throw new Error("root element not found");
   unmountActiveRoot();
@@ -91,6 +95,7 @@ function mountApp(lease: BrowserInstanceLease): void {
   const handleTakenOver = (): Promise<void> => {
     if (takeoverPromise) return takeoverPromise;
     takeoverPromise = (async () => {
+      swPreviewBridge.deactivate();
       disposeResumeProbe?.();
       disposeResumeProbe = undefined;
       activeAuthDispose?.();
@@ -115,6 +120,7 @@ function mountApp(lease: BrowserInstanceLease): void {
 
   unmountActiveRoot();
   resumeDefaultRuntimeWorker();
+  swPreviewBridge.activate();
   setLocalRuntimeTransportFactory(() => new RpcWorkerTransport());
   const bridge = createBrowserHostBridge();
   activeAuthDispose = bridge.auth?.dispose;

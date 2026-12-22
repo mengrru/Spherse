@@ -18,14 +18,9 @@ import {
   type PreviewByteRange,
 } from "@spherse/sdk/preview";
 import { SDK_SOURCE } from "@spherse/sdk/source";
-import { isTransientOpfsReadError, retryOnOpfsLock } from "../opfs-lock-retry.js";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-
-interface RegistryFile {
-  projects: Array<{ id: string; name: string; dirName: string; createdAt: string; lastOpened?: string }>;
-}
 
 export interface OpfsPreviewResponse {
   status: number;
@@ -37,7 +32,6 @@ export interface OpfsPreviewResponse {
 export interface ReadOpfsPreviewOptions {
   range?: string | null;
   ifNoneMatch?: string | null;
-  storageScopePrefix?: string;
   urlEncoded?: boolean;
 }
 
@@ -56,85 +50,6 @@ export type PreviewFileReader = (
   canonicalRelPath: string,
   select: PreviewSliceSelector,
 ) => Promise<PreviewFileSlice | null>;
-
-function defaultStorageScope(): string {
-  const base = import.meta.env.BASE_URL;
-  if (base === "/" || base === "" || base === "./") return "";
-  return `${base.split("/").filter(Boolean).join("-")}/`;
-}
-
-let registryCache: { scope: string; data: RegistryFile } | null = null;
-let registryLoad: Promise<RegistryFile | null> | null = null;
-
-async function loadRegistry(scope: string): Promise<RegistryFile | null> {
-  if (registryCache && registryCache.scope === scope) return registryCache.data;
-  if (!registryLoad) {
-    registryLoad = (async () => {
-      try {
-        const root = await navigator.storage.getDirectory();
-        const segments = `${scope}spherse-registry.json`.split("/").filter((s) => s.length > 0);
-        let dir = root;
-        for (const segment of segments.slice(0, -1)) {
-          dir = await dir.getDirectoryHandle(segment);
-        }
-        const handle = await dir.getFileHandle(segments[segments.length - 1]);
-        const text = await retryOnOpfsLock(
-          async () => {
-            const file = await handle.getFile();
-            return file.text();
-          },
-          undefined,
-          isTransientOpfsReadError,
-        );
-        const parsed = JSON.parse(text) as RegistryFile;
-        registryCache = { scope, data: parsed };
-        return parsed;
-      } catch {
-        return null;
-      } finally {
-        registryLoad = null;
-      }
-    })();
-  }
-  return registryLoad;
-}
-
-export function invalidateOpfsPreviewRegistry(): void {
-  registryCache = null;
-  registryLoad = null;
-}
-
-async function findProjectDirName(projectId: string, scope: string): Promise<string | null> {
-  const registry = await loadRegistry(scope);
-  if (!registry) return null;
-  const entry = registry.projects.find((project) => project.id === projectId);
-  return entry?.dirName ?? null;
-}
-
-async function openProjectFileHandle(
-  projectId: string,
-  canonicalRelPath: string,
-  scope: string,
-): Promise<FileSystemFileHandle | null> {
-  const dirName = await findProjectDirName(projectId, scope);
-  if (!dirName) return null;
-  const root = await navigator.storage.getDirectory();
-  let dir: FileSystemDirectoryHandle = root;
-  for (const segment of `${scope}projects/${dirName}`.split("/")) {
-    if (!segment) continue;
-    dir = await dir.getDirectoryHandle(segment);
-  }
-  const segments = canonicalRelPath.split("/").filter((segment) => segment.length > 0 && segment !== ".");
-  if (segments.length === 0) return null;
-  for (const segment of segments) {
-    if (segment === "..") return null;
-  }
-  const fileName = segments[segments.length - 1];
-  for (const segment of segments.slice(0, -1)) {
-    dir = await dir.getDirectoryHandle(segment);
-  }
-  return dir.getFileHandle(fileName);
-}
 
 function encodeFreshBuffer(text: string): ArrayBuffer {
   const bytes = encoder.encode(text);
@@ -275,55 +190,4 @@ export async function servePreviewResource(
     }
     return textError(503, "Resource temporarily unavailable");
   }
-}
-
-export async function readOpfsPreviewResource(
-  projectId: string,
-  rawRelPath: string,
-  options: ReadOpfsPreviewOptions = {},
-): Promise<OpfsPreviewResponse> {
-  const scope = options.storageScopePrefix ?? defaultStorageScope();
-  const resolveVirtualRoot = async (): Promise<string> => {
-    let dirName = await findProjectDirName(projectId, scope);
-    if (!dirName) {
-      invalidateOpfsPreviewRegistry();
-      dirName = await findProjectDirName(projectId, scope);
-    }
-    return `/${scope}projects/${dirName ?? `unknown-${projectId}`}`;
-  };
-
-  const reader: PreviewFileReader = async (canonicalPath, select) => {
-    let fileHandle: FileSystemFileHandle | null;
-    try {
-      fileHandle = await openProjectFileHandle(projectId, canonicalPath, scope);
-      if (!fileHandle) throw new Error("missing");
-    } catch {
-      invalidateOpfsPreviewRegistry();
-      try {
-        fileHandle = await openProjectFileHandle(projectId, canonicalPath, scope);
-        if (!fileHandle) return null;
-      } catch {
-        return null;
-      }
-    }
-    const handle = fileHandle;
-    return retryOnOpfsLock(
-      async () => {
-        const file = await handle.getFile();
-        const meta = { size: file.size, mtime: file.lastModified };
-        const mode = select(meta);
-        if (mode === "skip") {
-          return { ...meta, data: null };
-        }
-        const data = mode
-          ? await file.slice(mode.start, mode.end + 1).arrayBuffer()
-          : await file.arrayBuffer();
-        return { ...meta, data };
-      },
-      undefined,
-      isTransientOpfsReadError,
-    );
-  };
-
-  return servePreviewResource(resolveVirtualRoot, rawRelPath, reader, options);
 }
