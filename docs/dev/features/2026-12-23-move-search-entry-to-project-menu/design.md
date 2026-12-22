@@ -107,3 +107,4 @@ useEffect(() => {
 ## Review 记录
 
 - 2026-12-23 设计评审（subagent）：无 critical / important；medium 3 项（`<aside>` 显式保留 `select-none`、`SidePanel` 兼顾桌面未固定 hover 收起且不在窄屏挂 120ms 定时器、测试断言与 `useAppUiStore` 复位细节）及 minor 2 项（`SKILL.md` 术语统一为「左下角项目切换菜单」、同步 E2E 用例标题）已全部采纳入本设计。
+- 2026-12-23 代码审查（subagent，commit `70d833bb`）：无 critical / important；已采纳修复 medium 1 项（拆分为窄屏细指针 / 宽屏粗指针两个单维度测试覆盖合取隐藏条件）与 minor 3 项（补充 `aria-keyshortcuts`、覆盖 `MacIntel` / `Win32` 双平台快捷键分支、补充 `SidePanel` 固定态不变性回归测试）。

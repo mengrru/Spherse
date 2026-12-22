@@ -149,29 +149,56 @@ describe("ProjectSwitcher surface gating", () => {
     expect(screen.queryByRole("menuitem", { name: "Import from Backup" })).not.toBeInTheDocument();
   });
 
-  it("opens global search from the project menu and shows the shortcut hint only on wide fine-pointer viewports", async () => {
-    const user = userEvent.setup();
-    renderSwitcher("desktop");
+  it.each([
+    { platform: "MacIntel", expectedLabel: "⌘P", expectedAria: "Meta+P" },
+    { platform: "Win32", expectedLabel: "Ctrl P", expectedAria: "Control+P" },
+  ])(
+    "opens global search and shows platform shortcut ($expectedLabel) on wide fine-pointer viewports",
+    async ({ platform, expectedLabel, expectedAria }) => {
+      const platformDescriptor = Object.getOwnPropertyDescriptor(Navigator.prototype, "platform");
+      Object.defineProperty(navigator, "platform", { value: platform, configurable: true });
+      try {
+        const user = userEvent.setup();
+        renderSwitcher("desktop");
 
-    await user.click(screen.getByRole("button", { name: /Alpha/ }));
-    const searchItem = await screen.findByRole("menuitem", { name: "Search" });
-    const shortcut = searchItem.querySelector('[data-slot="dropdown-menu-shortcut"]');
-    expect(shortcut).not.toBeNull();
-    expect(shortcut).toHaveAttribute("aria-hidden", "true");
-    expect(shortcut?.textContent).toMatch(/^(⌘P|Ctrl P)$/);
+        await user.click(screen.getByRole("button", { name: /Alpha/ }));
+        const searchItem = await screen.findByRole("menuitem", { name: "Search" });
+        expect(searchItem).toHaveAttribute("aria-keyshortcuts", expectedAria);
+        const shortcut = searchItem.querySelector('[data-slot="dropdown-menu-shortcut"]');
+        expect(shortcut).not.toBeNull();
+        expect(shortcut).toHaveAttribute("aria-hidden", "true");
+        expect(shortcut?.textContent).toBe(expectedLabel);
 
-    await user.click(searchItem);
-    expect(useAppUiStore.getState().globalSearchOpen).toBe(true);
-  });
+        await user.click(searchItem);
+        expect(useAppUiStore.getState().globalSearchOpen).toBe(true);
+      } finally {
+        if (platformDescriptor) {
+          Object.defineProperty(navigator, "platform", platformDescriptor);
+        } else {
+          Reflect.deleteProperty(navigator, "platform");
+        }
+      }
+    },
+  );
 
-  it("hides the search shortcut hint on narrow or coarse-pointer viewports", async () => {
-    const media = stubMatchMedia({ "(max-width: 767px)": true, "(pointer: coarse)": true });
+  it.each([
+    {
+      label: "narrow fine-pointer",
+      mediaState: { "(max-width: 767px)": true, "(pointer: coarse)": false },
+    },
+    {
+      label: "wide coarse-pointer",
+      mediaState: { "(max-width: 767px)": false, "(pointer: coarse)": true },
+    },
+  ])("hides the search shortcut hint on $label viewports", async ({ mediaState }) => {
+    const media = stubMatchMedia(mediaState);
     try {
       const user = userEvent.setup();
       renderSwitcher("web");
 
       await user.click(screen.getByRole("button", { name: /Alpha/ }));
       const searchItem = await screen.findByRole("menuitem", { name: "Search" });
+      expect(searchItem).not.toHaveAttribute("aria-keyshortcuts");
       expect(searchItem.querySelector('[data-slot="dropdown-menu-shortcut"]')).toBeNull();
     } finally {
       media.restore();

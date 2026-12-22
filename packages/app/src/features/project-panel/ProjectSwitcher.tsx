@@ -90,6 +90,7 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
   const isNarrow = useViewport() === "narrow";
   const openSubOnHover = usePointer() === "fine";
   const showSearchShortcut = !isNarrow && openSubOnHover;
+  const macPlatform = isMacPlatform();
   const inProjectScope = useProjectCtxOrNull() !== null;
   const openGlobalSearch = useAppUiStore((state) => state.setGlobalSearchOpen);
   const subMenuSide = isNarrow ? "bottom" : "right";
@@ -238,11 +239,14 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
                 </DropdownMenuSub>
               )}
               {inProjectScope && (
-                <DropdownMenuItem onClick={() => openGlobalSearch(true)}>
+                <DropdownMenuItem
+                  aria-keyshortcuts={showSearchShortcut ? (macPlatform ? "Meta+P" : "Control+P") : undefined}
+                  onClick={() => openGlobalSearch(true)}
+                >
                   {t("global-search.search")}
                   {showSearchShortcut && (
                     <DropdownMenuShortcut aria-hidden="true">
-                      {isMacPlatform() ? "⌘P" : "Ctrl P"}
+                      {macPlatform ? "⌘P" : "Ctrl P"}
                     </DropdownMenuShortcut>
                   )}
                 </DropdownMenuItem>

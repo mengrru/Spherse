@@ -160,6 +160,18 @@ describe("SidePanel desktop branch", () => {
     expect(typeof projectPanelState.lastProps.pinToggle?.onToggle).toBe("function");
   });
 
+  it("keeps the pinned desktop panel visible when global search opens", () => {
+    setMobile(false);
+    useSidePanelStore.setState({ pinned: true });
+    renderWithProviders(<SidePanel />);
+
+    act(() => {
+      useAppUiStore.getState().setGlobalSearchOpen(true);
+    });
+    expect(useSidePanelStore.getState().pinned).toBe(true);
+    expect(desktopPanel().hasAttribute("inert")).toBe(false);
+  });
+
   it("hides the unpinned hovered panel when global search opens", async () => {
     setMobile(false);
     const user = userEvent.setup();
