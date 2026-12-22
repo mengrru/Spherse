@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ApiClient } from "../../../lib/api";
+import type { ProjectRpcClient } from "../../../lib/rpc/typed";
 import { useBusSubscription } from "../../../hooks/useBusSubscription";
 
 interface UseContentEditorOptions {
-  client: ApiClient;
+  rpc: ProjectRpcClient;
   projectId: string;
   filePath: string;
   content: string | null;
@@ -11,7 +11,7 @@ interface UseContentEditorOptions {
 }
 
 export function useContentEditor({
-  client,
+  rpc,
   projectId,
   filePath,
   content,
@@ -63,7 +63,7 @@ export function useContentEditor({
     setSaving(true);
     setSaveError(null);
     try {
-      await client.saveContent(filePath, editedContent);
+      await rpc.call("content.save", { path: filePath, content: editedContent });
       setContent(editedContent);
       setEditBaseline(editedContent);
       setIsEditing(false);
@@ -73,16 +73,19 @@ export function useContentEditor({
     } finally {
       setSaving(false);
     }
-  }, [client, filePath, editedContent, isDirty, saving, setContent]);
+  }, [rpc, filePath, editedContent, isDirty, saving, setContent]);
 
   const reloadFromDisk = async () => {
-    const data = await client.getContent(filePath);
-    if (data) {
+    try {
+      const data = await rpc.call("content.read", { path: filePath });
       setContent(data.content);
       setEditedContent(data.content);
       setEditBaseline(data.content);
+      setSaveError(null);
+      setConflict(false);
+    } catch (err) {
+      setSaveError((err as Error).message);
     }
-    setConflict(false);
   };
 
   useEffect(() => {

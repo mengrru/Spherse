@@ -7,13 +7,16 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { HostBridgeProvider } from "../../context/host-bridge-context";
 import { ProjectProvider } from "../../context/project-context";
 import { createMockHostBridge } from "../../test/host-bridge";
+import { createMockProjectRpc } from "../../test/rpc";
 import { projectQueryKeys } from "../../queries/keys";
 import { useFloatingChatStore } from "../floating-chat/store";
 import { getDefaultFloatingState } from "../floating-chat";
 import { useSelectionSessionHandlers } from "./use-selection-session-handlers";
 
+const mockProjectRpc = createMockProjectRpc();
+
 vi.mock("../../lib/use-connection", () => ({
-  useApiClient: () => ({}),
+  useProjectRpc: () => mockProjectRpc,
   useConnection: () => ({ baseUrl: "http://localhost", accessToken: null }),
 }));
 

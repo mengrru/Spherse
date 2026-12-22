@@ -5,15 +5,20 @@ import type { AgentMcpConfig } from "../../lib/types";
 import type { Surface } from "../../lib/host-bridge";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { createTestQueryClient, renderWithProviders } from "../../test/render";
+import { createMockProjectRpc } from "../../test/rpc";
 import { McpDialog } from "./McpDialog";
 
 const getAgentMcp = vi.fn<() => Promise<AgentMcpConfig>>();
 const updateAgentMcp = vi.fn(async () => ({ servers: [] }));
-const listAgents = vi.fn(async () => [{ id: "a1", slug: "agent-1", name: "Agent 1" }]);
-const mockApiClient = { listAgents, getAgentMcp, updateAgentMcp };
+const listAgents = vi.fn(async () => [{ id: "a1", slug: "agent-1", name: "Agent 1", memoryEnabled: false }]);
+const mockProjectRpc = createMockProjectRpc({
+  "agents.list": () => listAgents(),
+  "agents.getMcp": () => getAgentMcp(),
+  "agents.updateMcp": () => updateAgentMcp(),
+});
 
 vi.mock("../../lib/use-connection", () => ({
-  useApiClient: () => mockApiClient,
+  useProjectRpc: () => mockProjectRpc,
   useConnection: () => ({ baseUrl: "http://localhost:5173", accessToken: null }),
 }));
 

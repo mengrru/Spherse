@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useWelcomePage } from "../../queries/welcome-page";
 import { connectMockBus, emitBusEvent, stubMockBusSocket, teardownMockBus } from "../../test/bus";
 import { renderWithProviders } from "../../test/render";
+import { createMockProjectRpc, createMockResourceClient } from "../../test/rpc";
 import { WelcomePage } from "./index";
 
 vi.mock("../../lib/rpc/shared", async (importOriginal) =>
@@ -12,10 +13,14 @@ vi.mock("../../queries/welcome-page", () => ({
   useWelcomePage: vi.fn(),
 }));
 
+const mockProjectRpc = createMockProjectRpc();
+const mockResources = createMockResourceClient({
+  getPreviewUrl: (path: string) => `http://localhost:5173/api/projects/p1/preview/${path}`,
+});
+
 vi.mock("../../lib/use-connection", () => ({
-  useApiClient: () => ({
-    getPreviewUrl: (path: string) => `http://localhost:5173/api/projects/p1/preview/${path}`,
-  }),
+  useProjectRpc: () => mockProjectRpc,
+  useResourceClient: () => mockResources,
   useConnection: () => ({ baseUrl: "http://localhost:5173", accessToken: null }),
 }));
 

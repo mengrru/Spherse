@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { RpcErrorCode, type ConnectionCapabilitiesResponse } from "@spherse/contracts";
-import { RpcCallError } from "@spherse/rpc";
-import { ApiError } from "../lib/api";
-import { useGlobalApiClient } from "../lib/use-connection";
+import { isRpcError } from "../lib/rpc/errors";
+import { useGlobalRpc } from "../lib/use-connection";
 import { useAppStore } from "../stores/app-store";
 import { useBusStore } from "../stores/bus-store";
 import { connectionQueryKeys } from "../queries/keys";
@@ -18,9 +17,7 @@ const MAX_RETRY_MS = 30_000;
 const MAX_RETRY_ATTEMPTS = 5;
 
 function isMethodNotFoundError(err: unknown): boolean {
-  if (err instanceof ApiError && err.rpcCode === RpcErrorCode.MethodNotFound) return true;
-  if (err instanceof RpcCallError && err.code === RpcErrorCode.MethodNotFound) return true;
-  return false;
+  return isRpcError(err, RpcErrorCode.MethodNotFound);
 }
 
 export function ConnectionCapabilitiesBridge() {
@@ -30,7 +27,7 @@ export function ConnectionCapabilitiesBridge() {
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   const hasRestoreError = useAppStore((s) => s.restoreError !== null);
   const resumedAt = useBusStore((s) => s.resumedAt);
-  const globalClient = useGlobalApiClient();
+  const globalRpc = useGlobalRpc();
   const queryClient = useQueryClient();
 
   const connKey = `${baseUrl}\0${accessToken ?? ""}`;
@@ -53,15 +50,15 @@ export function ConnectionCapabilitiesBridge() {
 
   const fetchCapabilities = useCallback(
     (resetRetry = true) => {
-      if (!globalClient) return;
+      if (!globalRpc) return;
       clearRetryTimer();
       if (resetRetry) {
         retryAttemptRef.current = 0;
       }
       const requestId = ++requestIdRef.current;
       inFlightRef.current = true;
-      void globalClient
-        .getConnectionCapabilities()
+      void globalRpc
+        .call("connection.capabilities")
         .then((data) => {
           if (requestId !== requestIdRef.current) return;
           inFlightRef.current = false;
@@ -86,7 +83,7 @@ export function ConnectionCapabilitiesBridge() {
           }, delay);
         });
     },
-    [globalClient, queryClient, clearRetryTimer],
+    [globalRpc, queryClient, clearRetryTimer],
   );
 
   useEffect(() => {
@@ -153,7 +150,7 @@ export function ConnectionCapabilitiesBridge() {
       return;
     }
 
-    if (globalClient && !unsupportedRef.current && !inFlightRef.current && retryTimerRef.current === null) {
+    if (globalRpc && !unsupportedRef.current && !inFlightRef.current && retryTimerRef.current === null) {
       const cached = queryClient.getQueryData<ConnectionCapabilitiesResponse>(
         connectionQueryKeys.capabilities(),
       );
@@ -167,7 +164,7 @@ export function ConnectionCapabilitiesBridge() {
     projectsKey,
     activeProjectId,
     hasRestoreError,
-    globalClient,
+    globalRpc,
     queryClient,
     fetchCapabilities,
     clearRetryTimer,

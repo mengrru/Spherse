@@ -24,8 +24,7 @@ import { stripMessageId } from "../lib/route-params";
 import { ProjectProvider } from "../context/project-context";
 import { useHostBridge } from "../context/host-bridge-context";
 import { useFeature } from "../lib/use-feature";
-import { useApiClient } from "../lib/use-connection";
-import { useConnection } from "../lib/use-connection";
+import { useConnection, useProjectRpc } from "../lib/use-connection";
 import { ProjectRuntimeBridges } from "./ProjectRuntimeBridges";
 
 export function ProjectScope() {
@@ -36,7 +35,7 @@ export function ProjectScope() {
   const bridge = useHostBridge();
   const remoteConnection = useFeature("remote-connection");
   const project = useAppStore((s) => (projectId ? s.projects.get(projectId) : undefined));
-  const client = useApiClient(projectId);
+  const rpc = useProjectRpc(projectId);
   const connection = useConnection();
   const initializing = useAppStore((s) => s.initializing);
   const setActiveProject = useAppStore((s) => s.setActiveProject);
@@ -51,7 +50,7 @@ export function ProjectScope() {
     connection.accessToken,
   );
   useProjectNavHistory(projectId ?? "");
-  useAgentBusRefresh(projectId, client);
+  useAgentBusRefresh(projectId, rpc);
   useSessionBusRefresh(projectId);
   useIdlePreload(preloadProjectRoutes);
   useEffect(() => {

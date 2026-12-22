@@ -3,7 +3,7 @@ import { Loader2 } from "lucide-react";
 import { useI18n } from "@spherse/i18n/react";
 import type { SessionStatusResponse } from "@spherse/contracts";
 import { useProjectCtx } from "../../context/project-context";
-import { useApiClient } from "../../lib/use-connection";
+import { useProjectRpc } from "../../lib/use-connection";
 import type { SessionInfo } from "../../lib/types";
 import {
   Dialog,
@@ -65,15 +65,15 @@ function TurnTokenCell({ label, value, unknownLabel }: { label: string; value: n
 export function SessionStatusDialog({ session, open, onOpenChange }: SessionStatusDialogProps) {
   const { t } = useI18n();
   const { projectId } = useProjectCtx();
-  const client = useApiClient(projectId);
+  const rpc = useProjectRpc(projectId);
   const [state, dispatch] = useReducer(statusReducer, { mode: "loading" } satisfies StatusState);
 
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
     dispatch({ type: "loading" });
-    client
-      .getSessionStatus(session.agentId, session.id)
+    rpc
+      .call("sessions.status", { agentId: session.agentId, sessionId: session.id })
       .then((result) => {
         if (cancelled) return;
         dispatch({ type: "loaded", status: result });
@@ -85,7 +85,7 @@ export function SessionStatusDialog({ session, open, onOpenChange }: SessionStat
     return () => {
       cancelled = true;
     };
-  }, [open, session.agentId, session.id, client]);
+  }, [open, session.agentId, session.id, rpc]);
 
   const status = state.mode === "loaded" ? state.status : null;
   const limit = status ? status.contextWindowLimit : null;

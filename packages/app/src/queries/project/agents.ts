@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import type { ApiClient } from "../../lib/api";
+import type { ProjectRpcClient } from "../../lib/rpc/typed";
 import { queryClient } from "../client";
 import { projectQueryKeys } from "../keys";
 import type { AgentSummary } from "../../lib/types";
@@ -9,11 +9,11 @@ import { refreshProjectSessions } from "./sessions";
 
 const EMPTY_AGENTS: AgentSummary[] = [];
 
-export function useProjectAgents(projectId: string, client: ApiClient | null) {
+export function useProjectAgents(projectId: string, rpc: ProjectRpcClient | null) {
   const agentsQuery = useQuery({
     queryKey: projectQueryKeys.agents(projectId),
-    queryFn: () => client!.listAgents(),
-    enabled: Boolean(projectId && client),
+    queryFn: () => rpc!.call("agents.list"),
+    enabled: Boolean(projectId && rpc),
   });
   return {
     agents: agentsQuery.data ?? EMPTY_AGENTS,
@@ -24,14 +24,14 @@ export function useProjectAgents(projectId: string, client: ApiClient | null) {
 
 export function useProjectAgentProfile(
   projectId: string,
-  client: ApiClient | null,
+  rpc: ProjectRpcClient | null,
   agentId: string | undefined,
   enabled = true,
 ) {
   return useQuery({
     queryKey: projectQueryKeys.agent(projectId, agentId ?? ""),
-    queryFn: () => client!.getAgent(agentId!),
-    enabled: Boolean(enabled && projectId && client && agentId),
+    queryFn: () => rpc!.call("agents.get", { id: agentId! }),
+    enabled: Boolean(enabled && projectId && rpc && agentId),
   });
 }
 
@@ -39,10 +39,13 @@ export function getCachedAgents(projectId: string): AgentSummary[] {
   return queryClient.getQueryData(projectQueryKeys.agents(projectId)) ?? EMPTY_AGENTS;
 }
 
-export async function ensureProjectAgents(projectId: string, client: ApiClient): Promise<AgentSummary[]> {
+export async function ensureProjectAgents(
+  projectId: string,
+  rpc: ProjectRpcClient,
+): Promise<AgentSummary[]> {
   return queryClient.ensureQueryData({
     queryKey: projectQueryKeys.agents(projectId),
-    queryFn: () => client.listAgents(),
+    queryFn: () => rpc.call("agents.list"),
   });
 }
 
@@ -52,26 +55,34 @@ export async function refreshProjectAgents(projectId: string): Promise<void> {
 
 export async function createProjectAgent(
   projectId: string,
-  client: ApiClient,
+  rpc: ProjectRpcClient,
   slug: string,
   content: string,
   themeContent?: string,
 ): Promise<void> {
-  await client.createAgent(slug, content, themeContent);
+  await rpc.call("agents.create", {
+    slugBase: slug,
+    content,
+    ...(themeContent !== undefined ? { themeContent } : {}),
+  });
   await refreshProjectAgents(projectId);
   await refreshProjectSessions(projectId);
 }
 
 export async function updateProjectAgent(
   projectId: string,
-  client: ApiClient,
+  rpc: ProjectRpcClient,
   agentId: string,
   content: string,
   themeContent?: string,
 ): Promise<void> {
   const generation = getProjectGeneration(projectId);
   const previousSlug = getCachedAgents(projectId).find((a) => a.id === agentId)?.slug;
-  await client.updateAgent(agentId, content, themeContent);
+  await rpc.call("agents.update", {
+    id: agentId,
+    content,
+    ...(themeContent !== undefined ? { themeContent } : {}),
+  });
   if (!isCurrentProjectGeneration(projectId, generation)) return;
   if (themeContent !== undefined) {
     if (previousSlug) {
@@ -88,12 +99,12 @@ export async function updateProjectAgent(
 
 export async function deleteProjectAgent(
   projectId: string,
-  client: ApiClient,
+  rpc: ProjectRpcClient,
   agentId: string,
 ): Promise<void> {
   const generation = getProjectGeneration(projectId);
   const deletedSlug = getCachedAgents(projectId).find((a) => a.id === agentId)?.slug;
-  await client.deleteAgent(agentId);
+  await rpc.call("agents.delete", { id: agentId });
   if (!isCurrentProjectGeneration(projectId, generation)) return;
   if (deletedSlug) {
     useAgentThemeStore.getState().bumpAgent(projectId, deletedSlug);

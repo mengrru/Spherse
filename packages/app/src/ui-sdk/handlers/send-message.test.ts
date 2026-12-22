@@ -1,12 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError } from "../../lib/api";
+import { RpcErrorCode } from "@spherse/contracts";
+import { RpcCallError } from "@spherse/rpc";
+import { createMockProjectRpc } from "../../test/rpc";
+import type { ActionContext } from "../types";
 
 const mockWsSend = vi.fn();
 const mockSetFloatingChat = vi.fn();
 const mockNavigate = vi.fn();
 const mockPostMessage = vi.fn();
 const mockToastError = vi.fn();
-const mockClientSendMessage = vi.fn();
+const mockRpcSendMessage = vi.fn();
 
 const sessionsState = vi.fn(() => ({} as Record<string, unknown>));
 const projectSessions = vi.fn(() => [{ id: "s1", agentId: "a1" }] as any[]);
@@ -25,7 +28,7 @@ vi.mock("../../features/chat/runtime/session-store", () => ({
 }));
 
 vi.mock("../../queries/project", () => ({
-  ensureProjectSession: (_projectId: string, _client: unknown, sessionId: string) =>
+  ensureProjectSession: (_projectId: string, _rpc: unknown, sessionId: string) =>
     Promise.resolve(projectSessions().find((session) => session.id === sessionId) ?? null),
 }));
 
@@ -46,19 +49,26 @@ vi.mock("../../features/floating-chat", () => ({
 const { dispatchAction } = await import("../registry");
 await import("./send-message");
 
-function makeCtx(overrides: Record<string, unknown> = {}) {
+function makeCtx(overrides: Partial<ActionContext> = {}): ActionContext {
   return {
     projectId: "proj-1",
+    rpc: null,
     navigate: mockNavigate,
-    source: { postMessage: mockPostMessage } as any,
+    openExternal: vi.fn(async () => {}),
+    source: { postMessage: mockPostMessage } as unknown as MessageEventSource,
     requestId: "req-1",
-    featureEnv: { surface: "desktop" as const, viewport: "wide" as const, pointer: "fine" as const },
+    featureEnv: { surface: "desktop", viewport: "wide", pointer: "fine" },
     ...overrides,
-  } as any;
+  };
 }
 
-function makeClient() {
-  return { sendMessage: mockClientSendMessage } as any;
+function makeRpc() {
+  return createMockProjectRpc(
+    {
+      "sessions.sendMessage": (params) => mockRpcSendMessage(params),
+    },
+    "proj-1",
+  );
 }
 
 describe("sendMessage action", () => {
@@ -69,8 +79,8 @@ describe("sendMessage action", () => {
     mockNavigate.mockReset();
     mockPostMessage.mockReset();
     mockToastError.mockReset();
-    mockClientSendMessage.mockReset();
-    mockClientSendMessage.mockResolvedValue({ ok: true });
+    mockRpcSendMessage.mockReset();
+    mockRpcSendMessage.mockResolvedValue({ ok: true });
     sessionsState.mockReset();
     sessionsState.mockReturnValue({});
     projectSessions.mockReset();
@@ -108,29 +118,33 @@ describe("sendMessage action", () => {
     );
   });
 
-  it("falls back to the http client when websocket is not connected", async () => {
+  it("falls back to rpc when websocket is not connected", async () => {
     sessionsState.mockReturnValue({ "s1": { streaming: false } });
     await dispatchAction(
       "sendMessage",
       { sessionId: "s1", message: "hi" },
-      makeCtx({ client: makeClient() }),
+      makeCtx({ rpc: makeRpc() }),
     );
-    expect(mockClientSendMessage).toHaveBeenCalledWith("a1", "s1", "hi");
+    expect(mockRpcSendMessage).toHaveBeenCalledWith({
+      agentId: "a1",
+      sessionId: "s1",
+      content: "hi",
+    });
     expect(mockPostMessage).toHaveBeenCalledWith(
       expect.objectContaining({ ok: true }),
       "*",
     );
   });
 
-  it("maps http 409 to session_busy", async () => {
+  it("maps RpcErrorCode.AppInvalidState to session_busy", async () => {
     sessionsState.mockReturnValue({ "s1": { streaming: false } });
-    mockClientSendMessage.mockRejectedValue(
-      new ApiError("Session \"s1\" is already running", 409),
+    mockRpcSendMessage.mockRejectedValue(
+      new RpcCallError('Session "s1" is already running', RpcErrorCode.AppInvalidState),
     );
     await dispatchAction(
       "sendMessage",
       { sessionId: "s1", message: "hi" },
-      makeCtx({ client: makeClient() }),
+      makeCtx({ rpc: makeRpc() }),
     );
     expect(mockPostMessage).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -141,13 +155,13 @@ describe("sendMessage action", () => {
     );
   });
 
-  it("maps generic http failure to send_failed", async () => {
+  it("maps generic rpc failure to send_failed", async () => {
     sessionsState.mockReturnValue({ "s1": { streaming: false } });
-    mockClientSendMessage.mockRejectedValue(new Error("network"));
+    mockRpcSendMessage.mockRejectedValue(new Error("network"));
     await dispatchAction(
       "sendMessage",
       { sessionId: "s1", message: "hi" },
-      makeCtx({ client: makeClient() }),
+      makeCtx({ rpc: makeRpc() }),
     );
     expect(mockPostMessage).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -158,7 +172,7 @@ describe("sendMessage action", () => {
     );
   });
 
-  it("responds send_failed when websocket is down and ctx has no client", async () => {
+  it("responds send_failed when websocket is down and ctx has no rpc", async () => {
     sessionsState.mockReturnValue({ "s1": { streaming: false } });
     await dispatchAction("sendMessage", { sessionId: "s1", message: "hi" }, makeCtx());
     expect(mockPostMessage).toHaveBeenCalledWith(
@@ -194,11 +208,7 @@ describe("sendMessage action", () => {
     await dispatchAction(
       "sendMessage",
       { sessionId: "s1", message: "hi" },
-      {
-        projectId: "proj-1",
-        navigate: mockNavigate,
-        featureEnv: { surface: "desktop", viewport: "wide", pointer: "fine" },
-      } as any,
+      makeCtx({ source: undefined, requestId: undefined }),
     );
     expect(mockWsSend).not.toHaveBeenCalled();
     expect(mockPostMessage).not.toHaveBeenCalled();

@@ -23,7 +23,7 @@ describe("host.get action", () => {
     const bridge = createMockHostBridge({ surface: "browser", saveBlob: vi.fn(async () => {}) });
 
     dispatchAction("host.get", {}, {
-      client: null,
+      rpc: null,
       projectId: "p1",
       navigate: vi.fn(),
       featureEnv: {

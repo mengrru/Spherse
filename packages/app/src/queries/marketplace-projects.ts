@@ -1,12 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import type { GlobalApiClient } from "../lib/api";
+import type { GlobalRpcClient } from "../lib/rpc/typed";
 import { queryClient } from "./client";
 import { marketplaceQueryKeys } from "./keys";
 
-export function useMarketplaceProjects(client: GlobalApiClient, enabled: boolean) {
+export function useMarketplaceProjects(rpc: GlobalRpcClient, enabled: boolean) {
   return useQuery({
     queryKey: marketplaceQueryKeys.projects(),
-    queryFn: () => client.listMarketplaceProjects(),
+    queryFn: () => rpc.call("marketplace.projects"),
     enabled,
     staleTime: 0,
   });

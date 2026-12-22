@@ -13,6 +13,7 @@ import { queryClient as singletonQueryClient } from "../../queries/client";
 import { useBusStore } from "../../stores/bus-store";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { createTestQueryClient } from "../../test/render";
+import { createMockProjectRpc, createMockResourceClient } from "../../test/rpc";
 import { dispatchAction } from "../registry";
 import type { ActionContext } from "../types";
 import { useDispatchAction } from "../use-dispatch-action";
@@ -24,7 +25,8 @@ const originalEmitAgentTriggerEvent = useBusStore.getState().emitAgentTriggerEve
 const emitAgentTriggerEvent = vi.fn();
 
 vi.mock("../../lib/use-connection", () => ({
-  useApiClient: () => ({ baseUrl: "http://localhost:53972", accessToken: null }),
+  useProjectRpc: () => createMockProjectRpc({}, "p1"),
+  useResourceClient: () => createMockResourceClient(),
   useConnection: () => ({ baseUrl: "http://localhost:53972", accessToken: null }),
 }));
 
@@ -32,7 +34,7 @@ function makeCtx(overrides: Partial<ActionContext> = {}): ActionContext {
   return {
     navigate: vi.fn(),
     projectId: "p1",
-    client: null,
+    rpc: null,
     featureEnv: { surface: "desktop", viewport: "wide", pointer: "fine" },
     openExternal: vi.fn(async () => {}),
     ...overrides,
@@ -146,7 +148,7 @@ describe("emitAgentTriggerEvent action and UI SDK runtime capability wiring", ()
     });
 
     const bridge = createMockHostBridge({ surface: "desktop" });
-    const fakeClient = { baseUrl: "http://localhost:53972" } as never;
+    const fakeRpc = createMockProjectRpc({}, "p1");
     const fakeSource = {} as MessageEventSource;
     registerSdkIframe(fakeSource, { projectId: "p1" });
 
@@ -157,7 +159,7 @@ describe("emitAgentTriggerEvent action and UI SDK runtime capability wiring", ()
           null,
           createElement(HostBridgeProvider, { bridge, children }),
         );
-      const withoutQc = renderHook(() => useSpherseMessageListener("p1", fakeClient), {
+      const withoutQc = renderHook(() => useSpherseMessageListener("p1", fakeRpc), {
         wrapper: noQueryWrapper,
       });
 
@@ -193,7 +195,7 @@ describe("emitAgentTriggerEvent action and UI SDK runtime capability wiring", ()
           ),
         );
 
-      const { unmount } = renderHook(() => useSpherseMessageListener("p1", fakeClient), { wrapper });
+      const { unmount } = renderHook(() => useSpherseMessageListener("p1", fakeRpc), { wrapper });
 
       window.dispatchEvent(
         new MessageEvent("message", {

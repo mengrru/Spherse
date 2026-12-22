@@ -1,6 +1,69 @@
 import { vi } from "vitest";
 import type { RpcClientFrame, RpcServerFrame } from "@spherse/contracts";
-import { RpcClient, type RpcCloseInfo, type RpcTransport } from "@spherse/rpc";
+import { RpcClient, type RpcCloseInfo, type RpcMethodMap, type RpcTransport } from "@spherse/rpc";
+import type { ResourceClient } from "../lib/rpc/resource-client";
+import type {
+  GlobalRpcClient,
+  ProjectRpcClient,
+  ProjectRpcMethod,
+  ProjectRpcParams,
+} from "../lib/rpc/typed";
+
+export type MockProjectRpcHandlers = {
+  [M in ProjectRpcMethod]?: (
+    params: ProjectRpcParams<M>,
+  ) => Promise<RpcMethodMap[M]["result"]> | RpcMethodMap[M]["result"];
+};
+
+export type MockGlobalRpcHandlers = {
+  [M in keyof RpcMethodMap]?: (
+    params: RpcMethodMap[M]["params"],
+  ) => Promise<RpcMethodMap[M]["result"]> | RpcMethodMap[M]["result"];
+};
+
+export function createMockProjectRpc(
+  handlers: MockProjectRpcHandlers = {},
+  projectId = "p1",
+): ProjectRpcClient & { call: ReturnType<typeof vi.fn> } {
+  const call = vi.fn(async (method: string, params?: Record<string, unknown>) => {
+    const fn = (handlers as Record<string, ((p: unknown) => unknown) | undefined>)[method];
+    if (!fn) throw new Error(`Unmocked project RPC method: ${method}`);
+    return fn(params ?? {});
+  });
+  return { projectId, call } as unknown as ProjectRpcClient & { call: ReturnType<typeof vi.fn> };
+}
+
+export function createMockGlobalRpc(
+  handlers: MockGlobalRpcHandlers = {},
+): GlobalRpcClient & { call: ReturnType<typeof vi.fn> } {
+  const call = vi.fn(async (method: string, params?: Record<string, unknown>) => {
+    const fn = (handlers as Record<string, ((p: unknown) => unknown) | undefined>)[method];
+    if (!fn) throw new Error(`Unmocked global RPC method: ${method}`);
+    return fn(params ?? {});
+  });
+  return { call } as unknown as GlobalRpcClient & { call: ReturnType<typeof vi.fn> };
+}
+
+export function createMockResourceClient(
+  overrides: Partial<ResourceClient> = {},
+): ResourceClient {
+  return {
+    baseUrl: "http://localhost:53972",
+    accessToken: null,
+    getPreviewUrl: vi.fn((p: string, v?: number) =>
+      v !== undefined ? `http://localhost:53972/preview/${p}?v=${v}` : `http://localhost:53972/preview/${p}`,
+    ),
+    downloadFile: vi.fn(async () => new Blob()),
+    uploadFile: vi.fn(async () => ({ path: "file.txt", bytes: 0, renamed: false })),
+    uploadAttachedImage: vi.fn(async () => ({
+      type: "image" as const,
+      path: ".spherse/attachments/a.png",
+      mimeType: "image/png",
+      bytes: 10,
+    })),
+    ...overrides,
+  };
+}
 
 export class FakeRpcTransport implements RpcTransport {
   sent: RpcClientFrame[] = [];

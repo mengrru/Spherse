@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { BrowserPage } from "../../pages/BrowserPage";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { renderWithDataRouter, renderWithProviders } from "../../test/render";
+import { createMockProjectRpc, createMockResourceClient } from "../../test/rpc";
 import { HtmlCardRenderer } from "./HtmlCard";
 import { ImageCardRenderer } from "./ImageCard";
 
@@ -12,12 +13,17 @@ vi.mock("sonner", () => ({
   toast: { error: vi.fn(), success: vi.fn() },
 }));
 
+const mockRpc = createMockProjectRpc({
+  "content.save": vi.fn(async () => ({ ok: true as const })),
+  "images.export": vi.fn(async () => ({ ok: true as const })),
+});
+const mockResources = createMockResourceClient({
+  getPreviewUrl: (path: string) => `http://localhost:5173/api/projects/p1/preview/${path}`,
+});
+
 vi.mock("../../lib/use-connection", () => ({
-  useApiClient: () => ({
-    getPreviewUrl: (path: string) => `http://localhost:5173/api/projects/p1/preview/${path}`,
-    saveContent: vi.fn(),
-    exportImage: vi.fn(),
-  }),
+  useProjectRpc: () => mockRpc,
+  useResourceClient: () => mockResources,
   useConnection: () => ({ baseUrl: "http://localhost:5173", accessToken: null }),
 }));
 

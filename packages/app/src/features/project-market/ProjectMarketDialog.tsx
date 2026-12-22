@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { DownloadIcon, LoaderCircleIcon } from "lucide-react";
 import { useI18n } from "@spherse/i18n/react";
-import type { ProjectMarketplaceInstallResponse } from "@spherse/contracts";
+import { RpcErrorCode, type ProjectMarketplaceInstallResponse } from "@spherse/contracts";
 import { toast } from "sonner";
 import { Button } from "../../components/ui/button";
 import {
@@ -12,7 +12,8 @@ import {
   DialogTitle,
 } from "../../components/ui/dialog";
 import { useHostBridge } from "../../context/host-bridge-context";
-import { ApiError, type GlobalApiClient } from "../../lib/api";
+import { isRpcError } from "../../lib/rpc/errors";
+import type { GlobalRpcClient } from "../../lib/rpc/typed";
 import { useAppStore } from "../../stores/app-store";
 import {
   invalidateMarketplaceProjectQueries,
@@ -26,17 +27,17 @@ type CardStatus = "idle" | "downloading" | "error";
 export function ProjectMarketDialog({
   open,
   onOpenChange,
-  client,
+  rpc,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  client: GlobalApiClient;
+  rpc: GlobalRpcClient;
 }) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const bridge = useHostBridge();
   const openProjectAtPath = useAppStore((s) => s.openProjectAtPath);
-  const marketQuery = useMarketplaceProjects(client, open);
+  const marketQuery = useMarketplaceProjects(rpc, open);
   const [statuses, setStatuses] = useState<Record<string, CardStatus>>({});
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const openRef = useRef(open);
@@ -98,12 +99,13 @@ export function ProjectMarketDialog({
     setStatus(name, "downloading");
     let result: ProjectMarketplaceInstallResponse;
     try {
-      result = await client.installMarketplaceProject(
+      result = await rpc.call(
+        "marketplace.installProject",
         destDir !== undefined ? { name, version, destDir } : { name, version },
       );
     } catch (err) {
       inFlightRef.current.delete(name);
-      if (err instanceof ApiError && err.status === 409) {
+      if (isRpcError(err, RpcErrorCode.AppInvalidState)) {
         toast.error(t("project-market.manifestChanged"));
         await invalidateMarketplaceProjectQueries();
         setStatus(name, "idle");

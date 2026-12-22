@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup } from "@testing-library/react";
+import type { ProjectRpcClient } from "../lib/rpc/typed";
 import { renderWithProviders } from "../test/render";
 import { createMockHostBridge } from "../test/host-bridge";
+import { createMockProjectRpc } from "../test/rpc";
 import { registerSdkIframe, unregisterSdkIframe } from "./iframe-registry";
 import { resetRateLimit } from "./rate-limit";
 import { useSpherseMessageListener } from "./use-spherse-message-listener";
 
-function ListenerHarness({ projectId, client }: { projectId: string; client: unknown }) {
-  useSpherseMessageListener(projectId, client as never);
+function ListenerHarness({ projectId, rpc }: { projectId: string; rpc: ProjectRpcClient | null }) {
+  useSpherseMessageListener(projectId, rpc);
   return null;
 }
 
@@ -43,7 +45,7 @@ describe("useSpherseMessageListener", () => {
         readPreviewResource: vi.fn(),
       },
     });
-    renderWithProviders(<ListenerHarness projectId="p1" client={{}} />, { bridge });
+    renderWithProviders(<ListenerHarness projectId="p1" rpc={createMockProjectRpc({}, "p1")} />, { bridge });
 
     const fallbackPost = vi.fn();
     const fallbackFrame = { postMessage: fallbackPost } as unknown as MessageEventSource;
@@ -88,7 +90,7 @@ describe("useSpherseMessageListener", () => {
 
   it("responds with rate_limited when a frame exhausts its action quota", () => {
     const bridge = createMockHostBridge({ surface: "desktop" });
-    renderWithProviders(<ListenerHarness projectId="p1" client={{}} />, { bridge });
+    renderWithProviders(<ListenerHarness projectId="p1" rpc={createMockProjectRpc({}, "p1")} />, { bridge });
 
     const postMessage = vi.fn();
     const frame = { postMessage } as unknown as MessageEventSource;

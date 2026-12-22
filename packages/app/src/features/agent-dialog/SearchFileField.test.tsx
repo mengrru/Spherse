@@ -2,11 +2,13 @@ import { fireEvent, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SearchFileField } from "./SearchFileField";
 import { renderWithProviders } from "../../test/render";
+import { createMockProjectRpc } from "../../test/rpc";
 
 const fileTreeResult = { data: [] as string[] };
+const mockProjectRpc = createMockProjectRpc();
 
 vi.mock("../../lib/use-connection", () => ({
-  useApiClient: () => ({}),
+  useProjectRpc: () => mockProjectRpc,
 }));
 
 vi.mock("../../queries/content", () => ({

@@ -3,17 +3,19 @@ import { userEvent } from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { renderWithProviders } from "../../test/render";
+import { createMockProjectRpc } from "../../test/rpc";
 import { StartSessionPopover } from "./StartSessionPopover";
 import { TextSelectionToolbar } from "./TextSelectionToolbar";
 
 const dispatchAction = vi.fn();
+const mockProjectRpc = createMockProjectRpc();
 
 vi.mock("../../ui-sdk", () => ({
   useDispatchAction: () => dispatchAction,
 }));
 
 vi.mock("../../lib/use-connection", () => ({
-  useApiClient: () => ({}),
+  useProjectRpc: () => mockProjectRpc,
   useConnection: () => ({ baseUrl: "http://localhost", accessToken: null }),
 }));
 

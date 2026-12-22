@@ -4,6 +4,7 @@ import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { renderWithProviders } from "../../test/render";
+import { createMockProjectRpc, createMockResourceClient } from "../../test/rpc";
 import { stubMatchMedia, type MatchMediaController } from "../../test/match-media";
 import { Composer } from "./Composer";
 import { compressImage } from "./utils/compress-image";
@@ -15,13 +16,20 @@ vi.mock("sonner", () => ({
 
 const uploadAttachedImage = vi.fn();
 const deleteAttachment = vi.fn();
+const mockRpc = createMockProjectRpc({
+  "attachments.delete": async ({ path }) => {
+    await deleteAttachment(path);
+    return { ok: true as const };
+  },
+});
+const mockResources = createMockResourceClient({
+  uploadAttachedImage,
+  getPreviewUrl: (path: string) => `http://localhost:5173/api/projects/p1/preview/${path}`,
+});
 
 vi.mock("../../lib/use-connection", () => ({
-  useApiClient: () => ({
-    uploadAttachedImage,
-    deleteAttachment,
-    getPreviewUrl: (path: string) => `http://localhost:5173/api/projects/p1/preview/${path}`,
-  }),
+  useProjectRpc: () => mockRpc,
+  useResourceClient: () => mockResources,
   useConnection: () => ({ baseUrl: "http://localhost:5173", accessToken: null }),
 }));
 

@@ -3,10 +3,11 @@ import { MemoryRouter } from "react-router";
 import { useNavigate } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { HostBridgeProvider } from "../../context/host-bridge-context";
-import type { ApiClient } from "../../lib/api";
+import type { ProjectRpcClient } from "../../lib/rpc/typed";
 import { useAppStore } from "../../stores/app-store";
 import { useSettingsStore } from "../../stores/settings-store";
 import { createMockHostBridge } from "../../test/host-bridge";
+import { createMockProjectRpc } from "../../test/rpc";
 import { registerSdkIframe, unregisterSdkIframe } from "../iframe-registry";
 import { useEventBridge } from "./use-event-bridge";
 
@@ -18,8 +19,8 @@ vi.mock("../../hooks/useBusSubscription", () => ({
   }),
 }));
 
-function createClient(baseUrl: string): ApiClient {
-  return { baseUrl } as unknown as ApiClient;
+function createRpc(): ProjectRpcClient {
+  return createMockProjectRpc({}, "p1");
 }
 
 function subscribeNavigate(
@@ -33,8 +34,8 @@ function subscribeNavigate(
   }));
 }
 
-function Harness({ client }: { client: ApiClient | null }) {
-  useEventBridge("p1", client);
+function Harness({ rpc }: { rpc: ProjectRpcClient | null }) {
+  useEventBridge("p1", rpc);
   const navigate = useNavigate();
   return (
     <>
@@ -45,7 +46,7 @@ function Harness({ client }: { client: ApiClient | null }) {
 }
 
 describe("useEventBridge navigate", () => {
-  it("dispatches navigate changes and re-seeds after a client rebuild", () => {
+  it("dispatches navigate changes and re-seeds after an rpc rebuild", () => {
     const sourceA = { postMessage: vi.fn() };
     const sourceB = { postMessage: vi.fn() };
     registerSdkIframe(sourceA as unknown as MessageEventSource, { projectId: "p1" });
@@ -53,7 +54,7 @@ describe("useEventBridge navigate", () => {
     try {
       const view = render(
         <MemoryRouter initialEntries={["/project/p1"]}>
-          <Harness client={createClient("http://a.test")} />
+          <Harness rpc={createRpc()} />
         </MemoryRouter>,
       );
 
@@ -75,7 +76,7 @@ describe("useEventBridge navigate", () => {
 
       view.rerender(
         <MemoryRouter initialEntries={["/project/p1/chat/s1"]}>
-          <Harness client={createClient("http://b.test")} />
+          <Harness rpc={createRpc()} />
         </MemoryRouter>,
       );
 
@@ -120,7 +121,7 @@ describe("useEventBridge navigate", () => {
       render(
         <HostBridgeProvider bridge={bridge}>
           <MemoryRouter initialEntries={["/project/p1"]}>
-            <Harness client={createClient("http://a.test")} />
+            <Harness rpc={createRpc()} />
           </MemoryRouter>
         </HostBridgeProvider>,
       );

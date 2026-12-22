@@ -10,8 +10,8 @@ registerAction("openExternalLink", (params, ctx) => {
   if (typeof window !== "undefined" && window.location?.origin && window.location.origin !== "null") {
     excludedOrigins.push(window.location.origin);
   }
-  if (ctx.client?.baseUrl) {
-    excludedOrigins.push(ctx.client.baseUrl);
+  if (ctx.resources?.baseUrl) {
+    excludedOrigins.push(ctx.resources.baseUrl);
   }
   if (isLoopbackUrl(trimmed, excludedOrigins)) {
     openExternalUrl(trimmed, {

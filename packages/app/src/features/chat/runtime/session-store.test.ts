@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chatScope, type RpcClientFrame, type SessionMessagesPageResponse } from "@spherse/contracts";
-import type { ApiClient } from "../../../lib/api";
-import { installFakeRpc, type FakeRpc } from "../../../test/rpc";
+import { createMockProjectRpc, installFakeRpc, type FakeRpc } from "../../../test/rpc";
 import { useChatSessionStore } from "./session-store";
 import type { AssistantEntry, ToolResultEntry, UserEntry } from "../model/entry";
 
@@ -14,14 +13,16 @@ const SCOPE = chatScope("p1", "a1", "s1");
 type SubFrame = Extract<RpcClientFrame, { type: "sub" }>;
 type CallFrame = Extract<RpcClientFrame, { type: "call" }>;
 
-function createMockClient(): ApiClient {
-  return {
-    getSessionMessagesPage: vi.fn().mockResolvedValue({
-      entries: [],
-      hasMore: false,
-      oldestId: null,
-    }),
-  } as unknown as ApiClient;
+function createMockProjectClient() {
+  const getSessionMessagesPage = vi.fn<() => Promise<SessionMessagesPageResponse>>().mockResolvedValue({
+    entries: [],
+    hasMore: false,
+    oldestId: null,
+  });
+  const projectRpc = createMockProjectRpc({
+    "sessions.messagesPage": () => getSessionMessagesPage(),
+  });
+  return { projectRpc, getSessionMessagesPage };
 }
 
 function historyPage(
@@ -81,8 +82,8 @@ describe("chat session store", () => {
     return useChatSessionStore.getState().sessions[sessionId];
   }
 
-  async function attachAndOpen(sessionId = "s1", client = createMockClient()) {
-    useChatSessionStore.getState().attach(client, sessionId, BASE_URL, "p1", "a1");
+  async function attachAndOpen(sessionId = "s1", projectRpc = createMockProjectClient().projectRpc) {
+    useChatSessionStore.getState().attach(projectRpc, sessionId, BASE_URL, "p1", "a1");
     await flush();
     const sub = lastSub();
     expect(sub).toMatchObject({ type: "sub", scope: SCOPE });
@@ -106,7 +107,7 @@ describe("chat session store", () => {
   it("subscribes to the chat scope and keeps the same scope on re-attach", async () => {
     await attachAndOpen();
     expect(lastSub()).toMatchObject({ type: "sub", scope: SCOPE });
-    useChatSessionStore.getState().attach(createMockClient(), "s1", BASE_URL, "p1", "a1");
+    useChatSessionStore.getState().attach(createMockProjectClient().projectRpc, "s1", BASE_URL, "p1", "a1");
     await flush();
     expect(subs().length).toBeGreaterThan(0);
     expect(new Set(subs().map((frame) => frame.scope))).toEqual(new Set([SCOPE]));
@@ -114,8 +115,8 @@ describe("chat session store", () => {
   });
 
   it("sends the initial message when the session re-attaches before the link opens", async () => {
-    useChatSessionStore.getState().attach(createMockClient(), "s1", BASE_URL, "p1", "a1", "hello");
-    useChatSessionStore.getState().attach(createMockClient(), "s1", BASE_URL, "p1", "a1");
+    useChatSessionStore.getState().attach(createMockProjectClient().projectRpc, "s1", BASE_URL, "p1", "a1", "hello");
+    useChatSessionStore.getState().attach(createMockProjectClient().projectRpc, "s1", BASE_URL, "p1", "a1");
     await flush();
     ack();
     await flush();
@@ -146,7 +147,7 @@ describe("chat session store", () => {
   });
 
   it("marks the message as failed when the link is not open", async () => {
-    useChatSessionStore.getState().attach(createMockClient(), "s1", BASE_URL, "p1", "a1");
+    useChatSessionStore.getState().attach(createMockProjectClient().projectRpc, "s1", BASE_URL, "p1", "a1");
     await flush();
 
     expect(useChatSessionStore.getState().sendMessage("s1", "hi")).toBe(true);
@@ -177,8 +178,8 @@ describe("chat session store", () => {
   });
 
   it("recovers a response that completed while the transport was disconnected", async () => {
-    const client = createMockClient();
-    await attachAndOpen("s1", client);
+    const { projectRpc, getSessionMessagesPage } = createMockProjectClient();
+    await attachAndOpen("s1", projectRpc);
 
     useChatSessionStore.getState().sendMessage("s1", "hi");
     await flush();
@@ -186,7 +187,7 @@ describe("chat session store", () => {
     await flush();
     expect(session().streaming).toBe(true);
 
-    (client.getSessionMessagesPage as ReturnType<typeof vi.fn>).mockResolvedValue(historyPage([
+    getSessionMessagesPage.mockResolvedValue(historyPage([
       { id: 1, message: { role: "user", content: "hi", timestamp: 10 } },
       { id: 2, message: assistantMessage("done", { timestamp: 20 }) },
     ]));
@@ -215,7 +216,7 @@ describe("chat session store", () => {
   });
 
   it("closes the link and surfaces an error when the subscription is rejected", async () => {
-    useChatSessionStore.getState().attach(createMockClient(), "s1", BASE_URL, "p1", "a1");
+    useChatSessionStore.getState().attach(createMockProjectClient().projectRpc, "s1", BASE_URL, "p1", "a1");
     await flush();
 
     rpc.transport.emit({
@@ -245,20 +246,20 @@ describe("chat session store", () => {
   });
 
   it("prepends older pages on loadMore", async () => {
-    const client = createMockClient();
+    const { projectRpc, getSessionMessagesPage } = createMockProjectClient();
     const first = historyPage([
       { id: 5, message: { role: "user", content: "newer" } },
       { id: 6, message: assistantMessage("newer answer") },
     ], true);
-    (client.getSessionMessagesPage as ReturnType<typeof vi.fn>).mockResolvedValue(first);
-    await attachAndOpen("s1", client);
+    getSessionMessagesPage.mockResolvedValue(first);
+    await attachAndOpen("s1", projectRpc);
     expect(session().history).toMatchObject({ hasMore: true, oldestSeq: 5 });
 
-    (client.getSessionMessagesPage as ReturnType<typeof vi.fn>).mockResolvedValueOnce(historyPage([
+    getSessionMessagesPage.mockResolvedValueOnce(historyPage([
       { id: 1, message: { role: "user", content: "older" } },
       { id: 2, message: assistantMessage("older answer") },
     ]));
-    useChatSessionStore.getState().loadMore(client, "s1", "a1");
+    useChatSessionStore.getState().loadMore(projectRpc, "s1", "a1");
     await flush();
 
     expect(session().entries.map((entry) => entry.seq)).toEqual([1, 2, 5, 6]);
@@ -312,7 +313,7 @@ describe("chat session store", () => {
   });
 
   it("responds false to control requests when the link is not open", async () => {
-    useChatSessionStore.getState().attach(createMockClient(), "s1", BASE_URL, "p1", "a1");
+    useChatSessionStore.getState().attach(createMockProjectClient().projectRpc, "s1", BASE_URL, "p1", "a1");
     await flush();
     expect(useChatSessionStore.getState().respondApproval("s1", "r1", true)).toBe(false);
     expect(useChatSessionStore.getState().respondQuestion("s1", "r1", "yes")).toBe(false);
@@ -376,8 +377,8 @@ describe("chat session store", () => {
   });
 
   it("replays persisted events after a v2 reconnect and drops stale transient windows", async () => {
-    const client = createMockClient();
-    await attachAndOpen("s1", client);
+    const { projectRpc, getSessionMessagesPage } = createMockProjectClient();
+    await attachAndOpen("s1", projectRpc);
     useChatSessionStore.getState().sendMessage("s1", "hi");
     await flush();
     const clientId = (session().entries[0] as UserEntry).clientId;
@@ -420,12 +421,12 @@ describe("chat session store", () => {
     expect(recovered.entries.filter((entry) => entry.kind === "assistant" && entry.streaming)).toHaveLength(0);
     expect(recovered.cursor).toBe(3);
     expect(recovered.history.status).toBe("ready");
-    expect(client.getSessionMessagesPage).toHaveBeenCalledTimes(1);
+    expect(getSessionMessagesPage).toHaveBeenCalledTimes(1);
   });
 
   it("rebuilds a live window from the snapshot after replay and dedups on message_end", async () => {
-    const client = createMockClient();
-    await attachAndOpen("s1", client);
+    const { projectRpc } = createMockProjectClient();
+    await attachAndOpen("s1", projectRpc);
     serverEvent({
       type: "user_message",
       seq: 1,
@@ -464,12 +465,12 @@ describe("chat session store", () => {
   });
 
   it("settles a missed echo from the reconnect page when no cursor was recorded", async () => {
-    const client = createMockClient();
-    await attachAndOpen("s1", client);
+    const { projectRpc, getSessionMessagesPage } = createMockProjectClient();
+    await attachAndOpen("s1", projectRpc);
     useChatSessionStore.getState().sendMessage("s1", "hi");
     await flush();
 
-    (client.getSessionMessagesPage as ReturnType<typeof vi.fn>).mockResolvedValue(historyPage([
+    getSessionMessagesPage.mockResolvedValue(historyPage([
       { id: 1, message: { role: "user", content: "hi", timestamp: 10 } },
     ]));
     settlePendingCalls();
@@ -485,8 +486,8 @@ describe("chat session store", () => {
   });
 
   it("settles a missed echo from the replay by unique text", async () => {
-    const client = createMockClient();
-    await attachAndOpen("s1", client);
+    const { projectRpc } = createMockProjectClient();
+    await attachAndOpen("s1", projectRpc);
     serverEvent({
       type: "user_message",
       seq: 1,
@@ -526,9 +527,9 @@ describe("chat session store", () => {
 
   it("keeps reconciling over the session history api while the first page never loaded", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const client = createMockClient();
-    (client.getSessionMessagesPage as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("nope"));
-    await attachAndOpen("s1", client);
+    const { projectRpc, getSessionMessagesPage } = createMockProjectClient();
+    getSessionMessagesPage.mockRejectedValue(new Error("nope"));
+    await attachAndOpen("s1", projectRpc);
     await vi.advanceTimersByTimeAsync(1000);
     await vi.advanceTimersByTimeAsync(2000);
     await vi.advanceTimersByTimeAsync(5000);
@@ -543,7 +544,7 @@ describe("chat session store", () => {
     await flush();
     expect(session().cursor).toBe(1);
 
-    (client.getSessionMessagesPage as ReturnType<typeof vi.fn>).mockResolvedValue(historyPage([
+    getSessionMessagesPage.mockResolvedValue(historyPage([
       { id: 1, message: { role: "user", content: "hi", timestamp: 10 } },
     ]));
     settlePendingCalls();
@@ -555,5 +556,24 @@ describe("chat session store", () => {
     expect(session().history).toMatchObject({ status: "ready", error: false });
     expect(session().entries).toHaveLength(1);
     warn.mockRestore();
+  });
+
+  it("forwards refreshHistory(rpc, agentId, sessionId) with correct agentId and sessionId order", async () => {
+    const projectRpc = createMockProjectRpc({
+      "sessions.messagesPage": () =>
+        historyPage([{ id: 1, message: { role: "user", content: "refreshed", timestamp: 10 } }]),
+    });
+    await attachAndOpen("s1", projectRpc);
+    projectRpc.call.mockClear();
+
+    useChatSessionStore.getState().refreshHistory(projectRpc, "a1", "s1");
+    await flush();
+
+    expect(projectRpc.call).toHaveBeenCalledWith("sessions.messagesPage", {
+      agentId: "a1",
+      sessionId: "s1",
+      limit: 20,
+    });
+    expect(session().entries).toHaveLength(1);
   });
 });

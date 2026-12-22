@@ -11,7 +11,7 @@ import {
 } from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
 import { useProjectCtx } from "../../context/project-context";
-import { useApiClient } from "../../lib/use-connection";
+import { useProjectRpc } from "../../lib/use-connection";
 import { useAiReadDenylist } from "./useAiReadDenylist";
 
 export function AiReadDenylistDialog({
@@ -22,8 +22,8 @@ export function AiReadDenylistDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { projectId } = useProjectCtx();
-  const client = useApiClient(projectId);
-  const denylist = useAiReadDenylist(client, open);
+  const rpc = useProjectRpc(projectId);
+  const denylist = useAiReadDenylist(rpc, open);
   const { t } = useI18n();
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {

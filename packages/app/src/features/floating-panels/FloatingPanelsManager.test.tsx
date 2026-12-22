@@ -1,37 +1,47 @@
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ApiClient } from "../../lib/api";
+import type { ProjectRpcClient } from "../../lib/rpc/typed";
 import type { FloatingPanelConfig } from "../../lib/types";
 import { usePreviewTicketStore } from "../../stores/preview-ticket-store";
 import { stubMatchMedia, type MatchMediaController } from "../../test/match-media";
 import { createTestQueryClient, renderWithProviders } from "../../test/render";
+import {
+  createMockProjectRpc,
+  createMockResourceClient,
+  type MockProjectRpcHandlers,
+} from "../../test/rpc";
 import { FloatingPanelsManager } from "./FloatingPanelsManager";
 import { useFloatingPanelsStore } from "./store";
 
-const mockClientRef = vi.hoisted(() => ({ current: null as ApiClient | null }));
+const mockRpcRef = vi.hoisted(() => ({ current: null as ProjectRpcClient | null }));
+const mockResources = createMockResourceClient({
+  getPreviewUrl: vi.fn(
+    (filePath: string) => `http://localhost:53972/api/projects/p1/preview/__ticket/t1/${filePath}`,
+  ),
+});
 
 vi.mock("../../lib/use-connection", () => ({
-  useApiClient: () => mockClientRef.current,
+  useProjectRpc: () => mockRpcRef.current,
+  useResourceClient: () => mockResources,
 }));
 
 vi.mock("../../hooks/useBusSubscription", () => ({
   useBusSubscription: () => {},
 }));
 
-function createClient(
+function createRpc(
   panels: FloatingPanelConfig[],
-  overrides: Partial<ApiClient> = {},
-): ApiClient {
-  return {
-    getFloatingPanelSettings: vi.fn().mockResolvedValue({ ok: true, panels }),
-    updateFloatingPanel: vi.fn().mockImplementation(async (id: string, patch: { hidden?: boolean }) => {
+  overrides: MockProjectRpcHandlers = {},
+) {
+  return createMockProjectRpc({
+    "settings.getFloatingPanels": vi.fn().mockResolvedValue({ ok: true, panels }),
+    "settings.updateFloatingPanel": vi.fn().mockImplementation(async ({ id, ...patch }: { id: string; hidden?: boolean }) => {
       const updated = panels.map((p) => (p.id === id ? { ...p, ...patch } : p));
       return { ok: true, panel: updated.find((p) => p.id === id)!, panels: updated };
     }),
-    stat: vi.fn().mockResolvedValue({ isDirectory: false, size: 120, mtimeMs: 1 }),
-    getPreviewUrl: vi.fn((filePath: string) => `http://localhost:53972/api/projects/p1/preview/__ticket/t1/${filePath}`),
+    "content.stat": vi.fn().mockResolvedValue({ isDirectory: false, size: 120, mtimeMs: 1 }),
     ...overrides,
-  } as unknown as ApiClient;
+  });
 }
 
 describe("FloatingPanelsManager", () => {
@@ -59,11 +69,11 @@ describe("FloatingPanelsManager", () => {
 
   it("renders only visible panels and reveals desktop chrome on hover after 250ms", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const client = createClient([
+    const rpc = createRpc([
       { id: "fp1", path: "widgets/clock.html", name: "Clock" },
       { id: "fp2", path: "widgets/secret.html", hidden: true },
     ]);
-    mockClientRef.current = client;
+    mockRpcRef.current = rpc;
 
     renderWithProviders(<FloatingPanelsManager />, {
       locale: "en",
@@ -90,7 +100,7 @@ describe("FloatingPanelsManager", () => {
     fireEvent.click(hideBtn);
 
     await waitFor(() => {
-      expect(client.updateFloatingPanel).toHaveBeenCalledWith("fp1", { hidden: true });
+      expect(rpc.call).toHaveBeenCalledWith("settings.updateFloatingPanel", { id: "fp1", hidden: true });
     });
 
     const refreshBtn = screen.getByRole("button", { name: "Refresh" });
@@ -106,8 +116,8 @@ describe("FloatingPanelsManager", () => {
   it("uses tap-shield on coarse pointers, keeps chrome open on self iframe focus, and collapses on outside tap", async () => {
     media.setPointer("coarse");
 
-    const client = createClient([{ id: "fp1", path: "widgets/clock.html", name: "Clock" }]);
-    mockClientRef.current = client;
+    const rpc = createRpc([{ id: "fp1", path: "widgets/clock.html", name: "Clock" }]);
+    mockRpcRef.current = rpc;
 
     renderWithProviders(<FloatingPanelsManager />, {
       locale: "en",
@@ -149,8 +159,8 @@ describe("FloatingPanelsManager", () => {
       .fn()
       .mockRejectedValueOnce(new Error("not found"))
       .mockResolvedValueOnce({ isDirectory: false, size: 50, mtimeMs: 2 });
-    const client = createClient([{ id: "fp1", path: "widgets/missing.html", name: "Missing" }], { stat });
-    mockClientRef.current = client;
+    const rpc = createRpc([{ id: "fp1", path: "widgets/missing.html", name: "Missing" }], { "content.stat": stat });
+    mockRpcRef.current = rpc;
 
     renderWithProviders(<FloatingPanelsManager />, {
       locale: "en",
@@ -166,7 +176,7 @@ describe("FloatingPanelsManager", () => {
   });
 
   it("uses panel defaultSize and defaultPosition initially and restores them after resetLayout", async () => {
-    const client = createClient([
+    const rpc = createRpc([
       {
         id: "fp-qs",
         path: "quick-start/floating-assistant.html",
@@ -175,7 +185,7 @@ describe("FloatingPanelsManager", () => {
         defaultPosition: { anchor: "top-left", offsetX: 14, offsetY: 28 },
       },
     ]);
-    mockClientRef.current = client;
+    mockRpcRef.current = rpc;
 
     renderWithProviders(<FloatingPanelsManager />, {
       locale: "en",

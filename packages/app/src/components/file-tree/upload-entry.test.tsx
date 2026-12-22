@@ -2,12 +2,13 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FileTree } from "./index";
-import type { ApiClient } from "../../lib/api";
 import { invalidateProjectFileQueries } from "../../queries/content";
 import { renderWithProviders } from "../../test/render";
+import { createMockProjectRpc, createMockResourceClient } from "../../test/rpc";
 
 vi.mock("../../lib/use-connection", () => ({
-  useApiClient: () => fakeClient,
+  useProjectRpc: () => fakeRpc,
+  useResourceClient: () => fakeResources,
 }));
 
 vi.mock("../../queries/content", () => ({
@@ -23,7 +24,8 @@ vi.mock("../../queries/content", () => ({
 }));
 
 const uploadFile = vi.fn<(dir: string, file: File) => Promise<{ path: string; bytes: number; renamed: boolean }>>();
-const fakeClient = { uploadFile } as unknown as ApiClient;
+const fakeRpc = createMockProjectRpc();
+const fakeResources = createMockResourceClient({ uploadFile });
 
 const pickedFiles = [
   new File(["x"], "n.txt", { type: "text/plain" }),

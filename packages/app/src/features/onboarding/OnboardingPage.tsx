@@ -6,7 +6,7 @@ import { SettingsIcon } from "lucide-react";
 import { useAppStore } from "../../stores/app-store";
 import { useAppUiStore } from "../../stores/app-ui-store";
 import { useHostBridge } from "../../context/host-bridge-context";
-import { useGlobalApiClient } from "../../lib/use-connection";
+import { useGlobalRpc } from "../../lib/use-connection";
 import { useFeature } from "../../lib/use-feature";
 import { useQuickStartProject } from "../../hooks/use-quick-start-project";
 import { useRuntimeCapabilities } from "../../queries/capabilities";
@@ -32,7 +32,7 @@ export function OnboardingPage() {
   const openProject = useAppStore((state) => state.openProject);
   const openSettings = useAppUiStore((s) => s.openSettings);
   const settingsModalOpen = useAppUiStore((s) => s.settingsModalOpen);
-  const globalClient = useGlobalApiClient();
+  const globalRpc = useGlobalRpc();
   const settingsEnabled = useFeature("settings");
   const cloudAuthEnabled = useFeature("cloud-auth");
   const marketEnabled = useFeature("project-marketplace");
@@ -45,7 +45,7 @@ export function OnboardingPage() {
     creating: creatingQuickStart,
     createQuickStart: handleQuickStart,
   } = useQuickStartProject();
-  const showMarket = Boolean(globalClient && marketEnabled);
+  const showMarket = Boolean(globalRpc && marketEnabled);
   const [marketOpen, setMarketOpen] = useState(false);
   const [marketMounted, setMarketMounted] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -182,12 +182,12 @@ export function OnboardingPage() {
           }}
         />
       )}
-      {showMarket && globalClient && (marketOpen || marketMounted) && (
+      {showMarket && globalRpc && (marketOpen || marketMounted) && (
         <Suspense fallback={null}>
           <ProjectMarketDialog
             open={marketOpen}
             onOpenChange={setMarketOpen}
-            client={globalClient}
+            rpc={globalRpc}
           />
         </Suspense>
       )}

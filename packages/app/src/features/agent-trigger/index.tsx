@@ -13,7 +13,7 @@ import {
   AlertDialogTitle,
 } from "../../components/ui/alert-dialog";
 import type { TriggerEntry, TriggerInfo } from "../../lib/types";
-import { useApiClient } from "../../lib/use-connection";
+import { useProjectRpc } from "../../lib/use-connection";
 import { useTriggerStore } from "./store";
 import { TriggerForm } from "./TriggerForm";
 import { TriggerList } from "./TriggerList";
@@ -47,9 +47,9 @@ interface TriggerDialogProps {
 
 export function TriggerDialog({ open, onOpenChange, agentId, projectId }: TriggerDialogProps) {
   const { t } = useI18n();
-  const client = useApiClient(projectId);
-  const { agents } = useProjectAgents(projectId, client);
-  const { triggers, isPending } = useAgentTriggers(projectId, client, agentId);
+  const rpc = useProjectRpc(projectId);
+  const { agents } = useProjectAgents(projectId, rpc);
+  const { triggers, isPending } = useAgentTriggers(projectId, rpc, agentId);
   const runningTriggerIds = useTriggerStore(
     (s) => s.byProject[projectId]?.runningTriggerIdsByAgent?.[agentId] ?? EMPTY_RUNNING_TRIGGER_IDS,
   );
@@ -66,7 +66,7 @@ export function TriggerDialog({ open, onOpenChange, agentId, projectId }: Trigge
   const [editingId, setEditingId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<TriggerEntry | null>(null);
-  const logs = useTriggerLogs(client, agentId, open && activeTab === "logs", triggerEventVersion);
+  const logs = useTriggerLogs(rpc, agentId, open && activeTab === "logs", triggerEventVersion);
 
   const triggerNameMap: Record<string, string> = {};
   for (const trigger of triggers) {
@@ -102,31 +102,31 @@ export function TriggerDialog({ open, onOpenChange, agentId, projectId }: Trigge
       return;
     }
     if (editingId === null) {
-      await createAgentTrigger(projectId, client, agentId, data);
+      await createAgentTrigger(projectId, rpc, agentId, data);
     } else {
-      await updateAgentTrigger(projectId, client, agentId, editingId, data);
+      await updateAgentTrigger(projectId, rpc, agentId, editingId, data);
     }
     clearDraft();
   }
 
   async function handleTrigger(entry: TriggerEntry) {
-    await runTrigger(projectId, client, agentId, entry.id);
+    await runTrigger(projectId, rpc, agentId, entry.id);
   }
 
   async function handleResetBinding() {
     if (!draft || editingId === null) return;
-    await resetAgentTriggerBinding(projectId, client, agentId, editingId);
+    await resetAgentTriggerBinding(projectId, rpc, agentId, editingId);
     patchDraft({ boundSessionId: undefined });
   }
 
   async function handleDelete() {
     if (!deleteTarget) return;
-    await deleteAgentTrigger(projectId, client, agentId, deleteTarget.id);
+    await deleteAgentTrigger(projectId, rpc, agentId, deleteTarget.id);
     setDeleteTarget(null);
   }
 
   async function handleToggle(entry: TriggerInfo) {
-    await updateAgentTrigger(projectId, client, agentId, entry.id, { enabled: !entry.enabled });
+    await updateAgentTrigger(projectId, rpc, agentId, entry.id, { enabled: !entry.enabled });
   }
 
   return (

@@ -15,7 +15,7 @@ import {
 } from "../../components/ui/dropdown-menu";
 import type { AgentSummary, SessionInfo } from "../../lib/types";
 import { useProjectCtx } from "../../context/project-context";
-import { useApiClient } from "../../lib/use-connection";
+import { useProjectRpc } from "../../lib/use-connection";
 import { useFloatingSessionId } from "../floating-chat/use-floating-session-id";
 import { AgentSessionListView } from "./AgentSessionListView";
 import { AgentSessionActionsProvider, type AgentSessionActions } from "./actions-context";
@@ -47,9 +47,9 @@ export function AgentSessionList() {
   const navigate = useNavigate();
   const dispatchAction = useDispatchAction();
   const { projectId } = useProjectCtx();
-  const client = useApiClient(projectId);
+  const rpc = useProjectRpc(projectId);
   const agentDialogEnabled = useFeature("agent-dialog");
-  const { agents, sessions, sessionPaging, loading } = useProjectCatalog(projectId, client);
+  const { agents, sessions, sessionPaging, loading } = useProjectCatalog(projectId, rpc);
   const floatingSessionId = useFloatingSessionId(projectId);
   const [dialog, setDialog] = useState<DialogState>({ kind: "none" });
 
@@ -65,14 +65,14 @@ export function AgentSessionList() {
   };
 
   const handleNewSession = async (agent: AgentSummary) => {
-    const session = await createProjectSession(projectId, client, agent.id).catch(() => null);
+    const session = await createProjectSession(projectId, rpc, agent.id).catch(() => null);
     if (session) {
       navigate(`/project/${projectId}/chat/${session.id}`);
     }
   };
 
   const handleRenameSession = async (session: SessionInfo, title: string) => {
-    const ok = await renameProjectSession(projectId, client, session, title).then(() => true).catch((error: unknown) => {
+    const ok = await renameProjectSession(projectId, rpc, session, title).then(() => true).catch((error: unknown) => {
       const message = error instanceof Error ? error.message : t("agent-session-list.renameFailed");
       toast.error(t("agent-session-list.renameFailed", { message }));
       return false;
@@ -82,7 +82,7 @@ export function AgentSessionList() {
 
   const performDeleteSession = async (session: SessionInfo) => {
     setDialog({ kind: "none" });
-    await deleteProjectSession(projectId, client, session).catch(() => undefined);
+    await deleteProjectSession(projectId, rpc, session).catch(() => undefined);
     if (activeSessionId === session.id) {
       navigate(`/project/${projectId}`);
     }
@@ -90,7 +90,7 @@ export function AgentSessionList() {
 
   const performDeleteAgent = async (agent: AgentSummary) => {
     setDialog({ kind: "none" });
-    await deleteProjectAgent(projectId, client, agent.id).catch(() => undefined);
+    await deleteProjectAgent(projectId, rpc, agent.id).catch(() => undefined);
     if (activeSessionId) {
       const deletedSessionBelongsToAgent = sessions.some(
         (s) => s.id === activeSessionId && s.agentId === agent.id,
@@ -102,19 +102,22 @@ export function AgentSessionList() {
   };
 
   const handleCreateAgent = async (slugBase: string, content: string, themeContent: string) => {
-    const ok = await createProjectAgent(projectId, client, slugBase, content, themeContent).then(() => true).catch(() => false);
+    const ok = await createProjectAgent(projectId, rpc, slugBase, content, themeContent).then(() => true).catch(() => false);
     if (ok) setDialog({ kind: "none" });
   };
 
   const handleEditSubmit = async (_slug: string, content: string, themeContent: string) => {
     if (dialog.kind !== "edit-agent") return;
-    const ok = await updateProjectAgent(projectId, client, dialog.id, content, themeContent).then(() => true).catch(() => false);
+    const ok = await updateProjectAgent(projectId, rpc, dialog.id, content, themeContent).then(() => true).catch(() => false);
     if (ok) setDialog({ kind: "none" });
   };
 
   const handleExportSession = async (session: SessionInfo) => {
     try {
-      const messages = await client.getSessionMessages(session.agentId, session.id);
+      const messages = await rpc.call("sessions.messages", {
+        agentId: session.agentId,
+        sessionId: session.id,
+      });
       const agent = agents.find((a) => a.id === session.agentId);
       const content = formatSessionAsPlainText(messages, session.title ?? "", agent?.name);
       const filename = buildExportFilename(agent?.slug ?? session.agentId, new Date());
@@ -181,7 +184,7 @@ export function AgentSessionList() {
               activeSessionId={activeSessionId}
               floatingSessionId={floatingSessionId}
               loading={loading}
-              onLoadMore={(agentId) => loadMoreProjectSessions(projectId, client, agentId)}
+              onLoadMore={(agentId) => loadMoreProjectSessions(projectId, rpc, agentId)}
             />
           </AgentSessionActionsProvider>
         </SidebarGroupContent>

@@ -10,7 +10,7 @@ registerAction("floatSession", async (params, ctx) => {
   const { sessionId } = params as { sessionId: string };
   if (!sessionId || typeof sessionId !== "string") return;
 
-  const session = await ensureProjectSession(ctx.projectId, ctx.client, sessionId).catch(() => null);
+  const session = await ensureProjectSession(ctx.projectId, ctx.rpc, sessionId).catch(() => null);
   if (!session) {
     const locale = normalizeLocale(useSettingsStore.getState().locale);
     toast.error(translate(locale, "ui-sdk.sessionNotFound"));

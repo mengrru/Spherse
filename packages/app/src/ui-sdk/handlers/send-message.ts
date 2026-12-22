@@ -1,10 +1,11 @@
+import { RpcErrorCode } from "@spherse/contracts";
 import { registerAction } from "../registry";
 import { respond } from "../respond";
 import { toast } from "sonner";
 import { translate, normalizeLocale } from "@spherse/i18n";
 import { useChatSessionStore } from "../../features/chat/runtime/session-store";
 import { useSettingsStore } from "../../stores/settings-store";
-import { ApiError } from "../../lib/api";
+import { isRpcError } from "../../lib/rpc/errors";
 import { openChat } from "./open-chat";
 import { ensureProjectSession } from "../../queries/project";
 
@@ -20,7 +21,7 @@ registerAction("sendMessage", async (params, ctx) => {
     return;
   }
 
-  const session = await ensureProjectSession(ctx.projectId, ctx.client, sessionId).catch(() => null);
+  const session = await ensureProjectSession(ctx.projectId, ctx.rpc, sessionId).catch(() => null);
   if (!session) {
     const locale = normalizeLocale(useSettingsStore.getState().locale);
     toast.error(translate(locale, "ui-sdk.sessionNotFound"));
@@ -34,15 +35,20 @@ registerAction("sendMessage", async (params, ctx) => {
     respond(ctx, false, { error: "session_busy" });
   } else if (wsSend(sessionId, message)) {
     respond(ctx, true);
-  } else if (!ctx.client) {
+  } else if (!ctx.rpc) {
     respond(ctx, false, { error: "send_failed" });
   } else {
     try {
-      await ctx.client.sendMessage(session.agentId, sessionId, message);
+      await ctx.rpc.call("sessions.sendMessage", {
+        agentId: session.agentId,
+        sessionId,
+        content: message,
+      });
       respond(ctx, true);
     } catch (err) {
-      const status = err instanceof ApiError ? err.status : undefined;
-      respond(ctx, false, { error: status === 409 ? "session_busy" : "send_failed" });
+      respond(ctx, false, {
+        error: isRpcError(err, RpcErrorCode.AppInvalidState) ? "session_busy" : "send_failed",
+      });
     }
   }
 

@@ -4,7 +4,7 @@ import type { TranslationKey } from "@spherse/i18n";
 import type { ProviderCatalogItem } from "@spherse/core";
 import { parseAgentMarkdown, buildAgentMarkdown } from "./agent-markdown";
 import type { AgentFormData } from "./agent-markdown";
-import { useGlobalApiClient } from "../../lib/use-connection";
+import { useGlobalRpc } from "../../lib/use-connection";
 import { useHostBridge } from "../../context/host-bridge-context";
 import { useFeature } from "../../lib/use-feature";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../../components/ui/tabs";
@@ -38,7 +38,7 @@ interface AgentDialogFormProps {
 export function AgentDialogForm({ initial, mode, onSubmit, onCancel }: AgentDialogFormProps) {
   const { t } = useI18n();
   const bridge = useHostBridge();
-  const globalClient = useGlobalApiClient();
+  const globalRpc = useGlobalRpc();
   const promptMarketplaceEnabled = useFeature("prompt-marketplace");
   const runCommandEnabled = useFeature("agent-tool-run-command");
   const cloudAuthEnabled = useFeature("cloud-auth") && Boolean(bridge.auth);
@@ -53,12 +53,12 @@ export function AgentDialogForm({ initial, mode, onSubmit, onCancel }: AgentDial
   const settingsRequestIdRef = useRef(0);
 
   useEffect(() => {
-    if (!globalClient) return;
+    if (!globalRpc) return;
     let cancelled = false;
     const reqId = ++settingsRequestIdRef.current;
     Promise.all([
-      globalClient.getSupportedProviders().catch(() => null),
-      globalClient.getModelSettings().catch(() => null),
+      globalRpc.call("settings.supportedProviders").catch(() => null),
+      globalRpc.call("settings.getModels").catch(() => null),
     ]).then(([catalog, settings]) => {
       if (cancelled) return;
       if (catalog) setProviders(catalog);
@@ -72,17 +72,17 @@ export function AgentDialogForm({ initial, mode, onSubmit, onCancel }: AgentDial
     return () => {
       cancelled = true;
     };
-  }, [globalClient]);
+  }, [globalRpc]);
 
   useEffect(() => {
     const auth = bridge.auth;
-    if (!cloudAuthEnabled || !auth || !globalClient) return;
+    if (!cloudAuthEnabled || !auth || !globalRpc) return;
     let cancelled = false;
     const unsubscribe = auth.onAuthStateChange((next) => {
       if (next.status !== "signed-in" && next.status !== "signed-out") return;
       const reqId = ++settingsRequestIdRef.current;
-      void globalClient
-        .getModelSettings()
+      void globalRpc
+        .call("settings.getModels")
         .then((settings) => {
           if (cancelled || reqId !== settingsRequestIdRef.current) return;
           const configured: Record<string, boolean> = {};
@@ -97,7 +97,7 @@ export function AgentDialogForm({ initial, mode, onSubmit, onCancel }: AgentDial
       cancelled = true;
       unsubscribe();
     };
-  }, [bridge.auth, cloudAuthEnabled, globalClient]);
+  }, [bridge.auth, cloudAuthEnabled, globalRpc]);
 
   useEffect(() => {
     if (providers == null) return;

@@ -5,14 +5,16 @@ import type { HostBridge, PreviewSandboxHostApi } from "../lib/host-bridge";
 import { useAppStore } from "../stores/app-store";
 import { usePreviewTicketStore } from "../stores/preview-ticket-store";
 import { getRegisteredSdkIframe } from "../ui-sdk/iframe-registry";
+import { createMockResourceClient } from "../test/rpc";
 import { SandboxedHtmlFrame } from "./SandboxedHtmlFrame";
 
 vi.mock("../lib/use-connection", () => ({
-  useApiClient: () => ({
-    baseUrl: "http://127.0.0.1:53972",
-    getPreviewUrl: (relPath: string) =>
-      `http://127.0.0.1:53972/api/projects/p1/preview/__ticket/t1/${relPath}`,
-  }),
+  useResourceClient: () =>
+    createMockResourceClient({
+      baseUrl: "http://127.0.0.1:53972",
+      getPreviewUrl: (relPath: string) =>
+        `http://127.0.0.1:53972/api/projects/p1/preview/__ticket/t1/${relPath}`,
+    }),
 }));
 
 function makeHostBridge(previewSandbox?: PreviewSandboxHostApi): HostBridge {

@@ -1,11 +1,11 @@
 import { createContext, useContext } from "react";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
-import type { ApiClient } from "../../lib/api";
+import type { ProjectRpcClient } from "../../lib/rpc/typed";
 import type { CreatingState, CreateAction, TreeItem } from "./tree-model";
 
 export interface FileTreeContextValue {
   projectId: string;
-  client: ApiClient;
+  rpc: ProjectRpcClient;
   selectedFilePath?: string;
   expandedPaths: ReadonlySet<string>;
   creating: CreatingState | null;

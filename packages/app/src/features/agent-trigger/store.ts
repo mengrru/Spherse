@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { ApiClient } from "../../lib/api";
+import type { ProjectRpcClient } from "../../lib/rpc/typed";
 import type { TriggerServerEvent } from "../../lib/types";
 import { refreshProjectSessions } from "../../queries/project";
 import { queryClient } from "../../queries/client";
@@ -14,7 +14,7 @@ interface TriggerProjectData {
 interface TriggerStore {
   byProject: Record<string, TriggerProjectData>;
   handleTriggerEvent: (projectId: string, event: TriggerServerEvent) => void;
-  runTrigger: (projectId: string, client: ApiClient, agentId: string, triggerId: string) => Promise<void>;
+  runTrigger: (projectId: string, rpc: ProjectRpcClient, agentId: string, triggerId: string) => Promise<void>;
   markTriggerRunning: (projectId: string, agentId: string, triggerId: string, running: boolean) => void;
   clearRunningTriggers: (projectId: string) => void;
   clearProject: (projectId: string) => void;
@@ -76,10 +76,10 @@ export const useTriggerStore = create<TriggerStore>((set, get) => ({
         : removeRunningTrigger(data, agentId, triggerId)));
   },
 
-  async runTrigger(projectId, client, agentId, triggerId) {
+  async runTrigger(projectId, rpc, agentId, triggerId) {
     get().markTriggerRunning(projectId, agentId, triggerId, true);
     try {
-      await client.runTrigger(agentId, triggerId);
+      await rpc.call("triggers.run", { agentId, triggerId });
     } catch (error) {
       get().markTriggerRunning(projectId, agentId, triggerId, false);
       throw error;

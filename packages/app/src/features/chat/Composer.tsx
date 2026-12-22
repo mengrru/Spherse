@@ -8,7 +8,7 @@ import type { AttachedImage } from "./types";
 import { compressImage } from "./utils/compress-image";
 import { AttachmentBar, type AttachStatus } from "./AttachmentBar";
 import { useProjectCtx } from "../../context/project-context";
-import { useApiClient } from "../../lib/use-connection";
+import { useProjectRpc, useResourceClient } from "../../lib/use-connection";
 import { usePreviewTicketStatus } from "../../stores/preview-ticket-store";
 import { usePointer } from "../../hooks/use-pointer";
 import { useViewport } from "../../hooks/use-viewport";
@@ -75,7 +75,8 @@ interface ComposerProps {
 export function Composer({ streaming, loading = false, sessionId, onSend, onAbort }: ComposerProps) {
   const { t } = useI18n();
   const { projectId } = useProjectCtx();
-  const client = useApiClient(projectId);
+  const rpc = useProjectRpc(projectId);
+  const resources = useResourceClient(projectId);
   const { readyEpoch } = usePreviewTicketStatus(projectId);
   void readyEpoch;
   const isTouchKeyboard = usePointer() === "coarse";
@@ -97,15 +98,17 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
   const textareaFocusedRef = useRef(false);
   const inputRef = useRef(input);
   const imageRef = useRef<AttachedImage | null>(null);
-  const clientRef = useRef(client);
+  const rpcRef = useRef(rpc);
+  const resourcesRef = useRef(resources);
   const activeRef = useRef(true);
   const uploadGenRef = useRef(0);
   useEffect(() => {
     inputRef.current = input;
   });
   useEffect(() => {
-    clientRef.current = client;
-  }, [client]);
+    rpcRef.current = rpc;
+    resourcesRef.current = resources;
+  }, [rpc, resources]);
 
   const attachBusy = attachStatus === "compressing" || attachStatus === "uploading";
 
@@ -155,8 +158,8 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
       }
       const pending = imageRef.current;
       imageRef.current = null;
-      if (pending && clientRef.current) {
-        void clientRef.current.deleteAttachment(pending.path).catch(() => {});
+      if (pending && rpcRef.current) {
+        void rpcRef.current.call("attachments.delete", { path: pending.path }).catch(() => {});
       }
     };
   }, [sessionId]);
@@ -212,17 +215,18 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
   const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = "";
-    if (!file || !client) return;
+    if (!file || !resources) return;
     const gen = ++uploadGenRef.current;
     setAttachStatus("compressing");
     try {
       const { blob, width, height, mimeType: compressedMime } = await compressImage(file);
       if (!activeRef.current || uploadGenRef.current !== gen) return;
       setAttachStatus("uploading");
-      const res = await client.uploadAttachedImage(blob, { width, height });
-      const activeClient = clientRef.current ?? client;
+      const res = await resources.uploadAttachedImage(blob, { width, height });
+      const activeRpc = rpcRef.current ?? rpc;
+      const activeResources = resourcesRef.current ?? resources;
       if (!activeRef.current || uploadGenRef.current !== gen) {
-        void activeClient.deleteAttachment(res.path).catch(() => {});
+        void activeRpc?.call("attachments.delete", { path: res.path }).catch(() => {});
         return;
       }
       const previous = imageRef.current;
@@ -231,13 +235,13 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
         mimeType: res.mimeType ?? compressedMime,
         width,
         height,
-        previewUrl: activeClient.getPreviewUrl(res.path),
+        previewUrl: activeResources.getPreviewUrl(res.path),
       };
       imageRef.current = nextImage;
       setImage(nextImage);
       setAttachStatus("idle");
       if (previous && previous.path !== nextImage.path) {
-        void activeClient.deleteAttachment(previous.path).catch(() => {});
+        void activeRpc?.call("attachments.delete", { path: previous.path }).catch(() => {});
       }
     } catch (err) {
       if (!activeRef.current || uploadGenRef.current !== gen) return;
@@ -252,9 +256,9 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
     imageRef.current = null;
     setImage(null);
     setAttachStatus("idle");
-    const activeClient = clientRef.current ?? client;
-    if (path && activeClient) {
-      void activeClient.deleteAttachment(path).catch(() => {});
+    const activeRpc = rpcRef.current ?? rpc;
+    if (path && activeRpc) {
+      void activeRpc.call("attachments.delete", { path }).catch(() => {});
     }
   };
 
@@ -269,7 +273,7 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
           <AttachmentBar
             image={
               image
-                ? { ...image, previewUrl: (client?.getPreviewUrl(image.path) || image.previewUrl) }
+                ? { ...image, previewUrl: (resources?.getPreviewUrl(image.path) || image.previewUrl) }
                 : null
             }
             status={attachStatus}

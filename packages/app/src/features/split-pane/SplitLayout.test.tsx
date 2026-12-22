@@ -7,10 +7,11 @@ import { useState } from "react";
 import { Outlet, RouterProvider, createMemoryRouter, useBlocker, useLocation, useParams, useSearchParams } from "react-router";
 import { HostBridgeProvider } from "../../context/host-bridge-context";
 import { ProjectProvider } from "../../context/project-context";
-import { CONTENT_ERROR_CODES } from "@spherse/contracts";
-import { ApiError } from "../../lib/api";
+import { CONTENT_ERROR_CODES, RpcErrorCode } from "@spherse/contracts";
+import { RpcCallError } from "@spherse/rpc";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { stubMatchMedia } from "../../test/match-media";
+import { createMockProjectRpc, createMockResourceClient } from "../../test/rpc";
 import { projectQueryKeys } from "../../queries/keys";
 import { useSettingsStore } from "../../stores/settings-store";
 import { TabBar, TabRouteBridge } from "../tabs";
@@ -22,13 +23,16 @@ import { useSplitPaneStore } from "./store";
 import { getProjectNavStack, recordProjectNavLocation, clearProjectNavHistory } from "../../lib/use-project-navigation";
 
 const readContent = vi.fn();
+const mockProjectRpc = createMockProjectRpc({
+  "content.read": (params) => readContent(params),
+});
+const mockResources = createMockResourceClient({
+  getPreviewUrl: (path: string) => `http://localhost/preview/${path}`,
+});
 
 vi.mock("../../lib/use-connection", () => ({
-  useApiClient: () => ({
-    readContent,
-    getContent: vi.fn(),
-    getPreviewUrl: (path: string) => `http://localhost/preview/${path}`,
-  }),
+  useProjectRpc: () => mockProjectRpc,
+  useResourceClient: () => mockResources,
   useConnection: () => ({ baseUrl: "http://localhost", accessToken: null }),
 }));
 
@@ -116,7 +120,7 @@ describe("SplitLayout", () => {
   beforeEach(() => {
     localStorage.clear();
     readContent.mockReset();
-    readContent.mockImplementation(async (path: string) => ({ path, content: `# ${path}`, binary: false }));
+    readContent.mockImplementation(async ({ path }: { path: string }) => ({ path, content: `# ${path}`, binary: false }));
     useTabsStore.setState({ byProject: {} });
     useSplitPaneStore.setState({ byProject: {} });
     useSettingsStore.setState({ loaded: true, tabsEnabled: true });
@@ -163,7 +167,9 @@ describe("SplitLayout", () => {
   });
 
   it("ends the split when the file no longer exists", async () => {
-    readContent.mockRejectedValue(new ApiError("Not found", 404, CONTENT_ERROR_CODES.FILE_NOT_FOUND));
+    readContent.mockRejectedValue(
+      new RpcCallError("Not found", RpcErrorCode.AppNotFound, { code: CONTENT_ERROR_CODES.FILE_NOT_FOUND }),
+    );
     setup();
     act(() => useSplitPaneStore.getState().openSplit("p1", { kind: "file", path: "gone.md" }));
     await waitFor(() => expect(split()).toBeUndefined());
@@ -182,7 +188,7 @@ describe("SplitLayout", () => {
   });
 
   it("keeps the split on non-404 errors", async () => {
-    readContent.mockRejectedValue(new ApiError("boom", 500));
+    readContent.mockRejectedValue(new RpcCallError("boom", RpcErrorCode.InternalError));
     setup();
     act(() => useSplitPaneStore.getState().openSplit("p1", { kind: "file", path: "a.md" }));
     expect(await screen.findByText("Failed to load file", undefined, { timeout: 3000 })).toBeInTheDocument();
@@ -195,7 +201,7 @@ describe("useOpenSplit", () => {
     clearProjectNavHistory("p1");
     localStorage.clear();
     readContent.mockReset();
-    readContent.mockImplementation(async (path: string) => ({ path, content: `# ${path}`, binary: false }));
+    readContent.mockImplementation(async ({ path }: { path: string }) => ({ path, content: `# ${path}`, binary: false }));
     useTabsStore.setState({ byProject: {} });
     useSplitPaneStore.setState({ byProject: {} });
     useSettingsStore.setState({ loaded: true, tabsEnabled: true });
@@ -254,7 +260,7 @@ describe("useReturnSplit", () => {
     clearProjectNavHistory("p1");
     localStorage.clear();
     readContent.mockReset();
-    readContent.mockImplementation(async (path: string) => ({ path, content: `# ${path}`, binary: false }));
+    readContent.mockImplementation(async ({ path }: { path: string }) => ({ path, content: `# ${path}`, binary: false }));
     useTabsStore.setState({ byProject: {} });
     useSplitPaneStore.setState({ byProject: {} });
     useSettingsStore.setState({ loaded: true, tabsEnabled: true });

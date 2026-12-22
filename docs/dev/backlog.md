@@ -26,9 +26,13 @@
 
 ## Bug
 
+<<<<<<< HEAD
 - [ ] **修复 `api-adapter.ts` 9 处静默吞错与分页响应强转**（`packages/app/src/lib/rpc/api-adapter.ts`）：① 第 65–68 行 `catching()` 静默吞掉 9 个读接口的全部异常（含 401/网络/schema 报错）且不记日志；② 第 151–156 行 `getSessionMessagesPage` 在无 `limit` 时强转分页响应类型（注：嵌套目录上传 `encodePathSegments` 编码 Bug 已修）。方向：移除静默吞错并统一分页响应类型。
 
 - [ ] **修复 Server / Core 多处局部正确性 Bug**（`packages/core/src/services/sessions/sessions-service.ts`、`plugins/data/data-store.ts`）：① `sessions-service.ts:283-320` 活跃会话读取缺 `agentId` 归属校验，`delete()` 未 `await destroySession` 即归档；② `data-store.ts:90-104` 跨文件共享 `pendingEvents` 竞态。（注：原同条目下 `routes/preview.ts` 目录校验与 10 MiB HTML 上限、`routes/attachments.ts` 路径/删目录、`routes/images.ts` 相对 `dest`、`attachments.ts` & `upload.ts` 未 resume 流与 `NodeFsPort.writeFileIfMissing` fd 泄漏缺陷已修复。）
+=======
+- [ ] **修复 Server / Core 多处局部正确性 Bug**（`packages/server/src/routes/preview.ts`、`packages/core/src/services/sessions/sessions-service.ts`、`plugins/data/data-store.ts`）：① `preview.ts:109` 缺 `stat.isDirectory()` 校验且无上限缓冲 HTML；② `sessions-service.ts:283-320` 活跃会话读取缺 `agentId` 归属校验，`delete()` 未 `await destroySession` 即归档；③ `data-store.ts:90-104` 跨文件共享 `pendingEvents` 竞态。（注：原同条目下 `routes/attachments.ts` 路径/删目录、`routes/images.ts` 相对 `dest`、`attachments.ts` & `upload.ts` 未 resume 流与 `NodeFsPort.writeFileIfMissing` fd 泄漏缺陷已修复。）
+>>>>>>> bce0e800 (chore: remove api-adapter and migrate app to TypedRpcClient and ResourceClient)
 
 - [ ] **修复前端表单 / 组件正确性与资源泄漏 Bug**（`packages/app/src/features/settings/use-settings-form.ts`、`features/settings/MobileAccessPanel.tsx`、`features/agent-memory/MemoryDialog.tsx`、`features/chat/HtmlCard.tsx`、`packages/landing/src/components/DocMarkdown.tsx`）：① `use-settings-form.ts:226-258` 浅拷贝后 `delete next.clears[id]` 原地 mutate state，并发保存未串行化且失败不回滚；② `MemoryDialog.tsx:72-114,218` 防抖定时器卸载未清理、切换 agent 缺 `cancelled` 竞态保护、搜索框非受控不同步；③ `HtmlCard.tsx` 展开重挂载丢失卡片交互状态（注：降级 `srcDoc` 与 `sandboxOrigin` 不匹配导致 SDK 丢消息已随单帧 `entry.sandboxOrigin` 校验修复）；④ `MobileAccessPanel.tsx` 剪贴板 Promise 未捕获；⑤ `DocMarkdown.tsx:32` 卸载泄漏 2s 定时器。
 
@@ -83,7 +87,6 @@
 
 - [ ] **将 `RuntimeWorker` 重构为显式 6 态 FSM + 统一信封分路与独立二进制通道**（`packages/browser/src/client/runtime-transport.ts`、`worker/rpc-app.ts`）：`RuntimeWorker` 已膨胀至 751 LOC / 19 个零散可变字段 / 6 条重叠终止路径（含重复 `SHUTDOWN_ACK` 与 `pendingStops` 补丁），且生命周期管理、RPC 帧过滤与 Transferable 二进制请求混在同一类内。方向：在 Worker 通道引入统一信封 `{ ch: "ctrl" | "rpc" | "bin", ... }` 消除帧过滤代码，按职责拆分为 `worker-lifecycle`（显式判别联合 FSM `idle | booting | ready | stopping | suspended | dead` + 唯一 `stop(mode, timeoutMs)`）、`worker-binary-channel`（独立 Transferable 多路复用器）与薄 `rpc-worker-transport`（Browser 架构收敛 PR 4，完成后需 iOS Safari 真机回归）。
 
-- [ ] **将 `api-adapter.ts` 逐步迁移为 `@spherse/rpc` `createTypedRpcClient`**（`packages/app/src/lib/rpc/api-adapter.ts`、`packages/app/src/lib/api.ts`）：`api-adapter.ts`（559 LOC）以手写字符串 method 名与手动 `schemas.*` 解析包装 65 个方法，而 `packages/browser` 已使用 `createTypedRpcClient`；方向：按域迁移调用方至强类型 RPC client，下线遗留 REST 风格胶水层。
 
 - [ ] **补齐剩余包/服务级 README 与升级 `check-i18n.mjs`**（`packages/{browser,desktop,sdk,web}`、`services/cloud`、`packages/i18n/scripts/check-i18n.mjs`）：① 为 `browser`/`desktop`/`sdk`/`web`/`services/cloud` 补齐包级 `README.md`；② `check-i18n.mjs` 改用模块校验替代正则并覆盖 `packages/landing/src/i18n/`。（原条目下 `project-structure.md` 治理、`docs/official/` 漂移修正、`.ignore` 屏蔽 `docs/dev/` 与 `scripts/check-docs.mjs` 已完成。）
 

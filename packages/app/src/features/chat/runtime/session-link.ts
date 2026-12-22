@@ -1,4 +1,4 @@
-import type { ApiClient } from "../../../lib/api";
+import type { ProjectRpcClient } from "../../../lib/rpc/typed";
 import type { WsConnectionStateChange } from "../../../lib/ws/ws-connection";
 import type { DecodedFrame } from "./decode";
 
@@ -19,7 +19,7 @@ export type SessionOutboundMessage =
   | { type: "resolve_control_request"; requestId: string; kind: "question"; answer: string };
 
 export interface SessionLinkParams {
-  client: ApiClient;
+  rpc: ProjectRpcClient;
   baseUrl: string;
   projectId: string;
   agentId: string;

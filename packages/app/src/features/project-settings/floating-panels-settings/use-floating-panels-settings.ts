@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { MAX_FLOATING_PANELS } from "@spherse/contracts";
 import { useI18n } from "@spherse/i18n/react";
-import type { ApiClient } from "../../../lib/api";
+import type { ProjectRpcClient } from "../../../lib/rpc/typed";
 import type { FloatingPanelConfig } from "../../../lib/types";
 import { normalizeFloatingPanelPath } from "../../../lib/project-page-paths";
 import { useProjectFileTree } from "../../../queries/content";
@@ -16,14 +16,18 @@ import { useResetFloatingPanelLayout } from "../../floating-panels";
 
 const MAX_PANEL_NAME_LENGTH = 64;
 
-export function useFloatingPanelsSettings(projectId: string, client: ApiClient, open: boolean) {
+export function useFloatingPanelsSettings(
+  projectId: string,
+  rpc: ProjectRpcClient,
+  open: boolean,
+) {
   const { t } = useI18n();
   const [newPath, setNewPath] = useState("");
   const [newName, setNewName] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const panelsQuery = useFloatingPanels(open ? projectId : null, open ? client : null);
-  const fileTreeQuery = useProjectFileTree(projectId, client, { enabled: open });
+  const panelsQuery = useFloatingPanels(open ? projectId : null, open ? rpc : null);
+  const fileTreeQuery = useProjectFileTree(projectId, rpc, { enabled: open });
   const resetFloatingPanelLayout = useResetFloatingPanelLayout();
 
   useEffect(() => {
@@ -60,7 +64,7 @@ export function useFloatingPanelsSettings(projectId: string, client: ApiClient, 
 
     setBusy(true);
     try {
-      await addFloatingPanelSetting(projectId, client, {
+      await addFloatingPanelSetting(projectId, rpc, {
         path: normalized,
         ...(trimmedName ? { name: trimmedName } : {}),
       });
@@ -78,7 +82,7 @@ export function useFloatingPanelsSettings(projectId: string, client: ApiClient, 
     if (busy) return;
     setBusy(true);
     try {
-      await updateFloatingPanelSetting(projectId, client, panel.id, { hidden: !panel.hidden });
+      await updateFloatingPanelSetting(projectId, rpc, panel.id, { hidden: !panel.hidden });
       toast.success(t("floating-panels-settings.updated"));
     } catch (err) {
       toast.error(t("floating-panels-settings.saveFailed", { message: (err as Error).message }));
@@ -109,7 +113,7 @@ export function useFloatingPanelsSettings(projectId: string, client: ApiClient, 
 
     setBusy(true);
     try {
-      await updateFloatingPanelSetting(projectId, client, panel.id, {
+      await updateFloatingPanelSetting(projectId, rpc, panel.id, {
         path: normalized,
         name: trimmedName ? trimmedName : null,
       });
@@ -132,7 +136,7 @@ export function useFloatingPanelsSettings(projectId: string, client: ApiClient, 
     if (busy) return;
     setBusy(true);
     try {
-      await removeFloatingPanelSetting(projectId, client, panel.id);
+      await removeFloatingPanelSetting(projectId, rpc, panel.id);
       resetFloatingPanelLayout(projectId, panel.id);
       toast.success(t("floating-panels-settings.removed"));
     } catch (err) {

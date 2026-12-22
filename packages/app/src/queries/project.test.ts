@@ -1,8 +1,10 @@
 import { createElement, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, type ApiClient } from "../lib/api";
+import { beforeEach, describe, expect, it } from "vitest";
+import { RpcErrorCode } from "@spherse/contracts";
+import { RpcCallError } from "@spherse/rpc";
+import { createMockProjectRpc } from "../test/rpc";
 import {
   clearProjectQueries,
   createProjectSession,
@@ -38,21 +40,21 @@ describe("project queries", () => {
 
   it("caches created and renamed sessions", async () => {
     const renamed = { ...session("session-1"), title: "Renamed" };
-    const client = {
-      createSession: vi.fn().mockResolvedValue({ sessionId: "session-1" }),
-      renameSession: vi.fn().mockResolvedValue(renamed),
-    } as unknown as ApiClient;
+    const rpc = createMockProjectRpc({
+      "sessions.create": () => ({ sessionId: "session-1" }),
+      "sessions.rename": () => renamed,
+    });
 
-    const created = await createProjectSession("project-1", client, "agent-1", undefined, "Title");
+    const created = await createProjectSession("project-1", rpc, "agent-1", undefined, "Title");
     expect(getCachedSession("project-1", "session-1")?.title).toBe("Title");
 
-    await renameProjectSession("project-1", client, created, "Renamed");
+    await renameProjectSession("project-1", rpc, created, "Renamed");
     expect(getCachedSession("project-1", "session-1")?.title).toBe("Renamed");
   });
 
   it("fetches the catalog with a single project-level call and maps byAgent into paging", async () => {
-    const client = {
-      listProjectSessions: vi.fn().mockResolvedValue({
+    const rpc = createMockProjectRpc({
+      "sessions.listProject": () => ({
         ok: true,
         sessions: [session("session-1"), session("session-2")],
         byAgent: {
@@ -60,26 +62,26 @@ describe("project queries", () => {
           "agent-2": { hasMore: false, loaded: 0 },
         },
       }),
-    } as unknown as ApiClient;
+    });
 
-    const catalog = await fetchProjectSessionCatalog("project-1", client);
+    const catalog = await fetchProjectSessionCatalog("project-1", rpc);
 
-    expect(client.listProjectSessions).toHaveBeenCalledTimes(1);
-    expect(client.listProjectSessions).toHaveBeenCalledWith({ perPage: 10 });
+    expect(rpc.call).toHaveBeenCalledTimes(1);
+    expect(rpc.call).toHaveBeenCalledWith("sessions.listProject", { perPage: 10 });
     expect(catalog.sessions.map((item) => item.id)).toEqual(["session-1", "session-2"]);
     expect(catalog.paging["agent-1"]).toEqual({ hasMore: true, offset: 2, loadingMore: false });
   });
 
   it("omits agents without sessions from the paging map", async () => {
-    const client = {
-      listProjectSessions: vi.fn().mockResolvedValue({
+    const rpc = createMockProjectRpc({
+      "sessions.listProject": () => ({
         ok: true,
         sessions: [session("session-1")],
         byAgent: { "agent-1": { hasMore: false, loaded: 1 } },
       }),
-    } as unknown as ApiClient;
+    });
 
-    const catalog = await fetchProjectSessionCatalog("project-1", client);
+    const catalog = await fetchProjectSessionCatalog("project-1", rpc);
 
     expect(catalog.paging).toEqual({ "agent-1": { hasMore: false, offset: 1, loadingMore: false } });
   });
@@ -91,15 +93,15 @@ describe("project queries", () => {
     });
     const { useProjectDataStore } = await import("../stores/project-data-store");
     useProjectDataStore.getState().setInitialMessage("project-1", "session-optimistic", "hello");
-    const client = {
-      listProjectSessions: vi.fn().mockResolvedValue({
+    const rpc = createMockProjectRpc({
+      "sessions.listProject": () => ({
         ok: true,
         sessions: [session("session-1")],
         byAgent: { "agent-1": { hasMore: false, loaded: 1 } },
       }),
-    } as unknown as ApiClient;
+    });
 
-    const catalog = await fetchProjectSessionCatalog("project-1", client);
+    const catalog = await fetchProjectSessionCatalog("project-1", rpc);
 
     const ids = catalog.sessions.map((item) => item.id);
     expect(ids).toContain("session-optimistic");
@@ -112,17 +114,21 @@ describe("project queries", () => {
       sessions: [session("session-1")],
       paging: { "agent-1": { hasMore: true, offset: 1, loadingMore: false } },
     });
-    const client = {
-      listSessionsPage: vi.fn().mockResolvedValue({
+    const rpc = createMockProjectRpc({
+      "sessions.listByAgent": () => ({
         items: [session("session-1"), session("session-2")],
         hasMore: false,
       }),
-    } as unknown as ApiClient;
+    });
 
-    await loadMoreProjectSessions("project-1", client, "agent-1");
+    await loadMoreProjectSessions("project-1", rpc, "agent-1");
 
     expect(getCachedSession("project-1", "session-2")?.id).toBe("session-2");
-    expect(client.listSessionsPage).toHaveBeenCalledWith("agent-1", { limit: 10, offset: 1 });
+    expect(rpc.call).toHaveBeenCalledWith("sessions.listByAgent", {
+      agentId: "agent-1",
+      limit: 10,
+      offset: 1,
+    });
   });
 
   it("resets loadingMore and keeps paging intact when loading another page fails", async () => {
@@ -130,11 +136,11 @@ describe("project queries", () => {
       sessions: [session("session-1")],
       paging: { "agent-1": { hasMore: true, offset: 1, loadingMore: false } },
     });
-    const client = {
-      listSessionsPage: vi.fn().mockRejectedValue(new Error("network down")),
-    } as unknown as ApiClient;
+    const rpc = createMockProjectRpc({
+      "sessions.listByAgent": () => Promise.reject(new Error("network down")),
+    });
 
-    await loadMoreProjectSessions("project-1", client, "agent-1");
+    await loadMoreProjectSessions("project-1", rpc, "agent-1");
 
     expect(
       queryClient.getQueryData<{ paging: Record<string, { hasMore: boolean; offset: number; loadingMore: boolean }> }>(
@@ -145,15 +151,20 @@ describe("project queries", () => {
 
   it("deletes a provided session without relying on a paginated lookup", async () => {
     const target = session("session-20");
-    const client = { deleteSession: vi.fn().mockResolvedValue({ ok: true }) } as unknown as ApiClient;
+    const rpc = createMockProjectRpc({
+      "sessions.delete": () => ({ ok: true }),
+    });
     queryClient.setQueryData(projectQueryKeys.sessions("project-1"), {
       sessions: [target],
       paging: { "agent-1": { hasMore: true, offset: 20, loadingMore: false } },
     });
 
-    await deleteProjectSession("project-1", client, target);
+    await deleteProjectSession("project-1", rpc, target);
 
-    expect(client.deleteSession).toHaveBeenCalledWith("agent-1", "session-20");
+    expect(rpc.call).toHaveBeenCalledWith("sessions.delete", {
+      agentId: "agent-1",
+      sessionId: "session-20",
+    });
     expect(queryClient.getQueryData<{ paging: Record<string, { offset: number }> }>(
       projectQueryKeys.sessions("project-1"),
     )?.paging["agent-1"].offset).toBe(19);
@@ -171,13 +182,14 @@ describe("project queries", () => {
 
   it("does not recreate project cache when a mutation resolves after close", async () => {
     let resolveCreate!: (value: { sessionId: string }) => void;
-    const client = {
-      createSession: vi.fn().mockReturnValue(new Promise((resolve) => {
-        resolveCreate = resolve;
-      })),
-    } as unknown as ApiClient;
+    const rpc = createMockProjectRpc({
+      "sessions.create": () =>
+        new Promise<{ sessionId: string }>((resolve) => {
+          resolveCreate = resolve;
+        }),
+    });
 
-    const create = createProjectSession("project-1", client, "agent-1");
+    const create = createProjectSession("project-1", rpc, "agent-1");
     clearProjectQueries("project-1");
     resolveCreate({ sessionId: "session-late" });
     await create;
@@ -192,65 +204,67 @@ describe("project queries", () => {
       sessions: [target],
       paging: { "agent-1": { hasMore: false, offset: 1, loadingMore: false } },
     });
-    const client = {
-      getSession: vi.fn().mockRejectedValue(new ApiError("unavailable", 503)),
-    } as unknown as ApiClient;
+    const rpc = createMockProjectRpc({
+      "sessions.get": () => Promise.reject(new RpcCallError("unavailable", RpcErrorCode.InternalError)),
+    });
 
-    await expect(ensureProjectSession("project-1", client, target.id)).rejects.toThrow("unavailable");
+    await expect(ensureProjectSession("project-1", rpc, target.id)).rejects.toThrow("unavailable");
   });
 
   it("finds an uncached session via a single project-level lookup", async () => {
     const target = { ...session("session-deep"), agentId: "agent-9" };
-    const client = {
-      listProjectSessions: vi.fn().mockResolvedValue({
+    const rpc = createMockProjectRpc({
+      "sessions.listProject": () => ({
         ok: true,
         sessions: [target],
         byAgent: { "agent-9": { hasMore: false, loaded: 1 } },
       }),
-      getSession: vi.fn().mockResolvedValue(target),
-    } as unknown as ApiClient;
+      "sessions.get": () => target,
+    });
 
-    const found = await ensureProjectSession("project-1", client, "session-deep");
+    const found = await ensureProjectSession("project-1", rpc, "session-deep");
 
     expect(found?.id).toBe("session-deep");
-    expect(client.listProjectSessions).toHaveBeenCalledWith({ perPage: 100 });
+    expect(rpc.call).toHaveBeenCalledWith("sessions.listProject", { perPage: 100 });
   });
 
   it("returns null when the project-level lookup cannot find the session", async () => {
-    const client = {
-      listProjectSessions: vi.fn().mockResolvedValue({
+    const rpc = createMockProjectRpc({
+      "sessions.listProject": () => ({
         ok: true,
         sessions: [],
         byAgent: {},
       }),
-      listAgents: vi.fn().mockResolvedValue([]),
-    } as unknown as ApiClient;
+      "agents.list": () => [],
+    });
 
-    const found = await ensureProjectSession("project-1", client, "session-missing");
+    const found = await ensureProjectSession("project-1", rpc, "session-missing");
 
     expect(found).toBeNull();
   });
 
   it("falls back to per-agent probes when the session lives beyond the first 100", async () => {
     const target = { ...session("session-deep"), agentId: "agent-9" };
-    const client = {
-      listProjectSessions: vi.fn().mockResolvedValue({
+    const rpc = createMockProjectRpc({
+      "sessions.listProject": () => ({
         ok: true,
         sessions: [],
         byAgent: {},
       }),
-      listAgents: vi.fn().mockResolvedValue([{ id: "agent-1" }, { id: "agent-9" }]),
-      getSession: vi.fn((agentId: string) =>
+      "agents.list": () => [
+        { id: "agent-1", name: "A1", slug: "a1", memoryEnabled: false },
+        { id: "agent-9", name: "A9", slug: "a9", memoryEnabled: false },
+      ],
+      "sessions.get": ({ agentId }) =>
         agentId === "agent-9"
           ? Promise.resolve(target)
-          : Promise.reject(new ApiError("not found", 404)),
-      ),
-    } as unknown as ApiClient;
+          : Promise.reject(new RpcCallError("not found", RpcErrorCode.AppNotFound)),
+    });
 
-    const found = await ensureProjectSession("project-1", client, "session-deep");
+    const found = await ensureProjectSession("project-1", rpc, "session-deep");
 
     expect(found?.id).toBe("session-deep");
-    expect(client.getSession).toHaveBeenCalledTimes(2);
+    expect(rpc.call.mock.calls.filter(([m]) => m === "sessions.get")).toHaveLength(2);
   });
 
   it("useProjectSession serves cached session immediately via placeholderData and reconciles with server", async () => {
@@ -261,23 +275,21 @@ describe("project queries", () => {
       paging: {},
     });
 
-    let resolveGet!: (value: SessionInfo | null) => void;
-    const client = {
-      getSession: vi.fn(
-        () =>
-          new Promise<SessionInfo | null>((resolve) => {
-            resolveGet = resolve;
-          }),
-      ),
-      listProjectSessions: vi.fn().mockResolvedValue({ ok: true, sessions: [], byAgent: {} }),
-      listAgents: vi.fn().mockResolvedValue([]),
-    } as unknown as ApiClient;
+    let resolveGet!: (value: SessionInfo) => void;
+    const rpc = createMockProjectRpc({
+      "sessions.get": () =>
+        new Promise<SessionInfo>((resolve) => {
+          resolveGet = resolve;
+        }),
+      "sessions.listProject": () => ({ ok: true, sessions: [], byAgent: {} }),
+      "agents.list": () => [],
+    });
 
     const wrapper = ({ children }: { children: ReactNode }) =>
       createElement(QueryClientProvider, { client: qc }, children);
 
     const { result, rerender } = renderHook(
-      ({ sid }: { sid: string | null }) => useProjectSession("project-1", client, sid),
+      ({ sid }: { sid: string | null }) => useProjectSession("project-1", rpc, sid),
       { initialProps: { sid: "session-1" as string | null }, wrapper },
     );
 
@@ -292,7 +304,7 @@ describe("project queries", () => {
     expect(result.current.data).toBeUndefined();
   });
 
-  it("useProjectSession reconciles a cached session to null when server returns 404", async () => {
+  it("useProjectSession reconciles a cached session to null when server returns AppNotFound", async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const cached = { ...session("session-gone"), title: "Gone" };
     qc.setQueryData(projectQueryKeys.sessions("project-1"), {
@@ -300,16 +312,16 @@ describe("project queries", () => {
       paging: {},
     });
 
-    const client = {
-      getSession: vi.fn().mockRejectedValue(new ApiError("not found", 404)),
-      listProjectSessions: vi.fn().mockResolvedValue({ ok: true, sessions: [], byAgent: {} }),
-      listAgents: vi.fn().mockResolvedValue([]),
-    } as unknown as ApiClient;
+    const rpc = createMockProjectRpc({
+      "sessions.get": () => Promise.reject(new RpcCallError("not found", RpcErrorCode.AppNotFound)),
+      "sessions.listProject": () => ({ ok: true, sessions: [], byAgent: {} }),
+      "agents.list": () => [],
+    });
 
     const wrapper = ({ children }: { children: ReactNode }) =>
       createElement(QueryClientProvider, { client: qc }, children);
 
-    const { result } = renderHook(() => useProjectSession("project-1", client, "session-gone"), {
+    const { result } = renderHook(() => useProjectSession("project-1", rpc, "session-gone"), {
       wrapper,
     });
 
@@ -327,23 +339,19 @@ describe("project queries", () => {
 
     let resolveUpdate!: () => void;
     let resolveDelete!: () => void;
-    const client = {
-      updateAgent: vi.fn(
-        () =>
-          new Promise<void>((resolve) => {
-            resolveUpdate = resolve;
-          }),
-      ),
-      deleteAgent: vi.fn(
-        () =>
-          new Promise<void>((resolve) => {
-            resolveDelete = resolve;
-          }),
-      ),
-    } as unknown as ApiClient;
+    const rpc = createMockProjectRpc({
+      "agents.update": () =>
+        new Promise((resolve) => {
+          resolveUpdate = () => resolve({ ok: true, id: "a1", slug: "writer" } as never);
+        }),
+      "agents.delete": () =>
+        new Promise((resolve) => {
+          resolveDelete = () => resolve({ ok: true });
+        }),
+    });
 
-    const updatePromise = updateProjectAgent("project-1", client, "a1", "content", "body{}");
-    const deletePromise = deleteProjectAgent("project-1", client, "a1");
+    const updatePromise = updateProjectAgent("project-1", rpc, "a1", "content", "body{}");
+    const deletePromise = deleteProjectAgent("project-1", rpc, "a1");
 
     clearProjectQueries("project-1");
     useAgentThemeStore.getState().clearProject("project-1");

@@ -1,26 +1,34 @@
 import { useQuery } from "@tanstack/react-query";
-import type { ApiClient } from "../lib/api";
+import type { ProjectRpcClient } from "../lib/rpc/typed";
 import { queryClient } from "./client";
 import { projectQueryKeys } from "./keys";
 
-export function useProjectSkills(projectId: string, client: ApiClient) {
+export function useProjectSkills(projectId: string, rpc: ProjectRpcClient) {
   return useQuery({
     queryKey: projectQueryKeys.skills(projectId),
-    queryFn: () => client.listSkills(),
+    queryFn: () => rpc.call("skills.list"),
   });
 }
 
-export function marketplaceSkillsQueryOptions(projectId: string, client: ApiClient, enabled: boolean) {
+export function marketplaceSkillsQueryOptions(
+  projectId: string,
+  rpc: ProjectRpcClient,
+  enabled: boolean,
+) {
   return {
     queryKey: projectQueryKeys.marketplaceSkills(projectId),
-    queryFn: () => client.listMarketplaceSkills(),
+    queryFn: () => rpc.call("skills.listMarketplace"),
     enabled,
     staleTime: 0,
   };
 }
 
-export function useMarketplaceSkills(projectId: string, client: ApiClient, enabled: boolean) {
-  return useQuery(marketplaceSkillsQueryOptions(projectId, client, enabled));
+export function useMarketplaceSkills(
+  projectId: string,
+  rpc: ProjectRpcClient,
+  enabled: boolean,
+) {
+  return useQuery(marketplaceSkillsQueryOptions(projectId, rpc, enabled));
 }
 
 export async function invalidateProjectSkillQueries(projectId: string): Promise<void> {

@@ -10,7 +10,7 @@ function makeCtx(
   return {
     navigate: vi.fn(),
     projectId: "p1",
-    client: null,
+    rpc: null,
     featureEnv: { surface: "desktop", viewport: "wide", pointer: "fine" },
     openExternal: vi.fn(async () => {}),
     ...overrides,

@@ -1,7 +1,8 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { useI18n } from "@spherse/i18n/react";
-import type { ApiClient } from "../../../lib/api";
+import type { ResourceClient } from "../../../lib/rpc/resource-client";
+import type { ProjectRpcClient } from "../../../lib/rpc/typed";
 import {
   type TreeItem,
   type CreatingState,
@@ -33,7 +34,8 @@ export interface FileTreeController {
 }
 
 export function useFileTreeController(
-  client: ApiClient,
+  rpc: ProjectRpcClient,
+  resources: ResourceClient,
   onDeleted: ((path: string) => void) | undefined,
   projectId: string,
   onRenamed?: (from: string, to: string) => void,
@@ -90,9 +92,9 @@ export function useFileTreeController(
       const targetPath = childPath(parentPath, name);
       try {
         if (action === "new-folder") {
-          await client.mkdir(targetPath);
+          await rpc.call("content.mkdir", { path: targetPath });
         } else {
-          await client.touchFile(targetPath);
+          await rpc.call("content.touch", { path: targetPath });
         }
         setCreating(null);
         await invalidateProjectFileQueries(projectId, targetPath);
@@ -100,7 +102,7 @@ export function useFileTreeController(
         toast.error(t("file-tree.createFailed", { message: (err as Error).message }));
       }
     },
-    [client, projectId, t],
+    [rpc, projectId, t],
   );
 
   const cancelCreate = useCallback(() => setCreating(null), []);
@@ -114,8 +116,8 @@ export function useFileTreeController(
     if (!deleteTarget) return;
     const target = deleteTarget;
     setDeleteTarget(null);
-    void client
-      .deleteContent(target.path)
+    void rpc
+      .call("content.delete", { path: target.path })
       .then(async () => {
         onDeleted?.(target.path);
         setExpandedPaths((prev) => {
@@ -135,7 +137,7 @@ export function useFileTreeController(
       .catch((err: unknown) => {
         toast.error(t("file-tree.deleteFailed", { message: (err as Error).message }));
       });
-  }, [deleteTarget, client, onDeleted, projectId, t]);
+  }, [deleteTarget, rpc, onDeleted, projectId, t]);
 
   const cancelDelete = useCallback(() => setDeleteTarget(null), []);
 
@@ -155,7 +157,7 @@ export function useFileTreeController(
       const toPath = childPath(parentDirPath(target.path), name);
       renameInFlight.current = true;
       try {
-        await client.renameContent(target.path, toPath);
+        await rpc.call("content.rename", { path: target.path, to: toPath });
         setRenaming(null);
         setExpandedPaths((prev) => {
           const next = new Set<string>();
@@ -182,7 +184,7 @@ export function useFileTreeController(
         renameInFlight.current = false;
       }
     },
-    [renaming, client, projectId, onRenamed, t],
+    [renaming, rpc, projectId, onRenamed, t],
   );
 
   const uploadFiles = useCallback(
@@ -195,7 +197,7 @@ export function useFileTreeController(
       const renamedPaths: string[] = [];
       for (const file of files) {
         try {
-          const res = await client.uploadFile(dirPath, file);
+          const res = await resources.uploadFile(dirPath, file);
           uploadedPaths.push(res.path);
           if (res.renamed) renamedPaths.push(res.path);
         } catch (err) {
@@ -214,7 +216,7 @@ export function useFileTreeController(
         uploadedPaths.map((p) => invalidateProjectFileQueries(projectId, p)),
       );
     },
-    [client, projectId, t, expandDir],
+    [resources, projectId, t, expandDir],
   );
 
   return {

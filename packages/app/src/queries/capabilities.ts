@@ -1,7 +1,7 @@
 import { useCallback, useContext, useSyncExternalStore } from "react";
 import { hashKey, QueryClientContext, type QueryClient } from "@tanstack/react-query";
 import type { ConnectionCapabilitiesResponse } from "@spherse/contracts";
-import type { GlobalApiClient } from "../lib/api";
+import type { GlobalRpcClient } from "../lib/rpc/typed";
 import { matchesRuntimeCapabilities } from "../lib/feature-registry";
 import { queryClient } from "./client";
 import { connectionQueryKeys } from "./keys";
@@ -72,14 +72,14 @@ export function clearConnectionCapabilities(client: QueryClient): void {
 }
 
 export async function prefetchConnectionCapabilities(
-  apiClient: Pick<GlobalApiClient, "getConnectionCapabilities">,
+  rpc: GlobalRpcClient,
   client: QueryClient,
   timeoutMs = DEFAULT_PREFETCH_TIMEOUT_MS,
 ): Promise<void> {
   let timedOut = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const fetchPromise = apiClient
-    .getConnectionCapabilities()
+  const fetchPromise = rpc
+    .call("connection.capabilities")
     .then((data) => {
       if (!timedOut) {
         setConnectionCapabilities(client, data);

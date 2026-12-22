@@ -1,35 +1,35 @@
 import { useQuery } from "@tanstack/react-query";
-import type { ApiClient } from "../lib/api";
+import type { ProjectRpcClient } from "../lib/rpc/typed";
 import { queryClient } from "./client";
 import { projectQueryKeys } from "./keys";
 
-function directoryQueryOptions(projectId: string, client: ApiClient, dirPath: string) {
+function directoryQueryOptions(projectId: string, rpc: ProjectRpcClient, dirPath: string) {
   return {
     queryKey: projectQueryKeys.directory(projectId, dirPath),
-    queryFn: () => client.listContent(dirPath),
+    queryFn: () => rpc.call("content.list", dirPath ? { path: dirPath } : undefined),
   };
 }
 
 export function useProjectDirectory(
   projectId: string,
-  client: ApiClient,
+  rpc: ProjectRpcClient,
   dirPath: string,
   options?: { enabled?: boolean },
 ) {
   return useQuery({
-    ...directoryQueryOptions(projectId, client, dirPath),
+    ...directoryQueryOptions(projectId, rpc, dirPath),
     enabled: options?.enabled,
   });
 }
 
 export function useProjectFileTree(
   projectId: string,
-  client: ApiClient,
+  rpc: ProjectRpcClient,
   options?: { enabled?: boolean },
 ) {
   return useQuery({
     queryKey: projectQueryKeys.fileTree(projectId),
-    queryFn: () => client.getFileTree(),
+    queryFn: () => rpc.call("content.fileTree"),
     enabled: options?.enabled,
   });
 }

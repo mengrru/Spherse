@@ -1,44 +1,57 @@
 import { useQuery } from "@tanstack/react-query";
-import { ApiError, type ApiClient } from "../lib/api";
+import { RpcErrorCode } from "@spherse/contracts";
+import { isRpcError } from "../lib/rpc/errors";
+import type { ProjectRpcClient } from "../lib/rpc/typed";
 import { usePreviewTicketStatus } from "../stores/preview-ticket-store";
 import { queryClient } from "./client";
 import { projectQueryKeys } from "./keys";
 
 export type CustomSidePanelResolution = { path: string | null };
 
-async function resolveCustomSidePanel(client: ApiClient): Promise<CustomSidePanelResolution> {
-  const settings = await client.getSidePanelSettings();
+async function resolveCustomSidePanel(rpc: ProjectRpcClient): Promise<CustomSidePanelResolution> {
+  const settings = await rpc.call("settings.getSidePanel");
   if (!settings.path) return { path: null };
   try {
-    const info = await client.stat(settings.path);
+    const info = await rpc.call("content.stat", { path: settings.path });
     return { path: info && !info.isDirectory ? settings.path : null };
   } catch (err) {
-    if (err instanceof ApiError && (err.status === 404 || err.status === 403 || err.status === 400)) {
+    if (
+      isRpcError(
+        err,
+        RpcErrorCode.AppNotFound,
+        RpcErrorCode.AppAccessDenied,
+        RpcErrorCode.InvalidParams,
+      )
+    ) {
       return { path: null };
     }
     throw err;
   }
 }
 
-export function customSidePanelQueryOptions(projectId: string, client: ApiClient, enabled = true) {
+export function customSidePanelQueryOptions(
+  projectId: string,
+  rpc: ProjectRpcClient,
+  enabled = true,
+) {
   return {
     queryKey: projectQueryKeys.customSidePanel(projectId),
-    queryFn: () => resolveCustomSidePanel(client),
+    queryFn: () => resolveCustomSidePanel(rpc),
     gcTime: Number.POSITIVE_INFINITY,
     enabled,
   };
 }
 
-export function useCustomSidePanel(projectId: string | null, client: ApiClient | null) {
+export function useCustomSidePanel(projectId: string | null, rpc: ProjectRpcClient | null) {
   const { ready } = usePreviewTicketStatus(projectId);
   return useQuery({
     queryKey: projectQueryKeys.customSidePanel(projectId ?? ""),
     queryFn: () => {
-      if (!client) throw new Error("API client unavailable");
-      return resolveCustomSidePanel(client);
+      if (!rpc) throw new Error("RPC client unavailable");
+      return resolveCustomSidePanel(rpc);
     },
     gcTime: Number.POSITIVE_INFINITY,
-    enabled: projectId != null && client != null && ready,
+    enabled: projectId != null && rpc != null && ready,
   });
 }
 
@@ -48,10 +61,10 @@ export async function invalidateCustomSidePanel(projectId: string): Promise<void
 
 export async function updateCustomSidePanelSettings(
   projectId: string,
-  client: ApiClient,
+  rpc: ProjectRpcClient,
   path: string | null,
 ): Promise<{ path: string | null }> {
-  const result = await client.updateSidePanelSettings(path);
+  const result = await rpc.call("settings.updateSidePanel", { path });
   await invalidateCustomSidePanel(projectId);
   return result;
 }

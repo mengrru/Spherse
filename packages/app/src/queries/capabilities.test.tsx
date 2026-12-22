@@ -707,7 +707,7 @@ describe("ConnectionCapabilitiesBridge backoff retry and prefetch", () => {
     };
 
     await prefetchConnectionCapabilities(
-      { getConnectionCapabilities: async () => data },
+      { call: async () => data } as never,
       queryClient,
       500,
     );
@@ -719,7 +719,7 @@ describe("ConnectionCapabilitiesBridge backoff retry and prefetch", () => {
       resolveLate = resolve;
     });
     const pending = prefetchConnectionCapabilities(
-      { getConnectionCapabilities: () => lateFetch },
+      { call: () => lateFetch } as never,
       qc2,
       200,
     );

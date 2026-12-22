@@ -2,9 +2,9 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { I18nProvider } from "@spherse/i18n/react";
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ApiClient } from "../../../lib/api";
 import { invalidateProjectFileQueries } from "../../../queries/content";
 import { invalidateProjectSkillQueries } from "../../../queries/skills";
+import { createMockProjectRpc, createMockResourceClient } from "../../../test/rpc";
 import { useFileTreeController } from "./useFileTreeController";
 
 vi.mock("sonner", () => ({
@@ -26,9 +26,12 @@ function makeFile(name: string): File {
 function setup(onRenamed?: (from: string, to: string) => void) {
   const uploadFile = vi.fn<(dir: string, file: File) => Promise<{ path: string; bytes: number; renamed: boolean }>>();
   const renameContent = vi.fn<(from: string, to: string) => Promise<{ ok: boolean }>>();
-  const client = { uploadFile, renameContent } as unknown as ApiClient;
+  const rpc = createMockProjectRpc({
+    "content.rename": ({ path, to }) => renameContent(path, to),
+  });
+  const resources = createMockResourceClient({ uploadFile });
   const utils = renderHook(
-    () => useFileTreeController(client, undefined, "p1", onRenamed),
+    () => useFileTreeController(rpc, resources, undefined, "p1", onRenamed),
     {
       wrapper: ({ children }) => <I18nProvider locale="zh-CN">{children}</I18nProvider>,
     },

@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { useI18n } from "@spherse/i18n/react";
 import type { FloatingPanelConfig } from "../../lib/types";
-import type { ApiClient } from "../../lib/api";
+import type { ProjectRpcClient } from "../../lib/rpc/typed";
 import { SandboxedHtmlFrame } from "../../components/SandboxedHtmlFrame";
 import { useDrag } from "../../components/floating-frame/use-drag";
 import { useResize, type ResizeEdge } from "../../components/floating-frame/use-resize";
@@ -51,7 +51,7 @@ function displayNameOf(panel: FloatingPanelConfig): string {
 
 interface FloatingPanelItemProps {
   projectId: string;
-  client: ApiClient | null;
+  rpc: ProjectRpcClient | null;
   panel: FloatingPanelConfig;
   rect: FloatingPanelRect;
   viewportHeight: number;
@@ -68,7 +68,7 @@ interface FloatingPanelItemProps {
 
 export function FloatingPanelItem({
   projectId,
-  client,
+  rpc,
   panel,
   rect,
   viewportHeight,
@@ -94,7 +94,7 @@ export function FloatingPanelItem({
   const activeRect = draftRect ?? rect;
   const { reloadKey, loadError, readyToRenderFrame, refresh, markLoadError } = usePanelReload(
     projectId,
-    client,
+    rpc,
     panel.path,
   );
 
@@ -158,16 +158,16 @@ export function FloatingPanelItem({
   });
 
   const handleHide = useCallback(async () => {
-    if (!client || hiding) return;
+    if (!rpc || hiding) return;
     setHiding(true);
     try {
-      await updateFloatingPanelSetting(projectId, client, panel.id, { hidden: true });
+      await updateFloatingPanelSetting(projectId, rpc, panel.id, { hidden: true });
     } catch (err) {
       toast.error(t("floating-panel.hideFailed", { message: (err as Error).message }));
     } finally {
       setHiding(false);
     }
-  }, [client, hiding, projectId, panel.id, t]);
+  }, [rpc, hiding, projectId, panel.id, t]);
 
   const edges = isCoarse ? COARSE_RESIZE_EDGES : FINE_RESIZE_EDGES;
 

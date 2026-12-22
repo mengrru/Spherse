@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ApiClient } from "../lib/api";
+import { createMockProjectRpc } from "../test/rpc";
 import { queryClient } from "./client";
 import { projectQueryKeys } from "./keys";
 import {
@@ -8,11 +8,11 @@ import {
   updateProjectThemeSettings,
 } from "./theme-settings";
 
-function fakeClient(content: string): ApiClient {
-  return {
-    getThemeSettings: vi.fn().mockResolvedValue({ content }),
-    updateThemeSettings: vi.fn().mockResolvedValue({ ok: true }),
-  } as unknown as ApiClient;
+function fakeRpc(content: string) {
+  return createMockProjectRpc({
+    "settings.getTheme": () => ({ ok: true, content }),
+    "settings.updateTheme": () => ({ ok: true }),
+  });
 }
 
 describe("theme settings query", () => {
@@ -25,52 +25,52 @@ describe("theme settings query", () => {
   });
 
   it("keys the query to the project theme-settings domain and keeps cache alive after gc", () => {
-    const client = fakeClient("");
-    const options = themeSettingsQueryOptions("p1", client, true);
+    const rpc = fakeRpc("");
+    const options = themeSettingsQueryOptions("p1", rpc, true);
     expect(options.queryKey).toEqual(projectQueryKeys.themeSettings("p1"));
     expect(options.enabled).toBe(true);
     expect(options.gcTime).toBe(Number.POSITIVE_INFINITY);
-    expect(themeSettingsQueryOptions("p1", client, false).enabled).toBe(false);
+    expect(themeSettingsQueryOptions("p1", rpc, false).enabled).toBe(false);
   });
 
   it("serves the cached content on remount without refetching", async () => {
-    const client = fakeClient("body { color: red }");
+    const rpc = fakeRpc("body { color: red }");
 
-    await queryClient.fetchQuery(themeSettingsQueryOptions("p1", client, true));
-    await queryClient.fetchQuery(themeSettingsQueryOptions("p1", client, true));
+    await queryClient.fetchQuery(themeSettingsQueryOptions("p1", rpc, true));
+    await queryClient.fetchQuery(themeSettingsQueryOptions("p1", rpc, true));
 
-    expect(client.getThemeSettings).toHaveBeenCalledTimes(1);
+    expect(rpc.call).toHaveBeenCalledTimes(1);
   });
 
   it("refetches after invalidation", async () => {
-    const client = fakeClient("");
+    const rpc = fakeRpc("");
 
-    await queryClient.fetchQuery(themeSettingsQueryOptions("p1", client, true));
+    await queryClient.fetchQuery(themeSettingsQueryOptions("p1", rpc, true));
     await invalidateThemeSettings("p1");
-    await queryClient.fetchQuery(themeSettingsQueryOptions("p1", client, true));
+    await queryClient.fetchQuery(themeSettingsQueryOptions("p1", rpc, true));
 
-    expect(client.getThemeSettings).toHaveBeenCalledTimes(2);
+    expect(rpc.call).toHaveBeenCalledTimes(2);
   });
 
   it("persists updates through the facade and invalidates the cache", async () => {
-    const client = fakeClient("");
+    const rpc = fakeRpc("");
 
-    await queryClient.fetchQuery(themeSettingsQueryOptions("p1", client, true));
-    await updateProjectThemeSettings("p1", client, "body { color: blue }");
-    await queryClient.fetchQuery(themeSettingsQueryOptions("p1", client, true));
+    await queryClient.fetchQuery(themeSettingsQueryOptions("p1", rpc, true));
+    await updateProjectThemeSettings("p1", rpc, "body { color: blue }");
+    await queryClient.fetchQuery(themeSettingsQueryOptions("p1", rpc, true));
 
-    expect(client.updateThemeSettings).toHaveBeenCalledWith("body { color: blue }");
-    expect(client.getThemeSettings).toHaveBeenCalledTimes(2);
+    expect(rpc.call).toHaveBeenCalledWith("settings.updateTheme", { content: "body { color: blue }" });
+    expect(rpc.call.mock.calls.filter(([m]) => m === "settings.getTheme")).toHaveLength(2);
   });
 
   it("keeps per-project content isolated", async () => {
-    const clientA = fakeClient("a");
-    const clientB = fakeClient("b");
+    const rpcA = fakeRpc("a");
+    const rpcB = fakeRpc("b");
 
-    const a = await queryClient.fetchQuery(themeSettingsQueryOptions("p1", clientA, true));
-    const b = await queryClient.fetchQuery(themeSettingsQueryOptions("p2", clientB, true));
+    const a = await queryClient.fetchQuery(themeSettingsQueryOptions("p1", rpcA, true));
+    const b = await queryClient.fetchQuery(themeSettingsQueryOptions("p2", rpcB, true));
 
-    expect(a).toEqual({ content: "a" });
-    expect(b).toEqual({ content: "b" });
+    expect(a).toEqual({ ok: true, content: "a" });
+    expect(b).toEqual({ ok: true, content: "b" });
   });
 });

@@ -6,7 +6,8 @@ import { checkRateLimit } from "./rate-limit";
 import { getRegisteredSdkIframe } from "./iframe-registry";
 import { respond } from "./respond";
 import type { ActionContext } from "./types";
-import type { ApiClient } from "../lib/api";
+import type { ResourceClient } from "../lib/rpc/resource-client";
+import type { ProjectRpcClient } from "../lib/rpc/typed";
 import { useHostBridge } from "../context/host-bridge-context";
 import { getFeatureEnv } from "../lib/feature-registry";
 import { getRuntimeCapabilities } from "../queries/capabilities";
@@ -23,14 +24,15 @@ export function isAllowedSdkOrigin(
 
 export function useSpherseMessageListener(
   projectId: string,
-  client: ApiClient | null,
+  rpc: ProjectRpcClient | null,
+  resources: ResourceClient | null = null,
 ): void {
   const navigate = useNavigate();
   const bridge = useHostBridge();
   const queryClient = useContext(QueryClientContext);
 
   useEffect(() => {
-    if (!client) return;
+    if (!rpc) return;
 
     const handler = (event: MessageEvent) => {
       if (event.data?.type !== "spherse:action") return;
@@ -46,7 +48,8 @@ export function useSpherseMessageListener(
       const ctx: ActionContext = {
         navigate,
         projectId,
-        client,
+        rpc,
+        resources,
         source: event.source,
         targetOrigin: expectedOrigin ?? "*",
         requestId: typeof event.data.requestId === "string" ? event.data.requestId : undefined,
@@ -75,5 +78,5 @@ export function useSpherseMessageListener(
 
     window.addEventListener("message", handler);
     return () => window.removeEventListener("message", handler);
-  }, [navigate, projectId, client, queryClient, bridge]);
+  }, [navigate, projectId, rpc, resources, queryClient, bridge]);
 }

@@ -7,13 +7,18 @@ vi.mock("../../lib/trusted-event", () => ({
 }));
 import { renderWithProviders } from "../../test/render";
 import { createMockHostBridge } from "../../test/host-bridge";
+import { createMockProjectRpc, createMockResourceClient } from "../../test/rpc";
 import { ToolCards } from "./ToolCards";
 import type { ToolItem } from "./model/tool-item";
 
+const mockRpc = createMockProjectRpc();
+const mockResources = createMockResourceClient({
+  getPreviewUrl: (path: string) => `http://localhost:5173/api/projects/p1/preview/${path}`,
+});
+
 vi.mock("../../lib/use-connection", () => ({
-  useApiClient: () => ({
-    getPreviewUrl: (path: string) => `http://localhost:5173/api/projects/p1/preview/${path}`,
-  }),
+  useProjectRpc: () => mockRpc,
+  useResourceClient: () => mockResources,
   useConnection: () => ({ baseUrl: "http://localhost:5173", accessToken: null }),
 }));
 

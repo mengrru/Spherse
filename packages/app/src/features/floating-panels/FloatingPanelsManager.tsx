@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useProjectCtx } from "../../context/project-context";
-import { useApiClient } from "../../lib/use-connection";
+import { useProjectRpc } from "../../lib/use-connection";
 import { usePointer } from "../../hooks/use-pointer";
 import { useFloatingPanels } from "../../queries/floating-panels";
 import { clampFloatingPanelRect, getDefaultFloatingPanelRect } from "./defaults";
@@ -15,9 +15,9 @@ function readViewportSize(): { width: number; height: number } {
 
 export function FloatingPanelsManager() {
   const { projectId } = useProjectCtx();
-  const client = useApiClient(projectId);
+  const rpc = useProjectRpc(projectId);
   const isCoarse = usePointer() === "coarse";
-  const { data, isSuccess } = useFloatingPanels(projectId, client);
+  const { data, isSuccess } = useFloatingPanels(projectId, rpc);
   const layouts = useFloatingPanelsStore((s) => (projectId ? s.layoutsByProject[projectId] : undefined));
   const zOrder = useFloatingPanelsStore((s) => (projectId ? s.zOrderByProject[projectId] : undefined));
   const setPosition = useFloatingPanelsStore((s) => s.setPosition);
@@ -75,7 +75,7 @@ export function FloatingPanelsManager() {
           <FloatingPanelItem
             key={`${projectId}:${panel.id}`}
             projectId={projectId}
-            client={client}
+            rpc={rpc}
             panel={panel}
             rect={effectiveRect}
             viewportHeight={viewport.height}

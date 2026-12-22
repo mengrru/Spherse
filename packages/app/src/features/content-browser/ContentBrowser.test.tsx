@@ -5,17 +5,21 @@ import { useSettingsStore } from "../../stores/settings-store";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { stubMatchMedia, type MatchMediaController } from "../../test/match-media";
 import { createTestQueryClient, renderWithProviders } from "../../test/render";
+import { createMockProjectRpc, createMockResourceClient } from "../../test/rpc";
 import { ContentBrowser } from "./index";
 
 const readContent = vi.fn();
+const mockProjectRpc = createMockProjectRpc({
+  "content.read": (params) => readContent(params),
+  "content.save": vi.fn(),
+});
+const mockResources = createMockResourceClient({
+  getPreviewUrl: (path: string) => `http://localhost:5173/api/projects/p1/preview/${path}`,
+});
 
 vi.mock("../../lib/use-connection", () => ({
-  useApiClient: () => ({
-    readContent,
-    getPreviewUrl: (path: string) => `http://localhost:5173/api/projects/p1/preview/${path}`,
-    getContent: vi.fn(),
-    saveContent: vi.fn(),
-  }),
+  useProjectRpc: () => mockProjectRpc,
+  useResourceClient: () => mockResources,
   useConnection: () => ({ baseUrl: "http://localhost:5173", accessToken: null }),
 }));
 

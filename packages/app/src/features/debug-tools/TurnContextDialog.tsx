@@ -3,7 +3,7 @@ import { DownloadIcon, RefreshCwIcon, SearchIcon } from "lucide-react";
 import { useI18n } from "@spherse/i18n/react";
 import { toast } from "sonner";
 import type { DebugSessionEventContract } from "@spherse/contracts";
-import type { ApiClient } from "../../lib/api";
+import type { ProjectRpcClient } from "../../lib/rpc/typed";
 import { ensureProjectSession } from "../../queries/project";
 import {
   Dialog,
@@ -17,12 +17,12 @@ import { EventLogRow } from "./EventLogRow";
 
 interface TurnContextDialogProps {
   projectId: string;
-  client: ApiClient | null;
+  rpc: ProjectRpcClient | null;
   sessionId: string;
   onClose: () => void;
 }
 
-export function TurnContextDialog({ projectId, client, sessionId, onClose }: TurnContextDialogProps) {
+export function TurnContextDialog({ projectId, rpc, sessionId, onClose }: TurnContextDialogProps) {
   const { t } = useI18n();
   const [events, setEvents] = useState<DebugSessionEventContract[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -38,17 +38,17 @@ export function TurnContextDialog({ projectId, client, sessionId, onClose }: Tur
 
   useEffect(() => {
     let cancelled = false;
-    if (!client) {
+    if (!rpc) {
       setLoading(false);
       setLoadFailed(true);
       return;
     }
     setLoading(true);
     setLoadFailed(false);
-    ensureProjectSession(projectId, client, sessionId)
+    ensureProjectSession(projectId, rpc, sessionId)
       .then(async (session) => {
         if (!session) throw new Error("session not found");
-        const log = await client.getSessionEvents(session.agentId, sessionId);
+        const log = await rpc.call("debug.sessionEvents", { agentId: session.agentId, sessionId });
         if (cancelled) return;
         hasDataRef.current = true;
         setEvents(log.events);
@@ -67,7 +67,7 @@ export function TurnContextDialog({ projectId, client, sessionId, onClose }: Tur
     return () => {
       cancelled = true;
     };
-  }, [client, projectId, sessionId, reloadToken]);
+  }, [rpc, projectId, sessionId, reloadToken]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -77,10 +77,10 @@ export function TurnContextDialog({ projectId, client, sessionId, onClose }: Tur
   }, [events, query]);
 
   const handleDownload = async () => {
-    if (!client) return;
+    if (!rpc) return;
     setDownloading(true);
     try {
-      const data = await client.getTurnContext(sessionId);
+      const data = await rpc.call("debug.turnContext", { sessionId });
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");

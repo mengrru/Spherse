@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useI18n } from "@spherse/i18n/react";
-import type { ApiClient } from "../../../lib/api";
+import type { ProjectRpcClient } from "../../../lib/rpc/typed";
 import { Button } from "../../../components/ui/button";
 import {
   Dialog,
@@ -15,19 +15,19 @@ import { useThemeSettings, updateProjectThemeSettings } from "../../../queries/t
 
 export function ThemeSettingsDialog({
   projectId,
-  client,
+  rpc,
   open,
   onOpenChange,
 }: {
   projectId: string;
-  client: ApiClient;
+  rpc: ProjectRpcClient;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const { t } = useI18n();
-  const { data, isPending, error } = useThemeSettings(projectId, client, open);
+  const { data, isPending, error } = useThemeSettings(projectId, rpc, open);
   const initialLoadFailed = error !== null && data === undefined;
   const savedContent = initialLoadFailed ? "" : data?.content ?? "";
 
@@ -44,7 +44,7 @@ export function ThemeSettingsDialog({
   const handleSave = async () => {
     setSaving(true);
     try {
-      await updateProjectThemeSettings(projectId, client, content);
+      await updateProjectThemeSettings(projectId, rpc, content);
       setDraft(content);
       toast.success(t("theme-settings.saved"));
     } catch (err) {

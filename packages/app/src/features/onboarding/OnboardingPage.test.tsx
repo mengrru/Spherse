@@ -1,10 +1,10 @@
 import { fireEvent, screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ApiClient, GlobalApiClient } from "../../lib/api";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { seedFullConnectionCapabilities } from "../../test/capabilities";
 import { createTestQueryClient, renderWithProviders } from "../../test/render";
+import { createMockGlobalRpc, createMockProjectRpc } from "../../test/rpc";
 import { useAppStore } from "../../stores/app-store";
 import { OnboardingPage } from "./OnboardingPage";
 import type { BrowserProjectHostApi } from "../../lib/host-bridge";
@@ -15,11 +15,16 @@ vi.mock("../../lib/use-connection", async () => {
   const { useAppStore } = await import("../../stores/app-store");
   const hasConnection = () => Boolean(useAppStore.getState().connection.baseUrl);
   return {
-    useApiClient: (projectId: string | null | undefined) =>
-      projectId && hasConnection() ? ({} as ApiClient) : null,
-    useGlobalApiClient: () =>
-      useAppStore.getState().connection.baseUrl
-        ? ({ listMarketplaceProjects } as unknown as GlobalApiClient)
+    useProjectRpc: (projectId: string | null | undefined) =>
+      projectId && hasConnection()
+        ? createMockProjectRpc(
+            { "settings.getSidePanel": async () => ({ ok: true, path: null }) },
+            projectId,
+          )
+        : null,
+    useGlobalRpc: () =>
+      hasConnection()
+        ? createMockGlobalRpc({ "marketplace.projects": () => listMarketplaceProjects() })
         : null,
   };
 });

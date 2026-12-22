@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useCustomSidePanel } from "../../queries/custom-side-panel";
 import { connectMockBus, emitBusEvent, stubMockBusSocket, teardownMockBus } from "../../test/bus";
 import { renderWithProviders } from "../../test/render";
+import { createMockProjectRpc, createMockResourceClient } from "../../test/rpc";
 import { useCustomSidePanelStore } from "../../stores/custom-side-panel-store";
 import { CustomSidePanel } from "./index";
 
@@ -13,10 +14,14 @@ vi.mock("../../queries/custom-side-panel", () => ({
   useCustomSidePanel: vi.fn(),
 }));
 
+const mockProjectRpc = createMockProjectRpc();
+const mockResources = createMockResourceClient({
+  getPreviewUrl: (path: string) => `http://localhost:5173/api/projects/p1/preview/${path}`,
+});
+
 vi.mock("../../lib/use-connection", () => ({
-  useApiClient: () => ({
-    getPreviewUrl: (path: string) => `http://localhost:5173/api/projects/p1/preview/${path}`,
-  }),
+  useProjectRpc: () => mockProjectRpc,
+  useResourceClient: () => mockResources,
   useConnection: () => ({ baseUrl: "http://localhost:5173", accessToken: null }),
 }));
 

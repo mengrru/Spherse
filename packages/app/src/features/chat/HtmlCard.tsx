@@ -6,7 +6,7 @@ import { useI18n } from "@spherse/i18n/react";
 import type { HtmlCard } from "./types";
 import { Button } from "../../components/ui/button";
 import { useProjectCtx } from "../../context/project-context";
-import { useApiClient } from "../../lib/use-connection";
+import { useProjectRpc, useResourceClient } from "../../lib/use-connection";
 import { useHostBridge } from "../../context/host-bridge-context";
 import { useChatAgent } from "./chat-agent-context";
 import { isPathInsideProject, toProjectRelative, joinProjectPath } from "../../lib/project-path";
@@ -46,7 +46,8 @@ function sanitizeFileName(name: string): string {
 export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRendererProps) {
   const { t } = useI18n();
   const { projectRoot, projectId } = useProjectCtx();
-  const client = useApiClient(projectId);
+  const rpc = useProjectRpc(projectId);
+  const resources = useResourceClient(projectId);
   const bridge = useHostBridge();
   const sandbox = bridge.previewSandbox;
   const agent = useChatAgent();
@@ -86,16 +87,16 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
 
   const previewUrl = useMemo(() => {
     void readyEpoch;
-    if (!card.file_path || !client || !ticketReady) return null;
-    const url = client.getPreviewUrl(card.file_path);
+    if (!card.file_path || !resources || !ticketReady) return null;
+    const url = resources.getPreviewUrl(card.file_path);
     return url || null;
-  }, [card.file_path, client, ticketReady, readyEpoch]);
+  }, [card.file_path, resources, ticketReady, readyEpoch]);
 
   const previewBaseUrl = useMemo(() => {
     void readyEpoch;
-    if (!client || !ticketReady) return "";
-    return client.getPreviewUrl("");
-  }, [client, ticketReady, readyEpoch]);
+    if (!resources || !ticketReady) return "";
+    return resources.getPreviewUrl("");
+  }, [resources, ticketReady, readyEpoch]);
 
   useEffect(() => {
     if (collapsed) return;
@@ -236,7 +237,7 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
       return;
     }
 
-    if (!client || !projectRoot) return;
+    if (!rpc || !projectRoot) return;
 
     const defaultPath = joinProjectPath(projectRoot, suggestedName);
 
@@ -255,7 +256,7 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
 
     const relativePath = toProjectRelative(projectRoot, filePath);
     try {
-      await client.saveContent(relativePath, html);
+      await rpc.call("content.save", { path: relativePath, content: html });
       toast.success(t("chat.saveSuccess"));
     } catch (err) {
       toast.error(t("chat.saveFailed", { message: (err as Error).message }));
@@ -382,7 +383,7 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
       );
     }
 
-    if (card.file_path && client) {
+    if (card.file_path && resources) {
       if (!previewUrl) {
         return (
           <div
@@ -426,7 +427,7 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
     }
 
     if (card.html) {
-      if (client && !ticketReady) {
+      if (resources && !ticketReady) {
         return (
           <div
             className="flex items-center justify-center text-xs text-muted-foreground"

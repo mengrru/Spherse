@@ -1,4 +1,4 @@
-import type { ApiClient } from "../../lib/api";
+import type { ProjectRpcClient } from "../../lib/rpc/typed";
 import { useProjectAgents } from "./agents";
 import { useProjectSessions } from "./sessions";
 
@@ -26,9 +26,9 @@ export {
   useSessionSearch,
 } from "./sessions";
 
-export function useProjectCatalog(projectId: string, client: ApiClient | null) {
-  const agentsQuery = useProjectAgents(projectId, client);
-  const sessionsQuery = useProjectSessions(projectId, client);
+export function useProjectCatalog(projectId: string, rpc: ProjectRpcClient | null) {
+  const agentsQuery = useProjectAgents(projectId, rpc);
+  const sessionsQuery = useProjectSessions(projectId, rpc);
   return {
     agents: agentsQuery.agents,
     sessions: sessionsQuery.sessions,

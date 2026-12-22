@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import type { Surface } from "../../lib/host-bridge";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { renderWithProviders } from "../../test/render";
+import { createMockResourceClient } from "../../test/rpc";
 import { UnsupportedFileCard } from "./UnsupportedFileCard";
 
 vi.mock("sonner", () => ({
@@ -12,9 +13,10 @@ vi.mock("sonner", () => ({
 }));
 
 const downloadFileApi = vi.fn(async (_filePath: string) => new Blob(["bytes"]));
+const mockResources = createMockResourceClient({ downloadFile: downloadFileApi });
 
 vi.mock("../../lib/use-connection", () => ({
-  useApiClient: () => ({ downloadFile: downloadFileApi }),
+  useResourceClient: () => mockResources,
   useConnection: () => ({ baseUrl: "http://localhost:5173", accessToken: null }),
 }));
 

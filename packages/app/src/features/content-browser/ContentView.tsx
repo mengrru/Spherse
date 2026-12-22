@@ -6,8 +6,10 @@ import { MarkdownContent } from "../../components/markdown-content/MarkdownConte
 import { SandboxedHtmlFrame } from "../../components/SandboxedHtmlFrame";
 import type { SdkContainer } from "../../ui-sdk/iframe-registry";
 import { Textarea } from "../../components/ui/textarea";
+import { RpcErrorCode } from "@spherse/contracts";
 import { useProjectCtx } from "../../context/project-context";
-import { useApiClient } from "../../lib/use-connection";
+import { isRpcError } from "../../lib/rpc/errors";
+import { useProjectRpc, useResourceClient } from "../../lib/use-connection";
 import { cn, mergeRefs } from "../../lib/utils";
 import { useDelayedLoading } from "../../hooks/use-delayed-loading";
 import { useFadeReveal } from "../../hooks/use-fade-reveal";
@@ -64,7 +66,8 @@ export function ContentView({
 }: ContentViewProps) {
   const { t } = useI18n();
   const { projectId } = useProjectCtx();
-  const client = useApiClient(projectId);
+  const rpc = useProjectRpc(projectId);
+  const resources = useResourceClient(projectId);
   const { readyEpoch } = usePreviewTicketStatus(projectId);
   const openLink = useOpenExternalLink();
   const navigate = useNavigate();
@@ -82,9 +85,9 @@ export function ContentView({
     (src: string) => {
       void readyEpoch;
       const projectPath = resolveMarkdownImagePath(src, filePath);
-      return client.getPreviewUrl(projectPath);
+      return resources.getPreviewUrl(projectPath);
     },
-    [filePath, client, readyEpoch],
+    [filePath, resources, readyEpoch],
   );
   const handleLinkClick = useCallback(
     async (href: string, event: React.MouseEvent<HTMLAnchorElement>) => {
@@ -103,15 +106,20 @@ export function ContentView({
       }
       event.preventDefault();
       if (!resolved.path) return;
-      const existing = await client.getContent(resolved.path);
-      if (!existing) {
-        toast.error(t("content-browser.linkNotFound", { path: resolved.path }));
+      try {
+        await rpc.call("content.read", { path: resolved.path });
+      } catch (err) {
+        if (isRpcError(err, RpcErrorCode.AppNotFound, RpcErrorCode.AppAccessDenied)) {
+          toast.error(t("content-browser.linkNotFound", { path: resolved.path }));
+        } else {
+          toast.error(t("content-browser.loadError.failed"));
+        }
         return;
       }
       if (onOpenFile) onOpenFile(resolved.path);
       else navigate(`/project/${projectId}/content?path=${encodeURIComponent(resolved.path)}`);
     },
-    [filePath, client, projectId, navigate, t, openLink, onOpenFile],
+    [filePath, rpc, projectId, navigate, t, openLink, onOpenFile],
   );
 
   const findEnabled =
@@ -160,7 +168,7 @@ export function ContentView({
   }
 
   if (isImage && !error) {
-    const imageUrl = client.getPreviewUrl(filePath);
+    const imageUrl = resources.getPreviewUrl(filePath);
     return (
       <div className="flex flex-1 items-center justify-center overflow-auto bg-muted p-4">
         {imageUrl ? (

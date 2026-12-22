@@ -1,4 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { FeatureEnv } from "../../lib/feature-registry";
+import type { ProjectRpcClient } from "../../lib/rpc/typed";
+import { createMockProjectRpc } from "../../test/rpc";
+import type { ActionContext } from "../types";
 
 const mockCreateSession = vi.fn();
 const mockSetFloatingChat = vi.fn();
@@ -8,9 +12,9 @@ const mockGetState = vi.fn(() => ({
 }));
 
 vi.mock("../../queries/project", () => ({
-  ensureProjectAgents: (projectId: string, client: any) => {
+  ensureProjectAgents: (projectId: string, rpc: ProjectRpcClient) => {
     const cached = mockGetState().projects[projectId]?.agents;
-    return cached ? Promise.resolve(cached) : client.listAgents();
+    return cached ? Promise.resolve(cached) : rpc.call("agents.list");
   },
   createProjectSession: mockCreateSession,
 }));
@@ -26,27 +30,30 @@ vi.mock("../../features/floating-chat", () => ({
 const { dispatchAction } = await import("../registry");
 await import("./create-session");
 
-import type { FeatureEnv } from "../../lib/feature-registry";
-
-function makeClient(listAgents: () => Promise<any[]>) {
-  return { listAgents: vi.fn(listAgents) } as any;
+function makeRpc(listAgents: () => Promise<any[]>) {
+  return createMockProjectRpc({ "agents.list": listAgents }, "proj-1");
 }
 
-function makeCtx(client: any, projectId = "proj-1", env: Partial<FeatureEnv> = {}) {
+function makeCtx(
+  rpc: ProjectRpcClient | null,
+  projectId = "proj-1",
+  env: Partial<FeatureEnv> = {},
+): ActionContext {
   return {
-    client,
+    rpc,
     projectId,
     navigate: vi.fn(),
+    openExternal: vi.fn(async () => {}),
     featureEnv: { surface: "desktop", viewport: "wide", pointer: "fine", ...env },
-  } as any;
+  };
 }
 
-function makeRequestCtx(client: any, projectId = "proj-1") {
+function makeRequestCtx(rpc: ProjectRpcClient | null, projectId = "proj-1"): ActionContext {
   return {
-    ...makeCtx(client, projectId),
-    source: { postMessage: mockPostMessage } as any,
+    ...makeCtx(rpc, projectId),
+    source: { postMessage: mockPostMessage } as unknown as MessageEventSource,
     requestId: "req-1",
-  } as any;
+  };
 }
 
 describe("createSession action", () => {
@@ -62,88 +69,88 @@ describe("createSession action", () => {
   });
 
   it("uses agentId directly and does not list agents", async () => {
-    const client = makeClient(async () => []);
+    const rpc = makeRpc(async () => []);
     await dispatchAction(
       "createSession",
       { agentId: "agent-uuid-1", message: "hi" },
-      makeCtx(client),
+      makeCtx(rpc),
     );
-    expect(client.listAgents).not.toHaveBeenCalled();
-    expect(mockCreateSession).toHaveBeenCalledWith("proj-1", client, "agent-uuid-1", "hi", undefined);
+    expect(rpc.call).not.toHaveBeenCalled();
+    expect(mockCreateSession).toHaveBeenCalledWith("proj-1", rpc, "agent-uuid-1", "hi", undefined);
   });
 
   it("passes a string name through as the session title", async () => {
-    const client = makeClient(async () => []);
+    const rpc = makeRpc(async () => []);
     await dispatchAction(
       "createSession",
       { agentId: "agent-1", name: "Trip Plan" },
-      makeCtx(client),
+      makeCtx(rpc),
     );
-    expect(mockCreateSession).toHaveBeenCalledWith("proj-1", client, "agent-1", undefined, "Trip Plan");
+    expect(mockCreateSession).toHaveBeenCalledWith("proj-1", rpc, "agent-1", undefined, "Trip Plan");
   });
 
   it("trims the name and ignores blank or non-string names", async () => {
-    const client = makeClient(async () => []);
+    const rpc = makeRpc(async () => []);
     await dispatchAction(
       "createSession",
       { agentId: "agent-1", name: "  Trip Plan  " },
-      makeCtx(client),
+      makeCtx(rpc),
     );
-    expect(mockCreateSession).toHaveBeenCalledWith("proj-1", client, "agent-1", undefined, "Trip Plan");
+    expect(mockCreateSession).toHaveBeenCalledWith("proj-1", rpc, "agent-1", undefined, "Trip Plan");
 
-    await dispatchAction("createSession", { agentId: "agent-1", name: "   " }, makeCtx(client));
-    await dispatchAction("createSession", { agentId: "agent-1", name: 42 }, makeCtx(client));
-    expect(mockCreateSession).toHaveBeenLastCalledWith("proj-1", client, "agent-1", undefined, undefined);
+    await dispatchAction("createSession", { agentId: "agent-1", name: "   " }, makeCtx(rpc));
+    await dispatchAction("createSession", { agentId: "agent-1", name: 42 }, makeCtx(rpc));
+    expect(mockCreateSession).toHaveBeenLastCalledWith("proj-1", rpc, "agent-1", undefined, undefined);
   });
 
   it("resolves agentSlug from cached agents without listing", async () => {
     mockGetState.mockReturnValue({
       projects: { "proj-1": { agents: [{ id: "id-writer", slug: "writer-a1b2c3" }] } },
     });
-    const client = makeClient(async () => []);
+    const rpc = makeRpc(async () => []);
     await dispatchAction(
       "createSession",
       { agentSlug: "writer-a1b2c3" },
-      makeCtx(client),
+      makeCtx(rpc),
     );
-    expect(client.listAgents).not.toHaveBeenCalled();
-    expect(mockCreateSession).toHaveBeenCalledWith("proj-1", client, "id-writer", undefined, undefined);
+    expect(rpc.call).not.toHaveBeenCalled();
+    expect(mockCreateSession).toHaveBeenCalledWith("proj-1", rpc, "id-writer", undefined, undefined);
   });
 
-  it("falls back to client.listAgents when slug not in cache", async () => {
-    const client = makeClient(async () => [
+  it("falls back to rpc agents.list when slug not in cache", async () => {
+    const rpc = makeRpc(async () => [
       { id: "id-historian", slug: "historian-9f8e7d" },
       { id: "id-writer", slug: "writer-a1b2c3" },
     ]);
     await dispatchAction(
       "createSession",
       { agentSlug: "historian-9f8e7d" },
-      makeCtx(client),
+      makeCtx(rpc),
     );
-    expect(client.listAgents).toHaveBeenCalledTimes(1);
-    expect(mockCreateSession).toHaveBeenCalledWith("proj-1", client, "id-historian", undefined, undefined);
+    expect(rpc.call).toHaveBeenCalledWith("agents.list");
+    expect(mockCreateSession).toHaveBeenCalledWith("proj-1", rpc, "id-historian", undefined, undefined);
   });
 
   it("is a no-op when slug cannot be resolved", async () => {
-    const client = makeClient(async () => [{ id: "id-x", slug: "x-112233" }]);
+    const rpc = makeRpc(async () => [{ id: "id-x", slug: "x-112233" }]);
     await dispatchAction(
       "createSession",
       { agentSlug: "missing-deadbe" },
-      makeCtx(client),
+      makeCtx(rpc),
     );
     expect(mockCreateSession).not.toHaveBeenCalled();
   });
 
-  it("is a no-op when client.listAgents rejects", async () => {
-    const client = makeClient(async () => {
+  it("is a no-op when rpc agents.list rejects", async () => {
+    const rpc = makeRpc(async () => {
       throw new Error("network");
     });
     await dispatchAction(
       "createSession",
       { agentSlug: "writer-a1b2c3" },
-      makeCtx(client),
+      makeCtx(rpc),
     );
-    expect(client.listAgents).toHaveBeenCalledTimes(1);
+    expect(rpc.call).toHaveBeenCalledWith("agents.list");
     expect(mockCreateSession).not.toHaveBeenCalled();
   });
 
@@ -151,40 +158,37 @@ describe("createSession action", () => {
     mockGetState.mockReturnValue({
       projects: { "proj-1": { agents: [{ id: "id-writer", slug: "writer-a1b2c3" }] } },
     });
-    const client = makeClient(async () => []);
+    const rpc = makeRpc(async () => []);
     await dispatchAction(
       "createSession",
       { agentId: "explicit-id", agentSlug: "writer-a1b2c3" },
-      makeCtx(client),
+      makeCtx(rpc),
     );
-    expect(client.listAgents).not.toHaveBeenCalled();
-    expect(mockCreateSession).toHaveBeenCalledWith("proj-1", client, "explicit-id", undefined, undefined);
+    expect(rpc.call).not.toHaveBeenCalled();
+    expect(mockCreateSession).toHaveBeenCalledWith("proj-1", rpc, "explicit-id", undefined, undefined);
   });
 
   it("falls through to slug resolution when agentId is an empty string", async () => {
     mockGetState.mockReturnValue({
       projects: { "proj-1": { agents: [{ id: "id-writer", slug: "writer-a1b2c3" }] } },
     });
-    const client = makeClient(async () => []);
+    const rpc = makeRpc(async () => []);
     await dispatchAction(
       "createSession",
       { agentId: "", agentSlug: "writer-a1b2c3" },
-      makeCtx(client),
+      makeCtx(rpc),
     );
-    expect(mockCreateSession).toHaveBeenCalledWith("proj-1", client, "id-writer", undefined, undefined);
+    expect(mockCreateSession).toHaveBeenCalledWith("proj-1", rpc, "id-writer", undefined, undefined);
   });
 
   it("is a no-op when neither agentId nor agentSlug is provided", async () => {
-    const client = makeClient(async () => []);
-    await dispatchAction("createSession", { message: "hi" }, makeCtx(client));
+    const rpc = makeRpc(async () => []);
+    await dispatchAction("createSession", { message: "hi" }, makeCtx(rpc));
     expect(mockCreateSession).not.toHaveBeenCalled();
   });
 
-  it("is a no-op when ctx.client is missing", async () => {
-    await dispatchAction("createSession", { agentId: "agent-1" }, {
-      projectId: "proj-1",
-      navigate: vi.fn(),
-    } as any);
+  it("is a no-op when ctx.rpc is missing", async () => {
+    await dispatchAction("createSession", { agentId: "agent-1" }, makeCtx(null));
     expect(mockCreateSession).not.toHaveBeenCalled();
   });
 
@@ -194,11 +198,9 @@ describe("createSession action", () => {
       "createSession",
       { agentId: "agent-1" },
       {
-        client: makeClient(async () => []),
-        projectId: "proj-1",
+        ...makeCtx(makeRpc(async () => [])),
         navigate,
-        featureEnv: { surface: "desktop", viewport: "wide", pointer: "fine" },
-      } as any,
+      },
     );
     expect(navigate).toHaveBeenCalledWith("/project/proj-1/chat/session-1");
     expect(mockSetFloatingChat).not.toHaveBeenCalled();
@@ -210,11 +212,9 @@ describe("createSession action", () => {
       "createSession",
       { agentId: "agent-1", float: true },
       {
-        client: makeClient(async () => []),
-        projectId: "proj-1",
+        ...makeCtx(makeRpc(async () => [])),
         navigate,
-        featureEnv: { surface: "desktop", viewport: "wide", pointer: "fine" },
-      } as any,
+      },
     );
     expect(mockSetFloatingChat).toHaveBeenCalledWith("proj-1", { sessionId: "session-1" });
     expect(navigate).not.toHaveBeenCalled();
@@ -226,11 +226,13 @@ describe("createSession action", () => {
       "createSession",
       { agentId: "agent-1", float: true },
       {
-        client: makeClient(async () => []),
-        projectId: "proj-1",
+        ...makeCtx(makeRpc(async () => []), "proj-1", {
+          surface: "web",
+          viewport: "narrow",
+          pointer: "coarse",
+        }),
         navigate,
-        featureEnv: { surface: "web", viewport: "narrow", pointer: "coarse" },
-      } as any,
+      },
     );
     expect(mockSetFloatingChat).not.toHaveBeenCalled();
     expect(navigate).toHaveBeenCalledWith("/project/proj-1/chat/session-1");
@@ -240,7 +242,7 @@ describe("createSession action", () => {
     await dispatchAction(
       "createSession",
       { agentId: "agent-1" },
-      makeRequestCtx(makeClient(async () => [])),
+      makeRequestCtx(makeRpc(async () => [])),
     );
     expect(mockPostMessage).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -254,11 +256,11 @@ describe("createSession action", () => {
   });
 
   it("responds agent_not_found when the slug cannot be resolved", async () => {
-    const client = makeClient(async () => [{ id: "id-x", slug: "x-112233" }]);
+    const rpc = makeRpc(async () => [{ id: "id-x", slug: "x-112233" }]);
     await dispatchAction(
       "createSession",
       { agentSlug: "missing-deadbe" },
-      makeRequestCtx(client),
+      makeRequestCtx(rpc),
     );
     expect(mockPostMessage).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -274,7 +276,7 @@ describe("createSession action", () => {
     await dispatchAction(
       "createSession",
       { agentId: "agent-1" },
-      makeRequestCtx(makeClient(async () => [])),
+      makeRequestCtx(makeRpc(async () => [])),
     );
     expect(mockPostMessage).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -291,11 +293,9 @@ describe("createSession action", () => {
       "createSession",
       { agentId: "agent-1", open: false },
       {
-        client: makeClient(async () => []),
-        projectId: "proj-1",
+        ...makeCtx(makeRpc(async () => [])),
         navigate,
-        featureEnv: { surface: "desktop", viewport: "wide", pointer: "fine" },
-      } as any,
+      },
     );
     expect(navigate).not.toHaveBeenCalled();
     expect(mockSetFloatingChat).not.toHaveBeenCalled();
@@ -307,11 +307,9 @@ describe("createSession action", () => {
       "createSession",
       { agentId: "agent-1", open: false, float: true },
       {
-        client: makeClient(async () => []),
-        projectId: "proj-1",
+        ...makeCtx(makeRpc(async () => [])),
         navigate,
-        featureEnv: { surface: "desktop", viewport: "wide", pointer: "fine" },
-      } as any,
+      },
     );
     expect(navigate).not.toHaveBeenCalled();
     expect(mockSetFloatingChat).not.toHaveBeenCalled();

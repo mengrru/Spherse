@@ -8,7 +8,7 @@ await import("./open-file");
 
 function makeCtx(viewport: "wide" | "narrow" = "wide") {
   return {
-    client: null,
+    rpc: null,
     projectId: "p1",
     navigate: vi.fn(),
     featureEnv: { surface: "desktop" as const, viewport, pointer: "fine" as const },

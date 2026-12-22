@@ -28,7 +28,7 @@ flowchart TB
   Features --> Components["components: shared UI"]
 
   Features --> Queries["queries: server state"]
-  Queries --> Api["lib/api: ApiClient 接口（RPC 实现在 lib/rpc/api-adapter）"]
+  Queries --> Api["lib/rpc: TypedRpcClient（typed.ts）+ ResourceClient（resource-client.ts）"]
   Features --> Stores["stores: app/client state"]
   Features --> FeatureStores["feature-local stores"]
   Bridges --> Queries
@@ -41,7 +41,7 @@ flowchart TB
 shell -> main -> router/layout/page -> feature -> shared component/lib
                                       |      |
                                       |      +-> Zustand/client state
-                                      +--------> TanStack Query/server state -> ApiClient
+                                      +--------> TanStack Query/server state -> ProjectRpcClient / GlobalRpcClient
 ```
 
 禁止 `lib/`、`components/`、全局 store 反向依赖具体 feature。跨层编排放在 `layouts/` 或自治 bridge 中。
@@ -144,7 +144,7 @@ src/
 ## API 与 i18n
 
 - HTTP/WebSocket 边界复用 `@spherse/contracts` 的 schema/parser，不新增裸 `JSON.parse` 或仅靠 TypeScript 泛型的边界校验。
-- `ApiClient` 的业务方法经 RPC 实现（`lib/rpc/api-adapter.ts`），结果走 `parseApiResponse(schema, data)`；资源面（preview / download / upload / 附件上传）在 desktop / web 端仍走 HTTP，browser 本地版下 upload（`content.upload`）与附件上传（`attachments.upload`）经 DedicatedWorker RPC 结构化克隆直传 `Blob` / `File`（附件删除 `attachments.delete` 与图片导出 `images.export` 均已走 RPC）。
+- 业务调用统一经强类型 RPC 客户端（`lib/rpc/typed.ts`：`useProjectRpc` / `useGlobalRpc`，基于 `@spherse/rpc` `createTypedRpcClient` 按 `rpcMethodSchemas` 自动校验返回值，错误为 `RpcCallError`）；资源面（preview / download / upload / 附件上传）收口在 `lib/rpc/resource-client.ts`（`useResourceClient`，HTTP 错误为 `ResourceError`），browser 本地版下 upload（`content.upload`）与附件上传（`attachments.upload`）经 DedicatedWorker RPC 结构化克隆直传 `Blob` / `File`。
 - chat 的出站消息类型本地定义在 `features/chat/runtime/session-link.ts`（`SessionOutboundMessage`），由 `session-link-rpc` 映射为 `chat.*` 方法调用；入站 chat 事件复用 `@spherse/contracts` 的 schema 与 parser。
 - 连接恢复探测走共享 `RpcClient.probe()`（`lib/rpc/ws-transport.ts` → `lib/ws/ws-connection.ts`：`open` 态发 ping 后 5s 内无帧即断开重连，`failed` 态触发 `reconnect()`，`fatal` 态不自动复活）；`lib/web-resume-probe.ts` 只由 web 壳挂载（监听 `visibilitychange`、`pageshow` 与 `online`）。
 - 用户可见文案必须进入 `@spherse/i18n`。

@@ -7,6 +7,7 @@ import type { CloudAuthState, Surface } from "../../lib/host-bridge";
 import { renderWithProviders, createTestQueryClient } from "../../test/render";
 import { seedFullConnectionCapabilities } from "../../test/capabilities";
 import { createMockHostBridge } from "../../test/host-bridge";
+import { createMockGlobalRpc, createMockProjectRpc } from "../../test/rpc";
 
 const getSupportedProviders = vi.fn(async () => ({}));
 const getModelSettings = vi.fn(async () => ({
@@ -23,11 +24,19 @@ const listMarketplacePrompts = vi.fn(async () => ({
   prompts: [],
 }));
 
-const mockGlobalClient = { getSupportedProviders, getModelSettings, listMarketplacePrompts };
+const mockProjectRpc = createMockProjectRpc({
+  "content.fileTree": vi.fn(async () => []),
+});
+
+const mockGlobalRpc = createMockGlobalRpc({
+  "settings.supportedProviders": () => getSupportedProviders(),
+  "settings.getModels": () => getModelSettings(),
+  "marketplace.prompts": () => listMarketplacePrompts(),
+});
 
 vi.mock("../../lib/use-connection", () => ({
-  useApiClient: () => ({ searchFiles: vi.fn(async () => []) }),
-  useGlobalApiClient: () => mockGlobalClient,
+  useProjectRpc: () => mockProjectRpc,
+  useGlobalRpc: () => mockGlobalRpc,
 }));
 
 const initial: LoadedAgentData = { raw: "---\nname: Test\n---\n\nprompt", theme: "" };

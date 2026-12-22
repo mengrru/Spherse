@@ -2,16 +2,17 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FileTree } from "./index";
-import type { ApiClient } from "../../lib/api";
 import { invalidateProjectFileQueries } from "../../queries/content";
 import { renderWithProviders } from "../../test/render";
+import { createMockProjectRpc, createMockResourceClient } from "../../test/rpc";
 
 vi.mock("sonner", () => ({
   toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
 }));
 
 vi.mock("../../lib/use-connection", () => ({
-  useApiClient: () => fakeClient,
+  useProjectRpc: () => fakeRpc,
+  useResourceClient: () => fakeResources,
 }));
 
 vi.mock("../../queries/content", () => ({
@@ -27,7 +28,8 @@ vi.mock("../../queries/content", () => ({
 }));
 
 const uploadFile = vi.fn<(dir: string, file: File) => Promise<{ path: string; bytes: number; renamed: boolean }>>();
-const fakeClient = { uploadFile } as unknown as ApiClient;
+const fakeRpc = createMockProjectRpc();
+const fakeResources = createMockResourceClient({ uploadFile });
 
 const fileDrag = { types: ["Files"], dropEffect: "", items: [], files: [] };
 const fileDragWithFile = {

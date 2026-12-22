@@ -7,7 +7,7 @@ import { ContentView } from "../content-browser/ContentView";
 import { classifyFileKind } from "../content-browser/file-kind";
 import { useContentFile } from "../content-browser/hooks/useContentFile";
 import { useContentRefreshKey } from "../content-browser/hooks/useContentRefreshKey";
-import { useApiClient } from "../../lib/use-connection";
+import { useProjectRpc } from "../../lib/use-connection";
 import { useFloatingContentBrowserStore, type FloatingContentWindow } from "./store";
 
 interface FloatingContentBrowserContainerProps {
@@ -21,8 +21,8 @@ export function FloatingContentBrowserContainer({
 }: FloatingContentBrowserContainerProps) {
   const { filePath, position, size } = floatWindow;
   const navigate = useNavigate();
-  const client = useApiClient(projectId);
-  const { content, binary, loading, error, dataUpdatedAt } = useContentFile(projectId, client, filePath);
+  const rpc = useProjectRpc(projectId);
+  const { content, binary, loading, error, dataUpdatedAt } = useContentFile(projectId, rpc, filePath);
   const { refreshKey } = useContentRefreshKey(filePath, dataUpdatedAt);
   const closeFloat = useFloatingContentBrowserStore((s) => s.closeFloat);
   const setPosition = useFloatingContentBrowserStore((s) => s.setPosition);

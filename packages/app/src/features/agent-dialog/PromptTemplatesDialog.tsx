@@ -8,8 +8,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../../components/ui/dialog";
-import { useGlobalApiClient } from "../../lib/use-connection";
-import { ApiError } from "../../lib/api";
+import { RpcErrorCode } from "@spherse/contracts";
+import { isRpcError } from "../../lib/rpc/errors";
+import { useGlobalRpc } from "../../lib/use-connection";
 import { deriveCategories, filterByCategory } from "../../lib/categories";
 import {
   invalidateMarketplacePromptQueries,
@@ -50,9 +51,9 @@ export function PromptTemplatesDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { t, locale } = useI18n();
-  const client = useGlobalApiClient();
+  const globalRpc = useGlobalRpc();
   const language = promptLanguageFromLocale(locale);
-  const promptsQuery = useMarketplacePrompts(client, language, open);
+  const promptsQuery = useMarketplacePrompts(globalRpc, language, open);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
 
@@ -73,12 +74,10 @@ export function PromptTemplatesDialog({
   );
 
   const isMissingMarketplace =
-    promptsQuery.isError &&
-    promptsQuery.error instanceof ApiError &&
-    promptsQuery.error.status === 404;
+    promptsQuery.isError && isRpcError(promptsQuery.error, RpcErrorCode.AppNotFound);
 
   const renderBody = () => {
-    if (!client) {
+    if (!globalRpc) {
       return (
         <div className="flex flex-col items-center gap-3 py-10">
           <p className="text-muted-foreground">{t("agent-dialog.templates.loadFailed")}</p>

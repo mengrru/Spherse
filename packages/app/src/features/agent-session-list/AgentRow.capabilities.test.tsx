@@ -4,19 +4,22 @@ import { Collapsible } from "../../components/ui/collapsible";
 import { setConnectionCapabilities } from "../../queries/capabilities";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { createTestQueryClient, renderWithProviders } from "../../test/render";
+import { createMockProjectRpc } from "../../test/rpc";
 import { AgentSessionActionsProvider, type AgentSessionActions } from "./actions-context";
 import { AgentRow } from "./AgentRow";
 import { AgentSessionDialogs } from "./AgentSessionDialogs";
 
 const listProjectTriggers = vi.fn(async () => ({
-  ok: true,
+  ok: true as const,
   triggers: [{ id: "t1", agentId: "a1", enabled: true }],
 }));
 
+const mockProjectRpc = createMockProjectRpc({
+  "triggers.listProject": () => listProjectTriggers() as never,
+});
+
 vi.mock("../../lib/use-connection", () => ({
-  useApiClient: () => ({
-    listProjectTriggers,
-  }),
+  useProjectRpc: () => mockProjectRpc,
   useConnection: () => ({ baseUrl: "http://localhost:53972", accessToken: null }),
 }));
 

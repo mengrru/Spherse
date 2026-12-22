@@ -1,21 +1,25 @@
 import { useQuery } from "@tanstack/react-query";
-import type { ApiClient } from "../lib/api";
+import type { ProjectRpcClient } from "../lib/rpc/typed";
 import { queryClient } from "./client";
 import { projectQueryKeys } from "./keys";
 
 export const THEME_SETTINGS_CSS_PATH = ".spherse/theme.css";
 
-export function themeSettingsQueryOptions(projectId: string, client: ApiClient, enabled: boolean) {
+export function themeSettingsQueryOptions(
+  projectId: string,
+  rpc: ProjectRpcClient,
+  enabled: boolean,
+) {
   return {
     queryKey: projectQueryKeys.themeSettings(projectId),
-    queryFn: () => client.getThemeSettings(),
+    queryFn: () => rpc.call("settings.getTheme"),
     enabled,
     gcTime: Number.POSITIVE_INFINITY,
   };
 }
 
-export function useThemeSettings(projectId: string, client: ApiClient, enabled: boolean) {
-  return useQuery(themeSettingsQueryOptions(projectId, client, enabled));
+export function useThemeSettings(projectId: string, rpc: ProjectRpcClient, enabled: boolean) {
+  return useQuery(themeSettingsQueryOptions(projectId, rpc, enabled));
 }
 
 export async function invalidateThemeSettings(projectId: string): Promise<void> {
@@ -24,9 +28,9 @@ export async function invalidateThemeSettings(projectId: string): Promise<void> 
 
 export async function updateProjectThemeSettings(
   projectId: string,
-  client: ApiClient,
+  rpc: ProjectRpcClient,
   content: string,
 ): Promise<void> {
-  await client.updateThemeSettings(content);
+  await rpc.call("settings.updateTheme", { content });
   await invalidateThemeSettings(projectId);
 }

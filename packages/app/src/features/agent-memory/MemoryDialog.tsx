@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { useI18n } from "@spherse/i18n/react";
 import { PencilIcon, SearchIcon, Trash2Icon } from "lucide-react";
 import type { AgentMemoryConfig, AgentMemoryEntry } from "../../lib/types";
-import { useApiClient } from "../../lib/use-connection";
+import { useProjectRpc } from "../../lib/use-connection";
 import { useProjectAgents } from "../../queries/project";
 import {
   Dialog,
@@ -53,8 +53,8 @@ function formatTime(ms: number, locale: string): string {
 
 export function MemoryDialog({ open, onOpenChange, agentId, projectId }: MemoryDialogProps) {
   const { t, locale } = useI18n();
-  const client = useApiClient(projectId);
-  const { agents } = useProjectAgents(projectId, client);
+  const rpc = useProjectRpc(projectId);
+  const { agents } = useProjectAgents(projectId, rpc);
   const agentName = agents.find((agent) => agent.id === agentId)?.name ?? "";
 
   const [enabled, setEnabled] = useState(false);
@@ -78,8 +78,8 @@ export function MemoryDialog({ open, onOpenChange, agentId, projectId }: MemoryD
     setEditingId(null);
     setDeleteTarget(null);
     setSearch("");
-    client
-      .getAgentMemory(agentId)
+    rpc
+      .call("agents.getMemoryConfig", { id: agentId })
       .then((config: AgentMemoryConfig) => {
         setEnabled(config.enabled);
         setCore(config.core);
@@ -89,16 +89,17 @@ export function MemoryDialog({ open, onOpenChange, agentId, projectId }: MemoryD
         toast.error(t("agent-memory.loadFailed", { message: (err as Error).message })),
       )
       .finally(() => setLoading(false));
-  }, [client, open, agentId, t]);
+  }, [rpc, open, agentId, t]);
 
   useEffect(() => {
     if (!open) return;
     const seq = ++searchSeqRef.current;
     setEntriesLoading(true);
-    client
-      .listAgentMemoryEntries(agentId, search)
-      .then((list: AgentMemoryEntry[]) => {
-        if (seq === searchSeqRef.current) setEntries(list);
+    const trimmed = search.trim();
+    rpc
+      .call("agents.listMemoryEntries", { id: agentId, ...(trimmed ? { q: trimmed } : {}) })
+      .then((res) => {
+        if (seq === searchSeqRef.current) setEntries(res.entries);
       })
       .catch(() => {
         if (seq === searchSeqRef.current) setEntries([]);
@@ -106,7 +107,7 @@ export function MemoryDialog({ open, onOpenChange, agentId, projectId }: MemoryD
       .finally(() => {
         if (seq === searchSeqRef.current) setEntriesLoading(false);
       });
-  }, [client, open, agentId, search]);
+  }, [rpc, open, agentId, search]);
 
   function handleSearchChange(value: string) {
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -119,7 +120,7 @@ export function MemoryDialog({ open, onOpenChange, agentId, projectId }: MemoryD
     if (coreOverLimit) return;
     setSaving(true);
     try {
-      await client.updateAgentMemory(agentId, { enabled, core });
+      await rpc.call("agents.updateMemoryConfig", { id: agentId, enabled, core });
       toast.success(t("agent-memory.saved"));
       onOpenChange(false);
     } catch (err) {
@@ -137,7 +138,9 @@ export function MemoryDialog({ open, onOpenChange, agentId, projectId }: MemoryD
   async function handleSaveEntry() {
     if (editingId === null) return;
     try {
-      const updated = await client.updateAgentMemoryEntry(agentId, editingId, {
+      const updated = await rpc.call("agents.updateMemoryEntry", {
+        id: agentId,
+        entryId: editingId,
         content: entryDraft.content,
         tags: parseTags(entryDraft.tags),
       });
@@ -151,7 +154,7 @@ export function MemoryDialog({ open, onOpenChange, agentId, projectId }: MemoryD
   async function handleConfirmDelete() {
     if (!deleteTarget) return;
     try {
-      await client.deleteAgentMemoryEntry(agentId, deleteTarget.id);
+      await rpc.call("agents.deleteMemoryEntry", { id: agentId, entryId: deleteTarget.id });
       setEntries((prev) => prev.filter((e) => e.id !== deleteTarget.id));
     } catch (err) {
       toast.error(t("agent-memory.entryDeleteFailed", { message: (err as Error).message }));

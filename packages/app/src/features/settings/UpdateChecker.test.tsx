@@ -5,6 +5,7 @@ import type { UpdateState } from "../../lib/host-bridge";
 import { DOWNLOAD_PAGE_URL } from "../../lib/urls";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { renderWithProviders } from "../../test/render";
+import { createMockGlobalRpc } from "../../test/rpc";
 import { UpdateChecker } from "./UpdateChecker";
 import { useUpdateChecker } from "./use-update-checker";
 import { clearStaticCacheAndReload } from "../../lib/pwa-update";
@@ -21,8 +22,12 @@ const getConnectionInfo = vi.hoisted(() =>
   vi.fn(async () => ({ serverVersion: "1.0.0", authRequired: true, apiVersion: "1", appVersion: "3.4.5" })),
 );
 
+const mockGlobalRpc = createMockGlobalRpc({
+  "connection.info": () => getConnectionInfo(),
+});
+
 vi.mock("../../lib/use-connection", () => ({
-  useGlobalApiClient: () => ({ getConnectionInfo }),
+  useGlobalRpc: () => mockGlobalRpc,
 }));
 
 const check = vi.fn();

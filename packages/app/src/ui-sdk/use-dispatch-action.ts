@@ -3,7 +3,7 @@ import { QueryClientContext } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { useHostBridge } from "../context/host-bridge-context";
 import { useProjectCtx } from "../context/project-context";
-import { useApiClient } from "../lib/use-connection";
+import { useProjectRpc, useResourceClient } from "../lib/use-connection";
 import { getFeatureEnv } from "../lib/feature-registry";
 import { getRuntimeCapabilities } from "../queries/capabilities";
 import { dispatchAction } from "./registry";
@@ -11,7 +11,8 @@ import { dispatchAction } from "./registry";
 export function useDispatchAction(): (action: string, params: Record<string, unknown>) => void | Promise<void> {
   const navigate = useNavigate();
   const { projectId } = useProjectCtx();
-  const client = useApiClient(projectId);
+  const rpc = useProjectRpc(projectId);
+  const resources = useResourceClient(projectId);
   const queryClient = useContext(QueryClientContext);
   const bridge = useHostBridge();
 
@@ -20,7 +21,8 @@ export function useDispatchAction(): (action: string, params: Record<string, unk
       dispatchAction(action, params, {
         navigate,
         projectId,
-        client,
+        rpc,
+        resources,
         featureEnv: getFeatureEnv(
           bridge.surface,
           queryClient ? getRuntimeCapabilities(projectId, queryClient) : null,
@@ -30,6 +32,6 @@ export function useDispatchAction(): (action: string, params: Record<string, unk
         saveBlob: bridge.saveBlob,
         hostBridge: bridge,
       }),
-    [navigate, projectId, client, queryClient, bridge],
+    [navigate, projectId, rpc, resources, queryClient, bridge],
   );
 }

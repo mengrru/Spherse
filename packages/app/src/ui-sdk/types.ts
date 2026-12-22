@@ -1,13 +1,15 @@
 import type { NavigateFunction } from "react-router";
 import type { SdkContainer } from "@spherse/sdk";
-import type { ApiClient } from "../lib/api";
 import type { FeatureEnv } from "../lib/feature-registry";
 import type { HostBridge } from "../lib/host-bridge";
+import type { ResourceClient } from "../lib/rpc/resource-client";
+import type { ProjectRpcClient } from "../lib/rpc/typed";
 
 export interface ActionContext {
   navigate: NavigateFunction;
   projectId: string;
-  client: ApiClient | null;
+  rpc: ProjectRpcClient | null;
+  resources?: ResourceClient | null;
   source?: MessageEventSource | null;
   targetOrigin?: string;
   requestId?: string;

@@ -5,8 +5,8 @@ import { DEFAULT_LOCALE, translate } from "@spherse/i18n";
 import { toast } from "sonner";
 import { useHostBridge } from "../context/host-bridge-context";
 import { isIndexRoute } from "../lib/route-params";
-import { createRpcGlobalApiClient } from "../lib/rpc/api-adapter";
 import { getSharedRpcClient } from "../lib/rpc/shared";
+import { createGlobalRpcClient } from "../lib/rpc/typed";
 import { prefetchConnectionCapabilities } from "../queries/capabilities";
 import { preloadProjectScope } from "../route-preload";
 import { useAppStore, type ConnectionConfig } from "../stores/app-store";
@@ -62,8 +62,7 @@ export function useStartupRestore({
         const live = useAppStore.getState().connection;
         return live.baseUrl === conn.baseUrl ? live.accessToken : conn.accessToken;
       });
-      const globalClient = createRpcGlobalApiClient(conn.baseUrl, conn.accessToken, rpcClient);
-      return prefetchConnectionCapabilities(globalClient, queryClient);
+      return prefetchConnectionCapabilities(createGlobalRpcClient(rpcClient), queryClient);
     },
     [queryClient],
   );

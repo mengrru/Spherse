@@ -1,12 +1,12 @@
 import { registerAction } from "../registry";
 import { respond } from "../respond";
 import { openChat } from "./open-chat";
-import type { ApiClient } from "../../lib/api";
+import type { ProjectRpcClient } from "../../lib/rpc/typed";
 import { createProjectSession, ensureProjectAgents } from "../../queries/project";
 
 async function resolveAgentId(
   projectId: string,
-  client: ApiClient,
+  rpc: ProjectRpcClient,
   agentId: unknown,
   agentSlug: unknown,
 ): Promise<string | null> {
@@ -14,7 +14,7 @@ async function resolveAgentId(
   if (typeof agentSlug !== "string" || !agentSlug) return null;
 
   try {
-    const agents = await ensureProjectAgents(projectId, client);
+    const agents = await ensureProjectAgents(projectId, rpc);
     return agents.find((a) => a.slug === agentSlug)?.id ?? null;
   } catch {
     return null;
@@ -31,12 +31,12 @@ registerAction("createSession", async (params, ctx) => {
     name?: unknown;
   };
   const title = typeof name === "string" && name.trim() ? name.trim() : undefined;
-  if (!ctx.client) {
+  if (!ctx.rpc) {
     respond(ctx, false, { error: "create_failed" });
     return;
   }
 
-  const resolvedAgentId = await resolveAgentId(ctx.projectId, ctx.client, agentId, agentSlug);
+  const resolvedAgentId = await resolveAgentId(ctx.projectId, ctx.rpc, agentId, agentSlug);
   if (!resolvedAgentId) {
     respond(ctx, false, { error: "agent_not_found" });
     return;
@@ -44,7 +44,7 @@ registerAction("createSession", async (params, ctx) => {
 
   const session = await createProjectSession(
     ctx.projectId,
-    ctx.client,
+    ctx.rpc,
     resolvedAgentId,
     message,
     title,

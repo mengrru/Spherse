@@ -2,10 +2,10 @@ import { cleanup, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_FLOATING_PANELS } from "@spherse/contracts";
-import type { ApiClient } from "../../../lib/api";
 import type { FloatingPanelConfig } from "../../../lib/types";
 import { queryClient as globalQueryClient } from "../../../queries/client";
 import { createTestQueryClient, renderWithProviders } from "../../../test/render";
+import { createMockProjectRpc, type MockProjectRpcHandlers } from "../../../test/rpc";
 import { useFloatingPanelsStore } from "../../floating-panels/store";
 import { FloatingPanelsSettingsDialog } from "./index";
 
@@ -18,45 +18,54 @@ vi.mock("sonner", () => ({
   toast: toastMocks,
 }));
 
-function createStatefulClient(initialPanels: FloatingPanelConfig[], fileTree: string[] = []): ApiClient {
+function createStatefulRpc(
+  initialPanels: FloatingPanelConfig[],
+  fileTree: string[] = [],
+  overrides: MockProjectRpcHandlers = {},
+) {
   let panels = [...initialPanels];
   let seq = 1;
-  return {
-    getFileTree: vi.fn(async () => fileTree),
-    getFloatingPanelSettings: vi.fn(async () => ({ ok: true, panels: [...panels] })),
-    addFloatingPanel: vi.fn(async (input: { path: string; name?: string; hidden?: boolean }) => {
-      const panel: FloatingPanelConfig = {
-        id: `fp-new-${seq++}`,
-        path: input.path,
-        ...(input.name ? { name: input.name } : {}),
-        ...(input.hidden ? { hidden: true } : {}),
-      };
-      panels = [...panels, panel];
-      return { ok: true, panel, panels: [...panels] };
-    }),
-    updateFloatingPanel: vi.fn(
-      async (id: string, patch: { path?: string; name?: string | null; hidden?: boolean }) => {
-        panels = panels.map((p) => {
-          if (p.id !== id) return p;
-          const nextName = patch.name === undefined ? p.name : patch.name ?? undefined;
-          const nextHidden = patch.hidden === undefined ? p.hidden : patch.hidden || undefined;
-          return {
-            id: p.id,
-            path: patch.path ?? p.path,
-            ...(nextName ? { name: nextName } : {}),
-            ...(nextHidden ? { hidden: true } : {}),
-          };
-        });
-        const panel = panels.find((p) => p.id === id)!;
-        return { ok: true, panel, panels: [...panels] };
-      },
-    ),
-    removeFloatingPanel: vi.fn(async (id: string) => {
-      const removed = panels.find((p) => p.id === id)!;
-      panels = panels.filter((p) => p.id !== id);
-      return { ok: true, removed, panels: [...panels] };
-    }),
-  } as unknown as ApiClient;
+  const addFloatingPanel = vi.fn(async (input: { path: string; name?: string; hidden?: boolean }) => {
+    const panel: FloatingPanelConfig = {
+      id: `fp-new-${seq++}`,
+      path: input.path,
+      ...(input.name ? { name: input.name } : {}),
+      ...(input.hidden ? { hidden: true } : {}),
+    };
+    panels = [...panels, panel];
+    return { ok: true as const, panel, panels: [...panels] };
+  });
+  const updateFloatingPanel = vi.fn(
+    async ({ id, ...patch }: { id: string; path?: string; name?: string | null; hidden?: boolean }) => {
+      panels = panels.map((p) => {
+        if (p.id !== id) return p;
+        const nextName = patch.name === undefined ? p.name : patch.name ?? undefined;
+        const nextHidden = patch.hidden === undefined ? p.hidden : patch.hidden || undefined;
+        return {
+          id: p.id,
+          path: patch.path ?? p.path,
+          ...(nextName ? { name: nextName } : {}),
+          ...(nextHidden ? { hidden: true } : {}),
+        };
+      });
+      const panel = panels.find((p) => p.id === id)!;
+      return { ok: true as const, panel, panels: [...panels] };
+    },
+  );
+  const removeFloatingPanel = vi.fn(async ({ id }: { id: string }) => {
+    const removed = panels.find((p) => p.id === id)!;
+    panels = panels.filter((p) => p.id !== id);
+    return { ok: true as const, removed, panels: [...panels] };
+  });
+  const rpc = createMockProjectRpc({
+    "content.fileTree": vi.fn(async () => fileTree),
+    "settings.getFloatingPanels": vi.fn(async () => ({ ok: true as const, panels: [...panels] })),
+    "settings.addFloatingPanel": addFloatingPanel,
+    "settings.updateFloatingPanel": updateFloatingPanel,
+    "settings.removeFloatingPanel": removeFloatingPanel,
+    ...overrides,
+  });
+  return { rpc, addFloatingPanel, updateFloatingPanel, removeFloatingPanel };
 }
 
 describe("FloatingPanelsSettingsDialog", () => {
@@ -75,7 +84,7 @@ describe("FloatingPanelsSettingsDialog", () => {
 
   it("adds, toggles hidden, edits, resets layout, and deletes panels", async () => {
     const user = userEvent.setup();
-    const client = createStatefulClient(
+    const { rpc, addFloatingPanel, updateFloatingPanel, removeFloatingPanel } = createStatefulRpc(
       [{ id: "fp1", path: "widgets/clock.html", name: "Clock" }],
       ["widgets/clock.html", "widgets/notes.html", "readme.md"],
     );
@@ -84,7 +93,7 @@ describe("FloatingPanelsSettingsDialog", () => {
     renderWithProviders(
       <FloatingPanelsSettingsDialog
         projectId="p1"
-        client={client}
+        rpc={rpc}
         open={true}
         onOpenChange={() => {}}
       />,
@@ -100,7 +109,7 @@ describe("FloatingPanelsSettingsDialog", () => {
     await user.type(pathInput, "invalid.md");
     await user.click(screen.getByRole("button", { name: "Add" }));
     expect(toastMocks.error).toHaveBeenCalled();
-    expect(client.addFloatingPanel).not.toHaveBeenCalled();
+    expect(addFloatingPanel).not.toHaveBeenCalled();
 
     await user.clear(pathInput);
     await user.type(pathInput, "notes");
@@ -110,7 +119,7 @@ describe("FloatingPanelsSettingsDialog", () => {
     await user.click(screen.getByRole("button", { name: "Add" }));
 
     await waitFor(() => {
-      expect(client.addFloatingPanel).toHaveBeenCalledWith({
+      expect(addFloatingPanel).toHaveBeenCalledWith({
         path: "widgets/notes.html",
         name: "Notes",
       });
@@ -127,7 +136,8 @@ describe("FloatingPanelsSettingsDialog", () => {
     await user.type(editNameInputs[1], "Clock V2");
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => {
-      expect(client.updateFloatingPanel).toHaveBeenCalledWith("fp1", {
+      expect(updateFloatingPanel).toHaveBeenCalledWith({
+        id: "fp1",
         path: "widgets/clock-v2.html",
         name: "Clock V2",
       });
@@ -137,7 +147,7 @@ describe("FloatingPanelsSettingsDialog", () => {
     const hideButtons = screen.getAllByRole("button", { name: "Hide" });
     await user.click(hideButtons[0]);
     await waitFor(() => {
-      expect(client.updateFloatingPanel).toHaveBeenCalledWith("fp1", { hidden: true });
+      expect(updateFloatingPanel).toHaveBeenCalledWith({ id: "fp1", hidden: true });
     });
 
     const resetButtons = screen.getAllByRole("button", { name: "Reset position & size" });
@@ -147,7 +157,7 @@ describe("FloatingPanelsSettingsDialog", () => {
     const deleteButtons = screen.getAllByRole("button", { name: "Delete" });
     await user.click(deleteButtons[0]);
     await waitFor(() => {
-      expect(client.removeFloatingPanel).toHaveBeenCalledWith("fp1");
+      expect(removeFloatingPanel).toHaveBeenCalledWith({ id: "fp1" });
     });
   });
 
@@ -156,12 +166,12 @@ describe("FloatingPanelsSettingsDialog", () => {
       id: `fp-${i}`,
       path: `widgets/p${i}.html`,
     }));
-    const client = createStatefulClient(fullPanels);
+    const { rpc } = createStatefulRpc(fullPanels);
 
     renderWithProviders(
       <FloatingPanelsSettingsDialog
         projectId="p1"
-        client={client}
+        rpc={rpc}
         open={true}
         onOpenChange={() => {}}
       />,
@@ -176,15 +186,14 @@ describe("FloatingPanelsSettingsDialog", () => {
   });
 
   it("shows error state and disables add form when loading panels fails", async () => {
-    const client = {
-      ...createStatefulClient([]),
-      getFloatingPanelSettings: vi.fn().mockRejectedValue(new Error("rpc offline")),
-    } as unknown as ApiClient;
+    const { rpc } = createStatefulRpc([], [], {
+      "settings.getFloatingPanels": vi.fn().mockRejectedValue(new Error("rpc offline")),
+    });
 
     renderWithProviders(
       <FloatingPanelsSettingsDialog
         projectId="p1"
-        client={client}
+        rpc={rpc}
         open={true}
         onOpenChange={() => {}}
       />,

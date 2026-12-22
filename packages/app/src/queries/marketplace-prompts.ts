@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { Locale } from "@spherse/i18n";
-import type { GlobalApiClient } from "../lib/api";
+import type { GlobalRpcClient } from "../lib/rpc/typed";
 import { queryClient } from "./client";
 import { marketplaceQueryKeys } from "./keys";
 
@@ -16,27 +16,27 @@ export function promptLanguageFromLocale(locale: Locale): string {
 }
 
 export function marketplacePromptsQueryOptions(
-  client: GlobalApiClient | null,
+  rpc: GlobalRpcClient | null,
   language: string,
   enabled: boolean,
 ) {
   return {
     queryKey: marketplaceQueryKeys.prompts(language),
     queryFn: () => {
-      if (!client) throw new Error("GlobalApiClient unavailable");
-      return client.listMarketplacePrompts(language);
+      if (!rpc) throw new Error("GlobalRpcClient unavailable");
+      return rpc.call("marketplace.prompts", { language });
     },
-    enabled: enabled && client !== null,
+    enabled: enabled && rpc !== null,
     staleTime: 0,
   };
 }
 
 export function useMarketplacePrompts(
-  client: GlobalApiClient | null,
+  rpc: GlobalRpcClient | null,
   language: string,
   enabled: boolean,
 ) {
-  return useQuery(marketplacePromptsQueryOptions(client, language, enabled));
+  return useQuery(marketplacePromptsQueryOptions(rpc, language, enabled));
 }
 
 export async function invalidateMarketplacePromptQueries(language: string): Promise<void> {

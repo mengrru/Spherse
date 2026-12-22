@@ -2,16 +2,16 @@ import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@spherse/i18n/react";
 import { SandboxedHtmlFrame } from "../../components/SandboxedHtmlFrame";
 import { useProjectCtx } from "../../context/project-context";
-import { useApiClient } from "../../lib/use-connection";
+import { useProjectRpc } from "../../lib/use-connection";
 import { useBusSubscription } from "../../hooks/useBusSubscription";
 import { useCustomSidePanelStore } from "../../stores/custom-side-panel-store";
 import { useCustomSidePanel } from "../../queries/custom-side-panel";
 
 export function CustomSidePanel({ children }: { children: React.ReactNode }) {
   const { projectId } = useProjectCtx();
-  const client = useApiClient(projectId);
+  const rpc = useProjectRpc(projectId);
   const active = useCustomSidePanelStore((state) => state.isActive(projectId));
-  const { data, isError, isLoading } = useCustomSidePanel(projectId, client);
+  const { data, isError, isLoading } = useCustomSidePanel(projectId, rpc);
 
   if (active && isLoading && data === undefined) {
     return <div className="h-full w-full" />;

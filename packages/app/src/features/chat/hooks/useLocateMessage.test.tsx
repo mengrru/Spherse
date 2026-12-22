@@ -1,13 +1,13 @@
 import { createRef } from "react";
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ApiClient } from "../../../lib/api";
+import { createMockProjectRpc } from "../../../test/rpc";
 import { useChatSessionStore } from "../runtime/session-store";
 import { createSessionState, type ChatSessionState } from "../runtime/session-state";
 import type { UserEntry } from "../model/entry";
 import { useLocateMessage } from "./useLocateMessage";
 
-const client = {} as ApiClient;
+const rpc = createMockProjectRpc();
 
 function seedSession(history: Partial<ChatSessionState["history"]>, seqs: number[]): void {
   const base = createSessionState("s1", "p1", "a1", 1);
@@ -38,7 +38,7 @@ function setup(locateSeq: number | null) {
   const utils = renderHook(() =>
     useLocateMessage({
       containerRef,
-      client,
+      rpc,
       sessionId: "s1",
       agentId: "a1",
       locateSeq: locateRef.current,
