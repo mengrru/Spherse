@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createDataStore } from "../../../plugins/data/data-store.js";
-import { NodeFsPort } from "../../../node/node-fs-port.js";
+import { NodeFsPort } from "@spherse/storage/node";
 import { FileWriteMutex } from "../../../utils/file-write-mutex.js";
 import { createSilentLogger } from "../../../logger.js";
 import {

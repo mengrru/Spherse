@@ -5,7 +5,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { strToU8, zipSync } from "fflate";
 import { nanoid } from "nanoid";
 import { SkillStore } from "../../store/skill.js";
-import { NodeFsPort } from "../../node/node-fs-port.js";
+import { NodeFsPort } from "@spherse/storage/node";
 import { FileWriteMutex } from "../../utils/file-write-mutex.js";
 import { ConflictError, ValidationError } from "../../errors.js";
 import { createTempProject, cleanupDir, writeFile, pathExists } from "../helpers.js";

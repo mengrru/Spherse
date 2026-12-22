@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { VersionConflictError } from "@spherse/core";
-import { NodeFsPort } from "@spherse/core/node";
+import { NodeFsPort } from "@spherse/storage/node";
 import { contentGroup, dataGroup } from "@spherse/rpc/methods";
 import { mountGroup, type MountedGroup } from "@spherse/rpc/testing";
 import { createProjectDispatcher, flush, type DispatcherHarness, type ResultFrame } from "./rpc-test-support.js";

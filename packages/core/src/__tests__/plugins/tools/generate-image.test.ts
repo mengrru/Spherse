@@ -8,7 +8,7 @@ import {
   type GenerateImageModels,
 } from "../../../plugins/fs/tools/generate-image.js";
 import { llmAccessPolicy } from "../../../services/access/access-policy.js";
-import { NodeFsPort } from "../../../node/node-fs-port.js";
+import { NodeFsPort } from "@spherse/storage/node";
 import { cleanupDir, createTempProject, pathExists, firstText } from "../../helpers.js";
 
 const MOCK_B64 = "iVBORw0KGgo=";

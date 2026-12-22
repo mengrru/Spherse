@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import path from "node:path";
 import { AgentProfileStore, assertSafeSlug } from "../../store/agent-profile.js";
-import { NodeFsPort } from "../../node/node-fs-port.js";
+import { NodeFsPort } from "@spherse/storage/node";
 import { createTempProject, cleanupDir, ensureDir, pathExists, writeFile } from "../helpers.js";
 
 describe("AgentProfileStore", () => {

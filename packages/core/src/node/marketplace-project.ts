@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { nanoid } from "nanoid";
 import { moveDirAtomic } from "./fs-move.js";
-import { NodeFsPort } from "./node-fs-port.js";
+import { NodeFsPort } from "@spherse/storage/node";
 import { extractMarketplaceProjectArchive, parseMarketplaceProjectZip } from "../store/project-zip.js";
 import { PROJECT_ZIP_LIMITS } from "../utils/zip.js";
 import { ConflictError, ValidationError } from "../errors.js";

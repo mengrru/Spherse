@@ -6,6 +6,7 @@ const sorted = (names: string[]): string[] => [...names].sort();
 
 const ENTRY_MODULES = {
   ".": () => import("../index.js"),
+  "/node": () => import("../node/index.js"),
   "/opfs": () => import("../opfs/index.js"),
 };
 
@@ -89,6 +90,15 @@ describe("@spherse/storage package entries", () => {
     expect(entrySurface(new URL("../opfs/index.ts", import.meta.url))).toEqual({
       values: ["OpfsFsPort"],
       types: sorted(["OpfsFileSliceResult", "OpfsFsPortOptions", "OpfsSliceSelector"]),
+    });
+  });
+
+  it("/node entry exposes NodeFsPort", async () => {
+    const node = await import("../node/index.js");
+    expect(Object.keys(node).sort()).toEqual(["NodeFsPort"]);
+    expect(entrySurface(new URL("../node/index.ts", import.meta.url))).toEqual({
+      values: ["NodeFsPort"],
+      types: [],
     });
   });
 });

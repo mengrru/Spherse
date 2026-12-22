@@ -1,5 +1,5 @@
 import { llmAccessPolicy, type AccessPolicy } from "../../../services/access/access-policy.js";
-import { NodeFsPort } from "../../../node/node-fs-port.js";
+import { NodeFsPort } from "@spherse/storage/node";
 import { FileWriteMutex } from "../../../utils/file-write-mutex.js";
 import type { FileToolDeps, FileWriteToolDeps } from "../../../services/access/file-tool-deps.js";
 

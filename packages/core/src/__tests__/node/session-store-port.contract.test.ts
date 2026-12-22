@@ -2,7 +2,7 @@ import path from "node:path";
 import os from "node:os";
 import fs from "node:fs";
 import { JsonlSessionStore } from "../../store/jsonl-session-store.js";
-import { NodeFsPort } from "../../node/node-fs-port.js";
+import { NodeFsPort } from "@spherse/storage/node";
 import { runSessionStorePortContract } from "../store/port-contracts.js";
 
 runSessionStorePortContract("JsonlSessionStore (NodeFsPort)", () => {

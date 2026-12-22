@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { createLoadSkillTool } from "../../../plugins/skill/tools/load-skill.js";
 import { SkillStore } from "../../../store/skill.js";
-import { NodeFsPort } from "../../../node/node-fs-port.js";
+import { NodeFsPort } from "@spherse/storage/node";
 import { FileWriteMutex } from "../../../utils/file-write-mutex.js";
 import { cleanupDir, createTempProject, writeFile, firstText } from "../../helpers.js";
 

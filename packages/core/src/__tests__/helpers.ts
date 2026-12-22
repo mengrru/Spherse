@@ -3,7 +3,7 @@ import fsSync from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
-import { NodeFsPort } from "../node/node-fs-port.js";
+import { NodeFsPort } from "@spherse/storage/node";
 import { installSkillZip } from "../node/node-skill-install.js";
 import type { ProjectStorageOptions } from "../store/storage-port.js";
 import type { Fiber } from "../cordis.js";

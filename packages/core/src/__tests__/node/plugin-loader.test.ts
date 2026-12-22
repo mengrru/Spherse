@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { Component } from "../../cordis.js";
 import { PROJECT_SERVICES } from "../../host/open-project.js";
 import type { Logger } from "../../logger.js";
-import { NodeFsPort } from "../../node/node-fs-port.js";
+import { NodeFsPort } from "@spherse/storage/node";
 import { loadExternalPlugins, PLUGINS_REL_DIR } from "../../node/plugin-loader.js";
 
 const dirs: string[] = [];

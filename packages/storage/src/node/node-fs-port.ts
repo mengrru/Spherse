@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import fsSync from "node:fs";
 import path from "node:path";
 import { ConflictError } from "../errors.js";
-import { isMissingFileError, type FsAppendOptions, type FsEntry, type FsPort, type FsStat, type FsWatchEvent } from "../store/fs-port.js";
+import { isMissingFileError, type FsAppendOptions, type FsEntry, type FsPort, type FsStat, type FsWatchEvent } from "../fs-port.js";
 
 const WIN_RENAME_RETRY_DELAYS_MS = [20, 50, 100, 200] as const;
 
@@ -54,15 +54,35 @@ export class NodeFsPort implements FsPort {
   }
 
   async writeFileIfMissing(rel: string, content: string): Promise<boolean> {
+    const absPath = this.abs(rel);
+    let handle: fs.FileHandle;
     try {
-      const handle = await fs.open(this.abs(rel), "wx");
-      await handle.writeFile(content, "utf-8");
-      await handle.close();
-      return true;
+      handle = await fs.open(absPath, "wx");
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === "EEXIST") return false;
       throw err;
     }
+    let writeErr: unknown;
+    let hasWriteErr = false;
+    try {
+      await handle.writeFile(content, "utf-8");
+    } catch (err) {
+      writeErr = err;
+      hasWriteErr = true;
+    }
+    let closeErr: unknown;
+    let hasCloseErr = false;
+    try {
+      await handle.close();
+    } catch (err) {
+      closeErr = err;
+      hasCloseErr = true;
+    }
+    if (hasWriteErr || hasCloseErr) {
+      await fs.rm(absPath, { force: true }).catch(() => undefined);
+      throw hasWriteErr ? writeErr : closeErr;
+    }
+    return true;
   }
 
   async appendFile(rel: string, content: string, options?: FsAppendOptions): Promise<void> {

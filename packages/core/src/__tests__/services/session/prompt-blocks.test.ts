@@ -7,7 +7,7 @@ import { llmAccessPolicy } from "../../../services/access/access-policy.js";
 import type { AccessService } from "../../../services/access/access-service.js";
 import type { ProjectService } from "../../../services/project/project-service.js";
 import type { AgentProfile } from "../../../types.js";
-import { NodeFsPort } from "../../../node/node-fs-port.js";
+import { NodeFsPort } from "@spherse/storage/node";
 import { cleanupDir, writeFile } from "../../helpers.js";
 import {
   buildAgentProfile,

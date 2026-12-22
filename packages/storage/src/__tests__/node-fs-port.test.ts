@@ -4,9 +4,9 @@ import os from "node:os";
 import fs from "node:fs";
 import fsPromises from "node:fs/promises";
 import { EventEmitter } from "node:events";
-import type { FsWatchEvent } from "../../store/fs-port.js";
-import { NodeFsPort } from "../../node/node-fs-port.js";
-import { runFsPortContract } from "../store/fs-port-contracts.js";
+import type { FsWatchEvent } from "../fs-port.js";
+import { NodeFsPort } from "../node/node-fs-port.js";
+import { runFsPortContract } from "./fs-port-contracts.js";
 
 describe("NodeFsPort", () => {
   runFsPortContract("NodeFsPort", () => {
@@ -15,6 +15,88 @@ describe("NodeFsPort", () => {
       port: new NodeFsPort(tmpDir),
       close: () => fs.rmSync(tmpDir, { recursive: true, force: true }),
     };
+  });
+
+  it("closes handle and removes orphan file when writeFileIfMissing fails during write", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "node-fs-port-wifm-write-"));
+    const port = new NodeFsPort(tmpDir);
+    const realOpen = fsPromises.open.bind(fsPromises);
+    const writeError = Object.assign(new Error("no space left"), { code: "ENOSPC" });
+    let closeCalls = 0;
+    const openSpy = vi.spyOn(fsPromises, "open").mockImplementation(async (target, flags) => {
+      const realHandle = await realOpen(target, flags);
+      const originalClose = realHandle.close.bind(realHandle);
+      return {
+        ...realHandle,
+        writeFile: vi.fn().mockRejectedValue(writeError),
+        close: vi.fn(async () => {
+          closeCalls += 1;
+          await originalClose();
+        }),
+      } as unknown as fsPromises.FileHandle;
+    });
+    try {
+      await expect(port.writeFileIfMissing("chunk.jsonl", "payload")).rejects.toBe(writeError);
+      expect(closeCalls).toBe(1);
+      expect(fs.existsSync(path.join(tmpDir, "chunk.jsonl"))).toBe(false);
+    } finally {
+      openSpy.mockRestore();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves primary writeFile error when close also fails in writeFileIfMissing", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "node-fs-port-wifm-both-"));
+    const port = new NodeFsPort(tmpDir);
+    const realOpen = fsPromises.open.bind(fsPromises);
+    const writeError = Object.assign(new Error("disk full"), { code: "ENOSPC" });
+    const closeError = Object.assign(new Error("close io error"), { code: "EIO" });
+    const openSpy = vi.spyOn(fsPromises, "open").mockImplementation(async (target, flags) => {
+      const realHandle = await realOpen(target, flags);
+      const originalClose = realHandle.close.bind(realHandle);
+      return {
+        ...realHandle,
+        writeFile: vi.fn().mockRejectedValue(writeError),
+        close: vi.fn(async () => {
+          await originalClose();
+          throw closeError;
+        }),
+      } as unknown as fsPromises.FileHandle;
+    });
+    try {
+      await expect(port.writeFileIfMissing("chunk.jsonl", "payload")).rejects.toBe(writeError);
+      expect(fs.existsSync(path.join(tmpDir, "chunk.jsonl"))).toBe(false);
+    } finally {
+      openSpy.mockRestore();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("propagates close error and cleans up file when write succeeds but close fails in writeFileIfMissing", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "node-fs-port-wifm-close-"));
+    const port = new NodeFsPort(tmpDir);
+    const realOpen = fsPromises.open.bind(fsPromises);
+    const closeError = Object.assign(new Error("flush failed"), { code: "EIO" });
+    const openSpy = vi.spyOn(fsPromises, "open").mockImplementation(async (target, flags) => {
+      const realHandle = await realOpen(target, flags);
+      const originalWrite = realHandle.writeFile.bind(realHandle);
+      const originalClose = realHandle.close.bind(realHandle);
+      return {
+        ...realHandle,
+        writeFile: vi.fn((data: string, enc: BufferEncoding) => originalWrite(data, enc)),
+        close: vi.fn(async () => {
+          await originalClose();
+          throw closeError;
+        }),
+      } as unknown as fsPromises.FileHandle;
+    });
+    try {
+      await expect(port.writeFileIfMissing("chunk.jsonl", "payload")).rejects.toBe(closeError);
+      expect(fs.existsSync(path.join(tmpDir, "chunk.jsonl"))).toBe(false);
+    } finally {
+      openSpy.mockRestore();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 
   it("handles FSWatcher error events without crashing and closes cleanly", () => {

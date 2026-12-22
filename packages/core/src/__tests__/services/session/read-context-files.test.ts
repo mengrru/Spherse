@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { llmAccessPolicy } from "../../../services/access/access-policy.js";
 import { readContextFiles } from "../../../services/session/read-context-files.js";
-import { NodeFsPort } from "../../../node/node-fs-port.js";
+import { NodeFsPort } from "@spherse/storage/node";
 import { createTempProject, cleanupDir, writeFile } from "../../helpers.js";
 
 describe("readContextFiles", () => {

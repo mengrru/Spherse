@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FsPort } from "../../store/fs-port.js";
-import { NodeFsPort } from "../../node/node-fs-port.js";
+import { NodeFsPort } from "@spherse/storage/node";
 import { JsonlMemoryStore } from "../../store/jsonl-memory-store.js";
 
 describe("JsonlMemoryStore invariants", () => {
