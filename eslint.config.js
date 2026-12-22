@@ -453,10 +453,36 @@ export default [
   },
   {
     files: [
+      "packages/desktop/src/**/__tests__/**/*.{ts,tsx}",
+      "packages/desktop/src/**/*.test.{ts,tsx}",
+      "packages/web/src/**/__tests__/**/*.{ts,tsx}",
+      "packages/web/src/**/*.test.{ts,tsx}",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@/*"],
+              message:
+                "壳包不得经 @/ alias 深度导入 @spherse/app 内部模块；只允许 @spherse/app package.json exports 白名单入口（@spherse/app/*）",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: [
       "packages/app/src/features/**/*.tsx",
       "packages/app/src/layouts/**/*.tsx",
       "packages/app/src/pages/**/*.tsx",
       "packages/app/src/components/markdown-content/**/*.tsx",
+    ],
+    ignores: [
+      "packages/app/src/**/__tests__/**",
+      "packages/app/src/**/*.test.tsx",
     ],
     rules: {
       "no-restricted-syntax": [
@@ -464,6 +490,21 @@ export default [
         ...appStyleRestrictedSyntax,
         ...browserNoNodeDynamic,
       ],
+    },
+  },
+  {
+    files: [
+      "packages/app/src/features/**/__tests__/**/*.tsx",
+      "packages/app/src/features/**/*.test.tsx",
+      "packages/app/src/layouts/**/__tests__/**/*.tsx",
+      "packages/app/src/layouts/**/*.test.tsx",
+      "packages/app/src/pages/**/__tests__/**/*.tsx",
+      "packages/app/src/pages/**/*.test.tsx",
+      "packages/app/src/components/markdown-content/**/__tests__/**/*.tsx",
+      "packages/app/src/components/markdown-content/**/*.test.tsx",
+    ],
+    rules: {
+      "no-restricted-syntax": ["error", ...appStyleRestrictedSyntax],
     },
   },
   {
@@ -479,20 +520,14 @@ export default [
         {
           patterns: [
             {
-              group: [
-                "node:*",
-                "cordis",
-                "cordis/*",
-                "@spherse/*",
-                "./node",
-                "./node/**",
-                "../node",
-                "../node/**",
-                "../../node",
-                "../../node/**",
-              ],
+              group: ["node:*", "cordis", "cordis/*", "@spherse/*"],
               message:
                 "@spherse/storage 根入口与 ./opfs 是零依赖 browser-safe 模块：禁止引入 node:*、src/node/、cordis 或其他 @spherse/* 包",
+            },
+            {
+              regex: "^(?:\\.\\.?\\/)+node(?:\\/|$)",
+              message:
+                "@spherse/storage 根入口与 ./opfs 是零依赖 browser-safe 模块：禁止引入 src/node/ 模块",
             },
           ],
         },
@@ -520,17 +555,14 @@ export default [
         {
           patterns: [
             {
-              group: [
-                "cordis",
-                "cordis/*",
-                "@spherse/*",
-                "../opfs",
-                "../opfs/**",
-                "../../opfs",
-                "../../opfs/**",
-              ],
+              group: ["cordis", "cordis/*", "@spherse/*"],
               message:
                 "@spherse/storage/node 是零外部依赖的 Node 存储后端：禁止引入 cordis、其他 @spherse/* 包或 src/opfs/",
+            },
+            {
+              regex: "^(?:\\.\\.?\\/)+opfs(?:\\/|$)",
+              message:
+                "@spherse/storage/node 是零外部依赖的 Node 存储后端：禁止引入 src/opfs/ 模块",
             },
           ],
         },

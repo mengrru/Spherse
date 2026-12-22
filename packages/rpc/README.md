@@ -4,7 +4,7 @@ RPC 协议运行时：JSON-RPC 2.0 + 事件通道的 client / 连接处理 / 两
 
 ## 入口分层
 
-整包 browser-safe（server、browser 的 DedicatedWorker 与 renderer 共用；lint 对 `src/**`（测试除外）禁 `node:*`、`@spherse/core/node` 与直接 import `cordis`，动态 `import()` 同样禁止）。
+整包 browser-safe（server、browser 的 DedicatedWorker 与 renderer 共用；lint 对 `src/**`（测试除外）禁 `node:*`、`@spherse/{core,storage}/node` 与直接 import `cordis`，动态 `import()` 同样禁止）。
 
 | 入口 | 内容 | 可用环境 |
 |---|---|---|

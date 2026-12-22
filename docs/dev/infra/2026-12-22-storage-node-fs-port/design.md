@@ -49,7 +49,7 @@ packages/storage/src/
     exports.test.ts     # 新增 /node 子路径值/类型快照
     fs-port-contracts.ts
     node-fs-port.test.ts  # 迁自 packages/core/src/__tests__/node/fs-port.contract.test.ts
-    opfs-driver.test.ts
+    opfs-sync-worker.ts
     opfs-fs-port.browser.test.ts
     opfs-fs-port.worker.browser.test.ts
 ```
