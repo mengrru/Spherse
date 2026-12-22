@@ -37,8 +37,8 @@ export const PREVIEW_CONTENT_TYPES = {
 
 export type PreviewExtension = keyof typeof PREVIEW_CONTENT_TYPES;
 
-export const PREVIEW_HTML_SANDBOX_CSP = "sandbox allow-scripts allow-forms";
-export const PREVIEW_SVG_SANDBOX_CSP = "sandbox";
+const PREVIEW_HTML_SANDBOX_CSP = "sandbox allow-scripts allow-forms";
+const PREVIEW_SVG_SANDBOX_CSP = "sandbox";
 export const PREVIEW_MAX_HTML_BYTES = 10 * 1024 * 1024;
 
 export interface PreviewByteRange {

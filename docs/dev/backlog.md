@@ -28,7 +28,7 @@
 
 - [ ] **修复 `api-adapter.ts` 9 处静默吞错与分页响应强转**（`packages/app/src/lib/rpc/api-adapter.ts`）：① 第 65–68 行 `catching()` 静默吞掉 9 个读接口的全部异常（含 401/网络/schema 报错）且不记日志；② 第 151–156 行 `getSessionMessagesPage` 在无 `limit` 时强转分页响应类型（注：嵌套目录上传 `encodePathSegments` 编码 Bug 已修）。方向：移除静默吞错并统一分页响应类型。
 
-- [ ] **修复 Server / Core 多处局部正确性 Bug**（`packages/server/src/routes/preview.ts`、`packages/core/src/services/sessions/sessions-service.ts`、`plugins/data/data-store.ts`）：① `preview.ts:109` 缺 `stat.isDirectory()` 校验且无上限缓冲 HTML；② `sessions-service.ts:283-320` 活跃会话读取缺 `agentId` 归属校验，`delete()` 未 `await destroySession` 即归档；③ `data-store.ts:90-104` 跨文件共享 `pendingEvents` 竞态。（注：原同条目下 `routes/attachments.ts` 路径/删目录、`routes/images.ts` 相对 `dest`、`attachments.ts` & `upload.ts` 未 resume 流与 `NodeFsPort.writeFileIfMissing` fd 泄漏缺陷已修复。）
+- [ ] **修复 Server / Core 多处局部正确性 Bug**（`packages/core/src/services/sessions/sessions-service.ts`、`plugins/data/data-store.ts`）：① `sessions-service.ts:283-320` 活跃会话读取缺 `agentId` 归属校验，`delete()` 未 `await destroySession` 即归档；② `data-store.ts:90-104` 跨文件共享 `pendingEvents` 竞态。（注：原同条目下 `routes/preview.ts` 目录校验与 10 MiB HTML 上限、`routes/attachments.ts` 路径/删目录、`routes/images.ts` 相对 `dest`、`attachments.ts` & `upload.ts` 未 resume 流与 `NodeFsPort.writeFileIfMissing` fd 泄漏缺陷已修复。）
 
 - [ ] **修复前端表单 / 组件正确性与资源泄漏 Bug**（`packages/app/src/features/settings/use-settings-form.ts`、`features/settings/MobileAccessPanel.tsx`、`features/agent-memory/MemoryDialog.tsx`、`features/chat/HtmlCard.tsx`、`packages/landing/src/components/DocMarkdown.tsx`）：① `use-settings-form.ts:226-258` 浅拷贝后 `delete next.clears[id]` 原地 mutate state，并发保存未串行化且失败不回滚；② `MemoryDialog.tsx:72-114,218` 防抖定时器卸载未清理、切换 agent 缺 `cancelled` 竞态保护、搜索框非受控不同步；③ `HtmlCard.tsx` 展开重挂载丢失卡片交互状态（注：降级 `srcDoc` 与 `sandboxOrigin` 不匹配导致 SDK 丢消息已随单帧 `entry.sandboxOrigin` 校验修复）；④ `MobileAccessPanel.tsx` 剪贴板 Promise 未捕获；⑤ `DocMarkdown.tsx:32` 卸载泄漏 2s 定时器。
 
@@ -76,6 +76,12 @@
 - [ ] **把 Windows 加进 CI 矩阵**：PR CI（`pr-build.yml` 的 verify 与 `e2e.yml`）只跑 ubuntu / macOS，路径规范化（`\` 分隔符）与 `@spherse/core/node` 的 OS 路径函数只能在 Windows runner 上实测。至少跑 server 路由测试与 desktop 主进程测试（`npm test -w @spherse/server`、`npm test -w @spherse/desktop`），再逐步扩到 core 全量；与上一条的真机验证互补。
 
 ## 技术债（重构与收敛）
+
+- [ ] **关闭 Browser 主站 SW 直连 OPFS 漏口并移除重复锁重试代码**（`packages/browser/src/sw/index.ts`、`sandbox/opfs-preview.ts`、`opfs-lock-retry.ts`）：主站 SW 的非文档预览子资源仍经 `readOpfsPreviewResource` 直接读 OPFS 并保留一份 `opfs-lock-retry.ts` 副本，绕开了 DedicatedWorker 的单队列 `OpfsDriver`。方向：改为经受控窗口 `Client.postMessage` + `MessagePort` 转发到 `RuntimeWorker.readPreviewResource()`，删除 `readOpfsPreviewResource` 与 `opfs-lock-retry.ts`，完成严格单一 OPFS 网关闭环（Browser 架构收敛 PR 2）。
+
+- [ ] **收口 Browser 主线程生命周期至 `BrowserLifecycleCoordinator` 并统一前台恢复调度器**（`packages/browser/src/main.tsx`、`client/browser-resume-probe.ts`、`client/instance-lock.ts`、`client/runtime-transport.ts`、`auth/cloud-auth.ts`、`packages/app/src/lib/resume-probe-scheduler.ts`）：Browser 端存在 4 处独立 `pagehide` 监听（`instance-lock` 与 `RuntimeWorker` 对同一事件双调 `suspend()`），且 `browser-resume-probe` 与 `web-resume-probe` 各自维护一套可见性恢复调度。方向：扩展共享 `createResumeProbeScheduler`（支持 `onPageHide()` 与 `hiddenThresholdMs: 0`），在 Browser 侧收敛为唯一 `BrowserLifecycleCoordinator` 监听 `pagehide`/`pageshow`/`visibilitychange`/`online` 并按确定顺序编排 `cloud-auth`、`resume-probe`、`RuntimeWorker` 与 `instance-lock`（Browser 架构收敛 PR 3）。
+
+- [ ] **将 `RuntimeWorker` 重构为显式 6 态 FSM + 统一信封分路与独立二进制通道**（`packages/browser/src/client/runtime-transport.ts`、`worker/rpc-app.ts`）：`RuntimeWorker` 已膨胀至 751 LOC / 19 个零散可变字段 / 6 条重叠终止路径（含重复 `SHUTDOWN_ACK` 与 `pendingStops` 补丁），且生命周期管理、RPC 帧过滤与 Transferable 二进制请求混在同一类内。方向：在 Worker 通道引入统一信封 `{ ch: "ctrl" | "rpc" | "bin", ... }` 消除帧过滤代码，按职责拆分为 `worker-lifecycle`（显式判别联合 FSM `idle | booting | ready | stopping | suspended | dead` + 唯一 `stop(mode, timeoutMs)`）、`worker-binary-channel`（独立 Transferable 多路复用器）与薄 `rpc-worker-transport`（Browser 架构收敛 PR 4，完成后需 iOS Safari 真机回归）。
 
 - [ ] **将 `api-adapter.ts` 逐步迁移为 `@spherse/rpc` `createTypedRpcClient`**（`packages/app/src/lib/rpc/api-adapter.ts`、`packages/app/src/lib/api.ts`）：`api-adapter.ts`（559 LOC）以手写字符串 method 名与手动 `schemas.*` 解析包装 65 个方法，而 `packages/browser` 已使用 `createTypedRpcClient`；方向：按域迁移调用方至强类型 RPC client，下线遗留 REST 风格胶水层。
 

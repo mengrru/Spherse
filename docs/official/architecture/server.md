@@ -91,9 +91,9 @@
 ## preview、download 与 data
 
 - **Preview Ticket**：`POST /api/projects/:projectId/preview-ticket`（须主 token 鉴权，拒绝 Preview Ticket）由 `PreviewTicketManager`（单项目上限 16、4h TTL、`timingSafeEqual`）签发；关项目吊销、关 server 清空
-- **预览路由**：`GET /api/projects/:projectId/preview/__ticket/:ticket/*`（主路径）与 `/preview/*`
-  - 31 种扩展名白名单（外 403），走 `serverAccessPolicy.assertRead`；非 HTML 走 Range 206 + ETag 304
-  - 响应头：全量 `X-Content-Type-Options: nosniff`；HTML 附 `CSP: sandbox allow-scripts allow-forms` 并幂等注入 SDK；SVG 附 `CSP: sandbox`
+- **预览路由**：`GET /api/projects/:projectId/preview/__ticket/:ticket/*`（主路径）与 `/preview/*`，协议纯逻辑统一复用 `@spherse/sdk/preview`
+  - 31 种扩展名白名单（外 403），`serverAccessPolicy.assertRead` + `!stat.isFile()` 目录 404；HTML 上限 10 MiB（超限 413），非 HTML 走 Range 206 + ETag 304
+  - 响应头：全量（含 304）附 `X-Content-Type-Options: nosniff`；HTML 附 `CSP: sandbox allow-scripts allow-forms` 并幂等注入 SDK；SVG 附 `CSP: sandbox`
   - 任意层级 `__spherse-sdk.js` 先于访问策略直接返回 `SDK_SOURCE`（见 [ui-sdk.md](ui-sdk.md)）
 - **download 路由**：`GET /api/projects/:projectId/download/*`（无扩展名白名单，`application/octet-stream` + RFC 5987 `attachment` + `createReadStream`）
   - 走 `serverAccessPolicy.assertRead` 并额外大小写不敏感拒绝 `.git` / `node_modules` 路径段；走全局 `/api/` auth hook

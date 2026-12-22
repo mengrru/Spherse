@@ -4,6 +4,7 @@ import type { Stats } from "node:fs";
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import {
   serverAccessPolicy,
+  toProjectRelativePath,
   AccessDeniedError,
 } from "@spherse/core";
 import { resolveOsPath } from "@spherse/core/node";
@@ -38,18 +39,19 @@ async function handlePreview(req: FastifyRequest<{ Params: PreviewParams }>, rep
   }
 
   const policy = serverAccessPolicy(root);
+  let canonicalPath: string;
   try {
-    policy.assertRead(relativePath);
+    canonicalPath = toProjectRelativePath(root, relativePath);
+    policy.assertRead(canonicalPath);
   } catch (err) {
     if (err instanceof AccessDeniedError) throw forbidden("Access denied");
     throw err;
   }
-  const absolutePath = resolveOsPath(root, relativePath);
-
-  const ext = resolvePreviewExtension(absolutePath);
+  const ext = resolvePreviewExtension(canonicalPath);
   if (!ext) {
     throw forbidden("File type not allowed");
   }
+  const absolutePath = resolveOsPath(root, canonicalPath);
 
   let stat: Stats;
   try {

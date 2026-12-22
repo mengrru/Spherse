@@ -13,9 +13,7 @@ import {
   isPreviewSdkRequest,
   parseByteRange,
   PREVIEW_CONTENT_TYPES,
-  PREVIEW_HTML_SANDBOX_CSP,
   PREVIEW_MAX_HTML_BYTES,
-  PREVIEW_SVG_SANDBOX_CSP,
   resolvePreviewExtension,
 } from "../preview.js";
 
@@ -126,7 +124,7 @@ describe("@spherse/sdk/preview", () => {
       "Cache-Control": "no-cache",
       ETag: etag,
       "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": PREVIEW_HTML_SANDBOX_CSP,
+      "Content-Security-Policy": "sandbox allow-scripts allow-forms",
     });
     expect(buildPreviewAssetHeaders("svg", etag)).toEqual({
       "Content-Type": "image/svg+xml",
@@ -134,7 +132,7 @@ describe("@spherse/sdk/preview", () => {
       ETag: etag,
       "Accept-Ranges": "bytes",
       "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": PREVIEW_SVG_SANDBOX_CSP,
+      "Content-Security-Policy": "sandbox",
     });
     expect(buildPreviewAssetHeaders("mp4", etag, { start: 0, end: 99, totalSize: 1000 })).toEqual({
       "Content-Type": "video/mp4",

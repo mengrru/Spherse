@@ -62,6 +62,24 @@ describe("opfs-preview helpers", () => {
     expect(readData).not.toHaveBeenCalled();
   });
 
+  it("resets per-attempt range/status flags when reader retries select after file changes", async () => {
+    const res = await servePreviewResource(
+      "/projects/demo",
+      "clip.mp4",
+      async (_rel, select) => {
+        const firstRange = select({ size: 1000, mtime: 1 });
+        expect(firstRange).toEqual({ start: 500, end: 599 });
+        const secondRange = select({ size: 10, mtime: 2 });
+        expect(secondRange).toBeNull();
+        return { size: 10, mtime: 2, data: new Uint8Array(10).buffer };
+      },
+      { range: "bytes=500-599" },
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers["Content-Range"]).toBeUndefined();
+    expect(res.body.byteLength).toBe(10);
+  });
+
   it("reads OPFS preview files with access policy, extension checks, percent filenames, and SVG CSP", async () => {
     const root = createMockOpfs({
       "spherse-registry.json": JSON.stringify({

@@ -319,6 +319,7 @@ describe("preview route", () => {
       if (String(target) === hugePath) {
         return Object.assign(Object.create(Object.getPrototypeOf(result)), result, {
           size: PREVIEW_MAX_HTML_BYTES + 1,
+          mtimeMs: 0,
           isFile: () => true,
         });
       }
