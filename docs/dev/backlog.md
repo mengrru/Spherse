@@ -58,6 +58,8 @@
 
 ## 验证补全
 
+- [ ] **iOS Safari 真机回归验证 Browser 架构收敛（PR 1-4）**：完成单 OPFS 网关（主 SW 预览经 Window/Worker 转发）、单一 `BrowserLifecycleCoordinator` 与 `RuntimeWorker` 6 态 FSM/统一信封重构后，在 iOS Safari 真机回归：聊天流式输出中打开侧边面板/预览/切换会话/浏览器返回、OAuth 登录回调、`pagehide`/`pageshow` 后台切回与多标签页接管。参见 `docs/dev/infra/2026-12-23-browser-runtime-worker-fsm/design.md`
+
 - [ ] **补齐 `services/cloud` 未测路径与建立核心包覆盖率基线**：① `services/cloud` 缺 `/healthz` & `/readyz`、Session GC / `scheduleTouchLastSeen`、多实例 `AcquireRefreshLease` 退避重试、损坏密文撤销、`HandleCallback` 异常 `oauth_tx` 与端到端 429 单测；② 建立核心包（`core`/`rpc`/`server`/`app`）CI 覆盖率基线监控（注：`packages/sdk` `api.ts`/`data.ts` 单测已补齐）。
 
 - [ ] **补 control 决策路径消费方契约测试与 resolve 持久化失败 UI 反馈**：#159 修复后 control 决策路径（现为 RPC `chat.resolveControlRequest` / `chat.abort`）的单测仍全 mock hub attachment（原 server 侧 ws-chat 测试已随旧端点删除），缺不 mock 被测方法的接缝契约测试；且 `control/resolved` 落库失败时 core 静默（不抛错、等待方转 error toolResult），UI 审批卡停留 pending 无终态反馈，需经 contracts 发错误帧或卡片复位（与上方「审批卡 pending 态残留」同收敛面）。参见 `docs/dev/bugfix/2026-10-21-issue-159-approval-persistence/design.md` §1.4/§5
@@ -76,8 +78,6 @@
 - [ ] **把 Windows 加进 CI 矩阵**：PR CI（`pr-build.yml` 的 verify 与 `e2e.yml`）只跑 ubuntu / macOS，路径规范化（`\` 分隔符）与 `@spherse/core/node` 的 OS 路径函数只能在 Windows runner 上实测。至少跑 server 路由测试与 desktop 主进程测试（`npm test -w @spherse/server`、`npm test -w @spherse/desktop`），再逐步扩到 core 全量；与上一条的真机验证互补。
 
 ## 技术债（重构与收敛）
-
-- [ ] **将 `RuntimeWorker` 重构为显式 6 态 FSM + 统一信封分路与独立二进制通道**（`packages/browser/src/client/runtime-transport.ts`、`worker/rpc-app.ts`）：`RuntimeWorker` 已膨胀至 751 LOC / 19 个零散可变字段 / 6 条重叠终止路径（含重复 `SHUTDOWN_ACK` 与 `pendingStops` 补丁），且生命周期管理、RPC 帧过滤与 Transferable 二进制请求混在同一类内。方向：在 Worker 通道引入统一信封 `{ ch: "ctrl" | "rpc" | "bin", ... }` 消除帧过滤代码，按职责拆分为 `worker-lifecycle`（显式判别联合 FSM `idle | booting | ready | stopping | suspended | dead` + 唯一 `stop(mode, timeoutMs)`）、`worker-binary-channel`（独立 Transferable 多路复用器）与薄 `rpc-worker-transport`（Browser 架构收敛 PR 4，完成后需 iOS Safari 真机回归）。
 
 - [ ] **将 `api-adapter.ts` 逐步迁移为 `@spherse/rpc` `createTypedRpcClient`**（`packages/app/src/lib/rpc/api-adapter.ts`、`packages/app/src/lib/api.ts`）：`api-adapter.ts`（559 LOC）以手写字符串 method 名与手动 `schemas.*` 解析包装 65 个方法，而 `packages/browser` 已使用 `createTypedRpcClient`；方向：按域迁移调用方至强类型 RPC client，下线遗留 REST 风格胶水层。
 

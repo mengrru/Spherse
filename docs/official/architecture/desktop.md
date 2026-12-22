@@ -94,14 +94,14 @@
 
 browser 壳无 server 进程：先经 Web Locks 单实例门禁（`client/instance-lock.ts`，按 `storageKeyScope()` 隔离 `/browser/` 与 `/dev/browser/`，400ms 宽限 + `BroadcastChannel` 接管），获锁后在 DedicatedWorker（`packages/browser/src/worker/`）运行完整 runtime，解锁 OPFS `createSyncAccessHandle()` 原地追加。
 
-- **入口与启动**（`worker/index.ts` + `worker/bootstrap.ts` + `worker/worker-lock.ts` + `BrowserRpcApp.create`）：顶层同步监听 `spherse-worker-shutdown`
+- **入口与启动**（`worker/index.ts` + `worker/bootstrap.ts` + `worker/protocol.ts` + `worker/worker-lock.ts`）：统一 `{ ch: "ctrl" | "rpc" | "bin" }` 通道信封，顶层同步监听 `ctrl/shutdown` 与 `ctrl/ping`
   - `vite.config.ts` 将非入口共享依赖拆入 `worker-shared-*.js` 避免动态 chunk 反向 import 入口触发 WebKit 重评估，且 `bootstrap.ts` 以 `globalThis[Symbol.for(...)]` 守卫单次启动
   - 访问 OPFS 前先获 Worker 级独占锁（`spherse:worker-runtime${scope}`）：正常等待 5s，超时后以 `steal: true` 接管僵尸锁；被抢占旧 Worker 经 `onStolen` 优雅退出并 `self.close()`
   - 顺序：`createAgentHost()` → 读 OPFS `${storageScope()}spherse-model-settings.json` 并 `applyModelSettings` → 配置 `VITE_CLOUD_API_BASE_URL` 时 `configureCloudProvider`
   - 随后依次：`ChatSessionHub` → `createRunConfigFanout` → `BrowserProjectRegistry` → `fanout.onRunConfigChange`
   - 宿主级 RPC：`attachAppRpc` 挂载 5 个基座宿主组 + `rpc-browser-projects` → `assertDisjointMethodNames` → `await registry.load()`
   - 每连接一个 `RpcConnectionHandler`，共享单 `RpcDispatcher`；JSONL store 按需异步读取
-- **优雅关停、接管与后台恢复**：他页接管时旧页置 `RuntimeWorker` 终态栓、断 RPC、切 `<SingleInstanceGate mode="taken-over" />` 并发 `spherse-worker-shutdown`
+- **优雅关停、接管与后台恢复**：主线程拆分为 6 态 FSM `worker-lifecycle.ts`（单一 `stop()`）、`worker-binary-channel.ts` 与薄 `runtime-transport.ts`；接管发 `ctrl/shutdown` 并切 `<SingleInstanceGate mode="taken-over" />`
   - Worker 执行 `BrowserRpcApp.dispose()`（关连接 → `registry.closeAll()` 刷盘 `meta.json` 不改注册表 → `flushOpfsJsonWrites()` → `host.dispose()`）并释放 Worker 级 Web Lock 后回 ack；主线程收 ack 或 3s 超时后终止 Worker 并释锁
   - 唯一 `lifecycle-coordinator.ts` 编排主线程生命周期：`pagehide` 停预览桥、`suspend()` 并释锁；OAuth 前停桥并 `gracefulStop()`（≤1s）；前台恢复按序重获锁、`probe()`、同步 `cloud-auth` 并查 SW 更新
 - **项目生命周期**（`BrowserProjectRegistry`）：

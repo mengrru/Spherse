@@ -1,12 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RpcWorkerTransport, RuntimeWorker } from "../client/runtime-transport.js";
 
-const READY_SIGNAL = "spherse-worker-ready";
-const ERROR_SIGNAL = "spherse-worker-error";
-const SHUTDOWN_SIGNAL = "spherse-worker-shutdown";
-const SHUTDOWN_ACK_SIGNAL = "spherse-worker-shutdown-ack";
-const PING_SIGNAL = "spherse-worker-ping";
-const PONG_SIGNAL = "spherse-worker-pong";
+const CTRL_READY = { ch: "ctrl", kind: "ready" } as const;
+const CTRL_SHUTDOWN = { ch: "ctrl", kind: "shutdown" } as const;
+const CTRL_SHUTDOWN_ACK = { ch: "ctrl", kind: "shutdown-ack" } as const;
 
 interface FakePort {
   postMessage: ReturnType<typeof vi.fn>;
@@ -84,8 +81,10 @@ async function connectTransport(): Promise<{
   const { port, createdCount } = installFakeDedicatedWorker();
   const { runtime, transport } = createIsolatedTransport();
   const connected = transport.connect();
-  port.emit({ type: READY_SIGNAL });
+  expect(runtime.getPhase()).toBe("booting");
+  port.emit(CTRL_READY);
   await connected;
+  expect(runtime.getPhase()).toBe("ready");
   return { runtime, transport, port, createdCount };
 }
 
@@ -95,14 +94,14 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
     vi.unstubAllGlobals();
   });
 
-  it("always uses DedicatedWorker even when SharedWorker exists", async () => {
+  it("always uses DedicatedWorker even when SharedWorker exists and wraps RPC frames in { ch: 'rpc' }", async () => {
     const sharedCtor = vi.fn();
     vi.stubGlobal("SharedWorker", sharedCtor);
     const { port, transport } = await connectTransport();
 
     transport.send({ type: "ping" });
     expect(sharedCtor).not.toHaveBeenCalled();
-    expect(port.postMessage).toHaveBeenCalledWith({ type: "ping" });
+    expect(port.postMessage).toHaveBeenCalledWith({ ch: "rpc", frame: { type: "ping" } });
   });
 
   it("does not implicitly terminate the DedicatedWorker on pagehide", async () => {
@@ -119,6 +118,7 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
 
     runtime.suspend();
 
+    expect(runtime.getPhase()).toBe("suspended");
     expect(port.terminate).toHaveBeenCalledTimes(1);
   });
 
@@ -127,14 +127,15 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
     const onClosed = vi.fn();
     transport.onClosed(onClosed);
 
-    port.postMessage.mockImplementation((msg: { type?: string }) => {
-      if (msg?.type === SHUTDOWN_SIGNAL) {
-        queueMicrotask(() => port.emit({ type: SHUTDOWN_ACK_SIGNAL }));
+    port.postMessage.mockImplementation((msg: { ch?: string; kind?: string }) => {
+      if (msg?.ch === "ctrl" && msg.kind === "shutdown") {
+        queueMicrotask(() => port.emit(CTRL_SHUTDOWN_ACK));
       }
     });
 
     await runtime.shutdown(1_000);
-    expect(port.postMessage).toHaveBeenCalledWith({ type: SHUTDOWN_SIGNAL });
+    expect(runtime.getPhase()).toBe("dead");
+    expect(port.postMessage).toHaveBeenCalledWith(CTRL_SHUTDOWN);
     expect(port.terminate).toHaveBeenCalledTimes(1);
     expect(onClosed).toHaveBeenCalledTimes(1);
 
@@ -143,18 +144,20 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
     expect(createdCount()).toBe(1);
   });
 
-  it("force-terminates worker when shutdown ack times out and rejects pending boot connect", async () => {
+  it("rejects pending boot immediately on shutdown and force-terminates worker on ack timeout", async () => {
     vi.useFakeTimers();
     try {
       const { port } = installFakeDedicatedWorker();
       const { runtime, transport } = createIsolatedTransport();
       const bootPromise = transport.connect();
-      const bootExpect = expect(bootPromise).rejects.toThrow("spherse runtime worker disposed");
+      const bootExpect = expect(bootPromise).rejects.toThrow("spherse runtime worker shut down");
 
       const shutdownPromise = runtime.shutdown(500);
+      expect(runtime.getPhase()).toBe("stopping");
+      await bootExpect;
       await vi.advanceTimersByTimeAsync(500);
       await shutdownPromise;
-      await bootExpect;
+      expect(runtime.getPhase()).toBe("dead");
       expect(port.terminate).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
@@ -163,15 +166,16 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
 
   it("rejects fast on worker init error and resets so retry can connect", async () => {
     const { port } = installFakeDedicatedWorker();
-    const { transport } = createIsolatedTransport();
+    const { runtime, transport } = createIsolatedTransport();
 
     const firstAttempt = transport.connect();
-    port.emit({ type: ERROR_SIGNAL, message: "OPFS unavailable" });
+    port.emit({ ch: "ctrl", kind: "error", message: "OPFS unavailable" });
     await expect(firstAttempt).rejects.toThrow("spherse runtime worker init failed: OPFS unavailable");
+    expect(runtime.getPhase()).toBe("idle");
     expect(port.terminate).toHaveBeenCalledTimes(1);
 
     const secondAttempt = transport.connect();
-    port.emit({ type: READY_SIGNAL });
+    port.emit(CTRL_READY);
     await expect(secondAttempt).resolves.toBeUndefined();
   });
 
@@ -183,16 +187,17 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
   });
 
   it("notifies closed listeners and resets endpoint on post-boot worker error", async () => {
-    const { port, transport } = await connectTransport();
+    const { port, runtime, transport } = await connectTransport();
     const onClosed = vi.fn();
     transport.onClosed(onClosed);
 
     port.triggerError("worker crashed");
+    expect(runtime.getPhase()).toBe("idle");
     expect(onClosed).toHaveBeenCalledTimes(1);
     expect(port.terminate).toHaveBeenCalledTimes(1);
 
     const second = transport.connect();
-    port.emit({ type: READY_SIGNAL });
+    port.emit(CTRL_READY);
     await expect(second).resolves.toBeUndefined();
   });
 
@@ -208,12 +213,16 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
       .map(([msg]) => msg)
       .filter(
         (msg) =>
-          typeof msg === "object" && msg !== null && (msg as { type?: unknown }).type === SHUTDOWN_SIGNAL,
+          typeof msg === "object" &&
+          msg !== null &&
+          (msg as { ch?: unknown; kind?: unknown }).ch === "ctrl" &&
+          (msg as { ch?: unknown; kind?: unknown }).kind === "shutdown",
       );
     expect(shutdownFrames).toHaveLength(1);
 
-    port.emit({ type: SHUTDOWN_ACK_SIGNAL });
+    port.emit(CTRL_SHUTDOWN_ACK);
     await Promise.all([p1, p2]);
+    expect(runtime.shutdown(1_000)).toBe(p1);
     expect(onClosed).toHaveBeenCalledTimes(1);
     expect(port.terminate).toHaveBeenCalledTimes(1);
   });
@@ -231,7 +240,7 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
       expect(port.terminate).toHaveBeenCalledTimes(1);
 
       const second = transport.connect();
-      port.emit({ type: READY_SIGNAL });
+      port.emit(CTRL_READY);
       await expect(second).resolves.toBeUndefined();
     } finally {
       vi.useRealTimers();
@@ -254,9 +263,10 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
     expect(createdCount()).toBe(1);
 
     runtime.resume();
+    expect(runtime.getPhase()).toBe("idle");
     transport.probe();
     expect(createdCount()).toBe(2);
-    port.emit({ type: READY_SIGNAL });
+    port.emit(CTRL_READY);
     expect(onReopen).toHaveBeenCalledTimes(1);
   });
 
@@ -273,13 +283,13 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
       transport.onReopen(onReopen);
 
       const first = transport.connect();
-      port.emit({ type: READY_SIGNAL });
+      port.emit(CTRL_READY);
       await first;
       expect(onReopen).not.toHaveBeenCalled();
 
-      port.postMessage.mockImplementationOnce((msg: { type?: string; id?: number }) => {
-        if (msg?.type === PING_SIGNAL) {
-          port.emit({ type: PONG_SIGNAL, id: msg.id });
+      port.postMessage.mockImplementationOnce((msg: { ch?: string; kind?: string; id?: number }) => {
+        if (msg?.ch === "ctrl" && msg.kind === "ping" && typeof msg.id === "number") {
+          port.emit({ ch: "ctrl", kind: "pong", id: msg.id });
         }
       });
       transport.probe();
@@ -291,7 +301,11 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
       transport.probe();
       transport.probe();
       const pingCalls = port.postMessage.mock.calls.filter(
-        ([msg]) => typeof msg === "object" && msg !== null && (msg as { type?: unknown }).type === PING_SIGNAL,
+        ([msg]) =>
+          typeof msg === "object" &&
+          msg !== null &&
+          (msg as { ch?: unknown; kind?: unknown }).ch === "ctrl" &&
+          (msg as { ch?: unknown; kind?: unknown }).kind === "ping",
       );
       expect(pingCalls).toHaveLength(2);
 
@@ -300,11 +314,45 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
       expect(port.terminate).toHaveBeenCalledTimes(1);
       expect(createdCount()).toBe(2);
 
-      port.emit({ type: READY_SIGNAL });
+      port.emit(CTRL_READY);
       expect(onReopen).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("does not respawn when onClosed calls dispose() during probe timeout or reconnect", async () => {
+    vi.useFakeTimers();
+    try {
+      const { port, createdCount } = installFakeDedicatedWorker();
+      const runtime = new RuntimeWorker({ probeTimeoutMs: 200 });
+      activeRuntimes.push(runtime);
+      const transport = new RpcWorkerTransport(runtime);
+      const ready = transport.connect();
+      port.emit(CTRL_READY);
+      await ready;
+
+      transport.onClosed(() => {
+        runtime.dispose();
+      });
+      transport.probe();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(createdCount()).toBe(1);
+      expect(runtime.getPhase()).toBe("idle");
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const { port: p2, createdCount: count2 } = installFakeDedicatedWorker();
+    const { runtime: r2, transport: t2 } = createIsolatedTransport();
+    const ready2 = t2.connect();
+    p2.emit(CTRL_READY);
+    await ready2;
+    t2.onClosed(() => {
+      r2.dispose();
+    });
+    await expect(t2.reconnect()).rejects.toThrow("spherse runtime worker disposed");
+    expect(count2()).toBe(1);
   });
 
   it("recovers via probe and emits onReopen even after initial cold-boot failure", async () => {
@@ -314,12 +362,12 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
     transport.onReopen(onReopen);
 
     const first = transport.connect();
-    port.emit({ type: ERROR_SIGNAL, message: "cold boot failed" });
+    port.emit({ ch: "ctrl", kind: "error", message: "cold boot failed" });
     await expect(first).rejects.toThrow("spherse runtime worker init failed: cold boot failed");
 
     transport.probe();
     expect(createdCount()).toBe(2);
-    port.emit({ type: READY_SIGNAL });
+    port.emit(CTRL_READY);
     expect(onReopen).toHaveBeenCalledTimes(1);
   });
 
@@ -336,7 +384,7 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
       transport.onReopen(onReopen);
 
       const first = transport.connect();
-      port.emit({ type: READY_SIGNAL });
+      port.emit(CTRL_READY);
       await first;
 
       transport.probe();
@@ -345,7 +393,7 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
       expect(port.terminate).not.toHaveBeenCalled();
       expect(onClosed).not.toHaveBeenCalled();
 
-      port.emit({ type: SHUTDOWN_ACK_SIGNAL });
+      port.emit(CTRL_SHUTDOWN_ACK);
       await shutdownPromise;
       expect(port.terminate).toHaveBeenCalledTimes(1);
       expect(onClosed).toHaveBeenCalledTimes(1);
@@ -366,7 +414,7 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
     expect(createdCount()).toBe(2);
     expect(port.terminate).toHaveBeenCalledTimes(1);
 
-    port.emit({ type: READY_SIGNAL });
+    port.emit(CTRL_READY);
     await Promise.all([r1, r2]);
     expect(onReopen).toHaveBeenCalledTimes(1);
   });
@@ -390,7 +438,7 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
     expect(createdCount()).toBe(2);
     expect(port.terminate).toHaveBeenCalledTimes(1);
 
-    port.emit({ type: READY_SIGNAL });
+    port.emit(CTRL_READY);
     await reconnectPromise;
     expect(onReopen).toHaveBeenCalledTimes(1);
   });
@@ -413,11 +461,13 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
       transport.send({ type: "call", id: 2, method: "chat.send", params: {} });
     });
 
-    port.emit({ type: READY_SIGNAL });
+    port.emit(CTRL_READY);
     await Promise.all([reconnectPromise, queuedCall]);
 
     expect(order).toEqual(["reopen", "resub", "call"]);
-    const frames = port.postMessage.mock.calls.map(([msg]) => msg as { type?: string });
+    const frames = port.postMessage.mock.calls.map(
+      ([msg]) => (msg as { ch?: string; frame?: { type?: string } })?.frame,
+    );
     const subIdx = frames.findIndex((f) => f?.type === "sub");
     const callIdx = frames.findIndex((f) => f?.type === "call");
     expect(subIdx).toBeGreaterThanOrEqual(0);
@@ -436,7 +486,7 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
     expect(closed).toEqual([{ reason: "closed" }]);
     expect(transport.getCloseInfo()).toEqual({ reason: "closed" });
 
-    port.emit({ type: READY_SIGNAL });
+    port.emit(CTRL_READY);
     await reconnecting;
     expect(reopened).toHaveBeenCalledTimes(1);
     expect(transport.getCloseInfo()).toBeNull();
@@ -455,10 +505,10 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
     expect(runtime.acquire().send({ type: "ping" })).toBe(false);
     expect(port.postMessage).not.toHaveBeenCalled();
 
-    port.emit({ type: READY_SIGNAL });
+    port.emit(CTRL_READY);
     await connecting;
     expect(transport.send({ type: "ping" })).toBe(true);
-    expect(port.postMessage).toHaveBeenCalledWith({ type: "ping" });
+    expect(port.postMessage).toHaveBeenCalledWith({ ch: "rpc", frame: { type: "ping" } });
 
     runtime.suspend();
     expect(transport.getCloseInfo()).toEqual({ reason: "closed" });
@@ -493,19 +543,20 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
       transport.onFrame((frame) => frames.push(frame));
 
       const connecting = transport.connect();
-      port.emit({ type: READY_SIGNAL });
+      port.emit(CTRL_READY);
       await connecting;
 
       transport.probe();
-      port.emit(
-        JSON.stringify({
+      port.emit({
+        ch: "rpc",
+        frame: JSON.stringify({
           type: "event",
           scope: "chat:p1:a1:s1",
           event: "assistant_delta",
           payload: { text: "hello" },
           ts: 1,
         }),
-      );
+      });
 
       await vi.advanceTimersByTimeAsync(1_000);
       expect(port.terminate).not.toHaveBeenCalled();
@@ -522,11 +573,11 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
     const frames: unknown[] = [];
     transport.onFrame((frame) => frames.push(frame));
 
-    port.postMessage.mockImplementation((msg: { type?: string; id?: number; op?: string }) => {
-      if (msg?.type === "spherse-worker-bin-req" && msg.op === "preview") {
+    port.postMessage.mockImplementation((msg: { ch?: string; id?: number; op?: string }) => {
+      if (msg?.ch === "bin" && msg.op === "preview") {
         const body = new TextEncoder().encode("<h1>hi</h1>").buffer;
         port.emit({
-          type: "spherse-worker-bin-res",
+          ch: "bin",
           id: msg.id,
           ok: true,
           preview: {
@@ -536,9 +587,9 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
             headers: { "Content-Type": "text/html" },
           },
         });
-      } else if (msg?.type === "spherse-worker-bin-req" && msg.op === "export-zip") {
+      } else if (msg?.ch === "bin" && msg.op === "export-zip") {
         port.emit({
-          type: "spherse-worker-bin-res",
+          ch: "bin",
           id: msg.id,
           ok: false,
           error: { message: "corrupted", name: "DataError" },
@@ -567,7 +618,7 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
       runtime.onClosed(onClosed);
 
       const ready = runtime.acquire().ready;
-      port.emit({ type: READY_SIGNAL });
+      port.emit(CTRL_READY);
       await ready;
 
       const pending = runtime.readPreviewResource("p1", "slow.html");
@@ -586,12 +637,12 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
     }
   });
 
-  it("rejects in-flight binary requests on suspend, dispose, shutdown, and worker error", async () => {
+  it("rejects in-flight binary requests on suspend, dispose, shutdown, gracefulStop, and worker error", async () => {
     {
       const { port, runtime } = await connectTransport();
       const pending = runtime.readPreviewResource("p1", "a.html");
       await vi.waitFor(() =>
-        expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "spherse-worker-bin-req" })),
+        expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ ch: "bin", op: "preview" })),
       );
       runtime.suspend();
       await expect(pending).rejects.toThrow("spherse runtime worker suspended");
@@ -601,7 +652,7 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
       const { port, runtime } = await connectTransport();
       const pending = runtime.exportProjectZip("p1");
       await vi.waitFor(() =>
-        expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "spherse-worker-bin-req" })),
+        expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ ch: "bin", op: "export-zip" })),
       );
       runtime.dispose();
       await expect(pending).rejects.toThrow("spherse runtime worker disposed");
@@ -611,18 +662,18 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
       const { port, runtime } = await connectTransport();
       const pending = runtime.readPreviewResource("p1", "b.html");
       await vi.waitFor(() =>
-        expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "spherse-worker-bin-req" })),
+        expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ ch: "bin", op: "preview" })),
       );
       const shutdownPromise = runtime.shutdown(100);
       await expect(pending).rejects.toThrow("spherse runtime worker shut down");
-      port.emit({ type: SHUTDOWN_ACK_SIGNAL });
+      port.emit(CTRL_SHUTDOWN_ACK);
       await shutdownPromise;
     }
     {
       const { port, runtime } = await connectTransport();
       const pending = runtime.readPreviewResource("p1", "c.html");
       await vi.waitFor(() =>
-        expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "spherse-worker-bin-req" })),
+        expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ ch: "bin", op: "preview" })),
       );
       port.triggerError("boom");
       await expect(pending).rejects.toThrow("spherse runtime worker closed");
@@ -631,45 +682,95 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
       const { port, runtime } = await connectTransport();
       const pending = runtime.readPreviewResource("p1", "d.html");
       await vi.waitFor(() =>
-        expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "spherse-worker-bin-req" })),
+        expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ ch: "bin", op: "preview" })),
       );
       const stopPromise = runtime.gracefulStop(100);
       await expect(pending).rejects.toThrow("spherse runtime worker stopped");
-      port.emit({ type: SHUTDOWN_ACK_SIGNAL });
+      port.emit(CTRL_SHUTDOWN_ACK);
       await stopPromise;
       expect(port.terminate).toHaveBeenCalledTimes(1);
     }
   });
 
-  it("gracefulStop waits for ack, allows seamless respawn without suspend, and awaits in-flight stops on concurrent calls and shutdown", async () => {
+  it("serializes respawn after gracefulStop drains (single live worker) and deduplicates concurrent connect/reconnect", async () => {
+    vi.useFakeTimers();
+    try {
+      const { port, runtime, transport, createdCount } = await connectTransport();
+      const onClosed = vi.fn();
+      const onReopen = vi.fn();
+      transport.onClosed(onClosed);
+      transport.onReopen(onReopen);
+
+      const stop1 = runtime.gracefulStop(5_000);
+      const stop2 = runtime.gracefulStop(5_000);
+      expect(stop2).toBe(stop1);
+      expect(runtime.getPhase()).toBe("stopping");
+      expect(onClosed).toHaveBeenCalledTimes(1);
+      expect(port.terminate).not.toHaveBeenCalled();
+
+      const respawn1 = transport.connect();
+      const respawn2 = transport.reconnect();
+      expect(respawn2).toBe(respawn1);
+      expect(createdCount()).toBe(1);
+
+      port.emitAt(0, CTRL_SHUTDOWN_ACK);
+      await Promise.all([stop1, stop2]);
+      expect(port.terminate).toHaveBeenCalledTimes(1);
+      expect(createdCount()).toBe(2);
+      expect(runtime.getPhase()).toBe("booting");
+
+      port.emitAt(1, CTRL_READY);
+      await Promise.all([respawn1, respawn2]);
+      expect(runtime.getPhase()).toBe("ready");
+      expect(onReopen).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("upgrades stopping(idle) to dead on shutdown() without double onClosed, tightening timeout and rejecting queued respawns", async () => {
     vi.useFakeTimers();
     try {
       const { port, runtime, transport, createdCount } = await connectTransport();
       const onClosed = vi.fn();
       transport.onClosed(onClosed);
 
-      const stop1 = runtime.gracefulStop(5_000);
-      const stop2 = runtime.gracefulStop(5_000);
+      const stopPromise = runtime.gracefulStop(5_000);
       expect(onClosed).toHaveBeenCalledTimes(1);
-      expect(port.terminate).not.toHaveBeenCalled();
+      const queuedConnect = transport.connect();
+      const queuedExpect = expect(queuedConnect).rejects.toThrow("spherse runtime worker shut down");
 
-      const respawn = transport.connect();
-      expect(createdCount()).toBe(2);
-      port.emitAt(1, { type: READY_SIGNAL });
-      await expect(respawn).resolves.toBeUndefined();
+      const shutdownPromise = runtime.shutdown(200);
+      expect(shutdownPromise).toBe(stopPromise);
+      await queuedExpect;
 
-      let shutdownDone = false;
-      const shutdownPromise = runtime.shutdown(5_000).then(() => {
-        shutdownDone = true;
-      });
-      port.emitAt(1, { type: SHUTDOWN_ACK_SIGNAL });
+      await vi.advanceTimersByTimeAsync(200);
+      await shutdownPromise;
+      expect(runtime.getPhase()).toBe("dead");
+      expect(port.terminate).toHaveBeenCalledTimes(1);
+      expect(createdCount()).toBe(1);
+      expect(onClosed).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("rejects queued respawns and drops queued probe without spawning a zombie worker when dispose() interrupts stopping", async () => {
+    vi.useFakeTimers();
+    try {
+      const { port, runtime, transport, createdCount } = await connectTransport();
+      const stopPromise = runtime.gracefulStop(5_000);
+      const queuedConnect = transport.connect();
+      const queuedExpect = expect(queuedConnect).rejects.toThrow("spherse runtime worker disposed");
+      transport.probe();
+
+      runtime.dispose();
+      await stopPromise;
+      await queuedExpect;
       await Promise.resolve();
-      expect(shutdownDone).toBe(false);
-
-      port.emitAt(0, { type: SHUTDOWN_ACK_SIGNAL });
-      await Promise.all([stop1, stop2, shutdownPromise]);
-      expect(shutdownDone).toBe(true);
-      expect(port.terminate).toHaveBeenCalledTimes(2);
+      expect(runtime.getPhase()).toBe("idle");
+      expect(port.terminate).toHaveBeenCalledTimes(1);
+      expect(createdCount()).toBe(1);
     } finally {
       vi.useRealTimers();
     }
@@ -682,6 +783,7 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
     });
 
     await runtime.gracefulStop(5_000);
+    expect(runtime.getPhase()).toBe("suspended");
     expect(port.terminate).toHaveBeenCalledTimes(1);
   });
 
@@ -698,7 +800,7 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
     runtime.resume();
     runtime.probe();
     expect(createdCount()).toBe(1);
-    port.emit({ type: READY_SIGNAL });
+    port.emit(CTRL_READY);
     await vi.waitFor(() => expect(onReopen).toHaveBeenCalledTimes(1));
   });
 
@@ -715,6 +817,7 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
       const timedStop = r2.gracefulStop(200);
       await vi.advanceTimersByTimeAsync(200);
       await timedStop;
+      expect(r2.getPhase()).toBe("idle");
       expect(port.terminate).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
@@ -725,6 +828,112 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
       throw new Error("port closed");
     });
     await r3.gracefulStop(200);
+    expect(r3.getPhase()).toBe("idle");
     expect(p3.terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not allow gracefulStop() to shorten an active shutdown() timeout window", async () => {
+    vi.useFakeTimers();
+    try {
+      const { port, runtime } = await connectTransport();
+      const shutdownPromise = runtime.shutdown(3_000);
+      const gracefulPromise = runtime.gracefulStop(200);
+      expect(gracefulPromise).toBe(shutdownPromise);
+
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(port.terminate).not.toHaveBeenCalled();
+      expect(runtime.getPhase()).toBe("stopping");
+
+      port.emit(CTRL_SHUTDOWN_ACK);
+      await shutdownPromise;
+      expect(runtime.getPhase()).toBe("dead");
+      expect(port.terminate).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("respawns worker and emits onReopen when probe() is called during gracefulStop and drain completes", async () => {
+    vi.useFakeTimers();
+    try {
+      const { port, runtime, transport, createdCount } = await connectTransport();
+      const onReopen = vi.fn();
+      transport.onReopen(onReopen);
+
+      const stopPromise = runtime.gracefulStop(2_000);
+      transport.probe();
+      expect(createdCount()).toBe(1);
+
+      port.emitAt(0, CTRL_SHUTDOWN_ACK);
+      await stopPromise;
+      expect(createdCount()).toBe(2);
+      expect(runtime.getPhase()).toBe("booting");
+
+      port.emitAt(1, CTRL_READY);
+      expect(runtime.getPhase()).toBe("ready");
+      expect(onReopen).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("handles gracefulStop() during booting and finishes stopping immediately on worker onerror", async () => {
+    vi.useFakeTimers();
+    try {
+      const { port } = installFakeDedicatedWorker();
+      const { runtime, transport } = createIsolatedTransport();
+      const onClosed = vi.fn();
+      transport.onClosed(onClosed);
+
+      const bootPromise = transport.connect();
+      const bootExpect = expect(bootPromise).rejects.toThrow("spherse runtime worker stopped");
+      const stopPromise = runtime.gracefulStop(5_000);
+      await bootExpect;
+      expect(runtime.getPhase()).toBe("stopping");
+      expect(onClosed).toHaveBeenCalledTimes(1);
+
+      port.triggerError("worker crashed while stopping");
+      await stopPromise;
+      expect(runtime.getPhase()).toBe("idle");
+      expect(port.terminate).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("rejects binary requests fast when endpoint disappears right after ensureReady or when postMessage throws", async () => {
+    {
+      const { port } = installFakeDedicatedWorker();
+      const { runtime, transport } = createIsolatedTransport();
+      const first = transport.connect();
+      port.emit(CTRL_READY);
+      await first;
+
+      const r1 = transport.reconnect();
+      transport.onReopen(() => {
+        runtime.suspend();
+      });
+      const pending = runtime.readPreviewResource("p1", "panel.html");
+      port.emit(CTRL_READY);
+      await r1;
+      await expect(pending).rejects.toThrow("spherse runtime worker unavailable");
+    }
+    {
+      const { port, runtime } = await connectTransport();
+      port.postMessage.mockImplementationOnce(() => {
+        throw new Error("bin post failed");
+      });
+      await expect(runtime.readPreviewResource("p1", "fail.html")).rejects.toThrow("bin post failed");
+    }
+    {
+      const { port, runtime } = await connectTransport();
+      port.postMessage.mockImplementationOnce(() => {
+        runtime.suspend();
+        throw new Error("post threw after suspend");
+      });
+      await expect(runtime.readPreviewResource("p1", "reentrant.html")).rejects.toThrow(
+        "spherse runtime worker suspended",
+      );
+    }
   });
 });
