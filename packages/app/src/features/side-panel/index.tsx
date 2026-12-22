@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { useLocation } from "react-router";
 import { useSidePanel } from "../../hooks/use-side-panel";
 import { useViewport } from "../../hooks/use-viewport";
+import { useAppUiStore } from "../../stores/app-ui-store";
 import { ProjectPanel } from "../project-panel";
 import { Button } from "../../components/ui/button";
 import { ChevronRightIcon } from "lucide-react";
@@ -19,6 +20,7 @@ export function SidePanel() {
     hideMobile,
   } = useSidePanel();
   const isNarrow = useViewport() === "narrow";
+  const globalSearchOpen = useAppUiStore((s) => s.globalSearchOpen);
   const { t } = useI18n();
 
   const location = useLocation();
@@ -29,6 +31,12 @@ export function SidePanel() {
       hideMobile();
     }
   }, [location.key, hideMobile]);
+
+  useEffect(() => {
+    if (!globalSearchOpen) return;
+    if (isNarrow) hideMobile();
+    else hide();
+  }, [globalSearchOpen, isNarrow, hideMobile, hide]);
 
   if (isNarrow) {
     return (

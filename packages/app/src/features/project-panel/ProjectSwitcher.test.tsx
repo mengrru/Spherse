@@ -1,9 +1,14 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { I18nProvider } from "@spherse/i18n/react";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_PROJECT_ZIP_BYTES, PROJECT_ZIP_ERROR_CODES } from "@spherse/contracts";
+import { HostBridgeProvider } from "../../context/host-bridge-context";
 import type { BrowserProjectHostApi, ProjectSessionHostApi, Surface } from "../../lib/host-bridge";
 import { useAppStore } from "../../stores/app-store";
+import { useAppUiStore } from "../../stores/app-ui-store";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { stubMatchMedia } from "../../test/match-media";
 import { seedFullConnectionCapabilities } from "../../test/capabilities";
@@ -67,6 +72,7 @@ beforeEach(() => {
   toastMocks.loading.mockClear();
   toastMocks.success.mockClear();
   toastMocks.error.mockClear();
+  useAppUiStore.setState({ globalSearchOpen: false });
   useAppStore.setState({
     projects: new Map([
       ["p1", { id: "p1", path: "/tmp/p1", name: "Alpha", lastOpened: "2026-01-01T00:00:00.000Z" }],
@@ -76,6 +82,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  useAppUiStore.setState({ globalSearchOpen: false });
   useAppStore.setState({ projects: new Map(), activeProjectId: null } as never);
 });
 
@@ -85,48 +92,137 @@ describe("ProjectSwitcher surface gating", () => {
     renderSwitcher("desktop");
 
     await user.click(screen.getByRole("button", { name: /Alpha/ }));
-    expect(await screen.findByRole("menuitem", { name: "Close Project" })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "Open Project Folder" })).toBeInTheDocument();
+    const items = await screen.findAllByRole("menuitem");
+    const settingsItem = screen.getByRole("menuitem", { name: "Settings" });
+    const searchItem = screen.getByRole("menuitem", { name: "Search" });
+    const openFolderItem = screen.getByRole("menuitem", { name: "Open Project Folder" });
+
+    expect(items.indexOf(searchItem)).toBe(items.indexOf(settingsItem) + 1);
+    expect(items.indexOf(openFolderItem)).toBe(items.indexOf(searchItem) + 1);
+    expect(screen.getByRole("menuitem", { name: "Close Project" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Open or Create Locally" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Create Locally" })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Back Up Current Project" })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Import from Backup" })).not.toBeInTheDocument();
   });
 
-  it("shows Back Up Current Project below Settings and Create Locally / Import from Backup inside Add Project on browser", async () => {
+  it("shows Back Up Current Project below Settings, Search below Back Up Current Project, and Create Locally / Import from Backup inside Add Project on browser", async () => {
     const user = userEvent.setup();
     renderSwitcher("browser");
 
     await user.click(screen.getByRole("button", { name: /Alpha/ }));
     const items = await screen.findAllByRole("menuitem");
-    const labels = items.map((item) => item.textContent?.trim());
+    const settingsItem = screen.getByRole("menuitem", { name: "Settings" });
+    const backupItem = screen.getByRole("menuitem", { name: "Back Up Current Project" });
+    const searchItem = screen.getByRole("menuitem", { name: "Search" });
+    const createLocalItem = screen.getByRole("menuitem", { name: "Create Locally" });
+    const importItem = screen.getByRole("menuitem", { name: "Import from Backup" });
 
-    expect(labels).toContain("Back Up Current Project");
-    expect(labels).toContain("Import from Backup");
-    expect(labels).toContain("Market");
-    expect(labels).toContain("Create Locally");
-    expect(labels).not.toContain("Open or Create Locally");
-    expect(labels.indexOf("Back Up Current Project")).toBe(labels.indexOf("Settings") + 1);
-    expect(labels.indexOf("Import from Backup")).toBeGreaterThan(labels.indexOf("Create Locally"));
+    expect(screen.getByRole("menuitem", { name: "Market" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Open or Create Locally" })).not.toBeInTheDocument();
+    expect(items.indexOf(backupItem)).toBe(items.indexOf(settingsItem) + 1);
+    expect(items.indexOf(searchItem)).toBe(items.indexOf(backupItem) + 1);
+    expect(items.indexOf(importItem)).toBeGreaterThan(items.indexOf(createLocalItem));
     expect(screen.queryByRole("menuitem", { name: "Close Project" })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Open Project Folder" })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("menuitem", { name: "Create Locally" }));
+    await user.click(createLocalItem);
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
     expect(screen.getByLabelText("Project name")).toBeInTheDocument();
   });
 
-  it("hides Close Project, Add Project, and backup export/import on web", async () => {
+  it("hides Close Project, Add Project, and backup export/import on web while showing Search below Settings", async () => {
     const user = userEvent.setup();
     renderSwitcher("web");
 
     await user.click(screen.getByRole("button", { name: /Alpha/ }));
-    expect(await screen.findByRole("menuitem", { name: "Settings" })).toBeInTheDocument();
+    const items = await screen.findAllByRole("menuitem");
+    const settingsItem = screen.getByRole("menuitem", { name: "Settings" });
+    const searchItem = screen.getByRole("menuitem", { name: "Search" });
+
+    expect(items.indexOf(searchItem)).toBe(items.indexOf(settingsItem) + 1);
+    expect(items.indexOf(searchItem)).toBe(items.length - 1);
     expect(screen.queryByRole("menuitem", { name: "Close Project" })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Open or Create Locally" })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Create Locally" })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Back Up Current Project" })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Import from Backup" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { platform: "MacIntel", expectedLabel: "⌘P", expectedAria: "Meta+P" },
+    { platform: "Win32", expectedLabel: "Ctrl P", expectedAria: "Control+P" },
+  ])(
+    "opens global search and shows platform shortcut ($expectedLabel) on wide fine-pointer viewports",
+    async ({ platform, expectedLabel, expectedAria }) => {
+      const platformDescriptor = Object.getOwnPropertyDescriptor(Navigator.prototype, "platform");
+      Object.defineProperty(navigator, "platform", { value: platform, configurable: true });
+      try {
+        const user = userEvent.setup();
+        renderSwitcher("desktop");
+
+        await user.click(screen.getByRole("button", { name: /Alpha/ }));
+        const searchItem = await screen.findByRole("menuitem", { name: "Search" });
+        expect(searchItem).toHaveAttribute("aria-keyshortcuts", expectedAria);
+        const shortcut = searchItem.querySelector('[data-slot="dropdown-menu-shortcut"]');
+        expect(shortcut).not.toBeNull();
+        expect(shortcut).toHaveAttribute("aria-hidden", "true");
+        expect(shortcut?.textContent).toBe(expectedLabel);
+
+        await user.click(searchItem);
+        expect(useAppUiStore.getState().globalSearchOpen).toBe(true);
+      } finally {
+        if (platformDescriptor) {
+          Object.defineProperty(navigator, "platform", platformDescriptor);
+        } else {
+          Reflect.deleteProperty(navigator, "platform");
+        }
+      }
+    },
+  );
+
+  it.each([
+    {
+      label: "narrow fine-pointer",
+      mediaState: { "(max-width: 767px)": true, "(pointer: coarse)": false },
+    },
+    {
+      label: "wide coarse-pointer",
+      mediaState: { "(max-width: 767px)": false, "(pointer: coarse)": true },
+    },
+  ])("hides the search shortcut hint on $label viewports", async ({ mediaState }) => {
+    const media = stubMatchMedia(mediaState);
+    try {
+      const user = userEvent.setup();
+      renderSwitcher("web");
+
+      await user.click(screen.getByRole("button", { name: /Alpha/ }));
+      const searchItem = await screen.findByRole("menuitem", { name: "Search" });
+      expect(searchItem).not.toHaveAttribute("aria-keyshortcuts");
+      expect(searchItem.querySelector('[data-slot="dropdown-menu-shortcut"]')).toBeNull();
+    } finally {
+      media.restore();
+    }
+  });
+
+  it("hides Search when rendered outside ProjectProvider (onboarding page)", async () => {
+    const user = userEvent.setup();
+    const queryClient = seedFullConnectionCapabilities(createTestQueryClient());
+    render(
+      <I18nProvider locale="en">
+        <MemoryRouter initialEntries={["/"]}>
+          <HostBridgeProvider bridge={createMockHostBridge({ surface: "desktop" })}>
+            <QueryClientProvider client={queryClient}>
+              <ProjectSwitcher />
+            </QueryClientProvider>
+          </HostBridgeProvider>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: /Alpha/ }));
+    expect(await screen.findByRole("menuitem", { name: "Settings" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Search" })).not.toBeInTheDocument();
   });
 
   it("backs up the active project in full (after confirmation) and template modes, and imports a local backup zip via HostBridge on browser", async () => {
