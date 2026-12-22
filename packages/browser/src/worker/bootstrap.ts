@@ -1,16 +1,11 @@
 import "./polyfills.js";
+import { isWorkerEnvelopeToWorker } from "./protocol.js";
 import { BrowserRpcApp, type RpcMessagePort } from "./rpc-app.js";
 import {
   acquireWorkerRuntimeLock,
   type AcquireWorkerRuntimeLockOptions,
   type WorkerRuntimeLock,
 } from "./worker-lock.js";
-
-const ERROR_SIGNAL = "spherse-worker-error";
-const SHUTDOWN_SIGNAL = "spherse-worker-shutdown";
-const SHUTDOWN_ACK_SIGNAL = "spherse-worker-shutdown-ack";
-const PING_SIGNAL = "spherse-worker-ping";
-const PONG_SIGNAL = "spherse-worker-pong";
 
 export const WORKER_BOOTED_SYMBOL = Symbol.for("spherse.browser.worker.booted");
 
@@ -72,7 +67,7 @@ export function startBrowserWorker(options: StartBrowserWorkerOptions = {}): boo
       } finally {
         releaseWorkerLock();
         try {
-          workerScope.postMessage({ type: SHUTDOWN_ACK_SIGNAL });
+          workerScope.postMessage({ ch: "ctrl", kind: "shutdown-ack" });
         } catch {
           void 0;
         }
@@ -90,7 +85,11 @@ export function startBrowserWorker(options: StartBrowserWorkerOptions = {}): boo
             console.warn("[spherse-worker] worker runtime lock stolen; shutting down");
             void handleShutdown().finally(() => {
               try {
-                workerScope.postMessage({ type: ERROR_SIGNAL, message: "worker runtime lock stolen" });
+                workerScope.postMessage({
+                  ch: "ctrl",
+                  kind: "error",
+                  message: "worker runtime lock stolen",
+                });
               } catch {
                 void 0;
               }
@@ -132,15 +131,15 @@ export function startBrowserWorker(options: StartBrowserWorkerOptions = {}): boo
   }
 
   workerScope.addEventListener("message", (ev: MessageEvent) => {
-    const data = ev.data as { type?: unknown; id?: unknown } | undefined;
-    if (data?.type === SHUTDOWN_SIGNAL) {
+    if (!isWorkerEnvelopeToWorker(ev.data) || ev.data.ch !== "ctrl") return;
+    if (ev.data.kind === "shutdown") {
       void handleShutdown();
       return;
     }
-    if (data?.type === PING_SIGNAL) {
+    if (ev.data.kind === "ping") {
       if (shuttingDown) return;
       try {
-        workerScope.postMessage({ type: PONG_SIGNAL, id: data.id });
+        workerScope.postMessage({ ch: "ctrl", kind: "pong", id: ev.data.id });
       } catch {
         void 0;
       }
@@ -157,7 +156,7 @@ export function startBrowserWorker(options: StartBrowserWorkerOptions = {}): boo
       console.error({ err }, "browser rpc app init failed");
       const message = err instanceof Error ? err.message : String(err);
       try {
-        workerScope.postMessage({ type: ERROR_SIGNAL, message });
+        workerScope.postMessage({ ch: "ctrl", kind: "error", message });
       } catch {
         void 0;
       }

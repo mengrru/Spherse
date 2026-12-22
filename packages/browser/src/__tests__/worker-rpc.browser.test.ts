@@ -10,9 +10,10 @@ import {
   type RpcEventFrame,
   type RpcServerFrame,
 } from "@spherse/contracts";
-import { RpcClient, type RpcTransport } from "@spherse/rpc";
+import { RpcClient } from "@spherse/rpc";
 import type { RpcLogger } from "@spherse/rpc/host";
 import { BrowserRpcApp } from "../worker/rpc-app.js";
+import { MessagePortTransport, unwrapRpcServerFrame } from "./worker-rpc-test-support.js";
 
 const AGENT_PROFILE = `---
 name: Fresh Agent
@@ -22,58 +23,14 @@ tools:
 
 Agent created by the browser rpc tests.`;
 
-class MessagePortTransport implements RpcTransport {
-  private readonly frameHandlers = new Set<(frame: RpcServerFrame) => void>();
-  private readonly closedHandlers = new Set<() => void>();
-  connected = false;
-
-  constructor(private readonly port: MessagePort) {}
-
-  async connect(): Promise<void> {
-    if (!this.connected) {
-      this.port.onmessage = (ev: MessageEvent) => {
-        const raw = ev.data;
-        if (typeof raw !== "string") return;
-        let frame: RpcServerFrame;
-        try {
-          frame = JSON.parse(raw) as RpcServerFrame;
-        } catch {
-          return;
-        }
-        for (const handler of this.frameHandlers) handler(frame);
-      };
-      this.connected = true;
-    }
-  }
-
-  send(frame: RpcClientFrame): void {
-    this.port.postMessage(frame);
-  }
-
-  onFrame(handler: (frame: RpcServerFrame) => void): () => void {
-    this.frameHandlers.add(handler);
-    return () => this.frameHandlers.delete(handler);
-  }
-
-  onClosed(handler: () => void): () => void {
-    this.closedHandlers.add(handler);
-    return () => this.closedHandlers.delete(handler);
-  }
-
-  close(): void {
-    this.port.close();
-  }
-}
-
 class RawPort {
   private nextId = 0;
   private readonly waiters = new Map<number, (frame: RpcServerFrame) => void>();
 
   constructor(private readonly port: MessagePort) {
     port.onmessage = (ev: MessageEvent) => {
-      const raw = ev.data;
-      if (typeof raw !== "string") return;
-      const frame = JSON.parse(raw) as RpcServerFrame;
+      const frame = unwrapRpcServerFrame(ev.data);
+      if (!frame) return;
       if (frame.type !== "result" && frame.type !== "snapshot") return;
       const waiter = this.waiters.get(frame.id);
       this.waiters.delete(frame.id);
@@ -85,7 +42,7 @@ class RawPort {
     const id = (this.nextId += 1);
     return new Promise((resolve) => {
       this.waiters.set(id, resolve);
-      this.port.postMessage(build(id));
+      this.port.postMessage({ ch: "rpc", frame: build(id) });
     });
   }
 }
@@ -527,14 +484,14 @@ describe("browser worker rpc", () => {
       new Promise<Record<string, unknown>>((resolve) => {
         const id = Math.floor(Math.random() * 1_000_000) + 1;
         const onMsg = (ev: MessageEvent) => {
-          const data = ev.data as { type?: unknown; id?: unknown } | undefined;
-          if (data?.type !== "spherse-worker-bin-res" || data.id !== id) return;
+          const data = ev.data as { ch?: unknown; id?: unknown } | undefined;
+          if (data?.ch !== "bin" || data.id !== id) return;
           channel.port2.removeEventListener("message", onMsg);
           resolve(data as Record<string, unknown>);
         };
         channel.port2.addEventListener("message", onMsg);
         channel.port2.start();
-        channel.port2.postMessage({ ...payload, type: "spherse-worker-bin-req", id });
+        channel.port2.postMessage({ ...payload, ch: "bin", id });
       });
 
     const htmlRes = await sendBin({ op: "preview", projectId, relPath: "panel.html" });

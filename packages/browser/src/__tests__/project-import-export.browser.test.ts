@@ -4,57 +4,12 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import {
   PROJECT_ZIP_ERROR_CODES,
   RpcErrorCode,
-  type RpcClientFrame,
-  type RpcServerFrame,
 } from "@spherse/contracts";
-import { RpcClient, type RpcTransport } from "@spherse/rpc";
+import { RpcClient } from "@spherse/rpc";
 import type { RpcLogger } from "@spherse/rpc/host";
 import { buildProjectExportFilename } from "../project-export.js";
 import { BrowserRpcApp } from "../worker/rpc-app.js";
-
-class MessagePortTransport implements RpcTransport {
-  private readonly frameHandlers = new Set<(frame: RpcServerFrame) => void>();
-  private readonly closedHandlers = new Set<() => void>();
-  connected = false;
-
-  constructor(private readonly port: MessagePort) {}
-
-  async connect(): Promise<void> {
-    if (!this.connected) {
-      this.port.onmessage = (ev: MessageEvent) => {
-        if (typeof ev.data !== "string") return;
-        let frame: RpcServerFrame;
-        try {
-          frame = JSON.parse(ev.data) as RpcServerFrame;
-        } catch {
-          return;
-        }
-        for (const handler of this.frameHandlers) handler(frame);
-      };
-      this.connected = true;
-    }
-  }
-
-  send(frame: RpcClientFrame): void {
-    this.port.postMessage(frame);
-  }
-
-  onFrame(handler: (frame: RpcServerFrame) => void): () => void {
-    this.frameHandlers.add(handler);
-    return () => this.frameHandlers.delete(handler);
-  }
-
-  onClosed(handler: () => void): () => void {
-    this.closedHandlers.add(handler);
-    return () => this.closedHandlers.delete(handler);
-  }
-
-  close(): void {
-    this.port.close();
-    this.connected = false;
-    for (const handler of this.closedHandlers) handler();
-  }
-}
+import { MessagePortTransport } from "./worker-rpc-test-support.js";
 
 const silentLogger: RpcLogger = {
   info: () => {},

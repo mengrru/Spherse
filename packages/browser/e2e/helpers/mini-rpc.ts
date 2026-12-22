@@ -34,7 +34,8 @@ export async function installMiniRpcHook(page: Page): Promise<void> {
         state.worker = instance;
         state.ready = false;
         instance.addEventListener("message", (ev: MessageEvent) => {
-          if ((ev.data as { type?: unknown } | undefined)?.type === "spherse-worker-ready") {
+          const data = ev.data as { ch?: unknown; kind?: unknown } | undefined;
+          if (data?.ch === "ctrl" && data.kind === "ready") {
             state.ready = true;
             for (const wake of state.readyWaiters.splice(0)) wake();
           }
@@ -76,7 +77,9 @@ export async function setupMiniRpc(page: Page): Promise<void> {
     let nextId = 1_000_000;
     const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
     worker.addEventListener("message", (ev: MessageEvent) => {
-      const parsed = typeof ev.data === "string" ? JSON.parse(ev.data) : ev.data;
+      const envelope = ev.data as { ch?: unknown; frame?: unknown } | undefined;
+      if (envelope?.ch !== "rpc") return;
+      const parsed = typeof envelope.frame === "string" ? JSON.parse(envelope.frame) : envelope.frame;
       if (!parsed || typeof parsed !== "object" || parsed.type !== "result") return;
       const entry = pending.get(parsed.id);
       if (!entry) return;
@@ -89,7 +92,7 @@ export async function setupMiniRpc(page: Page): Promise<void> {
         new Promise((resolve, reject) => {
           const id = nextId++;
           pending.set(id, { resolve, reject });
-          worker.postMessage({ type: "call", id, method, params });
+          worker.postMessage({ ch: "rpc", frame: { type: "call", id, method, params } });
         }),
     };
   });
