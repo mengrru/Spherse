@@ -3,6 +3,7 @@ import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Route, Routes, useNavigate } from "react-router";
 import { renderWithProviders } from "../../test/render";
+import { useAppUiStore } from "../../stores/app-ui-store";
 import { useSidePanelStore } from "../../stores/side-panel-store";
 import { SidePanel } from "./index";
 
@@ -40,10 +41,12 @@ function setMobile(mobile: boolean) {
 }
 
 beforeEach(() => {
+  useAppUiStore.setState({ globalSearchOpen: false });
   useSidePanelStore.setState({ pinned: false, hovered: false, mobileOpen: false });
 });
 
 afterEach(() => {
+  useAppUiStore.setState({ globalSearchOpen: false });
   vi.clearAllMocks();
 });
 
@@ -106,6 +109,20 @@ describe("SidePanel mobile branch", () => {
     expect(await screen.findByTestId("chat-page")).toBeInTheDocument();
     expect(useSidePanelStore.getState().mobileOpen).toBe(false);
   });
+
+  it("closes the mobile drawer when global search opens", async () => {
+    setMobile(true);
+    const user = userEvent.setup();
+    renderWithProviders(<SidePanel />);
+
+    await user.click(screen.getByRole("button", { name: "打开项目面板" }));
+    expect(useSidePanelStore.getState().mobileOpen).toBe(true);
+
+    act(() => {
+      useAppUiStore.getState().setGlobalSearchOpen(true);
+    });
+    expect(useSidePanelStore.getState().mobileOpen).toBe(false);
+  });
 });
 
 describe("SidePanel desktop branch", () => {
@@ -141,5 +158,19 @@ describe("SidePanel desktop branch", () => {
 
     expect(projectPanelState.lastProps.pinToggle?.pinned).toBe(false);
     expect(typeof projectPanelState.lastProps.pinToggle?.onToggle).toBe("function");
+  });
+
+  it("hides the unpinned hovered panel when global search opens", async () => {
+    setMobile(false);
+    const user = userEvent.setup();
+    renderWithProviders(<SidePanel />);
+
+    await user.hover(desktopPanel());
+    expect(useSidePanelStore.getState().hovered).toBe(true);
+
+    act(() => {
+      useAppUiStore.getState().setGlobalSearchOpen(true);
+    });
+    await waitFor(() => expect(useSidePanelStore.getState().hovered).toBe(false));
   });
 });

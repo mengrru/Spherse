@@ -13,6 +13,7 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
@@ -21,10 +22,12 @@ import {
 import { ArchiveIcon, CheckIcon, ChevronsUpDownIcon, FolderOpenIcon, GlobeIcon } from "lucide-react";
 import { BrowserCreateProjectDialog } from "../onboarding/BrowserCreateProjectDialog";
 import { useHostBridge } from "../../context/host-bridge-context";
+import { useProjectCtxOrNull } from "../../context/project-context";
 import { usePointer } from "../../hooks/use-pointer";
 import { useViewport } from "../../hooks/use-viewport";
 import { useFeature } from "../../lib/use-feature";
 import { lazyWithRetry } from "../../lib/lazy-with-retry";
+import { useAppUiStore } from "../../stores/app-ui-store";
 
 const WelcomePageSettingsDialog = lazyWithRetry(() =>
   import("../project-settings/welcome-page-settings").then((m) => ({
@@ -57,6 +60,12 @@ import { useCustomSidePanelStore } from "../../stores/custom-side-panel-store";
 import { cn } from "../../lib/utils";
 import { useI18n } from "@spherse/i18n/react";
 
+function isMacPlatform(): boolean {
+  const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
+  const platform = nav.userAgentData?.platform ?? nav.platform ?? "";
+  return /mac/i.test(platform);
+}
+
 interface ProjectSwitcherProps {
   className?: string;
   align?: "start" | "end";
@@ -80,6 +89,9 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
   const [fullBackupProjectId, setFullBackupProjectId] = useState<string | null>(null);
   const isNarrow = useViewport() === "narrow";
   const openSubOnHover = usePointer() === "fine";
+  const showSearchShortcut = !isNarrow && openSubOnHover;
+  const inProjectScope = useProjectCtxOrNull() !== null;
+  const openGlobalSearch = useAppUiStore((state) => state.setGlobalSearchOpen);
   const subMenuSide = isNarrow ? "bottom" : "right";
   const subMenuSideOffset = isNarrow ? 4 : 0;
   const subMenuAlignOffset = isNarrow ? 0 : -3;
@@ -224,6 +236,16 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
                     </DropdownMenuItem>
                   </DropdownMenuSubContent>
                 </DropdownMenuSub>
+              )}
+              {inProjectScope && (
+                <DropdownMenuItem onClick={() => openGlobalSearch(true)}>
+                  {t("global-search.search")}
+                  {showSearchShortcut && (
+                    <DropdownMenuShortcut aria-hidden="true">
+                      {isMacPlatform() ? "⌘P" : "Ctrl P"}
+                    </DropdownMenuShortcut>
+                  )}
+                </DropdownMenuItem>
               )}
               {openProjectFolderEnabled && (
                 <DropdownMenuItem onClick={() => handleOpenProjectFolder(activeProjectId)}>

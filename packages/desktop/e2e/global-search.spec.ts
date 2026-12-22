@@ -62,7 +62,7 @@ function searchDialog(page: Page) {
   return page.locator("[data-global-search-dialog]");
 }
 
-test("global search opens via panel context menu and shortcut, shows grouped results, jumps and locates", async () => {
+test("global search opens via project switcher and shortcut, shows grouped results, jumps and locates", async () => {
   const project = await createChatProject();
   await mkdir(path.join(project.root, "docs"), { recursive: true });
   await writeFile(path.join(project.root, FILE_PATH), `# ${KEYWORD}\n\n正文内容\n`, "utf-8");
@@ -76,7 +76,12 @@ test("global search opens via panel context menu and shortcut, shows grouped res
     await expect(panel).toBeVisible();
 
     await panel.click({ button: "right", position: { x: 4, y: 300 } });
-    const menuItem = page.getByRole("menuitem", { name: "搜索" }).first();
+    await expect(page.getByRole("menuitem", { name: "搜索" })).toHaveCount(0);
+
+    const switcher = page.locator("[data-project-switcher]").first();
+    await expect(switcher).toBeVisible();
+    await switcher.click();
+    const menuItem = page.getByRole("menuitem", { name: "搜索", exact: true });
     await expect(menuItem).toBeVisible();
     await menuItem.click();
     await expect(searchDialog(page)).toBeVisible();
