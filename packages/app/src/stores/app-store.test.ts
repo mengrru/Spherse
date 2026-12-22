@@ -686,6 +686,32 @@ describe("useAppStore restoreProjects initialGate", () => {
     expect(secondBeforeReady).toHaveBeenCalledTimes(1);
   });
 
+  it("releases initializing when an initialGate: true restore is superseded by an initialGate: false restore", async () => {
+    const firstGate = deferred();
+    const secondGate = deferred();
+    const firstBridge = createRestoringBridge(async () => {
+      await firstGate.promise;
+      return [{ id: "project-old", path: "/tmp/old", name: "old", lastOpened: "2026-01-01T00:00:00.000Z" }];
+    });
+    const secondBridge = createRestoringBridge(async () => {
+      await secondGate.promise;
+      return [{ id: "project-new", path: "/tmp/new", name: "new", lastOpened: "2026-01-02T00:00:00.000Z" }];
+    });
+
+    const first = useAppStore.getState().restoreProjects(firstBridge, { initialGate: true });
+    expect(useAppStore.getState().initializing).toBe(true);
+    const second = useAppStore.getState().restoreProjects(secondBridge, { initialGate: false });
+
+    firstGate.resolve();
+    await first;
+    expect(useAppStore.getState().initializing).toBe(true);
+
+    secondGate.resolve();
+    expect(await second).toBe("project-new");
+    expect(useAppStore.getState().initializing).toBe(false);
+    expect(useAppStore.getState().activeProjectId).toBe("project-new");
+  });
+
   it("records restoreError and preserves connection only when recordRestoreError is true, and clears it on recovery", async () => {
     useAppStore.setState({
       connection: { baseUrl: "", accessToken: null },

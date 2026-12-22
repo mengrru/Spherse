@@ -91,6 +91,7 @@ export function useStartupRestore({
       const trackRetrying =
         isRetry || (!initialGate && useAppStore.getState().restoreError !== null);
       inFlightRef.current = true;
+      setPendingFromLocation(null);
       if (trackRetrying) setRetrying(true);
       try {
         await restoreProjects(bridge, {
@@ -108,10 +109,16 @@ export function useStartupRestore({
               }
             : {}),
           onBeforeReady: async (conn, { activeProjectId, projects }) => {
-            const currentPath = `${locationRef.current.pathname}${locationRef.current.search}`;
+            const currentLocation = locationRef.current;
+            const currentPath = `${currentLocation.pathname}${currentLocation.search}`;
             let targetRoute: string | null = null;
             if (activeProjectId) {
-              if (!currentPath.startsWith("/project/") && !currentPath.startsWith("/?")) {
+              const hasProjectRoute = Boolean(
+                matchPath("/project/:projectId/*", currentLocation.pathname),
+              );
+              const hasIndexQuery =
+                currentLocation.pathname === "/" && currentLocation.search !== "";
+              if (!hasProjectRoute && !hasIndexQuery) {
                 targetRoute = resolveProjectRouteRef.current(
                   activeProjectId,
                   projects.get(activeProjectId)?.lastRoute,
@@ -187,6 +194,7 @@ export function useStartupRestore({
       mountedRef.current = false;
       restoreGenRef.current += 1;
       inFlightRef.current = false;
+      setPendingFromLocation(null);
     };
   }, [bridge, runRestore]);
 

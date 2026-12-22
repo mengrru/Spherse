@@ -24,7 +24,7 @@ export interface StartupRestoreError {
   readonly message: string;
 }
 
-export interface RestoreReadyResult {
+interface RestoreReadyResult {
   readonly activeProjectId: string | null;
   readonly projects: ReadonlyMap<string, ProjectState>;
 }
@@ -113,6 +113,7 @@ function classifyRestoreError(err: unknown): StartupRestoreError {
 
 export const useAppStore = create<AppStore>((set, get) => {
   let restoreSeq = 0;
+  let pendingInitialGate = false;
 
   return {
     connection: { baseUrl: "", accessToken: null },
@@ -126,6 +127,7 @@ export const useAppStore = create<AppStore>((set, get) => {
       const initialGate = opts?.initialGate !== false;
       const recordRestoreError = opts?.recordRestoreError === true;
       if (initialGate) {
+        pendingInitialGate = true;
         set(recordRestoreError ? { initializing: true, restoreError: null } : { initializing: true });
       }
       let resolvedConnection: ConnectionConfig | null = null;
@@ -143,8 +145,10 @@ export const useAppStore = create<AppStore>((set, get) => {
               .catch(() => {});
             if (seq !== restoreSeq) return null;
           }
+          const releaseGate = initialGate || pendingInitialGate;
+          pendingInitialGate = false;
           set((state) => ({
-            ...(initialGate ? { initializing: false } : {}),
+            ...(releaseGate ? { initializing: false } : {}),
             ...(state.restoreError !== null ? { restoreError: null } : {}),
             ...(connectionEquals(state.connection, connection) ? {} : { connection }),
           }));
@@ -182,12 +186,14 @@ export const useAppStore = create<AppStore>((set, get) => {
             .catch(() => {});
           if (seq !== restoreSeq) return null;
         }
+        const releaseGate = initialGate || pendingInitialGate;
+        pendingInitialGate = false;
         set({
           connection,
           projects,
           activeProjectId: nextActiveId,
           restoreError: null,
-          ...(initialGate ? { initializing: false } : {}),
+          ...(releaseGate ? { initializing: false } : {}),
         });
         syncSharedRpcForConnectionChange(connection);
         return nextActiveId;
@@ -195,6 +201,8 @@ export const useAppStore = create<AppStore>((set, get) => {
         if (seq !== restoreSeq) {
           throw err;
         }
+        const releaseGate = initialGate || pendingInitialGate;
+        pendingInitialGate = false;
         if (recordRestoreError) {
           const restoreError = classifyRestoreError(err);
           const keptConnection =
@@ -204,14 +212,14 @@ export const useAppStore = create<AppStore>((set, get) => {
               ? resolvedConnection
               : null;
           set({
-            ...(initialGate ? { initializing: false } : {}),
+            ...(releaseGate ? { initializing: false } : {}),
             restoreError,
             ...(keptConnection ? { connection: keptConnection } : {}),
           });
           if (keptConnection) {
             syncSharedRpcForConnectionChange(keptConnection);
           }
-        } else if (initialGate) {
+        } else if (releaseGate) {
           if (opts?.onBeforeError) {
             await opts.onBeforeError(err).catch(() => {});
             if (seq !== restoreSeq) throw err;

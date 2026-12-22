@@ -1,5 +1,7 @@
-import type { ComponentType } from "react";
+import { render, screen, waitFor } from "@testing-library/react";
+import { useEffect, type ComponentType } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { I18nProvider } from "@spherse/i18n/react";
 
 const loaded: string[] = [];
 
@@ -95,5 +97,56 @@ describe("route-preload", () => {
       "BrowserPage",
     ]);
     expect(mod1.getPreloadedComponent(mod1.loadBrowserPage)).not.toBeNull();
+  });
+
+  it("renders preloaded routes synchronously and does not remount mounted lazy routes when preload finishes later", async () => {
+    const { preloadModule } = await import("./route-preload");
+    const { createLazyRouteElement } = await import("./router");
+
+    const preloadedMounts = vi.fn();
+    function PreloadedView() {
+      useEffect(() => {
+        preloadedMounts();
+      }, []);
+      return <div data-testid="preloaded-view">ready</div>;
+    }
+    const preloadedLoader = vi.fn(async () => ({ default: PreloadedView }));
+    await preloadModule(preloadedLoader);
+
+    const preloadedEl = createLazyRouteElement(preloadedLoader);
+    const { unmount } = render(<I18nProvider locale="zh-CN">{preloadedEl}</I18nProvider>);
+    expect(screen.getByTestId("preloaded-view")).toBeInTheDocument();
+    expect(preloadedMounts).toHaveBeenCalledTimes(1);
+    expect(preloadedLoader).toHaveBeenCalledTimes(1);
+    unmount();
+
+    const lazyMounts = vi.fn();
+    function LazyView() {
+      useEffect(() => {
+        lazyMounts();
+      }, []);
+      return <div data-testid="lazy-view">lazy</div>;
+    }
+    const lazyLoader = vi.fn(async () => ({ default: LazyView }));
+    const lazyEl = createLazyRouteElement(lazyLoader);
+
+    const { rerender } = render(
+      <I18nProvider locale="zh-CN">
+        <div data-tick="1">{lazyEl}</div>
+      </I18nProvider>,
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("lazy-view")).toBeInTheDocument();
+    });
+    expect(lazyMounts).toHaveBeenCalledTimes(1);
+
+    await preloadModule(lazyLoader);
+    rerender(
+      <I18nProvider locale="zh-CN">
+        <div data-tick="2">{lazyEl}</div>
+      </I18nProvider>,
+    );
+    expect(screen.getByTestId("lazy-view")).toBeInTheDocument();
+    expect(lazyMounts).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,7 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 import { createMemoryRouter, RouterProvider, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
@@ -241,7 +241,7 @@ describe("App startup recovery", () => {
 
 function MountProbe({ testId, onMount }: { testId: string; onMount: () => void }) {
   const location = useLocation();
-  useEffect(() => {
+  useLayoutEffect(() => {
     onMount();
   }, [onMount]);
   return <div data-testid={testId}>{`${location.pathname}${location.search}`}</div>;
@@ -355,7 +355,7 @@ describe("App startup anti-flash navigation", () => {
     expect(onIndexMount).toHaveBeenCalledTimes(1);
   });
 
-  it("never mounts index onboarding when recovering from StartupRecoveryView", async () => {
+  it("never mounts index onboarding when recovering from StartupRecoveryView via retry or bus reconnect", async () => {
     const restoreProjects = vi
       .fn()
       .mockRejectedValueOnce(new Error("spherse runtime worker boot timeout"))
@@ -367,7 +367,7 @@ describe("App startup anti-flash navigation", () => {
     const onProjectMount = vi.fn();
     const user = userEvent.setup();
 
-    renderAppWithProbes(bridge, { onIndexMount, onProjectMount });
+    const first = renderAppWithProbes(bridge, { onIndexMount, onProjectMount });
     expect(await screen.findByRole("alert")).toHaveTextContent("本地运行环境启动超时");
     expect(onIndexMount).not.toHaveBeenCalled();
 
@@ -377,6 +377,43 @@ describe("App startup anti-flash navigation", () => {
     });
     expect(onIndexMount).not.toHaveBeenCalled();
     expect(onProjectMount).toHaveBeenCalledTimes(1);
+    first.unmount();
+
+    useAppStore.setState({
+      connection: { baseUrl: "", accessToken: null },
+      projects: new Map(),
+      activeProjectId: null,
+      initializing: true,
+      restoreError: null,
+    });
+    useBusStore.setState({
+      status: "idle",
+      resumedAt: null,
+      init: vi.fn(async () => {}),
+    } as never);
+    const busRestore = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("spherse runtime worker boot timeout"))
+      .mockResolvedValueOnce([
+        { id: "p2", path: "/p2", name: "Demo2", lastOpened: "2026-01-01T00:00:00.000Z" },
+      ]);
+    const busBridge = makeBrowserBridge({ restoreProjects: busRestore });
+    const onIndexMountBus = vi.fn();
+    const onProjectMountBus = vi.fn();
+
+    renderAppWithProbes(busBridge, {
+      onIndexMount: onIndexMountBus,
+      onProjectMount: onProjectMountBus,
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("本地运行环境启动超时");
+    act(() => {
+      useBusStore.setState({ status: "open", resumedAt: Date.now() });
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("project-route")).toHaveTextContent("/project/p2");
+    });
+    expect(onIndexMountBus).not.toHaveBeenCalled();
+    expect(onProjectMountBus).toHaveBeenCalledTimes(1);
   });
 
   it("mounts index onboarding immediately when no projects exist", async () => {
@@ -458,5 +495,24 @@ describe("App startup anti-flash navigation", () => {
     });
     expect(onProjectMount2).not.toHaveBeenCalled();
     expect(toastErrorSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("redirects stale project route to index before clearing initializing when connected host has zero projects", async () => {
+    const emptyProjectsBridge = makeBrowserBridge({
+      restoreProjects: vi.fn().mockResolvedValue([]),
+    });
+    const onIndexMount = vi.fn();
+    const onProjectMount = vi.fn();
+
+    renderAppWithProbes(emptyProjectsBridge, {
+      initialEntry: "/project/stale",
+      onIndexMount,
+      onProjectMount,
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("index-route")).toBeInTheDocument();
+    });
+    expect(onProjectMount).not.toHaveBeenCalled();
+    expect(onIndexMount).toHaveBeenCalledTimes(1);
   });
 });

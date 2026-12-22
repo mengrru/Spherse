@@ -1,4 +1,4 @@
-import { createElement, Suspense, type ComponentType } from "react";
+import { createElement, Suspense, useState } from "react";
 import { createHashRouter, Navigate } from "react-router";
 import { App } from "./App";
 import { DelayedFallback } from "./components/DelayedFallback";
@@ -12,13 +12,16 @@ import {
   loadContentBrowserPage,
   loadProjectScope,
   loadWelcomePage,
+  type ModuleLoader,
 } from "./route-preload";
 
-function lazyElement(loader: () => Promise<{ default: ComponentType }>) {
+export function createLazyRouteElement(loader: ModuleLoader) {
   const LazyComponent = lazyWithRetry(loader);
   function PreloadAwareRoute() {
-    const Preloaded = getPreloadedComponent(loader);
-    if (Preloaded) return createElement(Preloaded);
+    const [{ Component }] = useState(() => ({
+      Component: getPreloadedComponent(loader),
+    }));
+    if (Component) return createElement(Component);
     return createElement(
       Suspense,
       { fallback: createElement(DelayedFallback) },
@@ -40,11 +43,11 @@ export const router = createHashRouter([
       },
       {
         path: "project/:projectId",
-        element: lazyElement(loadProjectScope),
+        element: createLazyRouteElement(loadProjectScope),
         children: [
           {
             index: true,
-            element: lazyElement(loadWelcomePage),
+            element: createLazyRouteElement(loadWelcomePage),
           },
           {
             path: "chat/:sessionId",
@@ -52,11 +55,11 @@ export const router = createHashRouter([
           },
           {
             path: "content",
-            element: lazyElement(loadContentBrowserPage),
+            element: createLazyRouteElement(loadContentBrowserPage),
           },
           {
             path: "browser",
-            element: lazyElement(loadBrowserPage),
+            element: createLazyRouteElement(loadBrowserPage),
           },
         ],
       },
