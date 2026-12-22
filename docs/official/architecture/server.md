@@ -38,7 +38,7 @@
 
 - **always-on token**：desktop 端 `getServerToken()` 恒有值（读取链：`serverToken` → `mobileAccess.token` → 生成持久化），auth hook 恒注册；仅独立测试可省略 auth
   - 公开路径仅 `/health` 与 `/api/connection/info`；脚本裸调本地 API 从 desktop settings 读 `serverToken`
-  - 凭据呈现优先级：HTTP `Authorization: Bearer` → query `token` → preview 路径凭据（首选 `/preview/__ticket/<ticket>/...`，兼容 `/preview/__auth/<token>/...`）
+  - 凭据呈现优先级：HTTP `Authorization: Bearer` → query `token` → preview 路径凭据（`/preview/__ticket/<ticket>/...`）
     - 隔离决策见 [ADR-0023](../../dev/decisions/0023-html-iframe-sandbox-isolation.md)
   - WS 仅接受主 token query `token`；`verifyPresentedToken` 经 `timingSafeEqual` 校验主 token；Scoped Preview Ticket 仅允许对应项目的 `GET`/`HEAD` 预览，拒绝其他 `/api/*` 与 `/ws/rpc`
 - **认证制 CORS**（`middlewares/cors.ts`）：OPTIONS 反射放行 204；有效主 token 设 `ACAO: <Origin>` + `Vary: Origin`；有效 Preview Ticket（或无 auth 预览）设 `ACAO: *` 支撑 Opaque iframe；永不设 credentials
@@ -49,15 +49,15 @@
 
 业务 API 全走 `/ws/rpc`；Fastify 只承载资源面、`connection` REST（供 `packages/web` 握手与版本协商）与调试入口：
 
-- **资源面**：preview / download / upload / attachments / images，由浏览器原生加载器直取（desktop 走 Fastify，browser 走 SW 虚拟路由，见 `docs/dev/infra/2026-11-22-browser-resource-plane/design.md`）
+- **资源面**：preview / download / upload / attachments，由浏览器原生加载器直取（desktop 走 Fastify，browser 走 SW 虚拟路由，见 `docs/dev/infra/2026-11-22-browser-resource-plane/design.md`）
 - **调试入口** `POST /api/rpc-debug`（`rpc/debug-gateway.ts`）：仅 `rpcDebug === true` 时注册（desktop 传 `!app.isPackaged`），复用同一 dispatcher 与鉴权
 - `routes/index.ts` 聚合注册；项目级路由 `/api/projects/:projectId/...` 由 preHandler 注入 `req.project`（miss 404），全局路由不经过它
 
 | 域 | 端点概要 |
 |---|---|
-| connection | 全局：连接信息、项目列表；项目级：项目 info |
+| connection | 全局：连接信息（`/api/connection/info`，供 `packages/web` 握手与版本协商） |
 | preview / download | 预览文件服务 / 任意类型流式下载（见下节） |
-| images / attachments | 生成图片导出；附件上传（png/jpeg/webp，5MB）与删除 |
+| attachments | 附件上传（png/jpeg/webp，5MB；删除已迁至 RPC `attachments.delete`） |
 | upload | 通用上传（per-route 100MB，超限 `UPLOAD_ERROR_CODES.FILE_TOO_LARGE`，经 `project` 写门面 `assertUploadDir`/`uploadFile` 拒 `.spherse` 并互斥重命名） |
 
 - **错误映射**：`NotFoundError`→404、`ValidationError`→400、`AccessDeniedError`→403、`ConflictError`→409、schema 校验→400、未知路由→404、兜底→500
@@ -71,7 +71,7 @@
 - **装配**（`rpc/ws-rpc.ts`）：`createRpcCore` 汇总宿主级方法表、项目级索引、`resolveProject` 与 `RpcBusSource`；每连接实例 `RpcDispatcher` + `RpcConnectionHandler`（`@spherse/rpc/host`），`/api/rpc-debug` 复用同一输入
 - **两级方法表**（写法见 [rpc README](../../../packages/rpc/README.md)，见 [ADR-0018](../../dev/decisions/0018-rpc-method-group-components.md)）：
   - 宿主级基座组 5 个（启动时 `attachAppRpc` 挂 `host.ctx`）：`rpc-connection`、`rpc-chat`、`rpc-settings-global`、`rpc-skills-marketplace`、`rpc-marketplace`
-  - 项目级基座组 11 个（打开项目时 `attachProjectRpc` 挂 `handle.ctx`），另加本包 `rpc-skills-install`：
+  - 项目级基座组 11 个（打开项目时 `attachProjectRpc` 挂 `handle.ctx`），另加本包 `rpc-skills-install` 与 `rpc-images-export`：
     - 7 必需：`rpc-sessions` / `rpc-agents` / `rpc-content` / `rpc-settings-project` / `rpc-debug` / `rpc-skills` / `rpc-skills-marketplace-install`
     - 4 可选：`rpc-memory` / `rpc-triggers` / `rpc-data` / `rpc-mcp`
   - 可选组随能力插件装卸自动注册/摘除（缺席回 -32601）；启动时 `assertDisjointMethodNames` 断言两级无同名
@@ -91,7 +91,7 @@
 ## preview、download 与 data
 
 - **Preview Ticket**：`POST /api/projects/:projectId/preview-ticket`（须主 token 鉴权，拒绝 Preview Ticket）由 `PreviewTicketManager`（单项目上限 16、4h TTL、`timingSafeEqual`）签发；关项目吊销、关 server 清空
-- **预览路由**：`GET /api/projects/:projectId/preview/__ticket/:ticket/*`（主路径）、`/preview/*` 与兼容 `/preview/__auth/:token/*`
+- **预览路由**：`GET /api/projects/:projectId/preview/__ticket/:ticket/*`（主路径）与 `/preview/*`
   - 31 种扩展名白名单（外 403），走 `serverAccessPolicy.assertRead`；非 HTML 走 Range 206 + ETag 304
   - 响应头：全量 `X-Content-Type-Options: nosniff`；HTML 附 `CSP: sandbox allow-scripts allow-forms` 并幂等注入 SDK；SVG 附 `CSP: sandbox`
   - 任意层级 `__spherse-sdk.js` 先于访问策略直接返回 `SDK_SOURCE`（见 [ui-sdk.md](ui-sdk.md)）
@@ -103,4 +103,4 @@
 
 - **read**：`userFiles` / `rootIndex` / `projectTheme` / `generatedImages` / `attachments` / `skills` / `agentTheme` / `agentSkills` / `agentAssets`
 - **write**：`userFiles` / `rootIndex` / `projectTheme` / `attachments` / `skills` / `agentSkills`（不消费插件 `PathRule`）
-- **日志**：`createServerLogger` 用 pino debug 级 multistream（pretty + debug bus）；req serializer 与 preview `onResponse` 经 `redactPreviewUrl` 脱敏 query 与 `/__(?:auth|ticket)/[^/?]+`
+- **日志**：`createServerLogger` 用 pino debug 级 multistream（pretty + debug bus）；req serializer 与 preview `onResponse` 经 `redactPreviewUrl` 脱敏 query 与 `/__ticket/[^/?]+`

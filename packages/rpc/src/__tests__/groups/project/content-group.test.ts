@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { RpcErrorCode } from "@spherse/contracts";
 import { contentGroup } from "../../../methods/content-group.js";
 import { dataOf, projectPool, type GroupedProject } from "./support.js";
 
@@ -274,7 +275,7 @@ describe("rpc-content on a real core project", () => {
     expect(dataOf(await project.call("attachments.delete", { path: saved.path }))).toEqual({ ok: true });
     expect(await project.call("attachments.delete", { path: "notes.md" })).toMatchObject({
       ok: false,
-      error: { code: 101 },
+      error: { code: RpcErrorCode.AppAccessDenied },
     });
   });
 });

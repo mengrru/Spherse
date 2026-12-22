@@ -60,7 +60,7 @@
 ### 2.3 Web 壳 `restoreProjects` 迁至 WS RPC（含候选连接探活）
 - 在 `packages/app/src/lib/rpc/shared.ts` 新增辅助函数 `createEphemeralRpcClient(baseUrl: string, accessToken: string | null): RpcClient`（构造 `maxRetries: 0` 的 `RpcWsTransport` + `RpcClient`，不入全局 `shared` 池：遇到 Fastify `onRequest` 401 拒绝握手触发浏览器 `CloseEvent 1006` 时立即 fail-fast reject 而非挂满 10s，调用方在 `finally` 中清除 10s 超时定时器并 `client.dispose()`）。
 - `packages/web/src/host-bridge-web.tsx` 的 `restoreProjects` 通过 `@spherse/app/shell-utils` 的 `restoreProjectsViaRpc(rpcClient, { fallbackOnInfoError: true, timeoutMs: 10_000 })` 实现（在 `shell-utils` 内部包装 `createTypedRpcClient`，因此 `packages/web` 无需新增 `@spherse/rpc` 依赖）：
-  - 普通桥（已保存连接）：`baseUrl === ""` 时返回 `[]`；否则经 `getSharedRpcClient(baseUrl, getToken, { authority: "bridge" })` 走共享 WS 通道调 `connection.projects` + `Promise.allSettled(connection.projectInfo)`。
+  - 普通桥（已保存连接）：`baseUrl === ""` 时返回 `[]`；否则经 `getSharedRpcClient(baseUrl, getToken)`（不传 `authority: "bridge"`，保留 `bus-store.ts` 为唯一 store-first `bridge` 权威以免覆盖同 host token 轮换重连链路）走共享 WS 通道调 `connection.projects` + `Promise.allSettled(connection.projectInfo)`。
   - 候选桥（`createCandidateWebHostBridge`）：使用 `createEphemeralRpcClient(normalizedBase, conn.token)` 执行完全相同的 RPC 恢复流程并在 `finally` 中 `dispose()`，验证真实 WS 连通性与 token 鉴权且不修改 `localStorage`、不污染 `shared` 池。
   - 错误信息保留可读诊断，且不再以 `?token=` 拼接 HTTP 查询串。
 
@@ -172,7 +172,7 @@ export interface HostBridge {
 ### PR1 风险与缓解
 1. **Web 端连接恢复与候选连接探活改走 WS RPC**：
    - 风险：旧单测全 mock `fetch("/api/projects")`；Fastify `onRequest` 拒绝错误 token 返回 HTTP `401`（浏览器触发 `CloseEvent 1006` 而非 `1008`/`4401`），若走默认 `maxRetries: 10` 会挂满 10s。
-   - 缓解：`createEphemeralRpcClient` 显式配置 `maxRetries: 0` 使 `1006` 首帧即 fail-fast reject，并在 `finally` 清理超时定时器与 `dispose()`；补全 `packages/web` 候选连接（成功 / 鉴权失败 / 超时 / 不污染 `localStorage`）与 `MobileConnectPage` 单测，并补 server 端 `attachments.delete` 与 `images.export` 真实组合根写门面契约测试（遵循 AGENTS.md 跨层接缝契约红线）。
+   - 缓解：`createEphemeralRpcClient` 显式配置 `maxRetries: 0` 使候选桥遇 `1006` 首帧即 fail-fast reject，并在 `finally` 清理超时定时器与 `dispose()`；已保存连接的启动恢复保持复用共享 WS 连接（遇旧 token 被吊销时按 10s 超时回落连接页，不为此放宽未鉴权 WS upgrade 边界）；补全 `shared.test.ts`（真实 `MockWebSocket`）、`shell-utils.test.ts`、`packages/web` 与 `MobileConnectPage` 单测，并补 server 端 `attachments.delete` 与 `images.export` 真实组合根写门面契约测试（遵循 AGENTS.md 跨层接缝契约红线）。
 2. **`ProjectHostApi` 拆分触及 `app-store.ts` 与测试夹具**：
    - 缓解：`packages/app/src/test/host-bridge.ts` 的 `createMockHostBridge` 提供默认 `ProjectSessionHostApi`，保持 `setLastActiveProject(projectId: string)` 与 Desktop IPC 一致，全量 `npm run typecheck` + `npm test` 钉住每一处调用与 mock。
 3. **文档与单源计数检查（`npm run check:docs`）**：

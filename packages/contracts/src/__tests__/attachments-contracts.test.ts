@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import Fastify from "fastify";
+import { Value } from "@sinclair/typebox/value";
 import { MAX_ATTACHMENT_BYTES, parseApiResponse, parseContract, rpcMethodSchemas, schemas } from "../index.js";
 
 describe("attachments and image export contracts", () => {
@@ -63,60 +63,25 @@ describe("attachments and image export contracts", () => {
     }
   });
 
-  it("validates attachmentDeleteRequest and imageExportRequest through Fastify Ajv schema binding", async () => {
-    const app = Fastify();
-    app.delete(
-      "/attachments",
-      {
-        schema: {
-          body: schemas.attachmentDeleteRequest,
-          response: { 200: schemas.okResponse },
-        },
-      },
-      async () => ({ ok: true }),
-    );
-    app.post(
-      "/images/export",
-      {
-        schema: {
-          body: schemas.imageExportRequest,
-          response: { 200: schemas.okResponse },
-        },
-      },
-      async () => ({ ok: true }),
-    );
-    await app.ready();
+  it("validates attachments.delete and images.export RPC params strictly", () => {
+    const delParams = rpcMethodSchemas["attachments.delete"].params;
+    expect(Value.Check(delParams, { projectId: "p1", path: ".spherse/attachments/a.png" })).toBe(true);
+    expect(Value.Check(delParams, { projectId: "p1", path: "" })).toBe(false);
+    expect(Value.Check(delParams, { projectId: "p1" })).toBe(false);
+    expect(Value.Check(delParams, { projectId: "p1", path: "a.png", extra: 1 })).toBe(false);
 
-    try {
-      expect(
-        (await app.inject({ method: "DELETE", url: "/attachments", payload: { path: ".spherse/attachments/a.png" } }))
-          .statusCode,
-      ).toBe(200);
-      expect(
-        (await app.inject({ method: "DELETE", url: "/attachments", payload: { path: "" } })).statusCode,
-      ).toBe(400);
-      expect(
-        (await app.inject({ method: "DELETE", url: "/attachments", payload: {} })).statusCode,
-      ).toBe(400);
-
-      expect(
-        (
-          await app.inject({
-            method: "POST",
-            url: "/images/export",
-            payload: { src: ".spherse/generated-images/a.png", dest: "out/a.png" },
-          })
-        ).statusCode,
-      ).toBe(200);
-      expect(
-        (await app.inject({ method: "POST", url: "/images/export", payload: { src: "", dest: "out/a.png" } }))
-          .statusCode,
-      ).toBe(400);
-      expect(
-        (await app.inject({ method: "POST", url: "/images/export", payload: { src: "a.png" } })).statusCode,
-      ).toBe(400);
-    } finally {
-      await app.close();
-    }
+    const exportParams = rpcMethodSchemas["images.export"].params;
+    expect(
+      Value.Check(exportParams, {
+        projectId: "p1",
+        src: ".spherse/generated-images/a.png",
+        dest: "out/a.png",
+      }),
+    ).toBe(true);
+    expect(Value.Check(exportParams, { projectId: "p1", src: "", dest: "out/a.png" })).toBe(false);
+    expect(Value.Check(exportParams, { projectId: "p1", src: "a.png" })).toBe(false);
+    expect(
+      Value.Check(exportParams, { projectId: "p1", src: "a.png", dest: "b.png", extra: true }),
+    ).toBe(false);
   });
 });

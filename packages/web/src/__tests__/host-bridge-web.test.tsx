@@ -228,7 +228,7 @@ describe("createWebHostBridge", () => {
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:mock-url");
   });
 
-  it("restores projects via shared RPC client with bridge authority and partial projectInfo fallback", async () => {
+  it("restores projects via shared RPC client without overriding bridge authority and falls back when projectInfo fails", async () => {
     persistWebConnection({ baseUrl: "https://server.example.com", token: "secret" });
     const bridge = createWebHostBridge();
 
@@ -254,7 +254,6 @@ describe("createWebHostBridge", () => {
     expect(rpcMocks.getSharedRpcClient).toHaveBeenCalledWith(
       "https://server.example.com",
       expect.any(Function),
-      { authority: "bridge" },
     );
     expect(restored).toEqual([
       {

@@ -138,7 +138,7 @@ function createWebProjectApi(
           client.dispose();
         }
       }
-      const client = getSharedRpcClient(baseUrl, getToken, { authority: "bridge" });
+      const client = getSharedRpcClient(baseUrl, getToken);
       return restoreProjectsViaRpc(client, {
         fallbackOnInfoError: true,
         timeoutMs: RESTORE_TIMEOUT_MS,

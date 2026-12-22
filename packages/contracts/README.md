@@ -1,6 +1,6 @@
 # @spherse/contracts
 
-跨进程边界的 wire 协议包：HTTP / WebSocket（未来含 IPC）的可序列化数据契约 + 运行时校验。server route、renderer API client、WS 边界复用同一套 schema / parser，是 `@spherse/server` 与 `@spherse/app` 的双侧共享协议。
+跨进程边界的 wire 协议包：HTTP / WebSocket / IPC 的可序列化数据契约 + 运行时校验。server route、renderer API client、WS 边界与 Electron main/renderer IPC 复用同一套 schema / parser / 类型，是跨进程双侧共享协议。
 
 - 契约进代码的由来见 [ADR-0007](../../docs/dev/decisions/0007-contracts-in-code.md)
 - 运行时依赖仅 `@sinclair/typebox`；对 `@spherse/core` 仅 type-only 引用（wire 协议保持 payload-agnostic 的 `Type.Unsafe<T>` 标注）
@@ -8,7 +8,7 @@
 
 ## 文件组织
 
-`src/` 按业务域一文件（`agents.ts`、`sessions.ts`、`websocket.ts`、`bus.ts` 等），供 RPC 方法面（`rpc-methods.ts` 的 `rpcMethodSchemas` 与各方法组）、RPC 事件 scope 的 payload 与 server 资源面路由消费；`src/index.ts` 聚合所有 `schemas` 与类型 re-export，是包唯一入口，新增域时在此处追加 import / spread / type re-export。
+`src/` 按业务域一文件（`agents.ts`、`sessions.ts`、`websocket.ts`、`bus.ts`、`host.ts` 等），供 RPC 方法面（`rpc-methods.ts` 的 `rpcMethodSchemas` 与各方法组）、RPC 事件 scope 的 payload、server 资源面路由与 Electron IPC（`host.ts` 纯类型契约）共同消费；`src/index.ts` 聚合所有 `schemas` 与类型 re-export，是包唯一入口，新增域时在此处追加 import / spread / type re-export。
 
 RPC 相关的三个文件各管一层：`rpc.ts` 是 frame envelope（call / sub / unsub / ping / close ↔ result / snapshot / event / pong；`close` 是客户端声明连接即将关闭的帧，不回包）、错误码（`RpcErrorCode`）与 scope 解析（`chatScope` / `busScope`；进程级 bus scope 以常量 `GLOBAL_BUS_PROJECT_ID` 作 projectId），`rpc-methods.ts` 是每个 RPC 方法的 params / result schema（`rpcMethodSchemas` 与方法名联合类型 `RpcMethodName`，同时作为全部 RPC 方法组 `params` 的单一权威来源），`websocket.ts` 只放 chat scope 的契约——server → client 事件与重放事件的 schema + parser（`parseChatServerEvent` / `parseChatReplayEvent`）与出站消息类型 `ChatClientMessage`，不含心跳。
 

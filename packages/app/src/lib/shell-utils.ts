@@ -69,8 +69,18 @@ export function createLocalStoragePrefsApi(options: {
     },
     async savePrefs(prefs) {
       try {
+        let current: Record<string, unknown> = {};
         const raw = localStorage.getItem(storageKey);
-        const current = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+        if (raw) {
+          try {
+            const parsed: unknown = JSON.parse(raw);
+            if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+              current = parsed as Record<string, unknown>;
+            }
+          } catch {
+            current = {};
+          }
+        }
         localStorage.setItem(storageKey, JSON.stringify({ ...current, ...prefs }));
         return true;
       } catch {

@@ -397,6 +397,21 @@ describe("rpc api adapter mapping", () => {
     const notFoundErr = await client.readContent("missing.md").catch((err: unknown) => err);
     expect(notFoundErr).toBeInstanceOf(ApiError);
     expect(notFoundErr).toMatchObject({ status: 404, code: CONTENT_ERROR_CODES.FILE_NOT_FOUND });
+
+    const dataCases: Array<[code: number, dataCode: string, status: number]> = [
+      [RpcErrorCode.AppInvalidState, "version_conflict", 409],
+      [RpcErrorCode.AppNotFound, "unknown_entry", 404],
+      [RpcErrorCode.AppAccessDenied, "forbidden_key", 403],
+      [RpcErrorCode.InvalidParams, "validation_failed", 400],
+    ];
+    for (const [code, dataCode, status] of dataCases) {
+      rpc.call = vi.fn(async () => {
+        throw new RpcCallError("data failure", code, { code: dataCode });
+      });
+      const dataErr = await client.dataMutate({ file: "board.data.json", name: "add" }).catch((err: unknown) => err);
+      expect(dataErr, dataCode).toBeInstanceOf(ApiError);
+      expect(dataErr, dataCode).toMatchObject({ status, code: dataCode, rpcCode: code });
+    }
   });
 
   it("forwards floating panel RPC methods and propagates getFloatingPanelSettings errors", async () => {

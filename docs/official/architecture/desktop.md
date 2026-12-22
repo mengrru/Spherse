@@ -40,7 +40,8 @@
 | updater | check / download / install / cancel / get-state / get-version |
 | mobile | get-state / enable / disable / regenerate-token / restart-tunnel / set-mode / set-public-domain |
 
-- preload 经 `contextBridge` 暴露 `window.electronAPI`，由 `createElectronHostBridge()` 包装为 `HostBridge`；mobile 域变更经 `mutationChain` 串行化
+- preload 经 `contextBridge` 暴露 `window.electronAPI`，由 `createElectronHostBridge()` 包装为 `HostBridge`；mobile 变更经 `mutationChain` 串行化
+  - 跨进程 IPC payload 类型统一在 `@spherse/contracts`（`host.ts`），ESLint 禁 `electron/` 反向 import `@spherse/app`
 - `unsafe-location.ts` 与 `open-file-path.ts` 统一使用 `@spherse/core/node` 的 OS 语义 `isPathInside`（支持注入 `OsPathImpl` 测试）
 
 ## settings 分区与模型传播

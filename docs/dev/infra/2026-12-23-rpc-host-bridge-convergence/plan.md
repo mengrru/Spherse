@@ -27,15 +27,15 @@
 - [x] `packages/desktop/electron/**` 全部改从 `@spherse/contracts` 导入 IPC 宿主类型（`@spherse/contracts` 保持在 `devDependencies`，对齐 ADR-0009）
 - [x] `packages/app/src/lib/host-bridge.ts` 拆分 `ProjectHostApi` 为 `ProjectSessionHostApi`（`setLastActiveProject(projectId: string)`）+ `DesktopProjectHostApi` + `BrowserProjectHostApi`，并从 `@spherse/contracts` re-export IPC 类型；更新 `packages/app/src/test/host-bridge.ts`
 - [x] 新增 `packages/app/src/lib/shell-utils.ts` 并经 `packages/app/package.json` `exports["./shell-utils"]` 导出；新增 `createEphemeralRpcClient`（`maxRetries: 0`）至 `packages/app/src/lib/rpc/shared.ts`
-- [x] 更新 `packages/desktop/src/host-bridge-electron.ts`、`packages/browser/src/host-bridge-browser.tsx`、`packages/web/src/host-bridge-web.tsx`（`restoreProjects` 走 `restoreProjectsViaRpc` + `{ authority: "bridge" }` 与候选桥一次性探活，零 stub）及 `host-bridge-web.test.tsx` / `MobileConnectPage.test.tsx`
+- [x] 更新 `packages/desktop/src/host-bridge-electron.ts`、`packages/browser/src/host-bridge-browser.tsx`、`packages/web/src/host-bridge-web.tsx`（`restoreProjects` 走 `restoreProjectsViaRpc` 与候选桥一次性探活，保留 `bus-store` 唯一 `authority: "bridge"`，零 stub）及 `host-bridge-web.test.tsx` / `MobileConnectPage.test.tsx`
 - [x] 更新 `packages/app/src/` 全部 `bridge.project` 消费方与测试夹具
 - [x] `eslint.config.js` 将 `packages/browser/src/**` 并入既有壳规则块，并合并 `packages/desktop/electron/**` 的 `cordis` + `@spherse/app` 禁令（避免 flat config 覆盖）
 
 ### 阶段 4：验证、Review 与文档同步（PR1 收尾）
 - [x] 运行 `npm run verify` 全量通过
-- [ ] commit PR1 并派 subagent 按 `code-review` skill 审查实现
-- [ ] 处理 critical / important review 反馈并回归 `npm run verify`
-- [ ] 按 `doc-sync` skill 同步 `docs/official/`、`packages/*/README.md` 与 `docs/dev/backlog.md`
+- [x] commit PR1 并派 subagent 按 `code-review` skill 审查实现
+- [x] 处理 critical / important review 反馈并回归 `npm run verify`
+- [x] 按 `doc-sync` skill 同步 `docs/official/`、`packages/*/README.md` 与 `docs/dev/backlog.md`
 
 ---
 
