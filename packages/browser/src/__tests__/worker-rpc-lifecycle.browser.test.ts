@@ -1,8 +1,9 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import "../worker/polyfills.js";
-import { busScope, chatScope, type RpcClientFrame, type RpcEventFrame, type RpcServerFrame } from "@spherse/contracts";
-import { RpcClient, type RpcTransport } from "@spherse/rpc";
+import { busScope, chatScope, type RpcEventFrame, type RpcServerFrame } from "@spherse/contracts";
+import { RpcClient } from "@spherse/rpc";
 import { BrowserRpcApp } from "../worker/rpc-app.js";
+import { MessagePortTransport, unwrapRpcServerFrame } from "./worker-rpc-test-support.js";
 
 const AGENT_PROFILE = `---
 name: Late Agent
@@ -11,49 +12,6 @@ tools:
 ---
 
 Agent created by the browser rpc tests.`;
-
-class MessagePortTransport implements RpcTransport {
-  private readonly frameHandlers = new Set<(frame: RpcServerFrame) => void>();
-  private readonly closedHandlers = new Set<() => void>();
-  connected = false;
-
-  constructor(private readonly port: MessagePort) {}
-
-  async connect(): Promise<void> {
-    if (!this.connected) {
-      this.port.onmessage = (ev: MessageEvent) => {
-        const raw = ev.data;
-        if (typeof raw !== "string") return;
-        let frame: RpcServerFrame;
-        try {
-          frame = JSON.parse(raw) as RpcServerFrame;
-        } catch {
-          return;
-        }
-        for (const handler of this.frameHandlers) handler(frame);
-      };
-      this.connected = true;
-    }
-  }
-
-  send(frame: RpcClientFrame): void {
-    this.port.postMessage(frame);
-  }
-
-  onFrame(handler: (frame: RpcServerFrame) => void): () => void {
-    this.frameHandlers.add(handler);
-    return () => this.frameHandlers.delete(handler);
-  }
-
-  onClosed(handler: () => void): () => void {
-    this.closedHandlers.add(handler);
-    return () => this.closedHandlers.delete(handler);
-  }
-
-  close(): void {
-    this.port.close();
-  }
-}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -115,10 +73,11 @@ describe("browser rpc connection close frame", () => {
     const channel = new MessageChannel();
     const frames: RpcServerFrame[] = [];
     channel.port2.onmessage = (ev: MessageEvent) => {
-      if (typeof ev.data === "string") frames.push(JSON.parse(ev.data) as RpcServerFrame);
+      const frame = unwrapRpcServerFrame(ev.data);
+      if (frame) frames.push(frame);
     };
     app.attachPort(channel.port1);
-    channel.port2.postMessage({ type: "sub", id: 1, scope });
+    channel.port2.postMessage({ ch: "rpc", frame: { type: "sub", id: 1, scope } });
     const kept: RpcEventFrame[] = [];
     client.onEvent(scope, (event) => kept.push(event));
     await client.subscribe(scope);
@@ -130,12 +89,12 @@ describe("browser rpc connection close frame", () => {
       expect(kept).toHaveLength(1);
     });
 
-    channel.port2.postMessage({ type: "close" });
+    channel.port2.postMessage({ ch: "rpc", frame: { type: "close" } });
     await vi.waitFor(() => expect(detaches.map((detach) => detach.mock.calls.length)).toEqual([1, 0]));
 
     await createSession("after the close");
     await vi.waitFor(() => expect(kept).toHaveLength(2));
-    channel.port2.postMessage({ type: "ping" });
+    channel.port2.postMessage({ ch: "rpc", frame: { type: "ping" } });
     await sleep(150);
     expect(frames.filter((frame) => frame.type === "event")).toHaveLength(1);
     expect(frames.map((frame) => frame.type)).not.toContain("pong");
@@ -220,7 +179,7 @@ describe("browser rpc app dispose", () => {
     const client = new RpcClient(new MessagePortTransport(channel.port2));
     try {
       await client.connect();
-      channel.port2.postMessage({ type: "spherse-worker-ping", id: 1 });
+      channel.port2.postMessage({ ch: "ctrl", kind: "ping", id: 1 });
       const info = await client.call<{ appVersion: string | null }>("connection.info");
       expect(info.appVersion).toBe("test");
     } finally {
@@ -229,7 +188,7 @@ describe("browser rpc app dispose", () => {
     }
   });
 
-  it("binds port.onmessage and port.onmessageerror before emitting spherse-worker-ready", async () => {
+  it("binds port.onmessage and port.onmessageerror before emitting ctrl ready envelope", async () => {
     await wipeOpfs();
     const app = await BrowserRpcApp.create({ appVersion: "test" });
     try {
@@ -243,10 +202,11 @@ describe("browser rpc app dispose", () => {
           if (
             typeof data === "object" &&
             data !== null &&
-            (data as { type?: unknown }).type === "spherse-worker-ready"
+            (data as { ch?: unknown; kind?: unknown }).ch === "ctrl" &&
+            (data as { ch?: unknown; kind?: unknown }).kind === "ready"
           ) {
             sawHandlersAtReady = this.onmessage !== null && this.onmessageerror !== null;
-            this.onmessage?.({ data: { type: "ping" } } as MessageEvent);
+            this.onmessage?.({ data: { ch: "rpc", frame: { type: "ping" } } } as MessageEvent);
           }
         },
       };
@@ -254,8 +214,8 @@ describe("browser rpc app dispose", () => {
       app.attachPort(port);
 
       expect(sawHandlersAtReady).toBe(true);
-      expect(received).toContainEqual({ type: "spherse-worker-ready" });
-      expect(received.some((item) => typeof item === "string" && JSON.parse(item).type === "pong")).toBe(true);
+      expect(received).toContainEqual({ ch: "ctrl", kind: "ready" });
+      expect(received.some((item) => unwrapRpcServerFrame(item)?.type === "pong")).toBe(true);
     } finally {
       await app.dispose();
     }

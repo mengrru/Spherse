@@ -31,6 +31,7 @@ export interface BrowserAuthOptions {
   };
   onSyncAuthToRuntime?: (authenticated: boolean) => Promise<void>;
   onRuntimeReopen?: (listener: () => void) => () => void;
+  onForegroundResume?: (listener: () => void) => () => void;
 }
 
 function parseAndStripCallbackNotice(
@@ -397,8 +398,6 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
     channel = null;
   }
 
-  let hasBeenHidden = false;
-
   const handleForegroundResume = () => {
     if (disposed) return;
     if (needsRuntimeSync()) {
@@ -411,36 +410,9 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
     void runRefresh(true);
   };
 
-  const handleVisibilityChange = () => {
-    if (disposed) return;
-    if (document.visibilityState === "hidden") {
-      hasBeenHidden = true;
-      return;
-    }
-    if (document.visibilityState !== "visible") return;
-    hasBeenHidden = false;
+  const unsubscribeForegroundResume = options.onForegroundResume?.(() => {
     handleForegroundResume();
-  };
-
-  const handlePageHide = () => {
-    if (disposed) return;
-    hasBeenHidden = true;
-  };
-
-  const handlePageShow = (event: PageTransitionEvent) => {
-    if (disposed) return;
-    if (!event.persisted && !hasBeenHidden) return;
-    hasBeenHidden = false;
-    handleForegroundResume();
-  };
-
-  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-  }
-  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-    window.addEventListener("pagehide", handlePageHide);
-    window.addEventListener("pageshow", handlePageShow);
-  }
+  });
 
   return {
     providers: PROVIDERS,
@@ -526,13 +498,7 @@ export function createBrowserAuthApi(options: BrowserAuthOptions = {}): AuthHost
       listeners.clear();
       creditsListeners.clear();
       unsubscribeRuntimeReopen?.();
-      if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
-        document.removeEventListener("visibilitychange", handleVisibilityChange);
-      }
-      if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
-        window.removeEventListener("pagehide", handlePageHide);
-        window.removeEventListener("pageshow", handlePageShow);
-      }
+      unsubscribeForegroundResume?.();
       if (channel) {
         channel.onmessage = null;
         try {

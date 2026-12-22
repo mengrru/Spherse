@@ -8,8 +8,9 @@ import {
   requestBrowserInstanceTakeover,
   type BrowserInstanceLease,
 } from "./client/instance-lock.js";
-import { createBrowserResumeHandler, setupBrowserResumeProbe } from "./client/browser-resume-probe.js";
+import { createBrowserLifecycleCoordinator } from "./client/lifecycle-coordinator.js";
 import {
+  gracefulStopDefaultRuntimeWorker,
   probeDefaultRuntimeWorker,
   readPreviewFromDefaultRuntimeWorker,
   resumeDefaultRuntimeWorker,
@@ -53,6 +54,30 @@ function resumeRuntimeAndBridge(): void {
   swPreviewBridge.activate();
 }
 
+function gracefulStopRuntimeAndBridge(): Promise<void> {
+  swPreviewBridge.deactivate();
+  return gracefulStopDefaultRuntimeWorker();
+}
+
+const lifecycle = createBrowserLifecycleCoordinator({
+  acquireLock: acquireBrowserInstanceLock,
+  suspendRuntime: suspendRuntimeAndBridge,
+  resumeRuntime: resumeRuntimeAndBridge,
+  probeRuntime: probeDefaultRuntimeWorker,
+  gracefulStopRuntime: gracefulStopRuntimeAndBridge,
+  checkSwUpdate: () => {
+    if (typeof navigator !== "undefined" && "serviceWorker" in navigator && navigator.serviceWorker) {
+      void navigator.serviceWorker
+        .getRegistration(import.meta.env.BASE_URL)
+        .then((reg) => reg?.update())
+        .catch(() => {});
+    }
+  },
+  onError: (err) => {
+    console.error("[spherse] browser lifecycle error", err);
+  },
+});
+
 function unmountActiveRoot(): void {
   if (!activeRoot) return;
   activeRoot.unmount();
@@ -68,9 +93,7 @@ function renderGate(mode: "blocked" | "taken-over"): void {
   activeRoot = root;
 
   const handleTakeover = async (): Promise<boolean> => {
-    const result = await requestBrowserInstanceTakeover({
-      onBeforePagehideRelease: suspendRuntimeAndBridge,
-    });
+    const result = await requestBrowserInstanceTakeover();
     if (result.status !== "acquired") return false;
     if (mode === "taken-over") {
       result.lease.release();
@@ -84,9 +107,7 @@ function renderGate(mode: "blocked" | "taken-over"): void {
   const handleRetry =
     mode === "blocked"
       ? async (): Promise<boolean> => {
-          const result = await acquireBrowserInstanceLock({
-            onBeforePagehideRelease: suspendRuntimeAndBridge,
-          });
+          const result = await acquireBrowserInstanceLock();
           if (result.status !== "acquired") return false;
           mountApp(result.lease);
           return true;
@@ -97,17 +118,13 @@ function renderGate(mode: "blocked" | "taken-over"): void {
 }
 
 function mountApp(lease: BrowserInstanceLease): void {
-  let activeLease = lease;
   let takeoverPromise: Promise<void> | null = null;
   let activeAuthDispose: (() => void) | undefined;
-  let disposeResumeProbe: (() => void) | undefined;
 
   const handleTakenOver = (): Promise<void> => {
     if (takeoverPromise) return takeoverPromise;
     takeoverPromise = (async () => {
       swPreviewBridge.deactivate();
-      disposeResumeProbe?.();
-      disposeResumeProbe = undefined;
       activeAuthDispose?.();
       activeAuthDispose = undefined;
       const shutdownPromise = shutdownDefaultRuntimeWorker();
@@ -122,46 +139,25 @@ function mountApp(lease: BrowserInstanceLease): void {
     return takeoverPromise;
   };
 
-  activeLease.onTakenOver(handleTakenOver);
-  if (!activeLease.isActive()) {
-    void handleTakenOver();
+  lifecycle.bindSession({
+    lease,
+    onTakenOver: handleTakenOver,
+  });
+
+  if (takeoverPromise) {
     return;
   }
 
   unmountActiveRoot();
-  resumeDefaultRuntimeWorker();
-  swPreviewBridge.activate();
+  if (!lifecycle.isSuspended()) {
+    resumeRuntimeAndBridge();
+  }
   setLocalRuntimeTransportFactory(() => new RpcWorkerTransport());
-  const bridge = createBrowserHostBridge();
+  const bridge = createBrowserHostBridge({
+    onForegroundResume: (listener) => lifecycle.onForegroundResume(listener),
+    onBeforeOAuthNavigate: () => lifecycle.prepareForOAuthNavigate(),
+  });
   activeAuthDispose = bridge.auth?.dispose;
-
-  const handleResume = createBrowserResumeHandler({
-    getLease: () => activeLease,
-    setLease: (nextLease) => {
-      activeLease = nextLease;
-    },
-    getTakeoverPromise: () => takeoverPromise,
-    onTakenOver: handleTakenOver,
-    acquireLock: acquireBrowserInstanceLock,
-    onBeforePagehideRelease: suspendRuntimeAndBridge,
-    resumeWorker: resumeRuntimeAndBridge,
-    probeWorker: probeDefaultRuntimeWorker,
-    onError: (err) => {
-      console.error("[spherse] browser resume lock reacquisition failed", err);
-    },
-  });
-
-  disposeResumeProbe = setupBrowserResumeProbe({
-    onResume: () => {
-      void handleResume();
-      if (typeof navigator !== "undefined" && "serviceWorker" in navigator && navigator.serviceWorker) {
-        void navigator.serviceWorker
-          .getRegistration(import.meta.env.BASE_URL)
-          .then((reg) => reg?.update())
-          .catch(() => {});
-      }
-    },
-  });
 
   activeRoot = createAppRoot(bridge);
   void bridge.auth?.getAuthState();
@@ -169,9 +165,7 @@ function mountApp(lease: BrowserInstanceLease): void {
 
 async function bootBrowserApp(): Promise<void> {
   try {
-    const result = await acquireBrowserInstanceLock({
-      onBeforePagehideRelease: suspendRuntimeAndBridge,
-    });
+    const result = await acquireBrowserInstanceLock();
     if (result.status === "acquired") {
       mountApp(result.lease);
       return;
