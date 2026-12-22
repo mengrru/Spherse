@@ -31,7 +31,7 @@ registerAction("data.get", async (params, ctx) => {
   const { file, key } = params as { file: unknown; key: unknown };
   const validFile = validateFileParam(file);
   const validKey = validateKeyParam(key);
-  if (!validFile || !validKey || !ctx.client) {
+  if (!validFile || !validKey || !ctx.rpc) {
     respond(ctx, false, { error: "bad_request" });
     return;
   }
@@ -41,7 +41,7 @@ registerAction("data.get", async (params, ctx) => {
   }
 
   try {
-    const r = await ctx.client.dataRead({ file: validFile, key: validKey });
+    const r = await ctx.rpc.call("data.read", { file: validFile, key: validKey });
     respond(ctx, true, r.value === undefined ? null : r.value);
   } catch {
     respond(ctx, false, { error: "data_error" });
@@ -52,7 +52,7 @@ registerAction("data.set", async (params, ctx) => {
   const { file, key, value } = params as { file: unknown; key: unknown; value: unknown };
   const validFile = validateFileParam(file);
   const validKey = validateKeyParam(key);
-  if (!validFile || !validKey || value === undefined || !ctx.client) {
+  if (!validFile || !validKey || value === undefined || !ctx.rpc) {
     respond(ctx, false, { error: "bad_request" });
     return;
   }
@@ -62,7 +62,7 @@ registerAction("data.set", async (params, ctx) => {
   }
 
   try {
-    await ctx.client.dataRawSet({ file: validFile, key: validKey, value });
+    await ctx.rpc.call("data.rawSet", { file: validFile, key: validKey, value });
     respond(ctx, true, value);
   } catch {
     respond(ctx, false, { error: "data_error" });
@@ -73,7 +73,7 @@ registerAction("data.delete", async (params, ctx) => {
   const { file, key } = params as { file: unknown; key: unknown };
   const validFile = validateFileParam(file);
   const validKey = validateKeyParam(key);
-  if (!validFile || !validKey || !ctx.client) {
+  if (!validFile || !validKey || !ctx.rpc) {
     respond(ctx, false, { error: "bad_request" });
     return;
   }
@@ -83,7 +83,7 @@ registerAction("data.delete", async (params, ctx) => {
   }
 
   try {
-    await ctx.client.dataRawDelete({ file: validFile, key: validKey });
+    await ctx.rpc.call("data.rawDelete", { file: validFile, key: validKey });
     respond(ctx, true, true);
   } catch {
     respond(ctx, false, { error: "data_error" });
@@ -98,7 +98,7 @@ registerAction("data.mutate", async (params, ctx) => {
     idempotencyKey?: unknown;
   };
   const validFile = validateFileParam(file);
-  if (!validFile || typeof name !== "string" || !name || !ctx.client) {
+  if (!validFile || typeof name !== "string" || !name || !ctx.rpc) {
     respond(ctx, false, { error: "bad_request" });
     return;
   }
@@ -108,7 +108,7 @@ registerAction("data.mutate", async (params, ctx) => {
   }
 
   try {
-    const r = await ctx.client.dataMutate({
+    const r = await ctx.rpc.call("data.mutate", {
       file: validFile,
       name,
       ...(args !== undefined ? { args } : {}),
@@ -129,7 +129,7 @@ registerAction("data.query", async (params, ctx) => {
     after?: unknown;
   };
   const validFile = validateFileParam(file);
-  if (!validFile || typeof name !== "string" || !name || !ctx.client) {
+  if (!validFile || typeof name !== "string" || !name || !ctx.rpc) {
     respond(ctx, false, { error: "bad_request" });
     return;
   }
@@ -147,7 +147,7 @@ registerAction("data.query", async (params, ctx) => {
   }
 
   try {
-    const r = await ctx.client.dataQuery({
+    const r = await ctx.rpc.call("data.query", {
       file: validFile,
       name,
       ...(queryParams !== undefined ? { params: queryParams } : {}),
@@ -163,13 +163,13 @@ registerAction("data.query", async (params, ctx) => {
 registerAction("data.keys", async (params, ctx) => {
   const { file } = params as { file: unknown };
   const validFile = validateFileParam(file);
-  if (!validFile || !ctx.client) {
+  if (!validFile || !ctx.rpc) {
     respond(ctx, false, { error: "bad_request" });
     return;
   }
 
   try {
-    const r = await ctx.client.dataRead({ file: validFile, path: "." });
+    const r = await ctx.rpc.call("data.read", { file: validFile, path: "." });
     const doc = (r.value ?? {}) as Record<string, unknown>;
     respond(ctx, true, Object.keys(doc));
   } catch {
@@ -180,13 +180,13 @@ registerAction("data.keys", async (params, ctx) => {
 registerAction("data.entries", async (params, ctx) => {
   const { file } = params as { file: unknown };
   const validFile = validateFileParam(file);
-  if (!validFile || !ctx.client) {
+  if (!validFile || !ctx.rpc) {
     respond(ctx, false, { error: "bad_request" });
     return;
   }
 
   try {
-    const r = await ctx.client.dataRead({ file: validFile, path: "." });
+    const r = await ctx.rpc.call("data.read", { file: validFile, path: "." });
     respond(ctx, true, (r.value ?? {}) as Record<string, unknown>);
   } catch {
     respond(ctx, false, { error: "data_error" });

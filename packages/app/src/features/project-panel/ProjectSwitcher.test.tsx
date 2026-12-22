@@ -8,6 +8,7 @@ import { createMockHostBridge } from "../../test/host-bridge";
 import { stubMatchMedia } from "../../test/match-media";
 import { seedFullConnectionCapabilities } from "../../test/capabilities";
 import { createTestQueryClient, renderWithProviders } from "../../test/render";
+import { createMockGlobalRpc, createMockProjectRpc } from "../../test/rpc";
 import { ProjectSwitcher } from "./ProjectSwitcher";
 
 const toastMocks = vi.hoisted(() => ({
@@ -20,13 +21,17 @@ vi.mock("sonner", () => ({
   toast: toastMocks,
 }));
 
+const mockProjectRpc = createMockProjectRpc({
+  "settings.getSidePanel": vi.fn(async () => ({ ok: true as const, path: null })),
+});
+
+const mockGlobalRpc = createMockGlobalRpc({
+  "marketplace.projects": vi.fn(async () => ({ schemaVersion: 1, generatedAt: "", projects: [] })),
+});
+
 vi.mock("../../lib/use-connection", () => ({
-  useApiClient: () => ({
-    getSidePanelSettings: vi.fn(async () => ({ ok: true, path: null })),
-  }),
-  useGlobalApiClient: () => ({
-    listMarketplaceProjects: vi.fn(async () => ({ schemaVersion: 1, generatedAt: "", projects: [] })),
-  }),
+  useProjectRpc: () => mockProjectRpc,
+  useGlobalRpc: () => mockGlobalRpc,
 }));
 
 function renderSwitcher(

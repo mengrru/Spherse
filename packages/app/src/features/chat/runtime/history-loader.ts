@@ -1,4 +1,4 @@
-import type { ApiClient } from "../../../lib/api";
+import type { ProjectRpcClient } from "../../../lib/rpc/typed";
 import { applyHistoryPage } from "../model/history-entries";
 import type { ChatSessionState } from "./session-state";
 
@@ -8,19 +8,19 @@ export interface HistoryLoaderHost {
 }
 
 export interface HistoryLoader {
-  loadMore(client: ApiClient, sessionId: string, agentId: string): void;
-  refreshHistory(client: ApiClient, sessionId: string, agentId: string): void;
-  retryHistory(client: ApiClient, sessionId: string, agentId: string): void;
+  loadMore(rpc: ProjectRpcClient, sessionId: string, agentId: string): void;
+  refreshHistory(rpc: ProjectRpcClient, sessionId: string, agentId: string): void;
+  retryHistory(rpc: ProjectRpcClient, sessionId: string, agentId: string): void;
 }
 
 const PAGE_LIMIT = 20;
 
 export function createHistoryLoader(host: HistoryLoaderHost): HistoryLoader {
-  function refreshHistory(client: ApiClient, sessionId: string, agentId: string): void {
+  function refreshHistory(rpc: ProjectRpcClient, sessionId: string, agentId: string): void {
     const session = host.getSession(sessionId);
     if (!session || session.streaming) return;
     const generation = session.generation;
-    client.getSessionMessagesPage(agentId, sessionId, { limit: PAGE_LIMIT })
+    rpc.call("sessions.messagesPage", { agentId, sessionId, limit: PAGE_LIMIT })
       .then((result) => {
         host.updateSession(sessionId, (current) => {
           if (current.generation !== generation || current.streaming) return current;
@@ -43,7 +43,7 @@ export function createHistoryLoader(host: HistoryLoaderHost): HistoryLoader {
   }
 
   return {
-    loadMore(client, sessionId, agentId) {
+    loadMore(rpc, sessionId, agentId) {
       const session = host.getSession(sessionId);
       if (
         !session ||
@@ -60,7 +60,7 @@ export function createHistoryLoader(host: HistoryLoaderHost): HistoryLoader {
           ? { ...current, history: { ...current.history, loadingMore: true } }
           : current
       ));
-      client.getSessionMessagesPage(agentId, sessionId, { limit: PAGE_LIMIT, before })
+      rpc.call("sessions.messagesPage", { agentId, sessionId, limit: PAGE_LIMIT, before })
         .then((result) => {
           host.updateSession(sessionId, (current) => {
             if (current.generation !== generation) return current;
@@ -88,13 +88,13 @@ export function createHistoryLoader(host: HistoryLoaderHost): HistoryLoader {
 
     refreshHistory,
 
-    retryHistory(client, sessionId, agentId) {
+    retryHistory(rpc, sessionId, agentId) {
       host.updateSession(sessionId, (current) => (
         current.history.error
           ? { ...current, history: { ...current.history, error: false } }
           : current
       ));
-      refreshHistory(client, sessionId, agentId);
+      refreshHistory(rpc, sessionId, agentId);
     },
   };
 }

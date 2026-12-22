@@ -8,7 +8,7 @@ function makeCtx(saveBlob?: (filename: string, blob: Blob) => Promise<void>) {
   const postMessage = vi.fn();
   const source = { postMessage } as unknown as MessageEventSource;
   return {
-    client: null,
+    rpc: null,
     projectId: "p1",
     navigate: vi.fn(),
     featureEnv: { surface: "desktop" as const, viewport: "wide" as const, pointer: "fine" as const },

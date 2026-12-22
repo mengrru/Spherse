@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useI18n } from "@spherse/i18n/react";
 import { normalizeSidePanelPath } from "../../../lib/project-page-paths";
-import type { ApiClient } from "../../../lib/api";
+import type { ProjectRpcClient } from "../../../lib/rpc/typed";
 import { Button } from "../../../components/ui/button";
 import {
   Dialog,
@@ -17,12 +17,12 @@ import { updateCustomSidePanelSettings } from "../../../queries/custom-side-pane
 
 export function SidePanelSettingsDialog({
   projectId,
-  client,
+  rpc,
   open,
   onOpenChange,
 }: {
   projectId: string;
-  client: ApiClient;
+  rpc: ProjectRpcClient;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -33,8 +33,8 @@ export function SidePanelSettingsDialog({
 
   useEffect(() => {
     if (!open) return;
-    client
-      .getSidePanelSettings()
+    rpc
+      .call("settings.getSidePanel")
       .then((settings) => {
         setSavedPath(settings.path);
         setPath(settings.path ?? "");
@@ -42,7 +42,7 @@ export function SidePanelSettingsDialog({
       .catch((err: unknown) =>
         toast.error(t("side-panel-settings.loadFailed", { message: (err as Error).message })),
       );
-  }, [client, open, t]);
+  }, [rpc, open, t]);
 
   const handleSave = async () => {
     const trimmed = path.trim();
@@ -58,7 +58,7 @@ export function SidePanelSettingsDialog({
 
     setSaving(true);
     try {
-      const result = await updateCustomSidePanelSettings(projectId, client, valueToSave);
+      const result = await updateCustomSidePanelSettings(projectId, rpc, valueToSave);
       setSavedPath(result.path);
       toast.success(t("side-panel-settings.saved"));
       onOpenChange(false);
@@ -72,7 +72,7 @@ export function SidePanelSettingsDialog({
   const handleClear = async () => {
     setSaving(true);
     try {
-      const result = await updateCustomSidePanelSettings(projectId, client, null);
+      const result = await updateCustomSidePanelSettings(projectId, rpc, null);
       setSavedPath(result.path);
       setPath("");
       toast.success(t("side-panel-settings.saved"));

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
-import type { ApiClient } from "../../lib/api";
 import { renderWithProviders } from "../../test/render";
+import { createMockProjectRpc, type MockProjectRpcHandlers } from "../../test/rpc";
 import { TurnContextDialog } from "./TurnContextDialog";
 
 const sessionId = "s1";
@@ -24,18 +24,27 @@ const events = [
   { seq: 3, type: "turn/end", time: 1700000000002, data: { reason: "completed" } },
 ];
 
-function createClient(overrides?: Partial<Record<"getSessionEvents" | "getTurnContext", ReturnType<typeof vi.fn>>>) {
-  return {
-    getSession: vi.fn().mockResolvedValue({ id: sessionId, agentId: "a1", status: "active" }),
-    listProjectSessions: vi.fn().mockResolvedValue({
-      sessions: [{ id: sessionId, agentId: "a1", status: "active" }],
+function createRpc(overrides?: {
+  getSessionEvents?: MockProjectRpcHandlers["debug.sessionEvents"];
+  getTurnContext?: MockProjectRpcHandlers["debug.turnContext"];
+}) {
+  return createMockProjectRpc({
+    "sessions.get": vi.fn().mockResolvedValue({
+      id: sessionId,
+      agentId: "a1",
+      createdAt: 1,
+      updatedAt: 1,
+      status: "active",
+    }),
+    "sessions.listProject": vi.fn().mockResolvedValue({
+      sessions: [{ id: sessionId, agentId: "a1", createdAt: 1, updatedAt: 1, status: "active" }],
       byAgent: {},
     }),
-    getSessionEvents: overrides?.getSessionEvents ?? vi.fn().mockResolvedValue({ sessionId, events }),
-    getTurnContext:
+    "debug.sessionEvents": overrides?.getSessionEvents ?? vi.fn().mockResolvedValue({ sessionId, events }),
+    "debug.turnContext":
       overrides?.getTurnContext ??
       vi.fn().mockResolvedValue({ sessionId, capturedAt: "t", systemPrompt: "p", messages: [], tools: [] }),
-  } as unknown as ApiClient;
+  });
 }
 
 describe("TurnContextDialog", () => {
@@ -58,7 +67,7 @@ describe("TurnContextDialog", () => {
 
   it("renders the event log with type badges and count", async () => {
     renderWithProviders(
-      <TurnContextDialog projectId="p1" client={createClient()} sessionId={sessionId} onClose={vi.fn()} />,
+      <TurnContextDialog projectId="p1" rpc={createRpc()} sessionId={sessionId} onClose={vi.fn()} />,
     );
     expect(await screen.findByText("user/message")).toBeInTheDocument();
     expect(screen.getByText("assistant/message")).toBeInTheDocument();
@@ -69,7 +78,7 @@ describe("TurnContextDialog", () => {
 
   it("filters events by type via the search box", async () => {
     renderWithProviders(
-      <TurnContextDialog projectId="p1" client={createClient()} sessionId={sessionId} onClose={vi.fn()} />,
+      <TurnContextDialog projectId="p1" rpc={createRpc()} sessionId={sessionId} onClose={vi.fn()} />,
     );
     await screen.findByText("user/message");
     await user.type(screen.getByPlaceholderText("Filter by event type…"), "assistant");
@@ -80,7 +89,7 @@ describe("TurnContextDialog", () => {
 
   it("expands a row on click and copies its full JSON", async () => {
     renderWithProviders(
-      <TurnContextDialog projectId="p1" client={createClient()} sessionId={sessionId} onClose={vi.fn()} />,
+      <TurnContextDialog projectId="p1" rpc={createRpc()} sessionId={sessionId} onClose={vi.fn()} />,
     );
     await screen.findByText("user/message");
     await user.click(screen.getByRole("button", { name: /user\/message/ }));
@@ -106,7 +115,7 @@ describe("TurnContextDialog", () => {
     renderWithProviders(
       <TurnContextDialog
         projectId="p1"
-        client={createClient({ getTurnContext })}
+        rpc={createRpc({ getTurnContext })}
         sessionId={sessionId}
         onClose={vi.fn()}
       />,
@@ -114,7 +123,7 @@ describe("TurnContextDialog", () => {
     await screen.findByText("user/message");
     await user.click(screen.getByRole("button", { name: "Download Turn Context" }));
     await vi.waitFor(() => expect(clickSpy).toHaveBeenCalled());
-    expect(getTurnContext).toHaveBeenCalledWith(sessionId);
+    expect(getTurnContext).toHaveBeenCalledWith({ sessionId });
     expect(createObjectURL).toHaveBeenCalled();
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:mock");
   });
@@ -124,7 +133,7 @@ describe("TurnContextDialog", () => {
     renderWithProviders(
       <TurnContextDialog
         projectId="p1"
-        client={createClient({ getSessionEvents })}
+        rpc={createRpc({ getSessionEvents })}
         sessionId={sessionId}
         onClose={vi.fn()}
       />,
@@ -144,7 +153,7 @@ describe("TurnContextDialog", () => {
     renderWithProviders(
       <TurnContextDialog
         projectId="p1"
-        client={createClient({ getSessionEvents })}
+        rpc={createRpc({ getSessionEvents })}
         sessionId={sessionId}
         onClose={vi.fn()}
       />,

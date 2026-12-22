@@ -35,7 +35,7 @@ import { Plus, SearchIcon } from "lucide-react";
 import { InfoTooltip } from "../../components/InfoTooltip";
 import { useHostBridge } from "../../context/host-bridge-context";
 import { useFeature } from "../../lib/use-feature";
-import { useGlobalApiClient } from "../../lib/use-connection";
+import { useGlobalRpc } from "../../lib/use-connection";
 import { useDelayedLoading } from "../../hooks/use-delayed-loading";
 
 const LOCALE_LABELS: Record<string, string> = {
@@ -255,7 +255,7 @@ function ModelGroupTab({
 function SettingsTabs() {
   const { t } = useI18n();
   const bridge = useHostBridge();
-  const globalClient = useGlobalApiClient();
+  const globalRpc = useGlobalRpc();
   const locale = useSettingsStore((s) => s.locale);
   const changeLocale = useSettingsStore((s) => s.changeLocale);
   const theme = useSettingsStore((s) => s.theme);
@@ -272,12 +272,18 @@ function SettingsTabs() {
   const mobileAccessEnabled = mobileAccessFeature && Boolean(bridge.mobile);
   const desktopPrefsEnabled = desktopPrefsFeature && Boolean(bridge.desktopPrefs);
   const cloudAuthEnabled = cloudAuthFeature && Boolean(bridge.auth);
-  const modelSettingsApi = useMemo<ModelSettingsApi | null>(() => (globalClient ? {
-    getModelSettings: globalClient.getModelSettings,
-    updateModelSettings: globalClient.updateModelSettings,
-    getSupportedProviders: globalClient.getSupportedProviders,
-    getImageProviders: globalClient.getImageProviders,
-  } : null), [globalClient]);
+  const modelSettingsApi = useMemo<ModelSettingsApi | null>(
+    () =>
+      globalRpc
+        ? {
+            getModelSettings: () => globalRpc.call("settings.getModels"),
+            updateModelSettings: (req) => globalRpc.call("settings.updateModels", req),
+            getSupportedProviders: () => globalRpc.call("settings.supportedProviders"),
+            getImageProviders: () => globalRpc.call("settings.imageProviders"),
+          }
+        : null,
+    [globalRpc],
+  );
   const form = useSettingsForm(modelSettingsApi);
   const refreshSettings = form.refreshSettings;
   useEffect(() => {

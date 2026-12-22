@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useHostBridgeOrNull } from "../context/host-bridge-context";
-import { useApiClient } from "../lib/use-connection";
+import { useResourceClient } from "../lib/use-connection";
 import {
   buildOpaqueFallbackSrcDoc,
   CROSS_ORIGIN_SANDBOX_IFRAME_SANDBOX,
@@ -45,7 +45,7 @@ export function SandboxedHtmlFrame({
 }: SandboxedHtmlFrameProps) {
   const bridge = useHostBridgeOrNull();
   const sandbox = bridge?.previewSandbox;
-  const client = useApiClient(projectId);
+  const resources = useResourceClient(projectId);
   const { ready: ticketReady, readyEpoch } = usePreviewTicketStatus(projectId);
   const baseDir = useMemo(() => directoryOfPath(filePath), [filePath]);
   const [browserState, setBrowserState] = useState<BrowserRenderState>({ kind: "loading" });
@@ -116,9 +116,9 @@ export function SandboxedHtmlFrame({
   const directPreviewUrl = useMemo(() => {
     void readyEpoch;
     void reloadKey;
-    if (sandbox || !ticketReady || !client) return "";
-    return client.getPreviewUrl(filePath);
-  }, [sandbox, ticketReady, readyEpoch, client, filePath, reloadKey]);
+    if (sandbox || !ticketReady || !resources) return "";
+    return resources.getPreviewUrl(filePath);
+  }, [sandbox, ticketReady, readyEpoch, resources, filePath, reloadKey]);
 
   const frameKey = sandbox
     ? `${projectId}:${filePath}:${reloadKey}:${browserState.kind}:${

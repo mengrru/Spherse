@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FeatureEnv } from "../../lib/feature-registry";
+import { createMockProjectRpc } from "../../test/rpc";
 
 const mockSetFloatingChat = vi.fn();
 const mockNavigate = vi.fn();
@@ -24,7 +25,7 @@ vi.mock("../../features/floating-chat", () => ({
 }));
 
 vi.mock("../../queries/project", () => ({
-  ensureProjectSession: (_projectId: string, _client: unknown, sessionId: string) =>
+  ensureProjectSession: (_projectId: string, _rpc: unknown, sessionId: string) =>
     Promise.resolve(projectSessions().find((session) => session.id === sessionId) ?? null),
 }));
 
@@ -39,12 +40,13 @@ function makeCtx(env: Partial<FeatureEnv> = {}, withRespond = false) {
   return {
     projectId: "proj-1",
     navigate: mockNavigate,
-    featureEnv: { surface: "desktop", viewport: "wide", pointer: "fine", ...env },
-    client: {},
+    openExternal: vi.fn(async () => {}),
+    featureEnv: { surface: "desktop" as const, viewport: "wide" as const, pointer: "fine" as const, ...env },
+    rpc: createMockProjectRpc({}, "proj-1"),
     ...(withRespond
-      ? { source: { postMessage: mockPostMessage } as any, requestId: "req-1" }
+      ? { source: { postMessage: mockPostMessage } as unknown as MessageEventSource, requestId: "req-1" }
       : {}),
-  } as any;
+  };
 }
 
 describe("floatSession action", () => {

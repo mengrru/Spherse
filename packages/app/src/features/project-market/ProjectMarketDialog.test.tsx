@@ -1,11 +1,12 @@
 import { screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { GlobalApiClient } from "../../lib/api";
+import type { GlobalRpcClient } from "../../lib/rpc/typed";
 import type { BrowserProjectHostApi, DesktopProjectHostApi } from "../../lib/host-bridge";
 import { useAppStore } from "../../stores/app-store";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { createTestQueryClient, renderWithProviders } from "../../test/render";
+import { createMockGlobalRpc, type MockGlobalRpcHandlers } from "../../test/rpc";
 import { ProjectMarketDialog } from "./ProjectMarketDialog";
 
 const navigate = vi.fn();
@@ -73,19 +74,13 @@ function makeBrowserProjectApi(): BrowserProjectHostApi {
   };
 }
 
-function createClient(
-  installMarketplaceProject: GlobalApiClient["installMarketplaceProject"],
-): GlobalApiClient {
-  return {
-    listMarketplaceProjects: vi.fn(async () => MANIFEST),
-    installMarketplaceProject,
-    getSupportedProviders: vi.fn(),
-    getImageProviders: vi.fn(),
-    getModelSettings: vi.fn(),
-    getConnectionInfo: vi.fn(),
-    updateModelSettings: vi.fn(),
-    listMarketplacePrompts: vi.fn(),
-  } as unknown as GlobalApiClient;
+function createRpc(
+  installMarketplaceProject: NonNullable<MockGlobalRpcHandlers["marketplace.installProject"]>,
+): GlobalRpcClient {
+  return createMockGlobalRpc({
+    "marketplace.projects": vi.fn(async () => MANIFEST),
+    "marketplace.installProject": installMarketplaceProject,
+  });
 }
 
 describe("ProjectMarketDialog", () => {
@@ -138,7 +133,7 @@ describe("ProjectMarketDialog", () => {
 
     const user = userEvent.setup();
     renderWithProviders(
-      <ProjectMarketDialog open={true} onOpenChange={onOpenChange} client={createClient(installMarketplaceProject)} />,
+      <ProjectMarketDialog open={true} onOpenChange={onOpenChange} rpc={createRpc(installMarketplaceProject)} />,
       { bridge, queryClient: createTestQueryClient(), locale: "en" },
     );
 
@@ -185,7 +180,7 @@ describe("ProjectMarketDialog", () => {
 
     const user = userEvent.setup();
     renderWithProviders(
-      <ProjectMarketDialog open={true} onOpenChange={onOpenChange} client={createClient(installMarketplaceProject)} />,
+      <ProjectMarketDialog open={true} onOpenChange={onOpenChange} rpc={createRpc(installMarketplaceProject)} />,
       { bridge, queryClient: createTestQueryClient(), locale: "en" },
     );
 
@@ -220,7 +215,7 @@ describe("ProjectMarketDialog", () => {
 
     const user = userEvent.setup();
     renderWithProviders(
-      <ProjectMarketDialog open={true} onOpenChange={vi.fn()} client={createClient(installMarketplaceProject)} />,
+      <ProjectMarketDialog open={true} onOpenChange={vi.fn()} rpc={createRpc(installMarketplaceProject)} />,
       { bridge, queryClient: createTestQueryClient(), locale: "en" },
     );
 
@@ -255,13 +250,13 @@ describe("ProjectMarketDialog", () => {
       surface: "browser",
       browserProject: makeBrowserProjectApi(),
     });
-    const client = createClient(installMarketplaceProject);
+    const rpc = createRpc(installMarketplaceProject);
     const queryClient = createTestQueryClient();
     const onOpenChange = vi.fn();
 
     const user = userEvent.setup();
     const { rerender } = renderWithProviders(
-      <ProjectMarketDialog open={true} onOpenChange={onOpenChange} client={client} />,
+      <ProjectMarketDialog open={true} onOpenChange={onOpenChange} rpc={rpc} />,
       { bridge, queryClient, locale: "en" },
     );
 
@@ -269,7 +264,7 @@ describe("ProjectMarketDialog", () => {
     await user.click(card.closest("[data-market-project]")!.querySelector("button")!);
     await vi.waitFor(() => expect(installMarketplaceProject).toHaveBeenCalledTimes(1));
 
-    rerender(<ProjectMarketDialog open={false} onOpenChange={onOpenChange} client={client} />);
+    rerender(<ProjectMarketDialog open={false} onOpenChange={onOpenChange} rpc={rpc} />);
     releaseInstall({ projectRoot: "/projects/personal-space", projectId: "p-late" });
 
     await vi.waitFor(() => expect(refreshProjects).toHaveBeenCalledTimes(1));
@@ -299,13 +294,13 @@ describe("ProjectMarketDialog", () => {
       surface: "browser",
       browserProject: makeBrowserProjectApi(),
     });
-    const client = createClient(installMarketplaceProject);
+    const rpc = createRpc(installMarketplaceProject);
     const queryClient = createTestQueryClient();
     const onOpenChange = vi.fn();
 
     const user = userEvent.setup();
     const { rerender } = renderWithProviders(
-      <ProjectMarketDialog open={true} onOpenChange={onOpenChange} client={client} />,
+      <ProjectMarketDialog open={true} onOpenChange={onOpenChange} rpc={rpc} />,
       { bridge, queryClient, locale: "en" },
     );
 
@@ -314,8 +309,8 @@ describe("ProjectMarketDialog", () => {
     await user.click(firstCard.querySelector("button")!);
     await vi.waitFor(() => expect(secondCard.querySelector("button")).toBeDisabled());
 
-    rerender(<ProjectMarketDialog open={false} onOpenChange={onOpenChange} client={client} />);
-    rerender(<ProjectMarketDialog open={true} onOpenChange={onOpenChange} client={client} />);
+    rerender(<ProjectMarketDialog open={false} onOpenChange={onOpenChange} rpc={rpc} />);
+    rerender(<ProjectMarketDialog open={true} onOpenChange={onOpenChange} rpc={rpc} />);
 
     const reopenedSecond = (await screen.findByText("virtual-phone")).closest("[data-market-project]")!;
     expect(reopenedSecond.querySelector("button")).toBeDisabled();

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useI18n } from "@spherse/i18n/react";
-import type { ApiClient } from "../../lib/api";
+import type { ProjectRpcClient } from "../../lib/rpc/typed";
 
 export function normalizeAiDeniedPath(input: string): string | null {
   const trimmed = input.trim().replace(/\\/g, "/");
@@ -18,7 +18,7 @@ export function normalizeAiDeniedPath(input: string): string | null {
   return normalized;
 }
 
-export function useAiReadDenylist(client: ApiClient, open: boolean) {
+export function useAiReadDenylist(rpc: ProjectRpcClient, open: boolean) {
   const { t } = useI18n();
   const [paths, setPaths] = useState<string[]>([]);
   const [input, setInput] = useState("");
@@ -28,14 +28,14 @@ export function useAiReadDenylist(client: ApiClient, open: boolean) {
   useEffect(() => {
     if (!open) return;
     setLoading(true);
-    client
-      .getAiAccessSettings()
+    rpc
+      .call("settings.getAiAccess")
       .then((settings) => setPaths(settings.deniedPaths))
       .catch((err: unknown) =>
         toast.error(t("ai-read-denylist.loadFailed", { message: (err as Error).message })),
       )
       .finally(() => setLoading(false));
-  }, [client, open, t]);
+  }, [rpc, open, t]);
 
   const addInput = () => {
     const normalized = normalizeAiDeniedPath(input);
@@ -58,7 +58,7 @@ export function useAiReadDenylist(client: ApiClient, open: boolean) {
   const save = async () => {
     setSaving(true);
     try {
-      const result = await client.updateAiAccessSettings(paths);
+      const result = await rpc.call("settings.updateAiAccess", { deniedPaths: paths });
       setPaths(result.deniedPaths);
       toast.success(t("ai-read-denylist.saved"));
       return true;

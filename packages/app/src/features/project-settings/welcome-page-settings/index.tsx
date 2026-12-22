@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useI18n } from "@spherse/i18n/react";
 import { normalizeWelcomePagePath } from "../../../lib/project-page-paths";
-import type { ApiClient } from "../../../lib/api";
+import type { ProjectRpcClient } from "../../../lib/rpc/typed";
 import { Button } from "../../../components/ui/button";
 import {
   Dialog,
@@ -17,12 +17,12 @@ import { updateWelcomePageSettings } from "../../../queries/welcome-page";
 
 export function WelcomePageSettingsDialog({
   projectId,
-  client,
+  rpc,
   open,
   onOpenChange,
 }: {
   projectId: string;
-  client: ApiClient;
+  rpc: ProjectRpcClient;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -35,8 +35,8 @@ export function WelcomePageSettingsDialog({
   useEffect(() => {
     if (!open) return;
     setLoading(true);
-    client
-      .getWelcomePageSettings()
+    rpc
+      .call("settings.getWelcomePage")
       .then((settings) => {
         setSavedPath(settings.path);
         setPath(settings.path ?? "");
@@ -45,7 +45,7 @@ export function WelcomePageSettingsDialog({
         toast.error(t("welcome-page-settings.loadFailed", { message: (err as Error).message })),
       )
       .finally(() => setLoading(false));
-  }, [client, open, t]);
+  }, [rpc, open, t]);
 
   const handleSave = async () => {
     const trimmed = path.trim();
@@ -61,7 +61,7 @@ export function WelcomePageSettingsDialog({
 
     setSaving(true);
     try {
-      const result = await updateWelcomePageSettings(projectId, client, valueToSave);
+      const result = await updateWelcomePageSettings(projectId, rpc, valueToSave);
       setSavedPath(result.path);
       toast.success(t("welcome-page-settings.saved"));
       onOpenChange(false);
@@ -75,7 +75,7 @@ export function WelcomePageSettingsDialog({
   const handleClear = async () => {
     setSaving(true);
     try {
-      const result = await updateWelcomePageSettings(projectId, client, null);
+      const result = await updateWelcomePageSettings(projectId, rpc, null);
       setSavedPath(result.path);
       setPath("");
       toast.success(t("welcome-page-settings.saved"));

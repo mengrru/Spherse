@@ -13,14 +13,14 @@ import { SectionTitle } from "./SectionTitle";
 import { useUpdateChecker } from "./use-update-checker";
 import { useHostBridge } from "../../context/host-bridge-context";
 import { useFeature } from "../../lib/use-feature";
-import { useGlobalApiClient } from "../../lib/use-connection";
+import { useGlobalRpc } from "../../lib/use-connection";
 import { DOWNLOAD_PAGE_URL } from "../../lib/urls";
 import { clearStaticCacheAndReload } from "../../lib/pwa-update";
 import { MarkdownContent } from "../../components/markdown-content/MarkdownContent";
 
 export function UpdateChecker() {
   const bridge = useHostBridge();
-  const globalClient = useGlobalApiClient();
+  const globalRpc = useGlobalRpc();
   const { t } = useI18n();
   const {
     state,
@@ -45,11 +45,11 @@ export function UpdateChecker() {
 
   useEffect(() => {
     if (!remoteConnectionEnabled) return;
-    void globalClient
-      ?.getConnectionInfo()
+    void globalRpc
+      ?.call("connection.info")
       .then((info) => setDesktopVersion(info.appVersion))
       .catch(() => setDesktopVersion(null));
-  }, [globalClient, remoteConnectionEnabled]);
+  }, [globalRpc, remoteConnectionEnabled]);
 
   return (
     <FieldGroup>

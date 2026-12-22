@@ -6,7 +6,7 @@ import { Button } from "../../components/ui/button";
 import { useProjectCtx } from "../../context/project-context";
 import { useHostBridge } from "../../context/host-bridge-context";
 import { useFeature } from "../../lib/use-feature";
-import { useApiClient } from "../../lib/use-connection";
+import { useResourceClient } from "../../lib/use-connection";
 
 function joinPath(root: string, rel: string): string {
   return `${root.replace(/\/+$/, "")}/${rel.replace(/^\/+/, "")}`;
@@ -20,7 +20,7 @@ export function UnsupportedFileCard({ filePath }: { filePath: string }) {
   const { t } = useI18n();
   const { projectId, projectRoot } = useProjectCtx();
   const bridge = useHostBridge();
-  const client = useApiClient(projectId);
+  const resources = useResourceClient(projectId);
   const [downloading, setDownloading] = useState(false);
 
   const desktopDownload = bridge.desktopProject?.downloadFile;
@@ -43,8 +43,8 @@ export function UnsupportedFileCard({ filePath }: { filePath: string }) {
         await desktopDownload(joinPath(projectRoot, filePath));
         return;
       }
-      if (!client || !bridge.saveBlob) return;
-      const blob = await client.downloadFile(filePath);
+      if (!resources || !bridge.saveBlob) return;
+      const blob = await resources.downloadFile(filePath);
       await bridge.saveBlob(basename(filePath), blob);
     } catch (err) {
       toast.error(t("content-browser.unsupported.downloadFailed", { message: err instanceof Error ? err.message : String(err) }));

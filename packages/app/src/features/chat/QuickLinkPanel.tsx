@@ -3,7 +3,7 @@ import { ContentView } from "../content-browser/ContentView";
 import { classifyFileKind } from "../content-browser/file-kind";
 import { useContentFile } from "../content-browser/hooks/useContentFile";
 import { useContentRefreshKey } from "../content-browser/hooks/useContentRefreshKey";
-import { useApiClient } from "../../lib/use-connection";
+import { useProjectRpc } from "../../lib/use-connection";
 
 export type QuickLinkAction = "panel" | "float" | "navigate";
 
@@ -19,8 +19,8 @@ interface QuickLinkPanelProps {
 }
 
 export function QuickLinkPanel({ projectId, path }: QuickLinkPanelProps) {
-  const client = useApiClient(projectId);
-  const { content, binary, loading, error, dataUpdatedAt } = useContentFile(projectId, client, path);
+  const rpc = useProjectRpc(projectId);
+  const { content, binary, loading, error, dataUpdatedAt } = useContentFile(projectId, rpc, path);
   const { refreshKey } = useContentRefreshKey(path, dataUpdatedAt);
 
   const { isMarkdown, isHtml, isImage } = classifyFileKind(path);

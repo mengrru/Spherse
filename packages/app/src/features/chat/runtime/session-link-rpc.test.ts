@@ -57,7 +57,7 @@ class FakeTransport implements RpcTransport {
 }
 
 const PARAMS: SessionLinkParams = {
-  client: {} as SessionLinkParams["client"],
+  rpc: {} as SessionLinkParams["rpc"],
   baseUrl: "http://x",
   projectId: "p1",
   agentId: "a1",

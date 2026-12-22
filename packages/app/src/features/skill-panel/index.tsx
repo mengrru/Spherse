@@ -18,7 +18,7 @@ import {
 } from "../../components/ui/dropdown-menu";
 import { useProjectCtx } from "../../context/project-context";
 import { useCloseDeletedFileTabs } from "../tabs";
-import { useApiClient } from "../../lib/use-connection";
+import { useProjectRpc } from "../../lib/use-connection";
 import { useHostBridge } from "../../context/host-bridge-context";
 import { useFeature } from "../../lib/use-feature";
 import { lazyWithRetry } from "../../lib/lazy-with-retry";
@@ -32,7 +32,7 @@ const MarketplaceDialog = lazyWithRetry(() =>
 
 export function SkillPanel() {
   const { projectId } = useProjectCtx();
-  const client = useApiClient(projectId);
+  const rpc = useProjectRpc(projectId);
   const bridge = useHostBridge();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -53,7 +53,7 @@ export function SkillPanel() {
     const zipPath = await bridge.desktopProject?.selectSkillZip();
     if (!zipPath) return;
     try {
-      const skill = await client.installSkill(zipPath);
+      const skill = await rpc.call("skills.install", { zipPath });
       toast.success(t("skill-panel.install.success", { name: skill.name }));
     } catch (err) {
       const message = (err as Error).message ?? "";
@@ -120,7 +120,7 @@ export function SkillPanel() {
           <CreateSkillDialog
             open={createOpen}
             onOpenChange={setCreateOpen}
-            client={client}
+            rpc={rpc}
           />
         </Suspense>
       )}
@@ -129,7 +129,7 @@ export function SkillPanel() {
           <MarketplaceDialog
             open={marketplaceOpen}
             onOpenChange={setMarketplaceOpen}
-            client={client}
+            rpc={rpc}
           />
         </Suspense>
       )}

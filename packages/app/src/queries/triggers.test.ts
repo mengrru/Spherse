@@ -2,7 +2,8 @@ import { createElement, type ReactNode } from "react";
 import { renderHook, waitFor } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ApiClient } from "../lib/api";
+import type { ProjectRpcClient } from "../lib/rpc/typed";
+import { createMockProjectRpc } from "../test/rpc";
 import { queryClient } from "./client";
 import { projectQueryKeys } from "./keys";
 import {
@@ -16,7 +17,7 @@ import {
   selectAgentTriggers,
   useAgentHasEnabledTrigger,
 } from "./triggers";
-import type { ProjectTriggerListResponse } from "../lib/types";
+import type { ProjectTriggerListResponse, TriggerEntry } from "../lib/types";
 
 const TRIGGERS: ProjectTriggerListResponse["triggers"] = [
   {
@@ -47,15 +48,17 @@ const TRIGGERS: ProjectTriggerListResponse["triggers"] = [
   },
 ];
 
-function fakeClient(): ApiClient {
-  return {
-    listProjectTriggers: vi.fn().mockResolvedValue({ ok: true, triggers: TRIGGERS }),
-    createTrigger: vi.fn().mockResolvedValue({ ok: true }),
-    updateTrigger: vi.fn().mockResolvedValue({ ok: true }),
-    deleteTrigger: vi.fn().mockResolvedValue({ ok: true }),
-    runTrigger: vi.fn().mockResolvedValue({ ok: true }),
-    resetTriggerBinding: vi.fn().mockResolvedValue({ ok: true }),
-  } as unknown as ApiClient;
+const ENTRY = TRIGGERS[0] as unknown as TriggerEntry;
+
+function fakeRpc() {
+  return createMockProjectRpc({
+    "triggers.listProject": () => ({ ok: true, triggers: TRIGGERS }),
+    "triggers.create": () => ENTRY,
+    "triggers.update": () => ENTRY,
+    "triggers.delete": () => ({ ok: true }),
+    "triggers.run": () => ({ ok: true }),
+    "triggers.resetBinding": () => ENTRY,
+  });
 }
 
 describe("triggers query", () => {
@@ -68,19 +71,19 @@ describe("triggers query", () => {
   });
 
   it("keys the query to the project triggers domain with gcTime for remount reuse", () => {
-    const client = fakeClient();
-    const options = projectTriggersQueryOptions("p1", client);
+    const rpc = fakeRpc();
+    const options = projectTriggersQueryOptions("p1", rpc);
     expect(options.queryKey).toEqual(projectQueryKeys.triggers("p1"));
     expect(options.gcTime).toBe(Number.POSITIVE_INFINITY);
   });
 
   it("serves the cached list without refetching", async () => {
-    const client = fakeClient();
+    const rpc = fakeRpc();
 
-    await queryClient.fetchQuery(projectTriggersQueryOptions("p1", client));
-    await queryClient.fetchQuery(projectTriggersQueryOptions("p1", client));
+    await queryClient.fetchQuery(projectTriggersQueryOptions("p1", rpc));
+    await queryClient.fetchQuery(projectTriggersQueryOptions("p1", rpc));
 
-    expect(client.listProjectTriggers).toHaveBeenCalledTimes(1);
+    expect(rpc.call.mock.calls.filter(([m]) => m === "triggers.listProject")).toHaveLength(1);
   });
 
   it("selects one agent's triggers from the merged list", () => {
@@ -95,66 +98,66 @@ describe("triggers query", () => {
   });
 
   it("refetches after invalidation", async () => {
-    const client = fakeClient();
+    const rpc = fakeRpc();
 
-    await queryClient.fetchQuery(projectTriggersQueryOptions("p1", client));
+    await queryClient.fetchQuery(projectTriggersQueryOptions("p1", rpc));
     await invalidateProjectTriggers("p1");
-    await queryClient.fetchQuery(projectTriggersQueryOptions("p1", client));
+    await queryClient.fetchQuery(projectTriggersQueryOptions("p1", rpc));
 
-    expect(client.listProjectTriggers).toHaveBeenCalledTimes(2);
+    expect(rpc.call.mock.calls.filter(([m]) => m === "triggers.listProject")).toHaveLength(2);
   });
 
   it.each([
-    ["createAgentTrigger", (c: ApiClient) => createAgentTrigger("p1", c, "agent-1", {} as never), "createTrigger"],
-    ["updateAgentTrigger", (c: ApiClient) => updateAgentTrigger("p1", c, "agent-1", "t1", {}), "updateTrigger"],
-    ["deleteAgentTrigger", (c: ApiClient) => deleteAgentTrigger("p1", c, "agent-1", "t1"), "deleteTrigger"],
-    ["resetAgentTriggerBinding", (c: ApiClient) => resetAgentTriggerBinding("p1", c, "agent-1", "t1"), "resetTriggerBinding"],
+    ["createAgentTrigger", (r: ProjectRpcClient) => createAgentTrigger("p1", r, "agent-1", {} as never), "triggers.create"],
+    ["updateAgentTrigger", (r: ProjectRpcClient) => updateAgentTrigger("p1", r, "agent-1", "t1", {}), "triggers.update"],
+    ["deleteAgentTrigger", (r: ProjectRpcClient) => deleteAgentTrigger("p1", r, "agent-1", "t1"), "triggers.delete"],
+    ["resetAgentTriggerBinding", (r: ProjectRpcClient) => resetAgentTriggerBinding("p1", r, "agent-1", "t1"), "triggers.resetBinding"],
   ] as const)("%s invalidates the cache after writing", async (_name, run, method) => {
-    const client = fakeClient();
+    const rpc = fakeRpc();
 
-    await queryClient.fetchQuery(projectTriggersQueryOptions("p1", client));
-    await run(client);
-    await queryClient.fetchQuery(projectTriggersQueryOptions("p1", client));
+    await queryClient.fetchQuery(projectTriggersQueryOptions("p1", rpc));
+    await run(rpc);
+    await queryClient.fetchQuery(projectTriggersQueryOptions("p1", rpc));
 
-    expect(client[method]).toHaveBeenCalledTimes(1);
-    expect(client.listProjectTriggers).toHaveBeenCalledTimes(2);
+    expect(rpc.call.mock.calls.filter(([m]) => m === method)).toHaveLength(1);
+    expect(rpc.call.mock.calls.filter(([m]) => m === "triggers.listProject")).toHaveLength(2);
   });
 
   it("keeps per-project lists isolated", async () => {
-    const clientA = fakeClient();
-    const clientB = {
-      listProjectTriggers: vi.fn().mockResolvedValue({ ok: true, triggers: [] }),
-    } as unknown as ApiClient;
+    const rpcA = fakeRpc();
+    const rpcB = createMockProjectRpc({
+      "triggers.listProject": () => ({ ok: true, triggers: [] }),
+    });
 
-    const a = await queryClient.fetchQuery(projectTriggersQueryOptions("p1", clientA));
-    const b = await queryClient.fetchQuery(projectTriggersQueryOptions("p2", clientB));
+    const a = await queryClient.fetchQuery(projectTriggersQueryOptions("p1", rpcA));
+    const b = await queryClient.fetchQuery(projectTriggersQueryOptions("p2", rpcB));
 
     expect(a.triggers).toHaveLength(2);
     expect(b.triggers).toEqual([]);
   });
 
   it("returns false and skips fetching in useAgentHasEnabledTrigger when disabled, even with cached triggers", async () => {
-    const client = fakeClient();
+    const rpc = fakeRpc();
     const wrapper = ({ children }: { children: ReactNode }) =>
       createElement(QueryClientProvider, { client: queryClient }, children);
 
     const disabledHook = renderHook(
-      () => useAgentHasEnabledTrigger("p1", client, "agent-1", false),
+      () => useAgentHasEnabledTrigger("p1", rpc, "agent-1", false),
       { wrapper },
     );
     expect(disabledHook.result.current).toBe(false);
-    expect(client.listProjectTriggers).not.toHaveBeenCalled();
+    expect(rpc.call).not.toHaveBeenCalled();
     disabledHook.unmount();
 
     queryClient.setQueryData(projectQueryKeys.triggers("p1"), { ok: true, triggers: TRIGGERS });
 
     const { result, rerender } = renderHook(
       ({ enabled }: { enabled: boolean }) =>
-        useAgentHasEnabledTrigger("p1", client, "agent-1", enabled),
+        useAgentHasEnabledTrigger("p1", rpc, "agent-1", enabled),
       { wrapper, initialProps: { enabled: false } },
     );
     expect(result.current).toBe(false);
-    expect(client.listProjectTriggers).not.toHaveBeenCalled();
+    expect(rpc.call).not.toHaveBeenCalled();
 
     rerender({ enabled: true });
     await waitFor(() => {

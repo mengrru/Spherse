@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { ApiClient } from "../../../lib/api";
+import type { ProjectRpcClient } from "../../../lib/rpc/typed";
 import type { SendableImage } from "../types";
 import { reduceLiveEvents } from "../model/entry-reducer";
 import { createEventQueue, type EventBatches } from "./event-queue";
@@ -14,7 +14,7 @@ interface ChatSessionStoreState {
 
 interface ChatSessionStoreActions {
   attach: (
-    client: ApiClient,
+    rpc: ProjectRpcClient,
     sessionId: string,
     baseUrl: string,
     projectId: string,
@@ -32,13 +32,13 @@ interface ChatSessionStoreActions {
   abort: (sessionId: string) => void;
   reconnect: (sessionId: string) => void;
   resumeProbeAll: () => void;
-  retryHistory: (client: ApiClient, agentId: string, sessionId: string) => void;
+  retryHistory: (rpc: ProjectRpcClient, agentId: string, sessionId: string) => void;
   respondApproval: (sessionId: string, requestId: string, approved: boolean) => boolean;
   respondQuestion: (sessionId: string, requestId: string, answer: string) => boolean;
   setScrollPosition: (sessionId: string, position: number) => void;
   cleanupExpired: (ttlMs: number) => void;
-  loadMore: (client: ApiClient, sessionId: string, agentId: string) => void;
-  refreshHistory: (client: ApiClient, agentId: string, sessionId: string) => void;
+  loadMore: (rpc: ProjectRpcClient, sessionId: string, agentId: string) => void;
+  refreshHistory: (rpc: ProjectRpcClient, agentId: string, sessionId: string) => void;
 }
 
 export const useChatSessionStore = create<ChatSessionStoreState & ChatSessionStoreActions>((set, get) => {
@@ -112,7 +112,7 @@ export const useChatSessionStore = create<ChatSessionStoreState & ChatSessionSto
   return {
     sessions: {},
 
-    attach(client, sessionId, baseUrl, projectId, agentId, initialMessage, accessToken) {
+    attach(rpc, sessionId, baseUrl, projectId, agentId, initialMessage, accessToken) {
       set((state) => {
         const existing = state.sessions[sessionId];
         if (existing) {
@@ -135,7 +135,7 @@ export const useChatSessionStore = create<ChatSessionStoreState & ChatSessionSto
         };
       });
       lifecycle.attach({
-        client,
+        rpc,
         baseUrl,
         projectId,
         agentId,
@@ -185,8 +185,8 @@ export const useChatSessionStore = create<ChatSessionStoreState & ChatSessionSto
       lifecycle.resumeProbeAll();
     },
 
-    retryHistory(client, agentId, sessionId) {
-      history.retryHistory(client, sessionId, agentId);
+    retryHistory(rpc, agentId, sessionId) {
+      history.retryHistory(rpc, sessionId, agentId);
     },
 
     respondApproval(sessionId, requestId, approved) {
@@ -207,12 +207,12 @@ export const useChatSessionStore = create<ChatSessionStoreState & ChatSessionSto
       lifecycle.cleanupExpired(ttlMs);
     },
 
-    loadMore(client, sessionId, agentId) {
-      history.loadMore(client, sessionId, agentId);
+    loadMore(rpc, sessionId, agentId) {
+      history.loadMore(rpc, sessionId, agentId);
     },
 
-    refreshHistory(client, agentId, sessionId) {
-      history.refreshHistory(client, agentId, sessionId);
+    refreshHistory(rpc, agentId, sessionId) {
+      history.refreshHistory(rpc, agentId, sessionId);
     },
   };
 });

@@ -2,17 +2,21 @@ import { screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestQueryClient, renderWithDataRouter } from "../../test/render";
+import { createMockProjectRpc } from "../../test/rpc";
 import { useAppUiStore } from "../../stores/app-ui-store";
 import { GlobalSearchDialog } from "./GlobalSearchDialog";
 
-const clientMock = {
-  searchSessions: vi.fn(),
-  getFileTree: vi.fn(),
-  listAgents: vi.fn(),
-};
+const searchSessions = vi.fn();
+const getFileTree = vi.fn();
+const listAgents = vi.fn();
+const mockProjectRpc = createMockProjectRpc({
+  "sessions.search": (params) => searchSessions(params),
+  "content.fileTree": () => getFileTree(),
+  "agents.list": () => listAgents(),
+});
 
 vi.mock("../../lib/use-connection", () => ({
-  useApiClient: () => clientMock,
+  useProjectRpc: () => mockProjectRpc,
   useConnection: () => ({ baseUrl: "http://localhost:5173", accessToken: null }),
 }));
 
@@ -28,9 +32,9 @@ describe("GlobalSearchDialog", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     useAppUiStore.getState().setGlobalSearchOpen(true);
-    clientMock.listAgents.mockResolvedValue([]);
-    clientMock.getFileTree.mockResolvedValue(["docs/needle-notes.md", "src/main.ts"]);
-    clientMock.searchSessions.mockResolvedValue({
+    listAgents.mockResolvedValue([]);
+    getFileTree.mockResolvedValue(["docs/needle-notes.md", "src/main.ts"]);
+    searchSessions.mockResolvedValue({
       results: [
         {
           agentId: "a1",
@@ -64,7 +68,7 @@ describe("GlobalSearchDialog", () => {
     );
     expect(screen.getByText("needle session")).toBeInTheDocument();
     expect(screen.getByText("docs/needle-notes.md")).toBeInTheDocument();
-    expect(clientMock.searchSessions).toHaveBeenCalledWith("needle", undefined);
+    expect(searchSessions).toHaveBeenCalledWith({ q: "needle" });
   });
 
   it("navigates to the chat route with messageId on Enter", async () => {
@@ -86,7 +90,7 @@ describe("GlobalSearchDialog", () => {
   });
 
   it("navigates to the file route for a file hit", async () => {
-    clientMock.searchSessions.mockResolvedValue({ results: [] });
+    searchSessions.mockResolvedValue({ results: [] });
     const user = userEvent.setup();
     const { router } = renderDialog();
 

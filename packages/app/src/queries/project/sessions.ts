@@ -1,9 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError, type ApiClient } from "../../lib/api";
+import { RpcErrorCode, type SessionListPageResponse } from "@spherse/contracts";
+import { isRpcError } from "../../lib/rpc/errors";
+import type { ProjectRpcClient } from "../../lib/rpc/typed";
 import { queryClient } from "../client";
 import { projectQueryKeys } from "../keys";
 import type { SessionInfo } from "../../lib/types";
-import type { SessionListPageResponse } from "@spherse/contracts";
 import { useProjectDataStore } from "../../stores/project-data-store";
 import { ensureProjectAgents } from "./agents";
 import { getProjectGeneration, isCurrentProjectGeneration } from "./lifecycle";
@@ -83,10 +84,10 @@ function appendSessionPage(
 
 export async function fetchProjectSessionCatalog(
   projectId: string,
-  client: ApiClient,
+  rpc: ProjectRpcClient,
 ): Promise<SessionCatalog> {
   const cached = queryClient.getQueryData<SessionCatalog>(projectQueryKeys.sessions(projectId));
-  const result = await client.listProjectSessions({ perPage: SESSION_PAGE_SIZE });
+  const result = await rpc.call("sessions.listProject", { perPage: SESSION_PAGE_SIZE });
   const initialMessages = useProjectDataStore.getState().projects[projectId]?.initialMessageBySessionId ?? {};
   const fetchedIds = new Set(result.sessions.map((session) => session.id));
   const optimistic = cached?.sessions.filter(
@@ -98,11 +99,11 @@ export async function fetchProjectSessionCatalog(
   };
 }
 
-export function useProjectSessions(projectId: string, client: ApiClient | null) {
+export function useProjectSessions(projectId: string, rpc: ProjectRpcClient | null) {
   const sessionsQuery = useQuery({
     queryKey: projectQueryKeys.sessions(projectId),
-    queryFn: () => fetchProjectSessionCatalog(projectId, client!),
-    enabled: Boolean(projectId && client),
+    queryFn: () => fetchProjectSessionCatalog(projectId, rpc!),
+    enabled: Boolean(projectId && rpc),
   });
   return {
     sessions: sessionsQuery.data?.sessions ?? EMPTY_SESSIONS,
@@ -114,25 +115,25 @@ export function useProjectSessions(projectId: string, client: ApiClient | null) 
 
 async function findProjectSession(
   projectId: string,
-  client: ApiClient,
+  rpc: ProjectRpcClient,
   sessionId: string,
   cachedHint?: SessionInfo,
 ): Promise<SessionInfo | null> {
   const cached = cachedHint ?? getCachedSession(projectId, sessionId);
   if (cached) {
     try {
-      return await client.getSession(cached.agentId, cached.id);
+      return await rpc.call("sessions.get", { agentId: cached.agentId, sessionId: cached.id });
     } catch (error) {
-      if (error instanceof ApiError && error.status === 404) return null;
+      if (isRpcError(error, RpcErrorCode.AppNotFound)) return null;
       throw error;
     }
   }
-  const catalog = await client.listProjectSessions({ perPage: 100 });
+  const catalog = await rpc.call("sessions.listProject", { perPage: 100 });
   const direct = catalog.sessions.find((session) => session.id === sessionId);
   if (direct) return direct;
-  const agents = await ensureProjectAgents(projectId, client);
+  const agents = await ensureProjectAgents(projectId, rpc);
   const probes = await Promise.allSettled(
-    agents.map((agent) => client.getSession(agent.id, sessionId)),
+    agents.map((agent) => rpc.call("sessions.get", { agentId: agent.id, sessionId })),
   );
   for (const probe of probes) {
     if (probe.status === "fulfilled") return probe.value;
@@ -142,7 +143,7 @@ async function findProjectSession(
 
 export function useProjectSession(
   projectId: string,
-  client: ApiClient,
+  rpc: ProjectRpcClient,
   sessionId: string | null | undefined,
 ) {
   const activeQueryClient = useQueryClient();
@@ -154,7 +155,7 @@ export function useProjectSession(
   };
   return useQuery({
     queryKey: projectQueryKeys.session(projectId, sessionId ?? ""),
-    queryFn: () => findProjectSession(projectId, client, sessionId ?? "", findCachedInActive()),
+    queryFn: () => findProjectSession(projectId, rpc, sessionId ?? "", findCachedInActive()),
     enabled: Boolean(sessionId),
     placeholderData: findCachedInActive,
   });
@@ -162,26 +163,30 @@ export function useProjectSession(
 
 export function useSessionSearch(
   projectId: string,
-  client: ApiClient,
+  rpc: ProjectRpcClient,
   q: string,
   options?: { limit?: number },
 ) {
   return useQuery({
     queryKey: [...projectQueryKeys.sessionSearch(projectId, q), options?.limit ?? null],
-    queryFn: () => client.searchSessions(q, options),
-    enabled: Boolean(projectId && client && q.trim()),
+    queryFn: () =>
+      rpc.call("sessions.search", {
+        q,
+        ...(options?.limit !== undefined ? { limit: options.limit } : {}),
+      }),
+    enabled: Boolean(projectId && rpc && q.trim()),
   });
 }
 
 export async function ensureProjectSession(
   projectId: string,
-  client: ApiClient | null,
+  rpc: ProjectRpcClient | null,
   sessionId: string,
 ): Promise<SessionInfo | null> {
-  if (!client) return getCachedSession(projectId, sessionId) ?? null;
+  if (!rpc) return getCachedSession(projectId, sessionId) ?? null;
   return queryClient.ensureQueryData({
     queryKey: projectQueryKeys.session(projectId, sessionId),
-    queryFn: () => findProjectSession(projectId, client, sessionId),
+    queryFn: () => findProjectSession(projectId, rpc, sessionId),
   });
 }
 
@@ -203,7 +208,7 @@ export async function refreshProjectSessions(projectId: string): Promise<void> {
 
 export async function loadMoreProjectSessions(
   projectId: string,
-  client: ApiClient,
+  rpc: ProjectRpcClient,
   agentId: string,
 ): Promise<void> {
   const generation = getProjectGeneration(projectId);
@@ -215,10 +220,12 @@ export async function loadMoreProjectSessions(
   queryClient.setQueryData<SessionCatalog>(key, (catalog) =>
     catalog ? setPagingLoadingMore(catalog, agentId, true) : catalog);
   try {
-    const page = await client.listSessionsPage(agentId, {
+    const raw = await rpc.call("sessions.listByAgent", {
+      agentId,
       limit: SESSION_PAGE_SIZE,
       offset: paging.offset,
     });
+    const page: SessionPage = Array.isArray(raw) ? { items: raw, hasMore: false } : raw;
     if (!isCurrentProjectGeneration(projectId, generation)) return;
     queryClient.setQueryData<SessionCatalog>(key, (catalog) =>
       catalog ? appendSessionPage(catalog, agentId, page, paging.offset) : catalog);
@@ -231,13 +238,16 @@ export async function loadMoreProjectSessions(
 
 export async function createProjectSession(
   projectId: string,
-  client: ApiClient,
+  rpc: ProjectRpcClient,
   agentId: string,
   initialMessage?: string,
   title?: string,
 ): Promise<SessionInfo> {
   const generation = getProjectGeneration(projectId);
-  const { sessionId } = await client.createSession(agentId, title);
+  const { sessionId } = await rpc.call("sessions.create", {
+    agentId,
+    ...(title !== undefined ? { title } : {}),
+  });
   if (!sessionId) throw new Error("sessionId is required");
   const session: SessionInfo = {
     id: sessionId,
@@ -259,12 +269,16 @@ export async function createProjectSession(
 
 export async function renameProjectSession(
   projectId: string,
-  client: ApiClient,
+  rpc: ProjectRpcClient,
   session: SessionInfo,
   title: string,
 ): Promise<SessionInfo> {
   const generation = getProjectGeneration(projectId);
-  const updated = await client.renameSession(session.agentId, session.id, title);
+  const updated = await rpc.call("sessions.rename", {
+    agentId: session.agentId,
+    sessionId: session.id,
+    title,
+  });
   if (!isCurrentProjectGeneration(projectId, generation)) return updated;
   queryClient.setQueryData<SessionCatalog>(projectQueryKeys.sessions(projectId), (catalog) =>
     catalog ? replaceSession(catalog, session.id, updated) : catalog);
@@ -274,11 +288,11 @@ export async function renameProjectSession(
 
 export async function deleteProjectSession(
   projectId: string,
-  client: ApiClient,
+  rpc: ProjectRpcClient,
   session: SessionInfo,
 ): Promise<void> {
   const generation = getProjectGeneration(projectId);
-  await client.deleteSession(session.agentId, session.id);
+  await rpc.call("sessions.delete", { agentId: session.agentId, sessionId: session.id });
   if (!isCurrentProjectGeneration(projectId, generation)) return;
   queryClient.setQueryData<SessionCatalog>(projectQueryKeys.sessions(projectId), (catalog) =>
     catalog ? removeSession(catalog, session) : catalog);

@@ -1,7 +1,7 @@
 import { PlusIcon } from "lucide-react";
 import { MAX_FLOATING_PANELS } from "@spherse/contracts";
 import { useI18n } from "@spherse/i18n/react";
-import type { ApiClient } from "../../../lib/api";
+import type { ProjectRpcClient } from "../../../lib/rpc/typed";
 import { Button } from "../../../components/ui/button";
 import {
   Dialog,
@@ -18,17 +18,17 @@ import { useFloatingPanelsSettings } from "./use-floating-panels-settings";
 
 export function FloatingPanelsSettingsDialog({
   projectId,
-  client,
+  rpc,
   open,
   onOpenChange,
 }: {
   projectId: string;
-  client: ApiClient;
+  rpc: ProjectRpcClient;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useI18n();
-  const state = useFloatingPanelsSettings(projectId, client, open);
+  const state = useFloatingPanelsSettings(projectId, rpc, open);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

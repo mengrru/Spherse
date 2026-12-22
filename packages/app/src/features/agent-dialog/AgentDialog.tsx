@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { AGENT_TEMPLATE } from "@spherse/presets";
 import { useI18n } from "@spherse/i18n/react";
 import { useProjectCtx } from "../../context/project-context";
-import { useApiClient } from "../../lib/use-connection";
+import { useProjectRpc } from "../../lib/use-connection";
 import {
   Dialog,
   DialogContent,
@@ -28,7 +28,7 @@ interface AgentDialogProps {
 export function AgentDialog({ mode, agentId, onSubmit, onCancel }: AgentDialogProps) {
   const { t } = useI18n();
   const { projectId } = useProjectCtx();
-  const client = useApiClient(projectId);
+  const rpc = useProjectRpc(projectId);
   const [data, setData] = useState<LoadedAgentData | null>(
     mode === "create" ? { raw: AGENT_TEMPLATE, theme: "" } : null,
   );
@@ -37,7 +37,10 @@ export function AgentDialog({ mode, agentId, onSubmit, onCancel }: AgentDialogPr
   useEffect(() => {
     if (data || mode !== "edit" || !agentId) return;
     let cancelled = false;
-    Promise.all([client.getAgentRaw(agentId), client.getAgentTheme(agentId)])
+    Promise.all([
+      rpc.call("agents.getRaw", { id: agentId }).then((res) => res.content),
+      rpc.call("agents.getTheme", { id: agentId }),
+    ])
       .then(([raw, theme]) => {
         if (!cancelled) setData({ raw, theme });
       })
@@ -47,7 +50,7 @@ export function AgentDialog({ mode, agentId, onSubmit, onCancel }: AgentDialogPr
     return () => {
       cancelled = true;
     };
-  }, [data, mode, agentId, client]);
+  }, [data, mode, agentId, rpc]);
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onCancel(); }}>

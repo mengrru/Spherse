@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import type { ApiClient } from "../lib/api";
+import type { ProjectRpcClient } from "../lib/rpc/typed";
 import type {
   FloatingPanelDefaultPosition,
   FloatingPanelDefaultSize,
@@ -13,22 +13,22 @@ import { getProjectGeneration, isCurrentProjectGeneration } from "./project/life
 
 export function floatingPanelsQueryOptions(
   projectId: string | null,
-  client: ApiClient | null,
+  rpc: ProjectRpcClient | null,
   enabled = true,
 ) {
   return {
     queryKey: projectQueryKeys.floatingPanels(projectId ?? ""),
     queryFn: () => {
-      if (!client) throw new Error("API client unavailable");
-      return client.getFloatingPanelSettings();
+      if (!rpc) throw new Error("RPC client unavailable");
+      return rpc.call("settings.getFloatingPanels");
     },
     gcTime: Number.POSITIVE_INFINITY,
-    enabled: enabled && projectId != null && client != null,
+    enabled: enabled && projectId != null && rpc != null,
   };
 }
 
-export function useFloatingPanels(projectId: string | null, client: ApiClient | null) {
-  return useQuery(floatingPanelsQueryOptions(projectId, client));
+export function useFloatingPanels(projectId: string | null, rpc: ProjectRpcClient | null) {
+  return useQuery(floatingPanelsQueryOptions(projectId, rpc));
 }
 
 export async function invalidateFloatingPanels(projectId: string): Promise<void> {
@@ -49,7 +49,7 @@ function writeCacheIfCurrent(
 
 export async function addFloatingPanelSetting(
   projectId: string,
-  client: ApiClient,
+  rpc: ProjectRpcClient,
   input: {
     path: string;
     name?: string;
@@ -59,14 +59,20 @@ export async function addFloatingPanelSetting(
   },
 ): Promise<FloatingPanelMutationResponse> {
   const generation = getProjectGeneration(projectId);
-  const result = await client.addFloatingPanel(input);
+  const result = await rpc.call("settings.addFloatingPanel", {
+    path: input.path,
+    ...(input.name !== undefined ? { name: input.name } : {}),
+    ...(input.hidden !== undefined ? { hidden: input.hidden } : {}),
+    ...(input.defaultSize !== undefined ? { defaultSize: input.defaultSize } : {}),
+    ...(input.defaultPosition !== undefined ? { defaultPosition: input.defaultPosition } : {}),
+  });
   writeCacheIfCurrent(projectId, generation, result.panels);
   return result;
 }
 
 export async function updateFloatingPanelSetting(
   projectId: string,
-  client: ApiClient,
+  rpc: ProjectRpcClient,
   id: string,
   patch: {
     path?: string;
@@ -77,18 +83,25 @@ export async function updateFloatingPanelSetting(
   },
 ): Promise<FloatingPanelMutationResponse> {
   const generation = getProjectGeneration(projectId);
-  const result = await client.updateFloatingPanel(id, patch);
+  const result = await rpc.call("settings.updateFloatingPanel", {
+    id,
+    ...(patch.path !== undefined ? { path: patch.path } : {}),
+    ...(patch.name !== undefined ? { name: patch.name } : {}),
+    ...(patch.hidden !== undefined ? { hidden: patch.hidden } : {}),
+    ...(patch.defaultSize !== undefined ? { defaultSize: patch.defaultSize } : {}),
+    ...(patch.defaultPosition !== undefined ? { defaultPosition: patch.defaultPosition } : {}),
+  });
   writeCacheIfCurrent(projectId, generation, result.panels);
   return result;
 }
 
 export async function removeFloatingPanelSetting(
   projectId: string,
-  client: ApiClient,
+  rpc: ProjectRpcClient,
   id: string,
 ): Promise<FloatingPanelRemoveResponse> {
   const generation = getProjectGeneration(projectId);
-  const result = await client.removeFloatingPanel(id);
+  const result = await rpc.call("settings.removeFloatingPanel", { id });
   writeCacheIfCurrent(projectId, generation, result.panels);
   return result;
 }

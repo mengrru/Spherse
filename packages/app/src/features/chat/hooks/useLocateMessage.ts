@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
-import type { ApiClient } from "../../../lib/api";
+import type { ProjectRpcClient } from "../../../lib/rpc/typed";
 import type { ChatEntry } from "../model/entry";
 import { useChatSessionStore } from "../runtime/session-store";
 
@@ -10,7 +10,7 @@ const NO_ENTRIES: ChatEntry[] = [];
 
 interface UseLocateMessageParams {
   containerRef: RefObject<HTMLDivElement | null>;
-  client: ApiClient;
+  rpc: ProjectRpcClient;
   sessionId: string;
   agentId: string;
   locateSeq: number | null;
@@ -19,7 +19,7 @@ interface UseLocateMessageParams {
 
 export function useLocateMessage({
   containerRef,
-  client,
+  rpc,
   sessionId,
   agentId,
   locateSeq,
@@ -95,7 +95,7 @@ export function useLocateMessage({
     }
 
     if (history?.hasMore && !history.loadingMore && oldestSeq !== null && oldestSeq > locateSeq) {
-      useChatSessionStore.getState().loadMore(client, sessionId, agentId);
+      useChatSessionStore.getState().loadMore(rpc, sessionId, agentId);
     }
-  }, [locateSeq, targetLoaded, history, client, sessionId, agentId, containerRef]);
+  }, [locateSeq, targetLoaded, history, rpc, sessionId, agentId, containerRef]);
 }

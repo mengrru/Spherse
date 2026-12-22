@@ -117,11 +117,12 @@ export function createSessionLifecycle(
     record.link = link;
 
     const recovery = createSessionRecovery({
-      fetchPage: () => record.params.client.getSessionMessagesPage(
-        record.params.agentId,
-        sessionId,
-        { limit: 20 },
-      ),
+      fetchPage: () =>
+        record.params.rpc.call("sessions.messagesPage", {
+          agentId: record.params.agentId,
+          sessionId,
+          limit: 20,
+        }),
       applyPage: (page) => {
         host.updateSession(sessionId, (session) => {
           const merged = applyHistoryPage(session, page, "latest");

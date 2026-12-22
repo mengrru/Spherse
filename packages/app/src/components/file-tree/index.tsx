@@ -3,7 +3,7 @@ import type { ChangeEvent, DragEvent } from "react";
 import { useI18n } from "@spherse/i18n/react";
 import { cn } from "@/lib/utils";
 import { useProjectCtx } from "../../context/project-context";
-import { useApiClient } from "../../lib/use-connection";
+import { useProjectRpc, useResourceClient } from "../../lib/use-connection";
 import { useProjectDirectory } from "../../queries/content";
 import { useDelayedLoading } from "../../hooks/use-delayed-loading";
 import { useFileTreeController } from "./hooks/useFileTreeController";
@@ -45,10 +45,11 @@ export function FileTree({
 }: FileTreeProps) {
   const { t } = useI18n();
   const { projectId } = useProjectCtx();
-  const client = useApiClient(projectId);
+  const rpc = useProjectRpc(projectId);
+  const resources = useResourceClient(projectId);
   const basePath = rootPath ?? "";
-  const ctrl = useFileTreeController(client, onDeleted, projectId, onRenamed);
-  const rootQuery = useProjectDirectory(projectId, client, basePath);
+  const ctrl = useFileTreeController(rpc, resources, onDeleted, projectId, onRenamed);
+  const rootQuery = useProjectDirectory(projectId, rpc, basePath);
   const showRootLoading = useDelayedLoading(rootQuery.isPending);
   const items = useMemo(
     () => (rootQuery.data ? buildTreeItems(rootQuery.data, basePath) : []),
@@ -99,7 +100,7 @@ export function FileTree({
 
   const ctxValue = {
     projectId,
-    client,
+    rpc,
     selectedFilePath,
     expandedPaths: ctrl.expandedPaths,
     creating: ctrl.creating,

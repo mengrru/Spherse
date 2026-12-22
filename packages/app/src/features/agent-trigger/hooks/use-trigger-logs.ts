@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import type { ApiClient } from "../../../lib/api";
+import type { ProjectRpcClient } from "../../../lib/rpc/typed";
 import type { TriggerLogEntry } from "../../../lib/types";
 import { LOG_LIMIT } from "../constants";
 
 export function useTriggerLogs(
-  client: ApiClient,
+  rpc: ProjectRpcClient,
   agentId: string,
   active: boolean,
   triggerEventVersion: number,
@@ -12,7 +12,7 @@ export function useTriggerLogs(
   const [logs, setLogs] = useState<TriggerLogEntry[]>([]);
   useEffect(() => {
     if (!active) return;
-    client.getTriggerLogs(agentId, LOG_LIMIT).then(setLogs).catch(() => {});
-  }, [client, agentId, active, triggerEventVersion]);
+    rpc.call("triggers.logs", { agentId, limit: LOG_LIMIT }).then(setLogs).catch(() => {});
+  }, [rpc, agentId, active, triggerEventVersion]);
   return logs;
 }

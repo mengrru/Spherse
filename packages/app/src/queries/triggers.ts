@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import type { ApiClient } from "../lib/api";
+import type { TriggerCreateRequest, TriggerUpdateRequest } from "@spherse/contracts";
+import type { ProjectRpcClient } from "../lib/rpc/typed";
 import { queryClient } from "./client";
 import { projectQueryKeys } from "./keys";
 import type { ProjectTriggerListResponse, TriggerEntry, TriggerInfo } from "../lib/types";
@@ -19,20 +20,20 @@ export function selectAgentHasEnabledTrigger(
   return triggers.some((trigger) => trigger.agentId === agentId && trigger.enabled);
 }
 
-export function projectTriggersQueryOptions(projectId: string, client: ApiClient) {
+export function projectTriggersQueryOptions(projectId: string, rpc: ProjectRpcClient) {
   return {
     queryKey: projectQueryKeys.triggers(projectId),
-    queryFn: () => client.listProjectTriggers(),
+    queryFn: () => rpc.call("triggers.listProject"),
     gcTime: Number.POSITIVE_INFINITY,
   };
 }
 
-export function useProjectTriggers(projectId: string, client: ApiClient) {
-  return useQuery(projectTriggersQueryOptions(projectId, client));
+export function useProjectTriggers(projectId: string, rpc: ProjectRpcClient) {
+  return useQuery(projectTriggersQueryOptions(projectId, rpc));
 }
 
-export function useAgentTriggers(projectId: string, client: ApiClient, agentId: string) {
-  const query = useQuery(projectTriggersQueryOptions(projectId, client));
+export function useAgentTriggers(projectId: string, rpc: ProjectRpcClient, agentId: string) {
+  const query = useQuery(projectTriggersQueryOptions(projectId, rpc));
   return {
     triggers: selectAgentTriggers(query.data?.triggers, agentId),
     isPending: query.isPending,
@@ -41,11 +42,11 @@ export function useAgentTriggers(projectId: string, client: ApiClient, agentId: 
 
 export function useAgentHasEnabledTrigger(
   projectId: string,
-  client: ApiClient,
+  rpc: ProjectRpcClient,
   agentId: string,
   enabled = true,
 ) {
-  const query = useQuery({ ...projectTriggersQueryOptions(projectId, client), enabled });
+  const query = useQuery({ ...projectTriggersQueryOptions(projectId, rpc), enabled });
   return enabled && selectAgentHasEnabledTrigger(query.data?.triggers, agentId);
 }
 
@@ -55,42 +56,42 @@ export async function invalidateProjectTriggers(projectId: string): Promise<void
 
 export async function createAgentTrigger(
   projectId: string,
-  client: ApiClient,
+  rpc: ProjectRpcClient,
   agentId: string,
-  data: Parameters<ApiClient["createTrigger"]>[1],
+  data: TriggerCreateRequest,
 ): Promise<void> {
-  await client.createTrigger(agentId, data);
+  await rpc.call("triggers.create", { agentId, ...data });
   await invalidateProjectTriggers(projectId);
 }
 
 export async function updateAgentTrigger(
   projectId: string,
-  client: ApiClient,
+  rpc: ProjectRpcClient,
   agentId: string,
   triggerId: string,
-  data: Parameters<ApiClient["updateTrigger"]>[2],
+  data: TriggerUpdateRequest,
 ): Promise<void> {
-  await client.updateTrigger(agentId, triggerId, data);
+  await rpc.call("triggers.update", { agentId, triggerId, ...data });
   await invalidateProjectTriggers(projectId);
 }
 
 export async function deleteAgentTrigger(
   projectId: string,
-  client: ApiClient,
+  rpc: ProjectRpcClient,
   agentId: string,
   triggerId: string,
 ): Promise<void> {
-  await client.deleteTrigger(agentId, triggerId);
+  await rpc.call("triggers.delete", { agentId, triggerId });
   await invalidateProjectTriggers(projectId);
 }
 
 export async function resetAgentTriggerBinding(
   projectId: string,
-  client: ApiClient,
+  rpc: ProjectRpcClient,
   agentId: string,
   triggerId: string,
 ): Promise<TriggerEntry | null> {
-  const result = await client.resetTriggerBinding(agentId, triggerId);
+  const result = await rpc.call("triggers.resetBinding", { agentId, triggerId });
   await invalidateProjectTriggers(projectId);
   return result;
 }

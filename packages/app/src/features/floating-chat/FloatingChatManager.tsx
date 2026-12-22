@@ -2,7 +2,7 @@ import { Suspense, useEffect } from "react";
 import { useParams, useNavigate } from "react-router";
 import { useProjectCtx } from "../../context/project-context";
 import { useFloatingChatStore } from "./store";
-import { useApiClient } from "../../lib/use-connection";
+import { useProjectRpc } from "../../lib/use-connection";
 import { useProjectCatalog, useProjectSession } from "../../queries/project";
 import { lazyWithRetry } from "../../lib/lazy-with-retry";
 
@@ -17,9 +17,9 @@ export function FloatingChatManager() {
   const floatingChat = useFloatingChatStore((s) =>
     projectId ? s.byProject[projectId] : undefined,
   );
-  const client = useApiClient(projectId);
-  const { sessions, agents } = useProjectCatalog(projectId, client);
-  const floatingSessionQuery = useProjectSession(projectId, client, floatingChat?.sessionId);
+  const rpc = useProjectRpc(projectId);
+  const { sessions, agents } = useProjectCatalog(projectId, rpc);
+  const floatingSessionQuery = useProjectSession(projectId, rpc, floatingChat?.sessionId);
   const setFloatingChat = useFloatingChatStore((s) => s.setFloatingChat);
 
   const session = floatingChat

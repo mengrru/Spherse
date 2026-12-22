@@ -3,12 +3,15 @@ import { userEvent } from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { renderWithProviders } from "../../test/render";
+import { createMockResourceClient } from "../../test/rpc";
 import { UserBubble } from "./UserBubble";
 
+const mockResources = createMockResourceClient({
+  getPreviewUrl: (path: string) => `http://localhost:5173/api/projects/p1/preview/${path}`,
+});
+
 vi.mock("../../lib/use-connection", () => ({
-  useApiClient: () => ({
-    getPreviewUrl: (path: string) => `http://localhost:5173/api/projects/p1/preview/${path}`,
-  }),
+  useResourceClient: () => mockResources,
   useConnection: () => ({ baseUrl: "http://localhost:5173", accessToken: null }),
 }));
 

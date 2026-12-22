@@ -51,7 +51,7 @@ const ProjectMarketDialog = lazyWithRetry(() =>
     default: m.ProjectMarketDialog,
   })),
 );
-import { useApiClient, useGlobalApiClient } from "../../lib/use-connection";
+import { useGlobalRpc, useProjectRpc } from "../../lib/use-connection";
 import { useCustomSidePanel } from "../../queries/custom-side-panel";
 import { useCustomSidePanelStore } from "../../stores/custom-side-panel-store";
 import { cn } from "../../lib/utils";
@@ -90,26 +90,26 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
     useProjectZipActions();
   const [settingsProjectId, setSettingsProjectId] = useState<string | null>(null);
   const settingsProject = settingsProjectId ? projects.get(settingsProjectId) : null;
-  const settingsClient = useApiClient(settingsProjectId);
+  const settingsRpc = useProjectRpc(settingsProjectId);
   const [themeSettingsProjectId, setThemeSettingsProjectId] = useState<string | null>(null);
   const themeSettingsProject = themeSettingsProjectId ? projects.get(themeSettingsProjectId) : null;
-  const themeClient = useApiClient(themeSettingsProjectId);
+  const themeRpc = useProjectRpc(themeSettingsProjectId);
   const [sidePanelSettingsProjectId, setSidePanelSettingsProjectId] = useState<string | null>(null);
   const sidePanelSettingsProject = sidePanelSettingsProjectId
     ? projects.get(sidePanelSettingsProjectId)
     : null;
-  const sidePanelSettingsClient = useApiClient(sidePanelSettingsProjectId);
+  const sidePanelSettingsRpc = useProjectRpc(sidePanelSettingsProjectId);
   const [floatingPanelsSettingsProjectId, setFloatingPanelsSettingsProjectId] = useState<string | null>(null);
   const floatingPanelsSettingsProject = floatingPanelsSettingsProjectId
     ? projects.get(floatingPanelsSettingsProjectId)
     : null;
-  const floatingPanelsSettingsClient = useApiClient(floatingPanelsSettingsProjectId);
+  const floatingPanelsSettingsRpc = useProjectRpc(floatingPanelsSettingsProjectId);
 
-  const globalClient = useGlobalApiClient();
-  const activeProjectClient = useApiClient(activeProjectId);
+  const globalRpc = useGlobalRpc();
+  const activeProjectRpc = useProjectRpc(activeProjectId);
   const { data: customSidePanelData, isError: customSidePanelError } = useCustomSidePanel(
     activeProjectId,
-    activeProjectClient,
+    activeProjectRpc,
   );
   const customSidePanelPath = customSidePanelError ? null : customSidePanelData?.path;
   const customSidePanelActive = useCustomSidePanelStore(
@@ -273,45 +273,45 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      {settingsProject && settingsClient && settingsProjectId && (
+      {settingsProject && settingsRpc && settingsProjectId && (
         <Suspense fallback={null}>
           <WelcomePageSettingsDialog
             key={settingsProjectId}
             projectId={settingsProjectId}
-            client={settingsClient}
+            rpc={settingsRpc}
             open={true}
             onOpenChange={(open) => { if (!open) setSettingsProjectId(null); }}
           />
         </Suspense>
       )}
-      {themeSettingsProject && themeClient && themeSettingsProjectId && (
+      {themeSettingsProject && themeRpc && themeSettingsProjectId && (
         <Suspense fallback={null}>
           <ThemeSettingsDialog
             key={themeSettingsProjectId}
             projectId={themeSettingsProjectId}
-            client={themeClient}
+            rpc={themeRpc}
             open={true}
             onOpenChange={(open) => { if (!open) setThemeSettingsProjectId(null); }}
           />
         </Suspense>
       )}
-      {sidePanelSettingsProject && sidePanelSettingsClient && sidePanelSettingsProjectId && (
+      {sidePanelSettingsProject && sidePanelSettingsRpc && sidePanelSettingsProjectId && (
         <Suspense fallback={null}>
           <SidePanelSettingsDialog
             key={sidePanelSettingsProjectId}
             projectId={sidePanelSettingsProjectId}
-            client={sidePanelSettingsClient}
+            rpc={sidePanelSettingsRpc}
             open={true}
             onOpenChange={(open) => { if (!open) setSidePanelSettingsProjectId(null); }}
           />
         </Suspense>
       )}
-      {floatingPanelsSettingsProject && floatingPanelsSettingsClient && floatingPanelsSettingsProjectId && (
+      {floatingPanelsSettingsProject && floatingPanelsSettingsRpc && floatingPanelsSettingsProjectId && (
         <Suspense fallback={null}>
           <FloatingPanelsSettingsDialog
             key={floatingPanelsSettingsProjectId}
             projectId={floatingPanelsSettingsProjectId}
-            client={floatingPanelsSettingsClient}
+            rpc={floatingPanelsSettingsRpc}
             open={true}
             onOpenChange={(open) => { if (!open) setFloatingPanelsSettingsProjectId(null); }}
           />
@@ -334,12 +334,12 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
       {createProjectOpen && (
         <BrowserCreateProjectDialog open={createProjectOpen} onOpenChange={setCreateProjectOpen} />
       )}
-      {globalClient && marketEnabled && (marketOpen || marketMounted) && (
+      {globalRpc && marketEnabled && (marketOpen || marketMounted) && (
         <Suspense fallback={null}>
           <ProjectMarketDialog
             open={marketOpen}
             onOpenChange={setMarketOpen}
-            client={globalClient}
+            rpc={globalRpc}
           />
         </Suspense>
       )}

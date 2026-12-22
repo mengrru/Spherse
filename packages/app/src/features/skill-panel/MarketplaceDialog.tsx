@@ -9,8 +9,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../../components/ui/dialog";
+import { RpcErrorCode } from "@spherse/contracts";
 import { useProjectCtx } from "../../context/project-context";
-import { ApiError, type ApiClient } from "../../lib/api";
+import { isRpcError } from "../../lib/rpc/errors";
+import type { ProjectRpcClient } from "../../lib/rpc/typed";
 import {
   invalidateMarketplaceQueries,
   invalidateProjectSkillQueries,
@@ -25,16 +27,16 @@ type CardStatus = "idle" | "installing" | "error";
 export function MarketplaceDialog({
   open,
   onOpenChange,
-  client,
+  rpc,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  client: ApiClient;
+  rpc: ProjectRpcClient;
 }) {
   const { projectId } = useProjectCtx();
   const { t } = useI18n();
-  const skillsQuery = useProjectSkills(projectId, client);
-  const marketQuery = useMarketplaceSkills(projectId, client, open);
+  const skillsQuery = useProjectSkills(projectId, rpc);
+  const marketQuery = useMarketplaceSkills(projectId, rpc, open);
   const [statuses, setStatuses] = useState<Record<string, CardStatus>>({});
 
   useEffect(() => {
@@ -58,7 +60,7 @@ export function MarketplaceDialog({
   const handleInstall = async (name: string, version: string, isUpdate: boolean) => {
     setStatus(name, "installing");
     try {
-      const skill = await client.installMarketplaceSkill(name, version);
+      const skill = await rpc.call("skills.installMarketplace", { name, version });
       await invalidateProjectSkillQueries(projectId);
       await invalidateProjectFileQueries(projectId, `.spherse/skills/${name}`);
       setStatus(name, "idle");
@@ -68,7 +70,7 @@ export function MarketplaceDialog({
         toast.success(t("skill-panel.marketplace.installSuccess", { name }));
       }
     } catch (err) {
-      if (err instanceof ApiError && err.status === 409) {
+      if (isRpcError(err, RpcErrorCode.AppInvalidState)) {
         toast.error(t("skill-panel.marketplace.manifestChanged"));
         await invalidateMarketplaceQueries(projectId);
         setStatus(name, "idle");

@@ -6,16 +6,21 @@ import { SidebarProvider } from "../../components/ui/sidebar";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { seedFullConnectionCapabilities } from "../../test/capabilities";
 import { createTestQueryClient, renderWithProviders } from "../../test/render";
+import { createMockProjectRpc, createMockResourceClient } from "../../test/rpc";
 import { SkillPanel } from "./index";
 
+const mockProjectRpc = createMockProjectRpc({
+  "content.list": vi.fn(async () => []),
+  "skills.list": vi.fn(async () => []),
+  "skills.listMarketplace": vi.fn(async () => ({ schemaVersion: 1, generatedAt: "", skills: [] })),
+  "skills.create": vi.fn(),
+  "skills.install": vi.fn(),
+});
+const mockResources = createMockResourceClient();
+
 vi.mock("../../lib/use-connection", () => ({
-  useApiClient: () => ({
-    listContent: vi.fn(async () => []),
-    listSkills: vi.fn(async () => []),
-    listMarketplaceSkills: vi.fn(async () => ({ schemaVersion: 1, generatedAt: "", skills: [] })),
-    createSkill: vi.fn(),
-    installSkill: vi.fn(),
-  }),
+  useProjectRpc: () => mockProjectRpc,
+  useResourceClient: () => mockResources,
   useConnection: () => ({ baseUrl: "http://localhost:5173", accessToken: null }),
 }));
 

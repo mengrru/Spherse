@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { useI18n } from "@spherse/i18n/react";
 import { PlusIcon, Trash2Icon, PencilIcon, AlertTriangleIcon } from "lucide-react";
 import type { AgentMcpConfig, McpServerConfig } from "../../lib/types";
-import { useApiClient } from "../../lib/use-connection";
+import { useProjectRpc } from "../../lib/use-connection";
 import {
   Dialog,
   DialogContent,
@@ -44,8 +44,8 @@ interface McpDialogProps {
 export function McpDialog({ open, onOpenChange, agentId, projectId }: McpDialogProps) {
   const { t } = useI18n();
   const stdioEnabled = useFeature("agent-mcp-stdio");
-  const client = useApiClient(projectId);
-  const { agents } = useProjectAgents(projectId, client);
+  const rpc = useProjectRpc(projectId);
+  const { agents } = useProjectAgents(projectId, rpc);
   const agentName = agents.find((agent) => agent.id === agentId)?.name ?? "";
   const [servers, setServers] = useState<McpServerConfig[]>([]);
   const [loading, setLoading] = useState(false);
@@ -62,14 +62,14 @@ export function McpDialog({ open, onOpenChange, agentId, projectId }: McpDialogP
     setDraft(null);
     setEditingId(null);
     setDeleteTarget(null);
-    client
-      .getAgentMcp(agentId)
+    rpc
+      .call("agents.getMcp", { id: agentId })
       .then((config: AgentMcpConfig) => setServers(config.servers ?? []))
       .catch((err: unknown) =>
         toast.error(t("agent-mcp.loadFailed", { message: (err as Error).message })),
       )
       .finally(() => setLoading(false));
-  }, [client, open, agentId, t]);
+  }, [rpc, open, agentId, t]);
 
   function patchDraft(patch: Partial<McpServerDraft>) {
     setDraft((prev) => (prev ? { ...prev, ...patch } : prev));
@@ -115,7 +115,7 @@ export function McpDialog({ open, onOpenChange, agentId, projectId }: McpDialogP
   async function handleSaveAll() {
     setSaving(true);
     try {
-      await client.updateAgentMcp(agentId, { servers });
+      await rpc.call("agents.updateMcp", { id: agentId, servers });
       toast.success(t("agent-mcp.saved"));
       onOpenChange(false);
     } catch (err) {

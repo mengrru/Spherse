@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { useI18n } from "@spherse/i18n/react";
 import type { ImageCard } from "./types";
 import { useProjectCtx } from "../../context/project-context";
-import { useApiClient } from "../../lib/use-connection";
+import { useProjectRpc, useResourceClient } from "../../lib/use-connection";
 import { useHostBridge } from "../../context/host-bridge-context";
 import { isPathInsideProject, joinProjectPath } from "../../lib/project-path";
 import { usePreviewTicketStatus } from "../../stores/preview-ticket-store";
@@ -15,11 +15,12 @@ interface ImageCardRendererProps {
 export function ImageCardRenderer({ card }: ImageCardRendererProps) {
   const { t } = useI18n();
   const { projectRoot, projectId } = useProjectCtx();
-  const client = useApiClient(projectId);
+  const rpc = useProjectRpc(projectId);
+  const resources = useResourceClient(projectId);
   const bridge = useHostBridge();
   const { readyEpoch } = usePreviewTicketStatus(projectId);
   void readyEpoch;
-  const imagePreviewUrl = card.path && client ? client.getPreviewUrl(card.path) : "";
+  const imagePreviewUrl = card.path && resources ? resources.getPreviewUrl(card.path) : "";
 
   async function handleExport() {
     if (!card.path) return;
@@ -28,8 +29,8 @@ export function ImageCardRenderer({ card }: ImageCardRendererProps) {
     const suggestedName = `image-${Date.now()}.${ext}`;
 
     if (!bridge.showSaveDialog) {
-      if (!client) return;
-      const previewUrl = client.getPreviewUrl(card.path);
+      if (!resources) return;
+      const previewUrl = resources.getPreviewUrl(card.path);
       if (!previewUrl) return;
       try {
         const res = await fetch(previewUrl);
@@ -41,7 +42,7 @@ export function ImageCardRenderer({ card }: ImageCardRendererProps) {
       return;
     }
 
-    if (!client || !projectRoot) return;
+    if (!rpc || !projectRoot) return;
 
     const defaultPath = joinProjectPath(projectRoot, suggestedName);
 
@@ -60,7 +61,7 @@ export function ImageCardRenderer({ card }: ImageCardRendererProps) {
     }
 
     try {
-      await client.exportImage(card.path, filePath);
+      await rpc.call("images.export", { src: card.path, dest: filePath });
       toast.success(t("chat.imageExportSuccess"));
     } catch (err) {
       toast.error(t("chat.imageExportFailed", { message: (err as Error).message }));

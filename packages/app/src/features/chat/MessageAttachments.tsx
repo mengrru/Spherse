@@ -4,7 +4,7 @@ import { XIcon } from "lucide-react";
 import { useI18n } from "@spherse/i18n/react";
 import type { ChatAttachment } from "./types";
 import { useProjectCtx } from "../../context/project-context";
-import { useApiClient } from "../../lib/use-connection";
+import { useResourceClient } from "../../lib/use-connection";
 import { usePreviewTicketStatus } from "../../stores/preview-ticket-store";
 
 interface MessageAttachmentsProps {
@@ -14,7 +14,7 @@ interface MessageAttachmentsProps {
 export function MessageAttachments({ attachments }: MessageAttachmentsProps) {
   const { t } = useI18n();
   const { projectId } = useProjectCtx();
-  const client = useApiClient(projectId);
+  const resources = useResourceClient(projectId);
   const { readyEpoch } = usePreviewTicketStatus(projectId);
   void readyEpoch;
   const [openPath, setOpenPath] = useState<string | null>(null);
@@ -28,16 +28,16 @@ export function MessageAttachments({ attachments }: MessageAttachmentsProps) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [openPath]);
 
-  if (!client) return null;
+  if (!resources) return null;
   const images = attachments.filter((a) => a.type === "image");
   if (images.length === 0) return null;
-  const openSrc = openPath ? client.getPreviewUrl(openPath) : "";
+  const openSrc = openPath ? resources.getPreviewUrl(openPath) : "";
 
   return (
     <>
       <div className="mt-2 flex flex-wrap gap-2">
         {images.map((att) => {
-          const src = client.getPreviewUrl(att.path);
+          const src = resources.getPreviewUrl(att.path);
           if (!src) return null;
           return (
             <button

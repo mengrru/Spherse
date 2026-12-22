@@ -27,7 +27,7 @@ import {
 import { Button } from "../../components/ui/button";
 import { BugIcon, RefreshCwIcon, DatabaseIcon, TrashIcon, CodeIcon, ScrollTextIcon, FileJsonIcon } from "lucide-react";
 import { useAppStore } from "../../stores/app-store";
-import { useApiClient } from "../../lib/use-connection";
+import { useProjectRpc } from "../../lib/use-connection";
 import { useHostBridge } from "../../context/host-bridge-context";
 import { lazyWithRetry } from "../../lib/lazy-with-retry";
 
@@ -48,7 +48,7 @@ export function DebugMenu() {
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   const projects = useAppStore((s) => s.projects);
   const activeProject = activeProjectId ? projects.get(activeProjectId) : null;
-  const client = useApiClient(activeProjectId);
+  const rpc = useProjectRpc(activeProjectId);
 
   const sessionId = chatMatch?.params.sessionId ?? null;
 
@@ -159,7 +159,7 @@ export function DebugMenu() {
           <TurnContextDialog
             key={sessionId}
             projectId={activeProjectId}
-            client={client}
+            rpc={rpc}
             sessionId={sessionId}
             onClose={() => setOverlay(null)}
           />

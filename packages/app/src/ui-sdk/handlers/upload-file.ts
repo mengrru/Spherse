@@ -3,7 +3,7 @@ import { registerAction } from "../registry";
 import { respond } from "../respond";
 import { INVALID_NAME_RE } from "../../components/file-tree/tree-model";
 import { invalidateProjectFileQueries } from "../../queries/content";
-import { ApiError } from "../../lib/api";
+import { getErrorCode } from "../../lib/rpc/errors";
 import { isFeatureEnabled } from "../../lib/feature-registry";
 
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
@@ -63,7 +63,7 @@ registerAction("uploadFile", async (params, ctx) => {
   const fail = (error: string) => respond(ctx, false, { error });
 
   if (!isFeatureEnabled("file-upload", ctx.featureEnv)) return fail("not_supported");
-  if (!ctx.client) return fail("bad_request");
+  if (!ctx.resources) return fail("bad_request");
   if (!(data instanceof Blob)) return fail("bad_request");
 
   const dir = validateDirPath(dirPath);
@@ -84,9 +84,9 @@ registerAction("uploadFile", async (params, ctx) => {
       : new File([data], finalName, { type: data.type });
   let res;
   try {
-    res = await ctx.client.uploadFile(dir.dirPath, file);
+    res = await ctx.resources.uploadFile(dir.dirPath, file);
   } catch (err) {
-    if (err instanceof ApiError && err.code === UPLOAD_ERROR_CODES.FILE_TOO_LARGE) {
+    if (getErrorCode(err) === UPLOAD_ERROR_CODES.FILE_TOO_LARGE) {
       return fail("file_too_large");
     }
     return fail("upload_failed");

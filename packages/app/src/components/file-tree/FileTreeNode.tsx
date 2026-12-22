@@ -103,7 +103,7 @@ function DirectoryNode({ item, depth }: { item: TreeItem; depth: number }) {
   const { t } = useI18n();
   const {
     projectId,
-    client,
+    rpc,
     expandedPaths,
     creating,
     renaming,
@@ -123,7 +123,7 @@ function DirectoryNode({ item, depth }: { item: TreeItem; depth: number }) {
   } = useFileTreeCtx();
 
   const expanded = expandedPaths.has(item.path);
-  const query = useProjectDirectory(projectId, client, item.path, { enabled: expanded });
+  const query = useProjectDirectory(projectId, rpc, item.path, { enabled: expanded });
   const items = useMemo(
     () => (query.data ? buildTreeItems(query.data, item.path) : []),
     [query.data, item.path],

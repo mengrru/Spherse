@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ApiClient } from "../../lib/api";
+import { beforeEach, describe, expect, it } from "vitest";
+import { createMockProjectRpc } from "../../test/rpc";
 import { getCachedTriggersForAgent, useTriggerStore } from "./store";
 import { queryClient } from "../../queries/client";
 import { projectQueryKeys } from "../../queries/keys";
@@ -56,25 +56,29 @@ describe("useTriggerStore", () => {
 
   it("runTrigger optimistically marks running and keeps the mark while the API call is in flight", async () => {
     let resolveRun!: () => void;
-    const client = {
-      runTrigger: vi.fn().mockReturnValue(new Promise<void>((resolve) => { resolveRun = resolve; })),
-    } as unknown as ApiClient;
+    const rpc = createMockProjectRpc({
+      "triggers.run": () =>
+        new Promise<{ ok: true }>((resolve) => {
+          resolveRun = () => resolve({ ok: true });
+        }),
+    });
 
-    const pending = useTriggerStore.getState().runTrigger("project-1", client, "agent-1", "trig-1");
+    const pending = useTriggerStore.getState().runTrigger("project-1", rpc, "agent-1", "trig-1");
 
     expect(useTriggerStore.getState().byProject["project-1"]?.runningTriggerIdsByAgent["agent-1"]).toEqual(["trig-1"]);
     resolveRun();
     await pending;
+    expect(rpc.call).toHaveBeenCalledWith("triggers.run", { agentId: "agent-1", triggerId: "trig-1" });
     expect(useTriggerStore.getState().byProject["project-1"]?.runningTriggerIdsByAgent["agent-1"]).toEqual(["trig-1"]);
   });
 
   it("runTrigger rolls back the running mark when the API call fails", async () => {
-    const client = {
-      runTrigger: vi.fn().mockRejectedValue(new Error("boom")),
-    } as unknown as ApiClient;
+    const rpc = createMockProjectRpc({
+      "triggers.run": () => Promise.reject(new Error("boom")),
+    });
 
     await expect(
-      useTriggerStore.getState().runTrigger("project-1", client, "agent-1", "trig-1"),
+      useTriggerStore.getState().runTrigger("project-1", rpc, "agent-1", "trig-1"),
     ).rejects.toThrow("boom");
 
     expect(useTriggerStore.getState().byProject["project-1"]?.runningTriggerIdsByAgent["agent-1"]).toEqual([]);

@@ -1,5 +1,5 @@
 import { useCallback, useEffect } from "react";
-import type { ApiClient } from "../../../lib/api";
+import type { ProjectRpcClient } from "../../../lib/rpc/typed";
 import type { AttachedImage } from "../types";
 import { useChatSessionStore } from "../runtime/session-store";
 import type { ChatConnectionState } from "../runtime/session-state";
@@ -8,7 +8,7 @@ import { useChatGroups } from "./useChatGroups";
 const IDLE_CONNECTION: ChatConnectionState = { state: "idle", attempt: 0, delayMs: 0 };
 
 export function useChatSession({
-  client,
+  rpc,
   sessionId,
   baseUrl,
   projectId,
@@ -16,7 +16,7 @@ export function useChatSession({
   initialMessage,
   accessToken,
 }: {
-  client: ApiClient;
+  rpc: ProjectRpcClient;
   sessionId: string;
   baseUrl: string;
   projectId: string;
@@ -26,7 +26,7 @@ export function useChatSession({
 }) {
   useEffect(() => {
     useChatSessionStore.getState().attach(
-      client,
+      rpc,
       sessionId,
       baseUrl,
       projectId,
@@ -35,7 +35,7 @@ export function useChatSession({
       accessToken,
     );
     return () => useChatSessionStore.getState().detach(sessionId);
-  }, [client, sessionId, baseUrl, projectId, agentId, initialMessage, accessToken]);
+  }, [rpc, sessionId, baseUrl, projectId, agentId, initialMessage, accessToken]);
 
   const timeline = useChatGroups(sessionId);
   const streaming = useChatSessionStore(
@@ -80,8 +80,8 @@ export function useChatSession({
     [sessionId],
   );
   const retryHistory = useCallback(
-    () => useChatSessionStore.getState().retryHistory(client, agentId, sessionId),
-    [client, agentId, sessionId],
+    () => useChatSessionStore.getState().retryHistory(rpc, agentId, sessionId),
+    [rpc, agentId, sessionId],
   );
   const respondApproval = useCallback(
     (requestId: string, approved: boolean) =>
@@ -94,8 +94,8 @@ export function useChatSession({
     [sessionId],
   );
   const loadMore = useCallback(
-    () => useChatSessionStore.getState().loadMore(client, sessionId, agentId),
-    [client, sessionId, agentId],
+    () => useChatSessionStore.getState().loadMore(rpc, sessionId, agentId),
+    [rpc, sessionId, agentId],
   );
 
   return {

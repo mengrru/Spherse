@@ -6,7 +6,7 @@ await import("./clipboard");
 function makeCtx() {
   const postMessage = vi.fn();
   return {
-    client: null,
+    rpc: null,
     projectId: "p1",
     navigate: vi.fn(),
     featureEnv: { surface: "desktop" as const, viewport: "wide" as const, pointer: "fine" as const },

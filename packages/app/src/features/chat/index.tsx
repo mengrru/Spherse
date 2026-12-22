@@ -3,7 +3,7 @@ import type { AgentSummary } from "../../lib/types";
 import { useNavigate } from "react-router";
 import { useHostBridge } from "../../context/host-bridge-context";
 import { useProjectCtx } from "../../context/project-context";
-import { useApiClient, useConnection } from "../../lib/use-connection";
+import { useConnection, useProjectRpc, useResourceClient } from "../../lib/use-connection";
 import { useFeature } from "../../lib/use-feature";
 import { useViewport } from "../../hooks/use-viewport";
 import { useProjectAgentProfile } from "../../queries/project";
@@ -38,7 +38,8 @@ const NOOP = () => {};
 export function Chat({ sessionId, agent, onNavigateToPath, initialMessage, onClose, hideHeader, locateSeq = null, onLocated }: ChatProps) {
   const bridge = useHostBridge();
   const { projectId } = useProjectCtx();
-  const client = useApiClient(projectId);
+  const rpc = useProjectRpc(projectId);
+  const resources = useResourceClient(projectId);
   const { baseUrl, accessToken } = useConnection();
   const { t } = useI18n();
   const navigate = useNavigate();
@@ -48,7 +49,7 @@ export function Chat({ sessionId, agent, onNavigateToPath, initialMessage, onClo
   const floatingChatEnabled = useFeature("floating-chat");
   const dispatchAction = useDispatchAction();
   const openFloat = useFloatingContentBrowserStore((s) => s.openFloat);
-  const profileQuery = useProjectAgentProfile(projectId, client, agent.id, !hideHeader);
+  const profileQuery = useProjectAgentProfile(projectId, rpc, agent.id, !hideHeader);
   const quickLinks = useMemo(() => profileQuery.data?.quickLinks ?? [], [profileQuery.data?.quickLinks]);
   const [activeQuickLink, setActiveQuickLink] = useState<string | null>(null);
   const {
@@ -74,7 +75,7 @@ export function Chat({ sessionId, agent, onNavigateToPath, initialMessage, onClo
     respondQuestion,
     loadMore,
   } = useChatSession({
-    client,
+    rpc,
     sessionId,
     baseUrl,
     projectId,
@@ -85,13 +86,13 @@ export function Chat({ sessionId, agent, onNavigateToPath, initialMessage, onClo
   const { containerRef, isAtBottom, scrollToBottom } = useChatScroll(entries, sessionId, loadingMore, thinking);
   useLocateMessage({
     containerRef,
-    client,
+    rpc,
     sessionId,
     agentId: agent.id,
     locateSeq,
     onLocated: onLocated ?? NOOP,
   });
-  const themeHref = useAgentTheme(client, agent.id, agent.slug, projectId);
+  const themeHref = useAgentTheme(resources, agent.id, agent.slug, projectId);
   const wasStreamingRef = useRef(false);
   const lastCreditsRefreshRef = useRef(0);
 

@@ -7,7 +7,7 @@ import {
   type AgentUpdatedEvent,
   type SessionUpdatedEvent,
 } from "@spherse/contracts";
-import type { ApiClient } from "../../lib/api";
+import type { ProjectRpcClient } from "../../lib/rpc/typed";
 import { useHostBridgeOrNull } from "../../context/host-bridge-context";
 import { useBusSubscription } from "../../hooks/useBusSubscription";
 import { useViewport } from "../../hooks/use-viewport";
@@ -62,7 +62,7 @@ function useResolvedColorScheme(): "light" | "dark" {
 
 export function useEventBridge(
   projectId: string,
-  client: ApiClient | null,
+  rpc: ProjectRpcClient | null,
 ): void {
   const bridge = useHostBridgeOrNull();
   const previewSandboxRef = useRef(bridge?.previewSandbox);
@@ -109,7 +109,7 @@ export function useEventBridge(
     registryRef.current.setNavigateCurrent(
       deriveNavigateEvent(location.pathname, location.search),
     );
-  }, [location.pathname, location.search, client]);
+  }, [location.pathname, location.search, rpc]);
 
   useEffect(() => {
     if (!bridge) {
@@ -126,10 +126,10 @@ export function useEventBridge(
         runtimeCapabilities,
       }),
     );
-  }, [bridge, projectId, projectName, locale, colorScheme, viewport, runtimeCapabilities, client]);
+  }, [bridge, projectId, projectName, locale, colorScheme, viewport, runtimeCapabilities, rpc]);
 
   useEffect(() => {
-    if (!client) return;
+    if (!rpc) return;
     const registry = registryRef.current;
 
     const handler = (message: MessageEvent) => {
@@ -172,7 +172,7 @@ export function useEventBridge(
       window.removeEventListener("message", handler);
       registry.clear();
     };
-  }, [client, projectId]);
+  }, [rpc, projectId]);
 
   useEffect(() => {
     const debouncer = debouncerRef.current;

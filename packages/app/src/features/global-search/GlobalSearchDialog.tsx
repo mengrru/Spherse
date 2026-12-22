@@ -7,7 +7,7 @@ import { cn } from "../../lib/utils";
 import { Dialog, DialogContent, DialogTitle } from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
 import { useProjectCtx } from "../../context/project-context";
-import { useApiClient } from "../../lib/use-connection";
+import { useProjectRpc } from "../../lib/use-connection";
 import { sessionFallbackTitle } from "../../lib/session-title";
 import { useProjectFileTree } from "../../queries/content";
 import { useSessionSearch } from "../../queries/project";
@@ -26,7 +26,7 @@ function fuzzyMatch(filePath: string, query: string): boolean {
 
 export function GlobalSearchDialog() {
   const { projectId } = useProjectCtx();
-  const client = useApiClient(projectId);
+  const rpc = useProjectRpc(projectId);
   const navigate = useNavigate();
   const { t } = useI18n();
   const setOpen = useAppUiStore((state) => state.setGlobalSearchOpen);
@@ -44,8 +44,8 @@ export function GlobalSearchDialog() {
     return () => clearTimeout(timer);
   }, [input]);
 
-  const chatQuery = useSessionSearch(projectId, client, query);
-  const fileTreeQuery = useProjectFileTree(projectId, client);
+  const chatQuery = useSessionSearch(projectId, rpc, query);
+  const fileTreeQuery = useProjectFileTree(projectId, rpc);
 
   const chatHits = useMemo<SessionSearchHit[]>(
     () => (query ? chatQuery.data?.results.slice(0, CHAT_RESULTS_LIMIT) ?? [] : []),

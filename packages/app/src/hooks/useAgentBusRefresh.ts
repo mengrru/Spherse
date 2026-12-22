@@ -1,15 +1,15 @@
 import { useBusSubscription } from "./useBusSubscription";
 import { useReconnectedSync } from "./useReconnectedSync";
-import type { ApiClient } from "../lib/api";
+import type { ProjectRpcClient } from "../lib/rpc/typed";
 import { refreshProjectAgents, refreshProjectSessions } from "../queries/project";
 
 /**
  * Keeps the cached agent list in sync when agents are created/updated/deleted outside the UI
  * (e.g. by an agent calling the `manage_agent` tool).
  */
-export function useAgentBusRefresh(projectId: string | undefined, client: ApiClient | null): void {
+export function useAgentBusRefresh(projectId: string | undefined, rpc: ProjectRpcClient | null): void {
   useBusSubscription(projectId ?? "", "agent", (type, payload) => {
-    if (type !== "agent_updated" || !projectId || !client) return;
+    if (type !== "agent_updated" || !projectId || !rpc) return;
     void refreshProjectAgents(projectId).then(() => {
       const action = (payload as { action?: string }).action;
       if (action === "created" || action === "deleted") {
@@ -23,7 +23,7 @@ export function useAgentBusRefresh(projectId: string | undefined, client: ApiCli
   // Accepted tradeoff: a refetch collapses per-agent "load more" depth back
   // to perPage; deeper pagination is treated as volatile browsing state.
   useReconnectedSync(() => {
-    if (!projectId || !client) return;
+    if (!projectId || !rpc) return;
     void refreshProjectAgents(projectId).then(() => {
       void refreshProjectSessions(projectId);
     });

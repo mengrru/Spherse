@@ -14,7 +14,8 @@ vi.mock("../../ui-sdk", () => ({
 }));
 
 vi.mock("../../lib/use-connection", () => ({
-  useApiClient: () => null,
+  useProjectRpc: () => null,
+  useResourceClient: () => null,
   useConnection: () => ({ baseUrl: "http://localhost:5173", accessToken: null }),
 }));
 

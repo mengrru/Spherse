@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ApiClient } from "../../lib/api";
+import type { ProjectRpcClient } from "../../lib/rpc/typed";
 import { useBusSubscription } from "../../hooks/useBusSubscription";
 
 function normalizePath(p: string): string {
   return p.replace(/\\/g, "/");
 }
 
-export function usePanelReload(projectId: string, client: ApiClient | null, path: string) {
+export function usePanelReload(projectId: string, rpc: ProjectRpcClient | null, path: string) {
   const [reloadKey, setReloadKey] = useState(0);
   const [loadError, setLoadError] = useState(false);
   const [verifiedPath, setVerifiedPath] = useState<string | null>(null);
@@ -20,12 +20,12 @@ export function usePanelReload(projectId: string, client: ApiClient | null, path
   const reloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    if (!client) return;
+    if (!rpc) return;
     let cancelled = false;
     setLoadError(false);
 
-    void client
-      .stat(path)
+    void rpc
+      .call("content.stat", { path })
       .then((stat) => {
         if (cancelled) return;
         if (!stat.isDirectory) {
@@ -47,7 +47,7 @@ export function usePanelReload(projectId: string, client: ApiClient | null, path
     return () => {
       cancelled = true;
     };
-  }, [client, path, reloadKey]);
+  }, [rpc, path, reloadKey]);
 
   useBusSubscription(projectId, "fs-watch", (_type, payload) => {
     const current = pathRef.current;

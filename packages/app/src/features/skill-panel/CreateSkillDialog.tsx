@@ -13,16 +13,16 @@ import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
 import { Textarea } from "../../components/ui/textarea";
 import { INVALID_NAME_RE } from "../../components/file-tree/tree-model";
-import type { ApiClient } from "../../lib/api";
+import type { ProjectRpcClient } from "../../lib/rpc/typed";
 
 export function CreateSkillDialog({
   open,
   onOpenChange,
-  client,
+  rpc,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  client: ApiClient;
+  rpc: ProjectRpcClient;
 }) {
   const { t } = useI18n();
   const [name, setName] = useState("");
@@ -47,7 +47,11 @@ export function CreateSkillDialog({
     if (!canSubmit) return;
     setSubmitting(true);
     try {
-      await client.createSkill(trimmedName, description, content);
+      await rpc.call("skills.create", {
+        name: trimmedName,
+        description,
+        instructions: content,
+      });
       toast.success(t("skill-panel.create.success", { name: trimmedName }));
       onOpenChange(false);
     } catch (err) {

@@ -2,7 +2,7 @@ import { useI18n } from "@spherse/i18n/react";
 import { XIcon } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { useProjectCtx } from "../../context/project-context";
-import { useApiClient } from "../../lib/use-connection";
+import { useProjectRpc } from "../../lib/use-connection";
 import { useViewport } from "../../hooks/use-viewport";
 import { useTabsDisabled } from "../tabs";
 import { ConflictBanner } from "./ConflictBanner";
@@ -28,13 +28,13 @@ export interface ContentBrowserProps {
 export function ContentBrowser({ filePath, onBack, onClose, onSplit }: ContentBrowserProps) {
   const { t } = useI18n();
   const { projectId } = useProjectCtx();
-  const client = useApiClient(projectId);
+  const rpc = useProjectRpc(projectId);
   const viewport = useViewport();
   const tabsDisabled = useTabsDisabled();
-  const file = useContentFile(projectId, client, filePath);
+  const file = useContentFile(projectId, rpc, filePath);
   const view = useContentViewState({ filePath, ...file });
   const editor = useContentEditor({
-    client,
+    rpc,
     projectId,
     filePath,
     content: file.content,

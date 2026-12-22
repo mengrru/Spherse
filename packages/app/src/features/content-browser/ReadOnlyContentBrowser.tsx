@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useProjectCtx } from "../../context/project-context";
-import { useApiClient } from "../../lib/use-connection";
+import { useProjectRpc } from "../../lib/use-connection";
 import { ContentBody } from "./ContentBody";
 import type { SdkContainer } from "../../ui-sdk/iframe-registry";
 import { Header } from "./Header";
@@ -19,8 +19,8 @@ interface ReadOnlyContentBrowserProps {
 
 export function ReadOnlyContentBrowser({ filePath, onClose, onOpenFile, onNotFound, onUnsplit, container }: ReadOnlyContentBrowserProps) {
   const { projectId } = useProjectCtx();
-  const client = useApiClient(projectId);
-  const file = useContentFile(projectId, client, filePath);
+  const rpc = useProjectRpc(projectId);
+  const file = useContentFile(projectId, rpc, filePath);
   const view = useContentViewState({ filePath, ...file });
 
   useEffect(() => {

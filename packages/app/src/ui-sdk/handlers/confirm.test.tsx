@@ -14,7 +14,7 @@ function makeCtx(sourceOverride?: MessageEventSource) {
   const postMessage = vi.fn();
   const source = sourceOverride ?? ({ postMessage } as unknown as MessageEventSource);
   return {
-    client: null,
+    rpc: null,
     projectId: "p1",
     navigate: vi.fn(),
     featureEnv: { surface: "desktop" as const, viewport: "wide" as const, pointer: "fine" as const },

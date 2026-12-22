@@ -1,15 +1,17 @@
 import { screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "../../test/render";
+import { createMockProjectRpc } from "../../test/rpc";
 import type { SessionInfo } from "../../lib/types";
 import { SessionStatusDialog } from "./SessionStatusDialog";
 
-const clientMock = {
-  getSessionStatus: vi.fn(),
-};
+const getSessionStatus = vi.fn();
+const mockProjectRpc = createMockProjectRpc({
+  "sessions.status": (params) => getSessionStatus(params),
+});
 
 vi.mock("../../lib/use-connection", () => ({
-  useApiClient: () => clientMock,
+  useProjectRpc: () => mockProjectRpc,
   useConnection: () => ({ baseUrl: "http://localhost:5173", accessToken: null }),
 }));
 
@@ -53,7 +55,7 @@ describe("SessionStatusDialog", () => {
   });
 
   it("renders turn stats and context message counts", async () => {
-    clientMock.getSessionStatus.mockResolvedValue(statusPayload());
+    getSessionStatus.mockResolvedValue(statusPayload());
     renderDialog();
 
     await waitFor(() => {
@@ -75,7 +77,7 @@ describe("SessionStatusDialog", () => {
   });
 
   it("shows the unknown placeholder for every new metric when usage is unavailable (null)", async () => {
-    clientMock.getSessionStatus.mockResolvedValue(
+    getSessionStatus.mockResolvedValue(
       statusPayload({
         cacheHitRate: null,
         turnInputTokens: null,
@@ -104,7 +106,7 @@ describe("SessionStatusDialog", () => {
   });
 
   it("keeps legacy metrics and marks new metrics unknown for an old-server payload without new fields", async () => {
-    clientMock.getSessionStatus.mockResolvedValue({
+    getSessionStatus.mockResolvedValue({
       currentTokens: 1234,
       contextWindowLimit: 8192,
     });
@@ -128,13 +130,13 @@ describe("SessionStatusDialog", () => {
   });
 
   it("shows the loading state first", () => {
-    clientMock.getSessionStatus.mockReturnValue(new Promise(() => {}));
+    getSessionStatus.mockReturnValue(new Promise(() => {}));
     renderDialog();
     expect(screen.getByText("加载中…")).toBeInTheDocument();
   });
 
   it("shows the error message when loading fails", async () => {
-    clientMock.getSessionStatus.mockRejectedValue(new Error("boom"));
+    getSessionStatus.mockRejectedValue(new Error("boom"));
     renderDialog();
 
     await waitFor(() => {

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Surface } from "../../lib/host-bridge";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { createTestQueryClient, renderWithProviders } from "../../test/render";
+import { createMockProjectRpc, createMockResourceClient } from "../../test/rpc";
 import { UserFilePanel } from "./index";
 
 const capturedProps: Array<{ uploadsEnabled?: boolean }> = [];
@@ -17,8 +18,12 @@ vi.mock("./AiReadDenylistDialog", () => ({
   AiReadDenylistDialog: () => null,
 }));
 
+const mockProjectRpc = createMockProjectRpc();
+const mockResources = createMockResourceClient();
+
 vi.mock("../../lib/use-connection", () => ({
-  useApiClient: () => ({}),
+  useProjectRpc: () => mockProjectRpc,
+  useResourceClient: () => mockResources,
   useConnection: () => ({ baseUrl: "http://localhost", accessToken: null }),
 }));
 

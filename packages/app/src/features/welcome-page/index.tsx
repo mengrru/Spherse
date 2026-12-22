@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@spherse/i18n/react";
 import { SandboxedHtmlFrame } from "../../components/SandboxedHtmlFrame";
 import { useProjectCtx } from "../../context/project-context";
-import { useApiClient } from "../../lib/use-connection";
+import { useProjectRpc, useResourceClient } from "../../lib/use-connection";
 import { useWelcomePage } from "../../queries/welcome-page";
 import { useBusSubscription } from "../../hooks/useBusSubscription";
 import { useFadeReveal } from "../../hooks/use-fade-reveal";
@@ -27,10 +27,11 @@ export function WelcomePage({
 }) {
   const { t } = useI18n();
   const { projectId } = useProjectCtx();
-  const client = useApiClient(projectId);
+  const rpc = useProjectRpc(projectId);
+  const resources = useResourceClient(projectId);
   const { readyEpoch } = usePreviewTicketStatus(projectId);
   void readyEpoch;
-  const { data, isError } = useWelcomePage(projectId, client);
+  const { data, isError } = useWelcomePage(projectId, rpc, resources);
   const [loadError, setLoadError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -90,7 +91,7 @@ export function WelcomePage({
     );
   }
 
-  const previewUrl = client.getPreviewUrl(path);
+  const previewUrl = resources.getPreviewUrl(path);
   if (!previewUrl) return null;
 
   return (

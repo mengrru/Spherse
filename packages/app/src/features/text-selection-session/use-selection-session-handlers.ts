@@ -2,7 +2,7 @@ import { useCallback, useMemo } from "react";
 import { useMatch, useNavigate } from "react-router";
 import { useI18n } from "@spherse/i18n/react";
 import { useProjectCtx } from "../../context/project-context";
-import { useApiClient } from "../../lib/use-connection";
+import { useProjectRpc } from "../../lib/use-connection";
 import type { ActiveSessionInfo, AgentSummary, SessionInfo } from "../../lib/types";
 import { createProjectSession, useProjectCatalog } from "../../queries/project";
 import { useFloatingSessionId } from "../floating-chat";
@@ -36,10 +36,10 @@ function toActiveSession(
 
 export function useSelectionSessionHandlers() {
   const { projectId } = useProjectCtx();
-  const client = useApiClient(projectId);
+  const rpc = useProjectRpc(projectId);
   const navigate = useNavigate();
   const { t } = useI18n();
-  const { agents, sessions } = useProjectCatalog(projectId, client);
+  const { agents, sessions } = useProjectCatalog(projectId, rpc);
   const floatingSessionId = useFloatingSessionId(projectId);
   const routeSessionId = useMatch("/project/:projectId/chat/:sessionId")?.params.sessionId ?? null;
 
@@ -58,11 +58,11 @@ export function useSelectionSessionHandlers() {
     sourcePath: string,
     comment?: string,
   ) => {
-    if (!client) return;
+    if (!rpc) return;
     const message = buildSelectionPrompt(t, selectedText, sourcePath, comment);
-    const session = await createProjectSession(projectId, client, agentId, message).catch(() => null);
+    const session = await createProjectSession(projectId, rpc, agentId, message).catch(() => null);
     if (session) navigate(`/project/${projectId}/chat/${session.id}`);
-  }, [client, navigate, projectId, t]);
+  }, [rpc, navigate, projectId, t]);
 
   return { agents, activeSessions, onStartSession };
 }
