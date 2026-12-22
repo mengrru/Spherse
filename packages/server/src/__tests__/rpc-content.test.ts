@@ -322,14 +322,14 @@ describe("rpc content method error mapping", () => {
     expect((frame.error?.data as { code: string }).code).toBe("file_not_found");
   });
 
-  it("maps data version conflicts to 409 with structured payload", async () => {
+  it("maps data version conflicts to AppInvalidState with structured payload", async () => {
     dataStore.mutate.mockRejectedValueOnce(new VersionConflictError("v99"));
     const frame = await call("data.mutate", {
       projectId: "p1",
       file: "todos",
       name: "add",
     });
-    expect(frame).toMatchObject({ type: "result", ok: false, error: { code: 409 } });
+    expect(frame).toMatchObject({ type: "result", ok: false, error: { code: 102 } });
     expect(frame.error?.data).toEqual({ code: "version_conflict", currentVersion: "v99" });
   });
 });

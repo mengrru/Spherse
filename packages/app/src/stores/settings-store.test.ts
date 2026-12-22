@@ -15,6 +15,11 @@ function createBridge(overrides: {
       getPrefs: vi.fn(async () => ({ locale: overrides.general?.locale ?? "zh-CN", tabsEnabled: overrides.general?.tabsEnabled ?? true })),
       savePrefs: vi.fn(async () => true),
     },
+    project: {
+      restoreProjects: vi.fn(async () => []),
+      setLastActiveProject: vi.fn(async () => {}),
+      getLastActiveProject: vi.fn(async () => null),
+    },
     desktopPrefs: overrides.desktop === null ? undefined : {
       getPrefs: vi.fn(async () => overrides.desktop ?? defaultDesktop),
       savePrefs: vi.fn(async () => true),

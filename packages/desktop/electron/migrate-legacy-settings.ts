@@ -1,8 +1,7 @@
 import { existsSync } from "node:fs";
 import { createNodeModelSettingsStore } from "@spherse/server";
 import type { CustomProviderDef, ModelGroupSettings } from "@spherse/core";
-import type { ModelSettingsRequest } from "@spherse/contracts";
-import type { ThemeMode } from "@spherse/app/host-bridge";
+import type { ModelSettingsRequest, ThemeMode } from "@spherse/contracts";
 import { settingsStore, getModelSettingsPath, getHostPrefs, applyThemeSource, defaultCloseToTray } from "./settings.js";
 
 interface LegacySettings {

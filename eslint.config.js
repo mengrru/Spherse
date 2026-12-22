@@ -419,7 +419,11 @@ export default [
     },
   },
   {
-    files: ["packages/desktop/src/**/*.{ts,tsx}", "packages/web/src/**/*.{ts,tsx}"],
+    files: [
+      "packages/desktop/src/**/*.{ts,tsx}",
+      "packages/web/src/**/*.{ts,tsx}",
+      "packages/browser/src/**/*.{ts,tsx}",
+    ],
     ignores: [
       "packages/*/src/**/__tests__/**",
       "packages/*/src/**/*.test.{ts,tsx}",
@@ -457,6 +461,8 @@ export default [
       "packages/desktop/src/**/*.test.{ts,tsx}",
       "packages/web/src/**/__tests__/**/*.{ts,tsx}",
       "packages/web/src/**/*.test.{ts,tsx}",
+      "packages/browser/src/**/__tests__/**/*.{ts,tsx}",
+      "packages/browser/src/**/*.test.{ts,tsx}",
     ],
     rules: {
       "no-restricted-imports": [
@@ -467,6 +473,46 @@ export default [
               group: ["@/*"],
               message:
                 "壳包不得经 @/ alias 深度导入 @spherse/app 内部模块；只允许 @spherse/app package.json exports 白名单入口（@spherse/app/*）",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["packages/desktop/electron/**/*.{ts,tsx,js,mjs}"],
+    ignores: ["packages/desktop/electron/**/*.test.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["cordis", "cordis/*"],
+              message:
+                "cordis 运行时只能经 @spherse/core 使用（ADR-0016：src/cordis.ts 是全仓库唯一的运行时 import 点）；组件写成对象组件，依赖经 inject 声明",
+            },
+            {
+              group: ["@spherse/app", "@spherse/app/*"],
+              message:
+                "Electron 主进程不得反向依赖 React renderer 包 @spherse/app；跨进程 IPC 宿主类型统一定义于 @spherse/contracts",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["packages/desktop/electron/**/*.test.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@spherse/app", "@spherse/app/*"],
+              message:
+                "Electron 主进程不得反向依赖 React renderer 包 @spherse/app；跨进程 IPC 宿主类型统一定义于 @spherse/contracts",
             },
           ],
         },

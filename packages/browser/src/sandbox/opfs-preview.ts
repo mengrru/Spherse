@@ -207,16 +207,12 @@ export function decodePreviewRelPath(rawSegmentPath: string, urlEncoded = false)
   } else {
     decoded = rawSegmentPath;
   }
-  if (decoded.startsWith("__auth/")) {
-    const after = decoded.slice("__auth/".length);
-    const slash = after.indexOf("/");
-    decoded = slash === -1 ? "" : after.slice(slash + 1);
-  } else if (decoded.startsWith("__ticket/")) {
+  if (decoded.startsWith("__ticket/")) {
     const after = decoded.slice("__ticket/".length);
     const slash = after.indexOf("/");
     decoded = slash === -1 ? "" : after.slice(slash + 1);
   }
-  if (decoded.startsWith("__auth/") || decoded.startsWith("__ticket/")) return null;
+  if (decoded.startsWith("__ticket/")) return null;
   return decoded;
 }
 

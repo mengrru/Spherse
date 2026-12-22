@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { ElectronAPI, UpdateEvent } from "./types.js";
-import type { MobileAccessEvent } from "@spherse/app/host-bridge";
+import type { MobileAccessEvent } from "@spherse/contracts";
 
 const UPDATE_EVENT_CHANNELS = [
   "update-available",

@@ -139,7 +139,7 @@ function extractBaseDirSegments(baseUri: string): string[] | null {
   if (previewIndex < 0) return null;
 
   let projectSegments = rawSegments.slice(previewIndex + 1);
-  if (projectSegments[0] === "__auth" || projectSegments[0] === "__ticket") {
+  if (projectSegments[0] === "__ticket") {
     if (projectSegments.length < 2) return null;
     projectSegments = projectSegments.slice(2);
   }

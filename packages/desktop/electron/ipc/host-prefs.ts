@@ -1,5 +1,5 @@
 import type { BrowserWindow } from "electron";
-import type { DesktopPrefs, GeneralPrefs } from "@spherse/app/host-bridge";
+import type { DesktopPrefs, GeneralPrefs } from "@spherse/contracts";
 import { getGeneralPrefs, saveGeneralPrefs, getDesktopPrefs, saveDesktopPrefs } from "../settings.js";
 import { syncTray } from "../tray.js";
 import { handleMainFrameIpc } from "./guard.js";

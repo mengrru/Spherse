@@ -38,7 +38,7 @@ export function OnboardingPage() {
   const marketEnabled = useFeature("project-marketplace");
   const zipImportEnabled = useFeature("project-zip-import");
   const runtimeCapabilities = useRuntimeCapabilities();
-  const isCreateNameMode = bridge.project?.openMode === "create-name";
+  const isCreateNameMode = Boolean(bridge.browserProject);
   const waitingForRuntime = isCreateNameMode && runtimeCapabilities === null;
   const {
     available: showQuickStart,

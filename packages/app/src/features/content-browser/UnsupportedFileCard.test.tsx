@@ -33,12 +33,11 @@ function renderCard(
   const bridge = createMockHostBridge({
     surface,
     ...(mode === "desktop"
-      ? { project: { openFileExternal, downloadFile: desktopDownloadFile } as never }
+      ? { desktopProject: { openFileExternal, downloadFile: desktopDownloadFile } as never }
       : {}),
     ...(mode === "web"
-      ? { project: { openFileExternal } as never, saveBlob: vi.fn(async (_filename: string, _blob: Blob) => {}) }
+      ? { saveBlob: vi.fn(async (_filename: string, _blob: Blob) => {}) }
       : {}),
-    ...(mode === "none" ? { project: { openFileExternal } as never } : {}),
   });
   return renderWithProviders(<UnsupportedFileCard filePath="docs/schema.bin" />, {
     bridge,

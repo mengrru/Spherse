@@ -232,11 +232,8 @@ describe("resolveEventPath & resolveEventPrefix", () => {
     ).toBeNull();
   });
 
-  it("resolves authenticated and ticketed base URLs and decodes segments", async () => {
+  it("resolves ticketed base URLs and decodes segments", async () => {
     const { resolveEventPath } = await useEvents();
-    expect(
-      resolveEventPath("./%E8%B5%84%E6%96%99.json", "http://localhost/api/projects/p1/preview/__auth/token/pages/"),
-    ).toBe("pages/资料.json");
     expect(
       resolveEventPath("./%E8%B5%84%E6%96%99.json", "http://localhost/api/projects/p1/preview/__ticket/tkt123/pages/"),
     ).toBe("pages/资料.json");

@@ -73,7 +73,7 @@ export function ProjectMarketDialog({
     () => filterByCategory(entries, selectedCategory),
     [entries, selectedCategory],
   );
-  const isOneClickMode = bridge.project?.openMode === "create-name";
+  const isOneClickMode = Boolean(bridge.browserProject);
   const anyDownloading = Object.values(statuses).some((status) => status === "downloading");
 
   const setStatus = (name: string, status: CardStatus) => {
@@ -90,7 +90,7 @@ export function ProjectMarketDialog({
     const session = openSessionRef.current;
     let destDir: string | undefined;
     if (!isOneClickMode) {
-      const selected = (await bridge.project?.selectDirectory()) ?? null;
+      const selected = (await bridge.desktopProject?.selectDirectory()) ?? null;
       if (!selected) return;
       destDir = selected;
     }

@@ -1,27 +1,30 @@
 import type {
-  HostBridge,
-  ProjectHostApi,
-  UpdaterHostApi,
+  DesktopProjectHostApi,
   DevToolsHostApi,
+  HostBridge,
   MobileAccessHostApi,
+  ProjectSessionHostApi,
+  UpdaterHostApi,
 } from "@spherse/app/host-bridge";
 
 export function createElectronHostBridge(): HostBridge {
   const api = window.electronAPI;
 
-  const project: ProjectHostApi = {
-    openMode: "directory",
+  const project: ProjectSessionHostApi = {
+    restoreProjects: api.restoreProjects,
+    setLastActiveProject: api.setLastActiveProject,
+    getLastActiveProject: api.getLastActiveProject,
+  };
+
+  const desktopProject: DesktopProjectHostApi = {
     selectDirectory: api.selectDirectory,
     selectSkillZip: api.selectSkillZip,
     openProject: api.openProject,
-    restoreProjects: api.restoreProjects,
     addOpenProject: api.addOpenProject,
     closeProject: api.closeProject,
     openProjectFolder: api.openProjectFolder,
     openFileExternal: api.openFile,
     downloadFile: api.downloadFile,
-    setLastActiveProject: api.setLastActiveProject,
-    getLastActiveProject: api.getLastActiveProject,
   };
 
   const updater: UpdaterHostApi = {
@@ -83,6 +86,7 @@ export function createElectronHostBridge(): HostBridge {
     openExternal: api.openExternal,
     showSaveDialog: api.showSaveDialog,
     project,
+    desktopProject,
     updater,
     devTools,
     mobile,

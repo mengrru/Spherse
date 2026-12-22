@@ -39,7 +39,7 @@ export function useQuickStartProject(options?: UseQuickStartProjectOptions) {
   const bridge = useHostBridge();
   const locale = useSettingsStore((s) => s.locale);
   const quickStartFeature = useFeature("browser-quick-start");
-  const available = quickStartFeature && Boolean(bridge.project?.createQuickStartProject);
+  const available = quickStartFeature && Boolean(bridge.browserProject?.createQuickStartProject);
   const creating = useSyncExternalStore(
     subscribeQuickStart,
     getQuickStartInFlight,
@@ -60,7 +60,7 @@ export function useQuickStartProject(options?: UseQuickStartProjectOptions) {
   }, []);
 
   const createQuickStart = useCallback(async () => {
-    const createQuickStartProject = bridge.project?.createQuickStartProject;
+    const createQuickStartProject = bridge.browserProject?.createQuickStartProject;
     if (quickStartInFlight || !createQuickStartProject) return;
     setQuickStartInFlight(true);
     try {

@@ -234,3 +234,20 @@ export type {
 
 export { parsePreviewTicketResponse } from "./preview.js";
 export type { PreviewTicketResponse } from "./preview.js";
+
+export type {
+  RestoredProject,
+  SaveDialogFilter,
+  SaveDialogOptions,
+  ThemeMode,
+  GeneralPrefs,
+  DesktopPrefs,
+  UpdateStatus,
+  UpdateState,
+  UpdateEvent,
+  TunnelStatus,
+  MobileTunnelMode,
+  MobileAccessState,
+  MobileAccessEvent,
+  EnableMobileAccessOptions,
+} from "./host.js";

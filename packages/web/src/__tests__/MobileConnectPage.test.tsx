@@ -25,6 +25,22 @@ vi.mock("sonner", () => ({
   },
 }));
 
+const rpcMocks = vi.hoisted(() => ({
+  ephemeralCall: vi.fn(),
+  ephemeralDispose: vi.fn(),
+}));
+
+vi.mock("@spherse/app/lib/rpc/shared", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@spherse/app/lib/rpc/shared")>();
+  return {
+    ...actual,
+    createEphemeralRpcClient: vi.fn(() => ({
+      call: rpcMocks.ephemeralCall,
+      dispose: rpcMocks.ephemeralDispose,
+    })),
+  };
+});
+
 function renderConnectPage(initialEntry = "/") {
   const bridge = createWebHostBridge();
   const router = createMemoryRouter(
@@ -51,24 +67,20 @@ function mockSuccessfulServer(opts?: { projects?: Array<{ id: string; name: stri
   const projects = opts?.projects ?? [{ id: "p1", name: "Demo" }];
   const appVersion = opts?.appVersion ?? "0.1.2";
 
+  rpcMocks.ephemeralCall.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+    if (method === "connection.projects") return projects;
+    if (method === "connection.projectInfo" && params?.projectId === "p1") {
+      return { id: "p1", name: "Demo", rootPath: "/data/p1" };
+    }
+    throw new Error(`unexpected rpc call: ${method}`);
+  });
+
   vi.mocked(fetch).mockImplementation(async (input) => {
     const url = String(input);
     if (url.includes("/api/connection/info")) {
       return {
         ok: true,
         json: async () => ({ appVersion }),
-      } as Response;
-    }
-    if (url.includes("/api/projects/p1/info")) {
-      return {
-        ok: true,
-        json: async () => ({ id: "p1", name: "Demo", rootPath: "/data/p1" }),
-      } as Response;
-    }
-    if (url.includes("/api/projects")) {
-      return {
-        ok: true,
-        json: async () => projects,
       } as Response;
     }
     return { ok: false, status: 404, statusText: "Not Found", text: async () => "" } as Response;
@@ -200,12 +212,7 @@ describe("MobileConnectPage", () => {
     const user = userEvent.setup();
     persistWebConnection({ baseUrl: "https://good.example.com", token: "good-tok" });
 
-    vi.mocked(fetch).mockResolvedValue({
-      ok: false,
-      status: 401,
-      statusText: "Unauthorized",
-      text: async () => "bad token",
-    } as Response);
+    rpcMocks.ephemeralCall.mockRejectedValue(new Error("rpc transport failed"));
 
     renderConnectPage("/");
 
@@ -215,8 +222,9 @@ describe("MobileConnectPage", () => {
     await user.click(screen.getByRole("button", { name: "连接" }));
 
     await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("401 Unauthorized"));
+      expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("rpc transport failed"));
     });
+    expect(rpcMocks.ephemeralDispose).toHaveBeenCalledTimes(1);
     expect(readWebConnection()).toEqual({
       baseUrl: "https://good.example.com",
       token: "good-tok",
@@ -256,16 +264,19 @@ describe("MobileConnectPage", () => {
 
   it("handles in-page deep-link searchParams changes and prevents duplicate concurrent submissions", async () => {
     const user = userEvent.setup();
-    let resolveProjects!: (res: Response) => void;
+    let resolveProjects!: (res: unknown[]) => void;
+    rpcMocks.ephemeralCall.mockImplementation((method: string) => {
+      if (method === "connection.projects") {
+        return new Promise<unknown[]>((resolve) => {
+          resolveProjects = resolve;
+        });
+      }
+      return Promise.resolve([]);
+    });
     vi.mocked(fetch).mockImplementation((input) => {
       const url = String(input);
       if (url.includes("/api/connection/info")) {
         return Promise.resolve({ ok: true, json: async () => ({ appVersion: "0.1.2" }) } as Response);
-      }
-      if (url.includes("/api/projects")) {
-        return new Promise<Response>((resolve) => {
-          resolveProjects = resolve;
-        });
       }
       return Promise.resolve({ ok: true, json: async () => [] } as Response);
     });
@@ -282,9 +293,9 @@ describe("MobileConnectPage", () => {
     await user.dblClick(confirmBtn);
 
     expect(screen.getByText("正在连接…")).toBeInTheDocument();
-    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+    expect(rpcMocks.ephemeralCall).toHaveBeenCalledTimes(1);
 
-    resolveProjects({ ok: true, json: async () => [] } as Response);
+    resolveProjects([]);
     await waitFor(() => {
       expect(toast.success).toHaveBeenCalledWith("已连接");
     });

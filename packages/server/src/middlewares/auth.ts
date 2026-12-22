@@ -4,7 +4,6 @@ import type { PreviewTicketManager } from "../preview-tickets.js";
 
 const PUBLIC_PATHS = new Set(["/health", "/api/connection/info"]);
 
-const PREVIEW_AUTH_PREFIX = "/__auth/";
 const PREVIEW_TICKET_ROUTE_RE = /^\/api\/projects\/([^/]+)\/preview\/__ticket\/([^/]+)\/(.+)$/;
 
 export interface AuthOptions {
@@ -27,17 +26,6 @@ function extractBearerToken(req: FastifyRequest): string | null {
 function extractQueryToken(req: FastifyRequest): string | null {
   const raw = (req.query as Record<string, unknown> | undefined)?.token;
   return typeof raw === "string" && raw.length > 0 ? raw : null;
-}
-
-function extractPreviewPathToken(req: FastifyRequest): string | null {
-  const url = req.url.split("?", 1)[0];
-  const marker = `/preview${PREVIEW_AUTH_PREFIX}`;
-  const idx = url.indexOf(marker);
-  if (idx < 0) return null;
-  const tail = url.slice(idx + marker.length);
-  const end = tail.indexOf("/");
-  if (end === -1) return null;
-  return tail.slice(0, end);
 }
 
 export function extractPreviewRouteTicket(req: FastifyRequest): PreviewRouteTicket | null {
@@ -79,7 +67,7 @@ export function verifyPresentedToken(req: FastifyRequest, token: string): boolea
   const isWsRoute = req.url.startsWith("/ws/");
   const presented = isWsRoute
     ? extractQueryToken(req)
-    : (extractBearerToken(req) ?? extractQueryToken(req) ?? extractPreviewPathToken(req));
+    : (extractBearerToken(req) ?? extractQueryToken(req));
   if (!presented) return false;
   return safeEqual(presented, token);
 }

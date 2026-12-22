@@ -68,12 +68,12 @@ describe("data.read", () => {
     expect(frame).toMatchObject({ type: "result", ok: false, error: { code: -32602 } });
   });
 
-  it("maps corrupted files to 422 file_corrupted", async () => {
+  it("maps corrupted files to AppInvalidState file_corrupted", async () => {
     const frame = (await project.call("data.read", {
       file: "broken.data.json",
       key: "a",
     })) as ResultFrame;
-    expect(frame).toMatchObject({ type: "result", ok: false, error: { code: 422 } });
+    expect(frame).toMatchObject({ type: "result", ok: false, error: { code: 102 } });
     expect(frame.error?.data).toMatchObject({ code: "file_corrupted" });
   });
 });
@@ -109,7 +109,7 @@ describe("data.mutate", () => {
     expect(await readOnDisk("mut.data.json")).toMatchObject({ items: [{ title: "x" }] });
   });
 
-  it("maps unknown entries to 404 with validNames and validation failures to 400", async () => {
+  it("maps unknown entries to AppNotFound with validNames and validation failures to InvalidParams", async () => {
     await fs.writeFile(
       path.join(tmpDir, "mut2.data.json"),
       JSON.stringify({
@@ -126,7 +126,7 @@ describe("data.mutate", () => {
       file: "mut2.data.json",
       name: "nope",
     })) as ResultFrame;
-    expect(unknown).toMatchObject({ type: "result", ok: false, error: { code: 404 } });
+    expect(unknown).toMatchObject({ type: "result", ok: false, error: { code: 100 } });
     expect(unknown.error?.data).toMatchObject({ code: "unknown_entry", validNames: ["addItem"] });
 
     const invalid = (await project.call("data.mutate", {
@@ -134,7 +134,7 @@ describe("data.mutate", () => {
       name: "addItem",
       args: {},
     })) as ResultFrame;
-    expect(invalid).toMatchObject({ type: "result", ok: false, error: { code: 400 } });
+    expect(invalid).toMatchObject({ type: "result", ok: false, error: { code: -32602 } });
     expect(invalid.error?.data).toMatchObject({ code: "validation_failed" });
   });
 
@@ -165,7 +165,7 @@ describe("data.mutate", () => {
     expect(await readOnDisk("idem.data.json")).toMatchObject({ items: [{ title: "once" }] });
   });
 
-  it("maps manifest staleness to 409 with validNames", async () => {
+  it("maps manifest staleness to AppInvalidState with validNames", async () => {
     await fs.writeFile(
       path.join(tmpDir, "stale.data.json"),
       JSON.stringify({
@@ -183,13 +183,13 @@ describe("data.mutate", () => {
       name: "addItem",
       args: { title: "x" },
     })) as ResultFrame;
-    expect(frame).toMatchObject({ type: "result", ok: false, error: { code: 409 } });
+    expect(frame).toMatchObject({ type: "result", ok: false, error: { code: 102 } });
     expect(frame.error?.data).toMatchObject({ code: "manifest_stale", validNames: ["addItem"] });
   });
 });
 
 describe("data.rawSet", () => {
-  it("creates files and rejects $ keys with 400 forbidden_key", async () => {
+  it("creates files and rejects $ keys with AppAccessDenied forbidden_key", async () => {
     const set = (await project.call("data.rawSet", {
       file: "game.data.json",
       key: "score",
@@ -203,11 +203,11 @@ describe("data.rawSet", () => {
       key: "$manifest",
       value: {},
     })) as ResultFrame;
-    expect(denied).toMatchObject({ type: "result", ok: false, error: { code: 400 } });
+    expect(denied).toMatchObject({ type: "result", ok: false, error: { code: 101 } });
     expect(denied.error?.data).toMatchObject({ code: "forbidden_key" });
   });
 
-  it("maps stale ifVersion to 409 version_conflict with currentVersion", async () => {
+  it("maps stale ifVersion to AppInvalidState version_conflict with currentVersion", async () => {
     const first = (await project.call("data.read", {
       file: "game.data.json",
       key: "score",
@@ -224,7 +224,7 @@ describe("data.rawSet", () => {
       value: 44,
       ifVersion: staleVersion,
     })) as ResultFrame;
-    expect(conflict).toMatchObject({ type: "result", ok: false, error: { code: 409 } });
+    expect(conflict).toMatchObject({ type: "result", ok: false, error: { code: 102 } });
     expect(conflict.error?.data).toMatchObject({ code: "version_conflict" });
     expect((conflict.error?.data as { currentVersion: string }).currentVersion).toMatch(/^[0-9a-f]{64}$/);
   });
@@ -247,18 +247,18 @@ describe("data.rawDelete", () => {
 });
 
 describe("data file name rules", () => {
-  it("rejects .spherse paths and non-.data.json files with 400", async () => {
+  it("rejects .spherse paths and non-.data.json files with InvalidParams", async () => {
     const deniedPath = (await project.call("data.rawSet", {
       file: ".spherse/secret.data.json",
       key: "a",
       value: 1,
     })) as ResultFrame;
-    expect(deniedPath).toMatchObject({ type: "result", ok: false, error: { code: 400 } });
+    expect(deniedPath).toMatchObject({ type: "result", ok: false, error: { code: -32602 } });
 
     const notDataFile = (await project.call("data.read", {
       file: "notes.txt",
       key: "a",
     })) as ResultFrame;
-    expect(notDataFile).toMatchObject({ type: "result", ok: false, error: { code: 400 } });
+    expect(notDataFile).toMatchObject({ type: "result", ok: false, error: { code: -32602 } });
   });
 });

@@ -1,11 +1,17 @@
 import type {
+  BrowserProjectHostApi,
   HostBridge,
-  HostPrefsApi,
   ProjectExportMode,
-  ProjectHostApi,
-  RestoredProject,
+  ProjectSessionHostApi,
 } from "@spherse/app/host-bridge";
 import { getSharedRpcClient } from "@spherse/app/lib/rpc/shared";
+import {
+  createLocalStorageLastActiveApi,
+  createLocalStoragePrefsApi,
+  openExternalUrl,
+  restoreProjectsViaRpc,
+  saveBlobToDisk,
+} from "@spherse/app/shell-utils";
 import { createTypedRpcClient } from "@spherse/rpc";
 import { createBrowserAuthApi } from "./auth/cloud-auth.js";
 import {
@@ -21,7 +27,6 @@ declare const __SPHERSE_BROWSER_VERSION__: string;
 
 const PREFS_STORAGE_KEY = `spherse:prefs${storageKeyScope()}`;
 const LAST_ACTIVE_PROJECT_KEY = `spherse:last-active-project${storageKeyScope()}`;
-const PLACEHOLDER_LAST_OPENED = new Date(0).toISOString();
 
 export function createBrowserHostBridge(): HostBridge {
   const rpcClient = getSharedRpcClient(window.location.origin, () => null);
@@ -38,26 +43,13 @@ export function createBrowserHostBridge(): HostBridge {
     readPreview: readPreviewFromDefaultRuntimeWorker,
   });
 
-  const saveBlob = async (filename: string, blob: Blob): Promise<void> => {
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = filename;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  const project: ProjectSessionHostApi = {
+    restoreProjects: () => restoreProjectsViaRpc(rpcClient),
+    ...createLocalStorageLastActiveApi(LAST_ACTIVE_PROJECT_KEY),
   };
 
-  const projectApi: ProjectHostApi = {
-    openMode: "create-name",
-    async selectDirectory() {
-      return null;
-    },
-    async selectSkillZip() {
-      return null;
-    },
-    async openProject(name: string) {
+  const browserProject: BrowserProjectHostApi = {
+    async createProject(name: string) {
       const result = await typed.call("browser.createProject", { name });
       return { projectId: result.projectId };
     },
@@ -75,60 +67,8 @@ export function createBrowserHostBridge(): HostBridge {
     },
     async exportProjectZip(projectId: string, mode?: ProjectExportMode) {
       const { filename, blob } = await exportProjectZipFromDefaultRuntimeWorker(projectId, mode);
-      await saveBlob(filename, blob);
+      await saveBlobToDisk(filename, blob);
       return { filename };
-    },
-    async restoreProjects() {
-      const entries = await typed.call("connection.projects");
-      if (entries.length === 0) return [];
-      const infos = await Promise.allSettled(
-        entries.map((entry) => typed.call("connection.projectInfo", { projectId: entry.id })),
-      );
-      const restored: RestoredProject[] = [];
-      infos.forEach((result, index) => {
-        if (result.status === "fulfilled") {
-          restored.push({
-            id: result.value.id,
-            path: result.value.rootPath,
-            name: result.value.name,
-            lastOpened: entries[index].lastOpened ?? result.value.lastOpened ?? PLACEHOLDER_LAST_OPENED,
-          });
-        }
-      });
-      return restored;
-    },
-    async addOpenProject() {},
-    async closeProject() {},
-    async openProjectFolder() {},
-    async openFileExternal() {},
-    async setLastActiveProject(id: string | null) {
-      if (id === null) localStorage.removeItem(LAST_ACTIVE_PROJECT_KEY);
-      else localStorage.setItem(LAST_ACTIVE_PROJECT_KEY, id);
-    },
-    async getLastActiveProject() {
-      return localStorage.getItem(LAST_ACTIVE_PROJECT_KEY);
-    },
-  };
-
-  const prefsApi: HostPrefsApi = {
-    async getPrefs() {
-      try {
-        const raw = localStorage.getItem(PREFS_STORAGE_KEY);
-        const stored = raw ? (JSON.parse(raw) as { locale?: string; tabsEnabled?: boolean }) : null;
-        return { locale: stored?.locale ?? "zh-CN", tabsEnabled: stored?.tabsEnabled ?? false };
-      } catch {
-        return { locale: "zh-CN", tabsEnabled: false };
-      }
-    },
-    async savePrefs(prefs) {
-      try {
-        const raw = localStorage.getItem(PREFS_STORAGE_KEY);
-        const current = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
-        localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify({ ...current, ...prefs }));
-        return true;
-      } catch {
-        return false;
-      }
     },
   };
 
@@ -142,18 +82,14 @@ export function createBrowserHostBridge(): HostBridge {
     getServerBaseUrl: async () => window.location.origin,
     getServerAccessToken: async () => null,
     getAppVersion: async () => __SPHERSE_BROWSER_VERSION__,
-    prefs: prefsApi,
-    openExternal: async (url: string) => {
-      try {
-        const parsed = new URL(url);
-        if (!["http:", "https:", "mailto:", "tel:"].includes(parsed.protocol)) return;
-      } catch {
-        return;
-      }
-      window.open(url, "_blank", "noopener,noreferrer");
-    },
-    saveBlob,
-    project: projectApi,
+    prefs: createLocalStoragePrefsApi({
+      storageKey: PREFS_STORAGE_KEY,
+      defaultTabsEnabled: false,
+    }),
+    openExternal: openExternalUrl,
+    saveBlob: saveBlobToDisk,
+    project,
+    browserProject,
     previewSandbox,
     ...(auth ? { auth } : {}),
   };

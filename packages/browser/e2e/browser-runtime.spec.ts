@@ -348,9 +348,9 @@ test.describe("resource plane via SW", () => {
       out.deniedStatus = denied.status;
       const escaped = await fetch(`${base}/cards/%2e%2e%2f%2e%2e%2foutside.txt`);
       out.escapedStatus = escaped.status;
-      const auth = await fetch(`${base}/__auth/whatever/cards/demo.html`);
-      out.authStrippedStatus = auth.status;
-      const theme = await fetch(`${base}/__auth/whatever/.spherse/theme.css`);
+      const ticket = await fetch(`${base}/__ticket/whatever/cards/demo.html`);
+      out.ticketStrippedStatus = ticket.status;
+      const theme = await fetch(`${base}/.spherse/theme.css`);
       out.themeStatus = theme.status;
       out.themeType = theme.headers.get("content-type");
       return out;
@@ -370,7 +370,7 @@ test.describe("resource plane via SW", () => {
     expect(results.missingStatus).toBe(404);
     expect(results.deniedStatus).toBe(403);
     expect(results.escapedStatus).toBe(403);
-    expect(results.authStrippedStatus).toBe(200);
+    expect(results.ticketStrippedStatus).toBe(200);
     expect(results.themeStatus).toBe(200);
     expect(results.themeType).toContain("text/css");
 

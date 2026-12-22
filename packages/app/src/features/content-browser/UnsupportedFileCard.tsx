@@ -23,14 +23,14 @@ export function UnsupportedFileCard({ filePath }: { filePath: string }) {
   const client = useApiClient(projectId);
   const [downloading, setDownloading] = useState(false);
 
-  const desktopDownload = bridge.project?.downloadFile;
+  const desktopDownload = bridge.desktopProject?.downloadFile;
   const downloadFeatureEnabled = useFeature("file-download");
   const openExternalEnabled = useFeature("open-file-external");
   const canDownload = downloadFeatureEnabled && Boolean(desktopDownload ?? bridge.saveBlob);
 
   const handleOpen = () => {
     const absolute = joinPath(projectRoot, filePath);
-    bridge.project?.openFileExternal(absolute).catch((err) => {
+    bridge.desktopProject?.openFileExternal(absolute).catch((err) => {
       toast.error(err instanceof Error ? err.message : String(err));
     });
   };

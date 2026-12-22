@@ -121,6 +121,20 @@ export function reconnectSharedRpcClientIfNeeded(
   void entry.client.reconnect().catch(() => {});
 }
 
+export function createEphemeralRpcClient(
+  baseUrl: string,
+  accessToken: string | null,
+): RpcClient {
+  const transport = new RpcWsTransport({
+    baseUrl: () => baseUrl,
+    accessToken: () => accessToken,
+    maxRetries: 0,
+  });
+  const client = new RpcClient(transport);
+  void client.connect().catch(() => {});
+  return client;
+}
+
 export function disposeSharedRpcClients(): void {
   for (const entry of shared.values()) entry.client.dispose();
   shared.clear();

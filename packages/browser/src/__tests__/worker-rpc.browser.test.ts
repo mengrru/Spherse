@@ -711,10 +711,11 @@ describe("browser worker rpc", () => {
   it("serves the whole contract map except server-only and gated MCP methods", async () => {
     const served = new Set([...app.appRpc.methods.keys(), ...app.projectMethods.keys()]);
 
-    expect(served.size).toBe(82 + 6);
+    expect(served.size).toBe(83 + 5);
     expect(Object.keys(rpcMethodSchemas).filter((method) => !served.has(method)).sort()).toEqual([
       "agents.getMcp",
       "agents.updateMcp",
+      "images.export",
       "skills.install",
     ]);
     expect(app.registry.get(projectId)!.handle.ctx.get("mcp")).toBeUndefined();

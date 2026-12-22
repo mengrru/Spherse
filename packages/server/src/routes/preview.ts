@@ -204,9 +204,4 @@ export function registerPreviewRoutes(
     "/api/projects/:projectId/preview/__ticket/:ticket/*",
     async (req, reply) => handlePreview(req as FastifyRequest<{ Params: PreviewParams }>, reply),
   );
-
-  fastify.get<{ Params: PreviewParams & { token: string } }>(
-    "/api/projects/:projectId/preview/__auth/:token/*",
-    async (req, reply) => handlePreview(req as FastifyRequest<{ Params: PreviewParams }>, reply),
-  );
 }

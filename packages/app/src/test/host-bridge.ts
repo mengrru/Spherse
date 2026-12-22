@@ -12,6 +12,11 @@ export function createMockHostBridge(overrides: HostBridgeOverrides = {}): HostB
       getPrefs: vi.fn(async () => ({ locale: "zh-CN", tabsEnabled: true })),
       savePrefs: vi.fn(async () => true),
     },
+    project: {
+      restoreProjects: vi.fn(async () => []),
+      setLastActiveProject: vi.fn(async () => {}),
+      getLastActiveProject: vi.fn(async () => null),
+    },
     openExternal: vi.fn(async () => {}),
   };
   return { ...base, ...overrides };

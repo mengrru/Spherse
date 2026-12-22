@@ -75,7 +75,7 @@
     - 7 必需：`rpc-sessions` / `rpc-agents` / `rpc-content` / `rpc-settings-project` / `rpc-debug` / `rpc-skills` / `rpc-skills-marketplace-install`
     - 4 可选：`rpc-memory` / `rpc-triggers` / `rpc-data` / `rpc-mcp`
   - 可选组随能力插件装卸自动注册/摘除（缺席回 -32601）；启动时 `assertDisjointMethodNames` 断言两级无同名
-- **方法契约图**：`rpcMethodSchemas`（`@spherse/contracts`）共 91 个方法——基座 84（项目级 66 + 宿主级 18）、server 专属 1（`skills.install`）、browser 专属 6（`attachments.*` ×2、`content.upload`、`browser.*` ×3）
+- **方法契约图**：`rpcMethodSchemas`（`@spherse/contracts`）共 92 个方法——基座 85（项目级 67 + 宿主级 18）、server 专属 2（`skills.install`、`images.export`）、browser 专属 5（`attachments.upload`、`content.upload`、`browser.*` ×3）
   - 全部组单源引用 `rpcMethodSchemas[name].params`，由 `packages/rpc/src/__tests__/method-schema-map.test.ts` 钉住
 - **派发顺序**（`RpcDispatcher`）：`beforeCall` → 若在项目级索引内，先校验参数（-32602）再解析项目（未命中 100）后调项目方法表；否则查宿主级表（未命中 -32601）再校验参数并调用
   - 参数校验先将 `undefined` 归一为 `{}` 再做纯 `Value.Check`（零克隆透传 `Blob`/`File`，不剥字段不补默认）

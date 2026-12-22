@@ -502,16 +502,7 @@ export function createRpcApiClient(
       return res.blob();
     },
     async exportImage(srcRel: string, destAbs: string) {
-      const res = await authedFetch(`${apiBase}/images/export`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ src: srcRel, dest: destAbs }),
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({ error: "request failed" }));
-        throw new ApiError(body.error ?? "request failed", res.status);
-      }
-      return parseApiResponse(schemas.okResponse, await res.json());
+      return call("images.export", { projectId, src: srcRel, dest: destAbs }, schemas.okResponse);
     },
     async uploadAttachedImage(blob: Blob, meta?: { width?: number; height?: number }) {
       if (isLocalRuntimeBaseUrl(baseUrl)) {
@@ -538,19 +529,7 @@ export function createRpcApiClient(
       return parseApiResponse(schemas.attachmentUploadResponse, await res.json());
     },
     async deleteAttachment(path: string) {
-      if (isLocalRuntimeBaseUrl(baseUrl)) {
-        await call("attachments.delete", { projectId, path }, schemas.okResponse);
-        return;
-      }
-      const res = await authedFetch(`${apiBase}/attachments`, {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path }),
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({ error: "request failed" }));
-        throw new ApiError(body.error ?? "request failed", res.status);
-      }
+      await call("attachments.delete", { projectId, path }, schemas.okResponse);
     },
     async uploadFile(dirPath: string, file: File) {
       if (isLocalRuntimeBaseUrl(baseUrl)) {

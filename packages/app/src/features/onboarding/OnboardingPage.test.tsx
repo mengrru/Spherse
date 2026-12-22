@@ -7,7 +7,7 @@ import { seedFullConnectionCapabilities } from "../../test/capabilities";
 import { createTestQueryClient, renderWithProviders } from "../../test/render";
 import { useAppStore } from "../../stores/app-store";
 import { OnboardingPage } from "./OnboardingPage";
-import type { ProjectHostApi } from "../../lib/host-bridge";
+import type { BrowserProjectHostApi } from "../../lib/host-bridge";
 
 const listMarketplaceProjects = vi.hoisted(() => vi.fn());
 
@@ -62,23 +62,16 @@ function renderBrowserOnboarding(options?: { withQuickStart?: boolean }) {
     async (_opts: { name: string; locale: string }) => ({ projectId: "p-quickstart" }),
   );
   const importProjectZip = vi.fn(async () => ({ projectId: "p-imported" }));
-  const project: ProjectHostApi = {
-    openMode: "create-name",
-    selectDirectory: vi.fn(async () => null),
-    selectSkillZip: vi.fn(async () => null),
-    openProject: openProjectRpc,
-    ...(withQuickStart ? { createQuickStartProject } : {}),
+  const browserProject: BrowserProjectHostApi = {
+    createProject: openProjectRpc,
+    createQuickStartProject: withQuickStart
+      ? createQuickStartProject
+      : (undefined as unknown as BrowserProjectHostApi["createQuickStartProject"]),
     importProjectZip,
-    restoreProjects: vi.fn(async () => []),
-    addOpenProject: vi.fn(async () => {}),
-    closeProject: vi.fn(async () => {}),
-    openProjectFolder: vi.fn(async () => {}),
-    openFileExternal: vi.fn(async () => {}),
-    setLastActiveProject: vi.fn(async () => {}),
-    getLastActiveProject: vi.fn(async () => null),
+    exportProjectZip: vi.fn(async () => ({ filename: "backup.zip" })),
   };
   renderWithProviders(<OnboardingPage />, {
-    bridge: createMockHostBridge({ surface: "browser", project }),
+    bridge: createMockHostBridge({ surface: "browser", browserProject }),
     queryClient: seedFullConnectionCapabilities(createTestQueryClient()),
   });
   return { openProjectRpc, createQuickStartProject, importProjectZip };
@@ -302,23 +295,14 @@ describe("OnboardingPage browser host", () => {
   });
 
   it("shows waiting state instead of create-empty fallback when browser runtime capabilities have not loaded", () => {
-    const project: ProjectHostApi = {
-      openMode: "create-name",
-      selectDirectory: vi.fn(async () => null),
-      selectSkillZip: vi.fn(async () => null),
-      openProject: vi.fn(async () => null),
+    const browserProject: BrowserProjectHostApi = {
+      createProject: vi.fn(async (name: string) => ({ projectId: `p-${name}` })),
       createQuickStartProject: vi.fn(async () => ({ projectId: "p-q" })),
       importProjectZip: vi.fn(async () => ({ projectId: "p-i" })),
-      restoreProjects: vi.fn(async () => []),
-      addOpenProject: vi.fn(async () => {}),
-      closeProject: vi.fn(async () => {}),
-      openProjectFolder: vi.fn(async () => {}),
-      openFileExternal: vi.fn(async () => {}),
-      setLastActiveProject: vi.fn(async () => {}),
-      getLastActiveProject: vi.fn(async () => null),
+      exportProjectZip: vi.fn(async () => ({ filename: "backup.zip" })),
     };
     renderWithProviders(<OnboardingPage />, {
-      bridge: createMockHostBridge({ surface: "browser", project }),
+      bridge: createMockHostBridge({ surface: "browser", browserProject }),
       queryClient: createTestQueryClient(),
     });
 

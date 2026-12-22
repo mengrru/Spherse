@@ -38,10 +38,10 @@ export function BrowserCreateProjectDialog({
 
   const handleCreate = async () => {
     const name = projectName.trim();
-    if (!name || busyRef.current || !bridge.project) return;
+    if (!name || busyRef.current || !bridge.browserProject) return;
     busyRef.current = true;
     try {
-      const result = await bridge.project.openProject(name);
+      const result = await bridge.browserProject.createProject(name);
       if (!result) throw new Error("project creation returned no id");
       await useAppStore.getState().refreshProjects(bridge);
       onOpenChange(false);

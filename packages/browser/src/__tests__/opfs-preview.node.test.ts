@@ -41,15 +41,14 @@ describe("opfs-preview helpers", () => {
     vi.unstubAllGlobals();
   });
 
-  it("handles raw vs urlEncoded preview paths, strips legacy prefixes, and rejects malformed or slash-smuggled segments", () => {
+  it("handles raw vs urlEncoded preview paths, strips ticket prefixes, and rejects malformed or nested ticket segments", () => {
     expect(decodePreviewRelPath("cards/demo.html")).toBe("cards/demo.html");
     expect(decodePreviewRelPath("reports/100%完成.html", false)).toBe("reports/100%完成.html");
     expect(decodePreviewRelPath("reports/a%20b.png", false)).toBe("reports/a%20b.png");
     expect(decodePreviewRelPath("reports/100%25%E5%AE%8C%E6%88%90.html", true)).toBe("reports/100%完成.html");
-    expect(decodePreviewRelPath("__auth/tok123/cards/demo.html", true)).toBe("cards/demo.html");
     expect(decodePreviewRelPath("__ticket/tkt123/cards/demo.html", true)).toBe("cards/demo.html");
     expect(decodePreviewRelPath("%E0%A4%A", true)).toBeNull();
-    expect(decodePreviewRelPath("__auth/tok/__auth/nested/a.html", true)).toBeNull();
+    expect(decodePreviewRelPath("__ticket/tkt/__ticket/nested/a.html", true)).toBeNull();
   });
 
   it("parses byte ranges safely", () => {

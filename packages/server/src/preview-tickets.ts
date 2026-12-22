@@ -76,5 +76,5 @@ export class PreviewTicketManager {
 
 export function redactPreviewUrl(rawUrl: string): string {
   const withoutQuery = rawUrl.includes("?") ? `${rawUrl.split("?", 1)[0]}?<redacted>` : rawUrl;
-  return withoutQuery.replace(/(\/__(?:auth|ticket)\/)[^/?]+/g, "$1<redacted>");
+  return withoutQuery.replace(/(\/__ticket\/)[^/?]+/g, "$1<redacted>");
 }

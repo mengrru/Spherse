@@ -1,9 +1,8 @@
 import type { ReleaseChannel } from "@spherse/app/host-bridge";
+import { isLoopbackHostname } from "@spherse/app/shell-utils";
 import { assetBase } from "./storage-scope.js";
 
 declare const __SPHERSE_BROWSER_ENV__: string | undefined;
-
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
 export function resolveBrowserChannel(options?: {
   mode?: string;
@@ -12,10 +11,9 @@ export function resolveBrowserChannel(options?: {
   buildEnv?: string;
 }): ReleaseChannel {
   const mode = options?.mode ?? import.meta.env.MODE;
-  const hostname = (
-    options?.hostname ?? (typeof globalThis.location !== "undefined" ? globalThis.location.hostname : "")
-  ).toLowerCase();
-  if (mode === "development" || LOOPBACK_HOSTS.has(hostname)) {
+  const hostname =
+    options?.hostname ?? (typeof globalThis.location !== "undefined" ? globalThis.location.hostname : "");
+  if (mode === "development" || isLoopbackHostname(hostname)) {
     return "local";
   }
   const buildEnv =

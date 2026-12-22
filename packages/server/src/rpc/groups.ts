@@ -25,6 +25,7 @@ import { busAgentSessionChannels, busFsWatchChannel, busTriggerChannel } from "@
 import type { AnyRpcChannel, AnyRpcGroup } from "@spherse/rpc/registry";
 import { marketplaceService } from "../marketplace.js";
 import { debugChannel } from "./debug-channel.js";
+import { imagesExportGroup } from "./images-export-group.js";
 import { skillsInstallGroup } from "./skills-install-group.js";
 
 export type AppRpcConfig = ConnectionGroupConfig &
@@ -51,6 +52,7 @@ export const projectRpcGroups: readonly AnyRpcGroup[] = [
   skillsGroup,
   skillsMarketplaceInstallGroup,
   skillsInstallGroup,
+  imagesExportGroup,
 ];
 
 export const projectRpcChannels: readonly AnyRpcChannel[] = [

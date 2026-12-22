@@ -2,7 +2,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { app, nativeTheme } from "electron";
 import Store from "electron-store";
-import type { DesktopPrefs, GeneralPrefs, ThemeMode } from "@spherse/app/host-bridge";
+import type { DesktopPrefs, GeneralPrefs, ThemeMode } from "@spherse/contracts";
 
 export interface OpenProjectEntry {
   id: string;
