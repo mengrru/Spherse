@@ -8,7 +8,7 @@
 SDK 由两半组成，仅经 `postMessage` 耦合：`@spherse/sdk`（注入 iframe 暴露 `window.spherse.*`）与 `packages/app/src/ui-sdk/`（`UiSdkBridge` 挂 `ProjectRuntimeBridges`）。
 
 - esbuild 单文件 IIFE（`dist/browser.js`，target es2019、不压缩便于调试）；`dist/source.js` 导出 `SDK_SOURCE`
-- 三个子入口：`.`（`SDK_FILENAME` / `SDK_MARK` / `SDK_VERSION`、`injectHeadScript`、`export type` 全量 `SpherseSdk`）、`./source`、`./browser`
+- 四个子入口：`.`（`SDK_FILENAME` / `SDK_MARK` / `SDK_VERSION`、`injectHeadScript`、`export type` 全量 `SpherseSdk`）、`./preview`（双端共享预览 MIME/Range/ETag/响应头纯逻辑）、`./source`、`./browser`
 - 保留文件名 `__spherse-sdk.js`、幂等标记 `data-spherse-sdk`、双载守卫与别名 `window.Spherse`
 - 入站来源守卫：SDK 内部 4 处 `message` 监听（response / runtime / event / fetch-proxy）统一校验 `event.source === window.parent`
 - 调用模式：`call(action, params)` 携 `requestId` 请求-响应（默认 10s 超时，`uploadFile` 与 `download` 为 60s，`ui.confirm` 为 300s）；`fire(action, params)` 单向触发

@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { formatPreviewEtag, PREVIEW_MAX_HTML_BYTES } from "@spherse/sdk/preview";
 import {
-  decodePreviewRelPath,
   invalidateOpfsPreviewRegistry,
-  parseByteRange,
   readOpfsPreviewResource,
+  servePreviewResource,
 } from "../sandbox/opfs-preview.js";
 
 function createMockOpfs(files: Record<string, string>) {
@@ -41,21 +41,43 @@ describe("opfs-preview helpers", () => {
     vi.unstubAllGlobals();
   });
 
-  it("handles raw vs urlEncoded preview paths, strips ticket prefixes, and rejects malformed or nested ticket segments", () => {
-    expect(decodePreviewRelPath("cards/demo.html")).toBe("cards/demo.html");
-    expect(decodePreviewRelPath("reports/100%完成.html", false)).toBe("reports/100%完成.html");
-    expect(decodePreviewRelPath("reports/a%20b.png", false)).toBe("reports/a%20b.png");
-    expect(decodePreviewRelPath("reports/100%25%E5%AE%8C%E6%88%90.html", true)).toBe("reports/100%完成.html");
-    expect(decodePreviewRelPath("__ticket/tkt123/cards/demo.html", true)).toBe("cards/demo.html");
-    expect(decodePreviewRelPath("%E0%A4%A", true)).toBeNull();
-    expect(decodePreviewRelPath("__ticket/tkt/__ticket/nested/a.html", true)).toBeNull();
+  it("rejects oversized HTML files with 413 without reading their body even when If-None-Match matches", async () => {
+    const readData = vi.fn();
+    const res = await servePreviewResource(
+      "/projects/demo",
+      "huge.html",
+      async (_rel, select) => {
+        const meta = { size: PREVIEW_MAX_HTML_BYTES + 1, mtime: 123 };
+        const mode = select(meta);
+        if (mode === "skip") {
+          return { ...meta, data: null };
+        }
+        readData();
+        return { ...meta, data: new ArrayBuffer(0) };
+      },
+      { ifNoneMatch: formatPreviewEtag(PREVIEW_MAX_HTML_BYTES + 1, 123) },
+    );
+    expect(res.status).toBe(413);
+    expect(res.headers["X-Content-Type-Options"]).toBe("nosniff");
+    expect(readData).not.toHaveBeenCalled();
   });
 
-  it("parses byte ranges safely", () => {
-    expect(parseByteRange("bytes=0-9", 100)).toEqual({ start: 0, end: 9 });
-    expect(parseByteRange("bytes=90-", 100)).toEqual({ start: 90, end: 99 });
-    expect(parseByteRange("bytes=-10", 100)).toEqual({ start: 90, end: 99 });
-    expect(parseByteRange("bytes=200-300", 100)).toBeNull();
+  it("resets per-attempt range/status flags when reader retries select after file changes", async () => {
+    const res = await servePreviewResource(
+      "/projects/demo",
+      "clip.mp4",
+      async (_rel, select) => {
+        const firstRange = select({ size: 1000, mtime: 1 });
+        expect(firstRange).toEqual({ start: 500, end: 599 });
+        const secondRange = select({ size: 10, mtime: 2 });
+        expect(secondRange).toBeNull();
+        return { size: 10, mtime: 2, data: new Uint8Array(10).buffer };
+      },
+      { range: "bytes=500-599" },
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers["Content-Range"]).toBeUndefined();
+    expect(res.body.byteLength).toBe(10);
   });
 
   it("reads OPFS preview files with access policy, extension checks, percent filenames, and SVG CSP", async () => {

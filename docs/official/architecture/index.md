@@ -19,7 +19,7 @@ Spherse 是本地运行的个人 Agent 运行时：多个拥有独立系统提�
 | `presets` | 预置模板与静态内容，构建期经 sync 脚本生成 builtin skill 源码与预置 agent 常量 |
 | `i18n` | locale catalog 与翻译纯函数（`.`）+ React 绑定（`./react`） |
 | `server` | Fastify API 层：`/ws/rpc` 业务主通道（挂载 `@spherse/rpc` 方法组、模型配置与 hub）+ REST 资源面（preview / download / upload / attachments / images）、`ProjectRegistry` 与鉴权/Host 防护 |
-| `sdk` | 被注入 iframe 的浏览器运行时（`window.spherse`），esbuild 单文件 IIFE |
+| `sdk` | 被注入 iframe 的浏览器运行时（`window.spherse`，esbuild IIFE）与双端共享预览协议纯逻辑（`./preview`） |
 | `app` | 共享 React renderer：路由、feature UI、查询缓存与 UI SDK 宿主桥 |
 | `desktop` | Electron 桌面壳：main / preload / 生命周期，最终组合根所在 |
 | `web` | 移动端 PWA 壳：经 `createWebHostBridge` 通过公网地址连接桌面 server（quick tunnel 或 manual 域名） |

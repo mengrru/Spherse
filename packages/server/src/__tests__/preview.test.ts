@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import Fastify from "fastify";
 import { resolveOsPath } from "@spherse/core/node";
+import { formatPreviewEtag, PREVIEW_MAX_HTML_BYTES } from "@spherse/sdk/preview";
 import { registerPreviewRoutes } from "../routes/preview.js";
 import type { FastifyRequest } from "fastify";
 import type { ProjectRecord, ProjectRegistry } from "../registry.js";
@@ -282,6 +283,60 @@ describe("preview route", () => {
       );
       expect(statSpy.mock.calls.map(([target]) => target)).toContain(path.join(tmpDir, "os-dir", "nested.png"));
     } finally {
+      statSpy.mockRestore();
+    }
+  });
+
+  it("returns 404 for directories matching allowed extensions without reading or returning 304", async () => {
+    const svgDir = path.join(tmpDir, "dir.svg");
+    const htmlDir = path.join(tmpDir, "dir.html");
+    fs.mkdirSync(svgDir, { recursive: true });
+    fs.mkdirSync(htmlDir, { recursive: true });
+    const htmlDirStat = fs.statSync(htmlDir);
+    const readFileSpy = vi.spyOn(fsPromises, "readFile");
+    try {
+      const svgRes = await app.inject({ method: "GET", url: "/api/projects/p1/preview/dir.svg" });
+      expect(svgRes.statusCode).toBe(404);
+
+      const htmlRes = await app.inject({
+        method: "GET",
+        url: "/api/projects/p1/preview/dir.html",
+        headers: { "if-none-match": formatPreviewEtag(htmlDirStat.size, htmlDirStat.mtimeMs) },
+      });
+      expect(htmlRes.statusCode).toBe(404);
+      expect(readFileSpy).not.toHaveBeenCalled();
+    } finally {
+      readFileSpy.mockRestore();
+    }
+  });
+
+  it("returns 413 for oversized HTML files without buffering them into memory", async () => {
+    const hugePath = path.join(tmpDir, "huge.html");
+    fs.writeFileSync(hugePath, "<html></html>");
+    const realStat = fsPromises.stat.bind(fsPromises);
+    const statSpy = vi.spyOn(fsPromises, "stat").mockImplementation(async (target) => {
+      const result = await realStat(target);
+      if (String(target) === hugePath) {
+        return Object.assign(Object.create(Object.getPrototypeOf(result)), result, {
+          size: PREVIEW_MAX_HTML_BYTES + 1,
+          mtimeMs: 0,
+          isFile: () => true,
+        });
+      }
+      return result;
+    });
+    const readFileSpy = vi.spyOn(fsPromises, "readFile");
+    try {
+      const res = await app.inject({
+        method: "GET",
+        url: "/api/projects/p1/preview/huge.html",
+        headers: { "if-none-match": formatPreviewEtag(PREVIEW_MAX_HTML_BYTES + 1, 0) },
+      });
+      expect(res.statusCode).toBe(413);
+      expect(res.headers["x-content-type-options"]).toBe("nosniff");
+      expect(readFileSpy).not.toHaveBeenCalled();
+    } finally {
+      readFileSpy.mockRestore();
       statSpy.mockRestore();
     }
   });
