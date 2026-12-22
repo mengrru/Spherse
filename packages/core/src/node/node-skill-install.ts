@@ -1,5 +1,5 @@
 import fs from "node:fs/promises";
-import { NodeFsPort } from "./node-fs-port.js";
+import { NodeFsPort } from "@spherse/storage/node";
 import { installSkillZipBytes } from "../store/skill-zip.js";
 import { SKILL_ZIP_LIMITS } from "../utils/zip.js";
 import type { FileWriteMutex } from "../utils/file-write-mutex.js";

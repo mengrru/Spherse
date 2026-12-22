@@ -1,5 +1,5 @@
 import type { ProjectStorageOptions } from "../store/storage-port.js";
-import { NodeFsPort } from "./node-fs-port.js";
+import { NodeFsPort } from "@spherse/storage/node";
 import { installSkillZip } from "./node-skill-install.js";
 
 export function createNodeStorage(projectRoot: string): ProjectStorageOptions {

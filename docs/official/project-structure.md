@@ -7,11 +7,12 @@
 ```
 spherse/
 ├── packages/
-│   ├── storage/                      # @spherse/storage — 零依赖存储契约（FsPort）与 OPFS 驱动（./opfs）
-│   │   ├── README.md                 # 包级守则与 OPFS 单队列约束
+│   ├── storage/                      # @spherse/storage — 零依赖存储契约（FsPort）与后端驱动（./opfs、./node）
+│   │   ├── README.md                 # 包级守则与 OPFS / Node 后端约束
 │   │   └── src/
 │   │       ├── opfs/                 # /opfs 子路径：OpfsDriver 单队列驱动与 OpfsFsPort
-│   │       └── __tests__/            # 导出快照、FsPort 契约与 DedicatedWorker 并发压测
+│   │       ├── node/                 # /node 子路径：NodeFsPort（Node.js 文件系统后端）
+│   │       └── __tests__/            # 导出快照、FsPort 契约（Node + OPFS）与 DedicatedWorker 并发压测
 │   ├── core/                         # @spherse/core — Agent 运行时核心（browser-safe 根入口 + /node 子路径）
 │   │   ├── README.md                 # 包级守则与新增能力步骤
 │   │   └── src/
@@ -20,7 +21,7 @@ spherse/
 │   │       ├── bridge/               # pi-agent-core 桥接与事件/增量管线
 │   │       ├── plugins/              # 内置 browser-safe 能力插件（TOOL_PLUGINS + SERVICE_PLUGINS）
 │   │       ├── store/                # 存储端口与共享 JSONL 实现（session / memory / config / zip）
-│   │       ├── node/                 # /node 子路径：Node FsPort、sqlite 迁移器、run_command、外部插件加载
+│   │       ├── node/                 # /node 子路径：createProject、sqlite 迁移器、run_command、外部插件加载与 OS 路径
 │   │       ├── utils/                # 路径安全、写互斥、frontmatter、图片魔数、fflate zip
 │   │       └── __tests__/            # Vitest（node + browser 双 project）
 │   ├── presets/                      # @spherse/presets — 内置模板、预置 agent 与 builtin skill

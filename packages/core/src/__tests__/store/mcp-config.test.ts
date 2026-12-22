@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import path from "node:path";
 import { McpConfigStore } from "../../store/mcp-config.js";
 import { createSilentLogger } from "../../logger.js";
-import { NodeFsPort } from "../../node/node-fs-port.js";
+import { NodeFsPort } from "@spherse/storage/node";
 import { cleanupDir, createTempProject, ensureDir, pathExists, writeFile } from "../helpers.js";
 
 describe("McpConfigStore", () => {

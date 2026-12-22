@@ -6,7 +6,7 @@ import type { AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
 import { attachmentsPlugin } from "../../../plugins/attachments/index.js";
 import { attachmentContextProjector } from "../../../plugins/attachments/projector.js";
 import { prepareAttachmentUserMessage } from "../../../services/session/attachments/index.js";
-import { NodeFsPort } from "../../../node/node-fs-port.js";
+import { NodeFsPort } from "@spherse/storage/node";
 import { closeProject, openTempProject, type OpenedProject } from "../../helpers.js";
 import { createTestAgent, stubModels, type ModelStubs } from "../../host/sessions-helpers.js";
 import { collectProcessors, collectProjectors, fakeScope } from "../helpers.js";

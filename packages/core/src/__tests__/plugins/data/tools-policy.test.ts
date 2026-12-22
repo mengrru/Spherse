@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { llmAccessPolicy } from "../../../services/access/access-policy.js";
 import { createDataStore } from "../../../plugins/data/data-store.js";
 import { createMutateDataTool, createQueryDataTool, createReadDataTool } from "../../../plugins/data/tools.js";
-import { NodeFsPort } from "../../../node/node-fs-port.js";
+import { NodeFsPort } from "@spherse/storage/node";
 import { FileWriteMutex } from "../../../utils/file-write-mutex.js";
 import { createSilentLogger } from "../../../logger.js";
 

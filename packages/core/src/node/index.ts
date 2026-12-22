@@ -1,4 +1,3 @@
-export { NodeFsPort } from "./node-fs-port.js";
 export { createProject, type CreateProjectOptions } from "./create-project.js";
 export type { OpenProjectHandle } from "../host/open-project.js";
 export {

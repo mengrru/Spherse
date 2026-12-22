@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import { NodeFsPort } from "../../../node/node-fs-port.js";
+import { NodeFsPort } from "@spherse/storage/node";
 import {
   DEFAULT_MAX_TOOL_OUTPUT_CHARS,
   guardToolResult,

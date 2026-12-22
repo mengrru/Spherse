@@ -3,7 +3,7 @@ import os from "node:os";
 import fs from "node:fs";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { createImageAttachmentProcessor } from "../../../../services/session/attachments/image-processor.js";
-import { NodeFsPort } from "../../../../node/node-fs-port.js";
+import { NodeFsPort } from "@spherse/storage/node";
 import { AccessDeniedError } from "../../../../errors.js";
 
 const PNG_BYTES = Buffer.from([

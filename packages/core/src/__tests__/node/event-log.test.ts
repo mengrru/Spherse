@@ -3,7 +3,7 @@ import os from "node:os";
 import fs from "node:fs";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { ConflictError } from "../../errors.js";
-import { NodeFsPort } from "../../node/node-fs-port.js";
+import { NodeFsPort } from "@spherse/storage/node";
 import { JsonlSessionStore } from "../../store/jsonl-session-store.js";
 import { SessionEventLog } from "../../services/sessions/event-log.js";
 import { EVENT_SCHEMA_VERSION } from "../../services/sessions/events.js";

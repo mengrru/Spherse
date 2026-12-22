@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createAgentHost } from "../../host/create-agent-host.js";
 import { createProject } from "../../node/create-project.js";
-import { NodeFsPort } from "../../node/node-fs-port.js";
+import { NodeFsPort } from "@spherse/storage/node";
 import { migrateProjectSqliteStores } from "../../node/sqlite-migrator.js";
 import { JsonlMemoryStore } from "../../store/jsonl-memory-store.js";
 import { JsonlSessionStore } from "../../store/jsonl-session-store.js";

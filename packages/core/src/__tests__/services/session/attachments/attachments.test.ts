@@ -8,7 +8,7 @@ import {
   type Attachment,
 } from "../../../../services/session/attachments/index.js";
 import { createAttachmentSanitizer } from "../../../../services/session/attachments/sanitizer.js";
-import { NodeFsPort } from "../../../../node/node-fs-port.js";
+import { NodeFsPort } from "@spherse/storage/node";
 
 const image: Attachment = { type: "image", path: ".spherse/attachments/photo.png", mimeType: "image/png" };
 

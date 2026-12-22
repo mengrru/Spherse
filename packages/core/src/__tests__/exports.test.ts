@@ -252,7 +252,6 @@ describe("package entries", () => {
 
     expect(Object.keys(node).sort()).toEqual(
       sorted([
-        "NodeFsPort",
         "createProject",
         "installMarketplaceProjectZip",
         "installMarketplaceProjectZipBytes",

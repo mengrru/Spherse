@@ -38,6 +38,8 @@ const ncNodeImpl = [
   "../../../../node/**",
   "@spherse/core/node",
   "@spherse/core/node/*",
+  "@spherse/storage/node",
+  "@spherse/storage/node/*",
 ];
 const coreSharedImportPatterns = [
   {
@@ -77,6 +79,32 @@ const ncNoNodeDynamic = [
     message:
       "共享层不得动态引入 src/node/ 的 Node 专属实现；Node 实现只经 /node 子路径交给 server / desktop 组合根（design D-NC12）",
   },
+  {
+    selector: `ImportExpression[source.type='Literal'][source.value=/^@spherse\\/(?:core|storage)\\/node(\\/|$)/]`,
+    message:
+      "共享层不得动态引入 @spherse/core/node 或 @spherse/storage/node 的 Node 专属实现；Node 实现只经 /node 子路径交给 server / desktop 组合根（design D-NC12、ADR-0024）",
+  },
+];
+const browserNoNodeDynamic = [
+  {
+    selector: `ImportExpression[source.type='Literal'][source.value=/^@spherse\\/(?:core|storage)\\/node(\\/|$)/]`,
+    message:
+      "浏览器图谱（DedicatedWorker / renderer）不得动态引入 @spherse/core/node 或 @spherse/storage/node（design D-NC12、ADR-0017、ADR-0024）",
+  },
+];
+const appStyleRestrictedSyntax = [
+  {
+    selector:
+      "JSXAttribute[name.name='className'] > Literal[value=/dark:/], JSXAttribute[name.name='className'] JSXExpressionContainer > Literal[value=/dark:/], JSXAttribute[name.name='className'] JSXExpressionContainer TemplateLiteral TemplateElement[value.raw=/dark:/], JSXAttribute[name.name='className'] JSXExpressionContainer CallExpression[callee.name='cn'] Literal[value=/dark:/]",
+    message:
+      "业务组件禁止 dark: 工具类；暗色适配由 CSS 变量完成（packages/app README「样式」节）。components/ui primitives 不在本规则范围",
+  },
+  {
+    selector:
+      "JSXAttribute[name.name='className'] > Literal[value=/#[0-9a-fA-F]{3,8}\\b|rgba?\\(/], JSXAttribute[name.name='className'] > Literal[value=/\\b(?:text|bg|border|ring|fill|stroke|from|to|via)-(?:\\[#|\\[rgb)/], JSXAttribute[name.name='className'] JSXExpressionContainer > Literal[value=/#[0-9a-fA-F]{3,8}\\b|rgba?\\(/], JSXAttribute[name.name='className'] JSXExpressionContainer > Literal[value=/\\b(?:text|bg|border|ring|fill|stroke|from|to|via)-(?:\\[#|\\[rgb)/], JSXAttribute[name.name='className'] JSXExpressionContainer TemplateLiteral TemplateElement[value.raw=/#[0-9a-fA-F]{3,8}\\b|rgba?\\(/], JSXAttribute[name.name='className'] JSXExpressionContainer TemplateLiteral TemplateElement[value.raw=/\\b(?:text|bg|border|ring|fill|stroke|from|to|via)-(?:\\[#|\\[rgb)/], JSXAttribute[name.name='className'] JSXExpressionContainer CallExpression[callee.name='cn'] Literal[value=/#[0-9a-fA-F]{3,8}\\b|rgba?\\(/], JSXAttribute[name.name='className'] JSXExpressionContainer CallExpression[callee.name='cn'] Literal[value=/\\b(?:text|bg|border|ring|fill|stroke|from|to|via)-(?:\\[#|\\[rgb)/]",
+    message:
+      "颜色只允许 shadcn 语义 token 与 Spherse token；禁止硬编码 hex/rgb 或 Tailwind 任意色值 class（packages/app README「样式」节）",
+  },
 ];
 const rpcNoNodeDynamic = [
   {
@@ -85,9 +113,9 @@ const rpcNoNodeDynamic = [
       "rpc 基座整体必须 browser-safe（DedicatedWorker 直接打包）：动态 import Node 内建模块同样禁止，Node 专属实现放宿主包（server/browser，design D-NC12）",
   },
   {
-    selector: `ImportExpression[source.type='Literal'][source.value=/^@spherse\\/core\\/node(\\/|$)/]`,
+    selector: `ImportExpression[source.type='Literal'][source.value=/^@spherse\\/(?:core|storage)\\/node(\\/|$)/]`,
     message:
-      "rpc 不得动态引入 @spherse/core/node；Node 实现只经 /node 子路径交给 server / desktop 组合根，OS 路径函数也在那里（design D-NC12、ADR-0017）",
+      "rpc 不得动态引入 @spherse/core/node 或 @spherse/storage/node；Node 实现只经 /node 子路径交给 server / desktop 组合根，OS 路径函数也在那里（design D-NC12、ADR-0017、ADR-0024）",
   },
   {
     selector: `ImportExpression[source.type='Literal'][source.value=/^cordis(\\/|$)/]`,
@@ -184,24 +212,8 @@ export default [
     },
   },
   {
-    files: ["packages/desktop/src/**/*.{ts,tsx}", "packages/web/src/**/*.{ts,tsx}"],
-    rules: {
-      "no-restricted-imports": [
-        "error",
-        {
-          patterns: [
-            {
-              group: ["@/*"],
-              message:
-                "壳包不得经 @/ alias 深度导入 @spherse/app 内部模块；只允许 @spherse/app package.json exports 白名单入口（@spherse/app/*）",
-            },
-          ],
-        },
-      ],
-    },
-  },
-  {
     files: [
+      "packages/storage/src/node/**/*.ts",
       "packages/core/src/**/*.ts",
       "packages/server/src/**/*.ts",
       "packages/presets/src/**/*.ts",
@@ -222,31 +234,6 @@ export default [
     files: ["**/*.test.{ts,tsx}"],
     rules: {
       "@typescript-eslint/no-explicit-any": "off",
-    },
-  },
-  {
-    files: [
-      "packages/app/src/features/**/*.tsx",
-      "packages/app/src/layouts/**/*.tsx",
-      "packages/app/src/pages/**/*.tsx",
-      "packages/app/src/components/markdown-content/**/*.tsx",
-    ],
-    rules: {
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector:
-            "JSXAttribute[name.name='className'] > Literal[value=/dark:/], JSXAttribute[name.name='className'] JSXExpressionContainer > Literal[value=/dark:/], JSXAttribute[name.name='className'] JSXExpressionContainer TemplateLiteral TemplateElement[value.raw=/dark:/], JSXAttribute[name.name='className'] JSXExpressionContainer CallExpression[callee.name='cn'] Literal[value=/dark:/]",
-          message:
-            "业务组件禁止 dark: 工具类；暗色适配由 CSS 变量完成（packages/app README「样式」节）。components/ui primitives 不在本规则范围",
-        },
-        {
-          selector:
-            "JSXAttribute[name.name='className'] > Literal[value=/#[0-9a-fA-F]{3,8}\\b|rgba?\\(/], JSXAttribute[name.name='className'] > Literal[value=/\\b(?:text|bg|border|ring|fill|stroke|from|to|via)-(?:\\[#|\\[rgb)/], JSXAttribute[name.name='className'] JSXExpressionContainer > Literal[value=/#[0-9a-fA-F]{3,8}\\b|rgba?\\(/], JSXAttribute[name.name='className'] JSXExpressionContainer > Literal[value=/\\b(?:text|bg|border|ring|fill|stroke|from|to|via)-(?:\\[#|\\[rgb)/], JSXAttribute[name.name='className'] JSXExpressionContainer TemplateLiteral TemplateElement[value.raw=/#[0-9a-fA-F]{3,8}\\b|rgba?\\(/], JSXAttribute[name.name='className'] JSXExpressionContainer TemplateLiteral TemplateElement[value.raw=/\\b(?:text|bg|border|ring|fill|stroke|from|to|via)-(?:\\[#|\\[rgb)/], JSXAttribute[name.name='className'] JSXExpressionContainer CallExpression[callee.name='cn'] Literal[value=/#[0-9a-fA-F]{3,8}\\b|rgba?\\(/], JSXAttribute[name.name='className'] JSXExpressionContainer CallExpression[callee.name='cn'] Literal[value=/\\b(?:text|bg|border|ring|fill|stroke|from|to|via)-(?:\\[#|\\[rgb)/]",
-          message:
-            "颜色只允许 shadcn 语义 token 与 Spherse token；禁止硬编码 hex/rgb 或 Tailwind 任意色值 class（packages/app README「样式」节）",
-        },
-      ],
     },
   },
   {
@@ -402,6 +389,7 @@ export default [
       "packages/rpc/src/**/*.{ts,tsx,js,mjs}",
       "packages/app/src/**/*.{ts,tsx,js,mjs}",
       "packages/web/src/**/*.{ts,tsx,js,mjs}",
+      "packages/desktop/src/**/*.{ts,tsx,js,mjs}",
     ],
     ignores: [
       "packages/*/src/**/__tests__/**",
@@ -413,9 +401,50 @@ export default [
         {
           patterns: [
             {
-              group: ["@spherse/core/node", "@spherse/core/node/*", "cordis", "cordis/*"],
+              group: [
+                "@spherse/core/node",
+                "@spherse/core/node/*",
+                "@spherse/storage/node",
+                "@spherse/storage/node/*",
+                "cordis",
+                "cordis/*",
+              ],
               message:
-                "浏览器图谱（DedicatedWorker / renderer / rpc 基座）不得引入 Node 专属导出（Node 实现只在 server / desktop 组合根经 @spherse/core/node 使用，design D-NC12、ADR-0017），也不得直接 import cordis（ADR-0016：cordis 运行时只经 @spherse/core 使用）",
+                "浏览器图谱（DedicatedWorker / renderer / rpc 基座）不得引入 Node 专属导出（Node 实现只在 server / desktop 主进程经 /node 使用，design D-NC12、ADR-0017、ADR-0024），也不得直接 import cordis（ADR-0016：cordis 运行时只经 @spherse/core 使用）",
+            },
+          ],
+        },
+      ],
+      "no-restricted-syntax": ["error", ...browserNoNodeDynamic],
+    },
+  },
+  {
+    files: ["packages/desktop/src/**/*.{ts,tsx}", "packages/web/src/**/*.{ts,tsx}"],
+    ignores: [
+      "packages/*/src/**/__tests__/**",
+      "packages/*/src/**/*.test.{ts,tsx}",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@/*"],
+              message:
+                "壳包不得经 @/ alias 深度导入 @spherse/app 内部模块；只允许 @spherse/app package.json exports 白名单入口（@spherse/app/*）",
+            },
+            {
+              group: [
+                "@spherse/core/node",
+                "@spherse/core/node/*",
+                "@spherse/storage/node",
+                "@spherse/storage/node/*",
+                "cordis",
+                "cordis/*",
+              ],
+              message:
+                "浏览器图谱（DedicatedWorker / renderer / rpc 基座）不得引入 Node 专属导出（Node 实现只在 server / desktop 主进程经 /node 使用，design D-NC12、ADR-0017、ADR-0024），也不得直接 import cordis（ADR-0016：cordis 运行时只经 @spherse/core 使用）",
             },
           ],
         },
@@ -423,8 +452,65 @@ export default [
     },
   },
   {
+    files: [
+      "packages/desktop/src/**/__tests__/**/*.{ts,tsx}",
+      "packages/desktop/src/**/*.test.{ts,tsx}",
+      "packages/web/src/**/__tests__/**/*.{ts,tsx}",
+      "packages/web/src/**/*.test.{ts,tsx}",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@/*"],
+              message:
+                "壳包不得经 @/ alias 深度导入 @spherse/app 内部模块；只允许 @spherse/app package.json exports 白名单入口（@spherse/app/*）",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: [
+      "packages/app/src/features/**/*.tsx",
+      "packages/app/src/layouts/**/*.tsx",
+      "packages/app/src/pages/**/*.tsx",
+      "packages/app/src/components/markdown-content/**/*.tsx",
+    ],
+    ignores: [
+      "packages/app/src/**/__tests__/**",
+      "packages/app/src/**/*.test.tsx",
+    ],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        ...appStyleRestrictedSyntax,
+        ...browserNoNodeDynamic,
+      ],
+    },
+  },
+  {
+    files: [
+      "packages/app/src/features/**/__tests__/**/*.tsx",
+      "packages/app/src/features/**/*.test.tsx",
+      "packages/app/src/layouts/**/__tests__/**/*.tsx",
+      "packages/app/src/layouts/**/*.test.tsx",
+      "packages/app/src/pages/**/__tests__/**/*.tsx",
+      "packages/app/src/pages/**/*.test.tsx",
+      "packages/app/src/components/markdown-content/**/__tests__/**/*.tsx",
+      "packages/app/src/components/markdown-content/**/*.test.tsx",
+    ],
+    rules: {
+      "no-restricted-syntax": ["error", ...appStyleRestrictedSyntax],
+    },
+  },
+  {
     files: ["packages/storage/src/**/*.ts"],
     ignores: [
+      "packages/storage/src/node/**",
       "packages/storage/src/**/__tests__/**",
       "packages/storage/src/**/*.test.ts",
     ],
@@ -436,7 +522,12 @@ export default [
             {
               group: ["node:*", "cordis", "cordis/*", "@spherse/*"],
               message:
-                "@spherse/storage 是零依赖底层存储包（browser-safe）：禁止引入 node:*、cordis 或其他 @spherse/* 包",
+                "@spherse/storage 根入口与 ./opfs 是零依赖 browser-safe 模块：禁止引入 node:*、src/node/、cordis 或其他 @spherse/* 包",
+            },
+            {
+              regex: "^(?:\\.\\.?\\/)+node(?:\\/|$)",
+              message:
+                "@spherse/storage 根入口与 ./opfs 是零依赖 browser-safe 模块：禁止引入 src/node/ 模块",
             },
           ],
         },
@@ -445,9 +536,44 @@ export default [
         "error",
         {
           selector:
-            "ImportExpression[source.type='Literal'][source.value=/^(?:node:|cordis(?:\\/|$)|@spherse\\/)/]",
+            "ImportExpression[source.type='Literal'][source.value=/^(?:node:|cordis(?:\\/|$)|@spherse\\/|(\\.\\.?\\/)+node(?:\\/|$))/]",
           message:
-            "@spherse/storage 是零依赖底层存储包（browser-safe）：禁止动态引入 node:*、cordis 或其他 @spherse/* 包",
+            "@spherse/storage 根入口与 ./opfs 是零依赖 browser-safe 模块：禁止动态引入 node:*、src/node/、cordis 或其他 @spherse/* 包",
+        },
+      ],
+    },
+  },
+  {
+    files: ["packages/storage/src/node/**/*.ts"],
+    ignores: [
+      "packages/storage/src/node/**/__tests__/**",
+      "packages/storage/src/node/**/*.test.ts",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["cordis", "cordis/*", "@spherse/*"],
+              message:
+                "@spherse/storage/node 是零外部依赖的 Node 存储后端：禁止引入 cordis、其他 @spherse/* 包或 src/opfs/",
+            },
+            {
+              regex: "^(?:\\.\\.?\\/)+opfs(?:\\/|$)",
+              message:
+                "@spherse/storage/node 是零外部依赖的 Node 存储后端：禁止引入 src/opfs/ 模块",
+            },
+          ],
+        },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "ImportExpression[source.type='Literal'][source.value=/^(?:cordis(?:\\/|$)|@spherse\\/|(\\.\\.?\\/)+opfs(?:\\/|$))/]",
+          message:
+            "@spherse/storage/node 是零外部依赖的 Node 存储后端：禁止动态引入 cordis、其他 @spherse/* 包或 src/opfs/",
         },
       ],
     },
@@ -461,9 +587,17 @@ export default [
         {
           patterns: [
             {
-              group: ["node:*", "@spherse/core/node", "@spherse/core/node/*", "cordis", "cordis/*"],
+              group: [
+                "node:*",
+                "@spherse/core/node",
+                "@spherse/core/node/*",
+                "@spherse/storage/node",
+                "@spherse/storage/node/*",
+                "cordis",
+                "cordis/*",
+              ],
               message:
-                "rpc 基座整体必须 browser-safe（DedicatedWorker 直接打包，含 host / chat / client / registry / bus / model-settings）：禁 node:* 与 @spherse/core/node，Node 专属实现放宿主包（server/browser，design D-NC12、ADR-0017）；禁直接 import cordis，组件写成对象组件（ADR-0016、design D-N4-2）",
+                "rpc 基座整体必须 browser-safe（DedicatedWorker 直接打包，含 host / chat / client / registry / bus / model-settings）：禁 node:* 与 @spherse/{core,storage}/node，Node 专属实现放宿主包（server/browser，design D-NC12、ADR-0017、ADR-0024）；禁直接 import cordis，组件写成对象组件（ADR-0016、design D-N4-2）",
             },
           ],
         },

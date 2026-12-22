@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { strToU8, Zip, ZipDeflate, zipSync } from "fflate";
 import { ProjectConfigNotFoundError, ValidationError } from "../../errors.js";
-import { NodeFsPort } from "../../node/node-fs-port.js";
+import { NodeFsPort } from "@spherse/storage/node";
 import {
   exportProjectZip,
   isProjectExportSkippedEntry,

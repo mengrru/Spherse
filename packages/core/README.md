@@ -20,7 +20,7 @@ createAgentHost()        app ctx：logger（exporter 桥接宿主 Logger）+ mod
 - **`services/`**：核心聚合服务 `models` / `project` / `access` / `agents` / `sessions` / `session`；事件契约跟着发起方走（`services/session/events.ts`、`services/sessions/cordis-events.ts`、`services/agents/events.ts`、`services/project/events.ts`）；文件工具的共享依赖在 `services/access/file-tool-deps.ts`
 - **`plugins/`**：14 个能力组件，只依赖 cordis 的 ctx、服务与事件；`group-tools.ts` / `group-services.ts` 给出内置清单；能力插件自带的数据服务由插件自己 provide（`mcp` / `triggers` / `data` / `memory`，各在 `plugins/<name>/` 的 `*-service.ts`）；data 错误类定义在根 `errors.ts`，`plugins/data/types.ts` re-export
 - **`bridge/`**：唯一接触 pi agent loop 的层（构造 `Agent`、delta 直连管线、pi 钩子 → 事件、摘要请求）
-- **`store/`**：领域存储端口（全异步 `SessionStorePort` / `MemoryStorePort`；底层 `FsPort` 与 `ConflictError` 复用 `@spherse/storage`）、全端共享的 JSONL 实现（`JsonlSessionStore` 含 `expectedSize` CAS / `writeFileIfMissing` 并发写守卫与 `session-event-repair` 重复 `seq` 自愈备份、`JsonlMemoryStore`）及基于 `FsPort` 的安全 ZIP 安装与导出（`skill-zip` / `project-zip`）；**`node/`**：Node 实现（`NodeFsPort` / 存量 `.db` 的 `node:sqlite` 一次性迁移器 `sqlite-migrator` / 外部插件 loader / `run_command` / `createProject` / OS 路径函数）
+- **`store/`**：领域存储端口（全异步 `SessionStorePort` / `MemoryStorePort`；底层 `FsPort` 与 `ConflictError` 复用 `@spherse/storage`）、全端共享的 JSONL 实现（`JsonlSessionStore` 含 `expectedSize` CAS / `writeFileIfMissing` 并发写守卫与 `session-event-repair` 重复 `seq` 自愈备份、`JsonlMemoryStore`）及基于 `FsPort` 的安全 ZIP 安装与导出（`skill-zip` / `project-zip`）；**`node/`**：Node 实现（存量 `.db` 的 `node:sqlite` 一次性迁移器 `sqlite-migrator` / 外部插件 loader / `run_command` / `createProject` / OS 路径函数；`NodeFsPort` 复用 `@spherse/storage/node`）
 - **`utils/`**：`paths`（POSIX）、`path-safety`（项目内路径规范化与边界校验）、`zip`（基于 `fflate` 的 browser-safe 分片解压、流式打包与 zip bomb 限额防护）、`assert-active`、`file-write-mutex`、`token-estimate`、`digest`、`settle-within` 等纯函数
 
 依赖方向：`plugins → services ← bridge`，`host` 在顶层装配，`node` 只被 `/node` 子路径引用；`plugins/*` 不互 import，且只经 `ctx` / 服务 / 事件交互（禁新增直连 `services/` 内部函数），`utils/` 不反向依赖 `services/`（由 `eslint.config.js` 与 `architecture-boundaries.test.ts` 守门）。
@@ -30,7 +30,7 @@ createAgentHost()        app ctx：logger（exporter 桥接宿主 Logger）+ mod
 | 子路径 | 内容 | 使用方 |
 |---|---|---|
 | `.` | browser-safe 值导出（错误类含 `StoreClosedError` / `ConflictError`、`openProject` / `createAgentHost` / `createStoragePlugin` / `assertActive`、`SPHERSE_CLOUD_PROVIDER_ID` / `SPHERSE_CLOUD_DEFAULT_MODEL`、路径安全函数、`serverAccessPolicy` / `categorizePath`、`parseMarketplaceProjectZip` / `parseLocalProjectZip` / `extractMarketplaceProjectArchive` / `exportProjectZip` / `sanitizeZipRootFolderName`、`SKILL_ZIP_LIMITS` / `PROJECT_ZIP_LIMITS` 等）与全部公开类型（`AgentHost` / `ModelsHandle` / `StoragePlugin` / `FsPort` / `CloudProviderConfig` / `CloudAuthStatus` / `SessionsService` / `TriggerService` / `MemoryService` / `McpService` / `SafeZipArchive` / `ProjectExportMode`、`Context` / `Service` 等） | 全部消费方 |
-| `/node` | `NodeFsPort`、`createProject`、`installMarketplaceProjectZip`、`installMarketplaceProjectZipBytes`、`isPathInside`、`resolveOsPath`（类型 `CreateProjectOptions` / `OpenProjectHandle` / `OsPathImpl`） | 仅 server / desktop 组合根 |
+| `/node` | `createProject`、`installMarketplaceProjectZip`、`installMarketplaceProjectZipBytes`、`isPathInside`、`resolveOsPath`（类型 `CreateProjectOptions` / `OpenProjectHandle` / `OsPathImpl`） | 仅 server / desktop 组合根 |
 | `/errors` | 根错误类 + project-config 与 data 错误 | rpc 方法组 |
 | `/paths` | POSIX 路径函数 | browser 壳 |
 | `/trigger/validation` | cron 与事件名校验 | rpc 方法组 |
@@ -121,15 +121,15 @@ createAgentHost()        app ctx：logger（exporter 桥接宿主 Logger）+ mod
 | 范围 | 规则 | 守的是什么 |
 |---|---|---|
 | `src/**` 静态 import（除 `node/`、`__tests__/`、`cordis.ts`） | 禁 `node:*`、禁直接 import `cordis` | 根入口 browser-safe；cordis 只经 `src/cordis.ts` 接入 |
-| 共享层静态 import `src/node/`（相对路径与 `@spherse/core/node` 自引用；`cordis.ts` 同样受限） | 禁 | Node 实现只经 `/node` 子路径交给 server / desktop 组合根 |
+| 共享层静态 import `src/node/`（相对路径、`@spherse/core/node` 与 `@spherse/storage/node`；`cordis.ts` 同样受限） | 禁 | Node 实现只经 `/node` 子路径交给 server / desktop 组合根 |
 | `src/cordis.ts` | 禁 `node:*` | 唯一 import 点自身保持 browser-safe |
 | `src/node/**`、`src/__tests__/**` | 禁直接 import `cordis` | 同上 |
 | 全包（含 `__tests__`） | 禁 `ctx.plugin(` | `plugin` 已 deprecated，统一 `ctx.use` |
 | `plugins/`、`node/` | 禁直接派发（`emit` / `parallel` / `serial` / `bail` / `waterfall`） | 事件只由发起它的 service 派发 |
 | `plugins/`、`services/`、`bridge/`、`host/` | 禁 `.get`：调用对象是名字以 `ctx` 结尾（不区分大小写）或为 `home` 的变量，或以这类名字结尾的成员（`this.ctx`、`x.home`）；`ctx.reflect.get` 单独禁 | 依赖经 `inject` 声明；改名捕获字段时同步该选择器 |
-| 共享层动态 import（`src/**` 除 `node/`、`__tests__/`） | 禁 `import("node:*")`、禁相对路径 `import("./*/node/…")`；唯一豁免 `plugins/mcp/mcp-client.ts` | 动态引入同样会把 Node 模块拖进 browser 图谱 |
-| browser / rpc / app / web 的非测试源码（`.ts` / `.tsx` / `.js` / `.mjs`） | 禁 `@spherse/core/node`、禁直接 import `cordis` | 浏览器图谱不得引入 Node 专属导出；cordis 运行时只经 `@spherse/core` 使用 |
-| `packages/rpc/src/**`（测试除外） | 禁 `node:*`、`@spherse/core/node`、直接 import `cordis`（静态与动态 `import()` 都禁） | rpc 整包 browser-safe（DedicatedWorker 直接打包），组件写成对象组件 |
+| 共享层动态 import（`src/**` 除 `node/`、`__tests__/`） | 禁 `import("node:*")`、相对 `node/` 及 `@spherse/{core,storage}/node`；唯一豁免 `plugins/mcp/mcp-client.ts` | 动态引入同样会把 Node 模块拖进 browser 图谱 |
+| browser / rpc / app / web / desktop renderer 的非测试源码（`.ts` / `.tsx` / `.js` / `.mjs`） | 禁 `@spherse/{core,storage}/node`（静态与动态 `import()`）、禁直接 import `cordis` | 浏览器图谱不得引入 Node 专属导出；cordis 运行时只经 `@spherse/core` 使用 |
+| `packages/rpc/src/**`（测试除外） | 禁 `node:*`、`@spherse/{core,storage}/node`、直接 import `cordis`（静态与动态 `import()` 都禁） | rpc 整包 browser-safe（DedicatedWorker 直接打包），组件写成对象组件 |
 | `src/utils/**` | 禁引入 `services/` / `plugins/` / `bridge/` / `host/` | `utils/` 为底层纯函数层，防止反向依赖 |
 | `src/services/**`、`src/bridge/**`、`src/store/**` | 禁引入 `plugins/`（`services/project/` 另禁引入 `session/` / `sessions/` / `agents/`） | 守住单向依赖方向，防止反向耦合 |
 | core 以外的全部包（`packages/*/src/**`、`packages/desktop/electron/**`，测试除外） | 禁直接 import `cordis` | 同上：cordis 运行时只经 `@spherse/core` 使用 |

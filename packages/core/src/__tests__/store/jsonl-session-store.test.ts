@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { FsPort } from "../../store/fs-port.js";
-import { NodeFsPort } from "../../node/node-fs-port.js";
+import { NodeFsPort } from "@spherse/storage/node";
 import { ConflictError, StoreClosedError } from "../../errors.js";
 import type { SessionEvent } from "../../services/sessions/events.js";
 import { SessionEventLog } from "../../services/sessions/event-log.js";

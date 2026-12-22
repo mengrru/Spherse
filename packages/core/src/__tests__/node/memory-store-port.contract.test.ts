@@ -2,7 +2,7 @@ import path from "node:path";
 import os from "node:os";
 import fs from "node:fs";
 import { JsonlMemoryStore } from "../../store/jsonl-memory-store.js";
-import { NodeFsPort } from "../../node/node-fs-port.js";
+import { NodeFsPort } from "@spherse/storage/node";
 import { runMemoryStorePortContract } from "../store/port-contracts.js";
 
 runMemoryStorePortContract("JsonlMemoryStore (NodeFsPort)", () => {

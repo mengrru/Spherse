@@ -37,7 +37,7 @@
 - **server**：`write-facade-contract.test.ts`、`rpc-session-change-events.test.ts`、`registry-contract.test.ts`、`rpc-channels.test.ts`、`ws-rpc.test.ts` 与 `create-server.test.ts`（组合根与 runConfig 扇出）。
 - **desktop**：`packages/desktop/electron/server-assembly.test.ts` 经真实 server 与 `/api/rpc-debug` 覆盖写门面与 `sessions` 服务。
 - **browser**：`packages/browser/src/__tests__/` 分 `node`（`*.node.test.ts`）与 `browser`（`*.browser.test.ts`，Playwright Chromium）两 project，覆盖宿主专属组、MessageChannel 完整 RPC、OPFS 持久化与注册表生命周期。
-- **storage**：`packages/storage/src/__tests__/` 分 `node`（`exports.test.ts`）与 `browser`（`opfs-fs-port.browser.test.ts` 契约 + `opfs-fs-port.worker.browser.test.ts` DedicatedWorker 同步句柄与 FIFO 并发压测）。
+- **storage**：`packages/storage/src/__tests__/` 分 `node`（`exports.test.ts`、`node-fs-port.test.ts`）与 `browser`（OPFS 契约与 Worker 并发压测），两后端共用 `fs-port-contracts.ts`。
 - **core**：`packages/core/src/__tests__/cordis/` 存放 cordis rc.14 语义探针（事后挂载、可选组），升级依赖时最先告警。
 - **RPC 测试辅助**：`@spherse/rpc/testing` 的 `mountGroup(group, { services, config })` 在真实 `createAgentHost().ctx` 上挂单组/通道测 handler（无需起完整项目磁盘 I/O；`models` 用真服务）。
   - server 的 `openTestProject(root, options)`（`packages/server/src/__tests__/test-core.ts`）用真实 core 打开项目并挂全部 server 组/通道，经真实 `RpcDispatcher` 断言。

@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { vi, type Mock } from "vitest";
 import { createAgentHost, type AgentHost, type Logger } from "@spherse/core";
-import { NodeFsPort } from "@spherse/core/node";
+import { NodeFsPort } from "@spherse/storage/node";
 import { createRunConfigFanout } from "@spherse/rpc/model-settings";
 import type { AnyRpcGroup, ProjectChatHub } from "@spherse/rpc/registry";
 import { BrowserProjectRegistry, type RegistryEntry } from "../worker/registry.js";

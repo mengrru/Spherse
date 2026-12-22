@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { ModelSettingsResponse } from "@spherse/contracts";
-import { NodeFsPort } from "@spherse/core/node";
+import { NodeFsPort } from "@spherse/storage/node";
 import { createAgentHost, type AgentHost, type ProviderCatalog, type SessionsService } from "@spherse/core";
 import { connectionGroup, settingsGlobalGroup, settingsProjectGroup } from "@spherse/rpc/methods";
 import {

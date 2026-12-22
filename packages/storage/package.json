@@ -17,6 +17,10 @@
       "types": "./dist/opfs/index.d.ts",
       "import": "./dist/opfs/index.js"
     },
+    "./node": {
+      "types": "./dist/node/index.d.ts",
+      "import": "./dist/node/index.js"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { McpConfigStore, normalizeMcpConfig, normalizeMcpServer } from "../../../store/mcp-config.js";
-import { NodeFsPort } from "../../../node/node-fs-port.js";
+import { NodeFsPort } from "@spherse/storage/node";
 import { cleanupDir, createTempProject, ensureDir, writeFile } from "../../helpers.js";
 
 describe("trusted flag on MCP server config", () => {
