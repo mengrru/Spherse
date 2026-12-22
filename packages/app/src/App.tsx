@@ -42,7 +42,7 @@ export function App() {
   const setSettingsModalOpen = useAppUiStore((state) => state.setSettingsModalOpen);
   const locale = useSettingsStore((state) => state.locale);
   const loadPrefs = useSettingsStore((state) => state.loadPrefs);
-  const { retrying, retryRestore } = useStartupRestore({
+  const { retrying, pendingNavigation, retryRestore } = useStartupRestore({
     resolveProjectRoute: buildProjectRoute,
   });
 
@@ -50,7 +50,7 @@ export function App() {
     void loadPrefs(bridge);
   }, [loadPrefs, bridge]);
 
-  if (initializing) {
+  if (initializing || (restoreError === null && pendingNavigation)) {
     return (
       <div data-app-root className="flex h-dvh items-center justify-center bg-background text-muted-foreground">
         {translate(locale ?? DEFAULT_LOCALE, "app.loading")}

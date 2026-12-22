@@ -24,11 +24,20 @@ export interface StartupRestoreError {
   readonly message: string;
 }
 
+interface RestoreReadyResult {
+  readonly activeProjectId: string | null;
+  readonly projects: ReadonlyMap<string, ProjectState>;
+}
+
 interface RestoreProjectsOptions {
   initialGate?: boolean;
   recordRestoreError?: boolean;
   onBeforeRestore?: (connection: ConnectionConfig) => Promise<void>;
-  onBeforeReady?: (connection: ConnectionConfig) => Promise<void>;
+  onBeforeReady?: (
+    connection: ConnectionConfig,
+    result: RestoreReadyResult,
+  ) => Promise<void>;
+  onBeforeError?: (error: unknown) => Promise<void>;
 }
 
 interface AppStore {
@@ -102,6 +111,9 @@ function classifyRestoreError(err: unknown): StartupRestoreError {
   return { kind: isTimeout ? "timeout" : "failed", message };
 }
 
+let restoreSeq = 0;
+let pendingInitialGate = false;
+
 export const useAppStore = create<AppStore>((set, get) => ({
   connection: { baseUrl: "", accessToken: null },
   projects: new Map(),
@@ -110,18 +122,32 @@ export const useAppStore = create<AppStore>((set, get) => ({
   restoreError: null,
 
   async restoreProjects(bridge, opts) {
+    const seq = ++restoreSeq;
     const initialGate = opts?.initialGate !== false;
     const recordRestoreError = opts?.recordRestoreError === true;
     if (initialGate) {
+      pendingInitialGate = true;
       set(recordRestoreError ? { initializing: true, restoreError: null } : { initializing: true });
     }
     let resolvedConnection: ConnectionConfig | null = null;
     try {
       const connection = await fetchConnection(bridge);
+      if (seq !== restoreSeq) return null;
       resolvedConnection = connection;
       if (!connection.baseUrl) {
+        if (opts?.onBeforeReady) {
+          await opts
+            .onBeforeReady(connection, {
+              activeProjectId: null,
+              projects: new Map(),
+            })
+            .catch(() => {});
+          if (seq !== restoreSeq) return null;
+        }
+        const releaseGate = initialGate || pendingInitialGate;
+        pendingInitialGate = false;
         set((state) => ({
-          ...(initialGate ? { initializing: false } : {}),
+          ...(releaseGate ? { initializing: false } : {}),
           ...(state.restoreError !== null ? { restoreError: null } : {}),
           ...(connectionEquals(state.connection, connection) ? {} : { connection }),
         }));
@@ -130,8 +156,10 @@ export const useAppStore = create<AppStore>((set, get) => ({
       }
       if (opts?.onBeforeRestore) {
         await opts.onBeforeRestore(connection);
+        if (seq !== restoreSeq) return null;
       }
       const restored = (await bridge.project?.restoreProjects()) ?? [];
+      if (seq !== restoreSeq) return null;
       const projects = new Map<string, ProjectState>();
 
       for (const { id, path, name, lastOpened } of restored) {
@@ -145,21 +173,35 @@ export const useAppStore = create<AppStore>((set, get) => ({
       }
 
       const lastActiveId = (await bridge.project?.getLastActiveProject()) ?? null;
+      if (seq !== restoreSeq) return null;
       const fallbackId = projects.keys().next().value ?? null;
       const nextActiveId = lastActiveId && projects.has(lastActiveId) ? lastActiveId : fallbackId;
       if (opts?.onBeforeReady) {
-        await opts.onBeforeReady(connection).catch(() => {});
+        await opts
+          .onBeforeReady(connection, {
+            activeProjectId: nextActiveId,
+            projects,
+          })
+          .catch(() => {});
+        if (seq !== restoreSeq) return null;
       }
+      const releaseGate = initialGate || pendingInitialGate;
+      pendingInitialGate = false;
       set({
         connection,
         projects,
         activeProjectId: nextActiveId,
         restoreError: null,
-        ...(initialGate ? { initializing: false } : {}),
+        ...(releaseGate ? { initializing: false } : {}),
       });
       syncSharedRpcForConnectionChange(connection);
       return nextActiveId;
     } catch (err) {
+      if (seq !== restoreSeq) {
+        throw err;
+      }
+      const releaseGate = initialGate || pendingInitialGate;
+      pendingInitialGate = false;
       if (recordRestoreError) {
         const restoreError = classifyRestoreError(err);
         const keptConnection =
@@ -169,14 +211,18 @@ export const useAppStore = create<AppStore>((set, get) => ({
             ? resolvedConnection
             : null;
         set({
-          ...(initialGate ? { initializing: false } : {}),
+          ...(releaseGate ? { initializing: false } : {}),
           restoreError,
           ...(keptConnection ? { connection: keptConnection } : {}),
         });
         if (keptConnection) {
           syncSharedRpcForConnectionChange(keptConnection);
         }
-      } else if (initialGate) {
+      } else if (releaseGate) {
+        if (opts?.onBeforeError) {
+          await opts.onBeforeError(err).catch(() => {});
+          if (seq !== restoreSeq) throw err;
+        }
         set({ initializing: false });
       }
       throw err;

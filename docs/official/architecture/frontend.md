@@ -79,7 +79,7 @@
 | UiSdkBridge | fs-watch | 校验 `iframe-registry.ts` 分发 action / preview-fetch，300ms 防抖定向转发事件（见 [ui-sdk.md](ui-sdk.md)） |
 
 - 项目级桥统一挂 `ProjectRuntimeBridges`；App 级挂 `ApprovalNoticeBridge`、`UpdateNoticeBridge`、`AuthNoticeBridge` 与 `ConnectionCapabilitiesBridge`
-- 启动恢复由 `useStartupRestore` 编排；`runtime-recovery` 宿主启动失败进 `<StartupRecoveryView />`（重试/刷新）且延迟挂载 `AuthNoticeBridge`；browser 引导页能力未就绪时展示等待态
+- 启动恢复由 `useStartupRestore` 编排：释放 `initializing` 前先经 Location 身份门禁跳转防首页闪烁并预热 `ProjectScope`；`runtime-recovery` 失败进 `<StartupRecoveryView />` 并延迟 `AuthNoticeBridge`
 - 重连置 `resumedAt`，各桥经 `useReconnectedSync` 批量失效重拉；App 级重连按需恢复 `restoreError` 或刷项目列表并对消失项目重定向
 
 ## 项目生命周期

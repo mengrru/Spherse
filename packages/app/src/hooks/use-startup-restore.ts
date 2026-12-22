@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router";
+import { matchPath, useLocation, useNavigate, type Location } from "react-router";
 import { DEFAULT_LOCALE, translate } from "@spherse/i18n";
 import { toast } from "sonner";
 import { useHostBridge } from "../context/host-bridge-context";
@@ -8,6 +8,7 @@ import { isIndexRoute } from "../lib/route-params";
 import { createRpcGlobalApiClient } from "../lib/rpc/api-adapter";
 import { getSharedRpcClient } from "../lib/rpc/shared";
 import { prefetchConnectionCapabilities } from "../queries/capabilities";
+import { preloadProjectScope } from "../route-preload";
 import { useAppStore, type ConnectionConfig } from "../stores/app-store";
 import { useBusStore } from "../stores/bus-store";
 import { useSettingsStore } from "../stores/settings-store";
@@ -23,21 +24,36 @@ interface RunRestoreOptions {
   isRetry: boolean;
 }
 
-export function useStartupRestore({ resolveProjectRoute }: UseStartupRestoreOptions) {
+export function useStartupRestore({
+  resolveProjectRoute,
+}: UseStartupRestoreOptions) {
   const navigate = useNavigate();
+  const location = useLocation();
   const queryClient = useQueryClient();
   const bridge = useHostBridge();
   const restoreProjects = useAppStore((state) => state.restoreProjects);
   const [retrying, setRetrying] = useState(false);
+  const [pendingFromLocation, setPendingFromLocation] = useState<Location | null>(null);
 
   const mountedRef = useRef(true);
   const restoreGenRef = useRef(0);
   const inFlightRef = useRef(false);
+  const locationRef = useRef(location);
   const resolveProjectRouteRef = useRef(resolveProjectRoute);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    locationRef.current = location;
+  }, [location]);
+
+  useLayoutEffect(() => {
     resolveProjectRouteRef.current = resolveProjectRoute;
   }, [resolveProjectRoute]);
+
+  useEffect(() => {
+    if (pendingFromLocation !== null && location !== pendingFromLocation) {
+      setPendingFromLocation(null);
+    }
+  }, [location, pendingFromLocation]);
 
   const prefetchCaps = useCallback(
     (conn: ConnectionConfig) => {
@@ -52,6 +68,19 @@ export function useStartupRestore({ resolveProjectRoute }: UseStartupRestoreOpti
     [queryClient],
   );
 
+  const navigateWithGate = useCallback(
+    async (targetRoute: string) => {
+      const fromLocation = locationRef.current;
+      setPendingFromLocation(fromLocation);
+      try {
+        await navigate(targetRoute, { replace: true });
+      } catch {
+        setPendingFromLocation(null);
+      }
+    },
+    [navigate],
+  );
+
   const runRestore = useCallback(
     async ({ initialGate, reconnectFirst, isRetry }: RunRestoreOptions) => {
       const gen = ++restoreGenRef.current;
@@ -59,9 +88,10 @@ export function useStartupRestore({ resolveProjectRoute }: UseStartupRestoreOpti
       const trackRetrying =
         isRetry || (!initialGate && useAppStore.getState().restoreError !== null);
       inFlightRef.current = true;
+      setPendingFromLocation(null);
       if (trackRetrying) setRetrying(true);
       try {
-        const projectId = await restoreProjects(bridge, {
+        await restoreProjects(bridge, {
           initialGate,
           recordRestoreError: isRuntimeRecovery,
           ...(reconnectFirst
@@ -75,22 +105,46 @@ export function useStartupRestore({ resolveProjectRoute }: UseStartupRestoreOpti
                 },
               }
             : {}),
-          onBeforeReady: prefetchCaps,
+          onBeforeReady: async (conn, { activeProjectId, projects }) => {
+            const currentLocation = locationRef.current;
+            const currentPath = `${currentLocation.pathname}${currentLocation.search}`;
+            let targetRoute: string | null = null;
+            if (activeProjectId) {
+              const hasProjectRoute = Boolean(
+                matchPath("/project/:projectId/*", currentLocation.pathname),
+              );
+              const hasIndexQuery =
+                currentLocation.pathname === "/" && currentLocation.search !== "";
+              if (!hasProjectRoute && !hasIndexQuery) {
+                targetRoute = resolveProjectRouteRef.current(
+                  activeProjectId,
+                  projects.get(activeProjectId)?.lastRoute,
+                );
+              }
+            } else if (bridge.startup?.redirectMissingProjectToIndex && !isIndexRoute(currentPath)) {
+              targetRoute = "/";
+            }
+            if (activeProjectId) {
+              preloadProjectScope();
+            }
+            await prefetchCaps(conn).catch(() => {});
+            if (!mountedRef.current || gen !== restoreGenRef.current) return;
+            if (targetRoute !== null) {
+              await navigateWithGate(targetRoute);
+            }
+          },
+          onBeforeError: async () => {
+            if (!mountedRef.current || gen !== restoreGenRef.current) return;
+            const currentPath = `${locationRef.current.pathname}${locationRef.current.search}`;
+            if (bridge.startup?.redirectMissingProjectToIndex && !isIndexRoute(currentPath)) {
+              await navigateWithGate("/");
+            }
+          },
         });
         if (!mountedRef.current || gen !== restoreGenRef.current) return;
         if (!initialGate && useBusStore.getState().status === "idle") {
           void useBusStore.getState().init(bridge);
         }
-        const hash = window.location.hash.replace(/^#/, "") || "/";
-        if (!projectId) {
-          if (bridge.startup?.redirectMissingProjectToIndex && !isIndexRoute(hash)) {
-            navigate("/", { replace: true });
-          }
-          return;
-        }
-        if (hash.startsWith("/project/") || hash.startsWith("/?")) return;
-        const project = useAppStore.getState().projects.get(projectId);
-        navigate(resolveProjectRouteRef.current(projectId, project?.lastRoute), { replace: true });
       } catch (err: unknown) {
         if (!mountedRef.current || gen !== restoreGenRef.current) return;
         console.warn("[app] startup project restore failed:", err);
@@ -110,9 +164,11 @@ export function useStartupRestore({ resolveProjectRoute }: UseStartupRestoreOpti
             toast.error(translate(currentLocale, "onboarding.error.unexpected"));
           }
         }
-        const hash = window.location.hash.replace(/^#/, "") || "/";
-        if (bridge.startup?.redirectMissingProjectToIndex && !isIndexRoute(hash)) {
-          navigate("/", { replace: true });
+        if (!initialGate) {
+          const currentPath = `${locationRef.current.pathname}${locationRef.current.search}`;
+          if (bridge.startup?.redirectMissingProjectToIndex && !isIndexRoute(currentPath)) {
+            navigate("/", { replace: true });
+          }
         }
       } finally {
         if (gen === restoreGenRef.current) {
@@ -123,7 +179,7 @@ export function useStartupRestore({ resolveProjectRoute }: UseStartupRestoreOpti
         }
       }
     },
-    [bridge, navigate, prefetchCaps, restoreProjects],
+    [bridge, navigate, navigateWithGate, prefetchCaps, restoreProjects],
   );
 
   useEffect(() => {
@@ -134,6 +190,7 @@ export function useStartupRestore({ resolveProjectRoute }: UseStartupRestoreOpti
       mountedRef.current = false;
       restoreGenRef.current += 1;
       inFlightRef.current = false;
+      setPendingFromLocation(null);
     };
   }, [bridge, runRestore]);
 
@@ -148,8 +205,10 @@ export function useStartupRestore({ resolveProjectRoute }: UseStartupRestoreOpti
       .refreshProjects(bridge)
       .then(() => {
         const state = useAppStore.getState();
-        const match = window.location.hash.replace(/^#/, "").match(/^\/project\/([^/]+)/);
-        const routeProjectId = match?.[1];
+        const routeProjectId = matchPath(
+          "/project/:projectId/*",
+          locationRef.current.pathname,
+        )?.params.projectId;
         if (routeProjectId && !state.projects.has(routeProjectId)) {
           if (state.activeProjectId) {
             navigate(`/project/${state.activeProjectId}`, { replace: true });
@@ -171,5 +230,8 @@ export function useStartupRestore({ resolveProjectRoute }: UseStartupRestoreOpti
     void runRestore({ initialGate: false, reconnectFirst: true, isRetry: true });
   }, [runRestore]);
 
-  return { retrying, retryRestore };
+  const pendingNavigation =
+    pendingFromLocation !== null && location === pendingFromLocation;
+
+  return { retrying, pendingNavigation, retryRestore };
 }
