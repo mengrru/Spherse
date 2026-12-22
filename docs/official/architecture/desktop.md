@@ -109,7 +109,7 @@ browser 壳无 server 进程：先经 Web Locks 单实例门禁（`client/instan
   - 接续：`projectId` 冲突或非法（`!isValidProjectId`）时重生成 → 串行回写注册表；任一步失败先销毁 fiber
   - `remove`：摘 record → 写注册表 → `closeProject(handle, chatHub)`；写失败仍关闭项目并抛错；快路径要求 id 与目录名双匹配
   - 快速开始：`create(name, { template: "quickstart", locale })` 自动递增去重，延迟发布期叠加 `@spherse/presets/quickstart`、写初始 `agentId` 绑定并配 `sidePanel` / `floatingPanels`，失败先关句柄再毁 OPFS 目录
-  - 单 OPFS 网关与 ZIP（[ADR-0024](../../dev/decisions/0024-storage-package-opfs-gateway.md)）：导入/导出与沙盒预览统一走 Worker 通道，主线程零 OPFS 调用（主站 `sw/index.ts` 只读非文档子资源暂保持 `opfs-lock-retry.ts`）
+  - 单 OPFS 网关与 ZIP（[ADR-0024](../../dev/decisions/0024-storage-package-opfs-gateway.md)）：导入/导出、沙盒预览与主站 SW 非文档子资源均经 Worker 单一 `OpfsDriver` 通道，主线程与 SW 零 OPFS 调用
 - **宿主差异**：不提供 `debug` 通道（-32000）；`fs-watch` 复用 `@spherse/rpc/bus` `busFsWatchChannel`
 - **独立沙箱预览**（[ADR-0023](../../dev/decisions/0023-html-iframe-sandbox-isolation.md)）：`vite.config.ts` 独立产出 `dist/sandbox/bridge.html` 与 `sandbox-sw.js`
   - `createBrowserPreviewSandbox()` 经 `MessagePort` + `bridgeSecret` 握手（5s 超时降级 Opaque `srcDoc` + `fetch-proxy`）；宿主 `sw/index.ts` 对文档类预览请求一律回 403

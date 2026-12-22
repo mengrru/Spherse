@@ -81,8 +81,6 @@
 
 ## 技术债（重构与收敛）
 
-- [ ] **关闭 Browser 主站 SW 直连 OPFS 漏口并移除重复锁重试代码**（`packages/browser/src/sw/index.ts`、`sandbox/opfs-preview.ts`、`opfs-lock-retry.ts`）：主站 SW 的非文档预览子资源仍经 `readOpfsPreviewResource` 直接读 OPFS 并保留一份 `opfs-lock-retry.ts` 副本，绕开了 DedicatedWorker 的单队列 `OpfsDriver`。方向：改为经受控窗口 `Client.postMessage` + `MessagePort` 转发到 `RuntimeWorker.readPreviewResource()`，删除 `readOpfsPreviewResource` 与 `opfs-lock-retry.ts`，完成严格单一 OPFS 网关闭环（Browser 架构收敛 PR 2）。
-
 - [ ] **收口 Browser 主线程生命周期至 `BrowserLifecycleCoordinator` 并统一前台恢复调度器**（`packages/browser/src/main.tsx`、`client/browser-resume-probe.ts`、`client/instance-lock.ts`、`client/runtime-transport.ts`、`auth/cloud-auth.ts`、`packages/app/src/lib/resume-probe-scheduler.ts`）：Browser 端存在 4 处独立 `pagehide` 监听（`instance-lock` 与 `RuntimeWorker` 对同一事件双调 `suspend()`），且 `browser-resume-probe` 与 `web-resume-probe` 各自维护一套可见性恢复调度。方向：扩展共享 `createResumeProbeScheduler`（支持 `onPageHide()` 与 `hiddenThresholdMs: 0`），在 Browser 侧收敛为唯一 `BrowserLifecycleCoordinator` 监听 `pagehide`/`pageshow`/`visibilitychange`/`online` 并按确定顺序编排 `cloud-auth`、`resume-probe`、`RuntimeWorker` 与 `instance-lock`（Browser 架构收敛 PR 3）。
 
 - [ ] **将 `RuntimeWorker` 重构为显式 6 态 FSM + 统一信封分路与独立二进制通道**（`packages/browser/src/client/runtime-transport.ts`、`worker/rpc-app.ts`）：`RuntimeWorker` 已膨胀至 751 LOC / 19 个零散可变字段 / 6 条重叠终止路径（含重复 `SHUTDOWN_ACK` 与 `pendingStops` 补丁），且生命周期管理、RPC 帧过滤与 Transferable 二进制请求混在同一类内。方向：在 Worker 通道引入统一信封 `{ ch: "ctrl" | "rpc" | "bin", ... }` 消除帧过滤代码，按职责拆分为 `worker-lifecycle`（显式判别联合 FSM `idle | booting | ready | stopping | suspended | dead` + 唯一 `stop(mode, timeoutMs)`）、`worker-binary-channel`（独立 Transferable 多路复用器）与薄 `rpc-worker-transport`（Browser 架构收敛 PR 4，完成后需 iOS Safari 真机回归）。

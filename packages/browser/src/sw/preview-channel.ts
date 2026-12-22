@@ -1,6 +1,6 @@
 export const SW_PREVIEW_REQUEST_TYPE = "spherse:sw-preview-request" as const;
-export const SW_PREVIEW_TIMEOUT_MS = 25_000;
 
+const SW_PREVIEW_TIMEOUT_MS = 25_000;
 const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
 
 export type SwPreviewRequestType = typeof SW_PREVIEW_REQUEST_TYPE;
@@ -34,6 +34,7 @@ export type SwPreviewResponseMessage =
 
 export interface SwWindowClient {
   readonly id: string;
+  readonly url?: string;
   readonly type?: string;
   readonly frameType?: string;
   readonly focused?: boolean;
@@ -52,11 +53,17 @@ export interface SwClientsLike {
 export interface ForwardPreviewOptions {
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
+  readonly scopeUrl?: string;
+}
+
+function isValidHttpStatus(status: unknown): status is number {
+  return typeof status === "number" && Number.isInteger(status) && status >= 200 && status <= 599;
 }
 
 function unavailableResponse(status = 503, message = "Preview gateway temporarily unavailable"): Response {
+  const safeStatus = isValidHttpStatus(status) ? status : 503;
   return new Response(message, {
-    status,
+    status: safeStatus,
     headers: {
       "Content-Type": "text/plain; charset=utf-8",
       "X-Content-Type-Options": "nosniff",
@@ -64,11 +71,30 @@ function unavailableResponse(status = 503, message = "Preview gateway temporaril
   });
 }
 
-function isTopLevelWindowClient(client: SwWindowClient | undefined): client is SwWindowClient {
+function normalizeScopeUrl(scopeUrl?: string): string | null {
+  if (!scopeUrl) return null;
+  return scopeUrl.endsWith("/") ? scopeUrl : `${scopeUrl}/`;
+}
+
+function isClientInScope(client: SwWindowClient, normalizedScope: string | null): boolean {
+  if (!normalizedScope || client.url === undefined) return true;
+  if (client.url.startsWith(normalizedScope)) return true;
+  const bare = normalizedScope.slice(0, -1);
+  return (
+    client.url === bare ||
+    client.url.startsWith(`${bare}?`) ||
+    client.url.startsWith(`${bare}#`)
+  );
+}
+
+function isTopLevelWindowClient(
+  client: SwWindowClient | undefined,
+  normalizedScope: string | null,
+): client is SwWindowClient {
   if (!client) return false;
   if (client.type !== undefined && client.type !== "window") return false;
   if (client.frameType === "nested") return false;
-  return true;
+  return isClientInScope(client, normalizedScope);
 }
 
 function clientPriority(client: SwWindowClient): number {
@@ -80,13 +106,15 @@ function clientPriority(client: SwWindowClient): number {
 async function resolveCandidateClients(
   clients: SwClientsLike,
   clientId: string,
+  scopeUrl?: string,
 ): Promise<SwWindowClient[]> {
+  const normalizedScope = normalizeScopeUrl(scopeUrl);
   const candidates: SwWindowClient[] = [];
   const seen = new Set<string>();
   if (clientId) {
     try {
       const direct = await clients.get(clientId);
-      if (isTopLevelWindowClient(direct)) {
+      if (isTopLevelWindowClient(direct, normalizedScope)) {
         candidates.push(direct);
         seen.add(direct.id);
       }
@@ -97,7 +125,7 @@ async function resolveCandidateClients(
   try {
     const all = await clients.matchAll({ type: "window", includeUncontrolled: true });
     const rest = all
-      .filter((client) => isTopLevelWindowClient(client) && !seen.has(client.id))
+      .filter((client) => isTopLevelWindowClient(client, normalizedScope) && !seen.has(client.id))
       .sort((a, b) => clientPriority(b) - clientPriority(a));
     for (const client of rest) {
       candidates.push(client);
@@ -115,7 +143,7 @@ function requestClientPreview(
   timeoutMs: number,
   signal?: AbortSignal,
 ): Promise<SwPreviewResponseMessage | null> {
-  if (signal?.aborted) {
+  if (signal?.aborted || timeoutMs <= 0) {
     return Promise.resolve(null);
   }
   return new Promise<SwPreviewResponseMessage | null>((resolve) => {
@@ -172,11 +200,12 @@ export async function forwardPreviewRequestToClient(
   },
   forwardOptions: ForwardPreviewOptions = {},
 ): Promise<Response> {
-  const { signal, timeoutMs = SW_PREVIEW_TIMEOUT_MS } = forwardOptions;
+  const { signal, timeoutMs = SW_PREVIEW_TIMEOUT_MS, scopeUrl } = forwardOptions;
   if (signal?.aborted) {
     return unavailableResponse();
   }
-  const candidates = await resolveCandidateClients(clients, clientId);
+  const deadline = Date.now() + timeoutMs;
+  const candidates = await resolveCandidateClients(clients, clientId, scopeUrl);
   if (candidates.length === 0) {
     return unavailableResponse();
   }
@@ -192,11 +221,18 @@ export async function forwardPreviewRequestToClient(
     if (signal?.aborted) {
       return unavailableResponse();
     }
-    const res = await requestClientPreview(candidate, message, timeoutMs, signal);
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) {
+      return unavailableResponse();
+    }
+    const res = await requestClientPreview(candidate, message, remainingMs, signal);
     if (!res) {
       return unavailableResponse();
     }
     if (res.ok) {
+      if (!isValidHttpStatus(res.status)) {
+        return unavailableResponse();
+      }
       const body = NULL_BODY_STATUSES.has(res.status) ? null : res.body;
       return new Response(body, { status: res.status, headers: res.headers });
     }
