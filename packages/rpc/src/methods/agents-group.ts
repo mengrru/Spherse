@@ -1,4 +1,4 @@
-import { parseContract, schemas } from "@spherse/contracts";
+import { parseContract, RpcErrorCode, schemas } from "@spherse/contracts";
 import { RpcAppError } from "../host/index.js";
 import { defineProjectGroup } from "../registry/index.js";
 
@@ -25,7 +25,7 @@ export const agentsGroup = defineProjectGroup({
       const agents = ctx.agents;
       return async (params) => {
         const profile = agents.getProfile(params.id);
-        if (!profile) throw new RpcAppError(100, "Agent not found");
+        if (!profile) throw new RpcAppError(RpcErrorCode.AppNotFound, "Agent not found");
         return parseContract(schemas.agentProfile, profile);
       };
     },
@@ -33,7 +33,7 @@ export const agentsGroup = defineProjectGroup({
       const agents = ctx.agents;
       return async (params) => {
         const raw = await agents.getRawContent(params.id);
-        if (raw === null) throw new RpcAppError(100, "Agent not found");
+        if (raw === null) throw new RpcAppError(RpcErrorCode.AppNotFound, "Agent not found");
         return parseContract(schemas.agentRawResponse, { content: raw });
       };
     },

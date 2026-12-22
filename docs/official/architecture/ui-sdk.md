@@ -20,7 +20,7 @@ SDK 由两半组成，仅经 `postMessage` 耦合：`@spherse/sdk`（注入 ifra
 
 ## 注入路径
 
-- **preview 注入**：HTML 响应注入 `<script src="__spherse-sdk.js">`，该文件名在任意目录层级先于访问策略短路返回 `SDK_SOURCE`（含 `__ticket/:ticket/` 与 `__auth/:token/` 前缀）
+- **preview 注入**：HTML 响应注入 `<script src="__spherse-sdk.js">`，该文件名在任意目录层级先于访问策略短路返回 `SDK_SOURCE`（含 `__ticket/:ticket/` 前缀）
 - **renderer 内联注入**：`HtmlCard` `srcDoc` 与 Browser Opaque 降级经 `ensureSdk()` 内联 `SDK_SOURCE`，并静态内联 `data-spherse-runtime` / `data-spherse-fetch-proxy`；`injectHeadScript` 用函数 replacer 保幂等
 - `srcDoc` 注入顺序：
   - `buildFileSrcDoc` / `buildInlineSrcDoc`：`ensureCharset → ensureScrollable → ensureSdk → injectRuntimeScript → injectBase`（`<base href>` 置于 `<head>` 最前）

@@ -2,7 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProjectHostApi, Surface } from "../../lib/host-bridge";
+import type { BrowserProjectHostApi, Surface } from "../../lib/host-bridge";
 import { useAppStore } from "../../stores/app-store";
 import { useAppUiStore } from "../../stores/app-ui-store";
 import { useSettingsStore } from "../../stores/settings-store";
@@ -45,25 +45,19 @@ function renderHelpPanel(
     async (_opts: { name: string; locale: string }) => ({ projectId: "p-guide" }),
   );
   const openExternal = vi.fn(async () => {});
-  const project: ProjectHostApi | undefined =
+  const browserProject: BrowserProjectHostApi | undefined =
     surface === "browser"
       ? {
-          openMode: "create-name",
-          selectDirectory: vi.fn(async () => null),
-          selectSkillZip: vi.fn(async () => null),
-          openProject: vi.fn(async (name: string) => ({ projectId: `p-${name}` })),
-          ...(withQuickStart ? { createQuickStartProject } : {}),
-          restoreProjects: vi.fn(async () => []),
-          addOpenProject: vi.fn(async () => {}),
-          closeProject: vi.fn(async () => {}),
-          openProjectFolder: vi.fn(async () => {}),
-          openFileExternal: vi.fn(async () => {}),
-          setLastActiveProject: vi.fn(async () => {}),
-          getLastActiveProject: vi.fn(async () => null),
+          createProject: vi.fn(async (name: string) => ({ projectId: `p-${name}` })),
+          createQuickStartProject: withQuickStart
+            ? createQuickStartProject
+            : (undefined as unknown as BrowserProjectHostApi["createQuickStartProject"]),
+          importProjectZip: vi.fn(async () => ({ projectId: "p-imported" })),
+          exportProjectZip: vi.fn(async () => ({ filename: "backup.zip" })),
         }
       : undefined;
 
-  const bridge = createMockHostBridge({ surface, openExternal, project });
+  const bridge = createMockHostBridge({ surface, openExternal, ...(browserProject ? { browserProject } : {}) });
   const queryClient = createTestQueryClient();
   if (opts.capabilities) {
     setConnectionCapabilities(queryClient, { app: opts.capabilities, projects: [] });

@@ -1,6 +1,7 @@
-import type {
-  RpcEventFrame,
-  RpcServerFrame,
+import {
+  RpcErrorCode,
+  type RpcEventFrame,
+  type RpcServerFrame,
 } from "@spherse/contracts";
 import type { RpcCloseInfo, RpcTransport } from "./transport.js";
 
@@ -245,7 +246,7 @@ export class RpcClient {
         call.reject(
           new RpcCallError(
             error?.message ?? "rpc call failed",
-            error?.code ?? -32603,
+            error?.code ?? RpcErrorCode.InternalError,
             error?.data,
           ),
         );

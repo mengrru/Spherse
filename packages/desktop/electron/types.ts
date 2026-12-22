@@ -8,7 +8,7 @@ import type {
   SaveDialogOptions,
   UpdateEvent,
   UpdateState,
-} from "@spherse/app/host-bridge";
+} from "@spherse/contracts";
 
 export type {
   DesktopPrefs,

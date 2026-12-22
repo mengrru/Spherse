@@ -64,9 +64,6 @@ describe("useAppStore lastRoute", () => {
   it("caches each restored project's last route", async () => {
     const bridge = createMockHostBridge({
       project: {
-        selectDirectory: vi.fn(),
-        selectSkillZip: vi.fn(),
-        openProject: vi.fn(),
         restoreProjects: vi.fn().mockResolvedValue([
           {
             id: "project-a",
@@ -75,10 +72,6 @@ describe("useAppStore lastRoute", () => {
             lastOpened: "2026-01-01T00:00:00.000Z",
           },
         ]),
-        addOpenProject: vi.fn(),
-        closeProject: vi.fn(),
-        openProjectFolder: vi.fn(),
-        openFileExternal: vi.fn(),
         setLastActiveProject: vi.fn(),
         getLastActiveProject: vi.fn().mockResolvedValue("project-a"),
       },
@@ -195,22 +188,25 @@ describe("useAppStore openProjectAtPath", () => {
     const setLastActiveProject = vi.fn();
     const bridge = createMockHostBridge({
       project: {
+        restoreProjects: vi.fn(),
+        setLastActiveProject,
+        getLastActiveProject: vi.fn(),
+      },
+      desktopProject: {
         selectDirectory: vi.fn(),
         selectSkillZip: vi.fn(),
         openProject: vi.fn().mockResolvedValue({ projectId: "market-1" }),
-        restoreProjects: vi.fn(),
         addOpenProject,
         closeProject: vi.fn(),
         openProjectFolder: vi.fn(),
         openFileExternal: vi.fn(),
-        setLastActiveProject,
-        getLastActiveProject: vi.fn(),
+        downloadFile: vi.fn(),
       },
     });
     const projectId = await useAppStore.getState().openProjectAtPath(bridge, "/tmp/market-world");
 
     expect(projectId).toBe("market-1");
-    expect(bridge.project?.openProject).toHaveBeenCalledWith("/tmp/market-world");
+    expect(bridge.desktopProject?.openProject).toHaveBeenCalledWith("/tmp/market-world");
     expect(useAppStore.getState().projects.get("market-1")).toMatchObject({
       id: "market-1",
       path: "/tmp/market-world",
@@ -231,16 +227,19 @@ describe("useAppStore openProjectAtPath", () => {
     const setLastActiveProject = vi.fn();
     const bridge = createMockHostBridge({
       project: {
+        restoreProjects: vi.fn(),
+        setLastActiveProject,
+        getLastActiveProject: vi.fn(),
+      },
+      desktopProject: {
         selectDirectory: vi.fn(),
         selectSkillZip: vi.fn(),
         openProject,
-        restoreProjects: vi.fn(),
         addOpenProject: vi.fn(),
         closeProject: vi.fn(),
         openProjectFolder: vi.fn(),
         openFileExternal: vi.fn(),
-        setLastActiveProject,
-        getLastActiveProject: vi.fn(),
+        downloadFile: vi.fn(),
       },
     });
 
@@ -256,16 +255,19 @@ describe("useAppStore openProjectAtPath", () => {
     const addOpenProject = vi.fn();
     const bridge = createMockHostBridge({
       project: {
+        restoreProjects: vi.fn(),
+        setLastActiveProject: vi.fn(),
+        getLastActiveProject: vi.fn(),
+      },
+      desktopProject: {
         selectDirectory: vi.fn(),
         selectSkillZip: vi.fn(),
         openProject: vi.fn().mockResolvedValue(null),
-        restoreProjects: vi.fn(),
         addOpenProject,
         closeProject: vi.fn(),
         openProjectFolder: vi.fn(),
         openFileExternal: vi.fn(),
-        setLastActiveProject: vi.fn(),
-        getLastActiveProject: vi.fn(),
+        downloadFile: vi.fn(),
       },
     });
 
@@ -318,14 +320,7 @@ describe("useAppStore refreshProjects", () => {
   function bridgeWithProjects(restored: Array<{ id: string; path: string; name: string; lastOpened?: string }>) {
     return createMockHostBridge({
       project: {
-        selectDirectory: vi.fn(),
-        selectSkillZip: vi.fn(),
-        openProject: vi.fn(),
         restoreProjects: vi.fn().mockResolvedValue(restored),
-        addOpenProject: vi.fn(),
-        closeProject: vi.fn(),
-        openProjectFolder: vi.fn(),
-        openFileExternal: vi.fn(),
         setLastActiveProject: vi.fn(),
         getLastActiveProject: vi.fn(),
       },
@@ -382,16 +377,9 @@ describe("useAppStore refreshProjects", () => {
     const setLastActiveProject = vi.fn();
     const bridge = createMockHostBridge({
       project: {
-        selectDirectory: vi.fn(),
-        selectSkillZip: vi.fn(),
-        openProject: vi.fn(),
         restoreProjects: vi.fn().mockResolvedValue([
           { id: "project-b", path: "/tmp/project-b", name: "project-b" },
         ]),
-        addOpenProject: vi.fn(),
-        closeProject: vi.fn(),
-        openProjectFolder: vi.fn(),
-        openFileExternal: vi.fn(),
         setLastActiveProject,
         getLastActiveProject: vi.fn(),
       },
@@ -416,14 +404,7 @@ describe("useAppStore refreshProjects", () => {
     );
     const bridge = createMockHostBridge({
       project: {
-        selectDirectory: vi.fn(),
-        selectSkillZip: vi.fn(),
-        openProject: vi.fn(),
         restoreProjects,
-        addOpenProject: vi.fn(),
-        closeProject: vi.fn(),
-        openProjectFolder: vi.fn(),
-        openFileExternal: vi.fn(),
         setLastActiveProject: vi.fn(),
         getLastActiveProject: vi.fn(),
       },
@@ -460,14 +441,7 @@ describe("useAppStore refreshProjects", () => {
 
     const bridge = createMockHostBridge({
       project: {
-        selectDirectory: vi.fn(),
-        selectSkillZip: vi.fn(),
-        openProject: vi.fn(),
         restoreProjects: vi.fn().mockRejectedValue(new Error("network down")),
-        addOpenProject: vi.fn(),
-        closeProject: vi.fn(),
-        openProjectFolder: vi.fn(),
-        openFileExternal: vi.fn(),
         setLastActiveProject: vi.fn(),
         getLastActiveProject: vi.fn(),
       },
@@ -482,14 +456,7 @@ describe("useAppStore refreshProjects", () => {
     const bridge = createMockHostBridge({
       getServerBaseUrl: vi.fn().mockResolvedValue(""),
       project: {
-        selectDirectory: vi.fn(),
-        selectSkillZip: vi.fn(),
-        openProject: vi.fn(),
         restoreProjects: vi.fn(),
-        addOpenProject: vi.fn(),
-        closeProject: vi.fn(),
-        openProjectFolder: vi.fn(),
-        openFileExternal: vi.fn(),
         setLastActiveProject: vi.fn(),
         getLastActiveProject: vi.fn(),
       },
@@ -505,9 +472,6 @@ describe("useAppStore restoreProjects initialGate", () => {
   ): HostBridge {
     return createMockHostBridge({
       project: {
-        selectDirectory: vi.fn(),
-        selectSkillZip: vi.fn(),
-        openProject: vi.fn(),
         restoreProjects: vi.fn().mockImplementation(
           restoreImpl ??
             (async () => [
@@ -519,10 +483,6 @@ describe("useAppStore restoreProjects initialGate", () => {
               },
             ]),
         ),
-        addOpenProject: vi.fn(),
-        closeProject: vi.fn(),
-        openProjectFolder: vi.fn(),
-        openFileExternal: vi.fn(),
         setLastActiveProject: vi.fn(),
         getLastActiveProject: vi.fn().mockResolvedValue("project-a"),
       },

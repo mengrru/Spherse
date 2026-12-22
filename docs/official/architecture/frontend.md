@@ -8,11 +8,11 @@
 
 - `createAppRoot(bridge)` 构建渲染树：`QueryClientProvider → HostBridgeProvider → RouterProvider`
 - 三壳共用单份 renderer（决策见 [ADR-0020](../../dev/decisions/0020-unified-surface-feature-gate.md)）：
-  - desktop 注入 `createElectronHostBridge()`（`surface: "desktop"`，`openMode: "directory"`）
+  - desktop 注入 `createElectronHostBridge()`（`surface: "desktop"`，提供 `desktopProject`）
   - web 注入 `createWebHostBridge()`（`surface: "web"`），另挂恢复探针与版本守卫
-  - browser 经 Web Locks 单实例门禁（`SingleInstanceGate`）注入 `createBrowserHostBridge()`（`surface: "browser"`，`openMode: "create-name"`，RPC 走 DedicatedWorker）
+  - browser 经 Web Locks 单实例门禁（`SingleInstanceGate`）注入 `createBrowserHostBridge()`（`surface: "browser"`，提供 `browserProject`，RPC 走 DedicatedWorker）
 - browser 首页复用 OnboardingPage：经 `browser-quick-start` 在首页与设置→帮助提供「快速开始」（`browser.createProject` `template: "quickstart"`），项目菜单保留命名建空项目，支持市场与 `.zip` 导入导出；`agent-mcp` 关闭
-- 壳只经 `@spherse/app` `package.json` `exports` 白名单导入（[ADR-0009](../../dev/decisions/0009-app-exports-whitelist.md)），ESLint 禁壳源码深度 import `@/`
+- 壳只经 `@spherse/app` `package.json` `exports` 白名单导入（[ADR-0009](../../dev/decisions/0009-app-exports-whitelist.md)，含 `@spherse/app/shell-utils` 共享壳工具），ESLint 禁三壳源码深度 import `@/`
 - **web 壳连接引导**：index 路由渲染 `bridge.renderConnectPage()`（扫码 / 二维码图片 / 手动输入，`lib/connect-payload.ts`）
   - URL 校验仅放行 `https://` 与 loopback `http://`（拒内嵌凭据），先经内存候选桥验证连通与鉴权后再落 `localStorage` `spherse:connection`（读端同校验 fail-closed）；断开清除并整页重载
   - 启动恢复失败或无项目时非 index 路由回退连接页（深链 `?base=&token=` 交连接页剥离确认，`targetPath` 仅放行 `/project/<id>...`）；`/dev/web/` 前缀下持久化 key 附 `:dev` 后缀隔离
@@ -24,8 +24,8 @@
 
 - **`HostBridge` 仅承载宿主身份、通道与实现策略**：
   - 身份与策略：`surface`（`"desktop" | "web" | "browser"`）、可选 `channel?: ReleaseChannel`（`"local" | "dev" | "prod"`，缺省按 `"prod"` fail-closed）、可选 `startup?: StartupPolicy`
-  - 必需通道：server 连接、`getAppVersion()`、`openExternal`、`prefs`（`locale` + `tabsEnabled`）；可选方法：`saveBlob` / `showSaveDialog` / `clearConnection` / `renderConnectPage`
-  - 可选子 API：`desktopPrefs` / `project`（`openMode`、`createQuickStartProject`、`downloadFile`、`importProjectZip`、`exportProjectZip`）/ `updater` / `devTools` / `mobile`
+  - 必需通道：server 连接、`getAppVersion()`、`openExternal`、`prefs`、`project`（`ProjectSessionHostApi`）；可选方法：`saveBlob`/`showSaveDialog`/`clearConnection`/`renderConnectPage`
+  - 可选子 API：`desktopPrefs` / `desktopProject`（OS 目录与原生文件操作）/ `browserProject`（命名新建、快速开始与 `.zip` 导入导出）/ `updater` / `devTools` / `mobile`
   - 云端与沙箱子 API：`auth`（[ADR-0021](../../dev/decisions/0021-go-cloud-platform-supabase-bff.md)）与 `previewSandbox`（[ADR-0023](../../dev/decisions/0023-html-iframe-sandbox-isolation.md)）
   - 模型配置不走 bridge，统一经 RPC `settings.getModels` / `settings.updateModels`（[ADR-0015](../../dev/decisions/0015-settings-partitioned-persistence.md)）
 - **响应式与输入原语**（`hooks/media-query-store.ts` 单例 `matchMedia`，首帧同步无闪烁，并在 `pageshow` / `visibilitychange` 主动复核防后台漏事件）：
@@ -58,7 +58,7 @@
 
 | 层 | 内容 | 持久化 |
 |---|---|---|
-| app-store | connection、打开项目集合、activeProjectId、`restoreError` | desktop 落 electron settings；web 走 HTTP + `localStorage`；browser 项目落 OPFS `spherse-registry.json`、`lastActive` 落 `localStorage`（带 scope 后缀） |
+| app-store | connection、打开项目集合、activeProjectId、`restoreError` | desktop 落 electron settings；web 经 WS RPC 恢复并落 `localStorage`；browser 项目落 OPFS `spherse-registry.json`、`lastActive` 落 `localStorage`（带 scope 后缀） |
 | settings-store | `locale` / `tabsEnabled`（`bridge.prefs`）与桌面专属项（`bridge.desktopPrefs`，`loaded` 区分未加载与默认） | desktop 落 `hostPrefs`；web / browser 落 `localStorage` `spherse:prefs`（带环境后缀） |
 | TanStack Query | 项目数据（agents/sessions/content/fileTree/skills/triggers/welcome-page/custom-side-panel/floating-panels/theme-settings）与全局 key（marketplace-projects/prompts、connection-capabilities） | 内存 cache，项目级随关项目清除 |
 | project-data-store / preview-ticket-store / agent-theme-store | `initialMessage` 运行时投影 / 按 `projectId` 缓存 Scoped Preview Ticket 与 `readyEpoch`（静默续签不递增）/ 按 `projectId` 缓存 agent 主题单调版本号 | 纯内存（关项目即清） |

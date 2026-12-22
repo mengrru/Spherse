@@ -1,7 +1,9 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { RpcErrorCode } from "@spherse/contracts";
 import {
+  AccessDeniedError,
   DataFileCorruptedError,
   DataValidationError,
   ForbiddenKeyError,
@@ -96,21 +98,27 @@ describe("rpc-data on a real core project", () => {
       type: "result",
       id: expect.any(Number),
       ok: false,
-      error: { code: 422, message: expect.any(String), data: { code: "file_corrupted" } },
+      error: { code: RpcErrorCode.AppInvalidState, message: expect.any(String), data: { code: "file_corrupted" } },
     });
 
     const unknown = await project.call("data.mutate", { file: "mut.data.json", name: "nope" });
-    expect(unknown).toMatchObject({ ok: false, error: { code: 404, data: { code: "unknown_entry", validNames: ["addItem"] } } });
+    expect(unknown).toMatchObject({
+      ok: false,
+      error: { code: RpcErrorCode.AppNotFound, data: { code: "unknown_entry", validNames: ["addItem"] } },
+    });
 
     const invalid = await project.call("data.mutate", { file: "mut.data.json", name: "addItem", args: {} });
-    expect(invalid).toMatchObject({ ok: false, error: { code: 400, data: { code: "validation_failed" } } });
+    expect(invalid).toMatchObject({
+      ok: false,
+      error: { code: RpcErrorCode.InvalidParams, data: { code: "validation_failed" } },
+    });
     expect((invalid.error?.data as { fields?: unknown }).fields).toBeDefined();
 
     const denied = await project.call("data.rawSet", { file: ".spherse/secret.data.json", key: "a", value: 1 });
-    expect(denied).toMatchObject({ ok: false, error: { code: 400 } });
+    expect(denied).toMatchObject({ ok: false, error: { code: RpcErrorCode.InvalidParams } });
 
     const notData = await project.call("data.read", { file: "notes.txt", key: "a" });
-    expect(notData).toMatchObject({ ok: false, error: { code: 400 } });
+    expect(notData).toMatchObject({ ok: false, error: { code: RpcErrorCode.InvalidParams } });
     expect(await onDisk(project, "mut.data.json")).toEqual({ $manifest: MANIFEST, items: [] });
   });
 
@@ -162,7 +170,10 @@ describe("rpc-data on a real core project", () => {
     expect(page2.nextAfter).toBeUndefined();
 
     const missing = await project.call("data.query", { file: "mut.data.json", name: "nope" });
-    expect(missing).toMatchObject({ ok: false, error: { code: 404, data: { code: "unknown_entry", validNames: ["listItems"] } } });
+    expect(missing).toMatchObject({
+      ok: false,
+      error: { code: RpcErrorCode.AppNotFound, data: { code: "unknown_entry", validNames: ["listItems"] } },
+    });
   });
 
   it("data.rawSet and data.rawDelete write through with optimistic version checks", async () => {
@@ -174,7 +185,10 @@ describe("rpc-data on a real core project", () => {
     expect(await onDisk(project, "game.data.json")).toEqual({ score: 42 });
 
     const denied = await project.call("data.rawSet", { file: "game.data.json", key: "$manifest", value: {} });
-    expect(denied).toMatchObject({ ok: false, error: { code: 400, data: { code: "forbidden_key" } } });
+    expect(denied).toMatchObject({
+      ok: false,
+      error: { code: RpcErrorCode.AppAccessDenied, data: { code: "forbidden_key" } },
+    });
 
     const stale = dataOf<{ version: string }>(
       await project.call("data.read", { file: "game.data.json", key: "score" }),
@@ -186,7 +200,10 @@ describe("rpc-data on a real core project", () => {
       value: 44,
       ifVersion: stale,
     });
-    expect(conflict).toMatchObject({ ok: false, error: { code: 409, data: { code: "version_conflict" } } });
+    expect(conflict).toMatchObject({
+      ok: false,
+      error: { code: RpcErrorCode.AppInvalidState, data: { code: "version_conflict" } },
+    });
     expect((conflict.error?.data as { currentVersion: string }).currentVersion).toMatch(/^[0-9a-f]{64}$/);
     expect(await onDisk(project, "game.data.json")).toEqual({ score: 43 });
 
@@ -197,7 +214,7 @@ describe("rpc-data on a real core project", () => {
     expect(await onDisk(project, "game.data.json")).not.toHaveProperty("temp");
   });
 
-  it("maps a stale manifest to 409 with the valid names", async () => {
+  it("maps a stale manifest to AppInvalidState with the valid names", async () => {
     const project = await pool.open({ groups: [dataGroup] });
     await fs.writeFile(
       path.join(project.root, "stale.data.json"),
@@ -214,7 +231,11 @@ describe("rpc-data on a real core project", () => {
       type: "result",
       id: expect.any(Number),
       ok: false,
-      error: { code: 409, message: expect.any(String), data: { code: "manifest_stale", validNames: ["addItem"] } },
+      error: {
+        code: RpcErrorCode.AppInvalidState,
+        message: expect.any(String),
+        data: { code: "manifest_stale", validNames: ["addItem"] },
+      },
     });
   });
 
@@ -252,25 +273,30 @@ describe("rpc-data on a real core project", () => {
 
 describe("rpc-data error mapping", () => {
   it.each([
-    [new VersionConflictError("v99"), 409, { code: "version_conflict", currentVersion: "v99" }],
+    [
+      new VersionConflictError("v99"),
+      RpcErrorCode.AppInvalidState,
+      { code: "version_conflict", currentVersion: "v99" },
+    ],
     [
       new UnknownEntryError("nope", "mutation", ["addItem"]),
-      404,
+      RpcErrorCode.AppNotFound,
       { code: "unknown_entry", validNames: ["addItem"] },
     ],
     [
       new ManifestStaleError("addItem", "mutation", ["addItem"]),
-      409,
+      RpcErrorCode.AppInvalidState,
       { code: "manifest_stale", validNames: ["addItem"] },
     ],
     [
       new DataValidationError("title is required", { title: "required" }),
-      400,
+      RpcErrorCode.InvalidParams,
       { code: "validation_failed", fields: { title: "required" } },
     ],
-    [new DataFileCorruptedError("board.data.json"), 422, { code: "file_corrupted" }],
-    [new ForbiddenKeyError("$manifest"), 400, { code: "forbidden_key" }],
-    [new Error("anything else"), 400, { code: "bad_request" }],
+    [new DataFileCorruptedError("board.data.json"), RpcErrorCode.AppInvalidState, { code: "file_corrupted" }],
+    [new ForbiddenKeyError("$manifest"), RpcErrorCode.AppAccessDenied, { code: "forbidden_key" }],
+    [new AccessDeniedError("denied"), RpcErrorCode.AppAccessDenied, { code: "access_denied" }],
+    [new Error("anything else"), RpcErrorCode.InvalidParams, { code: "bad_request" }],
   ])("maps $name to $1", async (failure, code, data) => {
     const store = {
       read: vi.fn(async () => {

@@ -3,6 +3,20 @@ import type {
   CloudAuthProvider,
   CloudAuthUser,
   CloudCreditsBalanceResponse,
+  DesktopPrefs,
+  EnableMobileAccessOptions,
+  GeneralPrefs,
+  MobileAccessEvent,
+  MobileAccessState,
+  MobileTunnelMode,
+  RestoredProject,
+  SaveDialogFilter,
+  SaveDialogOptions,
+  ThemeMode,
+  TunnelStatus,
+  UpdateEvent,
+  UpdateState,
+  UpdateStatus,
 } from "@spherse/contracts";
 import type { ProjectExportMode } from "@spherse/core";
 
@@ -10,84 +24,30 @@ export type {
   CloudAuthProvider,
   CloudAuthUser,
   CloudCreditsBalanceResponse,
+  DesktopPrefs,
+  EnableMobileAccessOptions,
+  GeneralPrefs,
+  MobileAccessEvent,
+  MobileAccessState,
+  MobileTunnelMode,
   ProjectExportMode,
+  RestoredProject,
+  SaveDialogFilter,
+  SaveDialogOptions,
+  ThemeMode,
+  TunnelStatus,
+  UpdateEvent,
+  UpdateState,
+  UpdateStatus,
 };
-
-export interface RestoredProject {
-  id: string;
-  path: string;
-  name: string;
-  lastOpened: string;
-}
-
-export interface SaveDialogFilter {
-  name: string;
-  extensions: string[];
-}
-
-export interface SaveDialogOptions {
-  defaultPath?: string;
-  filters?: SaveDialogFilter[];
-}
-
-export type ThemeMode = "light" | "dark" | "system";
-
-export type UpdateStatus =
-  | "idle" | "checking" | "upToDate"
-  | "available" | "downloading" | "downloaded" | "error";
-
-export interface UpdateState {
-  status: UpdateStatus;
-  version?: string;
-  releaseNotes?: string;
-  downloadUrl?: string;
-  inAppUpdate?: boolean;
-  percent?: number;
-  errorMessage?: string;
-  errorPhase?: "check" | "download";
-}
-
-export type UpdateEvent =
-  | {
-      type: "update-available";
-      version: string;
-      releaseNotes: string;
-      downloadUrl?: string;
-      silent: boolean;
-      inAppUpdate?: boolean;
-    }
-  | { type: "update-not-available" }
-  | { type: "download-progress"; percent: number }
-  | { type: "update-downloaded" }
-  | {
-      type: "update-cancelled";
-      version?: string;
-      releaseNotes?: string;
-      downloadUrl?: string;
-      inAppUpdate?: boolean;
-    }
-  | { type: "update-error"; message: string; phase?: "check" | "download" };
 
 export type Surface = "desktop" | "web" | "browser";
 
 export type ReleaseChannel = "local" | "dev" | "prod";
 
-export type OpenProjectMode = "directory" | "create-name";
-
 export interface StartupPolicy {
   readonly redirectMissingProjectToIndex?: boolean;
   readonly restoreFailureNotice?: "connect-failed" | "unexpected" | "runtime-recovery";
-}
-
-export interface GeneralPrefs {
-  locale: string;
-  tabsEnabled: boolean;
-}
-
-export interface DesktopPrefs {
-  theme: ThemeMode;
-  debugToolsEnabled: boolean;
-  closeToTray: boolean;
 }
 
 export interface HostPrefsApi {
@@ -98,31 +58,6 @@ export interface HostPrefsApi {
 export interface DesktopPrefsApi {
   getPrefs(): Promise<DesktopPrefs>;
   savePrefs(prefs: DesktopPrefs): Promise<boolean>;
-}
-
-export type TunnelStatus = "stopped" | "starting" | "running" | "error";
-
-export type MobileTunnelMode = "quick" | "manual";
-
-export interface MobileAccessState {
-  enabled: boolean;
-  token: string | null;
-  mode: MobileTunnelMode;
-  serverPort: number | null;
-  manualDomain: string | null;
-  tunnel: {
-    status: TunnelStatus;
-    publicUrl: string | null;
-    startedAt: string | null;
-    error: string | null;
-  };
-}
-
-export type MobileAccessEvent = { type: "state"; state: MobileAccessState };
-
-export interface EnableMobileAccessOptions {
-  mode?: MobileTunnelMode;
-  publicDomain?: string;
 }
 
 export interface MobileAccessHostApi {
@@ -136,22 +71,28 @@ export interface MobileAccessHostApi {
   onMobileAccessEvent(callback: (event: MobileAccessEvent) => void): () => void;
 }
 
-export interface ProjectHostApi {
-  readonly openMode?: OpenProjectMode;
+export interface ProjectSessionHostApi {
+  restoreProjects(): Promise<RestoredProject[]>;
+  setLastActiveProject(projectId: string): Promise<void>;
+  getLastActiveProject(): Promise<string | null>;
+}
+
+export interface DesktopProjectHostApi {
   selectDirectory(): Promise<string | null>;
   selectSkillZip(): Promise<string | null>;
   openProject(projectRoot: string): Promise<{ projectId: string } | null>;
-  createQuickStartProject?(options: { name: string; locale: string }): Promise<{ projectId: string }>;
-  importProjectZip?(file: File): Promise<{ projectId: string }>;
-  exportProjectZip?(projectId: string, mode?: ProjectExportMode): Promise<{ filename: string }>;
-  restoreProjects(): Promise<RestoredProject[]>;
   addOpenProject(projectId: string, projectRoot: string): Promise<void>;
   closeProject(projectId: string, projectPath: string): Promise<void>;
   openProjectFolder(projectRoot: string): Promise<void>;
   openFileExternal(absolutePath: string): Promise<void>;
-  downloadFile?(absolutePath: string): Promise<void>;
-  setLastActiveProject(projectId: string): Promise<void>;
-  getLastActiveProject(): Promise<string | null>;
+  downloadFile(absolutePath: string): Promise<void>;
+}
+
+export interface BrowserProjectHostApi {
+  createProject(name: string): Promise<{ projectId: string }>;
+  createQuickStartProject(options: { name: string; locale: string }): Promise<{ projectId: string }>;
+  importProjectZip(file: File): Promise<{ projectId: string }>;
+  exportProjectZip(projectId: string, mode?: ProjectExportMode): Promise<{ filename: string }>;
 }
 
 export interface UpdaterHostApi {
@@ -242,7 +183,9 @@ export interface HostBridge {
   openExternal(url: string): Promise<void>;
   saveBlob?(filename: string, blob: Blob): Promise<void>;
   showSaveDialog?(options: SaveDialogOptions): Promise<string | null>;
-  readonly project?: ProjectHostApi;
+  readonly project: ProjectSessionHostApi;
+  readonly desktopProject?: DesktopProjectHostApi;
+  readonly browserProject?: BrowserProjectHostApi;
   readonly updater?: UpdaterHostApi;
   readonly devTools?: DevToolsHostApi;
   readonly mobile?: MobileAccessHostApi;

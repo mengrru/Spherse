@@ -1,5 +1,5 @@
 import type { BrowserWindow } from "electron";
-import type { MobileAccessEvent, MobileAccessState, MobileTunnelMode } from "@spherse/app/host-bridge";
+import type { MobileAccessEvent, MobileAccessState, MobileTunnelMode } from "@spherse/contracts";
 import { getTunnelManager } from "../tunnel/manager.js";
 import { getMobileAccess, setMobileAccess, getServerToken, setServerToken, generateAccessToken } from "../settings.js";
 import { ensureServer, restartServer, syncAllowedHosts, getServerPort } from "../server.js";

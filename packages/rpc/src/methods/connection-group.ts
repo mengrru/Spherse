@@ -1,4 +1,4 @@
-import { parseContract, schemas, type ProjectMethodCapabilities } from "@spherse/contracts";
+import { parseContract, RpcErrorCode, schemas, type ProjectMethodCapabilities } from "@spherse/contracts";
 import { API_VERSION, RpcAppError, SERVER_VERSION, type RpcProjectInfo } from "../host/index.js";
 import { defineAppGroup } from "../registry/index.js";
 
@@ -34,7 +34,7 @@ export const connectionGroup = defineAppGroup<ConnectionGroupConfig>({
       const { listProjects } = config;
       return (params) => {
         const data = listProjects().find((project) => project.id === params.projectId);
-        if (!data) throw new RpcAppError(100, "Unknown project");
+        if (!data) throw new RpcAppError(RpcErrorCode.AppNotFound, "Unknown project");
         const { id, name, rootPath, lastOpened } = data;
         return parseContract(schemas.projectInfoResponse, { id, name, rootPath, lastOpened });
       };

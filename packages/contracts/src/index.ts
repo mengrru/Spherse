@@ -91,8 +91,6 @@ export { MAX_ATTACHMENT_BYTES } from "./attachments.js";
 export type {
   ChatAttachmentContract,
   AttachmentUploadResponse,
-  AttachmentDeleteRequest,
-  ImageExportRequest,
 } from "./attachments.js";
 export { MAX_PROJECT_ZIP_BYTES, PROJECT_ZIP_ERROR_CODES } from "./project-zip.js";
 export type { ProjectZipErrorCode } from "./project-zip.js";
@@ -234,3 +232,20 @@ export type {
 
 export { parsePreviewTicketResponse } from "./preview.js";
 export type { PreviewTicketResponse } from "./preview.js";
+
+export type {
+  RestoredProject,
+  SaveDialogFilter,
+  SaveDialogOptions,
+  ThemeMode,
+  GeneralPrefs,
+  DesktopPrefs,
+  UpdateStatus,
+  UpdateState,
+  UpdateEvent,
+  TunnelStatus,
+  MobileTunnelMode,
+  MobileAccessState,
+  MobileAccessEvent,
+  EnableMobileAccessOptions,
+} from "./host.js";

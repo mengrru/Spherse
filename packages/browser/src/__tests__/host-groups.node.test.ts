@@ -137,14 +137,14 @@ describe("rpc-attachments on a real core project", () => {
     expect(attachmentsGroup.name).toBe("rpc-attachments");
     expect(attachmentsGroup.inject).toEqual(["project"]);
     expect(attachmentsGroup.optional).toBe(false);
-    expect([...attachmentsGroup.methodSchemas.keys()]).toEqual(["attachments.upload", "attachments.delete"]);
+    expect([...attachmentsGroup.methodSchemas.keys()]).toEqual(["attachments.upload"]);
     expectContractParity(attachmentsGroup);
   });
 
-  it("registers both methods through attachProjectRpc", async () => {
+  it("registers attachments.upload through attachProjectRpc", async () => {
     const project = await open();
 
-    expect([...project.rpc.methods.keys()]).toEqual(["attachments.upload", "attachments.delete"]);
+    expect([...project.rpc.methods.keys()]).toEqual(["attachments.upload"]);
     expect(project.rpc.channels.size).toBe(0);
   });
 
@@ -222,51 +222,6 @@ describe("rpc-attachments on a real core project", () => {
     expect(fs.existsSync(path.join(project.root, ATTACHMENTS_DIR))).toBe(false);
   });
 
-  it("deletes an uploaded attachment", async () => {
-    const project = await open();
-    const uploaded = dataOf<{ path: string }>(
-      await project.dispatch("attachments.upload", { projectId: project.projectId, file: pngBlob() }),
-    );
-    expect(fs.existsSync(path.join(project.root, uploaded.path))).toBe(true);
-
-    expect(await project.dispatch("attachments.delete", { projectId: project.projectId, path: uploaded.path })).toEqual(
-      expect.objectContaining({ ok: true, data: { ok: true } }),
-    );
-    expect(fs.existsSync(path.join(project.root, uploaded.path))).toBe(false);
-  });
-
-  it("only deletes inside .spherse/attachments and leaves everything else untouched", async () => {
-    const project = await open();
-    const kept = ["AGENTS.md", "notes/keep.png", ".spherse/attachments-evil/keep.png", ".spherse/attachments.png"];
-    for (const rel of kept.slice(1)) {
-      fs.mkdirSync(path.dirname(path.join(project.root, rel)), { recursive: true });
-      fs.writeFileSync(path.join(project.root, rel), PNG_BYTES);
-    }
-
-    for (const target of [
-      "AGENTS.md",
-      "../AGENTS.md",
-      "notes/keep.png",
-      ".spherse\\..\\AGENTS.md",
-      ".spherse/attachments",
-      ".spherse/attachments/",
-      ...kept.slice(2),
-    ]) {
-      expect(errorOf(await project.dispatch("attachments.delete", { projectId: project.projectId, path: target })), target)
-        .toEqual({ code: 101, message: "Access denied" });
-    }
-    for (const rel of kept) {
-      expect(fs.existsSync(path.join(project.root, rel)), rel).toBe(true);
-    }
-  });
-
-  it("treats deleting a missing attachment as a no-op success", async () => {
-    const project = await open();
-
-    expect(await project.dispatch("attachments.delete", { projectId: project.projectId, path: `${ATTACHMENTS_DIR}/missing.png` }))
-      .toEqual(expect.objectContaining({ ok: true, data: { ok: true } }));
-  });
-
   it("routes by projectId before running the handler", async () => {
     const project = await open();
 
@@ -277,10 +232,6 @@ describe("rpc-attachments on a real core project", () => {
     expect(errorOf(await project.dispatch("attachments.upload"))).toEqual({
       code: -32602,
       message: "Invalid params for attachments.upload",
-    });
-    expect(errorOf(await project.dispatch("attachments.delete", { projectId: project.projectId }))).toEqual({
-      code: -32602,
-      message: "Invalid params for attachments.delete",
     });
   });
 });
@@ -342,14 +293,13 @@ describe("rpc-browser-projects on a real agent host", () => {
     expectContractParity(browserProjectsGroup);
   });
 
-  it("together with rpc-attachments and rpc-content-upload makes up exactly the six browser-only methods of the contract map", () => {
+  it("together with rpc-attachments and rpc-content-upload makes up exactly the five browser-only methods of the contract map", () => {
     const browserOnly = [attachmentsGroup, contentUploadGroup, browserProjectsGroup].flatMap((group) => [
       ...group.methodSchemas.keys(),
     ]);
 
     expect([...browserOnly].sort()).toEqual(
       [
-        "attachments.delete",
         "attachments.upload",
         "browser.createProject",
         "browser.importProject",

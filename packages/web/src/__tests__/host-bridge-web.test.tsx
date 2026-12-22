@@ -11,6 +11,23 @@ import {
   resolveWebChannel,
 } from "../host-bridge-web";
 
+const rpcMocks = vi.hoisted(() => ({
+  sharedCall: vi.fn(),
+  ephemeralCall: vi.fn(),
+  ephemeralDispose: vi.fn(),
+  getSharedRpcClient: vi.fn(),
+  createEphemeralRpcClient: vi.fn(),
+}));
+
+vi.mock("@spherse/app/lib/rpc/shared", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@spherse/app/lib/rpc/shared")>();
+  return {
+    ...actual,
+    getSharedRpcClient: (...args: unknown[]) => rpcMocks.getSharedRpcClient(...args),
+    createEphemeralRpcClient: (...args: unknown[]) => rpcMocks.createEphemeralRpcClient(...args),
+  };
+});
+
 describe("channel & storage key resolution", () => {
   it("detects dev deploy paths and scopes storage keys with :dev suffix", () => {
     expect(isDevDeployPath("/dev/web")).toBe(true);
@@ -125,20 +142,24 @@ describe("connection persistence and validation", () => {
 });
 
 describe("createWebHostBridge", () => {
-  const originalFetch = globalThis.fetch;
   const originalCreateObjectURL = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
   const originalRevokeObjectURL = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
 
   beforeEach(() => {
     localStorage.clear();
     clearWebConnection();
-    globalThis.fetch = vi.fn() as unknown as typeof fetch;
+    rpcMocks.sharedCall.mockReset();
+    rpcMocks.ephemeralCall.mockReset();
+    rpcMocks.ephemeralDispose.mockReset();
+    rpcMocks.getSharedRpcClient.mockReset().mockReturnValue({ call: rpcMocks.sharedCall });
+    rpcMocks.createEphemeralRpcClient
+      .mockReset()
+      .mockReturnValue({ call: rpcMocks.ephemeralCall, dispose: rpcMocks.ephemeralDispose });
   });
 
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
-    globalThis.fetch = originalFetch;
     if (originalCreateObjectURL) {
       Object.defineProperty(URL, "createObjectURL", originalCreateObjectURL);
     } else {
@@ -207,35 +228,33 @@ describe("createWebHostBridge", () => {
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:mock-url");
   });
 
-  it("restores projects with partial /info failure fallback and returns empty for zero projects", async () => {
+  it("restores projects via shared RPC client without overriding bridge authority and falls back when projectInfo fails", async () => {
     persistWebConnection({ baseUrl: "https://server.example.com", token: "secret" });
     const bridge = createWebHostBridge();
 
-    vi.mocked(fetch)
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => [
+    rpcMocks.sharedCall.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "connection.projects") {
+        return [
           { id: "p1", name: "Proj 1", lastOpened: "2026-01-01T00:00:00.000Z" },
           { id: "p2", name: "Proj 2" },
-        ],
-      } as Response)
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
+        ];
+      }
+      if (method === "connection.projectInfo" && params?.projectId === "p1") {
+        return {
           id: "p1",
           name: "Proj 1 Detailed",
           rootPath: "/data/p1",
           lastOpened: "2026-01-02T00:00:00.000Z",
-        }),
-      } as Response)
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 500,
-        statusText: "Internal Server Error",
-        text: async () => "boom",
-      } as Response);
+        };
+      }
+      throw new Error("boom");
+    });
 
-    const restored = await bridge.project!.restoreProjects();
+    const restored = await bridge.project.restoreProjects();
+    expect(rpcMocks.getSharedRpcClient).toHaveBeenCalledWith(
+      "https://server.example.com",
+      expect.any(Function),
+    );
     expect(restored).toEqual([
       {
         id: "p1",
@@ -251,42 +270,26 @@ describe("createWebHostBridge", () => {
       },
     ]);
 
-    vi.mocked(fetch).mockResolvedValueOnce({
-      ok: true,
-      json: async () => [],
-    } as Response);
-    expect(await bridge.project!.restoreProjects()).toEqual([]);
+    rpcMocks.sharedCall.mockResolvedValueOnce([]);
+    expect(await bridge.project.restoreProjects()).toEqual([]);
   });
 
-  it("surfaces HTTP error body hint and aborts on 10s timeout", async () => {
+  it("surfaces RPC errors and times out after 10s", async () => {
     persistWebConnection({ baseUrl: "https://server.example.com", token: "secret" });
     const bridge = createWebHostBridge();
 
-    vi.mocked(fetch).mockResolvedValueOnce({
-      ok: false,
-      status: 401,
-      statusText: "Unauthorized",
-      text: async () => "invalid   token",
-    } as Response);
-    await expect(bridge.project!.restoreProjects()).rejects.toThrow(
-      "/api/projects: 401 Unauthorized — invalid token",
-    );
+    rpcMocks.sharedCall.mockRejectedValueOnce(new Error("rpc transport failed"));
+    await expect(bridge.project.restoreProjects()).rejects.toThrow("rpc transport failed");
 
     vi.useFakeTimers();
-    vi.mocked(fetch).mockImplementationOnce((_url, init) => {
-      return new Promise((_resolve, reject) => {
-        init?.signal?.addEventListener("abort", () => {
-          reject(new DOMException("Aborted", "AbortError"));
-        });
-      });
-    });
-    const pending = bridge.project!.restoreProjects();
-    const expectation = expect(pending).rejects.toThrow("/api/projects: request timed out (10s)");
+    rpcMocks.sharedCall.mockImplementationOnce(() => new Promise(() => {}));
+    const pending = bridge.project.restoreProjects();
+    const expectation = expect(pending).rejects.toThrow("connection.projects: request timed out (10s)");
     await vi.advanceTimersByTimeAsync(10_000);
     await expectation;
   });
 
-  it("supports candidate bridge verification without mutating localStorage", async () => {
+  it("supports candidate bridge verification via ephemeral RPC client without mutating localStorage", async () => {
     persistWebConnection({ baseUrl: "https://old.example.com", token: "old-token" });
     const bridge = createWebHostBridge();
     const candidate = createCandidateWebHostBridge(bridge, {
@@ -294,31 +297,34 @@ describe("createWebHostBridge", () => {
       token: "new-token",
     });
 
-    vi.mocked(fetch).mockResolvedValueOnce({
-      ok: true,
-      json: async () => [],
-    } as Response);
+    rpcMocks.ephemeralCall.mockResolvedValueOnce([]);
 
     expect(await candidate.getServerBaseUrl()).toBe("https://new.example.com");
     expect(await candidate.getServerAccessToken?.()).toBe("new-token");
-    await candidate.project!.restoreProjects();
+    await candidate.project.restoreProjects();
 
-    const calledUrl = String(vi.mocked(fetch).mock.calls[0][0]);
-    expect(calledUrl).toBe("https://new.example.com/api/projects?token=new-token");
+    expect(rpcMocks.createEphemeralRpcClient).toHaveBeenCalledWith(
+      "https://new.example.com",
+      "new-token",
+    );
+    expect(rpcMocks.ephemeralDispose).toHaveBeenCalledTimes(1);
     expect(readWebConnection()).toEqual({
       baseUrl: "https://old.example.com",
       token: "old-token",
     });
+
+    rpcMocks.ephemeralCall.mockRejectedValueOnce(new Error("rpc transport failed"));
+    await expect(candidate.project.restoreProjects()).rejects.toThrow("rpc transport failed");
+    expect(rpcMocks.ephemeralDispose).toHaveBeenCalledTimes(2);
   });
 
-  it("handles last active project and unsupported desktop stubs", async () => {
+  it("handles last active project and omits desktop/browser project sub-APIs", async () => {
     const bridge = createWebHostBridge();
     expect(await bridge.getAppVersion()).toBe("0.1.2");
-    expect(await bridge.project!.selectDirectory()).toBeNull();
-    expect(await bridge.project!.selectSkillZip()).toBeNull();
-    await expect(bridge.project!.openProject("/tmp")).rejects.toThrow("not supported on web");
+    expect(bridge.desktopProject).toBeUndefined();
+    expect(bridge.browserProject).toBeUndefined();
 
-    await bridge.project!.setLastActiveProject("p9");
-    expect(await bridge.project!.getLastActiveProject()).toBe("p9");
+    await bridge.project.setLastActiveProject("p9");
+    expect(await bridge.project.getLastActiveProject()).toBe("p9");
   });
 });

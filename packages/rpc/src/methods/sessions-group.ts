@@ -1,4 +1,4 @@
-import { parseContract, schemas } from "@spherse/contracts";
+import { parseContract, RpcErrorCode, schemas } from "@spherse/contracts";
 import { RpcAppError } from "../host/index.js";
 import { defineProjectGroup } from "../registry/index.js";
 
@@ -40,7 +40,7 @@ export const sessionsGroup = defineProjectGroup({
       const sessions = ctx.sessions;
       return async (params) => {
         const session = await sessions.getSession(params.agentId, params.sessionId);
-        if (!session) throw new RpcAppError(100, "Session not found");
+        if (!session) throw new RpcAppError(RpcErrorCode.AppNotFound, "Session not found");
         return parseContract(schemas.sessionInfo, session);
       };
     },

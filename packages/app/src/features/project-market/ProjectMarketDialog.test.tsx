@@ -2,7 +2,7 @@ import { screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GlobalApiClient } from "../../lib/api";
-import type { ProjectHostApi } from "../../lib/host-bridge";
+import type { BrowserProjectHostApi, DesktopProjectHostApi } from "../../lib/host-bridge";
 import { useAppStore } from "../../stores/app-store";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { createTestQueryClient, renderWithProviders } from "../../test/render";
@@ -48,20 +48,28 @@ const MANIFEST = {
   ],
 };
 
-function makeProjectHostApi(overrides: Partial<ProjectHostApi> = {}): ProjectHostApi {
+function makeDesktopProjectApi(
+  overrides: Partial<DesktopProjectHostApi> = {},
+): DesktopProjectHostApi {
   return {
-    openMode: "directory",
     selectDirectory: vi.fn(async () => null),
     selectSkillZip: vi.fn(async () => null),
     openProject: vi.fn(async () => null),
-    restoreProjects: vi.fn(async () => []),
     addOpenProject: vi.fn(async () => {}),
     closeProject: vi.fn(async () => {}),
     openProjectFolder: vi.fn(async () => {}),
     openFileExternal: vi.fn(async () => {}),
-    setLastActiveProject: vi.fn(async () => {}),
-    getLastActiveProject: vi.fn(async () => null),
+    downloadFile: vi.fn(async () => {}),
     ...overrides,
+  };
+}
+
+function makeBrowserProjectApi(): BrowserProjectHostApi {
+  return {
+    createProject: vi.fn(async (name: string) => ({ projectId: `p-${name}` })),
+    createQuickStartProject: vi.fn(async () => ({ projectId: "p-quickstart" })),
+    importProjectZip: vi.fn(async () => ({ projectId: "p-imported" })),
+    exportProjectZip: vi.fn(async () => ({ filename: "backup.zip" })),
   };
 }
 
@@ -125,7 +133,7 @@ describe("ProjectMarketDialog", () => {
     const installMarketplaceProject = vi.fn(async () => ({ projectRoot: "/Users/me/Projects/personal-space" }));
     const bridge = createMockHostBridge({
       surface: "desktop",
-      project: makeProjectHostApi({ openMode: "directory", selectDirectory }),
+      desktopProject: makeDesktopProjectApi({ selectDirectory }),
     });
 
     const user = userEvent.setup();
@@ -171,7 +179,8 @@ describe("ProjectMarketDialog", () => {
     }));
     const bridge = createMockHostBridge({
       surface: "browser",
-      project: makeProjectHostApi({ openMode: "create-name", selectDirectory }),
+      browserProject: makeBrowserProjectApi(),
+      desktopProject: makeDesktopProjectApi({ selectDirectory }),
     });
 
     const user = userEvent.setup();
@@ -206,7 +215,7 @@ describe("ProjectMarketDialog", () => {
     }));
     const bridge = createMockHostBridge({
       surface: "browser",
-      project: makeProjectHostApi({ openMode: "create-name" }),
+      browserProject: makeBrowserProjectApi(),
     });
 
     const user = userEvent.setup();
@@ -244,7 +253,7 @@ describe("ProjectMarketDialog", () => {
 
     const bridge = createMockHostBridge({
       surface: "browser",
-      project: makeProjectHostApi({ openMode: "create-name" }),
+      browserProject: makeBrowserProjectApi(),
     });
     const client = createClient(installMarketplaceProject);
     const queryClient = createTestQueryClient();
@@ -288,7 +297,7 @@ describe("ProjectMarketDialog", () => {
 
     const bridge = createMockHostBridge({
       surface: "browser",
-      project: makeProjectHostApi({ openMode: "create-name" }),
+      browserProject: makeBrowserProjectApi(),
     });
     const client = createClient(installMarketplaceProject);
     const queryClient = createTestQueryClient();

@@ -44,7 +44,7 @@ spherse/
 │   │   └── src/
 │   │       ├── runtime/              # SDK 宿主通信、action/data/event 运行时实现
 │   │       └── __tests__/            # SDK 协议与注入单测
-│   ├── contracts/                    # @spherse/contracts — 跨进程 HTTP/WS/RPC TypeBox schema 与 parser
+│   ├── contracts/                    # @spherse/contracts — 跨进程 HTTP/WS/RPC/IPC TypeBox schema、parser 与类型
 │   │   ├── README.md                 # 契约导出与边界校验守则
 │   │   └── src/
 │   │       ├── rpc-methods.ts        # 全量 RPC 方法 params/result schema 单一来源
@@ -65,7 +65,7 @@ spherse/
 │   │   ├── README.md                 # 域组织、鉴权边界与测试守则
 │   │   └── src/
 │   │       ├── rpc/                  # /ws/rpc 装配、/api/rpc-debug 与 server 专属组/通道
-│   │       ├── routes/               # REST 资源面（preview / download / upload / attachments / images）
+│   │       ├── routes/               # REST 资源面（preview / download / upload / attachments）与 connection/info
 │   │       ├── middlewares/          # auth / cors / host-guard 请求边界防护
 │   │       ├── lib/                  # 无依赖工具（debug-sink）
 │   │       └── __tests__/            # 路由契约、写门面与组合根测试

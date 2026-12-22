@@ -4,7 +4,6 @@ import type { PreviewTicketManager } from "../preview-tickets.js";
 import { notFound } from "../errors.js";
 import { registerPreviewRoutes } from "./preview.js";
 import { registerDownloadRoutes } from "./download.js";
-import { registerImagesRoutes } from "./images.js";
 import { registerAttachmentsRoutes } from "./attachments.js";
 import { registerUploadRoutes } from "./upload.js";
 import { registerConnectionRoutes } from "./connection.js";
@@ -33,10 +32,9 @@ export function registerAllRoutes(
     req.project = record;
   });
 
-  registerConnectionRoutes(fastify, registry, { authRequired: options?.authRequired ?? false });
+  registerConnectionRoutes(fastify, { authRequired: options?.authRequired ?? false });
   registerPreviewRoutes(fastify, registry, options?.previewTickets);
   registerDownloadRoutes(fastify, registry);
-  registerImagesRoutes(fastify, registry);
   registerAttachmentsRoutes(fastify, registry);
   registerUploadRoutes(fastify, registry);
 }

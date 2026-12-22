@@ -36,12 +36,9 @@ describe("PreviewTicketManager", () => {
 });
 
 describe("redactPreviewUrl", () => {
-  it("redacts query strings, __auth tokens, and __ticket tokens", () => {
-    expect(redactPreviewUrl("/api/projects/p1/preview/__auth/secret123/index.html?v=1")).toBe(
-      "/api/projects/p1/preview/__auth/<redacted>/index.html?<redacted>",
-    );
-    expect(redactPreviewUrl("/api/projects/p1/preview/__ticket/tkt999/a/b.json")).toBe(
-      "/api/projects/p1/preview/__ticket/<redacted>/a/b.json",
+  it("redacts query strings and __ticket tokens", () => {
+    expect(redactPreviewUrl("/api/projects/p1/preview/__ticket/tkt999/a/b.json?v=1")).toBe(
+      "/api/projects/p1/preview/__ticket/<redacted>/a/b.json?<redacted>",
     );
   });
 });

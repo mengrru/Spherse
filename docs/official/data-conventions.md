@@ -231,7 +231,7 @@ Full skill instructions in Markdown...
   - 禁放 `.spherse/`（core 仅对 agent/RPC 豁免 `.spherse/data/cards/`，SDK host 全部拒绝）；顶层 `$` 键平台保留（写抛 `ForbiddenKeyError`）
   - 写入不变量：按 `fsPort.capabilities.atomicRename` 走 tmp+rename 原子写或 OPFS 直写、`FileWriteMutex`、`sha256` + `ifVersion` 乐观锁、`idempotencyKey`（LRU 1024）、20MB 上限、事件带 `origin`
   - 结构性集合修改走 `$manifest`（`data.mutate`/`mutate_data` 锁内 item 级原子）；agent 首次用 `read_data` 取 outline（4096 字截断）；锁内现场校验 manifest，失配报 `manifest_stale`/`unknown_entry`
-  - 撕裂 JSON 报 `file_corrupted` 不自动修；RPC 错误映射：`version_conflict`/`manifest_stale` 409、`unknown_entry` 404、`validation_failed`/`forbidden_key` 400、`file_corrupted` 422
+  - 撕裂 JSON 报 `file_corrupted` 不自动修；RPC 映射：`version_conflict`/`manifest_stale`/`file_corrupted`→102、`unknown_entry`→100、`validation_failed`/`forbidden_key`→-32602、越界→101（细节在 `data.code`）
 
 ## HTML Card 与 Image Card
 
@@ -239,5 +239,5 @@ Full skill instructions in Markdown...
   - 推荐 `file_path`（图片直接 `<img>` 渲染，HTML 注入目录级 `<base>`）；inline `content` 注入项目根 `<base>` 并支持保存为项目文件；默认尺寸 `400 / 800 / 600`
 - **Image Card**：`generate_image` 经 pi-ai 5 家图片 provider（OpenRouter / Google / OpenAI / Seedream / 智谱，配置取自 `ModelSettings.image`）生成或编辑图片
   - 图生图 `reference_images`：最多 4 张项目内图片，经 `AccessPolicy.assertRead`、单图 ≤10MB、总计 ≤20MB 与魔数校验（PNG/JPEG/WebP/GIF）；不支持图生图的模型由 `ModelsService` 与 provider 双重报错
-  - 落盘 `.spherse/generated-images/{yyyyMMddHHmmss-UTC}-{4hex}.{ext}`（不持 `FileWriteMutex`，重名重试），直接卡片展示；三态 generating/done/error，done 支持 `POST .../images/export` 导出
+  - 落盘 `.spherse/generated-images/{yyyyMMddHHmmss-UTC}-{4hex}.{ext}`（不持 `FileWriteMutex`，重名重试），直接卡片展示；三态 generating/done/error，done 支持 RPC `images.export` 导出
   - 参数透传：OpenAI 传 size/quality；Google 映射 `imageConfig`；智谱/Seedream 传 size；OpenRouter 由 `ModelsService` 剥离像素 `size`/`quality`

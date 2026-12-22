@@ -1,6 +1,7 @@
 import { describe, expect, it, afterEach, vi } from "vitest";
 import type { RpcTransport } from "@spherse/rpc";
 import {
+  createEphemeralRpcClient,
   disposeOtherSharedRpcClients,
   disposeSharedRpcClient,
   disposeSharedRpcClients,
@@ -9,7 +10,7 @@ import {
   resolveResourcePath,
   setLocalRuntimeTransportFactory,
 } from "./shared";
-import { createMockWebSocket, openInstance } from "../../test/mock-web-socket";
+import { createMockWebSocket, openInstance, WS_CLOSED } from "../../test/mock-web-socket";
 import { useAppStore } from "../../stores/app-store";
 import { useBusStore } from "../../stores/bus-store";
 
@@ -25,6 +26,7 @@ describe("resolveResourcePath", () => {
   afterEach(() => {
     disposeSharedRpcClients();
     setLocalRuntimeTransportFactory(null);
+    vi.useRealTimers();
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
   });
@@ -180,5 +182,44 @@ describe("shared rpc client lifecycle and dynamic token", () => {
     );
 
     useBusStore.getState().teardown();
+  });
+
+  it("createEphemeralRpcClient fails fast on CloseEvent 1006 with zero retries, stays isolated from shared pool, and disposes cleanly", async () => {
+    vi.useFakeTimers();
+    const mock = createMockWebSocket();
+    vi.stubGlobal("WebSocket", mock.MockWebSocket);
+
+    const sharedClient = getSharedRpcClient("http://localhost:53972", () => "shared-tok", {
+      authority: "bridge",
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mock.instances).toHaveLength(1);
+    openInstance(mock.instances[0]);
+
+    const ephemeral = createEphemeralRpcClient("http://localhost:53972", "bad-tok");
+    expect(ephemeral).not.toBe(sharedClient);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mock.instances).toHaveLength(2);
+    expect(mock.instances[1].url).toBe("ws://localhost:53972/ws/rpc?token=bad-tok");
+
+    const callPromise = ephemeral.call("connection.projects");
+    mock.instances[1].readyState = WS_CLOSED;
+    mock.instances[1].onclose?.({ code: 1006, reason: "" } as CloseEvent);
+
+    await expect(callPromise).rejects.toThrow(/rpc transport failed/);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(mock.instances).toHaveLength(2);
+    ephemeral.dispose();
+
+    expect(getSharedRpcClient("http://localhost:53972", () => "ignored")).toBe(sharedClient);
+
+    const disposable = createEphemeralRpcClient("http://localhost:53972", "good-tok");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mock.instances).toHaveLength(3);
+    openInstance(mock.instances[2]);
+    const inFlight = disposable.call("connection.projects");
+    disposable.dispose();
+    await expect(inFlight).rejects.toThrow();
+    expect(mock.instances[2].readyState).toBe(3);
   });
 });

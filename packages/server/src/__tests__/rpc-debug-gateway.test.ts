@@ -189,9 +189,18 @@ describe("connection.capabilities through createMultiProjectServer", () => {
 
     expect(listed.projects).toEqual([{ projectId: record.projectId, methods: [...record.rpc.methods.keys()] }]);
     expect(listed.projects[0].methods).toEqual(
-      expect.arrayContaining(["agents.list", "skills.create", "skills.install", "skills.installMarketplace", "triggers.list", "data.read"]),
+      expect.arrayContaining([
+        "agents.list",
+        "attachments.delete",
+        "images.export",
+        "skills.create",
+        "skills.install",
+        "skills.installMarketplace",
+        "triggers.list",
+        "data.read",
+      ]),
     );
-    expect(listed.projects[0].methods).toHaveLength(67);
+    expect(listed.projects[0].methods).toHaveLength(69);
     expect(listed.app).toEqual(empty.app);
 
     await server.registry.remove(record.projectId);

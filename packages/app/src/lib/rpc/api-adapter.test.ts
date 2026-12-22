@@ -203,14 +203,19 @@ describe("rpc api adapter mapping", () => {
     expect(client.getPreviewUrl("a b/c.svg", 7)).toBe("http://x/api/projects/p1/preview/__ticket/tkt-1/a%20b/c.svg?v=7");
     expect(client.getPreviewUrl("a/b.png", 0)).toBe("http://x/api/projects/p1/preview/__ticket/tkt-1/a/b.png?v=0");
 
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify(ok()), { status: 200 }));
-    vi.stubGlobal("fetch", fetchMock);
+    rpc.respond("attachments.delete", ok());
     await client.deleteAttachment("att.png");
-    expect(fetchMock).toHaveBeenCalledWith(
-      "http://x/api/projects/p1/attachments",
-      expect.objectContaining({ method: "DELETE" }),
-    );
-    vi.unstubAllGlobals();
+    expect(rpc.calls.at(-1)).toEqual({
+      method: "attachments.delete",
+      params: { projectId: "p1", path: "att.png" },
+    });
+
+    rpc.respond("images.export", ok());
+    await expect(client.exportImage(".spherse/generated-images/a.png", "/tmp/a.png")).resolves.toEqual(ok());
+    expect(rpc.calls.at(-1)).toEqual({
+      method: "images.export",
+      params: { projectId: "p1", src: ".spherse/generated-images/a.png", dest: "/tmp/a.png" },
+    });
   });
 
   describe("attachments over the resource plane", () => {
@@ -309,19 +314,16 @@ describe("rpc api adapter mapping", () => {
       expect(headers.Authorization).toBe("Bearer tok-abc");
     });
 
-    it("deletes an attachment via DELETE with a JSON body", async () => {
-      const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ ok: true }));
-      vi.stubGlobal("fetch", fetchMock);
-      const client = createRpcApiClient("http://localhost:1234", "p1", null, new FakeRpc() as never);
+    it("deletes an attachment via RPC across all hosts", async () => {
+      const rpc = new FakeRpc();
+      rpc.respond("attachments.delete", { ok: true });
+      const client = createRpcApiClient("http://localhost:1234", "p1", null, rpc as never);
 
       await client.deleteAttachment(".spherse/attachments/x.png");
 
-      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-      expect(url).toBe("http://localhost:1234/api/projects/p1/attachments");
-      expect(init.method).toBe("DELETE");
-      expect(JSON.parse(init.body as string)).toEqual({ path: ".spherse/attachments/x.png" });
-      const headers = (init.headers ?? {}) as Record<string, string>;
-      expect(headers["Content-Type"]).toBe("application/json");
+      expect(rpc.calls).toEqual([
+        { method: "attachments.delete", params: { projectId: "p1", path: ".spherse/attachments/x.png" } },
+      ]);
     });
 
     it("uploads a file via HTTP multipart POST and forwards error code on failure", async () => {
@@ -395,6 +397,21 @@ describe("rpc api adapter mapping", () => {
     const notFoundErr = await client.readContent("missing.md").catch((err: unknown) => err);
     expect(notFoundErr).toBeInstanceOf(ApiError);
     expect(notFoundErr).toMatchObject({ status: 404, code: CONTENT_ERROR_CODES.FILE_NOT_FOUND });
+
+    const dataCases: Array<[code: number, dataCode: string, status: number]> = [
+      [RpcErrorCode.AppInvalidState, "version_conflict", 409],
+      [RpcErrorCode.AppNotFound, "unknown_entry", 404],
+      [RpcErrorCode.AppAccessDenied, "forbidden_key", 403],
+      [RpcErrorCode.InvalidParams, "validation_failed", 400],
+    ];
+    for (const [code, dataCode, status] of dataCases) {
+      rpc.call = vi.fn(async () => {
+        throw new RpcCallError("data failure", code, { code: dataCode });
+      });
+      const dataErr = await client.dataMutate({ file: "board.data.json", name: "add" }).catch((err: unknown) => err);
+      expect(dataErr, dataCode).toBeInstanceOf(ApiError);
+      expect(dataErr, dataCode).toMatchObject({ status, code: dataCode, rpcCode: code });
+    }
   });
 
   it("forwards floating panel RPC methods and propagates getFloatingPanelSettings errors", async () => {

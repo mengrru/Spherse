@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { RpcErrorCode } from "@spherse/contracts";
 import { contentGroup } from "../../../methods/content-group.js";
 import { dataOf, projectPool, type GroupedProject } from "./support.js";
 
@@ -15,6 +16,7 @@ const CONTENT_METHODS = [
   "content.mkdir",
   "content.touch",
   "content.fileTree",
+  "attachments.delete",
 ];
 
 async function writeFixtures(project: GroupedProject): Promise<void> {
@@ -42,7 +44,7 @@ describe("rpc-content on a real core project", () => {
 
   afterEach(() => pool.closeAll());
 
-  it("registers exactly the nine content methods in declaration order", async () => {
+  it("registers exactly the ten content methods in declaration order", async () => {
     const project = await pool.open({ groups: [contentGroup] });
 
     expect([...project.rpc.methods.keys()]).toEqual(CONTENT_METHODS);
@@ -257,5 +259,23 @@ describe("rpc-content on a real core project", () => {
       "empty.txt",
       "notes.md",
     ]);
+  });
+
+  it("attachments.delete removes attachment files through the real facade and rejects paths outside attachments", async () => {
+    const project = await pool.open({ groups: [contentGroup] });
+    const pngBytes = new Uint8Array([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+      0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    ]);
+    const saved = await project.handle.project.saveAttachment(pngBytes, "image/png");
+    expect(await fs.stat(path.join(project.root, saved.path))).toBeTruthy();
+
+    expect(dataOf(await project.call("attachments.delete", { path: saved.path }))).toEqual({ ok: true });
+    expect(await fs.stat(path.join(project.root, saved.path)).catch(() => null)).toBeNull();
+    expect(dataOf(await project.call("attachments.delete", { path: saved.path }))).toEqual({ ok: true });
+    expect(await project.call("attachments.delete", { path: "notes.md" })).toMatchObject({
+      ok: false,
+      error: { code: RpcErrorCode.AppAccessDenied },
+    });
   });
 });

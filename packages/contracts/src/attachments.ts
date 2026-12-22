@@ -19,23 +19,10 @@ const attachmentUploadResponse = Type.Object({
   bytes: Type.Integer({ minimum: 1 }),
 });
 
-const attachmentDeleteRequest = Type.Object({
-  path: Type.String({ minLength: 1 }),
-});
-
-const imageExportRequest = Type.Object({
-  src: Type.String({ minLength: 1 }),
-  dest: Type.String({ minLength: 1 }),
-});
-
 export const schemas = {
   chatAttachment,
   attachmentUploadResponse,
-  attachmentDeleteRequest,
-  imageExportRequest,
 } as const;
 
 export type ChatAttachmentContract = Static<typeof chatAttachment>;
 export type AttachmentUploadResponse = Static<typeof attachmentUploadResponse>;
-export type AttachmentDeleteRequest = Static<typeof attachmentDeleteRequest>;
-export type ImageExportRequest = Static<typeof imageExportRequest>;

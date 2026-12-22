@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_PROJECT_ZIP_BYTES, PROJECT_ZIP_ERROR_CODES } from "@spherse/contracts";
-import type { ProjectHostApi, Surface } from "../../lib/host-bridge";
+import type { BrowserProjectHostApi, ProjectSessionHostApi, Surface } from "../../lib/host-bridge";
 import { useAppStore } from "../../stores/app-store";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { stubMatchMedia } from "../../test/match-media";
@@ -29,27 +29,30 @@ vi.mock("../../lib/use-connection", () => ({
   }),
 }));
 
-function renderSwitcher(surface: Surface, projectOverrides?: Partial<ProjectHostApi>) {
-  const project: ProjectHostApi = {
-    ...(surface === "browser"
-      ? { openMode: "create-name" as const }
-      : surface === "desktop"
-        ? { openMode: "directory" as const }
-        : {}),
-    selectDirectory: vi.fn(async () => null),
-    selectSkillZip: vi.fn(async () => null),
-    openProject: vi.fn(async () => null),
-    restoreProjects: vi.fn(async () => []),
-    addOpenProject: vi.fn(async () => {}),
-    closeProject: vi.fn(async () => {}),
-    openProjectFolder: vi.fn(async () => {}),
-    openFileExternal: vi.fn(async () => {}),
+function renderSwitcher(
+  surface: Surface,
+  overrides?: {
+    restoreProjects?: ProjectSessionHostApi["restoreProjects"];
+    exportProjectZip?: BrowserProjectHostApi["exportProjectZip"];
+    importProjectZip?: BrowserProjectHostApi["importProjectZip"];
+  },
+) {
+  const project: ProjectSessionHostApi = {
+    restoreProjects: overrides?.restoreProjects ?? vi.fn(async () => []),
     setLastActiveProject: vi.fn(async () => {}),
     getLastActiveProject: vi.fn(async () => null),
-    ...projectOverrides,
   };
+  const browserProject: BrowserProjectHostApi | undefined =
+    surface === "browser"
+      ? {
+          createProject: vi.fn(async (name: string) => ({ projectId: `p-${name}` })),
+          createQuickStartProject: vi.fn(async () => ({ projectId: "p-quickstart" })),
+          importProjectZip: overrides?.importProjectZip ?? vi.fn(async () => ({ projectId: "p-imported" })),
+          exportProjectZip: overrides?.exportProjectZip ?? vi.fn(async () => ({ filename: "backup.zip" })),
+        }
+      : undefined;
   return renderWithProviders(<ProjectSwitcher />, {
-    bridge: createMockHostBridge({ surface, project }),
+    bridge: createMockHostBridge({ surface, project, ...(browserProject ? { browserProject } : {}) }),
     queryClient: seedFullConnectionCapabilities(createTestQueryClient()),
     locale: "en",
   });

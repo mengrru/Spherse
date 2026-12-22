@@ -50,7 +50,7 @@ export function SkillPanel() {
   const handleFileDeleted = useCloseDeletedFileTabs();
 
   const handleInstallClick = async () => {
-    const zipPath = await bridge.project?.selectSkillZip();
+    const zipPath = await bridge.desktopProject?.selectSkillZip();
     if (!zipPath) return;
     try {
       const skill = await client.installSkill(zipPath);

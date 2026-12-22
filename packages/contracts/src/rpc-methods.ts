@@ -466,7 +466,21 @@ export const rpcMethodSchemas = {
     result: schemas.attachmentUploadResponse,
   },
   "attachments.delete": {
-    params: Type.Object({ projectId: Type.String(), path: Type.String({ minLength: 1 }) }),
+    params: Type.Object(
+      { projectId: Type.String(), path: Type.String({ minLength: 1 }) },
+      { additionalProperties: false },
+    ),
+    result: schemas.okResponse,
+  },
+  "images.export": {
+    params: Type.Object(
+      {
+        projectId: Type.String(),
+        src: Type.String({ minLength: 1 }),
+        dest: Type.String({ minLength: 1 }),
+      },
+      { additionalProperties: false },
+    ),
     result: schemas.okResponse,
   },
   "content.upload": {

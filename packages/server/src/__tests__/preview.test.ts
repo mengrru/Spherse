@@ -116,22 +116,22 @@ describe("preview route", () => {
     expect(res.statusCode).toBe(404);
   });
 
-  it("serves a file via __auth/<token>/ path prefix and resolves the correct underlying file", async () => {
+  it("serves a file via __ticket/<ticket>/ path prefix and resolves the correct underlying file", async () => {
     const res = await app.inject({
       method: "GET",
-      url: "/api/projects/p1/preview/__auth/some-token/icon.svg",
+      url: "/api/projects/p1/preview/__ticket/some-ticket/icon.svg",
     });
     expect(res.statusCode).toBe(200);
     expect(res.headers["content-type"]).toBe("image/svg+xml");
     expect(res.body).toBe("<svg></svg>");
   });
 
-  it("supports nested directories through the __auth/ path prefix", async () => {
+  it("supports nested directories through the __ticket/ path prefix", async () => {
     fs.mkdirSync(path.join(tmpDir, "assets"), { recursive: true });
     fs.writeFileSync(path.join(tmpDir, "assets", "nested.png"), Buffer.from([0x89, 0x50]));
     const res = await app.inject({
       method: "GET",
-      url: "/api/projects/p1/preview/__auth/some-token/assets/nested.png",
+      url: "/api/projects/p1/preview/__ticket/some-ticket/assets/nested.png",
     });
     expect(res.statusCode).toBe(200);
     expect(res.headers["content-type"]).toBe("image/png");
@@ -145,10 +145,10 @@ describe("preview route", () => {
     expect(res.body).toContain("window.spherse");
   });
 
-  it("serves the SDK bundle at the reserved filename under __auth/ prefix and nested dirs", async () => {
+  it("serves the SDK bundle at the reserved filename under __ticket/ prefix and nested dirs", async () => {
     const res = await app.inject({
       method: "GET",
-      url: "/api/projects/p1/preview/__auth/some-token/sub/__spherse-sdk.js",
+      url: "/api/projects/p1/preview/__ticket/some-ticket/sub/__spherse-sdk.js",
     });
     expect(res.statusCode).toBe(200);
     expect(res.headers["content-type"]).toBe("application/javascript");

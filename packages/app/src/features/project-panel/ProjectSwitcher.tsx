@@ -68,7 +68,7 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
   const projects = useAppStore((state) => state.projects);
   const activeProjectId = useAppStore((state) => state.activeProjectId);
   const openProjectEnabled = useFeature("open-project");
-  const isCreateNameMode = bridge.project?.openMode === "create-name";
+  const isCreateNameMode = Boolean(bridge.browserProject);
   const closeProjectEnabled = useFeature("close-project");
   const openProjectFolderEnabled = useFeature("open-project-folder");
   const projectExportEnabled = useFeature("project-export");

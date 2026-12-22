@@ -38,7 +38,7 @@ export function useProjectZipActions() {
   }, []);
 
   const handleImportZipFile = async (file: File) => {
-    const importProjectZip = bridge.project?.importProjectZip;
+    const importProjectZip = bridge.browserProject?.importProjectZip;
     if (!importProjectZip || importingRef.current) return;
     if (file.size > MAX_PROJECT_ZIP_BYTES) {
       toast.error(t("project-panel.importZipTooLarge"));
@@ -82,7 +82,7 @@ export function useProjectZipActions() {
   };
 
   const handleExportProject = async (projectId: string, mode: ProjectExportMode = "full") => {
-    const exportProjectZip = bridge.project?.exportProjectZip;
+    const exportProjectZip = bridge.browserProject?.exportProjectZip;
     if (!exportProjectZip || exportingRef.current) return;
 
     exportingRef.current = true;

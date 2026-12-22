@@ -3,14 +3,14 @@ import { rpcMethodSchemas } from "@spherse/contracts";
 import { busFsWatchChannel } from "@spherse/rpc/bus";
 import { marketplaceGroup, skillsMarketplaceInstallGroup } from "@spherse/rpc/methods";
 import { appRpcGroups, projectRpcChannels, projectRpcGroups, projectRpcConfig } from "../rpc/groups.js";
+import { imagesExportGroup } from "../rpc/images-export-group.js";
 import { skillsInstallGroup } from "../rpc/skills-install-group.js";
 
-const SERVER_ONLY_GROUPS = [skillsInstallGroup];
+const SERVER_ONLY_GROUPS = [skillsInstallGroup, imagesExportGroup];
 const SERVER_ONLY_METHODS = SERVER_ONLY_GROUPS.flatMap((group) => [...group.methodSchemas.keys()]);
 
 const BROWSER_ONLY = [
   "attachments.upload",
-  "attachments.delete",
   "content.upload",
   "browser.createProject",
   "browser.importProject",
@@ -43,9 +43,11 @@ describe("server rpc method map guard", () => {
 
   it("mounts the server-only and shared marketplace groups at their designated tier", () => {
     expect(projectRpcGroups).toContain(skillsInstallGroup);
+    expect(projectRpcGroups).toContain(imagesExportGroup);
     expect(projectRpcGroups).toContain(skillsMarketplaceInstallGroup);
     expect(appRpcGroups).toContain(marketplaceGroup);
     expect(skillsInstallGroup).toMatchObject({ name: "rpc-skills-install", inject: ["project"], optional: false });
+    expect(imagesExportGroup).toMatchObject({ name: "rpc-images-export", inject: ["project"], optional: false });
     expect(skillsMarketplaceInstallGroup).toMatchObject({
       name: "rpc-skills-marketplace-install",
       inject: ["project"],
@@ -55,13 +57,13 @@ describe("server rpc method map guard", () => {
     expect(marketplaceGroup.inject).toBeUndefined();
   });
 
-  it("server-only methods are exactly the one the design assigns to the server host", () => {
-    expect([...SERVER_ONLY_METHODS].sort()).toEqual(["skills.install"]);
+  it("server-only methods are exactly the ones the design assigns to the server host", () => {
+    expect([...SERVER_ONLY_METHODS].sort()).toEqual(["images.export", "skills.install"]);
   });
 
-  it("serves the 84 base and 1 server-only methods exactly once, with the contract map's params", () => {
-    expect(SERVER_METHODS).toHaveLength(85);
-    expect(new Set(SERVER_METHODS).size).toBe(85);
+  it("serves the 85 base and 2 server-only methods exactly once, with the contract map's params", () => {
+    expect(SERVER_METHODS).toHaveLength(87);
+    expect(new Set(SERVER_METHODS).size).toBe(87);
     expect(SERVER_METHODS).toEqual(expect.arrayContaining([...SERVER_ONLY_METHODS, "connection.capabilities"]));
     for (const group of [...appRpcGroups, ...projectRpcGroups]) {
       for (const [key, schema] of group.methodSchemas) {
@@ -73,7 +75,7 @@ describe("server rpc method map guard", () => {
     }
   });
 
-  it("leaves exactly the six browser-only methods out of the server's method map", () => {
+  it("leaves exactly the five browser-only methods out of the server's method map", () => {
     const served = new Set(SERVER_METHODS);
     const unserved = Object.keys(rpcMethodSchemas).filter((method) => !served.has(method));
 

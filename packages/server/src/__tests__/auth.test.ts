@@ -8,7 +8,6 @@ function buildApp(token?: string): FastifyInstance {
   app.get("/health", async () => ({ ok: true }));
   app.get("/api/foo", async () => ({ ok: true }));
   app.get("/api/connection/info", async () => ({ serverVersion: "0.1.0", authRequired: true, apiVersion: "1" }));
-  app.get("/api/projects/:projectId/preview/__auth/:token/*", async () => ({ ok: true }));
   app.get("/ws/foo", { websocket: true }, () => undefined);
   return app;
 }
@@ -106,18 +105,10 @@ describe("registerAuthHook", () => {
       expect(res.statusCode).toBe(401);
     });
 
-    it("allows /api/preview/__auth/<token>/<file> with path-based token", async () => {
+    it("rejects removed /preview/__auth/<token>/* legacy path token", async () => {
       const res = await app.inject({
         method: "GET",
         url: `/api/projects/p1/preview/__auth/${TOKEN}/icon.svg`,
-      });
-      expect(res.statusCode).toBe(200);
-    });
-
-    it("rejects /api/preview/__auth/<wrong-token>/<file>", async () => {
-      const res = await app.inject({
-        method: "GET",
-        url: `/api/projects/p1/preview/__auth/wrong-token/icon.svg`,
       });
       expect(res.statusCode).toBe(401);
     });

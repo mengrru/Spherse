@@ -1,6 +1,6 @@
 import { nanoid } from "nanoid";
 import { isValidCron, isReservedEventName, requiresTargetSession } from "@spherse/core/trigger/validation";
-import { parseContract, schemas } from "@spherse/contracts";
+import { parseContract, RpcErrorCode, schemas } from "@spherse/contracts";
 import { RpcAppError } from "../host/index.js";
 import { defineProjectGroup } from "../registry/index.js";
 import { invalidParams } from "./shared/errors.js";
@@ -39,7 +39,7 @@ export const triggersGroup = defineProjectGroup({
       const triggers = ctx.triggers;
       return async (params) => {
         const entry = await triggers.get(params.agentId, params.triggerId);
-        if (!entry) throw new RpcAppError(100, "Trigger not found");
+        if (!entry) throw new RpcAppError(RpcErrorCode.AppNotFound, "Trigger not found");
         return parseContract(schemas.triggerEntry, entry);
       };
     },
@@ -92,7 +92,7 @@ export const triggersGroup = defineProjectGroup({
           throw invalidParams("eventName cannot use reserved prefix 'sp:'");
         }
         const existing = await triggers.get(agentId, triggerId);
-        if (!existing) throw new RpcAppError(100, "Trigger not found");
+        if (!existing) throw new RpcAppError(RpcErrorCode.AppNotFound, "Trigger not found");
         const resolvedMode = data.mode ?? existing.mode;
         const resolvedTarget =
           data.targetSessionId !== undefined ? data.targetSessionId : existing.targetSessionId;
@@ -100,7 +100,7 @@ export const triggersGroup = defineProjectGroup({
           throw invalidParams("targetSessionId is required for existing_session mode");
         }
         const updated = await triggers.update(agentId, triggerId, data);
-        if (!updated) throw new RpcAppError(100, "Trigger not found");
+        if (!updated) throw new RpcAppError(RpcErrorCode.AppNotFound, "Trigger not found");
         return parseContract(schemas.triggerEntry, updated);
       };
     },
@@ -115,7 +115,7 @@ export const triggersGroup = defineProjectGroup({
       const triggers = ctx.triggers;
       return async (params) => {
         const entry = await triggers.get(params.agentId, params.triggerId);
-        if (!entry) throw new RpcAppError(100, "Trigger not found");
+        if (!entry) throw new RpcAppError(RpcErrorCode.AppNotFound, "Trigger not found");
         await triggers.runNow(params.agentId, params.triggerId);
         return parseContract(schemas.okResponse, { ok: true });
       };
@@ -124,14 +124,14 @@ export const triggersGroup = defineProjectGroup({
       const triggers = ctx.triggers;
       return async (params) => {
         const entry = await triggers.get(params.agentId, params.triggerId);
-        if (!entry) throw new RpcAppError(100, "Trigger not found");
+        if (!entry) throw new RpcAppError(RpcErrorCode.AppNotFound, "Trigger not found");
         if (entry.mode !== "reusable_session") {
           throw invalidParams("reset-binding only applies to reusable_session triggers");
         }
         const updated = await triggers.update(params.agentId, params.triggerId, {
           boundSessionId: undefined,
         });
-        if (!updated) throw new RpcAppError(100, "Trigger not found");
+        if (!updated) throw new RpcAppError(RpcErrorCode.AppNotFound, "Trigger not found");
         return parseContract(schemas.triggerEntry, updated);
       };
     },

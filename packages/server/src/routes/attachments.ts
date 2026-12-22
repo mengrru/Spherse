@@ -4,7 +4,6 @@ import { AccessDeniedError, ValidationError } from "@spherse/core";
 import {
   MAX_ATTACHMENT_BYTES,
   schemas,
-  type AttachmentDeleteRequest,
 } from "@spherse/contracts";
 import { badRequest, forbidden } from "../errors.js";
 
@@ -82,28 +81,6 @@ export function registerAttachmentsRoutes(
       } catch (err) {
         mapAttachmentError(err);
       }
-    },
-  );
-
-  fastify.delete<{
-    Params: { projectId: string };
-    Body: AttachmentDeleteRequest;
-  }>(
-    "/api/projects/:projectId/attachments",
-    {
-      schema: {
-        body: schemas.attachmentDeleteRequest,
-        response: { 200: schemas.okResponse },
-      },
-    },
-    async (req) => {
-      const project = req.project!.handle.project;
-      try {
-        await project.deleteAttachment(req.body.path);
-      } catch (err) {
-        mapAttachmentError(err);
-      }
-      return { ok: true };
     },
   );
 }

@@ -100,8 +100,8 @@ async function registerProject(
     lastOpened: new Date().toISOString(),
   });
   set({ projects, activeProjectId: projectId });
-  await bridge.project?.addOpenProject(projectId, projectPath);
-  await bridge.project?.setLastActiveProject(projectId);
+  await bridge.desktopProject?.addOpenProject(projectId, projectPath);
+  await bridge.project.setLastActiveProject(projectId);
 }
 
 function classifyRestoreError(err: unknown): StartupRestoreError {
@@ -158,7 +158,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
         await opts.onBeforeRestore(connection);
         if (seq !== restoreSeq) return null;
       }
-      const restored = (await bridge.project?.restoreProjects()) ?? [];
+      const restored = await bridge.project.restoreProjects();
       if (seq !== restoreSeq) return null;
       const projects = new Map<string, ProjectState>();
 
@@ -172,7 +172,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
         });
       }
 
-      const lastActiveId = (await bridge.project?.getLastActiveProject()) ?? null;
+      const lastActiveId = await bridge.project.getLastActiveProject();
       if (seq !== restoreSeq) return null;
       const fallbackId = projects.keys().next().value ?? null;
       const nextActiveId = lastActiveId && projects.has(lastActiveId) ? lastActiveId : fallbackId;
@@ -250,7 +250,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
       syncSharedRpcForConnectionChange(connection);
       return;
     }
-    const restored = (await bridge.project?.restoreProjects()) ?? [];
+    const restored = await bridge.project.restoreProjects();
     const activeBefore = get().activeProjectId;
     set((state) => {
       const projects = new Map<string, ProjectState>();
@@ -286,7 +286,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
     syncSharedRpcForConnectionChange(connection);
     const active = get().activeProjectId;
     if (active !== null && active !== activeBefore) {
-      await bridge.project?.setLastActiveProject(active);
+      await bridge.project.setLastActiveProject(active);
     }
   },
 
@@ -297,7 +297,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   },
 
   async openProject(bridge) {
-    const dir = (await bridge.project?.selectDirectory()) ?? null;
+    const dir = (await bridge.desktopProject?.selectDirectory()) ?? null;
     if (!dir) return null;
     return get().openProjectAtPath(bridge, dir);
   },
@@ -309,7 +309,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
       return existing;
     }
 
-    const result = await bridge.project?.openProject(projectRoot);
+    const result = await bridge.desktopProject?.openProject(projectRoot);
     if (!result) return null;
     const { projectId } = result;
     await registerProject(set, get, bridge, projectId, projectRoot);
@@ -320,7 +320,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
     const project = get().projects.get(projectId);
     if (!project) return get().activeProjectId;
 
-    await bridge.project?.closeProject(projectId, project.path);
+    await bridge.desktopProject?.closeProject(projectId, project.path);
 
     let nextActiveId: string | null = get().activeProjectId;
     set((state) => {
@@ -340,7 +340,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
     if (nextActiveId) {
       try {
-        await bridge.project?.setLastActiveProject(nextActiveId);
+        await bridge.project.setLastActiveProject(nextActiveId);
       } catch (err) {
         console.warn("[app-store] failed to persist last active project:", err);
       }
@@ -352,7 +352,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   async openProjectFolder(bridge, projectId) {
     const project = get().projects.get(projectId);
     if (!project) return;
-    await bridge.project?.openProjectFolder(project.path);
+    await bridge.desktopProject?.openProjectFolder(project.path);
   },
 
   async setActiveProject(bridge, projectId) {
@@ -363,7 +363,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
     const project = get().projects.get(projectId);
     set({ activeProjectId: project ? projectId : null });
     if (project) {
-      await bridge.project?.setLastActiveProject(projectId);
+      await bridge.project.setLastActiveProject(projectId);
     }
   },
 

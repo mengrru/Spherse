@@ -53,16 +53,5 @@ export const attachmentsGroup = defineProjectGroup({
         }
       };
     },
-    "attachments.delete": (ctx) => {
-      const project = ctx.project;
-      return async (params) => {
-        try {
-          await project.deleteAttachment(params.path);
-        } catch (err) {
-          mapAttachmentError(err);
-        }
-        return parseContract(schemas.okResponse, { ok: true });
-      };
-    },
   },
 });

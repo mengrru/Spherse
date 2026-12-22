@@ -11,7 +11,7 @@ import { createTestQueryClient } from "./test/render";
 import { useAppStore } from "./stores/app-store";
 import { useBusStore } from "./stores/bus-store";
 import { useSettingsStore } from "./stores/settings-store";
-import type { AuthHostApi, HostBridge, ProjectHostApi } from "./lib/host-bridge";
+import type { AuthHostApi, HostBridge, ProjectSessionHostApi } from "./lib/host-bridge";
 import { App } from "./App";
 
 const mockPreloadProjectScope = vi.hoisted(() => vi.fn());
@@ -39,16 +39,8 @@ function makeBrowserBridge(options: {
   restoreProjects: ReturnType<typeof vi.fn>;
   auth?: AuthHostApi;
 }): HostBridge {
-  const project: ProjectHostApi = {
-    openMode: "create-name",
-    selectDirectory: vi.fn(async () => null),
-    selectSkillZip: vi.fn(async () => null),
-    openProject: vi.fn(async () => null),
-    restoreProjects: options.restoreProjects as ProjectHostApi["restoreProjects"],
-    addOpenProject: vi.fn(async () => {}),
-    closeProject: vi.fn(async () => {}),
-    openProjectFolder: vi.fn(async () => {}),
-    openFileExternal: vi.fn(async () => {}),
+  const project: ProjectSessionHostApi = {
+    restoreProjects: options.restoreProjects as ProjectSessionHostApi["restoreProjects"],
     setLastActiveProject: vi.fn(async () => {}),
     getLastActiveProject: vi.fn(async () => null),
   };
@@ -60,6 +52,12 @@ function makeBrowserBridge(options: {
     },
     getServerBaseUrl: async () => "http://localhost:5173",
     project,
+    browserProject: {
+      createProject: vi.fn(async (name: string) => ({ projectId: `p-${name}` })),
+      createQuickStartProject: vi.fn(async () => ({ projectId: "p-quickstart" })),
+      importProjectZip: vi.fn(async () => ({ projectId: "p-imported" })),
+      exportProjectZip: vi.fn(async () => ({ filename: "backup.zip" })),
+    },
     ...(options.auth ? { auth: options.auth } : {}),
   });
 }
@@ -471,14 +469,7 @@ describe("App startup anti-flash navigation", () => {
       },
       getServerBaseUrl: async () => "http://localhost:5173",
       project: {
-        selectDirectory: vi.fn(async () => null),
-        selectSkillZip: vi.fn(async () => null),
-        openProject: vi.fn(async () => null),
         restoreProjects: vi.fn().mockRejectedValue(new Error("offline")),
-        addOpenProject: vi.fn(async () => {}),
-        closeProject: vi.fn(async () => {}),
-        openProjectFolder: vi.fn(async () => {}),
-        openFileExternal: vi.fn(async () => {}),
         setLastActiveProject: vi.fn(async () => {}),
         getLastActiveProject: vi.fn(async () => null),
       },

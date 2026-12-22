@@ -27,8 +27,12 @@ function project(id: string): ProjectState {
 function createBridge(closeProjectImpl?: ReturnType<typeof vi.fn>): HostBridge {
   return {
     project: {
-      closeProject: closeProjectImpl ?? vi.fn().mockResolvedValue(undefined),
+      restoreProjects: vi.fn().mockResolvedValue([]),
       setLastActiveProject: vi.fn().mockResolvedValue(undefined),
+      getLastActiveProject: vi.fn().mockResolvedValue(null),
+    },
+    desktopProject: {
+      closeProject: closeProjectImpl ?? vi.fn().mockResolvedValue(undefined),
     },
   } as unknown as HostBridge;
 }

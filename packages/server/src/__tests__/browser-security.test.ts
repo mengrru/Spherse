@@ -118,13 +118,6 @@ describe("auth-gated CORS", () => {
     expect(res.headers.get("access-control-allow-origin")).toBe(ORIGIN);
   });
 
-  it("reflects Origin with valid preview path token", async () => {
-    const res = await fetch(`${baseUrl}/api/projects/p1/preview/__auth/${TOKEN}/index.html`, {
-      headers: { Origin: ORIGIN },
-    });
-    expect(res.headers.get("access-control-allow-origin")).toBe(ORIGIN);
-  });
-
   it("answers preflight with 204 even without token", async () => {
     const res = await fetch(`${baseUrl}/api/connection/info`, {
       method: "OPTIONS",
@@ -149,7 +142,7 @@ describe("auth-gated CORS", () => {
   });
 
   it("does not set ACAO on unauthenticated api request regardless of Origin", async () => {
-    const res = await fetch(`${baseUrl}/api/projects`, { headers: { Origin: ORIGIN } });
+    const res = await fetch(`${baseUrl}/api/projects/p1/preview/index.html`, { headers: { Origin: ORIGIN } });
     expect(res.status).toBe(401);
     expect(res.headers.get("access-control-allow-origin")).toBeNull();
   });
