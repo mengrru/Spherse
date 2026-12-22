@@ -54,8 +54,8 @@ describe("startBrowserWorker", () => {
     expect(acquireLock).toHaveBeenCalledTimes(1);
     expect(createApp).toHaveBeenCalledTimes(1);
 
-    fake.emit({ type: "spherse-worker-ping", id: 7 });
-    expect(fake.posted).toContainEqual({ type: "spherse-worker-pong", id: 7 });
+    fake.emit({ ch: "ctrl", kind: "ping", id: 7 });
+    expect(fake.posted).toContainEqual({ ch: "ctrl", kind: "pong", id: 7 });
   });
 
   it("awaits in-flight handleShutdown before posting ERROR_SIGNAL and closing on onStolen", async () => {
@@ -82,7 +82,7 @@ describe("startBrowserWorker", () => {
     startBrowserWorker({ guardTarget, scope: fake.scope, acquireLock, createApp });
     await vi.waitFor(() => expect(attachPort).toHaveBeenCalledTimes(1));
 
-    fake.emit({ type: "spherse-worker-shutdown" });
+    fake.emit({ ch: "ctrl", kind: "shutdown" });
     await vi.waitFor(() => expect(dispose).toHaveBeenCalledTimes(1));
 
     capturedOnStolen?.();
@@ -94,8 +94,8 @@ describe("startBrowserWorker", () => {
     expect(dispose).toHaveBeenCalledTimes(1);
     expect(release).toHaveBeenCalledTimes(1);
     expect(fake.posted).toEqual([
-      { type: "spherse-worker-shutdown-ack" },
-      { type: "spherse-worker-error", message: "worker runtime lock stolen" },
+      { ch: "ctrl", kind: "shutdown-ack" },
+      { ch: "ctrl", kind: "error", message: "worker runtime lock stolen" },
     ]);
   });
 
@@ -112,7 +112,7 @@ describe("startBrowserWorker", () => {
 
     await vi.waitFor(() =>
       expect(fake.posted).toEqual([
-        { type: "spherse-worker-error", message: "OPFS init failed" },
+        { ch: "ctrl", kind: "error", message: "OPFS init failed" },
       ]),
     );
     expect(release).toHaveBeenCalledTimes(1);

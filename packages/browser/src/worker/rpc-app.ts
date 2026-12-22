@@ -73,21 +73,11 @@ import {
   type ReadOpfsPreviewOptions,
 } from "../sandbox/opfs-preview.js";
 import { exportProjectZipBytes, toStandaloneArrayBuffer } from "../project-export.js";
-
-const SHUTDOWN_SIGNAL = "spherse-worker-shutdown";
-const PING_SIGNAL = "spherse-worker-ping";
-const BIN_REQ_SIGNAL = "spherse-worker-bin-req";
-const BIN_RES_SIGNAL = "spherse-worker-bin-res";
-
-interface WorkerBinRequestMessage {
-  readonly type: typeof BIN_REQ_SIGNAL;
-  readonly id: number;
-  readonly op: "preview" | "export-zip";
-  readonly projectId: string;
-  readonly relPath?: string;
-  readonly options?: ReadOpfsPreviewOptions;
-  readonly mode?: ProjectExportMode;
-}
+import {
+  isWorkerEnvelopeToWorker,
+  type WorkerBinFromWorker,
+  type WorkerBinToWorker,
+} from "./protocol.js";
 
 export interface BrowserMarketplaceOptions {
   fetchFn?: MarketplaceFetch;
@@ -345,7 +335,7 @@ export class BrowserRpcApp {
 
   private postBinResponse(
     port: RpcMessagePort,
-    payload: Record<string, unknown>,
+    payload: WorkerBinFromWorker,
     body?: ArrayBuffer,
   ): void {
     try {
@@ -359,10 +349,10 @@ export class BrowserRpcApp {
     }
   }
 
-  private async handleBinRequest(port: RpcMessagePort, req: WorkerBinRequestMessage): Promise<void> {
+  private async handleBinRequest(port: RpcMessagePort, req: WorkerBinToWorker): Promise<void> {
     if (this.disposed) {
       this.postBinResponse(port, {
-        type: BIN_RES_SIGNAL,
+        ch: "bin",
         id: req.id,
         ok: false,
         error: { message: "browser rpc app disposed" },
@@ -376,7 +366,7 @@ export class BrowserRpcApp {
         this.postBinResponse(
           port,
           {
-            type: BIN_RES_SIGNAL,
+            ch: "bin",
             id: req.id,
             ok: true,
             preview,
@@ -393,7 +383,7 @@ export class BrowserRpcApp {
         this.postBinResponse(
           port,
           {
-            type: BIN_RES_SIGNAL,
+            ch: "bin",
             id: req.id,
             ok: true,
             zip,
@@ -403,16 +393,16 @@ export class BrowserRpcApp {
         return;
       }
       this.postBinResponse(port, {
-        type: BIN_RES_SIGNAL,
-        id: req.id,
+        ch: "bin",
+        id: (req as { id: number }).id,
         ok: false,
-        error: { message: `Unsupported binary op: ${String(req.op)}` },
+        error: { message: `Unsupported binary op: ${String((req as { op?: unknown }).op)}` },
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       const name = err instanceof Error && err.name && err.name !== "Error" ? err.name : undefined;
       this.postBinResponse(port, {
-        type: BIN_RES_SIGNAL,
+        ch: "bin",
         id: req.id,
         ok: false,
         error: { message, ...(name ? { name } : {}) },
@@ -423,7 +413,7 @@ export class BrowserRpcApp {
   attachPort(port: RpcMessagePort): void {
     if (this.disposed) return;
     const handler = new RpcConnectionHandler(
-      { send: (data) => port.postMessage(data) },
+      { send: (data) => port.postMessage({ ch: "rpc", frame: data }) },
       this.dispatcher,
       {
         hub: this.hub,
@@ -434,19 +424,25 @@ export class BrowserRpcApp {
     );
     this.handlers.add(handler);
     port.onmessage = (ev: MessageEvent) => {
-      const payload = ev.data as { type?: unknown; id?: unknown } | undefined;
-      if (payload?.type === BIN_REQ_SIGNAL && typeof payload.id === "number") {
-        void this.handleBinRequest(port, payload as WorkerBinRequestMessage);
+      if (!isWorkerEnvelopeToWorker(ev.data)) return;
+      if (ev.data.ch === "bin") {
+        if (typeof ev.data.id === "number") {
+          void this.handleBinRequest(port, ev.data);
+        }
         return;
       }
       if (this.disposed) return;
-      if (payload?.type === SHUTDOWN_SIGNAL || payload?.type === PING_SIGNAL) return;
-      handler.onMessage(ev.data);
+      if (
+        ev.data.ch === "rpc" &&
+        (typeof ev.data.frame === "string" || (typeof ev.data.frame === "object" && ev.data.frame !== null))
+      ) {
+        handler.onMessage(ev.data.frame);
+      }
     };
     port.onmessageerror = () => {
       this.logger.debug({}, "rpc frame could not be deserialized");
     };
-    port.postMessage({ type: "spherse-worker-ready" });
+    port.postMessage({ ch: "ctrl", kind: "ready" });
   }
 
   dispose(): Promise<void> {

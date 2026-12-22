@@ -61,47 +61,22 @@ describe("browser single-instance Web Lock", () => {
     }
   });
 
-  it("invokes onBeforePagehideRelease before releasing lock on non-persisted pagehide", async () => {
-    const lockName = uniqueLock("lock-pagehide");
-    const order: string[] = [];
-    const first = await acquireBrowserInstanceLock({
-      lockName,
-      timeoutMs: 200,
-      onBeforePagehideRelease: () => {
-        order.push("worker-disposed");
-      },
-    });
+  it("does not implicitly release lock on pagehide without coordinator", async () => {
+    const lockName = uniqueLock("lock-pagehide-pure");
+    const first = await acquireBrowserInstanceLock({ lockName, timeoutMs: 200 });
     expect(first.status).toBe("acquired");
     if (first.status !== "acquired") return;
     leasesToRelease.push(first.lease);
 
     window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false }));
-    expect(order).toEqual(["worker-disposed"]);
-    expect(first.lease.isActive()).toBe(false);
-
-    const next = await acquireBrowserInstanceLock({ lockName, timeoutMs: 200 });
-    expect(next.status).toBe("acquired");
-    if (next.status === "acquired") leasesToRelease.push(next.lease);
-  });
-
-  it("also releases lock and invokes onBeforePagehideRelease on persisted pagehide (bfcache)", async () => {
-    const lockName = uniqueLock("lock-pagehide-bfcache");
-    const order: string[] = [];
-    const first = await acquireBrowserInstanceLock({
-      lockName,
-      timeoutMs: 200,
-      onBeforePagehideRelease: () => {
-        order.push("worker-disposed");
-      },
-    });
-    expect(first.status).toBe("acquired");
-    if (first.status !== "acquired") return;
-    leasesToRelease.push(first.lease);
-
     window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
-    expect(order).toEqual(["worker-disposed"]);
-    expect(first.lease.isActive()).toBe(false);
+    expect(first.lease.isActive()).toBe(true);
 
+    const blocked = await acquireBrowserInstanceLock({ lockName, timeoutMs: 120 });
+    expect(blocked.status).toBe("blocked");
+
+    first.lease.release();
+    expect(first.lease.isActive()).toBe(false);
     const next = await acquireBrowserInstanceLock({ lockName, timeoutMs: 200 });
     expect(next.status).toBe("acquired");
     if (next.status === "acquired") leasesToRelease.push(next.lease);

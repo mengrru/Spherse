@@ -21,7 +21,6 @@ export interface AcquireInstanceOptions {
   readonly lockName?: string;
   readonly tabId?: string;
   readonly onTakenOver?: () => Promise<void> | void;
-  readonly onBeforePagehideRelease?: () => void;
 }
 
 export function defaultInstanceLockName(): string {
@@ -99,9 +98,6 @@ export async function acquireBrowserInstanceLock(
             const release = (): void => {
               if (released) return;
               released = true;
-              if (typeof globalThis.removeEventListener === "function") {
-                globalThis.removeEventListener("pagehide", onPagehide);
-              }
               if (channel) {
                 channel.onmessage = null;
                 try {
@@ -127,18 +123,6 @@ export async function acquireBrowserInstanceLock(
               }
               release();
             };
-
-            const onPagehide = (): void => {
-              try {
-                options.onBeforePagehideRelease?.();
-              } finally {
-                release();
-              }
-            };
-
-            if (typeof globalThis.addEventListener === "function") {
-              globalThis.addEventListener("pagehide", onPagehide);
-            }
 
             if (channel) {
               channel.onmessage = (ev: MessageEvent) => {

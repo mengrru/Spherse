@@ -28,7 +28,12 @@ declare const __SPHERSE_BROWSER_VERSION__: string;
 const PREFS_STORAGE_KEY = `spherse:prefs${storageKeyScope()}`;
 const LAST_ACTIVE_PROJECT_KEY = `spherse:last-active-project${storageKeyScope()}`;
 
-export function createBrowserHostBridge(): HostBridge {
+export interface CreateBrowserHostBridgeOptions {
+  readonly onForegroundResume?: (listener: () => void) => () => void;
+  readonly onBeforeOAuthNavigate?: () => Promise<void>;
+}
+
+export function createBrowserHostBridge(options: CreateBrowserHostBridgeOptions = {}): HostBridge {
   const rpcClient = getSharedRpcClient(window.location.origin, () => null);
   const typed = createTypedRpcClient(rpcClient);
   const channel = resolveBrowserChannel();
@@ -37,7 +42,8 @@ export function createBrowserHostBridge(): HostBridge {
       await typed.call("settings.syncCloudAuth", { authenticated });
     },
     onRuntimeReopen: (listener) => rpcClient.onReopen(listener),
-    onBeforeOAuthNavigate: () => gracefulStopDefaultRuntimeWorker(),
+    onForegroundResume: options.onForegroundResume,
+    onBeforeOAuthNavigate: options.onBeforeOAuthNavigate ?? (() => gracefulStopDefaultRuntimeWorker()),
   });
   const previewSandbox = createBrowserPreviewSandbox({
     readPreview: readPreviewFromDefaultRuntimeWorker,

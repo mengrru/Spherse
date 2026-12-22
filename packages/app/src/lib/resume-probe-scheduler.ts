@@ -1,22 +1,13 @@
-/**
- * Pure scheduling logic for "resume probes" (host page resumed from
- * background suspension / bfcache). Kept free of DOM access so it can be unit
- * tested; the host shell binds the actual DOM events and delegates decisions
- * here.
- */
-
 export interface ResumeProbeScheduler {
-  /** Call on every `visibilitychange`. Returns true when a probe is due. */
   onVisibilityChange(visibility: "visible" | "hidden", now: number): boolean;
-  /** Call on `pageshow` with `event.persisted === true` (bfcache restore). Returns true when a probe is due. */
+  onPageHide(): void;
+  onPageShow(persisted: boolean, now: number): boolean;
   onPageShowPersisted(now: number): boolean;
   onOnline(now: number): boolean;
 }
 
 export interface CreateResumeProbeSchedulerOptions {
-  /** Page must have been hidden at least this long before a resume triggers a probe. */
   hiddenThresholdMs: number;
-  /** Two probes closer than this are collapsed (the first one already ran). */
   debounceMs: number;
 }
 
@@ -24,6 +15,7 @@ export function createResumeProbeScheduler(
   options: CreateResumeProbeSchedulerOptions,
 ): ResumeProbeScheduler {
   let hiddenAt: number | null = null;
+  let pageHidden = false;
   let lastProbeAt = -Infinity;
 
   function shouldProbe(now: number): boolean {
@@ -32,11 +24,29 @@ export function createResumeProbeScheduler(
     return true;
   }
 
+  function onPageShow(persisted: boolean, now: number): boolean {
+    if (persisted || pageHidden) {
+      pageHidden = false;
+      hiddenAt = null;
+      return shouldProbe(now);
+    }
+    if (hiddenAt === null) return false;
+    const hiddenFor = now - hiddenAt;
+    hiddenAt = null;
+    if (hiddenFor < options.hiddenThresholdMs) return false;
+    return shouldProbe(now);
+  }
+
   return {
     onVisibilityChange(visibility, now) {
       if (visibility === "hidden") {
         hiddenAt ??= now;
         return false;
+      }
+      if (pageHidden) {
+        pageHidden = false;
+        hiddenAt = null;
+        return shouldProbe(now);
       }
       if (hiddenAt === null) return false;
       const hiddenFor = now - hiddenAt;
@@ -44,10 +54,16 @@ export function createResumeProbeScheduler(
       if (hiddenFor < options.hiddenThresholdMs) return false;
       return shouldProbe(now);
     },
+    onPageHide() {
+      pageHidden = true;
+      lastProbeAt = -Infinity;
+    },
+    onPageShow,
     onPageShowPersisted(now) {
-      return shouldProbe(now);
+      return onPageShow(true, now);
     },
     onOnline(now) {
+      if (pageHidden) return false;
       return shouldProbe(now);
     },
   };
