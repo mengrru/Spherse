@@ -1,7 +1,8 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { useEffect } from "react";
+import { createMemoryRouter, RouterProvider, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { HostBridgeProvider } from "./context/host-bridge-context";
@@ -13,6 +14,7 @@ import { useSettingsStore } from "./stores/settings-store";
 import type { AuthHostApi, HostBridge, ProjectHostApi } from "./lib/host-bridge";
 import { App } from "./App";
 
+const mockPreloadRouteForPath = vi.hoisted(() => vi.fn(async () => {}));
 const mockReconnect = vi.hoisted(() => vi.fn(async () => {}));
 const mockGetSharedRpcClient = vi.hoisted(() =>
   vi.fn(() => ({
@@ -22,6 +24,10 @@ const mockGetSharedRpcClient = vi.hoisted(() =>
     onClosed: vi.fn(() => () => {}),
   })),
 );
+
+vi.mock("./route-preload", () => ({
+  preloadRouteForPath: mockPreloadRouteForPath,
+}));
 
 vi.mock("./lib/rpc/shared", () => ({
   getSharedRpcClient: mockGetSharedRpcClient,
@@ -230,5 +236,227 @@ describe("App startup recovery", () => {
       expect(screen.getByTestId("project-route")).toBeInTheDocument();
     });
     expect(restoreProjects).toHaveBeenCalledTimes(2);
+  });
+});
+
+function MountProbe({ testId, onMount }: { testId: string; onMount: () => void }) {
+  const location = useLocation();
+  useEffect(() => {
+    onMount();
+  }, [onMount]);
+  return <div data-testid={testId}>{`${location.pathname}${location.search}`}</div>;
+}
+
+function renderAppWithProbes(
+  bridge: HostBridge,
+  options: {
+    initialEntry?: string;
+    onIndexMount: () => void;
+    onProjectMount: () => void;
+  },
+) {
+  const queryClient = createTestQueryClient();
+  const router = createMemoryRouter(
+    [
+      {
+        path: "/",
+        element: <App />,
+        children: [
+          {
+            index: true,
+            element: <MountProbe testId="index-route" onMount={options.onIndexMount} />,
+          },
+          {
+            path: "project/:projectId/*",
+            element: <MountProbe testId="project-route" onMount={options.onProjectMount} />,
+          },
+          {
+            path: "project/:projectId",
+            element: <MountProbe testId="project-route" onMount={options.onProjectMount} />,
+          },
+        ],
+      },
+    ],
+    { initialEntries: [options.initialEntry ?? "/"] },
+  );
+  const rendered = render(
+    <QueryClientProvider client={queryClient}>
+      <HostBridgeProvider bridge={bridge}>
+        <RouterProvider router={router} />
+      </HostBridgeProvider>
+    </QueryClientProvider>,
+  );
+  return { ...rendered, router };
+}
+
+describe("App startup anti-flash navigation", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    useAppStore.setState({
+      connection: { baseUrl: "", accessToken: null },
+      projects: new Map(),
+      activeProjectId: null,
+      initializing: true,
+      restoreError: null,
+    });
+    useBusStore.setState({
+      status: "idle",
+      resumedAt: null,
+      init: vi.fn(async () => {}),
+    } as never);
+    useSettingsStore.setState({
+      locale: "zh-CN",
+      loaded: true,
+      loadPrefs: vi.fn(async () => {}),
+    } as never);
+  });
+
+  afterEach(() => {
+    localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it("navigates directly to the restored project and preloads its route without mounting index onboarding", async () => {
+    localStorage.setItem("spherse:last-route:p1", "/chat/s1");
+    let releasePreload!: () => void;
+    mockPreloadRouteForPath.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          releasePreload = resolve;
+        }),
+    );
+    const restoreProjects = vi.fn().mockResolvedValue([
+      { id: "p1", path: "/p1", name: "Demo", lastOpened: "2026-01-01T00:00:00.000Z" },
+    ]);
+    const bridge = makeBrowserBridge({ restoreProjects });
+    const onIndexMount = vi.fn();
+    const onProjectMount = vi.fn();
+
+    const { router } = renderAppWithProbes(bridge, { onIndexMount, onProjectMount });
+
+    await waitFor(() => {
+      expect(mockPreloadRouteForPath).toHaveBeenCalledWith("/project/p1/chat/s1");
+    });
+    expect(useAppStore.getState().initializing).toBe(true);
+    expect(onIndexMount).not.toHaveBeenCalled();
+
+    releasePreload();
+    await waitFor(() => {
+      expect(screen.getByTestId("project-route")).toHaveTextContent("/project/p1/chat/s1");
+    });
+    expect(onIndexMount).not.toHaveBeenCalled();
+    expect(onProjectMount).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await router.navigate("/");
+    });
+    expect(screen.getByTestId("index-route")).toBeInTheDocument();
+    expect(onIndexMount).toHaveBeenCalledTimes(1);
+  });
+
+  it("never mounts index onboarding when recovering from StartupRecoveryView", async () => {
+    const restoreProjects = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("spherse runtime worker boot timeout"))
+      .mockResolvedValueOnce([
+        { id: "p1", path: "/p1", name: "Demo", lastOpened: "2026-01-01T00:00:00.000Z" },
+      ]);
+    const bridge = makeBrowserBridge({ restoreProjects });
+    const onIndexMount = vi.fn();
+    const onProjectMount = vi.fn();
+    const user = userEvent.setup();
+
+    renderAppWithProbes(bridge, { onIndexMount, onProjectMount });
+    expect(await screen.findByRole("alert")).toHaveTextContent("本地运行环境启动超时");
+    expect(onIndexMount).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "重试" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("project-route")).toHaveTextContent("/project/p1");
+    });
+    expect(onIndexMount).not.toHaveBeenCalled();
+    expect(onProjectMount).toHaveBeenCalledTimes(1);
+  });
+
+  it("mounts index onboarding immediately when no projects exist", async () => {
+    const restoreProjects = vi.fn().mockResolvedValue([]);
+    const bridge = makeBrowserBridge({ restoreProjects });
+    const onIndexMount = vi.fn();
+    const onProjectMount = vi.fn();
+
+    renderAppWithProbes(bridge, { onIndexMount, onProjectMount });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("index-route")).toBeInTheDocument();
+    });
+    expect(onIndexMount).toHaveBeenCalledTimes(1);
+    expect(onProjectMount).not.toHaveBeenCalled();
+  });
+
+  it("redirects stale project route to index before clearing initializing when baseUrl is empty or restore fails", async () => {
+    const toastErrorSpy = vi.spyOn(toast, "error").mockImplementation(() => "");
+    const emptyBridge = createMockHostBridge({
+      surface: "web",
+      startup: {
+        redirectMissingProjectToIndex: true,
+        restoreFailureNotice: "connect-failed",
+      },
+      getServerBaseUrl: async () => "",
+    });
+    const onIndexMount1 = vi.fn();
+    const onProjectMount1 = vi.fn();
+
+    const first = renderAppWithProbes(emptyBridge, {
+      initialEntry: "/project/stale",
+      onIndexMount: onIndexMount1,
+      onProjectMount: onProjectMount1,
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("index-route")).toBeInTheDocument();
+    });
+    expect(onProjectMount1).not.toHaveBeenCalled();
+    first.unmount();
+
+    useAppStore.setState({
+      connection: { baseUrl: "", accessToken: null },
+      projects: new Map(),
+      activeProjectId: null,
+      initializing: true,
+      restoreError: null,
+    });
+    const failingBridge = createMockHostBridge({
+      surface: "web",
+      startup: {
+        redirectMissingProjectToIndex: true,
+        restoreFailureNotice: "connect-failed",
+      },
+      getServerBaseUrl: async () => "http://localhost:5173",
+      project: {
+        selectDirectory: vi.fn(async () => null),
+        selectSkillZip: vi.fn(async () => null),
+        openProject: vi.fn(async () => null),
+        restoreProjects: vi.fn().mockRejectedValue(new Error("offline")),
+        addOpenProject: vi.fn(async () => {}),
+        closeProject: vi.fn(async () => {}),
+        openProjectFolder: vi.fn(async () => {}),
+        openFileExternal: vi.fn(async () => {}),
+        setLastActiveProject: vi.fn(async () => {}),
+        getLastActiveProject: vi.fn(async () => null),
+      },
+    });
+    const onIndexMount2 = vi.fn();
+    const onProjectMount2 = vi.fn();
+
+    renderAppWithProbes(failingBridge, {
+      initialEntry: "/project/stale",
+      onIndexMount: onIndexMount2,
+      onProjectMount: onProjectMount2,
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("index-route")).toBeInTheDocument();
+    });
+    expect(onProjectMount2).not.toHaveBeenCalled();
+    expect(toastErrorSpy).toHaveBeenCalledTimes(1);
   });
 });

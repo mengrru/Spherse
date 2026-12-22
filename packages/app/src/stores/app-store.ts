@@ -24,11 +24,20 @@ export interface StartupRestoreError {
   readonly message: string;
 }
 
+export interface RestoreReadyResult {
+  readonly activeProjectId: string | null;
+  readonly projects: ReadonlyMap<string, ProjectState>;
+}
+
 interface RestoreProjectsOptions {
   initialGate?: boolean;
   recordRestoreError?: boolean;
   onBeforeRestore?: (connection: ConnectionConfig) => Promise<void>;
-  onBeforeReady?: (connection: ConnectionConfig) => Promise<void>;
+  onBeforeReady?: (
+    connection: ConnectionConfig,
+    result: RestoreReadyResult,
+  ) => Promise<void>;
+  onBeforeError?: (error: unknown) => Promise<void>;
 }
 
 interface AppStore {
@@ -102,86 +111,116 @@ function classifyRestoreError(err: unknown): StartupRestoreError {
   return { kind: isTimeout ? "timeout" : "failed", message };
 }
 
-export const useAppStore = create<AppStore>((set, get) => ({
-  connection: { baseUrl: "", accessToken: null },
-  projects: new Map(),
-  activeProjectId: null,
-  initializing: true,
-  restoreError: null,
+export const useAppStore = create<AppStore>((set, get) => {
+  let restoreSeq = 0;
 
-  async restoreProjects(bridge, opts) {
-    const initialGate = opts?.initialGate !== false;
-    const recordRestoreError = opts?.recordRestoreError === true;
-    if (initialGate) {
-      set(recordRestoreError ? { initializing: true, restoreError: null } : { initializing: true });
-    }
-    let resolvedConnection: ConnectionConfig | null = null;
-    try {
-      const connection = await fetchConnection(bridge);
-      resolvedConnection = connection;
-      if (!connection.baseUrl) {
-        set((state) => ({
-          ...(initialGate ? { initializing: false } : {}),
-          ...(state.restoreError !== null ? { restoreError: null } : {}),
-          ...(connectionEquals(state.connection, connection) ? {} : { connection }),
-        }));
-        syncSharedRpcForConnectionChange(connection);
-        return null;
-      }
-      if (opts?.onBeforeRestore) {
-        await opts.onBeforeRestore(connection);
-      }
-      const restored = (await bridge.project?.restoreProjects()) ?? [];
-      const projects = new Map<string, ProjectState>();
+  return {
+    connection: { baseUrl: "", accessToken: null },
+    projects: new Map(),
+    activeProjectId: null,
+    initializing: true,
+    restoreError: null,
 
-      for (const { id, path, name, lastOpened } of restored) {
-        projects.set(id, {
-          id,
-          path,
-          name,
-          lastRoute: getLastRoute(id) ?? undefined,
-          lastOpened,
-        });
+    async restoreProjects(bridge, opts) {
+      const seq = ++restoreSeq;
+      const initialGate = opts?.initialGate !== false;
+      const recordRestoreError = opts?.recordRestoreError === true;
+      if (initialGate) {
+        set(recordRestoreError ? { initializing: true, restoreError: null } : { initializing: true });
       }
-
-      const lastActiveId = (await bridge.project?.getLastActiveProject()) ?? null;
-      const fallbackId = projects.keys().next().value ?? null;
-      const nextActiveId = lastActiveId && projects.has(lastActiveId) ? lastActiveId : fallbackId;
-      if (opts?.onBeforeReady) {
-        await opts.onBeforeReady(connection).catch(() => {});
-      }
-      set({
-        connection,
-        projects,
-        activeProjectId: nextActiveId,
-        restoreError: null,
-        ...(initialGate ? { initializing: false } : {}),
-      });
-      syncSharedRpcForConnectionChange(connection);
-      return nextActiveId;
-    } catch (err) {
-      if (recordRestoreError) {
-        const restoreError = classifyRestoreError(err);
-        const keptConnection =
-          resolvedConnection !== null &&
-          resolvedConnection.baseUrl !== "" &&
-          get().connection.baseUrl === ""
-            ? resolvedConnection
-            : null;
-        set({
-          ...(initialGate ? { initializing: false } : {}),
-          restoreError,
-          ...(keptConnection ? { connection: keptConnection } : {}),
-        });
-        if (keptConnection) {
-          syncSharedRpcForConnectionChange(keptConnection);
+      let resolvedConnection: ConnectionConfig | null = null;
+      try {
+        const connection = await fetchConnection(bridge);
+        if (seq !== restoreSeq) return null;
+        resolvedConnection = connection;
+        if (!connection.baseUrl) {
+          if (opts?.onBeforeReady) {
+            await opts
+              .onBeforeReady(connection, {
+                activeProjectId: null,
+                projects: new Map(),
+              })
+              .catch(() => {});
+            if (seq !== restoreSeq) return null;
+          }
+          set((state) => ({
+            ...(initialGate ? { initializing: false } : {}),
+            ...(state.restoreError !== null ? { restoreError: null } : {}),
+            ...(connectionEquals(state.connection, connection) ? {} : { connection }),
+          }));
+          syncSharedRpcForConnectionChange(connection);
+          return null;
         }
-      } else if (initialGate) {
-        set({ initializing: false });
+        if (opts?.onBeforeRestore) {
+          await opts.onBeforeRestore(connection);
+          if (seq !== restoreSeq) return null;
+        }
+        const restored = (await bridge.project?.restoreProjects()) ?? [];
+        if (seq !== restoreSeq) return null;
+        const projects = new Map<string, ProjectState>();
+
+        for (const { id, path, name, lastOpened } of restored) {
+          projects.set(id, {
+            id,
+            path,
+            name,
+            lastRoute: getLastRoute(id) ?? undefined,
+            lastOpened,
+          });
+        }
+
+        const lastActiveId = (await bridge.project?.getLastActiveProject()) ?? null;
+        if (seq !== restoreSeq) return null;
+        const fallbackId = projects.keys().next().value ?? null;
+        const nextActiveId = lastActiveId && projects.has(lastActiveId) ? lastActiveId : fallbackId;
+        if (opts?.onBeforeReady) {
+          await opts
+            .onBeforeReady(connection, {
+              activeProjectId: nextActiveId,
+              projects,
+            })
+            .catch(() => {});
+          if (seq !== restoreSeq) return null;
+        }
+        set({
+          connection,
+          projects,
+          activeProjectId: nextActiveId,
+          restoreError: null,
+          ...(initialGate ? { initializing: false } : {}),
+        });
+        syncSharedRpcForConnectionChange(connection);
+        return nextActiveId;
+      } catch (err) {
+        if (seq !== restoreSeq) {
+          throw err;
+        }
+        if (recordRestoreError) {
+          const restoreError = classifyRestoreError(err);
+          const keptConnection =
+            resolvedConnection !== null &&
+            resolvedConnection.baseUrl !== "" &&
+            get().connection.baseUrl === ""
+              ? resolvedConnection
+              : null;
+          set({
+            ...(initialGate ? { initializing: false } : {}),
+            restoreError,
+            ...(keptConnection ? { connection: keptConnection } : {}),
+          });
+          if (keptConnection) {
+            syncSharedRpcForConnectionChange(keptConnection);
+          }
+        } else if (initialGate) {
+          if (opts?.onBeforeError) {
+            await opts.onBeforeError(err).catch(() => {});
+            if (seq !== restoreSeq) throw err;
+          }
+          set({ initializing: false });
+        }
+        throw err;
       }
-      throw err;
-    }
-  },
+    },
 
   /**
    * Runtime (non-startup) refresh of the project list: merges the latest
@@ -335,4 +374,5 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
     setLastRoute(projectId, route);
   },
-}));
+  };
+});

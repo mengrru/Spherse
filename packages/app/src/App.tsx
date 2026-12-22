@@ -19,6 +19,7 @@ import { useHostBridge } from "./context/host-bridge-context";
 import { useFeature } from "./lib/use-feature";
 import { useSettingsStore } from "./stores/settings-store";
 import { useStartupRestore } from "./hooks/use-startup-restore";
+import { preloadRouteForPath } from "./route-preload";
 
 function AppOutletTransition() {
   const location = useLocation();
@@ -42,15 +43,16 @@ export function App() {
   const setSettingsModalOpen = useAppUiStore((state) => state.setSettingsModalOpen);
   const locale = useSettingsStore((state) => state.locale);
   const loadPrefs = useSettingsStore((state) => state.loadPrefs);
-  const { retrying, retryRestore } = useStartupRestore({
+  const { retrying, pendingNavigation, retryRestore } = useStartupRestore({
     resolveProjectRoute: buildProjectRoute,
+    preloadRoute: preloadRouteForPath,
   });
 
   useEffect(() => {
     void loadPrefs(bridge);
   }, [loadPrefs, bridge]);
 
-  if (initializing) {
+  if (initializing || (restoreError === null && pendingNavigation)) {
     return (
       <div data-app-root className="flex h-dvh items-center justify-center bg-background text-muted-foreground">
         {translate(locale ?? DEFAULT_LOCALE, "app.loading")}

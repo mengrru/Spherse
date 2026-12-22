@@ -578,25 +578,112 @@ describe("useAppStore restoreProjects initialGate", () => {
     expect(useAppStore.getState().activeProjectId).toBe("project-a");
   });
 
-  it("awaits onBeforeReady with resolved connection before clearing initializing", async () => {
+  it("awaits onBeforeReady with resolved connection and restore result before clearing initializing", async () => {
     const gate = deferred();
     const events: string[] = [];
     const bridge = createRestoringBridge();
     const pending = useAppStore.getState().restoreProjects(bridge, {
-      onBeforeReady: async (conn) => {
-        events.push(`before-ready:${conn.baseUrl}:${useAppStore.getState().initializing}`);
+      onBeforeReady: async (conn, result) => {
+        events.push(
+          `before-ready:${conn.baseUrl}:${result.activeProjectId}:${result.projects.size}:${useAppStore.getState().initializing}`,
+        );
         await gate.promise;
         events.push("before-ready-done");
       },
     });
     await vi.waitFor(() => {
-      expect(events).toEqual(["before-ready:http://localhost:5173:true"]);
+      expect(events).toEqual(["before-ready:http://localhost:5173:project-a:1:true"]);
     });
     expect(useAppStore.getState().initializing).toBe(true);
     gate.resolve();
     await pending;
     expect(useAppStore.getState().initializing).toBe(false);
-    expect(events).toEqual(["before-ready:http://localhost:5173:true", "before-ready-done"]);
+    expect(events).toEqual([
+      "before-ready:http://localhost:5173:project-a:1:true",
+      "before-ready-done",
+    ]);
+  });
+
+  it("awaits onBeforeReady when baseUrl is empty before clearing initializing", async () => {
+    const gate = deferred();
+    const events: string[] = [];
+    const bridge = createMockHostBridge({
+      getServerBaseUrl: vi.fn().mockResolvedValue(""),
+    });
+    const pending = useAppStore.getState().restoreProjects(bridge, {
+      onBeforeReady: async (conn, result) => {
+        events.push(`empty:${conn.baseUrl}:${result.activeProjectId}:${result.projects.size}:${useAppStore.getState().initializing}`);
+        await gate.promise;
+        events.push("empty-done");
+      },
+    });
+    await vi.waitFor(() => {
+      expect(events).toEqual(["empty::null:0:true"]);
+    });
+    expect(useAppStore.getState().initializing).toBe(true);
+    gate.resolve();
+    const active = await pending;
+    expect(active).toBeNull();
+    expect(useAppStore.getState().initializing).toBe(false);
+    expect(events).toEqual(["empty::null:0:true", "empty-done"]);
+  });
+
+  it("awaits onBeforeError before clearing initializing on non-recovery initialGate failure", async () => {
+    const gate = deferred();
+    const events: string[] = [];
+    const bridge = createRestoringBridge(async () => {
+      throw new Error("unreachable");
+    });
+    const pending = useAppStore.getState().restoreProjects(bridge, {
+      initialGate: true,
+      recordRestoreError: false,
+      onBeforeError: async (err) => {
+        events.push(`before-error:${(err as Error).message}:${useAppStore.getState().initializing}`);
+        await gate.promise;
+        events.push("before-error-done");
+      },
+    });
+    await vi.waitFor(() => {
+      expect(events).toEqual(["before-error:unreachable:true"]);
+    });
+    expect(useAppStore.getState().initializing).toBe(true);
+    gate.resolve();
+    await expect(pending).rejects.toThrow("unreachable");
+    expect(useAppStore.getState().initializing).toBe(false);
+    expect(events).toEqual(["before-error:unreachable:true", "before-error-done"]);
+  });
+
+  it("prevents a superseded restoreProjects call from clearing initializing while a newer call is in flight", async () => {
+    const firstGate = deferred();
+    const secondGate = deferred();
+    const firstBeforeReady = vi.fn(async () => {});
+    const secondBeforeReady = vi.fn(async () => {});
+    const firstBridge = createRestoringBridge(async () => {
+      await firstGate.promise;
+      return [{ id: "project-old", path: "/tmp/old", name: "old", lastOpened: "2026-01-01T00:00:00.000Z" }];
+    });
+    const secondBridge = createRestoringBridge(async () => {
+      await secondGate.promise;
+      return [{ id: "project-new", path: "/tmp/new", name: "new", lastOpened: "2026-01-02T00:00:00.000Z" }];
+    });
+
+    const first = useAppStore.getState().restoreProjects(firstBridge, {
+      onBeforeReady: firstBeforeReady,
+    });
+    const second = useAppStore.getState().restoreProjects(secondBridge, {
+      onBeforeReady: secondBeforeReady,
+    });
+
+    firstGate.resolve();
+    expect(await first).toBeNull();
+    expect(useAppStore.getState().initializing).toBe(true);
+    expect(firstBeforeReady).not.toHaveBeenCalled();
+
+    secondGate.resolve();
+    expect(await second).toBe("project-new");
+    expect(useAppStore.getState().initializing).toBe(false);
+    expect(useAppStore.getState().activeProjectId).toBe("project-new");
+    expect(secondBeforeReady).toHaveBeenCalledTimes(1);
   });
 
   it("records restoreError and preserves connection only when recordRestoreError is true, and clears it on recovery", async () => {

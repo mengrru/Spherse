@@ -7,6 +7,7 @@ import { ChatPage } from "./pages/ChatPage";
 import { OnboardingPage } from "./pages/OnboardingPage";
 import { lazyWithRetry } from "./lib/lazy-with-retry";
 import {
+  getPreloadedComponent,
   loadBrowserPage,
   loadContentBrowserPage,
   loadProjectScope,
@@ -14,12 +15,17 @@ import {
 } from "./route-preload";
 
 function lazyElement(loader: () => Promise<{ default: ComponentType }>) {
-  const Component = lazyWithRetry(loader);
-  return createElement(
-    Suspense,
-    { fallback: createElement(DelayedFallback) },
-    createElement(Component),
-  );
+  const LazyComponent = lazyWithRetry(loader);
+  function PreloadAwareRoute() {
+    const Preloaded = getPreloadedComponent(loader);
+    if (Preloaded) return createElement(Preloaded);
+    return createElement(
+      Suspense,
+      { fallback: createElement(DelayedFallback) },
+      createElement(LazyComponent),
+    );
+  }
+  return createElement(PreloadAwareRoute);
 }
 
 export const router = createHashRouter([
