@@ -92,7 +92,6 @@ export class RuntimeWorker {
   private nextProbeId = 0;
   private nextBinaryReqId = 0;
   private readonly pendingBinaryRequests = new Map<number, PendingBinaryRequest>();
-  private pagehideRegistered = false;
   private hasAttemptedBoot = false;
   private everOpenedOrClosed = false;
   private endpointReady = false;
@@ -105,9 +104,6 @@ export class RuntimeWorker {
   private readonly frameListeners = new Set<(frame: RpcServerFrame) => void>();
   private readonly closedListeners = new Set<(info?: RpcCloseInfo) => void>();
   private readonly reopenListeners = new Set<() => void>();
-  private readonly handlePagehide = () => {
-    this.suspend();
-  };
 
   constructor(options: RuntimeWorkerOptions = {}) {
     this.probeTimeoutMs = options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
@@ -138,18 +134,6 @@ export class RuntimeWorker {
       this.probeTimer = null;
     }
     this.activeProbeId = null;
-  }
-
-  private registerPagehide(): void {
-    if (this.pagehideRegistered || typeof globalThis.addEventListener !== "function") return;
-    this.pagehideRegistered = true;
-    globalThis.addEventListener("pagehide", this.handlePagehide);
-  }
-
-  private unregisterPagehide(): void {
-    if (!this.pagehideRegistered || typeof globalThis.removeEventListener !== "function") return;
-    globalThis.removeEventListener("pagehide", this.handlePagehide);
-    this.pagehideRegistered = false;
   }
 
   private notifyClosedListeners(): void {
@@ -190,7 +174,6 @@ export class RuntimeWorker {
     if (this.shutDown) return;
     this.suspended = true;
     this.closeInfo = { reason: "closed" };
-    this.unregisterPagehide();
     this.clearProbe();
     this.rejectPendingBinaryRequests(new Error("spherse runtime worker suspended"));
     this.forceFinishPendingStops();
@@ -277,7 +260,6 @@ export class RuntimeWorker {
   }
 
   dispose(): void {
-    this.unregisterPagehide();
     this.clearProbe();
     this.rejectPendingBinaryRequests(new Error("spherse runtime worker disposed"));
     this.forceFinishPendingStops();
@@ -388,7 +370,6 @@ export class RuntimeWorker {
       }
       this.endpoint = endpoint;
       this.endpointReady = false;
-      this.registerPagehide();
 
       let settled = false;
       this.readyPromise = new Promise<void>((resolve, reject) => {

@@ -55,4 +55,28 @@ describe("createResumeProbeScheduler", () => {
     expect(scheduler.onOnline(5000)).toBe(false);
     expect(scheduler.onOnline(11_000)).toBe(true);
   });
+
+  it("supports hiddenThresholdMs = 0 and onPageHide debounce reset", () => {
+    const scheduler = createResumeProbeScheduler({ hiddenThresholdMs: 0, debounceMs: 1_500 });
+    expect(scheduler.onPageShow(false, 1_000)).toBe(false);
+    expect(scheduler.onOnline(1_000)).toBe(true);
+    scheduler.onPageHide();
+    expect(scheduler.onOnline(1_100)).toBe(false);
+    expect(scheduler.onPageShow(false, 1_200)).toBe(true);
+    expect(scheduler.onPageShow(true, 1_300)).toBe(false);
+  });
+
+  it("clears stale hiddenAt on non-persisted pageshow when hidden shorter than threshold", () => {
+    const scheduler = createResumeProbeScheduler(OPTIONS);
+    scheduler.onVisibilityChange("hidden", 1_000);
+    expect(scheduler.onPageShow(false, 5_000)).toBe(false);
+    expect(scheduler.onVisibilityChange("visible", 40_000)).toBe(false);
+  });
+
+  it("probes on visibilitychange visible immediately after onPageHide even under non-zero threshold", () => {
+    const scheduler = createResumeProbeScheduler(OPTIONS);
+    expect(scheduler.onOnline(1_000)).toBe(true);
+    scheduler.onPageHide();
+    expect(scheduler.onVisibilityChange("visible", 1_100)).toBe(true);
+  });
 });

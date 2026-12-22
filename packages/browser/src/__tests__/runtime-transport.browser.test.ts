@@ -105,18 +105,19 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
     expect(port.postMessage).toHaveBeenCalledWith({ type: "ping" });
   });
 
-  it("terminates the DedicatedWorker on non-persisted pagehide", async () => {
+  it("does not implicitly terminate the DedicatedWorker on pagehide", async () => {
     const { port } = await connectTransport();
 
     window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false }));
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
 
-    expect(port.terminate).toHaveBeenCalledTimes(1);
+    expect(port.terminate).not.toHaveBeenCalled();
   });
 
-  it("suspends and terminates the DedicatedWorker on persisted pagehide (bfcache)", async () => {
-    const { port } = await connectTransport();
+  it("terminates the DedicatedWorker on explicit suspend()", async () => {
+    const { runtime, port } = await connectTransport();
 
-    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    runtime.suspend();
 
     expect(port.terminate).toHaveBeenCalledTimes(1);
   });
@@ -237,14 +238,14 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
     }
   });
 
-  it("suspends on non-persisted pagehide, notifies closed, blocks acquire until resumed, and triggers onReopen after probe rebuild", async () => {
+  it("suspends on explicit suspend(), notifies closed, blocks acquire until resumed, and triggers onReopen after probe rebuild", async () => {
     const { runtime, transport, port, createdCount } = await connectTransport();
     const onClosed = vi.fn();
     const onReopen = vi.fn();
     transport.onClosed(onClosed);
     transport.onReopen(onReopen);
 
-    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false }));
+    runtime.suspend();
     expect(port.terminate).toHaveBeenCalledTimes(1);
     expect(onClosed).toHaveBeenCalledTimes(1);
 
@@ -459,7 +460,7 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
     expect(transport.send({ type: "ping" })).toBe(true);
     expect(port.postMessage).toHaveBeenCalledWith({ type: "ping" });
 
-    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false }));
+    runtime.suspend();
     expect(transport.getCloseInfo()).toEqual({ reason: "closed" });
     expect(transport.send({ type: "ping" })).toBe(false);
     expect(createdCount()).toBe(1);
