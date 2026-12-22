@@ -49,14 +49,24 @@ describe("createProjectRpcClient & createGlobalRpcClient", () => {
     await expect(rpc.call("agents.getTheme", { id: "a1" })).rejects.toThrow();
   });
 
-  it("createGlobalRpcClient calls app-level methods with schema validation", async () => {
+  it("createGlobalRpcClient calls app-level methods with schema validation and supports destructuring", async () => {
     const inner = fakeRpcClient((method) => {
       expect(method).toBe("connection.info");
       return { authRequired: true, serverVersion: "1.0.0", apiVersion: "1", appVersion: "1.0.0" };
     });
-    const globalRpc = createGlobalRpcClient(inner);
-    const info = await globalRpc.call("connection.info");
+    const { call } = createGlobalRpcClient(inner);
+    const info = await call("connection.info");
     expect(info.authRequired).toBe(true);
+  });
+
+  it("supports destructuring call on ProjectRpcClient without losing this binding", async () => {
+    const inner = fakeRpcClient((method, params) => {
+      expect(method).toBe("agents.list");
+      expect(params).toEqual({ projectId: "proj-1" });
+      return [];
+    });
+    const { call } = createProjectRpcClient("proj-1", inner);
+    await expect(call("agents.list")).resolves.toEqual([]);
   });
 });
 

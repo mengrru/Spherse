@@ -13,6 +13,13 @@ function encodePathSegments(filePath: string): string {
   return filePath.split("/").map(encodeURIComponent).join("/");
 }
 
+async function toResourceError(res: Response, fallbackMessage: string): Promise<ResourceError> {
+  const body = (await res.json().catch(() => null)) as { error?: unknown; code?: unknown } | null;
+  const message = typeof body?.error === "string" ? body.error : fallbackMessage;
+  const code = typeof body?.code === "string" ? body.code : undefined;
+  return new ResourceError(message, res.status, code);
+}
+
 export interface ResourceClient {
   readonly baseUrl: string;
   readonly accessToken: string | null;
@@ -58,12 +65,7 @@ export function createResourceClient(
     async downloadFile(filePath: string): Promise<Blob> {
       const res = await authedFetch(`${apiBase}/download/${encodePathSegments(filePath)}`);
       if (!res.ok) {
-        const body = await res.json().catch(() => null);
-        throw new ResourceError(
-          body?.error ?? `HTTP ${res.status}`,
-          res.status,
-          typeof body?.code === "string" ? body.code : undefined,
-        );
+        throw await toResourceError(res, `HTTP ${res.status}`);
       }
       return res.blob();
     },
@@ -86,12 +88,7 @@ export function createResourceClient(
       if (meta?.height !== undefined) form.append("height", String(meta.height));
       const res = await authedFetch(`${apiBase}/attachments`, { method: "POST", body: form });
       if (!res.ok) {
-        const body = await res.json().catch(() => ({ error: "request failed" }));
-        throw new ResourceError(
-          body.error ?? "request failed",
-          res.status,
-          typeof body?.code === "string" ? body.code : undefined,
-        );
+        throw await toResourceError(res, "request failed");
       }
       return parseApiResponse(schemas.attachmentUploadResponse, await res.json());
     },
@@ -114,12 +111,7 @@ export function createResourceClient(
         body: form,
       });
       if (!res.ok) {
-        const body = await res.json().catch(() => ({ error: "request failed" }));
-        throw new ResourceError(
-          body?.error ?? "request failed",
-          res.status,
-          typeof body?.code === "string" ? body.code : undefined,
-        );
+        throw await toResourceError(res, "request failed");
       }
       return parseApiResponse(schemas.uploadResponse, await res.json());
     },

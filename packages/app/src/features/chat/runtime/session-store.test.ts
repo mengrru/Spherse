@@ -557,4 +557,23 @@ describe("chat session store", () => {
     expect(session().entries).toHaveLength(1);
     warn.mockRestore();
   });
+
+  it("forwards refreshHistory(rpc, agentId, sessionId) with correct agentId and sessionId order", async () => {
+    const projectRpc = createMockProjectRpc({
+      "sessions.messagesPage": () =>
+        historyPage([{ id: 1, message: { role: "user", content: "refreshed", timestamp: 10 } }]),
+    });
+    await attachAndOpen("s1", projectRpc);
+    projectRpc.call.mockClear();
+
+    useChatSessionStore.getState().refreshHistory(projectRpc, "a1", "s1");
+    await flush();
+
+    expect(projectRpc.call).toHaveBeenCalledWith("sessions.messagesPage", {
+      agentId: "a1",
+      sessionId: "s1",
+      limit: 20,
+    });
+    expect(session().entries).toHaveLength(1);
+  });
 });

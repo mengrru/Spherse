@@ -212,7 +212,7 @@ export const useChatSessionStore = create<ChatSessionStoreState & ChatSessionSto
     },
 
     refreshHistory(rpc, agentId, sessionId) {
-      history.refreshHistory(rpc, agentId, sessionId);
+      history.refreshHistory(rpc, sessionId, agentId);
     },
   };
 });

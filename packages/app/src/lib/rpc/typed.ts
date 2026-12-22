@@ -39,18 +39,22 @@ export function createProjectRpcClient(
   rpcClient: RpcClient,
 ): ProjectRpcClient {
   const typed = createTypedRpcClient(rpcClient);
+  const boundCall = typed.call.bind(typed) as (
+    method: string,
+    params: Record<string, unknown>,
+  ) => Promise<unknown>;
   return {
     projectId,
     call(method, ...args) {
       const rest = (args[0] ?? {}) as Record<string, unknown>;
-      return (typed.call as (m: string, p: Record<string, unknown>) => Promise<unknown>)(
-        method,
-        { ...rest, projectId },
-      ) as Promise<never>;
+      return boundCall(method, { ...rest, projectId }) as Promise<never>;
     },
   };
 }
 
 export function createGlobalRpcClient(rpcClient: RpcClient): GlobalRpcClient {
-  return createTypedRpcClient(rpcClient);
+  const typed = createTypedRpcClient(rpcClient);
+  return {
+    call: typed.call.bind(typed) as GlobalRpcClient["call"],
+  };
 }

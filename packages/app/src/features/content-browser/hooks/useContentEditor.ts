@@ -82,10 +82,10 @@ export function useContentEditor({
       setEditedContent(data.content);
       setEditBaseline(data.content);
       setSaveError(null);
+      setConflict(false);
     } catch (err) {
       setSaveError((err as Error).message);
     }
-    setConflict(false);
   };
 
   useEffect(() => {

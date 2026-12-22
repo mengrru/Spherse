@@ -43,28 +43,83 @@ describe("createResourceClient", () => {
     );
   });
 
-  it("uploads files over HTTP and maps errors to ResourceError with code", async () => {
-    const fetchMock = vi.fn().mockResolvedValueOnce(
-      new Response(JSON.stringify({ error: "too large", code: UPLOAD_ERROR_CODES.FILE_TOO_LARGE }), {
-        status: 413,
-      }),
-    );
+  it("uploads files over HTTP with trimmed/encoded dirPath and maps errors to ResourceError with code", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ path: "sub dir/nested/a.txt", bytes: 3, renamed: false }), {
+          status: 200,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: "too large", code: UPLOAD_ERROR_CODES.FILE_TOO_LARGE }), {
+          status: 413,
+        }),
+      );
     vi.stubGlobal("fetch", fetchMock);
 
     const resources = createResourceClient("http://localhost:53972", "p1", "tok", makeRpcClient());
     const file = new File(["abc"], "a.txt", { type: "text/plain" });
+    const uploaded = await resources.uploadFile("/sub dir/nested/", file);
+    expect(uploaded).toEqual({ path: "sub dir/nested/a.txt", bytes: 3, renamed: false });
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "http://localhost:53972/api/projects/p1/upload/sub%20dir/nested",
+      expect.objectContaining({
+        method: "POST",
+        headers: { Authorization: "Bearer tok" },
+      }),
+    );
+
     await expect(resources.uploadFile("sub/dir", file)).rejects.toSatisfy(
       (err: unknown) =>
         err instanceof ResourceError &&
         err.status === 413 &&
         err.code === UPLOAD_ERROR_CODES.FILE_TOO_LARGE,
     );
-    expect(fetchMock).toHaveBeenCalledWith(
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
       "http://localhost:53972/api/projects/p1/upload/sub/dir",
       expect.objectContaining({
         method: "POST",
         headers: { Authorization: "Bearer tok" },
       }),
+    );
+  });
+
+  it("uploads attachments over HTTP, validates response, and handles JSON null error bodies safely", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            type: "image",
+            path: ".spherse/attachments/img.png",
+            mimeType: "image/png",
+            bytes: 4,
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(new Response("null", { status: 400 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const resources = createResourceClient("http://localhost:53972", "p1", "tok", makeRpcClient());
+    const blob = new Blob(["1234"], { type: "image/png" });
+    const attached = await resources.uploadAttachedImage(blob, { width: 100, height: 50 });
+    expect(attached.path).toBe(".spherse/attachments/img.png");
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "http://localhost:53972/api/projects/p1/attachments",
+      expect.objectContaining({
+        method: "POST",
+        headers: { Authorization: "Bearer tok" },
+      }),
+    );
+
+    await expect(resources.uploadAttachedImage(blob)).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof ResourceError && err.status === 400 && err.message === "request failed",
     );
   });
 

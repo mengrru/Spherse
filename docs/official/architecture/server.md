@@ -62,7 +62,7 @@
 
 - **错误映射**：`NotFoundError`→404、`ValidationError`→400、`AccessDeniedError`→403、`ConflictError`→409、schema 校验→400、未知路由→404、兜底→500
 - **contracts 机制**（[ADR-0007](../../dev/decisions/0007-contracts-in-code.md)）：`@spherse/contracts` 导出 `schemas`、`parseContract`/`parseApiResponse`、全部 `Static<>` 类型与 WS/RPC parser
-  - 定位与规则见 [contracts README](../../../packages/contracts/README.md)；server 按需选 Fastify `schema` 或 `parseContract`，renderer 经 `parseApiResponse` 复用同一套 schema
+  - 规则见 [contracts README](../../../packages/contracts/README.md)；server 选 Fastify `schema` 或 `parseContract`，renderer 业务 RPC 走 `TypedRpcClient`、资源面走 `parseApiResponse`
 
 ## WebSocket（`/ws/rpc`）
 

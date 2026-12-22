@@ -1,6 +1,9 @@
 import { act, renderHook, screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { RpcErrorCode } from "@spherse/contracts";
+import { RpcCallError } from "@spherse/rpc";
+import { toast } from "sonner";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { renderWithProviders } from "../../test/render";
 import { createMockProjectRpc, createMockResourceClient } from "../../test/rpc";
@@ -172,6 +175,30 @@ describe("ContentView internal links", () => {
 
     await user.click(screen.getByRole("link", { name: "other" }));
     await vi.waitFor(() => expect(onOpenFile).toHaveBeenCalledWith("notes/other.md"));
+  });
+
+  it("shows linkNotFound toast on AppNotFound and generic loadError toast on unexpected errors", async () => {
+    const user = userEvent.setup();
+    const onOpenFile = vi.fn();
+    const errorSpy = vi.spyOn(toast, "error").mockImplementation(() => "");
+
+    getContent.mockRejectedValueOnce(new RpcCallError("not found", RpcErrorCode.AppNotFound));
+    renderWithProviders(
+      <ContentView {...baseProps({ content: "[missing](missing.md)", onOpenFile })} />,
+      { bridge: createMockHostBridge(), route: "/project/p1/content?path=notes%2Ftodo.md" },
+    );
+
+    await user.click(screen.getByRole("link", { name: "missing" }));
+    await vi.waitFor(() => expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("notes/missing.md")));
+    expect(onOpenFile).not.toHaveBeenCalled();
+
+    errorSpy.mockClear();
+    getContent.mockRejectedValueOnce(new RpcCallError("offline", RpcErrorCode.InternalError));
+    await user.click(screen.getByRole("link", { name: "missing" }));
+    await vi.waitFor(() => expect(errorSpy).toHaveBeenCalledTimes(1));
+    expect(errorSpy.mock.calls[0][0]).not.toContain("notes/missing.md");
+    expect(onOpenFile).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
   });
 });
 

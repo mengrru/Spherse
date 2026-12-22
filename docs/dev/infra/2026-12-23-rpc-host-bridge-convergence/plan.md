@@ -45,4 +45,4 @@
 - [x] 按域迁移 `packages/app/src/` 全部生产文件与测试文件
 - [x] 消除 9 处 `catching()` 静默吞错、`getContent/readContent` 重复与 `getSessionMessagesPage` 类型强转
 - [x] 删除 `packages/app/src/lib/rpc/api-adapter.ts` 与冗余 `ApiClient`/`GlobalApiClient`、`sendMessageOkResponse`
-- [ ] 全量 `npm run verify` + code review + doc-sync
+- [x] 全量 `npm run verify` + code review + doc-sync

@@ -150,7 +150,7 @@ export interface HostBridge {
 ### 3.1 客户端分层
 删除 `packages/app/src/lib/rpc/api-adapter.ts`（626 LOC）与 `packages/app/src/lib/api.ts` 中 77 方法的 `ApiClient` / `GlobalApiClient`，拆为两层正交极薄原语：
 
-1. **强类型 RPC 客户端（`packages/app/src/lib/rpc/use-rpc.ts`）**：
+1. **强类型 RPC 客户端（`packages/app/src/lib/rpc/{typed,errors}.ts` + `packages/app/src/lib/use-connection.ts`）**：
    - `useGlobalRpc()` → 返回 `TypedRpcClient`（直接 `rpc.call("settings.getModels")`、`rpc.call("marketplace.projects")`，参数与返回值类型及运行时 schema 校验 100% 自动源自 `@spherse/contracts` `rpcMethodSchemas`）。
    - `useProjectRpc(projectId)` → 返回轻量 `ProjectRpcClient`（仅 1 个方法：`call(method, params?)` 自动注入 `projectId` 并透传 `TypedRpcClient.call` 的精确类型推导），零手写方法名清单，未来新增 RPC 方法零前端胶水代码。
    - 统一错误辅助：`isRpcError(err, code)` / `getRpcErrorDataCode(err)` 直接消费 `RpcCallError`（`code: RpcErrorCode` + `data.code`），不再把 RPC 错误伪装成 HTTP `ApiError.status`；`ResourceError` 仅用于 3 个 HTTP 资源面接口。
