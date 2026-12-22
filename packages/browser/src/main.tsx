@@ -74,7 +74,7 @@ const lifecycle = createBrowserLifecycleCoordinator({
     }
   },
   onError: (err) => {
-    console.error("[spherse] browser resume lock reacquisition failed", err);
+    console.error("[spherse] browser lifecycle error", err);
   },
 });
 

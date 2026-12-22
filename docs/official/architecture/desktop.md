@@ -103,7 +103,7 @@ browser 壳无 server 进程：先经 Web Locks 单实例门禁（`client/instan
   - 每连接一个 `RpcConnectionHandler`，共享单 `RpcDispatcher`；JSONL store 按需异步读取
 - **优雅关停、接管与后台恢复**：他页接管时旧页置 `RuntimeWorker` 终态栓、断 RPC、切 `<SingleInstanceGate mode="taken-over" />` 并发 `spherse-worker-shutdown`
   - Worker 执行 `BrowserRpcApp.dispose()`（关连接 → `registry.closeAll()` 刷盘 `meta.json` 不改注册表 → `flushOpfsJsonWrites()` → `host.dispose()`）并释放 Worker 级 Web Lock 后回 ack；主线程收 ack 或 3s 超时后终止 Worker 并释锁
-  - `pagehide`（含 `persisted`）统一 `suspend()` 终止 Worker 并释锁；OAuth 跳转前先 `gracefulStop()`（≤1s）释锁再导航；前台恢复经 `browser-resume-probe.ts` 重获锁并 `probe()` 重建触发 `onReopen`
+  - 唯一 `lifecycle-coordinator.ts` 编排主线程生命周期：`pagehide` 停预览桥、`suspend()` 并释锁；OAuth 前停桥并 `gracefulStop()`（≤1s）；前台恢复按序重获锁、`probe()`、同步 `cloud-auth` 并查 SW 更新
 - **项目生命周期**（`BrowserProjectRegistry`）：
   - `doOpen`：`openProject`（`OpfsFsPort` 经 `createStoragePlugin` 注入 + JSONL，过滤 `mcp`）→ `attachProjectRpc`（10 基座组 + `rpc-attachments` / `rpc-content-upload`）
   - 接续：`projectId` 冲突或非法（`!isValidProjectId`）时重生成 → 串行回写注册表；任一步失败先销毁 fiber

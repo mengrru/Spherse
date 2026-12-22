@@ -81,12 +81,18 @@ export function createBrowserLifecycleCoordinator(
   let activeSession: ActiveSessionState | null = null;
   const foregroundResumeListeners = new Set<() => void>();
 
+  const reportError = (err: unknown): void => {
+    if (!disposed) {
+      options.onError?.(err);
+    }
+  };
+
   const notifyForegroundResume = (): void => {
     for (const listener of [...foregroundResumeListeners]) {
       try {
         listener();
       } catch (err) {
-        options.onError?.(err);
+        reportError(err);
       }
     }
   };
@@ -102,7 +108,11 @@ export function createBrowserLifecycleCoordinator(
       return;
     }
     notifyForegroundResume();
-    options.checkSwUpdate?.();
+    try {
+      options.checkSwUpdate?.();
+    } catch (err) {
+      reportError(err);
+    }
   };
 
   const runForegroundResume = (): Promise<void> => {
@@ -131,55 +141,73 @@ export function createBrowserLifecycleCoordinator(
     let p: Promise<void> | null = null;
     p = (async () => {
       try {
-        const result = await options.acquireLock({
-          onTakenOver: session.triggerTakenOver,
-        });
-        if (result.status === "acquired") {
-          if (session.takeoverPromise) {
-            try {
-              await session.takeoverPromise;
-            } finally {
-              result.lease.release();
-            }
-            return;
+        let result: AcquireInstanceResult;
+        try {
+          result = await options.acquireLock({
+            onTakenOver: session.triggerTakenOver,
+          });
+        } catch (err) {
+          reportError(err);
+          if (!disposed && !session.detached && !isSuspendedByPagehide && session === activeSession) {
+            await session.triggerTakenOver();
           }
-          if (disposed || session.detached || isSuspendedByPagehide || session !== activeSession) {
-            result.lease.release();
-            return;
-          }
-          session.unsubTakeover();
-          session.unsubTakeover = () => {};
-          session.lease = result.lease;
-          const unsub = result.lease.onTakenOver(session.triggerTakenOver);
-          if (disposed || session.detached || session.takeoverPromise !== null) {
-            unsub();
-          } else {
-            session.unsubTakeover = unsub;
-          }
-          if (!result.lease.isActive()) {
-            try {
-              await session.triggerTakenOver();
-            } finally {
-              result.lease.release();
-            }
-            return;
-          }
-          if (disposed || session.detached || session.takeoverPromise !== null || isSuspendedByPagehide) {
-            return;
-          }
-          options.resumeRuntime();
-          options.probeRuntime();
-          finishForegroundResume(session);
           return;
         }
-        if (!disposed && !session.detached && !isSuspendedByPagehide && session === activeSession) {
-          await session.triggerTakenOver();
+
+        if (result.status !== "acquired") {
+          if (!disposed && !session.detached && !isSuspendedByPagehide && session === activeSession) {
+            await session.triggerTakenOver();
+          }
+          return;
         }
-      } catch (err) {
-        options.onError?.(err);
-        if (!disposed && !session.detached && !isSuspendedByPagehide && session === activeSession) {
-          await session.triggerTakenOver();
+
+        if (session.takeoverPromise) {
+          try {
+            await session.takeoverPromise;
+          } finally {
+            result.lease.release();
+          }
+          return;
         }
+        if (disposed || session.detached || isSuspendedByPagehide || session !== activeSession) {
+          result.lease.release();
+          return;
+        }
+
+        session.unsubTakeover();
+        session.unsubTakeover = () => {};
+        session.lease = result.lease;
+        const unsub = result.lease.onTakenOver(session.triggerTakenOver);
+        if (disposed || session.detached || session.takeoverPromise !== null) {
+          unsub();
+        } else {
+          session.unsubTakeover = unsub;
+        }
+
+        if (!result.lease.isActive()) {
+          try {
+            await session.triggerTakenOver();
+          } finally {
+            result.lease.release();
+          }
+          return;
+        }
+        if (session.takeoverPromise) {
+          try {
+            await session.takeoverPromise;
+          } finally {
+            result.lease.release();
+          }
+          return;
+        }
+        if (disposed || session.detached || isSuspendedByPagehide || session !== activeSession) {
+          result.lease.release();
+          return;
+        }
+
+        options.resumeRuntime();
+        options.probeRuntime();
+        finishForegroundResume(session);
       } finally {
         if (session.reacquirePromise === p) {
           session.reacquirePromise = null;
@@ -192,9 +220,13 @@ export function createBrowserLifecycleCoordinator(
   };
 
   const triggerResumeSafe = (): void => {
-    void runForegroundResume().catch((err) => {
-      options.onError?.(err);
-    });
+    try {
+      void runForegroundResume().catch((err) => {
+        reportError(err);
+      });
+    } catch (err) {
+      reportError(err);
+    }
   };
 
   const onPageHide = (): void => {
@@ -226,8 +258,11 @@ export function createBrowserLifecycleCoordinator(
 
   const onPageShow = (event: Event): void => {
     if (disposed) return;
-    isSuspendedByPagehide = false;
     const persisted = Boolean((event as PageTransitionEvent).persisted);
+    if (!persisted && !isSuspendedByPagehide && doc?.visibilityState === "hidden") {
+      return;
+    }
+    isSuspendedByPagehide = false;
     if (scheduler.onPageShow(persisted, now())) {
       triggerResumeSafe();
     }
@@ -271,14 +306,25 @@ export function createBrowserLifecycleCoordinator(
           if (sessionState.takeoverPromise) return sessionState.takeoverPromise;
           sessionState.unsubTakeover();
           sessionState.unsubTakeover = () => {};
-          let p: Promise<void>;
+          let resolveGate!: () => void;
+          const gate = new Promise<void>((resolve) => {
+            resolveGate = resolve;
+          });
+          sessionState.takeoverPromise = gate;
+          let raw: Promise<void>;
           try {
-            p = Promise.resolve(sessionState.onTakenOver());
+            raw = Promise.resolve(sessionState.onTakenOver());
           } catch (err) {
-            p = Promise.reject(err);
+            raw = Promise.reject(err);
           }
-          sessionState.takeoverPromise = p;
-          return p;
+          void raw
+            .catch((err) => {
+              reportError(err);
+            })
+            .finally(() => {
+              resolveGate();
+            });
+          return gate;
         },
         unsubTakeover: () => {},
         takeoverPromise: null,
@@ -296,9 +342,7 @@ export function createBrowserLifecycleCoordinator(
       }
 
       if (!session.lease.isActive() && sessionState.takeoverPromise === null) {
-        void sessionState.triggerTakenOver().catch((err) => {
-          options.onError?.(err);
-        });
+        void sessionState.triggerTakenOver();
       } else if (sessionState.takeoverPromise === null && isSuspendedByPagehide) {
         try {
           options.suspendRuntime();

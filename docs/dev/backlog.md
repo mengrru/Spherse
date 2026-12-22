@@ -77,8 +77,6 @@
 
 ## 技术债（重构与收敛）
 
-- [ ] **收口 Browser 主线程生命周期至 `BrowserLifecycleCoordinator` 并统一前台恢复调度器**（`packages/browser/src/main.tsx`、`client/browser-resume-probe.ts`、`client/instance-lock.ts`、`client/runtime-transport.ts`、`auth/cloud-auth.ts`、`packages/app/src/lib/resume-probe-scheduler.ts`）：Browser 端存在 4 处独立 `pagehide` 监听（`instance-lock` 与 `RuntimeWorker` 对同一事件双调 `suspend()`），且 `browser-resume-probe` 与 `web-resume-probe` 各自维护一套可见性恢复调度。方向：扩展共享 `createResumeProbeScheduler`（支持 `onPageHide()` 与 `hiddenThresholdMs: 0`），在 Browser 侧收敛为唯一 `BrowserLifecycleCoordinator` 监听 `pagehide`/`pageshow`/`visibilitychange`/`online` 并按确定顺序编排 `cloud-auth`、`resume-probe`、`RuntimeWorker` 与 `instance-lock`（Browser 架构收敛 PR 3）。
-
 - [ ] **将 `RuntimeWorker` 重构为显式 6 态 FSM + 统一信封分路与独立二进制通道**（`packages/browser/src/client/runtime-transport.ts`、`worker/rpc-app.ts`）：`RuntimeWorker` 已膨胀至 751 LOC / 19 个零散可变字段 / 6 条重叠终止路径（含重复 `SHUTDOWN_ACK` 与 `pendingStops` 补丁），且生命周期管理、RPC 帧过滤与 Transferable 二进制请求混在同一类内。方向：在 Worker 通道引入统一信封 `{ ch: "ctrl" | "rpc" | "bin", ... }` 消除帧过滤代码，按职责拆分为 `worker-lifecycle`（显式判别联合 FSM `idle | booting | ready | stopping | suspended | dead` + 唯一 `stop(mode, timeoutMs)`）、`worker-binary-channel`（独立 Transferable 多路复用器）与薄 `rpc-worker-transport`（Browser 架构收敛 PR 4，完成后需 iOS Safari 真机回归）。
 
 - [ ] **将 `api-adapter.ts` 逐步迁移为 `@spherse/rpc` `createTypedRpcClient`**（`packages/app/src/lib/rpc/api-adapter.ts`、`packages/app/src/lib/api.ts`）：`api-adapter.ts`（559 LOC）以手写字符串 method 名与手动 `schemas.*` 解析包装 65 个方法，而 `packages/browser` 已使用 `createTypedRpcClient`；方向：按域迁移调用方至强类型 RPC client，下线遗留 REST 风格胶水层。

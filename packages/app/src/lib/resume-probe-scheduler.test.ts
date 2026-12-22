@@ -79,4 +79,15 @@ describe("createResumeProbeScheduler", () => {
     scheduler.onPageHide();
     expect(scheduler.onVisibilityChange("visible", 1_100)).toBe(true);
   });
+
+  it("handles visibilitychange hidden arriving after onPageHide and clears stale hiddenAt on onPageShowPersisted", () => {
+    const scheduler = createResumeProbeScheduler(OPTIONS);
+    scheduler.onPageHide();
+    expect(scheduler.onVisibilityChange("hidden", 1_000)).toBe(false);
+    expect(scheduler.onPageShow(false, 1_100)).toBe(true);
+
+    scheduler.onVisibilityChange("hidden", 20_000);
+    expect(scheduler.onPageShowPersisted(25_000)).toBe(true);
+    expect(scheduler.onVisibilityChange("visible", 60_000)).toBe(false);
+  });
 });
