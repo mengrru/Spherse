@@ -21,7 +21,6 @@
     ]
   },
   "include": [
-    "src/sw",
-    "src/sandbox/opfs-preview.ts"
+    "src/sw"
   ]
 }

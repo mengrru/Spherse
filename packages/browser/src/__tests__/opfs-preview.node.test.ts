@@ -1,46 +1,25 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { formatPreviewEtag, PREVIEW_MAX_HTML_BYTES } from "@spherse/sdk/preview";
-import {
-  invalidateOpfsPreviewRegistry,
-  readOpfsPreviewResource,
-  servePreviewResource,
-} from "../sandbox/opfs-preview.js";
+import { servePreviewResource, type PreviewFileReader } from "../sandbox/opfs-preview.js";
 
-function createMockOpfs(files: Record<string, string>) {
-  function makeDir(prefix: string): FileSystemDirectoryHandle {
-    return {
-      kind: "directory",
-      name: prefix,
-      async getDirectoryHandle(name: string) {
-        const next = prefix ? `${prefix}/${name}` : name;
-        const hasAny = Object.keys(files).some((key) => key.startsWith(`${next}/`));
-        if (!hasAny) throw new DOMException("Not found", "NotFoundError");
-        return makeDir(next);
-      },
-      async getFileHandle(name: string) {
-        const key = prefix ? `${prefix}/${name}` : name;
-        if (!(key in files)) throw new DOMException("Not found", "NotFoundError");
-        const content = files[key];
-        return {
-          kind: "file",
-          name,
-          async getFile() {
-            return new File([content], name, { lastModified: 1_700_000_000_000 });
-          },
-        } as unknown as FileSystemFileHandle;
-      },
-    } as unknown as FileSystemDirectoryHandle;
-  }
-
-  return makeDir("");
+function createMemoryReader(files: Record<string, string>): PreviewFileReader {
+  const encoder = new TextEncoder();
+  return async (canonicalPath, select) => {
+    if (!(canonicalPath in files)) return null;
+    const bytes = encoder.encode(files[canonicalPath]);
+    const meta = { size: bytes.byteLength, mtime: 1_700_000_000_000 };
+    const mode = select(meta);
+    if (mode === "skip") {
+      return { ...meta, data: null };
+    }
+    const slice = mode ? bytes.subarray(mode.start, mode.end + 1) : bytes;
+    const copy = new Uint8Array(slice.byteLength);
+    copy.set(slice);
+    return { ...meta, data: copy.buffer };
+  };
 }
 
-describe("opfs-preview helpers", () => {
-  afterEach(() => {
-    invalidateOpfsPreviewRegistry();
-    vi.unstubAllGlobals();
-  });
-
+describe("servePreviewResource", () => {
   it("rejects oversized HTML files with 413 without reading their body even when If-None-Match matches", async () => {
     const readData = vi.fn();
     const res = await servePreviewResource(
@@ -80,122 +59,47 @@ describe("opfs-preview helpers", () => {
     expect(res.body.byteLength).toBe(10);
   });
 
-  it("reads OPFS preview files with access policy, extension checks, percent filenames, and SVG CSP", async () => {
-    const root = createMockOpfs({
-      "spherse-registry.json": JSON.stringify({
-        projects: [{ id: "p1", name: "Demo", dirName: "demo", createdAt: "2026-01-01" }],
-      }),
-      "projects/demo/reports/100%done.html": "<html><head></head><body>ok</body></html>",
-      "projects/demo/icons/logo.svg": "<svg></svg>",
-      "projects/demo/html": "not-an-html-extension",
-      "projects/demo/.spherse/secret.json": '{"secret":true}',
-    });
-    vi.stubGlobal("navigator", {
-      storage: {
-        getDirectory: async () => root,
-      },
+  it("enforces access policy, extension checks, percent filenames, ticket stripping, and SVG CSP", async () => {
+    const reader = createMemoryReader({
+      "reports/100%done.html": "<html><head></head><body>ok</body></html>",
+      "icons/logo.svg": "<svg></svg>",
+      html: "not-an-html-extension",
+      ".spherse/secret.json": '{"secret":true}',
     });
 
-    const rawRes = await readOpfsPreviewResource("p1", "reports/100%done.html", {
-      storageScopePrefix: "",
-    });
+    const rawRes = await servePreviewResource("/projects/demo", "reports/100%done.html", reader);
     expect(rawRes.status).toBe(200);
     expect(new TextDecoder().decode(rawRes.body)).toContain("data-spherse-sdk");
 
-    const encodedRes = await readOpfsPreviewResource("p1", "reports/100%25done.html", {
-      storageScopePrefix: "",
+    const encodedRes = await servePreviewResource("/projects/demo", "reports/100%25done.html", reader, {
       urlEncoded: true,
     });
     expect(encodedRes.status).toBe(200);
 
-    const svgRes = await readOpfsPreviewResource("p1", "icons/logo.svg", {
-      storageScopePrefix: "",
-    });
+    const ticketRes = await servePreviewResource(
+      "/projects/demo",
+      "__ticket/tkt123/reports/100%25done.html",
+      reader,
+      { urlEncoded: true },
+    );
+    expect(ticketRes.status).toBe(200);
+
+    const svgRes = await servePreviewResource("/projects/demo", "icons/logo.svg", reader);
     expect(svgRes.status).toBe(200);
     expect(svgRes.headers["Content-Security-Policy"]).toBe("sandbox");
 
-    const dotlessRes = await readOpfsPreviewResource("p1", "html", {
-      storageScopePrefix: "",
-    });
+    const dotlessRes = await servePreviewResource("/projects/demo", "html", reader);
     expect(dotlessRes.status).toBe(403);
 
-    const blockedRes = await readOpfsPreviewResource("p1", ".spherse/secret.json", {
-      storageScopePrefix: "",
-    });
+    const blockedRes = await servePreviewResource("/projects/demo", ".spherse/secret.json", reader);
     expect(blockedRes.status).toBe(403);
 
-    const smuggledSlashRes = await readOpfsPreviewResource("p1", "reports%2F100%25done.html", {
-      storageScopePrefix: "",
-      urlEncoded: true,
-    });
+    const smuggledSlashRes = await servePreviewResource(
+      "/projects/demo",
+      "reports%2F100%25done.html",
+      reader,
+      { urlEncoded: true },
+    );
     expect(smuggledSlashRes.status).toBe(403);
-  });
-
-  it("re-fetches a fresh File snapshot when transient OPFS read/lock errors occur", async () => {
-    let getFileCalls = 0;
-    const files: Record<string, string> = {
-      "spherse-registry.json": JSON.stringify({
-        projects: [{ id: "p1", name: "Demo", dirName: "demo", createdAt: "2026-01-01" }],
-      }),
-    };
-    const root: FileSystemDirectoryHandle = {
-      kind: "directory",
-      name: "",
-      async getDirectoryHandle(name: string) {
-        if (name === "projects" || name === "demo") {
-          return root;
-        }
-        throw new DOMException("Not found", "NotFoundError");
-      },
-      async getFileHandle(name: string) {
-        if (name === "spherse-registry.json") {
-          return {
-            kind: "file",
-            name,
-            async getFile() {
-              return new File([files[name]], name, { lastModified: 1_700_000_000_000 });
-            },
-          } as unknown as FileSystemFileHandle;
-        }
-        if (name === "page.html") {
-          return {
-            kind: "file",
-            name,
-            async getFile() {
-              getFileCalls += 1;
-              if (getFileCalls === 1) {
-                throw new DOMException("locked", "NoModificationAllowedError");
-              }
-              if (getFileCalls === 2) {
-                const failRead = async () => {
-                  throw new DOMException("modified mid-read", "NotReadableError");
-                };
-                return {
-                  size: 20,
-                  lastModified: 1_700_000_000_001,
-                  text: failRead,
-                  arrayBuffer: failRead,
-                } as unknown as File;
-              }
-              return new File(["<html><head></head><body>fresh-snapshot</body></html>"], name, {
-                lastModified: 1_700_000_000_002,
-              });
-            },
-          } as unknown as FileSystemFileHandle;
-        }
-        throw new DOMException("Not found", "NotFoundError");
-      },
-    } as unknown as FileSystemDirectoryHandle;
-
-    vi.stubGlobal("navigator", {
-      storage: {
-        getDirectory: async () => root,
-      },
-    });
-
-    const res = await readOpfsPreviewResource("p1", "page.html", { storageScopePrefix: "" });
-    expect(res.status).toBe(200);
-    expect(getFileCalls).toBe(3);
-    expect(new TextDecoder().decode(res.body)).toContain("fresh-snapshot");
   });
 });
