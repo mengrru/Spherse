@@ -831,4 +831,109 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
     expect(r3.getPhase()).toBe("idle");
     expect(p3.terminate).toHaveBeenCalledTimes(1);
   });
+
+  it("does not allow gracefulStop() to shorten an active shutdown() timeout window", async () => {
+    vi.useFakeTimers();
+    try {
+      const { port, runtime } = await connectTransport();
+      const shutdownPromise = runtime.shutdown(3_000);
+      const gracefulPromise = runtime.gracefulStop(200);
+      expect(gracefulPromise).toBe(shutdownPromise);
+
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(port.terminate).not.toHaveBeenCalled();
+      expect(runtime.getPhase()).toBe("stopping");
+
+      port.emit(CTRL_SHUTDOWN_ACK);
+      await shutdownPromise;
+      expect(runtime.getPhase()).toBe("dead");
+      expect(port.terminate).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("respawns worker and emits onReopen when probe() is called during gracefulStop and drain completes", async () => {
+    vi.useFakeTimers();
+    try {
+      const { port, runtime, transport, createdCount } = await connectTransport();
+      const onReopen = vi.fn();
+      transport.onReopen(onReopen);
+
+      const stopPromise = runtime.gracefulStop(2_000);
+      transport.probe();
+      expect(createdCount()).toBe(1);
+
+      port.emitAt(0, CTRL_SHUTDOWN_ACK);
+      await stopPromise;
+      expect(createdCount()).toBe(2);
+      expect(runtime.getPhase()).toBe("booting");
+
+      port.emitAt(1, CTRL_READY);
+      expect(runtime.getPhase()).toBe("ready");
+      expect(onReopen).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("handles gracefulStop() during booting and finishes stopping immediately on worker onerror", async () => {
+    vi.useFakeTimers();
+    try {
+      const { port } = installFakeDedicatedWorker();
+      const { runtime, transport } = createIsolatedTransport();
+      const onClosed = vi.fn();
+      transport.onClosed(onClosed);
+
+      const bootPromise = transport.connect();
+      const bootExpect = expect(bootPromise).rejects.toThrow("spherse runtime worker stopped");
+      const stopPromise = runtime.gracefulStop(5_000);
+      await bootExpect;
+      expect(runtime.getPhase()).toBe("stopping");
+      expect(onClosed).toHaveBeenCalledTimes(1);
+
+      port.triggerError("worker crashed while stopping");
+      await stopPromise;
+      expect(runtime.getPhase()).toBe("idle");
+      expect(port.terminate).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("rejects binary requests fast when endpoint disappears right after ensureReady or when postMessage throws", async () => {
+    {
+      const { port } = installFakeDedicatedWorker();
+      const { runtime, transport } = createIsolatedTransport();
+      const first = transport.connect();
+      port.emit(CTRL_READY);
+      await first;
+
+      const r1 = transport.reconnect();
+      transport.onReopen(() => {
+        runtime.suspend();
+      });
+      const pending = runtime.readPreviewResource("p1", "panel.html");
+      port.emit(CTRL_READY);
+      await r1;
+      await expect(pending).rejects.toThrow("spherse runtime worker unavailable");
+    }
+    {
+      const { port, runtime } = await connectTransport();
+      port.postMessage.mockImplementationOnce(() => {
+        throw new Error("bin post failed");
+      });
+      await expect(runtime.readPreviewResource("p1", "fail.html")).rejects.toThrow("bin post failed");
+    }
+    {
+      const { port, runtime } = await connectTransport();
+      port.postMessage.mockImplementationOnce(() => {
+        runtime.suspend();
+        throw new Error("post threw after suspend");
+      });
+      await expect(runtime.readPreviewResource("p1", "reentrant.html")).rejects.toThrow(
+        "spherse runtime worker suspended",
+      );
+    }
+  });
 });

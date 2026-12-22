@@ -39,7 +39,7 @@ interface StoppingState {
   readonly forceFinish: (outcome: StoppingOutcome, suppressClosed?: boolean) => void;
   readonly tightenTimeout: (timeoutMs: number) => void;
   readonly notifyClosedOnFinish: boolean;
-  nextPhase: "idle" | "suspended" | "dead";
+  nextPhase: "idle" | "dead";
   pendingRespawn: PendingRespawn | null;
   probeRequested: boolean;
 }
@@ -203,6 +203,7 @@ export class WorkerLifecycle {
     nextPhase: "idle" | "dead",
     timeoutMs: number,
     notifyClosedOnFinish: boolean,
+    resetError?: Error,
   ): Promise<void> {
     let done = false;
     let resolveStop!: () => void;
@@ -229,7 +230,6 @@ export class WorkerLifecycle {
       }
       endpoint.removeEventListener?.("message", onAckMessage);
       detachError();
-      this.disposeEndpointSafe(endpoint);
 
       const pendingRespawn = stoppingState.pendingRespawn;
       const probeRequested = stoppingState.probeRequested;
@@ -249,6 +249,8 @@ export class WorkerLifecycle {
           this.state = { phase: "idle" };
         }
       }
+
+      this.disposeEndpointSafe(endpoint);
 
       if (stoppingState.notifyClosedOnFinish && !suppressClosed) {
         this.notifyClosedListeners();
@@ -324,10 +326,15 @@ export class WorkerLifecycle {
       finish(stoppingState.nextPhase);
     });
     scheduleTimer(timeoutMs);
-    try {
-      endpoint.postMessage({ ch: "ctrl", kind: "shutdown" });
-    } catch {
-      finish(stoppingState.nextPhase);
+    if (resetError) {
+      this.onEndpointReset?.(resetError);
+    }
+    if (!done) {
+      try {
+        endpoint.postMessage({ ch: "ctrl", kind: "shutdown" });
+      } catch {
+        finish(stoppingState.nextPhase);
+      }
     }
     return stopPromise;
   }
@@ -368,10 +375,9 @@ export class WorkerLifecycle {
       if (current.phase === "stopping") {
         if (current.nextPhase === "dead") return Promise.resolve();
         this.closeInfo = { reason: "closed" };
-        this.onEndpointReset?.(new Error("spherse runtime worker suspended"));
         this.rejectStoppingRespawn(current, new Error("spherse runtime worker suspended"));
-        current.nextPhase = "suspended";
         current.forceFinish("suspended", true);
+        this.onEndpointReset?.(new Error("spherse runtime worker suspended"));
         return Promise.resolve();
       }
       if (current.phase === "booting") {
@@ -412,7 +418,9 @@ export class WorkerLifecycle {
       const current = this.state;
       if (current.phase === "dead") return current.shutdownPromise;
       if (current.phase === "stopping") {
-        current.tightenTimeout(waitMs);
+        if (current.nextPhase !== "dead") {
+          current.tightenTimeout(waitMs);
+        }
         return current.stopPromise;
       }
       if (current.phase === "idle" || current.phase === "suspended") {
@@ -423,8 +431,7 @@ export class WorkerLifecycle {
         current.detach();
         const err = new Error("spherse runtime worker stopped");
         this.closeInfo = { reason: "closed" };
-        this.onEndpointReset?.(err);
-        const stopPromise = this.enterStopping(current.endpoint, "idle", waitMs, false);
+        const stopPromise = this.enterStopping(current.endpoint, "idle", waitMs, false, err);
         current.rejectBoot(err);
         this.notifyClosedListeners();
         return stopPromise;
@@ -432,8 +439,13 @@ export class WorkerLifecycle {
       this.clearActiveProbe();
       current.detach();
       this.closeInfo = { reason: "closed" };
-      this.onEndpointReset?.(new Error("spherse runtime worker stopped"));
-      const stopPromise = this.enterStopping(current.endpoint, "idle", waitMs, false);
+      const stopPromise = this.enterStopping(
+        current.endpoint,
+        "idle",
+        waitMs,
+        false,
+        new Error("spherse runtime worker stopped"),
+      );
       this.notifyClosedListeners();
       return stopPromise;
     }
@@ -443,18 +455,18 @@ export class WorkerLifecycle {
     if (current.phase === "dead") return current.shutdownPromise;
     if (current.phase === "stopping") {
       this.closeInfo = { reason: "closed" };
-      this.onEndpointReset?.(new Error("spherse runtime worker shut down"));
       current.nextPhase = "dead";
       this.rejectStoppingRespawn(current, new Error("spherse runtime worker shut down"));
+      this.onEndpointReset?.(new Error("spherse runtime worker shut down"));
       current.tightenTimeout(waitMs);
       return current.stopPromise;
     }
     if (current.phase === "idle" || current.phase === "suspended") {
       this.epoch += 1;
       this.closeInfo = { reason: "closed" };
-      this.onEndpointReset?.(new Error("spherse runtime worker shut down"));
       const shutdownPromise = Promise.resolve();
       this.state = { phase: "dead", shutdownPromise };
+      this.onEndpointReset?.(new Error("spherse runtime worker shut down"));
       return shutdownPromise;
     }
     if (current.phase === "booting") {
@@ -462,24 +474,26 @@ export class WorkerLifecycle {
       current.detach();
       const err = new Error("spherse runtime worker shut down");
       this.closeInfo = { reason: "closed" };
-      this.onEndpointReset?.(err);
-      const stopPromise = this.enterStopping(current.endpoint, "dead", waitMs, true);
+      const stopPromise = this.enterStopping(current.endpoint, "dead", waitMs, true, err);
       current.rejectBoot(err);
       return stopPromise;
     }
     this.clearActiveProbe();
     current.detach();
     this.closeInfo = { reason: "closed" };
-    this.onEndpointReset?.(new Error("spherse runtime worker shut down"));
-    return this.enterStopping(current.endpoint, "dead", waitMs, true);
+    return this.enterStopping(
+      current.endpoint,
+      "dead",
+      waitMs,
+      true,
+      new Error("spherse runtime worker shut down"),
+    );
   }
 
   resume(): void {
     if (this.state.phase === "suspended") {
       this.epoch += 1;
       this.state = { phase: "idle" };
-    } else if (this.state.phase === "stopping" && this.state.nextPhase === "suspended") {
-      this.state.nextPhase = "idle";
     }
   }
 
@@ -585,14 +599,6 @@ export class WorkerLifecycle {
           send: () => false,
         };
       }
-      if (current.nextPhase === "suspended") {
-        this.hasAttemptedBoot = true;
-        this.everOpenedOrClosed = true;
-        return {
-          ready: Promise.reject(new Error("spherse runtime worker suspended")),
-          send: () => false,
-        };
-      }
       this.hasAttemptedBoot = true;
       return {
         ready: this.getOrCreateStoppingRespawn(current),
@@ -695,9 +701,6 @@ export class WorkerLifecycle {
       if (current.nextPhase === "dead") {
         return Promise.reject(new Error("spherse runtime worker shut down"));
       }
-      if (current.nextPhase === "suspended") {
-        return Promise.reject(new Error("spherse runtime worker suspended"));
-      }
       this.hasAttemptedBoot = true;
       return this.getOrCreateStoppingRespawn(current);
     }
@@ -716,6 +719,13 @@ export class WorkerLifecycle {
       if (postState.phase !== "idle" || this.epoch !== savedEpoch) {
         if (postState.phase === "booting") return postState.readyPromise;
         if (postState.phase === "ready") return Promise.resolve();
+        if (postState.phase === "stopping") {
+          if (postState.nextPhase === "dead") {
+            return Promise.reject(new Error("spherse runtime worker shut down"));
+          }
+          this.hasAttemptedBoot = true;
+          return this.getOrCreateStoppingRespawn(postState);
+        }
         if (postState.phase === "dead") {
           return Promise.reject(new Error("spherse runtime worker shut down"));
         }

@@ -432,7 +432,10 @@ export class BrowserRpcApp {
         return;
       }
       if (this.disposed) return;
-      if (ev.data.ch === "rpc") {
+      if (
+        ev.data.ch === "rpc" &&
+        (typeof ev.data.frame === "string" || (typeof ev.data.frame === "object" && ev.data.frame !== null))
+      ) {
         handler.onMessage(ev.data.frame);
       }
     };
