@@ -19,9 +19,15 @@ export const RATE_LIMIT_WHITELIST: ReadonlySet<string> = new Set([
   "data.get",
   "data.keys",
   "data.entries",
-  "data.mutate",
   "data.query",
   "host.get",
+  "api.call",
+  "runtime.get",
+]);
+
+const DEDICATED_RATE_LIMIT_ACTIONS: ReadonlySet<string> = new Set([
+  "downloadFile",
+  "ui.confirm",
 ]);
 
 export function isRateLimitWhitelisted(action: string): boolean {
@@ -66,7 +72,7 @@ function checkBucket(
 }
 
 export function checkRateLimit(action: string, source?: MessageEventSource | null): boolean {
-  if (isRateLimitWhitelisted(action)) return true;
+  if (isRateLimitWhitelisted(action) || DEDICATED_RATE_LIMIT_ACTIONS.has(action)) return true;
   if (!source) {
     const now = Date.now();
     const cutoff = now - WINDOW_MS;

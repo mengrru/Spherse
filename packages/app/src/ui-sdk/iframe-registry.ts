@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
-import type { SdkContainer } from "@spherse/sdk";
+import type { SdkContainer, SpherseRuntime } from "@spherse/sdk";
 
 export type { SdkContainer };
 
@@ -8,6 +8,7 @@ export interface SdkIframeEntry {
   baseDir?: string;
   container?: SdkContainer;
   sandboxOrigin?: string | null;
+  runtime?: SpherseRuntime | null;
 }
 
 type UnregisterListener = (source: MessageEventSource) => void;
@@ -54,7 +55,11 @@ export function isRegisteredSdkIframe(
 export function useSdkIframeRef(
   projectId: string,
   baseDir?: string,
-  options?: { container?: SdkContainer; sandboxOrigin?: string | null },
+  options?: {
+    container?: SdkContainer;
+    sandboxOrigin?: string | null;
+    runtime?: SpherseRuntime | null;
+  },
 ): (el: HTMLIFrameElement | null) => void {
   const winRef = useRef<Window | null>(null);
   const entryRef = useRef<SdkIframeEntry>({
@@ -62,6 +67,7 @@ export function useSdkIframeRef(
     baseDir,
     container: options?.container,
     sandboxOrigin: options?.sandboxOrigin ?? null,
+    runtime: options?.runtime ?? null,
   });
 
   useLayoutEffect(() => {
@@ -70,12 +76,13 @@ export function useSdkIframeRef(
       baseDir,
       container: options?.container,
       sandboxOrigin: options?.sandboxOrigin ?? null,
+      runtime: options?.runtime ?? null,
     };
     entryRef.current = nextEntry;
     if (winRef.current) {
       registerSdkIframe(winRef.current, nextEntry);
     }
-  }, [projectId, baseDir, options?.container, options?.sandboxOrigin]);
+  }, [projectId, baseDir, options?.container, options?.sandboxOrigin, options?.runtime]);
 
   useEffect(() => {
     return () => {

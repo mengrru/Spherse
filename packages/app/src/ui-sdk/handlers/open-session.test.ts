@@ -64,16 +64,24 @@ describe("openSession action", () => {
     projectSessions.mockReturnValue([{ id: "s1" }]);
   });
 
-  it("is a no-op when sessionId is missing", async () => {
-    await dispatchAction("openSession", {}, makeCtx());
+  it("responds with bad_request when sessionId is missing and requestId is present", async () => {
+    await dispatchAction("openSession", {}, makeCtx({}, true));
     expect(mockSetFloatingChat).not.toHaveBeenCalled();
     expect(mockNavigate).not.toHaveBeenCalled();
+    expect(mockPostMessage).toHaveBeenCalledWith(
+      { type: "spherse:response", requestId: "req-1", ok: false, data: { error: "bad_request" } },
+      "*",
+    );
   });
 
-  it("navigates to chat page by default (no float)", async () => {
-    await dispatchAction("openSession", { sessionId: "s1" }, makeCtx());
+  it("navigates to chat page by default (no float) and responds ok when requestId is present", async () => {
+    await dispatchAction("openSession", { sessionId: "s1" }, makeCtx({}, true));
     expect(mockNavigate).toHaveBeenCalledWith("/project/proj-1/chat/s1");
     expect(mockSetFloatingChat).not.toHaveBeenCalled();
+    expect(mockPostMessage).toHaveBeenCalledWith(
+      { type: "spherse:response", requestId: "req-1", ok: true, data: undefined },
+      "*",
+    );
   });
 
   it("opens floating chat when float is true on wide viewport", async () => {

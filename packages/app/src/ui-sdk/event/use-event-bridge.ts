@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { normalizeLocale } from "@spherse/i18n";
 import {
@@ -7,7 +7,6 @@ import {
   type AgentUpdatedEvent,
   type SessionUpdatedEvent,
 } from "@spherse/contracts";
-import type { ProjectRpcClient } from "../../lib/rpc/typed";
 import { useHostBridgeOrNull } from "../../context/host-bridge-context";
 import { useBusSubscription } from "../../hooks/useBusSubscription";
 import { useViewport } from "../../hooks/use-viewport";
@@ -15,8 +14,8 @@ import { useRuntimeCapabilities } from "../../queries/capabilities";
 import { useAppStore } from "../../stores/app-store";
 import { useSettingsStore } from "../../stores/settings-store";
 import { buildHostBaseSnapshot, resolveColorScheme } from "../host-snapshot";
-import { getRegisteredSdkIframe, isRegisteredSdkIframe } from "../iframe-registry";
-import { isAllowedSdkOrigin } from "../use-spherse-message-listener";
+import { isRegisteredSdkIframe } from "../iframe-registry";
+import { useSdkMessageRouter, type VerifiedSdkMessage } from "../use-sdk-message-router";
 import { FileUpdateDebouncer, parseFileUpdate } from "./file-update";
 import { deriveNavigateEvent } from "./navigate";
 import { EventSubscriptionRegistry } from "./subscription-registry";
@@ -60,15 +59,10 @@ function useResolvedColorScheme(): "light" | "dark" {
   return scheme;
 }
 
-export function useEventBridge(
+export function useEventControlHandler(
   projectId: string,
-  rpc: ProjectRpcClient | null,
-): void {
+): (msg: VerifiedSdkMessage) => void {
   const bridge = useHostBridgeOrNull();
-  const previewSandboxRef = useRef(bridge?.previewSandbox);
-  useEffect(() => {
-    previewSandboxRef.current = bridge?.previewSandbox;
-  }, [bridge?.previewSandbox]);
   const registryRef = useRef(new EventSubscriptionRegistry());
   const debouncerRef = useRef(new FileUpdateDebouncer());
   const location = useLocation();
@@ -79,9 +73,13 @@ export function useEventBridge(
   const runtimeCapabilities = useRuntimeCapabilities(projectId);
 
   useEffect(() => {
-    registryRef.current.setSourceValidator((source) =>
+    const registry = registryRef.current;
+    registry.setSourceValidator((source) =>
       isRegisteredSdkIframe(source as unknown as MessageEventSource, projectId),
     );
+    return () => {
+      registry.clear();
+    };
   }, [projectId]);
 
   useBusSubscription(projectId, "fs-watch", (type, payload) => {
@@ -109,7 +107,7 @@ export function useEventBridge(
     registryRef.current.setNavigateCurrent(
       deriveNavigateEvent(location.pathname, location.search),
     );
-  }, [location.pathname, location.search, rpc]);
+  }, [location.pathname, location.search]);
 
   useEffect(() => {
     if (!bridge) {
@@ -126,56 +124,42 @@ export function useEventBridge(
         runtimeCapabilities,
       }),
     );
-  }, [bridge, projectId, projectName, locale, colorScheme, viewport, runtimeCapabilities, rpc]);
-
-  useEffect(() => {
-    if (!rpc) return;
-    const registry = registryRef.current;
-
-    const handler = (message: MessageEvent) => {
-      const data = message.data as EventControlMessage | null;
-      if (
-        !data
-        || (data.type !== "spherse:event-subscribe"
-          && data.type !== "spherse:event-unsubscribe")
-        || typeof data.subscriptionId !== "string"
-        || !isEventSourceWindow(message.source)
-      ) {
-        return;
-      }
-      const entry = getRegisteredSdkIframe(message.source);
-      if (!entry || entry.projectId !== projectId) return;
-      const expectedOrigin =
-        entry.sandboxOrigin !== undefined
-          ? entry.sandboxOrigin
-          : (previewSandboxRef.current?.getActiveSandboxOrigin() ?? null);
-      if (!isAllowedSdkOrigin(message.origin, expectedOrigin)) return;
-
-      const source = message.source as EventSourceWindow;
-      if (data.type === "spherse:event-unsubscribe") {
-        registry.unsubscribe(source, data.subscriptionId);
-        return;
-      }
-      if (typeof data.event !== "string") return;
-      registry.subscribe(
-        source,
-        data.subscriptionId,
-        data.event,
-        data.filter,
-        expectedOrigin ?? "*",
-        entry.container ?? "content-preview",
-      );
-    };
-
-    window.addEventListener("message", handler);
-    return () => {
-      window.removeEventListener("message", handler);
-      registry.clear();
-    };
-  }, [rpc, projectId]);
+  }, [bridge, projectId, projectName, locale, colorScheme, viewport, runtimeCapabilities]);
 
   useEffect(() => {
     const debouncer = debouncerRef.current;
     return () => debouncer.clear();
   }, []);
+
+  return useCallback(({ event, entry, source, targetOrigin }: VerifiedSdkMessage) => {
+    const data = event.data as EventControlMessage | null;
+    if (
+      !data
+      || (data.type !== "spherse:event-subscribe" && data.type !== "spherse:event-unsubscribe")
+      || typeof data.subscriptionId !== "string"
+      || !isEventSourceWindow(source)
+    ) {
+      return;
+    }
+
+    const win = source as EventSourceWindow;
+    if (data.type === "spherse:event-unsubscribe") {
+      registryRef.current.unsubscribe(win, data.subscriptionId);
+      return;
+    }
+    if (typeof data.event !== "string") return;
+    registryRef.current.subscribe(
+      win,
+      data.subscriptionId,
+      data.event,
+      data.filter,
+      targetOrigin,
+      entry.container ?? "content-preview",
+    );
+  }, []);
+}
+
+export function useEventBridge(projectId: string): void {
+  const onEventControl = useEventControlHandler(projectId);
+  useSdkMessageRouter(projectId, { onEventControl });
 }

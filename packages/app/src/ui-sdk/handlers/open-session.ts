@@ -8,7 +8,10 @@ import { ensureProjectSession } from "../../queries/project";
 
 registerAction("openSession", async (params, ctx) => {
   const { sessionId, float } = params as { sessionId: string; float?: boolean };
-  if (!sessionId || typeof sessionId !== "string") return;
+  if (!sessionId || typeof sessionId !== "string") {
+    respond(ctx, false, { error: "bad_request" });
+    return;
+  }
 
   const session = await ensureProjectSession(ctx.projectId, ctx.rpc, sessionId).catch(() => null);
   if (!session) {
@@ -19,4 +22,5 @@ registerAction("openSession", async (params, ctx) => {
   }
 
   openChat(ctx, sessionId, float);
+  respond(ctx, true);
 });

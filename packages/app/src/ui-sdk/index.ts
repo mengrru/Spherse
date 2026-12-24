@@ -11,6 +11,7 @@ import "./handlers/host";
 import "./handlers/open-external-link";
 import "./handlers/open-file";
 import "./handlers/open-session";
+import "./handlers/runtime";
 import "./handlers/send-message";
 import "./handlers/show-toast";
 import "./handlers/split-content";

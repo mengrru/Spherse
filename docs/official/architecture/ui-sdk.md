@@ -28,13 +28,12 @@ SDK 由两半组成，仅经 `postMessage` 耦合：`@spherse/sdk`（注入 ifra
 
 ## host 侧 action 桥
 
-- **入站校验**：`type === "spherse:action"` 且 `event.source` 已登记在 `iframe-registry.ts`（`WeakMap<MessageEventSource, { projectId, baseDir, container, sandboxOrigin }>`）中
-  - `event.origin` 须命中单帧 `isAllowedSdkOrigin(origin, entry.sandboxOrigin)`（Opaque/桌面/Web 仅 `"null"`，Browser 独立沙箱仅其 `sandboxOrigin`）
-- **`usePreviewFetchBridge`**：挂 `UiSdkBridge` 内处理 Browser Opaque 降级的 `spherse:preview-fetch`，校验同一登记表与 `entry.sandboxOrigin`，以 `entry.baseDir` 为权威基准读取 OPFS（单帧 32 并发，超限 429）
-- **限流模型**（`ui-sdk/rate-limit.ts`，在 dispatch 前于 `use-spherse-message-listener.ts` 执行）：
-  - 通用限流：单 iframe 30 次/60s + 全局 120 次/60s；白名单 `{ data.get, data.keys, data.entries, data.mutate, data.query, host.get }` 免计（`data.set`/`delete`、`api.call`、`downloadFile`、`ui.confirm` 均计入通用配额）
-  - 专用限流：`downloadFile` 单 iframe 10 次/60s + 全局 30 次/60s；`ui.confirm` 单 iframe 5 次/60s + 3s 取消冷却（已有弹窗阻塞时回 `confirm_busy`）
-  - 明确回包：携 `requestId` 时超限回 `rate_limited`、未知 action 回 `unknown_action`、参数非法回 `bad_request`
+- **入站单点路由**（`use-sdk-message-router.ts`）：`UiSdkBridge` 挂载唯一 `message` 监听，集中校验 `iframe-registry.ts`（`projectId`/`baseDir`/`container`/`sandboxOrigin`/`runtime`）与 `isAllowedSdkOrigin`
+  - 校验通过后按 `type` 分发到 action / event / preview-fetch 处理器
+- **`usePreviewFetchHandler`**：挂同一路由处理 Browser Opaque 降级的 `spherse:preview-fetch`，以 `entry.baseDir` 为权威基准读取 OPFS（单帧 32 并发，超限 429）
+- **限流模型**（`ui-sdk/rate-limit.ts`，在 action dispatch 前执行）：
+  - 通用限流：单帧 30 次/60s + 全局 120 次/60s；只读白名单 `{ data.get, data.keys, data.entries, data.query, api.call, host.get, runtime.get }` 免计（`data.set/delete/mutate` 计入通用配额）
+  - 专用限流：`downloadFile`（10 次/60s，全局 30 次/60s）与 `ui.confirm`（5 次/60s + 3s 取消冷却）独立跳过通用桶不双扣；超限回 `rate_limited`、未知回 `unknown_action`、非法回 `bad_request`
 - `registry` 为 `Map<action, handler>`（import 副作用注册，barrel 在 `ui-sdk/index.ts`）；`ActionContext` 经 `QueryClientContext` 读取运行期能力并拼入 `featureEnv`（无 Provider 传 `null`）
 
 | 族 | action 与语义 |
@@ -43,7 +42,7 @@ SDK 由两半组成，仅经 `postMessage` 耦合：`@spherse/sdk`（注入 ifra
 | 会话 | `createSession`、`sendMessage`、`openSession`、`floatSession`/`unfloatSession` |
 | 数据 | `data.get / set / delete / keys / entries / mutate / query`（见下节） |
 | 文件与系统 | `uploadFile`（见下节）、`clipboard.writeText`（1MB 上限）、`download`（wire `downloadFile`，经 `saveBlob` 下载，50MB 上限，安全文件名 + 危险扩展名黑名单） |
-| 宿主与交互 | `host.get`（快照：`surface`/`viewport`/`locale`/`colorScheme`/`project`/`container`/`capabilities`）、`ui.confirm`（串行独占 `SdkConfirmDialog`，`destructive?: boolean`，300s 超时，卸载/切项目取消）、`showToast`、`api.call`、`emitAgentTriggerEvent` |
+| 宿主与交互 | `host.get`、`runtime.get`（卡片返回会话上下文，非卡片立即返回 `null`）、`ui.confirm`（串行独占 `SdkConfirmDialog`，300s 超时）、`showToast`、`api.call`、`emitAgentTriggerEvent` |
 
 - 请求-响应：`respond` 仅在 ctx 含 `requestId` 与 `source` 时回 `spherse:response`；触发型 action 为 no-op
 
@@ -73,7 +72,7 @@ SDK 由两半组成，仅经 `postMessage` 耦合：`@spherse/sdk`（注入 ifra
 隔离架构决策见 [ADR-0023](../../dev/decisions/0023-html-iframe-sandbox-isolation.md)。
 
 - `ChatAgentProvider`（`features/chat/chat-agent-context.tsx`）提供 `{ sessionId, agentId }`，`HtmlCardRenderer` 注入 `{ sessionId, agentId, projectId }`
-  - 注入方式为静态内联 `data-spherse-runtime` + `onLoad` 补发 `spherse:runtime`
+  - 注入方式为静态内联 `data-spherse-runtime` + `onLoad` 补发 `spherse:runtime` + `iframe-registry` 登记供 `runtime.get` 拉取（非卡片容器 `getRuntime()` 立即 resolve `null`）
   - SDK 启动序：response → runtime → event → fetch-proxy → 同步读 `__SPHERSE__`；仅 `HtmlCard` 注入会话上下文，`SandboxedHtmlFrame` 不注入
 - **Desktop / Web**：`HtmlCard` 与 `SandboxedHtmlFrame` 一律 `sandbox="allow-scripts allow-forms"`（Opaque Origin），相对资源走 Scoped Preview Ticket + CORS `*`
 - **Browser**：

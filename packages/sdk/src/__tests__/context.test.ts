@@ -113,4 +113,62 @@ describe("getRuntime", () => {
     // A second call after seeding must still resolve immediately.
     await expect(getRuntime()).resolves.toEqual({ sessionId: "s5" });
   });
+
+  it("deduplicates runtime.get calls, resolves null for non-card containers, and caches null", async () => {
+    const sent: Array<{ action?: string; requestId?: string }> = [];
+    Object.defineProperty(window, "parent", {
+      value: {
+        postMessage: vi.fn((msg: { action?: string; requestId?: string }) => {
+          sent.push(msg);
+        }),
+      },
+      configurable: true,
+    });
+
+    const messaging = await import("../runtime/messaging.js");
+    messaging.installResponseListener();
+    const { getRuntime, peekRuntime } = await useContext();
+
+    const p1 = getRuntime();
+    const p2 = getRuntime();
+    expect(sent.filter((m) => m.action === "runtime.get")).toHaveLength(1);
+
+    const reqId = sent.find((m) => m.action === "runtime.get")?.requestId;
+    dispatchMessage({ type: "spherse:response", requestId: reqId, ok: true, data: null });
+
+    await expect(Promise.all([p1, p2])).resolves.toEqual([null, null]);
+    expect(peekRuntime()).toBeNull();
+
+    await expect(getRuntime()).resolves.toBeNull();
+    expect(sent.filter((m) => m.action === "runtime.get")).toHaveLength(1);
+  });
+
+  it("resolves card runtime via runtime.get and mirrors it to window.__SPHERSE__", async () => {
+    const sent: Array<{ action?: string; requestId?: string }> = [];
+    Object.defineProperty(window, "parent", {
+      value: {
+        postMessage: vi.fn((msg: { action?: string; requestId?: string }) => {
+          sent.push(msg);
+        }),
+      },
+      configurable: true,
+    });
+
+    const messaging = await import("../runtime/messaging.js");
+    messaging.installResponseListener();
+    const { getRuntime, peekRuntime } = await useContext();
+
+    const p = getRuntime();
+    const reqId = sent.find((m) => m.action === "runtime.get")?.requestId;
+    dispatchMessage({
+      type: "spherse:response",
+      requestId: reqId,
+      ok: true,
+      data: { sessionId: "s9", agentId: "a9", projectId: "p9" },
+    });
+
+    await expect(p).resolves.toEqual({ sessionId: "s9", agentId: "a9", projectId: "p9" });
+    expect(peekRuntime()).toEqual({ sessionId: "s9", agentId: "a9", projectId: "p9" });
+    expect(window.__SPHERSE__).toEqual({ sessionId: "s9", agentId: "a9", projectId: "p9" });
+  });
 });
