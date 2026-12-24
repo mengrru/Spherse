@@ -154,7 +154,7 @@ npm run dist        # 构建当前平台的安装包
 
 ## 技术栈
 
-Electron · React · TypeScript · Fastify · pi-agent-core · pi-ai · MCP · SQLite · Zustand · Tailwind CSS
+Electron · React · TypeScript · Fastify · pi-agent-core · pi-ai · MCP · Zustand · Tailwind CSS
 
 ## License
 

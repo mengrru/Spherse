@@ -154,7 +154,7 @@ See [`docs/official/`](docs/official/) for architecture and data conventions, an
 
 ## Tech stack
 
-Electron · React · TypeScript · Fastify · pi-agent-core · pi-ai · MCP · SQLite · Zustand · Tailwind CSS
+Electron · React · TypeScript · Fastify · pi-agent-core · pi-ai · MCP · Zustand · Tailwind CSS
 
 ## License
 

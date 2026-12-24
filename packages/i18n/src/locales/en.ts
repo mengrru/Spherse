@@ -675,7 +675,7 @@ export const en: Record<TranslationKey, string> = {
   "custom-side-panel.loadFailed": "Failed to load side panel",
 
   "floating-panels-settings.title": "Floating Panels",
-  "floating-panels-settings.description": "Add space HTML files as floating overlays (up to {max}).",
+  "floating-panels-settings.description": "Add HTML files from this space as floating overlays (up to {max}).",
   "floating-panels-settings.count": "{count} / {max}",
   "floating-panels-settings.pathLabel": "HTML File Path",
   "floating-panels-settings.pathPlaceholder": "e.g. widgets/clock.html",
