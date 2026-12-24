@@ -70,7 +70,7 @@ describe("GlobalErrorBoundary", () => {
 
     const user = userEvent.setup();
     renderErrorRoute(new Error("boom"));
-    await user.click(screen.getByRole("button", { name: "返回项目" }));
+    await user.click(screen.getByRole("button", { name: "返回空间" }));
 
     expect(replaceState).toHaveBeenCalledWith(null, "", "/app/?a=1#/");
     expect(replace).not.toHaveBeenCalled();
@@ -94,7 +94,7 @@ describe("GlobalErrorBoundary", () => {
 
     const user = userEvent.setup();
     renderErrorRoute(new Error("boom"));
-    await user.click(screen.getByRole("button", { name: "返回项目" }));
+    await user.click(screen.getByRole("button", { name: "返回空间" }));
 
     expect(replace).toHaveBeenCalledWith("/#/");
     expect(reload).toHaveBeenCalledTimes(1);
@@ -114,7 +114,7 @@ describe("GlobalErrorBoundary", () => {
 
     const user = userEvent.setup();
     renderErrorRoute(new Error("boom"));
-    await user.click(screen.getByRole("button", { name: "返回项目" }));
+    await user.click(screen.getByRole("button", { name: "返回空间" }));
 
     expect(replaceState).not.toHaveBeenCalled();
     expect(reload).toHaveBeenCalledTimes(1);

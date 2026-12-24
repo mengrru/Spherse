@@ -54,7 +54,7 @@ describe("ProjectScope not-found fallback", () => {
 
   it("shows a back-to-connect button on web and navigates to the connect page", async () => {
     setup();
-    expect(screen.getByText("Project not found")).toBeInTheDocument();
+    expect(screen.getByText("Space not found")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Back to connect page" }));
     expect(screen.getByTestId("location")).toHaveTextContent("/");
@@ -62,7 +62,7 @@ describe("ProjectScope not-found fallback", () => {
 
   it("does not show the back-to-connect button on desktop", () => {
     setup(createMockHostBridge());
-    expect(screen.getByText("Project not found")).toBeInTheDocument();
+    expect(screen.getByText("Space not found")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Back to connect page" })).toBeNull();
   });
 

@@ -217,7 +217,7 @@ describe("Browser project zip import and export (OPFS + real runtime)", () => {
       filename: exportedZip.filename,
       blob: new Blob([exportedZip.body], { type: "application/zip" }),
     };
-    expect(exported.filename).toBe("spherse项目备份-我的魔法世界.zip");
+    expect(exported.filename).toBe("spherse空间备份-我的魔法世界.zip");
     expect(exported.blob.type).toBe("application/zip");
     expect(exported.blob.size).toBeGreaterThan(0);
 
@@ -335,7 +335,7 @@ describe("Browser project zip import and export (OPFS + real runtime)", () => {
       filename: exportedZip.filename,
       blob: new Blob([exportedZip.body], { type: "application/zip" }),
     };
-    expect(exported.filename).toBe("spherse项目备份-可分享世界-template.zip");
+    expect(exported.filename).toBe("spherse空间备份-可分享世界-template.zip");
 
     const imported = await client.call<{ projectId: string; projectRoot: string; name: string }>(
       "browser.importProject",
@@ -384,22 +384,22 @@ describe("Browser project zip import and export (OPFS + real runtime)", () => {
     const tplLong = buildProjectExportFilename(longCjk, "template");
     expect(new TextEncoder().encode(fullLong).byteLength).toBeLessThanOrEqual(255);
     expect(new TextEncoder().encode(tplLong).byteLength).toBeLessThanOrEqual(255);
-    expect(fullLong.startsWith("spherse项目备份-")).toBe(true);
+    expect(fullLong.startsWith("spherse空间备份-")).toBe(true);
     expect(fullLong.endsWith(".zip")).toBe(true);
-    expect(tplLong.startsWith("spherse项目备份-")).toBe(true);
+    expect(tplLong.startsWith("spherse空间备份-")).toBe(true);
     expect(tplLong.endsWith("-template.zip")).toBe(true);
 
     const longEmoji = "🪄".repeat(70);
     const emojiTpl = buildProjectExportFilename(longEmoji, "template");
     expect(new TextEncoder().encode(emojiTpl).byteLength).toBeLessThanOrEqual(255);
-    expect(emojiTpl).toMatch(/^spherse项目备份-🪄+-template\.zip$/u);
+    expect(emojiTpl).toMatch(/^spherse空间备份-🪄+-template\.zip$/u);
 
     const trailingDotsAfterTrim = `${"a".repeat(220)} ...extra`;
     expect(buildProjectExportFilename(trailingDotsAfterTrim, "template")).toBe(
-      `spherse项目备份-${"a".repeat(220)}-template.zip`,
+      `spherse空间备份-${"a".repeat(220)}-template.zip`,
     );
-    expect(buildProjectExportFilename("   ...", "full")).toBe("spherse项目备份-project.zip");
-    expect(buildProjectExportFilename("", "template")).toBe("spherse项目备份-project-template.zip");
+    expect(buildProjectExportFilename("   ...", "full")).toBe("spherse空间备份-space.zip");
+    expect(buildProjectExportFilename("", "template")).toBe("spherse空间备份-space-template.zip");
   });
 
   it("imports desktop zip with mcp.json without mounting mcpPlugin or exposing MCP capabilities", async () => {

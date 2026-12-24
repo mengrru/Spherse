@@ -314,7 +314,7 @@ test("new-session button is hover/focus-visible on wide screens and always visib
     await expect.poll(getActionStyle).toEqual({ opacity: "1", pointerEvents: "auto" });
 
     await page.setViewportSize({ width: 390, height: 844 });
-    const openPanelBtn = page.getByRole("button", { name: "打开项目面板" });
+    const openPanelBtn = page.getByRole("button", { name: "打开空间面板" });
     await expect(openPanelBtn).toBeVisible({ timeout: 5000 });
     await openPanelBtn.click();
     const drawer = page.locator("[data-side-panel-drawer]");

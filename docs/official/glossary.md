@@ -8,6 +8,7 @@
 
 | 术语 | 定义 | 详见 |
 |---|---|---|
+| 空间（Space） | 对外产品概念称呼，对应一个用户数据目录及其 `.spherse/` 元数据；底层持久化（`project.yaml`）、RPC（`projects.*`/`projectId`）与代码符号沿用 `project` | [data-conventions.md](data-conventions.md) |
 | Agent | 拥有独立 system prompt、工具权限、skill、MCP 与触发器的运行实体，目录 `.spherse/agents/{slug}/` | [data-conventions.md](data-conventions.md) |
 | agent slug | agent 目录名 = `slugBase`（name 派生）+ `shortId`（UUID 前缀），创建后不变 | [data-conventions.md](data-conventions.md) |
 | profile.md | agent 定义文件：YAML frontmatter（name / tools / context / yolo 等）+ system prompt 正文 | [data-conventions.md](data-conventions.md) |
@@ -87,7 +88,7 @@
 | 术语 | 定义 | 详见 |
 |---|---|---|
 | 技能市场 | 从 OSS 拉取 skill manifest 并按 `{name, version}` 下载 zip 覆盖安装到 `.spherse/skills/` 的市场，项目级 RPC 方法组（`skills.*`） | [data-conventions.md](data-conventions.md) |
-| 项目市场 | 从 OSS 拉取项目 manifest 并下载 zip 安装的全局市场（零项目可用）：desktop 解压到选定目录经 `open-project` 打开，browser 直接解压至 OPFS | [data-conventions.md](data-conventions.md) |
+| 项目市场（对外称「空间市场」） | 从 OSS 拉取项目 manifest 并下载 zip 安装的全局市场（零空间可用）：desktop 解压到选定目录经 `open-project` 打开，browser 直接解压至 OPFS | [data-conventions.md](data-conventions.md) |
 | 提示词模板市场 | 从 OSS 按语言拉取提示词 JSON（`spherse/prompts/{lang}.json`）供 Agent dialog 浏览/复制的全局市场，无安装步骤 | [data-conventions.md](data-conventions.md) |
 
 ## 触发器与 MCP
@@ -120,7 +121,7 @@
 | Feature Gate | 统一声明式功能开关（`FEATURE_RULES` + `useFeature` / `FeatureGate`），按 `surface × viewport × pointer × channels × runtimeCapabilities` 五维求值 | [architecture/frontend.md](architecture/frontend.md) |
 | 内容区分窗（split pane） | 内容区右侧固定显示单文件的只读窗格，与左栏路由解耦，按项目持久化文件与比例，与浮窗独立 | [architecture/frontend.md](architecture/frontend.md) |
 | 内容区标签页（tab） | 右侧内容区顶部标签栏一项，由当前 chat/file/browser 路由派生并按项目持久化，非活跃不渲染 | [architecture/frontend.md](architecture/frontend.md) |
-| 项目首页（home page） | 项目根路由主入口与固定首标签（`project.yaml` `welcomePage.path`，缺省 `index.html`；`navigate` `{ kind: "welcome" }` 与 `[data-tab="welcome"]`） | [data-conventions.md](data-conventions.md) |
+| 项目首页（对外称「空间首页」） | 空间根路由主入口与固定首标签（`project.yaml` `welcomePage.path`，缺省 `index.html`；`navigate` `{ kind: "welcome" }` 与 `[data-tab="welcome"]`） | [data-conventions.md](data-conventions.md) |
 | 自定义侧边面板（custom side panel） | `ProjectPanel` 的可切换透明 iframe 视图（`project.yaml` `sidePanel.path`，保留底部工具条），区别于整条左侧栏 `side panel` | [data-conventions.md](data-conventions.md) |
 | 浮动面板（floating panel） | 项目级全屏透明悬浮 HTML 面板（`project.yaml` `floatingPanels`，上限 20，平时无外框、桌面悬停/触屏轻触唤出宿主外框） | [data-conventions.md](data-conventions.md) |
 | chat session store | chat 的 Zustand store（`useChatSessionStore`），持有 Entry 状态、连接投影、分页与 actions | [architecture/chat.md](architecture/chat.md) |

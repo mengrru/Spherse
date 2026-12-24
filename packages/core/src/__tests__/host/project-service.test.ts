@@ -181,7 +181,7 @@ describe("ProjectService — config delegation", () => {
 
   it("reads and updates index", async () => {
     const index = await project.readIndex();
-    expect(index).toContain("未命名项目");
+    expect(index).toContain("未命名空间");
     await project.updateIndex("# Updated Index");
     expect(await project.readIndex()).toBe("# Updated Index");
   });

@@ -55,7 +55,7 @@ async function closeProjectViaProjectSwitcher(page: Page): Promise<void> {
   const switcher = page.locator("[data-project-switcher]").first();
   await expect(switcher).toBeVisible();
   await switcher.click();
-  await page.getByRole("menuitem", { name: "关闭项目", exact: true }).click();
+  await page.getByRole("menuitem", { name: "关闭空间", exact: true }).click();
 }
 
 test("closing a streaming project disconnects its chat runtime", async () => {
@@ -120,7 +120,7 @@ test("reopening a closed project after restart starts clean", async () => {
     await openProjectInApp(page, project);
     await navigateToProjectRoot(page, project.projectId);
 
-    await expect(page.getByText("项目不存在")).toHaveCount(0);
+    await expect(page.getByText("空间不存在")).toHaveCount(0);
     await expect(page.locator("[data-chat-composer]")).toHaveCount(0);
     await expect(page.getByText("Spherse", { exact: true }).first()).toBeVisible({ timeout: 10_000 });
   } finally {

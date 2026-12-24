@@ -92,8 +92,8 @@ test("marketplace download installs and opens the project", async () => {
 
     await expect(page.getByText("搭建属于你自己的世界")).toBeVisible({ timeout: 30_000 });
 
-    await page.getByRole("button", { name: /逛逛项目市场/ }).click();
-    await expect(page.getByRole("heading", { name: "项目市场" })).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: /逛逛空间市场/ }).click();
+    await expect(page.getByRole("heading", { name: "空间市场" })).toBeVisible({ timeout: 15_000 });
 
     const card = page.locator("[data-market-project='e2e-world']");
     await expect(card).toBeVisible({ timeout: 15_000 });

@@ -25,7 +25,7 @@ export const zhCN = {
   // 首页第一张功能卡片，说明项目目录既是共享数据源，也是用户可直接管理的文件空间。
   "feature.workspace.title": "一个文件夹，就是共享数据空间",
   // 首页第一张功能卡片描述，强调数据本地保存以及多个 Agent 对同一项目内容协作。
-  "feature.workspace.desc": "文件保存在本地，用户可以直接查看、编辑和备份；多个 Agent 围绕同一份项目数据分工协作。",
+  "feature.workspace.desc": "文件保存在本地，用户可以直接查看、编辑和备份；多个 Agent 围绕同一空间的数据分工协作。",
   // 首页第二张功能卡片，说明每个 Agent 拥有彼此隔离的能力与体验配置。
   "feature.agents.title": "每个 Agent 都真正独立",
   // 首页第二张功能卡片描述，列出 Agent 级提示词、权限、Skill、MCP、会话和主题配置。
@@ -41,11 +41,11 @@ export const zhCN = {
   // 首页第五张功能卡片，说明项目 HTML 可成为调用 Agent 运行时的交互应用。
   "feature.apps.title": "把内容做成可交互应用",
   // 首页第五张功能卡片描述，说明内置预览服务和 UI SDK 提供的主要交互能力。
-  "feature.apps.desc": "直接运行项目中的 HTML，并通过 UI SDK 读写数据、创建会话、发送消息和触发 Agent。",
+  "feature.apps.desc": "直接运行空间中的 HTML，并通过 UI SDK 读写数据、创建会话、发送消息和触发 Agent。",
   // 首页第六张功能卡片，说明项目文件夹可携带完整运行配置进行复制和分享。
   "feature.portable.title": "整个 Workspace 都能分享",
   // 首页第六张功能卡片描述，强调接收者获得的是包含数据和运行能力的完整作品。
-  "feature.portable.desc": "数据、Agent、Skill、自动化、主题和页面随项目目录一同分发，打开后即可运行和继续扩展。",
+  "feature.portable.desc": "数据、Agent、Skill、自动化、主题和页面随空间文件夹一同分发，打开后即可运行和继续扩展。",
   // 首页第七张功能卡片，说明用户可通过受保护的 Web 入口从移动设备访问桌面运行时。
   "feature.mobile.title": "离开电脑也能继续访问",
   // 首页第七张功能卡片描述，说明扫码连接和 Tunnel 带来的跨设备使用体验。
@@ -100,8 +100,8 @@ export const zhCN = {
   "download.viewOnGithub": "在 GitHub 查看",
 
   "cases.pageTitle": "案例",
-  "cases.pageSubtitle": "下载示例项目，体验 Spherse 的更多可能",
-  "cases.download": "下载示例项目",
+  "cases.pageSubtitle": "下载示例空间，体验 Spherse 的更多可能",
+  "cases.download": "下载示例空间",
   // 案例卡片截图的无障碍标签：点击放大查看
   "cases.viewLarger": "查看大图",
   // 文档页（/docs）标题；文章内容在 src/content/docs/ 下的三语 md 中维护，不走本 catalog

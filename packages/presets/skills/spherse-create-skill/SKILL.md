@@ -1,6 +1,6 @@
 ---
 name: spherse-create-skill
-description: 当用户想要创建自定义 skill 时使用，涵盖 skill 的两个层级（project-level 与 agent-level）、标准目录结构与 SKILL.md 格式规范
+description: 当用户想要创建自定义 skill 时使用，涵盖 skill 的两个层级（空间级 `project-level` 与 agent-level）、标准目录结构与 SKILL.md 格式规范
 ---
 
 # 创建自定义 Skill
@@ -13,14 +13,14 @@ Skill 按作用范围分为两个层级：
 
 | 层级 | 目录路径 | 作用范围 |
 |------|----------|----------|
-| **Project-level** | `.spherse/skills/{skill-name}/` | 项目内所有 agent 共享 |
+| **空间级（Project-level）** | `.spherse/skills/{skill-name}/` | 空间内所有 agent 共享 |
 | **Agent-level** | `.spherse/agents/{agent-slug}/skills/{skill-name}/` | 仅该 agent 私有 |
 
 ### 如何选择
 
-- **Project-level**：适用于所有 agent 都应遵循的通用规范（如世界观术语表、项目写作风格、文件命名约定）。
+- **空间级（Project-level）**：适用于所有 agent 都应遵循的通用规范（如世界观术语表、空间写作风格、文件命名约定）。
 - **Agent-level**：适用于某个 agent 专属的工作方式（如某个角色扮演 agent 的对话风格、某个助手 agent 的特定输出格式）。Agent-level skill 放在该 agent 自己的目录下，不污染其它 agent 的 skill 列表。
-- 项目根目录的 `.agents/skills/{skill-name}/` 也会作为 project-level 兼容目录被载入。已有项目可以直接复用该目录；新建 Skill 时仍优先写入 `.spherse/skills`，因为 Skill Panel、安装与市场更新只管理这个主目录。
+- 空间根目录的 `.agents/skills/{skill-name}/` 也会作为 `project-level` 兼容目录被载入。已有空间可以直接复用该目录；新建 Skill 时仍优先写入 `.spherse/skills`，因为 Skill Panel、安装与市场更新只管理这个主目录。
 
 ### 优先级
 
@@ -69,7 +69,7 @@ frontmatter 之后的 Markdown 内容即为 skill 的指令正文。这部分会
 ```markdown
 ---
 name: fiction-style
-description: 项目统一的小说写作风格规范，包括人称、时态、对话格式与章节结构约定
+description: 空间统一的小说写作风格规范，包括人称、时态、对话格式与章节结构约定
 ---
 
 # 小说写作风格规范
@@ -95,7 +95,7 @@ description: 项目统一的小说写作风格规范，包括人称、时态、�
 
 使用 `write_file` 工具直接写入文件。`write_file` 会自动创建不存在的父目录。
 
-### 创建 Project-level Skill
+### 创建空间级（Project-level）Skill
 
 ```text
 路径：.spherse/skills/{skill-name}/SKILL.md
@@ -129,4 +129,4 @@ skill 目录在每次 session 启动时被扫描并合并进 skill catalog。因
 
 - 只覆盖你需要封装的指令，skill 应聚焦单一主题，避免把无关内容塞进同一个 skill
 - `description` 要写得让 agent 能判断何时该加载它——描述应点明 skill 解决什么问题、适用于什么场景
-- companion files 不要放敏感信息（如密钥），skill 文件可被项目内有读权限的 agent 读取
+- companion files 不要放敏感信息（如密钥），skill 文件可被空间内有读权限的 agent 读取

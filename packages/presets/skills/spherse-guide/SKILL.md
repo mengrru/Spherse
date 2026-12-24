@@ -1,20 +1,20 @@
 ---
 name: spherse-guide
-description: 当用户询问 Spherse 是什么、能做什么、如何开始或如何使用项目、Agent、会话、全局搜索、快捷链接、工具、Skill、MCP、触发器、HTML Workspace、数据应用、主题、图片、移动端与设置时使用；提供准确的产品能力介绍
+description: 当用户询问 Spherse 是什么、能做什么、如何开始或如何使用空间、Agent、会话、全局搜索、快捷链接、工具、Skill、MCP、触发器、HTML Workspace、数据应用、主题、图片、移动端与设置时使用；提供准确的产品能力介绍
 ---
 
 # Spherse 使用指南
 
-Spherse 是一个本地运行、开箱即用的个人 Agent 运行时。一个普通文件夹就是一个项目，多个拥有独立提示词、工具、Skill、MCP、自动化和会话的 Agent 围绕同一份用户文件协作。Agent 还可以生成 HTML 页面，并通过 UI SDK 把文件、会话和数据能力组合成可交互的 Workspace。
+Spherse 是一个本地运行、开箱即用的个人 Agent 运行时。一个普通文件夹就是一个空间（Space，底层配置与 API 沿用 `project`），多个拥有独立提示词、工具、Skill、MCP、自动化和会话的 Agent 围绕同一份用户文件协作。Agent 还可以生成 HTML 页面，并通过 UI SDK 把文件、会话和数据能力组合成可交互的 Workspace。
 
 ## 核心概念
 
-### 项目
+### 空间
 
-项目就是用户磁盘上的普通文件夹：
+空间就是用户磁盘上的普通文件夹（浏览器本地版存于 OPFS）：
 
 ```text
-project-root/
+space-root/
 ├── AGENTS.md
 ├── 用户文件...
 └── .spherse/
@@ -24,10 +24,10 @@ project-root/
     └── agents/
 ```
 
-- 普通文件是项目主体，可继续使用外部编辑器和版本控制管理。
-- `AGENTS.md` 是所有 Agent 共享的项目指令，用户与启用了文件写入工具（`write_file` / `edit_file`）的 Agent 都可以编辑；Agent 不可移动或经复制覆盖它。
-- `.spherse` 保存项目 ID、Agent、会话、主题、Skill、MCP、触发器等平台元数据。
-- 桌面端可以同时打开多个项目，并从左侧项目头像切换。
+- 普通文件是空间主体，可继续使用外部编辑器和版本控制管理。
+- `AGENTS.md` 是所有 Agent 共享的空间指令，用户与启用了文件写入工具（`write_file` / `edit_file`）的 Agent 都可以编辑；Agent 不可移动或经复制覆盖它。
+- `.spherse` 保存空间 ID（`project.yaml`）、Agent、会话、主题、Skill、MCP、触发器等平台元数据。
+- 桌面端可以同时打开多个空间，并从左下角空间切换菜单切换。
 
 ### Agent
 
@@ -44,7 +44,7 @@ project-root/
 
 Agent 创建界面可配置 Prompt、工具、上下文文件、时间感知、快捷链接、聊天主题和 YOLO 模式。工具必须显式启用；未启用的工具不会交给模型。
 
-新建项目会自带一个预设 Agent「小助手」：通用型助手，默认开启除 `run_command` 外的全部工具，可随时在界面中修改或删除。
+新建空间会自带一个预设 Agent「小助手」：通用型助手，默认开启除 `run_command` 外的全部工具，可随时在界面中修改或删除。
 
 ### 会话
 
@@ -61,9 +61,9 @@ Agent 创建界面可配置 Prompt、工具、上下文文件、时间感知、�
 
 ## 功能地图
 
-### 项目文件与内容浏览
+### 空间文件与内容浏览
 
-桌面端 Files 区域支持浏览、新建、编辑、保存、删除文件和目录，也可以复制项目相对路径或将文件打开为多个浮窗。
+桌面端 Files 区域支持浏览、新建、编辑、保存、删除文件和目录，也可以复制空间相对路径或将文件打开为多个浮窗。
 
 Content Browser 支持：
 
@@ -74,35 +74,35 @@ Content Browser 支持：
 - 外部文件变化自动刷新
 - 二进制文件交给系统默认应用打开
 
-用户可在 Files 区域配置“AI 读取限制”，禁止 Agent 读取和写入指定项目路径。该策略不限制 `run_command` 启动的子进程。
+用户可在 Files 区域配置“AI 读取限制”，禁止 Agent 读取和写入指定空间路径。该策略不限制 `run_command` 启动的子进程。
 
 ### 全局搜索
 
-在当前项目内同时搜索会话消息和文件，入口：左下角项目切换菜单 →「搜索」，或按 `⌘P` / `Ctrl P`。
+在当前空间内同时搜索会话消息和文件，入口：左下角空间切换菜单 →「搜索」，或按 `⌘P` / `Ctrl P`。
 
 - 聊天结果按消息内容匹配，显示会话标题、匹配片段和时间，点击跳转到会话中的对应消息
 - 文件结果按路径模糊匹配，点击在 Content Browser 中打开
 - 支持键盘操作：`↑` / `↓` 选择，`Enter` 打开
 
-### 项目首页
+### 空间首页
 
-项目根路由可以展示一个自定义 HTML 页面或图片（`html`、`png`、`webp`、`svg` 等常见格式），适合作为项目首页、导航入口、仪表盘或世界观导览。
+空间根路由可以展示一个自定义 HTML 页面或图片（`html`、`png`、`webp`、`svg` 等常见格式），适合作为空间首页、导航入口、仪表盘或世界观导览。
 
-配置方式：左下角项目切换菜单 →「设置 → 首页」→ 填写项目内相对路径，或者由启用了 `manage_project_config` 工具的 Agent 在对话中通过 `update_welcome_page` 设置（路径会经过校验，建议先确保目标文件已存在再更新配置）。清空配置可恢复默认；未显式配置时自动尝试项目根目录的 `index.html`。首页文件或 `project.yaml` 配置被修改后会自动刷新；文件缺失或加载失败时回退到默认空状态。
+配置方式：左下角空间切换菜单 →「设置 → 首页」→ 填写空间内相对路径，或者由启用了 `manage_project_config` 工具的 Agent 在对话中通过 `update_welcome_page` 设置（路径会经过校验，建议先确保目标文件已存在再更新配置）。清空配置可恢复默认；未显式配置时自动尝试空间根目录的 `index.html`。首页文件或 `project.yaml` 配置被修改后会自动刷新；文件缺失或加载失败时回退到默认空状态。
 
 ### 自定义侧边面板
 
-项目左侧面板（Agent/session 列表、文件树与 Skill 面板区域）可以被一个项目内 HTML 页面整体替换（透明 iframe 渲染，约 260px 窄栏），适合作为常驻导航、快捷操作或状态面板。仅支持 `html` / `htm`，不支持图片。
+空间左侧面板（Agent/session 列表、文件树与 Skill 面板区域）可以被一个空间内 HTML 页面整体替换（透明 iframe 渲染，约 260px 窄栏），适合作为常驻导航、快捷操作或状态面板。仅支持 `html` / `htm`，不支持图片。
 
-配置方式：左下角项目切换菜单 →「设置 → 侧边面板」→ 填写项目内相对路径，或者由启用了 `manage_project_config` 工具的 Agent 在对话中通过 `update_side_panel` 设置（路径会经过校验，传 `null` 清除，建议先确保 HTML 文件已存在再更新配置）。配置后默认显示自定义面板，可通过左下角项目切换菜单中的「显示默认/自定义侧边面板」切换，每个项目独立记忆。配置清除或文件不可达时自动回落默认面板；面板 HTML 与 `project.yaml` 变更后自动刷新。
+配置方式：左下角空间切换菜单 →「设置 → 侧边面板」→ 填写空间内相对路径，或者由启用了 `manage_project_config` 工具的 Agent 在对话中通过 `update_side_panel` 设置（路径会经过校验，传 `null` 清除，建议先确保 HTML 文件已存在再更新配置）。配置后默认显示自定义面板，可通过左下角空间切换菜单中的「显示默认/自定义侧边面板」切换，每个空间独立记忆。配置清除或文件不可达时自动回落默认面板；面板 HTML 与 `project.yaml` 变更后自动刷新。
 
 生成面板 HTML 前加载 `spherse-write-html`：面板为窄栏且背景透明（不设 `body` 背景可透出应用侧边栏背景色），SDK 全量可用但没有会话上下文——`spherse.runtime` 恒为 `null`，不要 `await spherse.getRuntime()`（永远不会 resolve）。
 
 ### 浮动面板
 
-项目级全屏浮动 HTML 接入点，单个项目最多可配置 **20** 个浮动面板（仅支持 `html` / `htm`，不支持图片），平时无外框、背景透明悬浮在工作区之上，适合常驻状态条、小挂件、快捷工具或装饰元素。
+空间级全屏浮动 HTML 接入点，单个空间最多可配置 **20** 个浮动面板（仅支持 `html` / `htm`，不支持图片），平时无外框、背景透明悬浮在工作区之上，适合常驻状态条、小挂件、快捷工具或装饰元素。
 
-- 配置方式：左下角项目切换菜单 →「设置 → 浮动面板」→ 添加、显示/隐藏、编辑名称与路径、重置位置或删除；也可以由启用了 `manage_project_config` 工具的 Agent 通过 `add_floating_panel` / `update_floating_panel` / `remove_floating_panel` 管理（建议先确保目标 HTML 文件已存在再添加），并可通过 `floating_panel_default_size`（`{ width, height }`，宽 `120–2400`、高 `80–1800`）与 `floating_panel_default_position`（`{ anchor: "top-left" | "top-right" | "bottom-left" | "bottom-right", offsetX?, offsetY? }`，边距 `0–4000` 默认 `20`）指定面板初始默认尺寸与停靠角落（未手动拖拽/缩放或点击「重置位置」时生效）。
+- 配置方式：左下角空间切换菜单 →「设置 → 浮动面板」→ 添加、显示/隐藏、编辑名称与路径、重置位置或删除；也可以由启用了 `manage_project_config` 工具的 Agent 通过 `add_floating_panel` / `update_floating_panel` / `remove_floating_panel` 管理（建议先确保目标 HTML 文件已存在再添加），并可通过 `floating_panel_default_size`（`{ width, height }`，宽 `120–2400`、高 `80–1800`）与 `floating_panel_default_position`（`{ anchor: "top-left" | "top-right" | "bottom-left" | "bottom-right", offsetX?, offsetY? }`，边距 `0–4000` 默认 `20`）指定面板初始默认尺寸与停靠角落（未手动拖拽/缩放或点击「重置位置」时生效）。
 - 外框唤出与交互：桌面端鼠标悬停约 250ms 在面板外缘自动浮出极简外框（可拖动位置、拉边缩放大小、刷新、隐藏或右键打开菜单），移出自动收起；移动端轻触面板唤出外框，点击面板外空白处收起。位置与尺寸按本机记忆，隐藏态会卸载面板释放资源。
 - 编写浮动面板 HTML 前加载 `spherse-write-html`：不设不透明 `body` 背景即可透明悬浮；不要在 `:root` 设置 `color-scheme: dark` 或 `light dark`（否则暗色模式下与宿主 iframe 不一致会被浏览器强涂不透明背景），暗色适配用 CSS 变量配合 `@media (prefers-color-scheme: dark)` 或 `spherse.on("host:change")` 完成。SDK 全量可用且 `spherse.getHost().container === "floating-panel"`；同样没有会话上下文（`spherse.runtime` 恒为 `null`，不要 `await spherse.getRuntime()`）。
 
@@ -117,9 +117,9 @@ Content Browser 支持：
 | 结构化数据 | `read_data`、`query_data`、`mutate_data` |
 | 交互与展示 | `ask_user`、`render_card`、`generate_image` |
 | 网页搜索 | `web_search`（需在设置中配置 DeepSeek API Key，搜索词发送给 DeepSeek 并额外计费；未配置时该工具对模型不可见） |
-| 项目协作 | `load_skill`、`emit_trigger_event` |
+| 空间协作 | `load_skill`、`emit_trigger_event` |
 | 记忆 | `memory_save`、`memory_recall`、`memory_delete`、`memory_core_append`、`memory_core_replace`（在 Agent 右键菜单「记忆」中开启后自动获得，无需在工具列表勾选） |
-| 高级操作 | `run_command`、`manage_agent`、`manage_trigger`、`manage_project_config`（Agent 配置界面中三个 `manage_*` 合并为单一「管理项目」选项，勾选即同时启用） |
+| 高级操作 | `run_command`、`manage_agent`、`manage_trigger`、`manage_project_config`（Agent 配置界面中三个 `manage_*` 合并为单一「管理空间」选项，勾选即同时启用） |
 
 `run_command` 以及 `manage_agent` / `manage_trigger` 的写操作通常需要用户审批。`run_command` 以当前系统用户权限执行，没有 OS 级沙箱，文件访问限制也不约束其子进程；只应批准可信命令。YOLO 模式会跳过逐次审批，应谨慎启用。
 
@@ -134,14 +134,14 @@ agent-level > .spherse/skills > .agents/skills > builtin
 ```
 
 - builtin：随 Spherse 发布，升级应用时更新
-- project：主目录 `.spherse/skills/{name}/SKILL.md`，兼容载入 `.agents/skills/{name}/SKILL.md`
+- 空间级（`project`）：主目录 `.spherse/skills/{name}/SKILL.md`，兼容载入 `.agents/skills/{name}/SKILL.md`
 - agent-level：`.spherse/agents/{agent-slug}/skills/{name}/SKILL.md`
 
-桌面端 Skills 区域可以浏览、创建和编辑项目 Skill，也可以从 ZIP 安装。创建自定义 Skill 时加载 `spherse-create-skill`。
+桌面端 Skills 区域可以浏览、创建和编辑空间 Skill，也可以从 ZIP 安装。创建自定义 Skill 时加载 `spherse-create-skill`。
 
 当前专项内建 Skill：
 
-- `spherse-create-ui-theme`：项目 UI 主题
+- `spherse-create-ui-theme`：空间 UI 主题
 - `spherse-create-agent-chat-theme`：Agent 聊天主题
 - `spherse-use-ui-sdk`：HTML 中使用 `window.spherse`
 - `spherse-build-data-app`：页面与 Agent 共同参与的数据应用
@@ -182,28 +182,28 @@ MCP Server 可能执行本地程序或接收敏感 headers/env，只配置可信
 
 ### 快捷链接
 
-每个 Agent 可以配置一组快捷链接（项目内文件路径），显示为聊天窗口顶部的按钮，一键打开常用文件：
+每个 Agent 可以配置一组快捷链接（空间内文件路径），显示为聊天窗口顶部的按钮，一键打开常用文件：
 
-- 配置入口：Agent 配置界面「个性化」标签页，选择项目内文件；也可以让启用了 `manage_agent` 的 Agent 在对话中通过 `quick_links` 参数修改（全量替换，空数组清除）
+- 配置入口：Agent 配置界面「个性化」标签页，选择空间内文件；也可以让启用了 `manage_agent` 的 Agent 在对话中通过 `quick_links` 参数修改（全量替换，空数组清除）
 - 按钮文本显示文件名（不含扩展名），悬浮显示完整路径
 - 桌面端点击打开文件浮窗，移动端从聊天窗口顶部滑出文件面板
 
 ### HTML Workspace 与 UI SDK
 
-HTML 可作为项目首页、自定义侧边面板、浮动面板、Content Browser 页面或聊天 HtmlCard。Spherse 会自动注入 `window.spherse`，页面不需要加载 SDK 脚本，也不应手写 `postMessage` wrapper。
+HTML 可作为空间首页、自定义侧边面板、浮动面板、Content Browser 页面或聊天 HtmlCard。Spherse 会自动注入 `window.spherse`，页面不需要加载 SDK 脚本，也不应手写 `postMessage` wrapper。
 
 HTML 可以：
 
 - 感知宿主主题、语言、视口、所在容器与运行期能力（`getHost` / `host:change`）
-- 在主视图、浮窗或分栏打开项目文件与会话
+- 在主视图、浮窗或分栏打开空间文件与会话
 - 创建会话、向会话发送消息并查询运行状态
 - 弹 toast、调用宿主确认框、写入剪贴板、上传与导出下载文件
 - 触发 Agent 自动化事件
-- 读取只读的项目、Agent、会话（含搜索与分页）和文件信息
+- 读取只读的空间、Agent、会话（含搜索与分页）和文件信息
 - 读写并按 `$manifest` 查询/变更 `*.data.json`
 - 订阅文件/目录、导航、宿主、会话与 Agent 变化
 
-只有聊天 HtmlCard 能通过 `spherse.runtime` / `getRuntime()` 获得当前 `projectId`、`agentId` 和 `sessionId`；项目首页、自定义侧边面板、浮动面板和普通文件预览没有会话上下文。
+只有聊天 HtmlCard 能通过 `spherse.runtime` / `getRuntime()` 获得当前 `projectId`、`agentId` 和 `sessionId`；空间首页、自定义侧边面板、浮动面板和普通文件预览没有会话上下文。
 
 生成或修改 HTML 前加载 `spherse-write-html`，查询 SDK 细节时加载 `spherse-use-ui-sdk`。
 
@@ -222,10 +222,10 @@ HTML 可以：
 三类外观设置：
 
 - 应用外观：设置中选择浅色、深色或跟随系统
-- 项目主题：`.spherse/theme.css`，作用于整个项目工作区
+- 空间主题：`.spherse/theme.css`，作用于整个空间工作区
 - Agent 聊天主题：`.spherse/agents/{slug}/theme.css`，作用于该 Agent 的主聊天和浮动聊天
 
-项目主题和 Agent 主题支持热重载。创建主题时使用对应内建 Skill，不要猜测 CSS token 或 `data-*` 选择器。
+空间主题和 Agent 主题支持热重载。创建主题时使用对应内建 Skill，不要猜测 CSS token 或 `data-*` 选择器。
 
 ### 图片附件与图片生成
 
@@ -234,46 +234,46 @@ HTML 可以：
 - 聊天图片附件：用户上传图片作为模型输入，是否能理解取决于所选文本模型是否支持视觉输入。
 - `generate_image`：Agent 调用图片 Provider 创建新图片，需要在设置中配置图片模型和 API Key。
 
-生成图片会保存到 `.spherse/generated-images/` 并显示为聊天卡片，桌面端可将其导出到项目目录。
+生成图片会保存到 `.spherse/generated-images/` 并显示为聊天卡片，桌面端可将其导出到空间目录。
 
 ### 网页搜索
 
-`web_search` 通过 DeepSeek API 的内置搜索能力联网查询，返回搜索总结与来源链接。与 Agent 使用哪个文本模型无关，只要设置中配置了 DeepSeek API Key 即可用；每次搜索会额外消耗 DeepSeek token。未配置 Key 时该工具不会出现在模型可用工具中。已有项目的 Agent 需在配置界面手动勾选「网页搜索」。
+`web_search` 通过 DeepSeek API 的内置搜索能力联网查询，返回搜索总结与来源链接。与 Agent 使用哪个文本模型无关，只要设置中配置了 DeepSeek API Key 即可用；每次搜索会额外消耗 DeepSeek token。未配置 Key 时该工具不会出现在模型可用工具中。已有空间的 Agent 需在配置界面手动勾选「网页搜索」。
 
 ### 移动端 Web
 
 桌面端「设置 → 移动端」可启用远程访问：Quick 模式通过 Cloudflare Quick Tunnel 提供地址和二维码，Manual 模式自行配置反向代理和公开域名。手机端可远程聊天、浏览 Agent、会话、文件和 HTML。
 
-Web 端不是独立运行时（桌面应用必须保持运行），可远程聊天、浏览与编辑项目文件、管理 Agent/触发器/MCP/记忆及交互式 HTML；不提供本地项目目录打开、关闭项目、本地文件外开、应用更新与桌面调试等桌面专属能力。URL、token 和二维码都是访问凭据，不应公开分享。
+Web 端不是独立运行时（桌面应用必须保持运行），可远程聊天、浏览与编辑空间文件、管理 Agent/触发器/MCP/记忆及交互式 HTML；不提供本地空间目录打开、关闭空间、本地文件外开、应用更新与桌面调试等桌面专属能力。URL、token 和二维码都是访问凭据，不应公开分享。
 
 ### 设置与调试
 
 全局设置包括文本模型与 Provider API Key（含自定义 OpenAI-compatible Provider）、temperature/top-p、图片模型、语言外观、移动端访问和版本更新。
 
-Debug Tools（开发模式直接可用，生产版从设置开启）提供 DevTools、renderer reload、流式日志、Turn Context 下载等。调试导出可能包含 system prompt、会话和项目内容，应视为敏感数据。
+Debug Tools（开发模式直接可用，生产版从设置开启）提供 DevTools、renderer reload、流式日志、Turn Context 下载等。调试导出可能包含 system prompt、会话和空间内容，应视为敏感数据。
 
 ## 按目标推荐路径
 
 | 用户目标 | 推荐路径 |
 |---|---|
 | 让 Agent 阅读和维护现有资料 | 打开资料目录 → 创建 Agent → 配置 Prompt、文件工具和上下文文件 → 新建会话 |
-| 建立不同职责的协作团队 | 创建多个 Agent → 分别配置职责、工具和 Skill → 让它们围绕同一项目文件工作 |
-| 固化重复工作方法 | 创建 project 或 agent-level Skill → 为相关 Agent 启用 `load_skill` |
+| 建立不同职责的协作团队 | 创建多个 Agent → 分别配置职责、工具和 Skill → 让它们围绕同一空间文件工作 |
+| 固化重复工作方法 | 创建空间级（`project-level`）或 agent-level Skill → 为相关 Agent 启用 `load_skill` |
 | 让 Agent 记住用户偏好或长期约定 | Agent 右键菜单 →「记忆」→ 开启 → 让它在会话中保存与检索记忆 |
 | 接入外部系统或工具 | 从 Agent 右键菜单配置可信 MCP Server |
 | 定时执行或响应页面事件 | 创建时间/事件触发器 → 选择会话策略 → 查看运行日志 |
-| 创建项目首页或交互卡片 | 加载 `spherse-write-html` 和 `spherse-use-ui-sdk` |
+| 创建空间首页或交互卡片 | 加载 `spherse-write-html` 和 `spherse-use-ui-sdk` |
 | 创建论坛、看板、游戏等数据应用 | 加载 `spherse-build-data-app`，设计 manifest 后同源生成数据、页面和 Agent |
-| 定制项目或聊天外观 | 加载对应主题 Skill，写入项目或 Agent 的 `theme.css` |
+| 定制空间或聊天外观 | 加载对应主题 Skill，写入空间或 Agent 的 `theme.css` |
 | 一键打开常用文件 | Agent 配置界面「个性化」→ 添加快捷链接 → 聊天窗口顶部点击按钮打开 |
-| 找回某段对话或文件 | 左下角项目切换菜单 →「搜索」或按 `⌘P` → 点击结果跳转到对应消息或文件 |
+| 找回某段对话或文件 | 左下角空间切换菜单 →「搜索」或按 `⌘P` → 点击结果跳转到对应消息或文件 |
 | 在手机上继续聊天 | 桌面端启用移动访问 → 扫码连接 → 保持桌面应用运行 |
 
 ## 常见问题
 
 ### 为什么 Agent 不能使用某个工具？
 
-检查 Agent profile 是否显式启用了该工具。工具存在于 Spherse 不代表每个 Agent 自动拥有它；文件工具还受项目 AI 访问限制约束。
+检查 Agent profile 是否显式启用了该工具。工具存在于 Spherse 不代表每个 Agent 自动拥有它；文件工具还受空间 AI 访问限制约束。
 
 ### 为什么消息无法发送？
 
@@ -293,12 +293,12 @@ Agent 配置会在下一次发送或重试前热重载，不会打断当前正�
 
 ### 为什么 HTML 中不能获得当前会话？
 
-只有聊天 HtmlCard 有 runtime context。项目首页、自定义侧边面板和 Content Browser 中的 HTML 没有当前 `sessionId` 或 `agentId`。
+只有聊天 HtmlCard 有 runtime context。空间首页、自定义侧边面板和 Content Browser 中的 HTML 没有当前 `sessionId` 或 `agentId`。
 
 ### 为什么数据文件发生覆盖？
 
 不要把增长型数组整体通过 `data.set` 写回。页面和 Agent 应共享 `$manifest` mutation，分别使用 `spherse.data.mutate` 和 `mutate_data`。
 
-### Spherse 会把项目上传到云端吗？
+### Spherse 会把空间上传到云端吗？
 
-项目和运行时元数据以本地文件为主。与模型 Provider、MCP Server、外部链接或移动端 tunnel 交互时，相关数据会发送到用户配置的外部服务；应根据服务条款和数据敏感性选择配置。
+空间和运行时元数据以本地文件为主。与模型 Provider、MCP Server、外部链接或移动端 tunnel 交互时，相关数据会发送到用户配置的外部服务；应根据服务条款和数据敏感性选择配置。

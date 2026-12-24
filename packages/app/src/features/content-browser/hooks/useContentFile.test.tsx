@@ -53,7 +53,7 @@ describe("useContentFile", () => {
     );
     await waitFor(() => expect(result.current.loading).toBe(false), { timeout: 3000 });
     expect(result.current.notFound).toBe(false);
-    expect(result.current.error).toBe("Project is temporarily unavailable. Please refresh later");
+    expect(result.current.error).toBe("Space is temporarily unavailable. Please refresh later");
   });
 
   it("does not flag notFound for server or network errors", async () => {

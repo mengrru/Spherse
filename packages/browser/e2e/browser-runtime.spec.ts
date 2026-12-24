@@ -115,7 +115,7 @@ test.describe("browser runtime e2e", () => {
   }) => {
     await page.goto("/");
     await page.waitForSelector("text=快速开始", { timeout: 20000 });
-    await expect(page.getByRole("button", { name: /创建空项目/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /新建空白空间/ })).toHaveCount(0);
     await expect(page.getByText("登录或填写模型 API 密钥")).toBeVisible();
 
     await page.getByRole("button", { name: /快速开始/ }).click();
@@ -126,7 +126,7 @@ test.describe("browser runtime e2e", () => {
     const sideFrame = page.frameLocator('iframe[title="侧边面板"]');
     await expect(sideFrame.locator("#cta")).toContainText("和小助手对话", { timeout: 20000 });
     await expect(sideFrame.locator(".prompt")).toHaveCount(5, { timeout: 15000 });
-    await expect(sideFrame.locator(".prompt").last()).toContainText("给这个项目做一个好看的首页");
+    await expect(sideFrame.locator(".prompt").last()).toContainText("给这个空间做一个好看的首页");
     await expect(sideFrame.locator("#noteText")).toContainText("登录账号或手动添加 API Key");
 
     const floatingRoot = page.locator("[data-floating-panel-root]");
@@ -150,7 +150,7 @@ test.describe("browser runtime e2e", () => {
     const firstSessionId = page.url().match(/#\/project\/[^/]+\/chat\/([^/?#]+)/)?.[1] ?? "";
     expect(firstSessionId).toBeTruthy();
     await expect(page.locator("main")).toContainText(
-      "帮我给当前项目换一套新粗野主义风格的主题并直接应用，也顺便把左侧的快速开始侧边面板一起换成同样的风格。",
+      "帮我给当前空间换一套新粗野主义风格的主题并直接应用，也顺便把左侧的快速开始侧边面板一起换成同样的风格。",
       { timeout: 15000 },
     );
 
@@ -183,7 +183,7 @@ test.describe("browser runtime e2e", () => {
   test("exports a project as zip and re-imports it from the project menu", async ({ page }) => {
     await page.goto("/");
     await page.waitForSelector("text=快速开始", { timeout: 20000 });
-    await expect(page.getByRole("button", { name: /打开或创建项目/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /打开或创建空间/ })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /导入备份/ })).toBeVisible();
 
     await page.getByRole("button", { name: /快速开始/ }).click();
@@ -193,7 +193,7 @@ test.describe("browser runtime e2e", () => {
     await page.locator("[data-project-switcher]").click();
     await page.getByRole("menuitem", { name: "从本地创建" }).click();
     const dialog = page.getByRole("dialog");
-    await dialog.getByLabel("项目名称").fill(projectName);
+    await dialog.getByLabel("空间名称").fill(projectName);
     await dialog.getByRole("button", { name: "创建", exact: true }).click();
     await expect(page.locator("[data-project-switcher]")).toContainText(projectName, { timeout: 20000 });
 
@@ -224,7 +224,7 @@ test.describe("browser runtime e2e", () => {
     await page.keyboard.press("Escape");
 
     await page.locator("[data-project-switcher]").click();
-    await page.getByRole("menuitem", { name: "备份当前项目" }).hover();
+    await page.getByRole("menuitem", { name: "备份当前空间" }).hover();
     await page.getByRole("menuitem", { name: "完整备份" }).click();
     const confirmDialog = page.getByRole("alertdialog");
     await expect(confirmDialog).toBeVisible({ timeout: 10000 });
@@ -232,17 +232,17 @@ test.describe("browser runtime e2e", () => {
       page.waitForEvent("download"),
       confirmDialog.getByRole("button", { name: "确认完整备份" }).click(),
     ]);
-    expect(fullDownload.suggestedFilename()).toBe(`spherse项目备份-${projectName}.zip`);
+    expect(fullDownload.suggestedFilename()).toBe(`spherse空间备份-${projectName}.zip`);
     const downloadedPath = await fullDownload.path();
     expect(downloadedPath).toBeTruthy();
 
     await page.locator("[data-project-switcher]").click();
-    await page.getByRole("menuitem", { name: "备份当前项目" }).hover();
+    await page.getByRole("menuitem", { name: "备份当前空间" }).hover();
     const [templateDownload] = await Promise.all([
       page.waitForEvent("download"),
       page.getByRole("menuitem", { name: "仅备份分享模板" }).click(),
     ]);
-    expect(templateDownload.suggestedFilename()).toBe(`spherse项目备份-${projectName}-template.zip`);
+    expect(templateDownload.suggestedFilename()).toBe(`spherse空间备份-${projectName}-template.zip`);
     expect(await templateDownload.path()).toBeTruthy();
 
     await page.locator("[data-project-switcher]").click();
@@ -510,7 +510,7 @@ test.describe("resource plane via SW", () => {
     await page.locator("[data-project-switcher]").click();
     await page.getByRole("menuitem", { name: "从本地创建" }).click();
     const dialog = page.getByRole("dialog");
-    await dialog.getByLabel("项目名称").fill(projectName);
+    await dialog.getByLabel("空间名称").fill(projectName);
     await dialog.getByRole("button", { name: "创建", exact: true }).click();
     await expect(page.locator("[data-project-switcher]")).toContainText(projectName, { timeout: 20000 });
 
@@ -781,7 +781,7 @@ test.describe("mobile root rem scaling", () => {
       }));
       expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth);
 
-      await mobilePage.getByRole("button", { name: "打开项目面板" }).click();
+      await mobilePage.getByRole("button", { name: "打开空间面板" }).click();
       const drawer = mobilePage.locator("[data-side-panel-drawer]");
       await expect(drawer).not.toHaveAttribute("inert", "");
       await expect

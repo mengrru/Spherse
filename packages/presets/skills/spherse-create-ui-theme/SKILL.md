@@ -5,7 +5,7 @@ description: 指导用户创建自定义 UI 主题，通过 .spherse/theme.css �
 
 # 自定义 UI 主题
 
-Spherse 支持通过项目级 CSS 变量覆盖来自定义 UI 外观。在项目根目录创建 `.spherse/theme.css`，覆盖对应的 CSS 变量即可生效。
+Spherse 支持通过空间级 CSS 变量覆盖来自定义 UI 外观。在空间根目录创建 `.spherse/theme.css`，覆盖对应的 CSS 变量即可生效。（注：界面称「空间」，底层 DOM 钩子名沿用 `data-project-*`，切勿改写为 `data-space-*`。）
 
 所有 design token 统一使用 `--sp-*` 前缀（Spherse 自有命名空间）。只覆盖你想修改的变量，未覆盖的保持默认。
 
@@ -102,7 +102,7 @@ Spherse 支持通过项目级 CSS 变量覆盖来自定义 UI 外观。在项目
 > }
 > ```
 >
-> 如需完全自定义滚动条（如不同方向不同样式、动画），直接在 `.spherse/theme.css` 中以更高优先级或相同特异性重写 `::-webkit-scrollbar` 系列伪元素规则即可（项目主题 CSS 在应用样式之后注入，相同特异性下胜出）。
+> 如需完全自定义滚动条（如不同方向不同样式、动画），直接在 `.spherse/theme.css` 中以更高优先级或相同特异性重写 `::-webkit-scrollbar` 系列伪元素规则即可（空间主题 CSS 在应用样式之后注入，相同特异性下胜出）。
 
 ### 侧边栏
 
@@ -171,7 +171,7 @@ Spherse 支持通过项目级 CSS 变量覆盖来自定义 UI 外观。在项目
 
 ## 应用根容器 / 全局装饰
 
-`data-app-root` 是应用主布局的根容器，铺满视口（`100vh`，已 `position: relative` 且 `overflow: hidden`），包含项目面板、主内容区与内嵌聊天窗口。它适合用 `::before` / `::after` 叠加全局背景、噪点纹理、边角装饰等，但**不是所有可见 UI 的 DOM 共同祖先**：通过 Portal 渲染的对话框、菜单、提示与聊天浮窗等位于其外部，需用各自的钩子定制。
+`data-app-root` 是应用主布局的根容器，铺满视口（`100vh`，已 `position: relative` 且 `overflow: hidden`），包含空间面板、主内容区与内嵌聊天窗口。它适合用 `::before` / `::after` 叠加全局背景、噪点纹理、边角装饰等，但**不是所有可见 UI 的 DOM 共同祖先**：通过 Portal 渲染的对话框、菜单、提示与聊天浮窗等位于其外部，需用各自的钩子定制。
 
 | 钩子 | 作用对象 |
 |------|---------|
@@ -222,34 +222,34 @@ Spherse 支持通过项目级 CSS 变量覆盖来自定义 UI 外观。在项目
 > - `[data-app-root]` 已是定位上下文，`::before` / `::after` 默认已被应用设为 `position: absolute; pointer-events: none`（相对整窗定位、不挡交互），因此**只需写装饰属性即可**，漏写也不会进入 flex 流导致整窗偏移；如需固定层（`position: fixed`）或可交互叠层（`pointer-events: auto`），显式覆盖即可。`overflow: hidden` 会自动裁剪超出窗口的部分。
 > - 装饰默认处于内容之下：内容区的背景多为半透明或 `--sp-background`，叠在最外层根容器上的装饰会从内容半透明处透出。若要让装饰**盖在内容之上**，给伪元素或固定层显式设较高的 `z-index` 并加 `pointer-events: none`，避免遮挡交互。
 > - 根容器内的高 `z-index` 不保证盖过外部 Portal 浮层；不要通过改变应用根的 `transform` / `filter` 等属性来假设所有浮层会一起定位或装饰。
-> - 本地图片用相对路径（`url('./assets/x.png')` 基于项目 `.spherse/` 目录解析），或远程 URL（项目主题同样以 `<link>` 从 preview 路由载入，相对 `url()` 解析到项目文件）。
+> - 本地图片用相对路径（`url('./assets/x.png')` 基于空间 `.spherse/` 目录解析），或远程 URL（空间主题同样以 `<link>` 从 preview 路由载入，相对 `url()` 解析到空间文件）。
 
 ## 侧边区域
 
 | 钩子 | 作用对象 |
 |------|---------|
-| `data-side-panel` | 桌面侧边区域，包含项目面板（含底部工具条） |
-| `data-side-panel-drawer` | 移动端侧边抽屉，包含项目面板（含底部工具条） |
-| `data-project-panel-footer` | 项目面板底部工具条（项目切换器 + pin/设置等图标按钮） |
-| `data-project-switcher` | 底部工具条（及 onboarding 右上角）的项目切换下拉触发按钮 |
+| `data-side-panel` | 桌面侧边区域，包含空间面板（含底部工具条） |
+| `data-side-panel-drawer` | 移动端侧边抽屉，包含空间面板（含底部工具条） |
+| `data-project-panel-footer` | 空间面板底部工具条（空间切换器 + pin/设置等图标按钮） |
+| `data-project-switcher` | 底部工具条（及 onboarding 右上角）的空间切换下拉触发按钮 |
 
 桌面容器与移动端抽屉是不同渲染分支，不是嵌套关系；抽屉遮罩是独立的兄弟元素，不在 `data-side-panel-drawer` 内。面板隐藏通过 `inert` 与位移处理，没有专用的 `data-open` / `data-pinned` 属性，定制时保留定位与收起动画。
 
 侧边区域内部各面板有自己的背景，修改外层背景不一定可见。
 
-## 项目切换菜单头像
+## 空间切换菜单头像
 
-项目切换下拉菜单项内的项目头像暴露了语义钩子，可在项目级 `.spherse/theme.css` 中定制其外观（背景、边框、圆角、选中/未选中态等）。菜单默认收起，头像仅在菜单展开时存在于 DOM 中。
+空间切换下拉菜单项内的空间头像暴露了语义钩子，可在空间级 `.spherse/theme.css` 中定制其外观（背景、边框、圆角、选中/未选中态等）。菜单默认收起，头像仅在菜单展开时存在于 DOM 中。
 
 | 钩子 | 作用对象 |
 |------|---------|
-| `data-project-avatar` | 项目头像根容器（含 fallback 字母） |
-| `[data-project-avatar][data-active]` | 当前选中项目的头像（`data-active` 仅在选中态存在） |
+| `data-project-avatar` | 空间头像根容器（含 fallback 字母） |
+| `[data-project-avatar][data-active]` | 当前选中空间的头像（`data-active` 仅在选中态存在） |
 
 示例：
 
 ```css
-/* .spherse/theme.css —— 项目头像自定义背景与圆角 */
+/* .spherse/theme.css —— 空间头像自定义背景与圆角 */
 [data-project-avatar] {
   background: var(--sp-primary);
   color: var(--sp-primary-foreground);
@@ -267,13 +267,13 @@ Spherse 支持通过项目级 CSS 变量覆盖来自定义 UI 外观。在项目
 
 > 头像默认选中态为 `opacity-100`、未选中态为 `opacity-30`，均通过 class 而非 inline style 控制，可被相同或更高特异性的主题规则覆盖。
 
-## 项目面板与内容浏览器
+## 空间面板与内容浏览器
 
-除了聊天窗口，项目级 `.spherse/theme.css` 还可以定制项目面板和内容浏览器的背景与外观。
+除了聊天窗口，空间级 `.spherse/theme.css` 还可以定制空间面板和内容浏览器的背景与外观。
 
 | 钩子 | 作用对象 |
 |------|---------|
-| `data-project-panel` | 项目侧边面板（agent/session 列表 + 文件树的容器，默认 `--sp-sidebar` 背景） |
+| `data-project-panel` | 空间侧边面板（agent/session 列表 + 文件树的容器，默认 `--sp-sidebar` 背景） |
 | `data-content-browser` | 内容浏览器（文档/代码查看区根容器，包含 header 与内容滚动区） |
 | `data-content-browser-float-close` | 内容浏览器悬浮关闭按钮（仅在移动端窄屏浏览非编辑态 HTML 且关闭标签栏时渲染于右上角，区别于桌面浮窗的 `data-content-float-close`） |
 | `data-tab-bar` | 内容区标签栏（位于内容区左栏最上方，开启分窗时不跨越右侧分窗；用户可在设置中关闭；默认 `bg-muted/40` + 底边框） |
@@ -288,7 +288,7 @@ Spherse 支持通过项目级 CSS 变量覆盖来自定义 UI 外观。在项目
 示例：
 
 ```css
-/* .spherse/theme.css —— 项目面板背景图 */
+/* .spherse/theme.css —— 空间面板背景图 */
 [data-project-panel] {
   background: linear-gradient(180deg, #1a1a2e 0%, #16213e 100%);
 }
@@ -308,11 +308,11 @@ Spherse 支持通过项目级 CSS 变量覆盖来自定义 UI 外观。在项目
 }
 ```
 
- > 项目面板内部使用 shadcn/ui sidebar 组件（`--sp-sidebar` 系列变量控制纯色背景）。设 `background` / `background-image` 可覆盖纯色实现图片/渐变背景。
+ > 空间面板内部使用 shadcn/ui sidebar 组件（`--sp-sidebar` 系列变量控制纯色背景）。设 `background` / `background-image` 可覆盖纯色实现图片/渐变背景。
 
 ### 标签栏定制
 
-标签默认是直角矩形，仅靠右侧边框分隔；形状、间距、活跃态都可在 `.spherse/theme.css` 中改写。项目主题以无层（unlayered）CSS 注入，普通选择器即可覆盖应用内置的 Tailwind 样式，无需 `!important`。标签外层有一个 `display: contents` 的右键菜单包装元素（不产生盒、不影响布局），主题选择器请用后代选择器（如 `[data-tab-scroll] [data-tab]`），不要对标签用直接子选择器。
+标签默认是直角矩形，仅靠右侧边框分隔；形状、间距、活跃态都可在 `.spherse/theme.css` 中改写。空间主题以无层（unlayered）CSS 注入，普通选择器即可覆盖应用内置的 Tailwind 样式，无需 `!important`。标签外层有一个 `display: contents` 的右键菜单包装元素（不产生盒、不影响布局），主题选择器请用后代选择器（如 `[data-tab-scroll] [data-tab]`），不要对标签用直接子选择器。
 
 ```css
 /* 圆角「胶囊」标签 + 活跃态渐变与下划线 */
@@ -357,7 +357,7 @@ Spherse 支持通过项目级 CSS 变量覆盖来自定义 UI 外观。在项目
 - **伪元素可自由使用**：`[data-tab]` 自身是定位上下文（`position: relative`），`::before` / `::after` 均未被占用，装饰伪元素记得写 `position: absolute`，避免挤压标签内容
 - **标签内部元素无专属钩子**：文字按钮与关闭按钮暂未暴露 `data-*` 钩子，如需微调只能用 `[data-tab] > button` 之类的结构选择器，应用更新时可能失效，尽量只在 `[data-tab]` 层定制
 - **首页标签**：`[data-tab="welcome"]` 固定在首位且无关闭按钮，位于 `[data-tab-scroll]` 外、横向滚动时常驻可见，可用该选择器单独设计
-- 标签栏在聊天窗口之外，**agent 主题不影响它**，只能在项目级 `.spherse/theme.css` 定制
+- 标签栏在聊天窗口之外，**agent 主题不影响它**，只能在空间级 `.spherse/theme.css` 定制
 
 ## 设置页签（Tabs）
 
@@ -375,7 +375,7 @@ Spherse 支持通过项目级 CSS 变量覆盖来自定义 UI 外观。在项目
 
 ## 对话框（Dialog）
 
-使用共享 Dialog 组件的对话框通过 `data-slot` 暴露样式入口，没有额外的 `data-dialog-*` 钩子。可在项目级 `.spherse/theme.css` 中用以下选择器统一定制：
+使用共享 Dialog 组件的对话框通过 `data-slot` 暴露样式入口，没有额外的 `data-dialog-*` 钩子。可在空间级 `.spherse/theme.css` 中用以下选择器统一定制：
 
 | 选择器 | 作用对象 |
 |--------|---------|
@@ -426,7 +426,7 @@ Popover 与划词浮层默认使用 `--sp-popover` / `--sp-popover-foreground`�
 
 ## 菜单（DropdownMenu / ContextMenu）
 
-项目切换菜单、文件树/会话/标签栏/浮窗右键菜单、Skill 与调试菜单均使用 Base UI Menu / ContextMenu，通过 Portal 渲染到 `document.body`（**不要依赖 `[data-app-root]` 或 `[data-project-panel]` 作为祖先**）。
+空间切换菜单、文件树/会话/标签栏/浮窗右键菜单、Skill 与调试菜单均使用 Base UI Menu / ContextMenu，通过 Portal 渲染到 `document.body`（**不要依赖 `[data-app-root]` 或 `[data-project-panel]` 作为祖先**）。
 
 | 选择器 | 作用对象 |
 |--------|---------|
@@ -522,7 +522,7 @@ Select / Combobox 弹层同样通过 Portal 渲染、默认使用 `--sp-popover`
 
 ## 聊天浮窗
 
-聊天浮窗暴露了 `data-chat-float-*` 钩子，可在项目级 `.spherse/theme.css` 中统一定制所有聊天浮窗的外框、标题栏与关闭按钮。
+聊天浮窗暴露了 `data-chat-float-*` 钩子，可在空间级 `.spherse/theme.css` 中统一定制所有聊天浮窗的外框、标题栏与关闭按钮。
 
 | 钩子 | 作用对象 |
 |------|---------|
@@ -539,7 +539,7 @@ Select / Combobox 弹层同样通过 Portal 渲染、默认使用 `--sp-popover`
 `.spherse/theme.css` 除了覆盖 UI 变量，还可以用**原生 CSS nesting** 定义全局聊天窗口的默认样式。把规则包裹在 `[data-chat-root] { ... }` 内，它会作用于**所有** agent 的聊天窗口（inline 与 floating 都生效），作为单 agent 主题覆盖之前的全局默认。
 
 ```css
-/* .spherse/theme.css —— 项目级全局 chat 默认样式（作用于所有 agent 的聊天窗口） */
+/* .spherse/theme.css —— 空间级全局 chat 默认样式（作用于所有 agent 的聊天窗口） */
 [data-chat-root] {
   [data-chat-bubble] { border-radius: 8px; }
   [data-md-code] { background: #1a1a2e; }
@@ -574,7 +574,7 @@ Select / Combobox 弹层同样通过 Portal 渲染、默认使用 `--sp-popover`
 
 ## 全局 Toast
 
-全局 toast（`sonner` 渲染的右下角通知）在应用侧暴露了一个语义入口 `data-toast-root`，作为项目级主题定制 toast 外观的稳定锚点。该容器包裹 sonner 的 `position: fixed` 视口层（所有 toast 的定位层），用 `display: contents` 修饰，不参与应用布局。
+全局 toast（`sonner` 渲染的右下角通知）在应用侧暴露了一个语义入口 `data-toast-root`，作为空间级主题定制 toast 外观的稳定锚点。该容器包裹 sonner 的 `position: fixed` 视口层（所有 toast 的定位层），用 `display: contents` 修饰，不参与应用布局。
 
 | 钩子 | 作用对象 |
 |------|---------|
