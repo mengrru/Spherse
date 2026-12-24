@@ -57,6 +57,7 @@ describe("closeProjectCascade structure", () => {
   it("covers non-store cleanup surfaces", () => {
     expect(cascadeSource).toContain("disconnectProject");
     expect(cascadeSource).toContain("clearProjectQueries");
+    expect(cascadeSource).toContain("clearProjectPendingInitialMessages");
     expect(cascadeSource).toContain("clearProjectNavHistory");
     expect(cascadeSource).toContain("clearLastRoute");
   });

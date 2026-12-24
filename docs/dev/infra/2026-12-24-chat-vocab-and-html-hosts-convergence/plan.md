@@ -30,7 +30,7 @@
 - [x] C1.2. 抽取 `useWatchedHtmlFile` 统一 `WelcomePage` / `CustomSidePanel` / `FloatingPanels` 探活与 300ms 防抖重载；修 `ContentView` 图片缓存与双 bump；修 `SandboxedHtmlFrame` `void reloadKey` 缓存失效并合并 `HtmlCard` 沙箱渲染机
 - [x] C1.3. 升级 `FloatingFrame` 下沉 iframe drag-shield 与有界多浮窗 z-order（保留全部 `data-*-float-*` 钩子），`FloatingPanelItem` 复用底座，`LogPanel` 迁移并删除 `draggable-window.tsx`
 - [x] C1.4. 退役 `useProjectDataStore` 至 `lib/pending-initial-messages.ts`（按项目清理且零 `queries → features` 反向依赖），修复 `createSession({ message, float: true })` 丢消息与 `ChatPage` 重附着补丁，更新 `project-lifecycle.structure.test.ts`
-- [ ] C1.5. 运行 `npm run verify` + 浮窗/HTML E2E → Commit → Subagent Code Review → doc-sync → 提 PR-C1
+- [x] C1.5. 运行 `npm run verify` + 浮窗/HTML E2E → Commit → Subagent Code Review → doc-sync → 提 PR-C1
 
 ---
 

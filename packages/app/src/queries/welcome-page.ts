@@ -6,8 +6,6 @@ import { statProjectFile } from "./project-file-stat";
 
 export type WelcomePageResolution = { path: string | null; watchPath: string };
 
-export const WELCOME_PAGE_CONFIG_PATH = ".spherse/project.yaml";
-
 const DEFAULT_WELCOME_PAGE_PATH = "index.html";
 
 async function resolveWelcomePage(rpc: ProjectRpcClient): Promise<WelcomePageResolution> {

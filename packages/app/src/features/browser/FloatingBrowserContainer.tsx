@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 import { FloatingFrame } from "../../components/floating-frame";
 import { useHostBridge } from "../../context/host-bridge-context";
@@ -35,7 +34,7 @@ export function FloatingBrowserContainer({ projectId, window: floatWindow }: Flo
     navigate(`/project/${projectId}/browser?url=${encodeURIComponent(url)}`);
   };
 
-  return createPortal(
+  return (
     <FloatingFrame
       hookPrefix="browser"
       title={hostOf(url)}
@@ -59,7 +58,6 @@ export function FloatingBrowserContainer({ projectId, window: floatWindow }: Flo
           <BrowserView url={url} refreshKey={refreshKey} />
         </div>
       </div>
-    </FloatingFrame>,
-    document.body,
+    </FloatingFrame>
   );
 }

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { GLOBAL_BUS_PROJECT_ID } from "@spherse/contracts";
 import { Button } from "../../components/ui/button";
-import { FloatingFrame } from "../../components/floating-frame/FloatingFrame";
+import { FloatingFrame } from "../../components/floating-frame";
 import { PauseIcon, PlayIcon, TrashIcon, ArrowDownIcon } from "lucide-react";
 import { useBusSubscription } from "../../hooks/useBusSubscription";
 

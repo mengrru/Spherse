@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useState } from "react";
 
 export function useContentRefreshKey(filePath: string, dataUpdatedAt: number) {
   const [refreshKey, setRefreshKey] = useState(0);
@@ -13,9 +13,5 @@ export function useContentRefreshKey(filePath: string, dataUpdatedAt: number) {
     }
   }
 
-  const bump = useCallback(() => {
-    setRefreshKey((k) => k + 1);
-  }, []);
-
-  return { refreshKey, bump };
+  return { refreshKey };
 }

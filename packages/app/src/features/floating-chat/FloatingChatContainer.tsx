@@ -1,5 +1,4 @@
 import { useCallback } from "react";
-import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 import type { AgentSummary } from "../../lib/types";
 import { FloatingFrame } from "../../components/floating-frame";
@@ -44,27 +43,24 @@ export function FloatingChatContainer({
     [navigate, projectId],
   );
 
-  return createPortal(
-    <div className="floating-chat-portal">
-      <FloatingFrame
-        hookPrefix="chat"
-        title={agent.name}
-        position={floatingChat.position}
-        size={floatingChat.size}
-        onPositionCommit={handlePositionCommit}
-        onSizeCommit={handleSizeCommit}
-        onClose={handleClose}
-        onExpand={handleExpand}
-      >
-        <Chat
-          key={floatingChat.sessionId}
-          sessionId={floatingChat.sessionId}
-          agent={agent}
-          hideHeader
-          onNavigateToPath={handleNavigateToPath}
-        />
-      </FloatingFrame>
-    </div>,
-    document.body,
+  return (
+    <FloatingFrame
+      hookPrefix="chat"
+      title={agent.name}
+      position={floatingChat.position}
+      size={floatingChat.size}
+      onPositionCommit={handlePositionCommit}
+      onSizeCommit={handleSizeCommit}
+      onClose={handleClose}
+      onExpand={handleExpand}
+    >
+      <Chat
+        key={floatingChat.sessionId}
+        sessionId={floatingChat.sessionId}
+        agent={agent}
+        hideHeader
+        onNavigateToPath={handleNavigateToPath}
+      />
+    </FloatingFrame>
   );
 }

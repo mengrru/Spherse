@@ -35,9 +35,11 @@ export function WelcomePage({
 
   const { reloadKey, loadError, markLoadError } = useWatchedHtmlFile({
     projectId,
+    rpc,
     path,
     watchPath,
     onWatchChangeWhenMissing: handleMissingFileCreated,
+    onFileMissing: handleMissingFileCreated,
   });
 
   const imageReveal = useFadeReveal(`${projectId}:${path ?? ""}:${reloadKey}:${readyEpoch}`);

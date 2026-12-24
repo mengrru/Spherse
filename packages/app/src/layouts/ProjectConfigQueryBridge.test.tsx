@@ -1,36 +1,26 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProjectProvider } from "../context/project-context";
+import {
+  bumpBusResumedAt,
+  connectMockBus,
+  emitBusEvent,
+  stubMockBusSocket,
+  teardownMockBus,
+} from "../test/bus";
 import { renderWithProviders } from "../test/render";
 import { ProjectConfigQueryBridge, PROJECT_CONFIG_PATH } from "./ProjectConfigQueryBridge";
 
+vi.mock("../lib/rpc/shared", async (importOriginal) =>
+  (await import("../test/rpc")).mockSharedRpcClient(importOriginal));
+
 const {
-  busListeners,
-  resyncCallbacks,
   invalidateWelcomePage,
   invalidateCustomSidePanel,
   invalidateFloatingPanels,
 } = vi.hoisted(() => ({
-  busListeners: [] as Array<(type: string, payload: unknown) => void>,
-  resyncCallbacks: [] as Array<() => void>,
   invalidateWelcomePage: vi.fn(),
   invalidateCustomSidePanel: vi.fn(),
   invalidateFloatingPanels: vi.fn(),
-}));
-
-vi.mock("../hooks/useBusSubscription", () => ({
-  useBusSubscription: (
-    _projectId: string | null,
-    _channel: string,
-    listener: (type: string, payload: unknown) => void,
-  ) => {
-    busListeners.push(listener);
-  },
-}));
-
-vi.mock("../hooks/useReconnectedSync", () => ({
-  useReconnectedSync: (cb: () => void) => {
-    resyncCallbacks.push(cb);
-  },
 }));
 
 vi.mock("../queries/welcome-page", () => ({
@@ -47,50 +37,79 @@ vi.mock("../queries/floating-panels", () => ({
 
 describe("ProjectConfigQueryBridge", () => {
   beforeEach(() => {
-    busListeners.length = 0;
-    resyncCallbacks.length = 0;
+    stubMockBusSocket();
     invalidateWelcomePage.mockReset();
     invalidateCustomSidePanel.mockReset();
     invalidateFloatingPanels.mockReset();
   });
 
-  function renderBridge() {
-    renderWithProviders(
+  afterEach(() => {
+    teardownMockBus();
+  });
+
+  async function renderBridge() {
+    await connectMockBus();
+    const view = renderWithProviders(
       <ProjectProvider projectId="p1" projectRoot="/tmp/p1">
         <ProjectConfigQueryBridge />
       </ProjectProvider>,
     );
+    return view;
   }
 
-  it("invalidates welcomePage, customSidePanel, and floatingPanels on .spherse/project.yaml change", () => {
-    renderBridge();
+  it("invalidates welcomePage, customSidePanel, and floatingPanels on .spherse/project.yaml change", async () => {
+    const view = await renderBridge();
 
-    busListeners[0]("changed", { path: PROJECT_CONFIG_PATH });
+    emitBusEvent({
+      channel: "fs-watch",
+      projectId: "p1",
+      type: "changed",
+      payload: { path: PROJECT_CONFIG_PATH },
+    });
 
     expect(invalidateWelcomePage).toHaveBeenCalledWith("p1");
     expect(invalidateCustomSidePanel).toHaveBeenCalledWith("p1");
     expect(invalidateFloatingPanels).toHaveBeenCalledWith("p1");
+    view.unmount();
   });
 
-  it("normalizes backslashes and ignores unrelated file changes", () => {
-    renderBridge();
+  it("normalizes backslashes, ignores unrelated paths, and isolates other projects", async () => {
+    const view = await renderBridge();
 
-    busListeners[0]("changed", { path: "docs/readme.md" });
+    emitBusEvent({
+      channel: "fs-watch",
+      projectId: "p1",
+      type: "changed",
+      payload: { path: "docs/readme.md" },
+    });
+    emitBusEvent({
+      channel: "fs-watch",
+      projectId: "p2",
+      type: "changed",
+      payload: { path: PROJECT_CONFIG_PATH },
+    });
     expect(invalidateWelcomePage).not.toHaveBeenCalled();
 
-    busListeners[0]("changed", { path: ".spherse\\project.yaml" });
+    emitBusEvent({
+      channel: "fs-watch",
+      projectId: "p1",
+      type: "changed",
+      payload: { path: ".spherse\\project.yaml" },
+    });
     expect(invalidateWelcomePage).toHaveBeenCalledWith("p1");
     expect(invalidateCustomSidePanel).toHaveBeenCalledWith("p1");
     expect(invalidateFloatingPanels).toHaveBeenCalledWith("p1");
+    view.unmount();
   });
 
-  it("invalidates all project config queries on bus reconnect", () => {
-    renderBridge();
+  it("invalidates all project config queries on bus reconnect", async () => {
+    const view = await renderBridge();
 
-    resyncCallbacks[0]();
+    bumpBusResumedAt();
 
     expect(invalidateWelcomePage).toHaveBeenCalledWith("p1");
     expect(invalidateCustomSidePanel).toHaveBeenCalledWith("p1");
     expect(invalidateFloatingPanels).toHaveBeenCalledWith("p1");
+    view.unmount();
   });
 });

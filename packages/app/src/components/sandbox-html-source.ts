@@ -53,8 +53,10 @@ export function useSandboxHtmlSource(request: SandboxHtmlSourceRequest): Browser
   const enabled = kind === "inline" ? request.enabled : true;
 
   useEffect(() => {
-    if (!sandbox || !enabled) return;
-    if (kind === "inline" && html === null) return;
+    if (!sandbox || !enabled || (kind === "inline" && html === null)) {
+      setState((prev) => (prev.kind === "loading" ? prev : { kind: "loading" }));
+      return;
+    }
 
     let cancelled = false;
     let disposeCard: (() => void) | null = null;

@@ -1,10 +1,11 @@
+import { useCallback } from "react";
 import { useI18n } from "@spherse/i18n/react";
 import { SandboxedHtmlFrame } from "../../components/SandboxedHtmlFrame";
 import { useProjectCtx } from "../../context/project-context";
 import { useProjectRpc } from "../../lib/use-connection";
 import { useWatchedHtmlFile } from "../../hooks/use-watched-html-file";
 import { useCustomSidePanelStore } from "../../stores/custom-side-panel-store";
-import { useCustomSidePanel } from "../../queries/custom-side-panel";
+import { invalidateCustomSidePanel, useCustomSidePanel } from "../../queries/custom-side-panel";
 
 export function CustomSidePanel({ children }: { children: React.ReactNode }) {
   const { projectId } = useProjectCtx();
@@ -25,9 +26,15 @@ export function CustomSidePanel({ children }: { children: React.ReactNode }) {
 function CustomSidePanelFrame({ path }: { path: string }) {
   const { t } = useI18n();
   const { projectId } = useProjectCtx();
+  const rpc = useProjectRpc(projectId);
+  const handleFileMissing = useCallback(() => {
+    void invalidateCustomSidePanel(projectId);
+  }, [projectId]);
   const { reloadKey, loadError, markLoadError } = useWatchedHtmlFile({
     projectId,
+    rpc,
     path,
+    onFileMissing: handleFileMissing,
   });
 
   if (loadError) {

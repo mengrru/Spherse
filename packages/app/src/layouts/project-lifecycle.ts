@@ -3,6 +3,7 @@ import { useAppStore } from "../stores/app-store";
 import { clearProjectQueries } from "../queries/project";
 import { clearLastRoute } from "../lib/localstorage/last-route";
 import { clearProjectNavHistory } from "../lib/use-project-navigation";
+import { clearProjectPendingInitialMessages } from "../lib/pending-initial-messages";
 import { useChatSessionStore } from "../features/chat/runtime/session-store";
 import { useAgentSessionListUiStore } from "../features/agent-session-list/store";
 import { useTriggerStore } from "../features/agent-trigger/store";
@@ -34,6 +35,7 @@ export async function closeProjectCascade(
   useCustomSidePanelStore.getState().clearProject(projectId);
   usePreviewTicketStore.getState().clearProject(projectId);
   useAgentThemeStore.getState().clearProject(projectId);
+  clearProjectPendingInitialMessages(projectId);
   clearProjectNavHistory(projectId);
   clearLastRoute(projectId);
   return nextProjectId;

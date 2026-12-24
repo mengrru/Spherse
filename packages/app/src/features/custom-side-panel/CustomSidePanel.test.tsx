@@ -12,6 +12,7 @@ vi.mock("../../lib/rpc/shared", async (importOriginal) =>
 
 vi.mock("../../queries/custom-side-panel", () => ({
   useCustomSidePanel: vi.fn(),
+  invalidateCustomSidePanel: vi.fn(),
 }));
 
 const mockProjectRpc = createMockProjectRpc();

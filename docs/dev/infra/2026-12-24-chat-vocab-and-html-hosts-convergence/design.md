@@ -201,9 +201,9 @@
 
 ### 4.3 浮窗壳统一（下沉 drag-shield 与 z-order，淘汰 `DraggableWindow`）
 - **升级 `FloatingFrame`（`packages/app/src/components/floating-frame/`）**：
-  - 引入有界跨浮窗聚焦 z-order（收束在安全层级带内：`unpinned` 严格 `< z-40` 不压过悬停侧栏，`pinned` 严格 `< z-50` 不压过 shadcn Dialog/Popover/Toast，或采用隔离 stacking portal）与交互期间全屏 `data-floating-drag-shield` portal（防嵌套 iframe 吞掉指针事件）；
+  - 统一经 `document.body` 下隔离层叠容器（`data-floating-frame-layer`，`pinned` 为 `z-[46] isolate`，`unpinned` 为 `z-[35] isolate`）与容器内单调 `zIndex = rank + 1` 支持任意数量浮窗聚焦置顶（永不压过 `z-40` 悬停侧栏与 `z-50` Dialog/Popover），并解决 `LogPanel` 在 `SidePanel` 内被层叠上下文与 `inert` 劫持问题；交互期间挂载全屏 `data-floating-drag-shield` portal（防嵌套 iframe 吞掉指针事件）；
   - 严格保留全部既有主题/E2E DOM 钩子属性（`data-{chat,content,browser}-float-{root,titlebar,close}`、`data-floating-panel-*`）；
-  - 支持受控/非受控 `rect` 与视口 resize 自动 clamp；
+  - 采用初始 `position`/`size` + 可选 `onPositionCommit`/`onSizeCommit` 回调、`useResize` `clampToViewport: true` 与视口 `resize` 自动 clamp（4 类宿主均无需受控 `rect`）；
   - `FloatingPanelItem` 复用公共 drag/resize + drag-shield 底座（保留其专属自动隐藏浮动 chrome `usePanelChrome` 与动态 toolbar 位置特性）；
   - `LogPanel`（`packages/app/src/features/debug-tools/LogPanel.tsx`）迁移至 `FloatingFrame`（或共享拖拽原语），彻底删除 `packages/app/src/components/ui/draggable-window.tsx`（71 LOC）。
 
