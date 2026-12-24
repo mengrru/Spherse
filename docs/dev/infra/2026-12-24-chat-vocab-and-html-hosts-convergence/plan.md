@@ -10,7 +10,7 @@
 - [x] A2. 拆出纯状态机 `OverflowEventGate`（`services/session/overflow-recovery.ts`，仅 4 个窄输入），移除 `OverflowRecoveryDeps`（17 字段）/ `SilentOverflowDeps`（8 字段）双向回调反转，并清理 `turn-events.ts` 死代码 `createAgentDispatch`
 - [x] A3. 将恢复循环与统一 `runCompactionAttempt` / `syncBufferFromEntries` 迁回 `TurnRunner`；`CompactContextInput` 删 `liveMessages` 改传预计算 `entries`，`SessionRunner.compactContext` 与 `finishTurn` 复用 `entries`，消除全部冗余 `deriveMessageEntries` fold
 - [x] A4. 补充 `OverflowEventGate` 独立单测与 fold 次数/不变量测试，运行 `npm run verify`
-- [ ] A5. Commit → Subagent Code Review → 处理反馈 → doc-sync → 提 PR-A
+- [x] A5. Commit → Subagent Code Review → 处理反馈 → doc-sync → 提 PR-A
 
 ---
 

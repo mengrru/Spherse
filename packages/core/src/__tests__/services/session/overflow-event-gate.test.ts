@@ -49,9 +49,11 @@ function createGate(options?: {
   lastLoggedAssistantSeq?: () => number | undefined;
 }) {
   const emitted: AgentEvent[] = [];
+  const contextWindow =
+    options && "contextWindow" in options ? (options.contextWindow ?? null) : 100_000;
   const gate = new OverflowEventGate({
     emit: (event) => emitted.push(event),
-    contextWindow: () => options?.contextWindow ?? 100_000,
+    contextWindow: () => contextWindow,
     canRecover: options?.canRecover ?? (() => true),
     lastLoggedAssistantSeq: options?.lastLoggedAssistantSeq ?? (() => 42),
   });
@@ -199,5 +201,100 @@ describe("OverflowEventGate", () => {
 
     expect(gate.consumeSuppressed()).toBeNull();
     expect(emitted).toHaveLength(6);
+  });
+
+  it("replays only turn_end and agent_end on degraded overflow", () => {
+    const { gate, emitted } = createGate({ lastLoggedAssistantSeq: () => 9 });
+    const startMsg = assistantMsg({ content: [] });
+    const errMsg = overflowError();
+
+    gate.handleEvent({ type: "message_start", message: startMsg });
+    gate.handleEvent({
+      type: "message_update",
+      message: startMsg,
+      assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "partial", partial: startMsg },
+    });
+    gate.handleEvent({ type: "message_end", message: errMsg });
+    gate.handleEvent({ type: "turn_end", message: errMsg, toolResults: [] });
+    gate.handleEvent({ type: "agent_end", messages: [errMsg] });
+
+    const suppressed = gate.consumeSuppressed();
+    expect(suppressed?.kind).toBe("degraded");
+    const countBeforeReplay = emitted.length;
+    gate.replay(suppressed!);
+    expect(emitted.slice(countBeforeReplay).map((e) => e.type)).toEqual(["turn_end", "agent_end"]);
+  });
+
+  it("flushes orphan bufferedStart on non-suppressed turn_end and agent_end", () => {
+    const { gate: gateTurn, emitted: emittedTurn } = createGate();
+    const startMsg = assistantMsg({ content: [] });
+    gateTurn.handleEvent({ type: "message_start", message: startMsg });
+    gateTurn.handleEvent({ type: "turn_end", message: startMsg, toolResults: [] });
+    expect(emittedTurn.map((e) => e.type)).toEqual(["message_start", "turn_end"]);
+
+    const { gate: gateAgent, emitted: emittedAgent } = createGate();
+    gateAgent.handleEvent({ type: "message_start", message: startMsg });
+    gateAgent.handleEvent({ type: "agent_end", messages: [] });
+    expect(emittedAgent.map((e) => e.type)).toEqual(["message_start", "agent_end"]);
+  });
+
+  it("resets flushedStart across consecutive assistant messages even if a follow-up omits message_start", () => {
+    const { gate, emitted } = createGate();
+    const okMsg = assistantMsg({ content: [{ type: "text", text: "round 1" }] });
+    const errMsg = overflowError();
+
+    gate.handleEvent({ type: "message_start", message: okMsg });
+    gate.handleEvent({
+      type: "message_update",
+      message: okMsg,
+      assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "round 1", partial: okMsg },
+    });
+    gate.handleEvent({ type: "message_end", message: okMsg });
+    gate.handleEvent({ type: "message_end", message: errMsg });
+
+    const suppressed = gate.consumeSuppressed();
+    expect(suppressed?.kind).toBe("pure");
+    expect(suppressed?.events).toEqual([{ type: "message_end", message: errMsg }]);
+    expect(emitted.map((e) => e.type)).toEqual(["message_start", "message_update", "message_end"]);
+  });
+
+  it("handles null contextWindow: Case 1 recovers while Case 2 and Case 3 do not trigger", () => {
+    const { gate, emitted } = createGate({ contextWindow: null });
+    const highInputStop = assistantMsg({
+      stopReason: "stop",
+      usage: {
+        input: 999_999,
+        output: 10,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 1_000_009,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+    });
+    const highInputLength = assistantMsg({
+      content: [],
+      stopReason: "length",
+      usage: {
+        input: 999_999,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 999_999,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+    });
+
+    gate.handleEvent({ type: "message_start", message: highInputStop });
+    gate.handleEvent({ type: "message_end", message: highInputStop });
+    gate.handleEvent({ type: "message_start", message: highInputLength });
+    gate.handleEvent({ type: "message_end", message: highInputLength });
+    expect(gate.silentOverflow).toBe(false);
+    expect(gate.consumeSuppressed()).toBeNull();
+    expect(emitted).toHaveLength(4);
+
+    const errMsg = overflowError();
+    gate.handleEvent({ type: "message_start", message: errMsg });
+    gate.handleEvent({ type: "message_end", message: errMsg });
+    expect(gate.consumeSuppressed()?.kind).toBe("pure");
   });
 });

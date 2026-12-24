@@ -467,11 +467,10 @@ export class TurnRunner {
 
   private async runCompactionAttempt(
     input: Omit<CompactContextInput, "signal">,
-    options: {
-      readonly externalSignal?: AbortSignal;
-      readonly trackRecoveryAbort?: boolean;
-      readonly failureMessage: string;
-    },
+    options: (
+      | { readonly externalSignal?: AbortSignal; readonly trackRecoveryAbort?: false }
+      | { readonly externalSignal?: never; readonly trackRecoveryAbort: true }
+    ) & { readonly failureMessage: string },
   ): Promise<boolean> {
     const { eventLog, lifecycle, log, sessionId } = this.input;
     const eventsBefore = eventLog.events.length;
@@ -570,6 +569,8 @@ export class TurnRunner {
           failureMessage: "silent overflow compaction failed: session=%s",
         },
       );
+      if (this.closing) return;
+      if (!applied && this.turnAborted) return;
       if (applied) {
         entries = deriveMessageEntries(eventLog.events);
         this.syncBufferFromEntries(entries);

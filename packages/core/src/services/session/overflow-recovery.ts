@@ -77,6 +77,8 @@ export class OverflowEventGate {
         this.deps.emit(event);
         return;
       }
+      const wasFlushed = this.flushedStart;
+      this.flushedStart = false;
       const assistantMsg = event.message as AssistantMessage;
       const cw = this.deps.contextWindow() ?? undefined;
       if (isContextOverflow(assistantMsg, cw) && assistantMsg.stopReason === "stop") {
@@ -96,7 +98,7 @@ export class OverflowEventGate {
         return;
       }
 
-      if (!this.flushedStart) {
+      if (!wasFlushed) {
         const startEvent = this.bufferedStart;
         this.bufferedStart = null;
         this.suppressed = {
@@ -120,6 +122,7 @@ export class OverflowEventGate {
         this.suppressed.events.push(event);
         return;
       }
+      this.flushBufferedStart();
       this.deps.emit(event);
       return;
     }
