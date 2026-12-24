@@ -45,13 +45,21 @@ export function useFileTreeController(
   const [creating, setCreating] = useState<CreatingState | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [renaming, setRenaming] = useState<TreeItem | null>(null);
+  const createInFlight = useRef(false);
   const renameInFlight = useRef(false);
+  const projectEpochRef = useRef(0);
 
   useEffect(() => {
+    projectEpochRef.current += 1;
+    createInFlight.current = false;
+    renameInFlight.current = false;
     setExpandedPaths(new Set());
     setCreating(null);
     setDeleteTarget(null);
     setRenaming(null);
+    return () => {
+      projectEpochRef.current += 1;
+    };
   }, [projectId]);
 
   const toggleDir = useCallback((path: string) => {
@@ -77,6 +85,7 @@ export function useFileTreeController(
 
   const requestCreate = useCallback(
     (item: TreeItem, action: CreateAction) => {
+      if (createInFlight.current) return;
       const parentPath = item.type === "directory" ? item.path : parentDirPath(item.path);
       if (item.type === "directory") {
         expandDir(item.path);
@@ -88,24 +97,37 @@ export function useFileTreeController(
 
   const submitCreate = useCallback(
     async (parentPath: string, action: CreateAction, name: string) => {
+      if (createInFlight.current) return;
       if (!name || INVALID_NAME_RE.test(name)) return;
       const targetPath = childPath(parentPath, name);
+      const epoch = projectEpochRef.current;
+      createInFlight.current = true;
       try {
         if (action === "new-folder") {
           await rpc.call("content.mkdir", { path: targetPath });
         } else {
           await rpc.call("content.touch", { path: targetPath });
         }
+        if (projectEpochRef.current !== epoch) return;
+        createInFlight.current = false;
         setCreating(null);
         await invalidateProjectFileQueries(projectId, targetPath);
       } catch (err) {
+        if (projectEpochRef.current !== epoch) return;
         toast.error(t("file-tree.createFailed", { message: (err as Error).message }));
+      } finally {
+        if (projectEpochRef.current === epoch) {
+          createInFlight.current = false;
+        }
       }
     },
     [rpc, projectId, t],
   );
 
-  const cancelCreate = useCallback(() => setCreating(null), []);
+  const cancelCreate = useCallback(() => {
+    if (createInFlight.current) return;
+    setCreating(null);
+  }, []);
 
   const requestDelete = useCallback(
     (item: TreeItem) => setDeleteTarget({ name: item.name, path: item.path, type: item.type }),
@@ -141,9 +163,15 @@ export function useFileTreeController(
 
   const cancelDelete = useCallback(() => setDeleteTarget(null), []);
 
-  const requestRename = useCallback((item: TreeItem) => setRenaming(item), []);
+  const requestRename = useCallback((item: TreeItem) => {
+    if (renameInFlight.current) return;
+    setRenaming(item);
+  }, []);
 
-  const cancelRename = useCallback(() => setRenaming(null), []);
+  const cancelRename = useCallback(() => {
+    if (renameInFlight.current) return;
+    setRenaming(null);
+  }, []);
 
   const submitRename = useCallback(
     async (name: string) => {
@@ -155,9 +183,12 @@ export function useFileTreeController(
         return;
       }
       const toPath = childPath(parentDirPath(target.path), name);
+      const epoch = projectEpochRef.current;
       renameInFlight.current = true;
       try {
         await rpc.call("content.rename", { path: target.path, to: toPath });
+        if (projectEpochRef.current !== epoch) return;
+        renameInFlight.current = false;
         setRenaming(null);
         setExpandedPaths((prev) => {
           const next = new Set<string>();
@@ -179,9 +210,12 @@ export function useFileTreeController(
           await invalidateProjectSkillQueries(projectId);
         }
       } catch (err) {
+        if (projectEpochRef.current !== epoch) return;
         toast.error(t("file-tree.renameFailed", { message: (err as Error).message }));
       } finally {
-        renameInFlight.current = false;
+        if (projectEpochRef.current === epoch) {
+          renameInFlight.current = false;
+        }
       }
     },
     [renaming, rpc, projectId, onRenamed, t],
