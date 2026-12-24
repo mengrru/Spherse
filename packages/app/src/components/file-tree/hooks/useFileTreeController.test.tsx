@@ -291,4 +291,59 @@ describe("useFileTreeController rename", () => {
     expect(invalidateProjectFileQueries).not.toHaveBeenCalled();
     expect(result.current.renaming?.path).toBe("p2.md");
   });
+
+  it("does not clear a subsequent same-project in-flight lock when a previous invalidation settles", async () => {
+    let releaseFirstInvalidation!: () => void;
+    let resolveSecondRename!: (val: { ok: boolean }) => void;
+    vi.mocked(invalidateProjectFileQueries).mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseFirstInvalidation = resolve;
+        }),
+    );
+
+    const { result, renameContent } = setup();
+    renameContent
+      .mockResolvedValueOnce({ ok: true })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSecondRename = resolve;
+          }),
+      );
+
+    act(() => {
+      result.current.requestRename({ name: "a.md", path: "docs/a.md", type: "file" });
+    });
+    let firstPending!: Promise<void>;
+    await act(async () => {
+      firstPending = result.current.submitRename("a2.md") as unknown as Promise<void>;
+      await Promise.resolve();
+    });
+    expect(result.current.renaming).toBeNull();
+
+    act(() => {
+      result.current.requestRename({ name: "b.md", path: "docs/b.md", type: "file" });
+    });
+    let secondPending!: Promise<void>;
+    act(() => {
+      secondPending = result.current.submitRename("b2.md") as unknown as Promise<void>;
+    });
+
+    await act(async () => {
+      releaseFirstInvalidation();
+      await firstPending;
+    });
+
+    act(() => {
+      result.current.cancelRename();
+    });
+    expect(result.current.renaming?.path).toBe("docs/b.md");
+
+    await act(async () => {
+      resolveSecondRename({ ok: true });
+      await secondPending;
+    });
+    expect(result.current.renaming).toBeNull();
+  });
 });

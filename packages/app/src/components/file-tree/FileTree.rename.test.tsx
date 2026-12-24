@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { toast } from "sonner";
@@ -161,9 +162,9 @@ describe("FileTree inline rename and context menu focus management", () => {
 
     await user.click(screen.getByRole("button", { name: "external focus" }));
     fireEvent.contextMenu(screen.getByText("a.md"));
-    const renameItem = await screen.findByRole("menuitem", { name: "Rename" });
-    renameItem.focus();
-    await user.keyboard("{Enter}");
+    await screen.findByRole("menuitem", { name: "Rename" });
+    await flushFrames();
+    await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{Enter}");
     await flushFrames();
 
     expect(renameMock).not.toHaveBeenCalled();
@@ -174,9 +175,9 @@ describe("FileTree inline rename and context menu focus management", () => {
 
     await user.click(screen.getByRole("button", { name: "external focus" }));
     fireEvent.contextMenu(screen.getByText("a.md"));
-    const newFileItem = await screen.findByRole("menuitem", { name: "New File" });
-    newFileItem.focus();
-    await user.keyboard("{Enter}");
+    await screen.findByRole("menuitem", { name: "New File" });
+    await flushFrames();
+    await user.keyboard("{ArrowDown}{Enter}");
     await flushFrames();
 
     expect(touchMock).not.toHaveBeenCalled();
@@ -228,23 +229,40 @@ describe("FileTree inline rename and context menu focus management", () => {
     });
   });
 
-  it("does not steal focus out of DeleteConfirmDialog or from an outside-clicked input", async () => {
+  it("does not steal focus out of DeleteConfirmDialog, from outside clicks, or from externally focused action targets", async () => {
     const user = userEvent.setup();
-    renderWithProviders(
-      <div>
-        <input aria-label="outside input" />
-        <FileTree onSelectFile={() => {}} />
-      </div>,
-      { locale: "en" },
-    );
+    function Harness() {
+      const [splitOpen, setSplitOpen] = useState(false);
+      return (
+        <div>
+          <button type="button">external focus</button>
+          <input aria-label="outside input" />
+          {splitOpen && <input aria-label="split target input" autoFocus />}
+          <FileTree onSelectFile={() => {}} onSplitFile={() => setSplitOpen(true)} />
+        </div>
+      );
+    }
+    renderWithProviders(<Harness />, { locale: "en" });
 
+    const externalBtn = screen.getByRole("button", { name: "external focus" });
     const outsideInput = screen.getByLabelText("outside input");
+
+    await user.click(externalBtn);
+    expect(externalBtn).toHaveFocus();
+
     fireEvent.contextMenu(screen.getByText("a.md"));
     await screen.findByRole("menuitem", { name: "Delete" });
     await user.click(outsideInput);
     await flushFrames();
     expect(outsideInput).toHaveFocus();
 
+    await user.click(externalBtn);
+    fireEvent.contextMenu(screen.getByText("a.md"));
+    await user.click(await screen.findByRole("menuitem", { name: "Split" }));
+    await flushFrames();
+    expect(screen.getByLabelText("split target input")).toHaveFocus();
+
+    await user.click(externalBtn);
     fireEvent.contextMenu(screen.getByText("a.md"));
     await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
     const dialog = await screen.findByRole("alertdialog");
@@ -270,6 +288,7 @@ describe("FileTree inline rename and context menu focus management", () => {
       { locale: "en" },
     );
 
+    await user.click(screen.getByRole("button", { name: "external focus" }));
     fireEvent.contextMenu(screen.getByText("a.md"));
     await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
     await flushFrames();

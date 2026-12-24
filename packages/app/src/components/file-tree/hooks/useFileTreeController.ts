@@ -108,18 +108,18 @@ export function useFileTreeController(
         } else {
           await rpc.call("content.touch", { path: targetPath });
         }
-        if (projectEpochRef.current !== epoch) return;
-        createInFlight.current = false;
-        setCreating(null);
-        await invalidateProjectFileQueries(projectId, targetPath);
       } catch (err) {
         if (projectEpochRef.current !== epoch) return;
         toast.error(t("file-tree.createFailed", { message: (err as Error).message }));
+        return;
       } finally {
         if (projectEpochRef.current === epoch) {
           createInFlight.current = false;
         }
       }
+      if (projectEpochRef.current !== epoch) return;
+      setCreating(null);
+      await invalidateProjectFileQueries(projectId, targetPath);
     },
     [rpc, projectId, t],
   );
@@ -187,35 +187,35 @@ export function useFileTreeController(
       renameInFlight.current = true;
       try {
         await rpc.call("content.rename", { path: target.path, to: toPath });
-        if (projectEpochRef.current !== epoch) return;
-        renameInFlight.current = false;
-        setRenaming(null);
-        setExpandedPaths((prev) => {
-          const next = new Set<string>();
-          let changed = false;
-          for (const path of prev) {
-            if (path === target.path || path.startsWith(`${target.path}/`)) {
-              changed = true;
-              next.add(toPath + path.slice(target.path.length));
-            } else {
-              next.add(path);
-            }
-          }
-          return changed ? next : prev;
-        });
-        onRenamed?.(target.path, toPath);
-        await invalidateProjectFileQueries(projectId, target.path);
-        await invalidateProjectFileQueries(projectId, toPath);
-        if (target.path === ".spherse/skills" || target.path.startsWith(".spherse/skills/")) {
-          await invalidateProjectSkillQueries(projectId);
-        }
       } catch (err) {
         if (projectEpochRef.current !== epoch) return;
         toast.error(t("file-tree.renameFailed", { message: (err as Error).message }));
+        return;
       } finally {
         if (projectEpochRef.current === epoch) {
           renameInFlight.current = false;
         }
+      }
+      if (projectEpochRef.current !== epoch) return;
+      setRenaming(null);
+      setExpandedPaths((prev) => {
+        const next = new Set<string>();
+        let changed = false;
+        for (const path of prev) {
+          if (path === target.path || path.startsWith(`${target.path}/`)) {
+            changed = true;
+            next.add(toPath + path.slice(target.path.length));
+          } else {
+            next.add(path);
+          }
+        }
+        return changed ? next : prev;
+      });
+      onRenamed?.(target.path, toPath);
+      await invalidateProjectFileQueries(projectId, target.path);
+      await invalidateProjectFileQueries(projectId, toPath);
+      if (target.path === ".spherse/skills" || target.path.startsWith(".spherse/skills/")) {
+        await invalidateProjectSkillQueries(projectId);
       }
     },
     [renaming, rpc, projectId, onRenamed, t],

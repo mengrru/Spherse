@@ -14,7 +14,7 @@
    - `FileTreeNode.tsx`（`FileRow` 与 `DirectoryNode`）在 `renaming?.path === item.path` 时，于同一次 React commit 中直接卸载 `<FileTreeContextMenu>` 并原位挂载 `<InlineNameInput>`。
    - `<FileTreeContextMenu>` 基于 `@base-ui/react/context-menu`，其 `MenuPopup` 默认向 `FloatingFocusManager` 传入 `returnFocus = true`（仅受 `finalFocus` 覆盖）。
 2. **`FloatingFocusManager` 卸载微任务抢走新输入框焦点**：
-   - 卸载时 `FloatingFocusManager` 的 `useIsoLayoutEffect` cleanup 同步运行：菜单 DOM 已被移除，`activeEl = document.activeElement` 为 `document.body`；触发器 `domReference` 亦已断开连接，于是 `getReturnElement()` 回退到 Base UI 全局栈 `previouslyFocusedElements` 中最近一个仍挂载的焦点元素（如另一文件行、聊天输入框、标签页或任意先前聚焦控件），并排入 `queueMicrotask(() => tabbableReturnElement.focus({ preventScroll: true }))`。
+   - 卸载时 `FloatingFocusManager` 的 `useIsoLayoutEffect` cleanup 同步运行：菜单 DOM 已被移除，`activeEl = document.activeElement` 为 `document.body`；且 Base UI `ContextMenuTrigger` 通过虚拟 `anchor` 定位、不注册 `domReference`，因此 `getReturnElement()` 恒回退到 Base UI 全局栈 `previouslyFocusedElements` 中最近一个仍挂载的焦点元素（如另一文件行、聊天输入框、标签页或任意先前聚焦控件），并排入 `queueMicrotask(() => tabbableReturnElement.focus({ preventScroll: true }))`。
    - 由于闭包中捕获的 `activeEl === document.body`，该微任务里的保护判断恒为 `true`，会在 `<InlineNameInput>` 聚焦后无条件把焦点拉走。
 3. **`InlineNameInput` 无挂载期失焦保护**：
    - `InlineNameInput.tsx` 绑定了裸回调 `onBlur={() => onCancel()}`，焦点被抢后立刻触发 `cancelRename()` → `setRenaming(null)`，输入框立即卸载。
