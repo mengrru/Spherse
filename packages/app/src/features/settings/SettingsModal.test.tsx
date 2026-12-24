@@ -59,15 +59,11 @@ describe("SettingsModal model tabs layout", () => {
       });
 
       await user.click(screen.getByRole("tab", { name: "通用" }));
-      const selects = screen.getAllByRole("combobox");
-      const appearanceSelect = selects.find((el) =>
-        Array.from((el as HTMLSelectElement).options).some((o) => o.value === "dark"),
-      ) as HTMLSelectElement | undefined;
-      expect(appearanceSelect).toBeDefined();
+      const appearanceSelect = screen.getByLabelText("外观") as HTMLSelectElement;
       expect(appearanceSelect).toBeVisible();
-      expect(appearanceSelect?.value).toBe("system");
+      expect(appearanceSelect.value).toBe("system");
 
-      await user.selectOptions(appearanceSelect!, "dark");
+      await user.selectOptions(appearanceSelect, "dark");
       expect(useSettingsStore.getState().theme).toBe("dark");
       expect(savePrefs).toHaveBeenCalledWith({
         locale: "zh-CN",

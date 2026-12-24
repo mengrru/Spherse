@@ -38,7 +38,7 @@
 
 - `useAgentTheme`：订阅 `useAgentThemeStore` 中 `(projectId, slug)` 单调版本号，经 `getPreviewUrl('.spherse/agents/{slug}/theme.css', revision)` 构造稳定 href（受 `usePreviewTicketStatus` 门控），同周期切会话复用缓存防 FOUC
 - 失效与刷新：`ThemeQueryBridge` 监听 `fs-watch` 精准匹配 `.spherse/agents/<slug>/theme.css`（250ms 防抖）及重连递增版本；`updateProjectAgent`/`deleteProjectAgent` 同步递增；关项目经 `closeProjectCascade` 清理并抬升重开下界
-- **原生 CSS nesting 约定**：全部规则嵌套于顶层 `[data-chat-root] { ... }`（变量与 background 也写在块内），浏览器原生处理嵌套与 `@media`；暗色适配在块内嵌 `@media (prefers-color-scheme: dark)`
+- **原生 CSS nesting 约定**：全部规则嵌套于顶层 `[data-chat-root] { ... }`（变量与 background 也写在块内），浏览器原生处理嵌套与 `@media`；暗色适配在块内嵌 `@media (prefers-color-scheme: dark)`（兼容手动切换外观时辅以 `:root[data-theme="dark"] &`）
 - 单独定制浮动窗 chrome：文件顶层再加独立 `[data-chat-float-root] { ... }` 块（floating 的 chat-root 嵌套在 float-root 内，两个块都命中）
 
 ## 可主题化 DOM 入口

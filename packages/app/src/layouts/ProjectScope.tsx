@@ -114,7 +114,7 @@ export function ProjectScope() {
             </PageTransition>
           </SplitLayout>
         </main>
-        {globalSearchOpen && <GlobalSearchDialog />}
+        <GlobalSearchDialog open={globalSearchOpen} />
         <ProjectRuntimeBridges />
       </div>
     </ProjectProvider>

@@ -10,10 +10,10 @@ settings 按分区持久化（见 [ADR-0015](../dev/decisions/0015-settings-part
 | 数据 | 位置 | 格式与不变量 |
 |---|---|---|
 | 模型配置 | server 侧 `model-settings.json`（desktop 由 `CreateServerOptions.modelSettingsPath` 注入，缺省纯内存）；browser 侧 OPFS `${storageScope()}spherse-model-settings.json` | `{ text, image, customProviders }`（core `ModelSettings`）；含明文 API key，永不经 API 回传（`settings.getModels` 只回 `configured` 布尔并合并云供应商 `spherse` 运行态）；`providers.spherse` 不落盘且 `customProviders` 禁 `"spherse"`；desktop/server 走 tmp+rename 原子写，browser 经 `opfs-json.ts` 委托 `@spherse/storage/opfs` 单队列 `OpfsFsPort`；desktop `reset-app-data` 一并删除 |
-| desktop host prefs | electron-store `settings.json` 顶层 `hostPrefs` | `{ locale, tabsEnabled, theme, debugToolsEnabled, closeToTray }`，经 general（`locale`+`tabsEnabled`）与 desktop（其余三项）两条 IPC 读写 |
+| desktop host prefs | electron-store `settings.json` 顶层 `hostPrefs` | `{ locale, tabsEnabled, theme, debugToolsEnabled, closeToTray }`，经 general（`locale`+`tabsEnabled`+`theme`）与 desktop（`debugToolsEnabled`+`closeToTray`）两条 IPC 读写 |
 | mobileAccess | 同文件顶层 `mobileAccess` | `{ enabled, mode?, publicDomain? }`（token 存于顶层 `serverToken`） |
 | serverToken / openProjects / lastActiveProject | 同文件顶层 key | host 侧数据；`serverToken` 为 server 鉴权唯一凭据 |
-| web / browser 通用偏好与项目索引 | web：`localStorage` `spherse:prefs`（`/dev/web` 带 `:dev`）；browser：OPFS `${storageScope()}spherse-registry.json` 与 `localStorage` `spherse:prefs${scope}` / `spherse:last-active-project${scope}` | 通用偏好 `{ locale, tabsEnabled }`（web 旧 key `spherse:settings` 首读迁移删除）；browser 项目索引持久化于 OPFS |
+| web / browser 通用偏好与项目索引 | web：`localStorage` `spherse:prefs`（`/dev/web` 带 `:dev`）；browser：OPFS `${storageScope()}spherse-registry.json` 与 `localStorage` `spherse:prefs${scope}` / `spherse:last-active-project${scope}` | 通用偏好 `{ locale, tabsEnabled, theme }`（`theme` 缺省 `"system"`，web 旧 key `spherse:settings` 首读迁移删除）；browser 项目索引持久化于 OPFS |
 | legacy `settings` key | — | 旧版本顶层 `settings` 由 `migrate-legacy-settings.ts` 幂等拆分后删除 |
 
 ## 项目目录布局

@@ -57,7 +57,7 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
   const agentId = agent?.agentId;
   const runtime: HtmlRuntimeContext | null = useMemo(
     () =>
-      agentSessionId
+      agentSessionId !== undefined && agentId !== undefined
         ? {
             sessionId: agentSessionId,
             agentId,

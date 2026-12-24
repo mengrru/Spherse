@@ -88,6 +88,7 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
   const [marketMounted, setMarketMounted] = useState(false);
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const [fullBackupProjectId, setFullBackupProjectId] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [suppressMenuReturnFocus, setSuppressMenuReturnFocus] = useState(false);
   const isNarrow = useViewport() === "narrow";
   const openSubOnHover = usePointer() === "fine";
@@ -142,7 +143,13 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
 
   return (
     <>
-      <DropdownMenu onOpenChange={(open) => { if (open) setSuppressMenuReturnFocus(false); }}>
+      <DropdownMenu
+        open={menuOpen}
+        onOpenChange={(open) => {
+          setMenuOpen(open);
+          if (open) setSuppressMenuReturnFocus(false);
+        }}
+      >
         <DropdownMenuTrigger
           render={
             <Button
@@ -269,10 +276,14 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
               )}
               {inProjectScope && (
                 <DropdownMenuItem
+                  closeOnClick={false}
                   aria-keyshortcuts={showSearchShortcut ? (macPlatform ? "Meta+P" : "Control+P") : undefined}
                   onClick={() => {
-                    setSuppressMenuReturnFocus(true);
-                    flushSync(() => openGlobalSearch(true));
+                    flushSync(() => {
+                      setSuppressMenuReturnFocus(true);
+                      setMenuOpen(false);
+                      openGlobalSearch(true);
+                    });
                     document
                       .querySelector<HTMLInputElement>("[data-global-search-input]")
                       ?.focus({ preventScroll: true });

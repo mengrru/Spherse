@@ -354,8 +354,8 @@ function SettingsTabs() {
             </NativeSelect>
           </Field>
           <Field className="mt-5">
-            <SectionTitle as={FieldLabel}>{t("settings.appearance")}</SectionTitle>
-            <NativeSelect className="w-full" value={theme} onChange={(e) => void setTheme(bridge, e.target.value as ThemeMode)}>
+            <SectionTitle as={FieldLabel} htmlFor="settings-appearance">{t("settings.appearance")}</SectionTitle>
+            <NativeSelect id="settings-appearance" className="w-full" value={theme} onChange={(e) => void setTheme(bridge, e.target.value as ThemeMode)}>
               <NativeSelectOption value="light">{t("settings.appearance.light")}</NativeSelectOption>
               <NativeSelectOption value="dark">{t("settings.appearance.dark")}</NativeSelectOption>
               <NativeSelectOption value="system">{t("settings.appearance.system")}</NativeSelectOption>

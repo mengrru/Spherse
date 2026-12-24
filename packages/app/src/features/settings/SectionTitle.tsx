@@ -1,13 +1,16 @@
-import type { ComponentProps, ElementType } from "react";
+import type { ComponentPropsWithoutRef, ElementType } from "react";
 import { cn } from "../../lib/utils";
 
-export function SectionTitle({
-  as: Component = "div",
+type SectionTitleProps<T extends ElementType = "div"> = {
+  as?: T;
+} & Omit<ComponentPropsWithoutRef<T>, "as">;
+
+export function SectionTitle<T extends ElementType = "div">({
+  as,
   className,
   ...props
-}: ComponentProps<"div"> & {
-  as?: ElementType;
-}) {
+}: SectionTitleProps<T>) {
+  const Component = (as ?? "div") as ElementType;
   return (
     <Component
       className={cn("text-xs font-medium leading-none", className)}

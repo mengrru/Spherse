@@ -432,7 +432,7 @@ describe("ProjectSwitcher surface gating", () => {
       return (
         <>
           <ProjectSwitcher />
-          {open && <GlobalSearchDialog />}
+          <GlobalSearchDialog open={open} />
         </>
       );
     }
@@ -449,10 +449,13 @@ describe("ProjectSwitcher surface gating", () => {
 
     await user.click(trigger);
     const searchItem = await screen.findByRole("menuitem", { name: "Search" });
-    await user.click(searchItem);
+    fireEvent.click(searchItem);
 
-    const searchInput = await screen.findByPlaceholderText("Search chats and files...");
-    expect(searchInput).toHaveAttribute("data-global-search-input");
-    await waitFor(() => expect(searchInput).toHaveFocus());
+    const searchInput = document.querySelector<HTMLInputElement>("[data-global-search-input]");
+    expect(searchInput).not.toBeNull();
+    expect(document.activeElement).toBe(searchInput);
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(document.activeElement).toBe(searchInput);
   });
 });
