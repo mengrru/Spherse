@@ -6,7 +6,15 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { closeApp } from "./helpers/electron";
-import { mockRpcChat, type MockEvent } from "./helpers/chat";
+import {
+  assistantMessageEvent,
+  mockRpcChat,
+  toolResultEvent,
+  turnEndEvent,
+  turnStartEvent,
+  userMessageEvent,
+  type MockEvent,
+} from "./helpers/chat";
 import { createSessionViaRpc } from "./helpers/rpc-real";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -77,29 +85,32 @@ async function launchApp(project: { root: string; projectId: string }): Promise<
   return { app, page };
 }
 
-function createCardSequence(mode: "content" | "file" = "content"): MockEvent[] {
+function createCardSequence(mode: "content" | "file" = "content", clientId?: string): MockEvent[] {
   const args = mode === "file"
     ? { type: "html", file_path: "card.html" }
     : { type: "html", content: CARD_HTML };
   const updateDetails = mode === "file"
     ? { type: "html", html: CARD_HTML, file_path: "card.html" }
     : { type: "html", html: CARD_HTML };
+  const resultDetails = mode === "file"
+    ? { cardType: "html", html: CARD_HTML, file_path: "card.html" }
+    : { cardType: "html", html: CARD_HTML };
   return [
-    { type: "agent_start" },
-    { type: "turn_start" },
-    { type: "message_start", message: { role: "user", content: [{ type: "text", text: "show card" }] } },
-    { type: "message_end", message: { role: "user", content: [{ type: "text", text: "show card" }] } },
-    { type: "message_start", message: { role: "assistant", content: [] } },
-    { type: "message_update", message: { role: "assistant", content: [{ type: "text", text: "Here is a card" }] } },
-    { type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Here is a card" }] } },
+    turnStartEvent(0),
+    userMessageEvent(1, "show card", clientId),
+    { type: "assistant_stream", streamId: "s1", text: "Here is a card" },
+    assistantMessageEvent(2, [
+      { type: "text", text: "Here is a card" },
+      { type: "toolCall", id: "card1", name: "render_card", arguments: args },
+    ]),
     {
-      type: "tool_execution_start",
+      type: "tool_start",
       toolCallId: "card1",
       toolName: "render_card",
       args,
     },
     {
-      type: "tool_execution_update",
+      type: "tool_update",
       toolCallId: "card1",
       toolName: "render_card",
       args,
@@ -108,18 +119,12 @@ function createCardSequence(mode: "content" | "file" = "content"): MockEvent[] {
         details: updateDetails,
       },
     },
-    {
-      type: "tool_execution_end",
-      toolCallId: "card1",
-      toolName: "render_card",
-      result: "HTML card rendered successfully",
-      isError: false,
-    },
-    { type: "message_start", message: { role: "assistant", content: [] } },
-    { type: "message_update", message: { role: "assistant", content: [{ type: "text", text: "Done" }] } },
-    { type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Done" }] } },
-    { type: "turn_end", message: { role: "assistant", content: [{ type: "text", text: "Done" }] }, toolResults: [] },
-    { type: "agent_end", messages: [] },
+    toolResultEvent(3, "card1", "render_card", "HTML card rendered successfully", {
+      details: resultDetails,
+    }),
+    { type: "assistant_stream", streamId: "s2", text: "Done" },
+    assistantMessageEvent(4, [{ type: "text", text: "Done" }]),
+    turnEndEvent(5, "completed"),
   ];
 }
 
@@ -135,7 +140,7 @@ async function assertCardReceivesRuntime(
     await mockRpcChat(page, port, (chat) => {
       chat.onMessage((message) => {
         if (message.type === "message") {
-          for (const event of createCardSequence(mode)) {
+          for (const event of createCardSequence(mode, message.clientId)) {
             chat.send(event);
           }
         }

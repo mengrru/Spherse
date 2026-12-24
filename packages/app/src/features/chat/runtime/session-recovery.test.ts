@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionMessagesPageResponse } from "@spherse/contracts";
-import { createSessionRecovery, type RecoveryHost } from "./session-recovery";
+import { createSessionRecovery, type RecoveryHost, type SessionReadyInfo } from "./session-recovery";
 import type { AgentEvent } from "../model/agent-event-parse";
 import type { DecodedFrame } from "./decode";
 
@@ -8,18 +8,19 @@ function page(): SessionMessagesPageResponse {
   return { entries: [], hasMore: false, oldestId: null };
 }
 
-function event(type: string): DecodedFrame {
-  return { kind: "event", event: { type } as unknown as AgentEvent };
+function event(streamId: string): DecodedFrame {
+  return { kind: "event", event: { type: "assistant_stream", streamId, text: streamId } };
 }
 
-function sessionReady(replay = true): DecodedFrame {
-  return { kind: "session-ready", lastSeq: 0, replay };
+function sessionReady(replay = true, running = false, lastSeq = 0): DecodedFrame {
+  return { kind: "session-ready", lastSeq, replay, running };
 }
 
 function createHost(overrides: Partial<RecoveryHost> = {}) {
   const calls = {
     applied: 0,
-    finished: 0,
+    sessionReady: [] as SessionReadyInfo[],
+    finished: [] as Array<SessionReadyInfo | undefined>,
     persisted: [] as string[][],
     emitted: [] as AgentEvent[][],
     history: [] as Array<[string, boolean]>,
@@ -31,12 +32,16 @@ function createHost(overrides: Partial<RecoveryHost> = {}) {
       calls.applied += 1;
       calls.order.push("applyPage");
     },
+    applySessionReady: (ready) => {
+      calls.sessionReady.push(ready);
+      calls.order.push("applySessionReady");
+    },
     applyPersistedEvents: (events) => {
       calls.persisted.push(events.map((item) => item.type));
       calls.order.push("persisted");
     },
-    finishReplay: () => {
-      calls.finished += 1;
+    finishReplay: (ready) => {
+      calls.finished.push(ready);
       calls.order.push("finishReplay");
     },
     emitEvents: (events) => {
@@ -72,19 +77,47 @@ describe("session recovery", () => {
 
     await vi.advanceTimersByTimeAsync(0);
     expect(calls.applied).toBe(1);
-    expect(calls.emitted).toEqual([[{ type: "buffered" }]]);
+    expect(calls.emitted).toEqual([[{ type: "assistant_stream", streamId: "buffered", text: "buffered" }]]);
     expect(calls.history.at(-1)).toEqual(["ready", false]);
     expect(recovery.onFrame(event("live"))).toBe(false);
   });
 
-  it("replays from since on a warm open before delivering snapshot frames", () => {
+  it("applies cold-attach session_ready received during http-sync after applyPage and before buffered events", async () => {
+    const { host, calls } = createHost();
+    const recovery = createSessionRecovery(host);
+
+    recovery.onOpen(undefined);
+    expect(recovery.onFrame(sessionReady(false, true, 9))).toBe(true);
+    expect(recovery.onFrame(event("buffered"))).toBe(true);
+    expect(calls.sessionReady).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls.sessionReady).toEqual([{ lastSeq: 9, running: true }]);
+    expect(calls.order).toEqual(["applyPage", "applySessionReady", "emit"]);
+    expect(calls.history.at(-1)).toEqual(["ready", false]);
+  });
+
+  it("applies cold-attach session_ready immediately when it arrives in live mode", async () => {
+    const { host, calls } = createHost();
+    const recovery = createSessionRecovery(host);
+
+    recovery.onOpen(undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls.sessionReady).toEqual([]);
+
+    expect(recovery.onFrame(sessionReady(false, true, 12))).toBe(true);
+    expect(calls.sessionReady).toEqual([{ lastSeq: 12, running: true }]);
+    expect(recovery.onFrame(event("live"))).toBe(false);
+  });
+
+  it("replays from since on a warm open before delivering buffered live frames", () => {
     const { host, calls } = createHost();
     const recovery = createSessionRecovery(host);
 
     recovery.onOpen(5);
     expect(host.fetchPage).not.toHaveBeenCalled();
-    expect(recovery.onFrame(sessionReady())).toBe(true);
-    expect(recovery.onFrame({ kind: "event", event: { type: "message_start" } as unknown as AgentEvent })).toBe(true);
+    expect(recovery.onFrame(sessionReady(true, true, 7))).toBe(true);
+    expect(recovery.onFrame(event("m1"))).toBe(true);
     expect(recovery.onFrame({
       kind: "replay-events",
       events: [{ type: "user/message" }],
@@ -98,11 +131,31 @@ describe("session recovery", () => {
     expect(recovery.onFrame({ kind: "replay-done" })).toBe(true);
 
     expect(calls.persisted).toEqual([["user/message"], ["assistant/message"]]);
-    expect(calls.finished).toBe(1);
-    expect(calls.emitted).toEqual([[{ type: "message_start" }]]);
+    expect(calls.finished).toEqual([{ lastSeq: 7, running: true }]);
+    expect(calls.emitted).toEqual([[{ type: "assistant_stream", streamId: "m1", text: "m1" }]]);
     expect(calls.history.at(-1)).toEqual(["ready", false]);
     expect(calls.order).toEqual(["persisted", "persisted", "finishReplay", "emit"]);
     expect(recovery.onFrame(event("live"))).toBe(false);
+  });
+
+  it("passes session_ready info to finishReplay on 0-event replay_done for both running=false and running=true", () => {
+    const idle = createHost();
+    const idleRecovery = createSessionRecovery(idle.host);
+    idleRecovery.onOpen(5);
+    expect(idleRecovery.onFrame(sessionReady(true, false, 5))).toBe(true);
+    expect(idleRecovery.onFrame({ kind: "replay-done" })).toBe(true);
+    expect(idle.calls.persisted).toEqual([]);
+    expect(idle.calls.finished).toEqual([{ lastSeq: 5, running: false }]);
+    expect(idle.calls.history.at(-1)).toEqual(["ready", false]);
+
+    const active = createHost();
+    const activeRecovery = createSessionRecovery(active.host);
+    activeRecovery.onOpen(5);
+    expect(activeRecovery.onFrame(sessionReady(true, true, 5))).toBe(true);
+    expect(activeRecovery.onFrame({ kind: "replay-done" })).toBe(true);
+    expect(active.calls.persisted).toEqual([]);
+    expect(active.calls.finished).toEqual([{ lastSeq: 5, running: true }]);
+    expect(active.calls.history.at(-1)).toEqual(["ready", false]);
   });
 
   it("falls back to HTTP reconciliation when the first frame is not session_ready", async () => {
@@ -115,19 +168,21 @@ describe("session recovery", () => {
 
     await vi.advanceTimersByTimeAsync(0);
     expect(calls.applied).toBe(1);
-    expect(calls.emitted).toEqual([[{ type: "legacy" }]]);
+    expect(calls.emitted).toEqual([[{ type: "assistant_stream", streamId: "legacy", text: "legacy" }]]);
     expect(calls.history.at(-1)).toEqual(["ready", false]);
   });
 
-  it("falls back to HTTP reconciliation when the server cannot replay", async () => {
+  it("falls back to HTTP reconciliation when the server cannot replay and applies pending session_ready", async () => {
     const { host, calls } = createHost();
     const recovery = createSessionRecovery(host);
 
     recovery.onOpen(5);
-    expect(recovery.onFrame(sessionReady(false))).toBe(true);
+    expect(recovery.onFrame(sessionReady(false, false, 10))).toBe(true);
 
     await vi.advanceTimersByTimeAsync(0);
     expect(calls.applied).toBe(1);
+    expect(calls.sessionReady).toEqual([{ lastSeq: 10, running: false }]);
+    expect(calls.order).toEqual(["applyPage", "applySessionReady"]);
     expect(calls.history.at(-1)).toEqual(["ready", false]);
   });
 
@@ -142,11 +197,13 @@ describe("session recovery", () => {
     const pendingRecovery = createSessionRecovery(pending.host);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     pendingRecovery.onOpen(undefined);
+    pendingRecovery.onFrame(sessionReady(false, true, 3));
     await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(1000);
     await vi.advanceTimersByTimeAsync(2000);
     await vi.advanceTimersByTimeAsync(5000);
     await vi.advanceTimersByTimeAsync(0);
+    expect(pending.calls.sessionReady).toEqual([{ lastSeq: 3, running: true }]);
     expect(pending.calls.history.at(-1)).toEqual(["pending", true]);
     warn.mockRestore();
 
@@ -207,20 +264,20 @@ describe("session recovery", () => {
     recovery.onFrame(event("buffered"));
     recovery.onClose();
 
-    expect(calls.emitted).toEqual([[{ type: "buffered" }]]);
+    expect(calls.emitted).toEqual([[{ type: "assistant_stream", streamId: "buffered", text: "buffered" }]]);
     expect(calls.history.at(-1)).toEqual(["pending", false]);
   });
 
-  it("flushes snapshot frames buffered during replay when the socket closes", () => {
+  it("flushes buffered frames during replay when the socket closes", () => {
     const { host, calls } = createHost();
     const recovery = createSessionRecovery(host);
 
     recovery.onOpen(5);
-    recovery.onFrame(sessionReady());
+    recovery.onFrame(sessionReady(true, true, 5));
     recovery.onFrame(event("snapshot"));
     recovery.onClose();
 
-    expect(calls.emitted).toEqual([[{ type: "snapshot" }]]);
+    expect(calls.emitted).toEqual([[{ type: "assistant_stream", streamId: "snapshot", text: "snapshot" }]]);
     expect(calls.history.at(-1)).toEqual(["pending", false]);
   });
 });

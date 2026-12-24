@@ -74,12 +74,6 @@ const ENTRIES: Record<string, EntrySnapshot> = {
     values: ["ChatSessionHub"],
     types: [],
   },
-  "/chat-wire-projector": {
-    load: () => import("../chat/chat-wire-projector.js"),
-    source: new URL("../chat/chat-wire-projector.ts", import.meta.url),
-    values: ["ChatWireProjector"],
-    types: ["ProjectedWireEvent"],
-  },
   "/registry": {
     load: () => import("../registry/index.js"),
     source: new URL("../registry/index.ts", import.meta.url),

@@ -22,12 +22,25 @@ test("withdraw button removes the last user turn after server confirms", async (
     await mockRpcChat(page, port, (chat) => {
       chat.onMessage((message) => {
         if (message.type === "message") {
-          for (const event of assistantTextMessage("Answer")) chat.send(event);
+          for (const event of assistantTextMessage("Answer", {
+            userText: message.content,
+            clientId: message.clientId,
+          })) {
+            chat.send(event);
+          }
           return;
         }
         if (message.type === "withdraw") {
           received.push("withdraw");
-          chat.send({ type: "turn_withdrawn", seq: 1 });
+          chat.send({
+            type: "session_event",
+            event: {
+              type: "turn/withdrawn",
+              seq: 4,
+              time: 4,
+              data: { seq: 1 },
+            },
+          });
         }
       });
     });
@@ -65,7 +78,12 @@ test("withdraw failure shows error without retry affordance", async () => {
     await mockRpcChat(page, port, (chat) => {
       chat.onMessage((message) => {
         if (message.type === "message") {
-          for (const event of assistantTextMessage("Answer")) chat.send(event);
+          for (const event of assistantTextMessage("Answer", {
+            userText: message.content,
+            clientId: message.clientId,
+          })) {
+            chat.send(event);
+          }
           return;
         }
         if (message.type === "withdraw") {

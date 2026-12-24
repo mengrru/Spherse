@@ -9,7 +9,7 @@
 Composer.send
   → session-store.sendMessage        乐观插入 user entry（clientId；断线标 sendFailed）
   → session-link                     RPC chat.send { projectId, agentId, sessionId, content, clientId, attachments }
-  → ChatSessionHub.startRun          channel 置 running，log 订阅路径广播 run_status
+  → ChatSessionHub.startRun          channel 置 running，log 订阅路径广播 session_event(turn/start)
   → SessionRunner.sendMessage        guard → 落盘 user/message + turn/start → agent.prompt
   → pi agent loop                    emit 生命周期事件流
   → delta 管线                       log → 附件 sanitizer → persist → sink
@@ -28,29 +28,28 @@ Composer.send
 - **传输**：全走 `/ws/rpc`（envelope 见 `contracts/rpc.ts`），server → client 为 `chat:{p}:{a}:{s}` scope 的 event payload；心跳由 RPC 层 `ping`/`pong` 承载
   - client → server 出站类型定义在 `features/chat/runtime/session-link.ts`，经 `session-link-rpc` 映射为 `chat.*` 方法
 - **client → server**（均带 `projectId`/`agentId`/`sessionId`）：`chat.send`（`content`、`clientId?`、`attachments?`）、`chat.abort`、`chat.retry`、`chat.withdraw`、`chat.resolveControlRequest`
-- **server → client**：
-  - pi 生命周期族：`agent_start`/`agent_end`（`seq?`）、`turn_start`/`turn_end`、`message_start`/`message_update`/`message_end`（`messageId?` + `seq?`）、`tool_execution_start`/`update`/`end`
-  - session 级：`run_status`（log 派生）、`control_request`/`control_resolved`（`seq?`，abort 带 `aborted: true`）、`turn_withdrawn`、`turn_retried`、`user_message`（echo/ack）、`error`（`message` + `code`）
-  - 重放族：`session_ready`（`lastSeq` + `replay`，attach 首帧）、`replay_events`（原始事件分批 ≤200）、`replay_done`
-- **身份与游标**（[ADR-0011](../../dev/decisions/0011-chat-wire-cursor-replay.md)）：持久事件按 `seq` 幂等，流式消息按 run 级 `messageId`（每 run 从 `m1` 起）stitch，`message_end.seq` 经落盘实例配对
-  - `sub` 带 `since ≥ 0` 触发游标重放；客户端 `cursor = max(cursor, seq)` 单调不回退，live 推进集为 `user_message`/`message_end`/`agent_end`/`turn_retried`/`turn_withdrawn`
+- **server → client**（8 帧 + 规范 10 变体 `ChatSessionEvent`）：
+  - 事实帧：`session_event`（原样承载 10 种落库 `SessionEvent`，`user/message` 附传输层 `clientId?`）
+  - 临时增量与错误：`assistant_stream`（`streamId` + `text`）、`tool_start`、`tool_update`、`error`（`message` + `code`）
+  - 握手与重放：`session_ready`（`lastSeq` + `replay` + `running`）、`replay_events`（分批 ≤200）、`replay_done`
+- **身份与游标**（[ADR-0011](../../dev/decisions/0011-chat-wire-cursor-replay.md)）：live 与重放统一按 `SessionEvent.seq` 幂等归约，流式气泡按 `streamId` 维持并在 `assistant/message` 落盘时原地升级
+  - `sub` 带 `since ≥ 0` 触发游标重放；客户端 `cursor = max(cursor, seq)` 单调不回退，全部 10 种 `SessionEvent` 均推进游标
 - **`ErrorEventCode`**（`classify-run-error.ts`，共 5 码）：`MODEL_NOT_CONFIGURED`、`AUTH_ERROR`、`INSUFFICIENT_CREDITS`、`PERMANENT`、`TRANSIENT`
   - 规则：401/403 或缺失 API key/未配置 provider → `AUTH_ERROR`；402 → `INSUFFICIENT_CREDITS`；429/5xx/网络错 → `TRANSIENT`；其余 4xx/`ConflictError`/`ValidationError` → `PERMANENT`；未知兜底 `TRANSIENT`
-- **订阅失败与校验**：attach 同步抛错回 not-found；ready 失败向该 scope 发 `error`（不关共享连接）；renderer 经 `parseChatServerEvent`/`parseChatReplayEvent` 校验，未知事件降级忽略
+- **订阅失败与校验**：attach 同步抛错回 not-found；ready 失败向该 scope 发 `error`（不关共享连接）；renderer 经 `parseChatServerEvent`/`parseChatSessionEvent` 校验，未知事件降级忽略
 
-## Server：hub / channel / projector
+## Server：hub / channel / snapshot
 
-`@spherse/rpc/chat` 仅导出 `ChatSessionHub`（server 与 browser 组合根各持一实例）；channel / replay / projector 为包内实现：
+`@spherse/rpc/chat` 仅导出 `ChatSessionHub`（server 与 browser 组合根各持一实例）；channel / replay / snapshot 为包内实现：
 
 - **`ChatSessionHub`**：以规范句柄 `handle.sessions` 对象身份索引 `Map<SessionsService, Map<sessionId, ChatChannel>>`（[ADR-0018](../../dev/decisions/0018-rpc-method-group-components.md)）
   - `ctx.sessions` 每次返回新 Proxy，不可作 key；`sessions.sendMessage` 经 `attachProjectRpc` 注入的 `startDetachedRun` 复用同一 `handle.sessions`
   - 关闭顺序固定先 `closeRuntime`（写入 `closedRuntimes` 防迟到 attach）再 dispose fiber（[ADR-0012](../../dev/decisions/0012-chat-hub-lifecycle-ownership.md)）
 - **`ChatChannel`**：`opening → open → closed` 状态机；`ensureReady()` 单飞延迟 restore；lease 计数覆盖 attach 与 detached run；`startRun` 并发抛 `ConflictError`；终态后命令 reject `ChannelClosedError`
-- **快照与空闲收口**：`RunSnapshot`（`chat-run-snapshot.ts`）仅保留每消息/每 toolCall 最新增量并在 `message_end` 后移除；`cleanupIfIdle` 在无 lease、无自有 run 且无 log 派生 open turn 时 `releaseSession` 并关闭
-- **`run_status` 由 event log 派生**（`ChatWireProjector.isRunActive`）：所有 run（含 trigger 与静默发送）的 turn 边界均经 log 订阅统一发布，attach 时反向扫描初始化 open turn
-  - wire 顺序：`user_message` echo → `run_status(true)` → 流式 → `run_status(false)` → `agent_end`
-- **`ChatWireProjector`**：消费 `SessionEventLog.subscribe` 翻译 `user/message`/`turn/retried`/turn 边界，对非 channel 发起的 run 翻译 `assistant/message`/`tool/result` 为 `message_end`（自有 run 仅配对 `seq` 防双发）
-- **attach 原子握手**（同 tick 无 await）：`session_ready` → `since` 游标分批 `replay_events`（≤200）→ `replay_done` → 当前 `RunSnapshot` → `run_status` → 加入订阅
+- **单源发布与快照驱逐**：`SessionEventLog.subscribe` 是全部 10 种 `SessionEvent`（含外部 trigger run）的唯一广播源；`assistant/message`、`tool/result`、`turn/end` 提交时同步从 `RunSnapshot` 驱逐对应增量，结构上杜绝重放重叠
+- **运行态与空闲收口**：`openTurn` 由 `turn/start`/`turn/end` 维护（attach 反向扫描初始化，`startRun` `finally` 防写错泄漏）；`cleanupIfIdle` 在无 lease、无自有 run 且 `!openTurn` 时 `releaseSession` 并关闭
+- **attach 原子握手**（同 tick 无 await）：`session_ready(lastSeq, replay, running)` → `since` 游标分批 `replay_events`（≤200）+ `replay_done` → `RunSnapshot` → 加入订阅
+  - 冷连（无 `since`）且 `running` 时，以 `session_event` 补发当前 turn 未决 `control/requested`
 - **RPC 静默发送**（`sessions.sendMessage`）：经 `startDetachedRun` 增 lease 不注册订阅者，返回 `{ ok: true }`，与 `chat.send` 共享 run 序列化
 
 ## Core：一次 sendMessage（`services/session/turn-runner.ts`）
@@ -64,9 +63,9 @@ Composer.send
 
 ## Renderer：Entry → MessageGroup → 组件
 
-- **`ChatEntry`**（`features/chat/model/entry.ts`）：按 `seq`（持久事件）/ `streamId`（run 级 `messageId`）/ `clientId`（乐观 user）寻址，分 user / assistant / tool-result / error 四类
-  - 归约三模块：`entry-state.ts`（状态与身份操作）、`entry-reducer.ts`（live 事件与流式窗口）、`persisted-entries.ts`（按 `seq` 幂等重放、撤回/重试裁剪、control pending 投影与 `dropTransientProjections`）
-  - `history-entries.ts`：`latest` 按 `seq` upsert 并弃未落盘窗口，`loadMore` 保留尾部；乐观 user 结算由 `findOptimisticUserIndex` 收敛（live 按 `clientId`，重放/首页按 unique text）
+- **`ChatEntry`**（`features/chat/model/entry.ts`）：按 `seq`（持久事件）/ `streamId`（run 级流式气泡）/ `clientId`（乐观 user）寻址，分 user / assistant / tool-result / error 四类
+  - 归约两模块：`entry-state.ts`（状态与身份操作）、`entry-reducer.ts`（统一 `applySessionEvent` 处理 live 与重放、`applyEphemeralEvent` 处理流式增量、`reconcileSessionReady` 与 `dropTransientProjections`）
+  - `history-entries.ts`：复用 `entry-reducer.ts` 的 3 个纯投影函数；`latest` 按 `seq` upsert 并弃未落盘窗口，`loadMore` 保留尾部；乐观 user 按 `clientId` 或非 triggered 唯一文本结算
 - **`MessageGroup`**（`message-group.ts`）：`assembleGroups(entries)` 产出 `turn` / `trigger-turn` 组与气泡，tool call/result 按 `toolCallId` 合并（无宿主降级独立气泡），渲染 key 取 entry/group 身份
   - `tool-card.ts` 卡片优先级：pending control > result > partial > resolved control；`run-changes.ts` 聚合文件改动；`group-derivations.ts` 派生 superseded 卡片、撤回/重试目标与 thinking
 - **runtime 模块**（`features/chat/runtime/`，transport 不进 Zustand）：
@@ -86,7 +85,7 @@ Composer.send
 | 重试路径 | resend（重发 user 消息） | retry-last（RPC `chat.retry` → `retryLastTurn`） |
 
 - **重试与无自动重试**：纯函数 `planRetry` 返回 `none`/`retry-last`/`resend`；错误一律落气泡由用户手动重试（[ADR-0008](../../dev/decisions/0008-no-frontend-auto-retry.md)）
-- **撤回**：非 streaming 时最新未失败 user entry 可撤回；成功经 log 订阅广播 `turn_withdrawn` 截断，失败打 `retrySuppressed`
+- **撤回**：非 streaming 时最新未失败 user entry 可撤回；成功经 log 订阅广播 `session_event(turn/withdrawn)` 截断并推进游标，失败打 `retrySuppressed`
 
 ## 重连、游标重放与滚动
 
@@ -95,9 +94,9 @@ Composer.send
   - browser 壳挂 `client/lifecycle-coordinator.ts`（复用 `@spherse/app/resume-probe-scheduler` 1.5s 去抖，重获单实例锁并 5s ping/pong 或入站 RPC 帧探活 DedicatedWorker，超时重建先发 `onClosed` 再于就绪前触发 `onReopen`）
 - **退避与终态**：`ws-connection.ts` 退避 `[1,2,5,10,30]s`（`maxRetries: 10` 转 `failed`），命中 `1008`/`4001`/`4401`/`4403` 转 `fatal` 永不重试
   - `failed`/`fatal` 经 `RpcCloseInfo` 驱动 `ConnectionBanner` 手动重连；断连退避与主动 `reconnect()` 先发 `onClosed`，重连后重订 chat scope，`102 not_subscribed` 兜底重订并单次重试
-- **v2 游标重放**（`history.status` ready 且 `cursor ≥ 0` 带 `since`）：首帧 `session_ready` → 分批 `replay_events` 按 `seq` 幂等归约 → `replay_done` 清无 `seq` 投影后放行缓冲帧与快照
-  - 重叠去重（[ADR-0011](../../dev/decisions/0011-chat-wire-cursor-replay.md)）：`agent_start` 清上一 run 绑定；wire `message_end.seq` 已在本地则以持久事件为准，已绑定 seq 的 `message_start`/`update` 跳过
-- **冷对账**（首次加载未 ready 或首帧非 `session_ready`）：`history.status: syncing` → 拉首页并缓冲入站事件 → `applyHistoryPage("latest")` 按 `seq` upsert，失败 `[1,2,5]s` 重试
+- **v2 游标重放**（`history.status` ready 且 `cursor ≥ 0` 带 `since`）：首帧 `session_ready(lastSeq, running)` → 分批 `replay_events` 幂等归约 → `replay_done` 清无 `seq` 投影并按 `running` 对齐运行态后放行缓冲帧与快照
+  - 零重叠保证：持久事件落盘同步驱逐 `RunSnapshot` 对应流式增量，`assistant/message` 到达时原地升级流式 `AssistantEntry`（保留 `id` 防 DOM 重挂载）
+- **冷对账**（首次加载未 ready 或首帧非 `session_ready`）：`history.status: syncing` → 拉首页并缓冲入站事件 → `applyHistoryPage("latest")` → 应用握手 `session_ready(lastSeq, running)` → 放行缓冲帧，失败 `[1,2,5]s` 重试
 - **分页**（RPC `sessions.messagesPage`，`limit` 缺省 20、范围 1–200）：完全基于 JSONL 事件投影，`id`/`oldestId` 即单调 `entry.seq`，支持 `source: "triggered"` + `triggerName`
   - 页首遇孤儿 toolResult 自动向后扩页保单页自洽；`loadMore` 按 generation 丢弃迟到响应
 - **滚动（`column-reverse`）**：`[data-chat-messages]` 用 `flex-col-reverse`（`scrollTop = 0` 即底部，流式贴底零 JS 节流）；「回到底部」阈值 `scrollTop >= -100px`；切会话在 `useLayoutEffect` 恢复 `< 0` 位置

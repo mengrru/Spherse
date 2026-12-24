@@ -4,18 +4,16 @@ import {
   isToolResultMessage,
   isUserMessage,
 } from "./agent-event-parse";
-import { extractMessageText, extractToolCalls, extractUserAttachments } from "./chat-tool-projection";
-import { classifyErrorMessageString } from "./classify-error";
 import {
   findOptimisticUserIndex,
-  persistedEntryId,
-  type AssistantEntry,
   type ChatEntry,
   type EntryId,
-  type ToolCallRef,
-  type ToolResultEntry,
-  type UserEntry,
 } from "./entry";
+import {
+  projectAssistantEntry,
+  projectToolResultEntry,
+  projectUserEntry,
+} from "./entry-reducer";
 import type { ChatEntryState } from "./entry-state";
 
 export type HistoryPageEntry = SessionMessagesPageResponse["entries"][number];
@@ -26,57 +24,20 @@ export function parseHistoryEntries(pageEntries: HistoryPageEntry[]): ChatEntry[
   for (const entry of pageEntries) {
     const { id, message } = entry;
     if (isUserMessage(message)) {
-      const attachments = extractUserAttachments(message);
-      const user: UserEntry = {
-        kind: "user",
-        id: persistedEntryId(id),
-        seq: id,
-        text: extractMessageText(message.content),
-        ...(attachments ? { attachments } : {}),
-        ...(entry.source === "triggered" ? { triggered: true as const } : {}),
-        ...(entry.source === "triggered" && entry.triggerName !== undefined
-          ? { triggerName: entry.triggerName }
-          : {}),
-        ...(message.timestamp !== undefined ? { time: message.timestamp } : {}),
-      };
-      parsed.push(user);
+      parsed.push(
+        projectUserEntry(id, message, {
+          ...(entry.source === "triggered" ? { source: entry.source } : {}),
+          ...(entry.triggerName !== undefined ? { triggerName: entry.triggerName } : {}),
+        }),
+      );
       continue;
     }
     if (isAssistantMessage(message)) {
-      const toolCalls: ToolCallRef[] = (extractToolCalls(message) ?? []).map((toolCall) => ({
-        toolCallId: toolCall.toolCallId,
-        toolName: toolCall.toolName,
-        args: toolCall.args,
-      }));
-      const isError = message.stopReason === "error";
-      const errorMessage = message.errorMessage ?? "Unknown error";
-      const assistant: AssistantEntry = {
-        kind: "assistant",
-        id: persistedEntryId(id),
-        seq: id,
-        text: extractMessageText(message.content),
-        toolCalls,
-        ...(message.stopReason !== undefined ? { stopReason: message.stopReason } : {}),
-        ...(isError
-          ? { error: { message: errorMessage, code: classifyErrorMessageString(errorMessage) } }
-          : {}),
-        ...(message.timestamp !== undefined ? { time: message.timestamp } : {}),
-      };
-      parsed.push(assistant);
+      parsed.push(projectAssistantEntry(id, message));
       continue;
     }
     if (isToolResultMessage(message)) {
-      const toolResult: ToolResultEntry = {
-        kind: "tool-result",
-        id: persistedEntryId(id),
-        seq: id,
-        toolCallId: message.toolCallId,
-        result: extractMessageText(message.content),
-        ...(message.details !== undefined ? { details: message.details } : {}),
-        ...(message.isError !== undefined ? { isError: message.isError } : {}),
-        ...(message.timestamp !== undefined ? { time: message.timestamp } : {}),
-      };
-      parsed.push(toolResult);
+      parsed.push(projectToolResultEntry(id, message));
     }
   }
   return pairToolResultOwners(parsed);

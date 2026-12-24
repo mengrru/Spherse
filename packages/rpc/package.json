@@ -29,10 +29,6 @@
       "types": "./dist/chat/index.d.ts",
       "import": "./dist/chat/index.js"
     },
-    "./chat-wire-projector": {
-      "types": "./dist/chat/chat-wire-projector.d.ts",
-      "import": "./dist/chat/chat-wire-projector.js"
-    },
     "./registry": {
       "types": "./dist/registry/index.d.ts",
       "import": "./dist/registry/index.js"

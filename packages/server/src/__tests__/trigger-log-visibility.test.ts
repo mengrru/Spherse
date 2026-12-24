@@ -111,8 +111,9 @@ describe("direct trigger run is visible through the session event log (log-deriv
       events.push(event),
     );
     await attachment.ready;
-    expect(events[0]).toEqual({ type: "session_ready", lastSeq: -1, replay: true });
-    expect(events.at(-1)).toEqual({ type: "run_status", active: false });
+    expect(events).toEqual([
+      { type: "session_ready", lastSeq: -1, replay: true, running: false },
+    ]);
     events.length = 0;
 
     const entry = {
@@ -132,38 +133,57 @@ describe("direct trigger run is visible through the session event log (log-deriv
     await triggers.onUserEvent("vis-evt", "world");
 
     await vi.waitFor(() => {
-      expect(events).toContainEqual(
-        expect.objectContaining({
-          type: "user_message",
-          source: "triggered",
-          triggerName: "log-vis-trigger",
+      expect(events).toContainEqual({
+        type: "session_event",
+        event: expect.objectContaining({
+          type: "user/message",
+          data: expect.objectContaining({
+            source: "triggered",
+            triggerName: "log-vis-trigger",
+          }),
         }),
-      );
-      expect(events).toContainEqual({ type: "run_status", active: true });
+      });
+      expect(events).toContainEqual({
+        type: "session_event",
+        event: expect.objectContaining({ type: "turn/start" }),
+      });
     });
-    expect(events.findIndex((e) => e.type === "user_message")).toBeLessThan(
-      events.findIndex((e) => e.type === "run_status" && e.active === true),
+    expect(
+      events.findIndex((e) => e.type === "session_event" && e.event?.type === "user/message"),
+    ).toBeLessThan(
+      events.findIndex((e) => e.type === "session_event" && e.event?.type === "turn/start"),
     );
 
     await vi.waitFor(() => expect(streamFn.mock.calls.length).toBe(callsBefore + 2));
     finalResponse.release(assistant([{ type: "text", text: "done" }], "stop"));
 
     await vi.waitFor(() => {
-      expect(events).toContainEqual({ type: "run_status", active: false });
+      expect(events).toContainEqual({
+        type: "session_event",
+        event: expect.objectContaining({ type: "turn/end" }),
+      });
     });
     expect(events).toContainEqual({
-      type: "message_end",
-      message: expect.objectContaining({ role: "assistant" }),
-      seq: expect.any(Number),
-    });
-    expect(events).toContainEqual({
-      type: "message_end",
-      message: expect.objectContaining({
-        role: "toolResult",
-        toolCallId: "tc-log-vis",
-        content: [{ type: "text", text: "file content" }],
+      type: "session_event",
+      event: expect.objectContaining({
+        type: "assistant/message",
+        seq: expect.any(Number),
+        data: { message: expect.objectContaining({ role: "assistant" }) },
       }),
-      seq: expect.any(Number),
+    });
+    expect(events).toContainEqual({
+      type: "session_event",
+      event: expect.objectContaining({
+        type: "tool/result",
+        seq: expect.any(Number),
+        data: {
+          message: expect.objectContaining({
+            role: "toolResult",
+            toolCallId: "tc-log-vis",
+            content: [{ type: "text", text: "file content" }],
+          }),
+        },
+      }),
     });
     const persisted = (
       await project.handle.sessions.readSessionEventsAfter(agentId, sessionId, -1, 1000)
@@ -208,8 +228,9 @@ describe("direct trigger run is visible through the session event log (log-deriv
       lateEvents.push(event),
     );
     await attachment.ready;
-    expect(lateEvents.map((e) => e.type)).toContain("session_ready");
-    expect(lateEvents.at(-1)).toEqual({ type: "run_status", active: true });
+    expect(lateEvents).toContainEqual(
+      expect.objectContaining({ type: "session_ready", running: true }),
+    );
     attachment.close();
     await new Promise((r) => setTimeout(r, 20));
     expect(project.handle.sessions.hasActiveSession(sessionId)).toBe(true);
@@ -219,16 +240,29 @@ describe("direct trigger run is visible through the session event log (log-deriv
       reattached.push(event),
     );
     await reattachment.ready;
-    expect(reattached.at(-1)).toEqual({ type: "run_status", active: true });
+    expect(reattached).toContainEqual(
+      expect.objectContaining({ type: "session_ready", running: true }),
+    );
 
     openResponse.release(assistant([{ type: "text", text: "late" }], "stop"));
     await vi.waitFor(() => {
-      expect(reattached).toContainEqual({ type: "run_status", active: false });
+      expect(reattached).toContainEqual({
+        type: "session_event",
+        event: expect.objectContaining({ type: "turn/end" }),
+      });
     });
     expect(reattached).toContainEqual({
-      type: "message_end",
-      message: expect.objectContaining({ role: "assistant", content: [{ type: "text", text: "late" }] }),
-      seq: expect.any(Number),
+      type: "session_event",
+      event: expect.objectContaining({
+        type: "assistant/message",
+        seq: expect.any(Number),
+        data: {
+          message: expect.objectContaining({
+            role: "assistant",
+            content: [{ type: "text", text: "late" }],
+          }),
+        },
+      }),
     });
   });
 });

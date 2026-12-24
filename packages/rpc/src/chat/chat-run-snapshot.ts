@@ -3,78 +3,139 @@ import type { SessionsService } from "@spherse/core";
 type CoreEventHandler = Parameters<SessionsService["sendMessage"]>[3];
 type CoreEvent = Parameters<CoreEventHandler>[0];
 
-export class RunSnapshot {
-  private events: CoreEvent[] = [];
+export interface AssistantStreamFrame {
+  readonly type: "assistant_stream";
+  readonly streamId: string;
+  readonly text: string;
+}
+
+export interface ToolStartFrame {
+  readonly type: "tool_start";
+  readonly toolCallId: string;
+  readonly toolName: string;
+  readonly args: Record<string, unknown>;
+}
+
+export interface ToolUpdateFrame {
+  readonly type: "tool_update";
+  readonly toolCallId: string;
+  readonly toolName: string;
+  readonly args: Record<string, unknown>;
+  readonly partialResult: unknown;
+}
+
+export type EphemeralChatFrame = AssistantStreamFrame | ToolStartFrame | ToolUpdateFrame;
+
+export function extractAssistantText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  let text = "";
+  for (const block of content) {
+    if (
+      block &&
+      typeof block === "object" &&
+      (block as { type?: unknown }).type === "text" &&
+      typeof (block as { text?: unknown }).text === "string"
+    ) {
+      text += (block as { text: string }).text;
+    }
+  }
+  return text;
+}
+
+function toArgsRecord(args: unknown): Record<string, unknown> {
+  return typeof args === "object" && args !== null ? (args as Record<string, unknown>) : {};
+}
+
+export class EphemeralEventProjector {
+  private streamCounter = 0;
+  private currentStreamId?: string;
 
   reset(): void {
-    this.events = [];
+    this.streamCounter = 0;
+    this.currentStreamId = undefined;
   }
 
-  get inFlight(): readonly CoreEvent[] {
-    return this.events;
+  clearStream(): void {
+    this.currentStreamId = undefined;
   }
 
-  record(event: CoreEvent): void {
-    if (event.type === "message_end" && this.dropCompletedMessage(event)) {
+  project(event: CoreEvent): EphemeralChatFrame | undefined {
+    switch (event.type) {
+      case "message_start": {
+        const message = event.message as { role?: unknown } | undefined;
+        if (message?.role !== "assistant") return undefined;
+        this.streamCounter += 1;
+        this.currentStreamId = `s${this.streamCounter}`;
+        return { type: "assistant_stream", streamId: this.currentStreamId, text: "" };
+      }
+      case "message_update": {
+        const message = event.message as { role?: unknown; content?: unknown } | undefined;
+        if (message?.role !== "assistant") return undefined;
+        if (this.currentStreamId === undefined) {
+          this.streamCounter += 1;
+          this.currentStreamId = `s${this.streamCounter}`;
+        }
+        return {
+          type: "assistant_stream",
+          streamId: this.currentStreamId,
+          text: extractAssistantText(message.content),
+        };
+      }
+      case "tool_execution_start":
+        return {
+          type: "tool_start",
+          toolCallId: event.toolCallId,
+          toolName: event.toolName,
+          args: toArgsRecord(event.args),
+        };
+      case "tool_execution_update":
+        return {
+          type: "tool_update",
+          toolCallId: event.toolCallId,
+          toolName: event.toolName,
+          args: toArgsRecord(event.args),
+          partialResult: event.partialResult,
+        };
+      default:
+        return undefined;
+    }
+  }
+}
+
+export class RunSnapshot {
+  private assistantStream?: AssistantStreamFrame;
+  private readonly tools = new Map<string, ToolStartFrame | ToolUpdateFrame>();
+
+  reset(): void {
+    this.assistantStream = undefined;
+    this.tools.clear();
+  }
+
+  get inFlight(): readonly EphemeralChatFrame[] {
+    const frames: EphemeralChatFrame[] = [];
+    if (this.assistantStream !== undefined) {
+      frames.push(this.assistantStream);
+    }
+    for (const frame of this.tools.values()) {
+      frames.push(frame);
+    }
+    return frames;
+  }
+
+  record(frame: EphemeralChatFrame): void {
+    if (frame.type === "assistant_stream") {
+      this.assistantStream = frame;
       return;
     }
-    if (event.type === "message_update") {
-      for (let i = this.events.length - 1; i >= 0; i--) {
-        if (
-          this.events[i].type === "message_start" ||
-          this.events[i].type === "message_end"
-        ) {
-          break;
-        }
-        if (this.events[i].type === "message_update") {
-          this.events[i] = event;
-          return;
-        }
-      }
-    }
-    if (event.type === "tool_execution_update") {
-      for (let i = this.events.length - 1; i >= 0; i--) {
-        const previous = this.events[i];
-        if (
-          previous.type === "tool_execution_update" &&
-          previous.toolCallId === event.toolCallId
-        ) {
-          this.events[i] = event;
-          return;
-        }
-        if (
-          previous.type === "tool_execution_start" &&
-          previous.toolCallId === event.toolCallId
-        ) {
-          break;
-        }
-      }
-    }
-    this.events.push(event);
+    this.tools.set(frame.toolCallId, frame);
   }
 
-  private dropCompletedMessage(event: CoreEvent): boolean {
-    const message = (event as { message?: { role?: string; toolCallId?: string } }).message;
-    const messageId = (event as { messageId?: string }).messageId;
-    if (!message) return false;
-    if (message.role === "toolResult" && message.toolCallId !== undefined) {
-      const toolCallId = message.toolCallId;
-      this.events = this.events.filter((item) => {
-        const itemMessage = (item as { message?: { role?: string; toolCallId?: string } }).message;
-        if (itemMessage?.role === "toolResult" && itemMessage.toolCallId === toolCallId) {
-          return false;
-        }
-        return (item as { toolCallId?: string }).toolCallId !== toolCallId;
-      });
-      return true;
-    }
-    if (message.role !== "user" && (event as { seq?: number }).seq === undefined) {
-      return false;
-    }
-    if (messageId === undefined) return false;
-    this.events = this.events.filter(
-      (item) => (item as { messageId?: string }).messageId !== messageId,
-    );
-    return true;
+  clearAssistantStream(): void {
+    this.assistantStream = undefined;
+  }
+
+  clearTool(toolCallId: string): void {
+    this.tools.delete(toolCallId);
   }
 }

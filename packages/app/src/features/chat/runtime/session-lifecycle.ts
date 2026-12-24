@@ -1,6 +1,10 @@
 import type { AgentEvent } from "../model/agent-event-parse";
-import { clearRun } from "../model/entry-reducer";
-import { applyPersistedEvents, dropTransientProjections } from "../model/persisted-entries";
+import {
+  applyPersistedEvents,
+  clearRun,
+  dropTransientProjections,
+  reconcileSessionReady,
+} from "../model/entry-reducer";
 import { applyHistoryPage } from "../model/history-entries";
 import { createSessionRecovery, type SessionRecovery } from "./session-recovery";
 import type {
@@ -132,12 +136,24 @@ export function createSessionLifecycle(
           };
         });
       },
+      applySessionReady: (ready) => {
+        deps.flushPending();
+        host.updateSession(sessionId, (session) =>
+          reconcileSessionReady(session, ready.lastSeq, ready.running),
+        );
+      },
       applyPersistedEvents: (events) => {
         deps.flushPending();
         host.updateSession(sessionId, (session) => applyPersistedEvents(session, events, Date.now()));
       },
-      finishReplay: () => {
-        host.updateSession(sessionId, (session) => dropTransientProjections(session));
+      finishReplay: (ready) => {
+        deps.flushPending();
+        host.updateSession(sessionId, (session) => {
+          const dropped = dropTransientProjections(session);
+          return ready
+            ? reconcileSessionReady(dropped, ready.lastSeq, ready.running)
+            : dropped;
+        });
       },
       emitEvents: (events) => deps.deliverEvents(sessionId, events),
       setHistory: (status, error) => {

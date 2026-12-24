@@ -198,14 +198,20 @@ describe("sessions.sendMessage", () => {
     expect(hubMock.attach).toHaveBeenCalledWith(harness.known.sessionRuntime, "a1", "s1", expect.any(Function), undefined);
     const frame = await callMethod(harness, "sessions.sendMessage", { ...SESSION, content: "hi" });
     expect(frame).toMatchObject({ type: "result", ok: true });
-    expect(eventPayloads(harness, baseline)).toContainEqual({ type: "run_status", active: true });
+    expect(eventPayloads(harness, baseline)).toContainEqual({
+      type: "session_event",
+      event: { type: "turn/start", seq: 0, time: 1, data: {} },
+    });
     expect(framesAfter(harness, baseline)).toContainEqual(
-      expect.objectContaining({ type: "event", scope: SCOPE, event: "run_status" }),
+      expect.objectContaining({ type: "event", scope: SCOPE, event: "session_event" }),
     );
 
     completeRun(mock);
     await vi.waitFor(() =>
-      expect(eventPayloads(harness, baseline)).toContainEqual({ type: "run_status", active: false }),
+      expect(eventPayloads(harness, baseline)).toContainEqual({
+        type: "session_event",
+        event: { type: "turn/end", seq: 1, time: 1, data: { reason: "completed" } },
+      }),
     );
     expect(mock.runtime.restoreSession).toHaveBeenCalledTimes(1);
   });
@@ -275,13 +281,19 @@ describe("chat.send", () => {
 
     const pending = callMethod(harness, "chat.send", { ...SESSION, content: "hi" });
     await flush();
-    expect(eventPayloads(harness, baseline)).toContainEqual({ type: "run_status", active: true });
+    expect(eventPayloads(harness, baseline)).toContainEqual({
+      type: "session_event",
+      event: { type: "turn/start", seq: 0, time: 1, data: {} },
+    });
 
     completeRun(mock);
     await pending;
-    expect(eventPayloads(harness, baseline)).toContainEqual({ type: "run_status", active: false });
+    expect(eventPayloads(harness, baseline)).toContainEqual({
+      type: "session_event",
+      event: { type: "turn/end", seq: 1, time: 1, data: { reason: "completed" } },
+    });
     expect(framesAfter(harness, baseline)).toContainEqual(
-      expect.objectContaining({ type: "event", scope: SCOPE, event: "run_status" }),
+      expect.objectContaining({ type: "event", scope: SCOPE, event: "session_event" }),
     );
     expect(mock.runtime.restoreSession).toHaveBeenCalledTimes(1);
     expect(hubMock.attach).toHaveBeenCalledTimes(1);

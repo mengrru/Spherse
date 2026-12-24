@@ -1,14 +1,36 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SessionEvent } from "@spherse/core";
-import { detectOpenTurn, replayHandshake } from "../../chat/chat-replay.js";
+import {
+  collectOpenTurnPendingControls,
+  detectOpenTurn,
+  replayHandshake,
+} from "../../chat/chat-replay.js";
 
 function createSource(events: SessionEvent[] | null) {
   const getActiveSessionEvents = vi.fn(() => events);
   return { getActiveSessionEvents };
 }
 
-function event(type: string, seq: number): SessionEvent {
-  return { type, seq, time: 1, data: {} } as unknown as SessionEvent;
+function event(type: string, seq: number, data: Record<string, unknown> = {}): SessionEvent {
+  return { type, seq, time: 1, data } as unknown as SessionEvent;
+}
+
+function controlRequested(seq: number, requestId: string): SessionEvent {
+  return event("control/requested", seq, {
+    requestId,
+    kind: "approval",
+    toolCallId: `tc-${requestId}`,
+    toolName: "run_command",
+    args: { command: "ls" },
+  });
+}
+
+function controlResolved(seq: number, requestId: string): SessionEvent {
+  return event("control/resolved", seq, {
+    requestId,
+    kind: "approval",
+    approved: true,
+  });
 }
 
 describe("detectOpenTurn", () => {
@@ -37,6 +59,39 @@ describe("detectOpenTurn", () => {
   });
 });
 
+describe("collectOpenTurnPendingControls", () => {
+  it("returns empty when log is empty, has no turn/start, or latest turn ended", () => {
+    expect(collectOpenTurnPendingControls([])).toEqual([]);
+    expect(collectOpenTurnPendingControls([controlRequested(0, "r1")])).toEqual([]);
+    expect(
+      collectOpenTurnPendingControls([
+        event("turn/start", 0),
+        controlRequested(1, "r1"),
+        event("turn/end", 2, { reason: "completed" }),
+      ]),
+    ).toEqual([]);
+  });
+
+  it("returns only unresolved control/requested events from the current open turn", () => {
+    const stale = controlRequested(1, "stale");
+    const resolved = controlRequested(4, "r1");
+    const pendingA = controlRequested(5, "r2");
+    const pendingB = controlRequested(7, "r3");
+    const events = [
+      event("turn/start", 0),
+      stale,
+      event("turn/end", 2, { reason: "aborted" }),
+      event("turn/start", 3),
+      resolved,
+      pendingA,
+      controlResolved(6, "r1"),
+      pendingB,
+    ];
+
+    expect(collectOpenTurnPendingControls(events)).toEqual([pendingA, pendingB]);
+  });
+});
+
 describe("replayHandshake", () => {
   it("returns false and sends nothing when the session is not active", () => {
     const sent: unknown[] = [];
@@ -45,7 +100,7 @@ describe("replayHandshake", () => {
       source: createSource(null),
       sessionId: "s1",
       since: 0,
-      snapshot: [{ type: "agent_start" }],
+      snapshot: [{ type: "assistant_stream", streamId: "s1", text: "hi" }],
       runActive: true,
       notify: (ev) => sent.push(ev),
     });
@@ -54,9 +109,15 @@ describe("replayHandshake", () => {
     expect(sent).toEqual([]);
   });
 
-  it("sends session_ready, snapshot and run_status without a since cursor", () => {
-    const source = createSource([event("turn/start", 0)]);
-    const snapshot = [{ type: "agent_start" }];
+  it("sends session_ready with running flag, open-turn pending controls, and snapshot on cold attach", () => {
+    const pendingControl = controlRequested(2, "r-pending");
+    const source = createSource([
+      event("turn/start", 0),
+      controlRequested(1, "r-done"),
+      pendingControl,
+      controlResolved(3, "r-done"),
+    ]);
+    const snapshot = [{ type: "assistant_stream", streamId: "s1", text: "working" }];
     const sent: unknown[] = [];
 
     const ok = replayHandshake({
@@ -70,21 +131,40 @@ describe("replayHandshake", () => {
 
     expect(ok).toBe(true);
     expect(sent).toEqual([
-      { type: "session_ready", lastSeq: 0, replay: true },
-      { type: "agent_start" },
-      { type: "run_status", active: true },
+      { type: "session_ready", lastSeq: 3, replay: true, running: true },
+      { type: "session_event", event: pendingControl },
+      { type: "assistant_stream", streamId: "s1", text: "working" },
+    ]);
+  });
+
+  it("skips pending controls on cold attach when runActive is false", () => {
+    const source = createSource([event("turn/start", 0), controlRequested(1, "r1")]);
+    const sent: unknown[] = [];
+
+    const ok = replayHandshake({
+      source,
+      sessionId: "s1",
+      since: undefined,
+      snapshot: [],
+      runActive: false,
+      notify: (ev) => sent.push(ev),
+    });
+
+    expect(ok).toBe(true);
+    expect(sent).toEqual([
+      { type: "session_ready", lastSeq: 1, replay: true, running: false },
     ]);
   });
 
   it("replays persisted events after the since cursor before the snapshot", () => {
-    const source = createSource([event("turn/start", 8), event("turn/start", 9)]);
+    const source = createSource([event("turn/start", 8), controlRequested(9, "r1")]);
     const sent: unknown[] = [];
 
     const ok = replayHandshake({
       source,
       sessionId: "s1",
       since: 7,
-      snapshot: [{ type: "message_update" }],
+      snapshot: [{ type: "assistant_stream", streamId: "s1", text: "partial" }],
       runActive: true,
       notify: (ev) => sent.push(ev),
     });
@@ -92,11 +172,10 @@ describe("replayHandshake", () => {
     expect(ok).toBe(true);
     expect(source.getActiveSessionEvents).toHaveBeenCalledWith("s1");
     expect(sent).toEqual([
-      { type: "session_ready", lastSeq: 9, replay: true },
-      { type: "replay_events", events: [event("turn/start", 8), event("turn/start", 9)] },
+      { type: "session_ready", lastSeq: 9, replay: true, running: true },
+      { type: "replay_events", events: [event("turn/start", 8), controlRequested(9, "r1")] },
       { type: "replay_done" },
-      { type: "message_update" },
-      { type: "run_status", active: true },
+      { type: "assistant_stream", streamId: "s1", text: "partial" },
     ]);
   });
 
@@ -115,8 +194,9 @@ describe("replayHandshake", () => {
     });
 
     expect(ok).toBe(true);
+    expect(sent[0]).toEqual({ type: "session_ready", lastSeq: 249, replay: true, running: false });
     const batches = sent.filter((item) => item.type === "replay_events");
     expect(batches.map((batch) => batch.events?.length)).toEqual([200, 50]);
-    expect(sent.at(-1)).toEqual({ type: "run_status", active: false });
+    expect(sent.at(-1)).toEqual({ type: "replay_done" });
   });
 });

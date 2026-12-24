@@ -1,79 +1,236 @@
 import { describe, expect, it } from "vitest";
 import {
   parseChatServerEvent,
-  parseChatReplayEvent,
-  parseContract,
-  schemas,
+  parseChatSessionEvent,
 } from "../index.js";
 
-function parseChatClient(payload: unknown) {
-  return parseContract(schemas.chatClientMessage, payload);
-}
-
-describe("chat websocket control contract", () => {
-  it("accepts question control_request server event", () => {
+describe("chat websocket contract", () => {
+  it("accepts question control/requested session event and session_event wrapper", () => {
     const event = {
-      type: "control_request",
-      requestId: "req1",
-      kind: "question",
-      toolCallId: "call1",
-      toolName: "ask_user",
-      args: { question: "Which option?" },
+      type: "control/requested",
+      seq: 5,
+      time: 1000,
+      data: {
+        requestId: "req1",
+        kind: "question",
+        toolCallId: "call1",
+        toolName: "ask_user",
+        args: { question: "Which option?" },
+      },
     };
-    expect(parseChatServerEvent(event)).toEqual(event);
+    expect(parseChatSessionEvent(event)).toEqual(event);
+    expect(parseChatServerEvent({ type: "session_event", event })).toEqual({
+      type: "session_event",
+      event,
+    });
   });
 
-  it("accepts question control_resolved server event with answer", () => {
-    const event = {
-      type: "control_resolved",
-      requestId: "req1",
-      kind: "question",
-      answer: "the first one",
-      timedOut: false,
+  it("accepts question control/resolved session events with and without answer", () => {
+    const answered = {
+      type: "control/resolved",
+      seq: 6,
+      time: 1001,
+      data: {
+        requestId: "req1",
+        kind: "question",
+        answer: "the first one",
+        timedOut: false,
+      },
     };
-    expect(parseChatServerEvent(event)).toEqual(event);
+    expect(parseChatSessionEvent(answered)).toEqual(answered);
+    expect(parseChatServerEvent({ type: "session_event", event: answered })).toEqual({
+      type: "session_event",
+      event: answered,
+    });
+
+    const timedOut = {
+      type: "control/resolved",
+      seq: 7,
+      time: 1002,
+      data: {
+        requestId: "req2",
+        kind: "question",
+        timedOut: true,
+      },
+    };
+    expect(parseChatSessionEvent(timedOut)).toEqual(timedOut);
   });
 
-  it("accepts question control_resolved server event without answer", () => {
-    const event = {
-      type: "control_resolved",
-      requestId: "req2",
-      kind: "question",
-      timedOut: true,
-    };
-    expect(parseChatServerEvent(event)).toEqual(event);
-  });
-
-  it("keeps approval control server events parsing", () => {
+  it("accepts approval control session events including aborted marker", () => {
     const request = {
-      type: "control_request",
-      requestId: "req3",
-      kind: "approval",
-      toolCallId: "call2",
-      toolName: "run_command",
-      args: { command: "ls" },
+      type: "control/requested",
+      seq: 12,
+      time: 2000,
+      data: {
+        requestId: "req3",
+        kind: "approval",
+        toolCallId: "call2",
+        toolName: "run_command",
+        args: { command: "ls" },
+      },
     };
-    expect(parseChatServerEvent(request)).toEqual(request);
-    const resolved = {
-      type: "control_resolved",
-      requestId: "req3",
-      kind: "approval",
-      approved: false,
-      reason: "not allowed",
+    expect(parseChatSessionEvent(request)).toEqual(request);
+
+    const denied = {
+      type: "control/resolved",
+      seq: 13,
+      time: 2001,
+      data: {
+        requestId: "req3",
+        kind: "approval",
+        approved: false,
+        reason: "not allowed",
+      },
     };
-    expect(parseChatServerEvent(resolved)).toEqual(resolved);
+    expect(parseChatSessionEvent(denied)).toEqual(denied);
+
+    const approvalAborted = {
+      type: "control/resolved",
+      seq: 14,
+      time: 2002,
+      data: {
+        requestId: "req9",
+        kind: "approval",
+        approved: false,
+        aborted: true,
+      },
+    };
+    expect(parseChatSessionEvent(approvalAborted)).toEqual(approvalAborted);
+
+    const questionAborted = {
+      type: "control/resolved",
+      seq: 15,
+      time: 2003,
+      data: {
+        requestId: "req10",
+        kind: "question",
+        timedOut: false,
+        aborted: true,
+      },
+    };
+    expect(parseChatSessionEvent(questionAborted)).toEqual(questionAborted);
   });
 
-  it("rejects malformed control server events", () => {
+  it("rejects malformed control session events", () => {
     expect(() =>
-      parseChatServerEvent({ type: "control_request", kind: "question" }),
+      parseChatSessionEvent({ type: "control/requested", seq: 5, time: 1 }),
     ).toThrow(/Invalid payload/);
+    expect(() =>
+      parseChatSessionEvent({
+        type: "control/requested",
+        seq: 5,
+        time: 1,
+        data: { requestId: "req1", kind: "question", toolCallId: "call1" },
+      }),
+    ).toThrow(/Invalid payload/);
+    expect(() =>
+      parseChatSessionEvent({
+        type: "control/requested",
+        seq: 5,
+        time: 1,
+        data: {
+          requestId: "req1",
+          kind: "unknown",
+          toolCallId: "call1",
+          toolName: "ask_user",
+          args: {},
+        },
+      }),
+    ).toThrow(/Invalid payload/);
+    expect(() =>
+      parseChatSessionEvent({
+        type: "control/resolved",
+        seq: 6,
+        time: 1,
+        data: { requestId: "req1", kind: "unknown" },
+      }),
+    ).toThrow(/Invalid payload/);
+  });
+
+  it("accepts turn/withdrawn session event and rejects malformed variants", () => {
+    const event = { type: "turn/withdrawn", seq: 3, time: 1000, data: { seq: 2 } };
+    expect(parseChatSessionEvent(event)).toEqual(event);
+    expect(parseChatServerEvent({ type: "session_event", event })).toEqual({
+      type: "session_event",
+      event,
+    });
+    expect(() =>
+      parseChatSessionEvent({ type: "turn/withdrawn", seq: 3, time: 1000, data: {} }),
+    ).toThrow(/Invalid payload/);
+    expect(() =>
+      parseChatSessionEvent({ type: "turn/withdrawn", seq: 3, time: 1000, data: { seq: "2" } }),
+    ).toThrow(/Invalid payload/);
+  });
+
+  it("accepts session_event with optional clientId and rejects malformed wrappers", () => {
+    const userEvent = {
+      type: "user/message",
+      seq: 1,
+      time: 100,
+      data: { message: { role: "user", content: "hi" } },
+    };
+    expect(
+      parseChatServerEvent({ type: "session_event", event: userEvent, clientId: "c1" }),
+    ).toEqual({
+      type: "session_event",
+      event: userEvent,
+      clientId: "c1",
+    });
+    expect(() =>
+      parseChatServerEvent({ type: "session_event", event: userEvent, clientId: 123 }),
+    ).toThrow(/Invalid payload/);
+    expect(() =>
+      parseChatServerEvent({ type: "session_event", event: { type: "unknown" } }),
+    ).toThrow(/Invalid payload/);
+  });
+
+  it("validates session_ready running flag and ephemeral frames", () => {
+    expect(
+      parseChatServerEvent({ type: "session_ready", lastSeq: 4, replay: true, running: false }),
+    ).toEqual({ type: "session_ready", lastSeq: 4, replay: true, running: false });
+    expect(() =>
+      parseChatServerEvent({ type: "session_ready", lastSeq: 4, replay: true }),
+    ).toThrow(/Invalid payload/);
+
+    const stream = { type: "assistant_stream", streamId: "s1", text: "hello" };
+    expect(parseChatServerEvent(stream)).toEqual(stream);
+    expect(() => parseChatServerEvent({ type: "assistant_stream", text: "hello" })).toThrow(
+      /Invalid payload/,
+    );
+
+    const toolStart = {
+      type: "tool_start",
+      toolCallId: "tc1",
+      toolName: "read_file",
+      args: { path: "a.md" },
+    };
+    expect(parseChatServerEvent(toolStart)).toEqual(toolStart);
+
+    const toolUpdate = {
+      type: "tool_update",
+      toolCallId: "tc1",
+      toolName: "read_file",
+      args: { path: "a.md" },
+      partialResult: "chunk",
+    };
+    expect(parseChatServerEvent(toolUpdate)).toEqual(toolUpdate);
+  });
+
+  it("rejects removed legacy server event variants", () => {
+    expect(() => parseChatServerEvent({ type: "run_status", active: true })).toThrow(
+      /Invalid payload/,
+    );
+    expect(() => parseChatServerEvent({ type: "turn_withdrawn", seq: 3 })).toThrow(
+      /Invalid payload/,
+    );
     expect(() =>
       parseChatServerEvent({
         type: "control_request",
         requestId: "req1",
         kind: "question",
         toolCallId: "call1",
+        toolName: "ask_user",
+        args: {},
       }),
     ).toThrow(/Invalid payload/);
     expect(() =>
@@ -81,172 +238,8 @@ describe("chat websocket control contract", () => {
         type: "control_resolved",
         requestId: "req1",
         kind: "question",
-        answer: "yes",
+        timedOut: true,
       }),
-    ).toThrow(/Invalid payload/);
-    expect(() =>
-      parseChatServerEvent({
-        type: "control_request",
-        requestId: "req1",
-        kind: "unknown",
-        toolCallId: "call1",
-        toolName: "ask_user",
-        args: {},
-      }),
-    ).toThrow(/Invalid payload/);
-  });
-
-  it("accepts resolve_control_request with approval payload", () => {
-    expect(
-      parseChatClient({ type: "resolve_control_request", requestId: "req1", kind: "approval", approved: true }),
-    ).toEqual({
-      type: "resolve_control_request",
-      requestId: "req1",
-      kind: "approval",
-      approved: true,
-    });
-    expect(
-      parseChatClient({ type: "resolve_control_request", requestId: "req1", kind: "approval", approved: false, reason: "nope" }),
-    ).toEqual({
-      type: "resolve_control_request",
-      requestId: "req1",
-      kind: "approval",
-      approved: false,
-      reason: "nope",
-    });
-  });
-
-  it("accepts resolve_control_request with question payload", () => {
-    expect(
-      parseChatClient({ type: "resolve_control_request", requestId: "req2", kind: "question", answer: "go with option B" }),
-    ).toEqual({
-      type: "resolve_control_request",
-      requestId: "req2",
-      kind: "question",
-      answer: "go with option B",
-    });
-  });
-
-  it("rejects question resolve_control_request without answer", () => {
-    expect(() =>
-      parseChatClient({ type: "resolve_control_request", requestId: "req2", kind: "question" }),
-    ).toThrow(/Invalid payload/);
-    expect(() =>
-      parseChatClient({ type: "resolve_control_request", requestId: "req2", kind: "question", answer: 42 }),
-    ).toThrow(/Invalid payload/);
-    expect(() =>
-      parseChatClient({ type: "resolve_control_request", requestId: "req2", kind: "question", answer: "" }),
-    ).toThrow(/Invalid payload/);
-  });
-
-  it("rejects approval resolve_control_request without approved", () => {
-    expect(() =>
-      parseChatClient({ type: "resolve_control_request", requestId: "req1", kind: "approval" }),
-    ).toThrow(/Invalid payload/);
-    expect(() =>
-      parseChatClient({ type: "resolve_control_request", requestId: "req1", kind: "approval", reason: "nope" }),
-    ).toThrow(/Invalid payload/);
-  });
-
-  it("rejects resolve_control_request with unknown kind", () => {
-    expect(() =>
-      parseChatClient({ type: "resolve_control_request", requestId: "req1", kind: "unknown", answer: "x" }),
-    ).toThrow(/Invalid payload/);
-  });
-
-  it("accepts withdraw client message and rejects the removed legacy ping variant", () => {
-    expect(parseChatClient({ type: "withdraw" })).toEqual({
-      type: "withdraw",
-    });
-    expect(() => parseChatClient({ type: "ping" })).toThrow(/Invalid payload/);
-  });
-
-  it("accepts turn_withdrawn server event", () => {
-    const event = { type: "turn_withdrawn", seq: 3 };
-    expect(parseChatServerEvent(event)).toEqual(event);
-  });
-
-  it("rejects turn_withdrawn without seq", () => {
-    expect(() => parseChatServerEvent({ type: "turn_withdrawn" })).toThrow(
-      /Invalid payload/,
-    );
-    expect(() =>
-      parseChatServerEvent({ type: "turn_withdrawn", seq: "3" }),
-    ).toThrow(/Invalid payload/);
-  });
-
-  it("accepts control events with persisted seq and aborted marker", () => {
-    const request = {
-      type: "control_request",
-      requestId: "req9",
-      kind: "approval",
-      toolCallId: "call9",
-      toolName: "run_command",
-      args: {},
-      seq: 12,
-    };
-    expect(parseChatServerEvent(request)).toEqual(request);
-    const aborted = {
-      type: "control_resolved",
-      requestId: "req9",
-      kind: "approval",
-      approved: false,
-      aborted: true,
-      seq: 13,
-    };
-    expect(parseChatServerEvent(aborted)).toEqual(aborted);
-    const questionAborted = {
-      type: "control_resolved",
-      requestId: "req10",
-      kind: "question",
-      timedOut: false,
-      aborted: true,
-      seq: 14,
-    };
-    expect(parseChatServerEvent(questionAborted)).toEqual(questionAborted);
-  });
-
-  it("accepts control events in the replay envelope after persistence", () => {
-    expect(
-      parseChatReplayEvent({
-        type: "control/requested",
-        seq: 5,
-        time: 1000,
-        data: {
-          requestId: "req1",
-          kind: "approval",
-          toolCallId: "tc1",
-          toolName: "run_command",
-          args: { command: "ls" },
-        },
-      }),
-    ).toEqual({
-      type: "control/requested",
-      seq: 5,
-      time: 1000,
-      data: {
-        requestId: "req1",
-        kind: "approval",
-        toolCallId: "tc1",
-        toolName: "run_command",
-        args: { command: "ls" },
-      },
-    });
-    expect(
-      parseChatReplayEvent({
-        type: "control/resolved",
-        seq: 6,
-        time: 1001,
-        data: { requestId: "req1", kind: "question", timedOut: true },
-      }),
-    ).toEqual({
-      type: "control/resolved",
-      seq: 6,
-      time: 1001,
-      data: { requestId: "req1", kind: "question", timedOut: true },
-    });
-    expect(() =>
-      parseChatReplayEvent({ type: "control/requested", seq: 5, time: 1 }),
     ).toThrow(/Invalid payload/);
   });
 });

@@ -16,10 +16,10 @@
 
 ## PR-B：Chat 统一为原始 `SessionEvent` 事实流（`contracts` / `rpc` / `app`）
 
-- [ ] B1. `@spherse/contracts`：`websocket.ts` 收敛为 10 变体 `chatSessionEvent` + 8 帧 `chatServerEvent`（`session_ready(running)`、`replay_events`、`replay_done`、`session_event(event, clientId?)`、`assistant_stream`、`tool_start`、`tool_update`、`error`），删除已死 `chatClientMessage` 及冗余帧
-- [ ] B2. `@spherse/rpc`：`eventLog.subscribe` 成为全部 10 种 `SessionEvent` 唯一广播源并同步驱逐 `RunSnapshot` 已完成增量；`onEvent` 仅投影 3 类临时增量；`startRun` `finally` 防 `hasWriteError` 泄漏 `openTurn`；`chat-replay.ts` 冷连未决 `control/requested` 以 `session_event` 补发；瘦身/移除 `ChatWireProjector` `WeakMap` 与 `./chat-wire-projector` 导出（同步 `exports.test.ts` 与 `README.md`）
-- [ ] B3. `@spherse/app`：合并 `entry-reducer.ts` + `persisted-entries.ts` 为单一归约器（含 `ControlProjection.aborted`、`turn/start` 清 ref、`turn/end` 走 `clearRun(clearPendingControls(...))`、`triggered` 禁文本回退），删除 `parseAgentEvent` 与 `seqByMessageId`，`history-entries.ts` 共享 3 个 entry 投影函数，`session-recovery.ts` 完整实现 `http-sync`/`replay`/`live` 下的 `session_ready(lastSeq, running)` 因果对齐
-- [ ] B4. 更新 `contracts`/`rpc`/`server`/`app` 单测与 E2E helper/spec，恢复 `persisted-entries.property.test.ts` 撤回游标断言，运行 `npm run verify` + 相关 E2E
+- [x] B1. `@spherse/contracts`：`websocket.ts` 收敛为 10 变体 `chatSessionEvent` + 8 帧 `chatServerEvent`（`session_ready(running)`、`replay_events`、`replay_done`、`session_event(event, clientId?)`、`assistant_stream`、`tool_start`、`tool_update`、`error`），删除已死 `chatClientMessage` 及冗余帧
+- [x] B2. `@spherse/rpc`：`eventLog.subscribe` 成为全部 10 种 `SessionEvent` 唯一广播源并同步驱逐 `RunSnapshot` 已完成增量；`onEvent` 仅投影 3 类临时增量；`startRun` `finally` 防 `hasWriteError` 泄漏 `openTurn`；`chat-replay.ts` 冷连未决 `control/requested` 以 `session_event` 补发；瘦身/移除 `ChatWireProjector` `WeakMap` 与 `./chat-wire-projector` 导出（同步 `exports.test.ts` 与 `README.md`）
+- [x] B3. `@spherse/app`：合并 `entry-reducer.ts` + `persisted-entries.ts` 为单一归约器（含 `ControlProjection.aborted`、`turn/start` 清 ref、`turn/end` 走 `clearRun(clearPendingControls(...))`、`triggered` 禁文本回退），删除 `parseAgentEvent` 与 `seqByMessageId`，`history-entries.ts` 共享 3 个 entry 投影函数，`session-recovery.ts` 完整实现 `http-sync`/`replay`/`live` 下的 `session_ready(lastSeq, running)` 因果对齐
+- [x] B4. 更新 `contracts`/`rpc`/`server`/`app` 单测与 E2E helper/spec，恢复 `persisted-entries.property.test.ts` 撤回游标断言，运行 `npm run verify` + 相关 E2E
 - [ ] B5. Commit → Subagent Code Review → 处理反馈 → doc-sync（含删 `backlog.md` 对应条目）→ 提 PR-B
 
 ---

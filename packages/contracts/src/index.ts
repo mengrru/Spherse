@@ -171,10 +171,10 @@ export type {
 
 export {
   parseChatServerEvent,
-  parseChatReplayEvent,
+  parseChatSessionEvent,
   ErrorEventCode,
 } from "./websocket.js";
-export type { ChatClientMessage, ChatServerEvent, ChatReplayEvent } from "./websocket.js";
+export type { ChatServerEvent, ChatSessionEvent } from "./websocket.js";
 export {
   RPC_PROTOCOL_VERSION,
   RpcErrorCode,

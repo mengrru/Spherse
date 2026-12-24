@@ -8,10 +8,11 @@ import {
   mockChatWebSocket,
   mockStreamingWithoutEnd,
   createStreamingSequence,
+  isTurnEndEvent,
 } from "./helpers/chat";
 import { createSessionViaRpc } from "./helpers/rpc-real";
 
-test("abort button visible throughout entire agent turn until agent_end", async () => {
+test("abort button visible throughout entire agent turn until turn/end", async () => {
   const project = await createChatProject();
   const { app, page } = await launchChatApp(project);
 
@@ -19,7 +20,7 @@ test("abort button visible throughout entire agent turn until agent_end", async 
     const port = await getServerPort(page);
     const sessionId = await createSessionViaRpc(page, project.projectId, "assistant-1");
 
-    const eventsBeforeEnd = createStreamingSequence().filter((e) => e.type !== "agent_end");
+    const eventsBeforeEnd = createStreamingSequence().filter((e) => !isTurnEndEvent(e));
     const { complete } = await mockStreamingWithoutEnd(page, port, eventsBeforeEnd);
 
     await navigateToSession(page, project.projectId, sessionId);
@@ -119,7 +120,7 @@ test("sidebar shows streaming indicator on background session", async () => {
     const sessionA = await createSessionViaRpc(page, project.projectId, "assistant-1");
     const sessionB = await createSessionViaRpc(page, project.projectId, "assistant-1");
 
-    const eventsBeforeEnd = createStreamingSequence().filter((e) => e.type !== "agent_end");
+    const eventsBeforeEnd = createStreamingSequence().filter((e) => !isTurnEndEvent(e));
     const { complete } = await mockStreamingWithoutEnd(page, port, eventsBeforeEnd);
 
     await navigateToSession(page, project.projectId, sessionA);

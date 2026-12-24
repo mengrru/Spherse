@@ -8,7 +8,7 @@ function createRuntime() {
     restoreSession: vi.fn().mockResolvedValue(undefined),
     sendMessage: vi.fn(
       (_sessionId: string, _content: string, _attachments: unknown, onEvent: (event: any) => void) => {
-        onEvent({ type: "agent_start" });
+        onEvent({ type: "message_start", message: { role: "assistant" } });
         return Promise.resolve();
       },
     ),
@@ -154,7 +154,7 @@ describe("ChatChannel lifecycle", () => {
     let finish: (() => void) | undefined;
     mock.runtime.sendMessage.mockImplementation(
       (_sessionId: string, _content: string, _attachments: unknown, onEvent: (event: any) => void) => {
-        onEvent({ type: "agent_start" });
+        onEvent({ type: "message_start", message: { role: "assistant" } });
         return new Promise<void>((resolve) => { finish = resolve; });
       },
     );
@@ -212,7 +212,7 @@ describe("ChatChannel lifecycle", () => {
     await tick();
 
     hub.closeRuntime(mock.runtime as never);
-    emit?.({ type: "agent_start" });
+    emit?.({ type: "message_start", message: { role: "assistant" } });
     expect(events).toEqual([]);
     expect(mock.runtime.releaseSession).not.toHaveBeenCalled();
 

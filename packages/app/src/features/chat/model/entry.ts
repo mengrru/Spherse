@@ -49,6 +49,7 @@ export interface ControlProjection {
   approved?: boolean;
   answer?: string;
   timedOut?: boolean;
+  aborted?: boolean;
   reason?: string;
 }
 

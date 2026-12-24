@@ -16,7 +16,6 @@ export interface ChatEntryState {
   streaming: boolean;
   pendingWithdraw: boolean;
   cursor: number;
-  seqByMessageId: Record<string, number>;
 }
 
 export function createEntryState(): ChatEntryState {
@@ -27,30 +26,12 @@ export function createEntryState(): ChatEntryState {
     streaming: false,
     pendingWithdraw: false,
     cursor: -1,
-    seqByMessageId: {},
   };
 }
 
 export function advanceCursor<T extends ChatEntryState>(state: T, seq: number | undefined): T {
   if (seq === undefined || seq <= state.cursor) return state;
   return { ...state, cursor: seq };
-}
-
-export function dropBindings(
-  seqByMessageId: Record<string, number>,
-  seqs: ReadonlySet<number>,
-): Record<string, number> {
-  if (seqs.size === 0) return seqByMessageId;
-  let changed = false;
-  const next: Record<string, number> = {};
-  for (const [messageId, seq] of Object.entries(seqByMessageId)) {
-    if (seqs.has(seq)) {
-      changed = true;
-      continue;
-    }
-    next[messageId] = seq;
-  }
-  return changed ? next : seqByMessageId;
 }
 
 export function removeSeqs<T extends ChatEntryState>(
@@ -65,36 +46,29 @@ export function removeSeqs<T extends ChatEntryState>(
   const entries = state.entries.filter(
     (entry) => entry.seq === undefined || !seqs.has(entry.seq),
   );
-  const seqByMessageId = dropBindings(state.seqByMessageId, seqs);
-  if (
-    entries.length === state.entries.length &&
-    seqByMessageId === state.seqByMessageId &&
-    cursor === state.cursor
-  ) {
+  if (entries.length === state.entries.length && cursor === state.cursor) {
     return state;
   }
   return {
     ...state,
     entries,
     cursor,
-    seqByMessageId,
     ...(entries.length !== state.entries.length ? pruneRefs(state, entries) : {}),
   } as T;
 }
 
 export function removeSeqInterval<T extends ChatEntryState>(state: T, from: number, to: number): T {
-  const removed = new Set<number>();
+  let removed = false;
   const entries = state.entries.filter((entry) => {
     if (entry.seq === undefined) return true;
     if (entry.seq < from || entry.seq >= to) return true;
-    removed.add(entry.seq);
+    removed = true;
     return false;
   });
-  if (removed.size === 0) return state;
+  if (!removed) return state;
   return {
     ...state,
     entries,
-    seqByMessageId: dropBindings(state.seqByMessageId, removed),
     ...pruneRefs(state, entries),
   } as T;
 }

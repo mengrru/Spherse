@@ -1,14 +1,14 @@
 import {
   ConflictError,
   type Attachment,
+  type SessionEvent,
   type SessionsService,
 } from "@spherse/core";
 import type { RpcLogger } from "../host/index.js";
 import { ChannelClosedError } from "./chat-errors.js";
 import { classifyRunError } from "./classify-run-error.js";
 import { detectOpenTurn, replayHandshake } from "./chat-replay.js";
-import { RunSnapshot } from "./chat-run-snapshot.js";
-import { ChatWireProjector } from "./chat-wire-projector.js";
+import { EphemeralEventProjector, RunSnapshot } from "./chat-run-snapshot.js";
 
 type CoreEventHandler = Parameters<SessionsService["sendMessage"]>[3];
 type Subscriber = (event: unknown) => void;
@@ -39,8 +39,10 @@ export class ChatChannel {
   private leases = 0;
   private readonly subscribers = new Set<Subscriber>();
   private running = false;
+  private openTurn = false;
+  private pendingClientId?: string;
   private readonly snapshot = new RunSnapshot();
-  private readonly projector = new ChatWireProjector();
+  private readonly ephemeral = new EphemeralEventProjector();
   private logUnsubscribe?: () => void;
 
   private constructor(
@@ -101,7 +103,7 @@ export class ChatChannel {
         if (!(await ensureUsable())) return;
         try {
           await this.startRun((onEvent) => {
-            if (clientId !== undefined) this.projector.markPendingEcho(clientId);
+            if (clientId !== undefined) this.pendingClientId = clientId;
             return this.runtime.sendMessage(
               this.sessionId,
               content,
@@ -110,8 +112,8 @@ export class ChatChannel {
             );
           });
         } catch (err) {
-          if (clientId !== undefined) {
-            this.projector.discardPendingEcho(clientId);
+          if (clientId !== undefined && this.pendingClientId === clientId) {
+            this.pendingClientId = undefined;
           }
           throw err;
         }
@@ -188,6 +190,7 @@ export class ChatChannel {
     this.releaseSubscription();
     this.subscribers.clear();
     this.snapshot.reset();
+    this.ephemeral.reset();
     this.dispose();
     this.logger.info(
       {
@@ -195,7 +198,7 @@ export class ChatChannel {
         reason,
         leases: this.leases,
         running: this.running,
-        runActive: this.projector.isRunActive(),
+        runActive: this.openTurn,
       },
       "chat channel closed",
     );
@@ -206,7 +209,7 @@ export class ChatChannel {
       this.state !== "open" ||
       this.leases > 0 ||
       this.running ||
-      this.projector.isRunActive()
+      this.openTurn
     ) {
       return;
     }
@@ -254,22 +257,56 @@ export class ChatChannel {
   private subscribeLog(): boolean {
     const openTurn = detectOpenTurn(this.runtime, this.sessionId);
     if (openTurn === null) return false;
-    if (openTurn) {
-      this.projector.markRunActive();
-    }
+    this.openTurn = openTurn;
     const unsub = this.runtime.subscribeSessionEvents(this.sessionId, (event) => {
       if (this.state !== "open") return;
-      const wireEvent = this.projector.consumeLogEvent(event);
-      if (wireEvent !== undefined) {
-        this.publish(wireEvent);
-      }
-      if (wireEvent?.type === "run_status" && wireEvent.active === false) {
-        this.cleanupIfIdle();
-      }
+      this.handleLogEvent(event);
     });
     if (!unsub) return false;
     this.logUnsubscribe = unsub;
     return true;
+  }
+
+  private handleLogEvent(event: SessionEvent): void {
+    switch (event.type) {
+      case "turn/start":
+        this.openTurn = true;
+        break;
+      case "turn/end":
+        this.openTurn = false;
+        this.ephemeral.reset();
+        this.snapshot.reset();
+        break;
+      case "assistant/message":
+        this.ephemeral.clearStream();
+        this.snapshot.clearAssistantStream();
+        break;
+      case "tool/result": {
+        const toolCallId = (event.data.message as { toolCallId?: unknown } | undefined)?.toolCallId;
+        if (typeof toolCallId === "string") {
+          this.snapshot.clearTool(toolCallId);
+        }
+        break;
+      }
+      default:
+        break;
+    }
+
+    if (event.type === "user/message") {
+      const clientId = this.pendingClientId;
+      this.pendingClientId = undefined;
+      this.publish({
+        type: "session_event",
+        event,
+        ...(clientId !== undefined ? { clientId } : {}),
+      });
+    } else {
+      this.publish({ type: "session_event", event });
+    }
+
+    if (event.type === "turn/end") {
+      this.cleanupIfIdle();
+    }
   }
 
   private handshake(subscriber: Subscriber, since: number | undefined): void {
@@ -279,7 +316,7 @@ export class ChatChannel {
       sessionId: this.sessionId,
       since,
       snapshot: this.snapshot.inFlight,
-      runActive: this.projector.isRunActive(),
+      runActive: this.openTurn,
       notify: (event) => this.notify(subscriber, event),
     });
     if (!ok) {
@@ -296,20 +333,24 @@ export class ChatChannel {
     }
     this.running = true;
     this.snapshot.reset();
-    this.projector.resetRun();
-    this.projector.setOwnRun(true);
+    this.ephemeral.reset();
     try {
       await executor((event) => {
         if (this.state !== "open") return;
-        const enriched = this.projector.enrich(event);
-        this.snapshot.record(enriched);
-        this.publish(enriched);
+        const frame = this.ephemeral.project(event);
+        if (frame !== undefined) {
+          this.snapshot.record(frame);
+          this.publish(frame);
+        }
       });
     } finally {
       this.running = false;
       this.snapshot.reset();
-      this.projector.setOwnRun(false);
-      this.projector.clearPendingEcho();
+      this.ephemeral.reset();
+      this.pendingClientId = undefined;
+      if (this.openTurn) {
+        this.openTurn = false;
+      }
       if (this.state === "open" && this.runtime.getActiveSessionEvents(this.sessionId) === null) {
         this.close("runtime-closed");
       } else {

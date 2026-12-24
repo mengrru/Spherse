@@ -9,7 +9,9 @@ import {
   navigateToProjectRoot,
   openProjectInApp,
   createStreamingSequence,
+  isTurnEndEvent,
   mockRpcChat,
+  turnEndEvent,
   type MockEvent,
 } from "./helpers/chat";
 import { createSessionViaRpc } from "./helpers/rpc-real";
@@ -26,8 +28,10 @@ async function routeStreamingWithTracking(
 ): Promise<ChatSubscriptionTracking> {
   const tracking: ChatSubscriptionTracking = { opened: 0, closed: 0 };
   await mockRpcChat(page, port, (chat) => {
-    chat.onChatSubscribe(() => {
+    chat.onChatSubscribe((channel) => {
       tracking.opened += 1;
+      channel.send({ type: "session_ready", lastSeq: -1, replay: true, running: false });
+      if (channel.since !== undefined) channel.send({ type: "replay_done" });
     });
     chat.onChatUnsubscribe(() => {
       tracking.closed += 1;
@@ -38,7 +42,7 @@ async function routeStreamingWithTracking(
           chat.send(event);
         }
       } else if (message.type === "abort") {
-        chat.send({ type: "agent_end", messages: [] });
+        chat.send(turnEndEvent(5, "aborted"));
       }
     });
   });
@@ -66,7 +70,7 @@ test("closing a streaming project disconnects its chat runtime", async () => {
     const port = await getServerPort(page);
     const sessionId = await createSessionViaRpc(page, project.projectId, "assistant-1");
 
-    const eventsBeforeEnd = createStreamingSequence().filter((e) => e.type !== "agent_end");
+    const eventsBeforeEnd = createStreamingSequence().filter((e) => !isTurnEndEvent(e));
     const sockets = await routeStreamingWithTracking(page, port, eventsBeforeEnd);
 
     await navigateToSession(page, project.projectId, sessionId);

@@ -4,17 +4,19 @@ import { ChatSessionHub } from "../../chat/chat-session-hub.js";
 function createRuntime() {
   let emit: ((event: any) => void) | undefined;
   let finish: (() => void) | undefined;
+  let fail: ((err: Error) => void) | undefined;
   let logListener: ((event: any) => void) | undefined;
   let nextSeq = 0;
   const appendLog = (event: any) => logListener?.(event);
   const runtime = {
     restoreSession: vi.fn().mockResolvedValue(undefined),
     sendMessage: vi.fn(
-      (_sessionId: string, content: string, _attachments: unknown, onEvent: (event: any) => void) => {
+      (_sessionId: string, _content: string, _attachments: unknown, onEvent: (event: any) => void) => {
         emit = onEvent;
         appendLog({ type: "turn/start", seq: nextSeq++, time: 1, data: {} });
-        return new Promise<void>((resolve) => {
+        return new Promise<void>((resolve, reject) => {
           finish = resolve;
+          fail = reject;
         });
       },
     ),
@@ -23,8 +25,9 @@ function createRuntime() {
         emit = onEvent;
         appendLog({ type: "turn/retried", seq: nextSeq++, time: 1, data: { abandonedSeqs: [] } });
         appendLog({ type: "turn/start", seq: nextSeq++, time: 1, data: {} });
-        return new Promise<void>((resolve) => {
+        return new Promise<void>((resolve, reject) => {
           finish = resolve;
+          fail = reject;
         });
       },
     ),
@@ -50,6 +53,7 @@ function createRuntime() {
     emit: (event: any) => emit?.(event),
     appendLog: (event: any) => logListener?.(event),
     finish: () => finish?.(),
+    fail: (err: Error) => fail?.(err),
   };
 }
 
@@ -81,7 +85,6 @@ describe("ChatSessionHub", () => {
 
     const run = first.sendMessage("hi");
     await vi.waitFor(() => expect(mock.runtime.sendMessage).toHaveBeenCalled());
-    mock.emit({ type: "agent_start" });
     mock.emit({
       type: "message_update",
       message: {
@@ -103,17 +106,12 @@ describe("ChatSessionHub", () => {
     await second.ready;
 
     expect(mock.runtime.restoreSession).toHaveBeenCalledTimes(1);
-    expect(replayed.map((event) => event.type)).toEqual([
-      "session_ready",
-      "agent_start",
-      "message_update",
-      "run_status",
+    expect(replayed).toEqual([
+      { type: "session_ready", lastSeq: -1, replay: true, running: true },
+      { type: "assistant_stream", streamId: "s1", text: "partial" },
     ]);
-    expect(replayed[0]).toEqual({ type: "session_ready", lastSeq: -1, replay: true });
-    expect(replayed.at(-1)).toEqual({ type: "run_status", active: true });
 
     mock.appendLog({ type: "turn/end", seq: 99, time: 1, data: { reason: "completed" } });
-    mock.emit({ type: "agent_end", messages: [] });
     mock.finish();
     await run;
     second.close();
@@ -121,7 +119,7 @@ describe("ChatSessionHub", () => {
     expect(mock.runtime.releaseSession).toHaveBeenCalledWith("s1");
   });
 
-  it("routes retryLastTurn to the runtime and emits run_status", async () => {
+  it("routes retryLastTurn to the runtime and publishes persisted events as session_event", async () => {
     const mock = createRuntime();
     const hub = new ChatSessionHub(hubLogger);
     const events: any[] = [];
@@ -136,22 +134,25 @@ describe("ChatSessionHub", () => {
 
     const run = attachment.retryLastTurn();
     await vi.waitFor(() => expect(mock.runtime.retryLastTurn).toHaveBeenCalled());
-    mock.emit({ type: "agent_start" });
     mock.appendLog({ type: "turn/end", seq: 99, time: 1, data: { reason: "completed" } });
-    mock.emit({ type: "agent_end", messages: [] });
     mock.finish();
     await run;
 
     expect(mock.runtime.retryLastTurn).toHaveBeenCalledWith("s1", expect.any(Function));
-    expect(events.map((e) => e.type)).toEqual([
-      "turn_retried",
-      "run_status",
-      "agent_start",
-      "run_status",
-      "agent_end",
+    expect(events).toEqual([
+      {
+        type: "session_event",
+        event: { type: "turn/retried", seq: 0, time: 1, data: { abandonedSeqs: [] } },
+      },
+      {
+        type: "session_event",
+        event: { type: "turn/start", seq: 1, time: 1, data: {} },
+      },
+      {
+        type: "session_event",
+        event: { type: "turn/end", seq: 99, time: 1, data: { reason: "completed" } },
+      },
     ]);
-    expect(events[1]).toEqual({ type: "run_status", active: true });
-    expect(events[3]).toEqual({ type: "run_status", active: false });
     attachment.close();
   });
 
@@ -176,7 +177,7 @@ describe("ChatSessionHub", () => {
     attachment.close();
   });
 
-  it("shrinks the run snapshot to in-flight state once messages complete", async () => {
+  it("shrinks the run snapshot to in-flight state once messages and tools persist", async () => {
     const mock = createRuntime();
     const hub = new ChatSessionHub(hubLogger);
     const first = hub.attach(mock.runtime as never, "a1", "s1", () => {});
@@ -184,7 +185,6 @@ describe("ChatSessionHub", () => {
 
     const run = first.sendMessage("hi");
     await vi.waitFor(() => expect(mock.runtime.sendMessage).toHaveBeenCalled());
-    mock.emit({ type: "agent_start" });
 
     const userMessage = { role: "user", content: [{ type: "text", text: "hi" }] };
     mock.emit({ type: "message_start", message: userMessage });
@@ -194,7 +194,6 @@ describe("ChatSessionHub", () => {
     mock.emit({ type: "message_start", message: completed });
     mock.emit({ type: "message_update", message: completed });
     mock.appendLog({ type: "assistant/message", seq: 5, time: 1, data: { message: completed } });
-    mock.emit({ type: "message_end", message: completed });
 
     const persistedTool = {
       role: "toolResult",
@@ -206,7 +205,6 @@ describe("ChatSessionHub", () => {
     mock.emit({ type: "tool_execution_start", toolCallId: "tc-done", toolName: "read_file", args: {} });
     mock.emit({ type: "tool_execution_update", toolCallId: "tc-done", toolName: "read_file", args: {}, partialResult: "x" });
     mock.appendLog({ type: "tool/result", seq: 6, time: 1, data: { message: persistedTool } });
-    mock.emit({ type: "message_end", message: persistedTool });
 
     mock.emit({ type: "message_start", message: { role: "assistant", content: [] } });
     mock.emit({ type: "message_update", message: { role: "assistant", content: [{ type: "text", text: "running" }] } });
@@ -221,33 +219,25 @@ describe("ChatSessionHub", () => {
     );
     await second.ready;
 
-    expect(replayed.map((event) => event.type)).toEqual([
-      "session_ready",
-      "agent_start",
-      "message_start",
-      "message_update",
-      "tool_execution_start",
-      "tool_execution_update",
-      "run_status",
+    expect(replayed).toEqual([
+      { type: "session_ready", lastSeq: -1, replay: true, running: true },
+      { type: "assistant_stream", streamId: "s2", text: "running" },
+      {
+        type: "tool_update",
+        toolCallId: "tc-live",
+        toolName: "run_command",
+        args: {},
+        partialResult: "y",
+      },
     ]);
-    expect(
-      replayed.some((event) => event.message?.role === "user"),
-    ).toBe(false);
-    expect(
-      replayed.some((event) => event.message?.toolCallId === "tc-done"),
-    ).toBe(false);
-    expect(
-      replayed.some((event) => event.toolCallId === "tc-done"),
-    ).toBe(false);
 
     mock.appendLog({ type: "turn/end", seq: 7, time: 1, data: { reason: "completed" } });
-    mock.emit({ type: "agent_end", messages: [] });
     mock.finish();
     await run;
     second.close();
   });
 
-  it("withdrawLastTurn publishes turn_withdrawn with the anchor seq", async () => {
+  it("withdrawLastTurn publishes turn/withdrawn session_event with the anchor seq", async () => {
     const mock = createRuntime();
     const hub = new ChatSessionHub(hubLogger);
     const events: any[] = [];
@@ -260,7 +250,12 @@ describe("ChatSessionHub", () => {
     await attachment.withdrawLastTurn();
 
     expect(mock.runtime.withdrawLastTurn).toHaveBeenCalledWith("s1");
-    expect(events).toEqual([{ type: "turn_withdrawn", seq: 4 }]);
+    expect(events).toEqual([
+      {
+        type: "session_event",
+        event: { type: "turn/withdrawn", seq: 0, time: 1, data: { seq: 4 } },
+      },
+    ]);
     attachment.close();
   });
 
@@ -295,7 +290,7 @@ describe("ChatSessionHub", () => {
 
     const run = attachment.sendMessage("hi");
     await vi.waitFor(() => expect(mock.runtime.sendMessage).toHaveBeenCalled());
-    expect(() => mock.emit({ type: "agent_start" })).not.toThrow();
+    expect(() => mock.emit({ type: "message_start", message: { role: "assistant" } })).not.toThrow();
     mock.finish();
     await expect(run).resolves.toBeUndefined();
   });
@@ -313,15 +308,19 @@ describe("ChatSessionHub", () => {
     await hub.startDetachedRun(mock.runtime as never, "a1", "s1", "hi");
 
     expect(mock.runtime.sendMessage).toHaveBeenCalledWith("s1", "hi", [], expect.any(Function));
-    expect(events).toContainEqual({ type: "run_status", active: true });
+    expect(events).toContainEqual({
+      type: "session_event",
+      event: expect.objectContaining({ type: "turn/start" }),
+    });
     expect(mock.runtime.releaseSession).not.toHaveBeenCalled();
 
-    mock.appendLog({ type: "turn/end", seq: 99, time: 1, data: { reason: "completed" } });
-    mock.emit({ type: "agent_end", messages: [] });
     mock.appendLog({ type: "turn/end", seq: 4, time: 1, data: { reason: "completed" } });
     mock.finish();
     await vi.waitFor(() =>
-      expect(events).toContainEqual({ type: "run_status", active: false }),
+      expect(events).toContainEqual({
+        type: "session_event",
+        event: { type: "turn/end", seq: 4, time: 1, data: { reason: "completed" } },
+      }),
     );
     attachment.close();
   });
@@ -380,7 +379,7 @@ describe("ChatSessionHub", () => {
     ).rejects.toThrow("no such session");
   });
 
-  it("sends session_ready, since replay, replay_done, then run_status", async () => {
+  it("sends session_ready with running state, since replay, and replay_done", async () => {
     const mock = createRuntime();
     mock.runtime.getActiveSessionEvents.mockReturnValue([
       { type: "user/message", seq: 8, time: 1, data: { message: { role: "user", content: "hi" } } },
@@ -402,11 +401,9 @@ describe("ChatSessionHub", () => {
       "session_ready",
       "replay_events",
       "replay_done",
-      "run_status",
     ]);
-    expect(events[0]).toEqual({ type: "session_ready", lastSeq: 9, replay: true });
+    expect(events[0]).toEqual({ type: "session_ready", lastSeq: 9, replay: true, running: true });
     expect(events[1].events.map((event: any) => event.seq)).toEqual([8, 9]);
-    expect(events.at(-1)).toEqual({ type: "run_status", active: true });
     attachment.close();
   });
 
@@ -419,7 +416,9 @@ describe("ChatSessionHub", () => {
     );
     await attachment.ready;
 
-    expect(events.map((event) => event.type)).toEqual(["session_ready", "run_status"]);
+    expect(events).toEqual([
+      { type: "session_ready", lastSeq: -1, replay: true, running: false },
+    ]);
     attachment.close();
   });
 
@@ -446,7 +445,7 @@ describe("ChatSessionHub", () => {
 
     const batches = events.filter((event) => event.type === "replay_events");
     expect(batches.map((batch) => batch.events.length)).toEqual([200, 50]);
-    expect(events.at(-2)?.type).toBe("replay_done");
+    expect(events.at(-1)?.type).toBe("replay_done");
     attachment.close();
   });
 
@@ -468,7 +467,7 @@ describe("ChatSessionHub", () => {
 
     const run = first.sendMessage("hi", [], "client-1");
     await vi.waitFor(() => expect(mock.runtime.sendMessage).toHaveBeenCalled());
-    mock.appendLog({
+    const persisted = {
       type: "user/message",
       seq: 5,
       time: 1,
@@ -477,27 +476,24 @@ describe("ChatSessionHub", () => {
         source: "triggered",
         triggerName: "t1",
       },
-    });
+    };
+    mock.appendLog(persisted);
 
     const expectedEcho = {
-      type: "user_message",
-      seq: 5,
-      message: { role: "user", content: "hi" },
+      type: "session_event",
+      event: persisted,
       clientId: "client-1",
-      source: "triggered",
-      triggerName: "t1",
     };
     expect(eventsA).toContainEqual(expectedEcho);
     expect(eventsB).toContainEqual(expectedEcho);
 
-    mock.emit({ type: "agent_end", messages: [] });
     mock.finish();
     await run;
     first.close();
     second.close();
   });
 
-  it("echoes user_message without clientId for detached runs", async () => {
+  it("echoes user/message without clientId for detached runs", async () => {
     const mock = createRuntime();
     const hub = new ChatSessionHub(hubLogger);
     const events: any[] = [];
@@ -508,24 +504,26 @@ describe("ChatSessionHub", () => {
     events.length = 0;
 
     await hub.startDetachedRun(mock.runtime as never, "a1", "s1", "hi");
-    mock.appendLog({
+    const persisted = {
       type: "user/message",
       seq: 3,
       time: 1,
       data: { message: { role: "user", content: "hi" } },
-    });
+    };
+    mock.appendLog(persisted);
 
     expect(events).toContainEqual({
-      type: "user_message",
-      seq: 3,
-      message: { role: "user", content: "hi" },
+      type: "session_event",
+      event: persisted,
     });
 
-    mock.emit({ type: "agent_end", messages: [] });
     mock.appendLog({ type: "turn/end", seq: 4, time: 1, data: { reason: "completed" } });
     mock.finish();
     await vi.waitFor(() =>
-      expect(events).toContainEqual({ type: "run_status", active: false }),
+      expect(events).toContainEqual({
+        type: "session_event",
+        event: { type: "turn/end", seq: 4, time: 1, data: { reason: "completed" } },
+      }),
     );
     attachment.close();
   });
@@ -548,27 +546,28 @@ describe("ChatSessionHub", () => {
       /already running/,
     );
 
-    mock.appendLog({
+    const persisted = {
       type: "user/message",
       seq: 2,
       time: 1,
       data: { message: { role: "user", content: "hi" } },
-    });
-    const echo = events.find((event) => event.type === "user_message");
+    };
+    mock.appendLog(persisted);
+    const echo = events.find(
+      (item) => item.type === "session_event" && item.event?.type === "user/message",
+    );
     expect(echo).toEqual({
-      type: "user_message",
-      seq: 2,
-      message: { role: "user", content: "hi" },
+      type: "session_event",
+      event: persisted,
     });
 
-    mock.emit({ type: "agent_end", messages: [] });
     mock.finish();
     await run;
     first.close();
     second.close();
   });
 
-  it("broadcasts turn_retried when the log records turn/retried", async () => {
+  it("broadcasts turn/retried session_event when the log records turn/retried", async () => {
     const mock = createRuntime();
     const hub = new ChatSessionHub(hubLogger);
     const events: any[] = [];
@@ -580,26 +579,25 @@ describe("ChatSessionHub", () => {
 
     const run = attachment.retryLastTurn();
     await vi.waitFor(() => expect(mock.runtime.retryLastTurn).toHaveBeenCalled());
-    mock.appendLog({
+    const retried = {
       type: "turn/retried",
       seq: 7,
       time: 1,
       data: { abandonedSeqs: [5, 6] },
-    });
+    };
+    mock.appendLog(retried);
 
     expect(events).toContainEqual({
-      type: "turn_retried",
-      seq: 7,
-      abandonedSeqs: [5, 6],
+      type: "session_event",
+      event: retried,
     });
 
-    mock.emit({ type: "agent_end", messages: [] });
     mock.finish();
     await run;
     attachment.close();
   });
 
-  it("enriches the wire message stream with messageId and persisted seq", async () => {
+  it("streams ephemeral assistant_stream deltas and publishes persisted assistant/message and turn/end", async () => {
     const mock = createRuntime();
     const hub = new ChatSessionHub(hubLogger);
     const events: any[] = [];
@@ -612,36 +610,30 @@ describe("ChatSessionHub", () => {
     const run = attachment.sendMessage("hi");
     await vi.waitFor(() => expect(mock.runtime.sendMessage).toHaveBeenCalled());
 
-    const assistantMessage = { role: "assistant", content: [] };
-    mock.emit({ type: "message_start", message: assistantMessage });
+    const assistantMessage = { role: "assistant", content: [{ type: "text", text: "hello" }] };
+    mock.emit({ type: "message_start", message: { role: "assistant", content: [] } });
     mock.emit({ type: "message_update", message: assistantMessage });
-    mock.appendLog({
+    const persistedAssistant = {
       type: "assistant/message",
       seq: 9,
       time: 1,
       data: { message: assistantMessage },
-    });
-    mock.emit({ type: "message_end", message: assistantMessage });
-    mock.appendLog({ type: "turn/end", seq: 10, time: 1, data: { reason: "completed" } });
-    mock.emit({ type: "agent_end", messages: [] });
+    };
+    mock.appendLog(persistedAssistant);
+    const persistedEnd = {
+      type: "turn/end",
+      seq: 10,
+      time: 1,
+      data: { reason: "completed" },
+    };
+    mock.appendLog(persistedEnd);
     mock.finish();
     await run;
 
-    expect(events).toContainEqual(
-      expect.objectContaining({ type: "message_start", messageId: "m1" }),
-    );
-    expect(events).toContainEqual(
-      expect.objectContaining({ type: "message_update", messageId: "m1" }),
-    );
-    expect(events).toContainEqual({
-      type: "message_end",
-      message: assistantMessage,
-      messageId: "m1",
-      seq: 9,
-    });
-    expect(events).toContainEqual(
-      expect.objectContaining({ type: "agent_end", seq: 10 }),
-    );
+    expect(events).toContainEqual({ type: "assistant_stream", streamId: "s1", text: "" });
+    expect(events).toContainEqual({ type: "assistant_stream", streamId: "s1", text: "hello" });
+    expect(events).toContainEqual({ type: "session_event", event: persistedAssistant });
+    expect(events).toContainEqual({ type: "session_event", event: persistedEnd });
     attachment.close();
   });
 
@@ -663,20 +655,19 @@ describe("ChatSessionHub", () => {
       /already running/,
     );
 
-    mock.appendLog({
+    const persisted = {
       type: "user/message",
       seq: 2,
       time: 1,
       data: { message: { role: "user", content: "hi" } },
-    });
+    };
+    mock.appendLog(persisted);
     expect(events).toContainEqual({
-      type: "user_message",
-      seq: 2,
-      message: { role: "user", content: "hi" },
+      type: "session_event",
+      event: persisted,
       clientId: "client-a",
     });
 
-    mock.emit({ type: "agent_end", messages: [] });
     mock.finish();
     await run;
     first.close();
@@ -699,7 +690,6 @@ describe("ChatSessionHub", () => {
 
     const run = first.sendMessage("hi");
     await vi.waitFor(() => expect(mock.runtime.sendMessage).toHaveBeenCalled());
-    mock.emit({ type: "agent_start" });
     mock.emit({ type: "message_update", message: { role: "assistant", content: [] } });
 
     const replayEvents: any[] = [];
@@ -712,18 +702,48 @@ describe("ChatSessionHub", () => {
     );
     await second.ready;
 
-    const types = replayEvents.map((event) => event.type);
-    expect(types[0]).toBe("session_ready");
-    expect(types[1]).toBe("replay_events");
-    expect(types[2]).toBe("replay_done");
-    expect(types.slice(3)).toEqual(["agent_start", "message_update", "run_status"]);
-    expect(replayEvents.at(-1)).toEqual({ type: "run_status", active: true });
+    expect(replayEvents.map((event) => event.type)).toEqual([
+      "session_ready",
+      "replay_events",
+      "replay_done",
+      "assistant_stream",
+    ]);
+    expect(replayEvents[0]).toEqual({
+      type: "session_ready",
+      lastSeq: 11,
+      replay: true,
+      running: true,
+    });
 
-    mock.emit({ type: "agent_end", messages: [] });
     mock.finish();
     await run;
     first.close();
     second.close();
+  });
+
+  it("resets openTurn in startRun finally when turn/end is never persisted", async () => {
+    const mock = createRuntime();
+    const hub = new ChatSessionHub(hubLogger);
+    const first = hub.attach(mock.runtime as never, "a1", "s1", () => {});
+    await first.ready;
+
+    const run = first.sendMessage("hi");
+    await vi.waitFor(() => expect(mock.runtime.sendMessage).toHaveBeenCalled());
+    mock.fail(new Error("abrupt crash before turn/end"));
+    await expect(run).rejects.toThrow("abrupt crash before turn/end");
+
+    const secondEvents: any[] = [];
+    const second = hub.attach(mock.runtime as never, "a1", "s1", (event) =>
+      secondEvents.push(event),
+    );
+    await second.ready;
+    expect(secondEvents).toEqual([
+      { type: "session_ready", lastSeq: -1, replay: true, running: false },
+    ]);
+
+    first.close();
+    second.close();
+    expect(mock.runtime.releaseSession).toHaveBeenCalledWith("s1");
   });
 
   it("unsubscribes the log listener when the channel is cleaned up", async () => {

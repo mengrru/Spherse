@@ -7,6 +7,9 @@ import {
   navigateToSession,
   assistantTextMessage,
   assistantFailedMessage,
+  assistantMessageEvent,
+  turnStartEvent,
+  turnEndEvent,
   mockRpcChat,
   type MockEvent,
 } from "./helpers/chat";
@@ -20,14 +23,32 @@ test("failed assistant response shows error with retry button; retry produces a 
     const port = await getServerPort(page);
     const sessionId = await createSessionViaRpc(page, project.projectId, "assistant-1");
 
-    let attempt = 0;
     await mockRpcChat(page, port, (chat) => {
       chat.onMessage((message) => {
-        if (message.type === "message" || message.type === "retry") {
-          attempt += 1;
-          const events: MockEvent[] = attempt === 1
-            ? assistantFailedMessage("Something went wrong")
-            : assistantTextMessage("Retried successfully");
+        if (message.type === "message") {
+          const events: MockEvent[] = assistantFailedMessage("Something went wrong", {
+            userText: message.content,
+            clientId: message.clientId,
+          });
+          for (const event of events) chat.send(event);
+          return;
+        }
+        if (message.type === "retry") {
+          const events: MockEvent[] = [
+            {
+              type: "session_event",
+              event: {
+                type: "turn/retried",
+                seq: 4,
+                time: 4,
+                data: { abandonedSeqs: [2] },
+              },
+            },
+            turnStartEvent(5),
+            { type: "assistant_stream", streamId: "s2", text: "Retried successfully" },
+            assistantMessageEvent(6, [{ type: "text", text: "Retried successfully" }]),
+            turnEndEvent(7, "completed"),
+          ];
           for (const event of events) chat.send(event);
         }
       });
@@ -72,7 +93,12 @@ test("error event (pre-prompt failure) shows error UI; retry resends the message
               code: "MODEL_NOT_CONFIGURED",
             });
           } else {
-            for (const event of assistantTextMessage("Recovered")) chat.send(event);
+            for (const event of assistantTextMessage("Recovered", {
+              userText: message.content,
+              clientId: message.clientId,
+            })) {
+              chat.send(event);
+            }
           }
         }
       });

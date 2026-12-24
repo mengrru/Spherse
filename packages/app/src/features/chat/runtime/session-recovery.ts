@@ -1,14 +1,20 @@
-import type { ChatReplayEvent, SessionMessagesPageResponse } from "@spherse/contracts";
+import type { ChatSessionEvent, SessionMessagesPageResponse } from "@spherse/contracts";
 import type { AgentEvent } from "../model/agent-event-parse";
 import type { DecodedFrame } from "./decode";
 
 export type HistoryStatus = "pending" | "syncing" | "ready";
 
+export interface SessionReadyInfo {
+  readonly lastSeq: number;
+  readonly running: boolean;
+}
+
 export interface RecoveryHost {
   fetchPage(): Promise<SessionMessagesPageResponse>;
   applyPage(page: SessionMessagesPageResponse): void;
-  applyPersistedEvents(events: ChatReplayEvent[]): void;
-  finishReplay(): void;
+  applySessionReady(ready: SessionReadyInfo): void;
+  applyPersistedEvents(events: ChatSessionEvent[]): void;
+  finishReplay(ready: SessionReadyInfo | undefined): void;
   emitEvents(events: AgentEvent[]): void;
   setHistory(status: HistoryStatus, error: boolean): void;
   getHistoryStatus(): HistoryStatus;
@@ -31,6 +37,7 @@ export function createSessionRecovery(host: RecoveryHost): SessionRecovery {
   let mode: RecoveryMode = "idle";
   let buffered: AgentEvent[] = [];
   let replayBuffered: AgentEvent[] = [];
+  let pendingReady: SessionReadyInfo | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let wasReady = false;
   let sentSince: number | undefined;
@@ -53,6 +60,12 @@ export function createSessionRecovery(host: RecoveryHost): SessionRecovery {
     if (events.length > 0) host.emitEvents(events);
   };
 
+  const consumePendingReady = (): SessionReadyInfo | undefined => {
+    const ready = pendingReady;
+    pendingReady = undefined;
+    return ready;
+  };
+
   const runHttpSync = async (gen: number) => {
     for (let attempt = 0; attempt <= RECONCILE_BACKOFFS.length; attempt++) {
       if (gen !== generation || !host.isAlive()) return;
@@ -60,6 +73,10 @@ export function createSessionRecovery(host: RecoveryHost): SessionRecovery {
         const page = await host.fetchPage();
         if (gen !== generation || !host.isAlive()) return;
         host.applyPage(page);
+        const ready = consumePendingReady();
+        if (ready !== undefined) {
+          host.applySessionReady(ready);
+        }
         flushBuffered();
         host.setHistory("ready", false);
         mode = "live";
@@ -75,6 +92,10 @@ export function createSessionRecovery(host: RecoveryHost): SessionRecovery {
             }, RECONCILE_BACKOFFS[attempt]);
           });
           continue;
+        }
+        const ready = consumePendingReady();
+        if (ready !== undefined) {
+          host.applySessionReady(ready);
         }
         flushBuffered();
         host.setHistory(wasReady ? "ready" : "pending", !wasReady);
@@ -97,6 +118,7 @@ export function createSessionRecovery(host: RecoveryHost): SessionRecovery {
       host.setHistory("syncing", false);
       buffered = [];
       replayBuffered = [];
+      pendingReady = undefined;
       if (since === undefined) {
         startHttpSync(generation);
         return;
@@ -108,6 +130,7 @@ export function createSessionRecovery(host: RecoveryHost): SessionRecovery {
       switch (mode) {
         case "awaiting-first-frame": {
           if (frame.kind === "session-ready") {
+            pendingReady = { lastSeq: frame.lastSeq, running: frame.running };
             if (sentSince !== undefined && frame.replay) {
               mode = "replay";
             } else {
@@ -120,6 +143,10 @@ export function createSessionRecovery(host: RecoveryHost): SessionRecovery {
           return true;
         }
         case "http-sync": {
+          if (frame.kind === "session-ready") {
+            pendingReady = { lastSeq: frame.lastSeq, running: frame.running };
+            return true;
+          }
           if (frame.kind === "event") buffered.push(frame.event);
           return true;
         }
@@ -130,7 +157,8 @@ export function createSessionRecovery(host: RecoveryHost): SessionRecovery {
           }
           if (frame.kind === "replay-done") {
             mode = "live";
-            host.finishReplay();
+            const ready = consumePendingReady();
+            host.finishReplay(ready);
             flushReplayBuffered();
             host.setHistory("ready", false);
             return true;
@@ -139,6 +167,10 @@ export function createSessionRecovery(host: RecoveryHost): SessionRecovery {
           return true;
         }
         case "live": {
+          if (frame.kind === "session-ready") {
+            host.applySessionReady({ lastSeq: frame.lastSeq, running: frame.running });
+            return true;
+          }
           if (frame.kind === "replay-events") {
             host.applyPersistedEvents(frame.events);
             return true;
@@ -155,6 +187,7 @@ export function createSessionRecovery(host: RecoveryHost): SessionRecovery {
       generation += 1;
       const previous = mode;
       mode = "idle";
+      pendingReady = undefined;
       if (previous === "http-sync" || previous === "awaiting-first-frame") {
         flushBuffered();
         host.setHistory(wasReady ? "ready" : "pending", false);
@@ -170,6 +203,7 @@ export function createSessionRecovery(host: RecoveryHost): SessionRecovery {
       mode = "idle";
       buffered = [];
       replayBuffered = [];
+      pendingReady = undefined;
     },
   };
 }

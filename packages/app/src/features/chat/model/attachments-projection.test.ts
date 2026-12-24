@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createEntryState } from "./entry-state";
-import { applyPersistedEvents } from "./persisted-entries";
-import { reduceLiveEvents } from "./entry-reducer";
+import { applyPersistedEvents, reduceLiveEvents } from "./entry-reducer";
 import { parseHistoryEntries } from "./history-entries";
 import type { UserEntry } from "./entry";
 
@@ -41,18 +40,24 @@ describe("user message _attachments projection across history, replay, and live 
     expect(entry.attachments).toEqual([VALID_ATT]);
   });
 
-  it("preserves _attachments on live user_message broadcast for remote peers", () => {
+  it("preserves _attachments on live session_event user/message broadcast for remote peers", () => {
     const state = reduceLiveEvents(
       createEntryState(),
       [
         {
-          type: "user_message",
-          seq: 1,
-          message: {
-            role: "user",
-            content: [{ type: "text", text: "from mobile" }],
-            _attachments: [VALID_ATT],
-            timestamp: 2000,
+          type: "session_event",
+          event: {
+            type: "user/message",
+            seq: 1,
+            time: 2000,
+            data: {
+              message: {
+                role: "user",
+                content: [{ type: "text", text: "from mobile" }],
+                _attachments: [VALID_ATT],
+                timestamp: 2000,
+              },
+            },
           },
         } as never,
       ],

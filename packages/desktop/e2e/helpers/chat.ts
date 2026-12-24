@@ -88,30 +88,136 @@ export async function openProjectInApp(page: Page, project: ChatProject): Promis
   }, { id: project.projectId, projectRoot: project.root });
 }
 
-export function assistantTextMessage(text: string): MockEvent[] {
+export function turnStartEvent(seq: number): MockEvent {
+  return {
+    type: "session_event",
+    event: { type: "turn/start", seq, time: seq, data: {} },
+  };
+}
+
+export function turnEndEvent(
+  seq: number,
+  reason: "completed" | "aborted" | "error" = "completed",
+): MockEvent {
+  return {
+    type: "session_event",
+    event: { type: "turn/end", seq, time: seq, data: { reason } },
+  };
+}
+
+export function userMessageEvent(
+  seq: number,
+  text: string,
+  clientId?: string,
+): MockEvent {
+  return {
+    type: "session_event",
+    event: {
+      type: "user/message",
+      seq,
+      time: seq,
+      data: {
+        message: { role: "user", content: [{ type: "text", text }], timestamp: seq },
+      },
+    },
+    ...(clientId !== undefined ? { clientId } : {}),
+  };
+}
+
+export function assistantMessageEvent(
+  seq: number,
+  content: unknown[],
+  extra: Record<string, unknown> = {},
+): MockEvent {
+  return {
+    type: "session_event",
+    event: {
+      type: "assistant/message",
+      seq,
+      time: seq,
+      data: {
+        message: { role: "assistant", content, timestamp: seq, ...extra },
+      },
+    },
+  };
+}
+
+export function toolResultEvent(
+  seq: number,
+  toolCallId: string,
+  toolName: string,
+  contentText: string,
+  options: { details?: unknown; isError?: boolean } = {},
+): MockEvent {
+  return {
+    type: "session_event",
+    event: {
+      type: "tool/result",
+      seq,
+      time: seq,
+      data: {
+        message: {
+          role: "toolResult",
+          toolCallId,
+          toolName,
+          content: [{ type: "text", text: contentText }],
+          isError: options.isError ?? false,
+          ...(options.details !== undefined ? { details: options.details } : {}),
+          timestamp: seq,
+        },
+      },
+    },
+  };
+}
+
+export function isTurnEndEvent(event: MockEvent): boolean {
+  if (event.type !== "session_event") return false;
+  const inner = event.event;
+  return (
+    typeof inner === "object" &&
+    inner !== null &&
+    (inner as { type?: unknown }).type === "turn/end"
+  );
+}
+
+function nextSeqOf(events: MockEvent[]): number {
+  let maxSeq = -1;
+  for (const event of events) {
+    if (event.type !== "session_event") continue;
+    const inner = event.event;
+    if (typeof inner === "object" && inner !== null) {
+      const seq = (inner as { seq?: unknown }).seq;
+      if (typeof seq === "number" && seq > maxSeq) maxSeq = seq;
+    }
+  }
+  return maxSeq + 1;
+}
+
+export function assistantTextMessage(
+  text: string,
+  options: { userText?: string; clientId?: string; baseSeq?: number } = {},
+): MockEvent[] {
+  const base = options.baseSeq ?? 0;
   return [
-    { type: "agent_start" },
-    { type: "turn_start" },
-    { type: "message_start", message: { role: "user", content: [{ type: "text", text: "test message" }] } },
-    { type: "message_end", message: { role: "user", content: [{ type: "text", text: "test message" }] } },
-    { type: "message_start", message: { role: "assistant", content: [] } },
-    { type: "message_update", message: { role: "assistant", content: [{ type: "text", text }] } },
-    { type: "message_end", message: { role: "assistant", content: [{ type: "text", text }] } },
-    { type: "turn_end", message: { role: "assistant", content: [{ type: "text", text }] }, toolResults: [] },
-    { type: "agent_end", messages: [] },
+    turnStartEvent(base),
+    userMessageEvent(base + 1, options.userText ?? "test message", options.clientId),
+    { type: "assistant_stream", streamId: "s1", text },
+    assistantMessageEvent(base + 2, [{ type: "text", text }]),
+    turnEndEvent(base + 3, "completed"),
   ];
 }
 
-export function assistantFailedMessage(errorMessage: string): MockEvent[] {
+export function assistantFailedMessage(
+  errorMessage: string,
+  options: { userText?: string; clientId?: string; baseSeq?: number } = {},
+): MockEvent[] {
+  const base = options.baseSeq ?? 0;
   return [
-    { type: "agent_start" },
-    { type: "turn_start" },
-    { type: "message_start", message: { role: "user", content: [{ type: "text", text: "test message" }] } },
-    { type: "message_end", message: { role: "user", content: [{ type: "text", text: "test message" }] } },
-    { type: "message_start", message: { role: "assistant", content: [] } },
-    { type: "message_end", message: { role: "assistant", content: [], stopReason: "error", errorMessage } },
-    { type: "turn_end", message: { role: "assistant", content: [], stopReason: "error", errorMessage }, toolResults: [] },
-    { type: "agent_end", messages: [] },
+    turnStartEvent(base),
+    userMessageEvent(base + 1, options.userText ?? "test message", options.clientId),
+    { type: "assistant_stream", streamId: "s1", text: "" },
+    assistantMessageEvent(base + 2, [], { stopReason: "error", errorMessage }),
+    turnEndEvent(base + 3, "error"),
   ];
 }
 
@@ -239,7 +345,7 @@ class RpcChatConnection implements MockRpcChatConnection {
       this.subscribeHandler(channel);
       return;
     }
-    channel.send({ type: "session_ready", lastSeq: -1, replay: true });
+    channel.send({ type: "session_ready", lastSeq: -1, replay: true, running: false });
     if (channel.since !== undefined) channel.send({ type: "replay_done" });
   }
 
@@ -289,12 +395,13 @@ export async function mockRpcChat(
 }
 
 export async function mockChatWebSocket(page: Page, port: number, events: MockEvent[]): Promise<void> {
+  const abortSeq = nextSeqOf(events);
   await mockRpcChat(page, port, (connection) => {
     connection.onMessage((message) => {
       if (message.type === "message") {
         for (const event of events) connection.send(event);
       } else if (message.type === "abort") {
-        connection.send({ type: "agent_end", messages: [] });
+        connection.send(turnEndEvent(abortSeq, "aborted"));
       }
     });
   });
@@ -302,6 +409,7 @@ export async function mockChatWebSocket(page: Page, port: number, events: MockEv
 
 export async function mockStreamingWithoutEnd(page: Page, port: number, eventsBeforeEnd: MockEvent[]): Promise<{ complete: () => void }> {
   const pending: MockRpcChatConnection[] = [];
+  const endSeq = nextSeqOf(eventsBeforeEnd);
 
   await mockRpcChat(page, port, (connection) => {
     connection.onMessage((message) => {
@@ -309,14 +417,14 @@ export async function mockStreamingWithoutEnd(page: Page, port: number, eventsBe
         for (const event of eventsBeforeEnd) connection.send(event);
         pending.push(connection);
       } else if (message.type === "abort") {
-        connection.send({ type: "agent_end", messages: [] });
+        connection.send(turnEndEvent(endSeq, "aborted"));
       }
     });
   });
 
   return {
     complete: () => {
-      for (const connection of pending) connection.send({ type: "agent_end", messages: [] });
+      for (const connection of pending) connection.send(turnEndEvent(endSeq, "completed"));
       pending.length = 0;
     },
   };
@@ -324,21 +432,21 @@ export async function mockStreamingWithoutEnd(page: Page, port: number, eventsBe
 
 export function createStreamingSequence(): MockEvent[] {
   return [
-    { type: "agent_start" },
-    { type: "turn_start" },
-    { type: "message_start", message: { role: "user", content: [{ type: "text", text: "test message" }] } },
-    { type: "message_end", message: { role: "user", content: [{ type: "text", text: "test message" }] } },
-    { type: "message_start", message: { role: "assistant", content: [] } },
-    { type: "message_update", message: { role: "assistant", content: [{ type: "text", text: "Hello" }] } },
-    { type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Hello world" }] } },
-    { type: "tool_execution_start", toolCallId: "tc1", toolName: "read_file", args: { path: "a.md" } },
-    { type: "tool_execution_update", toolCallId: "tc1", toolName: "read_file", args: { path: "a.md" }, partialResult: "content" },
-    { type: "tool_execution_end", toolCallId: "tc1", toolName: "read_file", result: "content", isError: false },
-    { type: "message_start", message: { role: "assistant", content: [] } },
-    { type: "message_update", message: { role: "assistant", content: [{ type: "text", text: "Based on" }] } },
-    { type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Based on the file content." }] } },
-    { type: "turn_end", message: { role: "assistant", content: [{ type: "text", text: "Based on the file content." }] }, toolResults: [] },
-    { type: "agent_end", messages: [] },
+    turnStartEvent(0),
+    userMessageEvent(1, "test message"),
+    { type: "assistant_stream", streamId: "s1", text: "" },
+    { type: "assistant_stream", streamId: "s1", text: "Hello" },
+    assistantMessageEvent(2, [
+      { type: "text", text: "Hello world" },
+      { type: "toolCall", id: "tc1", name: "read_file", arguments: { path: "a.md" } },
+    ]),
+    { type: "tool_start", toolCallId: "tc1", toolName: "read_file", args: { path: "a.md" } },
+    { type: "tool_update", toolCallId: "tc1", toolName: "read_file", args: { path: "a.md" }, partialResult: "content" },
+    toolResultEvent(3, "tc1", "read_file", "content"),
+    { type: "assistant_stream", streamId: "s2", text: "" },
+    { type: "assistant_stream", streamId: "s2", text: "Based on" },
+    assistantMessageEvent(4, [{ type: "text", text: "Based on the file content." }]),
+    turnEndEvent(5, "completed"),
   ];
 }
 
@@ -354,13 +462,13 @@ export interface V2ChatServer {
 
 export async function mockV2ChatServer(page: Page, port: number): Promise<V2ChatServer> {
   const log: MockEvent[] = [];
-  const runEvents: MockEvent[] = [];
   const sockets: MockRpcChatConnection[] = [];
   const sinceValues: number[] = [];
   let receivedMessages = 0;
   let lastSeq = -1;
-  let messageCounter = 0;
-  let currentMessageId: string | undefined;
+  let streamCounter = 0;
+  let currentStreamId: string | undefined;
+  let inFlightAssistant: MockEvent | undefined;
   let running = false;
 
   const broadcast = (event: MockEvent): void => {
@@ -372,20 +480,24 @@ export async function mockV2ChatServer(page: Page, port: number): Promise<V2Chat
     return event;
   };
 
-  const persistAssistant = (text: string): number => {
+  const persistTurnStart = (): MockEvent => {
     const seq = ++lastSeq;
-    persist({
+    return persist({ type: "turn/start", seq, time: seq, data: {} });
+  };
+
+  const persistAssistant = (text: string): MockEvent => {
+    const seq = ++lastSeq;
+    return persist({
       type: "assistant/message",
       seq,
       time: seq,
       data: { message: { role: "assistant", content: [{ type: "text", text }], timestamp: seq } },
     });
-    return seq;
   };
 
-  const persistTurnEnd = (): void => {
+  const persistTurnEnd = (): MockEvent => {
     const seq = ++lastSeq;
-    persist({ type: "turn/end", seq, time: seq, data: { reason: "completed" } });
+    return persist({ type: "turn/end", seq, time: seq, data: { reason: "completed" } });
   };
 
   await mockRpcChat(page, port, (socket) => {
@@ -394,53 +506,41 @@ export async function mockV2ChatServer(page: Page, port: number): Promise<V2Chat
     socket.onChatSubscribe((channel) => {
       const since = channel.since;
       if (since !== undefined) sinceValues.push(since);
-      channel.send({ type: "session_ready", lastSeq, replay: true });
+      channel.send({ type: "session_ready", lastSeq, replay: true, running });
       if (since !== undefined) {
         const replay = log.filter((event) => (event.seq as number) > since);
         if (replay.length > 0) channel.send({ type: "replay_events", events: replay });
         channel.send({ type: "replay_done" });
       }
-      for (const event of runEvents) channel.send(event);
-      channel.send({ type: "run_status", active: running });
+      if (inFlightAssistant !== undefined) {
+        channel.send(inFlightAssistant);
+      }
     });
 
     socket.onMessage((message) => {
       if (message.type !== "message") return;
       receivedMessages += 1;
-      messageCounter += 1;
-      currentMessageId = `m${messageCounter}`;
+      streamCounter += 1;
+      currentStreamId = `s${streamCounter}`;
       running = true;
-      runEvents.length = 0;
+      inFlightAssistant = undefined;
+      const turnStart = persistTurnStart();
       const seq = ++lastSeq;
       const userMessage = { role: "user", content: message.content, timestamp: seq };
-      persist({
+      const userEvent = persist({
         type: "user/message",
         seq,
         time: seq,
         data: { message: userMessage },
       });
-      broadcast({ type: "run_status", active: true });
+      broadcast({ type: "session_event", event: turnStart });
       broadcast({
-        type: "user_message",
-        seq,
-        message: userMessage,
+        type: "session_event",
+        event: userEvent,
         ...(message.clientId ? { clientId: message.clientId } : {}),
       });
     });
   });
-
-  const recordRunEvent = (event: MockEvent): void => {
-    if (event.type === "message_update") {
-      for (let index = runEvents.length - 1; index >= 0; index -= 1) {
-        if (runEvents[index].type === "message_update") {
-          runEvents[index] = event;
-          return;
-        }
-        if (runEvents[index].type === "message_start") break;
-      }
-    }
-    runEvents.push(event);
-  };
 
   return {
     sinceValues,
@@ -455,66 +555,37 @@ export async function mockV2ChatServer(page: Page, port: number): Promise<V2Chat
     },
 
     streamAssistant(text: string) {
-      const messageId = currentMessageId;
-      if (messageId === undefined) return;
-      const start: MockEvent = { type: "message_start", message: { role: "assistant", content: [] }, messageId };
-      const update: MockEvent = {
-        type: "message_update",
-        message: { role: "assistant", content: [{ type: "text", text }] },
-        messageId,
-      };
-      if (!runEvents.some((event) => event.type === "message_start")) {
-        runEvents.push(start);
-        broadcast(start);
-      }
-      recordRunEvent(update);
-      broadcast(update);
+      const streamId = currentStreamId;
+      if (streamId === undefined) return;
+      const frame: MockEvent = { type: "assistant_stream", streamId, text };
+      inFlightAssistant = frame;
+      broadcast(frame);
     },
 
     finishAssistant(text: string) {
-      const messageId = currentMessageId;
-      const seq = persistAssistant(text);
-      persistTurnEnd();
-      if (messageId !== undefined) {
-        broadcast({
-          type: "message_end",
-          message: { role: "assistant", content: [{ type: "text", text }], timestamp: lastSeq },
-          messageId,
-          seq,
-        });
-      }
-      broadcast({ type: "agent_end", messages: [], seq: lastSeq });
-      broadcast({ type: "run_status", active: false });
+      const assistantEvent = persistAssistant(text);
+      const turnEnd = persistTurnEnd();
       running = false;
-      currentMessageId = undefined;
-      runEvents.length = 0;
+      currentStreamId = undefined;
+      inFlightAssistant = undefined;
+      broadcast({ type: "session_event", event: assistantEvent });
+      broadcast({ type: "session_event", event: turnEnd });
     },
 
     completeMessageWhileDisconnected(text: string) {
-      const messageId = currentMessageId;
-      if (messageId === undefined) return;
-      const seq = persistAssistant(text);
-      runEvents.push({
-        type: "message_end",
-        message: { role: "assistant", content: [{ type: "text", text }], timestamp: seq },
-        messageId,
-        seq,
-      });
-      messageCounter += 1;
-      currentMessageId = `m${messageCounter}`;
-      runEvents.push({
-        type: "message_start",
-        message: { role: "assistant", content: [], timestamp: lastSeq },
-        messageId: currentMessageId,
-      });
+      if (currentStreamId === undefined) return;
+      persistAssistant(text);
+      streamCounter += 1;
+      currentStreamId = `s${streamCounter}`;
+      inFlightAssistant = { type: "assistant_stream", streamId: currentStreamId, text: "" };
     },
 
     completeWhileDisconnected(text: string) {
       persistAssistant(text);
       persistTurnEnd();
       running = false;
-      currentMessageId = undefined;
-      runEvents.length = 0;
+      currentStreamId = undefined;
+      inFlightAssistant = undefined;
     },
   };
 }

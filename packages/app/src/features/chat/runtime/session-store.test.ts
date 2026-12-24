@@ -55,6 +55,14 @@ function serverEvent(payload: Record<string, unknown>): void {
   rpc.transport.emit({ type: "event", scope: SCOPE, event: String(payload.type), payload, ts: 1 });
 }
 
+function sessionEvent(event: Record<string, unknown>, clientId?: string): void {
+  serverEvent({
+    type: "session_event",
+    event,
+    ...(clientId !== undefined ? { clientId } : {}),
+  });
+}
+
 function ack(frame: SubFrame = lastSub()): void {
   rpc.transport.emit({ type: "snapshot", id: frame.id, events: [] });
 }
@@ -157,24 +165,30 @@ describe("chat session store", () => {
     expect(calls()).toHaveLength(0);
   });
 
-  it("streams assistant events and closes the run on run_status", async () => {
+  it("streams assistant events and closes the run on turn/end", async () => {
     await attachAndOpen();
-    serverEvent({ type: "run_status", active: true });
-    serverEvent({ type: "message_start", message: assistantMessage("") });
-    serverEvent({ type: "message_update", message: assistantMessage("hello") });
-    serverEvent({ type: "message_end", message: assistantMessage("hello", { timestamp: 5 }) });
+    sessionEvent({ type: "turn/start", seq: 0, time: 1, data: {} });
+    serverEvent({ type: "assistant_stream", streamId: "m1", text: "" });
+    serverEvent({ type: "assistant_stream", streamId: "m1", text: "hello" });
+    sessionEvent({
+      type: "assistant/message",
+      seq: 1,
+      time: 5,
+      data: { message: assistantMessage("hello", { timestamp: 5 }) },
+    });
     await flush();
 
     let current = session();
     const assistant = current.entries.at(-1) as AssistantEntry;
-    expect(assistant).toMatchObject({ kind: "assistant", text: "hello", time: 5 });
+    expect(assistant).toMatchObject({ kind: "assistant", text: "hello", time: 5, seq: 1 });
     expect(current.streaming).toBe(true);
 
-    serverEvent({ type: "run_status", active: false });
+    sessionEvent({ type: "turn/end", seq: 2, time: 6, data: { reason: "completed" } });
     await flush();
     current = session();
     expect(current.streaming).toBe(false);
     expect(current.openStreamId).toBeNull();
+    expect(current.cursor).toBe(2);
   });
 
   it("recovers a response that completed while the transport was disconnected", async () => {
@@ -183,7 +197,7 @@ describe("chat session store", () => {
 
     useChatSessionStore.getState().sendMessage("s1", "hi");
     await flush();
-    serverEvent({ type: "message_update", message: assistantMessage("partial") });
+    serverEvent({ type: "assistant_stream", streamId: "m1", text: "partial" });
     await flush();
     expect(session().streaming).toBe(true);
 
@@ -196,7 +210,7 @@ describe("chat session store", () => {
     expect(lastSub()).not.toHaveProperty("since");
     ack();
     await flush();
-    serverEvent({ type: "run_status", active: false });
+    serverEvent({ type: "session_ready", lastSeq: 2, replay: false, running: false });
     await flush();
 
     const recovered = session();
@@ -204,6 +218,19 @@ describe("chat session store", () => {
     expect(recovered.entries.filter((entry) => entry.kind === "assistant" && entry.streaming)).toHaveLength(0);
     expect(recovered.streaming).toBe(false);
     expect(recovered.cursor).toBe(2);
+  });
+
+  it("reconciles running state on cold-attach session_ready", async () => {
+    const { projectRpc } = createMockProjectClient();
+    useChatSessionStore.getState().attach(projectRpc, "s1", BASE_URL, "p1", "a1");
+    await flush();
+    ack();
+    await flush();
+    serverEvent({ type: "session_ready", lastSeq: 4, replay: false, running: true });
+    await flush();
+
+    expect(session().streaming).toBe(true);
+    expect(session().cursor).toBe(4);
   });
 
   it("does not resubscribe after disconnect", async () => {
@@ -266,10 +293,16 @@ describe("chat session store", () => {
     expect(session().history).toMatchObject({ hasMore: false, oldestSeq: 1, loadingMore: false });
   });
 
-  it("sends withdraw and truncates on turn_withdrawn", async () => {
+  it("sends withdraw and truncates on turn/withdrawn", async () => {
     await attachAndOpen();
     useChatSessionStore.getState().sendMessage("s1", "q2");
-    serverEvent({ type: "agent_end", messages: [] });
+    await flush();
+    const clientId = (session().entries[0] as UserEntry).clientId;
+    sessionEvent(
+      { type: "user/message", seq: 1, time: 1, data: { message: { role: "user", content: "q2" } } },
+      clientId,
+    );
+    sessionEvent({ type: "turn/end", seq: 2, time: 2, data: { reason: "completed" } });
     await flush();
     expect(session().streaming).toBe(false);
 
@@ -282,22 +315,25 @@ describe("chat session store", () => {
       params: { projectId: "p1", agentId: "a1", sessionId: "s1" },
     });
 
-    serverEvent({ type: "turn_withdrawn", seq: 1 });
+    sessionEvent({ type: "turn/withdrawn", seq: 3, time: 3, data: { seq: 1 } });
     await flush();
     expect(session().entries).toHaveLength(0);
     expect(session().pendingWithdraw).toBe(false);
+    expect(session().cursor).toBe(3);
   });
 
   it("retries a turn error with the retry payload and clears the error", async () => {
     await attachAndOpen();
     useChatSessionStore.getState().sendMessage("s1", "hi");
     await flush();
-    serverEvent({ type: "message_start", message: assistantMessage("") });
-    serverEvent({
-      type: "message_end",
-      message: assistantMessage("", { stopReason: "error", errorMessage: "boom" }),
+    serverEvent({ type: "assistant_stream", streamId: "m1", text: "" });
+    sessionEvent({
+      type: "assistant/message",
+      seq: 2,
+      time: 2,
+      data: { message: assistantMessage("", { stopReason: "error", errorMessage: "boom" }) },
     });
-    serverEvent({ type: "run_status", active: false });
+    sessionEvent({ type: "turn/end", seq: 3, time: 3, data: { reason: "error" } });
     await flush();
 
     useChatSessionStore.getState().retry("s1");
@@ -321,23 +357,33 @@ describe("chat session store", () => {
 
   it("delivers tool results into the owning assistant entry", async () => {
     await attachAndOpen();
-    serverEvent({ type: "message_start", message: assistantMessage("") });
-    serverEvent({
-      type: "message_end",
-      message: assistantMessage("", { stopReason: "toolUse" }),
+    serverEvent({ type: "assistant_stream", streamId: "m1", text: "" });
+    sessionEvent({
+      type: "assistant/message",
+      seq: 1,
+      time: 1,
+      data: { message: assistantMessage("", { stopReason: "toolUse" }) },
     });
     serverEvent({
-      type: "tool_execution_start",
+      type: "tool_start",
       toolCallId: "tc1",
       toolName: "run_command",
       args: { command: "ls" },
     });
-    serverEvent({
-      type: "tool_execution_end",
-      toolCallId: "tc1",
-      toolName: "run_command",
-      result: { details: { cardType: "command", command: "ls", stdout: "ok", status: "completed" } },
-      isError: false,
+    sessionEvent({
+      type: "tool/result",
+      seq: 2,
+      time: 2,
+      data: {
+        message: {
+          role: "toolResult",
+          toolCallId: "tc1",
+          toolName: "run_command",
+          content: [{ type: "text", text: "ok" }],
+          details: { cardType: "command", command: "ls", stdout: "ok", status: "completed" },
+          isError: false,
+        },
+      },
     });
     await flush();
 
@@ -345,6 +391,8 @@ describe("chat session store", () => {
     const result = session().entries.find((entry) => entry.kind === "tool-result") as ToolResultEntry;
     expect(assistant.toolCalls).toHaveLength(1);
     expect(result.ownerId).toBe(assistant.id);
+    expect(result.seq).toBe(2);
+    expect(result.details).toMatchObject({ stdout: "ok" });
   });
 
   it("settles the optimistic entry from the live echo and drops abandoned seqs on retry", async () => {
@@ -353,27 +401,25 @@ describe("chat session store", () => {
     await flush();
     const clientId = (session().entries[0] as UserEntry).clientId;
 
-    serverEvent({
-      type: "user_message",
-      seq: 1,
-      message: { role: "user", content: "hi" },
+    sessionEvent(
+      { type: "user/message", seq: 1, time: 1, data: { message: { role: "user", content: "hi" } } },
       clientId,
-    });
-    serverEvent({ type: "message_start", message: assistantMessage(""), messageId: "m1" });
-    serverEvent({
-      type: "message_end",
-      message: assistantMessage("", { stopReason: "error", errorMessage: "boom" }),
-      messageId: "m1",
+    );
+    serverEvent({ type: "assistant_stream", streamId: "m1", text: "" });
+    sessionEvent({
+      type: "assistant/message",
       seq: 2,
+      time: 2,
+      data: { message: assistantMessage("", { stopReason: "error", errorMessage: "boom" }) },
     });
-    serverEvent({ type: "run_status", active: false });
-    serverEvent({ type: "turn_retried", seq: 3, abandonedSeqs: [2] });
+    sessionEvent({ type: "turn/end", seq: 3, time: 3, data: { reason: "error" } });
+    sessionEvent({ type: "turn/retried", seq: 4, time: 4, data: { abandonedSeqs: [2] } });
     await flush();
 
     expect(session().entries.map((entry) => entry.kind)).toEqual(["user"]);
     expect((session().entries[0] as UserEntry).seq).toBe(1);
     expect((session().entries[0] as UserEntry).optimistic).toBeUndefined();
-    expect(session().cursor).toBe(3);
+    expect(session().cursor).toBe(4);
   });
 
   it("replays persisted events after a v2 reconnect and drops stale transient windows", async () => {
@@ -382,14 +428,11 @@ describe("chat session store", () => {
     useChatSessionStore.getState().sendMessage("s1", "hi");
     await flush();
     const clientId = (session().entries[0] as UserEntry).clientId;
-    serverEvent({
-      type: "user_message",
-      seq: 1,
-      message: { role: "user", content: "hi" },
+    sessionEvent(
+      { type: "user/message", seq: 1, time: 1, data: { message: { role: "user", content: "hi" } } },
       clientId,
-    });
-    serverEvent({ type: "message_start", message: assistantMessage(""), messageId: "m1" });
-    serverEvent({ type: "message_update", message: assistantMessage("partial"), messageId: "m1" });
+    );
+    serverEvent({ type: "assistant_stream", streamId: "m1", text: "partial" });
     await flush();
     expect(session().cursor).toBe(1);
 
@@ -398,7 +441,7 @@ describe("chat session store", () => {
     expect(lastSub()).toMatchObject({ scope: SCOPE, since: 1 });
     ack();
     await flush();
-    serverEvent({ type: "session_ready", lastSeq: 3, replay: true });
+    serverEvent({ type: "session_ready", lastSeq: 3, replay: true, running: false });
     serverEvent({
       type: "replay_events",
       events: [
@@ -412,26 +455,73 @@ describe("chat session store", () => {
       ],
     });
     serverEvent({ type: "replay_done" });
-    serverEvent({ type: "run_status", active: false });
     await flush();
 
     const recovered = session();
     expect(recovered.entries.map((entry) => entry.kind)).toEqual(["user", "assistant"]);
-    expect(recovered.entries[1]).toMatchObject({ id: "e2", seq: 2, text: "done", streaming: false });
+    expect(recovered.entries[1]).toMatchObject({ id: "m1", seq: 2, text: "done", streaming: false });
     expect(recovered.entries.filter((entry) => entry.kind === "assistant" && entry.streaming)).toHaveLength(0);
+    expect(recovered.streaming).toBe(false);
     expect(recovered.cursor).toBe(3);
     expect(recovered.history.status).toBe("ready");
     expect(getSessionMessagesPage).toHaveBeenCalledTimes(1);
   });
 
-  it("rebuilds a live window from the snapshot after replay and dedups on message_end", async () => {
+  it("drops unmatched stale transient windows on replay_done", async () => {
     const { projectRpc } = createMockProjectClient();
     await attachAndOpen("s1", projectRpc);
+    sessionEvent({ type: "user/message", seq: 1, time: 1, data: { message: { role: "user", content: "hi" } } });
+    serverEvent({ type: "assistant_stream", streamId: "m1", text: "partial" });
+    await flush();
+    expect(session().entries).toHaveLength(2);
+
+    settlePendingCalls();
+    await reopenTransport();
+    ack();
+    await flush();
+    serverEvent({ type: "session_ready", lastSeq: 2, replay: true, running: false });
     serverEvent({
-      type: "user_message",
-      seq: 1,
-      message: { role: "user", content: "hi" },
+      type: "replay_events",
+      events: [{ type: "turn/end", seq: 2, time: 20, data: { reason: "aborted" } }],
     });
+    serverEvent({ type: "replay_done" });
+    await flush();
+
+    expect(session().entries.map((entry) => entry.kind)).toEqual(["user"]);
+    expect(session().streaming).toBe(false);
+    expect(session().cursor).toBe(2);
+  });
+
+  it("reconciles running state on 0-event replay_done after reconnect", async () => {
+    const { projectRpc } = createMockProjectClient();
+    await attachAndOpen("s1", projectRpc);
+    sessionEvent({ type: "turn/start", seq: 1, time: 1, data: {} });
+    await flush();
+    expect(session().streaming).toBe(true);
+
+    settlePendingCalls();
+    await reopenTransport();
+    expect(lastSub()).toMatchObject({ since: 1 });
+    ack();
+    await flush();
+    serverEvent({ type: "session_ready", lastSeq: 1, replay: true, running: false });
+    serverEvent({ type: "replay_done" });
+    await flush();
+    expect(session().streaming).toBe(false);
+
+    await reopenTransport();
+    ack();
+    await flush();
+    serverEvent({ type: "session_ready", lastSeq: 1, replay: true, running: true });
+    serverEvent({ type: "replay_done" });
+    await flush();
+    expect(session().streaming).toBe(true);
+  });
+
+  it("rebuilds a live window after replay and dedups on assistant/message", async () => {
+    const { projectRpc } = createMockProjectClient();
+    await attachAndOpen("s1", projectRpc);
+    sessionEvent({ type: "user/message", seq: 1, time: 1, data: { message: { role: "user", content: "hi" } } });
     await flush();
 
     settlePendingCalls();
@@ -439,22 +529,22 @@ describe("chat session store", () => {
     expect(lastSub()).toMatchObject({ since: 1 });
     ack();
     await flush();
-    serverEvent({ type: "session_ready", lastSeq: 4, replay: true });
+    serverEvent({ type: "session_ready", lastSeq: 4, replay: true, running: true });
     serverEvent({
       type: "replay_events",
       events: [{ type: "turn/start", seq: 2, time: 20, data: {} }],
     });
     serverEvent({ type: "replay_done" });
-    serverEvent({ type: "message_start", message: assistantMessage(""), messageId: "m1" });
-    serverEvent({ type: "message_update", message: assistantMessage("partial"), messageId: "m1" });
+    serverEvent({ type: "assistant_stream", streamId: "m1", text: "" });
+    serverEvent({ type: "assistant_stream", streamId: "m1", text: "partial" });
     await flush();
     expect(session().entries.filter((entry) => entry.kind === "assistant")).toHaveLength(1);
 
-    serverEvent({
-      type: "message_end",
-      message: assistantMessage("final"),
-      messageId: "m1",
+    sessionEvent({
+      type: "assistant/message",
       seq: 4,
+      time: 21,
+      data: { message: assistantMessage("final") },
     });
     await flush();
 
@@ -488,11 +578,7 @@ describe("chat session store", () => {
   it("settles a missed echo from the replay by unique text", async () => {
     const { projectRpc } = createMockProjectClient();
     await attachAndOpen("s1", projectRpc);
-    serverEvent({
-      type: "user_message",
-      seq: 1,
-      message: { role: "user", content: "older" },
-    });
+    sessionEvent({ type: "user/message", seq: 1, time: 1, data: { message: { role: "user", content: "older" } } });
     await flush();
     useChatSessionStore.getState().sendMessage("s1", "hi");
     await flush();
@@ -504,7 +590,7 @@ describe("chat session store", () => {
     expect(lastSub()).toMatchObject({ since: 1 });
     ack();
     await flush();
-    serverEvent({ type: "session_ready", lastSeq: 2, replay: true });
+    serverEvent({ type: "session_ready", lastSeq: 2, replay: true, running: false });
     serverEvent({
       type: "replay_events",
       events: [
@@ -536,11 +622,7 @@ describe("chat session store", () => {
     await flush();
     expect(session().history).toMatchObject({ status: "pending", error: true });
 
-    serverEvent({
-      type: "user_message",
-      seq: 1,
-      message: { role: "user", content: "hi" },
-    });
+    sessionEvent({ type: "user/message", seq: 1, time: 1, data: { message: { role: "user", content: "hi" } } });
     await flush();
     expect(session().cursor).toBe(1);
 

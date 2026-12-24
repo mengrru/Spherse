@@ -1,14 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { SessionMessagesPageResponse } from "@spherse/contracts";
-import type { AgentEvent } from "./agent-event-parse";
 import { applyHistoryPage, parseHistoryEntries } from "./history-entries";
 import { createEntryState } from "./entry-state";
 import { reduceLiveEvents } from "./entry-reducer";
 import type { AssistantEntry, ErrorEntry, UserEntry } from "./entry";
-
-function event(payload: object): AgentEvent {
-  return payload as unknown as AgentEvent;
-}
 
 function page(
   entries: SessionMessagesPageResponse["entries"],
@@ -84,8 +79,8 @@ describe("history entries", () => {
 
   it("drops the local in-flight window on a latest page merge", () => {
     let state = createEntryState();
-    state = reduceLiveEvents(state, [event({ type: "message_start", message: assistantMessage("") })], 1);
-    state = reduceLiveEvents(state, [event({ type: "message_update", message: assistantMessage("partial") })], 2);
+    state = reduceLiveEvents(state, [{ type: "assistant_stream", streamId: "s1", text: "" }], 1);
+    state = reduceLiveEvents(state, [{ type: "assistant_stream", streamId: "s1", text: "partial" }], 2);
     expect(state.entries).toHaveLength(1);
 
     const next = applyHistoryPage(state, page([
@@ -150,7 +145,7 @@ describe("history entries", () => {
 
   it("prunes dangling window references after a latest merge", () => {
     let state = createEntryState();
-    state = reduceLiveEvents(state, [event({ type: "message_start", message: assistantMessage("") })], 1);
+    state = reduceLiveEvents(state, [{ type: "assistant_stream", streamId: "s1", text: "" }], 1);
     const next = applyHistoryPage(state, page([
       { id: 1, message: assistantMessage("done") },
     ]), "latest");

@@ -145,7 +145,7 @@ describe("chat hub ↔ real SessionsService contract", () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it("echo, wire enrichment, and replay stay consistent with the persisted log", async () => {
+  it("live session_event stream and replay stay consistent with the persisted log", async () => {
     const { handle, agentId, sessionId, store, stream } = current();
     const hub = new ChatSessionHub(silentLogger as never);
     const events: Array<Record<string, unknown>> = [];
@@ -156,21 +156,35 @@ describe("chat hub ↔ real SessionsService contract", () => {
       (event) => events.push(event as Record<string, unknown>),
     );
     await attachment.ready;
-    expect(events[0]).toEqual({ type: "session_ready", lastSeq: -1, replay: true });
+    expect(events).toEqual([
+      { type: "session_ready", lastSeq: -1, replay: true, running: false },
+    ]);
     events.length = 0;
 
     stream.enqueue(assistantMessage("hello"));
     await attachment.sendMessage("hi", [], "c1");
 
-    expect(events).toContainEqual(
-      expect.objectContaining({ type: "user_message", seq: 0, clientId: "c1" }),
-    );
-    const echo = events.find((event) => event.type === "user_message");
-    expect(echo?.message).toMatchObject({ role: "user" });
-    expect(events).toContainEqual(
-      expect.objectContaining({ type: "message_end", messageId: expect.any(String), seq: 2 }),
-    );
-    expect(events).toContainEqual(expect.objectContaining({ type: "agent_end", seq: 3 }));
+    expect(events).toContainEqual({
+      type: "session_event",
+      clientId: "c1",
+      event: expect.objectContaining({
+        type: "user/message",
+        seq: 0,
+        data: expect.objectContaining({ message: expect.objectContaining({ role: "user" }) }),
+      }),
+    });
+    expect(events).toContainEqual({
+      type: "session_event",
+      event: expect.objectContaining({ type: "turn/start", seq: 1 }),
+    });
+    expect(events).toContainEqual({
+      type: "session_event",
+      event: expect.objectContaining({ type: "assistant/message", seq: 2 }),
+    });
+    expect(events).toContainEqual({
+      type: "session_event",
+      event: expect.objectContaining({ type: "turn/end", seq: 3 }),
+    });
     expect(await persistedLog(store, sessionId)).toEqual([
       ["user/message", 0],
       ["turn/start", 1],
@@ -182,13 +196,19 @@ describe("chat hub ↔ real SessionsService contract", () => {
     stream.enqueue(assistantMessage("again"));
     await attachment.sendMessage("again", [], "c2");
 
-    expect(events).toContainEqual(
-      expect.objectContaining({ type: "user_message", seq: 4, clientId: "c2" }),
-    );
-    expect(events).toContainEqual(
-      expect.objectContaining({ type: "message_end", messageId: expect.any(String), seq: 6 }),
-    );
-    expect(events).toContainEqual(expect.objectContaining({ type: "agent_end", seq: 7 }));
+    expect(events).toContainEqual({
+      type: "session_event",
+      clientId: "c2",
+      event: expect.objectContaining({ type: "user/message", seq: 4 }),
+    });
+    expect(events).toContainEqual({
+      type: "session_event",
+      event: expect.objectContaining({ type: "assistant/message", seq: 6 }),
+    });
+    expect(events).toContainEqual({
+      type: "session_event",
+      event: expect.objectContaining({ type: "turn/end", seq: 7 }),
+    });
     expect(await persistedLog(store, sessionId)).toEqual([
       ["user/message", 0],
       ["turn/start", 1],
@@ -223,11 +243,16 @@ describe("chat hub ↔ real SessionsService contract", () => {
     );
     await replayAttachment.ready;
 
-    expect(replayEvents[0]).toEqual({ type: "session_ready", lastSeq: 7, replay: true });
+    expect(replayEvents[0]).toEqual({
+      type: "session_ready",
+      lastSeq: 7,
+      replay: true,
+      running: false,
+    });
     const expected = (await store.readEvents(sessionId)).filter((event) => event.seq > 5);
     const replayBatches = replayEvents.filter((event) => event.type === "replay_events");
     expect(replayBatches.flatMap((batch) => batch.events as unknown[])).toEqual(expected);
-    expect(replayEvents.at(-1)).toEqual({ type: "run_status", active: false });
+    expect(replayEvents.at(-1)).toEqual({ type: "replay_done" });
 
     replayAttachment.close();
     attachment.close();

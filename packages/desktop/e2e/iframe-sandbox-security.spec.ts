@@ -6,7 +6,15 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { closeApp } from "./helpers/electron";
-import { mockRpcChat, type MockEvent } from "./helpers/chat";
+import {
+  assistantMessageEvent,
+  mockRpcChat,
+  toolResultEvent,
+  turnEndEvent,
+  turnStartEvent,
+  userMessageEvent,
+  type MockEvent,
+} from "./helpers/chat";
 import { createSessionViaRpc } from "./helpers/rpc-real";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -120,40 +128,36 @@ async function launchApp(project: { root: string; projectId: string }): Promise<
   return { app, page };
 }
 
-function createProbeCardSequence(): MockEvent[] {
+function createProbeCardSequence(clientId?: string): MockEvent[] {
+  const args = { type: "html", file_path: "probe.html" };
   return [
-    { type: "agent_start" },
-    { type: "turn_start" },
-    { type: "message_start", message: { role: "user", content: [{ type: "text", text: "probe" }] } },
-    { type: "message_end", message: { role: "user", content: [{ type: "text", text: "probe" }] } },
+    turnStartEvent(0),
+    userMessageEvent(1, "probe", clientId),
+    assistantMessageEvent(2, [
+      { type: "toolCall", id: "card-sec-1", name: "render_card", arguments: args },
+    ]),
     {
-      type: "tool_execution_start",
+      type: "tool_start",
       toolCallId: "card-sec-1",
       toolName: "render_card",
-      args: { type: "html", file_path: "probe.html" },
+      args,
     },
     {
-      type: "tool_execution_update",
+      type: "tool_update",
       toolCallId: "card-sec-1",
       toolName: "render_card",
-      args: { type: "html", file_path: "probe.html" },
+      args,
       partialResult: {
         content: [{ type: "text", text: "rendering..." }],
         details: { type: "html", html: SECURITY_PROBE_HTML, file_path: "probe.html" },
       },
     },
-    {
-      type: "tool_execution_end",
-      toolCallId: "card-sec-1",
-      toolName: "render_card",
-      result: "ok",
-      isError: false,
-    },
-    { type: "message_start", message: { role: "assistant", content: [] } },
-    { type: "message_update", message: { role: "assistant", content: [{ type: "text", text: "Done" }] } },
-    { type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Done" }] } },
-    { type: "turn_end", message: { role: "assistant", content: [{ type: "text", text: "Done" }] }, toolResults: [] },
-    { type: "agent_end", messages: [] },
+    toolResultEvent(3, "card-sec-1", "render_card", "ok", {
+      details: { cardType: "html", html: SECURITY_PROBE_HTML, file_path: "probe.html" },
+    }),
+    { type: "assistant_stream", streamId: "s1", text: "Done" },
+    assistantMessageEvent(4, [{ type: "text", text: "Done" }]),
+    turnEndEvent(5, "completed"),
   ];
 }
 
@@ -167,7 +171,7 @@ test("HtmlCard runs in opaque sandbox without parent/IPC/token escape while keep
     await mockRpcChat(page, port, (chat) => {
       chat.onMessage((message) => {
         if (message.type === "message") {
-          for (const event of createProbeCardSequence()) {
+          for (const event of createProbeCardSequence(message.clientId)) {
             chat.send(event);
           }
         }
