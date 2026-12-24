@@ -91,7 +91,7 @@ describe("OnboardingPage re-entry guard", () => {
     const user = userEvent.setup();
     renderOnboarding();
 
-    const card = screen.getByRole("button", { name: /打开或创建项目/ });
+    const card = screen.getByRole("button", { name: /打开或创建空间/ });
     await user.click(card);
     await user.click(card);
     await user.click(card);
@@ -107,7 +107,7 @@ describe("OnboardingPage re-entry guard", () => {
     const user = userEvent.setup();
     renderOnboarding();
 
-    const card = screen.getByRole("button", { name: /打开或创建项目/ });
+    const card = screen.getByRole("button", { name: /打开或创建空间/ });
     await user.click(card);
     await vi.waitFor(() => expect(openProject).toHaveBeenCalledTimes(1));
 
@@ -136,8 +136,8 @@ describe("OnboardingPage project market", () => {
     const user = userEvent.setup();
     renderOnboarding();
 
-    expect(screen.queryByText("项目市场")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /逛逛项目市场/ }));
+    expect(screen.queryByText("空间市场")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /逛逛空间市场/ }));
     expect(await screen.findByText("harry-potter")).toBeInTheDocument();
   });
 
@@ -149,7 +149,7 @@ describe("OnboardingPage project market", () => {
   it("hides the browser-only quick-start, create-empty, and import-backup cards on desktop", () => {
     renderOnboarding();
     expect(screen.queryByRole("button", { name: /快速开始/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /创建空项目/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /新建空白空间/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /导入备份/ })).not.toBeInTheDocument();
     expect(screen.getByText("填写模型 API 密钥")).toBeInTheDocument();
   });
@@ -159,8 +159,8 @@ describe("OnboardingPage project market", () => {
       connection: { baseUrl: "", accessToken: null },
     } as never);
     renderOnboarding();
-    expect(screen.queryByRole("button", { name: /逛逛项目市场/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /打开或创建项目/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /逛逛空间市场/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /打开或创建空间/ })).toBeInTheDocument();
   });
 });
 
@@ -195,11 +195,11 @@ describe("OnboardingPage project switcher", () => {
 describe("OnboardingPage browser host", () => {
   it("renders quick-start, market, and import-backup cards and hides open-or-create and create-empty on the browser host", () => {
     renderBrowserOnboarding();
-    expect(screen.queryByRole("button", { name: /打开或创建项目/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /创建空项目/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /打开或创建空间/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /新建空白空间/ })).not.toBeInTheDocument();
     expect(screen.getByText("登录或填写模型 API 密钥")).toBeInTheDocument();
     const quickStartCard = screen.getByRole("button", { name: /快速开始/ });
-    const marketCard = screen.getByRole("button", { name: /逛逛项目市场/ });
+    const marketCard = screen.getByRole("button", { name: /逛逛空间市场/ });
     const importCard = screen.getByRole("button", { name: /导入备份/ });
     expect(quickStartCard).toBeInTheDocument();
     expect(marketCard).toBeInTheDocument();
@@ -233,7 +233,7 @@ describe("OnboardingPage browser host", () => {
 
     const quickStartCard = screen.getByRole("button", { name: /快速开始/ });
     await user.click(quickStartCard);
-    expect(screen.queryByLabelText("项目名称")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("空间名称")).not.toBeInTheDocument();
     expect(quickStartCard).toBeDisabled();
     await user.click(quickStartCard);
     expect(createQuickStartProject).toHaveBeenCalledTimes(1);
@@ -267,8 +267,8 @@ describe("OnboardingPage browser host", () => {
     const { openProjectRpc } = renderBrowserOnboarding({ withQuickStart: false });
     const user = userEvent.setup();
 
-    await user.click(screen.getByRole("button", { name: /创建空项目/ }));
-    await user.type(screen.getByLabelText("项目名称"), "我的世界");
+    await user.click(screen.getByRole("button", { name: /新建空白空间/ }));
+    await user.type(screen.getByLabelText("空间名称"), "我的世界");
     await user.click(screen.getByRole("button", { name: "创建" }));
 
     await vi.waitFor(() => expect(openProjectRpc).toHaveBeenCalledWith("我的世界"));
@@ -279,12 +279,12 @@ describe("OnboardingPage browser host", () => {
     renderBrowserOnboarding({ withQuickStart: false });
     const user = userEvent.setup();
 
-    await user.click(screen.getByRole("button", { name: /创建空项目/ }));
-    await user.type(screen.getByLabelText("项目名称"), "临时草稿");
+    await user.click(screen.getByRole("button", { name: /新建空白空间/ }));
+    await user.type(screen.getByLabelText("空间名称"), "临时草稿");
     await user.click(screen.getByRole("button", { name: "取消" }));
 
-    await user.click(screen.getByRole("button", { name: /创建空项目/ }));
-    expect(screen.getByLabelText("项目名称")).toHaveValue("");
+    await user.click(screen.getByRole("button", { name: /新建空白空间/ }));
+    expect(screen.getByLabelText("空间名称")).toHaveValue("");
   });
 
   it("imports a project from a selected zip file on the browser host", async () => {
@@ -312,6 +312,6 @@ describe("OnboardingPage browser host", () => {
     });
 
     expect(screen.getByRole("status")).toHaveTextContent("正在准备本地运行环境…");
-    expect(screen.queryByRole("button", { name: /创建空项目/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /新建空白空间/ })).not.toBeInTheDocument();
   });
 });

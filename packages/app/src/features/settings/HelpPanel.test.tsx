@@ -143,7 +143,7 @@ describe("HelpPanel", () => {
     );
     const user = userEvent.setup();
 
-    const createBtn = screen.getByRole("button", { name: "创建引导项目" });
+    const createBtn = screen.getByRole("button", { name: "创建引导空间" });
     await user.click(createBtn);
     expect(createBtn).toBeDisabled();
     await user.click(createBtn);
@@ -194,11 +194,11 @@ describe("HelpPanel", () => {
     );
     const user = userEvent.setup();
 
-    await user.click(screen.getByRole("button", { name: "创建引导项目" }));
+    await user.click(screen.getByRole("button", { name: "创建引导空间" }));
     first.unmount();
 
     const second = renderHelpPanel({ surface: "browser" });
-    const remountedBtn = screen.getByRole("button", { name: "创建引导项目" });
+    const remountedBtn = screen.getByRole("button", { name: "创建引导空间" });
     expect(remountedBtn).toBeDisabled();
 
     release({ projectId: "p-guide" });
@@ -215,7 +215,7 @@ describe("HelpPanel", () => {
     createQuickStartProject.mockRejectedValueOnce(new Error("boom"));
     const user = userEvent.setup();
 
-    const createBtn = screen.getByRole("button", { name: "创建引导项目" });
+    const createBtn = screen.getByRole("button", { name: "创建引导空间" });
     await user.click(createBtn);
 
     await waitFor(() => {
@@ -240,7 +240,7 @@ describe("HelpPanel", () => {
     const user = userEvent.setup();
 
     const docsBtn = screen.getByRole("button", { name: "查看文档" });
-    const guideBtn = screen.getByRole("button", { name: "创建引导项目" });
+    const guideBtn = screen.getByRole("button", { name: "创建引导空间" });
     expect(docsBtn).toHaveAttribute("data-slot", "button");
     expect(guideBtn).toHaveAttribute("data-slot", "button");
     expect(docsBtn.className).toBe(guideBtn.className);
@@ -253,18 +253,18 @@ describe("HelpPanel", () => {
   it("hides the guide project entry on desktop, web, missing bridge method, or missing runtime capability", () => {
     const desktop = renderHelpPanel({ surface: "desktop" });
     expect(screen.getByRole("button", { name: "查看文档" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "创建引导项目" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "创建引导空间" })).not.toBeInTheDocument();
     desktop.unmount();
 
     const web = renderHelpPanel({ surface: "web" });
-    expect(screen.queryByRole("button", { name: "创建引导项目" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "创建引导空间" })).not.toBeInTheDocument();
     web.unmount();
 
     const noMethod = renderHelpPanel({ surface: "browser", withQuickStart: false });
-    expect(screen.queryByRole("button", { name: "创建引导项目" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "创建引导空间" })).not.toBeInTheDocument();
     noMethod.unmount();
 
     renderHelpPanel({ surface: "browser", capabilities: [] });
-    expect(screen.queryByRole("button", { name: "创建引导项目" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "创建引导空间" })).not.toBeInTheDocument();
   });
 });

@@ -51,7 +51,7 @@ describe("GlobalSearchDialog", () => {
 
   it("shows the initial hint before typing", () => {
     renderDialog();
-    expect(screen.getByText("输入关键词，搜索当前项目的聊天记录与文件名")).toBeInTheDocument();
+    expect(screen.getByText("输入关键词，搜索当前空间的聊天记录与文件名")).toBeInTheDocument();
   });
 
   it("renders chat and file groups after the debounced query", async () => {

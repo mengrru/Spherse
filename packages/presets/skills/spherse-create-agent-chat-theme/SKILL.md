@@ -9,7 +9,7 @@ Agent chat themes live in the agent directory as `theme.css` (`.spherse/agents/{
 
 ## 写法：原生 CSS Nesting
 
-用**原生 CSS nesting** 编写，最外层包裹 `[data-chat-root] { ... }`，所有规则嵌套其中。Electron 渲染进程跑在现代 Chromium 上（Chrome 112+ 起原生支持 CSS nesting）。主题以 `<link rel="stylesheet">` 从项目 preview 路由载入（与项目级主题一致），**不做任何转换**。
+用**原生 CSS nesting** 编写，最外层包裹 `[data-chat-root] { ... }`，所有规则嵌套其中。Electron 渲染进程跑在现代 Chromium 上（Chrome 112+ 起原生支持 CSS nesting）。主题以 `<link rel="stylesheet">` 从空间 preview 路由载入（与空间级主题一致），**不做任何转换**。
 
 ```css
 [data-chat-root] {
@@ -29,12 +29,12 @@ Agent chat themes live in the agent directory as `theme.css` (`.spherse/agents/{
 聊天主题遵循三级层叠（低 → 高优先级）：
 
 1. **App defaults**（`styles.css`）— 内置 `:root` / `--sp-*` 变量
-2. **Project theme**（`.spherse/theme.css`，通过 `document.head` 的 `<link>` 注入）— 可覆盖 UI 变量，也可写 `[data-chat-root] { ... }` 块，作为**所有** chat 窗口的全局默认样式
-3. **Agent theme**（本文件，chat 容器内后载入的 `<link>`）— 相同特异性下覆盖 project theme 的 chat 规则
+2. **Space theme**（空间级 `.spherse/theme.css`，通过 `document.head` 的 `<link>` 注入）— 可覆盖 UI 变量，也可写 `[data-chat-root] { ... }` 块，作为**所有** chat 窗口的全局默认样式
+3. **Agent theme**（本文件，chat 容器内后载入的 `<link>`）— 相同特异性下覆盖 space theme 的 chat 规则
 
-优先级原理：agent theme 的 `<link>` 渲染在 chat 容器内，DOM 顺序上比 project theme 的 `<link>`（位于 `document.head`）更靠后。CSS 层叠规则下，相同特异性的规则后者胜出，因此 agent theme 自然覆盖 project theme 的 chat 规则。
+优先级原理：agent theme 的 `<link>` 渲染在 chat 容器内，DOM 顺序上比 space theme 的 `<link>`（位于 `document.head`）更靠后。CSS 层叠规则下，相同特异性的规则后者胜出，因此 agent theme 自然覆盖 space theme 的 chat 规则。
 
-> 想给所有 agent 设统一聊天默认样式，优先写进项目级 `.spherse/theme.css` 的 `[data-chat-root] { ... }` 块；单个 agent 覆盖默认值，写在本文件里。
+> 想给所有 agent 设统一聊天默认样式，优先写进空间级 `.spherse/theme.css` 的 `[data-chat-root] { ... }` 块；单个 agent 覆盖默认值，写在本文件里。
 
 ## 选择器速查
 
@@ -59,7 +59,7 @@ Agent chat themes live in the agent directory as `theme.css` (`.spherse/agents/{
 | 行内代码 | `[data-md-code-inline]` |
 | 引用块 | `[data-md-quote]` |
 
-> **滚动条**：在 `[data-chat-root] { ... }` 内覆盖 `--sp-scrollbar-*` 变量（`--sp-scrollbar-thumb` / `--sp-scrollbar-thumb-hover` / `--sp-scrollbar-size` / `--sp-scrollbar-track`）即可只改变聊天窗口的滚动条外观；变量与默认值详见 `spherse-create-ui-theme` skill 的「滚动条」一节。agent theme 的 `<link>` 在 DOM 中比 project theme 更靠后，相同特异性下自然覆盖项目级滚动条设置。
+> **滚动条**：在 `[data-chat-root] { ... }` 内覆盖 `--sp-scrollbar-*` 变量（`--sp-scrollbar-thumb` / `--sp-scrollbar-thumb-hover` / `--sp-scrollbar-size` / `--sp-scrollbar-track`）即可只改变聊天窗口的滚动条外观；变量与默认值详见 `spherse-create-ui-theme` skill 的「滚动条」一节。agent theme 的 `<link>` 在 DOM 中比空间主题更靠后，相同特异性下自然覆盖空间级滚动条设置。
 
 ## 完整选择器参考
 
@@ -89,7 +89,7 @@ Agent chat themes live in the agent directory as `theme.css` (`.spherse/agents/{
 
 > 以上钩子均在聊天窗口 DOM 内，可嵌套在 `[data-chat-root] { ... }` 中定制。
 >
-> 其它可主题化区域（项目面板 `data-project-panel`、内容浏览器 `data-content-browser`、文档视图容器 `data-content-doc`）在聊天窗口 DOM 之外，**不受 agent theme 影响**，请在项目级 `.spherse/theme.css` 中定制，详见 `spherse-create-ui-theme` skill。
+> 其它可主题化区域（空间面板 `data-project-panel`、内容浏览器 `data-content-browser`、文档视图容器 `data-content-doc`）在聊天窗口 DOM 之外，**不受 agent theme 影响**，请在空间级 `.spherse/theme.css` 中定制，详见 `spherse-create-ui-theme` skill。
 
 ## 头像
 
@@ -116,7 +116,7 @@ Agent chat themes live in the agent directory as `theme.css` (`.spherse/agents/{
 
 ## 引用图片与字体
 
-主题以 `<link>` 从项目 preview 路由载入，CSS 中相对 `url()` 的解析基址为 agent 目录 `.spherse/agents/{agent-slug}/`。因此本地图片、字体等资源可以用相对路径正常引用。
+主题以 `<link>` 从空间 preview 路由载入，CSS 中相对 `url()` 的解析基址为 agent 目录 `.spherse/agents/{agent-slug}/`。因此本地图片、字体等资源可以用相对路径正常引用。
 
 - **素材放在 agent 的 assets 目录**：推荐把图片/字体放进 `.spherse/agents/{agent-slug}/assets/`（该目录对你开放读写），theme.css 用相对路径引用：
   ```css
@@ -125,16 +125,16 @@ Agent chat themes live in the agent directory as `theme.css` (`.spherse/agents/{
   }
   ```
   注意 agent 目录根下的其它未归类文件（如直接放 `bg.png` 在 agent 目录）你无法写入；SVG 等文本素材可直接 `write_file` 创建，PNG/JPG 等二进制文件你无法直接生成，需要用户手动放入。
-- **引用项目内其它位置的文件**：用 `../` 逐级跳出 agent 目录（`../` 到 `.spherse/agents/`，`../../` 到 `.spherse/`，`../../../` 到项目根）：
+- **引用空间内其它位置的文件**：用 `../` 逐级跳出 agent 目录（`../` 到 `.spherse/agents/`，`../../` 到 `.spherse/`，`../../../` 到空间根）：
   ```css
   [data-chat-root] {
-    background-image: url(../../../assets/welcome.png);   /* 项目根 assets/ 下 */
+    background-image: url(../../../assets/welcome.png);   /* 空间根 assets/ 下 */
   }
   ```
 - **远程 URL**：`url(https://example.com/texture.png)` 照常工作，不受影响。
 - **字体**：`@font-face` 中的 `src: url(...)` 同样按上述规则解析。
 
-> 不要使用从项目根开始的绝对路径（如 `url(/assets/x.png)`）——它不会解析到项目文件。始终用相对路径（`./`、`../`）或完整远程 URL。
+> 不要使用从空间根开始的绝对路径（如 `url(/assets/x.png)`）——它不会解析到空间文件。始终用相对路径（`./`、`../`）或完整远程 URL。
 
 ## 示例
 
@@ -275,6 +275,6 @@ Agent chat themes live in the agent directory as `theme.css` (`.spherse/agents/{
 
 - 把根级变量 / 背景声明写到 `[data-chat-root] { ... }` 之外——它们不会作用于聊天窗口。所有规则都要嵌套在根块内。
 - 用位置选择器（如 `> div`、`> div:first-child`）选气泡或输入框——这些会随 DOM 结构变化失效。改用命名钩子 `[data-chat-bubble]` / `[data-chat-composer-input]`。
-- 在 agent theme 里改侧边栏变量。Agent theme 只影响聊天窗口，不影响项目侧边栏；侧边栏变量应写在项目级 `.spherse/theme.css`。
+- 在 agent theme 里改侧边栏变量。Agent theme 只影响聊天窗口，不影响空间侧边栏；侧边栏变量应写在空间级 `.spherse/theme.css`。
 - 头像停留在气泡左上角、与左下角的尖角错位——消息行是 flex 布局，头像默认在行顶；尖角在左下时需给头像加 `align-self: flex-end`（见「头像」一节）。
 - 重复定义同一 `::before` 头像规则。如非有意覆盖，每条规则只写一次。

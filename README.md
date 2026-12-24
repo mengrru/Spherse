@@ -20,19 +20,19 @@ Spherse 是一套让用户运行 Agent、管理本地数据并消费自制内容
 
 在 Spherse 中：
 
-- **项目目录是共享的数据空间**：普通文件就是用户的数据，始终保存在本地，可直接查看、编辑、复制和迁移。
+- **一个本地文件夹就是一个共享空间**：普通文件就是用户的数据，始终保存在本地，可直接查看、编辑、复制和迁移。
 - **Agent 是独立的执行者**：每个 Agent 都可以拥有自己的系统提示词、工具权限、私有 Skill、MCP Server、会话和聊天主题。
 - **Session 是相互独立的任务上下文**：同一个 Agent 下可以创建多个会话，分别承载不同任务和历史。
 - **Trigger 构成自动化网络**：Agent 可以按 Cron 定时运行，也可以响应自定义事件；用户页面或其他 Agent 都能发出事件。
-- **HTML 是可运行的应用界面**：Spherse 可以直接托管并浏览项目中的 HTML，页面还能通过 UI SDK 读写数据、创建会话、发送消息和触发 Agent。
+- **HTML 是可运行的应用界面**：Spherse 可以直接托管并浏览空间中的 HTML，页面还能通过 UI SDK 读写数据、创建会话、发送消息和触发 Agent。
 
-这使一个 Spherse 项目不只是一组聊天记录，而可以成为一个完整的 **Agent Workspace**：同时包含用户数据、Agent、Skill、自动化、主题和交互页面。
+这使一个 Spherse 空间不只是一组聊天记录，而可以成为一个完整的 **Agent Workspace**：同时包含用户数据、Agent、Skill、自动化、主题和交互页面。
 
 ## 可以用它做什么？
 
-Spherse 不预设唯一用途。一个项目可以是：
+Spherse 不预设唯一用途。一个空间可以是：
 
-- 由多个角色持续维护的世界观与互动叙事空间
+- 由多个角色持续维护的世界观与互动叙事舞台
 - 带仪表盘、日报和自动整理流程的个人记录系统
 - 由研究、摘要和归档 Agent 协作的知识工作台
 - 可通过事件联动的 AI 角色社区或文字游戏
@@ -62,17 +62,17 @@ Spherse 不预设唯一用途。一个项目可以是：
 > sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 > ```
 
-安装后配置一个受支持的 LLM Provider API Key，即可创建项目和 Agent。
+安装后配置一个受支持的 LLM Provider API Key，即可创建空间和 Agent。
 
 ## 核心能力
 
 ### 多 Agent，共享同一个数据空间
 
-围绕一个项目创建多个分工不同的 Agent。它们共享项目文件，但各自拥有独立配置：
+围绕一个空间创建多个分工不同的 Agent。它们共享空间文件，但各自拥有独立配置：
 
 - 系统提示词与预载上下文
 - 可用工具及文件访问权限
-- 项目级共享 Skill、Agent 私有 Skill 与内置 Skill
+- 空间级共享 Skill、Agent 私有 Skill 与内置 Skill
 - 独立的 MCP Server 连接
 - 多个持久化 Session
 - 独立聊天主题
@@ -89,13 +89,13 @@ Trigger 让 Agent 不必等待用户发起聊天：
 
 ### HTML + UI SDK：从内容到应用
 
-Spherse 内置本地 HTTP Preview Server，可以直接浏览项目中的 HTML、图片和其他内容。用户页面可通过 UI SDK 调用运行时能力：
+Spherse 内置本地 HTTP Preview Server，可以直接浏览空间中的 HTML、图片和其他内容。用户页面可通过 UI SDK 调用运行时能力：
 
-- `data.get` / `data.set` / `data.delete`：读写项目内 JSON 数据
+- `data.get` / `data.set` / `data.delete`：读写空间内 JSON 数据
 - 创建 Agent Session
 - 向指定 Session 发送消息
 - 触发 Agent 自定义事件
-- 打开项目文件或将内容显示为浮窗
+- 打开空间文件或将内容显示为浮窗
 
 由此可以形成完整闭环：
 
@@ -103,13 +103,13 @@ Spherse 内置本地 HTTP Preview Server，可以直接浏览项目中的 HTML�
 
 ### 整个 Workspace 都可以分发
 
-Spherse 以项目目录作为完整的分发单元。复制或分享整个目录，其中的数据、Agent 配置、Skill、自动化规则、主题与交互页面都会一同保留。接收者在 Spherse 中打开后，得到的不是一份静态内容，而是一个可以直接运行、继续使用和自由扩展的 Agent Workspace。
+Spherse 以空间文件夹作为完整的分发单元。复制或分享整个文件夹，其中的数据、Agent 配置、Skill、自动化规则、主题与交互页面都会一同保留。接收者在 Spherse 中打开后，得到的不是一份静态内容，而是一个可以直接运行、继续使用和自由扩展的 Agent Workspace。
 
 ### 本地优先，数据由用户掌控
 
-- 项目内容以普通文件保存
+- 空间内容以普通文件保存
 - Agent 配置使用 Markdown、YAML 和 JSON
-- Session 持久化在项目内的 SQLite 数据库
+- Session 持久化在空间内的本地事件日志中
 - AI 文件访问受路径分类与权限策略约束
 - 文件工具具备路径穿越防护和并发写保护
 - 危险操作需要用户明确批准

@@ -203,7 +203,7 @@ test("mobile simplifies non-html header and hides html header with floating clos
     await expect(page.getByRole("button", { name: "更多操作" })).toHaveCount(0);
     await expect(page.locator("[data-content-browser-float-close]")).toHaveCount(0);
 
-    await page.getByRole("button", { name: "打开项目面板" }).click();
+    await page.getByRole("button", { name: "打开空间面板" }).click();
     await page.getByRole("button", { name: "设置", exact: true }).click();
     const settingsDialog = page.locator('[role="dialog"]');
     await expect(settingsDialog).toBeVisible();

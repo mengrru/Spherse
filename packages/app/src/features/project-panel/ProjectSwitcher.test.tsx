@@ -87,7 +87,7 @@ afterEach(() => {
 });
 
 describe("ProjectSwitcher surface gating", () => {
-  it("shows Close Project, Open Project Folder, and Open or Create Locally on desktop, and hides backup export/import", async () => {
+  it("shows Close Space, Open Space Folder, and Open or Create Locally on desktop, and hides backup export/import", async () => {
     const user = userEvent.setup();
     renderSwitcher("desktop");
 
@@ -95,25 +95,25 @@ describe("ProjectSwitcher surface gating", () => {
     const items = await screen.findAllByRole("menuitem");
     const settingsItem = screen.getByRole("menuitem", { name: "Settings" });
     const searchItem = screen.getByRole("menuitem", { name: "Search" });
-    const openFolderItem = screen.getByRole("menuitem", { name: "Open Project Folder" });
+    const openFolderItem = screen.getByRole("menuitem", { name: "Open Space Folder" });
 
     expect(items.indexOf(searchItem)).toBe(items.indexOf(settingsItem) + 1);
     expect(items.indexOf(openFolderItem)).toBe(items.indexOf(searchItem) + 1);
-    expect(screen.getByRole("menuitem", { name: "Close Project" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Close Space" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Open or Create Locally" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Create Locally" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Back Up Current Project" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Back Up Current Space" })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Import from Backup" })).not.toBeInTheDocument();
   });
 
-  it("shows Back Up Current Project below Settings, Search below Back Up Current Project, and Create Locally / Import from Backup inside Add Project on browser", async () => {
+  it("shows Back Up Current Space below Settings, Search below Back Up Current Space, and Create Locally / Import from Backup inside Add Space on browser", async () => {
     const user = userEvent.setup();
     renderSwitcher("browser");
 
     await user.click(screen.getByRole("button", { name: /Alpha/ }));
     const items = await screen.findAllByRole("menuitem");
     const settingsItem = screen.getByRole("menuitem", { name: "Settings" });
-    const backupItem = screen.getByRole("menuitem", { name: "Back Up Current Project" });
+    const backupItem = screen.getByRole("menuitem", { name: "Back Up Current Space" });
     const searchItem = screen.getByRole("menuitem", { name: "Search" });
     const createLocalItem = screen.getByRole("menuitem", { name: "Create Locally" });
     const importItem = screen.getByRole("menuitem", { name: "Import from Backup" });
@@ -123,15 +123,15 @@ describe("ProjectSwitcher surface gating", () => {
     expect(items.indexOf(backupItem)).toBe(items.indexOf(settingsItem) + 1);
     expect(items.indexOf(searchItem)).toBe(items.indexOf(backupItem) + 1);
     expect(items.indexOf(importItem)).toBeGreaterThan(items.indexOf(createLocalItem));
-    expect(screen.queryByRole("menuitem", { name: "Close Project" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Open Project Folder" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Close Space" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Open Space Folder" })).not.toBeInTheDocument();
 
     await user.click(createLocalItem);
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
-    expect(screen.getByLabelText("Project name")).toBeInTheDocument();
+    expect(screen.getByLabelText("Space name")).toBeInTheDocument();
   });
 
-  it("hides Close Project, Add Project, and backup export/import on web while showing Search below Settings", async () => {
+  it("hides Close Space, Add Space, and backup export/import on web while showing Search below Settings", async () => {
     const user = userEvent.setup();
     renderSwitcher("web");
 
@@ -142,10 +142,10 @@ describe("ProjectSwitcher surface gating", () => {
 
     expect(items.indexOf(searchItem)).toBe(items.indexOf(settingsItem) + 1);
     expect(items.indexOf(searchItem)).toBe(items.length - 1);
-    expect(screen.queryByRole("menuitem", { name: "Close Project" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Close Space" })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Open or Create Locally" })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Create Locally" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Back Up Current Project" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Back Up Current Space" })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Import from Backup" })).not.toBeInTheDocument();
   });
 
@@ -230,8 +230,8 @@ describe("ProjectSwitcher surface gating", () => {
     const exportProjectZip = vi.fn(async (_projectId: string, mode?: "full" | "template") => ({
       filename:
         mode === "template"
-          ? "spherse项目备份-Alpha-template.zip"
-          : "spherse项目备份-Alpha.zip",
+          ? "spherse空间备份-Alpha-template.zip"
+          : "spherse空间备份-Alpha.zip",
     }));
     const importProjectZip = vi.fn(async () => ({ projectId: "p2" }));
     const restoreProjects = vi.fn(async () => [
@@ -245,7 +245,7 @@ describe("ProjectSwitcher surface gating", () => {
     renderSwitcher("browser", { exportProjectZip, importProjectZip, restoreProjects });
 
     await user.click(screen.getByRole("button", { name: /Alpha/ }));
-    await user.hover(await screen.findByRole("menuitem", { name: "Back Up Current Project" }));
+    await user.hover(await screen.findByRole("menuitem", { name: "Back Up Current Space" }));
     const fullBackupItem = await screen.findByRole("menuitem", { name: "Full Backup" });
     expect(fullBackupItem.closest("[data-side]")).toHaveAttribute("data-side", "right");
     fireEvent.click(fullBackupItem);
@@ -258,26 +258,26 @@ describe("ProjectSwitcher surface gating", () => {
     expect(exportProjectZip).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole("button", { name: /Alpha/ }));
-    await user.hover(await screen.findByRole("menuitem", { name: "Back Up Current Project" }));
+    await user.hover(await screen.findByRole("menuitem", { name: "Back Up Current Space" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Full Backup" }));
-    await user.click(await screen.findByRole("button", { name: "Back Up Full Project" }));
+    await user.click(await screen.findByRole("button", { name: "Back Up Full Space" }));
 
-    expect(toastMocks.loading).toHaveBeenCalledWith("Backing up current project…");
+    expect(toastMocks.loading).toHaveBeenCalledWith("Backing up current space…");
     await waitFor(() => expect(exportProjectZip).toHaveBeenCalledWith("p1", "full"));
     expect(toastMocks.success).toHaveBeenCalledWith(
-      "Project backed up: spherse项目备份-Alpha.zip",
+      "Space backed up: spherse空间备份-Alpha.zip",
       { id: "toast-id" },
     );
 
     await user.click(screen.getByRole("button", { name: /Alpha/ }));
-    await user.hover(await screen.findByRole("menuitem", { name: "Back Up Current Project" }));
+    await user.hover(await screen.findByRole("menuitem", { name: "Back Up Current Space" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Shareable Template Only" }));
 
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(toastMocks.loading).toHaveBeenCalledWith("Backing up shareable template…");
     await waitFor(() => expect(exportProjectZip).toHaveBeenCalledWith("p1", "template"));
     expect(toastMocks.success).toHaveBeenCalledWith(
-      "Shareable template backed up: spherse项目备份-Alpha-template.zip",
+      "Shareable template backed up: spherse空间备份-Alpha-template.zip",
       { id: "toast-id" },
     );
 
@@ -305,7 +305,7 @@ describe("ProjectSwitcher surface gating", () => {
 
     await waitFor(() =>
       expect(toastMocks.error).toHaveBeenCalledWith(
-        "ZIP archive is missing .spherse/project.yaml and is not a valid Spherse project",
+        "ZIP archive is missing .spherse/project.yaml and is not a valid Spherse space",
         { id: "toast-id" },
       ),
     );
@@ -334,7 +334,7 @@ describe("ProjectSwitcher surface gating", () => {
     fireEvent.change(fileInput, { target: { files: [okZip] } });
     await waitFor(() =>
       expect(toastMocks.error).toHaveBeenCalledWith(
-        "Browser storage quota exceeded while importing project",
+        "Browser storage quota exceeded while importing space",
         { id: "toast-id" },
       ),
     );
@@ -356,10 +356,10 @@ describe("ProjectSwitcher surface gating", () => {
     );
 
     await user.click(screen.getByRole("button", { name: /Alpha/ }));
-    await user.hover(await screen.findByRole("menuitem", { name: "Back Up Current Project" }));
+    await user.hover(await screen.findByRole("menuitem", { name: "Back Up Current Space" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Shareable Template Only" }));
     await waitFor(() =>
-      expect(toastMocks.error).toHaveBeenCalledWith("Failed to back up project: OPFS read failed", {
+      expect(toastMocks.error).toHaveBeenCalledWith("Failed to back up space: OPFS read failed", {
         id: "toast-id",
       }),
     );
@@ -369,7 +369,7 @@ describe("ProjectSwitcher surface gating", () => {
     const media = stubMatchMedia({ "(max-width: 767px)": true, "(pointer: coarse)": true });
     try {
       const user = userEvent.setup();
-      const exportProjectZip = vi.fn(async () => ({ filename: "spherse项目备份-Alpha-template.zip" }));
+      const exportProjectZip = vi.fn(async () => ({ filename: "spherse空间备份-Alpha-template.zip" }));
       renderSwitcher("browser", { exportProjectZip });
 
       await user.click(screen.getByRole("button", { name: /Alpha/ }));
@@ -379,7 +379,7 @@ describe("ProjectSwitcher surface gating", () => {
       expect(welcomeItem.closest("[data-side]")).toHaveAttribute("data-side", "bottom");
       await user.click(settingsTrigger);
 
-      const backupTrigger = await screen.findByRole("menuitem", { name: "Back Up Current Project" });
+      const backupTrigger = await screen.findByRole("menuitem", { name: "Back Up Current Space" });
       await user.click(backupTrigger);
       const templateItem = await screen.findByRole("menuitem", { name: "Shareable Template Only" });
       expect(templateItem.closest("[data-side]")).toHaveAttribute("data-side", "bottom");
@@ -403,19 +403,19 @@ describe("ProjectSwitcher surface gating", () => {
     renderSwitcher("browser", { exportProjectZip });
 
     await user.click(screen.getByRole("button", { name: /Alpha/ }));
-    await user.hover(await screen.findByRole("menuitem", { name: "Back Up Current Project" }));
+    await user.hover(await screen.findByRole("menuitem", { name: "Back Up Current Space" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Shareable Template Only" }));
 
     await waitFor(() => expect(exportProjectZip).toHaveBeenCalledTimes(1));
 
     await user.click(screen.getByRole("button", { name: /Alpha/ }));
-    const disabledTrigger = await screen.findByRole("menuitem", { name: "Back Up Current Project" });
+    const disabledTrigger = await screen.findByRole("menuitem", { name: "Back Up Current Space" });
     expect(disabledTrigger).toHaveAttribute("data-disabled");
 
-    resolveExport({ filename: "spherse项目备份-Alpha-template.zip" });
+    resolveExport({ filename: "spherse空间备份-Alpha-template.zip" });
     await waitFor(() =>
       expect(toastMocks.success).toHaveBeenCalledWith(
-        "Shareable template backed up: spherse项目备份-Alpha-template.zip",
+        "Shareable template backed up: spherse空间备份-Alpha-template.zip",
         { id: "toast-id" },
       ),
     );

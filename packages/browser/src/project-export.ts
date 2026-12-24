@@ -5,7 +5,7 @@ import {
   type ProjectExportMode,
 } from "@spherse/core";
 
-export const PROJECT_EXPORT_FILENAME_PREFIX = "spherse项目备份-";
+export const PROJECT_EXPORT_FILENAME_PREFIX = "spherse空间备份-";
 const MAX_DOWNLOAD_FILENAME_UTF8_BYTES = 255;
 const textEncoder = new TextEncoder();
 
@@ -36,7 +36,7 @@ export function buildProjectExportFilename(
     trimmed += ch;
     usedBytes += chBytes;
   }
-  const safeName = trimmed.replace(/[\s.]+$/, "") || "project";
+  const safeName = trimmed.replace(/[\s.]+$/, "") || "space";
   return `${PROJECT_EXPORT_FILENAME_PREFIX}${safeName}${suffix}`;
 }
 

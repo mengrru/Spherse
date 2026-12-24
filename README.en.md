@@ -20,19 +20,19 @@ Spherse is not a writing tool with a fixed workflow, nor is it just another chat
 
 In Spherse:
 
-- **A project folder is a shared data space.** Regular files are your data: local, inspectable, editable, portable, and owned by you.
+- **Each space is a shared local folder.** Regular files are your data: local, inspectable, editable, portable, and owned by you.
 - **Agents are independent workers.** Each agent can have its own system prompt, tool permissions, private skills, MCP servers, sessions, and chat theme.
 - **Sessions are isolated task contexts.** One agent can have multiple sessions with separate tasks and histories.
 - **Triggers form an automation network.** Agents can run on schedules or custom events emitted by users, pages, or other agents.
 - **HTML becomes a runnable application interface.** Spherse can serve and display local HTML, while the UI SDK lets those pages read data, create sessions, send messages, and trigger agents.
 
-A Spherse project is therefore more than a collection of chats. It can be a complete **Agent Workspace** containing user data, agents, skills, automations, themes, and interactive pages.
+A Spherse space is therefore more than a collection of chats. It can be a complete **Agent Workspace** containing user data, agents, skills, automations, themes, and interactive pages.
 
 ## What can you build?
 
-Spherse does not prescribe a single use case. A project could be:
+Spherse does not prescribe a single use case. A space could be:
 
-- A persistent worldbuilding or interactive storytelling space maintained by multiple characters
+- A persistent worldbuilding or interactive storytelling universe maintained by multiple characters
 - A personal journal with dashboards, daily reports, and automated organization
 - A knowledge workspace where research, summarization, and archival agents collaborate
 - An event-driven AI character community or text game
@@ -62,17 +62,17 @@ Download the latest build from [Releases](https://github.com/mengrru/Spherse/rel
 > sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 > ```
 
-After installation, configure an API key for a supported LLM provider, then create your first project and agent.
+After installation, configure an API key for a supported LLM provider, then create your first space and agent.
 
 ## Core capabilities
 
 ### Multiple agents, one shared data space
 
-Create specialized agents around the same project. They share project files while retaining independent configurations:
+Create specialized agents around the same space. They share space files while retaining independent configurations:
 
 - System prompts and preloaded context
 - Tools and file-access permissions
-- Shared project skills, private agent skills, and built-in skills
+- Shared space skills, private agent skills, and built-in skills
 - Independent MCP server connections
 - Multiple persistent sessions
 - Individual chat themes
@@ -89,13 +89,13 @@ Triggers allow agents to work without waiting for a new chat:
 
 ### HTML + UI SDK: from content to application
 
-Spherse includes a local HTTP preview server for HTML, images, and other project content. User-authored pages can call runtime capabilities through the UI SDK:
+Spherse includes a local HTTP preview server for HTML, images, and other space content. User-authored pages can call runtime capabilities through the UI SDK:
 
-- `data.get` / `data.set` / `data.delete` for project-local JSON data
+- `data.get` / `data.set` / `data.delete` for space-local JSON data
 - Create a session under an agent
 - Send a message to a specific session
 - Emit a custom agent event
-- Open a project file or show content in a floating window
+- Open a space file or show content in a floating window
 
 This enables a complete loop:
 
@@ -103,13 +103,13 @@ This enables a complete loop:
 
 ### Distribute the entire Workspace
 
-Spherse treats the project folder as a complete distribution unit. Copy or share that folder and its data, agent configurations, skills, automation rules, themes, and interactive pages all travel together. When someone opens it in Spherse, they receive more than static content: they get a runnable Agent Workspace they can use and extend.
+Spherse treats the space folder as a complete distribution unit. Copy or share that folder and its data, agent configurations, skills, automation rules, themes, and interactive pages all travel together. When someone opens it in Spherse, they receive more than static content: they get a runnable Agent Workspace they can use and extend.
 
 ### Local-first and user-owned
 
-- Project content is stored as regular files
+- Space content is stored as regular files
 - Agent configuration uses Markdown, YAML, and JSON
-- Sessions are persisted in project-local SQLite databases
+- Sessions are persisted in space-local event logs
 - AI file access is constrained by path categories and permission policies
 - File tools include path-traversal protection and concurrent-write coordination
 - Dangerous operations require explicit user approval

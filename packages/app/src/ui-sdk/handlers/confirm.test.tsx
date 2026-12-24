@@ -53,7 +53,7 @@ describe("ui.confirm action & SdkConfirmDialog", () => {
 
     expect(await screen.findByText("Delete Item")).toBeInTheDocument();
     expect(screen.getByText("Really delete?")).toBeInTheDocument();
-    expect(screen.getByText(/项目首页/)).toBeInTheDocument();
+    expect(screen.getByText(/空间首页/)).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Delete" }));
     await pending;

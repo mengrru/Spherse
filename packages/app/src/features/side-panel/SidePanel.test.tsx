@@ -56,7 +56,7 @@ describe("SidePanel mobile branch", () => {
     const user = userEvent.setup();
     renderWithProviders(<SidePanel />);
 
-    const tab = screen.getByRole("button", { name: "打开项目面板" });
+    const tab = screen.getByRole("button", { name: "打开空间面板" });
     expect(tab).toHaveAttribute("aria-haspopup", "dialog");
     expect(tab).toHaveAttribute("aria-expanded", "false");
 
@@ -102,7 +102,7 @@ describe("SidePanel mobile branch", () => {
       { route: "/" },
     );
 
-    await user.click(screen.getByRole("button", { name: "打开项目面板" }));
+    await user.click(screen.getByRole("button", { name: "打开空间面板" }));
     expect(useSidePanelStore.getState().mobileOpen).toBe(true);
 
     await user.click(screen.getByRole("button", { name: "go chat" }));
@@ -115,7 +115,7 @@ describe("SidePanel mobile branch", () => {
     const user = userEvent.setup();
     renderWithProviders(<SidePanel />);
 
-    await user.click(screen.getByRole("button", { name: "打开项目面板" }));
+    await user.click(screen.getByRole("button", { name: "打开空间面板" }));
     expect(useSidePanelStore.getState().mobileOpen).toBe(true);
 
     act(() => {

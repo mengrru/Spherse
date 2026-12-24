@@ -88,7 +88,7 @@ describe("AgentDialogForm", () => {
     expect(document.querySelector("[data-prompt-templates-entry]")).not.toBeNull();
     await user.click(screen.getByRole("button", { name: /高级操作/ }));
     expect(screen.queryByRole("button", { name: "运行命令" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "管理项目" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "管理空间" })).toBeInTheDocument();
   });
 
   it("hides isolated YOLO switch while preserving yolo: true when editing a run_command agent on browser", async () => {

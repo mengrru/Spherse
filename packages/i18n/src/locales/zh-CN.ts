@@ -6,7 +6,7 @@ export const zhCN = {
   // Browser 本地运行时启动超时恢复页主标题（App.tsx 渲染 StartupRecoveryView 时）
   "app.startup.timeoutTitle": "本地运行环境启动超时",
   // Browser 本地运行时启动超时恢复页说明文案（引导用户点击重试或刷新页面，安抚数据安全）
-  "app.startup.timeoutDesc": "浏览器本地运行环境未能及时就绪，请点击重试或刷新页面（本地项目数据不会丢失）。",
+  "app.startup.timeoutDesc": "浏览器本地运行环境未能及时就绪，请点击重试或刷新页面（本地空间数据不会丢失）。",
   // Browser 本地运行时启动异常恢复页主标题（非超时类初始化失败时展示）
   "app.startup.failedTitle": "本地运行环境启动失败",
   // Browser 本地运行时启动异常恢复页说明文案（提示用户点击重试或刷新恢复）
@@ -233,7 +233,7 @@ export const zhCN = {
   // 移动端 tab → 「访问令牌」字段标签（脱敏显示的 Bearer Token）
   "settings.mobile.token": "访问令牌",
   // 移动端 tab → 令牌字段下方说明（提示令牌等同完整访问权限，不要外泄）
-  "settings.mobile.tokenHint": "令牌等同完整访问权限。任何持有令牌的人都可以读取项目内容并与你的 AI 对话，请勿外泄。",
+  "settings.mobile.tokenHint": "令牌等同完整访问权限。任何持有令牌的人都可以读取空间内容并与你的 AI 对话，请勿外泄。",
   // 移动端 tab → 「复制令牌」按钮文案
   "settings.mobile.copyToken": "复制令牌",
   // 移动端 tab → 「重新生成令牌」按钮文案
@@ -323,9 +323,9 @@ export const zhCN = {
   // 帮助 tab 内（仅 browser surface）快速开始引导项目小节标题
   "settings.help.quickStartTitle": "快速开始",
   // 帮助 tab 内（仅 browser surface）快速开始引导项目说明文案
-  "settings.help.quickStartDescription": "创建一个带引导面板与悬浮小助手的入门项目，随时跟着边聊边玩。",
+  "settings.help.quickStartDescription": "创建一个带引导面板与悬浮小助手的入门空间，随时跟着边聊边玩。",
   // 帮助 tab 内（仅 browser surface）创建引导项目的按钮文案
-  "settings.help.createQuickStart": "创建引导项目",
+  "settings.help.createQuickStart": "创建引导空间",
   // 关于 tab → 当前版本号前的标签
   "settings.about.version": "当前版本",
   // 关于页 web 端显示的桌面端（所连 server）版本行
@@ -375,13 +375,13 @@ export const zhCN = {
 
   // --- Project ---
   // 打开/创建项目时选中了位于 Spherse 应用目录内（更新会被覆盖清空）的文件夹 → 警告框标题
-  "project.unsafeLocation.title": "不建议在此位置存放项目",
+  "project.unsafeLocation.title": "不建议在此位置存放空间",
   // 警告框正文：解释应用目录内的项目数据会在更新时丢失
-  "project.unsafeLocation.message": "该位置位于 Spherse 应用目录内，更新 Spherse 时该位置会被覆盖清空，项目数据会丢失。建议将项目移动到其他位置后再打开。",
+  "project.unsafeLocation.message": "该位置位于 Spherse 应用目录内，更新 Spherse 时该位置会被覆盖清空，空间数据会丢失。建议将空间移动到其他位置后再打开。",
   // 警告框按钮：仍要在此位置打开项目
   "project.unsafeLocation.openAnyway": "仍然打开",
   // 启动时检测到已打开的项目位于应用目录内 → 警告框正文（{names} 为项目名列表）
-  "project.unsafeLocation.startupMessage": "以下项目位于 Spherse 应用目录内，更新 Spherse 时会被覆盖清空：{names}。建议将它们移动到其他位置。",
+  "project.unsafeLocation.startupMessage": "以下空间位于 Spherse 应用目录内，更新 Spherse 时会被覆盖清空：{names}。建议将它们移动到其他位置。",
   // 启动警告框中项目名列表的连接符
   "project.unsafeLocation.namesSeparator": "、",
   // 启动警告框确认按钮
@@ -421,15 +421,15 @@ export const zhCN = {
   // 项目面板底部设置图标悬停提示
   "project-panel.settingsTooltip": "设置",
   // 项目切换下拉菜单的项目列表分组标题；无项目时也作为切换按钮的兜底文案
-  "project-panel.projects": "项目",
+  "project-panel.projects": "空间",
   // 项目切换下拉菜单的「添加项目」分组标题
-  "project-panel.addProject": "添加项目",
+  "project-panel.addProject": "添加空间",
   // 添加项目失败（如所选目录的 .spherse/project.yaml 损坏、无法读取）时弹出的错误 toast
-  "project-panel.openProjectFailed": "打开项目失败，请检查项目文件是否损坏",
+  "project-panel.openProjectFailed": "打开空间失败，请检查空间文件是否损坏",
   // 项目切换下拉菜单：关闭当前项目
-  "project-panel.closeProject": "关闭项目",
+  "project-panel.closeProject": "关闭空间",
   // 项目切换下拉菜单：在系统文件管理器中打开当前项目文件夹
-  "project-panel.openProjectFolder": "打开项目文件夹",
+  "project-panel.openProjectFolder": "打开空间文件夹",
   // 项目切换下拉菜单：设置（二级菜单容器，hover 展开子菜单）
   "project-panel.settings": "设置",
   // 项目切换下拉菜单 → 设置 → 首页（二级菜单项，打开首页设置弹窗）
@@ -445,13 +445,13 @@ export const zhCN = {
   // 项目切换下拉菜单：切回默认项目面板
   "project-panel.showDefaultSidePanel": "显示默认侧边面板",
   // 项目面板底部固定图标悬停提示：点击后将项目面板切换为鼠标移出后自动收起
-  "project-panel.autoCollapseSidePanelTooltip": "自动收起项目面板",
+  "project-panel.autoCollapseSidePanelTooltip": "自动收起空间面板",
   // 项目面板底部收起图标悬停提示：点击后将项目面板固定显示
-  "project-panel.pinSidePanelTooltip": "固定项目面板",
+  "project-panel.pinSidePanelTooltip": "固定空间面板",
   // 添加项目菜单：市场（打开项目市场弹窗）
   "project-panel.openProjectMenu.market": "市场",
   // 项目切换下拉菜单：备份当前项目（二级菜单容器，仅 browser surface，位于「设置」下方）
-  "project-panel.exportProject": "备份当前项目",
+  "project-panel.exportProject": "备份当前空间",
   // 项目切换下拉菜单 → 备份当前项目 → 完整备份（包含项目文件、聊天记录、记忆、附件与配置，点击后弹出二次确认）
   "project-panel.exportProject.full": "完整备份",
   // 项目切换下拉菜单 → 备份当前项目 → 仅备份分享模板（自动排除个人聊天记录、记忆、附件、生图、触发器日志与 MCP 凭据）
@@ -459,19 +459,19 @@ export const zhCN = {
   // 完整备份二次确认弹窗标题
   "project-panel.exportProject.fullConfirmTitle": "确认完整备份",
   // 完整备份二次确认弹窗说明：警示包含隐私与敏感凭据，勿公开分享
-  "project-panel.exportProject.fullConfirmDescription": "完整备份会包含全部项目文件、聊天记录、智能体记忆、聊天附件与连接器配置，可能含有个人隐私或敏感凭据，仅适合个人备份迁移，请勿公开分享。如需分享给他人，请选择「仅备份分享模板」。",
+  "project-panel.exportProject.fullConfirmDescription": "完整备份会包含全部空间文件、聊天记录、智能体记忆、聊天附件与连接器配置，可能含有个人隐私或敏感凭据，仅适合个人备份迁移，请勿公开分享。如需分享给他人，请选择「仅备份分享模板」。",
   // 完整备份二次确认弹窗确认按钮
   "project-panel.exportProject.fullConfirmAction": "确认完整备份",
   // 备份当前项目（完整备份）进行中的加载提示 toast
-  "project-panel.exportProjectLoading": "正在备份当前项目…",
+  "project-panel.exportProjectLoading": "正在备份当前空间…",
   // 备份当前项目（完整备份）成功提示 toast（{filename} 为导出的压缩包文件名）
-  "project-panel.exportProjectSuccess": "项目已备份：{filename}",
+  "project-panel.exportProjectSuccess": "空间已备份：{filename}",
   // 仅备份分享模板进行中的加载提示 toast
   "project-panel.exportProjectTemplateLoading": "正在备份分享模板…",
   // 仅备份分享模板成功提示 toast（{filename} 为导出的压缩包文件名）
   "project-panel.exportProjectTemplateSuccess": "分享模板已备份：{filename}",
   // 备份项目失败提示 toast（{message} 为错误详情）
-  "project-panel.exportProjectFailed": "备份项目失败：{message}",
+  "project-panel.exportProjectFailed": "备份空间失败：{message}",
   // 添加项目菜单：本地（desktop surface，弹出系统文件管理器打开或创建本地项目目录）
   "project-panel.openProjectMenu.local": "从本地打开或创建",
   // 添加项目菜单：本地（browser surface，弹出名称输入框在浏览器本地创建新项目）
@@ -485,13 +485,13 @@ export const zhCN = {
   // 从备份导入项目体积超过 100 MB 上限时弹出的错误 toast
   "project-panel.importZipTooLarge": "压缩包体积超过 100 MB 限制",
   // 从备份导入项目缺少 .spherse/project.yaml 时弹出的错误 toast
-  "project-panel.importZipMissingConfig": "压缩包内缺少 .spherse/project.yaml，不是有效的 Spherse 项目",
+  "project-panel.importZipMissingConfig": "压缩包内缺少 .spherse/project.yaml，不是有效的 Spherse 空间",
   // 从备份导入项目因浏览器 OPFS 配额不足失败时弹出的错误 toast
-  "project-panel.importZipQuotaExceeded": "浏览器本地存储空间不足，无法导入该项目",
+  "project-panel.importZipQuotaExceeded": "浏览器本地存储容量不足，无法导入该空间",
   // 从备份导入项目失败时的通用错误 toast（{message} 为错误详情）
   "project-panel.importZipFailed": "导入备份失败：{message}",
   // 移动端（窄屏）左下角浮动按钮的悬停提示与无障碍标签：点击后项目面板从左侧滑出
-  "side-panel.openTooltip": "打开项目面板",
+  "side-panel.openTooltip": "打开空间面板",
 
   // --- Agent Dialog ---
   // 智能体创建弹窗标题
@@ -531,11 +531,11 @@ export const zhCN = {
   // 权限分组：读取类（read_file/list_files/search_content）
   "agent-dialog.permRead": "读取文件",
   // 权限分组 tooltip：读取文件的作用说明
-  "agent-dialog.permReadHint": "允许智能体读取项目中的文件内容、浏览目录结构和搜索文本",
+  "agent-dialog.permReadHint": "允许智能体读取空间中的文件内容、浏览目录结构和搜索文本",
   // 权限分组：写入类（write_file/edit_file/move_file/copy_file）
   "agent-dialog.permWrite": "写入文件",
   // 权限分组 tooltip：写入文件的作用说明
-  "agent-dialog.permWriteHint": "允许智能体创建、编辑、移动和复制项目中的文件",
+  "agent-dialog.permWriteHint": "允许智能体创建、编辑、移动和复制空间中的文件",
   // Agent 参考资料字段标签
   "agent-dialog.refsLabel": "参考资料",
   // Agent 参考资料字段 tooltip：说明参考资料是智能体一开始就记住的内容
@@ -899,7 +899,7 @@ export const zhCN = {
   // 聊天保存失败提示，{message} 为错误信息
   "chat.saveFailed": "保存失败：{message}",
   // 文件不在项目目录内时的错误提示
-  "chat.fileMustBeInProject": "文件必须保存在项目目录内",
+  "chat.fileMustBeInProject": "文件必须保存在空间目录内",
   // 图片生成中占位提示（image card 骨架屏）
   "chat.imageGenerating": "正在生成图片...",
   // 图片生成失败的默认提示
@@ -1038,7 +1038,7 @@ export const zhCN = {
   // 读取文件失败：该路径受访问策略限制（HTTP 403）
   "content-browser.loadError.accessDenied": "无权访问该文件",
   // 读取文件失败：项目暂不可用（项目未注册或运行时已关闭等项目级 404），通常重连后可恢复
-  "content-browser.loadError.unavailable": "项目暂不可用，请稍后刷新",
+  "content-browser.loadError.unavailable": "空间暂不可用，请稍后刷新",
   // 读取文件失败：无法连接到本地服务
   "content-browser.loadError.network": "无法连接服务，请稍后刷新",
   // 读取文件失败：其他服务端错误或响应异常
@@ -1137,7 +1137,7 @@ export const zhCN = {
   "project-panel.skills": "技能",
   "global-search.search": "搜索",
   "global-search.placeholder": "搜索聊天与文件…",
-  "global-search.initialHint": "输入关键词，搜索当前项目的聊天记录与文件名",
+  "global-search.initialHint": "输入关键词，搜索当前空间的聊天记录与文件名",
   "global-search.searching": "搜索中…",
   "global-search.noResults": "没有找到结果",
   "global-search.searchFailed": "搜索失败，请稍后重试",
@@ -1215,35 +1215,35 @@ export const zhCN = {
   // 市场技能卡片上的发布时间，{date} 为格式化后的日期
   "skill-panel.marketplace.updatedAt": "更新于 {date}",
   // 技能市场弹窗底部说明文案（技能来源与安装位置）
-  "skill-panel.marketplace.note": "技能来自官方市场，安装到当前项目",
+  "skill-panel.marketplace.note": "技能来自官方市场，安装到当前空间",
 
   // --- Project Market ---
   // 项目市场弹窗标题
-  "project-market.title": "项目市场",
+  "project-market.title": "空间市场",
   // 项目市场顶部分类菜单的「全部」选项（不按分类过滤）
   "project-market.categoryAll": "全部",
   // 项目市场加载清单时的提示
-  "project-market.loading": "正在加载市场项目…",
+  "project-market.loading": "正在加载市场空间…",
   // 项目市场清单加载失败时的提示
-  "project-market.loadFailed": "市场项目加载失败",
+  "project-market.loadFailed": "市场空间加载失败",
   // 项目市场加载失败后的「重试」按钮
   "project-market.retry": "重试",
   // 项目市场没有任何项目时的空状态提示
-  "project-market.empty": "市场中暂无项目",
+  "project-market.empty": "市场中暂无空间",
   // 市场项目卡片上的「下载」按钮
   "project-market.download": "下载",
   // 市场项目下载中按钮文案
   "project-market.downloading": "下载中…",
   // 市场项目下载失败提示，{name} 为项目名，{message} 为错误信息
-  "project-market.downloadFailed": "项目「{name}」下载失败：{message}",
+  "project-market.downloadFailed": "空间「{name}」下载失败：{message}",
   // 下载时市场清单已发生变化（版本对不上）的提示，界面会自动刷新清单
   "project-market.manifestChanged": "市场清单已更新，请重试",
   // 项目已下载落盘但打开失败（如取消了不安全位置确认）的提示，{name} 为项目名
-  "project-market.openFailed": "项目「{name}」已保存，但打开失败，可稍后从项目列表打开",
+  "project-market.openFailed": "空间「{name}」已保存，但打开失败，可稍后从空间列表打开",
   // 市场项目卡片上的发布时间，{date} 为格式化后的日期
   "project-market.updatedAt": "更新于 {date}",
   // 项目市场弹窗底部说明文案（项目来源与保存位置）
-  "project-market.footerNote": "项目来自官方市场，下载后保存到本地",
+  "project-market.footerNote": "空间来自官方市场，下载后保存到本地",
 
   // --- Text Selection Session ---
   // 文本选择会话的角色下拉框占位提示
@@ -1332,7 +1332,7 @@ export const zhCN = {
   // 首页设置弹窗标题
   "welcome-page-settings.title": "设置首页",
   // 首页设置弹窗的说明文案
-  "welcome-page-settings.description": "选择项目内 HTML 文件或图片作为项目首页。",
+  "welcome-page-settings.description": "选择空间内 HTML 文件或图片作为空间首页。",
   // 文件路径输入框标签
   "welcome-page-settings.pathLabel": "文件路径",
   // 文件路径输入框占位提示
@@ -1340,7 +1340,7 @@ export const zhCN = {
   // 清除首页路径按钮
   "welcome-page-settings.clear": "清除",
   // 路径校验失败提示
-  "welcome-page-settings.invalidPath": "路径无效，请使用项目内相对路径并确保文件扩展名为 HTML 或图片格式",
+  "welcome-page-settings.invalidPath": "路径无效，请使用空间内相对路径并确保文件扩展名为 HTML 或图片格式",
   // 首页保存成功提示
   "welcome-page-settings.saved": "首页已保存",
   // 首页保存失败提示，{message} 为错误信息
@@ -1352,7 +1352,7 @@ export const zhCN = {
   // 侧边面板设置弹窗标题
   "side-panel-settings.title": "设置侧边面板",
   // 侧边面板设置弹窗的说明文案
-  "side-panel-settings.description": "选择项目内 HTML 文件作为侧边面板，在项目面板中显示。",
+  "side-panel-settings.description": "选择空间内 HTML 文件作为侧边面板，在空间面板中显示。",
   // 文件路径输入框标签
   "side-panel-settings.pathLabel": "文件路径",
   // 文件路径输入框占位提示
@@ -1360,7 +1360,7 @@ export const zhCN = {
   // 清除侧边面板路径按钮
   "side-panel-settings.clear": "清除",
   // 路径校验失败提示
-  "side-panel-settings.invalidPath": "路径无效，请使用项目内相对路径并确保文件扩展名为 HTML 格式",
+  "side-panel-settings.invalidPath": "路径无效，请使用空间内相对路径并确保文件扩展名为 HTML 格式",
   // 侧边面板保存成功提示
   "side-panel-settings.saved": "侧边面板已保存",
   // 侧边面板保存失败提示，{message} 为错误信息
@@ -1376,7 +1376,7 @@ export const zhCN = {
   // 浮动面板设置弹窗标题
   "floating-panels-settings.title": "设置浮动面板",
   // 浮动面板设置弹窗说明文案，{max} 为数量上限
-  "floating-panels-settings.description": "添加项目内 HTML 文件作为全屏浮动面板（最多 {max} 个）。",
+  "floating-panels-settings.description": "添加空间内 HTML 文件作为全屏浮动面板（最多 {max} 个）。",
   // 浮动面板当前数量与上限计数，{count} 为当前数量，{max} 为上限
   "floating-panels-settings.count": "{count} / {max}",
   // 添加浮动面板时的 HTML 路径输入框标签
@@ -1406,7 +1406,7 @@ export const zhCN = {
   // 浮动面板列表项删除按钮
   "floating-panels-settings.delete": "删除",
   // 浮动面板路径校验失败提示
-  "floating-panels-settings.invalidPath": "路径无效，请使用项目内相对路径并确保文件扩展名为 HTML 格式",
+  "floating-panels-settings.invalidPath": "路径无效，请使用空间内相对路径并确保文件扩展名为 HTML 格式",
   // 浮动面板重复路径校验失败提示
   "floating-panels-settings.duplicatePath": "该 HTML 文件已添加到浮动面板中",
   // 浮动面板名称超长提示
@@ -1442,7 +1442,7 @@ export const zhCN = {
 
   // --- Pages ---
   // 项目不存在时的提示文案
-  "pages.projectNotFound": "项目不存在",
+  "pages.projectNotFound": "空间不存在",
   // 项目不存在时（web）返回连接页的按钮文案
   "pages.projectNotFoundBackToConnect": "返回连接页",
 
@@ -1471,7 +1471,7 @@ export const zhCN = {
   // 独立工具标签：触发事件（emit trigger event，agent 在对话中调用，触发其它 agent 的事件触发器）
   "tool.emit_trigger_event": "触发事件",
   // 独立工具 tooltip：触发事件的作用说明
-  "tool.emit_trigger_event_hint": "允许智能体发出自定义事件，触发本项目内其它智能体的事件触发器，使其自动执行预设任务",
+  "tool.emit_trigger_event_hint": "允许智能体发出自定义事件，触发本空间内其它智能体的事件触发器，使其自动执行预设任务",
   // 独立工具标签：运行命令（run_command，agent 执行 shell 命令，高危，需逐次人工确认）
   "tool.run_command": "运行命令",
   // 独立工具 tooltip：运行命令的安全提示——强调任意命令、逐次确认、有风险
@@ -1485,9 +1485,9 @@ export const zhCN = {
   // 独立工具标签：管理触发器（manage_trigger，agent 可查看/新建/修改/删除定时与事件触发器，高危，写操作需人工确认）
   "tool.manage_trigger": "管理触发器",
   // 复合工具标签：管理项目（agent 配置界面将 manage_agent / manage_trigger / manage_project_config 三个管理工具合并为单一选项，前两者写操作需人工确认）
-  "tool.manage_project": "管理项目",
+  "tool.manage_project": "管理空间",
   // 复合工具 tooltip：管理项目的作用说明
-  "tool.manage_project_hint": "允许智能体管理本项目：查看、创建和修改其它智能体的配置，管理其定时/事件触发器，以及查看和修改项目级配置",
+  "tool.manage_project_hint": "允许智能体管理本空间：查看、创建和修改其它智能体的配置，管理其定时/事件触发器，以及查看和修改空间级配置",
   // agent 配置工具权限区的高级功能折叠分组标题（高级工具收起在此）
   "tool.advanced_section": "高级操作",
 
@@ -1497,7 +1497,7 @@ export const zhCN = {
   // 审批态工作目录标签，{cwd} 为相对项目根的路径
   "command.cwd": "工作目录",
   // 审批态安全警告：命令将以用户权限在系统上执行
-  "command.warning": "此命令将以你的系统权限执行，可读写项目外文件、发起网络请求，请仔细核对后再批准。",
+  "command.warning": "此命令将以你的系统权限执行，可读写空间外文件、发起网络请求，请仔细核对后再批准。",
   // 审批按钮：拒绝执行
   "command.reject": "拒绝",
   // 审批按钮：批准执行（destructive 配色，需刻意点击）
@@ -1517,7 +1517,7 @@ export const zhCN = {
   // 审批态标题：等待用户批准某个高级工具调用，{tool} 为工具的中文名（如「管理智能体」）
   "approval.pending": "等待确认：智能体请求使用「{tool}」",
   // 审批态安全警告：该操作会修改项目配置
-  "approval.warning": "此操作会修改本项目的配置，请核对下方参数后再批准。",
+  "approval.warning": "此操作会修改本空间的配置，请核对下方参数后再批准。",
   // 审批按钮：拒绝该操作
   "approval.reject": "拒绝",
   // 审批按钮：批准该操作（destructive 配色，需刻意点击）
@@ -1561,7 +1561,7 @@ export const zhCN = {
   // 重置应用数据确认弹窗标题
   "debug.confirmResetTitle": "Reset App Data",
   // 重置应用数据确认弹窗内容
-  "debug.confirmResetMessage": "This will clear all app settings and project connections. Are you sure?",
+  "debug.confirmResetMessage": "This will clear all app settings and space connections. Are you sure?",
   // 调试菜单标题
   "debug.debug": "Debug",
   // 调试菜单：下载当前 session 的完整 turn 上下文（system prompt + messages + tools）
@@ -1616,7 +1616,7 @@ export const zhCN = {
   // 全局错误边界「重新加载应用」按钮文案
   "error.reload": "重新加载",
   // 全局错误边界「返回项目列表」按钮文案（回到项目入口）
-  "error.goHome": "返回项目",
+  "error.goHome": "返回空间",
   // 全局错误边界可折叠技术错误详情展开标题（便于移动端无 DevTools 时排查）
   "error.details": "查看错误详情",
 
@@ -1639,25 +1639,25 @@ export const zhCN = {
   // 引导页副标题
   "onboarding.subtitle": "搭建属于你自己的世界",
   // 引导卡片1按钮（desktop surface）：打开已有项目或新建项目（合并入口，点击后弹出目录选择器，可选择已有文件夹，也可在其中新建文件夹）
-  "onboarding.action.openOrCreate": "打开或创建项目",
+  "onboarding.action.openOrCreate": "打开或创建空间",
   // 引导卡片1按钮（仅 browser surface）：一键创建预置引导面板与悬浮小助手的快速开始项目
   "onboarding.action.quickStart": "⚡ 快速开始",
   // 引导卡片1按钮（仅 browser surface 降级态）：在浏览器本地创建空项目，点击后弹出名称输入对话框
-  "onboarding.action.createEmpty": "创建空项目",
+  "onboarding.action.createEmpty": "新建空白空间",
   // 引导卡片2按钮：打开项目市场（弹窗浏览并下载市场项目），口语化邀请 + emoji，引导新用户优先尝试
-  "onboarding.action.openMarket": "🛍️ 逛逛项目市场",
+  "onboarding.action.openMarket": "🛍️ 逛逛空间市场",
   // 引导卡片3按钮：从本地 .zip 备份导入项目（仅 browser surface 可见）
   "onboarding.action.importZip": "导入备份",
   // 引导卡片1描述（desktop surface）：以提问区分两类用户（已有项目 / 从零开始）
-  "onboarding.desc.openOrCreate": "手头已有项目文件夹？直接打开它；或新建一个文件夹，从零开始搭建",
+  "onboarding.desc.openOrCreate": "选择一个本地文件夹作为空间——打开已有空间，或新建文件夹从零开始搭建",
   // 引导卡片1描述（仅 browser surface）：面向新用户的轻快引导，强调点开即可跟着小助手上手体验
   "onboarding.desc.quickStart": "新建你的第一个世界，跟着小助手边聊边玩",
   // 引导卡片1描述（仅 browser surface 降级态）：说明在浏览器本地从零创建空白项目
-  "onboarding.desc.createEmpty": "新建一个空白项目，在浏览器中从零开始搭建",
+  "onboarding.desc.createEmpty": "新建一个空白空间，在浏览器中从零开始搭建",
   // 引导卡片2描述：面向不知从何下手的新用户，强调下载即玩
   "onboarding.desc.openMarket": "不知道从哪儿开始？挑一个现成的世界，下载打开就能玩",
   // 引导卡片3描述：面向已有项目备份压缩包的浏览器端用户
-  "onboarding.desc.importZip": "选择本地项目备份（.zip）并导入到浏览器",
+  "onboarding.desc.importZip": "选择本地空间备份（.zip）并导入到浏览器",
   // 快速开始一键创建时的默认项目名称（重复创建会自动递增后缀）
   "onboarding.quickStart.defaultProjectName": "你好，世界",
   // 引导页右上角设置图标提示（browser 端，支持云账号登录或自填模型 API Key）
@@ -1668,9 +1668,9 @@ export const zhCN = {
   "onboarding.connectingRuntime": "正在准备本地运行环境…",
   // 引导页操作（打开/创建）发生未预期异常时的通用错误提示
   "onboarding.error.unexpected": "操作失败，请重试",
-  "onboarding.browser.createProject": "创建项目",
-  "onboarding.browser.projectName": "项目名称",
-  "onboarding.browser.desc": "输入一个新项目名称，数据保存在本浏览器",
+  "onboarding.browser.createProject": "创建空间",
+  "onboarding.browser.projectName": "空间名称",
+  "onboarding.browser.desc": "输入一个新空间名称，数据保存在本浏览器",
   "onboarding.browser.cancel": "取消",
   "onboarding.browser.create": "创建",
 
@@ -1776,7 +1776,7 @@ export const zhCN = {
   // ui.confirm 弹窗标注请求来源的副标题，{source} 为容器显示名
   "ui-sdk.confirm.sourceHint": "来自页面：{source}",
   // ui.confirm 来源容器名：项目首页
-  "ui-sdk.container.home": "项目首页",
+  "ui-sdk.container.home": "空间首页",
   // ui.confirm 来源容器名：自定义侧边面板
   "ui-sdk.container.sidePanel": "侧边面板",
   // ui.confirm 来源容器名：项目浮动面板

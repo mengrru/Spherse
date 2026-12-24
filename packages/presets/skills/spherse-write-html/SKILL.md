@@ -1,6 +1,6 @@
 ---
 name: spherse-write-html
-description: 在 Spherse 中产出任何 HTML 之前必须先阅读本 skill。当用户要求创建或修改 HTML 页面、生成网页、制作可视化展示（项目首页、侧边面板、导览主页、内容卡片、预览页等任意 HTML 交付物）时，务必在写出 HTML 代码前先读本 skill，了解 charset、数据与渲染分离的决策、数据加载模式与 App 能力调用（含交互式卡片回传会话）的约定；切勿未经阅读直接输出 HTML
+description: 在 Spherse 中产出任何 HTML 之前必须先阅读本 skill。当用户要求创建或修改 HTML 页面、生成网页、制作可视化展示（空间首页、侧边面板、导览主页、内容卡片、预览页等任意 HTML 交付物）时，务必在写出 HTML 代码前先读本 skill，了解 charset、数据与渲染分离的决策、数据加载模式与 App 能力调用（含交互式卡片回传会话）的约定；切勿未经阅读直接输出 HTML
 ---
 
 # 编写 HTML 页面 — 数据读写与 App 能力调用
@@ -44,10 +44,10 @@ Spherse 中的 HTML 有两种加载方式，决定了数据能否通过 `fetch` 
 
 | 模式 | 加载方式 | 能否 `fetch` 同目录文件 | 典型场景 |
 |------|----------|------------------------|----------|
-| **文件模式** | HTML 落在项目目录，经隔离沙箱 preview 路由加载 | ✅ 可以 | 项目首页、自定义侧边面板、浮动面板、Content Browser 预览、HtmlCard 带 `file_path` |
+| **文件模式** | HTML 落在空间目录，经隔离沙箱 preview 路由加载 | ✅ 可以 | 空间首页、自定义侧边面板、浮动面板、Content Browser 预览、HtmlCard 带 `file_path` |
 | **字符串模式** | 纯 HTML 字符串经隔离 `srcDoc` 加载 | ❌ 不可以 | Chat HtmlCard 无 `file_path` |
 
-判断方法：如果页面是作为**文件**写入用户项目目录（而非内联字符串），按「文件模式」处理。
+判断方法：如果页面是作为**文件**写入用户空间目录（而非内联字符串），按「文件模式」处理。
 
 ## 何时将数据与渲染分离
 
@@ -110,7 +110,7 @@ Spherse 中的 HTML 有两种加载方式，决定了数据能否通过 `fetch` 
 
 > - **字符串模式**下 `fetch` 相对路径会解析到 `about:srcdoc` 而失败。此时把数据直接内联进 HTML（如 `<script>` 中的 JS 对象），或改用 ui-sdk 的 data action（见下文）。
 > - preview 路由支持 `json`、`css`、`js`、图片、字体等常见静态资源类型，同目录的 CSS / JS / 图片同样可用相对路径引用。
-> - 需要在 JSON 被外部工具或 agent 修改后自动刷新页面时，用 `spherse.events.on("file:update", { path: "./atlas.data.json" }, handler)` 订阅。`./` / `../` 路径与 `fetch` 一样基于当前 HTML 的 base 解析；也可以传项目根目录相对路径。完整说明见 `spherse-use-ui-sdk` skill。
+> - 需要在 JSON 被外部工具或 agent 修改后自动刷新页面时，用 `spherse.events.on("file:update", { path: "./atlas.data.json" }, handler)` 订阅。`./` / `../` 路径与 `fetch` 一样基于当前 HTML 的 base 解析；也可以传空间根目录相对路径。完整说明见 `spherse-use-ui-sdk` skill。
 
 ## 持久化读写：使用 ui-sdk data action
 
@@ -120,7 +120,7 @@ Spherse 中的 HTML 有两种加载方式，决定了数据能否通过 `fetch` 
 
 - `spherse.data.get` / `spherse.data.set` / `spherse.data.delete`：对 key-value 数据的读写删（均返回 Promise）
 - `spherse.data.mutate`：执行数据文件 `$manifest` 声明的业务 mutation 入口（结构性写入用，见下文 `$manifest` 一节）
-- 数据文件路径通过 `file` 参数显式指定；推荐命名为 `{HTML文件名}.data.json` 并与 HTML 同级（如 `world/atlas.html` → `world/atlas.data.json`），多个页面也可共用一个显式指定的数据文件；**字符串模式**下 HTML 不是文件，需自行指定一个项目内的 `.data.json` 路径
+- 数据文件路径通过 `file` 参数显式指定；推荐命名为 `{HTML文件名}.data.json` 并与 HTML 同级（如 `world/atlas.html` → `world/atlas.data.json`），多个页面也可共用一个显式指定的数据文件；**字符串模式**下 HTML 不是文件，需自行指定一个空间内的 `.data.json` 路径
 - 数据文件**不能**放在 `.spherse/` 目录下
 - 两种渲染模式都可用（经 App 注入的 SDK，不依赖 `fetch`）
 
@@ -136,9 +136,9 @@ HTML 落地时遵守：
 - 页面订阅数据文件的 `file:update`，在 Agent 或其他页面写入后重新读取并渲染。
 - 业务数据键不得以平台保留的 `$` 开头。
 
-## 跳转到项目内其它文件：openFile
+## 跳转到空间内其它文件：openFile
 
-页面中点击跳转/打开项目内的其它文件时，使用 `spherse.openFile`（在 Content Browser 中打开）。不要用 `<a href="...">` 直接链接（iframe 内的链接不会触发 App 导航）。
+页面中点击跳转/打开空间内的其它文件时，使用 `spherse.openFile`（在 Content Browser 中打开）。不要用 `<a href="...">` 直接链接（iframe 内的链接不会触发 App 导航）。
 
 ```javascript
 spherse.openFile("world/characters/主角设定.md");
@@ -148,7 +148,7 @@ spherse.openFile({ path: "world/characters/主角设定.md", float: true });
 spherse.openFile({ path: "world/characters/主角设定.md", split: true });
 ```
 
-> `path` 为项目内相对路径。`spherse` 全局对象由 App 自动注入，无需自己引入脚本。完整 API 见 `spherse-use-ui-sdk` skill。
+> `path` 为空间内相对路径。`spherse` 全局对象由 App 自动注入，无需自己引入脚本。完整 API 见 `spherse-use-ui-sdk` skill。
 
 ## 打开外部链接：openExternalLink
 
@@ -158,7 +158,7 @@ spherse.openFile({ path: "world/characters/主角设定.md", split: true });
 spherse.openExternalLink("https://example.com");
 ```
 
-> 仅 http/https/mailto/tel 协议生效，其它协议会被静默忽略。指向项目内文件请用 `spherse.openFile`。完整 API 见 `spherse-use-ui-sdk` skill。
+> 仅 http/https/mailto/tel 协议生效，其它协议会被静默忽略。指向空间内文件请用 `spherse.openFile`。完整 API 见 `spherse-use-ui-sdk` skill。
 
 ## 交互式 HtmlCard：将用户选择回传当前会话
 
@@ -222,7 +222,7 @@ spherse.openExternalLink("https://example.com");
 </html>
 ```
 
-> - 此模式仅适用于**聊天 HtmlCard**（项目首页 / 自定义侧边面板 / 浮动面板 / Content Browser 预览中 `spherse.runtime` 为 `null`）。
+> - 此模式仅适用于**聊天 HtmlCard**（空间首页 / 自定义侧边面板 / 浮动面板 / Content Browser 预览中 `spherse.runtime` 为 `null`）。
 > - 提交内容应是有意义的、可被会话/agent 理解的自然语言，而非原始参数。
 
 ## 其它 App 能力调用
@@ -236,14 +236,14 @@ spherse.openExternalLink("https://example.com");
 - `spherse.toast(params)` — 弹一条 toast 提示（`{ variant, message, description? }`）
 - `spherse.ui.confirm(params)` → `Promise<boolean>` — 弹出宿主确认框（替代沙箱禁用的 `window.confirm`）
 - `spherse.clipboard.writeText(text)` → `Promise<void>` — 写入系统剪贴板（替代沙箱禁用的 `navigator.clipboard`）
-- `spherse.uploadFile(params)` / `spherse.download(params)` — 上传文件到项目目录 / 导出文件给用户下载
+- `spherse.uploadFile(params)` / `spherse.download(params)` — 上传文件到空间目录 / 导出文件给用户下载
 - `spherse.emitAgentTriggerEvent(params)` — 触发自定义事件，激活匹配的事件触发器
 - `spherse.floatSession(id)` / `spherse.unfloatSession()` — 浮窗显示/关闭会话（宽屏生效）
-- `spherse.floatContent(path)` / `spherse.unfloatContent(path)` / `spherse.splitContent(path)` / `spherse.unsplitContent()` — 浮窗或分栏打开/关闭项目文件（宽屏生效）
-- `spherse.openFile(path | { path, float?, split? })` — 在 Content Browser / 浮窗 / 分栏打开项目文件
+- `spherse.floatContent(path)` / `spherse.unfloatContent(path)` / `spherse.splitContent(path)` / `spherse.unsplitContent()` — 浮窗或分栏打开/关闭空间文件（宽屏生效）
+- `spherse.openFile(path | { path, float?, split? })` — 在 Content Browser / 浮窗 / 分栏打开空间文件
 - `spherse.openExternalLink(url)` — 打开外部链接（http/https/mailto/tel；Desktop 端 loopback 走内置浏览器）
 - `spherse.data.get/set/delete/keys/entries/mutate/query(params)` → `Promise` — key-value 数据读写与 `$manifest` 查询/变更
-- `spherse.api.*` — 只读查询项目信息（agents / sessions 含 `listProject`/`get`/`messagesPage`/`search`/`status.running` / content / fileTree）
+- `spherse.api.*` — 只读查询空间信息（agents / sessions 含 `listProject`/`get`/`messagesPage`/`search`/`status.running` / content / fileTree）
 - `spherse.events.on("file:update" | "navigate" | "host:change" | "session:update" | "agent:update", ...)` — 订阅文件/目录变化、主视图导航、宿主环境及会话/Agent 变更
 
 `spherse` 全局对象由 App 自动注入到每个 HTML，无需自己写 `<script>` 加载或内联 wrapper。
@@ -268,7 +268,7 @@ spherse.openExternalLink("https://example.com");
 | 上传 / 导出下载文件 | ui-sdk `uploadFile` / `download` |
 | 复制文本 / 二次确认弹窗 | ui-sdk `clipboard.writeText` / `ui.confirm` |
 | 播放音视频 | HTML `<audio src="music.mp3">` / `<video src="clip.mp4">`（相对路径，支持拖动进度条） |
-| 点击打开项目内文件（主视图/浮窗/分栏） | ui-sdk `openFile` / `floatContent` / `splitContent` |
+| 点击打开空间内文件（主视图/浮窗/分栏） | ui-sdk `openFile` / `floatContent` / `splitContent` |
 | 点击打开外部链接（网页/邮箱） | ui-sdk `openExternalLink`（http/https/mailto/tel），勿用 `<a href>` |
 | 打开/发送 chat 会话 | ui-sdk `createSession`（新建，返回 sessionId）/ `openSession`（只打开已有会话，不发消息）/ `sendMessage`（发消息）/ `floatSession` |
 | 后台静默创建/驱动会话 | `await createSession({ ..., open: false })` 拿到 `sessionId`，再 `await sendMessage({ sessionId, message, open: false })` 静默执行 |
