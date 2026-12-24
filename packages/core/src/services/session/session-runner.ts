@@ -18,7 +18,7 @@ import type { ProjectService } from "../project/project-service.js";
 import type { SessionObserver } from "../sessions/cordis-events.js";
 import { SessionEventLog } from "../sessions/event-log.js";
 import type { SessionEvent } from "../sessions/events.js";
-import { deriveMessageEntries, repairLog } from "../sessions/fold.js";
+import { deriveMessageEntries, repairLog, type DerivedMessageEntry } from "../sessions/fold.js";
 import type { RunConfigSource } from "../sessions/run-config.js";
 import type { SessionsService } from "../sessions/sessions-service.js";
 import type { TurnContextSnapshot } from "../sessions/types.js";
@@ -128,7 +128,7 @@ export class SessionRunner {
         resolvePendingReload: () => this.resolvePendingReload(),
         prepareTurn: () => this.prepareTurn(),
         compactContext: (input) => this.compactContext(input),
-        finishTurn: () => this.finishTurn(),
+        finishTurn: (entries) => this.finishTurn(entries),
       },
       contributions: () => this.contributions,
       log: this.log,
@@ -353,11 +353,10 @@ export class SessionRunner {
   }
 
   private async compactContext(input: CompactContextInput): Promise<void> {
-    const entries = deriveMessageEntries(this.eventLog.events);
     const request: CompactionRequest = {
       mode: input.mode,
       log: this.eventLog,
-      entries,
+      entries: input.entries,
       context: {
         currentTokens: input.currentTokens,
         contextWindow: this.turns.contextWindow(),
@@ -373,8 +372,8 @@ export class SessionRunner {
     await this.events.compactContext(this.live.scope, request);
   }
 
-  private async finishTurn(): Promise<void> {
-    const entries = deriveMessageEntries(this.eventLog.events);
+  private async finishTurn(precomputedEntries?: readonly DerivedMessageEntry[]): Promise<void> {
+    const entries = precomputedEntries ?? deriveMessageEntries(this.eventLog.events);
     const turn: TurnEnd = {
       log: this.eventLog,
       entries,

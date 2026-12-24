@@ -11,10 +11,15 @@ import { estimateTokens } from "../../utils/token-estimate.js";
 const MAX_MESSAGE_CHARS = 500;
 const TRUNCATE_MARKER = "…";
 const DEFAULT_THRESHOLD_RATIO = 0.75;
-const DEFAULT_HARD_LIMIT_RATIO = 0.9;
+export const DEFAULT_HARD_LIMIT_RATIO = 0.9;
 const DEFAULT_TARGET_TAIL_RATIO = 0.3;
 const DEFAULT_KEEP_RECENT_PROMPTS = 20;
 const DEFAULT_MAX_TURNS = 40;
+
+export interface AtomicRange {
+  readonly start: number;
+  readonly end: number;
+}
 
 export interface CompactionOptions {
   currentTokens: number;
@@ -86,37 +91,45 @@ export function generateDigest(messages: Message[]): string {
   return lines.join("\n");
 }
 
-function partitionAtomicUnits(messages: readonly Message[]): AtomicUnit[] {
-  const units: AtomicUnit[] = [];
+export function groupAtomicRanges(messages: readonly Message[]): AtomicRange[] {
+  const ranges: AtomicRange[] = [];
   let i = 0;
   while (i < messages.length) {
-    const msg = messages[i];
-    if (msg.role === "assistant") {
+    if (messages[i].role === "assistant") {
       let end = i;
       while (end + 1 < messages.length && messages[end + 1].role === "toolResult") {
         end += 1;
       }
-      units.push({
-        start: i,
+      ranges.push({ start: i, end });
+      i = end + 1;
+    } else {
+      ranges.push({ start: i, end: i });
+      i += 1;
+    }
+  }
+  return ranges;
+}
+
+function partitionAtomicUnits(messages: readonly Message[]): AtomicUnit[] {
+  return groupAtomicRanges(messages).map(({ start, end }) => {
+    const msg = messages[start];
+    if (msg.role === "assistant") {
+      return {
+        start,
         end,
         role: "assistant",
         isDigest: false,
-        tokens: estimateTokens(messages.slice(i, end + 1)),
-      });
-      i = end + 1;
-      continue;
+        tokens: estimateTokens(messages.slice(start, end + 1)),
+      };
     }
-    const isDigest = msg.role === "user" && isDigestMessage(msg);
-    units.push({
-      start: i,
-      end: i,
+    return {
+      start,
+      end,
       role: msg.role === "user" ? "user" : "toolResult",
-      isDigest,
+      isDigest: msg.role === "user" && isDigestMessage(msg),
       tokens: estimateTokens([msg]),
-    });
-    i += 1;
-  }
-  return units;
+    };
+  });
 }
 
 function findPromptSplit(

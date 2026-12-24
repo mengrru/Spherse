@@ -2,6 +2,8 @@ import type { Message } from "@earendil-works/pi-ai";
 import { isDigestMessage } from "./digest.js";
 
 export const IMAGE_TOKEN_ESTIMATE = 1200;
+export const FALLBACK_CONTEXT_WINDOW = 32_768;
+export const PRE_TURN_COMPACT_RATIO = 0.85;
 
 export interface ToolSchemaLike {
   readonly name: string;

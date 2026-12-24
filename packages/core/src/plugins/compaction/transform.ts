@@ -2,18 +2,21 @@ import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import type { Context } from "../../cordis.js";
 import type { CompactionMode, CompactionRequest, TurnEnd } from "../../services/session/events.js";
 import type { SessionEvent } from "../../services/sessions/events.js";
-import { estimateTokens } from "../../utils/token-estimate.js";
 import {
+  estimateTokens,
+  FALLBACK_CONTEXT_WINDOW,
+  PRE_TURN_COMPACT_RATIO,
+} from "../../utils/token-estimate.js";
+import {
+  DEFAULT_HARD_LIMIT_RATIO,
   generateDigest,
+  groupAtomicRanges,
   planCompaction,
   sanitizeDigestContent,
   sanitizeToolCallPairs,
 } from "./compaction.js";
 import { computeSummaryTokenBudget, summarizeForCompaction } from "./summarize.js";
 
-const HARD_LIMIT_RATIO = 0.9;
-const PRE_TURN_THRESHOLD_RATIO = 0.85;
-const FALLBACK_CONTEXT_WINDOW = 32768;
 const SUMMARIZE_MESSAGE_CHAR_CAP = 8_000;
 const MIN_SUMMARY_INPUT_CHARS = 4_000;
 
@@ -116,21 +119,9 @@ function boundSummaryMessages(
   const perMsgCap = Math.max(200, Math.floor(totalCharBudget / Math.max(1, capped.length)));
   const tightened = capped.map((msg) => capMessageForSummary(msg, perMsgCap));
 
-  const units: Message[][] = [];
-  let i = 0;
-  while (i < tightened.length) {
-    if (tightened[i].role === "assistant") {
-      let end = i;
-      while (end + 1 < tightened.length && tightened[end + 1].role === "toolResult") {
-        end += 1;
-      }
-      units.push(tightened.slice(i, end + 1));
-      i = end + 1;
-    } else {
-      units.push([tightened[i]]);
-      i += 1;
-    }
-  }
+  const units = groupAtomicRanges(tightened).map(({ start, end }) =>
+    tightened.slice(start, end + 1),
+  );
 
   let acc = 0;
   const keptUnits: Message[][] = [];
@@ -195,8 +186,8 @@ export async function maybeCompactLog(
   const plan = planCompaction(messages, {
     currentTokens,
     contextWindow: window,
-    thresholdRatio: mode === "pre-turn" ? PRE_TURN_THRESHOLD_RATIO : undefined,
-    hardLimitRatio: mode === "pre-turn" ? PRE_TURN_THRESHOLD_RATIO : HARD_LIMIT_RATIO,
+    thresholdRatio: mode === "pre-turn" ? PRE_TURN_COMPACT_RATIO : undefined,
+    hardLimitRatio: mode === "pre-turn" ? PRE_TURN_COMPACT_RATIO : DEFAULT_HARD_LIMIT_RATIO,
     targetTailRatio: request.targetTailRatio,
     fixedOverheadTokens,
     force: mode === "overflow",
@@ -217,7 +208,7 @@ export async function maybeCompactLog(
 
     const summaryBudget = computeSummaryTokenBudget(currentTokens);
     const summaryInput =
-      mode === "post-turn" && currentTokens <= window * PRE_TURN_THRESHOLD_RATIO
+      mode === "post-turn" && currentTokens <= window * PRE_TURN_COMPACT_RATIO
         ? messages
         : boundSummaryMessages(
             messages.slice(0, plan.anchorIndex + 1),
@@ -234,7 +225,7 @@ export async function maybeCompactLog(
     if (summary) {
       digestContent = summary.digest;
       digestSource = "llm";
-    } else if (mode === "overflow" || currentTokens > window * HARD_LIMIT_RATIO) {
+    } else if (mode === "overflow" || currentTokens > window * DEFAULT_HARD_LIMIT_RATIO) {
       digestContent = sanitizeDigestContent(generateDigest(messages.slice(0, plan.anchorIndex + 1)));
       digestSource = "mechanical";
     } else {
