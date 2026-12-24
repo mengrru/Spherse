@@ -1,5 +1,4 @@
-import { screen } from "@testing-library/react";
-import { userEvent } from "@testing-library/user-event";
+import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { renderWithProviders } from "../../test/render";
@@ -22,20 +21,32 @@ vi.mock("../../lib/use-connection", () => ({
 }));
 
 describe("HtmlCardRenderer", () => {
-  it("mounts only one iframe at a time when expanded to fullscreen", async () => {
-    const user = userEvent.setup();
+  it("mounts only one iframe at a time and hides iframe until onLoad across fullscreen toggles", () => {
     renderWithProviders(
       <HtmlCardRenderer card={{ type: "html", title: "Preview", html: "<p>hello</p>" }} />,
       { bridge: createMockHostBridge() },
     );
 
+    const inlineIframe = document.querySelector("iframe") as HTMLIFrameElement;
     expect(document.querySelectorAll("iframe")).toHaveLength(1);
+    expect(inlineIframe.className).toContain("opacity-0");
 
-    await user.click(screen.getByRole("button", { name: "全屏查看" }));
-    expect(document.querySelectorAll("iframe")).toHaveLength(1);
+    fireEvent.load(inlineIframe);
+    expect(inlineIframe.className).toContain("opacity-100");
+    expect(inlineIframe.className).toContain("transition-opacity");
 
-    await user.click(screen.getByRole("button", { name: "关闭" }));
+    fireEvent.click(screen.getByRole("button", { name: "全屏查看" }));
+    const expandedIframe = document.querySelector("iframe") as HTMLIFrameElement;
     expect(document.querySelectorAll("iframe")).toHaveLength(1);
+    expect(expandedIframe.className).toContain("opacity-0");
+
+    fireEvent.load(expandedIframe);
+    expect(expandedIframe.className).toContain("opacity-100");
+
+    fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+    const restoredIframe = document.querySelector("iframe") as HTMLIFrameElement;
+    expect(document.querySelectorAll("iframe")).toHaveLength(1);
+    expect(restoredIframe.className).toContain("opacity-0");
   });
 
   it("registers ChatAgentProvider runtime on both inline and fullscreen iframes", async () => {

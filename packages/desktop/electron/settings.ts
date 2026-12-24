@@ -20,7 +20,13 @@ export interface MobileAccessSettings {
   publicDomain?: string;
 }
 
-export interface HostPrefsData extends GeneralPrefs, DesktopPrefs {}
+export interface HostPrefsData extends Omit<GeneralPrefs, "theme">, DesktopPrefs {
+  theme: ThemeMode;
+}
+
+export function normalizeThemeMode(value: unknown): ThemeMode {
+  return value === "light" || value === "dark" || value === "system" ? value : "system";
+}
 
 type SettingsSchema = {
   settings?: unknown;
@@ -50,23 +56,32 @@ function defaultHostPrefs(): HostPrefsData {
 }
 
 export function getHostPrefs(): HostPrefsData {
-  return { ...defaultHostPrefs(), ...settingsStore.get("hostPrefs") };
+  const merged = { ...defaultHostPrefs(), ...settingsStore.get("hostPrefs") };
+  return { ...merged, theme: normalizeThemeMode(merged.theme) };
 }
 
 export function getGeneralPrefs(): GeneralPrefs {
   const prefs = getHostPrefs();
-  return { locale: prefs.locale, tabsEnabled: prefs.tabsEnabled };
+  return { locale: prefs.locale, tabsEnabled: prefs.tabsEnabled, theme: prefs.theme };
 }
 
 export function saveGeneralPrefs(prefs: GeneralPrefs): void {
   const current = getHostPrefs();
-  settingsStore.set("hostPrefs", { ...current, locale: prefs.locale, tabsEnabled: prefs.tabsEnabled });
+  const nextTheme = prefs.theme !== undefined ? normalizeThemeMode(prefs.theme) : current.theme;
+  settingsStore.set("hostPrefs", {
+    ...current,
+    locale: prefs.locale,
+    tabsEnabled: prefs.tabsEnabled,
+    theme: nextTheme,
+  });
+  if (prefs.theme !== undefined) {
+    applyThemeSource(nextTheme);
+  }
 }
 
 export function getDesktopPrefs(): DesktopPrefs {
   const prefs = getHostPrefs();
   return {
-    theme: prefs.theme,
     debugToolsEnabled: prefs.debugToolsEnabled,
     closeToTray: prefs.closeToTray,
   };
@@ -74,8 +89,11 @@ export function getDesktopPrefs(): DesktopPrefs {
 
 export function saveDesktopPrefs(prefs: DesktopPrefs): void {
   const current = getHostPrefs();
-  settingsStore.set("hostPrefs", { ...current, ...prefs });
-  applyThemeSource(prefs.theme);
+  settingsStore.set("hostPrefs", {
+    ...current,
+    debugToolsEnabled: prefs.debugToolsEnabled,
+    closeToTray: prefs.closeToTray,
+  });
 }
 
 export function applyThemeSource(theme: ThemeMode): void {

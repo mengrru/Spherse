@@ -15,6 +15,7 @@ import { seedFullConnectionCapabilities } from "../../test/capabilities";
 import { createTestQueryClient, renderWithProviders } from "../../test/render";
 import { createMockGlobalRpc, createMockProjectRpc } from "../../test/rpc";
 import { ProjectSwitcher } from "./ProjectSwitcher";
+import { GlobalSearchDialog } from "../global-search";
 
 const toastMocks = vi.hoisted(() => ({
   loading: vi.fn(() => "toast-id"),
@@ -28,6 +29,8 @@ vi.mock("sonner", () => ({
 
 const mockProjectRpc = createMockProjectRpc({
   "settings.getSidePanel": vi.fn(async () => ({ ok: true as const, path: null })),
+  "sessions.search": vi.fn(async () => ({ results: [] })),
+  "content.fileTree": vi.fn(async () => []),
 });
 
 const mockGlobalRpc = createMockGlobalRpc({
@@ -420,5 +423,36 @@ describe("ProjectSwitcher surface gating", () => {
       ),
     );
     await waitFor(() => expect(disabledTrigger).not.toHaveAttribute("data-disabled"));
+  });
+
+  it("synchronously mounts and focuses the global search input when opened from the menu without menu returnFocus stealing focus", async () => {
+    const user = userEvent.setup();
+    function Harness() {
+      const open = useAppUiStore((s) => s.globalSearchOpen);
+      return (
+        <>
+          <ProjectSwitcher />
+          {open && <GlobalSearchDialog />}
+        </>
+      );
+    }
+    renderWithProviders(<Harness />, {
+      bridge: createMockHostBridge({ surface: "browser" }),
+      queryClient: seedFullConnectionCapabilities(createTestQueryClient()),
+      locale: "en",
+    });
+
+    const trigger = screen.getByRole("button", { name: /Alpha/ });
+    await user.click(trigger);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+
+    await user.click(trigger);
+    const searchItem = await screen.findByRole("menuitem", { name: "Search" });
+    await user.click(searchItem);
+
+    const searchInput = await screen.findByPlaceholderText("Search chats and files...");
+    expect(searchInput).toHaveAttribute("data-global-search-input");
+    await waitFor(() => expect(searchInput).toHaveFocus());
   });
 });

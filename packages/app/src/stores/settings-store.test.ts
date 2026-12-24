@@ -3,16 +3,20 @@ import type { HostBridge } from "../lib/host-bridge";
 import { useSettingsStore } from "./settings-store";
 
 function createBridge(overrides: {
-  general?: { locale: string; tabsEnabled?: boolean };
-  desktop?: { theme: "light" | "dark" | "system"; debugToolsEnabled: boolean; closeToTray: boolean } | null;
+  general?: { locale: string; tabsEnabled?: boolean; theme?: "light" | "dark" | "system" };
+  desktop?: { debugToolsEnabled: boolean; closeToTray: boolean } | null;
 } = {}): HostBridge {
-  const defaultDesktop = { theme: "system" as const, debugToolsEnabled: false, closeToTray: true };
+  const defaultDesktop = { debugToolsEnabled: false, closeToTray: true };
   return {
     surface: "desktop",
     getServerBaseUrl: vi.fn(async () => "http://localhost:5173"),
     getAppVersion: vi.fn(async () => "0.0.0-test"),
     prefs: {
-      getPrefs: vi.fn(async () => ({ locale: overrides.general?.locale ?? "zh-CN", tabsEnabled: overrides.general?.tabsEnabled ?? true })),
+      getPrefs: vi.fn(async () => ({
+        locale: overrides.general?.locale ?? "zh-CN",
+        tabsEnabled: overrides.general?.tabsEnabled ?? true,
+        ...(overrides.general?.theme !== undefined ? { theme: overrides.general.theme } : {}),
+      })),
       savePrefs: vi.fn(async () => true),
     },
     project: {
@@ -50,12 +54,13 @@ describe("useSettingsStore", () => {
 
     expect(ok).toBe(true);
     expect(useSettingsStore.getState().locale).toBe("en");
-    expect(bridge.prefs.savePrefs).toHaveBeenCalledWith({ locale: "en", tabsEnabled: true });
+    expect(bridge.prefs.savePrefs).toHaveBeenCalledWith({ locale: "en", tabsEnabled: true, theme: "system" });
   });
 
-  it("loads desktop prefs when the channel exists", async () => {
+  it("loads desktop prefs when the channel exists and theme from general prefs", async () => {
     await useSettingsStore.getState().loadPrefs(createBridge({
-      desktop: { theme: "dark", debugToolsEnabled: true, closeToTray: false },
+      general: { locale: "zh-CN", theme: "dark" },
+      desktop: { debugToolsEnabled: true, closeToTray: false },
     }));
 
     expect(useSettingsStore.getState().theme).toBe("dark");
@@ -72,38 +77,36 @@ describe("useSettingsStore", () => {
     expect(useSettingsStore.getState().tabsEnabled).toBe(true);
   });
 
-  it("falls back to desktop defaults when the channel is absent (web)", async () => {
-    await useSettingsStore.getState().loadPrefs(createBridge({ desktop: null }));
+  it("falls back to desktop defaults when the channel is absent while keeping general theme", async () => {
+    await useSettingsStore.getState().loadPrefs(createBridge({ general: { locale: "zh-CN", theme: "dark" }, desktop: null }));
 
-    expect(useSettingsStore.getState().theme).toBe("system");
+    expect(useSettingsStore.getState().theme).toBe("dark");
     expect(useSettingsStore.getState().tabsEnabled).toBe(true);
     expect(useSettingsStore.getState().debugToolsEnabled).toBe(false);
     expect(useSettingsStore.getState().closeToTray).toBe(true);
     expect(useSettingsStore.getState().loaded).toBe(true);
   });
 
-  it("setTheme persists the full desktop prefs object", async () => {
-    const bridge = createBridge();
+  it("setTheme persists via the general prefs channel across all surfaces", async () => {
+    const bridge = createBridge({ desktop: null });
 
     const ok = await useSettingsStore.getState().setTheme(bridge, "dark");
 
     expect(ok).toBe(true);
     expect(useSettingsStore.getState().theme).toBe("dark");
-    expect(bridge.desktopPrefs?.savePrefs).toHaveBeenCalledWith({
+    expect(bridge.prefs.savePrefs).toHaveBeenCalledWith({
+      locale: "zh-CN",
+      tabsEnabled: true,
       theme: "dark",
-      debugToolsEnabled: false,
-      closeToTray: true,
     });
   });
 
   it("setDebugToolsEnabled preserves other desktop fields", async () => {
     const bridge = createBridge();
-    useSettingsStore.setState({ theme: "dark" });
 
     await useSettingsStore.getState().setDebugToolsEnabled(bridge, true);
 
     expect(bridge.desktopPrefs?.savePrefs).toHaveBeenCalledWith({
-      theme: "dark",
       debugToolsEnabled: true,
       closeToTray: true,
     });
@@ -111,13 +114,13 @@ describe("useSettingsStore", () => {
 
   it("setTabsEnabled persists via the general prefs channel", async () => {
     const bridge = createBridge();
-    useSettingsStore.setState({ locale: "en", tabsEnabled: true });
+    useSettingsStore.setState({ locale: "en", tabsEnabled: true, theme: "light" });
 
     const ok = await useSettingsStore.getState().setTabsEnabled(bridge, false);
 
     expect(ok).toBe(true);
     expect(useSettingsStore.getState().tabsEnabled).toBe(false);
-    expect(bridge.prefs.savePrefs).toHaveBeenCalledWith({ locale: "en", tabsEnabled: false });
+    expect(bridge.prefs.savePrefs).toHaveBeenCalledWith({ locale: "en", tabsEnabled: false, theme: "light" });
   });
 
   it("setCloseToTray preserves other desktop fields", async () => {
@@ -125,15 +128,18 @@ describe("useSettingsStore", () => {
 
     await useSettingsStore.getState().setCloseToTray(bridge, false);
 
-    expect(bridge.desktopPrefs?.savePrefs).toHaveBeenCalledWith(expect.objectContaining({ closeToTray: false, theme: "system" }));
+    expect(bridge.desktopPrefs?.savePrefs).toHaveBeenCalledWith({
+      debugToolsEnabled: false,
+      closeToTray: false,
+    });
   });
 
   it("desktop setters are no-ops without the desktopPrefs channel", async () => {
     const bridge = createBridge({ desktop: null });
 
-    const ok = await useSettingsStore.getState().setTheme(bridge, "dark");
+    const ok = await useSettingsStore.getState().setDebugToolsEnabled(bridge, true);
 
     expect(ok).toBe(false);
-    expect(useSettingsStore.getState().theme).toBe("dark");
+    expect(useSettingsStore.getState().debugToolsEnabled).toBe(true);
   });
 });

@@ -15,8 +15,8 @@ const { prefsStore, syncTray } = vi.hoisted(() => {
   const syncTray = vi.fn();
   return {
     prefsStore: {
-      general: { locale: "zh-CN", tabsEnabled: true },
-      desktop: { theme: "system" as string, debugToolsEnabled: false, closeToTray: true },
+      general: { locale: "zh-CN", tabsEnabled: true, theme: "system" as string },
+      desktop: { debugToolsEnabled: false, closeToTray: true },
     },
     syncTray,
   };
@@ -24,8 +24,8 @@ const { prefsStore, syncTray } = vi.hoisted(() => {
 
 vi.mock("../settings.js", () => ({
   getGeneralPrefs: () => ({ ...prefsStore.general }),
-  saveGeneralPrefs: (prefs: { locale: string; tabsEnabled: boolean }) => {
-    prefsStore.general = { ...prefs };
+  saveGeneralPrefs: (prefs: { locale: string; tabsEnabled: boolean; theme?: string }) => {
+    prefsStore.general = { ...prefsStore.general, ...prefs };
   },
   getDesktopPrefs: () => ({ ...prefsStore.desktop }),
   saveDesktopPrefs: (prefs: typeof prefsStore.desktop) => {
@@ -62,25 +62,31 @@ describe("host prefs ipc", () => {
   });
 
   it("get-general-prefs returns current prefs", () => {
-    expect(handlers.get("get-general-prefs")!(mainFrameEvent)).toEqual({ locale: "zh-CN", tabsEnabled: true });
+    expect(handlers.get("get-general-prefs")!(mainFrameEvent)).toEqual({
+      locale: "zh-CN",
+      tabsEnabled: true,
+      theme: "system",
+    });
   });
 
   it("save-general-prefs persists and syncs tray", () => {
-    const result = handlers.get("save-general-prefs")!(mainFrameEvent, { locale: "en", tabsEnabled: false });
+    const result = handlers.get("save-general-prefs")!(mainFrameEvent, {
+      locale: "en",
+      tabsEnabled: false,
+      theme: "dark",
+    });
     expect(result).toEqual({ success: true });
-    expect(prefsStore.general).toEqual({ locale: "en", tabsEnabled: false });
+    expect(prefsStore.general).toEqual({ locale: "en", tabsEnabled: false, theme: "dark" });
     expect(syncTray).toHaveBeenCalledTimes(1);
   });
 
   it("save-desktop-prefs persists and syncs tray", () => {
     const result = handlers.get("save-desktop-prefs")!(mainFrameEvent, {
-      theme: "dark",
       debugToolsEnabled: true,
       closeToTray: false,
     });
     expect(result).toEqual({ success: true });
     expect(prefsStore.desktop).toEqual({
-      theme: "dark",
       debugToolsEnabled: true,
       closeToTray: false,
     });

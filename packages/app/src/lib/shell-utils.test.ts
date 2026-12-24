@@ -82,22 +82,31 @@ describe("shell-utils", () => {
       legacySettingsKey: "legacy:settings",
     });
 
-    expect(await api.getPrefs()).toEqual({ locale: "en", tabsEnabled: false });
+    expect(await api.getPrefs()).toEqual({ locale: "en", tabsEnabled: false, theme: "system" });
     expect(localStorage.getItem("legacy:settings")).toBeNull();
 
-    localStorage.setItem("test:prefs", JSON.stringify({ locale: "en", extraKey: 42 }));
+    localStorage.setItem("test:prefs", JSON.stringify({ locale: "en", theme: "dark", extraKey: 42 }));
     expect(await api.savePrefs({ locale: "zh-TW", tabsEnabled: true })).toBe(true);
     expect(JSON.parse(localStorage.getItem("test:prefs") ?? "{}")).toEqual({
       locale: "zh-TW",
       tabsEnabled: true,
+      theme: "dark",
       extraKey: 42,
     });
+    expect(await api.getPrefs()).toEqual({ locale: "zh-TW", tabsEnabled: true, theme: "dark" });
+
+    expect(await api.savePrefs({ locale: "zh-TW", tabsEnabled: true, theme: "light" })).toBe(true);
+    expect(await api.getPrefs()).toEqual({ locale: "zh-TW", tabsEnabled: true, theme: "light" });
+
+    localStorage.setItem("test:prefs", JSON.stringify({ locale: "en", theme: "unknown" }));
+    expect(await api.getPrefs()).toEqual({ locale: "en", tabsEnabled: false, theme: "system" });
 
     localStorage.setItem("test:prefs", "{corrupted-json");
-    expect(await api.savePrefs({ locale: "zh-CN", tabsEnabled: false })).toBe(true);
+    expect(await api.savePrefs({ locale: "zh-CN", tabsEnabled: false, theme: "dark" })).toBe(true);
     expect(JSON.parse(localStorage.getItem("test:prefs") ?? "{}")).toEqual({
       locale: "zh-CN",
       tabsEnabled: false,
+      theme: "dark",
     });
 
     localStorage.setItem("test:prefs", "[1,2,3]");

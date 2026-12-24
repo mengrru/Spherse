@@ -11,7 +11,7 @@ Spherse 支持通过空间级 CSS 变量覆盖来自定义 UI 外观。在空间
 
 ## 可用变量
 
-所有变量都支持浅色和深色两套值（深色值由 OS `prefers-color-scheme` 驱动）。
+所有变量都支持浅色和深色两套值（深色值默认跟随 OS `prefers-color-scheme`，且在「设置 → 通用 → 外观」手动切换亮/暗色时通过 `html[data-theme="light" | "dark"]` 覆写）。
 
 ### 页面与容器
 
@@ -138,7 +138,7 @@ Spherse 支持通过空间级 CSS 变量覆盖来自定义 UI 外观。在空间
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --sp-background: #1a1612;
     --sp-foreground: #e8ddd0;
     --sp-primary: #d4a574;
@@ -151,6 +151,20 @@ Spherse 支持通过空间级 CSS 变量覆盖来自定义 UI 外观。在空间
     --sp-card: #231e18;
     --sp-popover: #231e18;
   }
+}
+
+:root[data-theme="dark"] {
+  --sp-background: #1a1612;
+  --sp-foreground: #e8ddd0;
+  --sp-primary: #d4a574;
+  --sp-primary-foreground: #1a1612;
+  --sp-accent: #2d2418;
+  --sp-accent-foreground: #e8ddd0;
+  --sp-muted: #2d2418;
+  --sp-muted-foreground: #a0917e;
+  --sp-border: #3d3228;
+  --sp-card: #231e18;
+  --sp-popover: #231e18;
 }
 ```
 
@@ -596,6 +610,6 @@ toast 内部各部分由 sonner 渲染，暴露的是库自有的稳定 `data-*`
 
 - 只覆盖你想修改的变量，其余保持默认
 - 变量名必须与上表一致，不支持自定义变量名
-- 深色模式值放在 `@media (prefers-color-scheme: dark)` 内的 `:root` 中
+- 深色模式值放在 `@media (prefers-color-scheme: dark)` 的 `:root:not([data-theme="light"])` 中；若需在 Browser / Web 端兼容「设置 → 通用 → 外观」手动切暗色，同步补充一份 `:root[data-theme="dark"]` 规则
 - 移动端窄屏触控设备（`@media (max-width: 767px) and (pointer: coarse)`）下 `--sp-font-size-root` 默认为 `112.5%`（`1rem = 18px`），自定义字号与间距优先使用 `rem` 或覆写 `--sp-font-size-root` / `--sp-text-*` 以保持等比缩放
 - 修改后刷新页面即可生效，无需重启应用

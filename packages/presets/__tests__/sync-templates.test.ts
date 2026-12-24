@@ -130,7 +130,9 @@ describe("sync-templates", () => {
       expect(html).toContain("zh-CN");
       expect(html).toContain("zh-TW");
       expect(html).toContain("en: {");
-      expect(html).not.toMatch(/^\s*color-scheme\s*:/m);
+      expect(html).toContain("color-scheme: light dark;");
+      expect(html).toContain("color-scheme: light;");
+      expect(html).toContain("color-scheme: dark;");
     }
   });
 });

@@ -51,9 +51,8 @@ describe("hostPrefs", () => {
       debugToolsEnabled: false,
       closeToTray: true,
     });
-    expect(getGeneralPrefs()).toEqual({ locale: "zh-CN", tabsEnabled: true });
+    expect(getGeneralPrefs()).toEqual({ locale: "zh-CN", tabsEnabled: true, theme: "system" });
     expect(getDesktopPrefs()).toEqual({
-      theme: "system",
       debugToolsEnabled: false,
       closeToTray: true,
     });
@@ -68,9 +67,8 @@ describe("hostPrefs", () => {
       debugToolsEnabled: true,
       closeToTray: false,
     });
-    expect(getGeneralPrefs()).toEqual({ locale: "en", tabsEnabled: false });
+    expect(getGeneralPrefs()).toEqual({ locale: "en", tabsEnabled: false, theme: "dark" });
     expect(getDesktopPrefs()).toEqual({
-      theme: "dark",
       debugToolsEnabled: true,
       closeToTray: false,
     });
@@ -78,7 +76,7 @@ describe("hostPrefs", () => {
     expect(getLocale()).toBe("en");
   });
 
-  it("saveGeneralPrefs only touches locale and tabsEnabled", () => {
+  it("saveGeneralPrefs updates locale/tabsEnabled and preserves theme when omitted", () => {
     settingsStore.set("hostPrefs", { locale: "zh-CN", theme: "dark", tabsEnabled: true, debugToolsEnabled: true, closeToTray: false });
     saveGeneralPrefs({ locale: "en", tabsEnabled: false });
     expect(settingsStore.get("hostPrefs")).toEqual({
@@ -90,10 +88,21 @@ describe("hostPrefs", () => {
     });
   });
 
-  it("saveDesktopPrefs persists fields and applies theme source", () => {
-    saveDesktopPrefs({ theme: "dark", debugToolsEnabled: true, closeToTray: true });
+  it("saveGeneralPrefs persists theme and applies theme source when provided", () => {
+    settingsStore.set("hostPrefs", { locale: "zh-CN", theme: "system", tabsEnabled: true, debugToolsEnabled: false, closeToTray: true });
+    saveGeneralPrefs({ locale: "zh-CN", tabsEnabled: true, theme: "dark" });
     expect(settingsStore.get("hostPrefs")).toMatchObject({ theme: "dark" });
     expect(nativeTheme.themeSource).toBe("dark");
+  });
+
+  it("saveDesktopPrefs persists desktop-only fields without clobbering theme", () => {
+    settingsStore.set("hostPrefs", { locale: "zh-CN", theme: "light", tabsEnabled: true, debugToolsEnabled: false, closeToTray: true });
+    saveDesktopPrefs({ debugToolsEnabled: true, closeToTray: false });
+    expect(settingsStore.get("hostPrefs")).toMatchObject({
+      theme: "light",
+      debugToolsEnabled: true,
+      closeToTray: false,
+    });
   });
 
   it("defaults closeToTray to false in an unpackaged dev run", () => {

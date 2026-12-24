@@ -225,6 +225,13 @@ spherse.openExternalLink("https://example.com");
 > - 此模式仅适用于**聊天 HtmlCard**（空间首页 / 自定义侧边面板 / 浮动面板 / Content Browser 预览中 `spherse.runtime` 为 `null`）。
 > - 提交内容应是有意义的、可被会话/agent 理解的自然语言，而非原始参数。
 
+## 透明背景与暗色外观适配
+
+宿主会根据当前生效外观（亮色 / 暗色 / 跟随系统）在顶层文档声明 `color-scheme: light | dark`，iframe 自动继承该值。浏览器仅在**宿主 `<iframe>` 与内部文档根元素的生效 `color-scheme` 一致**时才允许透明绘制，否则会强制绘制不透明画布底色。
+
+- **透明容器（浮动面板、自定义侧边面板）或支持暗色的页面**：在 `:root` 声明 `color-scheme: light dark`，并用 `spherse.getHost()` / `spherse.events.on("host:change", ...)` 同步 `document.documentElement.dataset.theme = host.colorScheme`，配合 `:root[data-theme="light"] { color-scheme: light; }` 与 `:root[data-theme="dark"] { color-scheme: dark; }`，这样无论跟随系统还是浏览器端手动切换外观，都能保持透明且首帧不闪白。
+- **独立浅色页面**：若页面假设白底深字且未适配暗色，无需声明 `color-scheme: dark`，浏览器会在暗色宿主下自动为其提供白色画布，保证可读性。
+
 ## 其它 App 能力调用
 
 需要触发 App 内其它能力时，阅读 `spherse-use-ui-sdk` skill，通过 `window.spherse.*` 调用。可用方法包括：

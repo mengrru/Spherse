@@ -1,17 +1,12 @@
 import type { SdkContainer, SdkHostCapabilities, SdkHostInfo } from "@spherse/sdk";
 import { getFeatureEnv, isFeatureEnabled } from "../lib/feature-registry";
-import type { HostBridge, ThemeMode } from "../lib/host-bridge";
+import { resolveColorScheme } from "../lib/document-theme";
+import type { HostBridge } from "../lib/host-bridge";
 import type { Viewport } from "../hooks/use-viewport";
 
 export type HostBaseSnapshot = Omit<SdkHostInfo, "container">;
 
-export function resolveColorScheme(themePref: ThemeMode): "light" | "dark" {
-  if (themePref === "light" || themePref === "dark") return themePref;
-  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
-    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  }
-  return "light";
-}
+export { resolveColorScheme };
 
 export function buildHostCapabilities(
   bridge: HostBridge,

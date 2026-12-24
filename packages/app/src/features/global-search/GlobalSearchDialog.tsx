@@ -129,6 +129,7 @@ export function GlobalSearchDialog() {
           <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
           <Input
             ref={inputRef}
+            data-global-search-input
             value={input}
             onChange={(event) => setInput(event.target.value)}
             onKeyDown={handleInputKeyDown}
