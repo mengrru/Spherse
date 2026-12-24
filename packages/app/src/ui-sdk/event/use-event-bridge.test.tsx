@@ -218,4 +218,73 @@ describe("useEventBridge navigate", () => {
       unregisterSdkIframe(source as unknown as MessageEventSource);
     }
   });
+
+  it("cancels pending debounced file:update events and re-seeds navigate when projectId changes", () => {
+    vi.useFakeTimers();
+    busHandlers.clear();
+    const sourceP2 = { postMessage: vi.fn() };
+    registerSdkIframe(sourceP2 as unknown as MessageEventSource, {
+      projectId: "p2",
+      container: "home",
+      sandboxOrigin: null,
+    });
+    try {
+      const view = render(
+        <MemoryRouter initialEntries={["/project/p1"]}>
+          <Harness projectId="p1" />
+        </MemoryRouter>,
+      );
+
+      busHandlers.get("fs-watch")?.("change", { eventType: "change", path: "notes/from-p1.md" });
+
+      view.rerender(
+        <MemoryRouter initialEntries={["/project/p1"]}>
+          <Harness projectId="p2" />
+        </MemoryRouter>,
+      );
+
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: {
+            type: "spherse:event-subscribe",
+            subscriptionId: "f-p2",
+            event: "file:update",
+            filter: { prefix: "" },
+          },
+          origin: "null",
+          source: sourceP2 as unknown as MessageEventSource,
+        }),
+      );
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: {
+            type: "spherse:event-subscribe",
+            subscriptionId: "n-p2",
+            event: "navigate",
+          },
+          origin: "null",
+          source: sourceP2 as unknown as MessageEventSource,
+        }),
+      );
+
+      vi.advanceTimersByTime(350);
+
+      expect(sourceP2.postMessage).not.toHaveBeenCalledWith(
+        expect.objectContaining({ event: "file:update" }),
+        expect.anything(),
+      );
+      expect(sourceP2.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "spherse:event",
+          event: "navigate",
+          subscriptionId: "n-p2",
+          payload: { kind: "welcome" },
+        }),
+        "*",
+      );
+    } finally {
+      vi.useRealTimers();
+      unregisterSdkIframe(sourceP2 as unknown as MessageEventSource);
+    }
+  });
 });

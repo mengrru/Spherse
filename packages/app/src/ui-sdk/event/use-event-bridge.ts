@@ -74,10 +74,12 @@ export function useEventControlHandler(
 
   useEffect(() => {
     const registry = registryRef.current;
+    const debouncer = debouncerRef.current;
     registry.setSourceValidator((source) =>
       isRegisteredSdkIframe(source as unknown as MessageEventSource, projectId),
     );
     return () => {
+      debouncer.clear();
       registry.clear();
     };
   }, [projectId]);
@@ -107,7 +109,7 @@ export function useEventControlHandler(
     registryRef.current.setNavigateCurrent(
       deriveNavigateEvent(location.pathname, location.search),
     );
-  }, [location.pathname, location.search]);
+  }, [location.pathname, location.search, projectId]);
 
   useEffect(() => {
     if (!bridge) {
@@ -125,11 +127,6 @@ export function useEventControlHandler(
       }),
     );
   }, [bridge, projectId, projectName, locale, colorScheme, viewport, runtimeCapabilities]);
-
-  useEffect(() => {
-    const debouncer = debouncerRef.current;
-    return () => debouncer.clear();
-  }, []);
 
   return useCallback(({ event, entry, source, targetOrigin }: VerifiedSdkMessage) => {
     const data = event.data as EventControlMessage | null;

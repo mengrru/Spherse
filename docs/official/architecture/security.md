@@ -103,7 +103,7 @@
   - 宿主 SW（`packages/browser/src/sw/index.ts`）对 `/api/projects/:id/preview/*` 的导航与 `document`/`iframe`/`frame`/`object`/`embed` 请求一律回 403
   - 独立沙箱未配置或握手超时（5s）自动降级 Opaque `srcDoc` + `DOMParser` 资产重写 + SDK `fetch-proxy`；SVG 仅转 `data:image/svg+xml;base64,...`，禁在宿主 Origin 生成 `text/html`/`image/svg+xml` 的 `blob:` URL
 - **UI SDK 登记与限流防线**（详表见 [ui-sdk.md](ui-sdk.md)）：
-  - `UiSdkBridge` 与 `usePreviewFetchBridge` 仅受理 `iframe-registry.ts` 已登记的当前项目 `event.source` 且命中单帧 `entry.sandboxOrigin` 的 `postMessage`；SDK 侧 4 处 `message` 监听均校验 `event.source === window.parent`
+  - `UiSdkBridge` 单点路由（`use-sdk-message-router.ts`）仅受理 `iframe-registry.ts` 已登记当前项目且命中单帧 `entry.sandboxOrigin` 的 `postMessage`；SDK 侧 4 处监听均校验 `event.source === window.parent`
   - 限流结合 iframe 维 `WeakMap` 与全局上限：`download` 10 次/分（全局 30/分、50MB 与危险扩展名黑名单）、`ui.confirm` 5 次/分 + 3s 取消冷却
   - `DataStore`（`plugins/data/path-guard.ts`）与 `file:update` 大小写不敏感屏蔽 `.spherse`（core `DataStore` 仅豁免 `.spherse/data/cards/`，host `handlers/data.ts` 拒绝全部 `.spherse`）
 - **宿主纵深防线**：

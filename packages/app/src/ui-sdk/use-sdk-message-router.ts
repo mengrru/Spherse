@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useHostBridgeOrNull } from "../context/host-bridge-context";
 import { getRegisteredSdkIframe, type SdkIframeEntry } from "./iframe-registry";
 
@@ -16,7 +16,6 @@ export interface VerifiedSdkMessage {
   readonly event: MessageEvent;
   readonly entry: SdkIframeEntry;
   readonly source: MessageEventSource;
-  readonly expectedOrigin: string | null;
   readonly targetOrigin: string;
 }
 
@@ -34,11 +33,11 @@ export function useSdkMessageRouter(
   const previewSandboxRef = useRef(bridge?.previewSandbox);
   const handlersRef = useRef(handlers);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     previewSandboxRef.current = bridge?.previewSandbox;
   }, [bridge?.previewSandbox]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     handlersRef.current = handlers;
   });
 
@@ -67,7 +66,6 @@ export function useSdkMessageRouter(
         event,
         entry,
         source: event.source,
-        expectedOrigin,
         targetOrigin: expectedOrigin ?? "*",
       };
 

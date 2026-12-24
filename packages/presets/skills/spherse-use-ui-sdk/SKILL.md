@@ -121,9 +121,11 @@ spherse.openFile({ path: "world/characters/主角设定.md", split: true });
 
 ```javascript
 const rt = await spherse.getRuntime();
-spherse.openSession(rt.sessionId);
-// 或浮窗打开
-spherse.openSession({ sessionId: rt.sessionId, float: true });
+if (rt) {
+  spherse.openSession(rt.sessionId);
+  // 或浮窗打开
+  spherse.openSession({ sessionId: rt.sessionId, float: true });
+}
 ```
 
 ### `spherse.openExternalLink(url)`
@@ -226,10 +228,12 @@ await spherse.sendMessage({ sessionId, message: "后台整理设定集", open: f
 
 ```javascript
 const rt = await spherse.getRuntime();
-try {
-  await spherse.sendMessage({ sessionId: rt.sessionId, message: "继续" });
-} catch (e) {
-  // 会话忙碌或发送失败
+if (rt) {
+  try {
+    await spherse.sendMessage({ sessionId: rt.sessionId, message: "继续" });
+  } catch (e) {
+    // 会话忙碌或发送失败
+  }
 }
 ```
 
