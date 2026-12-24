@@ -60,7 +60,7 @@ function generateLog(random: () => number, options: GenerateOptions): GeneratedL
 
   const pushAssistant = (text: string, streamCounter: { value: number }): { assistantSeq: number; toolSeq?: number } => {
     const assistantSeq = seq++;
-    const streamId = `m${(streamCounter.value += 1)}`;
+    const streamId = `s${(streamCounter.value += 1)}`;
     const toolCallId = `tc${assistantSeq}`;
     const useTool = options.tools && random() < 0.5;
     const content: Array<Record<string, unknown>> = [{ type: "text", text }];

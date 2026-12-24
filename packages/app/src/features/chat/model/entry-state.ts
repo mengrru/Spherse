@@ -60,8 +60,10 @@ export function removeSeqs<T extends ChatEntryState>(
 export function removeSeqInterval<T extends ChatEntryState>(state: T, from: number, to: number): T {
   let removed = false;
   const entries = state.entries.filter((entry) => {
-    if (entry.seq === undefined) return true;
-    if (entry.seq < from || entry.seq >= to) return true;
+    const effectiveSeq =
+      entry.seq ?? (entry.kind === "tool-result" ? entry.control?.seq : undefined);
+    if (effectiveSeq === undefined) return true;
+    if (effectiveSeq < from || effectiveSeq >= to) return true;
     removed = true;
     return false;
   });

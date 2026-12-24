@@ -1,3 +1,4 @@
+import { ConflictError } from "@spherse/core";
 import { describe, expect, it, vi } from "vitest";
 import { ChatSessionHub } from "../../chat/chat-session-hub.js";
 
@@ -473,8 +474,6 @@ describe("ChatSessionHub", () => {
       time: 1,
       data: {
         message: { role: "user", content: "hi" },
-        source: "triggered",
-        triggerName: "t1",
       },
     };
     mock.appendLog(persisted);
@@ -486,6 +485,20 @@ describe("ChatSessionHub", () => {
     };
     expect(eventsA).toContainEqual(expectedEcho);
     expect(eventsB).toContainEqual(expectedEcho);
+
+    const triggered = {
+      type: "user/message",
+      seq: 6,
+      time: 2,
+      data: {
+        message: { role: "user", content: "cron" },
+        source: "triggered",
+        triggerName: "t1",
+      },
+    };
+    mock.appendLog(triggered);
+    expect(eventsA).toContainEqual({ type: "session_event", event: triggered });
+    expect(eventsB).toContainEqual({ type: "session_event", event: triggered });
 
     mock.finish();
     await run;
@@ -676,10 +689,6 @@ describe("ChatSessionHub", () => {
 
   it("sends the full handshake sequence when attaching mid-run with a since cursor", async () => {
     const mock = createRuntime();
-    mock.runtime.getActiveSessionEvents.mockReturnValue([
-      { type: "user/message", seq: 10, time: 1, data: { message: { role: "user", content: "hi" } } },
-      { type: "turn/start", seq: 11, time: 1, data: {} },
-    ]);
     const hub = new ChatSessionHub(hubLogger);
     const liveEvents: any[] = [];
     const first = hub.attach(mock.runtime as never, "a1", "s1", (event) =>
@@ -690,6 +699,10 @@ describe("ChatSessionHub", () => {
 
     const run = first.sendMessage("hi");
     await vi.waitFor(() => expect(mock.runtime.sendMessage).toHaveBeenCalled());
+    mock.runtime.getActiveSessionEvents.mockReturnValue([
+      { type: "user/message", seq: 10, time: 1, data: { message: { role: "user", content: "hi" } } },
+      { type: "turn/start", seq: 11, time: 1, data: {} },
+    ]);
     mock.emit({ type: "message_update", message: { role: "assistant", content: [] } });
 
     const replayEvents: any[] = [];
@@ -729,6 +742,9 @@ describe("ChatSessionHub", () => {
 
     const run = first.sendMessage("hi");
     await vi.waitFor(() => expect(mock.runtime.sendMessage).toHaveBeenCalled());
+    mock.runtime.getActiveSessionEvents.mockReturnValue([
+      { type: "turn/start", seq: 0, time: 1, data: {} },
+    ]);
     mock.fail(new Error("abrupt crash before turn/end"));
     await expect(run).rejects.toThrow("abrupt crash before turn/end");
 
@@ -738,12 +754,96 @@ describe("ChatSessionHub", () => {
     );
     await second.ready;
     expect(secondEvents).toEqual([
-      { type: "session_ready", lastSeq: -1, replay: true, running: false },
+      { type: "session_ready", lastSeq: 0, replay: true, running: false },
     ]);
 
     first.close();
     second.close();
     expect(mock.runtime.releaseSession).toHaveBeenCalledWith("s1");
+  });
+
+  it("rejects concurrent sendMessage/startDetachedRun/withdraw during an external turn without clearing openTurn", async () => {
+    const mock = createRuntime();
+    const hub = new ChatSessionHub(hubLogger);
+    const first = hub.attach(mock.runtime as never, "a1", "s1", () => {});
+    await first.ready;
+
+    mock.runtime.getActiveSessionEvents.mockReturnValue([
+      { type: "turn/start", seq: 0, time: 1, data: {} },
+    ]);
+    mock.appendLog({ type: "turn/start", seq: 0, time: 1, data: {} });
+
+    await expect(first.sendMessage("concurrent")).rejects.toBeInstanceOf(ConflictError);
+    await expect(first.withdrawLastTurn()).rejects.toBeInstanceOf(ConflictError);
+    await expect(
+      hub.startDetachedRun(mock.runtime as never, "a1", "s1", "detached"),
+    ).rejects.toBeInstanceOf(ConflictError);
+
+    first.close();
+    expect(mock.runtime.releaseSession).not.toHaveBeenCalled();
+
+    const lateEvents: any[] = [];
+    const late = hub.attach(mock.runtime as never, "a1", "s1", (event) => lateEvents.push(event));
+    await late.ready;
+    expect(lateEvents[0]).toEqual({
+      type: "session_ready",
+      lastSeq: 0,
+      replay: true,
+      running: true,
+    });
+
+    mock.appendLog({ type: "turn/end", seq: 1, time: 2, data: { reason: "completed" } });
+    late.close();
+    expect(mock.runtime.releaseSession).toHaveBeenCalledWith("s1");
+  });
+
+  it("does not attach pendingClientId to triggered user/message events", async () => {
+    const mock = createRuntime();
+    const hub = new ChatSessionHub(hubLogger);
+    const received: any[] = [];
+    const attachment = hub.attach(mock.runtime as never, "a1", "s1", (event) =>
+      received.push(event),
+    );
+    await attachment.ready;
+    received.length = 0;
+
+    const run = attachment.sendMessage("user msg", undefined, "client-1");
+    await vi.waitFor(() => expect(mock.runtime.sendMessage).toHaveBeenCalled());
+    mock.appendLog({
+      type: "user/message",
+      seq: 0,
+      time: 1,
+      data: { message: { role: "user", content: "cron", timestamp: 1 }, source: "triggered", triggerName: "daily" },
+    });
+    mock.appendLog({
+      type: "user/message",
+      seq: 1,
+      time: 2,
+      data: { message: { role: "user", content: "user msg", timestamp: 2 } },
+    });
+    mock.finish();
+    await run;
+
+    expect(received[1]).toEqual({
+      type: "session_event",
+      event: {
+        type: "user/message",
+        seq: 0,
+        time: 1,
+        data: { message: { role: "user", content: "cron", timestamp: 1 }, source: "triggered", triggerName: "daily" },
+      },
+    });
+    expect(received[2]).toEqual({
+      type: "session_event",
+      event: {
+        type: "user/message",
+        seq: 1,
+        time: 2,
+        data: { message: { role: "user", content: "user msg", timestamp: 2 } },
+      },
+      clientId: "client-1",
+    });
+    attachment.close();
   });
 
   it("unsubscribes the log listener when the channel is cleaned up", async () => {

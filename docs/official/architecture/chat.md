@@ -32,7 +32,7 @@ Composer.send
   - 事实帧：`session_event`（原样承载 10 种落库 `SessionEvent`，`user/message` 附传输层 `clientId?`）
   - 临时增量与错误：`assistant_stream`（`streamId` + `text`）、`tool_start`、`tool_update`、`error`（`message` + `code`）
   - 握手与重放：`session_ready`（`lastSeq` + `replay` + `running`）、`replay_events`（分批 ≤200）、`replay_done`
-- **身份与游标**（[ADR-0011](../../dev/decisions/0011-chat-wire-cursor-replay.md)）：live 与重放统一按 `SessionEvent.seq` 幂等归约，流式气泡按 `streamId` 维持并在 `assistant/message` 落盘时原地升级
+- **身份与游标**（[ADR-0011](../../dev/decisions/0011-chat-wire-cursor-replay.md)、[ADR-0025](../../dev/decisions/0025-chat-unified-session-event-wire.md)）：live 与重放统一按 `seq` 幂等归约，`assistant/message` 原地升级流式气泡
   - `sub` 带 `since ≥ 0` 触发游标重放；客户端 `cursor = max(cursor, seq)` 单调不回退，全部 10 种 `SessionEvent` 均推进游标
 - **`ErrorEventCode`**（`classify-run-error.ts`，共 5 码）：`MODEL_NOT_CONFIGURED`、`AUTH_ERROR`、`INSUFFICIENT_CREDITS`、`PERMANENT`、`TRANSIENT`
   - 规则：401/403 或缺失 API key/未配置 provider → `AUTH_ERROR`；402 → `INSUFFICIENT_CREDITS`；429/5xx/网络错 → `TRANSIENT`；其余 4xx/`ConflictError`/`ValidationError` → `PERMANENT`；未知兜底 `TRANSIENT`

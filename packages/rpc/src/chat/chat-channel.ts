@@ -40,6 +40,7 @@ export class ChatChannel {
   private readonly subscribers = new Set<Subscriber>();
   private running = false;
   private openTurn = false;
+  private ownTurnOpened = false;
   private pendingClientId?: string;
   private readonly snapshot = new RunSnapshot();
   private readonly ephemeral = new EphemeralEventProjector();
@@ -126,7 +127,7 @@ export class ChatChannel {
       },
       withdrawLastTurn: async () => {
         if (!(await ensureUsable())) return;
-        if (this.running) {
+        if (this.running || this.openTurn) {
           throw new ConflictError(`Session "${this.sessionId}" is already running`);
         }
         await this.runtime.withdrawLastTurn(this.sessionId);
@@ -159,7 +160,7 @@ export class ChatChannel {
       if (this.state !== "open") {
         throw new ChannelClosedError(`Chat channel for session "${this.sessionId}" is closed`);
       }
-      if (this.running) {
+      if (this.running || this.openTurn) {
         throw new ConflictError(`Session "${this.sessionId}" is already running`);
       }
     } catch (err) {
@@ -271,9 +272,13 @@ export class ChatChannel {
     switch (event.type) {
       case "turn/start":
         this.openTurn = true;
+        if (this.running) {
+          this.ownTurnOpened = true;
+        }
         break;
       case "turn/end":
         this.openTurn = false;
+        this.ownTurnOpened = false;
         this.ephemeral.reset();
         this.snapshot.reset();
         break;
@@ -292,7 +297,7 @@ export class ChatChannel {
         break;
     }
 
-    if (event.type === "user/message") {
+    if (event.type === "user/message" && event.data.source !== "triggered") {
       const clientId = this.pendingClientId;
       this.pendingClientId = undefined;
       this.publish({
@@ -328,10 +333,11 @@ export class ChatChannel {
   private async startRun(
     executor: (onEvent: CoreEventHandler) => Promise<void>,
   ): Promise<void> {
-    if (this.running) {
+    if (this.running || this.openTurn) {
       throw new ConflictError(`Session "${this.sessionId}" is already running`);
     }
     this.running = true;
+    this.ownTurnOpened = false;
     this.snapshot.reset();
     this.ephemeral.reset();
     try {
@@ -348,8 +354,11 @@ export class ChatChannel {
       this.snapshot.reset();
       this.ephemeral.reset();
       this.pendingClientId = undefined;
-      if (this.openTurn) {
-        this.openTurn = false;
+      if (this.ownTurnOpened) {
+        this.ownTurnOpened = false;
+        if (this.openTurn) {
+          this.openTurn = false;
+        }
       }
       if (this.state === "open" && this.runtime.getActiveSessionEvents(this.sessionId) === null) {
         this.close("runtime-closed");

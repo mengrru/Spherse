@@ -305,4 +305,44 @@ describe("persisted entries", () => {
     expect(second.control).toBeUndefined();
     expect(state.cursor).toBe(4);
   });
+
+  it("dropTransientProjections preserves persisted control entries while clearing partialResult", () => {
+    let state = createEntryState();
+    state = reduceLiveEvents(state, [
+      { type: "tool_update", toolCallId: "tc1", toolName: "run_command", args: { cmd: "ls" }, partialResult: "running..." },
+      {
+        type: "session_event",
+        event: sessionEvent({
+          type: "control/requested",
+          seq: 2,
+          time: 2,
+          data: { requestId: "r1", kind: "approval", toolCallId: "tc1", toolName: "run_command", args: { cmd: "ls" } },
+        }),
+      },
+      { type: "assistant_stream", streamId: "s1", text: "stale stream" },
+    ], 2);
+
+    const dropped = dropTransientProjections(state);
+    expect(dropped.entries).toHaveLength(1);
+    const tool = dropped.entries[0] as ToolResultEntry;
+    expect(tool.kind).toBe("tool-result");
+    expect(tool.partialResult).toBeUndefined();
+    expect(tool.control).toMatchObject({ requestId: "r1", kind: "approval", status: "pending", seq: 2 });
+  });
+
+  it("removes control-backed tool-result entries inside a turn/withdrawn seq interval", () => {
+    let state = applyPersistedEvents(createEntryState(), [
+      sessionEvent({ type: "user/message", seq: 1, time: 1, data: { message: { role: "user", content: "hi" } } }),
+      sessionEvent({
+        type: "control/requested",
+        seq: 2,
+        time: 2,
+        data: { requestId: "r1", kind: "approval", toolCallId: "tc1", toolName: "run_command", args: {} },
+      }),
+      sessionEvent({ type: "turn/withdrawn", seq: 3, time: 3, data: { seq: 1 } }),
+    ], 3);
+
+    expect(state.entries).toHaveLength(0);
+    expect(state.cursor).toBe(3);
+  });
 });

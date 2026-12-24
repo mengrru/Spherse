@@ -147,10 +147,26 @@ export function applyPersistedEvents<T extends ChatEntryState>(
 }
 
 export function dropTransientProjections<T extends ChatEntryState>(state: T): T {
-  const entries = state.entries.filter(
-    (entry) => entry.seq !== undefined || (entry.kind !== "assistant" && entry.kind !== "tool-result"),
-  );
-  if (entries.length === state.entries.length) return state;
+  let changed = false;
+  const entries: ChatEntry[] = [];
+  for (const entry of state.entries) {
+    if (entry.seq !== undefined || (entry.kind !== "assistant" && entry.kind !== "tool-result")) {
+      entries.push(entry);
+      continue;
+    }
+    if (entry.kind === "tool-result" && entry.control !== undefined) {
+      if (entry.partialResult !== undefined) {
+        changed = true;
+        const { partialResult: _partialResult, ...rest } = entry;
+        entries.push(rest);
+      } else {
+        entries.push(entry);
+      }
+      continue;
+    }
+    changed = true;
+  }
+  if (!changed) return state;
   return { ...state, entries, ...pruneRefs(state, entries) } as T;
 }
 
@@ -268,6 +284,7 @@ function applyUserMessage(
   const message = event.data.message;
   const text = isUserMessage(message) ? extractMessageText(message.content) : "";
   const attachments = extractUserAttachments(message);
+  const time = (isUserMessage(message) ? message.timestamp : undefined) ?? event.time ?? now;
   const match = event.data.source === "triggered"
     ? {}
     : clientId !== undefined
@@ -278,7 +295,7 @@ function applyUserMessage(
     {
       seq: event.seq,
       text,
-      time: message.timestamp ?? now,
+      time,
       ...(attachments ? { attachments } : {}),
       ...(clientId !== undefined ? { clientId } : {}),
       ...(event.data.source === "triggered" ? { source: event.data.source } : {}),
@@ -321,7 +338,7 @@ function applyAssistantStream(
   }
   const entry: AssistantEntry = {
     kind: "assistant",
-    id: transientEntryId(state, streamId),
+    id: nextTransientId("s"),
     streamId,
     text,
     toolCalls: [],
@@ -458,7 +475,12 @@ function applyControlRequested(
   );
   if (existing !== undefined) return state;
 
-  const control: ControlProjection = { requestId, kind, status: "pending" };
+  const control: ControlProjection = {
+    requestId,
+    kind,
+    status: "pending",
+    seq: event.seq,
+  };
   const argsRecord = toArgsRecord(args);
   const index = state.entries.findIndex(
     (entry) => entry.kind === "tool-result" && entry.toolCallId === toolCallId,
@@ -497,11 +519,13 @@ function applyControlResolved(
   );
   if (index < 0) return state;
   const previous = state.entries[index] as ToolResultEntry;
+  const controlSeq = previous.control?.seq;
   const control: ControlProjection = event.data.kind === "approval"
     ? {
         requestId: event.data.requestId,
         kind: "approval",
         status: event.data.approved ? "approved" : "rejected",
+        ...(controlSeq !== undefined ? { seq: controlSeq } : {}),
         approved: event.data.approved ?? false,
         ...(event.data.reason !== undefined ? { reason: event.data.reason } : {}),
         ...(event.data.aborted !== undefined ? { aborted: event.data.aborted } : {}),
@@ -510,6 +534,7 @@ function applyControlResolved(
         requestId: event.data.requestId,
         kind: "question",
         status: event.data.timedOut ? "timeout" : "answered",
+        ...(controlSeq !== undefined ? { seq: controlSeq } : {}),
         ...(event.data.answer !== undefined ? { answer: event.data.answer } : {}),
         timedOut: event.data.timedOut ?? false,
         ...(event.data.aborted !== undefined ? { aborted: event.data.aborted } : {}),
@@ -645,12 +670,6 @@ function findEntryByStreamId(entries: ChatEntry[], streamId: string): number {
   return entries.findIndex(
     (entry) => entry.kind === "assistant" && entry.streamId === streamId && entry.seq === undefined,
   );
-}
-
-function transientEntryId(state: ChatEntryState, streamId: string): EntryId {
-  return state.entries.some((entry) => entry.id === streamId)
-    ? nextTransientId("s")
-    : streamId;
 }
 
 function lastAssistantIndex(entries: ChatEntry[]): number {

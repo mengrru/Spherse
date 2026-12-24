@@ -46,6 +46,7 @@ export interface ControlProjection {
   requestId: string;
   kind: "approval" | "question";
   status: "pending" | "approved" | "rejected" | "answered" | "timeout";
+  seq?: number;
   approved?: boolean;
   answer?: string;
   timedOut?: boolean;

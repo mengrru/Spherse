@@ -45,7 +45,8 @@ describe("entry reducer", () => {
     state = reduceLiveEvents(state, [{ type: "assistant_stream", streamId: "m1", text: "" }], 2);
     expect(state.entries).toHaveLength(1);
     const entryId = state.entries[0].id;
-    expect(entryId).toBe("m1");
+    expect(entryId).toBeTruthy();
+    expect(state.entries[0].streamId).toBe("m1");
     expect(state.openStreamId).toBe(entryId);
 
     state = reduceLiveEvents(state, [{ type: "assistant_stream", streamId: "m1", text: "hello" }], 3);
@@ -65,7 +66,8 @@ describe("entry reducer", () => {
 
     expect(state.entries[0]).toMatchObject({
       kind: "assistant",
-      id: "m1",
+      id: entryId,
+      streamId: "m1",
       seq: 1,
       text: "hello",
       streaming: false,
@@ -287,7 +289,7 @@ describe("entry reducer", () => {
       }),
     ], 1);
     let result = state.entries.find((entry) => entry.kind === "tool-result") as ToolResultEntry;
-    expect(result.control).toEqual({ requestId: "r1", kind: "approval", status: "pending" });
+    expect(result.control).toEqual({ requestId: "r1", kind: "approval", status: "pending", seq: 1 });
 
     state = reduceLiveEvents(state, [
       sessionEvent({
@@ -308,6 +310,7 @@ describe("entry reducer", () => {
       requestId: "r1",
       kind: "approval",
       status: "rejected",
+      seq: 1,
       approved: false,
       reason: "user aborted",
       aborted: true,
@@ -345,6 +348,7 @@ describe("entry reducer", () => {
       requestId: "q1",
       kind: "question",
       status: "answered",
+      seq: 3,
       timedOut: false,
       aborted: true,
     });
@@ -480,25 +484,47 @@ describe("entry reducer", () => {
     let state = createEntryState();
     state = reduceLiveEvents(state, [
       sessionEvent({ type: "turn/start", seq: 0, time: 1, data: {} }),
-      { type: "assistant_stream", streamId: "m1", text: "" },
+      { type: "assistant_stream", streamId: "s1", text: "" },
       sessionEvent({
         type: "assistant/message",
         seq: 1,
         time: 1,
         data: { message: assistantMessage("first", { timestamp: 1 }) },
       }),
+      sessionEvent({ type: "turn/end", seq: 2, time: 1, data: { reason: "completed" } }),
     ], 1);
 
     state = reduceLiveEvents(state, [
-      sessionEvent({ type: "turn/start", seq: 2, time: 2, data: {} }),
-      { type: "assistant_stream", streamId: "m1", text: "second" },
+      sessionEvent({ type: "turn/start", seq: 3, time: 2, data: {} }),
+      { type: "assistant_stream", streamId: "s1", text: "second" },
     ], 2);
 
     expect(state.entries).toHaveLength(2);
     expect(state.entries[0]).toMatchObject({ seq: 1, text: "first", streaming: false });
-    expect(state.entries[1]).toMatchObject({ streamId: "m1", text: "second", streaming: true });
+    expect(state.entries[1]).toMatchObject({ streamId: "s1", text: "second", streaming: true });
     expect(state.entries[1].id).not.toBe(state.entries[0].id);
     expect(state.openStreamId).toBe(state.entries[1].id);
+
+    const secondId = state.entries[1].id;
+    state = reduceLiveEvents(state, [
+      sessionEvent({
+        type: "assistant/message",
+        seq: 4,
+        time: 2,
+        data: { message: assistantMessage("second final", { timestamp: 2 }) },
+      }),
+      sessionEvent({ type: "turn/end", seq: 5, time: 2, data: { reason: "completed" } }),
+    ], 2);
+
+    expect(state.entries).toHaveLength(2);
+    expect(state.entries[1]).toMatchObject({
+      id: secondId,
+      seq: 4,
+      text: "second final",
+      streaming: false,
+    });
+    expect(state.entries.filter((entry) => entry.kind === "assistant" && entry.streaming)).toHaveLength(0);
+    expect(state.openStreamId).toBeNull();
   });
 
   it("removes abandoned seqs on turn/retried and allows the next stream to start cleanly", () => {
@@ -529,10 +555,10 @@ describe("entry reducer", () => {
     expect(state.openStreamId).toBeNull();
     expect(state.ownerAssistantId).toBeNull();
 
-    state = reduceLiveEvents(state, [{ type: "assistant_stream", streamId: "m1", text: "streaming" }], 6);
+    state = reduceLiveEvents(state, [{ type: "assistant_stream", streamId: "s1", text: "streaming" }], 6);
     expect(state.entries).toHaveLength(2);
-    expect(state.entries[1]).toMatchObject({ id: "m1", text: "streaming", streaming: true });
-    expect(state.openStreamId).toBe("m1");
+    expect(state.entries[1]).toMatchObject({ streamId: "s1", text: "streaming", streaming: true });
+    expect(state.openStreamId).toBe(state.entries[1].id);
   });
 
   it("reconcileSessionReady advances cursor and updates running state", () => {

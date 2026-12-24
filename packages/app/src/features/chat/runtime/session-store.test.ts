@@ -459,7 +459,7 @@ describe("chat session store", () => {
 
     const recovered = session();
     expect(recovered.entries.map((entry) => entry.kind)).toEqual(["user", "assistant"]);
-    expect(recovered.entries[1]).toMatchObject({ id: "m1", seq: 2, text: "done", streaming: false });
+    expect(recovered.entries[1]).toMatchObject({ streamId: "m1", seq: 2, text: "done", streaming: false });
     expect(recovered.entries.filter((entry) => entry.kind === "assistant" && entry.streaming)).toHaveLength(0);
     expect(recovered.streaming).toBe(false);
     expect(recovered.cursor).toBe(3);
@@ -550,7 +550,7 @@ describe("chat session store", () => {
 
     const assistants = session().entries.filter((entry) => entry.kind === "assistant") as AssistantEntry[];
     expect(assistants).toHaveLength(1);
-    expect(assistants[0]).toMatchObject({ id: "m1", text: "final", seq: 4 });
+    expect(assistants[0]).toMatchObject({ streamId: "m1", text: "final", seq: 4 });
     expect(session().cursor).toBe(4);
   });
 
@@ -657,5 +657,64 @@ describe("chat session store", () => {
       limit: 20,
     });
     expect(session().entries).toHaveLength(1);
+  });
+
+  it("preserves pending control/requested across cursor reconnect whether missed or already seen", async () => {
+    const { projectRpc } = createMockProjectClient();
+    await attachAndOpen("s1", projectRpc);
+    sessionEvent({ type: "user/message", seq: 1, time: 1, data: { message: { role: "user", content: "run" } } });
+    sessionEvent({ type: "turn/start", seq: 2, time: 2, data: {} });
+    await flush();
+    expect(session().cursor).toBe(2);
+
+    await reopenTransport();
+    expect(lastSub().since).toBe(2);
+    ack();
+    await flush();
+    serverEvent({ type: "session_ready", lastSeq: 3, replay: true, running: true });
+    serverEvent({
+      type: "replay_events",
+      events: [
+        {
+          type: "control/requested",
+          seq: 3,
+          time: 3,
+          data: {
+            requestId: "req-1",
+            kind: "approval",
+            toolCallId: "tc1",
+            toolName: "run_command",
+            args: { command: "ls" },
+          },
+        },
+      ],
+    });
+    serverEvent({ type: "replay_done" });
+    serverEvent({ type: "tool_start", toolCallId: "tc1", toolName: "run_command", args: { command: "ls" } });
+    await flush();
+
+    const afterMissedControl = session().entries.find((e) => e.kind === "tool-result");
+    expect(afterMissedControl).toMatchObject({
+      kind: "tool-result",
+      toolCallId: "tc1",
+      control: { requestId: "req-1", kind: "approval", status: "pending" },
+    });
+    expect(session().cursor).toBe(3);
+
+    await reopenTransport();
+    expect(lastSub().since).toBe(3);
+    ack();
+    await flush();
+    serverEvent({ type: "session_ready", lastSeq: 3, replay: true, running: true });
+    serverEvent({ type: "replay_done" });
+    serverEvent({ type: "tool_start", toolCallId: "tc1", toolName: "run_command", args: { command: "ls" } });
+    await flush();
+
+    const afterZeroEventReconnect = session().entries.find((e) => e.kind === "tool-result");
+    expect(afterZeroEventReconnect).toMatchObject({
+      kind: "tool-result",
+      toolCallId: "tc1",
+      control: { requestId: "req-1", kind: "approval", status: "pending" },
+    });
   });
 });
