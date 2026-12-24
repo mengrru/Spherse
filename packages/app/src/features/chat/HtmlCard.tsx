@@ -14,17 +14,14 @@ import { mergeRefs } from "../../lib/utils";
 import {
   buildFileSrcDoc,
   buildInlineSrcDoc,
-  buildOpaqueFallbackSrcDoc,
   CROSS_ORIGIN_SANDBOX_IFRAME_SANDBOX,
   directoryOfPath,
   ensureCharset,
-  ensureScrollable,
-  ensureSdk,
-  injectRuntimeScript,
   isImageFile,
   OPAQUE_IFRAME_SANDBOX,
   type HtmlRuntimeContext,
 } from "../../lib/html-sandbox";
+import { useSandboxHtmlSource } from "../../components/sandbox-html-source";
 import { usePreviewTicketStatus } from "../../stores/preview-ticket-store";
 import { useSdkIframeRef } from "../../ui-sdk/iframe-registry";
 
@@ -32,12 +29,6 @@ interface HtmlCardRendererProps {
   card: HtmlCard;
   defaultCollapsed?: boolean;
 }
-
-type BrowserCardState =
-  | { kind: "loading" }
-  | { kind: "sandbox-url"; url: string; origin: string }
-  | { kind: "opaque-srcdoc"; srcDoc: string }
-  | { kind: "error" };
 
 function sanitizeFileName(name: string): string {
   return name.replace(/[\\/:*?"<>|]/g, "_").trim() || "untitled";
@@ -56,13 +47,6 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
   const baseDir = useMemo(() => (card.file_path ? directoryOfPath(card.file_path) : ""), [card.file_path]);
   const [fetchedHtml, setFetchedHtml] = useState<string | null>(null);
   const [fetchError, setFetchError] = useState(false);
-  const [browserState, setBrowserState] = useState<BrowserCardState>({ kind: "loading" });
-  const registeredOrigin = browserState.kind === "sandbox-url" ? browserState.origin : null;
-  const sdkIframeRef = useSdkIframeRef(projectId, baseDir, {
-    container: "chat-card",
-    sandboxOrigin: registeredOrigin,
-  });
-  const mergedIframeRef = useMemo(() => mergeRefs(iframeRef, sdkIframeRef), [sdkIframeRef]);
   const [expanded, setExpanded] = useState(false);
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
   const userTouched = useRef(false);
@@ -84,6 +68,22 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
   }, [defaultCollapsed]);
 
   const isImage = !!card.file_path && isImageFile(card.file_path);
+  const effectiveHtml = card.html ?? fetchedHtml;
+  const browserState = useSandboxHtmlSource({
+    kind: "inline",
+    sandbox,
+    projectId,
+    html: effectiveHtml,
+    baseDir,
+    runtime,
+    enabled: !collapsed && !isImage,
+  });
+  const registeredOrigin = browserState.kind === "sandbox-url" ? browserState.origin : null;
+  const sdkIframeRef = useSdkIframeRef(projectId, baseDir, {
+    container: "chat-card",
+    sandboxOrigin: registeredOrigin,
+  });
+  const mergedIframeRef = useMemo(() => mergeRefs(iframeRef, sdkIframeRef), [sdkIframeRef]);
 
   const previewUrl = useMemo(() => {
     void readyEpoch;
@@ -137,63 +137,6 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
       cancelled = true;
     };
   }, [collapsed, previewUrl, card.html, card.file_path, isImage, sandbox, projectId]);
-
-  const effectiveHtml = card.html ?? fetchedHtml;
-
-  useEffect(() => {
-    if (!sandbox || collapsed || isImage || effectiveHtml === null) return;
-    let cancelled = false;
-    let disposeCard: (() => void) | null = null;
-    let ownedBlobUrls: string[] = [];
-    setBrowserState({ kind: "loading" });
-
-    void (async () => {
-      const ready = await sandbox.ensureReady().catch(() => false);
-      if (cancelled) return;
-      const activeOrigin = ready ? sandbox.getActiveSandboxOrigin() : null;
-      if (ready && activeOrigin) {
-        const prepared = injectRuntimeScript(
-          ensureSdk(ensureScrollable(ensureCharset(effectiveHtml))),
-          runtime,
-        );
-        const registered = sandbox.registerCard({
-          projectId,
-          html: prepared,
-          baseDir,
-        });
-        if (registered) {
-          disposeCard = registered.dispose;
-          setBrowserState({ kind: "sandbox-url", url: registered.url, origin: activeOrigin });
-          return;
-        }
-      }
-
-      try {
-        const built = await buildOpaqueFallbackSrcDoc({
-          html: effectiveHtml,
-          projectId,
-          baseDir,
-          sandbox,
-          runtime,
-          scrollable: true,
-        });
-        if (cancelled) {
-          built.blobUrls.forEach((u) => URL.revokeObjectURL(u));
-          return;
-        }
-        ownedBlobUrls = built.blobUrls;
-        setBrowserState({ kind: "opaque-srcdoc", srcDoc: built.srcDoc });
-      } catch {
-        if (!cancelled) setBrowserState({ kind: "error" });
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      disposeCard?.();
-      ownedBlobUrls.forEach((u) => URL.revokeObjectURL(u));
-    };
-  }, [sandbox, collapsed, isImage, effectiveHtml, projectId, baseDir, runtime]);
 
   useEffect(() => {
     if (!expanded) return;

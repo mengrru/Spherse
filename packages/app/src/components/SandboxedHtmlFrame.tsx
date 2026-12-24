@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useMemo, type CSSProperties } from "react";
 import { useHostBridgeOrNull } from "../context/host-bridge-context";
 import { useResourceClient } from "../lib/use-connection";
 import {
-  buildOpaqueFallbackSrcDoc,
   CROSS_ORIGIN_SANDBOX_IFRAME_SANDBOX,
   directoryOfPath,
   OPAQUE_IFRAME_SANDBOX,
@@ -11,6 +10,7 @@ import { useFadeReveal } from "../hooks/use-fade-reveal";
 import { cn } from "../lib/utils";
 import { usePreviewTicketStatus } from "../stores/preview-ticket-store";
 import { useSdkIframeRef, type SdkContainer } from "../ui-sdk/iframe-registry";
+import { useSandboxHtmlSource } from "./sandbox-html-source";
 
 export interface SandboxedHtmlFrameProps {
   projectId: string;
@@ -23,14 +23,6 @@ export interface SandboxedHtmlFrameProps {
   onError?: () => void;
   onLoad?: () => void;
 }
-
-type BrowserRenderState =
-  | { kind: "loading" }
-  | { kind: "sandbox-url"; url: string; origin: string }
-  | { kind: "opaque-srcdoc"; srcDoc: string; seq: number }
-  | { kind: "error" };
-
-let opaqueSrcDocSeq = 0;
 
 export function SandboxedHtmlFrame({
   projectId,
@@ -48,76 +40,25 @@ export function SandboxedHtmlFrame({
   const resources = useResourceClient(projectId);
   const { ready: ticketReady, readyEpoch } = usePreviewTicketStatus(projectId);
   const baseDir = useMemo(() => directoryOfPath(filePath), [filePath]);
-  const [browserState, setBrowserState] = useState<BrowserRenderState>({ kind: "loading" });
+  const browserState = useSandboxHtmlSource({
+    kind: "file",
+    sandbox,
+    projectId,
+    filePath,
+    baseDir,
+    reloadKey,
+    onError,
+  });
   const registeredOrigin = browserState.kind === "sandbox-url" ? browserState.origin : null;
   const iframeRef = useSdkIframeRef(projectId, baseDir, {
     container,
     sandboxOrigin: registeredOrigin,
   });
-  const onErrorRef = useRef(onError);
-
-  useEffect(() => {
-    onErrorRef.current = onError;
-  }, [onError]);
-
-  useEffect(() => {
-    if (!sandbox) return;
-    let cancelled = false;
-    let ownedBlobUrls: string[] = [];
-    setBrowserState({ kind: "loading" });
-
-    void (async () => {
-      const ready = await sandbox.ensureReady().catch(() => false);
-      if (cancelled) return;
-      const activeOrigin = ready ? sandbox.getActiveSandboxOrigin() : null;
-      if (ready && activeOrigin) {
-        const url = sandbox.getFileFrameUrl(projectId, filePath, reloadKey);
-        if (url) {
-          setBrowserState({ kind: "sandbox-url", url, origin: activeOrigin });
-          return;
-        }
-      }
-      try {
-        const res = await sandbox.readPreviewResource(projectId, filePath);
-        if (cancelled) return;
-        if (res.status !== 200) {
-          setBrowserState({ kind: "error" });
-          onErrorRef.current?.();
-          return;
-        }
-        const html = new TextDecoder().decode(res.body);
-        const built = await buildOpaqueFallbackSrcDoc({
-          html,
-          projectId,
-          baseDir,
-          sandbox,
-        });
-        if (cancelled) {
-          built.blobUrls.forEach((u) => URL.revokeObjectURL(u));
-          return;
-        }
-        ownedBlobUrls = built.blobUrls;
-        opaqueSrcDocSeq += 1;
-        setBrowserState({ kind: "opaque-srcdoc", srcDoc: built.srcDoc, seq: opaqueSrcDocSeq });
-      } catch {
-        if (!cancelled) {
-          setBrowserState({ kind: "error" });
-          onErrorRef.current?.();
-        }
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      ownedBlobUrls.forEach((u) => URL.revokeObjectURL(u));
-    };
-  }, [sandbox, projectId, filePath, baseDir, reloadKey]);
 
   const directPreviewUrl = useMemo(() => {
     void readyEpoch;
-    void reloadKey;
     if (sandbox || !ticketReady || !resources) return "";
-    return resources.getPreviewUrl(filePath);
+    return resources.getPreviewUrl(filePath, reloadKey > 0 ? reloadKey : undefined);
   }, [sandbox, ticketReady, readyEpoch, resources, filePath, reloadKey]);
 
   const frameKey = sandbox

@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chatScope, type RpcClientFrame, type SessionMessagesPageResponse } from "@spherse/contracts";
 import { createMockProjectRpc, installFakeRpc, type FakeRpc } from "../../../test/rpc";
+import {
+  clearAllPendingInitialMessages,
+  setPendingInitialMessage,
+} from "../../../lib/pending-initial-messages";
 import { useChatSessionStore } from "./session-store";
 import type { AssistantEntry, ToolResultEntry, UserEntry } from "../model/entry";
 
@@ -122,8 +126,9 @@ describe("chat session store", () => {
     expect(session().attachedCount).toBe(2);
   });
 
-  it("sends the initial message when the session re-attaches before the link opens", async () => {
-    useChatSessionStore.getState().attach(createMockProjectClient().projectRpc, "s1", BASE_URL, "p1", "a1", "hello");
+  it("sends the queued initial message when the session re-attaches before the link opens", async () => {
+    setPendingInitialMessage("p1", "s1", "hello");
+    useChatSessionStore.getState().attach(createMockProjectClient().projectRpc, "s1", BASE_URL, "p1", "a1");
     useChatSessionStore.getState().attach(createMockProjectClient().projectRpc, "s1", BASE_URL, "p1", "a1");
     await flush();
     ack();
@@ -135,6 +140,7 @@ describe("chat session store", () => {
       params: { projectId: "p1", agentId: "a1", sessionId: "s1", content: "hello" },
     });
     expect(session().entries[0]).toMatchObject({ kind: "user", text: "hello" });
+    clearAllPendingInitialMessages();
   });
 
   it("sends an optimistic user entry with a clientId", async () => {

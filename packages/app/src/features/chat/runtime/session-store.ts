@@ -1,4 +1,8 @@
 import { create } from "zustand";
+import {
+  clearProjectPendingInitialMessages,
+  consumePendingInitialMessage,
+} from "../../../lib/pending-initial-messages";
 import type { ProjectRpcClient } from "../../../lib/rpc/typed";
 import type { SendableImage } from "../types";
 import { reduceLiveEvents } from "../model/entry-reducer";
@@ -19,7 +23,6 @@ interface ChatSessionStoreActions {
     baseUrl: string,
     projectId: string,
     agentId: string,
-    initialMessage?: string,
     accessToken?: string | null,
   ) => void;
   detach: (sessionId: string) => void;
@@ -102,7 +105,10 @@ export const useChatSessionStore = create<ChatSessionStoreState & ChatSessionSto
     getSession,
     updateSession,
     getLink: (sessionId) => lifecycle.getLink(sessionId),
-    getInitialMessage: (sessionId) => lifecycle.getInitialMessage(sessionId),
+    consumeInitialMessage: (sessionId) => {
+      const session = getSession(sessionId);
+      return session ? consumePendingInitialMessage(session.projectId, sessionId) : undefined;
+    },
   });
 
   sendInitialMessage = (sessionId) => outbound.sendInitialMessage(sessionId);
@@ -112,7 +118,7 @@ export const useChatSessionStore = create<ChatSessionStoreState & ChatSessionSto
   return {
     sessions: {},
 
-    attach(rpc, sessionId, baseUrl, projectId, agentId, initialMessage, accessToken) {
+    attach(rpc, sessionId, baseUrl, projectId, agentId, accessToken) {
       set((state) => {
         const existing = state.sessions[sessionId];
         if (existing) {
@@ -141,7 +147,6 @@ export const useChatSessionStore = create<ChatSessionStoreState & ChatSessionSto
         agentId,
         sessionId,
         accessToken: accessToken ?? null,
-        ...(initialMessage !== undefined ? { initialMessage } : {}),
       });
     },
 
@@ -154,6 +159,7 @@ export const useChatSessionStore = create<ChatSessionStoreState & ChatSessionSto
     },
 
     disconnectProject(projectId) {
+      clearProjectPendingInitialMessages(projectId);
       lifecycle.disconnectProject(projectId);
     },
 

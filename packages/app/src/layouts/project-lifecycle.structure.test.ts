@@ -39,7 +39,6 @@ describe("closeProjectCascade structure", () => {
     const stores = findProjectScopedStores();
 
     expect(stores).toEqual(expect.arrayContaining([
-      "useProjectDataStore",
       "useAgentSessionListUiStore",
       "useTriggerStore",
       "useFloatingChatStore",

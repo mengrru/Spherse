@@ -1,23 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback } from "react";
 import { useI18n } from "@spherse/i18n/react";
 import { SandboxedHtmlFrame } from "../../components/SandboxedHtmlFrame";
 import { useProjectCtx } from "../../context/project-context";
 import { useProjectRpc, useResourceClient } from "../../lib/use-connection";
-import { useWelcomePage } from "../../queries/welcome-page";
-import { useBusSubscription } from "../../hooks/useBusSubscription";
+import { invalidateWelcomePage, useWelcomePage } from "../../queries/welcome-page";
 import { useFadeReveal } from "../../hooks/use-fade-reveal";
+import { useWatchedHtmlFile } from "../../hooks/use-watched-html-file";
 import { cn } from "../../lib/utils";
 import { usePreviewTicketStatus } from "../../stores/preview-ticket-store";
 
 const HTML_EXTENSIONS = new Set(["html", "htm"]);
 
 function getFileExtension(filePath: string): string {
-  const ext = filePath.split(".").pop()?.toLowerCase() ?? "";
-  return ext;
-}
-
-function normalizePath(p: string): string {
-  return p.replace(/\\/g, "/");
+  return filePath.split(".").pop()?.toLowerCase() ?? "";
 }
 
 export function WelcomePage({
@@ -30,38 +25,22 @@ export function WelcomePage({
   const rpc = useProjectRpc(projectId);
   const resources = useResourceClient(projectId);
   const { readyEpoch } = usePreviewTicketStatus(projectId);
-  void readyEpoch;
-  const { data, isError } = useWelcomePage(projectId, rpc, resources);
-  const [loadError, setLoadError] = useState(false);
-  const [reloadKey, setReloadKey] = useState(0);
+  const { data, isError } = useWelcomePage(projectId, rpc);
 
   const path = isError ? null : data?.path;
-  const imageReveal = useFadeReveal(`${projectId}:${path ?? ""}:${reloadKey}:${readyEpoch}`);
+  const watchPath = isError ? null : (data?.watchPath ?? null);
+  const handleMissingFileCreated = useCallback(() => {
+    void invalidateWelcomePage(projectId);
+  }, [projectId]);
 
-  const pathRef = useRef(path);
-  useEffect(() => {
-    pathRef.current = path;
-  }, [path]);
-
-  const reloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useBusSubscription(projectId, "fs-watch", (_type, payload) => {
-    const current = pathRef.current;
-    if (!current) return;
-    const changedPath = normalizePath((payload as { path?: string } | null)?.path ?? "");
-    if (changedPath !== normalizePath(current)) return;
-    if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
-    reloadTimerRef.current = setTimeout(() => {
-      setLoadError(false);
-      setReloadKey((k) => k + 1);
-    }, 300);
+  const { reloadKey, loadError, markLoadError } = useWatchedHtmlFile({
+    projectId,
+    path,
+    watchPath,
+    onWatchChangeWhenMissing: handleMissingFileCreated,
   });
 
-  useEffect(() => {
-    return () => {
-      if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
-    };
-  }, []);
+  const imageReveal = useFadeReveal(`${projectId}:${path ?? ""}:${reloadKey}:${readyEpoch}`);
 
   if (path === undefined) return null;
   if (path === null) return <>{fallback}</>;
@@ -86,12 +65,12 @@ export function WelcomePage({
         reloadKey={reloadKey}
         className="flex-1 w-full border-0"
         title={t("welcome-page.title")}
-        onError={() => setLoadError(true)}
+        onError={markLoadError}
       />
     );
   }
 
-  const previewUrl = resources.getPreviewUrl(path);
+  const previewUrl = resources.getPreviewUrl(path, reloadKey > 0 ? reloadKey : undefined);
   if (!previewUrl) return null;
 
   return (
@@ -106,7 +85,7 @@ export function WelcomePage({
         onAnimationEnd={imageReveal.onAnimationEnd}
         onError={() => {
           imageReveal.onError();
-          setLoadError(true);
+          markLoadError();
         }}
       />
     </div>

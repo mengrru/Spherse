@@ -25,7 +25,6 @@ export interface SessionLinkParams {
   agentId: string;
   sessionId: string;
   accessToken: string | null;
-  initialMessage?: string;
 }
 
 export interface SessionLinkHandlers {

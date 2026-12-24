@@ -168,7 +168,7 @@ export function ContentView({
   }
 
   if (isImage && !error) {
-    const imageUrl = resources.getPreviewUrl(filePath);
+    const imageUrl = resources.getPreviewUrl(filePath, refreshKey > 0 ? refreshKey : undefined);
     return (
       <div className="flex flex-1 items-center justify-center overflow-auto bg-muted p-4">
         {imageUrl ? (

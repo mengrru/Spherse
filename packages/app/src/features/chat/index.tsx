@@ -26,7 +26,6 @@ export interface ChatProps {
   sessionId: string;
   agent: AgentSummary;
   onNavigateToPath?: (path: string) => void;
-  initialMessage?: string;
   onClose?: () => void;
   hideHeader?: boolean;
   locateSeq?: number | null;
@@ -35,7 +34,7 @@ export interface ChatProps {
 
 const NOOP = () => {};
 
-export function Chat({ sessionId, agent, onNavigateToPath, initialMessage, onClose, hideHeader, locateSeq = null, onLocated }: ChatProps) {
+export function Chat({ sessionId, agent, onNavigateToPath, onClose, hideHeader, locateSeq = null, onLocated }: ChatProps) {
   const bridge = useHostBridge();
   const { projectId } = useProjectCtx();
   const rpc = useProjectRpc(projectId);
@@ -80,7 +79,6 @@ export function Chat({ sessionId, agent, onNavigateToPath, initialMessage, onClo
     baseUrl,
     projectId,
     agentId: agent.id,
-    initialMessage,
     accessToken,
   });
   const { containerRef, isAtBottom, scrollToBottom } = useChatScroll(entries, sessionId, loadingMore, thinking);

@@ -1,6 +1,5 @@
 import type { HostBridge } from "../lib/host-bridge";
 import { useAppStore } from "../stores/app-store";
-import { useProjectDataStore } from "../stores/project-data-store";
 import { clearProjectQueries } from "../queries/project";
 import { clearLastRoute } from "../lib/localstorage/last-route";
 import { clearProjectNavHistory } from "../lib/use-project-navigation";
@@ -35,7 +34,6 @@ export async function closeProjectCascade(
   useCustomSidePanelStore.getState().clearProject(projectId);
   usePreviewTicketStore.getState().clearProject(projectId);
   useAgentThemeStore.getState().clearProject(projectId);
-  useProjectDataStore.getState().clearProjectData(projectId);
   clearProjectNavHistory(projectId);
   clearLastRoute(projectId);
   return nextProjectId;

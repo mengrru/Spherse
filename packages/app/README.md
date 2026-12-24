@@ -79,7 +79,7 @@ src/
 
 ### TanStack Query
 
-- 服务端数据不得复制进 Zustand。`project-data-store` 只保存初始消息（initialMessage）一个运行时投影；chat 会话状态（连接、entries、分页）以 `features/chat/runtime/session-store` 为单一事实源，不做跨 store 镜像。
+- 服务端数据不得复制进 Zustand。新建会话的待发首条消息由 `lib/pending-initial-messages.ts` 一次性消费；chat 会话状态（连接、entries、分页）以 `features/chat/runtime/session-store` 为单一事实源，不做跨 store 镜像。
 - Query 代码统一放在 `queries/`：`client.ts` 持有单例，`keys.ts` 定义 key factory，领域文件管理查询、mutation、失效和命令式访问。
 - query key 必须包含 `projectId`；关闭项目时清除该项目的全部 query cache。
 - React 组件使用 query hook；UI SDK、bus callback 等非 React 边界使用 query 层提供的命令式 facade，不在调用方拼 key 或实现 cache-first fallback。

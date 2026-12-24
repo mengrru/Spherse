@@ -13,7 +13,6 @@ export function useChatSession({
   baseUrl,
   projectId,
   agentId,
-  initialMessage,
   accessToken,
 }: {
   rpc: ProjectRpcClient;
@@ -21,7 +20,6 @@ export function useChatSession({
   baseUrl: string;
   projectId: string;
   agentId: string;
-  initialMessage?: string;
   accessToken?: string | null;
 }) {
   useEffect(() => {
@@ -31,11 +29,10 @@ export function useChatSession({
       baseUrl,
       projectId,
       agentId,
-      initialMessage,
       accessToken,
     );
     return () => useChatSessionStore.getState().detach(sessionId);
-  }, [rpc, sessionId, baseUrl, projectId, agentId, initialMessage, accessToken]);
+  }, [rpc, sessionId, baseUrl, projectId, agentId, accessToken]);
 
   const timeline = useChatGroups(sessionId);
   const streaming = useChatSessionStore(
