@@ -610,6 +610,27 @@ test.describe("resource plane via SW", () => {
     await cardFrame.locator("#go").click();
     await expect(cardFrame.locator("#out")).toContainText('"path":"from-card.txt"', { timeout: 15000 });
     await expect(page.getByText("from-card.txt", { exact: true })).toBeVisible({ timeout: 15000 });
+
+    await agentsRow.click();
+    const renameTarget = page.getByText("from-card.txt", { exact: true });
+    await renameTarget.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "重命名" }).click();
+
+    const renameInput = page.locator("aside").getByRole("textbox");
+    await expect(renameInput).toBeVisible({ timeout: 5000 });
+    await expect(renameInput).toHaveValue("from-card.txt");
+    await expect(renameInput).toBeFocused();
+
+    await page.keyboard.type("renamed-card.txt");
+    await page.keyboard.press("Enter");
+
+    await expect(page.getByText("renamed-card.txt", { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText("from-card.txt", { exact: true })).toHaveCount(0);
+    const renamedRead = await rpcCall<{ content: string }>(page, "content.read", {
+      projectId,
+      path: "renamed-card.txt",
+    });
+    expect(renamedRead.content).toBe("card payload");
   });
 
   test("handles concurrent OPFS reads/writes without hanging when switching side panel, expanding folders, previewing HTML, and switching chat during active streaming", async ({

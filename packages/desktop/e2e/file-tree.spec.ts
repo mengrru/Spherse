@@ -182,6 +182,62 @@ test("cancel creating a file with Escape", async () => {
   }
 });
 
+test("rename a file via context menu keeps inline input focused and persists", async () => {
+  const project = await createFileTreeProject();
+  const { app, page } = await launchFileTreeApp(project);
+
+  try {
+    await treeButton(page, "docs").click();
+    const guideRow = treeButton(page, "guide.md");
+    await expect(guideRow).toBeVisible();
+
+    await treeButton(page, "README.md").click();
+    await guideRow.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "重命名" }).click();
+
+    const input = sidebar(page).getByRole("textbox");
+    await expect(input).toBeVisible();
+    await expect(input).toHaveValue("guide.md");
+    await expect(input).toBeFocused();
+
+    await page.keyboard.type("handbook.md");
+    await page.keyboard.press("Enter");
+
+    await expect(treeButton(page, "handbook.md")).toBeVisible({ timeout: 5000 });
+    await expect(treeButton(page, "guide.md")).not.toBeVisible();
+  } finally {
+    await closeApp(app);
+  }
+});
+
+test("rename an expanded directory via context menu keeps subtree expanded", async () => {
+  const project = await createFileTreeProject();
+  const { app, page } = await launchFileTreeApp(project);
+
+  try {
+    await treeButton(page, "docs").click();
+    await expect(treeButton(page, "guide.md")).toBeVisible();
+
+    await treeButton(page, "README.md").click();
+    await treeButton(page, "docs").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "重命名" }).click();
+
+    const input = sidebar(page).getByRole("textbox");
+    await expect(input).toBeVisible();
+    await expect(input).toHaveValue("docs");
+    await expect(input).toBeFocused();
+
+    await page.keyboard.type("guides");
+    await page.keyboard.press("Enter");
+
+    await expect(treeButton(page, "guides")).toBeVisible({ timeout: 5000 });
+    await expect(treeButton(page, "docs")).not.toBeVisible();
+    await expect(treeButton(page, "guide.md")).toBeVisible();
+  } finally {
+    await closeApp(app);
+  }
+});
+
 test("delete a file via context menu and confirm", async () => {
   const project = await createFileTreeProject();
   const { app, page } = await launchFileTreeApp(project);
