@@ -1,12 +1,4 @@
-/**
- * Runtime context (project / agent / session identity).
- *
- * Two delivery paths, matching how the SDK is injected:
- *  - srcDoc inline injection: the host writes `window.__SPHERSE__` synchronously into the
- *    iframe document before the script runs → available immediately.
- *  - `<script src>` preview serving: the host posts `spherse:runtime` asynchronously after
- *    the iframe loads → resolved via `getRuntime()`.
- */
+import { call } from "./messaging.js";
 
 export interface SpherseRuntime {
   sessionId: string;
@@ -20,12 +12,20 @@ declare global {
   }
 }
 
-type RuntimeWaiter = (value: SpherseRuntime) => void;
+type RuntimeWaiter = (value: SpherseRuntime | null) => void;
 
 let runtime: SpherseRuntime | null = null;
+let resolved = false;
+let inflight: Promise<SpherseRuntime | null> | null = null;
 let waiters: RuntimeWaiter[] = [];
 
 type RuntimeMessage = { type: "spherse:runtime" } & Partial<SpherseRuntime>;
+
+function flushWaiters(value: SpherseRuntime | null): void {
+  const pending = waiters;
+  waiters = [];
+  for (const resolve of pending) resolve(value);
+}
 
 function applyRuntime(message: RuntimeMessage): void {
   if (!message.sessionId) return;
@@ -34,29 +34,27 @@ function applyRuntime(message: RuntimeMessage): void {
     agentId: message.agentId,
     projectId: message.projectId,
   };
-  // Mirror to the injected global so HTML that reads window.__SPHERSE__ directly still
-  // works under the async (<script src>) delivery path.
+  resolved = true;
   try {
     window.__SPHERSE__ = runtime;
   } catch {
-    // window may be read-only in some embedding contexts; ignore.
+    void 0;
   }
-  const pending = waiters;
-  waiters = [];
-  for (const resolve of pending) resolve(runtime);
+  flushWaiters(runtime);
 }
 
-/** Read the synchronous injected global, if present (srcDoc path). */
 export function seedFromInjectedGlobal(): void {
   try {
     const injected = window.__SPHERSE__;
-    if (injected && injected.sessionId) runtime = injected;
+    if (injected && injected.sessionId) {
+      runtime = injected;
+      resolved = true;
+    }
   } catch {
-    // ignore read-only access
+    void 0;
   }
 }
 
-/** Wire up the `message` listener that receives `spherse:runtime` (preview path). */
 export function installRuntimeListener(): void {
   window.addEventListener("message", (event: MessageEvent) => {
     if (event.source !== window.parent) return;
@@ -65,15 +63,41 @@ export function installRuntimeListener(): void {
   });
 }
 
-/** Resolve once runtime is available (immediately if already seeded). */
-export function getRuntime(): Promise<SpherseRuntime> {
-  return new Promise((resolve) => {
-    if (runtime) resolve(runtime);
-    else waiters.push(resolve);
-  });
+export function getRuntime(): Promise<SpherseRuntime | null> {
+  if (resolved) return Promise.resolve(runtime);
+  if (!inflight) {
+    inflight = new Promise<SpherseRuntime | null>((resolve) => {
+      let settled = false;
+      const finish = (value: SpherseRuntime | null) => {
+        if (settled) return;
+        settled = true;
+        inflight = null;
+        resolve(value);
+      };
+      waiters.push(finish);
+      call<SpherseRuntime | null>("runtime.get", {}).then(
+        (result) => {
+          if (settled) return;
+          if (result && typeof result === "object" && typeof result.sessionId === "string" && result.sessionId) {
+            applyRuntime({ type: "spherse:runtime", ...result });
+            return;
+          }
+          runtime = null;
+          resolved = true;
+          flushWaiters(null);
+        },
+        () => {
+          if (settled) return;
+          const idx = waiters.indexOf(finish);
+          if (idx >= 0) waiters.splice(idx, 1);
+          finish(null);
+        },
+      );
+    });
+  }
+  return inflight;
 }
 
-/** Synchronous accessor used by the `spherse.runtime` getter; null until seeded. */
 export function peekRuntime(): SpherseRuntime | null {
   return runtime;
 }

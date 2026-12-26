@@ -1,9 +1,8 @@
-import { useContext, useEffect } from "react";
+import { useCallback, useContext } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { dispatchAction } from "./registry";
 import { checkRateLimit } from "./rate-limit";
-import { getRegisteredSdkIframe } from "./iframe-registry";
 import { respond } from "./respond";
 import type { ActionContext } from "./types";
 import type { ResourceClient } from "../lib/rpc/resource-client";
@@ -11,49 +10,38 @@ import type { ProjectRpcClient } from "../lib/rpc/typed";
 import { useHostBridge } from "../context/host-bridge-context";
 import { getFeatureEnv } from "../lib/feature-registry";
 import { getRuntimeCapabilities } from "../queries/capabilities";
+import {
+  isAllowedSdkOrigin,
+  useSdkMessageRouter,
+  type VerifiedSdkMessage,
+} from "./use-sdk-message-router";
 
-export function isAllowedSdkOrigin(
-  eventOrigin: string,
-  expectedSandboxOrigin: string | null,
-): boolean {
-  if (expectedSandboxOrigin) {
-    return eventOrigin === expectedSandboxOrigin;
-  }
-  return eventOrigin === "null";
-}
+export { isAllowedSdkOrigin };
 
-export function useSpherseMessageListener(
+export function useActionMessageHandler(
   projectId: string,
   rpc: ProjectRpcClient | null,
   resources: ResourceClient | null = null,
-): void {
+): (msg: VerifiedSdkMessage) => void {
   const navigate = useNavigate();
   const bridge = useHostBridge();
   const queryClient = useContext(QueryClientContext);
 
-  useEffect(() => {
-    if (!rpc) return;
-
-    const handler = (event: MessageEvent) => {
-      if (event.data?.type !== "spherse:action") return;
-      if (typeof event.data.action !== "string") return;
-      const entry = getRegisteredSdkIframe(event.source);
-      if (!entry || entry.projectId !== projectId) return;
-      const expectedOrigin =
-        entry.sandboxOrigin !== undefined
-          ? entry.sandboxOrigin
-          : (bridge.previewSandbox?.getActiveSandboxOrigin() ?? null);
-      if (!isAllowedSdkOrigin(event.origin, expectedOrigin)) return;
+  return useCallback(
+    ({ event, entry, source, targetOrigin }: VerifiedSdkMessage) => {
+      if (!rpc) return;
+      if (typeof event.data?.action !== "string") return;
 
       const ctx: ActionContext = {
         navigate,
         projectId,
         rpc,
         resources,
-        source: event.source,
-        targetOrigin: expectedOrigin ?? "*",
+        source,
+        targetOrigin,
         requestId: typeof event.data.requestId === "string" ? event.data.requestId : undefined,
         container: entry.container ?? "content-preview",
+        runtime: entry.runtime ?? null,
         featureEnv: getFeatureEnv(
           bridge.surface,
           queryClient ? getRuntimeCapabilities(projectId, queryClient) : null,
@@ -64,19 +52,22 @@ export function useSpherseMessageListener(
         hostBridge: bridge,
       };
 
-      if (!checkRateLimit(event.data.action, event.source)) {
+      if (!checkRateLimit(event.data.action, source)) {
         respond(ctx, false, { error: "rate_limited" });
         return;
       }
 
-      void dispatchAction(
-        event.data.action,
-        event.data.params ?? {},
-        ctx,
-      );
-    };
+      void dispatchAction(event.data.action, event.data.params ?? {}, ctx);
+    },
+    [navigate, projectId, rpc, resources, queryClient, bridge],
+  );
+}
 
-    window.addEventListener("message", handler);
-    return () => window.removeEventListener("message", handler);
-  }, [navigate, projectId, rpc, resources, queryClient, bridge]);
+export function useSpherseMessageListener(
+  projectId: string,
+  rpc: ProjectRpcClient | null,
+  resources: ResourceClient | null = null,
+): void {
+  const onAction = useActionMessageHandler(projectId, rpc, resources);
+  useSdkMessageRouter(projectId, { onAction });
 }

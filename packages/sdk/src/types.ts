@@ -248,7 +248,7 @@ export interface SpherseSdk {
   version: string;
   call<T = unknown>(action: string, params: Record<string, unknown> | null, timeoutMs?: number): Promise<T>;
   fire(action: string, params: Record<string, unknown> | null): void;
-  getRuntime(): Promise<SpherseRuntime>;
+  getRuntime(): Promise<SpherseRuntime | null>;
   readonly runtime: SpherseRuntime | null;
   getHost(): Promise<SdkHostInfo>;
   readonly host: SdkHostInfo | null;

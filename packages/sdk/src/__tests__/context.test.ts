@@ -113,4 +113,124 @@ describe("getRuntime", () => {
     // A second call after seeding must still resolve immediately.
     await expect(getRuntime()).resolves.toEqual({ sessionId: "s5" });
   });
+
+  it("deduplicates runtime.get calls, resolves null for non-card containers, and caches null", async () => {
+    const sent: Array<{ action?: string; requestId?: string }> = [];
+    Object.defineProperty(window, "parent", {
+      value: {
+        postMessage: vi.fn((msg: { action?: string; requestId?: string }) => {
+          sent.push(msg);
+        }),
+      },
+      configurable: true,
+    });
+
+    const messaging = await import("../runtime/messaging.js");
+    messaging.installResponseListener();
+    const { getRuntime, peekRuntime } = await useContext();
+
+    const p1 = getRuntime();
+    const p2 = getRuntime();
+    expect(sent.filter((m) => m.action === "runtime.get")).toHaveLength(1);
+
+    const reqId = sent.find((m) => m.action === "runtime.get")?.requestId;
+    dispatchMessage({ type: "spherse:response", requestId: reqId, ok: true, data: null });
+
+    await expect(Promise.all([p1, p2])).resolves.toEqual([null, null]);
+    expect(peekRuntime()).toBeNull();
+
+    await expect(getRuntime()).resolves.toBeNull();
+    expect(sent.filter((m) => m.action === "runtime.get")).toHaveLength(1);
+  });
+
+  it("resolves card runtime via runtime.get and mirrors it to window.__SPHERSE__", async () => {
+    const sent: Array<{ action?: string; requestId?: string }> = [];
+    Object.defineProperty(window, "parent", {
+      value: {
+        postMessage: vi.fn((msg: { action?: string; requestId?: string }) => {
+          sent.push(msg);
+        }),
+      },
+      configurable: true,
+    });
+
+    const messaging = await import("../runtime/messaging.js");
+    messaging.installResponseListener();
+    const { getRuntime, peekRuntime } = await useContext();
+
+    const p = getRuntime();
+    const reqId = sent.find((m) => m.action === "runtime.get")?.requestId;
+    dispatchMessage({
+      type: "spherse:response",
+      requestId: reqId,
+      ok: true,
+      data: { sessionId: "s9", agentId: "a9", projectId: "p9" },
+    });
+
+    await expect(p).resolves.toEqual({ sessionId: "s9", agentId: "a9", projectId: "p9" });
+    expect(peekRuntime()).toEqual({ sessionId: "s9", agentId: "a9", projectId: "p9" });
+    expect(window.__SPHERSE__).toEqual({ sessionId: "s9", agentId: "a9", projectId: "p9" });
+  });
+
+  it("resolves null on runtime.get error without locking out later spherse:runtime or retry", async () => {
+    const sent: Array<{ action?: string; requestId?: string }> = [];
+    Object.defineProperty(window, "parent", {
+      value: {
+        postMessage: vi.fn((msg: { action?: string; requestId?: string }) => {
+          sent.push(msg);
+        }),
+      },
+      configurable: true,
+    });
+
+    const messaging = await import("../runtime/messaging.js");
+    messaging.installResponseListener();
+    const { getRuntime, peekRuntime } = await useContext();
+
+    const p1 = getRuntime();
+    const req1 = sent.find((m) => m.action === "runtime.get")?.requestId;
+    dispatchMessage({
+      type: "spherse:response",
+      requestId: req1,
+      ok: false,
+      data: { error: "rate_limited" },
+    });
+
+    await expect(p1).resolves.toBeNull();
+    expect(peekRuntime()).toBeNull();
+
+    postRuntime({ sessionId: "s-late", agentId: "a-late" });
+    await expect(getRuntime()).resolves.toEqual({ sessionId: "s-late", agentId: "a-late" });
+  });
+
+  it("ignores a late null runtime.get response when spherse:runtime already arrived", async () => {
+    const sent: Array<{ action?: string; requestId?: string }> = [];
+    Object.defineProperty(window, "parent", {
+      value: {
+        postMessage: vi.fn((msg: { action?: string; requestId?: string }) => {
+          sent.push(msg);
+        }),
+      },
+      configurable: true,
+    });
+
+    const messaging = await import("../runtime/messaging.js");
+    messaging.installResponseListener();
+    const { getRuntime, peekRuntime } = await useContext();
+
+    const p = getRuntime();
+    const reqId = sent.find((m) => m.action === "runtime.get")?.requestId;
+    postRuntime({ sessionId: "s-race", agentId: "a-race" });
+    await expect(p).resolves.toEqual({ sessionId: "s-race", agentId: "a-race" });
+
+    dispatchMessage({
+      type: "spherse:response",
+      requestId: reqId,
+      ok: true,
+      data: null,
+    });
+    await Promise.resolve();
+    expect(peekRuntime()).toEqual({ sessionId: "s-race", agentId: "a-race" });
+    await expect(getRuntime()).resolves.toEqual({ sessionId: "s-race", agentId: "a-race" });
+  });
 });

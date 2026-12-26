@@ -22,14 +22,17 @@ describe("rate-limit", () => {
     expect(checkRateLimit("openFile")).toBe(false);
   });
 
-  it("includes read-only data and host.get in the whitelist", () => {
+  it("includes read-only data, api.call, runtime.get, and host.get in the whitelist", () => {
     expect(RATE_LIMIT_WHITELIST.has("data.get")).toBe(true);
     expect(RATE_LIMIT_WHITELIST.has("data.keys")).toBe(true);
     expect(RATE_LIMIT_WHITELIST.has("data.entries")).toBe(true);
-    expect(RATE_LIMIT_WHITELIST.has("data.mutate")).toBe(true);
     expect(RATE_LIMIT_WHITELIST.has("data.query")).toBe(true);
     expect(RATE_LIMIT_WHITELIST.has("host.get")).toBe(true);
-    expect(isRateLimitWhitelisted("data.query")).toBe(true);
+    expect(RATE_LIMIT_WHITELIST.has("api.call")).toBe(true);
+    expect(RATE_LIMIT_WHITELIST.has("runtime.get")).toBe(true);
+    expect(RATE_LIMIT_WHITELIST.has("data.mutate")).toBe(false);
+    expect(isRateLimitWhitelisted("api.call")).toBe(true);
+    expect(isRateLimitWhitelisted("runtime.get")).toBe(true);
     expect(isRateLimitWhitelisted("host.get")).toBe(true);
   });
 
@@ -49,10 +52,27 @@ describe("rate-limit", () => {
     expect(checkRateLimit("openFile")).toBe(false);
   });
 
-  it("does not whitelist unknown or non-read actions", () => {
+  it("does not whitelist write actions, dedicated-limit actions, or unknown actions", () => {
     expect(isRateLimitWhitelisted("data.set")).toBe(false);
     expect(isRateLimitWhitelisted("data.delete")).toBe(false);
+    expect(isRateLimitWhitelisted("data.mutate")).toBe(false);
+    expect(isRateLimitWhitelisted("downloadFile")).toBe(false);
+    expect(isRateLimitWhitelisted("ui.confirm")).toBe(false);
     expect(isRateLimitWhitelisted("unknownAction")).toBe(false);
+  });
+
+  it("rate-limits data.mutate under the generic bucket while skipping double-counting for downloadFile and ui.confirm", () => {
+    const frame = {} as MessageEventSource;
+    for (let i = 0; i < 10; i++) {
+      expect(checkRateLimit("downloadFile", frame)).toBe(true);
+      expect(checkRateLimit("ui.confirm", frame)).toBe(true);
+    }
+    for (let i = 0; i < MAX_CALLS_PER_MINUTE; i++) {
+      expect(checkRateLimit("data.mutate", frame)).toBe(true);
+    }
+    expect(checkRateLimit("data.mutate", frame)).toBe(false);
+    expect(checkRateLimit("downloadFile", frame)).toBe(true);
+    expect(checkRateLimit("ui.confirm", frame)).toBe(true);
   });
 
   it("isolates per-frame quotas while enforcing the global cap", () => {

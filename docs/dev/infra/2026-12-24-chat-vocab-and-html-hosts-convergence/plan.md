@@ -36,8 +36,8 @@
 
 ## PR-C2：UI SDK 监听收口与协议纠偏（`app` / `sdk` / `presets`）
 
-- [ ] C2.1. 合并宿主端 3 个 `window.addEventListener("message")` 为单一 `SdkMessageRouter` 并移除 `use-event-bridge.ts` 全部 3 处冗余 `rpc` 依赖
-- [ ] C2.2. 在 `iframe-registry` 登记 `HtmlCard` `runtime` 并注册 `runtime.get`，实现 `spherse.getRuntime()` 非卡片容器立即 `resolve(null)` 且覆盖 fallback/早调用路径，更新 `@spherse/sdk` 类型
-- [ ] C2.3. 纠偏 `rate-limit.ts`（`api.call`/`runtime.get` 进白名单、`data.mutate` 出白名单、独立 `DEDICATED_RATE_LIMIT_ACTIONS` 去 `downloadFile`/`ui.confirm` 双扣），修复 `events.ts` 左到右路由段匹配 Bug 与 `openSession`/`floatSession` 回包一致性
-- [ ] C2.4. 同步更新 `packages/presets/skills/spherse-use-ui-sdk/SKILL.md` 并构建 `@spherse/presets`，运行 `npm run verify` + UI SDK E2E
-- [ ] C2.5. Commit → Subagent Code Review → 处理反馈 → doc-sync → 提 PR-C2
+- [x] C2.1. 合并宿主端 3 个 `window.addEventListener("message")` 为单一 `SdkMessageRouter` 并移除 `use-event-bridge.ts` 全部 3 处冗余 `rpc` 依赖
+- [x] C2.2. 在 `iframe-registry` 登记 `HtmlCard` `runtime` 并注册 `runtime.get`，实现 `spherse.getRuntime()` 非卡片容器立即 `resolve(null)` 且覆盖 fallback/早调用路径，更新 `@spherse/sdk` 类型
+- [x] C2.3. 纠偏 `rate-limit.ts`（`api.call`/`runtime.get` 进白名单、`data.mutate` 出白名单、独立 `DEDICATED_RATE_LIMIT_ACTIONS` 去 `downloadFile`/`ui.confirm` 双扣），修复 `events.ts` 左到右路由段匹配 Bug 与 `openSession`/`floatSession` 回包一致性
+- [x] C2.4. 同步更新 `packages/presets/skills/spherse-use-ui-sdk/SKILL.md` 并构建 `@spherse/presets`，运行 `npm run verify` + UI SDK E2E
+- [x] C2.5. Commit → Subagent Code Review → 处理反馈 → doc-sync → 提 PR-C2

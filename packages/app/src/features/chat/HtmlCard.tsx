@@ -82,6 +82,7 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
   const sdkIframeRef = useSdkIframeRef(projectId, baseDir, {
     container: "chat-card",
     sandboxOrigin: registeredOrigin,
+    runtime,
   });
   const mergedIframeRef = useMemo(() => mergeRefs(iframeRef, sdkIframeRef), [sdkIframeRef]);
 

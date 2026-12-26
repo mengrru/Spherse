@@ -11,6 +11,7 @@ describe("ProjectScope structure", () => {
 
     expect(source).not.toContain("useState");
     expect(source).not.toContain("useSpherseMessageListener");
+    expect(source).not.toContain("useSdkMessageRouter");
     expect(source).not.toContain("useEventBridge");
     expect(source).toContain("useSidePanel");
     expect(source).toContain("<ProjectRuntimeBridges />");

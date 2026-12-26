@@ -173,5 +173,5 @@ npm run build:landing   # 构建 landing page（含 @spherse/i18n 依赖构建�
 - **持久化格式兼容只针对已发布数据**：项目文件、会话/记忆存储格式、localStorage、electron settings 等格式变更，只为已随 release 发布、可能存在于用户环境中的格式写迁移 / 兼容读取；尚未发布的格式直接改、不留兼容分支，因为没有用户数据需要迁移，兼容代码只增加长期维护面
 - **不添加注释**：除非用户明确要求
 - **Lint**：ESLint 9 flat config 在 root `eslint.config.js`；pre-commit 钩子自动执行 `npm run lint`
-- **Git**：commit message 用 `feat:` / `fix:` / `chore:` 前缀
+- **Git**：commit message 与 PR 标题用 `feat:` / `fix:` / `refactor:` / `chore:` 前缀（重构用 `refactor:`，杂务/依赖/文档用 `chore:`；`scripts/build-changelog.mjs` 过滤 `chore:` 并保留 `refactor:` 徽章）
 - **前端**：renderer 规则统一在 [`packages/app/README.md`](packages/app/README.md)（必读），不在本文件重复维护

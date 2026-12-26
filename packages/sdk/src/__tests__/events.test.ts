@@ -240,6 +240,15 @@ describe("resolveEventPath & resolveEventPrefix", () => {
     expect(
       resolveEventPath("./data.json", "https://sandbox.spherse.org/__host/h1/api/projects/p1/preview/pages/card.html"),
     ).toBe("pages/data.json");
+    expect(
+      resolveEventPath("./data.json", "http://localhost/api/projects/p1/preview/__ticket/tkt123/preview/demo/index.html"),
+    ).toBe("preview/demo/data.json");
+    expect(
+      resolveEventPath("./data.json", "https://example.com/dev/browser/api/projects/p1/preview/preview/index.html"),
+    ).toBe("preview/data.json");
+    expect(
+      resolveEventPath("./data.json", "https://sandbox.spherse.org/__host/h1/api/projects/p1/preview/preview/card.html"),
+    ).toBe("preview/data.json");
   });
 
   it("resolves dot-relative paths and rejects root escape in opaque srcDoc with fetch proxy baseDir", async () => {

@@ -74,15 +74,17 @@ SDK 已由 App 注入，**不要**再自己写 `<script>` 加载它，也**不�
 
 ## 运行时上下文（聊天 HtmlCard 专属）
 
-当 HTML 作为**聊天 HtmlCard** 渲染时，`spherse.runtime` 携带当前会话信息；空间首页、自定义侧边面板、浮动面板与 Content Browser 预览中为 `null`，且这些场景下 `await spherse.getRuntime()` 永远不会 resolve——不要在页面加载时调用它。
+当 HTML 作为**聊天 HtmlCard** 渲染时，`spherse.runtime` 携带当前会话信息；在空间首页、自定义侧边面板、浮动面板与 Content Browser 预览中，`spherse.runtime` 为 `null`，`await spherse.getRuntime()` 也会立即 resolve 为 `null`（不再挂起）。
 
 - **交互式卡片**（用户点击才触发）：直接读 `spherse.runtime`
-- **加载即使用**：用 `await spherse.getRuntime()`（内部已处理竞态，无需自己注册 message 监听）
+- **加载即使用**：用 `await spherse.getRuntime()`（内部已处理竞态；在非卡片容器中返回 `null`，判空即可安全复用）
 
 ```javascript
 const rt = await spherse.getRuntime();
-// rt.sessionId / rt.agentId / rt.projectId
-await spherse.sendMessage({ sessionId: rt.sessionId, message: "继续分析" });
+if (rt) {
+  // rt.sessionId / rt.agentId / rt.projectId
+  await spherse.sendMessage({ sessionId: rt.sessionId, message: "继续分析" });
+}
 ```
 
 ## 触发型 Action
@@ -119,9 +121,11 @@ spherse.openFile({ path: "world/characters/主角设定.md", split: true });
 
 ```javascript
 const rt = await spherse.getRuntime();
-spherse.openSession(rt.sessionId);
-// 或浮窗打开
-spherse.openSession({ sessionId: rt.sessionId, float: true });
+if (rt) {
+  spherse.openSession(rt.sessionId);
+  // 或浮窗打开
+  spherse.openSession({ sessionId: rt.sessionId, float: true });
+}
 ```
 
 ### `spherse.openExternalLink(url)`
@@ -224,10 +228,12 @@ await spherse.sendMessage({ sessionId, message: "后台整理设定集", open: f
 
 ```javascript
 const rt = await spherse.getRuntime();
-try {
-  await spherse.sendMessage({ sessionId: rt.sessionId, message: "继续" });
-} catch (e) {
-  // 会话忙碌或发送失败
+if (rt) {
+  try {
+    await spherse.sendMessage({ sessionId: rt.sessionId, message: "继续" });
+  } catch (e) {
+    // 会话忙碌或发送失败
+  }
 }
 ```
 
@@ -576,7 +582,7 @@ document.getElementById("agent-select").innerHTML = html;
 
 - **SDK 自动注入**：App 向每个 HTML 自动注入 `__spherse-sdk.js`（隔离沙箱 iframe 内运行，不可访问宿主 DOM，且不保证 `localStorage` / `IndexedDB` 持久化——持久化数据一律使用 `spherse.data.*`）。**不要**自己加载或复制 SDK 源码
 - **媒体播放**：Preview Server 支持 mp3/mp4/wav/webm/ogg/flac/mov 等音视频格式（含 Range 请求，可拖动进度条）。HTML 中直接用相对路径的 `<audio src="music.mp3">` 或 `<video src="clip.mp4">` 即可播放
-- **频率限制**：单帧每分钟最多触发 30 次非白名单操作（全局兜底 120 次/分；`download` 单独限 10 次/分，`ui.confirm` 限 5 次/分且取消后冷却 3s）。请求型操作超限时 reject `rate_limited`（不再静默超时）。`data.get`、`data.keys`、`data.entries`、`data.mutate`、`data.query` 与 `host.get` 不计数，交互式页面仍应优先通过事件刷新而非高频轮询
+- **频率限制**：单帧每分钟最多触发 30 次非白名单操作（全局兜底 120 次/分；`download` 单独限 10 次/分、`ui.confirm` 单独限 5 次/分且取消后冷却 3s，均不重复扣减通用配额）。请求型操作超限时 reject `rate_limited`（不再静默超时）。只读操作 `data.get`、`data.keys`、`data.entries`、`data.query`、`api.call`、`host.get` 与 `runtime.get` 不计数（写操作 `data.set`、`data.delete`、`data.mutate` 计入通用配额），交互式页面仍应优先通过事件刷新而非高频轮询
 - **事件订阅限制**：每个 HTML 最多同时订阅 100 个事件；订阅控制消息不计入 action 频率限制
 - **无 script-src 加载失败时**：若 HTML 自身设了限制性 CSP（如 `meta http-equiv="Content-Security-Policy"` 禁止同源 script），SDK 可能无法加载。应放宽 CSP 允许同源 script 加载，不要绕开 SDK 自行拼装 `postMessage`
 - **参数校验**：请求型方法缺少必填参数或类型不匹配时 reject `bad_request`（触发型 fire-and-forget 操作会被静默忽略）

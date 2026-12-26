@@ -3,11 +3,9 @@ import { MemoryRouter } from "react-router";
 import { useNavigate } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { HostBridgeProvider } from "../../context/host-bridge-context";
-import type { ProjectRpcClient } from "../../lib/rpc/typed";
 import { useAppStore } from "../../stores/app-store";
 import { useSettingsStore } from "../../stores/settings-store";
 import { createMockHostBridge } from "../../test/host-bridge";
-import { createMockProjectRpc } from "../../test/rpc";
 import { registerSdkIframe, unregisterSdkIframe } from "../iframe-registry";
 import { useEventBridge } from "./use-event-bridge";
 
@@ -18,10 +16,6 @@ vi.mock("../../hooks/useBusSubscription", () => ({
     busHandlers.set(channel, handler);
   }),
 }));
-
-function createRpc(): ProjectRpcClient {
-  return createMockProjectRpc({}, "p1");
-}
 
 function subscribeNavigate(
   source: { postMessage: ReturnType<typeof vi.fn> },
@@ -34,19 +28,19 @@ function subscribeNavigate(
   }));
 }
 
-function Harness({ rpc }: { rpc: ProjectRpcClient | null }) {
-  useEventBridge("p1", rpc);
+function Harness({ projectId = "p1" }: { projectId?: string }) {
+  useEventBridge(projectId);
   const navigate = useNavigate();
   return (
     <>
-      <button onClick={() => navigate("/project/p1/chat/s1")}>chat</button>
-      <button onClick={() => navigate("/project/p1")}>home</button>
+      <button onClick={() => navigate(`/project/${projectId}/chat/s1`)}>chat</button>
+      <button onClick={() => navigate(`/project/${projectId}`)}>home</button>
     </>
   );
 }
 
 describe("useEventBridge navigate", () => {
-  it("dispatches navigate changes and re-seeds after an rpc rebuild", () => {
+  it("preserves subscriptions across rerenders and clears them only when projectId changes", () => {
     const sourceA = { postMessage: vi.fn() };
     const sourceB = { postMessage: vi.fn() };
     registerSdkIframe(sourceA as unknown as MessageEventSource, { projectId: "p1" });
@@ -54,7 +48,7 @@ describe("useEventBridge navigate", () => {
     try {
       const view = render(
         <MemoryRouter initialEntries={["/project/p1"]}>
-          <Harness rpc={createRpc()} />
+          <Harness projectId="p1" />
         </MemoryRouter>,
       );
 
@@ -76,7 +70,7 @@ describe("useEventBridge navigate", () => {
 
       view.rerender(
         <MemoryRouter initialEntries={["/project/p1/chat/s1"]}>
-          <Harness rpc={createRpc()} />
+          <Harness projectId="p1" />
         </MemoryRouter>,
       );
 
@@ -89,13 +83,28 @@ describe("useEventBridge navigate", () => {
       }, "*");
 
       fireEvent.click(screen.getByText("home"));
+      expect(sourceA.postMessage).toHaveBeenCalledTimes(3);
+      expect(sourceA.postMessage).toHaveBeenLastCalledWith({
+        type: "spherse:event",
+        event: "navigate",
+        subscriptionId: "s1",
+        payload: { kind: "welcome" },
+      }, "*");
       expect(sourceB.postMessage).toHaveBeenCalledWith({
         type: "spherse:event",
         event: "navigate",
         subscriptionId: "s2",
         payload: { kind: "welcome" },
       }, "*");
-      expect(sourceA.postMessage).toHaveBeenCalledTimes(2);
+
+      view.rerender(
+        <MemoryRouter initialEntries={["/project/p2"]}>
+          <Harness projectId="p2" />
+        </MemoryRouter>,
+      );
+      fireEvent.click(screen.getByText("chat"));
+      expect(sourceA.postMessage).toHaveBeenCalledTimes(3);
+      expect(sourceB.postMessage).toHaveBeenCalledTimes(2);
     } finally {
       unregisterSdkIframe(sourceA as unknown as MessageEventSource);
       unregisterSdkIframe(sourceB as unknown as MessageEventSource);
@@ -121,7 +130,7 @@ describe("useEventBridge navigate", () => {
       render(
         <HostBridgeProvider bridge={bridge}>
           <MemoryRouter initialEntries={["/project/p1"]}>
-            <Harness rpc={createRpc()} />
+            <Harness projectId="p1" />
           </MemoryRouter>
         </HostBridgeProvider>,
       );
@@ -207,6 +216,75 @@ describe("useEventBridge navigate", () => {
     } finally {
       vi.useRealTimers();
       unregisterSdkIframe(source as unknown as MessageEventSource);
+    }
+  });
+
+  it("cancels pending debounced file:update events and re-seeds navigate when projectId changes", () => {
+    vi.useFakeTimers();
+    busHandlers.clear();
+    const sourceP2 = { postMessage: vi.fn() };
+    registerSdkIframe(sourceP2 as unknown as MessageEventSource, {
+      projectId: "p2",
+      container: "home",
+      sandboxOrigin: null,
+    });
+    try {
+      const view = render(
+        <MemoryRouter initialEntries={["/project/p1"]}>
+          <Harness projectId="p1" />
+        </MemoryRouter>,
+      );
+
+      busHandlers.get("fs-watch")?.("change", { eventType: "change", path: "notes/from-p1.md" });
+
+      view.rerender(
+        <MemoryRouter initialEntries={["/project/p1"]}>
+          <Harness projectId="p2" />
+        </MemoryRouter>,
+      );
+
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: {
+            type: "spherse:event-subscribe",
+            subscriptionId: "f-p2",
+            event: "file:update",
+            filter: { prefix: "" },
+          },
+          origin: "null",
+          source: sourceP2 as unknown as MessageEventSource,
+        }),
+      );
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: {
+            type: "spherse:event-subscribe",
+            subscriptionId: "n-p2",
+            event: "navigate",
+          },
+          origin: "null",
+          source: sourceP2 as unknown as MessageEventSource,
+        }),
+      );
+
+      vi.advanceTimersByTime(350);
+
+      expect(sourceP2.postMessage).not.toHaveBeenCalledWith(
+        expect.objectContaining({ event: "file:update" }),
+        expect.anything(),
+      );
+      expect(sourceP2.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "spherse:event",
+          event: "navigate",
+          subscriptionId: "n-p2",
+          payload: { kind: "welcome" },
+        }),
+        "*",
+      );
+    } finally {
+      vi.useRealTimers();
+      unregisterSdkIframe(sourceP2 as unknown as MessageEventSource);
     }
   });
 });

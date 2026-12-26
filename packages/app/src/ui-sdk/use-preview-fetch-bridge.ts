@@ -1,8 +1,7 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useHostBridgeOrNull } from "../context/host-bridge-context";
 import { resolveProjectRelativeAsset } from "../lib/html-sandbox";
-import { getRegisteredSdkIframe } from "./iframe-registry";
-import { isAllowedSdkOrigin } from "./use-spherse-message-listener";
+import { useSdkMessageRouter, type VerifiedSdkMessage } from "./use-sdk-message-router";
 
 const MAX_INFLIGHT_PER_FRAME = 32;
 
@@ -13,40 +12,36 @@ interface PreviewFetchRequestMessage {
   range?: string | null;
 }
 
-export function usePreviewFetchBridge(projectId: string): void {
+export function usePreviewFetchHandler(
+  projectId: string,
+): (msg: VerifiedSdkMessage) => void {
   const bridge = useHostBridgeOrNull();
+  const sandbox = bridge?.previewSandbox;
+  const inflightRef = useRef(new WeakMap<MessageEventSource, number>());
 
   useEffect(() => {
-    const sandbox = bridge?.previewSandbox;
-    if (!sandbox) return;
+    inflightRef.current = new WeakMap<MessageEventSource, number>();
+  }, [projectId, sandbox]);
 
-    const inflightBySource = new WeakMap<MessageEventSource, number>();
-
-    const handler = (event: MessageEvent) => {
+  return useCallback(
+    ({ event, entry, source, targetOrigin }: VerifiedSdkMessage) => {
+      if (!sandbox) return;
       const data = event.data as PreviewFetchRequestMessage | null;
       if (
         !data
         || data.type !== "spherse:preview-fetch"
         || typeof data.requestId !== "string"
         || typeof data.path !== "string"
-        || !event.source
-        || !("postMessage" in event.source)
+        || !("postMessage" in source)
       ) {
         return;
       }
-      const entry = getRegisteredSdkIframe(event.source);
-      if (!entry || entry.projectId !== projectId) return;
-      const expectedOrigin =
-        entry.sandboxOrigin !== undefined
-          ? entry.sandboxOrigin
-          : sandbox.getActiveSandboxOrigin();
-      if (!isAllowedSdkOrigin(event.origin, expectedOrigin)) return;
 
-      const source = event.source as WindowProxy;
-      const targetOrigin = expectedOrigin ?? "*";
-      const currentInflight = inflightBySource.get(event.source) ?? 0;
+      const win = source as WindowProxy;
+      const inflightBySource = inflightRef.current;
+      const currentInflight = inflightBySource.get(source) ?? 0;
       if (currentInflight >= MAX_INFLIGHT_PER_FRAME) {
-        source.postMessage(
+        win.postMessage(
           {
             type: "spherse:preview-fetch-response",
             requestId: data.requestId,
@@ -61,7 +56,7 @@ export function usePreviewFetchBridge(projectId: string): void {
 
       const resolvedPath = resolveProjectRelativeAsset(data.path, entry.baseDir ?? "");
       if (!resolvedPath) {
-        source.postMessage(
+        win.postMessage(
           {
             type: "spherse:preview-fetch-response",
             requestId: data.requestId,
@@ -74,7 +69,7 @@ export function usePreviewFetchBridge(projectId: string): void {
         return;
       }
 
-      inflightBySource.set(event.source, currentInflight + 1);
+      inflightBySource.set(source, currentInflight + 1);
       void sandbox
         .readPreviewResource(projectId, resolvedPath, { range: data.range ?? null })
         .then((res) => {
@@ -83,7 +78,7 @@ export function usePreviewFetchBridge(projectId: string): void {
             "Content-Type": res.contentType,
           };
           const bodyCopy = res.body.slice(0);
-          source.postMessage(
+          win.postMessage(
             {
               type: "spherse:preview-fetch-response",
               requestId: data.requestId,
@@ -97,7 +92,7 @@ export function usePreviewFetchBridge(projectId: string): void {
           );
         })
         .catch(() => {
-          source.postMessage(
+          win.postMessage(
             {
               type: "spherse:preview-fetch-response",
               requestId: data.requestId,
@@ -109,13 +104,16 @@ export function usePreviewFetchBridge(projectId: string): void {
           );
         })
         .finally(() => {
-          const next = (inflightBySource.get(event.source!) ?? 1) - 1;
-          if (next <= 0) inflightBySource.delete(event.source!);
-          else inflightBySource.set(event.source!, next);
+          const next = (inflightBySource.get(source) ?? 1) - 1;
+          if (next <= 0) inflightBySource.delete(source);
+          else inflightBySource.set(source, next);
         });
-    };
+    },
+    [sandbox, projectId],
+  );
+}
 
-    window.addEventListener("message", handler);
-    return () => window.removeEventListener("message", handler);
-  }, [bridge?.previewSandbox, projectId]);
+export function usePreviewFetchBridge(projectId: string): void {
+  const onPreviewFetch = usePreviewFetchHandler(projectId);
+  useSdkMessageRouter(projectId, { onPreviewFetch });
 }

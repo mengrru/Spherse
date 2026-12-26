@@ -135,7 +135,18 @@ function extractBaseDirSegments(baseUri: string): string[] | null {
 
   const pathname = parsed.pathname;
   const rawSegments = pathname.split("/").filter(Boolean);
-  const previewIndex = rawSegments.lastIndexOf("preview");
+  let previewIndex = -1;
+  for (let i = 0; i + 3 < rawSegments.length; i++) {
+    if (
+      rawSegments[i] === "api"
+      && rawSegments[i + 1] === "projects"
+      && rawSegments[i + 2].length > 0
+      && rawSegments[i + 3] === "preview"
+    ) {
+      previewIndex = i + 3;
+      break;
+    }
+  }
   if (previewIndex < 0) return null;
 
   let projectSegments = rawSegments.slice(previewIndex + 1);
