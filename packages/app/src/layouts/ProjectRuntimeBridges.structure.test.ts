@@ -37,9 +37,7 @@ describe("ProjectRuntimeBridges structure", () => {
       "TriggerEventBridge",
       "ContentQueryBridge",
       "ThemeQueryBridge",
-      "WelcomePageQueryBridge",
-      "CustomSidePanelQueryBridge",
-      "FloatingPanelsQueryBridge",
+      "ProjectConfigQueryBridge",
       "TabRouteBridge",
       "SplitRouteBridge",
     ]) {

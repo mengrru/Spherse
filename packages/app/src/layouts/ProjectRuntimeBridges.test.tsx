@@ -9,7 +9,6 @@ vi.mock("../features/floating-chat", () => ({ FloatingChatManager: () => null })
 vi.mock("../features/floating-content-browser", () => ({ FloatingContentBrowserManager: () => null }));
 vi.mock("../features/floating-panels", () => ({
   FloatingPanelsManager: () => null,
-  FloatingPanelsQueryBridge: () => null,
 }));
 vi.mock("../features/browser", () => ({ BrowserManager: () => null }));
 vi.mock("../features/agent-trigger/TriggerEventBridge", () => ({
@@ -19,10 +18,7 @@ vi.mock("../ui-sdk", () => ({ UiSdkBridge: () => null }));
 vi.mock("./PreviewTicketBridge", () => ({ PreviewTicketBridge: () => null }));
 vi.mock("../features/content-browser/ContentQueryBridge", () => ({ ContentQueryBridge: () => null }));
 vi.mock("../features/project-settings/theme-settings/ThemeQueryBridge", () => ({ ThemeQueryBridge: () => null }));
-vi.mock("../features/welcome-page/WelcomePageQueryBridge", () => ({ WelcomePageQueryBridge: () => null }));
-vi.mock("../features/custom-side-panel/CustomSidePanelQueryBridge", () => ({
-  CustomSidePanelQueryBridge: () => null,
-}));
+vi.mock("./ProjectConfigQueryBridge", () => ({ ProjectConfigQueryBridge: () => null }));
 vi.mock("../features/tabs", () => ({ TabRouteBridge: () => null }));
 vi.mock("../features/split-pane", () => ({ SplitRouteBridge: () => null }));
 

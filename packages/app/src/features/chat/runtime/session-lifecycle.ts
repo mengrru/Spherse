@@ -46,7 +46,6 @@ export interface SessionLifecycle {
   reconnect(sessionId: string): void;
   resumeProbeAll(): void;
   getLink(sessionId: string): SessionLink | undefined;
-  getInitialMessage(sessionId: string): string | undefined;
 }
 
 const DEFAULT_TTL_MS = 5 * 60 * 1000;
@@ -64,9 +63,7 @@ export function createSessionLifecycle(
     const sessionId = params.sessionId;
     const existing = links.get(sessionId);
     if (existing) {
-      existing.params = params.initialMessage === undefined && existing.params.initialMessage !== undefined
-        ? { ...params, initialMessage: existing.params.initialMessage }
-        : params;
+      existing.params = params;
       return existing.link;
     }
 
@@ -250,10 +247,6 @@ export function createSessionLifecycle(
 
     getLink(sessionId) {
       return links.get(sessionId)?.link;
-    },
-
-    getInitialMessage(sessionId) {
-      return links.get(sessionId)?.params.initialMessage;
     },
   };
 }

@@ -12,8 +12,8 @@ vi.mock("../lib/use-connection", () => ({
   useResourceClient: () =>
     createMockResourceClient({
       baseUrl: "http://127.0.0.1:53972",
-      getPreviewUrl: (relPath: string) =>
-        `http://127.0.0.1:53972/api/projects/p1/preview/__ticket/t1/${relPath}`,
+      getPreviewUrl: (relPath: string, version?: string | number) =>
+        `http://127.0.0.1:53972/api/projects/p1/preview/__ticket/t1/${relPath}${version !== undefined ? `?v=${encodeURIComponent(String(version))}` : ""}`,
     }),
 }));
 
@@ -187,5 +187,38 @@ describe("SandboxedHtmlFrame", () => {
       container: "home",
       sandboxOrigin: null,
     });
+  });
+
+  it("omits version query on initial load and appends ?v=reloadKey on reload in direct mode", () => {
+    const { rerender } = render(
+      <HostBridgeProvider bridge={makeHostBridge()}>
+        <SandboxedHtmlFrame
+          projectId="p1"
+          filePath="pages/welcome.html"
+          container="home"
+          reloadKey={0}
+          title="Welcome"
+        />
+      </HostBridgeProvider>,
+    );
+
+    const initial = screen.getByTitle("Welcome") as HTMLIFrameElement;
+    expect(initial.getAttribute("src")).toContain("/preview/__ticket/t1/pages/welcome.html");
+    expect(initial.getAttribute("src")).not.toContain("?v=");
+
+    rerender(
+      <HostBridgeProvider bridge={makeHostBridge()}>
+        <SandboxedHtmlFrame
+          projectId="p1"
+          filePath="pages/welcome.html"
+          container="home"
+          reloadKey={2}
+          title="Welcome"
+        />
+      </HostBridgeProvider>,
+    );
+
+    const reloaded = screen.getByTitle("Welcome") as HTMLIFrameElement;
+    expect(reloaded.getAttribute("src")).toContain("/preview/__ticket/t1/pages/welcome.html?v=2");
   });
 });

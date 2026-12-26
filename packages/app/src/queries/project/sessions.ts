@@ -5,7 +5,11 @@ import type { ProjectRpcClient } from "../../lib/rpc/typed";
 import { queryClient } from "../client";
 import { projectQueryKeys } from "../keys";
 import type { SessionInfo } from "../../lib/types";
-import { useProjectDataStore } from "../../stores/project-data-store";
+import {
+  clearPendingInitialMessage,
+  hasPendingInitialMessage,
+  setPendingInitialMessage,
+} from "../../lib/pending-initial-messages";
 import { ensureProjectAgents } from "./agents";
 import { getProjectGeneration, isCurrentProjectGeneration } from "./lifecycle";
 
@@ -88,10 +92,9 @@ export async function fetchProjectSessionCatalog(
 ): Promise<SessionCatalog> {
   const cached = queryClient.getQueryData<SessionCatalog>(projectQueryKeys.sessions(projectId));
   const result = await rpc.call("sessions.listProject", { perPage: SESSION_PAGE_SIZE });
-  const initialMessages = useProjectDataStore.getState().projects[projectId]?.initialMessageBySessionId ?? {};
   const fetchedIds = new Set(result.sessions.map((session) => session.id));
   const optimistic = cached?.sessions.filter(
-    (session) => initialMessages[session.id] && !fetchedIds.has(session.id),
+    (session) => hasPendingInitialMessage(projectId, session.id) && !fetchedIds.has(session.id),
   ) ?? [];
   return {
     sessions: [...optimistic, ...result.sessions],
@@ -262,7 +265,7 @@ export async function createProjectSession(
     upsertSessionStart(catalog, session));
   queryClient.setQueryData(projectQueryKeys.session(projectId, session.id), session);
   if (initialMessage) {
-    useProjectDataStore.getState().setInitialMessage(projectId, session.id, initialMessage);
+    setPendingInitialMessage(projectId, session.id, initialMessage);
   }
   return session;
 }
@@ -297,5 +300,5 @@ export async function deleteProjectSession(
   queryClient.setQueryData<SessionCatalog>(projectQueryKeys.sessions(projectId), (catalog) =>
     catalog ? removeSession(catalog, session) : catalog);
   queryClient.removeQueries({ queryKey: projectQueryKeys.session(projectId, session.id) });
-  useProjectDataStore.getState().clearInitialMessage(projectId, session.id);
+  clearPendingInitialMessage(projectId, session.id);
 }

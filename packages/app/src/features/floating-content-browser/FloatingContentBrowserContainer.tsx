@@ -1,5 +1,4 @@
 import { useEffect } from "react";
-import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 import { FloatingFrame } from "../../components/floating-frame";
 import { FindScopeRoot } from "../content-browser";
@@ -37,7 +36,7 @@ export function FloatingContentBrowserContainer({
   const { isMarkdown, isHtml, isImage } = classifyFileKind(filePath);
   const fileName = filePath.split("/").pop() ?? filePath;
 
-  return createPortal(
+  return (
     <FloatingFrame
       hookPrefix="content"
       title={fileName}
@@ -69,7 +68,6 @@ export function FloatingContentBrowserContainer({
           container="floating-content"
         />
       </FindScopeRoot>
-    </FloatingFrame>,
-    document.body,
+    </FloatingFrame>
   );
 }

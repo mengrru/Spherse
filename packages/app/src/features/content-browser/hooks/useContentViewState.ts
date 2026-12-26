@@ -13,13 +13,12 @@ interface ContentViewStateOptions {
 
 export function useContentViewState({ filePath, binary, loading, error, dataUpdatedAt, reload }: ContentViewStateOptions) {
   const [htmlView, setHtmlView] = useState<"preview" | "source">("preview");
-  const { refreshKey, bump } = useContentRefreshKey(filePath, dataUpdatedAt);
+  const { refreshKey } = useContentRefreshKey(filePath, dataUpdatedAt);
   const [findOpen, setFindOpen] = useState(false);
 
   const refresh = useCallback(() => {
     reload();
-    bump();
-  }, [reload, bump]);
+  }, [reload]);
 
   const kind = classifyFileKind(filePath);
   const findable = !error && !binary && !kind.isImage && !(kind.isHtml && htmlView === "preview");

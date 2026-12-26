@@ -1,17 +1,16 @@
 import { FloatingChatManager } from "../features/floating-chat";
 import { FloatingContentBrowserManager } from "../features/floating-content-browser";
-import { FloatingPanelsManager, FloatingPanelsQueryBridge } from "../features/floating-panels";
+import { FloatingPanelsManager } from "../features/floating-panels";
 import { BrowserManager } from "../features/browser";
 import { TriggerEventBridge } from "../features/agent-trigger/TriggerEventBridge";
 import { FeatureGate } from "../components/FeatureGate";
 import { UiSdkBridge } from "../ui-sdk";
 import { ContentQueryBridge } from "../features/content-browser/ContentQueryBridge";
 import { ThemeQueryBridge } from "../features/project-settings/theme-settings/ThemeQueryBridge";
-import { WelcomePageQueryBridge } from "../features/welcome-page/WelcomePageQueryBridge";
-import { CustomSidePanelQueryBridge } from "../features/custom-side-panel/CustomSidePanelQueryBridge";
 import { TabRouteBridge } from "../features/tabs";
 import { SplitRouteBridge } from "../features/split-pane";
 import { PreviewTicketBridge } from "./PreviewTicketBridge";
+import { ProjectConfigQueryBridge } from "./ProjectConfigQueryBridge";
 
 export function ProjectRuntimeBridges() {
   return (
@@ -33,9 +32,7 @@ export function ProjectRuntimeBridges() {
       </FeatureGate>
       <ContentQueryBridge />
       <ThemeQueryBridge />
-      <WelcomePageQueryBridge />
-      <CustomSidePanelQueryBridge />
-      <FloatingPanelsQueryBridge />
+      <ProjectConfigQueryBridge />
       <TabRouteBridge />
       <FeatureGate feature="content-split-pane">
         <SplitRouteBridge />

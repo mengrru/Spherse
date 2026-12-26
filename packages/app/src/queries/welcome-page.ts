@@ -1,56 +1,35 @@
 import { useQuery } from "@tanstack/react-query";
-import type { ResourceClient } from "../lib/rpc/resource-client";
 import type { ProjectRpcClient } from "../lib/rpc/typed";
-import { usePreviewTicketStatus } from "../stores/preview-ticket-store";
 import { queryClient } from "./client";
 import { projectQueryKeys } from "./keys";
+import { statProjectFile } from "./project-file-stat";
 
-export type WelcomePageResolution = { path: string | null };
+export type WelcomePageResolution = { path: string | null; watchPath: string };
 
-export const WELCOME_PAGE_CONFIG_PATH = ".spherse/project.yaml";
+const DEFAULT_WELCOME_PAGE_PATH = "index.html";
 
-async function probePreviewPath(resources: ResourceClient, target: string): Promise<boolean> {
-  const url = resources.getPreviewUrl(target);
-  if (!url) throw new Error("Preview ticket unavailable");
-  const res = await fetch(url);
-  return res.ok;
-}
-
-async function resolveWelcomePage(
-  rpc: ProjectRpcClient,
-  resources: ResourceClient,
-): Promise<WelcomePageResolution> {
+async function resolveWelcomePage(rpc: ProjectRpcClient): Promise<WelcomePageResolution> {
   const settings = await rpc.call("settings.getWelcomePage");
-  if (!settings.path) {
-    const ok = await probePreviewPath(resources, "index.html");
-    return { path: ok ? "index.html" : null };
-  }
-
-  const ok = await probePreviewPath(resources, settings.path);
-  return { path: ok ? settings.path : null };
+  const target = settings.path || DEFAULT_WELCOME_PAGE_PATH;
+  const exists = await statProjectFile(rpc, target);
+  return { path: exists ? target : null, watchPath: target };
 }
 
 export function welcomePageQueryOptions(
   projectId: string,
   rpc: ProjectRpcClient,
-  resources: ResourceClient,
   enabled = true,
 ) {
   return {
     queryKey: projectQueryKeys.welcomePage(projectId),
-    queryFn: () => resolveWelcomePage(rpc, resources),
+    queryFn: () => resolveWelcomePage(rpc),
     gcTime: Number.POSITIVE_INFINITY,
     enabled,
   };
 }
 
-export function useWelcomePage(
-  projectId: string,
-  rpc: ProjectRpcClient,
-  resources: ResourceClient,
-) {
-  const { ready } = usePreviewTicketStatus(projectId);
-  return useQuery(welcomePageQueryOptions(projectId, rpc, resources, ready));
+export function useWelcomePage(projectId: string, rpc: ProjectRpcClient) {
+  return useQuery(welcomePageQueryOptions(projectId, rpc));
 }
 
 export async function invalidateWelcomePage(projectId: string): Promise<void> {

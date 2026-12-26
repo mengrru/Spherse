@@ -1,11 +1,14 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { XIcon } from "lucide-react";
 import { useI18n } from "@spherse/i18n/react";
 import { useSidePanelStore } from "../../stores/side-panel-store";
 import { useDrag } from "./use-drag";
 import { useResize, type ResizeEdge } from "./use-resize";
 import { FLOAT_MIN_WIDTH, FLOAT_MIN_HEIGHT } from "./defaults";
+import { FloatingDragShield } from "./FloatingDragShield";
+import { useFloatingFrameLayer } from "./use-floating-z-index";
 
 const edges: Array<{ edge: ResizeEdge; className: string }> = [
   { edge: "n", className: "top-0 left-1.5 right-1.5 h-1.5 cursor-n-resize" },
@@ -23,11 +26,27 @@ interface FloatingFrameProps {
   title: string;
   position: { x: number; y: number };
   size: { width: number; height: number };
-  onPositionCommit: (pos: { x: number; y: number }) => void;
-  onSizeCommit: (size: { width: number; height: number }, pos: { x: number; y: number }) => void;
+  onPositionCommit?: (pos: { x: number; y: number }) => void;
+  onSizeCommit?: (size: { width: number; height: number }, pos: { x: number; y: number }) => void;
   onClose: () => void;
   onExpand?: () => void;
   children: ReactNode;
+}
+
+const NOOP = () => {};
+
+function clampRectToViewport(
+  position: { x: number; y: number },
+  size: { width: number; height: number },
+): { position: { x: number; y: number }; size: { width: number; height: number } } {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  if (vw <= 0 || vh <= 0) return { position, size };
+  const width = Math.min(size.width, vw);
+  const height = Math.min(size.height, vh);
+  const x = Math.max(0, Math.min(position.x, Math.max(0, vw - width)));
+  const y = Math.max(0, Math.min(position.y, Math.max(0, vh - height)));
+  return { position: { x, y }, size: { width, height } };
 }
 
 export function FloatingFrame({
@@ -35,8 +54,8 @@ export function FloatingFrame({
   title,
   position: initialPosition,
   size: initialSize,
-  onPositionCommit,
-  onSizeCommit,
+  onPositionCommit = NOOP,
+  onSizeCommit = NOOP,
   onClose,
   onExpand,
   children,
@@ -45,16 +64,49 @@ export function FloatingFrame({
   const pinned = useSidePanelStore((s) => s.pinned);
   const [position, setPosition] = useState(initialPosition);
   const [size, setSize] = useState(initialSize);
+  const [interacting, setInteracting] = useState(false);
+  const { container, zIndex, bringToFront } = useFloatingFrameLayer(pinned);
 
   const closeSelector = `[data-${hookPrefix}-float-close]`;
   const rootAttr = { [`data-${hookPrefix}-float-root`]: true };
   const titlebarAttr = { [`data-${hookPrefix}-float-titlebar`]: true };
   const closeAttr = { [`data-${hookPrefix}-float-close`]: true };
 
+  useEffect(() => {
+    const handleViewportResize = () => {
+      setSize((prevSize) => {
+        const clampedSize = {
+          width: window.innerWidth > 0 ? Math.min(prevSize.width, window.innerWidth) : prevSize.width,
+          height: window.innerHeight > 0 ? Math.min(prevSize.height, window.innerHeight) : prevSize.height,
+        };
+        setPosition((prevPos) => {
+          const next = clampRectToViewport(prevPos, clampedSize).position;
+          return next.x === prevPos.x && next.y === prevPos.y ? prevPos : next;
+        });
+        return clampedSize.width === prevSize.width && clampedSize.height === prevSize.height
+          ? prevSize
+          : clampedSize;
+      });
+    };
+    window.addEventListener("resize", handleViewportResize);
+    return () => window.removeEventListener("resize", handleViewportResize);
+  }, []);
+
+  const handleInteractionStart = useCallback(() => {
+    bringToFront();
+    setInteracting(true);
+  }, [bringToFront]);
+
+  const handleInteractionEnd = useCallback(() => {
+    setInteracting(false);
+  }, []);
+
   const drag = useDrag({
     position,
     onPositionChange: setPosition,
     onCommit: onPositionCommit,
+    onStart: handleInteractionStart,
+    onEnd: handleInteractionEnd,
     containerWidth: size.width,
     containerHeight: size.height,
     ignoreSelector: closeSelector,
@@ -66,15 +118,19 @@ export function FloatingFrame({
     onSizeChange: setSize,
     onPositionChange: setPosition,
     onCommit: onSizeCommit,
+    onStart: handleInteractionStart,
+    onEnd: handleInteractionEnd,
     minWidth: FLOAT_MIN_WIDTH,
     minHeight: FLOAT_MIN_HEIGHT,
+    clampToViewport: true,
   });
 
-  return (
+  const frameNode = (
     <div
       {...rootAttr}
-      className={`fixed ${pinned ? "z-50" : "z-30"} flex flex-col overflow-hidden rounded-lg border border-border bg-background shadow-lg`}
-      style={{ left: position.x, top: position.y, width: size.width, height: size.height }}
+      onPointerDown={bringToFront}
+      className="pointer-events-auto fixed flex flex-col overflow-hidden rounded-lg border border-border bg-background shadow-lg"
+      style={{ left: position.x, top: position.y, width: size.width, height: size.height, zIndex }}
     >
       <div
         {...titlebarAttr}
@@ -83,7 +139,7 @@ export function FloatingFrame({
         onDoubleClick={onExpand}
       >
         <span className="text-xs font-medium truncate">{title}</span>
-        <div className="ml-auto" onDoubleClick={(e) => e.stopPropagation()}>
+        <div className="ms-auto" onDoubleClick={(e) => e.stopPropagation()}>
           <button
             {...closeAttr}
             onClick={onClose}
@@ -105,5 +161,12 @@ export function FloatingFrame({
         />
       ))}
     </div>
+  );
+
+  return (
+    <>
+      {container ? createPortal(frameNode, container) : frameNode}
+      <FloatingDragShield active={interacting} />
+    </>
   );
 }

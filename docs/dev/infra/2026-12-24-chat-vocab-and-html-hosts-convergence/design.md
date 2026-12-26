@@ -190,7 +190,7 @@
   - `WelcomePage`：替换 `resolveWelcomePage` 的 HTTP GET `fetch(previewUrl)` 为 `rpc.call("content.stat", { path })`（零浏览器 404 控制台报错、不下载整文件体），并返回 `{ path: string | null; watchPath: string }`（`watchPath = settings.path || "index.html"`），以便目标文件初始不存在时也能监听其创建并自动呈现；图片模式传 `reloadKey > 0 ? reloadKey : undefined` 给 `resources.getPreviewUrl(path, ...)`；
   - `CustomSidePanel`：去除对 `previewTicket` 的无谓前置阻塞（`content.stat` 走 RPC，`<SandboxedHtmlFrame>` 内部已门控 `ticketReady`），路径切换时自动重置 `loadError`；
   - `FloatingPanels`：`use-panel-reload.ts` 直接复用 `useWatchedHtmlFile`；
-  - `ContentView.tsx:151 & 166`：HTML 预览与图片预览分支均增加 `!loading`（即 `!query.isPending`）门控，消除 404 文件加载完成前先闪一次 404 预览请求；图片 URL 同样透传 `refreshKey > 0 ? refreshKey : undefined`；修复手动刷新双 bump `refreshKey`。
+  - `ContentView.tsx:151 & 166`：保留 HTML 预览与图片预览在元数据 `loading` 期间即刻挂载的既有 UX 契约（`ContentView.test.tsx` 显式锁定）；图片 URL 透传 `refreshKey > 0 ? refreshKey : undefined`；修复手动刷新双 bump `refreshKey`。
 
 ### 4.2 修复 `SandboxedHtmlFrame` 缓存失效并合并 `HtmlCard` 沙箱渲染机
 - **修复 `SandboxedHtmlFrame.tsx:115-121`**：
@@ -201,17 +201,17 @@
 
 ### 4.3 浮窗壳统一（下沉 drag-shield 与 z-order，淘汰 `DraggableWindow`）
 - **升级 `FloatingFrame`（`packages/app/src/components/floating-frame/`）**：
-  - 引入有界跨浮窗聚焦 z-order（收束在安全层级带内：`unpinned` 严格 `< z-40` 不压过悬停侧栏，`pinned` 严格 `< z-50` 不压过 shadcn Dialog/Popover/Toast，或采用隔离 stacking portal）与交互期间全屏 `data-floating-drag-shield` portal（防嵌套 iframe 吞掉指针事件）；
+  - 统一经 `document.body` 下隔离层叠容器（`data-floating-frame-layer`，`pinned` 为 `z-[46] isolate`，`unpinned` 为 `z-[35] isolate`）与容器内单调 `zIndex = rank + 1` 支持任意数量浮窗聚焦置顶（永不压过 `z-40` 悬停侧栏与 `z-50` Dialog/Popover），并解决 `LogPanel` 在 `SidePanel` 内被层叠上下文与 `inert` 劫持问题；交互期间挂载全屏 `data-floating-drag-shield` portal（防嵌套 iframe 吞掉指针事件）；
   - 严格保留全部既有主题/E2E DOM 钩子属性（`data-{chat,content,browser}-float-{root,titlebar,close}`、`data-floating-panel-*`）；
-  - 支持受控/非受控 `rect` 与视口 resize 自动 clamp；
+  - 采用初始 `position`/`size` + 可选 `onPositionCommit`/`onSizeCommit` 回调、`useResize` `clampToViewport: true` 与视口 `resize` 自动 clamp（4 类宿主均无需受控 `rect`）；
   - `FloatingPanelItem` 复用公共 drag/resize + drag-shield 底座（保留其专属自动隐藏浮动 chrome `usePanelChrome` 与动态 toolbar 位置特性）；
   - `LogPanel`（`packages/app/src/features/debug-tools/LogPanel.tsx`）迁移至 `FloatingFrame`（或共享拖拽原语），彻底删除 `packages/app/src/components/ui/draggable-window.tsx`（71 LOC）。
 
 ### 4.4 退役 `useProjectDataStore`（彻底修复 `createSession({ message, float: true })` 丢消息）
 - 在 `stores/` 下不再保留孤立的 `project-data-store.ts`，同时严格遵守 `packages/app/README.md` 禁止 `queries → features` 反向依赖的分层原则：
-  - 将待发首条消息收拢至 `useChatSessionStore` 的按项目分区字段 `pendingInitialMessagesByProject: Record<string, Record<string, string>>`，在 `disconnectProject(projectId)`（`project-lifecycle.ts` 已调用）中一并清空，并提供 `clearInitialMessage(projectId, sessionId)`；
-  - `createProjectSession` 仅负责创建会话与更新 Query 缓存；两处带 `initialMessage` 的调用方（`ui-sdk/handlers/create-session.ts` 与 `features/text-selection-session/use-selection-session-handlers.ts`）直接调 chat runtime 导出的 `enqueueInitialMessage(projectId, session.id, message)`，删除会话时同步清理（通过回调或极薄 `stores/`/chat 注册回调，零 `queries → features` 反向 import）；`fetchProjectSessionCatalog` 经可选 `getPendingSessionIds`（或会话 catalog 保留刚创建会话机制）保持乐观会话不闪烁；
-  - `outbound-actions.ts` 的 `onLinkOpen`（或 `attach` 连接就绪时）**直接从 `session-store` 原子消费（consume-once）并发送**——无论承载容器是 `ChatPage` 还是 `FloatingChatContainer`，连接就绪即自动发首条消息，彻底修复 `float: true` 静默丢消息 Bug；
+  - 将待发首条消息下沉至零依赖底层模块 `packages/app/src/lib/pending-initial-messages.ts`（按 `projectId -> sessionId` 分区存储，提供 `setPendingInitialMessage` / `consumePendingInitialMessage` / `clearPendingInitialMessage` / `clearProjectPendingInitialMessages` / `getPendingInitialMessageSessionIds`），在 `project-lifecycle.ts` 与 `disconnectProject(projectId)` 中按项目清空；
+  - `createProjectSession` 写一次待发消息、`deleteProjectSession` 清理、`fetchProjectSessionCatalog` 读取待发会话 ID 集合保持乐观会话不闪烁，全部仅依赖 `lib/`，零 `queries → features` 反向依赖、零额外 Zustand store；
+  - `outbound-actions.ts` 的 `onLinkOpen` **直接原子消费（consume-once）并发送**——无论承载容器是 `ChatPage` 还是 `FloatingChatContainer`，连接就绪即自动发首条消息，彻底修复 `float: true` 静默丢消息 Bug；
   - `ChatPage` 不再订阅 `useProjectDataStore` 也不再在 `useEffect` 触发 `consumeInitialMessage` → 彻底消除二次 render 引发的 detach/re-attach 抖动，并删除 `session-lifecycle.ts:62-65` 的兼容补丁；
   - 删除 `packages/app/src/stores/project-data-store.ts`，同步更新 `project-lifecycle.ts` 与 `project-lifecycle.structure.test.ts`。
 

@@ -18,6 +18,7 @@ function harness(options: { open?: boolean; initialMessage?: string } = {}) {
       return options.open ?? true;
     },
   } as unknown as SessionLink;
+  let pendingInitial = options.initialMessage;
   const host: OutboundHost = {
     getSession: (sessionId) => sessions[sessionId],
     updateSession: (sessionId, updater) => {
@@ -26,7 +27,11 @@ function harness(options: { open?: boolean; initialMessage?: string } = {}) {
       sessions[sessionId] = updater(current);
     },
     getLink: () => link,
-    getInitialMessage: () => options.initialMessage,
+    consumeInitialMessage: () => {
+      const value = pendingInitial;
+      pendingInitial = undefined;
+      return value;
+    },
   };
   return { actions: createOutboundActions(host), sessions, sent };
 }

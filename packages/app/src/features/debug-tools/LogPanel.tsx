@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { GLOBAL_BUS_PROJECT_ID } from "@spherse/contracts";
 import { Button } from "../../components/ui/button";
-import { DraggableWindow } from "../../components/ui/draggable-window";
+import { FloatingFrame } from "../../components/floating-frame";
 import { PauseIcon, PlayIcon, TrashIcon, ArrowDownIcon } from "lucide-react";
 import { useBusSubscription } from "../../hooks/useBusSubscription";
 
@@ -97,53 +97,66 @@ export function LogPanel({ onClose }: LogPanelProps) {
     setLogs([]);
   }, []);
 
+  const initialPosition = {
+    x: Math.max(16, window.innerWidth - 520),
+    y: Math.max(16, window.innerHeight - 380),
+  };
+
   return (
-    <DraggableWindow onClose={onClose} title="Streaming Log">
-      <div className="flex items-center gap-1 px-2 py-1 border-b border-border">
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-6 w-6"
-          onClick={() => setPaused(!paused)}
-          title={paused ? "Resume" : "Pause"}
+    <FloatingFrame
+      hookPrefix="log"
+      onClose={onClose}
+      title="Streaming Log"
+      position={initialPosition}
+      size={{ width: 500, height: 360 }}
+    >
+      <div className="relative flex h-full flex-col">
+        <div className="flex items-center gap-1 px-2 py-1 border-b border-border">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-6 w-6"
+            onClick={() => setPaused(!paused)}
+            title={paused ? "Resume" : "Pause"}
+          >
+            {paused ? <PlayIcon className="h-3 w-3" /> : <PauseIcon className="h-3 w-3" />}
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-6 w-6"
+            onClick={clearLogs}
+            title="Clear"
+          >
+            <TrashIcon className="h-3 w-3" />
+          </Button>
+          <div className="flex-1" />
+          <span className="text-xs text-muted-foreground">
+            {logs.length} lines{paused ? " (paused)" : ""}
+          </span>
+        </div>
+        <div
+          ref={scrollRef}
+          onScroll={handleScroll}
+          className="flex-1 overflow-auto bg-muted/50 font-mono text-xs leading-5 p-2"
         >
-          {paused ? <PlayIcon className="h-3 w-3" /> : <PauseIcon className="h-3 w-3" />}
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-6 w-6"
-          onClick={clearLogs}
-          title="Clear"
-        >
-          <TrashIcon className="h-3 w-3" />
-        </Button>
-        <div className="flex-1" />
-        <span className="text-xs text-muted-foreground">
-          {logs.length} lines{paused ? " (paused)" : ""}
-        </span>
+          {logs.map((entry, i) => (
+            <LogLine key={i} entry={entry} />
+          ))}
+        </div>
+        {!autoScroll && (
+          <Button
+            variant="secondary"
+            size="sm"
+            className="absolute bottom-2 right-2 h-6 text-xs"
+            onClick={scrollToBottom}
+          >
+            <ArrowDownIcon className="h-3 w-3 mr-1" />
+            Scroll to bottom
+          </Button>
+        )}
       </div>
-      <div
-        ref={scrollRef}
-        onScroll={handleScroll}
-        className="flex-1 overflow-auto bg-muted/50 font-mono text-xs leading-5 p-2"
-      >
-        {logs.map((entry, i) => (
-          <LogLine key={i} entry={entry} />
-        ))}
-      </div>
-      {!autoScroll && (
-        <Button
-          variant="secondary"
-          size="sm"
-          className="absolute bottom-2 right-2 h-6 text-xs"
-          onClick={scrollToBottom}
-        >
-          <ArrowDownIcon className="h-3 w-3 mr-1" />
-          Scroll to bottom
-        </Button>
-      )}
-    </DraggableWindow>
+    </FloatingFrame>
   );
 }
 

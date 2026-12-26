@@ -91,8 +91,10 @@ describe("project queries", () => {
       sessions: [session("session-optimistic")],
       paging: {},
     });
-    const { useProjectDataStore } = await import("../stores/project-data-store");
-    useProjectDataStore.getState().setInitialMessage("project-1", "session-optimistic", "hello");
+    const { clearPendingInitialMessage, setPendingInitialMessage } = await import(
+      "../lib/pending-initial-messages"
+    );
+    setPendingInitialMessage("project-1", "session-optimistic", "hello");
     const rpc = createMockProjectRpc({
       "sessions.listProject": () => ({
         ok: true,
@@ -106,7 +108,7 @@ describe("project queries", () => {
     const ids = catalog.sessions.map((item) => item.id);
     expect(ids).toContain("session-optimistic");
     expect(ids).toContain("session-1");
-    useProjectDataStore.getState().clearInitialMessage("project-1", "session-optimistic");
+    clearPendingInitialMessage("project-1", "session-optimistic");
   });
 
   it("loads and deduplicates another session page", async () => {

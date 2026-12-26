@@ -9,7 +9,7 @@ export interface OutboundHost {
   getSession(sessionId: string): ChatSessionState | undefined;
   updateSession(sessionId: string, updater: (session: ChatSessionState) => ChatSessionState): void;
   getLink(sessionId: string): SessionLink | undefined;
-  getInitialMessage(sessionId: string): string | undefined;
+  consumeInitialMessage(sessionId: string): string | undefined;
 }
 
 export interface OutboundActions {
@@ -87,8 +87,9 @@ export function createOutboundActions(host: OutboundHost): OutboundActions {
 
     sendInitialMessage(sessionId) {
       const session = host.getSession(sessionId);
-      const content = host.getInitialMessage(sessionId);
-      if (!session || !content || session.initialMessageSent) return;
+      if (!session || session.initialMessageSent) return;
+      const content = host.consumeInitialMessage(sessionId);
+      if (!content) return;
       const clientId = createClientId();
       host.updateSession(sessionId, (current) => ({
         ...current,

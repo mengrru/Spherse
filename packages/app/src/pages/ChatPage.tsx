@@ -3,7 +3,6 @@ import { useNavigate, useParams, useSearchParams } from "react-router";
 import { useI18n } from "@spherse/i18n/react";
 import { Chat } from "../features/chat";
 import { useCloseActiveTab } from "../features/tabs";
-import { useProjectDataStore } from "../stores/project-data-store";
 import { useProjectCtx } from "../context/project-context";
 import { useProjectRpc } from "../lib/use-connection";
 import { parseMessageIdParam } from "../lib/route-params";
@@ -18,8 +17,6 @@ export function ChatPage() {
   const rpc = useProjectRpc(projectId);
   const { agents } = useProjectAgents(projectId, rpc);
   const sessionQuery = useProjectSession(projectId, rpc, sessionId);
-  const projectData = useProjectDataStore((s) => s.projects[projectId]);
-  const consumeInitialMessage = useProjectDataStore((s) => s.consumeInitialMessage);
   const closeActiveTab = useCloseActiveTab();
   const [searchParams, setSearchParams] = useSearchParams();
   const locateSeq = parseMessageIdParam(searchParams.get("messageId"));
@@ -27,13 +24,6 @@ export function ChatPage() {
   const session = sessionQuery.data ?? null;
   const agent = session ? agents.find((a) => a.id === session.agentId) ?? null : null;
   const showLoading = useDelayedLoading(!session || !agent);
-  const initialMessage = session ? projectData?.initialMessageBySessionId[session.id] : undefined;
-
-  useEffect(() => {
-    if (initialMessage && session) {
-      consumeInitialMessage(projectId, session.id);
-    }
-  }, [consumeInitialMessage, initialMessage, projectId, session]);
 
   useEffect(() => {
     if (sessionQuery.isSuccess && sessionQuery.data === null) {
@@ -82,7 +72,6 @@ export function ChatPage() {
       sessionId={session.id}
       agent={agent}
       onNavigateToPath={handleNavigateToPath}
-      initialMessage={initialMessage}
       onClose={handleClose}
       locateSeq={locateSeq}
       onLocated={handleLocated}

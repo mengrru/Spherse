@@ -1,10 +1,10 @@
 import { useCallback, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { useI18n } from "@spherse/i18n/react";
 import type { FloatingPanelConfig } from "../../lib/types";
 import type { ProjectRpcClient } from "../../lib/rpc/typed";
 import { SandboxedHtmlFrame } from "../../components/SandboxedHtmlFrame";
+import { FloatingDragShield } from "../../components/floating-frame/FloatingDragShield";
 import { useDrag } from "../../components/floating-frame/use-drag";
 import { useResize, type ResizeEdge } from "../../components/floating-frame/use-resize";
 import { updateFloatingPanelSetting } from "../../queries/floating-panels";
@@ -250,14 +250,7 @@ export function FloatingPanelItem({
           ))}
       </div>
 
-      {interacting &&
-        createPortal(
-          <div
-            data-floating-panel-drag-shield
-            className="fixed inset-0 z-[90] cursor-grabbing select-none"
-          />,
-          document.body,
-        )}
+      <FloatingDragShield active={interacting} dataAttr="data-floating-panel-drag-shield" />
     </>
   );
 }

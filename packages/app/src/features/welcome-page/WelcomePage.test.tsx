@@ -11,6 +11,7 @@ vi.mock("../../lib/rpc/shared", async (importOriginal) =>
 
 vi.mock("../../queries/welcome-page", () => ({
   useWelcomePage: vi.fn(),
+  invalidateWelcomePage: vi.fn(),
 }));
 
 const mockProjectRpc = createMockProjectRpc();
