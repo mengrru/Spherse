@@ -85,6 +85,7 @@ test("global search opens via project switcher and shortcut, shows grouped resul
     await expect(menuItem).toBeVisible();
     await menuItem.click();
     await expect(searchDialog(page)).toBeVisible();
+    await expect(searchDialog(page).locator("[data-global-search-input]")).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(searchDialog(page)).toHaveCount(0);
 
@@ -93,7 +94,8 @@ test("global search opens via project switcher and shortcut, shows grouped resul
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText(/输入关键词/)).toBeVisible();
 
-    const input = dialog.locator("input").first();
+    const input = dialog.locator("[data-global-search-input]");
+    await expect(input).toBeFocused();
     await input.fill(KEYWORD);
     await expect(dialog.getByText("聊天")).toBeVisible();
     await expect(dialog.getByText("文件")).toBeVisible();

@@ -1,8 +1,15 @@
 import { existsSync } from "node:fs";
 import { createNodeModelSettingsStore } from "@spherse/server";
 import type { CustomProviderDef, ModelGroupSettings } from "@spherse/core";
-import type { ModelSettingsRequest, ThemeMode } from "@spherse/contracts";
-import { settingsStore, getModelSettingsPath, getHostPrefs, applyThemeSource, defaultCloseToTray } from "./settings.js";
+import type { ModelSettingsRequest } from "@spherse/contracts";
+import {
+  settingsStore,
+  getModelSettingsPath,
+  getHostPrefs,
+  applyThemeSource,
+  defaultCloseToTray,
+  normalizeThemeMode,
+} from "./settings.js";
 
 interface LegacySettings {
   locale?: string;
@@ -13,10 +20,6 @@ interface LegacySettings {
   closeToTray?: boolean;
   theme?: string;
   mobileAccess?: { enabled?: boolean; token?: string; mode?: "quick" | "manual"; publicDomain?: string };
-}
-
-function normalizeTheme(raw: string | undefined): ThemeMode {
-  return raw === "light" || raw === "dark" ? raw : "system";
 }
 
 async function seedModelSettings(legacy: LegacySettings): Promise<void> {
@@ -49,7 +52,7 @@ async function splitLegacySettings(legacy: LegacySettings): Promise<boolean> {
     if (!settingsStore.get("hostPrefs")) {
       settingsStore.set("hostPrefs", {
         locale: legacy.locale ?? "zh-CN",
-        theme: normalizeTheme(legacy.theme),
+        theme: normalizeThemeMode(legacy.theme),
         tabsEnabled: legacy.tabsEnabled ?? true,
         debugToolsEnabled: legacy.debugToolsEnabled ?? false,
         closeToTray: legacy.closeToTray ?? defaultCloseToTray(),

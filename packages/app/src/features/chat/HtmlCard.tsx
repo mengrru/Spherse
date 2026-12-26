@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { DownloadIcon, Maximize2Icon, XIcon, ChevronRightIcon, ChevronDownIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -22,6 +22,7 @@ import {
   type HtmlRuntimeContext,
 } from "../../lib/html-sandbox";
 import { useSandboxHtmlSource } from "../../components/sandbox-html-source";
+import { useFadeReveal } from "../../hooks/use-fade-reveal";
 import { usePreviewTicketStatus } from "../../stores/preview-ticket-store";
 import { useSdkIframeRef } from "../../ui-sdk/iframe-registry";
 
@@ -46,21 +47,24 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const baseDir = useMemo(() => (card.file_path ? directoryOfPath(card.file_path) : ""), [card.file_path]);
   const [fetchedHtml, setFetchedHtml] = useState<string | null>(null);
+  const [fetchSeq, setFetchSeq] = useState(0);
   const [fetchError, setFetchError] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
   const userTouched = useRef(false);
 
+  const agentSessionId = agent?.sessionId;
+  const agentId = agent?.agentId;
   const runtime: HtmlRuntimeContext | null = useMemo(
     () =>
-      agent
+      agentSessionId !== undefined && agentId !== undefined
         ? {
-            sessionId: agent.sessionId,
-            agentId: agent.agentId,
+            sessionId: agentSessionId,
+            agentId,
             projectId,
           }
         : null,
-    [agent, projectId],
+    [agentSessionId, agentId, projectId],
   );
 
   useEffect(() => {
@@ -113,6 +117,7 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
           if (cancelled) return;
           if (res.status !== 200) throw new Error(`status ${res.status}`);
           setFetchedHtml(new TextDecoder().decode(res.body));
+          setFetchSeq((s) => s + 1);
         })
         .catch(() => {
           if (!cancelled) setFetchError(true);
@@ -129,7 +134,10 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
     fetch(previewUrl)
       .then((res) => (res.ok ? res.text() : Promise.reject(new Error(`status ${res.status}`))))
       .then((html) => {
-        if (!cancelled) setFetchedHtml(html);
+        if (!cancelled) {
+          setFetchedHtml(html);
+          setFetchSeq((s) => s + 1);
+        }
       })
       .catch(() => {
         if (!cancelled) setFetchError(true);
@@ -148,17 +156,60 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
     return () => window.removeEventListener("keydown", onKey);
   }, [expanded]);
 
-  function postRuntimeMessage(iframe: HTMLIFrameElement | null) {
-    if (!iframe || !runtime) return;
-    const win = iframe.contentWindow;
-    if (!win) return;
-    const targetOrigin = browserState.kind === "sandbox-url" ? browserState.origin : "*";
-    try {
-      win.postMessage({ type: "spherse:runtime", ...runtime }, targetOrigin);
-    } catch {
-      return;
+  const frameRevealKey = useMemo(() => {
+    const prefix = `${projectId}:${expanded ? "fs" : "inline"}:${collapsed ? "1" : "0"}`;
+    if (sandbox) {
+      const detail =
+        browserState.kind === "sandbox-url"
+          ? browserState.url
+          : browserState.kind === "opaque-srcdoc"
+            ? String(browserState.seq)
+            : browserState.kind;
+      return `${prefix}:sandbox:${detail}`;
     }
-  }
+    if (card.file_path && resources) {
+      return `${prefix}:file:${card.file_path}:${readyEpoch}:${fetchError ? "err" : fetchSeq}`;
+    }
+    if (card.html) {
+      return `${prefix}:inline:${readyEpoch}:${previewBaseUrl}:${card.html}`;
+    }
+    return `${prefix}:empty`;
+  }, [
+    projectId,
+    expanded,
+    collapsed,
+    sandbox,
+    browserState,
+    card.file_path,
+    card.html,
+    resources,
+    readyEpoch,
+    fetchError,
+    fetchSeq,
+    previewBaseUrl,
+  ]);
+  const reveal = useFadeReveal(frameRevealKey);
+  const { onLoad: revealOnLoad, onError: revealOnError } = reveal;
+
+  const postRuntimeMessage = useCallback(
+    (iframe: HTMLIFrameElement | null) => {
+      if (!iframe || !runtime) return;
+      const win = iframe.contentWindow;
+      if (!win) return;
+      const targetOrigin = browserState.kind === "sandbox-url" ? browserState.origin : "*";
+      try {
+        win.postMessage({ type: "spherse:runtime", ...runtime }, targetOrigin);
+      } catch {
+        return;
+      }
+    },
+    [runtime, browserState],
+  );
+
+  const handleIframeLoad = useCallback(() => {
+    revealOnLoad();
+    postRuntimeMessage(iframeRef.current);
+  }, [revealOnLoad, postRuntimeMessage]);
 
   const explicitWidth = card.width ?? card.max_width;
   const width = explicitWidth ? `${explicitWidth}px` : "100%";
@@ -268,7 +319,14 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
       border: "none",
       display: "block" as const,
     };
-    const onLoad = () => postRuntimeMessage(iframeRef.current);
+    const iframeCommonProps = {
+      className: reveal.className,
+      onLoad: handleIframeLoad,
+      onError: revealOnError,
+      onAnimationStart: reveal.onAnimationStart,
+      onAnimationEnd: reveal.onAnimationEnd,
+      style: iframeStyle,
+    };
 
     if (isImage && previewUrl) {
       return (
@@ -296,8 +354,7 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
               ref={mergedIframeRef}
               src={browserState.url}
               sandbox={CROSS_ORIGIN_SANDBOX_IFRAME_SANDBOX}
-              onLoad={onLoad}
-              style={iframeStyle}
+              {...iframeCommonProps}
             />
           );
         }
@@ -308,8 +365,7 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
               ref={mergedIframeRef}
               srcDoc={browserState.srcDoc}
               sandbox={OPAQUE_IFRAME_SANDBOX}
-              onLoad={onLoad}
-              style={iframeStyle}
+              {...iframeCommonProps}
             />
           );
         }
@@ -344,8 +400,7 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
             ref={mergedIframeRef}
             srcDoc={buildFileSrcDoc(effectiveHtml, previewUrl, runtime)}
             sandbox={OPAQUE_IFRAME_SANDBOX}
-            onLoad={onLoad}
-            style={iframeStyle}
+            {...iframeCommonProps}
           />
         );
       }
@@ -355,8 +410,7 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
             ref={mergedIframeRef}
             src={previewUrl}
             sandbox={OPAQUE_IFRAME_SANDBOX}
-            onLoad={onLoad}
-            style={iframeStyle}
+            {...iframeCommonProps}
           />
         );
       }
@@ -386,8 +440,7 @@ export function HtmlCardRenderer({ card, defaultCollapsed = false }: HtmlCardRen
           ref={mergedIframeRef}
           srcDoc={buildInlineSrcDoc(card.html, previewBaseUrl, runtime)}
           sandbox={OPAQUE_IFRAME_SANDBOX}
-          onLoad={onLoad}
-          style={iframeStyle}
+          {...iframeCommonProps}
         />
       );
     }

@@ -1,4 +1,5 @@
 import { Suspense, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useAppStore } from "../../stores/app-store";
 import { useProjectActions } from "./use-project-actions";
 import { useProjectZipActions } from "./use-project-zip-actions";
@@ -87,6 +88,8 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
   const [marketMounted, setMarketMounted] = useState(false);
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const [fullBackupProjectId, setFullBackupProjectId] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [suppressMenuReturnFocus, setSuppressMenuReturnFocus] = useState(false);
   const isNarrow = useViewport() === "narrow";
   const openSubOnHover = usePointer() === "fine";
   const showSearchShortcut = !isNarrow && openSubOnHover;
@@ -136,9 +139,17 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
   const activeProject = activeProjectId ? projects.get(activeProjectId) : null;
   const switcherLabel = activeProject?.name ?? t("project-panel.projects");
 
+  const menuFinalFocus = suppressMenuReturnFocus ? false : undefined;
+
   return (
     <>
-      <DropdownMenu>
+      <DropdownMenu
+        open={menuOpen}
+        onOpenChange={(open) => {
+          setMenuOpen(open);
+          if (open) setSuppressMenuReturnFocus(false);
+        }}
+      >
         <DropdownMenuTrigger
           render={
             <Button
@@ -160,7 +171,7 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
           <span className="truncate text-xs">{switcherLabel}</span>
           <ChevronsUpDownIcon className="ms-auto size-3.5 shrink-0 text-muted-foreground" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align={align} className="w-56">
+        <DropdownMenuContent align={align} className="w-56" finalFocus={menuFinalFocus}>
           <DropdownMenuGroup>
             <DropdownMenuLabel>{t("project-panel.projects")}</DropdownMenuLabel>
             {sortedProjects.map((info) => {
@@ -198,17 +209,38 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
                   side={subMenuSide}
                   sideOffset={subMenuSideOffset}
                   alignOffset={subMenuAlignOffset}
+                  finalFocus={menuFinalFocus}
                 >
-                  <DropdownMenuItem onClick={() => setSettingsProjectId(activeProjectId)}>
+                  <DropdownMenuItem
+                    onClick={() => {
+                      setSuppressMenuReturnFocus(true);
+                      setSettingsProjectId(activeProjectId);
+                    }}
+                  >
                     {t("project-panel.settings.welcomePage")}
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setThemeSettingsProjectId(activeProjectId)}>
+                  <DropdownMenuItem
+                    onClick={() => {
+                      setSuppressMenuReturnFocus(true);
+                      setThemeSettingsProjectId(activeProjectId);
+                    }}
+                  >
                     {t("project-panel.settings.theme")}
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setSidePanelSettingsProjectId(activeProjectId)}>
+                  <DropdownMenuItem
+                    onClick={() => {
+                      setSuppressMenuReturnFocus(true);
+                      setSidePanelSettingsProjectId(activeProjectId);
+                    }}
+                  >
                     {t("project-panel.settings.sidePanel")}
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setFloatingPanelsSettingsProjectId(activeProjectId)}>
+                  <DropdownMenuItem
+                    onClick={() => {
+                      setSuppressMenuReturnFocus(true);
+                      setFloatingPanelsSettingsProjectId(activeProjectId);
+                    }}
+                  >
                     {t("project-panel.settings.floatingPanels")}
                   </DropdownMenuItem>
                 </DropdownMenuSubContent>
@@ -222,10 +254,14 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
                     side={subMenuSide}
                     sideOffset={subMenuSideOffset}
                     alignOffset={subMenuAlignOffset}
+                    finalFocus={menuFinalFocus}
                   >
                     <DropdownMenuItem
                       disabled={exporting}
-                      onClick={() => setFullBackupProjectId(activeProjectId)}
+                      onClick={() => {
+                        setSuppressMenuReturnFocus(true);
+                        setFullBackupProjectId(activeProjectId);
+                      }}
                     >
                       {t("project-panel.exportProject.full")}
                     </DropdownMenuItem>
@@ -240,8 +276,18 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
               )}
               {inProjectScope && (
                 <DropdownMenuItem
+                  closeOnClick={false}
                   aria-keyshortcuts={showSearchShortcut ? (macPlatform ? "Meta+P" : "Control+P") : undefined}
-                  onClick={() => openGlobalSearch(true)}
+                  onClick={() => {
+                    flushSync(() => {
+                      setSuppressMenuReturnFocus(true);
+                      setMenuOpen(false);
+                      openGlobalSearch(true);
+                    });
+                    document
+                      .querySelector<HTMLInputElement>("[data-global-search-input]")
+                      ?.focus({ preventScroll: true });
+                  }}
                 >
                   {t("global-search.search")}
                   {showSearchShortcut && (
@@ -271,6 +317,7 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
                 {marketEnabled && (
                   <DropdownMenuItem
                     onClick={() => {
+                      setSuppressMenuReturnFocus(true);
                       setMarketMounted(true);
                       setMarketOpen(true);
                     }}
@@ -279,7 +326,12 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
                     {t("project-panel.openProjectMenu.market")}
                   </DropdownMenuItem>
                 )}
-                <DropdownMenuItem onClick={handleAddProject}>
+                <DropdownMenuItem
+                  onClick={() => {
+                    if (isCreateNameMode) setSuppressMenuReturnFocus(true);
+                    void handleAddProject();
+                  }}
+                >
                   <FolderOpenIcon />
                   {isCreateNameMode
                     ? t("project-panel.openProjectMenu.localCreate")

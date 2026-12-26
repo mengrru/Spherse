@@ -815,6 +815,12 @@ test.describe("mobile root rem scaling", () => {
       expect(drawerBox).not.toBeNull();
       expect(drawerBox!.x).toBeGreaterThanOrEqual(-0.5);
       expect(drawerBox!.x + drawerBox!.width).toBeLessThanOrEqual(mobileWidth + 0.5);
+
+      await mobilePage.locator("[data-project-switcher]").click();
+      await mobilePage.getByRole("menuitem", { name: "搜索", exact: true }).click();
+      const searchDialog = mobilePage.locator("[data-global-search-dialog]");
+      await expect(searchDialog).toBeVisible({ timeout: 10000 });
+      await expect(searchDialog.locator("[data-global-search-input]")).toBeFocused();
     } finally {
       await mobileCtx.close();
     }
@@ -858,5 +864,84 @@ test.describe("mobile root rem scaling", () => {
     } finally {
       await wideTouchCtx.close();
     }
+  });
+});
+
+test.describe("appearance settings", () => {
+  test("switches appearance in Browser General settings, syncs iframe color-scheme, and hydrates before React mount on reload", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await page.waitForSelector("text=快速开始", { timeout: 20000 });
+    await page.getByRole("button", { name: /快速开始/ }).click();
+    await page.waitForURL(/#\/project\/.+/, { timeout: 30000 });
+
+    const sideFrame = page.frameLocator('iframe[title="侧边面板"]');
+    await expect(sideFrame.locator("#cta")).toBeVisible({ timeout: 20000 });
+
+    await page.getByRole("button", { name: "设置" }).click();
+    await page.getByRole("tab", { name: "通用" }).click();
+    const appearanceSelect = page.getByLabel("外观");
+    await expect(appearanceSelect).toBeVisible();
+    await appearanceSelect.selectOption("dark");
+
+    await expect
+      .poll(() =>
+        page.evaluate(() => ({
+          theme: document.documentElement.dataset.theme ?? null,
+          colorScheme: getComputedStyle(document.documentElement).colorScheme,
+          metaColors: Array.from(document.querySelectorAll('meta[name="theme-color"]')).map(
+            (m) => m.getAttribute("content"),
+          ),
+        })),
+      )
+      .toEqual({
+        theme: "dark",
+        colorScheme: "dark",
+        metaColors: ["#171717", "#171717"],
+      });
+
+    await expect
+      .poll(() =>
+        sideFrame.locator(":root").evaluate((el) => ({
+          theme: (el as HTMLElement).dataset.theme ?? null,
+          colorScheme: getComputedStyle(el).colorScheme,
+        })),
+      )
+      .toEqual({
+        theme: "dark",
+        colorScheme: "dark",
+      });
+
+    await page.route("**/assets/main-*.js", (route) => route.abort());
+    await page.reload({ waitUntil: "domcontentloaded" });
+    expect(
+      await page.evaluate(() => ({
+        theme: document.documentElement.dataset.theme ?? null,
+        colorScheme: document.documentElement.style.colorScheme,
+        metaColors: Array.from(document.querySelectorAll('meta[name="theme-color"]')).map(
+          (m) => m.getAttribute("content"),
+        ),
+        rootEmpty: document.getElementById("root")?.childElementCount === 0,
+      })),
+    ).toEqual({
+      theme: "dark",
+      colorScheme: "dark",
+      metaColors: ["#171717", "#171717"],
+      rootEmpty: true,
+    });
+
+    await page.unroute("**/assets/main-*.js");
+    await page.reload();
+    await expect(page.locator("[data-project-switcher]")).toBeVisible({ timeout: 20000 });
+    expect(
+      await page.evaluate(() => ({
+        theme: document.documentElement.dataset.theme ?? null,
+        colorScheme: getComputedStyle(document.documentElement).colorScheme,
+      })),
+    ).toEqual({
+      theme: "dark",
+      colorScheme: "dark",
+    });
   });
 });

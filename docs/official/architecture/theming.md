@@ -6,7 +6,10 @@
 
 ## token 体系
 
-- 所有 design token 统一 `--sp-*` 命名空间，定义在 `styles.css` 的 `:root`；暗色模式用 `@media (prefers-color-scheme: dark)` 整套同名覆盖——纯 OS 偏好驱动，全仓不挂 `.dark` class
+- 所有 design token 统一 `--sp-*` 命名空间，定义在 `styles.css` 的 `:root`（附 `color-scheme: light`）；全仓不挂 `.dark` class
+- 暗色模式用 `@media (prefers-color-scheme: dark)` 与 `[data-theme="dark"]` 同名覆盖（附 `color-scheme: dark`）；借 `:where()` 保持 `(0, 1, 0)` 特异性以兼容用户 `.spherse/theme.css`
+- 全端（Desktop / Browser / Web）「外观」存 `GeneralPrefs.theme`：Desktop 同步 `nativeTheme.themeSource`，renderer 待 `prefsLoaded` 后同步 `html[data-theme]`、`colorScheme` 与 `theme-color`
+- Browser / Web 在各自 `index.html` `<head>` 内联同步防 FOUC 脚本，首帧读 `localStorage` 应用显式 `light` / `dark`（`system` 时由 CSS 媒体查询原生跟随 OS）
 - 组件 Tailwind 类名（`bg-background` 等）保持不变：Tailwind v4 `@theme inline` 桥接层（`--color-background: var(--sp-background)`）解析到源变量
 - token 分组：背景/容器、主色/交互、弱化、边框/输入/ring、状态（destructive / success / warning / diff-added）、sidebar 族、字号、圆角与滚动条——清单见 `styles.css` 与 `spherse-create-ui-theme` skill
 - 新增业务 token 的注册方式：`:root` 加 `--sp-{name}` + `@theme inline` 加 `--color-{name}` 映射
@@ -35,7 +38,7 @@
 
 - `useAgentTheme`：订阅 `useAgentThemeStore` 中 `(projectId, slug)` 单调版本号，经 `getPreviewUrl('.spherse/agents/{slug}/theme.css', revision)` 构造稳定 href（受 `usePreviewTicketStatus` 门控），同周期切会话复用缓存防 FOUC
 - 失效与刷新：`ThemeQueryBridge` 监听 `fs-watch` 精准匹配 `.spherse/agents/<slug>/theme.css`（250ms 防抖）及重连递增版本；`updateProjectAgent`/`deleteProjectAgent` 同步递增；关项目经 `closeProjectCascade` 清理并抬升重开下界
-- **原生 CSS nesting 约定**：全部规则嵌套于顶层 `[data-chat-root] { ... }`（变量与 background 也写在块内），浏览器原生处理嵌套与 `@media`；暗色适配在块内嵌 `@media (prefers-color-scheme: dark)`
+- **原生 CSS nesting 约定**：全部规则嵌套于顶层 `[data-chat-root] { ... }`（变量与 background 也写在块内），浏览器原生处理嵌套与 `@media`；暗色适配在块内嵌 `@media (prefers-color-scheme: dark)`（兼容手动切换外观时辅以 `:root[data-theme="dark"] &`）
 - 单独定制浮动窗 chrome：文件顶层再加独立 `[data-chat-float-root] { ... }` 块（floating 的 chat-root 嵌套在 float-root 内，两个块都命中）
 
 ## 可主题化 DOM 入口
@@ -87,5 +90,6 @@ sonner 在运行时注入**无层（unlayered）CSS**，按 Cascade Layers 规�
 ## 已知事项
 
 - 两条 theme href 构造路径不统一：project theme 手写 URL + `?t=`，agent theme 走 `getPreviewUrl` + `?v=`——语义等价（preview 路由 + 时间戳破缓存），实现各自维护
-- `@custom-variant dark`（`styles.css` 定义的 `.dark` class 变体）是死配置：全仓库无人挂 `.dark` class，暗色完全依赖 `prefers-color-scheme`
+- `@custom-variant dark`（`styles.css` 定义的 `.dark` class 变体）是死配置：全仓库无人挂 `.dark` class，暗色依赖 `data-theme` 手动覆写与 `prefers-color-scheme` 跟随系统
+- Browser / Web 端无法由 JS 改写浏览器原生 `prefers-color-scheme`：若用户自定义 `.spherse/theme.css` 或 Agent `theme.css` 仅写了 `@media (prefers-color-scheme: dark)` 而未补充 `[data-theme]` 覆写，则在「手动外观 ≠ OS 外观」时该媒体查询仍跟随 OS
 - `AGENT_THEME_TEMPLATE` 常量经 sync 脚本生成并导出，但当前无运行时消费方——模板仅作为参考物料存在

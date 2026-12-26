@@ -178,12 +178,12 @@ describe("createWebHostBridge", () => {
     localStorage.setItem("spherse:settings", JSON.stringify({ locale: "en" }));
     const bridge = createWebHostBridge();
 
-    expect(await bridge.prefs.getPrefs()).toEqual({ locale: "en", tabsEnabled: true });
+    expect(await bridge.prefs.getPrefs()).toEqual({ locale: "en", tabsEnabled: true, theme: "system" });
     expect(localStorage.getItem("spherse:settings")).toBeNull();
     expect(JSON.parse(localStorage.getItem("spherse:prefs") ?? "{}")).toEqual({ locale: "en" });
 
-    expect(await bridge.prefs.savePrefs({ locale: "zh-TW", tabsEnabled: false })).toBe(true);
-    expect(await bridge.prefs.getPrefs()).toEqual({ locale: "zh-TW", tabsEnabled: false });
+    expect(await bridge.prefs.savePrefs({ locale: "zh-TW", tabsEnabled: false, theme: "dark" })).toBe(true);
+    expect(await bridge.prefs.getPrefs()).toEqual({ locale: "zh-TW", tabsEnabled: false, theme: "dark" });
 
     vi.spyOn(localStorage, "setItem").mockImplementation(() => {
       throw new Error("quota");

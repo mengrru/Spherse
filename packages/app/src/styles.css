@@ -6,6 +6,7 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
+  color-scheme: light;
   --sp-font-size-root: 100%;
   --sp-text-3xs: 0.625rem;
   --sp-text-2xs: 0.6875rem;
@@ -52,7 +53,8 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
     --sp-background: #171717;
     --sp-foreground: #fafafa;
     --sp-card: #262626;
@@ -89,6 +91,45 @@
     --sp-scrollbar-thumb-hover: rgba(163, 163, 163, 0.65);
     --sp-scrollbar-track: transparent;
   }
+}
+
+:root:where([data-theme="dark"]) {
+  color-scheme: dark;
+  --sp-background: #171717;
+  --sp-foreground: #fafafa;
+  --sp-card: #262626;
+  --sp-card-foreground: #fafafa;
+  --sp-popover: #262626;
+  --sp-popover-foreground: #fafafa;
+  --sp-primary: #fafafa;
+  --sp-primary-foreground: #171717;
+  --sp-secondary: #262626;
+  --sp-secondary-foreground: #fafafa;
+  --sp-muted: #262626;
+  --sp-muted-foreground: #a3a3a3;
+  --sp-accent: #262626;
+  --sp-accent-foreground: #fafafa;
+  --sp-destructive: #f87171;
+  --sp-border: #404040;
+  --sp-input: #404040;
+  --sp-ring: #737373;
+  --sp-success: #22c55e;
+  --sp-success-foreground: #052e16;
+  --sp-warning: #f97316;
+  --sp-warning-foreground: #1c1917;
+  --sp-sidebar: #1f1f1f;
+  --sp-sidebar-foreground: #fafafa;
+  --sp-sidebar-primary: #fafafa;
+  --sp-sidebar-primary-foreground: #171717;
+  --sp-sidebar-accent: #262626;
+  --sp-sidebar-accent-foreground: #fafafa;
+  --sp-sidebar-border: #404040;
+  --sp-sidebar-ring: #737373;
+  --sp-diff-added: #22c55e;
+  --sp-scrollbar-size: 10px;
+  --sp-scrollbar-thumb: rgba(163, 163, 163, 0.4);
+  --sp-scrollbar-thumb-hover: rgba(163, 163, 163, 0.65);
+  --sp-scrollbar-track: transparent;
 }
 
 @media (max-width: 767px) and (pointer: coarse) {

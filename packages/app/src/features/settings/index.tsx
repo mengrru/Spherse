@@ -353,29 +353,27 @@ function SettingsTabs() {
               ))}
             </NativeSelect>
           </Field>
+          <Field className="mt-5">
+            <SectionTitle as={FieldLabel} htmlFor="settings-appearance">{t("settings.appearance")}</SectionTitle>
+            <NativeSelect id="settings-appearance" className="w-full" value={theme} onChange={(e) => void setTheme(bridge, e.target.value as ThemeMode)}>
+              <NativeSelectOption value="light">{t("settings.appearance.light")}</NativeSelectOption>
+              <NativeSelectOption value="dark">{t("settings.appearance.dark")}</NativeSelectOption>
+              <NativeSelectOption value="system">{t("settings.appearance.system")}</NativeSelectOption>
+            </NativeSelect>
+          </Field>
           {desktopPrefsEnabled && (
-            <>
-              <Field className="mt-5">
-                <SectionTitle as={FieldLabel}>{t("settings.appearance")}</SectionTitle>
-                <NativeSelect className="w-full" value={theme} onChange={(e) => void setTheme(bridge, e.target.value as ThemeMode)}>
-                  <NativeSelectOption value="light">{t("settings.appearance.light")}</NativeSelectOption>
-                  <NativeSelectOption value="dark">{t("settings.appearance.dark")}</NativeSelectOption>
-                  <NativeSelectOption value="system">{t("settings.appearance.system")}</NativeSelectOption>
-                </NativeSelect>
-              </Field>
-              <FieldGroup className="mt-5">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex flex-col gap-1">
-                    <span className="text-xs font-medium leading-none">{t("settings.debugTools")}</span>
-                    <span className="text-xs text-muted-foreground">{t("settings.debugToolsDesc")}</span>
-                  </div>
-                  <Switch
-                    checked={debugToolsEnabled}
-                    onCheckedChange={(checked) => { void setDebugToolsEnabled(bridge, checked); }}
-                  />
+            <FieldGroup className="mt-5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex flex-col gap-1">
+                  <span className="text-xs font-medium leading-none">{t("settings.debugTools")}</span>
+                  <span className="text-xs text-muted-foreground">{t("settings.debugToolsDesc")}</span>
                 </div>
-              </FieldGroup>
-            </>
+                <Switch
+                  checked={debugToolsEnabled}
+                  onCheckedChange={(checked) => { void setDebugToolsEnabled(bridge, checked); }}
+                />
+              </div>
+            </FieldGroup>
           )}
           <FieldGroup className="mt-5">
             <div className="flex items-center justify-between gap-3">

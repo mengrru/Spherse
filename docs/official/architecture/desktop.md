@@ -34,7 +34,7 @@
 | 域 | channel 概要 |
 |---|---|
 | project | 目录选择、项目打开/关闭/恢复（打开前走 `unsafe-location.ts`）、lastActive、`get-server-port`、`open-project-folder`（仅已开项目根）、`open-file`（已开项目内）、`download-file`（`fs.copyFile` 另存）、`open-external`、save dialog |
-| host-prefs | `get/save-general-prefs`（`locale` + `tabsEnabled`）、`get/save-desktop-prefs`（`theme`/`debugToolsEnabled`/`closeToTray`，同步 `nativeTheme` 与 `syncTray()`） |
+| host-prefs | `get/save-general-prefs`（`locale` / `tabsEnabled` / `theme`，同步 `nativeTheme` 与 `syncTray()`）、`get/save-desktop-prefs`（`debugToolsEnabled` / `closeToTray`，同步 `syncTray()`） |
 | debug | is-dev、DevTools 开关、electron-store 查看、reload renderer、reset app data（同时删除 `model-settings.json`） |
 | skill | zip 文件选择（本地安装用） |
 | updater | check / download / install / cancel / get-state / get-version |
@@ -49,7 +49,7 @@
 分区持久化决策见 [ADR-0015](../../dev/decisions/0015-settings-partitioned-persistence.md)，desktop `settings.json` 仅存 host 侧分区：
 
 - **模型配置归 server**：`text`/`image` + `customProviders` 存于 `model-settings.json`（由 `getModelSettingsPath()` 传给 server），desktop 不读写；API key write-only（见 [server.md](server.md)）
-- **`hostPrefs`**（顶层 key）：共享 `GeneralPrefs`（`locale`、`tabsEnabled` 缺省 true）+ 桌面专属 `DesktopPrefs`（`theme`、`debugToolsEnabled`、`closeToTray`）；main 进程全部 `getLocale()` 读此分区
+- **`hostPrefs`**（顶层 key）：共享 `GeneralPrefs`（`locale`、`tabsEnabled` 缺省 true、`theme` 缺省 `"system"`）+ 桌面专属 `DesktopPrefs`（`debugToolsEnabled`、`closeToTray`）；main 进程全部 `getLocale()` 读此分区
 - **`mobileAccess` 与 `serverToken`**（顶层 key）：`getServerToken()` 按 `serverToken` → `mobileAccess.token` → 新建持久化读取，为 server 鉴权唯一来源
 - **legacy 迁移**（`migrate-legacy-settings.ts`，async，在 `ensureServer()` 前 `await`）：幂等拆分旧顶层 `settings` 至 `model-settings.json`/`hostPrefs`/`mobileAccess`；失败保留旧 key 供下次重试
 - **模型/采样传播**（全在 server 侧执行）：
@@ -58,7 +58,7 @@
   - `setSampling` 重赋 `streamFn`：`temperature` 走 typed 字段，`topP` 按 `model.api` 经 `onPayload` 注入（openai/anthropic 根级 `top_p`，google `config.topP`）
   - 模型解析延迟至 send 路径：`ensureModel` 抛 `ModelNotConfiguredError` → `MODEL_NOT_CONFIGURED` 事件（不关连接）
 - **provider catalog**：进程唯一 `models` 服务由 `createAgentHost()` 创建，内置文本 17 家、图片 5 家（`openrouter` / `zhipu` / `openai` / `google` / `seedream`）
-- **外观模式**：`hostPrefs.theme`（`light`/`dark`/`system`）驱动 `nativeTheme.themeSource`；`web` 与 `browser` 壳无此设置，始终跟随系统
+- **外观模式**：`GeneralPrefs.theme` 在 desktop 驱动 `nativeTheme.themeSource`，在 web / browser 落 `localStorage` 并由 renderer 同步 `data-theme`（见 [theming.md](theming.md)）
 
 ## mobile access / tunnel
 

@@ -221,7 +221,7 @@ Agent chat themes live in the agent directory as `theme.css` (`.spherse/agents/{
 
 ## 暗色适配
 
-在 `[data-chat-root] { ... }` 内嵌套 `@media (prefers-color-scheme: dark) { ... }`，浏览器原生处理嵌套 at-rule，dark mode 自动跟随 OS 切换，且作用域天然限定在 chat 内，不污染全局。
+在 `[data-chat-root] { ... }` 内嵌套 `@media (prefers-color-scheme: dark) { ... }`，dark mode 自动跟随 OS 切换，且作用域天然限定在 chat 内，不污染全局。若需在 Browser / Web 端同样跟随「设置 → 通用 → 外观」手动切换亮/暗色，配合 `:root[data-theme="dark"] [data-chat-root]` 与 `:root:not([data-theme="light"])` 覆写：
 
 ```css
 [data-chat-root] {
@@ -229,8 +229,17 @@ Agent chat themes live in the agent directory as `theme.css` (`.spherse/agents/{
   --sp-background: #f5f5f5;
   --sp-foreground: #171717;
 
-  /* dark mode — 自动跟随 OS 偏好 */
+  /* dark mode — 跟随 OS 偏好（非手动亮色时生效） */
   @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) & {
+      --sp-background: #1a1a2e;
+      --sp-foreground: #e8e8e8;
+      [data-chat-bubble] { border-color: #333; }
+    }
+  }
+
+  /* 手动暗色覆写（Browser / Web 端与 OS 偏好不同时生效） */
+  :root[data-theme="dark"] & {
     --sp-background: #1a1a2e;
     --sp-foreground: #e8e8e8;
     [data-chat-bubble] { border-color: #333; }

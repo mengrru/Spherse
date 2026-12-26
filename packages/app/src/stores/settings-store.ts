@@ -1,9 +1,9 @@
 import { create } from "zustand";
 import { normalizeLocale, type Locale } from "@spherse/i18n";
+import { normalizeThemeMode } from "../lib/document-theme";
 import type { HostBridge, ThemeMode } from "../lib/host-bridge";
 
 const DEFAULT_DESKTOP_PREFS = {
-  theme: "system" as ThemeMode,
   debugToolsEnabled: false,
   closeToTray: true,
 };
@@ -23,14 +23,13 @@ interface SettingsStore {
   setTheme: (bridge: HostBridge, theme: ThemeMode) => Promise<boolean>;
 }
 
-type DesktopOnlyPrefs = Pick<SettingsStore, "debugToolsEnabled" | "closeToTray" | "theme">;
+type DesktopOnlyPrefs = Pick<SettingsStore, "debugToolsEnabled" | "closeToTray">;
 
 export const useSettingsStore = create<SettingsStore>((set, get) => {
   async function persistDesktopPrefs(bridge: HostBridge, patch: Partial<DesktopOnlyPrefs>): Promise<boolean> {
     const prefs = bridge.desktopPrefs;
     if (!prefs) return false;
     return prefs.savePrefs({
-      theme: patch.theme ?? get().theme,
       debugToolsEnabled: patch.debugToolsEnabled ?? get().debugToolsEnabled,
       closeToTray: patch.closeToTray ?? get().closeToTray,
     });
@@ -53,6 +52,7 @@ export const useSettingsStore = create<SettingsStore>((set, get) => {
         loaded: true,
         locale: normalizeLocale(general?.locale),
         tabsEnabled: general?.tabsEnabled ?? true,
+        theme: normalizeThemeMode(general?.theme),
         ...DEFAULT_DESKTOP_PREFS,
         ...(desktop ?? {}),
       });
@@ -61,7 +61,7 @@ export const useSettingsStore = create<SettingsStore>((set, get) => {
     async changeLocale(bridge, locale) {
       set({ locale });
       const current = get();
-      return bridge.prefs.savePrefs({ locale, tabsEnabled: current.tabsEnabled });
+      return bridge.prefs.savePrefs({ locale, tabsEnabled: current.tabsEnabled, theme: current.theme });
     },
 
     async setDebugToolsEnabled(bridge, enabled) {
@@ -72,7 +72,7 @@ export const useSettingsStore = create<SettingsStore>((set, get) => {
     async setTabsEnabled(bridge, enabled) {
       set({ tabsEnabled: enabled });
       const current = get();
-      return bridge.prefs.savePrefs({ locale: current.locale, tabsEnabled: enabled });
+      return bridge.prefs.savePrefs({ locale: current.locale, tabsEnabled: enabled, theme: current.theme });
     },
 
     async setCloseToTray(bridge, enabled) {
@@ -81,8 +81,14 @@ export const useSettingsStore = create<SettingsStore>((set, get) => {
     },
 
     async setTheme(bridge, theme) {
-      set({ theme });
-      return persistDesktopPrefs(bridge, { theme });
+      const normalized = normalizeThemeMode(theme);
+      set({ theme: normalized });
+      const current = get();
+      return bridge.prefs.savePrefs({
+        locale: current.locale,
+        tabsEnabled: current.tabsEnabled,
+        theme: normalized,
+      });
     },
   };
 });

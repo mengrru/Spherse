@@ -15,6 +15,7 @@ import { seedFullConnectionCapabilities } from "../../test/capabilities";
 import { createTestQueryClient, renderWithProviders } from "../../test/render";
 import { createMockGlobalRpc, createMockProjectRpc } from "../../test/rpc";
 import { ProjectSwitcher } from "./ProjectSwitcher";
+import { GlobalSearchDialog } from "../global-search";
 
 const toastMocks = vi.hoisted(() => ({
   loading: vi.fn(() => "toast-id"),
@@ -28,6 +29,8 @@ vi.mock("sonner", () => ({
 
 const mockProjectRpc = createMockProjectRpc({
   "settings.getSidePanel": vi.fn(async () => ({ ok: true as const, path: null })),
+  "sessions.search": vi.fn(async () => ({ results: [] })),
+  "content.fileTree": vi.fn(async () => []),
 });
 
 const mockGlobalRpc = createMockGlobalRpc({
@@ -420,5 +423,43 @@ describe("ProjectSwitcher surface gating", () => {
       ),
     );
     await waitFor(() => expect(disabledTrigger).not.toHaveAttribute("data-disabled"));
+  });
+
+  it("synchronously mounts and focuses the global search input when opened from the menu without menu returnFocus stealing focus", async () => {
+    const user = userEvent.setup();
+    function Harness() {
+      const open = useAppUiStore((s) => s.globalSearchOpen);
+      return (
+        <>
+          <ProjectSwitcher />
+          <GlobalSearchDialog open={open} />
+        </>
+      );
+    }
+    renderWithProviders(<Harness />, {
+      bridge: createMockHostBridge({ surface: "browser" }),
+      queryClient: seedFullConnectionCapabilities(createTestQueryClient()),
+      locale: "en",
+    });
+
+    const trigger = screen.getByRole("button", { name: /Alpha/ });
+    await user.click(trigger);
+    await screen.findByRole("menuitem", { name: "Search" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("menuitem", { name: "Search" })).not.toBeInTheDocument();
+      expect(trigger).toHaveFocus();
+    });
+
+    await user.click(trigger);
+    const searchItem = await screen.findByRole("menuitem", { name: "Search" });
+    fireEvent.click(searchItem);
+
+    const searchInput = document.querySelector<HTMLInputElement>("[data-global-search-input]");
+    expect(searchInput).not.toBeNull();
+    expect(document.activeElement).toBe(searchInput);
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(document.activeElement).toBe(searchInput);
   });
 });

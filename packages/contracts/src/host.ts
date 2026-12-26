@@ -20,10 +20,10 @@ export type ThemeMode = "light" | "dark" | "system";
 export interface GeneralPrefs {
   locale: string;
   tabsEnabled: boolean;
+  theme?: ThemeMode;
 }
 
 export interface DesktopPrefs {
-  theme: ThemeMode;
   debugToolsEnabled: boolean;
   closeToTray: boolean;
 }

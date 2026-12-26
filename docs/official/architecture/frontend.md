@@ -59,7 +59,7 @@
 | 层 | 内容 | 持久化 |
 |---|---|---|
 | app-store | connection、打开项目集合、activeProjectId、`restoreError` | desktop 落 electron settings；web 经 WS RPC 恢复并落 `localStorage`；browser 项目落 OPFS `spherse-registry.json`、`lastActive` 落 `localStorage`（带 scope 后缀） |
-| settings-store | `locale` / `tabsEnabled`（`bridge.prefs`）与桌面专属项（`bridge.desktopPrefs`，`loaded` 区分未加载与默认） | desktop 落 `hostPrefs`；web / browser 落 `localStorage` `spherse:prefs`（带环境后缀） |
+| settings-store | `locale` / `tabsEnabled` / `theme`（`bridge.prefs`）与桌面专属项（`bridge.desktopPrefs`，`loaded` 区分未加载与默认） | desktop 落 `hostPrefs`；web / browser 落 `localStorage` `spherse:prefs`（带环境后缀） |
 | TanStack Query | 项目数据（agents/sessions/content/fileTree/skills/triggers/welcome-page/custom-side-panel/floating-panels/theme-settings）与全局 key（marketplace-projects/prompts、connection-capabilities） | 内存 cache，项目级随关项目清除 |
 | preview-ticket-store / agent-theme-store | 按 `projectId` 缓存 Scoped Preview Ticket 与 `readyEpoch`（静默续签不递增）/ 按 `projectId` 缓存 agent 主题单调版本号（`initialMessage` 归 `lib/pending-initial-messages.ts`） | 纯内存（关项目即清） |
 | feature stores | 折叠、浮窗、tabs、split-pane、trigger 运行态、chat 运行时 | 浮窗/browser/tabs/split-pane 落 `localStorage`；折叠/trigger/chat 纯内存 |

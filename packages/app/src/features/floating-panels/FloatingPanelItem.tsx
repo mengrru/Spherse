@@ -222,7 +222,6 @@ export function FloatingPanelItem({
               container="floating-panel"
               reloadKey={reloadKey}
               className="h-full w-full border-0 bg-transparent"
-              style={{ colorScheme: "light" }}
               title={label || t("floating-panel.title")}
               onError={markLoadError}
             />

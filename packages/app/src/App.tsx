@@ -17,6 +17,7 @@ import { useAppStore } from "./stores/app-store";
 import { useAppUiStore } from "./stores/app-ui-store";
 import { useHostBridge } from "./context/host-bridge-context";
 import { useFeature } from "./lib/use-feature";
+import { applyDocumentTheme } from "./lib/document-theme";
 import { useSettingsStore } from "./stores/settings-store";
 import { useStartupRestore } from "./hooks/use-startup-restore";
 
@@ -41,6 +42,8 @@ export function App() {
   const settingsModalOpen = useAppUiStore((state) => state.settingsModalOpen);
   const setSettingsModalOpen = useAppUiStore((state) => state.setSettingsModalOpen);
   const locale = useSettingsStore((state) => state.locale);
+  const theme = useSettingsStore((state) => state.theme);
+  const prefsLoaded = useSettingsStore((state) => state.loaded);
   const loadPrefs = useSettingsStore((state) => state.loadPrefs);
   const { retrying, pendingNavigation, retryRestore } = useStartupRestore({
     resolveProjectRoute: buildProjectRoute,
@@ -49,6 +52,11 @@ export function App() {
   useEffect(() => {
     void loadPrefs(bridge);
   }, [loadPrefs, bridge]);
+
+  useEffect(() => {
+    if (!prefsLoaded) return;
+    applyDocumentTheme(theme);
+  }, [prefsLoaded, theme]);
 
   if (initializing || (restoreError === null && pendingNavigation)) {
     return (

@@ -3,7 +3,7 @@
 /* 写法：原生 CSS nesting。所有规则嵌套在最外层 [data-chat-root] { ... } 内，
    作用域天然限定在当前聊天窗口（inline 与 floating 同时生效）。 */
 /* 暗色适配：在 [data-chat-root] 内嵌套 @media (prefers-color-scheme: dark) 即可，
-   自动跟随 OS 偏好，不会污染全局。 */
+   若需兼容 Browser / Web 端手动切换外观，再补 :root[data-theme="dark"] & 覆写。 */
 
 /* [data-chat-root] { */
 
@@ -122,8 +122,16 @@
   /*   padding: 8px 16px; */
   /* } */
 
-  /* === 暗色适配（嵌套 @media，自动跟随 OS 偏好，仅作用于聊天窗口） === */
+  /* === 暗色适配（嵌套 @media + 可选手动 data-theme="dark" 覆写，仅作用于聊天窗口） === */
   /* @media (prefers-color-scheme: dark) { */
+  /*   :root:not([data-theme="light"]) & { */
+  /*     --sp-background: #000; */
+  /*     --sp-foreground: #e8e8e8; */
+  /*     [data-chat-bubble] { border-color: #333; } */
+  /*     [data-md-code] { background: #050505; } */
+  /*   } */
+  /* } */
+  /* :root[data-theme="dark"] & { */
   /*   --sp-background: #000; */
   /*   --sp-foreground: #e8e8e8; */
   /*   [data-chat-bubble] { border-color: #333; } */

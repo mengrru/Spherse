@@ -507,4 +507,49 @@ describe("App startup anti-flash navigation", () => {
     expect(onProjectMount).not.toHaveBeenCalled();
     expect(onIndexMount).toHaveBeenCalledTimes(1);
   });
+
+  it("preserves pre-hydrated document theme until prefs finish loading and then syncs document theme", async () => {
+    document.documentElement.dataset.theme = "dark";
+    document.documentElement.style.colorScheme = "dark";
+    try {
+      let resolvePrefs!: () => void;
+      const loadPrefs = vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            resolvePrefs = () => {
+              useSettingsStore.setState({ loaded: true, theme: "light" });
+              resolve();
+            };
+          }),
+      );
+      useSettingsStore.setState({
+        locale: "zh-CN",
+        theme: "system",
+        loaded: false,
+        loadPrefs,
+      } as never);
+
+      const bridge = makeBrowserBridge({
+        restoreProjects: vi.fn().mockResolvedValue([]),
+      });
+      renderAppWithProbes(bridge, { onIndexMount: vi.fn(), onProjectMount: vi.fn() });
+
+      await waitFor(() => {
+        expect(loadPrefs).toHaveBeenCalledTimes(1);
+      });
+      expect(document.documentElement.dataset.theme).toBe("dark");
+      expect(document.documentElement.style.colorScheme).toBe("dark");
+
+      act(() => {
+        resolvePrefs();
+      });
+      await waitFor(() => {
+        expect(document.documentElement.dataset.theme).toBe("light");
+        expect(document.documentElement.style.colorScheme).toBe("light");
+      });
+    } finally {
+      delete document.documentElement.dataset.theme;
+      document.documentElement.style.colorScheme = "";
+    }
+  });
 });

@@ -1,4 +1,5 @@
 import { createTypedRpcClient, type RpcClient } from "@spherse/rpc";
+import { normalizeThemeMode } from "./document-theme";
 import type { HostPrefsApi, ProjectSessionHostApi, RestoredProject } from "./host-bridge";
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
@@ -38,10 +39,10 @@ export function createLocalStoragePrefsApi(options: {
 }): HostPrefsApi {
   const { storageKey, defaultTabsEnabled, legacySettingsKey } = options;
 
-  function readStored(): { locale?: string; tabsEnabled?: boolean } | null {
+  function readStored(): { locale?: string; tabsEnabled?: boolean; theme?: unknown } | null {
     try {
       const raw = localStorage.getItem(storageKey);
-      if (raw) return JSON.parse(raw) as { locale?: string; tabsEnabled?: boolean };
+      if (raw) return JSON.parse(raw) as { locale?: string; tabsEnabled?: boolean; theme?: unknown };
       if (legacySettingsKey) {
         const legacyRaw = localStorage.getItem(legacySettingsKey);
         if (legacyRaw) {
@@ -65,6 +66,7 @@ export function createLocalStoragePrefsApi(options: {
       return {
         locale: stored?.locale ?? "zh-CN",
         tabsEnabled: stored?.tabsEnabled ?? defaultTabsEnabled,
+        theme: normalizeThemeMode(stored?.theme),
       };
     },
     async savePrefs(prefs) {
@@ -81,7 +83,15 @@ export function createLocalStoragePrefsApi(options: {
             current = {};
           }
         }
-        localStorage.setItem(storageKey, JSON.stringify({ ...current, ...prefs }));
+        const next: Record<string, unknown> = {
+          ...current,
+          locale: prefs.locale,
+          tabsEnabled: prefs.tabsEnabled,
+        };
+        if (prefs.theme !== undefined) {
+          next.theme = normalizeThemeMode(prefs.theme);
+        }
+        localStorage.setItem(storageKey, JSON.stringify(next));
         return true;
       } catch {
         return false;
