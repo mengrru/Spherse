@@ -23,11 +23,12 @@ async function withChatErrorCode<T>(fn: () => Promise<T>): Promise<T> {
     return await fn();
   } catch (err) {
     const appError = toAppError(err);
-    const errorCode = classifyRunError(err);
     const baseData =
       typeof appError.data === "object" && appError.data !== null && !Array.isArray(appError.data)
         ? (appError.data as Record<string, unknown>)
         : undefined;
+    const errorCode =
+      typeof baseData?.errorCode === "string" ? baseData.errorCode : classifyRunError(err);
     throw new RpcAppError(appError.code, appError.message, {
       ...(baseData ?? {}),
       errorCode,
@@ -64,8 +65,10 @@ export const chatGroup = defineAppGroup({
       return withChatErrorCode(async () => {
         try {
           await attachment.ready;
-        } catch {
-          throw new RpcAppError(RpcErrorCode.AppInvalidState, "Session not ready");
+        } catch (err) {
+          throw new RpcAppError(RpcErrorCode.AppInvalidState, "Session not ready", {
+            errorCode: classifyRunError(err),
+          });
         }
         attachment.abort();
         return parseContract(schemas.okResponse, { ok: true });

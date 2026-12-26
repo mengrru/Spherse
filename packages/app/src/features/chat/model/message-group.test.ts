@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ErrorEventCode } from "@spherse/contracts";
 import { assembleGroups } from "./message-group";
 import type { AssistantEntry, ChatEntry, ErrorEntry, ToolResultEntry, UserEntry } from "./entry";
 
@@ -410,5 +411,35 @@ describe("message groups", () => {
         expect(standalone.length + merged.length).toBeGreaterThan(0);
       }
     }
+  });
+
+  it("keeps streaming assistant bubble alive and renders SessionBusy as a standalone error", () => {
+    const groups = assembleGroups([
+      user(),
+      assistant({ id: "a1", text: "still streaming", streaming: true }),
+      {
+        kind: "error",
+        id: "err-busy",
+        message: "Session already running",
+        code: ErrorEventCode.SessionBusy,
+      },
+    ]);
+
+    expect(groups).toHaveLength(1);
+    expect(groups[0].hasError).toBe(false);
+    const assistantBubble = groups[0].bubbles.find((bubble) => bubble.kind === "assistant");
+    expect(assistantBubble).toMatchObject({
+      kind: "assistant",
+      entryId: "a1",
+      text: "still streaming",
+      streaming: true,
+    });
+    expect(assistantBubble && assistantBubble.kind === "assistant" ? assistantBubble.error : undefined).toBeUndefined();
+    const errorBubble = groups[0].bubbles.find((bubble) => bubble.kind === "error");
+    expect(errorBubble).toMatchObject({
+      kind: "error",
+      entryId: "err-busy",
+      error: { message: "Session already running", code: ErrorEventCode.SessionBusy },
+    });
   });
 });

@@ -217,7 +217,15 @@ async function loadReferenceImages(
       };
     }
 
-    if (bytes.byteLength <= 0 || bytes.byteLength > MAX_REFERENCE_IMAGE_BYTES) {
+    if (bytes.byteLength <= 0) {
+      return {
+        ok: false,
+        errorCode: "reference_empty",
+        message: `Reference image file is empty: ${rawPath}`,
+        errorParams: { path: rawPath },
+      };
+    }
+    if (bytes.byteLength > MAX_REFERENCE_IMAGE_BYTES) {
       const limit = formatMb(MAX_REFERENCE_IMAGE_BYTES);
       return {
         ok: false,
