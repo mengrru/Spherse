@@ -161,13 +161,13 @@ describe("api contracts", () => {
     expect(() =>
       parseApiResponse(schemas.sessionMessagesPageResponse, {
         ...page,
-        entries: [{ id: 1, message: {}, source: "manual" }],
+        entries: [{ id: 1, message: { role: "user", content: "hi" }, source: "manual" }],
       }),
     ).toThrow(/Invalid payload/);
     expect(() =>
       parseApiResponse(schemas.sessionMessagesPageResponse, {
         ...page,
-        entries: [{ id: 1, message: {}, triggerName: 42 }],
+        entries: [{ id: 1, message: { role: "user", content: "hi" }, triggerName: 42 }],
       }),
     ).toThrow(/Invalid payload/);
   });

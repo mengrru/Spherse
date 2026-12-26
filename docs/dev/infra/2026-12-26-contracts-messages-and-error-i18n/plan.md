@@ -7,10 +7,10 @@
 ## PR-1：`@spherse/contracts` Message 骨架 Schema（去 `Type.Unknown()`）
 
 - [x] 1.1. 新增 `packages/contracts/src/messages.ts`（全部内容块与消息 `Type.Object` 显式带 `{ additionalProperties: Type.Unknown() }`，覆盖 4 种规范角色 + 4 种历史迁移角色兼容，含 `_attachments` 显式可选字段）并在 `index.ts` 全量导出
-- [x] 1.2. 替换 `websocket.ts`（3 处，保留 `Type.Unsafe<T>` 静态类型）、`sessions.ts`（2 处 + 清理过时注释）、`debug.ts`（1 处）共 6 处 message `Type.Unknown()`，并修正 4 处不合规存量测试夹具（`api-contracts.test.ts`、`history-entries.test.ts`、`history-loader.test.ts`、`persisted-entries.test.ts`）
+- [x] 1.2. 替换 `websocket.ts`（3 处，保留 `Type.Unsafe<T>` 静态类型）、`sessions.ts`（2 处 + 清理过时注释）、`debug.ts`（1 处）共 6 处 message `Type.Unknown()`，并修正 6 个不合规存量测试夹具（`api-contracts.test.ts`、`chat-wire-schema.test.ts`、`history-entries.test.ts`、`history-loader.test.ts`、`persisted-entries.test.ts`、`session-store.test.ts`）
 - [x] 1.3. 新增 `packages/contracts/src/__tests__/messages.test.ts`（正/负向校验、`parseContract`/Fastify 扩展字段保留、pi-ai 编译期类型兼容断言）
 - [x] 1.4. 同步 `packages/contracts/README.md` 与 `docs/dev/backlog.md`，运行 `npm run verify`
-- [ ] 1.5. Commit → Subagent Code Review → 处理反馈 → doc-sync → 自动推送并提 PR-1
+- [x] 1.5. Commit → Subagent Code Review → 处理反馈 → doc-sync → 自动推送并提 PR-1
 
 ---
 

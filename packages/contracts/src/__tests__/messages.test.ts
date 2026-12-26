@@ -184,6 +184,28 @@ describe("message skeleton contracts", () => {
         data: { message: { role: "user", content: "wrong role" } },
       }),
     ).toThrow(/Invalid payload/);
+    expect(() =>
+      parseChatSessionEvent({
+        type: "user/message",
+        seq: 1,
+        time: 1,
+        data: { message: { role: "user" } },
+      }),
+    ).toThrow(/Invalid payload/);
+    expect(() =>
+      parseChatSessionEvent({
+        type: "tool/result",
+        seq: 1,
+        time: 1,
+        data: { message: { role: "toolResult", toolCallId: "tc1", content: [] } },
+      }),
+    ).toThrow(/Invalid payload/);
+    expect(() =>
+      parseContract(schemas.assistantMessage, {
+        role: "assistant",
+        content: [{ type: "toolCall", id: "tc1", name: "read_file", arguments: [1, 2] }],
+      }),
+    ).toThrow(/Invalid payload/);
   });
 
   it("preserves extension fields when serialized through Fastify response schemas", async () => {
@@ -203,13 +225,52 @@ describe("message skeleton contracts", () => {
           id: 2,
           message: {
             role: "assistant",
-            content: [{ type: "thinking", thinking: "t", thinkingSignature: "sig" }],
+            content: [
+              { type: "thinking", thinking: "t", thinkingSignature: "sig" },
+              {
+                type: "toolCall",
+                id: "tc1",
+                name: "read_file",
+                arguments: { path: "a.md" },
+                thoughtSignature: "th-1",
+              },
+            ],
             usage: { totalTokens: 10, cost: { total: 0.01 } },
+          },
+        },
+        {
+          id: 3,
+          message: {
+            role: "toolResult",
+            toolCallId: "tc1",
+            toolName: "read_file",
+            content: [{ type: "text", text: "ok" }],
+            details: { cardType: "html", html: "<p>x</p>" },
+            nestedCalls: { calls: [], complete: true },
+            durationMs: 12,
+          },
+        },
+        {
+          id: 4,
+          message: {
+            role: "custom",
+            summary: "legacy",
+            timestamp: 4,
           },
         },
       ],
       hasMore: false,
       oldestId: 1,
+    };
+    const snapshot = {
+      sessionId: "s1",
+      capturedAt: "2026-12-26T00:00:00.000Z",
+      systemPrompt: "sys",
+      messages: [
+        { role: "system", content: "sys", sections: { memory: "m" }, toolsAdded: [{ name: "t" }] },
+        payload.entries[0].message,
+      ],
+      tools: [],
     };
 
     app.get(
@@ -217,10 +278,19 @@ describe("message skeleton contracts", () => {
       { schema: { response: { 200: schemas.sessionMessagesPageResponse } } },
       async () => payload,
     );
+    app.get(
+      "/snapshot",
+      { schema: { response: { 200: schemas.turnContextSnapshot } } },
+      async () => snapshot,
+    );
 
     const res = await app.inject({ method: "GET", url: "/messages" });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual(payload);
+
+    const snapRes = await app.inject({ method: "GET", url: "/snapshot" });
+    expect(snapRes.statusCode).toBe(200);
+    expect(snapRes.json()).toEqual(snapshot);
     await app.close();
   });
 });

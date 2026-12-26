@@ -3,7 +3,7 @@
 跨进程边界的 wire 协议包：HTTP / WebSocket / IPC 的可序列化数据契约 + 运行时校验。server route、renderer API client、WS 边界与 Electron main/renderer IPC 复用同一套 schema / parser / 类型，是跨进程双侧共享协议。
 
 - 契约进代码的由来见 [ADR-0007](../../docs/dev/decisions/0007-contracts-in-code.md)
-- 运行时依赖仅 `@sinclair/typebox`；对 `@spherse/core` 仅 type-only 引用（wire 协议保持 payload-agnostic 的 `Type.Unsafe<T>` 标注）
+- 运行时依赖仅 `@sinclair/typebox`；对 `@spherse/core` 仅 type-only 引用（消息字段经 `messages.ts` 开放骨架 schema 校验并按需以 `Type.Unsafe<T>(schema)` 对齐 core 类型）
 - **定位边界**：只放跨进程传输的数据契约。in-process API 接口（如 app 的 `HostBridge`）不属于本包
 
 ## 文件组织
