@@ -18,6 +18,7 @@ vi.mock("./settings.js", () => ({
   getMobileAccess: () => ({}),
   getServerToken: () => "shutdown-test-token",
   getModelSettingsPath: () => "/tmp/spherse-test-userdata/model-settings.json",
+  getLocale: () => "zh-CN",
 }));
 vi.mock("@spherse/server", () => ({
   createMultiProjectServer: createServerMock,

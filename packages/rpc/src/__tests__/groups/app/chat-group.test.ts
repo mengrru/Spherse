@@ -116,7 +116,7 @@ describe("rpc-chat group", () => {
     expect(attachment.abort.mock.calls).toEqual([[]]);
   });
 
-  it("chat.abort surfaces a failed ready as 102 and does not abort", async () => {
+  it("chat.abort surfaces a failed ready as 102 with classified errorCode and does not abort", async () => {
     const harness = await pool.create({ groups: [chatGroup] });
     const rejected = Promise.reject(new Error("restore failed"));
     rejected.catch(() => {});
@@ -126,9 +126,22 @@ describe("rpc-chat group", () => {
       type: "result",
       id: 1,
       ok: false,
-      error: { code: 102, message: "Session not ready" },
+      error: { code: 102, message: "Session not ready", data: { errorCode: "TRANSIENT" } },
     });
     expect(attachment.abort).not.toHaveBeenCalled();
+  });
+
+  it("chat.send attaches classified errorCode in error.data on rejection", async () => {
+    const harness = await pool.create({ groups: [chatGroup] });
+    const { conn, attachment } = subscribedConn();
+    attachment.sendMessage.mockRejectedValueOnce(new Error("Session already has a turn in progress"));
+
+    expect(await harness.call("chat.send", { ...SESSION, content: "hi" }, conn)).toMatchObject({
+      type: "result",
+      id: 1,
+      ok: false,
+      error: { data: { errorCode: "SESSION_BUSY" } },
+    });
   });
 
   it("chat.resolveControlRequest forwards approval and question decisions", async () => {

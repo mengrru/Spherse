@@ -1,4 +1,4 @@
-import { chatScope, RpcErrorCode } from "@spherse/contracts";
+import { chatScope, ErrorEventCode, RpcErrorCode } from "@spherse/contracts";
 import { RpcCallError, type RpcClient, type RpcCloseReason } from "@spherse/rpc";
 import type { SessionLink, SessionLinkHandlers, SessionLinkParams } from "./session-link";
 import { decodeServerFrame } from "./decode";
@@ -13,6 +13,18 @@ function isNotSubscribedError(err: unknown): boolean {
     return true;
   }
   return err.message === "Not subscribed to session";
+}
+
+const VALID_ERROR_EVENT_CODES = new Set<string>(Object.values(ErrorEventCode));
+
+function readChatErrorCode(err: unknown): ErrorEventCode | undefined {
+  if (!(err instanceof RpcCallError) || typeof err.data !== "object" || err.data === null) {
+    return undefined;
+  }
+  const candidate = (err.data as { errorCode?: unknown }).errorCode;
+  return typeof candidate === "string" && VALID_ERROR_EVENT_CODES.has(candidate)
+    ? (candidate as ErrorEventCode)
+    : undefined;
 }
 
 type SubscribeOutcome = "open" | "suppressed-close" | "errored" | "stale";
@@ -37,8 +49,14 @@ export function createRpcSessionLink(
     return chatScope(params.projectId, params.agentId, params.sessionId);
   };
 
-  const emitError = (message: string): void => {
-    handlers.onFrame(decodeServerFrame({ type: "error", message }));
+  const emitError = (message: string, code?: ErrorEventCode): void => {
+    handlers.onFrame(
+      decodeServerFrame({
+        type: "error",
+        message,
+        ...(code !== undefined ? { code } : {}),
+      }),
+    );
   };
 
   const emitState = (
@@ -74,7 +92,10 @@ export function createRpcSessionLink(
             emitState("closed");
             return "suppressed-close";
           }
-          emitError(err instanceof Error ? err.message : "subscribe failed");
+          emitError(
+            err instanceof Error ? err.message : "subscribe failed",
+            readChatErrorCode(err),
+          );
           if (terminalReason !== null) return "errored";
           const closeInfo = rpc.getCloseInfo();
           if (closeInfo && (closeInfo.reason === "failed" || closeInfo.reason === "fatal")) {
@@ -122,7 +143,10 @@ export function createRpcSessionLink(
       } catch (err: unknown) {
         if (disposed) return;
         if (!isNotSubscribedError(err)) {
-          emitError(err instanceof Error ? err.message : `${method} failed`);
+          emitError(
+            err instanceof Error ? err.message : `${method} failed`,
+            readChatErrorCode(err),
+          );
           return;
         }
         console.warn("[chat-session-link] call hit not_subscribed; resubscribing and retrying once", {
@@ -130,7 +154,10 @@ export function createRpcSessionLink(
           scope: scopeOf(),
         });
         if (terminalReason !== null) {
-          emitError(err instanceof Error ? err.message : `${method} failed`);
+          emitError(
+            err instanceof Error ? err.message : `${method} failed`,
+            readChatErrorCode(err),
+          );
           return;
         }
         if (inFlightSubscribe === null) {
@@ -158,7 +185,10 @@ export function createRpcSessionLink(
             }
             emitState("closed");
           }
-          emitError(retryErr instanceof Error ? retryErr.message : `${method} failed`);
+          emitError(
+            retryErr instanceof Error ? retryErr.message : `${method} failed`,
+            readChatErrorCode(retryErr),
+          );
         }
       }
     })();

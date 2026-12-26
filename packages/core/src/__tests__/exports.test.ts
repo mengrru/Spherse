@@ -149,6 +149,7 @@ describe("package entries", () => {
         "ImageCardDetails",
         "ImageCardResultDetails",
         "ImageContent",
+        "ImageGenerationErrorCode",
         "Inject",
         "Logger",
         "ManageAgentDetails",

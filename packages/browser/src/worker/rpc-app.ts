@@ -197,7 +197,10 @@ export class BrowserRpcApp {
   static async create(options: BrowserRpcAppOptions = {}): Promise<BrowserRpcApp> {
     const logger = options.logger ?? consoleRpcLogger;
     const coreLogger = toCoreLogger(logger);
-    const host = await createAgentHost({ logger: coreLogger });
+    const host = await createAgentHost({
+      logger: coreLogger,
+      getLocale: () => (typeof navigator !== "undefined" ? navigator.language : "en"),
+    });
     try {
       const modelSettings = createModelSettingsStore({
         initial: await readOpfsJson<unknown>(MODEL_SETTINGS_FILE, undefined),

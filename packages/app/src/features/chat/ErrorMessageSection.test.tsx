@@ -75,4 +75,20 @@ describe("ErrorMessageSection", () => {
     renderError();
     expect(screen.queryByRole("button", { name: "重试" })).not.toBeInTheDocument();
   });
+
+  it("renders localized messages and hides retry for RuntimeClosed, SessionNotFound, and SessionBusy", async () => {
+    const user = userEvent.setup();
+    const cases: Array<[ErrorEventCode, RegExp]> = [
+      [ErrorEventCode.RuntimeClosed, /连接已关闭/],
+      [ErrorEventCode.SessionNotFound, /找不到该会话/],
+      [ErrorEventCode.SessionBusy, /正在生成回复/],
+    ];
+    for (const [code, pattern] of cases) {
+      renderError({ errorCode: code, onRetry: vi.fn() });
+      const triggers = screen.getAllByRole("button", { name: /回复生成失败/ });
+      await user.click(triggers[triggers.length - 1]);
+      expect(screen.getByText(pattern)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "重试" })).not.toBeInTheDocument();
+    }
+  });
 });

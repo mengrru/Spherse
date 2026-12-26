@@ -1,5 +1,7 @@
 import { parseContract, RpcErrorCode, schemas } from "@spherse/contracts";
+import { classifyRunError } from "../chat/classify-run-error.js";
 import { RpcAppError, type RpcConnectionState } from "../host/index.js";
+import { toAppError } from "../host/errors.js";
 import type { ChatAttachment } from "../host/ports.js";
 import { defineAppGroup } from "../registry/index.js";
 
@@ -16,48 +18,75 @@ function requireAttachment(
   return attachment;
 }
 
+async function withChatErrorCode<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    const appError = toAppError(err);
+    const errorCode = classifyRunError(err);
+    const baseData =
+      typeof appError.data === "object" && appError.data !== null && !Array.isArray(appError.data)
+        ? (appError.data as Record<string, unknown>)
+        : undefined;
+    throw new RpcAppError(appError.code, appError.message, {
+      ...(baseData ?? {}),
+      errorCode,
+    });
+  }
+}
+
 export const chatGroup = defineAppGroup({
   name: "rpc-chat",
   methods: {
     "chat.send": () => async (params, conn) => {
       const attachment = requireAttachment(conn, params);
-      await attachment.sendMessage(params.content, params.attachments ?? [], params.clientId);
-      return parseContract(schemas.okResponse, { ok: true });
+      return withChatErrorCode(async () => {
+        await attachment.sendMessage(params.content, params.attachments ?? [], params.clientId);
+        return parseContract(schemas.okResponse, { ok: true });
+      });
     },
     "chat.retry": () => async (params, conn) => {
       const attachment = requireAttachment(conn, params);
-      await attachment.retryLastTurn();
-      return parseContract(schemas.okResponse, { ok: true });
+      return withChatErrorCode(async () => {
+        await attachment.retryLastTurn();
+        return parseContract(schemas.okResponse, { ok: true });
+      });
     },
     "chat.withdraw": () => async (params, conn) => {
       const attachment = requireAttachment(conn, params);
-      await attachment.withdrawLastTurn();
-      return parseContract(schemas.okResponse, { ok: true });
+      return withChatErrorCode(async () => {
+        await attachment.withdrawLastTurn();
+        return parseContract(schemas.okResponse, { ok: true });
+      });
     },
     "chat.abort": () => async (params, conn) => {
       const attachment = requireAttachment(conn, params);
-      try {
-        await attachment.ready;
-      } catch {
-        throw new RpcAppError(RpcErrorCode.AppInvalidState, "Session not ready");
-      }
-      attachment.abort();
-      return parseContract(schemas.okResponse, { ok: true });
+      return withChatErrorCode(async () => {
+        try {
+          await attachment.ready;
+        } catch {
+          throw new RpcAppError(RpcErrorCode.AppInvalidState, "Session not ready");
+        }
+        attachment.abort();
+        return parseContract(schemas.okResponse, { ok: true });
+      });
     },
     "chat.resolveControlRequest": () => async (params, conn) => {
       const attachment = requireAttachment(conn, params);
-      if (params.kind === "approval") {
-        await attachment.resolveControlRequest(params.requestId, {
-          approved: params.approved,
-          reason: params.reason,
-        });
-      } else {
-        await attachment.resolveControlRequest(params.requestId, {
-          answer: params.answer,
-          timedOut: false,
-        });
-      }
-      return parseContract(schemas.okResponse, { ok: true });
+      return withChatErrorCode(async () => {
+        if (params.kind === "approval") {
+          await attachment.resolveControlRequest(params.requestId, {
+            approved: params.approved,
+            reason: params.reason,
+          });
+        } else {
+          await attachment.resolveControlRequest(params.requestId, {
+            answer: params.answer,
+            timedOut: false,
+          });
+        }
+        return parseContract(schemas.okResponse, { ok: true });
+      });
     },
   },
 });

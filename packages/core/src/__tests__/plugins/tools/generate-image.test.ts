@@ -89,7 +89,7 @@ describe("createGenerateImageTool", () => {
     const details = result.details as { path: string };
     const contentText = firstText(result);
 
-    expect(contentText).toContain("已保存至");
+    expect(contentText).toContain("Saved to:");
     expect(contentText).toContain(details.path);
 
     const updateText = onUpdate.mock.calls[1][0].content[0].text;
@@ -127,8 +127,14 @@ describe("createGenerateImageTool", () => {
 
     const result = await makeTool().execute("tc1", { prompt: "x" }, undefined, onUpdate);
 
-    expect(firstText(result)).toContain("配置");
-    expect(result.details).toMatchObject({ type: "image", status: "error", errorMessage: "not-configured" });
+    expect(firstText(result)).toContain("not configured");
+    expect(result.details).toMatchObject({
+      type: "image",
+      cardType: "image",
+      status: "error",
+      errorMessage: "not-configured",
+      errorCode: "not_configured",
+    });
     expect(models.generateImage).not.toHaveBeenCalled();
     expect(onUpdate).not.toHaveBeenCalled();
   });
@@ -139,8 +145,15 @@ describe("createGenerateImageTool", () => {
 
     const result = await makeTool().execute("tc1", { prompt: "x" }, undefined, onUpdate);
 
-    expect(firstText(result)).toContain(`无法解析模型 ${IMAGE_MODEL}`);
-    expect(result.details).toMatchObject({ type: "image", status: "error", errorMessage: "model-not-found" });
+    expect(firstText(result)).toContain(`unable to resolve model ${IMAGE_MODEL}`);
+    expect(result.details).toMatchObject({
+      type: "image",
+      cardType: "image",
+      status: "error",
+      errorMessage: "model-not-found",
+      errorCode: "model_not_found",
+      errorParams: { model: IMAGE_MODEL },
+    });
     expect(onUpdate).toHaveBeenCalledTimes(1);
   });
 
@@ -155,8 +168,14 @@ describe("createGenerateImageTool", () => {
 
     const result = await makeTool().execute("tc1", { prompt: "x" }, undefined, onUpdate);
 
-    expect(firstText(result)).toContain("失败");
-    expect(onUpdate.mock.calls[1][0].details).toMatchObject({ type: "image", status: "error" });
+    expect(firstText(result)).toContain("Image generation failed");
+    expect(onUpdate.mock.calls[1][0].details).toMatchObject({
+      type: "image",
+      cardType: "image",
+      status: "error",
+      errorCode: "provider_error",
+      errorMessage: "upstream failed",
+    });
   });
 
   it("returns a failure result when the model service throws", async () => {
@@ -165,8 +184,15 @@ describe("createGenerateImageTool", () => {
 
     const result = await makeTool().execute("tc1", { prompt: "x" }, undefined, onUpdate);
 
-    expect(firstText(result)).toBe("图片生成失败：network down");
-    expect(result.details).toEqual({ type: "image", status: "error", prompt: "x", errorMessage: "network down" });
+    expect(firstText(result)).toBe("Image generation failed: network down");
+    expect(result.details).toEqual({
+      type: "image",
+      cardType: "image",
+      status: "error",
+      prompt: "x",
+      errorMessage: "network down",
+      errorCode: "provider_error",
+    });
     expect(onUpdate.mock.calls[1][0].details).toEqual(result.details);
   });
 
@@ -176,7 +202,8 @@ describe("createGenerateImageTool", () => {
       output: [{ type: "text", text: "no image" }],
     });
     const result = await makeTool().execute("tc1", { prompt: "x" }, undefined, undefined);
-    expect(firstText(result)).toContain("失败");
+    expect(firstText(result)).toContain("Image generation failed");
+    expect(result.details).toMatchObject({ cardType: "image", errorCode: "no_image_returned" });
   });
 
   it("uses the configured zhipu model when the service reports one", async () => {
@@ -273,8 +300,13 @@ describe("createGenerateImageTool", () => {
       onUpdate,
     );
 
-    expect(result.details.status).toBe("error");
-    expect(firstText(result)).toContain("不支持图生图");
+    expect(result.details).toMatchObject({
+      cardType: "image",
+      status: "error",
+      errorCode: "image_input_unsupported",
+      errorParams: { model: IMAGE_MODEL },
+    });
+    expect(firstText(result)).toContain("does not support reference image input");
     expect(models.generateImage).not.toHaveBeenCalled();
     expect(onUpdate).not.toHaveBeenCalled();
   });
@@ -317,8 +349,8 @@ describe("createGenerateImageTool", () => {
       undefined,
       undefined,
     );
-    expect(badFormat.details.status).toBe("error");
-    expect(firstText(badFormat)).toContain("格式");
+    expect(badFormat.details).toMatchObject({ status: "error", errorCode: "reference_unsupported_mime" });
+    expect(firstText(badFormat)).toContain("unsupported format");
 
     const oversizePath = path.join(projectRoot, "huge.png");
     const oversize = Buffer.alloc(MAX_REFERENCE_IMAGE_BYTES + 1);
@@ -330,8 +362,8 @@ describe("createGenerateImageTool", () => {
       undefined,
       undefined,
     );
-    expect(tooBig.details.status).toBe("error");
-    expect(firstText(tooBig)).toContain("单图上限");
+    expect(tooBig.details).toMatchObject({ status: "error", errorCode: "reference_too_large" });
+    expect(firstText(tooBig)).toContain("per-image limit");
 
     const bigChunkSize = Math.floor(MAX_TOTAL_REFERENCE_BYTES / 3) + 1024;
     const chunkBuf = Buffer.alloc(bigChunkSize);
@@ -345,8 +377,8 @@ describe("createGenerateImageTool", () => {
       undefined,
       undefined,
     );
-    expect(totalTooBig.details.status).toBe("error");
-    expect(firstText(totalTooBig)).toContain("总大小");
+    expect(totalTooBig.details).toMatchObject({ status: "error", errorCode: "reference_total_too_large" });
+    expect(firstText(totalTooBig)).toContain("Total reference image size");
     expect(models.generateImage).not.toHaveBeenCalled();
   });
 });

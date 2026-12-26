@@ -1,3 +1,5 @@
+import type { ImageGenerationErrorCode } from "@spherse/core";
+
 export interface HtmlCard {
   type: "html";
   html?: string;
@@ -17,6 +19,8 @@ export interface ImageCard {
   model?: string;
   mimeType?: string;
   errorMessage?: string;
+  errorCode?: ImageGenerationErrorCode;
+  errorParams?: Record<string, string | number>;
 }
 
 export interface CommandCard {

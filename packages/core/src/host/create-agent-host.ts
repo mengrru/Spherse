@@ -1,4 +1,5 @@
 import { Context, type Component } from "../cordis.js";
+import { setHostLocale } from "../locale.js";
 import { createSilentLogger, type Logger } from "../logger.js";
 import { ModelsService, type ModelsHandle } from "../services/models/models-service.js";
 import { assertActive } from "../utils/assert-active.js";
@@ -11,6 +12,7 @@ export interface AgentHost {
 
 export interface CreateAgentHostOptions {
   logger?: Logger;
+  getLocale?: () => string;
 }
 
 type LogExporter = Parameters<Context["logger"]["exporter"]>[0];
@@ -68,6 +70,7 @@ function createLogExporter(logger: Logger): LogExporter {
 export async function createAgentHost(options: CreateAgentHostOptions = {}): Promise<AgentHost> {
   const logger = options.logger ?? createSilentLogger();
   const root = new Context();
+  setHostLocale(root, options.getLocale);
   const removeExporter = root.logger.exporter(createLogExporter(logger));
   let registered: ModelsService | undefined;
   const fiber = root.use({

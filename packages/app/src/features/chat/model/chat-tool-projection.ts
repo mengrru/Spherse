@@ -104,7 +104,7 @@ export function buildCardFromToolResult(
     };
     return card;
   }
-  if (toolName === "generate_image" && isImageCardResultDetails(details)) {
+  if (toolName === "generate_image" && (isImageCardResultDetails(details) || isImageCardDetails(details))) {
     const card: ImageCardDetails = {
       type: "image",
       status: details.status ?? "done",
@@ -113,6 +113,8 @@ export function buildCardFromToolResult(
       model: details.model,
       mimeType: details.mimeType,
       errorMessage: details.errorMessage,
+      ...(details.errorCode !== undefined ? { errorCode: details.errorCode } : {}),
+      ...(details.errorParams !== undefined ? { errorParams: details.errorParams } : {}),
     };
     return card;
   }

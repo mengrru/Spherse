@@ -34,8 +34,10 @@ Composer.send
   - 握手与重放：`session_ready`（`lastSeq` + `replay` + `running`）、`replay_events`（分批 ≤200）、`replay_done`
 - **身份与游标**（[ADR-0011](../../dev/decisions/0011-chat-wire-cursor-replay.md)、[ADR-0025](../../dev/decisions/0025-chat-unified-session-event-wire.md)）：live 与重放统一按 `seq` 幂等归约，`assistant/message` 原地升级流式气泡
   - `sub` 带 `since ≥ 0` 触发游标重放；客户端 `cursor = max(cursor, seq)` 单调不回退，全部 10 种 `SessionEvent` 均推进游标
-- **`ErrorEventCode`**（`classify-run-error.ts`，共 5 码）：`MODEL_NOT_CONFIGURED`、`AUTH_ERROR`、`INSUFFICIENT_CREDITS`、`PERMANENT`、`TRANSIENT`
-  - 规则：401/403 或缺失 API key/未配置 provider → `AUTH_ERROR`；402 → `INSUFFICIENT_CREDITS`；429/5xx/网络错 → `TRANSIENT`；其余 4xx/`ConflictError`/`ValidationError` → `PERMANENT`；未知兜底 `TRANSIENT`
+- **`ErrorEventCode`**（8 码，由 `classify-run-error.ts` 与共享 `classifyChatErrorMessage` 统一分类）：
+  - 码值：`MODEL_NOT_CONFIGURED`、`AUTH_ERROR`、`INSUFFICIENT_CREDITS`、`RUNTIME_CLOSED`、`SESSION_NOT_FOUND`、`SESSION_BUSY`、`PERMANENT`、`TRANSIENT`
+  - 规则：401/403 缺 key → `AUTH_ERROR`；402 → `INSUFFICIENT_CREDITS`；关闭 → `RUNTIME_CLOSED`；缺失/忙碌 → `SESSION_NOT_FOUND`/`SESSION_BUSY`；网络/429/5xx → `TRANSIENT`（先于 `TypeError`）；其余 → `PERMANENT`
+  - `chat.*` RPC 失败在 `data.errorCode` 与 `attachment.ready` 失败帧统一附带 code；前端按 code 渲染三语文案并在不可重试码下隐藏重试按钮
 - **订阅失败与校验**：attach 同步抛错回 not-found；ready 失败向该 scope 发 `error`（不关共享连接）；renderer 经 `parseChatServerEvent`/`parseChatSessionEvent` 校验，未知事件降级忽略
 
 ## Server：hub / channel / snapshot

@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { app } from "electron";
 import { createMultiProjectServer, serverCloseBudgetMs } from "@spherse/server";
 import type { ProjectRegistry, MultiProjectServer } from "@spherse/server";
-import { getMobileAccess, getServerToken, getModelSettingsPath } from "./settings.js";
+import { getLocale, getMobileAccess, getServerToken, getModelSettingsPath } from "./settings.js";
 import { getTunnelManager } from "./tunnel/manager.js";
 
 interface ServerHandle {
@@ -61,6 +61,7 @@ export async function ensureServer(): Promise<void> {
     modelSettingsPath: getModelSettingsPath(),
     appVersion: app.getVersion(),
     rpcDebug: !app.isPackaged,
+    getLocale,
   });
   serverHandle = { server: result, fastify: result.fastify, registry: result.registry };
   appliedHosts = [];
