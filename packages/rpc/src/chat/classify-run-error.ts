@@ -1,9 +1,34 @@
-import { ModelNotConfiguredError, ConflictError, ValidationError } from "@spherse/core";
+import {
+  AccessDeniedError,
+  ConflictError,
+  ModelNotConfiguredError,
+  NotFoundError,
+  ValidationError,
+} from "@spherse/core";
 import { ErrorEventCode } from "@spherse/contracts";
+import { ChannelClosedError, RuntimeClosedError } from "./chat-errors.js";
+import {
+  classifyChatErrorMessage,
+  isSessionBusyMessage,
+  isSessionNotFoundMessage,
+} from "./classify-error-message.js";
 
 export function classifyRunError(err: unknown): ErrorEventCode {
   if (err instanceof ModelNotConfiguredError) return ErrorEventCode.ModelNotConfigured;
+  if (err instanceof RuntimeClosedError || err instanceof ChannelClosedError) {
+    return ErrorEventCode.RuntimeClosed;
+  }
   if (err instanceof ConflictError || err instanceof ValidationError) {
+    return isSessionBusyMessage(err.message)
+      ? ErrorEventCode.SessionBusy
+      : ErrorEventCode.Permanent;
+  }
+  if (err instanceof NotFoundError) {
+    return isSessionNotFoundMessage(err.message)
+      ? ErrorEventCode.SessionNotFound
+      : ErrorEventCode.Permanent;
+  }
+  if (err instanceof AccessDeniedError) {
     return ErrorEventCode.Permanent;
   }
 
@@ -15,11 +40,20 @@ export function classifyRunError(err: unknown): ErrorEventCode {
     if (status >= 400 && status < 500) return ErrorEventCode.Permanent;
   }
 
-  if (err instanceof Error && /no api key for provider|provider is not configured/i.test(err.message)) {
-    return ErrorEventCode.Auth;
+  if (isNetworkError(err)) return ErrorEventCode.Transient;
+
+  if (
+    err instanceof TypeError
+    || err instanceof ReferenceError
+    || err instanceof SyntaxError
+    || err instanceof RangeError
+  ) {
+    return ErrorEventCode.Permanent;
   }
 
-  if (isNetworkError(err)) return ErrorEventCode.Transient;
+  if (err instanceof Error) {
+    return classifyChatErrorMessage(err.message);
+  }
 
   return ErrorEventCode.Transient;
 }
@@ -35,6 +69,8 @@ function readStatus(err: unknown): number | undefined {
 
 const NETWORK_PATTERNS = [
   /fetch failed/i,
+  /failed to fetch/i,
+  /load failed/i,
   /networkerror/i,
   /econnreset/i,
   /econnrefused/i,

@@ -37,6 +37,24 @@ const GenerateImageParams = Type.Object({
 
 const GENERATED_DIR = ".spherse/generated-images";
 
+export type ImageGenerationErrorCode =
+  | "not_configured"
+  | "model_not_found"
+  | "image_input_unsupported"
+  | "reference_too_many"
+  | "reference_empty_path"
+  | "reference_access_denied"
+  | "reference_not_found"
+  | "reference_empty"
+  | "reference_too_large"
+  | "reference_total_too_large"
+  | "reference_read_failed"
+  | "reference_unsupported_mime"
+  | "aborted"
+  | "no_image_returned"
+  | "provider_error"
+  | "unknown";
+
 export interface ImageCardDetails {
   type: "image";
   status: "generating" | "done" | "error";
@@ -45,6 +63,8 @@ export interface ImageCardDetails {
   model?: string;
   mimeType?: string;
   errorMessage?: string;
+  errorCode?: ImageGenerationErrorCode;
+  errorParams?: Record<string, string | number>;
 }
 
 export interface ImageCardResultDetails extends ImageCardDetails {
@@ -53,7 +73,7 @@ export interface ImageCardResultDetails extends ImageCardDetails {
 
 type ImageDetails = ImageCardDetails | ImageCardResultDetails;
 
-type ImageResult = { content: { type: "text"; text: string }[]; details: ImageDetails };
+type ImageResult = { content: { type: "text"; text: string }[]; details: ImageCardResultDetails };
 
 export type GenerateImageModels = Pick<ModelsService, "getImageModel" | "generateImage"> &
   Partial<Pick<ModelsService, "supportsImageInput">>;
@@ -76,10 +96,23 @@ function buildFilename(mimeType: string): string {
   return `${ts}-${hex}.${ext}`;
 }
 
-function failure(prompt: string, message: string): ImageResult {
+function failure(
+  prompt: string,
+  errorCode: ImageGenerationErrorCode,
+  message: string,
+  errorParams?: Record<string, string | number>,
+): ImageResult {
   return {
-    content: [{ type: "text", text: `图片生成失败：${message}` }],
-    details: { type: "image", status: "error", prompt, errorMessage: message },
+    content: [{ type: "text", text: `Image generation failed: ${message}` }],
+    details: {
+      type: "image",
+      cardType: "image",
+      status: "error",
+      prompt,
+      errorMessage: message,
+      errorCode,
+      ...(errorParams ? { errorParams } : {}),
+    },
   };
 }
 
@@ -87,16 +120,27 @@ function formatMb(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+type LoadReferenceOutcome =
+  | { ok: true; images: ImageContent[] }
+  | {
+      ok: false;
+      errorCode: ImageGenerationErrorCode;
+      message: string;
+      errorParams?: Record<string, string | number>;
+    };
+
 async function loadReferenceImages(
   paths: readonly string[],
   projectRoot: string,
   fsPort: FsPort,
   policy: AccessPolicy,
-): Promise<{ ok: true; images: ImageContent[] } | { ok: false; message: string }> {
+): Promise<LoadReferenceOutcome> {
   if (paths.length > MAX_REFERENCE_IMAGES) {
     return {
       ok: false,
-      message: `参考图数量超出上限：最多支持 ${MAX_REFERENCE_IMAGES} 张，当前传入 ${paths.length} 张。`,
+      errorCode: "reference_too_many",
+      message: `Too many reference images: maximum is ${MAX_REFERENCE_IMAGES}, got ${paths.length}.`,
+      errorParams: { max: MAX_REFERENCE_IMAGES, count: paths.length },
     };
   }
 
@@ -105,33 +149,59 @@ async function loadReferenceImages(
 
   for (const rawPath of paths) {
     if (typeof rawPath !== "string" || rawPath.trim().length === 0) {
-      return { ok: false, message: "参考图路径不能为空。" };
+      return {
+        ok: false,
+        errorCode: "reference_empty_path",
+        message: "Reference image path must not be empty.",
+      };
     }
     let rel: string;
     try {
       rel = toProjectRelativePath(projectRoot, rawPath);
       policy.assertRead(rel);
     } catch (err) {
-      return { ok: false, message: (err as Error).message ?? `无权读取参考图：${rawPath}` };
+      return {
+        ok: false,
+        errorCode: "reference_access_denied",
+        message: (err as Error).message ?? `Access denied for reference image: ${rawPath}`,
+        errorParams: { path: rawPath },
+      };
     }
 
     const stat = await fsPort.stat(rel);
     if (!stat || !stat.isFile) {
-      return { ok: false, message: `找不到参考图文件：${rawPath}` };
-    }
-    if (stat.size <= 0) {
-      return { ok: false, message: `参考图文件为空：${rawPath}` };
-    }
-    if (stat.size > MAX_REFERENCE_IMAGE_BYTES) {
       return {
         ok: false,
-        message: `参考图 "${rawPath}" 大小（${formatMb(stat.size)}）超过单图上限（${formatMb(MAX_REFERENCE_IMAGE_BYTES)}）。`,
+        errorCode: "reference_not_found",
+        message: `Reference image not found: ${rawPath}`,
+        errorParams: { path: rawPath },
+      };
+    }
+    if (stat.size <= 0) {
+      return {
+        ok: false,
+        errorCode: "reference_empty",
+        message: `Reference image file is empty: ${rawPath}`,
+        errorParams: { path: rawPath },
+      };
+    }
+    if (stat.size > MAX_REFERENCE_IMAGE_BYTES) {
+      const size = formatMb(stat.size);
+      const limit = formatMb(MAX_REFERENCE_IMAGE_BYTES);
+      return {
+        ok: false,
+        errorCode: "reference_too_large",
+        message: `Reference image "${rawPath}" (${size}) exceeds the per-image limit (${limit}).`,
+        errorParams: { path: rawPath, size, limit },
       };
     }
     if (totalBytes + stat.size > MAX_TOTAL_REFERENCE_BYTES) {
+      const limit = formatMb(MAX_TOTAL_REFERENCE_BYTES);
       return {
         ok: false,
-        message: `参考图总大小超过上限（${formatMb(MAX_TOTAL_REFERENCE_BYTES)}）。`,
+        errorCode: "reference_total_too_large",
+        message: `Total reference image size exceeds the limit (${limit}).`,
+        errorParams: { limit },
       };
     }
 
@@ -139,20 +209,39 @@ async function loadReferenceImages(
     try {
       bytes = await fsPort.readBinaryFile(rel);
     } catch {
-      return { ok: false, message: `无法读取参考图文件：${rawPath}` };
-    }
-
-    if (bytes.byteLength <= 0 || bytes.byteLength > MAX_REFERENCE_IMAGE_BYTES) {
       return {
         ok: false,
-        message: `参考图 "${rawPath}" 大小不符合要求（上限 ${formatMb(MAX_REFERENCE_IMAGE_BYTES)}）。`,
+        errorCode: "reference_read_failed",
+        message: `Unable to read reference image: ${rawPath}`,
+        errorParams: { path: rawPath },
+      };
+    }
+
+    if (bytes.byteLength <= 0) {
+      return {
+        ok: false,
+        errorCode: "reference_empty",
+        message: `Reference image file is empty: ${rawPath}`,
+        errorParams: { path: rawPath },
+      };
+    }
+    if (bytes.byteLength > MAX_REFERENCE_IMAGE_BYTES) {
+      const limit = formatMb(MAX_REFERENCE_IMAGE_BYTES);
+      return {
+        ok: false,
+        errorCode: "reference_too_large",
+        message: `Reference image "${rawPath}" size is invalid (limit ${limit}).`,
+        errorParams: { path: rawPath, size: formatMb(bytes.byteLength), limit },
       };
     }
     totalBytes += bytes.byteLength;
     if (totalBytes > MAX_TOTAL_REFERENCE_BYTES) {
+      const limit = formatMb(MAX_TOTAL_REFERENCE_BYTES);
       return {
         ok: false,
-        message: `参考图总大小超过上限（${formatMb(MAX_TOTAL_REFERENCE_BYTES)}）。`,
+        errorCode: "reference_total_too_large",
+        message: `Total reference image size exceeds the limit (${limit}).`,
+        errorParams: { limit },
       };
     }
 
@@ -160,7 +249,9 @@ async function loadReferenceImages(
     if (!mimeType) {
       return {
         ok: false,
-        message: `参考图 "${rawPath}" 格式不受支持，仅支持 PNG、JPEG、WebP 或 GIF 图片。`,
+        errorCode: "reference_unsupported_mime",
+        message: `Reference image "${rawPath}" has an unsupported format; only PNG, JPEG, WebP, or GIF is supported.`,
+        errorParams: { path: rawPath },
       };
     }
 
@@ -188,8 +279,15 @@ export function createGenerateImageTool(deps: GenerateImageToolDeps): TypeBoxAge
       const modelId = models.getImageModel();
       if (!modelId) {
         return {
-          content: [{ type: "text", text: "图片生成未配置：缺少 provider/model/apiKey，请在设置中配置图片生成模型与 API Key。" }],
-          details: { type: "image", status: "error", prompt, errorMessage: "not-configured" },
+          content: [{ type: "text", text: "Image generation is not configured: please configure an image model and API key in Settings." }],
+          details: {
+            type: "image",
+            cardType: "image",
+            status: "error",
+            prompt,
+            errorMessage: "not-configured",
+            errorCode: "not_configured",
+          },
         };
       }
 
@@ -199,18 +297,20 @@ export function createGenerateImageTool(deps: GenerateImageToolDeps): TypeBoxAge
         if (models.supportsImageInput && !models.supportsImageInput(modelId)) {
           return failure(
             prompt,
-            `当前图片模型 "${modelId}" 不支持图生图（参考图输入），请在设置中切换为支持图生图的模型。`,
+            "image_input_unsupported",
+            `Image model "${modelId}" does not support reference image input; switch to an image-to-image model in Settings.`,
+            { model: modelId },
           );
         }
         const loaded = await loadReferenceImages(refPaths, projectRoot, fsPort, policy);
         if (!loaded.ok) {
-          return failure(prompt, loaded.message);
+          return failure(prompt, loaded.errorCode, loaded.message, loaded.errorParams);
         }
         referenceBlocks = loaded.images;
       }
 
       onUpdate?.({
-        content: [{ type: "text", text: "正在生成图片..." }],
+        content: [{ type: "text", text: "Generating image..." }],
         details: { type: "image", status: "generating", prompt },
       });
 
@@ -226,33 +326,43 @@ export function createGenerateImageTool(deps: GenerateImageToolDeps): TypeBoxAge
           ...(params.quality ? { quality: params.quality } : {}),
         });
       } catch (err) {
-        const failed = failure(prompt, (err as Error).message ?? String(err));
+        const failed = failure(prompt, "provider_error", (err as Error).message ?? String(err));
         onUpdate?.(failed);
         return failed;
       }
 
       if (!result) {
         return {
-          content: [{ type: "text", text: `图片生成失败：无法解析模型 ${modelId}` }],
-          details: { type: "image", status: "error", prompt, errorMessage: "model-not-found" },
+          content: [{ type: "text", text: `Image generation failed: unable to resolve model ${modelId}` }],
+          details: {
+            type: "image",
+            cardType: "image",
+            status: "error",
+            prompt,
+            errorMessage: "model-not-found",
+            errorCode: "model_not_found",
+            errorParams: { model: modelId },
+          },
         };
       }
 
       if (result.stopReason === "aborted") {
-        const failed = failure(prompt, result.errorMessage ?? "已取消");
+        const failed = failure(prompt, "aborted", result.errorMessage ?? "aborted");
         onUpdate?.(failed);
         return failed;
       }
 
       if (result.stopReason === "error") {
-        const failed = failure(prompt, result.errorMessage ?? "未知错误");
+        const failed = result.errorMessage
+          ? failure(prompt, "provider_error", result.errorMessage)
+          : failure(prompt, "unknown", "unknown error");
         onUpdate?.(failed);
         return failed;
       }
 
       const image = result.output.find((block): block is ImageContent => block.type === "image");
       if (!image) {
-        const failed = failure(prompt, "模型未返回图片内容");
+        const failed = failure(prompt, "no_image_returned", "Model did not return image content");
         onUpdate?.(failed);
         return failed;
       }
@@ -278,7 +388,7 @@ export function createGenerateImageTool(deps: GenerateImageToolDeps): TypeBoxAge
         mimeType: image.mimeType,
       };
 
-      const successText = `已生成图片：${prompt}\n图片已保存至：${destRel}`;
+      const successText = `Generated image: ${prompt}\nSaved to: ${destRel}`;
 
       onUpdate?.({
         content: [{ type: "text", text: successText }],

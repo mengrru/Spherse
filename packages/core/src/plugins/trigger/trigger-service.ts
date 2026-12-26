@@ -1,4 +1,5 @@
 import { Service, type Context } from "../../cordis.js";
+import { localeOf } from "../../locale.js";
 import { loggerOf, type Logger } from "../../logger.js";
 import type { TriggerEntry, TriggerLogEntry } from "../../types.js";
 import type { Listener } from "./emitter.js";
@@ -21,6 +22,7 @@ export class TriggerService extends Service {
       sessions: ctx.sessions,
       agents: ctx.agents,
       logger: this.logger,
+      getLocale: () => localeOf(ctx),
     });
   }
 

@@ -938,8 +938,44 @@ export const zhCN = {
   "chat.error.authFailed": "API Key 可能无效或缺失，请到设置中检查对应模型服务的密钥配置。",
   // 模型服务返回 402 额度/余额耗尽时，聊天错误区展开显示的友好提示
   "chat.error.insufficientCredits": "当前模型服务额度已用尽，请在模型设置中切换或配置其他供应商继续使用。",
+  // 会话通道或运行时已关闭时，聊天错误区展开显示的友好提示
+  "chat.error.runtimeClosed": "当前会话连接已关闭，请重新打开空间或切换会话后再试。",
+  // 目标会话不存在时，聊天错误区展开显示的友好提示
+  "chat.error.sessionNotFound": "找不到该会话，可能已被删除或归档。",
+  // 目标会话已有正在执行的回复时，聊天错误区展开显示的友好提示
+  "chat.error.sessionBusy": "当前会话正在生成回复，请等待本轮完成后再发送。",
   // 鉴权失败错误气泡上的「打开设置」按钮文案，点击后打开设置弹窗并定位到模型配置
   "chat.error.openSettings": "打开设置",
+  // 聊天图片生成卡片错误态：未配置图片生成模型与密钥时显示
+  "chat.imageError.notConfigured": "尚未配置图片生成模型，请在设置中配置图片模型与 API Key。",
+  // 聊天图片生成卡片错误态：配置的图片模型无法解析时显示，{model} 为模型标识
+  "chat.imageError.modelNotFound": "无法解析图片模型 {model}，请在设置中检查模型配置。",
+  // 聊天图片生成卡片错误态：当前模型不支持图生图参考图时显示，{model} 为模型标识
+  "chat.imageError.imageInputUnsupported": "当前图片模型「{model}」不支持参考图输入，请在设置中切换为支持图生图的模型。",
+  // 聊天图片生成卡片错误态：传入参考图数量超出上限时显示，{max} 为上限数量、{count} 为传入数量
+  "chat.imageError.referenceTooMany": "参考图数量超出上限：最多支持 {max} 张，当前传入 {count} 张。",
+  // 聊天图片生成卡片错误态：参考图路径为空字符串时显示
+  "chat.imageError.referenceEmptyPath": "参考图路径不能为空。",
+  // 聊天图片生成卡片错误态：访问策略拒绝读取参考图时显示，{path} 为参考图路径
+  "chat.imageError.referenceAccessDenied": "无权读取参考图：{path}",
+  // 聊天图片生成卡片错误态：参考图文件不存在时显示，{path} 为参考图路径
+  "chat.imageError.referenceNotFound": "找不到参考图文件：{path}",
+  // 聊天图片生成卡片错误态：参考图文件大小为 0 字节时显示，{path} 为参考图路径
+  "chat.imageError.referenceEmpty": "参考图文件为空：{path}",
+  // 聊天图片生成卡片错误态：单张参考图超出大小上限时显示，{path} 为路径、{size} 为实际大小、{limit} 为上限
+  "chat.imageError.referenceTooLarge": "参考图「{path}」大小（{size}）超过单图上限（{limit}）。",
+  // 聊天图片生成卡片错误态：全部参考图累计体积超出上限时显示，{limit} 为总上限
+  "chat.imageError.referenceTotalTooLarge": "参考图总大小超过上限（{limit}）。",
+  // 聊天图片生成卡片错误态：读取参考图文件发生 I/O 失败时显示，{path} 为参考图路径
+  "chat.imageError.referenceReadFailed": "无法读取参考图文件：{path}",
+  // 聊天图片生成卡片错误态：参考图内容嗅探不是受支持图片格式时显示，{path} 为参考图路径
+  "chat.imageError.referenceUnsupportedMime": "参考图「{path}」格式不受支持，仅支持 PNG、JPEG、WebP 或 GIF 图片。",
+  // 聊天图片生成卡片错误态：用户在生成过程中主动取消时显示
+  "chat.imageError.aborted": "图片生成已取消。",
+  // 聊天图片生成卡片错误态：图片供应商响应成功但未包含图片数据时显示
+  "chat.imageError.noImageReturned": "模型未返回图片内容。",
+  // 聊天图片生成卡片错误态：图片供应商调用失败时显示，{message} 为供应商错误摘要
+  "chat.imageError.providerError": "图片生成失败：{message}",
   // 失败的助手回复或发送失败的用户消息上的「重试」按钮文案
   "chat.retry": "重试",
   "chat.sendFailed": "发送失败",

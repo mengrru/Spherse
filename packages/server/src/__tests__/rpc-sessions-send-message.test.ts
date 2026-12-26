@@ -269,9 +269,17 @@ describe("chat.send", () => {
     expect(frame).toMatchObject({
       type: "result",
       ok: false,
-      error: { code: 100, message: "Session s1 not found" },
+      error: {
+        code: 100,
+        message: "Session s1 not found",
+        data: { errorCode: "SESSION_NOT_FOUND" },
+      },
     });
-    expect(eventPayloads(harness)).toContainEqual({ type: "error", message: "Session s1 not found" });
+    expect(eventPayloads(harness)).toContainEqual({
+      type: "error",
+      message: "Session s1 not found",
+      code: "SESSION_NOT_FOUND",
+    });
     expect(mock.runtime.sendMessage).not.toHaveBeenCalled();
   });
 

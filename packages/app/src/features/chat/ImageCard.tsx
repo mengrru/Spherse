@@ -12,6 +12,64 @@ interface ImageCardRendererProps {
   card: ImageCard;
 }
 
+function formatImageCardError(card: ImageCard, t: ReturnType<typeof useI18n>["t"]): string {
+  const params = card.errorParams ?? {};
+  const code =
+    card.errorCode
+    ?? (card.errorMessage === "not-configured"
+      ? "not_configured"
+      : card.errorMessage === "model-not-found"
+        ? "model_not_found"
+        : undefined);
+  switch (code) {
+    case "not_configured":
+      return t("chat.imageError.notConfigured");
+    case "model_not_found":
+      return params.model !== undefined
+        ? t("chat.imageError.modelNotFound", { model: String(params.model) })
+        : t("chat.imageGenerateFailed");
+    case "image_input_unsupported":
+      return t("chat.imageError.imageInputUnsupported", { model: String(params.model ?? "") });
+    case "reference_too_many":
+      return t("chat.imageError.referenceTooMany", {
+        max: String(params.max ?? ""),
+        count: String(params.count ?? ""),
+      });
+    case "reference_empty_path":
+      return t("chat.imageError.referenceEmptyPath");
+    case "reference_access_denied":
+      return t("chat.imageError.referenceAccessDenied", { path: String(params.path ?? "") });
+    case "reference_not_found":
+      return t("chat.imageError.referenceNotFound", { path: String(params.path ?? "") });
+    case "reference_empty":
+      return t("chat.imageError.referenceEmpty", { path: String(params.path ?? "") });
+    case "reference_too_large":
+      return t("chat.imageError.referenceTooLarge", {
+        path: String(params.path ?? ""),
+        size: String(params.size ?? ""),
+        limit: String(params.limit ?? ""),
+      });
+    case "reference_total_too_large":
+      return t("chat.imageError.referenceTotalTooLarge", { limit: String(params.limit ?? "") });
+    case "reference_read_failed":
+      return t("chat.imageError.referenceReadFailed", { path: String(params.path ?? "") });
+    case "reference_unsupported_mime":
+      return t("chat.imageError.referenceUnsupportedMime", { path: String(params.path ?? "") });
+    case "aborted":
+      return t("chat.imageError.aborted");
+    case "no_image_returned":
+      return t("chat.imageError.noImageReturned");
+    case "provider_error":
+      return card.errorMessage
+        ? t("chat.imageError.providerError", { message: card.errorMessage })
+        : t("chat.imageGenerateFailed");
+    case "unknown":
+      return t("chat.imageGenerateFailed");
+    default:
+      return card.errorMessage ?? t("chat.imageGenerateFailed");
+  }
+}
+
 export function ImageCardRenderer({ card }: ImageCardRendererProps) {
   const { t } = useI18n();
   const { projectRoot, projectId } = useProjectCtx();
@@ -84,7 +142,7 @@ export function ImageCardRenderer({ card }: ImageCardRendererProps) {
       <div className="my-2 flex min-h-32 items-center justify-center rounded-lg border border-destructive/50 bg-destructive/5 p-4 text-center">
         <div className="flex min-w-0 flex-col items-center gap-2 text-destructive">
           <AlertCircleIcon className="size-5" />
-          <span className="max-w-full text-xs break-words">{card.errorMessage ?? t("chat.imageGenerateFailed")}</span>
+          <span className="max-w-full text-xs break-words">{formatImageCardError(card, t)}</span>
         </div>
       </div>
     );

@@ -58,6 +58,7 @@ export interface TriggerExecutorDeps {
   sessions: TriggerSessions;
   getTriggerStore(agentId: string): TriggerStore | null;
   logger?: Logger;
+  getLocale?: () => string | undefined;
 }
 
 export class TriggerExecutor extends Emitter<TriggerExecutorEventName, TriggerEventPayload> {
@@ -147,7 +148,11 @@ export class TriggerExecutor extends Emitter<TriggerExecutorEventName, TriggerEv
       logEntry.sessionId = sessionId;
       await this.deps.getTriggerStore(agentId)?.appendLog(logEntry);
 
-      const resolvedMessage = resolveTemplateVars(entry.message, { agentName, payload });
+      const resolvedMessage = resolveTemplateVars(entry.message, {
+        agentName,
+        payload,
+        locale: this.deps.getLocale?.(),
+      });
 
       let agentEnded = false;
       let turnError: string | undefined;

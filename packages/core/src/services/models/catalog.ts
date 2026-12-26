@@ -121,7 +121,7 @@ export const ENABLED_IMAGE_PROVIDERS = [
 
 const IMAGE_PROVIDER_DISPLAY_NAMES: Record<string, string> = {
   openrouter: "OpenRouter",
-  zhipu: "智谱",
+  zhipu: "Zhipu",
   openai: "OpenAI",
   google: "Google",
   seedream: "Seedream",

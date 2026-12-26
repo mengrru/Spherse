@@ -193,7 +193,7 @@ export async function generateImagesZhipu(
 export function createZhipuImagesProvider(): Provider {
   return createProvider({
     id: "zhipu",
-    name: "智谱",
+    name: "Zhipu",
     auth: { apiKey: envApiKeyAuth("Zhipu image API key", ["SPHERSE_IMAGE_API_KEY"]) },
     models: Object.values(ZHIPU_IMAGE_MODELS).map((m) => ({
       id: m.id,
