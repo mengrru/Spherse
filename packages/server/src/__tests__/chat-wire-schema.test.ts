@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  parseChatReplayEvent,
   parseChatServerEvent,
-  parseContract,
-  schemas,
+  parseChatSessionEvent,
 } from "@spherse/contracts";
 
 const userMessage = { role: "user", content: "hi", timestamp: 1 };
@@ -13,7 +11,7 @@ const assistantMessage = {
   timestamp: 2,
 };
 
-const replaySamples = [
+const sessionEventSamples = [
   { type: "turn/start", seq: 0, time: 1, data: {} },
   { type: "turn/end", seq: 1, time: 1, data: { reason: "completed" } },
   { type: "turn/end", seq: 1, time: 1, data: { reason: "aborted" } },
@@ -51,86 +49,79 @@ const replaySamples = [
   },
   { type: "turn/retried", seq: 6, time: 1, data: { abandonedSeqs: [3, 4] } },
   { type: "turn/withdrawn", seq: 7, time: 1, data: { seq: 2 } },
+  {
+    type: "control/requested",
+    seq: 8,
+    time: 1,
+    data: {
+      requestId: "r1",
+      kind: "approval",
+      toolCallId: "tc1",
+      toolName: "write_file",
+      args: { path: "a" },
+    },
+  },
+  {
+    type: "control/requested",
+    seq: 9,
+    time: 1,
+    data: {
+      requestId: "r2",
+      kind: "question",
+      toolCallId: "tc2",
+      toolName: "ask_user",
+      args: { question: "q" },
+    },
+  },
+  {
+    type: "control/resolved",
+    seq: 10,
+    time: 1,
+    data: { requestId: "r1", kind: "approval", approved: true },
+  },
+  {
+    type: "control/resolved",
+    seq: 11,
+    time: 1,
+    data: { requestId: "r2", kind: "question", answer: "a", timedOut: false },
+  },
+  {
+    type: "control/resolved",
+    seq: 12,
+    time: 1,
+    data: { requestId: "r3", kind: "approval", approved: false, aborted: true },
+  },
 ];
 
 const serverEventSamples = [
-  { type: "agent_start" },
-  { type: "agent_end", messages: [assistantMessage] },
-  { type: "agent_end", messages: [], seq: 7 },
-  { type: "run_status", active: true },
-  { type: "run_status", active: false },
-  { type: "turn_start" },
-  { type: "turn_end", message: assistantMessage, toolResults: [] },
-  { type: "message_start", message: assistantMessage },
-  { type: "message_start", message: assistantMessage, messageId: "m1" },
-  { type: "message_update", message: assistantMessage },
-  { type: "message_update", message: assistantMessage, messageId: "m1" },
-  { type: "message_update", message: assistantMessage, assistantMessageEvent: { delta: "x" } },
-  { type: "message_end", message: assistantMessage },
-  { type: "message_end", message: assistantMessage, seq: 9 },
-  { type: "message_end", message: assistantMessage, messageId: "m1", seq: 9 },
-  { type: "tool_execution_start", toolCallId: "tc1", toolName: "read_file", args: { path: "a" } },
+  { type: "session_ready", lastSeq: 9, replay: true, running: false },
+  { type: "session_ready", lastSeq: -1, replay: true, running: true },
+  { type: "replay_events", events: sessionEventSamples },
+  { type: "replay_done" },
+  ...sessionEventSamples.map((event) => ({ type: "session_event", event })),
   {
-    type: "tool_execution_update",
+    type: "session_event",
+    event: { type: "user/message", seq: 2, time: 1, data: { message: userMessage } },
+    clientId: "c1",
+  },
+  { type: "assistant_stream", streamId: "s1", text: "" },
+  { type: "assistant_stream", streamId: "s1", text: "hello" },
+  { type: "tool_start", toolCallId: "tc1", toolName: "read_file", args: { path: "a" } },
+  {
+    type: "tool_update",
     toolCallId: "tc1",
     toolName: "read_file",
     args: { path: "a" },
     partialResult: { text: "..." },
   },
-  {
-    type: "tool_execution_end",
-    toolCallId: "tc1",
-    toolName: "read_file",
-    result: { text: "done" },
-    isError: false,
-  },
-  {
-    type: "control_request",
-    requestId: "r1",
-    kind: "approval",
-    toolCallId: "tc1",
-    toolName: "write_file",
-    args: { path: "a" },
-  },
-  {
-    type: "control_request",
-    requestId: "r2",
-    kind: "question",
-    toolCallId: "tc2",
-    toolName: "ask_user",
-    args: { question: "q" },
-  },
-  { type: "control_resolved", requestId: "r1", kind: "approval", approved: true },
-  {
-    type: "control_resolved",
-    requestId: "r2",
-    kind: "question",
-    answer: "a",
-    timedOut: false,
-  },
-  { type: "turn_withdrawn", seq: 4 },
-  { type: "user_message", seq: 5, message: userMessage },
-  { type: "user_message", seq: 5, message: userMessage, clientId: "c1" },
-  {
-    type: "user_message",
-    seq: 5,
-    message: userMessage,
-    clientId: "c1",
-    source: "triggered",
-    triggerName: "t1",
-  },
-  { type: "turn_retried", seq: 6, abandonedSeqs: [1, 2] },
-  { type: "session_ready", lastSeq: 9, replay: true },
-  { type: "replay_events", events: replaySamples },
-  { type: "replay_done" },
   { type: "error", message: "boom" },
   { type: "error", message: "boom", code: "TRANSIENT" },
 ];
 
 describe("chat wire schema", () => {
-  it("accepts every replay envelope variant", () => {
-    for (const sample of replaySamples) {
-      expect(() => parseChatReplayEvent(sample)).not.toThrow();
+  it("accepts every session event variant", () => {
+    for (const sample of sessionEventSamples) {
+      expect(() => parseChatSessionEvent(sample)).not.toThrow();
     }
   });
 
@@ -140,34 +131,30 @@ describe("chat wire schema", () => {
     }
   });
 
-  it("rejects malformed replay envelopes", () => {
-    expect(() => parseChatReplayEvent({ type: "turn/retried", seq: 1, time: 1 })).toThrow();
+  it("rejects malformed session events", () => {
+    expect(() => parseChatSessionEvent({ type: "turn/retried", seq: 1, time: 1 })).toThrow();
     expect(() =>
-      parseChatReplayEvent({ type: "turn/end", seq: 1, time: 1, data: { reason: "nope" } }),
+      parseChatSessionEvent({ type: "turn/end", seq: 1, time: 1, data: { reason: "nope" } }),
     ).toThrow();
-    expect(() => parseChatReplayEvent({ type: "unknown", seq: 1, time: 1, data: {} })).toThrow();
+    expect(() => parseChatSessionEvent({ type: "unknown", seq: 1, time: 1, data: {} })).toThrow();
   });
 
-  it("rejects malformed server events", () => {
-    expect(() => parseChatServerEvent({ type: "user_message", message: userMessage })).toThrow();
+  it("rejects malformed and removed legacy server events", () => {
+    expect(() => parseChatServerEvent({ type: "session_event" })).toThrow();
     expect(() =>
-      parseChatServerEvent({ type: "session_ready", lastSeq: "x", replay: true }),
+      parseChatServerEvent({ type: "session_ready", lastSeq: "x", replay: true, running: false }),
+    ).toThrow();
+    expect(() =>
+      parseChatServerEvent({ type: "session_ready", lastSeq: 1, replay: true }),
+    ).toThrow();
+    expect(() => parseChatServerEvent({ type: "run_status", active: true })).toThrow();
+    expect(() =>
+      parseChatServerEvent({ type: "user_message", seq: 1, message: userMessage }),
     ).toThrow();
     expect(() => parseChatServerEvent({ type: "definitely_not_an_event" })).toThrow();
   });
 
-  it("rejects the removed legacy chat heartbeat variants (the rpc transport owns ping/pong)", () => {
+  it("rejects the removed legacy chat heartbeat variant (the rpc transport owns ping/pong)", () => {
     expect(() => parseChatServerEvent({ type: "pong" })).toThrow(/Invalid payload/);
-    expect(() => parseContract(schemas.chatClientMessage, { type: "ping" })).toThrow(/Invalid payload/);
-  });
-
-  it("accepts client messages with and without clientId", () => {
-    expect(parseContract(schemas.chatClientMessage, { type: "message", content: "hi" })).toEqual({
-      type: "message",
-      content: "hi",
-    });
-    expect(
-      parseContract(schemas.chatClientMessage, { type: "message", content: "hi", clientId: "c1" }),
-    ).toEqual({ type: "message", content: "hi", clientId: "c1" });
   });
 });

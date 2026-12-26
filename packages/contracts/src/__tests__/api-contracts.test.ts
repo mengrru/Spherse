@@ -7,78 +7,60 @@ import {
 } from "../index.js";
 
 describe("api contracts", () => {
-  it("accepts valid chat websocket client messages", () => {
-    expect(parseApiResponse(schemas.chatClientMessage, { type: "message", content: "hello" })).toEqual({
-      type: "message",
-      content: "hello",
-    });
-    expect(parseApiResponse(schemas.chatClientMessage, { type: "abort" })).toEqual({ type: "abort" });
-  });
-
-  it("accepts a chat message with optional attachments", () => {
-    expect(
-      parseApiResponse(schemas.chatClientMessage, {
-        type: "message",
-        content: "hi",
-        attachments: [
-          { type: "image", path: ".spherse/attachments/x.png", mimeType: "image/png" },
-        ],
-      }),
-    ).toEqual({
-      type: "message",
-      content: "hi",
-      attachments: [
-        { type: "image", path: ".spherse/attachments/x.png", mimeType: "image/png" },
-      ],
-    });
-  });
-
-  it("rejects a chat message with malformed attachments", () => {
-    expect(() =>
-      parseApiResponse(schemas.chatClientMessage, { type: "message", content: "hi", attachments: "not-an-array" }),
-    ).toThrow(/Invalid payload/);
-    expect(() =>
-      parseApiResponse(schemas.chatClientMessage, {
-        type: "message",
-        content: "hi",
-        attachments: [{ type: "image", path: "x.png" }],
-      }),
-    ).toThrow(/Invalid payload/);
-  });
-
-  it("rejects malformed chat websocket client messages", () => {
-    expect(() => parseApiResponse(schemas.chatClientMessage, { type: "message" })).toThrow(/Invalid payload/);
-    expect(() => parseApiResponse(schemas.chatClientMessage, "not-json")).toThrow(/Invalid payload/);
-  });
-
-  it("rejects the removed legacy chat heartbeat variants (rpc transport owns ping/pong)", () => {
-    expect(() => parseApiResponse(schemas.chatClientMessage, { type: "ping" })).toThrow(/Invalid payload/);
+  it("rejects the removed legacy chat heartbeat variant (rpc transport owns ping/pong)", () => {
     expect(() => parseChatServerEvent({ type: "pong" })).toThrow(/Invalid payload/);
   });
 
   it("accepts known chat server events", () => {
-    expect(parseChatServerEvent({ type: "agent_start" })).toEqual({
-      type: "agent_start",
+    expect(
+      parseChatServerEvent({ type: "session_ready", lastSeq: 0, replay: true, running: false }),
+    ).toEqual({
+      type: "session_ready",
+      lastSeq: 0,
+      replay: true,
+      running: false,
     });
-    expect(parseChatServerEvent({ type: "turn_start" })).toEqual({
-      type: "turn_start",
+    expect(
+      parseChatServerEvent({
+        type: "replay_events",
+        events: [{ type: "turn/start", seq: 0, time: 1, data: {} }],
+      }),
+    ).toEqual({
+      type: "replay_events",
+      events: [{ type: "turn/start", seq: 0, time: 1, data: {} }],
     });
-    expect(parseChatServerEvent({ type: "message_start", message: { role: "user" } })).toEqual({
-      type: "message_start",
-      message: { role: "user" },
+    expect(parseChatServerEvent({ type: "replay_done" })).toEqual({ type: "replay_done" });
+    expect(
+      parseChatServerEvent({
+        type: "session_event",
+        event: { type: "user/message", seq: 0, time: 1, data: { message: { role: "user" } } },
+        clientId: "c1",
+      }),
+    ).toEqual({
+      type: "session_event",
+      event: { type: "user/message", seq: 0, time: 1, data: { message: { role: "user" } } },
+      clientId: "c1",
     });
-    expect(parseChatServerEvent({ type: "turn_end", message: {}, toolResults: [] })).toEqual({
-      type: "turn_end",
-      message: {},
-      toolResults: [],
-    });
-    expect(parseChatServerEvent({ type: "agent_end", messages: [] })).toEqual({
-      type: "agent_end",
-      messages: [],
-    });
-    expect(parseChatServerEvent({ type: "run_status", active: true })).toEqual({
-      type: "run_status",
-      active: true,
+    expect(
+      parseChatServerEvent({ type: "assistant_stream", streamId: "s1", text: "hi" }),
+    ).toEqual({ type: "assistant_stream", streamId: "s1", text: "hi" });
+    expect(
+      parseChatServerEvent({ type: "tool_start", toolCallId: "tc1", toolName: "read_file", args: {} }),
+    ).toEqual({ type: "tool_start", toolCallId: "tc1", toolName: "read_file", args: {} });
+    expect(
+      parseChatServerEvent({
+        type: "tool_update",
+        toolCallId: "tc1",
+        toolName: "read_file",
+        args: {},
+        partialResult: "part",
+      }),
+    ).toEqual({
+      type: "tool_update",
+      toolCallId: "tc1",
+      toolName: "read_file",
+      args: {},
+      partialResult: "part",
     });
     expect(parseChatServerEvent({ type: "error", message: "boom" })).toEqual({
       type: "error",
@@ -92,14 +74,25 @@ describe("api contracts", () => {
     ).toEqual({ type: "error", message: "y", code: "TRANSIENT" });
   });
 
-  it("rejects malformed known chat server events", () => {
+  it("rejects malformed and removed legacy chat server events", () => {
     expect(() => parseChatServerEvent({ type: "error" })).toThrow(/Invalid payload/);
     expect(() =>
       parseChatServerEvent({ type: "error", message: "x", code: "UNKNOWN_CODE" }),
     ).toThrow(/Invalid payload/);
-    expect(() => parseChatServerEvent({ type: "message_start" })).toThrow(/Invalid payload/);
-    expect(() => parseChatServerEvent({ type: "turn_end", message: {} })).toThrow(/Invalid payload/);
-    expect(() => parseChatServerEvent({ type: "agent_end" })).toThrow(/Invalid payload/);
+    expect(() =>
+      parseChatServerEvent({ type: "session_ready", lastSeq: 0, replay: true }),
+    ).toThrow(/Invalid payload/);
+    expect(() => parseChatServerEvent({ type: "session_event" })).toThrow(/Invalid payload/);
+    expect(() => parseChatServerEvent({ type: "assistant_stream", streamId: "s1" })).toThrow(
+      /Invalid payload/,
+    );
+    expect(() => parseChatServerEvent({ type: "tool_start", toolCallId: "tc1" })).toThrow(
+      /Invalid payload/,
+    );
+    expect(() => parseChatServerEvent({ type: "agent_start" })).toThrow(/Invalid payload/);
+    expect(() => parseChatServerEvent({ type: "run_status", active: true })).toThrow(
+      /Invalid payload/,
+    );
     expect(() => parseChatServerEvent({ type: "unknown_event" })).toThrow(/Invalid payload/);
   });
 

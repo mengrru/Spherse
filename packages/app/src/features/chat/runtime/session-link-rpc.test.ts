@@ -108,11 +108,11 @@ describe("rpc session link", () => {
   it("decodes forwarded chat events from the scope payload", () => {
     const { link, transport, handlers } = createHarness();
     link.connect();
-    transport.emit(event("chat:p1:a1:s1", { type: "session_ready", lastSeq: 4, replay: true }));
+    transport.emit(event("chat:p1:a1:s1", { type: "session_ready", lastSeq: 4, replay: true, running: false }));
     expect(handlers.onFrame).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: "session-ready", lastSeq: 4 }),
+      expect.objectContaining({ kind: "session-ready", lastSeq: 4, running: false }),
     );
-    transport.emit(event("chat:other:a:s", { type: "session_ready", lastSeq: 9, replay: false }));
+    transport.emit(event("chat:other:a:s", { type: "session_ready", lastSeq: 9, replay: false, running: false }));
     expect(handlers.onFrame).toHaveBeenCalledTimes(1);
   });
 
@@ -242,7 +242,7 @@ describe("rpc session link", () => {
     await flush();
     const unsub = transport.sent.find((f) => f.type === "unsub");
     expect(unsub).toMatchObject({ scope: "chat:p1:a1:s1" });
-    transport.emit(event("chat:p1:a1:s1", { type: "session_ready", lastSeq: 4, replay: true }));
+    transport.emit(event("chat:p1:a1:s1", { type: "session_ready", lastSeq: 4, replay: true, running: false }));
     expect(handlers.onFrame).toHaveBeenCalledTimes(0);
     expect(link.send({ type: "message", content: "x" })).toBe(false);
   });

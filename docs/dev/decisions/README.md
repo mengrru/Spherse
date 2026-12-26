@@ -38,3 +38,4 @@
 | [0022](0022-jsonl-session-memory-storage.md) | 统一会话与长期记忆权威存储为 `FsPort` 上的分 Chunk JSONL（`sessions/{id}/meta.json` + 1 MiB `.jsonl`、`memory/entries.jsonl`），清退运行时 SQLite / IDB 与 `better-sqlite3`，Desktop 经内置 `node:sqlite` 一次性迁移存量 `.db` | accepted |
 | [0023](0023-html-iframe-sandbox-isolation.md) | 内嵌 HTML iframe 三端沙箱隔离：Desktop/Web Opaque Origin + Scoped Preview Ticket、Browser 独立 Sandbox Origin（`sandbox-sw.js` + `MessagePort`）自动降级 Opaque、UI SDK `SdkIframeRegistry` 登记校验与 Electron 主框架 IPC / 导航纵深防线 | accepted |
 | [0024](0024-storage-package-opfs-gateway.md) | 独立底层零依赖存储包 `@spherse/storage`（`FsPort` 契约 + `./opfs` 单队列 `OpfsDriver`/`OpfsFsPort`），`@spherse/core` 经 `createStoragePlugin` 插件化接入，Browser 预览与导出统一经 Worker 二进制网关访问 OPFS | accepted |
+| [0025](0025-chat-unified-session-event-wire.md) | Chat wire 统一为原始 `SessionEvent` 事实流（`session_event` + 极简临时增量 8 帧），淘汰 `ChatWireProjector` 与前端双归约管线（演进自 ADR-0011） | accepted |

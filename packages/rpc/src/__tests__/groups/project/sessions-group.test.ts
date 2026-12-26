@@ -247,7 +247,11 @@ describe("rpc-sessions on a real core project", () => {
     const attachment = hub.attach(project.handle.sessions, agent.id, sessionId, (event) => {
       const rec = event as Record<string, unknown>;
       events.push(rec);
-      if (!statusDuringRun && rec.type === "user_message") {
+      if (
+        !statusDuringRun &&
+        rec.type === "session_event" &&
+        (rec.event as { type?: unknown } | undefined)?.type === "user/message"
+      ) {
         statusDuringRun = project.call("sessions.status", { agentId: agent.id, sessionId });
       }
     });
@@ -263,16 +267,24 @@ describe("rpc-sessions on a real core project", () => {
 
     expect(start).toHaveBeenCalledTimes(1);
     expect(start.mock.calls[0]).toEqual([project.handle.sessions, agent.id, sessionId, "hi"]);
-    await vi.waitFor(() => expect(events.some((event) => event.type === "agent_end")).toBe(true));
+    const sessionEvents = () =>
+      events
+        .filter((event) => event.type === "session_event")
+        .map((event) => event.event as Record<string, unknown>);
+    await vi.waitFor(() =>
+      expect(sessionEvents().some((event) => event.type === "turn/end")).toBe(true),
+    );
     expect(statusDuringRun).not.toBeNull();
     expect(dataOf(await statusDuringRun! as never)).toMatchObject({ running: true });
     expect(dataOf(await project.call("sessions.status", { agentId: agent.id, sessionId }))).toMatchObject({
       running: false,
     });
-    expect(events.map((event) => event.type)).toEqual(
-      expect.arrayContaining(["user_message", "message_end", "agent_end"]),
+    expect(sessionEvents().map((event) => event.type)).toEqual(
+      expect.arrayContaining(["user/message", "assistant/message", "turn/end"]),
     );
-    expect(events.find((event) => event.type === "user_message")).toMatchObject({ message: { role: "user" } });
+    expect(sessionEvents().find((event) => event.type === "user/message")).toMatchObject({
+      data: { message: { role: "user" } },
+    });
 
     attachment.close();
   });

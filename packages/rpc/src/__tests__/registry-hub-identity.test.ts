@@ -59,11 +59,19 @@ describe("hub identity contract: config.chat and connection sub share handle.ses
 
     expect(start).toHaveBeenCalledTimes(1);
     expect(start.mock.calls[0][0]).toBe(handle.sessions);
-    await vi.waitFor(() => expect(events.some((event) => event.type === "agent_end")).toBe(true));
-    expect(events.map((event) => event.type)).toEqual(
-      expect.arrayContaining(["user_message", "message_end", "agent_end"]),
+    const sessionEvents = () =>
+      events
+        .filter((event) => event.type === "session_event")
+        .map((event) => event.event as Record<string, unknown>);
+    await vi.waitFor(() =>
+      expect(sessionEvents().some((event) => event.type === "turn/end")).toBe(true),
     );
-    expect(events.find((event) => event.type === "user_message")).toMatchObject({ message: { role: "user" } });
+    expect(sessionEvents().map((event) => event.type)).toEqual(
+      expect.arrayContaining(["user/message", "assistant/message", "turn/end"]),
+    );
+    expect(sessionEvents().find((event) => event.type === "user/message")).toMatchObject({
+      data: { message: { role: "user" } },
+    });
   });
 
   it("after closeProject both the group's chat starter and a new subscription get RuntimeClosedError", async () => {

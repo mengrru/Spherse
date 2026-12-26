@@ -1,14 +1,14 @@
 import {
-  parseChatReplayEvent,
   parseChatServerEvent,
-  type ChatReplayEvent,
+  parseChatSessionEvent,
+  type ChatSessionEvent,
 } from "@spherse/contracts";
-import { parseAgentEvent, type AgentEvent } from "../model/agent-event-parse";
+import type { AgentEvent } from "../model/agent-event-parse";
 
 export type DecodedFrame =
   | { kind: "event"; event: AgentEvent }
-  | { kind: "session-ready"; lastSeq: number; replay: boolean }
-  | { kind: "replay-events"; events: ChatReplayEvent[] }
+  | { kind: "session-ready"; lastSeq: number; replay: boolean; running: boolean }
+  | { kind: "replay-events"; events: ChatSessionEvent[] }
   | { kind: "replay-done" }
   | { kind: "ignored" };
 
@@ -20,13 +20,18 @@ export function decodeServerFrame(raw: unknown): DecodedFrame {
     const parsed = parseChatServerEvent(raw);
     switch (parsed.type) {
       case "session_ready":
-        return { kind: "session-ready", lastSeq: parsed.lastSeq, replay: parsed.replay };
+        return {
+          kind: "session-ready",
+          lastSeq: parsed.lastSeq,
+          replay: parsed.replay,
+          running: parsed.running,
+        };
+      case "replay_events":
+        return { kind: "replay-events", events: parsed.events };
       case "replay_done":
         return { kind: "replay-done" };
-      default: {
-        const event = parseAgentEvent(parsed);
-        return event ? { kind: "event", event } : { kind: "ignored" };
-      }
+      default:
+        return { kind: "event", event: parsed };
     }
   } catch (err) {
     console.warn("[chat-ws] unparseable ws event:", err);
@@ -43,12 +48,12 @@ function isReplayFrame(raw: unknown): raw is { events: unknown[] } {
   );
 }
 
-function parseReplayEvents(rawEvents: unknown[]): ChatReplayEvent[] {
-  const events: ChatReplayEvent[] = [];
+function parseReplayEvents(rawEvents: unknown[]): ChatSessionEvent[] {
+  const events: ChatSessionEvent[] = [];
   let skipped = 0;
   for (const rawEvent of rawEvents) {
     try {
-      events.push(parseChatReplayEvent(rawEvent));
+      events.push(parseChatSessionEvent(rawEvent));
     } catch {
       skipped += 1;
     }

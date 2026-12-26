@@ -17,7 +17,6 @@
 | restore | 会话恢复：事件日志校验 + 未闭合 turn 修复 + fold 重建 | [architecture/core.md](architecture/core.md) |
 | ChatSessionHub | 宿主侧 channel 注册表（server 与 browser 各一个）：按规范句柄 `handle.sessions` 对象身份 + `sessionId` 索引，提供 `closeRuntime`/`close` 收口（见 [ADR-0012](../dev/decisions/0012-chat-hub-lifecycle-ownership.md)） | [architecture/chat.md](architecture/chat.md) |
 | ChatChannel | 单 session 生命周期对象：`opening/open/closed` 状态机、lazy restore、lease 计数、run 序列化、快照压缩、握手重放、fanout 与空闲 release | [architecture/chat.md](architecture/chat.md) |
-| ChatWireProjector | persist→wire 翻译纯状态机：echo、seq 引用配对、run 级 messageId | [architecture/chat.md](architecture/chat.md) |
 | 游标重放 | chat scope 订阅带 `since` 时重放 `seq > since` 原始持久事件，renderer 经 `applyPersistedEvents` 归约；首帧非 `session_ready` 或未加载时回落冷对账 | [architecture/chat.md](architecture/chat.md) |
 
 ## 事件与投影
