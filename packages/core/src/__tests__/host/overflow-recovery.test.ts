@@ -750,4 +750,131 @@ Mid-turn test.`;
       ),
     ).toBe(false);
   });
+
+  it("skips post-turn compaction and agent/turn/after when aborted or disposed during silent overflow compaction", async () => {
+    let turnAfterCalls = 0;
+    const observer = pluginOf("turn-after-observer", (ctx: Ctx) => {
+      ctx.on("agent/turn/after", () => {
+        turnAfterCalls += 1;
+      });
+    });
+
+    for (const action of ["abort", "dispose"] as const) {
+      turnAfterCalls = 0;
+      harness = await openHarness({
+        plugins: [compactionPlugin, observer],
+        profile: TEST_AGENT_PROFILE,
+      });
+      const h = harness;
+      h.stubs.resolve.mockImplementation(makeModelResolver(10_000));
+
+      const store = agentStore(h.opened, h.agentId).sessions;
+      const sessionId = await store.createSession();
+      await seedEvents(store, sessionId, [
+        userEvent("u1 " + "a".repeat(4_000)),
+        assistantEvent("a1 " + "b".repeat(4_000)),
+        userEvent("u2 " + "c".repeat(4_000)),
+        assistantEvent("a2 " + "d".repeat(4_000)),
+      ]);
+      await h.sessions().restoreSession(h.agentId, sessionId);
+
+      let resolveSummarizeStarted!: () => void;
+      const summarizeStarted = new Promise<void>((r) => {
+        resolveSummarizeStarted = r;
+      });
+
+      let callCount = 0;
+      h.stubs.streamFn(((_model: unknown, _ctx: unknown, options?: { signal?: AbortSignal }) => {
+        callCount += 1;
+        if (callCount === 1) {
+          const silentReply = withUsage(assistantMessage("answer with silent overflow"), {
+            input: 10_500,
+            output: 200,
+          });
+          return streamingResponse([], silentReply);
+        }
+        resolveSummarizeStarted();
+        return {
+          async *[Symbol.asyncIterator]() {},
+          result: () =>
+            new Promise<AssistantMessage>((resolve) => {
+              if (options?.signal?.aborted) {
+                resolve(assistantMessage("", "aborted"));
+                return;
+              }
+              options?.signal?.addEventListener(
+                "abort",
+                () => resolve(assistantMessage("", "aborted")),
+                { once: true },
+              );
+            }),
+        };
+      }) as unknown as StreamFn);
+
+      const turnPromise = h.sessions().sendMessage(sessionId, "u3", [], () => {});
+      await summarizeStarted;
+      if (action === "abort") {
+        h.sessions().abortSession(sessionId);
+        await turnPromise;
+      } else {
+        await h.close();
+        await turnPromise;
+        harness = undefined;
+      }
+
+      expect(callCount).toBe(2);
+      expect(turnAfterCalls).toBe(0);
+    }
+  });
+
+  it("reuses post-compaction derived entries in agent/turn/after after silent overflow compaction", async () => {
+    const seenCompactEntries: number[] = [];
+    const seenTurnAfterEntries: Array<{ readonly length: number; readonly firstSeq: number }> = [];
+    const inspector = pluginOf("entries-inspector", (ctx: Ctx) => {
+      ctx.on("agent/context/compact", (_scope, req) => {
+        seenCompactEntries.push(req.entries.length);
+      });
+      ctx.on("agent/turn/after", (_scope, turn) => {
+        seenTurnAfterEntries.push({
+          length: turn.entries.length,
+          firstSeq: turn.entries[0]?.seq ?? -1,
+        });
+      });
+    });
+
+    harness = await openHarness({
+      plugins: [compactionPlugin, inspector],
+      profile: TEST_AGENT_PROFILE,
+    });
+    const h = harness;
+    h.stubs.resolve.mockImplementation(makeModelResolver(10_000));
+
+    const store = agentStore(h.opened, h.agentId).sessions;
+    const sessionId = await store.createSession();
+    await seedEvents(store, sessionId, [
+      userEvent("u1 " + "a".repeat(4_000)),
+      assistantEvent("a1 " + "b".repeat(4_000)),
+      userEvent("u2 " + "c".repeat(4_000)),
+      assistantEvent("a2 " + "d".repeat(4_000)),
+      userEvent("u3 " + "e".repeat(4_000)),
+      assistantEvent("a3 " + "f".repeat(4_000)),
+    ]);
+    await h.sessions().restoreSession(h.agentId, sessionId);
+
+    const silentReply = withUsage(assistantMessage("answer with silent overflow"), {
+      input: 10_500,
+      output: 200,
+    });
+    h.stubs.recording([silentReply, assistantMessage(SUMMARY)]);
+
+    await h.sessions().sendMessage(sessionId, "u4", [], () => {});
+
+    const events = await h.sessions().readSessionEventsAfter(h.agentId, sessionId, -1, 100);
+    const compaction = events.find((e) => e.type === "compaction/applied");
+    expect(compaction).toBeDefined();
+    expect(seenCompactEntries).toEqual([8]);
+    expect(seenTurnAfterEntries).toHaveLength(1);
+    expect(seenTurnAfterEntries[0].length).toBeLessThan(seenCompactEntries[0]);
+    expect(seenTurnAfterEntries[0].firstSeq).toBe(compaction!.seq);
+  });
 });

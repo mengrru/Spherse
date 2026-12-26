@@ -1,11 +1,7 @@
 import type { Agent, AgentEvent } from "@earendil-works/pi-agent-core";
 import type { Context } from "../../cordis.js";
-import type { Logger } from "../../logger.js";
-import { logAgentEvent } from "../../bridge/agent-events.js";
-import { dispatchDelta, type DeltaStages } from "../../bridge/delta-pipeline.js";
 import type { SessionEventLog } from "../sessions/event-log.js";
 import type { SessionControlEvent } from "../sessions/types.js";
-import type { AttachmentSanitizer } from "./attachments/sanitizer.js";
 import type { ControlEventSink } from "./control-bus.js";
 
 export type RunnerEventHandler = (event: AgentEvent | SessionControlEvent) => void;
@@ -24,23 +20,6 @@ export function subscribeAgentEvents(agent: Agent, dispatch: (event: AgentEvent)
     }
     dispatch(event);
   });
-}
-
-export function createAgentDispatch(
-  agent: Agent,
-  stages: {
-    readonly eventLogger: Logger;
-    readonly eventLog: SessionEventLog;
-    readonly sanitizer: AttachmentSanitizer | null;
-    readonly onEvent: RunnerEventHandler;
-  },
-): () => void {
-  const pipeline: DeltaStages = {
-    log: (event) => logAgentEvent(stages.eventLogger, event),
-    sanitize: stages.sanitizer ? stages.sanitizer.transform : (event) => event,
-    persist: (event) => persistAgentEvent(stages.eventLog, event),
-  };
-  return subscribeAgentEvents(agent, (event) => dispatchDelta(event, pipeline, stages.onEvent));
 }
 
 export function persistingControlSink(

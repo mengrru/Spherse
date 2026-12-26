@@ -9,6 +9,7 @@ import type {
 import {
   planCompaction,
   generateDigest,
+  groupAtomicRanges,
   sanitizeToolCallPairs,
   sanitizeDigestContent,
   isDegenerateDigest,
@@ -677,5 +678,32 @@ describe("isDegenerateDigest", () => {
         "用户正在构建完整的魔法世界观体系，魔法设定统一记录在 docs/magic.md，角色档案存于 characters/ 目录，后续设定补充需要追加到对应文件并保持结构一致。",
       ),
     ).toBe(false);
+  });
+});
+
+describe("groupAtomicRanges", () => {
+  it("groups assistant with contiguous following toolResults and keeps users/orphan toolResults separate", () => {
+    const messages: Message[] = [
+      userMsg("u1"),
+      assistantMsg({
+        toolCalls: [
+          { id: "c1", name: "read", arguments: {} },
+          { id: "c2", name: "list", arguments: {} },
+        ],
+      }),
+      toolResultMsg({ toolCallId: "c1", toolName: "read", text: "r1" }),
+      toolResultMsg({ toolCallId: "c2", toolName: "list", text: "r2" }),
+      userMsg("u2"),
+      toolResultMsg({ toolCallId: "orphan", toolName: "read", text: "o" }),
+      assistantMsg({ text: "done" }),
+    ];
+
+    expect(groupAtomicRanges(messages)).toEqual([
+      { start: 0, end: 0 },
+      { start: 1, end: 3 },
+      { start: 4, end: 4 },
+      { start: 5, end: 5 },
+      { start: 6, end: 6 },
+    ]);
   });
 });
