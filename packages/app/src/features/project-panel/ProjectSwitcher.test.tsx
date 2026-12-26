@@ -444,8 +444,12 @@ describe("ProjectSwitcher surface gating", () => {
 
     const trigger = screen.getByRole("button", { name: /Alpha/ });
     await user.click(trigger);
+    await screen.findByRole("menuitem", { name: "Search" });
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(trigger).toHaveFocus());
+    await waitFor(() => {
+      expect(screen.queryByRole("menuitem", { name: "Search" })).not.toBeInTheDocument();
+      expect(trigger).toHaveFocus();
+    });
 
     await user.click(trigger);
     const searchItem = await screen.findByRole("menuitem", { name: "Search" });
