@@ -1,4 +1,5 @@
 import * as common from "./common.js";
+import * as messages from "./messages.js";
 import * as agents from "./agents.js";
 import * as sessions from "./sessions.js";
 import * as content from "./content.js";
@@ -22,6 +23,7 @@ import * as preview from "./preview.js";
 
 export const schemas = {
   ...common.schemas,
+  ...messages.schemas,
   ...agents.schemas,
   ...sessions.schemas,
   ...content.schemas,
@@ -46,6 +48,21 @@ export const schemas = {
 
 export { parseContract, parseApiResponse } from "./common.js";
 export type { OkResponse, ErrorResponse } from "./common.js";
+
+export type {
+  TextContentContract,
+  ImageContentContract,
+  ThinkingContentContract,
+  ToolCallContentContract,
+  UserOrToolContentBlockContract,
+  AssistantContentBlockContract,
+  UserMessageContract,
+  AssistantMessageContract,
+  ToolResultMessageContract,
+  SystemMessageContract,
+  LegacyAgentMessageContract,
+  AgentMessageContract,
+} from "./messages.js";
 
 export type {
   AgentProfileContract,

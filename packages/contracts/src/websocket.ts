@@ -5,6 +5,11 @@ import type {
   ToolResultMessage,
 } from "@spherse/core";
 import { parseContract } from "./common.js";
+import {
+  agentMessageSchema,
+  assistantMessageSchema,
+  toolResultMessageSchema,
+} from "./messages.js";
 
 export enum ErrorEventCode {
   ModelNotConfigured = "MODEL_NOT_CONFIGURED",
@@ -14,9 +19,9 @@ export enum ErrorEventCode {
   Transient = "TRANSIENT",
 }
 
-const agentMessage = Type.Unsafe<AgentMessage>(Type.Unknown());
-const assistantMessage = Type.Unsafe<AssistantMessage>(Type.Unknown());
-const toolResultMessage = Type.Unsafe<ToolResultMessage>(Type.Unknown());
+const agentMessage = Type.Unsafe<AgentMessage>(agentMessageSchema);
+const assistantMessage = Type.Unsafe<AssistantMessage>(assistantMessageSchema);
+const toolResultMessage = Type.Unsafe<ToolResultMessage>(toolResultMessageSchema);
 const toolArgs = Type.Unsafe<Record<string, unknown>>(Type.Unknown());
 
 export const chatSessionEvent = Type.Union([
