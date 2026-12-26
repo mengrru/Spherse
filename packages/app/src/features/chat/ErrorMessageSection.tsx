@@ -28,8 +28,19 @@ export function ErrorMessageSection({ error, errorCode, onRetry }: ErrorMessageS
       ? t("chat.error.authFailed")
       : isInsufficientCredits
         ? t("chat.error.insufficientCredits")
-        : error;
+        : errorCode === ErrorEventCode.RuntimeClosed
+          ? t("chat.error.runtimeClosed")
+          : errorCode === ErrorEventCode.SessionNotFound
+            ? t("chat.error.sessionNotFound")
+            : errorCode === ErrorEventCode.SessionBusy
+              ? t("chat.error.sessionBusy")
+              : error;
   const showOpenSettings = errorCode === ErrorEventCode.Auth || isInsufficientCredits;
+  const hideRetry =
+    isInsufficientCredits
+    || errorCode === ErrorEventCode.RuntimeClosed
+    || errorCode === ErrorEventCode.SessionNotFound
+    || errorCode === ErrorEventCode.SessionBusy;
 
   return (
     <div className="mt-2 border-t border-dashed border-border pt-2" data-chat-error>
@@ -65,7 +76,7 @@ export function ErrorMessageSection({ error, errorCode, onRetry }: ErrorMessageS
           {t("chat.error.openSettings")}
         </Button>
       )}
-      {onRetry && !isInsufficientCredits && (
+      {onRetry && !hideRetry && (
         <Button
           variant="ghost"
           size="sm"

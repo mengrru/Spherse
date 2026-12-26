@@ -13,6 +13,7 @@ vi.mock("./settings.js", () => ({
   getServerToken: () => "assembly-test-token",
   getMobileAccess: () => ({ enabled: false, mode: "quick" }),
   getModelSettingsPath: () => path.join(userDataDir, "model-settings.json"),
+  getLocale: () => "zh-CN",
 }));
 
 vi.mock("./tunnel/manager.js", () => ({

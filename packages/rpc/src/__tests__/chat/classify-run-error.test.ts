@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { ModelNotConfiguredError, ConflictError, ValidationError } from "@spherse/core";
+import {
+  AccessDeniedError,
+  ConflictError,
+  ModelNotConfiguredError,
+  NotFoundError,
+  ValidationError,
+} from "@spherse/core";
 import { ErrorEventCode } from "@spherse/contracts";
 import { classifyRunError } from "../../chat/classify-run-error.js";
+import { classifyChatErrorMessage } from "../../chat/classify-error-message.js";
 import { ChannelClosedError, RuntimeClosedError } from "../../chat/chat-errors.js";
 
 describe("classifyRunError", () => {
@@ -11,16 +18,31 @@ describe("classifyRunError", () => {
     );
   });
 
-  it("classifies ConflictError and ValidationError as permanent", () => {
-    expect(classifyRunError(new ConflictError("already running"))).toBe(ErrorEventCode.Permanent);
+  it("classifies busy ConflictError and ValidationError as SessionBusy, others as Permanent", () => {
+    expect(classifyRunError(new ConflictError("Session \"s1\" is already running"))).toBe(
+      ErrorEventCode.SessionBusy,
+    );
+    expect(
+      classifyRunError(new ValidationError("Session \"s1\" already has a turn in progress")),
+    ).toBe(ErrorEventCode.SessionBusy);
+    expect(classifyRunError(new ConflictError("duplicate tool name"))).toBe(
+      ErrorEventCode.Permanent,
+    );
     expect(classifyRunError(new ValidationError("no failed turn"))).toBe(ErrorEventCode.Permanent);
+    expect(classifyRunError(new AccessDeniedError("forbidden"))).toBe(ErrorEventCode.Permanent);
   });
 
-  it("classifies 429 as transient", () => {
+  it("classifies session NotFoundError as SessionNotFound and other NotFoundError as Permanent", () => {
+    expect(classifyRunError(new NotFoundError("Session s1 not found"))).toBe(
+      ErrorEventCode.SessionNotFound,
+    );
+    expect(classifyRunError(new NotFoundError("Attachment file not found"))).toBe(
+      ErrorEventCode.Permanent,
+    );
+  });
+
+  it("classifies 429 and 5xx as transient", () => {
     expect(classifyRunError(withStatus(429))).toBe(ErrorEventCode.Transient);
-  });
-
-  it("classifies 5xx as transient", () => {
     expect(classifyRunError(withStatus(500))).toBe(ErrorEventCode.Transient);
     expect(classifyRunError(withStatus(502))).toBe(ErrorEventCode.Transient);
     expect(classifyRunError(withStatus(503))).toBe(ErrorEventCode.Transient);
@@ -41,10 +63,19 @@ describe("classifyRunError", () => {
     expect(classifyRunError(withStatus(404))).toBe(ErrorEventCode.Permanent);
   });
 
-  it("classifies network errors (no status) as transient", () => {
-    expect(classifyRunError(new Error("fetch failed"))).toBe(ErrorEventCode.Transient);
+  it("classifies fetch TypeErrors and network errors as transient while non-network TypeErrors are permanent", () => {
+    expect(classifyRunError(new TypeError("fetch failed"))).toBe(ErrorEventCode.Transient);
+    expect(classifyRunError(new TypeError("Failed to fetch"))).toBe(ErrorEventCode.Transient);
+    expect(classifyRunError(new TypeError("Load failed"))).toBe(ErrorEventCode.Transient);
     expect(classifyRunError(new Error("ETIMEDOUT"))).toBe(ErrorEventCode.Transient);
     expect(classifyRunError(new Error("ECONNRESET"))).toBe(ErrorEventCode.Transient);
+    expect(classifyRunError(new TypeError("Cannot read properties of undefined"))).toBe(
+      ErrorEventCode.Permanent,
+    );
+    expect(classifyRunError(new SyntaxError("Unexpected token"))).toBe(ErrorEventCode.Permanent);
+    expect(classifyRunError(new RangeError("Maximum call stack size exceeded"))).toBe(
+      ErrorEventCode.Permanent,
+    );
   });
 
   it("defaults indeterminate errors to transient", () => {
@@ -58,9 +89,42 @@ describe("classifyRunError", () => {
     expect(classifyRunError(err)).toBe(ErrorEventCode.Transient);
   });
 
-  it("classifies server HttpError subclasses by statusCode", () => {
-    expect(classifyRunError(new ChannelClosedError())).toBe(ErrorEventCode.Permanent);
-    expect(classifyRunError(new RuntimeClosedError())).toBe(ErrorEventCode.Permanent);
+  it("classifies ChannelClosedError and RuntimeClosedError as RuntimeClosed", () => {
+    expect(classifyRunError(new ChannelClosedError())).toBe(ErrorEventCode.RuntimeClosed);
+    expect(classifyRunError(new RuntimeClosedError())).toBe(ErrorEventCode.RuntimeClosed);
+  });
+});
+
+describe("classifyChatErrorMessage", () => {
+  it("prioritizes network fetch TypeErrors as transient while classifying programming errors as permanent", () => {
+    expect(classifyChatErrorMessage("TypeError: fetch failed")).toBe(ErrorEventCode.Transient);
+    expect(classifyChatErrorMessage("TypeError: Failed to fetch")).toBe(ErrorEventCode.Transient);
+    expect(classifyChatErrorMessage("TypeError: Cannot read properties of null")).toBe(
+      ErrorEventCode.Permanent,
+    );
+    expect(classifyChatErrorMessage("ValidationError: bad params")).toBe(ErrorEventCode.Permanent);
+  });
+
+  it("classifies runtime closed, session not found, session busy, and model not configured messages", () => {
+    expect(classifyChatErrorMessage('Chat channel for session "s1" is closed')).toBe(
+      ErrorEventCode.RuntimeClosed,
+    );
+    expect(classifyChatErrorMessage("Server is shutting down")).toBe(ErrorEventCode.RuntimeClosed);
+    expect(classifyChatErrorMessage("Session s1 not found")).toBe(ErrorEventCode.SessionNotFound);
+    expect(classifyChatErrorMessage('Session "s1" already has a turn in progress')).toBe(
+      ErrorEventCode.SessionBusy,
+    );
+    expect(classifyChatErrorMessage("Model is not configured")).toBe(
+      ErrorEventCode.ModelNotConfigured,
+    );
+  });
+
+  it("matches HTTP 502/503/504 only with HTTP/status context", () => {
+    expect(classifyChatErrorMessage("HTTP 502 error")).toBe(ErrorEventCode.Transient);
+    expect(classifyChatErrorMessage("status code 503")).toBe(ErrorEventCode.Transient);
+    expect(classifyChatErrorMessage("ValidationError: prompt has 502 tokens")).toBe(
+      ErrorEventCode.Permanent,
+    );
   });
 });
 

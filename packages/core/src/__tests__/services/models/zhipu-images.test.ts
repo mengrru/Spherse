@@ -232,7 +232,7 @@ describe("createZhipuImagesProvider", () => {
   it("returns provider with correct id, image models, and generateImages function", () => {
     const provider = createZhipuImagesProvider();
     expect(provider.id).toBe("zhipu");
-    expect(provider.name).toBe("智谱");
+    expect(provider.name).toBe("Zhipu");
     expect(typeof provider.generateImages).toBe("function");
     const all = provider.getAllModels?.() ?? [];
     expect(all.length).toBeGreaterThan(0);
