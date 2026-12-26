@@ -5,6 +5,24 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#171717" media="(prefers-color-scheme: dark)" />
+    <script>
+      (function () {
+        try {
+          var b = "/dev/browser/";
+          var scope = !b || b === "/" || b === "./" ? "" : ":" + b.split("/").filter(Boolean).join("-");
+          var raw = localStorage.getItem("spherse:prefs" + scope);
+          if (!raw) return;
+          var t = JSON.parse(raw).theme;
+          if (t !== "light" && t !== "dark") return;
+          var r = document.documentElement;
+          r.dataset.theme = t;
+          r.style.colorScheme = t;
+          var c = t === "dark" ? "#171717" : "#fafafa";
+          var ms = document.querySelectorAll('meta[name="theme-color"]');
+          for (var i = 0; i < ms.length; i++) ms[i].setAttribute("content", c);
+        } catch (_) {}
+      })();
+    </script>
     <meta name="description" content="个人 Agent 运行时 — 浏览器本地版" />
     <meta name="format-detection" content="telephone=no" />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -15,11 +33,11 @@
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <title>Spherse</title>
-    <script type="module" crossorigin src="/dev/browser/assets/main-DCxUZxKH.js"></script>
+    <script type="module" crossorigin src="/dev/browser/assets/main-CjWmCMeQ.js"></script>
     <link rel="modulepreload" crossorigin href="/dev/browser/assets/vendor-react-Bkiutpzd.js">
     <link rel="modulepreload" crossorigin href="/dev/browser/assets/vendor-ui-DYl6GmcW.js">
     <link rel="modulepreload" crossorigin href="/dev/browser/assets/vendor-markdown-DzvFpDnr.js">
-    <link rel="stylesheet" crossorigin href="/dev/browser/assets/main-Nsh_yyYm.css">
+    <link rel="stylesheet" crossorigin href="/dev/browser/assets/main-CPIm884Z.css">
   </head>
   <body>
     <div id="root"></div>
