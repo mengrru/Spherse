@@ -37,7 +37,7 @@ function historyPage(
 }
 
 function assistantMessage(text: string, extra: Record<string, unknown> = {}) {
-  return { role: "assistant", content: [{ type: "text", text }], ...extra };
+  return { role: "assistant" as const, content: [{ type: "text" as const, text }], ...extra };
 }
 
 let rpc: FakeRpc;

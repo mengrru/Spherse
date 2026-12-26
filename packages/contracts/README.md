@@ -17,7 +17,7 @@ RPC 相关的三个文件各管一层：`rpc.ts` 是 frame envelope（call / sub
 - **库**：`@sinclair/typebox` 的 `Type.*` 构造器。所有 schema 为 `Type.Object` / `Type.Array` / `Type.Union` 等纯数据描述，可同时用于运行时校验和类型推导（`Static<typeof schema>`）。
 - **命名**：资源 + 操作风格，无 HTTP 动词前缀。例如 `triggerCreateRequest`、`triggerUpdateRequest`、`agentCreateResponse`、`sessionListResponse`。`Request` 后缀表示入站参数（RPC params 或路由 body），`Response` 后缀表示出站 payload，列表用 `*ListResponse`。
 - **可选字段**：frontmatter 透传字段（如 `createdAt`、`model`）一律 `Type.Optional(...)`，因 core 的 store 不会保证所有文件都写出该字段。
-- **`Type.Unknown()` 使用约束**：仅用于承接 pi-ai/pi-agent-core 复杂嵌套对象（chat 事件的 `message`/`args`/`result`、debug 的 `messages`/`parameters`/事件日志 `events[].data`、session messages）。这类字段只做结构校验，不强行 schema 化。逐步精确化的优化项见 `docs/dev/backlog.md`。
+- **消息骨架与 `Type.Unknown()` 边界**：消息对象（`websocket.ts`、`sessions.ts`、`debug.ts`）统一走 `messages.ts` 开放式骨架 schema（每个 `Type.Object` 显式传 `{ additionalProperties: Type.Unknown() }`，在校验 `role`/content block 骨架的同时防止 `Value.Parse` 与 Fastify 剥离 `_attachments`/`usage`/provider 扩展字段，并兼容历史迁移角色）。`Type.Unknown()` 仅留给语义上本就开放的载荷（用户 KV `data.ts`、通用 RPC 帧、工具 `args`/`partialResult`、`debug` `parameters`/`events[].data` 与上传 `file`）。
 - **导出**：每个 contract 文件导出 `schemas` 对象（runtime schema 集合）+ `Static<>` 派生类型。`index.ts` 负责 re-export。
 
 ## 导出面规则（仓库「只导出被消费符号」红线的本包例外）

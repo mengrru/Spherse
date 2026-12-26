@@ -33,12 +33,12 @@ describe("api contracts", () => {
     expect(
       parseChatServerEvent({
         type: "session_event",
-        event: { type: "user/message", seq: 0, time: 1, data: { message: { role: "user" } } },
+        event: { type: "user/message", seq: 0, time: 1, data: { message: { role: "user", content: "hi" } } },
         clientId: "c1",
       }),
     ).toEqual({
       type: "session_event",
-      event: { type: "user/message", seq: 0, time: 1, data: { message: { role: "user" } } },
+      event: { type: "user/message", seq: 0, time: 1, data: { message: { role: "user", content: "hi" } } },
       clientId: "c1",
     });
     expect(
@@ -142,7 +142,10 @@ describe("api contracts", () => {
   it("validates session list and messages responses", () => {
     expect(parseApiResponse(schemas.sessionListResponse, [])).toEqual([]);
     expect(() => parseApiResponse(schemas.sessionListResponse, "nope")).toThrow(/Invalid payload/);
-    expect(parseApiResponse(schemas.sessionMessagesResponse, [{ role: "user" }])).toEqual([{ role: "user" }]);
+    expect(parseApiResponse(schemas.sessionMessagesResponse, [{ role: "user", content: "hi" }])).toEqual([
+      { role: "user", content: "hi" },
+    ]);
+    expect(() => parseApiResponse(schemas.sessionMessagesResponse, [{ role: "user" }])).toThrow(/Invalid payload/);
   });
 
   it("round-trips trigger source metadata on session message pages", () => {

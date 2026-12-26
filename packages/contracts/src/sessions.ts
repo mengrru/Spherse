@@ -1,4 +1,5 @@
 import { Type, type Static } from "@sinclair/typebox";
+import { agentMessageSchema } from "./messages.js";
 
 const sessionInfo = Type.Object({
   id: Type.String(),
@@ -36,18 +37,11 @@ export const schemas = {
     ),
   }),
   sessionCreateResponse: Type.Object({ sessionId: Type.String() }),
-  /**
-   * Session message history. Carries pi-agent-core AgentMessage objects as
-   * opaque JSON: server persists and forwards them without interpreting the
-   * shape. Consumers reconstruct the typed structure via `@spherse/core`
-   * re-exports and type guards (`parseAgentMessage` in
-   * `packages/app/src/features/chat/agent-event-parse.ts`).
-   */
-  sessionMessagesResponse: Type.Array(Type.Unknown()),
+  sessionMessagesResponse: Type.Array(agentMessageSchema),
   sessionMessagesPageResponse: Type.Object({
     entries: Type.Array(Type.Object({
       id: Type.Number(),
-      message: Type.Unknown(),
+      message: agentMessageSchema,
       source: Type.Optional(Type.Literal("triggered")),
       triggerName: Type.Optional(Type.String()),
     })),
