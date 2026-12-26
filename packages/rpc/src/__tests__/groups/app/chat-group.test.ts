@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { NotFoundError } from "@spherse/core";
 import type { ChatAttachment } from "../../../host/ports.js";
 import { chatGroup } from "../../../methods/chat-group.js";
 import { appHarnessPool, subscribedConn } from "./app-test-support.js";
@@ -127,6 +128,21 @@ describe("rpc-chat group", () => {
       id: 1,
       ok: false,
       error: { code: 102, message: "Session not ready", data: { errorCode: "TRANSIENT" } },
+    });
+    expect(attachment.abort).not.toHaveBeenCalled();
+  });
+
+  it("chat.abort preserves the underlying ready rejection errorCode", async () => {
+    const harness = await pool.create({ groups: [chatGroup] });
+    const rejected = Promise.reject(new NotFoundError('Session "s1" is not active'));
+    rejected.catch(() => {});
+    const { conn, attachment } = subscribedConn(rejected);
+
+    expect(await harness.call("chat.abort", SESSION, conn)).toEqual({
+      type: "result",
+      id: 1,
+      ok: false,
+      error: { code: 102, message: "Session not ready", data: { errorCode: "SESSION_NOT_FOUND" } },
     });
     expect(attachment.abort).not.toHaveBeenCalled();
   });

@@ -1,7 +1,7 @@
 import { ErrorEventCode } from "@spherse/contracts";
 
 const INSUFFICIENT_CREDITS_PATTERNS = [
-  /(?:^|\bstatus(?:\s+code)?\s*)402\b/i,
+  /(?:^|\b(?:http|status(?:\s+code)?)\s*)402\b/i,
   /insufficient[_\s-]?credits/i,
   /credits?\s*(have\s*been\s*)?exhausted/i,
   /quota\s*exhausted/i,
@@ -23,18 +23,31 @@ const AUTH_PATTERNS = [
 
 const RUNTIME_CLOSED_PATTERNS = [
   /chat channel\b.*closed/i,
-  /runtime\b.*closed/i,
+  /runtime\b.*(?:closed|not available)/i,
   /server is shutting down/i,
+  /\bunknown project\b/i,
 ];
 
 const SESSION_NOT_FOUND_PATTERNS = [
-  /\bsession\b.*not found/i,
+  /\bsession\b.*(?:not found|not active|not available)/i,
+  /\bno active session\b/i,
 ];
 
 const SESSION_BUSY_PATTERNS = [
   /already running/i,
   /session is busy/i,
   /already has a turn in progress/i,
+];
+
+const CONTEXT_OVERFLOW_PATTERNS = [
+  /prompt is too long/i,
+  /context[_\s]?length[_\s]?exceeded/i,
+  /exceeds.{0,12}(the )?(model'?s )?(maximum )?context/i,
+  /context.{0,6}window.{0,6}(exceed|limit|long)/i,
+  /request_too_large/i,
+  /exceeded model token limit/i,
+  /maximum context length/i,
+  /reduce the length of the messages/i,
 ];
 
 const TRANSIENT_PATTERNS = [
@@ -58,14 +71,6 @@ const TRANSIENT_PATTERNS = [
 ];
 
 const PERMANENT_PATTERNS = [
-  /prompt is too long/i,
-  /context[_\s]?length[_\s]?exceeded/i,
-  /exceeds.{0,12}(the )?(model'?s )?(maximum )?context/i,
-  /context.{0,6}window.{0,6}(exceed|limit|long)/i,
-  /request_too_large/i,
-  /exceeded model token limit/i,
-  /maximum context length/i,
-  /reduce the length of the messages/i,
   /\b(ValidationError|TypeError|ReferenceError|SyntaxError|RangeError)\b/,
   /invalid (request|model)/i,
   /unsupported/i,
@@ -98,6 +103,9 @@ export function classifyChatErrorMessage(message: string): ErrorEventCode {
   }
   for (const re of SESSION_BUSY_PATTERNS) {
     if (re.test(message)) return ErrorEventCode.SessionBusy;
+  }
+  for (const re of CONTEXT_OVERFLOW_PATTERNS) {
+    if (re.test(message)) return ErrorEventCode.Permanent;
   }
   for (const re of TRANSIENT_PATTERNS) {
     if (re.test(message)) return ErrorEventCode.Transient;

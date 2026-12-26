@@ -1,3 +1,4 @@
+import { ErrorEventCode } from "@spherse/contracts";
 import type { FileChangeCard } from "../types";
 import type {
   AssistantEntry,
@@ -110,16 +111,20 @@ function assembleBubbles(group: MessageGroup, entries: ChatEntry[]): Bubble[] {
   let interruptedEntryId: EntryId | undefined;
   let interruptedError: EntryError | undefined;
   const standaloneErrors: ErrorEntry[] = [];
-  if (errorEntries.length > 0) {
+  const interruptingErrors = errorEntries.filter((entry) => entry.code !== ErrorEventCode.SessionBusy);
+  if (interruptingErrors.length > 0) {
     const streamingTarget = findLast(assistantEntries, (candidate) => candidate.streaming === true);
     if (streamingTarget) {
+      const targetError = interruptingErrors[interruptingErrors.length - 1];
       interruptedEntryId = streamingTarget.id;
-      interruptedError = entryError(errorEntries[errorEntries.length - 1]);
-      standaloneErrors.push(...errorEntries.slice(0, -1));
+      interruptedError = entryError(targetError);
+      standaloneErrors.push(...errorEntries.filter((entry) => entry !== targetError));
     } else {
       standaloneErrors.push(...errorEntries);
     }
     group.hasError = true;
+  } else if (errorEntries.length > 0) {
+    standaloneErrors.push(...errorEntries);
   }
 
   const bubbles: Bubble[] = [];

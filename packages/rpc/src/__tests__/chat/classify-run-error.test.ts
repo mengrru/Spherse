@@ -36,6 +36,15 @@ describe("classifyRunError", () => {
     expect(classifyRunError(new NotFoundError("Session s1 not found"))).toBe(
       ErrorEventCode.SessionNotFound,
     );
+    expect(classifyRunError(new NotFoundError('Session "s1" is not active'))).toBe(
+      ErrorEventCode.SessionNotFound,
+    );
+    expect(classifyRunError(new NotFoundError('Session "s1" is not available'))).toBe(
+      ErrorEventCode.SessionNotFound,
+    );
+    expect(classifyRunError(new NotFoundError('No active session "s1"'))).toBe(
+      ErrorEventCode.SessionNotFound,
+    );
     expect(classifyRunError(new NotFoundError("Attachment file not found"))).toBe(
       ErrorEventCode.Permanent,
     );
@@ -109,13 +118,38 @@ describe("classifyChatErrorMessage", () => {
     expect(classifyChatErrorMessage('Chat channel for session "s1" is closed')).toBe(
       ErrorEventCode.RuntimeClosed,
     );
+    expect(classifyChatErrorMessage("Project runtime is not available")).toBe(
+      ErrorEventCode.RuntimeClosed,
+    );
+    expect(classifyChatErrorMessage("Unknown project")).toBe(ErrorEventCode.RuntimeClosed);
     expect(classifyChatErrorMessage("Server is shutting down")).toBe(ErrorEventCode.RuntimeClosed);
     expect(classifyChatErrorMessage("Session s1 not found")).toBe(ErrorEventCode.SessionNotFound);
+    expect(classifyChatErrorMessage('Session "s1" is not active')).toBe(
+      ErrorEventCode.SessionNotFound,
+    );
+    expect(classifyChatErrorMessage('Session "s1" is not available')).toBe(
+      ErrorEventCode.SessionNotFound,
+    );
+    expect(classifyChatErrorMessage('No active session "s1"')).toBe(ErrorEventCode.SessionNotFound);
     expect(classifyChatErrorMessage('Session "s1" already has a turn in progress')).toBe(
       ErrorEventCode.SessionBusy,
     );
     expect(classifyChatErrorMessage("Model is not configured")).toBe(
       ErrorEventCode.ModelNotConfigured,
+    );
+  });
+
+  it("classifies HTTP 402 and context overflow with try again accurately", () => {
+    expect(classifyChatErrorMessage("HTTP 402 Payment Required")).toBe(
+      ErrorEventCode.InsufficientCredits,
+    );
+    expect(
+      classifyChatErrorMessage(
+        "This model's maximum context length is 128000 tokens. Please reduce the length of the messages and try again.",
+      ),
+    ).toBe(ErrorEventCode.Permanent);
+    expect(classifyChatErrorMessage("prompt is too long, please try again")).toBe(
+      ErrorEventCode.Permanent,
     );
   });
 

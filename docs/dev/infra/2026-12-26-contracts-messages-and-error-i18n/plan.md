@@ -20,4 +20,4 @@
 - [x] 2.2. `@spherse/core` / `server` / `desktop` / `browser`：统一 `catalog.ts` / `zhipu-images.ts` `"Zhipu"`；为 `generate-image.ts` 补结构化 `errorCode` / `errorParams`、错误态 `cardType: "image"` 与英文工具输出；新增 `packages/core/src/locale.ts`（基于 `ctx[symbols.root]` WeakMap）并贯通 `createAgentHost` → `TriggerService` → `template.ts` 与 server/desktop/browser 三端宿主；同步 `core` 单测与 `exports.test.ts`
 - [x] 2.3. `@spherse/i18n` & `@spherse/app`：补齐三语 locale key（`chat.error.*` 与 `chat.imageError.*`）；`session-link-rpc.ts` 提取 `errorCode`、`classify-error.ts` 复用 `@spherse/rpc`、`entry-reducer.ts` `applyError` 兜底分类并在 `SessionBusy` 保持 `streaming`；升级 `ErrorMessageSection.tsx`、`chat-tool-projection.ts`（兼容历史无 `cardType` 错误卡）与 `ImageCard.tsx` 并补齐单测
 - [x] 2.4. 同步 `docs/official/architecture/chat.md` 与 `docs/dev/backlog.md`，运行 `npm run verify` + 受影响 E2E
-- [ ] 2.5. Commit → Subagent Code Review → 处理反馈 → doc-sync → 自动推送并提 PR-2
+- [x] 2.5. Commit → Subagent Code Review → 处理反馈 → doc-sync → 自动推送并提 PR-2

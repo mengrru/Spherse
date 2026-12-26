@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { chatScope } from "@spherse/contracts";
+import { NotFoundError } from "@spherse/core";
 import type { ChatAttachment } from "../../host/ports.js";
 import { RpcAppError } from "../../host/index.js";
 import { call, createFixture, flush } from "./connection-test-support.js";
@@ -139,16 +140,23 @@ describe("RpcConnectionHandler chat subscriptions", () => {
     expect(h.handler.chatAttachment("p2", "a1", "s1")).toBeUndefined();
   });
 
-  it("rejects the subscription with 100 when the project is unknown, without touching the hub", () => {
+  it("rejects the subscription with 100 and RUNTIME_CLOSED errorCode when the project is unknown", () => {
     const h = createFixture();
 
     h.receive({ type: "sub", id: 12, scope: chatScope("nobody", "a1", "s1") });
 
-    expect(h.frames()).toEqual([{ type: "result", id: 12, ok: false, error: { code: 100, message: "Unknown project" } }]);
+    expect(h.frames()).toEqual([
+      {
+        type: "result",
+        id: 12,
+        ok: false,
+        error: { code: 100, message: "Unknown project", data: { errorCode: "RUNTIME_CLOSED" } },
+      },
+    ]);
     expect(h.hub.attach).not.toHaveBeenCalled();
   });
 
-  it("surfaces an error thrown by the project lookup with its code and message", () => {
+  it("surfaces an error thrown by the project lookup with its code, message, and errorCode", () => {
     const h = createFixture();
     h.resolveProject.mockImplementationOnce(() => {
       throw new RpcAppError(100, "Unknown project");
@@ -156,11 +164,18 @@ describe("RpcConnectionHandler chat subscriptions", () => {
 
     h.receive({ type: "sub", id: 12, scope: CHAT_SCOPE });
 
-    expect(h.frames()).toEqual([{ type: "result", id: 12, ok: false, error: { code: 100, message: "Unknown project" } }]);
+    expect(h.frames()).toEqual([
+      {
+        type: "result",
+        id: 12,
+        ok: false,
+        error: { code: 100, message: "Unknown project", data: { errorCode: "RUNTIME_CLOSED" } },
+      },
+    ]);
     expect(h.hub.attach).not.toHaveBeenCalled();
   });
 
-  it("surfaces a hub that refuses the subscription with its code and message", () => {
+  it("surfaces a hub that refuses the subscription with its code, message, and errorCode", () => {
     const h = createFixture();
     h.hub.attach.mockImplementationOnce(() => {
       throw new RpcAppError(100, "Project runtime is not available");
@@ -169,20 +184,41 @@ describe("RpcConnectionHandler chat subscriptions", () => {
     h.receive({ type: "sub", id: 12, scope: CHAT_SCOPE });
 
     expect(h.frames()).toEqual([
-      { type: "result", id: 12, ok: false, error: { code: 100, message: "Project runtime is not available" } },
+      {
+        type: "result",
+        id: 12,
+        ok: false,
+        error: {
+          code: 100,
+          message: "Project runtime is not available",
+          data: { errorCode: "RUNTIME_CLOSED" },
+        },
+      },
     ]);
   });
 
-  it("reports a failed attachment readiness as an error event on the scope", async () => {
+  it("reports a failed attachment readiness as an error event with classified code on the scope", async () => {
     const h = createFixture();
-    h.hub.attach.mockReturnValueOnce({ ready: Promise.reject(new Error("restore failed")), close: vi.fn() } as unknown as ChatAttachment);
+    h.hub.attach.mockReturnValueOnce({
+      ready: Promise.reject(new NotFoundError('Session "s1" is not active')),
+      close: vi.fn(),
+    } as unknown as ChatAttachment);
 
     h.receive({ type: "sub", id: 13, scope: CHAT_SCOPE });
     expect(h.frames()).toEqual([{ type: "snapshot", id: 13, events: [] }]);
 
     await flush();
 
-    expect(h.frames()[1]).toMatchObject({ type: "event", scope: CHAT_SCOPE, event: "error", payload: { type: "error", message: "restore failed" } });
+    expect(h.frames()[1]).toMatchObject({
+      type: "event",
+      scope: CHAT_SCOPE,
+      event: "error",
+      payload: {
+        type: "error",
+        message: 'Session "s1" is not active',
+        code: "SESSION_NOT_FOUND",
+      },
+    });
   });
 
   it("replaces the previous attachment when the same scope is subscribed again", () => {

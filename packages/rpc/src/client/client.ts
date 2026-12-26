@@ -230,7 +230,14 @@ export class RpcClient {
       if (sub) {
         this.pendingSubs.delete(frame.id);
         if (!frame.ok) {
-          sub.reject(new Error(frame.error?.message ?? "subscription failed"));
+          const error = frame.error;
+          sub.reject(
+            new RpcCallError(
+              error?.message ?? "subscription failed",
+              error?.code ?? RpcErrorCode.InternalError,
+              error?.data,
+            ),
+          );
         } else {
           sub.resolve(undefined);
         }

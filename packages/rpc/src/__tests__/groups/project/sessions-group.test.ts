@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ErrorEventCode } from "@spherse/contracts";
 import type { SessionEvent } from "@spherse/core";
 import { ChatSessionHub } from "../../../chat/chat-session-hub.js";
 import { RuntimeClosedError } from "../../../chat/chat-errors.js";
+import { classifyRunError } from "../../../chat/classify-run-error.js";
 import { sessionsGroup } from "../../../methods/sessions-group.js";
 import { closeProject } from "../../../registry/index.js";
 import { mountGroup } from "../../../testing.js";
@@ -319,6 +321,26 @@ describe("rpc-sessions on a real core project", () => {
       entry.handler({ projectId: project.projectId, agentId: agent.id, sessionId, content: "late" }, conn),
     ).rejects.toBeInstanceOf(RuntimeClosedError);
     expect(() => hub.attach(project.handle.sessions, agent.id, sessionId, () => {})).toThrow(RuntimeClosedError);
+  });
+
+  it("classifies real SessionsService errors for deleted sessions as SessionNotFound", async () => {
+    const hub = new ChatSessionHub(silentLogger);
+    const project = await pool.open({ groups: [sessionsGroup], chatHub: hub });
+    const agent = await createAgent(project);
+    const sessionId = await createSession(project, agent.id);
+    await project.call("sessions.delete", { agentId: agent.id, sessionId });
+
+    const attachment = hub.attach(project.handle.sessions, agent.id, sessionId, () => {});
+    let readyErr: unknown;
+    try {
+      await attachment.ready;
+    } catch (err) {
+      readyErr = err;
+    } finally {
+      attachment.close();
+    }
+    expect(readyErr).toBeDefined();
+    expect(classifyRunError(readyErr)).toBe(ErrorEventCode.SessionNotFound);
   });
 });
 

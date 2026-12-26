@@ -204,6 +204,7 @@ export class RpcConnectionHandler {
         error: {
           code: toAppError(err).code,
           message: err instanceof Error ? err.message : "subscribe failed",
+          data: { errorCode: classifyRunError(err) },
         },
       });
       return;
