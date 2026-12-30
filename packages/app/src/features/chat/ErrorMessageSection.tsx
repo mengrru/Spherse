@@ -35,7 +35,10 @@ export function ErrorMessageSection({ error, errorCode, onRetry }: ErrorMessageS
             : errorCode === ErrorEventCode.SessionBusy
               ? t("chat.error.sessionBusy")
               : error;
-  const showOpenSettings = errorCode === ErrorEventCode.Auth || isInsufficientCredits;
+  const showOpenSettings =
+    errorCode === ErrorEventCode.ModelNotConfigured
+    || errorCode === ErrorEventCode.Auth
+    || isInsufficientCredits;
   const hideRetry =
     isInsufficientCredits
     || errorCode === ErrorEventCode.RuntimeClosed

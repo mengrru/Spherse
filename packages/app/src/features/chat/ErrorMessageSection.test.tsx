@@ -1,8 +1,9 @@
 import { screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ErrorEventCode } from "@spherse/contracts";
 import { renderWithProviders } from "../../test/render";
+import { useAppUiStore } from "../../stores/app-ui-store";
 import { ErrorMessageSection } from "./ErrorMessageSection";
 
 function renderError(props: { errorCode?: ErrorEventCode; onRetry?: () => void } = {}) {
@@ -12,6 +13,10 @@ function renderError(props: { errorCode?: ErrorEventCode; onRetry?: () => void }
 }
 
 describe("ErrorMessageSection", () => {
+  beforeEach(() => {
+    useAppUiStore.setState({ settingsModalOpen: false, settingsModalTab: "models" });
+  });
+
   it("collapses the raw error behind the summary trigger and expands on click", async () => {
     const user = userEvent.setup();
     renderError();
@@ -23,13 +28,18 @@ describe("ErrorMessageSection", () => {
     expect(screen.getByText("raw failure text")).toBeInTheDocument();
   });
 
-  it("renders the model-not-configured hint instead of the raw error for that code", async () => {
+  it("renders the model-not-configured hint and open-settings button for that code", async () => {
     const user = userEvent.setup();
     renderError({ errorCode: ErrorEventCode.ModelNotConfigured });
 
     await user.click(screen.getByRole("button", { name: /回复生成失败/ }));
     expect(screen.getByText(/尚未配置模型/)).toBeInTheDocument();
     expect(screen.queryByText("raw failure text")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "打开设置" }));
+    const { useAppUiStore } = await import("../../stores/app-ui-store");
+    expect(useAppUiStore.getState().settingsModalOpen).toBe(true);
+    expect(useAppUiStore.getState().settingsModalTab).toBe("models");
   });
 
   it("renders an open-settings button for auth errors that opens the models settings", async () => {
@@ -45,7 +55,7 @@ describe("ErrorMessageSection", () => {
   });
 
   it("does not render the open-settings button for other codes", () => {
-    renderError({ errorCode: ErrorEventCode.ModelNotConfigured });
+    renderError({ errorCode: ErrorEventCode.Transient });
     expect(screen.queryByRole("button", { name: "打开设置" })).not.toBeInTheDocument();
   });
 
