@@ -216,5 +216,60 @@ describe("buildCardFromToolResult", () => {
     it("returns undefined for unknown tool names", () => {
       expect(buildCardFromToolResult("write_file", toolCall("write_file"), { path: "a" })).toBeUndefined();
     });
+
+    it("rebuilds an image_search card and filters out unsafe or image-less items", () => {
+      const card = buildCardFromToolResult("image_search", toolCall("image_search", { mode: "text", query: "cats" }), {
+        cardType: "image_search",
+        mode: "text",
+        query: "cats",
+        items: [
+          {
+            title: "Cute Cat",
+            pageUrl: "https://example.com/cat",
+            thumbnailUrl: "https://cdn.example.com/cat-thumb.jpg",
+            imageUrl: "https://cdn.example.com/cat.jpg",
+            siteName: "Example",
+          },
+          {
+            title: "Unsafe JS",
+            pageUrl: "javascript:alert(1)",
+            thumbnailUrl: "javascript:alert(2)",
+          },
+          {
+            title: "Bad Page Url But Valid Image",
+            pageUrl: "javascript:alert(1)",
+            originUrl: "https://origin.example.com/ok.png",
+          },
+        ],
+      });
+
+      expect(card).toEqual({
+        type: "image_search",
+        mode: "text",
+        query: "cats",
+        items: [
+          {
+            title: "Cute Cat",
+            pageUrl: "https://example.com/cat",
+            thumbnailUrl: "https://cdn.example.com/cat-thumb.jpg",
+            imageUrl: "https://cdn.example.com/cat.jpg",
+            siteName: "Example",
+          },
+          {
+            title: "Bad Page Url But Valid Image",
+            pageUrl: "",
+            originUrl: "https://origin.example.com/ok.png",
+          },
+        ],
+      });
+
+      expect(
+        buildCardFromToolResult("image_search", toolCall("image_search"), {
+          cardType: "image_search",
+          mode: "text",
+          items: [{ title: "No Image", pageUrl: "https://example.com" }],
+        }),
+      ).toBeUndefined();
+    });
   });
 });

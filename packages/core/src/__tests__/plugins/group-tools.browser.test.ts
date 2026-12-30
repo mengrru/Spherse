@@ -25,6 +25,9 @@ const WHITELISTED = [
   "ask_user",
   "manage_project_config",
   "web_search",
+  "image_search",
+  "fetch_url",
+  "ocr_document",
 ];
 
 const MEMORY_TOOLS = ["memory_core_append", "memory_core_replace", "memory_delete", "memory_recall", "memory_save"];

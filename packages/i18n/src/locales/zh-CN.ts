@@ -908,6 +908,22 @@ export const zhCN = {
   "chat.imageExportSuccess": "图片已导出",
   // 图片导出失败提示，{message} 为错误信息
   "chat.imageExportFailed": "导出失败：{message}",
+  // 图片搜索卡片默认标题（无搜索词时显示）
+  "chat.imageSearchTitle": "图片搜索结果",
+  // 图片搜索卡片标题：以图搜图且无辅助检索词时显示
+  "chat.imageSearchByImage": "以图搜图",
+  // 图片搜索卡片标题栏的结果数量，{count} 为图片总数
+  "chat.imageSearchCount": "{count} 张图片",
+  // 图片搜索卡片超出默认展示数量时的展开按钮，{count} 为图片总数
+  "chat.imageSearchShowAll": "展开全部（{count}）",
+  // 图片搜索卡片展开后的收起按钮
+  "chat.imageSearchCollapse": "收起",
+  // 图片搜索卡片和预览弹窗中打开来源网页的按钮文案与无障碍标签
+  "chat.imageSearchOpenSource": "打开来源页",
+  // 图片搜索卡片缩略图按钮的无障碍标签，{title} 为图片标题
+  "chat.imageSearchPreview": "查看大图：{title}",
+  // 图片搜索缩略图或大图外链失效或加载失败时的占位提示
+  "chat.imageSearchLoadFailed": "图片暂不可用",
   // image card 右上角导出按钮的悬停提示
   "chat.exportImage": "导出图片",
   // html card 右上角「展开全屏」按钮的悬停提示
@@ -1500,10 +1516,16 @@ export const zhCN = {
   "tool.generate_image": "生成图片",
   // 独立工具 tooltip：生成图片的作用说明
   "tool.generate_image_hint": "允许智能体根据文字描述生成图片",
-  // 独立工具标签：网页搜索（通过 DeepSeek API 的内置搜索能力）
-  "tool.web_search": "网页搜索",
-  // 独立工具 tooltip：网页搜索的作用说明与前置条件
-  "tool.web_search_hint": "允许智能体联网搜索最新信息。需在设置中配置 DeepSeek API Key；搜索词会发送给 DeepSeek 并产生额外 token 费用（与智能体所用模型无关）",
+  // 复合工具标签：联网搜索与抓取（包含 web_search / image_search / fetch_url，通过 DeepSeek 工具 API）
+  "tool.web_tools": "联网搜索与抓取",
+  // 复合工具 tooltip：联网搜索与抓取的作用说明与前置条件
+  "tool.web_tools_hint": "允许智能体联网搜索网页、搜图（含以图搜图）及抓取网页正文。需在设置中配置 DeepSeek API Key，请求会发送给 DeepSeek 并按次计费（与智能体所用模型无关）",
+  // 独立工具标签：文档 OCR 识别（ocr_document，通过 DeepSeek OCR API）
+  "tool.ocr_document": "文档 OCR 识别",
+  // 独立工具 tooltip：文档 OCR 识别的作用说明与前置条件
+  "tool.ocr_document_hint": "允许智能体识别空间内 PDF、Word、PPT 及图片中的文字。需在设置中配置 DeepSeek API Key，文件内容会发送给 DeepSeek 并按页计费（与智能体所用模型无关）",
+  // 工具权限分组部分选中时的补充提示（如存量智能体仅启用组内部分工具），{enabled} 为已启用数，{total} 为组内总数
+  "tool.partial_hint": "当前仅启用其中 {enabled}/{total} 项，点击可启用全部，再点可关闭全部",
   // 独立工具标签：触发事件（emit trigger event，agent 在对话中调用，触发其它 agent 的事件触发器）
   "tool.emit_trigger_event": "触发事件",
   // 独立工具 tooltip：触发事件的作用说明

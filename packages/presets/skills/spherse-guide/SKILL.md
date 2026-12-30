@@ -116,7 +116,8 @@ Content Browser 支持：
 | 文件修改 | `write_file`、`edit_file`、`move_file`、`copy_file` |
 | 结构化数据 | `read_data`、`query_data`、`mutate_data` |
 | 交互与展示 | `ask_user`、`render_card`、`generate_image` |
-| 网页搜索 | `web_search`（需在设置中配置 DeepSeek API Key，搜索词发送给 DeepSeek 并额外计费；未配置时该工具对模型不可见） |
+| 联网搜索与抓取 | `web_search`、`image_search`、`fetch_url`（需在设置中配置 DeepSeek API Key，请求发送给 DeepSeek 并按次计费；未配置时对模型不可见） |
+| 文档 OCR | `ocr_document`（识别 PDF / Word / PPT / 图片文字，需配置 DeepSeek API Key，文件内容发送给 DeepSeek 并按页计费；未配置时对模型不可见） |
 | 空间协作 | `load_skill`、`emit_trigger_event` |
 | 记忆 | `memory_save`、`memory_recall`、`memory_delete`、`memory_core_append`、`memory_core_replace`（在 Agent 右键菜单「记忆」中开启后自动获得，无需在工具列表勾选） |
 | 高级操作 | `run_command`、`manage_agent`、`manage_trigger`、`manage_project_config`（Agent 配置界面中三个 `manage_*` 合并为单一「管理空间」选项，勾选即同时启用） |
@@ -236,9 +237,9 @@ HTML 可以：
 
 生成图片会保存到 `.spherse/generated-images/` 并显示为聊天卡片，桌面端可将其导出到空间目录。
 
-### 网页搜索
+### 联网工具与文档 OCR
 
-`web_search` 通过 DeepSeek API 的内置搜索能力联网查询，返回搜索总结与来源链接。与 Agent 使用哪个文本模型无关，只要设置中配置了 DeepSeek API Key 即可用；每次搜索会额外消耗 DeepSeek token。未配置 Key 时该工具不会出现在模型可用工具中。已有空间的 Agent 需在配置界面手动勾选「网页搜索」。
+`web_search`（网页文本搜索）、`image_search`（以文搜图 / 以图搜图，结果以缩略图网格卡片展示）、`fetch_url`（抓取公开网页正文 Markdown）与 `ocr_document`（识别空间内 PDF / Word / PPT / 图片文字）均通过 DeepSeek 工具 API 实现，与 Agent 使用哪个文本模型无关，只要在设置中配置 DeepSeek API Key 即可在桌面端、Web 端和浏览器本地版使用。未配置 Key 时这些工具不会出现在模型可用工具中。已有空间的 Agent 需在配置界面勾选「联网搜索与抓取」或「文档 OCR 识别」。
 
 ### 移动端 Web
 

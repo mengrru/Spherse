@@ -5,6 +5,21 @@ import { extname } from "../../../utils/paths.js";
 import { toProjectRelative, type FileToolDeps } from "../../../services/access/file-tool-deps.js";
 
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "svg", "ico", "webp"]);
+const OCR_HINT_EXTENSIONS = new Set([
+  "pdf",
+  "doc",
+  "docx",
+  "ppt",
+  "pptx",
+  "png",
+  "jpg",
+  "jpeg",
+  "webp",
+  "gif",
+  "bmp",
+  "tif",
+  "tiff",
+]);
 const DEFAULT_READ_MAX_LINES = 2_000;
 const DEFAULT_READ_MAX_CHARS = 32_000;
 const FOOTER_RESERVE_CHARS = 240;
@@ -12,6 +27,11 @@ const FOOTER_RESERVE_CHARS = 240;
 function isImageExt(filePath: string): boolean {
   const ext = extname(filePath).slice(1).toLowerCase();
   return IMAGE_EXTENSIONS.has(ext);
+}
+
+function isOcrHintExt(filePath: string): boolean {
+  const ext = extname(filePath).slice(1).toLowerCase();
+  return OCR_HINT_EXTENSIONS.has(ext);
 }
 
 function formatSize(bytes: number): string {
@@ -89,9 +109,12 @@ export function createReadFileTool(deps: FileToolDeps): TypeBoxAgentTool<typeof 
       if (isBinaryBuffer(buf)) {
         const size = buf.length;
         const image = isImageExt(params.path);
+        const ocrHint = isOcrHintExt(params.path)
+          ? " If the `ocr_document` tool is available, you can use it to extract text from this file."
+          : "";
         const hint = image
-          ? `Error: \`${params.path}\` is a binary image file (${formatSize(size)}). \`read_file\` only returns text. To display this image, call \`render_card\` with \`file_path: "${params.path}"\`.`
-          : `Error: \`${params.path}\` is a binary file (${formatSize(size)}). \`read_file\` only returns text and cannot read binary content.`;
+          ? `Error: \`${params.path}\` is a binary image file (${formatSize(size)}). \`read_file\` only returns text. To display this image, call \`render_card\` with \`file_path: "${params.path}"\`.${ocrHint}`
+          : `Error: \`${params.path}\` is a binary file (${formatSize(size)}). \`read_file\` only returns text and cannot read binary content.${ocrHint}`;
         return {
           content: [{ type: "text" as const, text: hint }],
           details: { path: params.path, binary: true, image, size },

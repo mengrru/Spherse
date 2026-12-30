@@ -23,6 +23,9 @@ const WHITELISTED = [
   "ask_user",
   "manage_project_config",
   "web_search",
+  "image_search",
+  "fetch_url",
+  "ocr_document",
 ];
 
 const MEMORY_TOOLS = ["memory_core_append", "memory_core_replace", "memory_delete", "memory_recall", "memory_save"];
@@ -71,7 +74,7 @@ describe("TOOL_PLUGINS", () => {
       "agent-mgmt",
       "interaction",
       "project-config",
-      "web-search",
+      "deepseek-tools",
       "attachments",
       "time-perception",
       "memory",
@@ -136,7 +139,7 @@ describe("TOOL_PLUGINS", () => {
     expect(snapshots[2]).toBe(snapshots[0]);
   });
 
-  it("layers time perception outside web-search hiding on the wire", async () => {
+  it("layers time perception outside deepseek-tools hiding on the wire", async () => {
     harness = await openHarness({ plugins: [...TOOL_PLUGINS], profile: EVERYTHING });
     const h = harness;
     const stream = h.stubs.scripted([assistantMessage("ok")]);
@@ -147,12 +150,18 @@ describe("TOOL_PLUGINS", () => {
     const wire = stream.calls()[0];
     const wireUser = wire.messages.find((message) => (message as { role?: string }).role === "user") as { content: Array<{ text?: string }> };
     expect(wireUser.content[0].text).toMatch(/^<time>[^<]+<\/time> what time is it\?$/);
-    expect(getCurrentTools(wire.messages as Parameters<typeof getCurrentTools>[0]).map((tool) => tool.name)).not.toContain("web_search");
+    const firstNames = getCurrentTools(wire.messages as Parameters<typeof getCurrentTools>[0]).map((tool) => tool.name);
+    for (const hidden of ["web_search", "image_search", "fetch_url", "ocr_document"]) {
+      expect(firstNames).not.toContain(hidden);
+    }
 
     h.opened.host.models.configure({ providerKeys: { deepseek: "sk-1" }, customProviders: [] });
     await h.sessions().sendMessage(sessionId, "again?", [], () => {});
 
     const second = stream.calls()[1];
-    expect(getCurrentTools(second.messages as Parameters<typeof getCurrentTools>[0]).map((tool) => tool.name)).toContain("web_search");
+    const secondNames = getCurrentTools(second.messages as Parameters<typeof getCurrentTools>[0]).map((tool) => tool.name);
+    for (const visible of ["web_search", "image_search", "fetch_url", "ocr_document"]) {
+      expect(secondNames).toContain(visible);
+    }
   });
 });

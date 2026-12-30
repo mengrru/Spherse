@@ -10,6 +10,9 @@ tools:
   - copy_file
   - generate_image
   - web_search
+  - image_search
+  - fetch_url
+  - ocr_document
   - read_data
   - query_data
   - mutate_data

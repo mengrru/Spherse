@@ -1,4 +1,4 @@
-import type { ImageGenerationErrorCode } from "@spherse/core";
+import type { ImageGenerationErrorCode, ImageSearchCardDetails } from "@spherse/core";
 
 export interface HtmlCard {
   type: "html";
@@ -55,7 +55,9 @@ export interface QuestionCard {
   requestId?: string;
 }
 
-export type ChatCard = HtmlCard | ImageCard | CommandCard | ApprovalCard | QuestionCard;
+export type ImageSearchCard = ImageSearchCardDetails;
+
+export type ChatCard = HtmlCard | ImageCard | ImageSearchCard | CommandCard | ApprovalCard | QuestionCard;
 
 export interface ToolCallInfo {
   toolCallId: string;

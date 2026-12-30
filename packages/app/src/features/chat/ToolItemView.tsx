@@ -11,7 +11,7 @@ interface ToolItemViewProps {
 }
 
 function getArgsSummary(args: Record<string, unknown>): string {
-  const priorityKeys = ["path", "name", "content", "query", "message", "text", "file"];
+  const priorityKeys = ["path", "url", "image_path", "image_url", "name", "content", "query", "message", "text", "file"];
   for (const key of priorityKeys) {
     if (args[key] != null) {
       const val = String(args[key]);
@@ -69,7 +69,7 @@ export function ToolItemView({ tool, onNavigateToPath }: ToolItemViewProps) {
                     {key}
                   </td>
                   <td className="py-0.5">
-                    {(key === "path" || key === "file_path") && typeof value === "string" && onNavigateToPath ? (
+                    {(key === "path" || key === "file_path" || key === "image_path") && typeof value === "string" && onNavigateToPath ? (
                       <button
                         className="cursor-pointer border-none bg-transparent p-0 text-start font-mono text-xs break-all whitespace-pre-wrap text-primary underline hover:opacity-80"
                         onClick={() => onNavigateToPath(value)}
