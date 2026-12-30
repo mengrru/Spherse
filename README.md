@@ -89,10 +89,10 @@ Trigger 让 Agent 不必等你打开对话框：
 - 响应来自用户、HTML 页面或其他 Agent 的自定义事件
 - 在新 Session 或指定 Session 中执行并保留运行日志
 
-### 桌面端、网页版与手机扫码访问
+### 网页版、桌面版与手机扫码访问
 
-- **桌面版**：Electron 应用（macOS / Windows / Linux），支持直接读写本地文件、MCP 与外部插件
 - **网页版**：免安装打开即用（基于 DedicatedWorker + OPFS 本地运行）
+- **桌面版**：Electron 应用（macOS / Windows / Linux），支持直接读写本地文件、MCP 与外部插件
 - **移动远程访问（PWA）**：通过带访问令牌的 Web 客户端与 Cloudflare Tunnel / 自定义域名，在手机上扫码连接你的桌面端
 
 ### 本地优先，数据由你掌控

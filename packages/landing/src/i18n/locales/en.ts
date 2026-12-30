@@ -24,6 +24,7 @@ export const en: Record<keyof typeof zhCN, string> = {
   "showcase.purePreview": "Hide overlay to view UI (hold Space)",
   "showcase.exitPreview": "Show overlay (Esc)",
 
+  "nav.primary": "Primary navigation",
   "nav.home": "Home",
   "nav.explore": "Explore",
   "nav.download": "Download",

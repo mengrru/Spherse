@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import "tw-animate-css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -144,6 +143,11 @@
   }
 }
 
+[data-landing-root] > header {
+  position: relative;
+  z-index: 20;
+}
+
 [data-landing-root] > header.portal-header {
   position: fixed;
   z-index: 30;
@@ -155,6 +159,7 @@
   --sp-primary: #c8987e;
   --sp-primary-foreground: #1a1410;
   --sp-border: #3a3028;
+  --sp-ring: #b89450;
 }
 
 [data-landing-root][data-portal-world="journal"] h1 {

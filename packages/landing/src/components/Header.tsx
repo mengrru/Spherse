@@ -28,7 +28,7 @@ export function Header({
       {!overlay && (
         <Link
           to="/"
-          className="text-sm text-muted-foreground transition-colors hover:text-foreground"
+          className="whitespace-nowrap text-sm text-muted-foreground transition-colors hover:text-foreground"
         >
           {t("nav.home")}
         </Link>
@@ -36,7 +36,7 @@ export function Header({
       <Link
         to="/explore"
         className={cn(
-          "text-sm transition-colors hover:text-foreground",
+          "whitespace-nowrap text-sm transition-colors hover:text-foreground",
           overlay ? "text-foreground/80" : "text-muted-foreground",
         )}
       >
@@ -45,7 +45,7 @@ export function Header({
       <Link
         to="/download"
         className={cn(
-          "text-sm transition-colors hover:text-foreground",
+          "whitespace-nowrap text-sm transition-colors hover:text-foreground",
           overlay ? "text-foreground/80" : "text-muted-foreground",
         )}
       >
@@ -54,7 +54,7 @@ export function Header({
       <Link
         to="/docs"
         className={cn(
-          "text-sm transition-colors hover:text-foreground",
+          "whitespace-nowrap text-sm transition-colors hover:text-foreground",
           overlay ? "text-foreground/80" : "text-muted-foreground",
         )}
       >
@@ -65,7 +65,7 @@ export function Header({
         target="_blank"
         rel="noopener noreferrer"
         className={cn(
-          "text-sm transition-colors hover:text-foreground",
+          "whitespace-nowrap text-sm transition-colors hover:text-foreground",
           overlay ? "text-foreground/80" : "text-muted-foreground",
         )}
       >
@@ -78,15 +78,17 @@ export function Header({
   if (overlay) {
     return (
       <header
+        inert={hidden || undefined}
+        aria-hidden={hidden || undefined}
         className={cn(
-          "portal-header pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-center px-4 py-4 transition-opacity duration-500 sm:justify-end sm:px-6",
+          "portal-header pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-center px-3 py-4 transition-opacity duration-500 sm:justify-end sm:px-6",
           hidden ? "opacity-0" : "opacity-100",
         )}
       >
         <nav
-          aria-label="Primary"
+          aria-label={t("nav.primary")}
           className={cn(
-            "portal-dock flex items-center gap-3 rounded-full border border-border/60 px-4 py-1.5 shadow-sm backdrop-blur-md sm:gap-4",
+            "portal-dock flex max-w-full items-center gap-2.5 rounded-full border border-border/60 px-3 py-1.5 shadow-sm backdrop-blur-md sm:gap-4 sm:px-4",
             hidden ? "pointer-events-none" : "pointer-events-auto",
           )}
         >
@@ -99,21 +101,24 @@ export function Header({
   return (
     <header
       className={cn(
-        "flex items-center px-6 py-3",
+        "flex items-center px-4 py-3 sm:px-6",
         !isDocsArticle && "justify-center sm:justify-end",
       )}
     >
       {isDocsArticle && (
         <Link
           to="/docs"
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
+          className="inline-flex items-center gap-1 whitespace-nowrap text-sm text-muted-foreground transition-colors hover:text-foreground"
         >
           ← {t("docs.backToList")}
         </Link>
       )}
       <nav
-        aria-label="Primary"
-        className={cn("flex items-center gap-4", isDocsArticle && "ms-auto")}
+        aria-label={t("nav.primary")}
+        className={cn(
+          "flex items-center gap-3 sm:gap-4",
+          isDocsArticle && "ms-auto",
+        )}
       >
         {navLinks}
       </nav>

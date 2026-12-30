@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { ArrowRight, Eye, EyeOff, Pause, Play } from "lucide-react";
 import { slides, type CanvasShot, type Slide } from "../data/slides";
 import { preloadCarouselThemes, setCarouselTheme } from "../lib/carousel-theme";
 import { BROWSER_APP_URL } from "../lib/urls";
 import { cn } from "../lib/utils";
-import { Button } from "./ui/button";
 import type { TranslationKey } from "../i18n";
 
 const AUTOPLAY_INTERVAL_MS = 7000;
@@ -15,6 +14,48 @@ interface HomePortalProps {
   purePreview: boolean;
   onPurePreviewChange: (next: boolean) => void;
   onActiveWorldChange: (worldId: string | null) => void;
+}
+
+function VideoMedia({
+  src,
+  poster,
+  active,
+  priority,
+  objectClass,
+}: {
+  src: string;
+  poster: string;
+  active: boolean;
+  priority: boolean;
+  objectClass?: string;
+}) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (active) {
+      video.play().catch(() => {});
+    } else {
+      video.pause();
+    }
+  }, [active]);
+
+  return (
+    <video
+      ref={videoRef}
+      src={src}
+      poster={poster}
+      preload={priority || active ? "metadata" : "none"}
+      loop
+      muted
+      playsInline
+      className={cn(
+        "h-full w-full object-cover",
+        objectClass ?? "object-center",
+      )}
+    />
+  );
 }
 
 function ShotFrame({
@@ -39,23 +80,16 @@ function ShotFrame({
         "portal-canvas-shot absolute overflow-hidden rounded-2xl border border-foreground/12 shadow-[0_24px_70px_-20px_rgba(0,0,0,0.45)]",
         shot.aspectClass,
         shot.frameClass,
-        active
-          ? "translate-y-0 opacity-100"
-          : "translate-y-4 opacity-0",
+        active ? "translate-y-0 opacity-100" : "translate-y-4 opacity-0",
       )}
     >
       {shot.media.type === "video" ? (
-        <video
+        <VideoMedia
           src={shot.media.src}
           poster={shot.media.poster}
-          autoPlay
-          loop
-          muted
-          playsInline
-          className={cn(
-            "h-full w-full object-cover",
-            shot.objectClass ?? "object-center",
-          )}
+          active={active}
+          priority={priority}
+          objectClass={shot.objectClass}
         />
       ) : (
         <img
@@ -261,6 +295,8 @@ export function HomePortal({
       />
 
       <div
+        inert={effectivePreview || undefined}
+        aria-hidden={effectivePreview || undefined}
         className={cn(
           "relative z-10 flex h-full w-full flex-col items-center justify-center px-6 pb-24 pt-20 text-center transition-all duration-700",
           effectivePreview
@@ -277,26 +313,21 @@ export function HomePortal({
         </p>
 
         <div className="mt-8 flex flex-col items-center gap-3">
-          <Button
-            size="lg"
-            className="group h-12 rounded-full px-8 text-base font-medium shadow-lg"
-            render={
-              <a
-                href={BROWSER_APP_URL}
-                rel="noopener noreferrer"
-              />
-            }
+          <a
+            href={BROWSER_APP_URL}
+            rel="noopener noreferrer"
+            className="group inline-flex h-12 items-center justify-center gap-2 rounded-full bg-primary px-8 text-base font-medium text-primary-foreground shadow-lg transition-all hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/60"
           >
             <span>{t("hero.enterWorld")}</span>
             <ArrowRight className="size-4 transition-transform duration-200 group-hover:translate-x-0.5" />
-          </Button>
+          </a>
 
           <p className="text-xs text-foreground/65">
             {t("hero.browserHint")}
           </p>
 
-          <div className="mt-1 flex items-center gap-3 text-sm text-foreground/75">
-            <span className="group/desktop relative inline-flex">
+          <div className="relative mt-1 flex items-center gap-3 text-sm text-foreground/75">
+            <span className="group/desktop inline-flex">
               <Link
                 to="/download"
                 aria-describedby="desktop-edition-tooltip"
@@ -307,7 +338,7 @@ export function HomePortal({
               <span
                 id="desktop-edition-tooltip"
                 role="tooltip"
-                className="portal-menu pointer-events-none absolute left-1/2 top-full z-30 mt-2.5 w-64 -translate-x-1/2 translate-y-1 rounded-xl border border-border/70 px-3 py-2 text-center text-xs leading-relaxed text-foreground/85 opacity-0 shadow-lg backdrop-blur-md transition-all duration-200 group-hover/desktop:translate-y-0 group-hover/desktop:opacity-100 group-focus-within/desktop:translate-y-0 group-focus-within/desktop:opacity-100"
+                className="portal-menu pointer-events-none absolute left-1/2 top-full z-30 mt-2.5 w-64 max-w-[calc(100vw-2rem)] -translate-x-1/2 translate-y-1 rounded-xl border border-border/70 px-3 py-2 text-center text-xs leading-relaxed text-foreground/85 opacity-0 shadow-lg backdrop-blur-md transition-all duration-200 group-hover/desktop:translate-y-0 group-hover/desktop:opacity-100 group-focus-within/desktop:translate-y-0 group-focus-within/desktop:opacity-100"
               >
                 {t("hero.desktopTooltip")}
               </span>
@@ -329,7 +360,7 @@ export function HomePortal({
         <p
           key={activeSlide.id}
           className={cn(
-            "portal-caption-pill animate-caption-in max-w-md truncate rounded-full border border-border/50 px-3.5 py-1 text-xs text-foreground/85 backdrop-blur-md",
+            "portal-caption-pill animate-caption-in max-w-[calc(100vw-2rem)] truncate rounded-full border border-border/50 px-3.5 py-1 text-xs text-foreground/85 backdrop-blur-md sm:max-w-md",
             effectivePreview ? "opacity-90" : "opacity-100",
           )}
         >
@@ -337,7 +368,11 @@ export function HomePortal({
         </p>
 
         <div className="portal-dock pointer-events-auto flex max-w-full items-center gap-1 rounded-full border border-border/60 p-1.5 shadow-lg backdrop-blur-md">
-          <div role="tablist" aria-label={t("showcase.switcherLabel")} className="flex items-center gap-1">
+          <div
+            role="tablist"
+            aria-label={t("showcase.switcherLabel")}
+            className="flex min-w-0 items-center gap-1"
+          >
             {slides.map((slide, idx) => {
               const isActive = idx === activeIndex;
               return (
@@ -362,7 +397,7 @@ export function HomePortal({
                       boxShadow: isActive ? `0 0 8px ${slide.accentColor}` : "none",
                     }}
                   />
-                  <span className="whitespace-nowrap">{t(slide.titleKey)}</span>
+                  <span className="truncate">{t(slide.titleKey)}</span>
                   {isActive && autoplay && !effectivePreview && (
                     <span
                       key={`${slide.id}-${activeIndex}`}
@@ -379,14 +414,14 @@ export function HomePortal({
             })}
           </div>
 
-          <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-border/70" />
+          <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border/70" />
 
           <button
             type="button"
             onClick={() => setAutoplay((v) => !v)}
             aria-label={autoplay ? t("showcase.pause") : t("showcase.play")}
             title={autoplay ? t("showcase.pause") : t("showcase.play")}
-            className="flex size-8 items-center justify-center rounded-full text-foreground/70 transition-colors hover:bg-foreground/10 hover:text-foreground"
+            className="flex size-8 shrink-0 items-center justify-center rounded-full text-foreground/70 transition-colors hover:bg-foreground/10 hover:text-foreground"
           >
             {autoplay ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
           </button>
@@ -402,7 +437,7 @@ export function HomePortal({
               effectivePreview ? t("showcase.exitPreview") : t("showcase.purePreview")
             }
             className={cn(
-              "flex size-8 items-center justify-center rounded-full transition-colors",
+              "flex size-8 shrink-0 items-center justify-center rounded-full transition-colors",
               effectivePreview
                 ? "bg-primary text-primary-foreground"
                 : "text-foreground/70 hover:bg-foreground/10 hover:text-foreground",

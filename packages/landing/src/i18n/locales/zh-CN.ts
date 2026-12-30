@@ -22,6 +22,7 @@ export const zhCN = {
   "showcase.purePreview": "隐去文案，看清界面（按住 Space）",
   "showcase.exitPreview": "恢复文案（Esc）",
 
+  "nav.primary": "主导航",
   "nav.home": "首页",
   "nav.explore": "探索",
   "nav.download": "下载",

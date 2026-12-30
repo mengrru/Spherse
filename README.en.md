@@ -89,10 +89,10 @@ Triggers let agents act without waiting for you to open a chat:
 - React to custom events emitted by users, HTML pages, or other agents
 - Execute in a new or designated session with persisted run logs
 
-### Desktop, Web Edition, and Mobile Access
+### Web Edition, Desktop, and Mobile Access
 
-- **Desktop:** Electron app (macOS / Windows / Linux) with full local filesystem, MCP, and external plugin support
 - **Web Edition:** Zero-install local edition powered by DedicatedWorker + OPFS
+- **Desktop:** Electron app (macOS / Windows / Linux) with full local filesystem, MCP, and external plugin support
 - **Mobile Remote Access (PWA):** Connect from mobile devices to your desktop runtime via QR code and Cloudflare Tunnel or a custom domain
 
 ### Local-first and user-owned

@@ -24,6 +24,7 @@ export const zhTW: Record<keyof typeof zhCN, string> = {
   "showcase.purePreview": "隱去文案，看清介面（按住 Space）",
   "showcase.exitPreview": "恢復文案（Esc）",
 
+  "nav.primary": "主導覽",
   "nav.home": "首頁",
   "nav.explore": "探索",
   "nav.download": "下載",
