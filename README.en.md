@@ -4,45 +4,38 @@
 
 [中文](README.md)｜EN
 
-**A local, ready-to-use personal agent runtime.**
+**Build a world of your own, and let AI live inside it.**
 
-Run multiple agents—with independent identities, permissions, skills, and automations—over one shared user-owned data space. Then combine those agents and data into interactive applications with HTML and the UI SDK.
+Spherse is a local-first, programmable personal Agent Space: keep your data, multiple independent agents, automations, and interactive HTML mini-apps together in one space—running on the web or on your desktop, and shareable as a single folder.
 
+[![Try Web App](https://img.shields.io/badge/Try%20Web%20App-spherse.app-171717?style=flat)](https://spherse.app)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 <img src="packages/landing/public/screenshots/screenshots-collage.png" alt="Spherse application screenshot" />
 
 </div>
 
-## What is Spherse?
-
-Spherse is not a writing tool with a fixed workflow, nor is it just another chat client. It provides the infrastructure for running agents, managing local data, and experiencing content you build yourself.
-
-In Spherse:
-
-- **Each space is a shared local folder.** Regular files are your data: local, inspectable, editable, portable, and owned by you.
-- **Agents are independent workers.** Each agent can have its own system prompt, tool permissions, private skills, MCP servers, sessions, and chat theme.
-- **Sessions are isolated task contexts.** One agent can have multiple sessions with separate tasks and histories.
-- **Triggers form an automation network.** Agents can run on schedules or custom events emitted by users, pages, or other agents.
-- **HTML becomes a runnable application interface.** Spherse can serve and display local HTML, while the UI SDK lets those pages read data, create sessions, send messages, and trigger agents.
-
-A Spherse space is therefore more than a collection of chats. It can be a complete **Agent Workspace** containing user data, agents, skills, automations, themes, and interactive pages.
-
 ## What can you build?
 
-Spherse does not prescribe a single use case. A space could be:
+Spherse is not a single-purpose chat wrapper. It gives your ideas a local runtime for data, agents, automations, and custom interfaces:
 
-- A persistent worldbuilding or interactive storytelling universe maintained by multiple characters
-- A personal journal with dashboards, daily reports, and automated organization
-- A knowledge workspace where research, summarization, and archival agents collaborate
-- An event-driven AI character community or text game
-- A personal tool or data application presented through custom HTML
+- **A living worldbuilding playground**: Organize story lore, character sheets, timelines, and factions as real files; have AI build an in-universe **campus forum** and assign an AI community moderator that posts on a daily schedule and organically develops character subplots.
+- **Your own personal journal & life mini-apps**: Ask AI to generate cohesive mini-apps—todos, pet care trackers, reading/watch lists, daily journals—backed by persistent space data that your agents can actually read and respond to.
+- **Proactive personal automations**: Connect schedules and custom events across agents—for example, pairing an MCP server with a cron trigger so a tailored morning tech briefing arrives in your space every day.
+- **Portable, shareable Agent Spaces**: The reusable unit is not a snippet of prompt text—it is an entire Space folder bundling **data + agents + skills + triggers + themes + interactive UI**.
 
-The reusable, distributable unit is not merely a prompt. It is a complete Workspace composed of **data structures + agents + skills + automations + UI**.
+## Get started
 
-## Download and installation
+### Option 1: Try the web edition (no install)
 
-Download the latest build from [Releases](https://github.com/mengrru/Spherse/releases):
+Open **[spherse.app](https://spherse.app)** directly to launch your first Space:
+
+- Runs the full local runtime inside a DedicatedWorker + OPFS, keeping your data on your device
+- Includes a quick-start walkthrough, `.zip` space import/export, and optional free trial credits (or bring your own API key)
+
+### Option 2: Desktop app (full local capabilities)
+
+For direct access to local folders, `run_command` shell execution, local `stdio` MCP servers, and mobile QR-code remote access, download the desktop app from the **[website](https://spherse.mengru.work/download)** or **[GitHub Releases](https://github.com/mengrru/Spherse/releases)**:
 
 - **macOS:** Download the `.dmg` for your architecture and drag Spherse into Applications
 - **Windows:** Download and run the `.exe` installer
@@ -62,99 +55,101 @@ Download the latest build from [Releases](https://github.com/mengrru/Spherse/rel
 > sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 > ```
 
-After installation, configure an API key for a supported LLM provider, then create your first space and agent.
-
 ## Core capabilities
 
-### Multiple agents, one shared data space
+### Multiple independent agents over one shared Space
 
-Create specialized agents around the same space. They share space files while retaining independent configurations:
+Create specialized agents around the same space. They share space files while keeping independent configurations:
 
 - System prompts and preloaded context
-- Tools and file-access permissions
-- Shared space skills, private agent skills, and built-in skills
-- Independent MCP server connections
-- Multiple persistent sessions
-- Individual chat themes
+- Cross-session long-term memory (resident core memory + on-demand recall, inspectable and editable anytime)
+- Fine-grained tool and file-access permissions
+- Space-shared skills, agent-private skills, and built-in skills
+- Independent MCP server connections (desktop)
+- Multiple persistent sessions and per-agent chat themes
 
-### Event-driven agent automation
+### HTML + UI SDK: from chat to interactive apps
 
-Triggers allow agents to work without waiting for a new chat:
+Spherse hosts sandboxed HTML across four surfaces (welcome page, custom side panel, floating panels, and inline chat cards), exposing runtime capabilities via `window.spherse`:
 
-- Run on a Cron schedule
-- Respond to custom events with payloads
-- Execute in a new or designated existing session
-- Receive events from users, HTML pages, or other agents
-- Persist execution status and logs
+- `data.get` / `data.set` / `data.mutate` / `data.query` for structured space JSON data
+- Create sessions, send messages to a session, and emit custom trigger events
+- Subscribe to `file:update`, `session:update`, `agent:update`, and `host:change` for live UI sync
+- Open space files, launch floating frames, or open split-pane previews
 
-### HTML + UI SDK: from content to application
+This closes the loop:
 
-Spherse includes a local HTTP preview server for HTML, images, and other space content. User-authored pages can call runtime capabilities through the UI SDK:
+> An agent creates or updates content → HTML renders your interface → you interact → the page calls an agent again
 
-- `data.get` / `data.set` / `data.delete` for space-local JSON data
-- Create a session under an agent
-- Send a message to a specific session
-- Emit a custom agent event
-- Open a space file or show content in a floating window
+### Event-driven automation
 
-This enables a complete loop:
+Triggers let agents act without waiting for you to open a chat:
 
-> An agent creates or updates content → HTML presents the data → the user interacts → the page calls an agent again
+- Run on Cron schedules
+- React to custom events emitted by users, HTML pages, or other agents
+- Execute in a new or designated session with persisted run logs
 
-### Distribute the entire Workspace
+### Desktop, Web Edition, and Mobile Access
 
-Spherse treats the space folder as a complete distribution unit. Copy or share that folder and its data, agent configurations, skills, automation rules, themes, and interactive pages all travel together. When someone opens it in Spherse, they receive more than static content: they get a runnable Agent Workspace they can use and extend.
+- **Desktop:** Electron app (macOS / Windows / Linux) with full local filesystem, MCP, and external plugin support
+- **Web Edition:** Zero-install local edition powered by DedicatedWorker + OPFS
+- **Mobile Remote Access (PWA):** Connect from mobile devices to your desktop runtime via QR code and Cloudflare Tunnel or a custom domain
 
 ### Local-first and user-owned
 
-- Space content is stored as regular files
-- Agent configuration uses Markdown, YAML, and JSON
-- Sessions are persisted in space-local event logs
-- AI file access is constrained by path categories and permission policies
-- File tools include path-traversal protection and concurrent-write coordination
-- Dangerous operations require explicit user approval
-
-### Desktop runtime, mobile access
-
-Spherse ships as a macOS, Windows, and Linux desktop app. A token-protected Web client can connect mobile devices to the desktop runtime. Quick Tunnel mode can establish a Cloudflare Tunnel automatically, while manual public endpoints are also supported.
+- Space content is stored as plain files; agent configs use Markdown / YAML / JSON; sessions and memory use chunked JSONL
+- AI file access is gated by canonical path resolution, category allowlists, and per-path write mutexes
+- Sensitive actions (shell commands, creating/editing agents or triggers, untrusted MCP tools) require explicit user approval by default
 
 ## Local development
 
-Requires Node.js 22.19+.
+Requires Node.js 22.19+ (see `.nvmrc`).
 
 ```bash
 git clone https://github.com/mengrru/Spherse.git
 cd Spherse
 npm install
-npm run dev
+npm run dev:desktop    # Start desktop app with upstream package watchers
+# or
+npm run dev:browser    # Start browser edition dev server
 ```
 
 Common commands:
 
 ```bash
-npm run build       # Build all packages
-npm run verify      # Lint, build, unit tests, and i18n checks
-npm run verify:e2e  # Full verification plus Electron E2E
-npm run dist        # Build an installer for the current platform
+npm run build          # Build all packages in parallel via Turborepo
+npm run verify         # Lint + dep/doc/hygiene checks + build + typecheck + tests + i18n check
+npm run verify:e2e     # verify + Electron E2E
+npm run verify:web-e2e # verify + Browser Playwright E2E
+npm run dist           # Build desktop installer for the current platform
 ```
 
-The repository uses npm workspaces:
+### Repository layout
 
-| Package | Responsibility |
+The repository uses npm workspaces orchestrated by Turborepo, plus a standalone Go cloud service:
+
+| Package / Service | Responsibility |
 | --- | --- |
-| `@spherse/core` | Runtime for agents, sessions, skills, tools, triggers, and local data |
-| `@spherse/server` | Fastify HTTP/WebSocket API and runtime contracts |
-| `@spherse/app` | Shared React renderer for desktop and Web |
-| `@spherse/desktop` | Electron main process, preload, IPC, and desktop infrastructure |
-| `@spherse/web` | Mobile Web/PWA host |
-| `@spherse/presets` | Built-in templates and skills |
-| `@spherse/i18n` | Internationalization infrastructure and translations |
+| `@spherse/storage` | Zero-dependency storage contract and drivers (`FsPort`, single-queue OPFS driver, `NodeFsPort`) |
+| `@spherse/core` | Agent runtime core (Cordis 4.x fibers + events, JSONL session/memory stores, tools & capability plugins; browser-safe root) |
+| `@spherse/contracts` | Cross-process wire schemas and parsers powered by TypeBox |
+| `@spherse/rpc` | Browser-safe RPC runtime, two-level method-group base, bus channels, and `ChatSessionHub` |
+| `@spherse/presets` | Built-in skills, templates, and quick-start presets |
+| `@spherse/sdk` | Injected iframe UI SDK (`window.spherse`) and shared preview protocol logic |
+| `@spherse/i18n` | Internationalization runtime and locale catalogs (`zh-CN` / `zh-TW` / `en`) |
+| `@spherse/server` | Fastify API layer (`/ws/rpc` primary channel + preview/upload/download resources and auth) |
+| `@spherse/app` | Shared React renderer and 5-dimensional Feature Gate across Desktop, Browser, and Web |
+| `@spherse/desktop` | Electron desktop shell (main / preload / IPC / updater / tray) |
+| `@spherse/browser` | Browser local edition shell (DedicatedWorker runtime + Web Locks + OPFS + isolated HTML sandbox) |
+| `@spherse/web` | Mobile Web/PWA remote connection shell |
+| `@spherse/landing` | Project landing page ([spherse.mengru.work](https://spherse.mengru.work)) |
+| `services/cloud` | Standalone Go control plane & LLM proxy (Supabase Auth BFF, micro-credit ledger, streaming proxy) |
 
 See [`docs/official/`](docs/official/) for architecture and data conventions, and [`AGENTS.md`](AGENTS.md) for development guidelines.
 
 ## Tech stack
 
-Electron · React · TypeScript · Fastify · pi-agent-core · pi-ai · MCP · Zustand · Tailwind CSS
+Electron · React · TypeScript · Fastify · Cordis · Go · pi-agent-core · pi-ai · MCP · Zustand · TanStack Query · Tailwind CSS
 
 ## License
 
