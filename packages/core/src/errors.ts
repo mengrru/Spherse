@@ -97,7 +97,7 @@ export class DataFileCorruptedError extends Error {
 
 export class ForbiddenKeyError extends Error {
   constructor(public key: string) {
-    super(`key with "$" prefix is reserved: ${key}`);
+    super(key.startsWith("$") ? `key with "$" prefix is reserved: ${key}` : `key is reserved: ${key}`);
     this.name = "ForbiddenKeyError";
   }
 }

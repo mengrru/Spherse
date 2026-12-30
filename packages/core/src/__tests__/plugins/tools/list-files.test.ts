@@ -149,9 +149,11 @@ describe("createListFilesTool", () => {
       await writeFile(projectRoot, ".spherse/theme.css", "body{}");
       const tool = createListFilesTool(readDeps(projectRoot));
 
-      const result = await tool.execute("tc1", { path: ".spherse" }, undefined as any);
-      expect(result.details?.denied).toBe(true);
-      expect(firstText(result)).toContain("include_meta");
+      for (const p of [".spherse", ".Spherse", ".spherse."]) {
+        const result = await tool.execute("tc1", { path: p }, undefined as any);
+        expect(result.details?.denied).toBe(true);
+        expect(firstText(result)).toContain("include_meta");
+      }
     });
 
     it("denies listing .spherse subdirectories without include_meta", async () => {

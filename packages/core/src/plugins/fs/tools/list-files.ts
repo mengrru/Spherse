@@ -18,7 +18,7 @@ const ListFilesParams = Type.Object({
 });
 
 function shouldSkipEntry(name: string, includeMeta: boolean): boolean {
-  if (name === PROJECT_META_DIR) return !includeMeta;
+  if (isProjectMetaPath(name)) return !includeMeta;
   return name.startsWith(".") || name === "node_modules";
 }
 

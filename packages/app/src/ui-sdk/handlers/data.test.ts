@@ -133,12 +133,35 @@ describe("data.set action", () => {
     expect(lastResponse(ctx)).toMatchObject({ ok: true, data: 100 });
   });
 
-  it("responds forbidden_key for $-prefixed keys and bad_request for invalid/.spherse files", async () => {
+  it("responds forbidden_key for $-prefixed and prototype keys and bad_request for invalid/.spherse files", async () => {
     const rpc = makeRpc({});
-    const ctx1 = makeCtx(rpc);
-    await dispatchAction("data.set", { file: "world/game.data.json", key: "$manifest", value: 1 }, ctx1);
-    expect(lastResponse(ctx1)).toMatchObject({ ok: false, data: { error: "forbidden_key" } });
-    for (const badFile of [".spherse/x.data.json", ".Spherse/x.data.json", "./.spherse/x.data.json", "a/../.spherse/x.data.json"]) {
+    for (const key of ["$manifest", "__proto__", "constructor", "prototype"]) {
+      const ctx1 = makeCtx(rpc);
+      await dispatchAction("data.set", { file: "world/game.data.json", key, value: 1 }, ctx1);
+      expect(lastResponse(ctx1)).toMatchObject({ ok: false, data: { error: "forbidden_key" } });
+      const ctxGet = makeCtx(rpc);
+      await dispatchAction("data.get", { file: "world/game.data.json", key }, ctxGet);
+      expect(lastResponse(ctxGet)).toMatchObject({ ok: false, data: { error: "forbidden_key" } });
+      const ctxDel = makeCtx(rpc);
+      await dispatchAction("data.delete", { file: "world/game.data.json", key }, ctxDel);
+      expect(lastResponse(ctxDel)).toMatchObject({ ok: false, data: { error: "forbidden_key" } });
+    }
+    const ctxNested = makeCtx(rpc);
+    await dispatchAction(
+      "data.set",
+      { file: "world/game.data.json", key: "ok", value: JSON.parse('{"a":{"__proto__":{"p":1}}}') },
+      ctxNested,
+    );
+    expect(lastResponse(ctxNested)).toMatchObject({ ok: false, data: { error: "forbidden_key" } });
+    for (const badFile of [
+      ".spherse/x.data.json",
+      ".Spherse/x.data.json",
+      ".spherse./x.data.json",
+      ".spherse /x.data.json",
+      ".spherse::$DATA/x.data.json",
+      "./.spherse/x.data.json",
+      "a/../.spherse/x.data.json",
+    ]) {
       const ctx2 = makeCtx(rpc);
       await dispatchAction("data.set", { file: badFile, key: "a", value: 1 }, ctx2);
       expect(lastResponse(ctx2)).toMatchObject({ ok: false, data: { error: "bad_request" } });

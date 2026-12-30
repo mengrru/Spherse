@@ -6,7 +6,10 @@ export function isProtectedMetaPath(normalizedPath: string): boolean {
   if (!normalizedPath) return false;
   const firstSlash = normalizedPath.indexOf("/");
   const firstSegment = firstSlash === -1 ? normalizedPath : normalizedPath.slice(0, firstSlash);
-  return firstSegment.toLowerCase() === ".spherse";
+  const colonIdx = firstSegment.indexOf(":");
+  const withoutStream = colonIdx === -1 ? firstSegment : firstSegment.slice(0, colonIdx);
+  const stripped = withoutStream.replace(/[. ]+$/, "");
+  return (stripped.length > 0 ? stripped : firstSegment).toLowerCase() === ".spherse";
 }
 
 function normalizeSegments(input: string, allowEmpty: boolean): string | null {

@@ -41,8 +41,8 @@ function truncateLargeItems(rows: unknown[]): { rows: unknown[]; truncated: numb
 }
 
 function compareRows(a: unknown, b: unknown, field: string, dir: "asc" | "desc"): number {
-  const av = isObjectRow(a) ? a[field] : undefined;
-  const bv = isObjectRow(b) ? b[field] : undefined;
+  const av = isObjectRow(a) && Object.hasOwn(a, field) ? a[field] : undefined;
+  const bv = isObjectRow(b) && Object.hasOwn(b, field) ? b[field] : undefined;
   let cmp: number;
   if (av === bv) cmp = 0;
   else if (av === undefined) cmp = -1;
@@ -78,21 +78,29 @@ export function runQuery(
   }
 
   const rows: unknown[] = target.value;
+  const queryParams = query.params;
 
   let filtered = rows;
   for (const [name, val] of Object.entries(values)) {
     if (query.identity && name === query.identity) continue;
-    const paramRule = query.params?.[name];
+    const paramRule = queryParams && Object.hasOwn(queryParams, name) ? queryParams[name] : undefined;
     if (isOperatorParam(name, paramRule)) continue;
-    filtered = filtered.filter((r) => isObjectRow(r) && r[name] === val);
+    filtered = filtered.filter((r) => isObjectRow(r) && Object.hasOwn(r, name) && r[name] === val);
   }
   if (identityValue !== undefined && query.identity) {
-    filtered = filtered.filter((r) => isObjectRow(r) && r[query.identity!] === identityValue);
+    const idField = query.identity;
+    filtered = filtered.filter((r) => isObjectRow(r) && Object.hasOwn(r, idField) && r[idField] === identityValue);
   }
 
-  const sortField = typeof values.sort === "string" ? values.sort : undefined;
+  const sortRule = queryParams && Object.hasOwn(queryParams, "sort") ? queryParams.sort : undefined;
+  const sortField =
+    isOperatorParam("sort", sortRule) && Object.hasOwn(values, "sort") && typeof values.sort === "string"
+      ? values.sort
+      : undefined;
   if (sortField) {
-    const dir = values.dir === "asc" ? "asc" : "desc";
+    const dirRule = queryParams && Object.hasOwn(queryParams, "dir") ? queryParams.dir : undefined;
+    const rawDir = isOperatorParam("dir", dirRule) && Object.hasOwn(values, "dir") ? values.dir : undefined;
+    const dir = rawDir === "asc" ? "asc" : "desc";
     filtered = [...filtered].sort((a, b) => compareRows(a, b, sortField, dir));
   }
 
@@ -104,19 +112,22 @@ export function runQuery(
   let nextAfter: string | undefined;
 
   if (query.identity) {
+    const idField = query.identity;
     let start = 0;
     if (page?.after !== undefined) {
       const cursorValue = decodeCursor(page.after);
       if (cursorValue === null) {
         return { version: "", value: [], total, count: 0, pagination };
       }
-      const idx = filtered.findIndex((r) => isObjectRow(r) && String(r[query.identity!]) === cursorValue);
+      const idx = filtered.findIndex(
+        (r) => isObjectRow(r) && Object.hasOwn(r, idField) && String(r[idField]) === cursorValue,
+      );
       start = idx >= 0 ? idx + 1 : filtered.length;
     }
     pageRows = filtered.slice(start, start + limit);
     const lastRow = pageRows[pageRows.length - 1];
-    if (start + limit < total && isObjectRow(lastRow)) {
-      nextAfter = encodeCursor(lastRow[query.identity!] as string | number);
+    if (start + limit < total && isObjectRow(lastRow) && Object.hasOwn(lastRow, idField)) {
+      nextAfter = encodeCursor(lastRow[idField] as string | number);
     }
   } else {
     const offset = Math.max(page?.offset ?? 0, 0);

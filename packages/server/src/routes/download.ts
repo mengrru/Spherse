@@ -13,11 +13,18 @@ import { forbidden, notFound } from "../errors.js";
 
 const BLOCKED_SEGMENTS = new Set([".git", "node_modules"]);
 
+function normalizeSegment(segment: string): string {
+  const colonIdx = segment.indexOf(":");
+  const withoutStream = colonIdx === -1 ? segment : segment.slice(0, colonIdx);
+  const stripped = withoutStream.replace(/[. ]+$/, "");
+  return (stripped.length > 0 ? stripped : segment).toLowerCase();
+}
+
 function hasBlockedSegment(relativePath: string): boolean {
   return relativePath
     .replace(/\\/g, "/")
     .split("/")
-    .some((segment) => BLOCKED_SEGMENTS.has(segment.toLowerCase()));
+    .some((segment) => BLOCKED_SEGMENTS.has(normalizeSegment(segment)));
 }
 
 function contentDispositionFilename(basename: string): string {

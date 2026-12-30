@@ -210,9 +210,12 @@ describe("llmAccessPolicy move sources", () => {
     expect(llm.canMoveSource("CHANGELOG.md")).toBe(true);
   });
 
-  it("keeps non-rootIndex readable categories as move source (existing behavior)", () => {
-    expect(llm.canMoveSource(".spherse/attachments/img.png")).toBe(true);
-    expect(llm.canMoveSource(".spherse/project.yaml")).toBe(true);
+  it("rejects non-writable .spherse categories as move source", () => {
+    expect(llm.canMoveSource(".spherse/attachments/img.png")).toBe(false);
+    expect(llm.canMoveSource(".spherse/project.yaml")).toBe(false);
+    expect(llm.canMoveSource(".spherse")).toBe(false);
+    expect(llm.canMoveSource(".spherse/agents")).toBe(false);
+    expect(llm.canMoveSource(".spherse/agents/bot-abc123")).toBe(false);
   });
 
   it("still rejects unreadable and temp categories as move source", () => {

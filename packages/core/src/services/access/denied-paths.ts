@@ -1,4 +1,5 @@
 import { isAbsolute, normalize, win32 } from "../../utils/paths.js";
+import { normalizePolicyPath } from "../../utils/path-safety.js";
 import { categorizePath } from "./path-category.js";
 
 export function normalizeProjectRelativePath(input: string): string | null {
@@ -36,11 +37,15 @@ export function normalizeDeniedPaths(inputs: readonly string[]): string[] {
 
   for (const input of inputs) {
     const normalized = normalizeDeniedPath(input);
-    if (!normalized || seen.has(normalized)) {
+    if (!normalized) {
+      continue;
+    }
+    const dedupeKey = normalizePolicyPath(normalized).toLowerCase();
+    if (seen.has(dedupeKey)) {
       continue;
     }
 
-    seen.add(normalized);
+    seen.add(dedupeKey);
     deniedPaths.push(normalized);
   }
 

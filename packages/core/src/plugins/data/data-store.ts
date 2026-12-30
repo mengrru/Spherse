@@ -7,7 +7,7 @@ import { dirname } from "../../utils/paths.js";
 import { OutlineCache } from "./outline-cache.js";
 import { buildOutline } from "./outline.js";
 import { checkManifestHealth, readManifestFromDoc } from "./manifest.js";
-import { getByDotPath, getRawByDotPath } from "./dot-path.js";
+import { assertNoPrototypeKeys, getByDotPath, getRawByDotPath, isPrototypeKey, splitDotPath } from "./dot-path.js";
 import { runQuery, DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT } from "./query-engine.js";
 import { validateMutationArgs } from "./validate.js";
 import { isReservedKey, resolveDataFile } from "./path-guard.js";
@@ -180,14 +180,22 @@ export function createDataStore(opts: CreateDataStoreOptions): DataStore {
   }
 
   function manifestQueriesOf(raw: unknown): Record<string, unknown> {
-    return typeof raw === "object" && raw !== null && !Array.isArray(raw) && typeof (raw as { queries?: unknown }).queries === "object"
-      ? ((raw as { queries: Record<string, unknown> }).queries ?? {})
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw) || !Object.hasOwn(raw, "queries")) {
+      return {};
+    }
+    const queries = (raw as { queries?: unknown }).queries;
+    return typeof queries === "object" && queries !== null && !Array.isArray(queries)
+      ? (queries as Record<string, unknown>)
       : {};
   }
 
   function manifestMutationsOf(raw: unknown): Record<string, unknown> {
-    return typeof raw === "object" && raw !== null && !Array.isArray(raw) && typeof (raw as { mutations?: unknown }).mutations === "object"
-      ? ((raw as { mutations: Record<string, unknown> }).mutations ?? {})
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw) || !Object.hasOwn(raw, "mutations")) {
+      return {};
+    }
+    const mutations = (raw as { mutations?: unknown }).mutations;
+    return typeof mutations === "object" && mutations !== null && !Array.isArray(mutations)
+      ? (mutations as Record<string, unknown>)
       : {};
   }
 
@@ -207,7 +215,7 @@ export function createDataStore(opts: CreateDataStoreOptions): DataStore {
       }
       const row: Record<string, unknown> = { ...validated.value };
       for (const [field, gen] of Object.entries(mutation.auto ?? {})) {
-        if (field === mutation.match) continue;
+        if (field === mutation.match || isPrototypeKey(field)) continue;
         row[field] = gen === "uuid" ? uuid() : new Date().toISOString();
       }
       target.value.push(row);
@@ -219,12 +227,18 @@ export function createDataStore(opts: CreateDataStoreOptions): DataStore {
         throw new ManifestStaleError(entryName, "mutation", validNames);
       }
       if (!mutation.match) throw new Error(`mutation "${mutation.op}" requires a match field`);
-      const matchValue = validated.value[mutation.match];
+      const matchField = mutation.match;
+      const matchValue = validated.value[matchField];
       const idx = target.value.findIndex(
-        (r) => typeof r === "object" && r !== null && !Array.isArray(r) && (r as Record<string, unknown>)[mutation.match!] === matchValue,
+        (r) =>
+          typeof r === "object" &&
+          r !== null &&
+          !Array.isArray(r) &&
+          Object.hasOwn(r, matchField) &&
+          (r as Record<string, unknown>)[matchField] === matchValue,
       );
       if (idx < 0) {
-        throw new Error(`no entry with ${mutation.match}=${JSON.stringify(matchValue)} in ${mutation.path}`);
+        throw new Error(`no entry with ${matchField}=${JSON.stringify(matchValue)} in ${mutation.path}`);
       }
       if (mutation.op === "remove") {
         const [removed] = target.value.splice(idx, 1);
@@ -232,35 +246,39 @@ export function createDataStore(opts: CreateDataStoreOptions): DataStore {
       }
       const row = target.value[idx] as Record<string, unknown>;
       for (const [field, value] of Object.entries(validated.value)) {
-        if (field === mutation.match) continue;
+        if (field === matchField || isPrototypeKey(field)) continue;
         row[field] = value;
       }
       for (const [field, gen] of Object.entries(mutation.auto ?? {})) {
-        if (field === mutation.match || validated.value[field] !== undefined) continue;
+        if (field === matchField || isPrototypeKey(field) || Object.hasOwn(validated.value, field)) continue;
         row[field] = gen === "uuid" ? uuid() : new Date().toISOString();
       }
       return row;
     }
 
     if (mutation.op === "set") {
-      const parentPath = mutation.path.includes(".")
-        ? mutation.path.slice(0, mutation.path.lastIndexOf("."))
-        : ".";
-      const leaf = mutation.path.includes(".") ? mutation.path.slice(mutation.path.lastIndexOf(".") + 1) : mutation.path;
+      const segments = splitDotPath(mutation.path);
+      if (!segments) {
+        throw new ManifestStaleError(entryName, "mutation", validNames);
+      }
+      const leaf = segments[segments.length - 1];
+      const parentPath = segments.length > 1 ? segments.slice(0, -1).join(".") : ".";
       const parent = getRawByDotPath(doc, parentPath);
       if (parent.missing || typeof parent.value !== "object" || parent.value === null || Array.isArray(parent.value)) {
         throw new ManifestStaleError(entryName, "mutation", validNames);
       }
+      const parentObj = parent.value as Record<string, unknown>;
       const patch: Record<string, unknown> = { ...validated.value };
       for (const [field, gen] of Object.entries(mutation.auto ?? {})) {
+        if (isPrototypeKey(field)) continue;
         patch[field] = gen === "uuid" ? uuid() : new Date().toISOString();
       }
-      const target = (parent.value as Record<string, unknown>)[leaf];
-      (parent.value as Record<string, unknown>)[leaf] = {
-        ...(typeof target === "object" && target !== null && !Array.isArray(target) ? target : {}),
+      const existing = Object.hasOwn(parentObj, leaf) ? parentObj[leaf] : undefined;
+      parentObj[leaf] = {
+        ...(typeof existing === "object" && existing !== null && !Array.isArray(existing) ? existing : {}),
         ...patch,
       };
-      return (parent.value as Record<string, unknown>)[leaf];
+      return parentObj[leaf];
     }
 
     throw new Error(`unsupported mutation op: ${mutation.op}`);
@@ -284,9 +302,10 @@ export function createDataStore(opts: CreateDataStoreOptions): DataStore {
       const loaded = await loadDoc(rel);
       const manifest = readManifestFromDoc(loaded.doc);
       if (!manifest) {
-        throw new UnknownEntryError(name, "mutation", Object.keys(manifestMutationsOf(loaded.doc.$manifest)));
+        const rawManifest = Object.hasOwn(loaded.doc, "$manifest") ? loaded.doc.$manifest : undefined;
+        throw new UnknownEntryError(name, "mutation", Object.keys(manifestMutationsOf(rawManifest)));
       }
-      const mutation = manifest.mutations[name];
+      const mutation = Object.hasOwn(manifest.mutations, name) ? manifest.mutations[name] : undefined;
       if (!mutation) {
         throw new UnknownEntryError(name, "mutation", Object.keys(manifest.mutations));
       }
@@ -358,7 +377,7 @@ export function createDataStore(opts: CreateDataStoreOptions): DataStore {
       if (opts.key !== undefined) {
         if (typeof opts.key !== "string" || !opts.key) throw new Error("key must be a non-empty string");
         if (isReservedKey(opts.key)) throw new ForbiddenKeyError(opts.key);
-        const value = opts.key in loaded.doc ? loaded.doc[opts.key] : null;
+        const value = Object.hasOwn(loaded.doc, opts.key) ? loaded.doc[opts.key] : null;
         return { version: loaded.version, value };
       }
       if (opts.path === undefined) {
@@ -393,9 +412,9 @@ export function createDataStore(opts: CreateDataStoreOptions): DataStore {
       const rel = resolveDataFile(projectRoot, file);
       const loaded = await loadDoc(rel);
       const manifest = readManifestFromDoc(loaded.doc);
-      const query = manifest?.queries[name];
-      if (!query) {
-        const raw = loaded.doc.$manifest;
+      const query = manifest && Object.hasOwn(manifest.queries, name) ? manifest.queries[name] : undefined;
+      if (!manifest || !query) {
+        const raw = Object.hasOwn(loaded.doc, "$manifest") ? loaded.doc.$manifest : undefined;
         throw new UnknownEntryError(
           name,
           "query",
@@ -417,11 +436,12 @@ export function createDataStore(opts: CreateDataStoreOptions): DataStore {
     },
 
     async rawSet(file, key, value, opts): Promise<WriteResult> {
+      assertNoPrototypeKeys(value);
       return writeRaw(
         file,
         key,
         (doc) => {
-          if (deepEqual(doc[key], value)) return false;
+          if (Object.hasOwn(doc, key) && deepEqual(doc[key], value)) return false;
           doc[key] = value;
           return true;
         },
@@ -434,7 +454,7 @@ export function createDataStore(opts: CreateDataStoreOptions): DataStore {
         file,
         key,
         (doc) => {
-          if (!(key in doc)) return false;
+          if (!Object.hasOwn(doc, key)) return false;
           delete doc[key];
           return true;
         },

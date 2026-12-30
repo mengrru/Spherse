@@ -1,12 +1,47 @@
+import { ForbiddenKeyError } from "./types.js";
+
 export interface DotPathResult {
   value: unknown;
   missing: boolean;
 }
 
 const ROOT_PATH = ".";
+const FORBIDDEN_PROTO_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+export function isPrototypeKey(key: string): boolean {
+  return FORBIDDEN_PROTO_KEYS.has(key);
+}
 
 export function isReservedSegment(segment: string): boolean {
-  return segment.startsWith("$");
+  return segment.startsWith("$") || isPrototypeKey(segment);
+}
+
+export function findForbiddenPrototypeKey(value: unknown, seen = new WeakSet<object>()): string | null {
+  if (typeof value !== "object" || value === null) return null;
+  if (seen.has(value)) return null;
+  seen.add(value);
+
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const bad = findForbiddenPrototypeKey(item, seen);
+      if (bad !== null) return bad;
+    }
+    return null;
+  }
+
+  for (const key of Object.keys(value)) {
+    if (isPrototypeKey(key)) return key;
+    const bad = findForbiddenPrototypeKey((value as Record<string, unknown>)[key], seen);
+    if (bad !== null) return bad;
+  }
+  return null;
+}
+
+export function assertNoPrototypeKeys(value: unknown): void {
+  const bad = findForbiddenPrototypeKey(value);
+  if (bad !== null) {
+    throw new ForbiddenKeyError(bad);
+  }
 }
 
 export function splitDotPath(path: string): string[] | null {
@@ -41,7 +76,7 @@ export function getByDotPath(root: unknown, path: string): DotPathResult {
       return { value: undefined, missing: true };
     }
     const record = current as Record<string, unknown>;
-    if (!(segment in record)) return { value: undefined, missing: true };
+    if (!Object.hasOwn(record, segment)) return { value: undefined, missing: true };
     current = record[segment];
   }
   return { value: current, missing: false };
@@ -61,7 +96,7 @@ export function getRawByDotPath(root: unknown, path: string): DotPathResult {
       return { value: undefined, missing: true };
     }
     const record = current as Record<string, unknown>;
-    if (!(segment in record)) return { value: undefined, missing: true };
+    if (!Object.hasOwn(record, segment)) return { value: undefined, missing: true };
     current = record[segment];
   }
   return { value: current, missing: false };

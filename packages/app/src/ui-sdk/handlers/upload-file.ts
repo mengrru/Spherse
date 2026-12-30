@@ -44,6 +44,13 @@ type DirPathValidation =
   | { ok: true; dirPath: string }
   | { ok: false; forbidden: boolean };
 
+function normalizeSegment(segment: string): string {
+  const colonIdx = segment.indexOf(":");
+  const withoutStream = colonIdx === -1 ? segment : segment.slice(0, colonIdx);
+  const stripped = withoutStream.replace(/[. ]+$/, "");
+  return (stripped.length > 0 ? stripped : segment).toLowerCase();
+}
+
 function validateDirPath(value: unknown): DirPathValidation {
   if (value === undefined || value === null) return { ok: true, dirPath: "" };
   if (typeof value !== "string") return { ok: false, forbidden: false };
@@ -54,7 +61,7 @@ function validateDirPath(value: unknown): DirPathValidation {
   for (const segment of segments) {
     if (!segment || segment === "." || segment === "..") return { ok: false, forbidden: false };
   }
-  if (segments[0].toLowerCase() === ".spherse") return { ok: false, forbidden: true };
+  if (normalizeSegment(segments[0]) === ".spherse") return { ok: false, forbidden: true };
   return { ok: true, dirPath };
 }
 

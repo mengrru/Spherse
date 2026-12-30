@@ -1,5 +1,5 @@
 import type { Manifest, ManifestHealth, ManifestMutation, ManifestQuery } from "./types.js";
-import { stripReservedKeys } from "./dot-path.js";
+import { isReservedSegment, stripReservedKeys } from "./dot-path.js";
 
 const SHAPE_SAMPLE_COUNT = 5;
 const ENUM_PROBE_LIMIT = 8;
@@ -21,7 +21,7 @@ function probeStringEnum(rows: Row[], field: string): string | null {
   const distinct = new Set<string>();
   let probed = 0;
   for (const row of rows) {
-    const v = row[field];
+    const v = Object.hasOwn(row, field) ? row[field] : undefined;
     if (v === undefined) return null;
     if (typeof v !== "string") return null;
     distinct.add(v);
@@ -41,7 +41,7 @@ function describeArray(arr: unknown[]): string {
     const probeRows = objectRows.slice(0, SHAPE_SAMPLE_COUNT);
     for (const row of probeRows) {
       for (const [k, v] of Object.entries(row)) {
-        if (k.startsWith("$")) continue;
+        if (isReservedSegment(k)) continue;
         if (!fields.has(k)) fields.set(k, typeName(v));
       }
     }
@@ -59,7 +59,7 @@ function describeArray(arr: unknown[]): string {
 function describeValue(value: unknown, depth: number): string {
   if (Array.isArray(value)) return describeArray(value);
   if (typeof value === "object" && value !== null) {
-    const entries = Object.entries(value).filter(([k]) => !k.startsWith("$"));
+    const entries = Object.entries(value).filter(([k]) => !isReservedSegment(k));
     if (depth >= 2 || entries.length === 0) return "object";
     const inner = entries
       .slice(0, 8)
@@ -138,7 +138,7 @@ export function buildOutline(
     if (Array.isArray(value)) {
       const rows = value.filter((r): r is Row => typeof r === "object" && r !== null && !Array.isArray(r));
       if (rows.length > 0 && rows.length === value.length) {
-        for (const field of Object.keys(rows[0]).slice(0, 12)) {
+        for (const field of Object.keys(rows[0]).filter((k) => !isReservedSegment(k)).slice(0, 12)) {
           enumProbes.set(`${key}.${field}`, probeStringEnum(rows.slice(0, 20), field));
         }
       }

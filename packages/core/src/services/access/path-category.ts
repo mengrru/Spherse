@@ -1,5 +1,5 @@
-import { normalize } from "../../utils/paths.js";
 import { PROJECT_META_DIR } from "../../types.js";
+import { normalizePolicyPath } from "../../utils/path-safety.js";
 
 export interface PathRule {
   readonly match: RegExp;
@@ -59,25 +59,35 @@ const PATH_PATTERNS: Record<string, string | readonly string[]> = {
   spherseOther: `${PROJECT_META_DIR}/**`,
 };
 
-const CASE_INSENSITIVE_CATEGORIES = new Set(["rootIndex"]);
-
 const CATEGORY_ORDER = Object.keys(PATH_PATTERNS) as Exclude<PathCategory, "userFiles">[];
 
+const ruleRegexCache = new WeakMap<RegExp, RegExp>();
+
+function toPolicyRuleRegex(re: RegExp): RegExp {
+  let cached = ruleRegexCache.get(re);
+  if (!cached) {
+    const cleanedFlags = re.flags.replace(/[gy]/g, "");
+    const flags = cleanedFlags.includes("i") ? cleanedFlags : `${cleanedFlags}i`;
+    cached = new RegExp(re.source, flags);
+    ruleRegexCache.set(re, cached);
+  }
+  return cached;
+}
+
 export function categorizePath(relativePath: string, extraRules?: ReadonlyArray<PathRule>): PathCategory {
-  const p = normalizeInput(relativePath);
+  const p = normalizePolicyPath(relativePath);
   if (extraRules) {
     for (const rule of extraRules) {
-      if (rule.match.test(p)) return rule.category;
+      if (toPolicyRuleRegex(rule.match).test(p)) return rule.category;
     }
   }
   for (const category of CATEGORY_ORDER) {
     const pattern = PATH_PATTERNS[category];
-    const caseInsensitive = CASE_INSENSITIVE_CATEGORIES.has(category);
     if (typeof pattern === "string") {
-      if (globToRegex(pattern, caseInsensitive).test(p)) return category;
+      if (globToRegex(pattern).test(p)) return category;
     } else {
       for (const candidate of pattern) {
-        if (globToRegex(candidate, caseInsensitive).test(p)) return category;
+        if (globToRegex(candidate).test(p)) return category;
       }
     }
   }
@@ -85,32 +95,26 @@ export function categorizePath(relativePath: string, extraRules?: ReadonlyArray<
 }
 
 export function ruleForPath(relativePath: string, extraRules?: ReadonlyArray<PathRule>): PathRule | null {
-  const p = normalizeInput(relativePath);
+  const p = normalizePolicyPath(relativePath);
   if (!extraRules) return null;
   for (const rule of extraRules) {
-    if (rule.match.test(p)) return rule;
+    if (toPolicyRuleRegex(rule.match).test(p)) return rule;
   }
   return null;
 }
 
 const regexCache = new Map<string, RegExp>();
 
-function globToRegex(glob: string, caseInsensitive = false): RegExp {
-  const cacheKey = caseInsensitive ? `${glob}#i` : glob;
-  let re = regexCache.get(cacheKey);
+function globToRegex(glob: string): RegExp {
+  let re = regexCache.get(glob);
   if (!re) {
     const escaped = glob
       .replace(/[.+^${}()|[\]\\]/g, "\\$&")
       .replace(/\/\*\*/g, "::SUBTREE::")
       .replace(/\*/g, "[^/]*")
       .replace(/::SUBTREE::/g, "(/.*)?");
-    re = new RegExp(`^${escaped}$`, caseInsensitive ? "i" : undefined);
-    regexCache.set(cacheKey, re);
+    re = new RegExp(`^${escaped}$`, "i");
+    regexCache.set(glob, re);
   }
   return re;
-}
-
-function normalizeInput(input: string): string {
-  const normalized = normalize(input.replace(/\\/g, "/"));
-  return normalized.replace(/^\.\/+/, "");
 }
