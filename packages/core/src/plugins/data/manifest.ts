@@ -63,9 +63,15 @@ export const dataManifestSchema = Type.Object({
 type ManifestShape = Static<typeof dataManifestSchema>;
 
 const MANIFEST_SUPPORTED_VERSION = 1;
+const VALID_PARAM_TYPES: ReadonlySet<string> = new Set(["enum", "field", "string", "integer", "boolean"]);
+const VALID_FIELD_TYPES: ReadonlySet<string> = new Set(["string", "integer", "number", "boolean", "enum"]);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 
 function sanitizeParams(raw: unknown): Record<string, ManifestParam> | undefined {
@@ -74,11 +80,15 @@ function sanitizeParams(raw: unknown): Record<string, ManifestParam> | undefined
   const out: Record<string, ManifestParam> = {};
   for (const [k, v] of Object.entries(raw)) {
     if (isPrototypeKey(k) || !isPlainObject(v)) continue;
-    const param = v as unknown as ManifestParam;
-    if (param.type === "field" && typeof param.default === "string" && isReservedSegment(param.default)) {
-      const { default: _dropped, ...rest } = param;
-      out[k] = rest;
-      continue;
+    if (typeof v.type !== "string" || !VALID_PARAM_TYPES.has(v.type)) continue;
+    if (v.values !== undefined && !isStringArray(v.values)) continue;
+    const param: ManifestParam = {
+      type: v.type as ManifestParam["type"],
+      ...(v.values !== undefined ? { values: v.values } : {}),
+      ...(typeof v.desc === "string" ? { desc: v.desc } : {}),
+    };
+    if (typeof v.default === "string" && !(param.type === "field" && isReservedSegment(v.default))) {
+      param.default = v.default;
     }
     out[k] = param;
   }
@@ -92,6 +102,8 @@ function sanitizeFields(raw: unknown): { ok: true; value: Record<string, Manifes
   for (const [k, v] of Object.entries(raw)) {
     if (isPrototypeKey(k)) return { ok: false };
     if (!isPlainObject(v)) return { ok: false };
+    if (typeof v.type !== "string" || !VALID_FIELD_TYPES.has(v.type)) return { ok: false };
+    if (v.values !== undefined && !isStringArray(v.values)) return { ok: false };
     const rule = v as unknown as ManifestFieldRule;
     if (rule.default !== undefined && findForbiddenPrototypeKey(rule.default) !== null) {
       return { ok: false };

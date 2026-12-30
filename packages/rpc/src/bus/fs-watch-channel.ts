@@ -12,9 +12,18 @@ const WATCHED_CATEGORIES: ReadonlySet<PathCategory> = new Set([
   "skills",
 ]);
 
+const IGNORED_SEGMENTS: ReadonlySet<string> = new Set(["node_modules", ".git"]);
+
+function normalizeWatchSegment(segment: string): string {
+  const colonIdx = segment.indexOf(":");
+  const withoutStream = colonIdx === -1 ? segment : segment.slice(0, colonIdx);
+  const stripped = withoutStream.replace(/[. ]+$/, "");
+  return (stripped.length > 0 ? stripped : segment).toLowerCase();
+}
+
 function shouldReport(relPath: string): boolean {
   const segments = relPath.split("/");
-  if (segments.includes("node_modules") || segments.includes(".git")) return false;
+  if (segments.some((segment) => IGNORED_SEGMENTS.has(normalizeWatchSegment(segment)))) return false;
   if (segments[segments.length - 1].endsWith(".spdata.tmp")) return false;
   return WATCHED_CATEGORIES.has(categorizePath(relPath));
 }

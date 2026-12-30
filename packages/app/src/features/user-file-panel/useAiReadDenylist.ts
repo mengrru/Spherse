@@ -1,14 +1,8 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useI18n } from "@spherse/i18n/react";
+import { normalizePolicySegment } from "../../lib/policy-path";
 import type { ProjectRpcClient } from "../../lib/rpc/typed";
-
-function normalizePolicySegment(segment: string): string {
-  const colonIdx = segment.indexOf(":");
-  const withoutStream = colonIdx === -1 ? segment : segment.slice(0, colonIdx);
-  const stripped = withoutStream.replace(/[. ]+$/, "");
-  return (stripped.length > 0 ? stripped : segment).toLowerCase();
-}
 
 function policyKey(path: string): string {
   return path.split("/").map(normalizePolicySegment).join("/");

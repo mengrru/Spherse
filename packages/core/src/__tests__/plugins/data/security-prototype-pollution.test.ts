@@ -83,8 +83,10 @@ describe("path-guard NTFS and case hardening", () => {
     }
   });
 
-  it("still allows exact lowercase .spherse/data/cards/*.data.json and regular user data files", () => {
+  it("still allows exact lowercase .spherse/data/cards/*.data.json (including ./ and // forms) and regular user data files", () => {
     expect(resolveDataFile(root, ".spherse/data/cards/c1.data.json")).toBe(".spherse/data/cards/c1.data.json");
+    expect(resolveDataFile(root, "./.spherse/data/cards/c1.data.json")).toBe(".spherse/data/cards/c1.data.json");
+    expect(resolveDataFile(root, ".spherse//data/cards/c1.data.json")).toBe(".spherse/data/cards/c1.data.json");
     expect(resolveDataFile(root, "game.data.json")).toBe("game.data.json");
   });
 });
@@ -240,6 +242,46 @@ describe("manifest, validate, query-engine, and outline prototype hardening", ()
     expect(outline).not.toContain("evil");
   });
 
+  it("rejects unknown field types, nested prototype args, and non-string param defaults", () => {
+    const parsed = parseManifest({
+      version: 1,
+      queries: {
+        q1: {
+          path: "todos",
+          params: {
+            sort: { type: "field", default: 123 },
+            badType: { type: "object" },
+          },
+        },
+      },
+      mutations: {
+        badType: { op: "append", path: "todos", fields: { payload: { type: "object" } } },
+        good: { op: "append", path: "todos", fields: { title: { type: "string", required: true } } },
+      },
+    });
+    expect(parsed).not.toBeNull();
+    expect(parsed!.queries.q1.params?.sort?.default).toBeUndefined();
+    expect(parsed!.queries.q1.params?.badType).toBeUndefined();
+    expect(Object.keys(parsed!.mutations)).toEqual(["good"]);
+
+    const directMutation = {
+      op: "append" as const,
+      path: "todos",
+      fields: { payload: { type: "object" as unknown as "string" } },
+    };
+    expect(() =>
+      validateMutationArgs(directMutation, { payload: JSON.parse('{"__proto__":{"p":1}}') as unknown }),
+    ).toThrow(DataValidationError);
+    expect(() => validateMutationArgs(directMutation, { payload: { safe: 1 } })).toThrow(DataValidationError);
+
+    const directQuery = {
+      path: "todos",
+      params: { sort: { type: "field" as const, default: 123 as unknown as string } },
+    };
+    expect(() => validateQueryParams(directQuery, {})).not.toThrow();
+    expect(validateQueryParams(directQuery, {}).values).toEqual({});
+  });
+
   it("readManifestFromDoc and checkManifestHealth ignore inherited $manifest", () => {
     const proto = { $manifest: { version: 1, queries: {}, mutations: {} } };
     const child = Object.create(proto) as Record<string, unknown>;
@@ -335,5 +377,17 @@ describe("DataStore end-to-end prototype pollution protection", () => {
     await expect(store.query(FILE, "toString", {})).rejects.toThrow(UnknownEntryError);
     await expect(store.mutate(FILE, "toString", {})).rejects.toThrow(UnknownEntryError);
     await expect(store.mutate(FILE, "constructor", {})).rejects.toThrow(UnknownEntryError);
+
+    await fs.writeFile(
+      abs("cleaned.data.json"),
+      '{"$manifest":{"version":1,"queries":{"__proto__":{"path":"todos"},"good":{"path":"todos"}}},"todos":[]}',
+    );
+    try {
+      await store.query("cleaned.data.json", "missing", {});
+      expect.unreachable();
+    } catch (err) {
+      expect(err).toBeInstanceOf(UnknownEntryError);
+      expect((err as UnknownEntryError).validNames).toEqual(["good"]);
+    }
   });
 });

@@ -1,14 +1,8 @@
+import { normalizePolicySegment } from "../../lib/policy-path";
 import { registerAction } from "../registry";
 import { respond } from "../respond";
 
 const FORBIDDEN_PROTO_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
-
-function normalizeMetaSegment(segment: string): string {
-  const colonIdx = segment.indexOf(":");
-  const withoutStream = colonIdx === -1 ? segment : segment.slice(0, colonIdx);
-  const stripped = withoutStream.replace(/[. ]+$/, "");
-  return (stripped.length > 0 ? stripped : segment).toLowerCase();
-}
 
 function validateFileParam(file: unknown): string | null {
   if (typeof file !== "string" || !file) return null;
@@ -18,7 +12,7 @@ function validateFileParam(file: unknown): string | null {
   for (const segment of segments) {
     if (!segment || segment === "." || segment === "..") return null;
   }
-  if (normalizeMetaSegment(segments[0]) === ".spherse") return null;
+  if (normalizePolicySegment(segments[0]) === ".spherse") return null;
   if (!file.endsWith(".data.json")) return null;
   return file;
 }

@@ -260,5 +260,21 @@ describe("data file name rules", () => {
       key: "a",
     })) as ResultFrame;
     expect(notDataFile).toMatchObject({ type: "result", ok: false, error: { code: -32602 } });
+
+    const protoKey = (await project.call("data.rawSet", {
+      file: "game.data.json",
+      key: "__proto__",
+      value: { polluted: true },
+    })) as ResultFrame;
+    expect(protoKey).toMatchObject({ type: "result", ok: false, error: { code: 101 } });
+    expect(protoKey.error?.data).toMatchObject({ code: "forbidden_key" });
+
+    const nestedProto = (await project.call("data.rawSet", {
+      file: "game.data.json",
+      key: "payload",
+      value: JSON.parse('{"nested":{"__proto__":{"polluted":true}}}') as unknown,
+    })) as ResultFrame;
+    expect(nestedProto).toMatchObject({ type: "result", ok: false, error: { code: 101 } });
+    expect(nestedProto.error?.data).toMatchObject({ code: "forbidden_key" });
   });
 });

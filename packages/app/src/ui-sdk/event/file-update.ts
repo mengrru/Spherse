@@ -1,4 +1,5 @@
 import type { FsWatchChangeEvent } from "@spherse/contracts";
+import { normalizePolicySegment } from "../../lib/policy-path";
 
 export const FILE_UPDATE_DEBOUNCE_MS = 300;
 
@@ -6,10 +7,7 @@ export function isProtectedMetaPath(normalizedPath: string): boolean {
   if (!normalizedPath) return false;
   const firstSlash = normalizedPath.indexOf("/");
   const firstSegment = firstSlash === -1 ? normalizedPath : normalizedPath.slice(0, firstSlash);
-  const colonIdx = firstSegment.indexOf(":");
-  const withoutStream = colonIdx === -1 ? firstSegment : firstSegment.slice(0, colonIdx);
-  const stripped = withoutStream.replace(/[. ]+$/, "");
-  return (stripped.length > 0 ? stripped : firstSegment).toLowerCase() === ".spherse";
+  return normalizePolicySegment(firstSegment) === ".spherse";
 }
 
 function normalizeSegments(input: string, allowEmpty: boolean): string | null {

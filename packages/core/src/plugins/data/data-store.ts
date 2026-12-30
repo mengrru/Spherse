@@ -412,14 +412,17 @@ export function createDataStore(opts: CreateDataStoreOptions): DataStore {
       const rel = resolveDataFile(projectRoot, file);
       const loaded = await loadDoc(rel);
       const manifest = readManifestFromDoc(loaded.doc);
-      const query = manifest && Object.hasOwn(manifest.queries, name) ? manifest.queries[name] : undefined;
-      if (!manifest || !query) {
+      if (!manifest) {
         const raw = Object.hasOwn(loaded.doc, "$manifest") ? loaded.doc.$manifest : undefined;
         throw new UnknownEntryError(
           name,
           "query",
           raw === undefined ? [] : Object.keys(manifestQueriesOf(raw)),
         );
+      }
+      const query = Object.hasOwn(manifest.queries, name) ? manifest.queries[name] : undefined;
+      if (!query) {
+        throw new UnknownEntryError(name, "query", Object.keys(manifest.queries));
       }
       const health = checkManifestHealth(loaded.doc, manifest);
       if (health.staleQueries.includes(name)) {

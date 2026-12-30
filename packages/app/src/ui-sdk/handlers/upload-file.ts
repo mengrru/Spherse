@@ -5,6 +5,7 @@ import { INVALID_NAME_RE } from "../../components/file-tree/tree-model";
 import { invalidateProjectFileQueries } from "../../queries/content";
 import { getErrorCode } from "../../lib/rpc/errors";
 import { isFeatureEnabled } from "../../lib/feature-registry";
+import { normalizePolicySegment } from "../../lib/policy-path";
 
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 
@@ -44,24 +45,19 @@ type DirPathValidation =
   | { ok: true; dirPath: string }
   | { ok: false; forbidden: boolean };
 
-function normalizeSegment(segment: string): string {
-  const colonIdx = segment.indexOf(":");
-  const withoutStream = colonIdx === -1 ? segment : segment.slice(0, colonIdx);
-  const stripped = withoutStream.replace(/[. ]+$/, "");
-  return (stripped.length > 0 ? stripped : segment).toLowerCase();
-}
-
 function validateDirPath(value: unknown): DirPathValidation {
   if (value === undefined || value === null) return { ok: true, dirPath: "" };
   if (typeof value !== "string") return { ok: false, forbidden: false };
   const dirPath = value.trim();
   if (!dirPath) return { ok: true, dirPath: "" };
-  if (dirPath.startsWith("/") || dirPath.includes("\\")) return { ok: false, forbidden: false };
+  if (dirPath.startsWith("/") || dirPath.includes("\\") || /^[a-zA-Z]:/.test(dirPath)) {
+    return { ok: false, forbidden: false };
+  }
   const segments = dirPath.split("/");
   for (const segment of segments) {
     if (!segment || segment === "." || segment === "..") return { ok: false, forbidden: false };
   }
-  if (normalizeSegment(segments[0]) === ".spherse") return { ok: false, forbidden: true };
+  if (normalizePolicySegment(segments[0]) === ".spherse") return { ok: false, forbidden: true };
   return { ok: true, dirPath };
 }
 

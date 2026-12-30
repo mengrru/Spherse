@@ -194,4 +194,12 @@ describe("createMoveFileTool", () => {
     const result = await tool.execute("tc1", { source: "Dir", destination: "dir/backup" }, undefined as any);
     expect(firstText(result)).toContain("Cannot move into itself");
   });
+
+  it("allows moving POSIX files whose names share a colon prefix", async () => {
+    await writeFile(projectRoot, "notes/10:30.md", "meeting");
+    const tool = createMoveFileTool(writeDeps(projectRoot, undefined, mutex));
+    const result = await tool.execute("tc1", { source: "notes/10:30.md", destination: "notes/10:45.md" }, undefined as any);
+    expect(firstText(result)).toContain("Successfully moved");
+    expect(await readFile(projectRoot, "notes/10:45.md")).toBe("meeting");
+  });
 });

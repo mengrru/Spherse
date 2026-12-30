@@ -18,6 +18,8 @@ function checkValueType(value: unknown, type: FieldType, values?: string[]): str
       if (typeof value !== "string") return "expected string (enum)";
       if (values && !values.includes(value)) return `value must be one of: ${values.join(", ")}`;
       return null;
+    default:
+      return "unsupported field type";
   }
 }
 
@@ -70,6 +72,10 @@ export function validateMutationArgs(
       if (rule.required) {
         errors.set(name, "required field missing");
       }
+      continue;
+    }
+    if (findForbiddenPrototypeKey(raw) !== null) {
+      errors.set(name, "value contains reserved prototype key");
       continue;
     }
     const err = checkValueType(raw, rule.type, rule.values);
@@ -198,7 +204,7 @@ export function validateQueryParams(
 
   for (const [name, rule] of Object.entries(declared)) {
     if (isPrototypeKey(name)) continue;
-    if (rule.default === undefined || Object.hasOwn(values, name)) continue;
+    if (typeof rule.default !== "string" || Object.hasOwn(values, name)) continue;
     if (rule.type === "integer" || rule.type === "boolean") continue;
     if (rule.type === "field" && isReservedSegment(rule.default)) continue;
     values[name] = rule.default;

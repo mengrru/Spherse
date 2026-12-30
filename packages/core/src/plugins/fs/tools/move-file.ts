@@ -67,7 +67,7 @@ export function createMoveFileTool(deps: FileWriteToolDeps): TypeBoxAgentTool<ty
 
       const normSource = normalizePolicyPath(relSource).toLowerCase();
       const normDest = normalizePolicyPath(relDest).toLowerCase();
-      if (relSource === "" || normDest === normSource || normDest.startsWith(`${normSource}/`)) {
+      if (relSource === "" || relDest === relSource || normDest.startsWith(`${normSource}/`)) {
         return {
           content: [{ type: "text" as const, text: `Cannot move into itself: ${params.source} → ${params.destination}` }],
           details: { source: params.source, destination: params.destination },

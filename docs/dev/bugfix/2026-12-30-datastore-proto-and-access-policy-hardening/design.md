@@ -41,7 +41,7 @@
 2. **嵌套载荷递归校验（决策 2.A）**：
    - 提供不抛错的 `findForbiddenPrototypeKey(value): string | null`（基于 `WeakSet` 防环，递归遍历数组元素与普通对象自有键 `Object.keys`）与抛 `ForbiddenKeyError` 的 `assertNoPrototypeKeys(value)`；
    - `rawSet(file, key, value)` 进入锁前调用 `assertNoPrototypeKeys(value)`；
-   - `parseManifest` 严格保持不抛错契约：对含原型链键或 `findForbiddenPrototypeKey(rule.default) !== null` 的 mutation/query 条目予以丢弃（绝不令 `outline()`/`read()` 崩溃），同时校验 `params`/`fields`/`auto` 为普通对象且丢弃 `op === "set"` 下 `splitDotPath(m.path) === null` 的条目；
+   - `parseManifest` 严格保持不抛错契约：对含原型链键、非法 `type`/`values` 或 `findForbiddenPrototypeKey(rule.default) !== null` 的 mutation/query 条目予以丢弃（绝不令 `outline()`/`read()` 崩溃），丢弃 `op === "set" && path === "."`（其余保留/无效 `set` 路径由 `checkManifestHealth` 标为 stale 并由 `applyMutation` 抛 `ManifestStaleError`），同时校验 `params`/`fields`/`auto` 为普通对象并丢弃非字符串 `param.default`；
    - `validateMutationArgs` 在独立调用场景下同样校验 `mutation.fields`/`auto`/`match`、`args` 键及 `rule.default` 嵌套键不含原型链键（抛 `DataValidationError`）。
 3. **全量 `Object.hasOwn` 替换 `in` 与直接属性读取**：
    - `dot-path.ts`：`getByDotPath` 与 `getRawByDotPath` 改为 `Object.hasOwn(record, segment)`；

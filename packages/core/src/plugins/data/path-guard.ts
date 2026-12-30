@@ -10,14 +10,10 @@ function insideGuardedMeta(relativePath: string): boolean {
 
 export function resolveDataFile(projectRoot: string, file: string): string {
   if (typeof file !== "string" || !file) throw new Error("file must be a non-empty string");
-  const normalized = file.replace(/\\/g, "/");
-  if (!normalized.endsWith(DATA_EXTENSION)) {
+  const rel = toProjectRelativePath(projectRoot, file);
+  if (!rel.endsWith(DATA_EXTENSION)) {
     throw new Error(`data file must end with ${DATA_EXTENSION}: ${file}`);
   }
-  if (insideGuardedMeta(normalized)) {
-    throw new Error("data file must not live inside .spherse/");
-  }
-  const rel = toProjectRelativePath(projectRoot, file);
   if (insideGuardedMeta(rel)) {
     throw new Error("data file must not live inside .spherse/");
   }

@@ -174,6 +174,7 @@ describe("uploadFile action", () => {
     const ctx = makeCtx(makeResources());
     const cases = [
       "/etc",
+      "C:/foo",
       "docs\\sub",
       "foo/../.spherse/skills",
       "docs/..",
