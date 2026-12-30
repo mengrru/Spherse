@@ -1089,6 +1089,12 @@ export const zhCN = {
   "content-browser.unsupported.download": "下载",
   // 占位卡下载失败时的错误提示，{message} 为具体错误信息（网络失败 / 无权限 / 文件不存在等）
   "content-browser.unsupported.downloadFailed": "下载失败：{message}",
+  // 文件浏览器视频播放失败或当前浏览器不支持该编码/格式时，降级提示卡的主标题
+  "content-browser.video.unsupportedTitle": "无法播放此视频",
+  // 文件浏览器视频播放失败或当前浏览器不支持该编码/格式时，降级提示卡的说明文案
+  "content-browser.video.unsupportedDescription": "当前浏览器可能不支持该视频格式或编码，可以重试、下载或用系统默认应用打开。",
+  // 文件浏览器视频播放失败降级提示卡上的「重试」按钮文案
+  "content-browser.video.retry": "重试",
 
   // --- File Tree ---
   // 新建文件按钮

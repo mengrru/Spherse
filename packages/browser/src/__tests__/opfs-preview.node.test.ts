@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { formatPreviewEtag, PREVIEW_MAX_HTML_BYTES } from "@spherse/sdk/preview";
-import { servePreviewResource, type PreviewFileReader } from "../sandbox/opfs-preview.js";
+import {
+  OPFS_PREVIEW_MAX_RANGE_BYTES,
+  servePreviewResource,
+  type PreviewFileReader,
+} from "../sandbox/opfs-preview.js";
 
 function createMemoryReader(files: Record<string, string>): PreviewFileReader {
   const encoder = new TextEncoder();
@@ -101,5 +105,107 @@ describe("servePreviewResource", () => {
       { urlEncoded: true },
     );
     expect(smuggledSlashRes.status).toBe(403);
+  });
+
+  it("caps open-ended and oversized byte ranges to maxRangeBytes and attaches Content-Length on 200", async () => {
+    expect(OPFS_PREVIEW_MAX_RANGE_BYTES).toBe(4 * 1024 * 1024);
+    const bytes = new Uint8Array(25);
+    for (let i = 0; i < bytes.length; i += 1) bytes[i] = i;
+    const reader: PreviewFileReader = async (_rel, select) => {
+      const meta = { size: bytes.byteLength, mtime: 42 };
+      const mode = select(meta);
+      if (mode === "skip") return { ...meta, data: null };
+      const slice = mode ? bytes.subarray(mode.start, mode.end + 1) : bytes;
+      const copy = new Uint8Array(slice.byteLength);
+      copy.set(slice);
+      return { ...meta, data: copy.buffer };
+    };
+
+    const fullRes = await servePreviewResource("/projects/demo", "movie.webm", reader);
+    expect(fullRes.status).toBe(200);
+    expect(fullRes.contentType).toBe("video/webm");
+    expect(fullRes.headers["Content-Length"]).toBe("25");
+    expect(fullRes.headers["Accept-Ranges"]).toBe("bytes");
+
+    const firstChunk = await servePreviewResource("/projects/demo", "movie.webm", reader, {
+      range: "bytes=0-",
+      maxRangeBytes: 10,
+    });
+    expect(firstChunk.status).toBe(206);
+    expect(firstChunk.headers["Content-Range"]).toBe("bytes 0-9/25");
+    expect(firstChunk.headers["Content-Length"]).toBe("10");
+    expect([...new Uint8Array(firstChunk.body)]).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+
+    const tailChunk = await servePreviewResource("/projects/demo", "movie.webm", reader, {
+      range: "bytes=20-",
+      maxRangeBytes: 10,
+    });
+    expect(tailChunk.status).toBe(206);
+    expect(tailChunk.headers["Content-Range"]).toBe("bytes 20-24/25");
+    expect(tailChunk.headers["Content-Length"]).toBe("5");
+    expect([...new Uint8Array(tailChunk.body)]).toEqual([20, 21, 22, 23, 24]);
+
+    const probeChunk = await servePreviewResource("/projects/demo", "movie.webm", reader, {
+      range: "bytes=0-1",
+      maxRangeBytes: 10,
+    });
+    expect(probeChunk.status).toBe(206);
+    expect(probeChunk.headers["Content-Range"]).toBe("bytes 0-1/25");
+    expect(probeChunk.headers["Content-Length"]).toBe("2");
+  });
+
+  it("handles HEAD requests without reading file bytes and keeps 304/HTML/503 branches separate", async () => {
+    const readBytes = vi.fn();
+    const reader: PreviewFileReader = async (_rel, select) => {
+      const meta = { size: 512, mtime: 99 };
+      const mode = select(meta);
+      if (mode === "skip") {
+        return { ...meta, data: null };
+      }
+      readBytes();
+      return { ...meta, data: new ArrayBuffer(meta.size) };
+    };
+
+    const headAsset = await servePreviewResource("/projects/demo", "clip.webm", reader, { head: true });
+    expect(headAsset.status).toBe(200);
+    expect(headAsset.headers["Content-Type"]).toBe("video/webm");
+    expect(headAsset.headers["Content-Length"]).toBe("512");
+    expect(headAsset.headers["Accept-Ranges"]).toBe("bytes");
+    expect(headAsset.body.byteLength).toBe(0);
+    expect(readBytes).not.toHaveBeenCalled();
+
+    const headRange = await servePreviewResource("/projects/demo", "clip.webm", reader, {
+      head: true,
+      range: "bytes=0-",
+      maxRangeBytes: 100,
+    });
+    expect(headRange.status).toBe(206);
+    expect(headRange.headers["Content-Range"]).toBe("bytes 0-99/512");
+    expect(headRange.headers["Content-Length"]).toBe("100");
+    expect(headRange.body.byteLength).toBe(0);
+    expect(readBytes).not.toHaveBeenCalled();
+
+    const headHtml = await servePreviewResource("/projects/demo", "index.html", reader, { head: true });
+    expect(headHtml.status).toBe(200);
+    expect(headHtml.headers["Content-Type"]).toBe("text/html");
+    expect(headHtml.body.byteLength).toBe(0);
+    expect(readBytes).not.toHaveBeenCalled();
+
+    const headNotModified = await servePreviewResource("/projects/demo", "clip.webm", reader, {
+      head: true,
+      ifNoneMatch: formatPreviewEtag(512, 99),
+    });
+    expect(headNotModified.status).toBe(304);
+    expect(headNotModified.body.byteLength).toBe(0);
+
+    const headSdk = await servePreviewResource("/projects/demo", "__spherse-sdk.js", reader, { head: true });
+    expect(headSdk.status).toBe(200);
+    expect(headSdk.body.byteLength).toBe(0);
+
+    const unexpectedNullBody = await servePreviewResource("/projects/demo", "clip.webm", async (_rel, select) => {
+      select({ size: 512, mtime: 99 });
+      return { size: 512, mtime: 99, data: null };
+    });
+    expect(unexpectedNullBody.status).toBe(503);
   });
 });

@@ -33,9 +33,10 @@ type PreviewParams = { projectId: string; "*": string };
 async function handlePreview(req: FastifyRequest<{ Params: PreviewParams }>, reply: FastifyReply): Promise<unknown> {
   const relativePath = req.params["*"];
   const root = req.project!.handle.project.rootPath;
+  const isHead = req.method === "HEAD";
 
   if (isPreviewSdkRequest(relativePath)) {
-    return reply.headers(buildPreviewSdkHeaders()).send(SDK_SOURCE);
+    return reply.headers(buildPreviewSdkHeaders()).send(isHead ? null : SDK_SOURCE);
   }
 
   const policy = serverAccessPolicy(root);
@@ -72,7 +73,7 @@ async function handlePreview(req: FastifyRequest<{ Params: PreviewParams }>, rep
         "Content-Type": "text/plain; charset=utf-8",
         "X-Content-Type-Options": "nosniff",
       })
-      .send("HTML preview file too large");
+      .send(isHead ? null : "HTML preview file too large");
   }
 
   const etag = formatPreviewEtag(stat.size, stat.mtimeMs);
@@ -82,6 +83,11 @@ async function handlePreview(req: FastifyRequest<{ Params: PreviewParams }>, rep
 
   try {
     if (isHtml) {
+      if (isHead) {
+        return reply
+          .headers(buildPreviewHtmlHeaders(ext, etag, { sandboxCsp: true }))
+          .send(null);
+      }
       const buffer = await fs.readFile(absolutePath);
       const payload = Buffer.from(injectPreviewSdk(buffer.toString("utf8")), "utf8");
       return reply
@@ -93,14 +99,22 @@ async function handlePreview(req: FastifyRequest<{ Params: PreviewParams }>, rep
     const range = typeof rangeHeader === "string" ? parseByteRange(rangeHeader, stat.size) : null;
 
     if (range) {
+      const headers = buildPreviewAssetHeaders(ext, etag, { ...range, totalSize: stat.size });
+      if (isHead) {
+        return reply.code(206).headers(headers).send(null);
+      }
       return reply
         .code(206)
-        .headers(buildPreviewAssetHeaders(ext, etag, { ...range, totalSize: stat.size }))
+        .headers(headers)
         .send(createReadStream(absolutePath, { start: range.start, end: range.end }));
     }
 
+    const headers = buildPreviewAssetHeaders(ext, etag, undefined, stat.size);
+    if (isHead) {
+      return reply.headers(headers).send(null);
+    }
     return reply
-      .headers(buildPreviewAssetHeaders(ext, etag))
+      .headers(headers)
       .send(createReadStream(absolutePath));
   } catch {
     throw notFound("Not found");
@@ -128,10 +142,20 @@ export function registerPreviewRoutes(
 
   fastify.get<{ Params: PreviewParams }>(
     "/api/projects/:projectId/preview/*",
+    { exposeHeadRoute: false },
+    async (req, reply) => handlePreview(req, reply),
+  );
+  fastify.head<{ Params: PreviewParams }>(
+    "/api/projects/:projectId/preview/*",
     async (req, reply) => handlePreview(req, reply),
   );
 
   fastify.get<{ Params: PreviewParams & { ticket: string } }>(
+    "/api/projects/:projectId/preview/__ticket/:ticket/*",
+    { exposeHeadRoute: false },
+    async (req, reply) => handlePreview(req as FastifyRequest<{ Params: PreviewParams }>, reply),
+  );
+  fastify.head<{ Params: PreviewParams & { ticket: string } }>(
     "/api/projects/:projectId/preview/__ticket/:ticket/*",
     async (req, reply) => handlePreview(req as FastifyRequest<{ Params: PreviewParams }>, reply),
   );

@@ -21,7 +21,7 @@ export function useContentViewState({ filePath, binary, loading, error, dataUpda
   }, [reload]);
 
   const kind = classifyFileKind(filePath);
-  const findable = !error && !binary && !kind.isImage && !(kind.isHtml && htmlView === "preview");
+  const findable = !error && !binary && !kind.isImage && !kind.isVideo && !(kind.isHtml && htmlView === "preview");
 
   return {
     ...kind,

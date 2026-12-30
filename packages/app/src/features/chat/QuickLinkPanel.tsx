@@ -23,7 +23,7 @@ export function QuickLinkPanel({ projectId, path }: QuickLinkPanelProps) {
   const { content, binary, loading, error, dataUpdatedAt } = useContentFile(projectId, rpc, path);
   const { refreshKey } = useContentRefreshKey(path, dataUpdatedAt);
 
-  const { isMarkdown, isHtml, isImage } = classifyFileKind(path);
+  const { isMarkdown, isHtml, isImage, isVideo } = classifyFileKind(path);
 
   return (
     <div
@@ -39,6 +39,7 @@ export function QuickLinkPanel({ projectId, path }: QuickLinkPanelProps) {
         isMarkdown={isMarkdown}
         isHtml={isHtml}
         isImage={isImage}
+        isVideo={isVideo}
         htmlView="preview"
         isEditing={false}
         editedContent=""

@@ -45,6 +45,7 @@ export function ContentBody({
     isMarkdown: view.isMarkdown,
     isHtml: view.isHtml,
     isImage: view.isImage,
+    isVideo: view.isVideo,
     htmlView: view.htmlView,
     isEditing,
     editedContent,
@@ -58,7 +59,7 @@ export function ContentBody({
 
   if (!textSelectionEnabled) return <ContentView {...viewProps} />;
   return (
-    <TextSelectionSession disabled={isEditing} sourcePath={filePath}>
+    <TextSelectionSession disabled={isEditing || view.isVideo} sourcePath={filePath}>
       {(contentRef) => <ContentView {...viewProps} contentRef={contentRef} />}
     </TextSelectionSession>
   );

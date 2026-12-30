@@ -28,6 +28,7 @@ interface PortRequestMessage {
   relPath?: string;
   range?: string | null;
   ifNoneMatch?: string | null;
+  head?: boolean;
 }
 
 interface StoredCard extends SandboxCardDescriptor {
@@ -172,6 +173,7 @@ export function createBrowserPreviewSandbox(
             range: req.range ?? null,
             ifNoneMatch: req.ifNoneMatch ?? null,
             urlEncoded: true,
+            ...(req.head === true ? { head: true } : {}),
           });
           const transferableBody =
             res.body instanceof ArrayBuffer ? res.body : new Uint8Array(res.body).buffer;

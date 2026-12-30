@@ -97,6 +97,7 @@ const BROWSER_ENABLED: readonly FeatureName[] = [
   "floating-chat",
   "floating-content-browser",
   "open-project",
+  "preview-asset-download",
   "project-export",
   "project-marketplace",
   "project-zip-import",

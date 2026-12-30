@@ -211,9 +211,21 @@ function sendPortRequest(
 }
 
 async function handleSandboxFetch(request: Request, parsed: ParsedSandboxPreview): Promise<Response> {
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return new Response("Method Not Allowed", {
+      status: 405,
+      headers: {
+        Allow: "GET, HEAD",
+        "Content-Type": "text/plain; charset=utf-8",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  }
+
+  const isHead = request.method === "HEAD";
   const port = await requestPortFromBridge(parsed.hostId);
   if (!port) {
-    return new Response("Sandbox host disconnected", {
+    return new Response(isHead ? null : "Sandbox host disconnected", {
       status: 503,
       headers: { "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff" },
     });
@@ -227,15 +239,16 @@ async function handleSandboxFetch(request: Request, parsed: ParsedSandboxPreview
       relPath: parsed.relPath,
       range: request.headers.get("range"),
       ifNoneMatch: request.headers.get("if-none-match"),
+      ...(isHead ? { head: true } : {}),
     });
     const status = typeof res.status === "number" ? res.status : 500;
-    const body = NULL_BODY_STATUSES.has(status) ? null : res.body;
+    const body = isHead || NULL_BODY_STATUSES.has(status) ? null : res.body;
     return new Response(body, { status, headers: res.headers });
   } catch {
     if (portsByHostId.get(parsed.hostId)?.port === port) {
       portsByHostId.delete(parsed.hostId);
     }
-    return new Response("Sandbox preview unavailable", {
+    return new Response(isHead ? null : "Sandbox preview unavailable", {
       status: 502,
       headers: { "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff" },
     });

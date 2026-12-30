@@ -15,7 +15,9 @@ export const contentGroup = defineProjectGroup({
         serverAccessPolicy(root).assertRead(params.path);
         const relPath = toProjectRelativePath(root, params.path);
         const node = await project.fsPort.stat(relPath);
-        if (!node) throw new RpcAppError(RpcErrorCode.AppNotFound, "Not found");
+        if (!node) {
+          throw new RpcAppError(RpcErrorCode.AppNotFound, "Not found", { code: CONTENT_ERROR_CODES.FILE_NOT_FOUND });
+        }
         return parseContract(schemas.statResponse, {
           size: node.size,
           mtime: node.mtime,

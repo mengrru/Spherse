@@ -42,7 +42,7 @@ export function ContentBrowser({ filePath, onBack, onClose, onSplit }: ContentBr
   });
   const leaveGuard = useLeaveGuard(editor.isDirty);
 
-  const isEditable = !view.isImage && !file.binary && !file.error;
+  const isEditable = !view.isImage && !view.isVideo && !file.binary && !file.error;
   const hideHeader = viewport === "narrow" && view.isHtml && !editor.isEditing;
   const showFloatingClose = hideHeader && tabsDisabled;
   const effectiveView = hideHeader ? { ...view, htmlView: "preview" as const } : view;

@@ -40,8 +40,21 @@ async function handlePreviewRequest(event: FetchEvent): Promise<Response> {
   const parsed = parsePreviewUrl(new URL(request.url).pathname);
   if (!parsed) return fetch(request);
 
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return new Response("Method Not Allowed", {
+      status: 405,
+      headers: {
+        Allow: "GET, HEAD",
+        "Content-Type": "text/plain; charset=utf-8",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  }
+
+  const isHead = request.method === "HEAD";
+
   if (isDocumentLikeRequest(request)) {
-    return new Response("Preview documents must load in the isolated sandbox origin", {
+    return new Response(isHead ? null : "Preview documents must load in the isolated sandbox origin", {
       status: 403,
       headers: {
         "Content-Type": "text/plain; charset=utf-8",
@@ -60,6 +73,7 @@ async function handlePreviewRequest(event: FetchEvent): Promise<Response> {
         range: request.headers.get("range"),
         ifNoneMatch: request.headers.get("if-none-match"),
         urlEncoded: true,
+        ...(isHead ? { head: true } : {}),
       },
     },
     {

@@ -22,6 +22,8 @@ import { SDK_SOURCE } from "@spherse/sdk/source";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+export const OPFS_PREVIEW_MAX_RANGE_BYTES = 4 * 1024 * 1024;
+
 export interface OpfsPreviewResponse {
   status: number;
   contentType: string;
@@ -33,6 +35,8 @@ export interface ReadOpfsPreviewOptions {
   range?: string | null;
   ifNoneMatch?: string | null;
   urlEncoded?: boolean;
+  head?: boolean;
+  maxRangeBytes?: number;
 }
 
 export type PreviewSliceSelector = (meta: {
@@ -58,16 +62,23 @@ function encodeFreshBuffer(text: string): ArrayBuffer {
   return copy.buffer;
 }
 
-function textError(status: number, message: string): OpfsPreviewResponse {
+function textError(status: number, message: string, head = false): OpfsPreviewResponse {
   return {
     status,
     contentType: "text/plain; charset=utf-8",
-    body: encodeFreshBuffer(message),
+    body: head ? new ArrayBuffer(0) : encodeFreshBuffer(message),
     headers: {
       "Content-Type": "text/plain; charset=utf-8",
       "X-Content-Type-Options": "nosniff",
     },
   };
+}
+
+function resolveMaxRangeBytes(value: number | undefined): number {
+  if (value !== undefined && Number.isSafeInteger(value) && value > 0) {
+    return value;
+  }
+  return OPFS_PREVIEW_MAX_RANGE_BYTES;
 }
 
 export async function servePreviewResource(
@@ -76,19 +87,20 @@ export async function servePreviewResource(
   reader: PreviewFileReader,
   options: ReadOpfsPreviewOptions = {},
 ): Promise<OpfsPreviewResponse> {
+  const isHead = options.head === true;
   const relPath = decodePreviewRelPath(rawRelPath, options.urlEncoded === true);
   if (relPath === null) {
-    return textError(400, "Invalid path encoding");
+    return textError(400, "Invalid path encoding", isHead);
   }
   if (options.urlEncoded === true && hasEncodedPathSeparator(rawRelPath)) {
-    return textError(403, "Access denied");
+    return textError(403, "Access denied", isHead);
   }
 
   if (isPreviewSdkRequest(relPath)) {
     return {
       status: 200,
       contentType: "application/javascript",
-      body: encodeFreshBuffer(SDK_SOURCE),
+      body: isHead ? new ArrayBuffer(0) : encodeFreshBuffer(SDK_SOURCE),
       headers: buildPreviewSdkHeaders(),
     };
   }
@@ -102,15 +114,16 @@ export async function servePreviewResource(
     const policy = serverAccessPolicy(virtualRoot);
     policy.assertRead(canonicalPath);
   } catch {
-    return textError(403, "Access denied");
+    return textError(403, "Access denied", isHead);
   }
 
   const ext = resolvePreviewExtension(canonicalPath);
   if (!ext) {
-    return textError(403, "File type not allowed");
+    return textError(403, "File type not allowed", isHead);
   }
 
   const isHtml = isPreviewHtmlExtension(ext);
+  const maxRangeBytes = resolveMaxRangeBytes(options.maxRangeBytes);
   let chosenRange: PreviewByteRange | null = null;
   let notModified = false;
   let tooLarge = false;
@@ -132,29 +145,65 @@ export async function servePreviewResource(
       if (!isHtml && options.range) {
         const range = parseByteRange(options.range, meta.size);
         if (range) {
-          chosenRange = range;
-          return range;
+          chosenRange = {
+            start: range.start,
+            end: Math.min(range.end, range.start + maxRangeBytes - 1),
+          };
+          return isHead ? "skip" : chosenRange;
         }
+      }
+      if (isHead) {
+        return "skip";
       }
       return null;
     });
 
     if (!slice) {
-      return textError(404, "Not found");
+      return textError(404, "Not found", isHead);
     }
 
     if (tooLarge) {
-      return textError(413, "HTML preview file too large");
+      return textError(413, "HTML preview file too large", isHead);
     }
 
     const etag = formatPreviewEtag(slice.size, slice.mtime);
-    if (notModified || slice.data === null) {
+    if (notModified) {
       return {
         status: 304,
         contentType: PREVIEW_CONTENT_TYPES[ext],
         body: new ArrayBuffer(0),
         headers: buildPreviewNotModifiedHeaders(etag),
       };
+    }
+
+    const activeRange = chosenRange as PreviewByteRange | null;
+    if (isHead) {
+      if (isHtml) {
+        return {
+          status: 200,
+          contentType: PREVIEW_CONTENT_TYPES[ext],
+          body: new ArrayBuffer(0),
+          headers: buildPreviewHtmlHeaders(ext, etag),
+        };
+      }
+      if (activeRange !== null) {
+        return {
+          status: 206,
+          contentType: PREVIEW_CONTENT_TYPES[ext],
+          body: new ArrayBuffer(0),
+          headers: buildPreviewAssetHeaders(ext, etag, { ...activeRange, totalSize: slice.size }),
+        };
+      }
+      return {
+        status: 200,
+        contentType: PREVIEW_CONTENT_TYPES[ext],
+        body: new ArrayBuffer(0),
+        headers: buildPreviewAssetHeaders(ext, etag, undefined, slice.size),
+      };
+    }
+
+    if (slice.data === null) {
+      return textError(503, "Resource temporarily unavailable", false);
     }
 
     if (isHtml) {
@@ -168,7 +217,6 @@ export async function servePreviewResource(
       };
     }
 
-    const activeRange = chosenRange as PreviewByteRange | null;
     if (activeRange !== null) {
       return {
         status: 206,
@@ -182,12 +230,12 @@ export async function servePreviewResource(
       status: 200,
       contentType: PREVIEW_CONTENT_TYPES[ext],
       body: slice.data,
-      headers: buildPreviewAssetHeaders(ext, etag),
+      headers: buildPreviewAssetHeaders(ext, etag, undefined, slice.size),
     };
   } catch (err) {
     if ((err as { name?: unknown } | null)?.name === "NotFoundError") {
-      return textError(404, "Not found");
+      return textError(404, "Not found", isHead);
     }
-    return textError(503, "Resource temporarily unavailable");
+    return textError(503, "Resource temporarily unavailable", isHead);
   }
 }

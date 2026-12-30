@@ -28,6 +28,7 @@ export type FeatureName =
   | "prompt-marketplace"
   | "file-upload"
   | "file-download"
+  | "preview-asset-download"
   | "open-file-external"
   | "mobile-access"
   | "desktop-prefs"
@@ -98,6 +99,7 @@ export const FEATURE_RULES: Record<FeatureName, FeatureRule> = {
   "prompt-marketplace": { surfaces: ALL_SURFACES, requiresRuntime: ["marketplace.prompts"] },
   "file-upload": { surfaces: ALL_SURFACES },
   "file-download": { surfaces: SERVER_BACKED },
+  "preview-asset-download": { surfaces: BROWSER_ONLY },
   "open-file-external": { surfaces: DESKTOP_ONLY },
   "mobile-access": { surfaces: DESKTOP_ONLY },
   "desktop-prefs": { surfaces: DESKTOP_ONLY },
