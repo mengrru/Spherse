@@ -1,7 +1,8 @@
 import { useState } from "react";
+import { ArrowUpRight } from "lucide-react";
 import { cases } from "../data/cases";
 import { sampleUrl } from "../lib/sample";
-import { Hero } from "./Hero";
+import { BROWSER_APP_URL } from "../lib/urls";
 import { Lightbox } from "./Lightbox";
 import type { TranslationKey } from "../i18n";
 
@@ -14,14 +15,22 @@ export function CasesPage({ t }: CasesPageProps) {
 
   return (
     <>
-      <Hero t={t} />
-
       <div className="mx-auto w-full max-w-5xl px-6 py-10">
-        <div className="mb-8 flex flex-col gap-1">
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-            {t("cases.pageTitle")}
-          </h1>
-          <p className="text-sm text-muted-foreground">{t("cases.pageSubtitle")}</p>
+        <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+          <div className="flex flex-col gap-1">
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+              {t("cases.pageTitle")}
+            </h1>
+            <p className="text-sm text-muted-foreground">{t("cases.pageSubtitle")}</p>
+          </div>
+          <a
+            href={BROWSER_APP_URL}
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 self-start rounded-full bg-primary px-4 py-2 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 sm:self-auto"
+          >
+            <span>{t("hero.enterWorld")}</span>
+            <ArrowUpRight className="size-3.5" />
+          </a>
         </div>
 
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">

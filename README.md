@@ -4,45 +4,35 @@
 
 中文｜[EN](README.en.md)
 
-**一个本地运行、开箱即用的个人 Agent 运行时。**
+**打造一个只属于你的世界。**
 
-让多个拥有独立身份、权限、技能和自动化能力的 Agent，围绕同一个用户数据空间工作；再用 HTML 与 UI SDK，把 Agent 和数据组合成真正可交互的应用。
+Spherse 是一个本地优先、可编程的个人空间：把你的文件、多个拥有独立性格与权限的 Agent、定时与事件自动化，以及可交互的 HTML 界面放进同一个文件夹里，随时在网页版或桌面端运行与分享。
 
+[![Try Web App](https://img.shields.io/badge/Try%20Web%20App-spherse.app-171717?style=flat)](https://spherse.app)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 <img src="packages/landing/public/screenshots/screenshots-collage.png" alt="Spherse 应用截图" />
 
 </div>
 
-## Spherse 是什么？
+## 你可以用它搭什么？
 
-Spherse 是一套让用户运行 Agent、管理本地数据并消费自制内容的基础设施。
+Spherse 不预设唯一用途，它为你的创意提供数据、Agent 与界面的运行时底座：
 
-在 Spherse 中：
+- **沉浸式世界观 Playground**：把脑海里的故事大纲、角色档案、地图与设定结构化落盘；指挥 AI 搭一个故事里的**校园论坛**，再配一个社区管理员 Agent 每天定时发帖，让角色在论坛里自己长出支线剧情，或者随时做人设图鉴与角色扮演。
+- **风格统一的私人电子手账 & 生活小 App**：随口让 AI 按你喜欢的审美生成待办、宠物打卡、书影音清单等轻量 HTML 小应用；数据持久化留在你的空间里，AI 可以直接读取这些记录，给你真正懂你的回应。
+- **会主动工作的个人助手网络**：用 Cron 定时任务和自定义事件把多个 Agent 串起来——比如接入 MCP Server，每天固定时段在空间里收到一份为你定制的科技日报。
+- **完整可分享的 Agent Space**：真正可复用和分发的单位不是一段 Prompt，而是包含 **数据 + Agent + Skill + 自动化 + 主题 + 交互界面** 的整个空间文件夹。
 
-- **一个本地文件夹就是一个共享空间**：普通文件就是用户的数据，始终保存在本地，可直接查看、编辑、复制和迁移。
-- **Agent 是独立的执行者**：每个 Agent 都可以拥有自己的系统提示词、工具权限、私有 Skill、MCP Server、会话和聊天主题。
-- **Session 是相互独立的任务上下文**：同一个 Agent 下可以创建多个会话，分别承载不同任务和历史。
-- **Trigger 构成自动化网络**：Agent 可以按 Cron 定时运行，也可以响应自定义事件；用户页面或其他 Agent 都能发出事件。
-- **HTML 是可运行的应用界面**：Spherse 可以直接托管并浏览空间中的 HTML，页面还能通过 UI SDK 读写数据、创建会话、发送消息和触发 Agent。
+## 立即体验
 
-这使一个 Spherse 空间不只是一组聊天记录，而可以成为一个完整的 **Agent Workspace**：同时包含用户数据、Agent、Skill、自动化、主题和交互页面。
+### 方式一：网页版直接体验（无需安装）
 
-## 可以用它做什么？
+直接访问 **[spherse.app](https://spherse.app)** 即可开启你的第一个空间：完整运行时和数据都在浏览器里，支持导入导出，可使用自己的 API Key。
 
-Spherse 不预设唯一用途。一个空间可以是：
+### 方式二：桌面客户端
 
-- 由多个角色持续维护的世界观与互动叙事舞台
-- 带仪表盘、日报和自动整理流程的个人记录系统
-- 由研究、摘要和归档 Agent 协作的知识工作台
-- 可通过事件联动的 AI 角色社区或文字游戏
-- 用自定义 HTML 呈现的个人工具与数据应用
-
-真正可复用和分发的单位不是一段 Prompt，而是包含 **数据结构 + Agent + Skill + 自动化 + UI** 的完整 Workspace。
-
-## 下载与安装
-
-前往 [Releases](https://github.com/mengrru/Spherse/releases) 下载最新版本：
+如需完整本地执行环境，可前往 **[官网下载页](https://spherse.mengru.work/download)** 或 **[GitHub Releases](https://github.com/mengrru/Spherse/releases)** 下载桌面版：
 
 - **macOS**：下载对应架构的 `.dmg` 文件并拖入“应用程序”
 - **Windows**：下载 `.exe` 安装包并运行
@@ -62,99 +52,22 @@ Spherse 不预设唯一用途。一个空间可以是：
 > sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 > ```
 
-安装后配置一个受支持的 LLM Provider API Key，即可创建空间和 Agent。
-
 ## 核心能力
 
-### 多 Agent，共享同一个数据空间
-
-围绕一个空间创建多个分工不同的 Agent。它们共享空间文件，但各自拥有独立配置：
-
-- 系统提示词与预载上下文
-- 可用工具及文件访问权限
-- 空间级共享 Skill、Agent 私有 Skill 与内置 Skill
-- 独立的 MCP Server 连接
-- 多个持久化 Session
-- 独立聊天主题
-
-### 事件驱动的 Agent 自动化
-
-Trigger 让 Agent 不必等待用户发起聊天：
-
-- 使用 Cron 表达式定时执行
-- 响应带 payload 的自定义事件
-- 在新 Session 或指定 Session 中运行
-- 由用户、HTML 页面或其他 Agent 触发
-- 保存执行状态与运行日志
-
-### HTML + UI SDK：从内容到应用
-
-Spherse 内置本地 HTTP Preview Server，可以直接浏览空间中的 HTML、图片和其他内容。用户页面可通过 UI SDK 调用运行时能力：
-
-- `data.get` / `data.set` / `data.delete`：读写空间内 JSON 数据
-- 创建 Agent Session
-- 向指定 Session 发送消息
-- 触发 Agent 自定义事件
-- 打开空间文件或将内容显示为浮窗
-
-由此可以形成完整闭环：
-
-> Agent 生成或更新内容 → HTML 展示数据 → 用户交互 → 页面再次调用 Agent
-
-### 整个 Workspace 都可以分发
-
-Spherse 以空间文件夹作为完整的分发单元。复制或分享整个文件夹，其中的数据、Agent 配置、Skill、自动化规则、主题与交互页面都会一同保留。接收者在 Spherse 中打开后，得到的不是一份静态内容，而是一个可以直接运行、继续使用和自由扩展的 Agent Workspace。
-
-### 本地优先，数据由用户掌控
-
-- 空间内容以普通文件保存
-- Agent 配置使用 Markdown、YAML 和 JSON
-- Session 持久化在空间内的本地事件日志中
-- AI 文件访问受路径分类与权限策略约束
-- 文件工具具备路径穿越防护和并发写保护
-- 危险操作需要用户明确批准
-
-### 桌面运行，移动访问
-
-Spherse 提供 macOS、Windows 和 Linux 桌面应用，也可以通过带访问令牌的 Web 客户端在移动设备上连接桌面运行时。Quick Tunnel 模式可自动建立 Cloudflare Tunnel，也支持用户自行配置公网入口。
+- **多 Agent 共享空间**：围绕同一空间文件协作，每个 Agent 拥有独立的系统提示词、工具与文件权限、跨会话长期记忆、Skill、MCP 连接与聊天主题。
+- **HTML + UI SDK 交互闭环**：直接运行空间内沙箱隔离的 HTML（首页、侧边栏、浮窗与内嵌卡片），页面可通过 UI SDK 读写空间数据并调用 Agent，形成「Agent 更新内容 → HTML 呈现界面 → 用户交互 → 再次驱动 Agent」的闭环。
+- **事件驱动自动化**：通过 Cron 定时任务和自定义事件让 Agent 主动运行，由用户、页面或其他 Agent 串联触发。
+- **整空间可分享**：数据、Agent、Skill、自动化、主题与界面随空间文件夹一同分发，导入或打开后即可直接运行和扩展。
+- **本地优先与安全边界**：文件与会话日志本地持久化，AI 访问受路径策略约束，敏感操作默认需要人工确认。
+- **多端协同**：网页版打开即用，桌面版提供完整本地能力，并支持手机端通过 Web 客户端扫码远程访问桌面端。
 
 ## 本地开发
 
-环境要求：Node.js 22.19+。
-
-```bash
-git clone https://github.com/mengrru/Spherse.git
-cd Spherse
-npm install
-npm run dev
-```
-
-常用命令：
-
-```bash
-npm run build       # 构建所有 package
-npm run verify      # lint、build、单元测试与 i18n 检查
-npm run verify:e2e  # 完整检查 + Electron E2E
-npm run dist        # 构建当前平台的安装包
-```
-
-项目采用 npm workspaces，主要由以下部分组成：
-
-| Package | 职责 |
-| --- | --- |
-| `@spherse/core` | Agent、Session、Skill、Tool、Trigger 与本地数据运行时 |
-| `@spherse/server` | Fastify HTTP/WebSocket API 与运行时契约 |
-| `@spherse/app` | 桌面端与 Web 端共享的 React Renderer |
-| `@spherse/desktop` | Electron 主进程、Preload、IPC 与桌面基础设施 |
-| `@spherse/web` | 移动端 Web/PWA 宿主 |
-| `@spherse/presets` | 内置模板与 Skill |
-| `@spherse/i18n` | 国际化基础设施与翻译资源 |
-
-详细架构与数据约定见 [`docs/official/`](docs/official/)，开发规范见 [`AGENTS.md`](AGENTS.md)。
+项目结构、启动命令、测试规范与架构说明见 [`AGENTS.md`](AGENTS.md) 与 [`docs/official/`](docs/official/)。
 
 ## 技术栈
 
-Electron · React · TypeScript · Fastify · pi-agent-core · pi-ai · MCP · Zustand · Tailwind CSS
+Electron · React · TypeScript · Fastify · Cordis · Go · pi-agent-core · pi-ai · MCP · Zustand · TanStack Query · Tailwind CSS
 
 ## License
 
