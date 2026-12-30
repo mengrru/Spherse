@@ -4,9 +4,9 @@
 
 [中文](README.md)｜EN
 
-**Build a world of your own, and let AI live inside it.**
+**Craft a world entirely your own.**
 
-Spherse is a local-first, programmable personal Agent Space: keep your data, multiple independent agents, automations, and interactive HTML mini-apps together in one space—running on the web or on your desktop, and shareable as a single folder.
+Spherse is a local-first, programmable personal space: bring your files, multiple independent agents, automations, and interactive HTML interfaces together in one folder—running on the web or on your desktop, and shareable as a whole.
 
 [![Try Web App](https://img.shields.io/badge/Try%20Web%20App-spherse.app-171717?style=flat)](https://spherse.app)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)

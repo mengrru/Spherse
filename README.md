@@ -4,9 +4,9 @@
 
 中文｜[EN](README.en.md)
 
-**造一个只属于你的世界，让 AI 住在里面。**
+**打造一个只属于你的世界。**
 
-Spherse 是一个本地优先、可编程的个人 Agent Space：把数据、多个拥有独立性格与权限的 Agent、自动化触发器和可交互 HTML 小应用放进同一个空间里，随时在网页版或桌面端运行与分享。
+Spherse 是一个本地优先、可编程的个人空间：把你的文件、多个拥有独立性格与权限的 Agent、定时与事件自动化，以及可交互的 HTML 界面放进同一个文件夹里，随时在网页版或桌面端运行与分享。
 
 [![Try Web App](https://img.shields.io/badge/Try%20Web%20App-spherse.app-171717?style=flat)](https://spherse.app)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
