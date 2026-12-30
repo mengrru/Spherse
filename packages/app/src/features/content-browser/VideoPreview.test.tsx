@@ -1,7 +1,10 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { I18nProvider } from "@spherse/i18n/react";
 import { toast } from "sonner";
+import { HostBridgeProvider } from "../../context/host-bridge-context";
+import { ProjectProvider } from "../../context/project-context";
 import type { Surface } from "../../lib/host-bridge";
 import { useAppStore } from "../../stores/app-store";
 import { usePreviewTicketStore } from "../../stores/preview-ticket-store";
@@ -174,21 +177,63 @@ describe("VideoPreview", () => {
     expect(screen.getByLabelText("other.webm")).toBeInTheDocument();
   });
 
-  it("resets error state when switching projectId with the same filePath", () => {
+  it("resets error state in place when switching projectId with the same filePath", () => {
     const bridge = makeBridge("desktop");
-    const first = renderWithProviders(<VideoPreview filePath="demo.webm" refreshKey={0} />, {
-      bridge,
-      projectId: "p1",
-    });
+    const renderForProject = (projectId: string) => (
+      <I18nProvider locale="zh-CN">
+        <HostBridgeProvider bridge={bridge}>
+          <ProjectProvider projectId={projectId} projectRoot={`/data/${projectId}`}>
+            <VideoPreview filePath="demo.webm" refreshKey={0} />
+          </ProjectProvider>
+        </HostBridgeProvider>
+      </I18nProvider>
+    );
+
+    const view = render(renderForProject("p1"));
     fireEvent.error(screen.getByLabelText("demo.webm"));
     expect(screen.getByText("无法播放此视频")).toBeInTheDocument();
-    first.unmount();
 
-    renderWithProviders(<VideoPreview filePath="demo.webm" refreshKey={0} />, {
-      bridge,
-      projectId: "p2",
-    });
+    view.rerender(renderForProject("p2"));
     expect(screen.getByLabelText("demo.webm")).toBeInTheDocument();
+  });
+
+  it("aborts in-flight browser download and resets downloading state when switching files", async () => {
+    const user = userEvent.setup();
+    const saveBlob = vi.fn(async (_filename: string, _blob: Blob) => {});
+    let capturedSignal: AbortSignal | undefined;
+    let resolveFirst!: (res: Response) => void;
+    const fetchMock = vi.fn<typeof fetch>((_input, init) => {
+      capturedSignal = init?.signal ?? undefined;
+      return new Promise<Response>((resolve) => {
+        resolveFirst = resolve;
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const view = renderWithProviders(<VideoPreview filePath="clips/first.mkv" refreshKey={0} />, {
+      bridge: makeBridge("browser", saveBlob),
+    });
+
+    fireEvent.error(screen.getByLabelText("first.mkv"));
+    await user.click(screen.getByRole("button", { name: "下载" }));
+    expect(screen.getByRole("button", { name: "下载" })).toBeDisabled();
+    expect(capturedSignal?.aborted).toBe(false);
+
+    view.rerender(<VideoPreview filePath="clips/second.mkv" refreshKey={0} />);
+    expect(capturedSignal?.aborted).toBe(true);
+
+    resolveFirst(
+      new Response(new Uint8Array([1, 2]), {
+        status: 206,
+        headers: { "Content-Range": "bytes 0-1/2" },
+      }),
+    );
+
+    fireEvent.error(screen.getByLabelText("second.mkv"));
+    expect(screen.getByRole("button", { name: "下载" })).not.toBeDisabled();
+    await Promise.resolve();
+    expect(saveBlob).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it("downloads via ResourceClient on web surface and hides open-externally", async () => {

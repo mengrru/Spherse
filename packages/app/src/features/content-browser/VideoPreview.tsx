@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "@spherse/i18n/react";
 import { toast } from "sonner";
 import { DownloadIcon, ExternalLinkIcon, Loader2Icon, RotateCcwIcon, VideoOffIcon } from "lucide-react";
@@ -32,12 +32,21 @@ export function VideoPreview({ filePath, refreshKey }: VideoPreviewProps) {
   const [failed, setFailed] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
   const [downloading, setDownloading] = useState(false);
+  const downloadAbortRef = useRef<AbortController | null>(null);
 
   if (prevKey !== stateKey) {
     setPrevKey(stateKey);
     setFailed(false);
     setRetryCount(0);
+    setDownloading(false);
   }
+
+  useEffect(() => {
+    return () => {
+      downloadAbortRef.current?.abort();
+      downloadAbortRef.current = null;
+    };
+  }, [stateKey]);
 
   const videoUrl = useMemo(() => {
     void readyEpoch;
@@ -65,6 +74,9 @@ export function VideoPreview({ filePath, refreshKey }: VideoPreviewProps) {
   );
 
   const handleRetry = () => {
+    downloadAbortRef.current?.abort();
+    downloadAbortRef.current = null;
+    setDownloading(false);
     setFailed(false);
     setRetryCount((c) => c + 1);
   };
@@ -78,7 +90,11 @@ export function VideoPreview({ filePath, refreshKey }: VideoPreviewProps) {
 
   const handleDownload = async () => {
     if (downloading) return;
+    const controller = new AbortController();
+    downloadAbortRef.current?.abort();
+    downloadAbortRef.current = controller;
     setDownloading(true);
+    const isStale = () => controller.signal.aborted || downloadAbortRef.current !== controller;
     try {
       if (downloadFeatureEnabled && desktopDownload) {
         await desktopDownload(joinPath(projectRoot, filePath));
@@ -86,28 +102,34 @@ export function VideoPreview({ filePath, refreshKey }: VideoPreviewProps) {
       }
       if (downloadFeatureEnabled && resources && bridge.saveBlob) {
         const blob = await resources.downloadFile(filePath);
+        if (isStale()) return;
         await bridge.saveBlob(fileBasename(filePath), blob);
         return;
       }
       if (previewDownloadEnabled && videoUrl && bridge.saveBlob) {
-        const blob = await downloadPreviewBlob(videoUrl);
+        const blob = await downloadPreviewBlob(videoUrl, { signal: controller.signal });
+        if (isStale()) return;
         await bridge.saveBlob(fileBasename(filePath), blob);
       }
     } catch (err) {
+      if (isStale()) return;
       toast.error(
         t("content-browser.unsupported.downloadFailed", {
           message: err instanceof Error ? err.message : String(err),
         }),
       );
     } finally {
-      setDownloading(false);
+      if (downloadAbortRef.current === controller) {
+        downloadAbortRef.current = null;
+        setDownloading(false);
+      }
     }
   };
 
   if (failed) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto p-6 text-center">
-        <div className="flex flex-col items-center gap-4">
+      <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto p-6 text-center">
+        <div className="my-auto flex flex-col items-center gap-4">
           <VideoOffIcon className="size-12 shrink-0 text-muted-foreground" />
           <div className="space-y-1">
             <p className="text-sm font-medium text-foreground">

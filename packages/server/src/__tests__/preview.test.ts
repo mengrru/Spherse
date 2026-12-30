@@ -224,6 +224,15 @@ describe("preview route", () => {
     expect(headRangeRes.headers["content-range"]).toBe("bytes 0-63/256");
     expect(headRangeRes.headers["content-length"]).toBe("64");
     expect(headRangeRes.body).toBe("");
+
+    const headTicketRes = await app.inject({
+      method: "HEAD",
+      url: "/api/projects/p1/preview/__ticket/some-ticket/demo.webm",
+    });
+    expect(headTicketRes.statusCode).toBe(200);
+    expect(headTicketRes.headers["content-type"]).toBe("video/webm");
+    expect(headTicketRes.headers["content-length"]).toBe("256");
+    expect(headTicketRes.body).toBe("");
   });
 
   it("handles HEAD requests for HTML without reading file body", async () => {

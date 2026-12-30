@@ -19,7 +19,7 @@ describe("downloadPreviewBlob", () => {
       });
     });
 
-    const blob = await downloadPreviewBlob("/api/projects/p1/preview/demo.webm", fetchMock);
+    const blob = await downloadPreviewBlob("/api/projects/p1/preview/demo.webm", { fetchFn: fetchMock });
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(blob.type).toBe("video/webm");
     expect([...new Uint8Array(await blob.arrayBuffer())]).toEqual([...payload]);
@@ -33,21 +33,23 @@ describe("downloadPreviewBlob", () => {
       }),
     );
 
-    const blob = await downloadPreviewBlob("/api/projects/p1/preview/empty.mp4", fetchMock);
+    const blob = await downloadPreviewBlob("/api/projects/p1/preview/empty.mp4", { fetchFn: fetchMock });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(blob.size).toBe(0);
   });
 
   it("throws when any response is non-2xx", async () => {
     const fetchMock = vi.fn<typeof fetch>(async () => new Response("unavailable", { status: 503 }));
-    await expect(downloadPreviewBlob("/api/projects/p1/preview/demo.webm", fetchMock)).rejects.toThrow("HTTP 503");
+    await expect(
+      downloadPreviewBlob("/api/projects/p1/preview/demo.webm", { fetchFn: fetchMock }),
+    ).rejects.toThrow("HTTP 503");
   });
 
-  it("throws on missing or inconsistent Content-Range headers", async () => {
+  it("throws on missing, inconsistent, ETag-changed, or truncated Content-Range responses", async () => {
     const missingRange = vi.fn<typeof fetch>(async () => new Response("abc", { status: 206 }));
-    await expect(downloadPreviewBlob("/api/projects/p1/preview/demo.webm", missingRange)).rejects.toThrow(
-      "Missing or invalid Content-Range header",
-    );
+    await expect(
+      downloadPreviewBlob("/api/projects/p1/preview/demo.webm", { fetchFn: missingRange }),
+    ).rejects.toThrow("Missing or invalid Content-Range header");
 
     const badOffset = vi.fn<typeof fetch>(async () =>
       new Response("abc", {
@@ -55,9 +57,9 @@ describe("downloadPreviewBlob", () => {
         headers: { "Content-Range": "bytes 5-7/10" },
       }),
     );
-    await expect(downloadPreviewBlob("/api/projects/p1/preview/demo.webm", badOffset)).rejects.toThrow(
-      "Invalid byte range bounds",
-    );
+    await expect(
+      downloadPreviewBlob("/api/projects/p1/preview/demo.webm", { fetchFn: badOffset }),
+    ).rejects.toThrow("Invalid byte range bounds");
 
     const changedSize = vi
       .fn<typeof fetch>()
@@ -73,9 +75,27 @@ describe("downloadPreviewBlob", () => {
           headers: { "Content-Range": "bytes 2-3/6" },
         }),
       );
-    await expect(downloadPreviewBlob("/api/projects/p1/preview/demo.webm", changedSize)).rejects.toThrow(
-      "File changed during download",
-    );
+    await expect(
+      downloadPreviewBlob("/api/projects/p1/preview/demo.webm", { fetchFn: changedSize }),
+    ).rejects.toThrow("File changed during download");
+
+    const changedEtag = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(new Uint8Array([1, 2]), {
+          status: 206,
+          headers: { "Content-Range": "bytes 0-1/4", ETag: '"4-100"' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(new Uint8Array([3, 4]), {
+          status: 206,
+          headers: { "Content-Range": "bytes 2-3/4", ETag: '"4-200"' },
+        }),
+      );
+    await expect(
+      downloadPreviewBlob("/api/projects/p1/preview/demo.webm", { fetchFn: changedEtag }),
+    ).rejects.toThrow("File changed during download");
 
     const truncated = vi.fn<typeof fetch>(async () =>
       new Response(new Uint8Array([1]), {
@@ -83,8 +103,28 @@ describe("downloadPreviewBlob", () => {
         headers: { "Content-Range": "bytes 0-3/4" },
       }),
     );
-    await expect(downloadPreviewBlob("/api/projects/p1/preview/demo.webm", truncated)).rejects.toThrow(
-      "Truncated byte range response",
-    );
+    await expect(
+      downloadPreviewBlob("/api/projects/p1/preview/demo.webm", { fetchFn: truncated }),
+    ).rejects.toThrow("Truncated byte range response");
+  });
+
+  it("aborts in-flight chunked download when AbortSignal fires", async () => {
+    const ac = new AbortController();
+    const fetchMock = vi.fn<typeof fetch>(async (_input, init) => {
+      expect(init?.signal).toBe(ac.signal);
+      ac.abort();
+      return new Response(new Uint8Array([1, 2]), {
+        status: 206,
+        headers: { "Content-Range": "bytes 0-1/4" },
+      });
+    });
+
+    await expect(
+      downloadPreviewBlob("/api/projects/p1/preview/demo.webm", {
+        fetchFn: fetchMock,
+        signal: ac.signal,
+      }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

@@ -31,7 +31,7 @@
 - **响应式与输入原语**（`hooks/media-query-store.ts` 单例 `matchMedia`，首帧同步无闪烁，并在 `pageshow` / `visibilitychange` 主动复核防后台漏事件）：
   - `hooks/use-viewport.ts`：`Viewport = "wide" | "narrow"`（768px 断点）；`hooks/use-pointer.ts`：`Pointer = "fine" | "coarse"`
 - **五维 Feature Gate**（`lib/feature-registry.ts` + `lib/use-feature.ts` + `queries/capabilities.ts`）：
-  - `FEATURE_RULES` 统一声明 33 项 `FeatureName`，按五维 `FeatureEnv` 求值：`surface × viewport × pointer × channels × runtimeCapabilities`（静态 `surfaces` 为下界，`requiresRuntime` 叠加收窄）
+  - `FEATURE_RULES` 统一声明 34 项 `FeatureName`，按五维 `FeatureEnv` 求值：`surface × viewport × pointer × channels × runtimeCapabilities`（静态 `surfaces` 为下界，`requiresRuntime` 叠加收窄）
   - 运行期能力缓存（`["connection", "capabilities"]`，`gcTime: Infinity`）经 `WeakMap` 预合并 `app ∪ project.methods`，呈四态 **Fail-Closed**：
     - 未加载/断连/`-32601` → `null`（false）；`ProjectProvider` 外或新项目未入快照 → `app`；命中快照 → `app ∪ project.methods`
   - 启动期经 `prefetchConnectionCapabilities`（1.5s 超时兜底）预拉；`ConnectionCapabilitiesBridge` 覆盖连接/项目变更与重连刷新（同 `baseUrl` 换 token 保留缓存），瞬态退避 `[1,2,4,8,16]s`（5 次），`-32601` 停试，按递增序号丢乱序
