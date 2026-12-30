@@ -28,6 +28,7 @@ import {
   type DerivedMessageEntry,
 } from "../sessions/fold.js";
 import type { TurnContextSnapshot } from "../sessions/types.js";
+import { MAX_ATTACHMENTS_PER_MESSAGE } from "../project/attachments.js";
 import {
   hydrateUserMessageAttachments,
   prepareAttachmentUserMessage,
@@ -166,6 +167,12 @@ export class TurnRunner {
     onEvent: RunnerEventHandler,
     meta?: SendMessageMeta,
   ): Promise<void> {
+    if (message.trim().length === 0 && attachments.length === 0) {
+      throw new ValidationError("Message content or attachments are required");
+    }
+    if (attachments.length > MAX_ATTACHMENTS_PER_MESSAGE) {
+      throw new ValidationError(`Too many attachments (max ${MAX_ATTACHMENTS_PER_MESSAGE})`);
+    }
     const finish = this.beginTurn();
     let sanitizer: AttachmentSanitizer | null = null;
     try {

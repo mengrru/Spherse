@@ -85,4 +85,49 @@ describe("user message _attachments projection across history, replay, and live 
     expect(entries).toHaveLength(1);
     expect((entries[0] as UserEntry).attachments).toEqual([VALID_ATT]);
   });
+
+  it("preserves file attachment name and size across replay, live events, and history", () => {
+    const fileAtt = {
+      type: "file" as const,
+      path: ".spherse/attachments/1700000000000-abcdef12.pdf",
+      mimeType: "application/pdf",
+      name: "report.pdf",
+      size: 4096,
+    };
+
+    const replayed = applyPersistedEvents(
+      createEntryState(),
+      [
+        {
+          seq: 0,
+          time: 1000,
+          type: "user/message",
+          data: {
+            message: {
+              role: "user",
+              content: [],
+              _attachments: [fileAtt],
+              timestamp: 1000,
+            },
+          },
+        } as never,
+      ],
+      1000,
+    );
+    expect((replayed.entries[0] as UserEntry).attachments).toEqual([fileAtt]);
+
+    const parsed = parseHistoryEntries([
+      {
+        id: 3,
+        message: {
+          role: "user",
+          content: [],
+          _attachments: [fileAtt],
+          timestamp: 4000,
+        },
+      },
+    ]);
+    expect((parsed[0] as UserEntry).text).toBe("");
+    expect((parsed[0] as UserEntry).attachments).toEqual([fileAtt]);
+  });
 });

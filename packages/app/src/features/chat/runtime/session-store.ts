@@ -4,7 +4,7 @@ import {
   consumePendingInitialMessage,
 } from "../../../lib/pending-initial-messages";
 import type { ProjectRpcClient } from "../../../lib/rpc/typed";
-import type { SendableImage } from "../types";
+import type { SendableAttachment } from "../types";
 import { reduceLiveEvents } from "../model/entry-reducer";
 import { createEventQueue, type EventBatches } from "./event-queue";
 import { createHistoryLoader } from "./history-loader";
@@ -29,7 +29,7 @@ interface ChatSessionStoreActions {
   disconnect: (sessionId: string) => void;
   disconnectProject: (projectId: string) => void;
   touch: (sessionId: string) => void;
-  sendMessage: (sessionId: string, text: string, image?: SendableImage) => boolean;
+  sendMessage: (sessionId: string, text: string, attachments?: SendableAttachment[]) => boolean;
   retry: (sessionId: string) => void;
   withdrawLastTurn: (sessionId: string) => void;
   abort: (sessionId: string) => void;
@@ -167,8 +167,8 @@ export const useChatSessionStore = create<ChatSessionStoreState & ChatSessionSto
       lifecycle.touch(sessionId);
     },
 
-    sendMessage(sessionId, text, image) {
-      return outbound.sendMessage(sessionId, text, image);
+    sendMessage(sessionId, text, attachments) {
+      return outbound.sendMessage(sessionId, text, attachments);
     },
 
     retry(sessionId) {

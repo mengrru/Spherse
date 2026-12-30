@@ -1,20 +1,21 @@
 import type { Locale } from "@spherse/i18n";
-import { act, cleanup, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
+import { MAX_FILE_ATTACHMENT_BYTES } from "@spherse/contracts";
 import { renderWithProviders } from "../../test/render";
 import { createMockProjectRpc, createMockResourceClient } from "../../test/rpc";
 import { stubMatchMedia, type MatchMediaController } from "../../test/match-media";
 import { Composer } from "./Composer";
 import { compressImage } from "./utils/compress-image";
-import type { AttachedImage } from "./types";
+import type { SendableAttachment } from "./types";
 
 vi.mock("sonner", () => ({
   toast: { error: vi.fn(), success: vi.fn() },
 }));
 
-const uploadAttachedImage = vi.fn();
+const uploadAttachment = vi.fn();
 const deleteAttachment = vi.fn();
 const mockRpc = createMockProjectRpc({
   "attachments.delete": async ({ path }) => {
@@ -23,7 +24,8 @@ const mockRpc = createMockProjectRpc({
   },
 });
 const mockResources = createMockResourceClient({
-  uploadAttachedImage,
+  uploadAttachment,
+  uploadAttachedImage: uploadAttachment,
   getPreviewUrl: (path: string) => `http://localhost:5173/api/projects/p1/preview/${path}`,
 });
 
@@ -116,7 +118,7 @@ function renderComposer(props: ComposerProps) {
 function rerenderComposer(
   view: ReturnType<typeof renderComposer>["view"],
   props: ComposerProps,
-  onSend: (message: string, image?: AttachedImage) => boolean,
+  onSend: (message: string, attachments?: SendableAttachment[]) => boolean,
   onAbort: () => void,
 ) {
   view.rerender(
@@ -354,7 +356,7 @@ describe("Composer container-width layout", () => {
     expect(inputFrame?.className).toContain("@[560px]/chat:rounded-lg");
 
     expect(screen.getByRole("textbox")).toHaveStyle({ height: "36px" });
-    expect(screen.getByRole("button", { name: "附加图片" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "附加文件或图片" })).toBeInTheDocument();
 
     await user.type(screen.getByRole("textbox"), "窄容器输入");
     await user.click(screen.getByRole("button", { name: "发送" }));
@@ -479,17 +481,22 @@ describe("Composer attachment pipeline", () => {
 
   beforeEach(() => {
     vi.mocked(compressImage).mockReset();
-    uploadAttachedImage.mockReset();
+    uploadAttachment.mockReset();
     deleteAttachment.mockReset().mockResolvedValue(undefined);
     vi.mocked(toast.error).mockClear();
   });
 
-  it("runs the compress -> upload pipeline, disables send while busy and passes the image through onSend", async () => {
+  it("runs the compress -> upload pipeline, disables send while busy and passes the image array through onSend", async () => {
     let releaseCompress!: (value: { blob: Blob; width: number; height: number; mimeType: "image/jpeg" }) => void;
     vi.mocked(compressImage).mockImplementation(
       () => new Promise((resolve) => (releaseCompress = resolve)),
     );
-    uploadAttachedImage.mockResolvedValue({ path: "attachments/img-1.jpg", mimeType: "image/jpeg" });
+    uploadAttachment.mockResolvedValue({
+      type: "image",
+      path: ".spherse/attachments/img-1.jpg",
+      mimeType: "image/jpeg",
+      bytes: 10,
+    });
 
     const { onSend } = renderComposer({ streaming: false });
     await user.type(screen.getByRole("textbox"), "with picture");
@@ -499,31 +506,45 @@ describe("Composer attachment pipeline", () => {
 
     expect(compressImage).toHaveBeenCalledWith(file);
     expect(screen.getByRole("button", { name: "发送" })).toBeDisabled();
-    expect(screen.queryByRole("button", { name: "移除图片" })).not.toBeInTheDocument();
 
     releaseCompress({ blob: new Blob(["compressed"]), width: 800, height: 600, mimeType: "image/jpeg" });
-    await screen.findByRole("button", { name: "移除图片" });
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "发送" })).toBeEnabled());
 
     await user.click(screen.getByRole("button", { name: "发送" }));
-    expect(uploadAttachedImage).toHaveBeenCalledWith(expect.any(Blob), { width: 800, height: 600 });
-    expect(onSend).toHaveBeenCalledWith(
-      "with picture",
-      expect.objectContaining({ path: "attachments/img-1.jpg", mimeType: "image/jpeg" }),
-    );
+    expect(uploadAttachment).toHaveBeenCalledWith(expect.any(Blob), {
+      kind: "image",
+      width: 800,
+      height: 600,
+    });
+    expect(onSend).toHaveBeenCalledWith("with picture", [
+      expect.objectContaining({
+        type: "image",
+        path: ".spherse/attachments/img-1.jpg",
+        mimeType: "image/jpeg",
+        width: 800,
+        height: 600,
+      }),
+    ]);
   });
 
   it("deletes the uploaded attachment on remove", async () => {
     vi.mocked(compressImage).mockResolvedValue({ blob: new Blob(["c"]), width: 10, height: 10, mimeType: "image/jpeg" });
-    uploadAttachedImage.mockResolvedValue({ path: "attachments/img-2.jpg", mimeType: "image/jpeg" });
+    uploadAttachment.mockResolvedValue({
+      type: "image",
+      path: ".spherse/attachments/img-2.jpg",
+      mimeType: "image/jpeg",
+      bytes: 1,
+    });
 
     renderComposer({ streaming: false });
     await user.upload(hiddenFileInput(), new File(["x"], "p.png", { type: "image/png" }));
-    await screen.findByRole("button", { name: "移除图片" });
+    await vi.waitFor(() => expect(uploadAttachment).toHaveBeenCalledTimes(1));
+    await screen.findByRole("button", { name: "移除附件" });
 
-    await user.click(screen.getByRole("button", { name: "移除图片" }));
+    await user.click(screen.getByRole("button", { name: "移除附件" }));
 
-    expect(deleteAttachment).toHaveBeenCalledWith("attachments/img-2.jpg");
-    expect(screen.queryByRole("button", { name: "移除图片" })).not.toBeInTheDocument();
+    expect(deleteAttachment).toHaveBeenCalledWith(".spherse/attachments/img-2.jpg");
+    expect(screen.queryByRole("button", { name: "移除附件" })).not.toBeInTheDocument();
   });
 
   it("surfaces attach failures via the i18n toast and recovers", async () => {
@@ -535,35 +556,44 @@ describe("Composer attachment pipeline", () => {
 
     await vi.waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(vi.mocked(toast.error).mock.calls.at(-1)![0]).toContain("添加图片失败");
-    expect(uploadAttachedImage).not.toHaveBeenCalled();
+    expect(uploadAttachment).not.toHaveBeenCalled();
 
     expect(screen.getByRole("button", { name: "发送" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "发送" }));
     expect(onSend).toHaveBeenCalledWith("draft", undefined);
   });
 
-  it("preserves uploaded mimeType, deletes previous draft image when replaced, and cleans up unsent attachment on unmount", async () => {
+  it("appends multiple attachments (image + file) and cleans up all unsent attachments on unmount", async () => {
     vi.mocked(compressImage).mockResolvedValue({
       blob: new Blob(["c"], { type: "image/webp" }),
       width: 64,
       height: 64,
       mimeType: "image/webp",
     });
-    uploadAttachedImage
-      .mockResolvedValueOnce({ path: ".spherse/attachments/first.webp", mimeType: "image/webp" })
-      .mockResolvedValueOnce({ path: ".spherse/attachments/second.webp", mimeType: "image/webp" });
+    uploadAttachment
+      .mockResolvedValueOnce({
+        type: "image",
+        path: ".spherse/attachments/first.webp",
+        mimeType: "image/webp",
+        bytes: 1,
+      })
+      .mockResolvedValueOnce({
+        type: "file",
+        path: ".spherse/attachments/second.pdf",
+        mimeType: "application/pdf",
+        name: "spec.pdf",
+        bytes: 8,
+      });
 
     const { view } = renderComposer({ streaming: false });
     await user.upload(hiddenFileInput(), new File(["a"], "a.png", { type: "image/png" }));
-    await screen.findByRole("button", { name: "移除图片" });
-
-    await user.upload(hiddenFileInput(), new File(["b"], "b.png", { type: "image/png" }));
-    await vi.waitFor(() =>
-      expect(deleteAttachment).toHaveBeenCalledWith(".spherse/attachments/first.webp"),
-    );
+    await user.upload(hiddenFileInput(), new File(["%PDF-1.7"], "spec.pdf", { type: "application/pdf" }));
+    await vi.waitFor(() => expect(screen.getAllByRole("button", { name: "移除附件" })).toHaveLength(2));
+    expect(screen.getByText("spec.pdf")).toBeInTheDocument();
 
     view.unmount();
-    expect(deleteAttachment).toHaveBeenCalledWith(".spherse/attachments/second.webp");
+    expect(deleteAttachment).toHaveBeenCalledWith(".spherse/attachments/first.webp");
+    expect(deleteAttachment).toHaveBeenCalledWith(".spherse/attachments/second.pdf");
   });
 
   it("does not delete attachment on unmount after it has been sent", async () => {
@@ -573,24 +603,146 @@ describe("Composer attachment pipeline", () => {
       height: 64,
       mimeType: "image/webp",
     });
-    uploadAttachedImage.mockResolvedValue({
+    uploadAttachment.mockResolvedValue({
+      type: "image",
       path: ".spherse/attachments/sent.webp",
       mimeType: "image/webp",
+      bytes: 1,
     });
 
     const { onSend, view } = renderComposer({ streaming: false });
     await user.type(screen.getByRole("textbox"), "send this");
     await user.upload(hiddenFileInput(), new File(["a"], "a.png", { type: "image/png" }));
-    await screen.findByRole("button", { name: "移除图片" });
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "发送" })).toBeEnabled());
 
     await user.click(screen.getByRole("button", { name: "发送" }));
-    expect(onSend).toHaveBeenCalledWith(
-      "send this",
-      expect.objectContaining({ path: ".spherse/attachments/sent.webp", mimeType: "image/webp" }),
-    );
+    expect(onSend).toHaveBeenCalledWith("send this", [
+      expect.objectContaining({
+        type: "image",
+        path: ".spherse/attachments/sent.webp",
+        mimeType: "image/webp",
+      }),
+    ]);
 
     view.unmount();
     expect(deleteAttachment).not.toHaveBeenCalled();
+  });
+
+  it("allows attachment-only send with a non-image file without requiring text", async () => {
+    uploadAttachment.mockResolvedValue({
+      type: "file",
+      path: ".spherse/attachments/doc.pdf",
+      mimeType: "application/pdf",
+      name: "doc.pdf",
+      bytes: 8,
+    });
+
+    const { onSend } = renderComposer({ streaming: false });
+    expect(screen.getByRole("button", { name: "发送" })).toBeDisabled();
+
+    await user.upload(hiddenFileInput(), new File(["%PDF-1.7"], "doc.pdf", { type: "application/pdf" }));
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "发送" })).toBeEnabled());
+
+    await user.click(screen.getByRole("button", { name: "发送" }));
+    expect(onSend).toHaveBeenCalledWith("", [
+      {
+        type: "file",
+        path: ".spherse/attachments/doc.pdf",
+        mimeType: "application/pdf",
+        name: "doc.pdf",
+        size: 8,
+      },
+    ]);
+  });
+
+  it("supports drag-and-drop file upload while skipping directory entries", async () => {
+    uploadAttachment.mockResolvedValue({
+      type: "file",
+      path: ".spherse/attachments/dropped.csv",
+      mimeType: "text/csv",
+      name: "data.csv",
+      bytes: 5,
+    });
+
+    renderComposer({ streaming: false });
+    const composer = document.querySelector("[data-chat-composer]")!;
+    const csvFile = new File(["a,b\n1"], "data.csv", { type: "text/csv" });
+    const dirFile = new File(["x"], "folder", { type: "" });
+
+    fireEvent.drop(composer, {
+      dataTransfer: {
+        types: ["Files"],
+        files: [csvFile, dirFile],
+        items: [
+          {
+            kind: "file",
+            getAsFile: () => csvFile,
+            webkitGetAsEntry: () => ({ isDirectory: false }),
+          },
+          {
+            kind: "file",
+            getAsFile: () => dirFile,
+            webkitGetAsEntry: () => ({ isDirectory: true }),
+          },
+        ],
+      },
+    });
+
+    await vi.waitFor(() => expect(uploadAttachment).toHaveBeenCalledTimes(1));
+    expect(uploadAttachment).toHaveBeenCalledWith(csvFile, { kind: "file", filename: "data.csv" });
+  });
+
+  it("attaches pasted images but ignores synthesized Office/Excel screenshots alongside text/plain + text/html", async () => {
+    vi.mocked(compressImage).mockResolvedValue({
+      blob: new Blob(["c"]),
+      width: 10,
+      height: 10,
+      mimeType: "image/jpeg",
+    });
+    uploadAttachment.mockResolvedValue({
+      type: "image",
+      path: ".spherse/attachments/pasted.jpg",
+      mimeType: "image/jpeg",
+      bytes: 1,
+    });
+
+    renderComposer({ streaming: false });
+    const textarea = screen.getByRole("textbox");
+    const imgFile = new File(["raw"], "cell.png", { type: "image/png" });
+
+    fireEvent.paste(textarea, {
+      clipboardData: {
+        types: ["text/plain", "text/html", "Files"],
+        files: [imgFile],
+        items: [{ kind: "file", type: "image/png", getAsFile: () => imgFile }],
+        getData: (type: string) => (type === "text/plain" ? "cell" : type === "text/html" ? "<table></table>" : ""),
+      },
+    });
+    expect(compressImage).not.toHaveBeenCalled();
+
+    fireEvent.paste(textarea, {
+      clipboardData: {
+        types: ["Files"],
+        files: [imgFile],
+        items: [{ kind: "file", type: "image/png", getAsFile: () => imgFile }],
+        getData: () => "",
+      },
+    });
+    await vi.waitFor(() => expect(uploadAttachment).toHaveBeenCalledTimes(1));
+  });
+
+  it("rejects empty files and files over 100 MiB with localized toasts", async () => {
+    renderComposer({ streaming: false });
+    const emptyFile = new File([], "empty.txt", { type: "text/plain" });
+    await user.upload(hiddenFileInput(), emptyFile);
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("empty.txt"));
+    expect(uploadAttachment).not.toHaveBeenCalled();
+
+    const oversized = new File(["x"], "huge.pdf", { type: "application/pdf" });
+    Object.defineProperty(oversized, "size", { value: MAX_FILE_ATTACHMENT_BYTES + 1 });
+    await user.upload(hiddenFileInput(), oversized);
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("huge.pdf"));
+    expect(uploadAttachment).not.toHaveBeenCalled();
   });
 
   it("cleans up an in-flight uploaded attachment if unmounted before upload resolves", async () => {
@@ -600,38 +752,41 @@ describe("Composer attachment pipeline", () => {
       height: 64,
       mimeType: "image/jpeg",
     });
-    let resolveUpload!: (res: { path: string; mimeType: string }) => void;
-    uploadAttachedImage.mockImplementation(
+    let resolveUpload!: (res: { type: "image"; path: string; mimeType: string; bytes: number }) => void;
+    uploadAttachment.mockImplementation(
       () => new Promise((resolve) => (resolveUpload = resolve)),
     );
 
     const { view } = renderComposer({ streaming: false });
     await user.upload(hiddenFileInput(), new File(["a"], "a.png", { type: "image/png" }));
-    await vi.waitFor(() => expect(uploadAttachedImage).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(uploadAttachment).toHaveBeenCalledTimes(1));
 
     view.unmount();
-    resolveUpload({ path: ".spherse/attachments/in-flight.jpg", mimeType: "image/jpeg" });
+    resolveUpload({ type: "image", path: ".spherse/attachments/in-flight.jpg", mimeType: "image/jpeg", bytes: 1 });
 
     await vi.waitFor(() =>
       expect(deleteAttachment).toHaveBeenCalledWith(".spherse/attachments/in-flight.jpg"),
     );
   });
 
-  it("cleans up unsent draft attachment and resets image state when sessionId changes", async () => {
+  it("cleans up unsent draft attachment and resets state when sessionId changes", async () => {
     vi.mocked(compressImage).mockResolvedValue({
       blob: new Blob(["c"], { type: "image/jpeg" }),
       width: 64,
       height: 64,
       mimeType: "image/jpeg",
     });
-    uploadAttachedImage.mockResolvedValue({
+    uploadAttachment.mockResolvedValue({
+      type: "image",
       path: ".spherse/attachments/draft-session-1.jpg",
       mimeType: "image/jpeg",
+      bytes: 1,
     });
 
     const { view, onSend, onAbort } = renderComposer({ streaming: false });
     await user.upload(hiddenFileInput(), new File(["a"], "a.png", { type: "image/png" }));
-    await screen.findByRole("button", { name: "移除图片" });
+    await vi.waitFor(() => expect(uploadAttachment).toHaveBeenCalledTimes(1));
+    await screen.findByRole("button", { name: "移除附件" });
 
     view.rerender(
       <Composer
@@ -646,7 +801,7 @@ describe("Composer attachment pipeline", () => {
     await vi.waitFor(() =>
       expect(deleteAttachment).toHaveBeenCalledWith(".spherse/attachments/draft-session-1.jpg"),
     );
-    expect(screen.queryByRole("button", { name: "移除图片" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "移除附件" })).not.toBeInTheDocument();
   });
 });
 

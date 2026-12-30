@@ -58,17 +58,19 @@ export const UserBubble = memo(function UserBubble({
           data-chat-bubble
           className="max-w-full min-w-0 overflow-hidden rounded-lg px-3.5 py-2.5 leading-7 break-words bg-primary text-primary-foreground"
         >
-          <div className="text-sm">
-            <MarkdownContent variant="chat" plain linkClassName="text-inherit" onLinkClick={handleLinkClick}>{text}</MarkdownContent>
-          </div>
+          {text.trim().length > 0 ? (
+            <div className="text-sm">
+              <MarkdownContent variant="chat" plain linkClassName="text-inherit" onLinkClick={handleLinkClick}>{text}</MarkdownContent>
+            </div>
+          ) : null}
           {attachments && attachments.length > 0 && (
-            <MessageAttachments attachments={attachments} />
+            <MessageAttachments attachments={attachments} hasText={text.trim().length > 0} />
           )}
         </div>
         {sendFailed && <SendFailedBar onRetry={onRetry} />}
         <div className="flex h-6 items-center gap-1">
           {onWithdraw && <WithdrawButton onWithdraw={onWithdraw} />}
-          <CopyButton text={text} />
+          {text.trim().length > 0 ? <CopyButton text={text} /> : null}
           {showTime && timestamp && (
             <time className="text-2xs text-muted-foreground whitespace-nowrap">
               {formatMessageTime(timestamp)}

@@ -341,6 +341,12 @@ describe("download-file", () => {
     expect(fs.readFileSync(targetPath).equals(Buffer.from([0x00, 0x01, 0xff]))).toBe(true);
   });
 
+  it("uses sanitized basename of suggestedFilename as defaultPath when provided", async () => {
+    dialogMock.showSaveDialog.mockResolvedValue({ canceled: false, filePath: targetPath });
+    await expect(invoke("download-file", sourcePath, "../../subdir/Q4 Report.pdf")).resolves.toBeUndefined();
+    expect(dialogMock.showSaveDialog).toHaveBeenCalledWith(win, { defaultPath: "Q4 Report.pdf" });
+  });
+
   it("copies to the seam target without showing a dialog", async () => {
     process.env.SPHERSE_E2E_SAVE_DIALOG_PATH = targetPath;
     await expect(invoke("download-file", sourcePath)).resolves.toBeUndefined();

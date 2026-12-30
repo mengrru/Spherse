@@ -76,6 +76,32 @@ describe("formatSessionAsPlainText", () => {
   it("produces only the heading line when there are no user/assistant messages", () => {
     expect(formatSessionAsPlainText([{ role: "toolResult", content: "x" }], "Empty")).toBe("# Empty\n");
   });
+
+  it("includes attachment summaries when exporting attachment-only user messages", () => {
+    const output = formatSessionAsPlainText(
+      [
+        {
+          role: "user",
+          content: [],
+          _attachments: [
+            {
+              type: "file",
+              path: ".spherse/attachments/1-abcdef12.pdf",
+              mimeType: "application/pdf",
+              name: "spec.pdf",
+            },
+            {
+              type: "image",
+              path: ".spherse/attachments/2-abcdef12.png",
+              mimeType: "image/png",
+            },
+          ],
+        },
+      ],
+      "Docs",
+    );
+    expect(output).toContain("[User]:\n[Attached file: spec.pdf]\n[Attached image]");
+  });
 });
 
 describe("formatExportTimestamp", () => {

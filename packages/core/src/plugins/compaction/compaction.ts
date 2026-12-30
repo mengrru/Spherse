@@ -51,12 +51,53 @@ function noCompaction(messages: Message[]): CompactionPlan {
   return { shouldCompact: false, anchorIndex: -1, tail: messages };
 }
 
+function sanitizeDigestLabel(input: string): string {
+  let out = "";
+  for (const ch of input) {
+    const code = ch.codePointAt(0)!;
+    if (code < 0x20 || code === 0x7f) continue;
+    if ((code >= 0x202a && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069)) continue;
+    if (ch === "[" || ch === "]") continue;
+    out += ch;
+  }
+  return out.replace(/\s+/g, " ").trim();
+}
+
+function extractUserAttachmentsSummary(message: UserMessage): string {
+  const raw = (message as UserMessage & { _attachments?: unknown })._attachments;
+  if (!Array.isArray(raw) || raw.length === 0) return "";
+  const parts: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "object" || item === null) continue;
+    const rec = item as { type?: unknown; path?: unknown; name?: unknown };
+    if (typeof rec.path !== "string" || !rec.path) continue;
+    const safePath = sanitizeDigestLabel(rec.path);
+    if (!safePath) continue;
+    if (rec.type === "file") {
+      const safeName = typeof rec.name === "string" ? sanitizeDigestLabel(rec.name) : "";
+      parts.push(
+        safeName && safeName !== safePath
+          ? `[Attached file: ${safePath} (${safeName})]`
+          : `[Attached file: ${safePath}]`,
+      );
+    } else {
+      parts.push(`[Attached image: ${safePath}]`);
+    }
+  }
+  return parts.join(" ");
+}
+
 function extractUserText(message: UserMessage): string {
-  if (typeof message.content === "string") return message.content;
-  return message.content
-    .filter((block) => block.type === "text")
-    .map((block) => block.text)
-    .join("");
+  const text =
+    typeof message.content === "string"
+      ? message.content
+      : message.content
+          .filter((block) => block.type === "text")
+          .map((block) => block.text)
+          .join("");
+  const attSummary = extractUserAttachmentsSummary(message);
+  if (!attSummary) return text;
+  return text.trim() ? `${text} ${attSummary}` : attSummary;
 }
 
 function truncate(text: string): string {

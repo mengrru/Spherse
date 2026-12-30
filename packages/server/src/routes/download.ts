@@ -59,6 +59,7 @@ async function handleDownload(req: FastifyRequest<{ Params: { "*": string } }>, 
     .type("application/octet-stream")
     .header("Content-Disposition", contentDispositionFilename(basename))
     .header("Content-Length", stat.size)
+    .header("X-Content-Type-Options", "nosniff")
     .send(createReadStream(absolutePath));
 }
 

@@ -63,6 +63,10 @@ export function isPreviewHtmlExtension(ext: PreviewExtension): boolean {
   return ext === "html" || ext === "htm";
 }
 
+export function isAttachmentPreviewExtension(ext: PreviewExtension): boolean {
+  return ext === "png" || ext === "jpg" || ext === "jpeg" || ext === "webp";
+}
+
 export function isPreviewSdkRequest(relPath: string): boolean {
   return relPath.replace(/\\/g, "/").split("/").pop() === SDK_FILENAME;
 }

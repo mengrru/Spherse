@@ -69,12 +69,35 @@ export interface ToolCallInfo {
   _card?: ChatCard;
 }
 
-export interface ChatAttachment {
-  type: "image";
-  path: string;
-  mimeType: string;
+export type ChatAttachment =
+  | {
+      type: "image";
+      path: string;
+      mimeType: string;
+      width?: number;
+      height?: number;
+    }
+  | {
+      type: "file";
+      path: string;
+      mimeType: string;
+      name: string;
+      size?: number;
+    };
+
+export type SendableAttachment = ChatAttachment;
+
+export interface DraftAttachment {
+  id: string;
+  kind: "image" | "file";
+  name: string;
+  size?: number;
+  status: "compressing" | "uploading" | "ready";
+  path?: string;
+  mimeType?: string;
   width?: number;
   height?: number;
+  localPreviewUrl?: string;
 }
 
 export interface AttachedImage {

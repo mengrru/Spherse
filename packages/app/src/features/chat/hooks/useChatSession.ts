@@ -1,6 +1,6 @@
 import { useCallback, useEffect } from "react";
 import type { ProjectRpcClient } from "../../../lib/rpc/typed";
-import type { AttachedImage } from "../types";
+import type { SendableAttachment } from "../types";
 import { useChatSessionStore } from "../runtime/session-store";
 import type { ChatConnectionState } from "../runtime/session-state";
 import { useChatGroups } from "./useChatGroups";
@@ -56,8 +56,8 @@ export function useChatSession({
   const loading = historyStatus !== "ready" || connection.state === "connecting";
 
   const sendMessage = useCallback(
-    (text: string, image?: AttachedImage) =>
-      useChatSessionStore.getState().sendMessage(sessionId, text, image),
+    (text: string, attachments?: SendableAttachment[]) =>
+      useChatSessionStore.getState().sendMessage(sessionId, text, attachments),
     [sessionId],
   );
   const retry = useCallback(

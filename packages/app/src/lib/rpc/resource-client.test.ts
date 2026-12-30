@@ -158,9 +158,57 @@ describe("createResourceClient", () => {
     expect(rpc.call).toHaveBeenNthCalledWith(2, "attachments.upload", {
       projectId: "p1",
       file: blob,
+      kind: "image",
       width: 100,
       height: 50,
     });
+
+    rpc.call.mockResolvedValueOnce({
+      type: "file",
+      path: ".spherse/attachments/doc.pdf",
+      mimeType: "application/pdf",
+      name: "doc.pdf",
+      bytes: 7,
+    });
+    const pdf = new File(["%PDF-1."], "doc.pdf", { type: "application/pdf" });
+    const attachedFile = await resources.uploadAttachment(pdf, { kind: "file", filename: "doc.pdf" });
+    expect(attachedFile.type).toBe("file");
+    expect(rpc.call).toHaveBeenNthCalledWith(3, "attachments.upload", {
+      projectId: "p1",
+      file: pdf,
+      kind: "file",
+      filename: "doc.pdf",
+    });
+
+    await expect(resources.downloadFile(".spherse/attachments/doc.pdf")).rejects.toSatisfy(
+      (err: unknown) => err instanceof ResourceError && err.status === 501,
+    );
+  });
+
+  it("appends kind before file in multipart FormData when uploading file attachments over HTTP", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          type: "file",
+          path: ".spherse/attachments/1-abcdef12.pdf",
+          mimeType: "application/pdf",
+          name: "spec.pdf",
+          bytes: 8,
+        }),
+        { status: 200 },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const resources = createResourceClient("http://localhost:53972", "p1", "tok", makeRpcClient());
+    const pdf = new File(["%PDF-1.7"], "spec.pdf", { type: "application/pdf" });
+    const res = await resources.uploadAttachment(pdf, { kind: "file", filename: "spec.pdf" });
+    expect(res.name).toBe("spec.pdf");
+
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    const form = init.body as FormData;
+    expect([...form.keys()]).toEqual(["kind", "file"]);
+    expect(form.get("kind")).toBe("file");
   });
 
   it("downloads files over HTTP and throws ResourceError on non-OK response", async () => {

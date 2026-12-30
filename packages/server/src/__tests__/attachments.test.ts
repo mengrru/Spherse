@@ -46,7 +46,7 @@ describe("attachments routes (real ProjectService contract)", () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "spherse-attachments-"));
     project = await openTestProject(tmpDir, { projectName: "Attachments" });
     app = Fastify();
-    await app.register(multipart, { limits: { fileSize: 5 * 1024 * 1024 } });
+    await app.register(multipart, { limits: { fileSize: 100 * 1024 * 1024 } });
     app.addHook("preHandler", async (req: FastifyRequest) => {
       req.project = project;
     });
@@ -151,5 +151,78 @@ describe("attachments routes (real ProjectService contract)", () => {
       payload: body,
     });
     expect(res.statusCode).toBe(400);
+  });
+
+  it("uploads an arbitrary file when kind=file, preserving safe extension and display name without image dimensions", async () => {
+    const pdfBytes = Buffer.from("%PDF-1.7 sample content");
+    const { body, contentType } = buildMultipart([
+      { name: "kind", value: "file" },
+      { name: "width", value: "100" },
+      { name: "file", value: pdfBytes, filename: "Quarterly Report.PDF", contentType: "application/octet-stream" },
+    ]);
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/projects/p1/attachments",
+      headers: { "content-type": contentType, "content-length": String(body.length) },
+      payload: body,
+    });
+    expect(res.statusCode).toBe(200);
+    const json = res.json();
+    expect(json.type).toBe("file");
+    expect(json.name).toBe("Quarterly Report.PDF");
+    expect(json.mimeType).toBe("application/pdf");
+    expect(json.bytes).toBe(pdfBytes.length);
+    expect(json.path).toMatch(/^\.spherse\/attachments\/\d+-[0-9a-f]{8}\.pdf$/);
+    expect(json.width).toBeUndefined();
+    expect(json.height).toBeUndefined();
+    expect(fs.readFileSync(path.join(tmpDir, json.path)).equals(pdfBytes)).toBe(true);
+  });
+
+  it("rejects invalid or duplicate kind fields and empty file uploads", async () => {
+    const invalidKind = buildMultipart([
+      { name: "kind", value: "audio" },
+      { name: "file", value: Buffer.from("abc"), filename: "a.mp3", contentType: "audio/mpeg" },
+    ]);
+    expect(
+      (
+        await app.inject({
+          method: "POST",
+          url: "/api/projects/p1/attachments",
+          headers: { "content-type": invalidKind.contentType, "content-length": String(invalidKind.body.length) },
+          payload: invalidKind.body,
+        })
+      ).statusCode,
+    ).toBe(400);
+
+    const dupKind = buildMultipart([
+      { name: "kind", value: "file" },
+      { name: "kind", value: "image" },
+      { name: "file", value: PNG_BYTES, filename: "a.png", contentType: "image/png" },
+    ]);
+    expect(
+      (
+        await app.inject({
+          method: "POST",
+          url: "/api/projects/p1/attachments",
+          headers: { "content-type": dupKind.contentType, "content-length": String(dupKind.body.length) },
+          payload: dupKind.body,
+        })
+      ).statusCode,
+    ).toBe(400);
+
+    const emptyFile = buildMultipart([
+      { name: "kind", value: "file" },
+      { name: "file", value: Buffer.alloc(0), filename: "empty.txt", contentType: "text/plain" },
+    ]);
+    expect(
+      (
+        await app.inject({
+          method: "POST",
+          url: "/api/projects/p1/attachments",
+          headers: { "content-type": emptyFile.contentType, "content-length": String(emptyFile.body.length) },
+          payload: emptyFile.body,
+        })
+      ).statusCode,
+    ).toBe(400);
   });
 });

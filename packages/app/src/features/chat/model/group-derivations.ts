@@ -1,4 +1,4 @@
-import type { ChatAttachment, SendableImage } from "../types";
+import type { SendableAttachment } from "../types";
 import type { ChatEntry, UserEntry } from "./entry";
 import type { Bubble, MessageGroup } from "./message-group";
 import type { ToolItem } from "./tool-item";
@@ -43,7 +43,7 @@ export function lastWithdrawableUserEntry(entries: ChatEntry[]): UserEntry | und
 export type RetryPlan =
   | { kind: "none" }
   | { kind: "retry-last" }
-  | { kind: "resend"; content: string; attachment?: SendableImage; dropCount: number };
+  | { kind: "resend"; content: string; attachments?: SendableAttachment[]; dropCount: number };
 
 export function planRetry(entries: ChatEntry[]): RetryPlan {
   const last = entries[entries.length - 1];
@@ -59,7 +59,7 @@ export function planRetry(entries: ChatEntry[]): RetryPlan {
     return {
       kind: "resend",
       content: user.text,
-      attachment: toSendable(user),
+      attachments: toSendableAttachments(user),
       dropCount: entries.length - userIndex,
     };
   }
@@ -67,7 +67,7 @@ export function planRetry(entries: ChatEntry[]): RetryPlan {
     return {
       kind: "resend",
       content: last.text,
-      attachment: toSendable(last),
+      attachments: toSendableAttachments(last),
       dropCount: 1,
     };
   }
@@ -132,13 +132,7 @@ function findLastUserIndex(entries: ChatEntry[]): number {
   return -1;
 }
 
-function toSendable(entry: UserEntry): SendableImage | undefined {
-  const attachment: ChatAttachment | undefined = entry.attachments?.[0];
-  if (!attachment) return undefined;
-  return {
-    path: attachment.path,
-    mimeType: attachment.mimeType,
-    ...(attachment.width != null ? { width: attachment.width } : {}),
-    ...(attachment.height != null ? { height: attachment.height } : {}),
-  };
+function toSendableAttachments(entry: UserEntry): SendableAttachment[] | undefined {
+  if (!entry.attachments || entry.attachments.length === 0) return undefined;
+  return entry.attachments.map((attachment) => ({ ...attachment }));
 }

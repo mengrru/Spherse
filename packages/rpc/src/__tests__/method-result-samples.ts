@@ -548,6 +548,7 @@ export const RESULT_SAMPLES = {
   "attachments.upload": [
     { type: "image", path: ".spherse/attachments/1796324170363-ab12cd34.png", mimeType: "image/png", width: 800, height: 600, bytes: 5320 },
     { type: "image", path: ".spherse/attachments/1796324170363-ab12cd34.jpg", mimeType: "image/jpeg", bytes: 2048 },
+    { type: "file", path: ".spherse/attachments/1796324170363-ab12cd34.pdf", mimeType: "application/pdf", name: "report.pdf", bytes: 102400 },
   ],
   "attachments.delete": [OK],
   "images.export": [OK],

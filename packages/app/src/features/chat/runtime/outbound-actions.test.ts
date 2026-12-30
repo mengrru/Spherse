@@ -112,4 +112,43 @@ describe("outbound actions", () => {
     expect(actions.respondApproval("s1", "r1", true)).toBe(false);
     expect(actions.respondQuestion("s1", "r1", "yes")).toBe(false);
   });
+
+  it("supports attachment-only send and multi-attachment retry after standalone error", () => {
+    const fileAtt = {
+      type: "file" as const,
+      path: ".spherse/attachments/1-abcdef12.pdf",
+      mimeType: "application/pdf",
+      name: "spec.pdf",
+      size: 128,
+    };
+    const imageAtt = {
+      type: "image" as const,
+      path: ".spherse/attachments/2-abcdef12.png",
+      mimeType: "image/png",
+      width: 64,
+      height: 64,
+    };
+    const { actions, sessions, sent } = harness();
+
+    expect(actions.sendMessage("s1", "   ")).toBe(false);
+    expect(actions.sendMessage("s1", "", [fileAtt, imageAtt])).toBe(true);
+
+    const entry = sessions.s1.entries[0] as UserEntry;
+    expect(entry).toMatchObject({ kind: "user", text: "", attachments: [fileAtt, imageAtt], optimistic: true });
+    expect(sent[0]).toMatchObject({
+      type: "message",
+      content: "",
+      attachments: [fileAtt, imageAtt],
+      clientId: entry.clientId,
+    });
+
+    const err: ErrorEntry = { kind: "error", id: "x1", message: "network drop" };
+    sessions.s1 = { ...sessions.s1, streaming: false, entries: [entry, err] };
+    actions.retry("s1");
+    expect(sent[1]).toMatchObject({
+      type: "message",
+      content: "",
+      attachments: [fileAtt, imageAtt],
+    });
+  });
 });

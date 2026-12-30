@@ -184,26 +184,36 @@ export function registerProjectIpc(
     if (error) throw new Error(error);
   });
 
-  handleMainFrameIpc("download-file", getWindow, async (_event, filePath: string) => {
-    if (typeof filePath !== "string" || filePath.length === 0) return;
-    const source = path.resolve(filePath);
-    const projectRoots = getOpenProjects().map((entry) => entry.path);
-    if (!isInsideAnyOpenProject(source, projectRoots)) {
-      throw new Error("File is not inside an open project");
-    }
-    const forcedTarget = process.env.SPHERSE_E2E_SAVE_DIALOG_PATH;
-    let target: string | null = forcedTarget ?? null;
-    if (!forcedTarget) {
-      const win = getWindow();
-      if (!win) return;
-      const result = await dialog.showSaveDialog(win, {
-        defaultPath: path.basename(source),
-      });
-      target = result.canceled ? null : result.filePath ?? null;
-    }
-    if (!target) return;
-    await fs.copyFile(source, target);
-  });
+  handleMainFrameIpc(
+    "download-file",
+    getWindow,
+    async (_event, filePath: string, suggestedFilename?: string) => {
+      if (typeof filePath !== "string" || filePath.length === 0) return;
+      const source = path.resolve(filePath);
+      const projectRoots = getOpenProjects().map((entry) => entry.path);
+      if (!isInsideAnyOpenProject(source, projectRoots)) {
+        throw new Error("File is not inside an open project");
+      }
+      const forcedTarget = process.env.SPHERSE_E2E_SAVE_DIALOG_PATH;
+      let target: string | null = forcedTarget ?? null;
+      if (!forcedTarget) {
+        const win = getWindow();
+        if (!win) return;
+        const safeSuggested =
+          typeof suggestedFilename === "string"
+            ? path.basename(suggestedFilename.replace(/\\/g, "/")).trim()
+            : "";
+        const defaultPath =
+          safeSuggested && safeSuggested !== "." && safeSuggested !== ".."
+            ? safeSuggested
+            : path.basename(source);
+        const result = await dialog.showSaveDialog(win, { defaultPath });
+        target = result.canceled ? null : result.filePath ?? null;
+      }
+      if (!target) return;
+      await fs.copyFile(source, target);
+    },
+  );
 
   handleMainFrameIpc("open-external", getWindow, async (_event, url: string) => {
     if (typeof url !== "string") return;

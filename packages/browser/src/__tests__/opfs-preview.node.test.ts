@@ -208,4 +208,19 @@ describe("servePreviewResource", () => {
     });
     expect(unexpectedNullBody.status).toBe(503);
   });
+
+  it("restricts .spherse/attachments preview to raster images and rejects HTML/SVG uploads with 403", async () => {
+    const reader = createMemoryReader({
+      ".spherse/attachments/evil.html": "<html><script>alert(1)</script></html>",
+      ".spherse/attachments/evil.svg": "<svg onload='alert(1)'></svg>",
+      ".spherse/attachments/safe.png": "png-bytes",
+    });
+
+    expect((await servePreviewResource("/projects/demo", ".spherse/attachments/evil.html", reader)).status).toBe(403);
+    expect((await servePreviewResource("/projects/demo", ".spherse/attachments/evil.svg", reader)).status).toBe(403);
+
+    const pngRes = await servePreviewResource("/projects/demo", ".spherse/attachments/safe.png", reader);
+    expect(pngRes.status).toBe(200);
+    expect(pngRes.headers["Content-Type"]).toBe("image/png");
+  });
 });

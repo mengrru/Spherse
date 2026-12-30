@@ -1,8 +1,8 @@
-import type { SendableImage } from "../types";
+import type { SendableAttachment } from "../types";
 import { markRetrying } from "../model/entry-reducer";
 import { lastWithdrawableUserEntry, planRetry } from "../model/group-derivations";
 import type { UserEntry } from "../model/entry";
-import type { SessionLink } from "./session-link";
+import type { SessionLink, SessionOutboundAttachment } from "./session-link";
 import type { ChatSessionState } from "./session-state";
 
 export interface OutboundHost {
@@ -13,7 +13,7 @@ export interface OutboundHost {
 }
 
 export interface OutboundActions {
-  sendMessage(sessionId: string, text: string, image?: SendableImage): boolean;
+  sendMessage(sessionId: string, text: string, attachments?: SendableAttachment[]): boolean;
   sendInitialMessage(sessionId: string): void;
   retry(sessionId: string): void;
   withdrawLastTurn(sessionId: string): void;
@@ -26,25 +26,41 @@ function createClientId(): string {
   return globalThis.crypto.randomUUID();
 }
 
+function toOutboundAttachment(item: SendableAttachment): SessionOutboundAttachment {
+  if (item.type === "file") {
+    return {
+      type: "file",
+      path: item.path,
+      mimeType: item.mimeType,
+      name: item.name,
+      ...(item.size !== undefined ? { size: item.size } : {}),
+    };
+  }
+  return {
+    type: "image",
+    path: item.path,
+    mimeType: item.mimeType,
+    ...(item.width !== undefined ? { width: item.width } : {}),
+    ...(item.height !== undefined ? { height: item.height } : {}),
+  };
+}
+
 export function createOutboundActions(host: OutboundHost): OutboundActions {
-  function sendMessage(sessionId: string, text: string, image?: SendableImage): boolean {
+  function sendMessage(
+    sessionId: string,
+    text: string,
+    attachmentsInput?: SendableAttachment[],
+  ): boolean {
     const session = host.getSession(sessionId);
     if (!session) return false;
     const content = text.trim();
-    if (!content || session.streaming) return false;
+    const attachments =
+      attachmentsInput && attachmentsInput.length > 0 ? attachmentsInput : undefined;
+    if ((!content && !attachments) || session.streaming) return false;
 
     const link = host.getLink(sessionId);
     const canSend = link?.isOpen() ?? false;
     const clientId = createClientId();
-    const attachments = image
-      ? [{
-          type: "image" as const,
-          path: image.path,
-          mimeType: image.mimeType,
-          ...(image.width !== undefined ? { width: image.width } : {}),
-          ...(image.height !== undefined ? { height: image.height } : {}),
-        }]
-      : undefined;
 
     const entry: UserEntry = {
       kind: "user",
@@ -67,17 +83,7 @@ export function createOutboundActions(host: OutboundHost): OutboundActions {
       type: "message",
       content,
       clientId,
-      ...(attachments
-        ? {
-            attachments: attachments.map((item) => ({
-              type: item.type,
-              path: item.path,
-              mimeType: item.mimeType,
-              ...(item.width !== undefined ? { width: item.width } : {}),
-              ...(item.height !== undefined ? { height: item.height } : {}),
-            })),
-          }
-        : {}),
+      ...(attachments ? { attachments: attachments.map(toOutboundAttachment) } : {}),
     });
     return true;
   }
@@ -125,7 +131,7 @@ export function createOutboundActions(host: OutboundHost): OutboundActions {
         ...current,
         entries: current.entries.slice(0, current.entries.length - plan.dropCount),
       }));
-      sendMessage(sessionId, plan.content, plan.attachment);
+      sendMessage(sessionId, plan.content, plan.attachments);
     },
 
     withdrawLastTurn(sessionId) {

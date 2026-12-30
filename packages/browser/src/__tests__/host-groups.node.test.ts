@@ -234,6 +234,31 @@ describe("rpc-attachments on a real core project", () => {
       message: "Invalid params for attachments.upload",
     });
   });
+
+  it("uploads an arbitrary file attachment when kind is file and preserves filename and raw bytes", async () => {
+    const project = await open();
+    const payload = new TextEncoder().encode("%PDF-1.7 browser file");
+
+    const uploaded = dataOf<{ type: string; path: string; mimeType: string; name?: string; bytes: number }>(
+      await project.dispatch("attachments.upload", {
+        projectId: project.projectId,
+        kind: "file",
+        filename: "report.pdf",
+        file: new Blob([payload], { type: "application/octet-stream" }),
+      }),
+    );
+
+    expect(uploaded).toEqual({
+      type: "file",
+      path: expect.stringMatching(/^\.spherse\/attachments\/\d+-[0-9a-f]{8}\.pdf$/),
+      mimeType: "application/pdf",
+      name: "report.pdf",
+      bytes: payload.byteLength,
+    });
+    expect(uploaded).not.toHaveProperty("width");
+    expect(uploaded).not.toHaveProperty("height");
+    expect(fs.readFileSync(path.join(project.root, uploaded.path), "utf8")).toBe("%PDF-1.7 browser file");
+  });
 });
 
 describe("rpc-browser-projects on a real agent host", () => {

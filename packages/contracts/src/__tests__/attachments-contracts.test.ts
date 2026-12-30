@@ -1,10 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { Value } from "@sinclair/typebox/value";
-import { MAX_ATTACHMENT_BYTES, parseApiResponse, parseContract, rpcMethodSchemas, schemas } from "../index.js";
+import {
+  MAX_ATTACHMENT_BYTES,
+  MAX_ATTACHMENTS_PER_MESSAGE,
+  MAX_FILE_ATTACHMENT_BYTES,
+  parseApiResponse,
+  parseContract,
+  rpcMethodSchemas,
+  schemas,
+} from "../index.js";
 
 describe("attachments and image export contracts", () => {
-  it("exposes MAX_ATTACHMENT_BYTES as 5 MB", () => {
+  it("exposes attachment byte limits and per-message count limit", () => {
     expect(MAX_ATTACHMENT_BYTES).toBe(5 * 1024 * 1024);
+    expect(MAX_FILE_ATTACHMENT_BYTES).toBe(100 * 1024 * 1024);
+    expect(MAX_ATTACHMENTS_PER_MESSAGE).toBe(10);
   });
 
   it("validates chatAttachment with optional positive dimensions and rejects empty/invalid fields", () => {
@@ -28,12 +38,25 @@ describe("attachments and image export contracts", () => {
       mimeType: "image/png",
     });
 
+    const validFile = {
+      type: "file",
+      path: ".spherse/attachments/1-abcdef12.pdf",
+      mimeType: "application/pdf",
+      name: "report.pdf",
+      size: 2048,
+    };
+    expect(parseContract(schemas.chatAttachment, validFile)).toEqual(validFile);
+
     for (const invalid of [
       { type: "image", path: "", mimeType: "image/png" },
       { type: "image", path: ".spherse/attachments/a.png", mimeType: "" },
       { type: "", path: ".spherse/attachments/a.png", mimeType: "image/png" },
       { type: "image", path: ".spherse/attachments/a.png", mimeType: "image/png", width: 0 },
       { type: "image", path: ".spherse/attachments/a.png", mimeType: "image/png", height: -1 },
+      { type: "file", path: ".spherse/attachments/a.pdf", mimeType: "application/pdf", name: "" },
+      { type: "file", path: ".spherse/attachments/a.pdf", mimeType: "application/pdf", name: "a".repeat(257) },
+      { type: "file", path: ".spherse/attachments/a.pdf", mimeType: "application/pdf", size: 0 },
+      { type: "file", path: ".spherse/attachments/a.pdf", mimeType: "application/pdf", size: 1.5 },
     ]) {
       expect(() => parseContract(schemas.chatAttachment, invalid)).toThrow(/Invalid payload/);
     }
@@ -52,15 +75,59 @@ describe("attachments and image export contracts", () => {
     };
     expect(parseApiResponse(schemas.attachmentUploadResponse, valid)).toEqual(valid);
 
+    const validFile = {
+      type: "file" as const,
+      path: ".spherse/attachments/1-abcdef12.pdf",
+      mimeType: "application/pdf",
+      name: "report.pdf",
+      bytes: 4096,
+    };
+    expect(parseApiResponse(schemas.attachmentUploadResponse, validFile)).toEqual(validFile);
+
     for (const invalid of [
       { type: "image", path: ".spherse/attachments/1.png", bytes: 10 },
       { type: "image", path: "", mimeType: "image/png", bytes: 10 },
       { type: "image", path: ".spherse/attachments/1.png", mimeType: "image/png", bytes: 0 },
       { type: "image", path: ".spherse/attachments/1.png", mimeType: "image/png", bytes: 1.5 },
       { type: "image", path: ".spherse/attachments/1.png", mimeType: "image/png", bytes: 10, width: 0 },
+      { type: "other", path: ".spherse/attachments/1.bin", mimeType: "application/octet-stream", bytes: 10 },
     ]) {
       expect(() => parseApiResponse(schemas.attachmentUploadResponse, invalid)).toThrow(/Invalid payload/);
     }
+  });
+
+  it("allows attachment-only chat.send up to MAX_ATTACHMENTS_PER_MESSAGE and accepts kind on attachments.upload", () => {
+    const sendParams = rpcMethodSchemas["chat.send"].params;
+    const fileAtt = {
+      type: "file",
+      path: ".spherse/attachments/1-abcdef12.pdf",
+      mimeType: "application/pdf",
+      name: "doc.pdf",
+      size: 100,
+    };
+    expect(
+      Value.Check(sendParams, {
+        projectId: "p1",
+        agentId: "a1",
+        sessionId: "s1",
+        content: "",
+        attachments: Array.from({ length: MAX_ATTACHMENTS_PER_MESSAGE }, () => fileAtt),
+      }),
+    ).toBe(true);
+    expect(
+      Value.Check(sendParams, {
+        projectId: "p1",
+        agentId: "a1",
+        sessionId: "s1",
+        content: "",
+        attachments: Array.from({ length: MAX_ATTACHMENTS_PER_MESSAGE + 1 }, () => fileAtt),
+      }),
+    ).toBe(false);
+
+    const uploadParams = rpcMethodSchemas["attachments.upload"].params;
+    expect(Value.Check(uploadParams, { projectId: "p1", file: {}, kind: "file", filename: "a.pdf" })).toBe(true);
+    expect(Value.Check(uploadParams, { projectId: "p1", file: {}, kind: "image" })).toBe(true);
+    expect(Value.Check(uploadParams, { projectId: "p1", file: {}, kind: "video" })).toBe(false);
   });
 
   it("validates attachments.delete and images.export RPC params strictly", () => {

@@ -55,6 +55,22 @@ export function createMockResourceClient(
     ),
     downloadFile: vi.fn(async () => new Blob()),
     uploadFile: vi.fn(async () => ({ path: "file.txt", bytes: 0, renamed: false })),
+    uploadAttachment: vi.fn(async (_blob, meta) =>
+      meta?.kind === "file"
+        ? {
+            type: "file" as const,
+            path: ".spherse/attachments/a.pdf",
+            mimeType: "application/pdf",
+            name: meta.filename ?? "a.pdf",
+            bytes: 10,
+          }
+        : {
+            type: "image" as const,
+            path: ".spherse/attachments/a.png",
+            mimeType: "image/png",
+            bytes: 10,
+          },
+    ),
     uploadAttachedImage: vi.fn(async () => ({
       type: "image" as const,
       path: ".spherse/attachments/a.png",

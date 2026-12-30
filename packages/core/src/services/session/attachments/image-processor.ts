@@ -1,9 +1,16 @@
 import { bytesToBase64 } from "../../../utils/bytes.js";
 import { sniffImageMime } from "../../../utils/image-mime.js";
 import { toProjectRelativePath } from "../../../utils/path-safety.js";
-import { AccessDeniedError } from "../../../errors.js";
-import { ATTACHMENTS_DIR, isAttachmentFileRelPath } from "../../project/attachments.js";
+import { AccessDeniedError, ValidationError } from "../../../errors.js";
+import {
+  ALLOWED_ATTACHMENT_IMAGE_MIMES,
+  ATTACHMENTS_DIR,
+  MAX_ATTACHMENT_BYTES,
+  isAttachmentFileRelPath,
+} from "../../project/attachments.js";
 import type { AttachmentProcessor } from "./index.js";
+
+export { createFileAttachmentProcessor } from "./file-processor.js";
 
 export function createImageAttachmentProcessor(): AttachmentProcessor {
   return {
@@ -15,10 +22,23 @@ export function createImageAttachmentProcessor(): AttachmentProcessor {
           `Attachment path must be inside ${ATTACHMENTS_DIR}/: ${attachment.path}`,
         );
       }
+      const stat = await fsPort.stat(rel);
+      if (!stat || !stat.isFile) {
+        throw new ValidationError(`Attachment image not found: ${rel}`);
+      }
+      if (stat.size <= 0 || stat.size > MAX_ATTACHMENT_BYTES) {
+        throw new ValidationError(`Attachment image size is invalid: ${rel}`);
+      }
       const buf = await fsPort.readBinaryFile(rel);
-      const mimeType = sniffImageMime(buf) ?? attachment.mimeType;
+      if (buf.byteLength <= 0 || buf.byteLength > MAX_ATTACHMENT_BYTES) {
+        throw new ValidationError(`Attachment image size is invalid: ${rel}`);
+      }
+      const sniffed = sniffImageMime(buf);
+      if (!sniffed || !ALLOWED_ATTACHMENT_IMAGE_MIMES.has(sniffed)) {
+        throw new ValidationError(`Attachment is not a supported image: ${rel}`);
+      }
       return [
-        { type: "image", data: bytesToBase64(buf), mimeType },
+        { type: "image", data: bytesToBase64(buf), mimeType: sniffed },
       ];
     },
   };

@@ -289,7 +289,10 @@ function applyUserMessage(
     ? {}
     : clientId !== undefined
       ? { clientId }
-      : { text };
+      : {
+          text,
+          ...(attachments ? { attachmentPaths: attachments.map((item) => item.path) } : {}),
+        };
   const entries = settleUserEntry(
     state.entries,
     {

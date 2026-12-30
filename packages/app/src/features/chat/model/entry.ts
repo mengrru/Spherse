@@ -112,9 +112,18 @@ export function isErrorEntry(entry: ChatEntry): entry is ErrorEntry {
   return entry.kind === "error";
 }
 
+function sameAttachmentPaths(
+  entry: UserEntry,
+  targetPaths: readonly string[],
+): boolean {
+  const actual = entry.attachments;
+  if (!actual || actual.length !== targetPaths.length) return false;
+  return actual.every((item, idx) => item.path === targetPaths[idx]);
+}
+
 export function findOptimisticUserIndex(
   entries: ChatEntry[],
-  match: { clientId?: string; text?: string },
+  match: { clientId?: string; text?: string; attachmentPaths?: readonly string[] },
 ): number {
   if (match.clientId !== undefined) {
     const index = entries.findIndex(
@@ -122,9 +131,24 @@ export function findOptimisticUserIndex(
     );
     if (index >= 0) return index;
   }
-  if (!match.text) return -1;
-  const matches = entries
-    .map((entry, index) => ({ entry, index }))
-    .filter(({ entry }) => entry.kind === "user" && entry.optimistic === true && entry.text === match.text);
-  return matches.length === 1 ? matches[0].index : -1;
+  if (match.text) {
+    const matches = entries
+      .map((entry, index) => ({ entry, index }))
+      .filter(({ entry }) => entry.kind === "user" && entry.optimistic === true && entry.text === match.text);
+    return matches.length === 1 ? matches[0].index : -1;
+  }
+  if (match.attachmentPaths && match.attachmentPaths.length > 0) {
+    const targetPaths = match.attachmentPaths;
+    const matches = entries
+      .map((entry, index) => ({ entry, index }))
+      .filter(
+        ({ entry }) =>
+          entry.kind === "user" &&
+          entry.optimistic === true &&
+          entry.text === "" &&
+          sameAttachmentPaths(entry, targetPaths),
+      );
+    return matches.length === 1 ? matches[0].index : -1;
+  }
+  return -1;
 }
