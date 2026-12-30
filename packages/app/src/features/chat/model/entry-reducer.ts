@@ -1,4 +1,4 @@
-import type { ChatSessionEvent } from "@spherse/contracts";
+import { ErrorEventCode, type ChatSessionEvent } from "@spherse/contracts";
 import type { AssistantMessage, ToolResultMessage, UserMessage } from "@spherse/core";
 import { isUserMessage, type AgentEvent } from "./agent-event-parse";
 import { extractMessageText, extractToolCalls, extractUserAttachments } from "./chat-tool-projection";
@@ -631,13 +631,15 @@ function applyError(
   code: ErrorEntry["code"] | undefined,
   now: number,
 ): ChatEntryState {
+  const resolvedCode = code ?? classifyErrorMessageString(message);
+  const keepStreaming = resolvedCode === ErrorEventCode.SessionBusy && state.streaming;
   const error: EntryError = {
     message,
-    ...(code !== undefined ? { code } : {}),
+    code: resolvedCode,
     ...(state.pendingWithdraw ? { retrySuppressed: true } : {}),
   };
   const openIndex = indexOfId(state.entries, state.openStreamId);
-  if (openIndex >= 0) {
+  if (openIndex >= 0 && !keepStreaming) {
     const entry = state.entries[openIndex];
     if (!isAssistantEntry(entry)) return state;
     const updated: AssistantEntry = { ...entry, streaming: false, error };
@@ -654,14 +656,14 @@ function applyError(
     kind: "error",
     id: nextTransientId("x"),
     message,
-    ...(code !== undefined ? { code } : {}),
+    code: resolvedCode,
     ...(state.pendingWithdraw ? { retrySuppressed: true } : {}),
     time: now,
   };
   return {
     ...state,
     entries: [...state.entries, entry],
-    streaming: false,
+    streaming: keepStreaming ? state.streaming : false,
     pendingWithdraw: false,
   };
 }

@@ -73,6 +73,7 @@ export interface CreateServerOptions {
   appVersion?: string;
   modelSettingsPath?: string;
   rpcDebug?: boolean;
+  getLocale?: () => string;
 }
 
 export async function createMultiProjectServer(
@@ -140,7 +141,7 @@ export async function createMultiProjectServer(
       reply.code(404).send({ error: "Route not found" });
     });
 
-    const host = await createAgentHost({ logger });
+    const host = await createAgentHost({ logger, getLocale: options?.getLocale });
     agentHost = host;
 
     const modelSettingsStore = createNodeModelSettingsStore({

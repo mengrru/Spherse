@@ -10,6 +10,7 @@ import {
 } from "@spherse/contracts";
 import type { RpcDispatcher } from "./dispatcher.js";
 import { RpcAppError, toAppError } from "./errors.js";
+import { classifyRunError } from "../chat/classify-run-error.js";
 import type { ChatAttachment, RpcBusSource, RpcChatHub, RpcLogger } from "./ports.js";
 
 function toChatEventFrame(scope: string, ev: unknown): RpcEventFrame {
@@ -203,6 +204,7 @@ export class RpcConnectionHandler {
         error: {
           code: toAppError(err).code,
           message: err instanceof Error ? err.message : "subscribe failed",
+          data: { errorCode: classifyRunError(err) },
         },
       });
       return;
@@ -222,6 +224,7 @@ export class RpcConnectionHandler {
         toChatEventFrame(scope, {
           type: "error",
           message: err instanceof Error ? err.message : "session attach failed",
+          code: classifyRunError(err),
         }),
       );
     });

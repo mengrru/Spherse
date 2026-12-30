@@ -102,7 +102,11 @@ export type {
 } from "./plugins/data/types.js";
 export type { TriggerEventPayload } from "./plugins/trigger/executor.js";
 export type { RenderCardDetails, RenderCardResultDetails } from "./plugins/render/tools/render-card.js";
-export type { ImageCardDetails, ImageCardResultDetails } from "./plugins/fs/tools/generate-image.js";
+export type {
+  ImageCardDetails,
+  ImageCardResultDetails,
+  ImageGenerationErrorCode,
+} from "./plugins/fs/tools/generate-image.js";
 export type { ManageAgentDetails } from "./plugins/agent-mgmt/tools/manage-agent.js";
 export type { ManageTriggerDetails } from "./plugins/trigger/manage-trigger.js";
 export type { AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";

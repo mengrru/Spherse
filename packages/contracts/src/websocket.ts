@@ -15,6 +15,9 @@ export enum ErrorEventCode {
   ModelNotConfigured = "MODEL_NOT_CONFIGURED",
   Auth = "AUTH_ERROR",
   InsufficientCredits = "INSUFFICIENT_CREDITS",
+  RuntimeClosed = "RUNTIME_CLOSED",
+  SessionNotFound = "SESSION_NOT_FOUND",
+  SessionBusy = "SESSION_BUSY",
   Permanent = "PERMANENT",
   Transient = "TRANSIENT",
 }

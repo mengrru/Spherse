@@ -8,7 +8,7 @@ RPC 协议运行时：JSON-RPC 2.0 + 事件通道的 client / 连接处理 / 两
 
 | 入口 | 内容 | 可用环境 |
 |---|---|---|
-| `.` | `RpcClient` / `RpcCallError` / `RpcTransport` / `RpcCloseInfo` / `RpcCloseReason` + `TypedRpcClient` / `createTypedRpcClient` | renderer（无 WS 依赖，transport 可插 postMessage） |
+| `.` | `RpcClient` / `RpcCallError` / `RpcTransport` / `RpcCloseInfo` / `RpcCloseReason` + `TypedRpcClient` / `createTypedRpcClient` + `classifyChatErrorMessage` | renderer（无 WS 依赖，transport 可插 postMessage） |
 | `./host` | `RpcDispatcher` / `RpcConnectionHandler` / `RpcAppError`、`SERVER_VERSION` / `API_VERSION` 与配套类型（`RpcDispatcherOptions` / `RpcLogger` / `RpcProjectInfo` / `RpcSocket` / `RpcConnectionState` / `RpcHandlerEntry` / `ProjectMethodIndex`） | 宿主装配侧（server、DedicatedWorker） |
 | `./registry` | `attachAppRpc` / `attachProjectRpc` / `closeProject`、`defineProjectGroup` / `defineAppGroup` / `defineChannel`、`projectMethodIndex` / `assertDisjointMethodNames`、`createRpcBusSource`；类型 `RpcRegistry` / `RpcGroup` / `RpcChannel` / `AnyRpcGroup` / `AnyRpcChannel`、配置类型（`ProjectGroupConfig` / `AppGroupConfig` / `ChannelConfig` / `ChatStarter` / `ProjectChatHub`）、`RpcBusSource` / `RpcBusEvent`（另再导出 `./host` 的 `ProjectMethodIndex` / `RpcHandlerEntry`） | 宿主装配侧 |
 | `./methods` | 16 个基座方法组（11 个项目级 + 5 个宿主级）与五个组的配置类型 | 宿主（经 `./registry` 挂载） |

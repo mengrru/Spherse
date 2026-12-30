@@ -26,10 +26,20 @@ describe("resolveTemplateVars", () => {
     expect(resolveTemplateVars("{{datetime}}", { agentName: "", payload: "" })).toBe("2026-06-08 23:05");
   });
 
-  it("resolves {{weekday}} to a non-empty localized weekday name", () => {
-    const out = resolveTemplateVars("{{weekday}}", { agentName: "", payload: "" });
-    expect(typeof out).toBe("string");
-    expect(out.length).toBeGreaterThan(0);
+  it("resolves {{weekday}} using the provided locale and falls back safely on invalid locale", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 5, 8, 23, 5, 0));
+    try {
+      const enOut = resolveTemplateVars("{{weekday}}", { agentName: "", payload: "", locale: "en-US" });
+      const zhOut = resolveTemplateVars("{{weekday}}", { agentName: "", payload: "", locale: "zh-CN" });
+      const fallbackOut = resolveTemplateVars("{{weekday}}", { agentName: "", payload: "", locale: "invalid_locale_!!!" });
+      expect(enOut).toBe("Monday");
+      expect(zhOut).toBe("星期一");
+      expect(typeof fallbackOut).toBe("string");
+      expect(fallbackOut.length).toBeGreaterThan(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("resolves {{agent_name}} with the provided agent name", () => {

@@ -49,6 +49,7 @@ vi.mock("./settings.js", () => ({
   getServerToken: () => "server-token",
   getMobileAccess: () => ({ ...mobileStore, mode: mobileStore.mode ?? "quick" }),
   getModelSettingsPath: () => "/tmp/spherse-test-userdata/model-settings.json",
+  getLocale: () => "zh-CN",
 }));
 
 vi.mock("./tunnel/manager.js", () => ({

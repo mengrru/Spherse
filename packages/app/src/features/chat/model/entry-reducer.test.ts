@@ -593,4 +593,29 @@ describe("entry reducer", () => {
     expect((stopped.entries[0] as AssistantEntry).streaming).toBe(false);
     expect((stopped.entries[1] as ToolResultEntry).control).toBeUndefined();
   });
+
+  it("classifies missing error codes via fallback and keeps streaming active on SessionBusy", () => {
+    const busyWhileStreaming = reduceLiveEvents(
+      reduceLiveEvents(createEntryState(), [{ type: "assistant_stream", streamId: "s1", text: "working" }], 1),
+      [{ type: "error", message: 'Session "s1" is already running' }],
+      2,
+    );
+    expect(busyWhileStreaming.streaming).toBe(true);
+    expect(busyWhileStreaming.openStreamId).not.toBeNull();
+    expect(busyWhileStreaming.entries.at(-1)).toMatchObject({
+      kind: "error",
+      code: ErrorEventCode.SessionBusy,
+    });
+
+    const notFound = reduceLiveEvents(
+      createEntryState(),
+      [{ type: "error", message: "Session s1 not found" }],
+      3,
+    );
+    expect(notFound.streaming).toBe(false);
+    expect(notFound.entries[0]).toMatchObject({
+      kind: "error",
+      code: ErrorEventCode.SessionNotFound,
+    });
+  });
 });

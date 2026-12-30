@@ -659,4 +659,69 @@ describe("rpc session link", () => {
     expect(link.isOpen()).toBe(true);
     expect(handlers.onOpen).toHaveBeenCalledTimes(1);
   });
+
+  it("extracts valid errorCode from sub and chat RPC error data and ignores invalid values", async () => {
+    const { link: subLink, transport: subTransport, handlers: subHandlers } = createHarness();
+    subLink.connect();
+    await flush();
+    const sub = subTransport.sent.find((f): f is Extract<typeof f, { type: "sub" }> => f.type === "sub");
+    subTransport.emit({
+      type: "result",
+      id: sub!.id,
+      ok: false,
+      error: { code: 100, message: "Unknown project", data: { errorCode: "RUNTIME_CLOSED" } },
+    });
+    await flush();
+    expect(subHandlers.onFrame).toHaveBeenCalledWith({
+      kind: "event",
+      event: {
+        type: "error",
+        message: "Unknown project",
+        code: "RUNTIME_CLOSED",
+      },
+    });
+
+    const { link: callLink, transport: callTransport, handlers: callHandlers } = createHarness();
+    callLink.connect();
+    await flush();
+    callTransport.emit({ type: "snapshot", id: 1, events: [] });
+    await flush();
+
+    callLink.send({ type: "message", content: "first" });
+    await flush();
+    const firstCall = callTransport.sent.find((f): f is Extract<typeof f, { type: "call" }> => f.type === "call");
+    callTransport.emit({
+      type: "result",
+      id: firstCall!.id,
+      ok: false,
+      error: { code: 102, message: "already running", data: { errorCode: "SESSION_BUSY" } },
+    });
+    await flush();
+    expect(callHandlers.onFrame).toHaveBeenCalledWith({
+      kind: "event",
+      event: {
+        type: "error",
+        message: "already running",
+        code: "SESSION_BUSY",
+      },
+    });
+
+    callLink.send({ type: "message", content: "second" });
+    await flush();
+    const calls = callTransport.sent.filter((f): f is Extract<typeof f, { type: "call" }> => f.type === "call");
+    callTransport.emit({
+      type: "result",
+      id: calls[1]!.id,
+      ok: false,
+      error: { code: 102, message: "weird error", data: { errorCode: "NOT_A_REAL_CODE" } },
+    });
+    await flush();
+    expect(callHandlers.onFrame).toHaveBeenLastCalledWith({
+      kind: "event",
+      event: {
+        type: "error",
+        message: "weird error",
+      },
+    });
+  });
 });

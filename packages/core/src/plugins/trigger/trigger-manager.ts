@@ -19,6 +19,7 @@ export interface TriggerManagerDeps {
   sessions: TriggerSessions;
   agents: Pick<AgentsService, "list" | "get">;
   logger?: Logger;
+  getLocale?: () => string | undefined;
 }
 
 export class TriggerManager extends Emitter<TriggerEventName, TriggerEventPayload> {
@@ -35,6 +36,7 @@ export class TriggerManager extends Emitter<TriggerEventName, TriggerEventPayloa
       sessions: deps.sessions,
       getTriggerStore: (agentId) => this.getTriggerStore(agentId),
       logger: this.logger,
+      getLocale: deps.getLocale,
     });
     this.executor.on("trigger_triggered", (payload) => this.publish("trigger_triggered", payload));
     this.executor.on("trigger_completed", (payload) => this.publish("trigger_completed", payload));
