@@ -496,7 +496,6 @@ export const en: Record<TranslationKey, string> = {
   "chat.connectionReconnect": "Reconnect",
   "chat.approvalNotDelivered": "Action not delivered — connection may be lost",
   "chat.attachFiles": "Attach files or images",
-  "chat.attachImage": "Attach image",
   "chat.send": "Send",
   "chat.stop": "Stop",
   "chat.imageAttachFailed": "Failed to attach image: {message}",

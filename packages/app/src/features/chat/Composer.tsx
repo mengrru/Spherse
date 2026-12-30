@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { MAX_ATTACHMENTS_PER_MESSAGE, MAX_FILE_ATTACHMENT_BYTES } from "@spherse/contracts";
+import { MAX_ATTACHMENTS_PER_MESSAGE } from "@spherse/contracts";
 import { useI18n } from "@spherse/i18n/react";
-import { toast } from "sonner";
 import { Button } from "../../components/ui/button";
 import { Textarea } from "../../components/ui/textarea";
 import {
@@ -11,14 +10,9 @@ import {
   SendIcon,
   SquareIcon,
 } from "lucide-react";
-import type { DraftAttachment, SendableAttachment } from "./types";
-import { compressImage } from "./utils/compress-image";
-import {
-  extractDroppedFiles,
-  extractPastedFiles,
-  formatAttachmentBytes,
-  isCompressibleImageFile,
-} from "./utils/attachments";
+import type { SendableAttachment } from "./types";
+import { extractDroppedFiles, extractPastedFiles } from "./utils/attachments";
+import { useAttachmentDrafts } from "./hooks/useAttachmentDrafts";
 import { AttachmentBar } from "./AttachmentBar";
 import { useProjectCtx } from "../../context/project-context";
 import { useProjectRpc, useResourceClient } from "../../lib/use-connection";
@@ -26,12 +20,10 @@ import { usePreviewTicketStatus } from "../../stores/preview-ticket-store";
 import { usePointer } from "../../hooks/use-pointer";
 import { useViewport } from "../../hooks/use-viewport";
 import { useElementWidth } from "../../hooks/use-element-width";
-import type { ProjectRpcClient } from "../../lib/rpc/typed";
 
 const CHAT_NARROW_BREAKPOINT = 560;
 const DEFAULT_LINE_HEIGHT = 20;
 const DEFAULT_PADDING_Y = 16;
-const MAX_CONCURRENT_UPLOADS = 2;
 
 function isEditableElement(el: Element | null): boolean {
   if (!el) return false;
@@ -78,29 +70,6 @@ function readTextareaMetrics(textarea: HTMLTextAreaElement): { lineHeight: numbe
   return { lineHeight, paddingY };
 }
 
-function createDraftId(): string {
-  return globalThis.crypto.randomUUID();
-}
-
-function revokeObjectUrl(url: string | undefined): void {
-  if (url && typeof URL.revokeObjectURL === "function") {
-    try {
-      URL.revokeObjectURL(url);
-    } catch {
-      void 0;
-    }
-  }
-}
-
-interface QueuedUploadTask {
-  readonly id: string;
-  readonly file: File;
-  readonly kind: "image" | "file";
-  readonly gen: number;
-  readonly uploadRpc: ProjectRpcClient | null;
-  readonly uploadResources: NonNullable<ReturnType<typeof useResourceClient>>;
-}
-
 interface ComposerProps {
   streaming: boolean;
   loading?: boolean;
@@ -126,7 +95,6 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
   const [input, setInput] = useState(() => localStorage.getItem(draftKey) ?? "");
   const [manualExpanded, setManualExpanded] = useState(false);
   const [contentExceeds3Lines, setContentExceeds3Lines] = useState(false);
-  const [drafts, setDrafts] = useState<DraftAttachment[]>([]);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -134,49 +102,21 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
   const shouldFocusOnReadyRef = useRef(true);
   const textareaFocusedRef = useRef(false);
   const inputRef = useRef(input);
-  const draftsRef = useRef<DraftAttachment[]>([]);
-  const draftRpcMapRef = useRef<Map<string, ProjectRpcClient>>(new Map());
-  const deletedIdsRef = useRef<Set<string>>(new Set());
-  const activeRef = useRef(true);
-  const sessionGenRef = useRef(0);
   const dragDepthRef = useRef(0);
-  const uploadQueueRef = useRef<QueuedUploadTask[]>([]);
-  const activeUploadsRef = useRef(0);
-  const tRef = useRef(t);
+
+  const {
+    drafts,
+    hasBusyAttachment,
+    readyAttachments,
+    enqueueFiles,
+    removeDraft,
+    commitSent,
+  } = useAttachmentDrafts({ sessionId, rpc, resources });
 
   useEffect(() => {
     inputRef.current = input;
-    tRef.current = t;
   });
 
-  const updateDrafts = (updater: (prev: DraftAttachment[]) => DraftAttachment[]) => {
-    const next = updater(draftsRef.current);
-    draftsRef.current = next;
-    setDrafts(next);
-  };
-
-  const hasBusyAttachment = drafts.some((d) => d.status !== "ready");
-  const readyAttachments: SendableAttachment[] = [];
-  for (const d of drafts) {
-    if (d.status !== "ready" || !d.path || !d.mimeType) continue;
-    if (d.kind === "image") {
-      readyAttachments.push({
-        type: "image",
-        path: d.path,
-        mimeType: d.mimeType,
-        ...(d.width !== undefined ? { width: d.width } : {}),
-        ...(d.height !== undefined ? { height: d.height } : {}),
-      });
-    } else {
-      readyAttachments.push({
-        type: "file",
-        path: d.path,
-        mimeType: d.mimeType,
-        name: d.name,
-        ...(d.size !== undefined ? { size: d.size } : {}),
-      });
-    }
-  }
   const canSubmit =
     !streaming &&
     !loading &&
@@ -220,28 +160,9 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
   }, [input, draftKey]);
 
   useEffect(() => {
-    activeRef.current = true;
-    const deletedIds = deletedIdsRef.current;
     return () => {
-      activeRef.current = false;
-      sessionGenRef.current += 1;
-      uploadQueueRef.current = [];
       if (inputRef.current) {
         localStorage.setItem(`spherse:draft:${sessionId}`, inputRef.current);
-      }
-      const pending = draftsRef.current;
-      draftsRef.current = [];
-      const rpcMap = draftRpcMapRef.current;
-      draftRpcMapRef.current = new Map();
-      deletedIds.clear();
-      for (const item of pending) {
-        revokeObjectUrl(item.localPreviewUrl);
-        if (item.path) {
-          const itemRpc = rpcMap.get(item.id);
-          if (itemRpc) {
-            void itemRpc.call("attachments.delete", { path: item.path }).catch(() => {});
-          }
-        }
       }
     };
   }, [sessionId]);
@@ -250,7 +171,6 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
   useEffect(() => {
     if (prevSessionIdRef.current === sessionId) return;
     prevSessionIdRef.current = sessionId;
-    setDrafts([]);
     setIsDraggingFiles(false);
     dragDepthRef.current = 0;
   }, [sessionId]);
@@ -277,190 +197,6 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
     textareaRef.current?.focus();
   }, [loading, isTouchKeyboard]);
 
-  function pumpUploadQueue() {
-    while (
-      activeUploadsRef.current < MAX_CONCURRENT_UPLOADS &&
-      uploadQueueRef.current.length > 0
-    ) {
-      const task = uploadQueueRef.current.shift()!;
-      if (
-        !activeRef.current ||
-        sessionGenRef.current !== task.gen ||
-        deletedIdsRef.current.has(task.id)
-      ) {
-        continue;
-      }
-      activeUploadsRef.current += 1;
-      void (async () => {
-        try {
-          if (task.kind === "image") {
-            const { blob, width, height, mimeType: compressedMime } = await compressImage(task.file);
-            if (
-              !activeRef.current ||
-              sessionGenRef.current !== task.gen ||
-              deletedIdsRef.current.has(task.id)
-            ) {
-              return;
-            }
-            updateDrafts((prev) =>
-              prev.map((d) => (d.id === task.id ? { ...d, status: "uploading" } : d)),
-            );
-            const res = await task.uploadResources.uploadAttachment(blob, {
-              kind: "image",
-              width,
-              height,
-            });
-            if (
-              !activeRef.current ||
-              sessionGenRef.current !== task.gen ||
-              deletedIdsRef.current.has(task.id)
-            ) {
-              void task.uploadRpc?.call("attachments.delete", { path: res.path }).catch(() => {});
-              return;
-            }
-            if (task.uploadRpc) draftRpcMapRef.current.set(task.id, task.uploadRpc);
-            updateDrafts((prev) =>
-              prev.map((d) => {
-                if (d.id !== task.id) return d;
-                revokeObjectUrl(d.localPreviewUrl);
-                return {
-                  ...d,
-                  status: "ready",
-                  path: res.path,
-                  mimeType: res.mimeType ?? compressedMime,
-                  width,
-                  height,
-                  size: res.bytes,
-                  localPreviewUrl: undefined,
-                };
-              }),
-            );
-          } else {
-            const res = await task.uploadResources.uploadAttachment(task.file, {
-              kind: "file",
-              filename: task.file.name,
-            });
-            if (
-              !activeRef.current ||
-              sessionGenRef.current !== task.gen ||
-              deletedIdsRef.current.has(task.id)
-            ) {
-              void task.uploadRpc?.call("attachments.delete", { path: res.path }).catch(() => {});
-              return;
-            }
-            if (task.uploadRpc) draftRpcMapRef.current.set(task.id, task.uploadRpc);
-            updateDrafts((prev) =>
-              prev.map((d) =>
-                d.id === task.id
-                  ? {
-                      ...d,
-                      status: "ready",
-                      path: res.path,
-                      mimeType: res.mimeType,
-                      name: res.name ?? d.name,
-                      size: res.bytes,
-                    }
-                  : d,
-              ),
-            );
-          }
-        } catch (err) {
-          if (
-            !activeRef.current ||
-            sessionGenRef.current !== task.gen ||
-            deletedIdsRef.current.has(task.id)
-          ) {
-            return;
-          }
-          updateDrafts((prev) => {
-            const target = prev.find((d) => d.id === task.id);
-            revokeObjectUrl(target?.localPreviewUrl);
-            return prev.filter((d) => d.id !== task.id);
-          });
-          draftRpcMapRef.current.delete(task.id);
-          const msg = err instanceof Error ? err.message : String(err);
-          if (task.kind === "image") {
-            toast.error(tRef.current("chat.imageAttachFailed", { message: msg }));
-          } else {
-            toast.error(
-              tRef.current("chat.fileAttachFailed", { name: task.file.name, message: msg }),
-            );
-          }
-        } finally {
-          activeUploadsRef.current -= 1;
-          pumpUploadQueue();
-        }
-      })();
-    }
-  }
-
-  const enqueueFiles = (incoming: readonly File[]) => {
-      if (incoming.length === 0 || !resources) return;
-      const available = MAX_ATTACHMENTS_PER_MESSAGE - draftsRef.current.length;
-      if (available <= 0) {
-        toast.error(t("chat.attachmentLimitReached", { max: MAX_ATTACHMENTS_PER_MESSAGE }));
-        return;
-      }
-      let filesToAdd = incoming;
-      if (incoming.length > available) {
-        toast.error(t("chat.attachmentLimitReached", { max: MAX_ATTACHMENTS_PER_MESSAGE }));
-        filesToAdd = incoming.slice(0, available);
-      }
-
-      const gen = sessionGenRef.current;
-      const newDrafts: DraftAttachment[] = [];
-      const newTasks: QueuedUploadTask[] = [];
-
-      for (const file of filesToAdd) {
-        const displayName = file.name || "file";
-        if (file.size <= 0) {
-          toast.error(t("chat.emptyFileNotAllowed", { name: displayName }));
-          continue;
-        }
-        const isImage = isCompressibleImageFile(file);
-        if (!isImage && file.size > MAX_FILE_ATTACHMENT_BYTES) {
-          toast.error(
-            t("chat.fileTooLarge", {
-              name: displayName,
-              limit: formatAttachmentBytes(MAX_FILE_ATTACHMENT_BYTES),
-            }),
-          );
-          continue;
-        }
-
-        const id = createDraftId();
-        let localPreviewUrl: string | undefined;
-        if (isImage && typeof URL.createObjectURL === "function") {
-          try {
-            localPreviewUrl = URL.createObjectURL(file);
-          } catch {
-            localPreviewUrl = undefined;
-          }
-        }
-        newDrafts.push({
-          id,
-          kind: isImage ? "image" : "file",
-          name: displayName,
-          size: file.size,
-          status: isImage ? "compressing" : "uploading",
-          ...(localPreviewUrl ? { localPreviewUrl } : {}),
-        });
-        newTasks.push({
-          id,
-          file,
-          kind: isImage ? "image" : "file",
-          gen,
-          uploadRpc: rpc,
-          uploadResources: resources,
-        });
-      }
-
-      if (newDrafts.length === 0) return;
-      updateDrafts((prev) => [...prev, ...newDrafts]);
-      uploadQueueRef.current.push(...newTasks);
-      pumpUploadQueue();
-  };
-
   const send = () => {
     if (!canSubmit) return;
     const message = input.trim();
@@ -469,14 +205,8 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
       readyAttachments.length > 0 ? readyAttachments : undefined,
     );
     if (!sent) return;
-    for (const item of draftsRef.current) {
-      revokeObjectUrl(item.localPreviewUrl);
-    }
-    draftsRef.current = [];
-    draftRpcMapRef.current.clear();
-    deletedIdsRef.current.clear();
+    commitSent();
     setInput("");
-    setDrafts([]);
     localStorage.removeItem(draftKey);
     setManualExpanded(false);
   };
@@ -489,39 +219,26 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const selected = Array.from(event.target.files ?? []);
     event.target.value = "";
-    if (selected.length > 0) {
+    if (!loading && selected.length > 0) {
       enqueueFiles(selected);
     }
   };
 
-  const handleRemoveDraft = (id: string) => {
-    deletedIdsRef.current.add(id);
-    uploadQueueRef.current = uploadQueueRef.current.filter((task) => task.id !== id);
-    const target = draftsRef.current.find((d) => d.id === id);
-    revokeObjectUrl(target?.localPreviewUrl);
-    updateDrafts((prev) => prev.filter((d) => d.id !== id));
-    const boundRpc = draftRpcMapRef.current.get(id) ?? rpc;
-    draftRpcMapRef.current.delete(id);
-    if (target?.path && boundRpc) {
-      void boundRpc.call("attachments.delete", { path: target.path }).catch(() => {});
-    }
-  };
-
   const handleDragEnter = (event: React.DragEvent<HTMLDivElement>) => {
-    if (!event.dataTransfer?.types?.includes("Files")) return;
+    if (loading || !event.dataTransfer?.types?.includes("Files")) return;
     event.preventDefault();
     dragDepthRef.current += 1;
     setIsDraggingFiles(true);
   };
 
   const handleDragOver = (event: React.DragEvent<HTMLDivElement>) => {
-    if (!event.dataTransfer?.types?.includes("Files")) return;
+    if (loading || !event.dataTransfer?.types?.includes("Files")) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
   };
 
   const handleDragLeave = (event: React.DragEvent<HTMLDivElement>) => {
-    if (!event.dataTransfer?.types?.includes("Files")) return;
+    if (loading || !event.dataTransfer?.types?.includes("Files")) return;
     event.preventDefault();
     dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
     if (dragDepthRef.current === 0) {
@@ -530,7 +247,7 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
   };
 
   const handleDrop = (event: React.DragEvent<HTMLDivElement>) => {
-    if (!event.dataTransfer) return;
+    if (loading || !event.dataTransfer) return;
     const hasFiles =
       event.dataTransfer.types?.includes("Files") || event.dataTransfer.files.length > 0;
     if (!hasFiles) return;
@@ -544,7 +261,7 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
   };
 
   const handlePaste = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
-    if (!event.clipboardData) return;
+    if (loading || !event.clipboardData) return;
     const { files, shouldPreventDefault } = extractPastedFiles(event.clipboardData);
     if (files.length === 0) return;
     if (shouldPreventDefault) {
@@ -569,7 +286,7 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
         <AttachmentBar
           drafts={drafts}
           resolvePreviewUrl={resolvePreviewUrl}
-          onRemove={handleRemoveDraft}
+          onRemove={removeDraft}
         />
         <div
           className={`relative flex items-end gap-0.5 rounded-2xl border bg-background px-1 pb-1 shadow-lg shadow-foreground/5 transition-colors focus-within:border-ring @[560px]/chat:block @[560px]/chat:rounded-lg @[560px]/chat:p-0 @[560px]/chat:shadow-none ${

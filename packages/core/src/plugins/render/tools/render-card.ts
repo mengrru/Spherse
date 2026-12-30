@@ -4,10 +4,25 @@ import { extname } from "../../../utils/paths.js";
 import { toProjectRelative, type FileToolDeps } from "../../../services/access/file-tool-deps.js";
 
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "svg", "ico", "webp"]);
+const SAFE_ATTACHMENT_IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp"]);
 
 function isImageFile(filePath: string): boolean {
   const ext = extname(filePath).slice(1).toLowerCase();
   return IMAGE_EXTENSIONS.has(ext);
+}
+
+function isAttachmentSubpath(canonicalRel: string): boolean {
+  const parts = canonicalRel.split("/");
+  return (
+    parts.length >= 2 &&
+    parts[0].toLowerCase() === ".spherse" &&
+    parts[1].toLowerCase() === "attachments"
+  );
+}
+
+function isSafeAttachmentImage(filePath: string): boolean {
+  const ext = extname(filePath).slice(1).toLowerCase();
+  return SAFE_ATTACHMENT_IMAGE_EXTENSIONS.has(ext);
 }
 
 export interface RenderCardDetails {
@@ -63,6 +78,18 @@ export function createRenderCardTool(deps: FileToolDeps): TypeBoxAgentTool<typeo
         } catch (err) {
           return {
             content: [{ type: "text" as const, text: (err as Error).message }],
+            details: { path: params.file_path, denied: true },
+          };
+        }
+
+        if (isAttachmentSubpath(rel) && !isSafeAttachmentImage(rel)) {
+          return {
+            content: [
+              {
+                type: "text" as const,
+                text: `Error: cannot render untrusted attachment file ${params.file_path}`,
+              },
+            ],
             details: { path: params.file_path, denied: true },
           };
         }

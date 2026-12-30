@@ -90,7 +90,7 @@
   2. 原始文件名清洗（`sanitizeFileAttachmentName(filename)`）：
      - 取路径末段（同时切 `/` 与 `\`），剥离控制字符与 Unicode BiDi 方向覆盖字符（`\u202A-\u202E`、`\u2066-\u2069`），折叠空白，拒绝 `.`/`..`；为空回退 `"file"`；
      - **先提取安全扩展名**：要求 `dotIdx > 0`（dotfile 如 `.env` 不视作扩展名）且扩展名匹配 `/^[a-z0-9]{1,16}$/i`，转小写；
-     - **再按 Unicode 码点截断展示名至 200 字符**并保留 `.ext` 后缀（防超长文件名截断后丢失扩展名导致 `ocr_document` 拒收，且不切裂 emoji 代理对）；
+     - **再按 UTF-16 code unit 截断展示名至 200 字符（按码点迭代，不切裂 emoji 代理对）**并保留 `.ext` 后缀（防超长文件名截断后丢失扩展名导致 `ocr_document` 拒收，同时严格满足契约 `maxLength: 256`）；
   3. 磁盘路径：`${ATTACHMENTS_DIR}/${Date.now()}-${hex8}${ext ? `.${ext}` : ""}`，经 `this.toRel` + `isAttachmentFileRelPath` 后走 `writeBinaryFile` 持锁落盘；
   4. MIME 归一化：去掉 `;...` 参数后用严格正则 `/^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}$/` 校验；不合法或为 `application/octet-stream` 时按扩展名查常见 MIME 表，兜底 `"application/octet-stream"`。
 
@@ -102,7 +102,7 @@
 4. **空白/纯附件消息统一规则**：
    - `prepareAttachmentUserMessage`、`stripUserAttachments`、`hydrateUserMessageAttachments`、`attachmentContextProjector` 统一以 `text.trim().length > 0` 判断是否保留文本块（有附件时丢弃空/纯空白 text block，避免 Anthropic/OpenAI 报 400）。
    - `attachmentContextProjector` 格式化每条附件：
-     - `type === "file"`：对 `name` 清理换行/控制字符/BiDi/方括号并截断至 200 字符，输出 `[Attached file: ${path} (${safeName}, ${sizeStr})]`（无 `name` 时为 `[Attached file: ${path}]`）；
+     - `type === "file"`：对 `path`/`name` 清理换行/控制字符/BiDi/方括号并截断至 200 字符，按存在字段输出 `[Attached file: ${path} (${safeName}, ${sizeStr})]` / `[Attached file: ${path} (${safeName})]` / `[Attached file: ${path} (${sizeStr})]` / `[Attached file: ${path}]`；
      - 其余：保持 `[Attached image: ${path}]`；
      - 当 `rawContent` 为空数组或空串时，自动生成 `[{ type: "text", text: note }]`。
    - `plugins/compaction/compaction.ts` 的 `generateDigest` 在读取 user message 时，若存在 `_attachments`，补充简明 `[Attached file: ...]` / `[Attached image: ...]` 摘要，防止纯附件轮次压缩为空行。
@@ -117,7 +117,7 @@
    - `req.parts({ limits: { fileSize: MAX_FILE_ATTACHMENT_BYTES } })` 放宽至 100 MiB；若 `kind` 先于 `file` 到达且为 `"image"`，对 `part.file` 提前按 5 MiB 校验截断，循环后统一由 `project.saveAttachment(fileBuffer, mimeType, { kind, filename })` 兜底；
    - 仅当 `saved.type === "image"` 时透传 `width`/`height`；`saved.type === "file"` 时透传 `name`。
 3. **`packages/server/src/routes/preview.ts` & `packages/browser/src/sandbox/opfs-preview.ts` & `packages/sdk/src/preview.ts`**：
-   - `@spherse/sdk/preview` 导出 `isAttachmentPreviewExtension(ext)`（仅 `png`/`jpg`/`jpeg`/`webp`）；
+   - `@spherse/sdk/preview` 导出 `isAttachmentPreviewExtension(ext)`（仅 `png`/`jpg`/`jpeg`/`webp`）与大小写不敏感的路径段检测 `isAttachmentPreviewPath(canonicalPath)`；`render_card` 同样阻断 `.spherse/attachments/`（大小写不敏感）下的非光栅文件；
    - 双端预览在 `categorizePath(canonicalPath) === "attachments"` 且 `!isAttachmentPreviewExtension(ext)` 时返回 `403 File type not allowed`；
    - `packages/server/src/routes/download.ts` 补 `X-Content-Type-Options: nosniff`。
 4. **`packages/browser/src/worker/methods/attachments-group.ts`**：

@@ -5,6 +5,11 @@ import path from "node:path";
 import Fastify from "fastify";
 import multipart from "@fastify/multipart";
 import type { FastifyRequest } from "fastify";
+import {
+  MAX_ATTACHMENT_BYTES,
+  MAX_ATTACHMENTS_PER_MESSAGE,
+  MAX_FILE_ATTACHMENT_BYTES,
+} from "@spherse/contracts";
 import { registerAttachmentsRoutes } from "../routes/attachments.js";
 import type { ProjectRegistry } from "../registry.js";
 import { closeTestProject, openTestProject, type TestProject } from "./test-core.js";
@@ -128,9 +133,10 @@ describe("attachments routes (real ProjectService contract)", () => {
     expect(spoofRes.statusCode).toBe(400);
   });
 
-  it("rejects an upload exceeding the size limit", async () => {
-    const tooLarge = Buffer.alloc(5 * 1024 * 1024 + 1, 0);
+  it("rejects an upload exceeding the image size limit early when kind=image arrives before file", async () => {
+    const tooLarge = Buffer.alloc(MAX_ATTACHMENT_BYTES + 1, 0);
     const { body, contentType } = buildMultipart([
+      { name: "kind", value: "image" },
       { name: "file", value: tooLarge, filename: "big.png", contentType: "image/png" },
     ]);
     const res = await app.inject({
@@ -140,6 +146,25 @@ describe("attachments routes (real ProjectService contract)", () => {
       payload: body,
     });
     expect(res.statusCode).toBe(400);
+    expect(res.json().message).toMatch(/too large/i);
+  });
+
+  it("keeps @spherse/contracts attachment limits aligned with core runtime behavior", async () => {
+    expect(MAX_ATTACHMENT_BYTES).toBe(5 * 1024 * 1024);
+    expect(MAX_FILE_ATTACHMENT_BYTES).toBe(100 * 1024 * 1024);
+    expect(MAX_ATTACHMENTS_PER_MESSAGE).toBe(10);
+
+    const exactImageLimit = new Uint8Array(MAX_ATTACHMENT_BYTES);
+    exactImageLimit.set(PNG_BYTES, 0);
+    const saved = await project.handle.project.saveAttachment(exactImageLimit, "image/png");
+    expect(saved.bytes).toBe(MAX_ATTACHMENT_BYTES);
+    await project.handle.project.deleteAttachment(saved.path);
+
+    const overImageLimit = new Uint8Array(MAX_ATTACHMENT_BYTES + 1);
+    overImageLimit.set(PNG_BYTES, 0);
+    await expect(project.handle.project.saveAttachment(overImageLimit, "image/png")).rejects.toThrow(
+      /too large/i,
+    );
   });
 
   it("rejects an upload with no file part", async () => {

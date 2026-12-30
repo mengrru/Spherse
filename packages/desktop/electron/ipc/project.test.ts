@@ -345,6 +345,14 @@ describe("download-file", () => {
     dialogMock.showSaveDialog.mockResolvedValue({ canceled: false, filePath: targetPath });
     await expect(invoke("download-file", sourcePath, "../../subdir/Q4 Report.pdf")).resolves.toBeUndefined();
     expect(dialogMock.showSaveDialog).toHaveBeenCalledWith(win, { defaultPath: "Q4 Report.pdf" });
+
+    dialogMock.showSaveDialog.mockClear();
+    await expect(invoke("download-file", sourcePath, "invoice\u202Efdp.exe\r\n")).resolves.toBeUndefined();
+    expect(dialogMock.showSaveDialog).toHaveBeenCalledWith(win, { defaultPath: "invoicefdp.exe" });
+
+    dialogMock.showSaveDialog.mockClear();
+    await expect(invoke("download-file", sourcePath, "..")).resolves.toBeUndefined();
+    expect(dialogMock.showSaveDialog).toHaveBeenCalledWith(win, { defaultPath: "data.bin" });
   });
 
   it("copies to the seam target without showing a dialog", async () => {

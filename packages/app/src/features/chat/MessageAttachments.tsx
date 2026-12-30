@@ -78,13 +78,13 @@ export function MessageAttachments({ attachments, hasText = true }: MessageAttac
     <div className={hasText ? "mt-2 flex flex-col gap-2" : "flex flex-col gap-2"}>
       {images.length > 0 && resources ? (
         <div className="flex flex-wrap gap-2">
-          {images.map((att) => {
+          {images.map((att, index) => {
             const src = resources.getPreviewUrl(att.path);
             if (!src) return null;
             return (
               <button
                 type="button"
-                key={att.path}
+                key={`${att.path}-${index}`}
                 onClick={() => setOpenPath(att.path)}
                 className="block overflow-hidden rounded-md border border-border"
               >
@@ -101,11 +101,11 @@ export function MessageAttachments({ attachments, hasText = true }: MessageAttac
 
       {files.length > 0 ? (
         <div className="flex flex-wrap gap-1.5">
-          {files.map((att) => {
+          {files.map((att, index) => {
             const isDownloading = downloadingPath === att.path;
             return (
               <div
-                key={att.path}
+                key={`${att.path}-${index}`}
                 className="flex max-w-full min-w-0 items-center gap-2 rounded-md border border-primary-foreground/20 bg-primary-foreground/10 px-2.5 py-1.5"
               >
                 <FileTextIcon className="size-4 shrink-0 opacity-80" />

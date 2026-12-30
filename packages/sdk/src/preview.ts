@@ -67,6 +67,15 @@ export function isAttachmentPreviewExtension(ext: PreviewExtension): boolean {
   return ext === "png" || ext === "jpg" || ext === "jpeg" || ext === "webp";
 }
 
+export function isAttachmentPreviewPath(canonicalPath: string): boolean {
+  const parts = canonicalPath.split("/");
+  return (
+    parts.length >= 2 &&
+    parts[0].toLowerCase() === ".spherse" &&
+    parts[1].toLowerCase() === "attachments"
+  );
+}
+
 export function isPreviewSdkRequest(relPath: string): boolean {
   return relPath.replace(/\\/g, "/").split("/").pop() === SDK_FILENAME;
 }

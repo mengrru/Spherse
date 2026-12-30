@@ -136,9 +136,18 @@ describe("ProjectService attachments facade", () => {
 
     const longName = `${"中".repeat(250)}.PDF`;
     const truncated = sanitizeFileAttachmentName(longName);
-    expect([...truncated.displayName].length).toBeLessThanOrEqual(200);
+    expect(truncated.displayName.length).toBeLessThanOrEqual(200);
     expect(truncated.displayName.endsWith(".pdf")).toBe(true);
     expect(truncated.ext).toBe("pdf");
+
+    const emojiName = `${"😀".repeat(196)}.pdf`;
+    const truncatedEmoji = sanitizeFileAttachmentName(emojiName);
+    expect(truncatedEmoji.displayName.length).toBeLessThanOrEqual(200);
+    expect(truncatedEmoji.displayName.endsWith(".pdf")).toBe(true);
+    expect(new TextDecoder().decode(new TextEncoder().encode(truncatedEmoji.displayName))).toBe(
+      truncatedEmoji.displayName,
+    );
+    expect(truncatedEmoji.ext).toBe("pdf");
 
     const unsafeExt = sanitizeFileAttachmentName("notes.中文扩展");
     expect(unsafeExt.ext).toBeUndefined();

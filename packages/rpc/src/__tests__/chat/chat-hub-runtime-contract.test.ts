@@ -275,4 +275,38 @@ describe("chat hub ↔ real SessionsService contract", () => {
     second.close();
     expect(handle.sessions.hasActiveSession(sessionId)).toBe(false);
   });
+
+  it("sends an attachment-only file turn through ChatSessionHub into real SessionsService and persists _attachments", async () => {
+    const { handle, agentId, store, stream } = current();
+    const saved = await handle.project.saveAttachment(
+      new TextEncoder().encode("%PDF-1.7 contract"),
+      "application/octet-stream",
+      { kind: "file", filename: "contract.pdf" },
+    );
+    expect(saved.type).toBe("file");
+
+    const fileSessionId = await handle.sessions.createSession(agentId);
+    const hub = new ChatSessionHub(silentLogger as never);
+    const attachment = hub.attach(handle.sessions, agentId, fileSessionId, () => {});
+    await attachment.ready;
+
+    stream.enqueue(assistantMessage("received file"));
+    const fileAtt = {
+      type: "file" as const,
+      path: saved.path,
+      mimeType: saved.mimeType,
+      name: saved.type === "file" ? saved.name : "contract.pdf",
+      size: saved.bytes,
+    };
+    await attachment.sendMessage("", [fileAtt], "c-file-only");
+
+    const events = await store.readEvents(fileSessionId);
+    const userEvent = events.find((e) => e.type === "user/message") as
+      | { data: { message: { content: unknown[]; _attachments?: unknown[] } } }
+      | undefined;
+    expect(userEvent?.data.message.content).toEqual([]);
+    expect(userEvent?.data.message._attachments).toEqual([fileAtt]);
+
+    attachment.close();
+  });
 });

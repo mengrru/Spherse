@@ -3,7 +3,6 @@ import { createReadStream } from "node:fs";
 import type { Stats } from "node:fs";
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import {
-  categorizePath,
   serverAccessPolicy,
   toProjectRelativePath,
   AccessDeniedError,
@@ -18,6 +17,7 @@ import {
   formatPreviewEtag,
   injectPreviewSdk,
   isAttachmentPreviewExtension,
+  isAttachmentPreviewPath,
   isPreviewHtmlExtension,
   isPreviewNotModified,
   isPreviewSdkRequest,
@@ -54,7 +54,7 @@ async function handlePreview(req: FastifyRequest<{ Params: PreviewParams }>, rep
   if (!ext) {
     throw forbidden("File type not allowed");
   }
-  if (categorizePath(canonicalPath) === "attachments" && !isAttachmentPreviewExtension(ext)) {
+  if (isAttachmentPreviewPath(canonicalPath) && !isAttachmentPreviewExtension(ext)) {
     throw forbidden("File type not allowed");
   }
   const absolutePath = resolveOsPath(root, canonicalPath);

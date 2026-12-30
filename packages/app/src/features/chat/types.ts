@@ -100,21 +100,6 @@ export interface DraftAttachment {
   localPreviewUrl?: string;
 }
 
-export interface AttachedImage {
-  path: string;
-  mimeType: string;
-  width?: number;
-  height?: number;
-  previewUrl: string;
-}
-
-export interface SendableImage {
-  path: string;
-  mimeType: string;
-  width?: number;
-  height?: number;
-}
-
 export interface FileChangeOp {
   toolCallId: string;
   toolName: "write_file" | "edit_file";

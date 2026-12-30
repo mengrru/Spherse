@@ -60,16 +60,17 @@ function extractAttachments(raw: unknown): NormalizedAttachmentEntry[] {
   for (const item of raw) {
     if (typeof item !== "object" || item === null) continue;
     const rec = item as { type?: unknown; path?: unknown; name?: unknown; size?: unknown };
-    if (typeof rec.path !== "string" || rec.path.trim().length === 0) continue;
-    if (seen.has(rec.path)) continue;
-    seen.add(rec.path);
+    if (typeof rec.path !== "string") continue;
+    const safePath = sanitizeNoteName(rec.path);
+    if (!safePath || seen.has(safePath)) continue;
+    seen.add(safePath);
     const type: "image" | "file" = rec.type === "file" ? "file" : "image";
     const name = typeof rec.name === "string" ? sanitizeNoteName(rec.name) || undefined : undefined;
     const size =
       typeof rec.size === "number" && Number.isFinite(rec.size) && rec.size > 0
         ? Math.floor(rec.size)
         : undefined;
-    entries.push({ type, path: rec.path, ...(name ? { name } : {}), ...(size ? { size } : {}) });
+    entries.push({ type, path: safePath, ...(name ? { name } : {}), ...(size ? { size } : {}) });
   }
   return entries;
 }

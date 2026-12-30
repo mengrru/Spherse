@@ -75,5 +75,5 @@ export function extractPastedFiles(clipboardData: DataTransfer): {
     return { files: [], shouldPreventDefault: false };
   }
 
-  return { files, shouldPreventDefault: !hasPlainText || !allImages };
+  return { files, shouldPreventDefault: true };
 }

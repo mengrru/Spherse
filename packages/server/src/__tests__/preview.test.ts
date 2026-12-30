@@ -400,6 +400,8 @@ describe("preview route", () => {
     fs.writeFileSync(path.join(attachDir, "safe.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
 
     expect((await app.inject({ method: "GET", url: "/api/projects/p1/preview/.spherse/attachments/evil.html" })).statusCode).toBe(403);
+    expect((await app.inject({ method: "GET", url: "/api/projects/p1/preview/.SPHERSE/attachments/evil.html" })).statusCode).toBe(403);
+    expect((await app.inject({ method: "GET", url: "/api/projects/p1/preview/.Spherse/ATTACHMENTS/evil.svg" })).statusCode).toBe(403);
     expect((await app.inject({ method: "GET", url: "/api/projects/p1/preview/.spherse/attachments/evil.svg" })).statusCode).toBe(403);
     expect((await app.inject({ method: "GET", url: "/api/projects/p1/preview/.spherse/attachments/evil.js" })).statusCode).toBe(403);
 

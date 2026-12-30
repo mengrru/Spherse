@@ -1,8 +1,6 @@
 import type { Component, Context } from "../../cordis.js";
-import {
-  createFileAttachmentProcessor,
-  createImageAttachmentProcessor,
-} from "../../services/session/attachments/image-processor.js";
+import { createFileAttachmentProcessor } from "../../services/session/attachments/file-processor.js";
+import { createImageAttachmentProcessor } from "../../services/session/attachments/image-processor.js";
 import { attachmentContextProjector } from "./projector.js";
 
 export const attachmentsPlugin = {

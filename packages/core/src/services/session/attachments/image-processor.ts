@@ -10,8 +10,6 @@ import {
 } from "../../project/attachments.js";
 import type { AttachmentProcessor } from "./index.js";
 
-export { createFileAttachmentProcessor } from "./file-processor.js";
-
 export function createImageAttachmentProcessor(): AttachmentProcessor {
   return {
     type: "image",

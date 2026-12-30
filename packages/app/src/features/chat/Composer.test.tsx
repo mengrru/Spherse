@@ -720,15 +720,74 @@ describe("Composer attachment pipeline", () => {
     });
     expect(compressImage).not.toHaveBeenCalled();
 
-    fireEvent.paste(textarea, {
-      clipboardData: {
-        types: ["Files"],
+    const finderPaste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(finderPaste, "clipboardData", {
+      value: {
+        types: ["text/plain", "Files"],
         files: [imgFile],
         items: [{ kind: "file", type: "image/png", getAsFile: () => imgFile }],
-        getData: () => "",
+        getData: (type: string) => (type === "text/plain" ? "cell.png" : ""),
       },
     });
+    textarea.dispatchEvent(finderPaste);
+    expect(finderPaste.defaultPrevented).toBe(true);
     await vi.waitFor(() => expect(uploadAttachment).toHaveBeenCalledTimes(1));
+  });
+
+  it("deletes a removed in-flight attachment and suppresses ghost errors even if the user sends before upload settles", async () => {
+    let resolveSecond!: (res: { type: "file"; path: string; mimeType: string; name: string; bytes: number }) => void;
+    uploadAttachment
+      .mockResolvedValueOnce({
+        type: "file",
+        path: ".spherse/attachments/first.pdf",
+        mimeType: "application/pdf",
+        name: "first.pdf",
+        bytes: 4,
+      })
+      .mockImplementationOnce(
+        () => new Promise((resolve) => (resolveSecond = resolve)),
+      );
+
+    const { onSend } = renderComposer({ streaming: false });
+    await user.upload(hiddenFileInput(), [
+      new File(["aaaa"], "first.pdf", { type: "application/pdf" }),
+      new File(["bbbb"], "second.pdf", { type: "application/pdf" }),
+    ]);
+
+    await vi.waitFor(() => expect(screen.getAllByRole("button", { name: "移除附件" })).toHaveLength(2));
+    await user.click(screen.getAllByRole("button", { name: "移除附件" })[1]);
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "发送" })).toBeEnabled());
+
+    await user.click(screen.getByRole("button", { name: "发送" }));
+    expect(onSend).toHaveBeenCalledWith("", [
+      expect.objectContaining({ path: ".spherse/attachments/first.pdf" }),
+    ]);
+
+    resolveSecond({
+      type: "file",
+      path: ".spherse/attachments/orphan-second.pdf",
+      mimeType: "application/pdf",
+      name: "second.pdf",
+      bytes: 4,
+    });
+    await vi.waitFor(() =>
+      expect(deleteAttachment).toHaveBeenCalledWith(".spherse/attachments/orphan-second.pdf"),
+    );
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("ignores drag-and-drop uploads while session history is loading", () => {
+    renderComposer({ loading: true });
+    const composer = document.querySelector("[data-chat-composer]")!;
+    const csvFile = new File(["a,b\n1"], "data.csv", { type: "text/csv" });
+    fireEvent.drop(composer, {
+      dataTransfer: {
+        types: ["Files"],
+        files: [csvFile],
+        items: [{ kind: "file", getAsFile: () => csvFile }],
+      },
+    });
+    expect(uploadAttachment).not.toHaveBeenCalled();
   });
 
   it("rejects empty files and files over 100 MiB with localized toasts", async () => {

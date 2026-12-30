@@ -1009,8 +1009,6 @@ export const zhCN = {
   "chat.approvalNotDelivered": "操作未送达，连接可能已断开",
   // Composer 底部「附加文件或图片」按钮（曲别针图标）的悬停提示
   "chat.attachFiles": "附加文件或图片",
-  // Composer 底部「附加图片」按钮的悬停提示（兼容保留）
-  "chat.attachImage": "附加图片",
   // Composer 底部「发送」按钮（纸飞机图标）的悬停提示
   "chat.send": "发送",
   // Composer 流式生成中「停止」按钮（方块图标）的悬停提示

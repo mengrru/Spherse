@@ -13,7 +13,7 @@ export type AttachmentImageMime = Extract<SniffedImageMime, "image/png" | "image
 
 export const ALLOWED_ATTACHMENT_IMAGE_MIMES = new Set<string>(["image/png", "image/jpeg", "image/webp"]);
 
-const MAX_DISPLAY_NAME_CODEPOINTS = 200;
+const MAX_DISPLAY_NAME_UTF16_UNITS = 200;
 const SAFE_EXTENSION_RE = /^[a-z0-9]{1,16}$/i;
 const VALID_MIME_RE = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}$/;
 
@@ -101,6 +101,17 @@ function stripUnsafeNameChars(input: string): string {
   return out;
 }
 
+function truncateByUtf16Units(input: string, maxUnits: number): string {
+  let out = "";
+  let units = 0;
+  for (const ch of input) {
+    if (units + ch.length > maxUnits) break;
+    out += ch;
+    units += ch.length;
+  }
+  return out;
+}
+
 export function sanitizeFileAttachmentName(rawFilename: string | undefined): {
   readonly displayName: string;
   readonly ext: string | undefined;
@@ -126,20 +137,19 @@ export function sanitizeFileAttachmentName(rawFilename: string | undefined): {
     }
   }
 
-  const codepoints = Array.from(cleaned);
-  if (codepoints.length <= MAX_DISPLAY_NAME_CODEPOINTS) {
+  if (cleaned.length <= MAX_DISPLAY_NAME_UTF16_UNITS) {
     return { displayName: cleaned, ext };
   }
 
   if (ext) {
     const suffix = `.${ext}`;
-    const stemLimit = Math.max(1, MAX_DISPLAY_NAME_CODEPOINTS - suffix.length);
-    const truncatedStem = Array.from(stem).slice(0, stemLimit).join("").trim() || "file";
+    const stemLimit = Math.max(1, MAX_DISPLAY_NAME_UTF16_UNITS - suffix.length);
+    const truncatedStem = truncateByUtf16Units(stem, stemLimit).trim() || "file";
     return { displayName: `${truncatedStem}${suffix}`, ext };
   }
 
   return {
-    displayName: codepoints.slice(0, MAX_DISPLAY_NAME_CODEPOINTS).join("").trim() || "file",
+    displayName: truncateByUtf16Units(cleaned, MAX_DISPLAY_NAME_UTF16_UNITS).trim() || "file",
     ext: undefined,
   };
 }

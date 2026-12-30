@@ -217,6 +217,8 @@ describe("servePreviewResource", () => {
     });
 
     expect((await servePreviewResource("/projects/demo", ".spherse/attachments/evil.html", reader)).status).toBe(403);
+    expect((await servePreviewResource("/projects/demo", ".SPHERSE/attachments/evil.html", reader)).status).toBe(403);
+    expect((await servePreviewResource("/projects/demo", ".Spherse/ATTACHMENTS/evil.svg", reader)).status).toBe(403);
     expect((await servePreviewResource("/projects/demo", ".spherse/attachments/evil.svg", reader)).status).toBe(403);
 
     const pngRes = await servePreviewResource("/projects/demo", ".spherse/attachments/safe.png", reader);

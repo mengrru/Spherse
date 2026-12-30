@@ -1,4 +1,4 @@
-import { categorizePath, serverAccessPolicy, toProjectRelativePath } from "@spherse/core";
+import { serverAccessPolicy, toProjectRelativePath } from "@spherse/core";
 import {
   buildPreviewAssetHeaders,
   buildPreviewHtmlHeaders,
@@ -9,6 +9,7 @@ import {
   hasEncodedPathSeparator,
   injectPreviewSdk,
   isAttachmentPreviewExtension,
+  isAttachmentPreviewPath,
   isPreviewHtmlExtension,
   isPreviewNotModified,
   isPreviewSdkRequest,
@@ -122,7 +123,7 @@ export async function servePreviewResource(
   if (!ext) {
     return textError(403, "File type not allowed", isHead);
   }
-  if (categorizePath(canonicalPath) === "attachments" && !isAttachmentPreviewExtension(ext)) {
+  if (isAttachmentPreviewPath(canonicalPath) && !isAttachmentPreviewExtension(ext)) {
     return textError(403, "File type not allowed", isHead);
   }
 
