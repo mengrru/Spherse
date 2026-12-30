@@ -1,10 +1,11 @@
 import { Type, type Static } from "@sinclair/typebox";
+import { agentMessageSchema } from "./messages.js";
 
 const turnContextSnapshot = Type.Object({
   sessionId: Type.String(),
   capturedAt: Type.String(),
   systemPrompt: Type.String(),
-  messages: Type.Array(Type.Unknown()),
+  messages: Type.Array(agentMessageSchema),
   tools: Type.Array(
     Type.Object({
       name: Type.String(),

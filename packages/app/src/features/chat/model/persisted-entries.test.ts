@@ -177,9 +177,9 @@ describe("persisted entries", () => {
     let state = createEntryState();
     state = applyPersistedEvents(state, [
       sessionEvent({ type: "user/message", seq: 1, time: 0, data: { message: { role: "user", content: "q1" } } }),
-      sessionEvent({ type: "assistant/message", seq: 2, time: 0, data: { message: { role: "assistant", content: "a1", timestamp: 0 } } }),
+      sessionEvent({ type: "assistant/message", seq: 2, time: 0, data: { message: { role: "assistant", content: [{ type: "text", text: "a1" }], timestamp: 0 } } }),
       sessionEvent({ type: "user/message", seq: 3, time: 0, data: { message: { role: "user", content: "q2" } } }),
-      sessionEvent({ type: "assistant/message", seq: 4, time: 0, data: { message: { role: "assistant", content: "a2", timestamp: 0 } } }),
+      sessionEvent({ type: "assistant/message", seq: 4, time: 0, data: { message: { role: "assistant", content: [{ type: "text", text: "a2" }], timestamp: 0 } } }),
     ], 0);
     state = applyPersistedEvents(state, [
       sessionEvent({ type: "turn/withdrawn", seq: 6, time: 0, data: { seq: 3 } }),
@@ -192,7 +192,7 @@ describe("persisted entries", () => {
   it("advances the cursor over compaction without touching entries", () => {
     let state = createEntryState();
     state = applyPersistedEvents(state, [
-      sessionEvent({ type: "assistant/message", seq: 1, time: 0, data: { message: { role: "assistant", content: "a", timestamp: 0 } } }),
+      sessionEvent({ type: "assistant/message", seq: 1, time: 0, data: { message: { role: "assistant", content: [{ type: "text", text: "a" }], timestamp: 0 } } }),
       sessionEvent({
         type: "compaction/applied",
         seq: 2,

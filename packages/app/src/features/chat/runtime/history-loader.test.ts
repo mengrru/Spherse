@@ -54,7 +54,7 @@ describe("history loader", () => {
     });
     const rpc = rpcWith(page([
       { id: 1, message: { role: "user", content: "older" } },
-      { id: 2, message: { role: "assistant", content: "answer" } },
+      { id: 2, message: { role: "assistant", content: [{ type: "text", text: "answer" }] } },
     ]));
 
     createHistoryLoader(host).loadMore(rpc, "s1", "a1");

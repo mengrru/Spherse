@@ -28,7 +28,7 @@ const sessionEventSamples = [
     type: "tool/result",
     seq: 4,
     time: 1,
-    data: { message: { role: "toolResult", toolCallId: "tc1", content: [], timestamp: 3 } },
+    data: { message: { role: "toolResult", toolCallId: "tc1", toolName: "read_file", content: [], timestamp: 3 } },
   },
   {
     type: "compaction/applied",

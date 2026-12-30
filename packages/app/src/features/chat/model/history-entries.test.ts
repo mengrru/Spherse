@@ -13,7 +13,7 @@ function page(
 }
 
 function assistantMessage(text: string, extra: Record<string, unknown> = {}) {
-  return { role: "assistant", content: [{ type: "text", text }], ...extra };
+  return { role: "assistant" as const, content: [{ type: "text" as const, text }], ...extra };
 }
 
 describe("history entries", () => {
@@ -41,6 +41,7 @@ describe("history entries", () => {
         message: {
           role: "toolResult",
           toolCallId: "tc1",
+          toolName: "read_file",
           content: [{ type: "text", text: "data" }],
           isError: false,
           details: { kind: "file" },
