@@ -117,6 +117,6 @@
 - **纯词法类别匹配**：`categorizePath` 不做符号链接 `realpath`；除 `rootIndex` 外大小写敏感（大小写不敏感 FS 上 `.SPHERSE/…` 落入 `userFiles`）
 - **存量白名单边界**：`move source` 仅收紧了 `rootIndex`，其余 15 个可读类别与 `spherseOther` 当前保持可读/可搬移（跟踪见 `docs/dev/backlog.md`）
 - **部分免走通配策略的工具**：`memory_*` 工具直连 `MemoryStore`（`agentMemory` 对文件工具读写均拒）；`generate_image` 对 `reference_images` 执行 `policy.assertRead`，仅固定输出路径（`.spherse/generated-images/`）跳过 `assertWrite`
-- **`web_search` 外发查询**：搜索词发送至 DeepSeek 并计费，与 agent 主模型无关；工具 hint 已告知用户
+- **`deepseek-tools` 外发边界**：`web_search`/`image_search`/`fetch_url`/`ocr_document` 将查询、公开 URL（禁 localhost/私网/凭据）及经 `assertRead` + 扩展名/魔数校验的本地图片（≤32 MiB）/文档（≤100 MiB）发往 DeepSeek 并计费，与主模型无关；工具 hint 已告知用户
 - `list_files` / `search_content` 默认跳过 dotfile、`node_modules`、`.git` 与 `.spherse`（`.spherse` 须 `include_meta` 开启）
 - `manage_project_config` 的 `update_welcome_page`、`update_side_panel` 与 `add/update/remove_floating_panel` 豁免审批（风险与 `write_file` 同级）

@@ -94,5 +94,32 @@ describe("ImageSearchCardRenderer", () => {
     const openButtons = screen.getAllByRole("button", { name: /打开来源页|Open source/ });
     await user.click(openButtons[openButtons.length - 1]);
     expect(openExternal).toHaveBeenCalledWith("https://example.com/page-1");
+
+    const dialogImgs = screen.getAllByAltText("Alt 1") as HTMLImageElement[];
+    const dialogImg = dialogImgs[dialogImgs.length - 1];
+    expect(dialogImg.src).toBe("https://cdn.deepseek.com/full-1.jpg");
+    fireEvent.error(dialogImg);
+    expect((screen.getAllByAltText("Alt 1").at(-1) as HTMLImageElement).src).toBe(
+      "https://origin.example.com/img-1.jpg",
+    );
+  });
+
+  it("opens source from tile button and hides external link when pageUrl is empty", async () => {
+    const user = userEvent.setup();
+    const openExternal = vi.fn().mockResolvedValue(undefined);
+    renderCard(
+      {
+        type: "image_search",
+        mode: "text",
+        query: "links",
+        items: [makeItem(1), makeItem(2, { pageUrl: "" })],
+      },
+      openExternal,
+    );
+
+    const sourceButtons = screen.getAllByRole("button", { name: /打开来源页|Open source/ });
+    expect(sourceButtons).toHaveLength(1);
+    await user.click(sourceButtons[0]);
+    expect(openExternal).toHaveBeenCalledWith("https://example.com/page-1");
   });
 });

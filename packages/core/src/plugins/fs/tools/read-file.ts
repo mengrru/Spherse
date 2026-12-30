@@ -108,8 +108,8 @@ export function createReadFileTool(deps: FileToolDeps): TypeBoxAgentTool<typeof 
 
       if (isBinaryBuffer(buf)) {
         const size = buf.length;
-        const image = isImageExt(params.path);
-        const ocrHint = isOcrHintExt(params.path)
+        const image = isImageExt(rel);
+        const ocrHint = isOcrHintExt(rel)
           ? " If the `ocr_document` tool is available, you can use it to extract text from this file."
           : "";
         const hint = image

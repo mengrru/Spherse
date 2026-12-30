@@ -82,6 +82,7 @@ export function parseTextSearchResponse(body: unknown): WebSearchResultItem[] {
   if (!isRecord(body) || !Array.isArray(body.results)) return [];
   const items: WebSearchResultItem[] = [];
   for (const raw of body.results) {
+    if (items.length >= MAX_COUNT) break;
     if (!isRecord(raw)) continue;
     const url = sanitizeExternalUrl(raw.url);
     if (!url) continue;

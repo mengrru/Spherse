@@ -4,7 +4,7 @@ export const MAX_HTTP_URL_LENGTH = 8192;
 export const ERROR_BODY_LIMIT = 500;
 
 const MIN_SCRUB_LENGTH = 8;
-const AUTHORITY_AT_RE = /^https?:\/\/[^/?#]*@/;
+const AUTHORITY_AT_RE = /^https?:[/\\]{2}[^/?#\\]*@/i;
 
 function hasControlOrSpace(text: string): boolean {
   for (let i = 0; i < text.length; i++) {
@@ -26,7 +26,12 @@ export function scrubApiKey(text: string, apiKey: string): string {
 export function truncateText(text: string, maxLen: number): string {
   if (text.length <= maxLen) return text;
   if (maxLen <= 1) return text.slice(0, maxLen);
-  return `${text.slice(0, maxLen - 1)}…`;
+  let cut = maxLen - 1;
+  const lastCode = text.charCodeAt(cut - 1);
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
+    cut -= 1;
+  }
+  return `${text.slice(0, cut)}…`;
 }
 
 export function collapseInlineText(text: string): string {
@@ -42,7 +47,7 @@ export function escapeLinkUrl(url: string): string {
 }
 
 function isPrivateOrLocalIPv4(a: number, b: number): boolean {
-  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 0 || a === 10 || a === 127 || a >= 240) return true;
   if (a === 100 && b >= 64 && b <= 127) return true;
   if (a === 169 && b === 254) return true;
   if (a === 172 && b >= 16 && b <= 31) return true;
@@ -71,23 +76,28 @@ function isBlockedIPv6(rawHost: string): boolean {
   if (/^fe[89ab][0-9a-f]:/.test(host) || /^f[cd][0-9a-f]{2}:/.test(host)) {
     return true;
   }
-  const mappedDotted = /^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(host);
+  const mappedDotted = /^::ffff:(?:0:)?(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(host);
   if (mappedDotted) {
     const octets = parseIPv4Octets(mappedDotted[1]);
     return octets ? isPrivateOrLocalIPv4(octets[0], octets[1]) : true;
   }
-  const mappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
+  const mappedHex = /^::(?:ffff:(?:0:)?)?([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
   if (mappedHex) {
     const hi = parseInt(mappedHex[1], 16);
     const a = (hi >> 8) & 0xff;
     const b = hi & 0xff;
     return isPrivateOrLocalIPv4(a, b);
   }
+  const compatDotted = /^::(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(host);
+  if (compatDotted) {
+    const octets = parseIPv4Octets(compatDotted[1]);
+    return octets ? isPrivateOrLocalIPv4(octets[0], octets[1]) : true;
+  }
   return false;
 }
 
 function isBlockedHostname(hostname: string): boolean {
-  const normalized = hostname.toLowerCase().replace(/\.$/, "");
+  const normalized = hostname.toLowerCase().replace(/\.+$/, "");
   if (!normalized) return true;
   if (
     normalized === "localhost" ||
@@ -195,18 +205,24 @@ export function extractEmbeddedError(parsed: unknown): string | undefined {
 
 function statusHint(status: number): string {
   switch (status) {
+    case 400:
+      return "Invalid request parameters or content rejected";
     case 401:
       return "Invalid or missing DeepSeek API Key";
     case 402:
       return "Insufficient DeepSeek account balance";
     case 403:
       return "Request rejected by security policy";
+    case 404:
+      return "Target resource could not be fetched or extracted";
     case 408:
       return "Request upload timed out";
     case 413:
       return "Request payload exceeds size limit";
     case 429:
       return "DeepSeek rate or concurrency limit exceeded";
+    case 500:
+      return "DeepSeek internal server error";
     case 503:
       return "DeepSeek service temporarily busy";
     case 504:
@@ -289,6 +305,9 @@ async function executeDeepSeekRequest(
     try {
       rawText = await response.text();
     } catch (err) {
+      if (signal?.aborted) {
+        throw fail(err, `${label} failed while reading response`);
+      }
       if (!response.ok) {
         throw formatHttpError(label, response.status, "", apiKey);
       }

@@ -158,6 +158,7 @@ export function parseImageSearchResponse(body: unknown): ParsedImageSearchItem[]
   if (!isRecord(body) || !Array.isArray(body.results)) return [];
   const items: ParsedImageSearchItem[] = [];
   for (const raw of body.results) {
+    if (items.length >= MAX_COUNT) break;
     if (!isRecord(raw)) continue;
     const pageUrl = sanitizeExternalUrl(raw.url) ?? "";
     const imageObj = isRecord(raw.image) ? raw.image : undefined;

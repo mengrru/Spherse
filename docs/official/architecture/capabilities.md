@@ -24,7 +24,7 @@ browser-safe 内置插件 14 个（`TOOL_PLUGINS` + `SERVICE_PLUGINS`，见 `plu
 | `agent-mgmt` | agents | `manage_agent`（写 action 经 `withApproval`；工具名校验读 `scope.toolNames()`） |
 | `interaction` | — | `ask_user`（问答门） |
 | `project-config` | project | `manage_project_config` |
-| `web-search` | models | `web_search` + stream decorator（priority 50）：无 DeepSeek key 时从出站请求 `tools` 中隐藏该工具 |
+| `deepseek-tools` | models、project、access | `web_search` / `image_search` / `fetch_url` / `ocr_document` + stream decorator（priority 50）：无 DeepSeek key 时从出站请求 `tools` 中隐藏上述工具 |
 | `attachments` | — | 图片附件处理器（含魔数校正）+ context projector（`convertToLlm` 前剥 `_attachments` / 空 image block，并向 LLM 注入 `[Attached image: <path>]` 路径标注） |
 | `time-perception` | — | `<time>` stream decorator（100）+ preview transform（100）+ 提示 block（200） |
 | `memory` | agents、project、memoryStore | provide `memory` 服务（per-agent 记忆 store）；feature 工具 ×5（`memory.enabled` 门控）+ `<memory-guide>`（110）/ `<memory-core>`（100）block，工具与 block 经 `startMemoryService(ctx)` 返回的服务句柄读写 |
@@ -102,7 +102,7 @@ turn 钩子（`parallel`，每 turn 派发）：
 | `agent/attachment-processors` | 逐个尝试；同类型重复抛 `ConflictError` |
 
 - priority 分段（内置 block）：project-instructions 1000、agent-profile 900、session-context 800、preloaded-context 700、skill-catalog 300、time-perception 200、memory-guide 110、memory-core 100；未声明取 100
-- decorator 分段：time-perception 100（最外层）、web-search 50（内层）
+- decorator 分段：time-perception 100（最外层）、deepseek-tools 50（内层）
 - `scope.toolNames()` 返回全部 `agent/tools` 贡献的名字（白名单之前，不含 feature 工具与 turn 时合并的命名空间工具），供 `manage_agent` 校验
 - `SessionScope` 是工具工厂可见的全部会话级环境：`agentId` / `sessionId` / `profile` / `approval` / `ask` / `toolNames()`；项目级依赖由插件经自己的 ctx 取
 - 监听器可以 await；先构造完再一次性 push，失败时不留半成品

@@ -1,4 +1,4 @@
-import { sniffImageMime } from "../../utils/image-mime.js";
+import { IMAGE_MIME_TO_EXT, sniffImageMime } from "../../utils/image-mime.js";
 import { extname } from "../../utils/paths.js";
 
 export type OcrExtension =
@@ -85,6 +85,9 @@ export function validateOcrFileMagic(ext: OcrExtension, bytes: Uint8Array): stri
   }
 }
 
-export function safeOcrUploadFilename(ext: OcrExtension): string {
+export function safeOcrUploadFilename(ext: OcrExtension, detectedMime?: string): string {
+  if (detectedMime && Object.hasOwn(IMAGE_MIME_TO_EXT, detectedMime)) {
+    return `document.${IMAGE_MIME_TO_EXT[detectedMime as keyof typeof IMAGE_MIME_TO_EXT]}`;
+  }
   return `document.${ext}`;
 }

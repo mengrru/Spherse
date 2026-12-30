@@ -8,6 +8,7 @@ import {
   sanitizeExternalUrl,
   scrubApiKey,
   toBlobPart,
+  truncateText,
   validateHttpUrl,
 } from "../../../plugins/deepseek-tools/client.js";
 import {
@@ -33,12 +34,13 @@ describe("deepseek-tools client helpers", () => {
       expect(() => validateHttpUrl("javascript:alert(1)")).toThrow(/http/i);
       expect(() => validateHttpUrl("https://user:pass@example.com/")).toThrow(/credentials/i);
       expect(() => validateHttpUrl("http://@example.com/")).toThrow(/credentials/i);
+      expect(() => validateHttpUrl("HTTP://@example.com/")).toThrow(/credentials/i);
     });
 
     it("rejects localhost, .local, loopback, link-local, RFC1918, CGNAT, and IPv6 local addresses", () => {
       const blocked = [
         "http://localhost:3000/api",
-        "http://LOCALHOST./api",
+        "http://LOCALHOST../api",
         "http://app.localhost/preview",
         "http://printer.local/status",
         "http://127.0.0.1:8080/preview/__ticket/secret",
@@ -50,6 +52,7 @@ describe("deepseek-tools client helpers", () => {
         "http://192.168.1.10/",
         "http://169.254.169.254/latest/meta-data/",
         "http://100.64.0.1/",
+        "http://255.255.255.255/",
         "http://[::1]:5173/",
         "http://[::]/",
         "http://[fe80::1]/",
@@ -58,6 +61,8 @@ describe("deepseek-tools client helpers", () => {
         "http://[::ffff:127.0.0.1]/",
         "http://[::ffff:10.0.0.1]/",
         "http://[::ffff:192.168.1.1]/",
+        "http://[::127.0.0.1]/",
+        "http://[::ffff:0:127.0.0.1]/",
       ];
       for (const url of blocked) {
         expect(() => validateHttpUrl(url), url).toThrow(/localhost|private/i);
@@ -92,6 +97,7 @@ describe("deepseek-tools client helpers", () => {
       expect(escapeLinkUrl("https://en.wikipedia.org/wiki/Foo_(bar)")).toBe(
         "https://en.wikipedia.org/wiki/Foo_%28bar%29",
       );
+      expect(truncateText("ab😀cd", 4)).toBe("ab…");
     });
   });
 
@@ -172,9 +178,9 @@ describe("deepseek-tools client helpers", () => {
       ).rejects.toThrow(/empty response/i);
     });
 
-    it("maps user abort and timeout cleanly", async () => {
-      const ac = new AbortController();
-      ac.abort();
+    it("maps pre-aborted signal, in-flight abort, timeout, status hints, and invalid JSON cleanly", async () => {
+      const preAborted = new AbortController();
+      preAborted.abort();
       const mockFetch = vi.fn();
 
       await expect(
@@ -183,12 +189,66 @@ describe("deepseek-tools client helpers", () => {
           apiKey: "sk-12345678",
           body: { url: "https://example.com" },
           fetch: mockFetch,
-          signal: ac.signal,
+          signal: preAborted.signal,
           timeoutMs: 5_000,
           label: "Fetch URL",
         }),
       ).rejects.toThrow("Fetch URL was aborted.");
       expect(mockFetch).not.toHaveBeenCalled();
+
+      const hangingFetch = vi.fn().mockImplementation(
+        (_url: string, init: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+          }),
+      );
+      await expect(
+        postDeepSeekJson({
+          path: "/fetch",
+          apiKey: "sk-12345678",
+          body: { url: "https://example.com" },
+          fetch: hangingFetch,
+          timeoutMs: 20,
+          label: "Fetch URL",
+        }),
+      ).rejects.toThrow(/timed out/);
+
+      const inFlightAc = new AbortController();
+      const inFlightPromise = postDeepSeekJson({
+        path: "/fetch",
+        apiKey: "sk-12345678",
+        body: { url: "https://example.com" },
+        fetch: hangingFetch,
+        signal: inFlightAc.signal,
+        timeoutMs: 5_000,
+        label: "Fetch URL",
+      });
+      inFlightAc.abort();
+      await expect(inFlightPromise).rejects.toThrow("Fetch URL was aborted.");
+
+      const empty404 = vi.fn().mockResolvedValue(new Response("", { status: 404 }));
+      await expect(
+        postDeepSeekJson({
+          path: "/fetch",
+          apiKey: "sk-12345678",
+          body: {},
+          fetch: empty404,
+          timeoutMs: 5_000,
+          label: "Fetch URL",
+        }),
+      ).rejects.toThrow(/HTTP 404.*Target resource/);
+
+      const badJson = vi.fn().mockResolvedValue(new Response("not-json", { status: 200 }));
+      await expect(
+        postDeepSeekJson({
+          path: "/fetch",
+          apiKey: "sk-12345678",
+          body: {},
+          fetch: badJson,
+          timeoutMs: 5_000,
+          label: "Fetch URL",
+        }),
+      ).rejects.toThrow(/invalid JSON response/);
     });
 
     it("extracts string and object embedded errors", () => {
@@ -237,5 +297,6 @@ describe("file-sniff", () => {
     expect(validateOcrFileMagic("tif", new Uint8Array([0x49, 0x49, 0x2a, 0x00]))).toBe("image/tiff");
     expect(validateOcrFileMagic("tiff", new Uint8Array([0x4d, 0x4d, 0x00, 0x2a]))).toBe("image/tiff");
     expect(safeOcrUploadFilename("pdf")).toBe("document.pdf");
+    expect(safeOcrUploadFilename("png", "image/jpeg")).toBe("document.jpg");
   });
 });

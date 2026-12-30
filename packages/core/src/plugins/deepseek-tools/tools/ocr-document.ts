@@ -208,7 +208,11 @@ export function createOcrDocumentTool(
 
       const formData = new FormData();
       formData.append("purpose", purpose);
-      formData.append("file", new Blob([toBlobPart(bytes)], { type: mime }), safeOcrUploadFilename(ext));
+      formData.append(
+        "file",
+        new Blob([toBlobPart(bytes)], { type: mime }),
+        safeOcrUploadFilename(ext, mime),
+      );
 
       const parsed = await postDeepSeekMultipart({
         path: "/ocr",

@@ -86,13 +86,26 @@ describe("web_search tool", () => {
     });
   });
 
-  it("handles empty search results without throwing", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ type: "text", results: [] }));
-    const tool = createWebSearchTool({ getApiKey: () => "sk-test-12345678", fetch: fetchMock });
+  it("handles empty search results without throwing and caps oversized upstream responses at 50", async () => {
+    const emptyFetch = vi.fn().mockResolvedValue(jsonResponse({ type: "text", results: [] }));
+    const tool = createWebSearchTool({ getApiKey: () => "sk-test-12345678", fetch: emptyFetch });
 
     const res = await tool.execute("tc-1", { query: "unlikely-query" }, undefined as never);
     expect(firstText(res)).toContain("No search results found");
     expect(res.details).toMatchObject({ count: 0, sources: [] });
+
+    const oversized = Array.from({ length: 65 }, (_, i) => ({
+      title: `Result ${i}`,
+      url: `https://example.com/${i}`,
+      snippet: `s${i}`,
+      summary: `sum${i}`,
+      content: "",
+    }));
+    const bigFetch = vi.fn().mockResolvedValue(jsonResponse({ type: "text", results: oversized }));
+    const bigTool = createWebSearchTool({ getApiKey: () => "sk-test-12345678", fetch: bigFetch });
+    const bigRes = await bigTool.execute("tc-2", { query: "many" }, undefined as never);
+    expect(bigRes.details?.count).toBe(50);
+    expect(bigRes.details?.sources).toHaveLength(50);
   });
 
   it("fails fast when key is missing or query/count is invalid", async () => {
@@ -295,6 +308,67 @@ describe("image_search tool", () => {
 
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it("supports image_url mode with need_content interleaved segments and enforces 32 MiB file cap", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({
+        type: "image_to_image",
+        results: [
+          {
+            image: {
+              url: "https://cdn.deepseek.com/img/2",
+              thumbnail_url: "https://cdn.deepseek.com/thumb/2",
+              image_alt: "Poster",
+            },
+            title: "Interleaved Page",
+            url: "https://example.com/p2",
+            snippet: "Snip",
+            summary: "Sum",
+            content: [
+              { type: "text", text: "Intro text." },
+              { type: "image", img_url: "https://example.com/inline.png", img_alt: "Inline" },
+            ],
+            site_name: "Site",
+          },
+        ],
+      }),
+    );
+
+    const deps = readDeps(projectRoot);
+    const tool = createImageSearchTool({
+      ...deps,
+      getApiKey: () => "sk-test-12345678",
+      fetch: fetchMock,
+    });
+
+    const res = await tool.execute(
+      "tc-1",
+      { mode: "image", image_url: "https://example.com/query.png", need_content: true },
+      undefined as never,
+    );
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({
+      type: "image_to_image",
+      count: 10,
+      need_content: true,
+      image: { url: "https://example.com/query.png" },
+    });
+    expect(firstText(res)).toContain("Intro text.");
+    expect(firstText(res)).toContain("![Inline](https://example.com/inline.png)");
+
+    const hugeTool = createImageSearchTool({
+      ...deps,
+      fsPort: {
+        ...deps.fsPort,
+        stat: vi.fn().mockResolvedValue({ isFile: true, isDirectory: false, size: 33 * 1024 * 1024, mtimeMs: 0 }),
+      },
+      getApiKey: () => "sk-test-12345678",
+      fetch: fetchMock,
+    });
+    await expect(
+      hugeTool.execute("tc-2", { mode: "image", image_path: "assets/huge.png" }, undefined as never),
+    ).rejects.toThrow(/32\.0 MiB/);
+  });
 });
 
 describe("ocr_document tool", () => {
@@ -406,5 +480,72 @@ describe("ocr_document tool", () => {
       /Path traversal denied/,
     );
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("handles single-page, empty-pages, mismatched image ext upload name, and 100 MiB size cap", async () => {
+    const jpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    await writeBin("assets/renamed.png", jpegBytes);
+
+    let uploadedName: string | undefined;
+    let uploadedMime: string | undefined;
+    let uploadedPurpose: unknown;
+    const singleFetch = vi.fn().mockImplementation(async (_url: string, init: RequestInit) => {
+      const fd = init.body as FormData;
+      uploadedPurpose = fd.get("purpose");
+      const file = fd.get("file") as File;
+      uploadedName = file.name;
+      uploadedMime = file.type;
+      return jsonResponse({
+        id: "ocr-single",
+        object: "ocr.result",
+        created: 1762790000,
+        purpose: "text_recognition",
+        page_count: 1,
+        pages: [{ index: 0, text: "Only page text", finish_reason: "stop" }],
+      });
+    });
+
+    const deps = readDeps(projectRoot);
+    const singleTool = createOcrDocumentTool({
+      ...deps,
+      getApiKey: () => "sk-test-12345678",
+      fetch: singleFetch,
+    });
+    const singleRes = await singleTool.execute("tc-1", { path: "assets/renamed.png" }, undefined as never);
+    expect(uploadedPurpose).toBe("text_recognition");
+    expect(uploadedName).toBe("document.jpg");
+    expect(uploadedMime).toBe("image/jpeg");
+    expect(firstText(singleRes)).toBe("Only page text");
+
+    const emptyFetch = vi.fn().mockResolvedValue(
+      jsonResponse({
+        id: "ocr-empty",
+        object: "ocr.result",
+        created: 1762790000,
+        purpose: "text_recognition",
+        page_count: 0,
+        pages: [],
+      }),
+    );
+    const emptyTool = createOcrDocumentTool({
+      ...deps,
+      getApiKey: () => "sk-test-12345678",
+      fetch: emptyFetch,
+    });
+    const emptyRes = await emptyTool.execute("tc-2", { path: "assets/renamed.png" }, undefined as never);
+    expect(firstText(emptyRes)).toContain("returned no pages");
+
+    const hugeTool = createOcrDocumentTool({
+      ...deps,
+      fsPort: {
+        ...deps.fsPort,
+        stat: vi.fn().mockResolvedValue({ isFile: true, isDirectory: false, size: 101 * 1024 * 1024, mtimeMs: 0 }),
+      },
+      getApiKey: () => "sk-test-12345678",
+      fetch: emptyFetch,
+    });
+    await expect(hugeTool.execute("tc-3", { path: "docs/huge.pdf" }, undefined as never)).rejects.toThrow(
+      /100\.0 MiB/,
+    );
   });
 });

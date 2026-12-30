@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { ChevronDownIcon, ChevronUpIcon, ExternalLinkIcon, ImageOffIcon } from "lucide-react";
 import { useI18n } from "@spherse/i18n/react";
 import type { ImageSearchCardItem } from "@spherse/core";
@@ -47,12 +47,7 @@ function FallbackImage({
   placeholderClassName: string;
 }) {
   const { t } = useI18n();
-  const urlsKey = urls.join("\n");
   const [index, setIndex] = useState(0);
-
-  useEffect(() => {
-    setIndex(0);
-  }, [urlsKey]);
 
   const currentUrl = urls[index];
   if (!currentUrl) {
@@ -102,6 +97,7 @@ function ImageSearchTile({
         className="group/tile relative aspect-[4/3] w-full cursor-pointer overflow-hidden bg-muted p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <FallbackImage
+          key={thumbUrls.join("\n")}
           urls={thumbUrls}
           alt={alt}
           className="size-full object-cover transition-transform duration-150 group-hover/tile:scale-[1.03]"
@@ -220,6 +216,7 @@ export function ImageSearchCardRenderer({ card }: ImageSearchCardRendererProps) 
               </DialogHeader>
               <div className="flex max-h-[70vh] min-h-40 items-center justify-center overflow-hidden rounded-md bg-muted">
                 <FallbackImage
+                  key={previewUrls.join("\n")}
                   urls={previewUrls}
                   alt={previewItem.imageAlt || previewItem.title}
                   className="max-h-[70vh] w-auto max-w-full object-contain"
