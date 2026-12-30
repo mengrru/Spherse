@@ -27,7 +27,7 @@ Composer.send
 
 - **传输**：全走 `/ws/rpc`（envelope 见 `contracts/rpc.ts`），server → client 为 `chat:{p}:{a}:{s}` scope 的 event payload；心跳由 RPC 层 `ping`/`pong` 承载
   - client → server 出站类型定义在 `features/chat/runtime/session-link.ts`，经 `session-link-rpc` 映射为 `chat.*` 方法
-- **client → server**（均带 `projectId`/`agentId`/`sessionId`）：`chat.send`（`content`、`clientId?`、`attachments?`）、`chat.abort`、`chat.retry`、`chat.withdraw`、`chat.resolveControlRequest`
+- **client → server**（带 `projectId`/`agentId`/`sessionId`）：`chat.send`（`content`、`clientId?`、`attachments?`，≤10 且允许纯附件）、`chat.abort`、`chat.retry`、`chat.withdraw`、`chat.resolveControlRequest`
 - **server → client**（8 帧 + 规范 10 变体 `ChatSessionEvent`）：
   - 事实帧：`session_event`（原样承载 10 种落库 `SessionEvent`，`user/message` 附传输层 `clientId?`）
   - 临时增量与错误：`assistant_stream`（`streamId` + `text`）、`tool_start`、`tool_update`、`error`（`message` + `code`）
@@ -56,7 +56,7 @@ Composer.send
 
 ## Core：一次 sendMessage（`services/session/turn-runner.ts`）
 
-1. guard 链：`ensureNotBusy`（同步取所有权，并发抛 `ValidationError`）→ pendingReload → `ensureModel` → `agent/turn/before` → 组装附件 → `ensureNotClosing`（preflight 任一失败均释放所有权）
+1. guard 链：校验非空正文/附件与附件数 ≤10 → `ensureNotBusy`（同步取所有权，并发抛 `ValidationError`）→ pendingReload → `ensureModel` → `agent/turn/before` → 组装附件 → `ensureNotClosing`（preflight 任一失败均释放所有权）
 2. **先持久化**：`appendBatchAndFlush([user/message, turn/start])` 成功后才 `agent.prompt`
 3. delta 管线（log → sanitizer → persist → sink）流向 hub；control 事件经 `controlBus.swapEventSink` 旁路，落盘后 emit
 4. 落盘映射：`message_end` → `assistant/message` / `tool/result`；`agent_end` → `turn/end`（reason 取末条 assistant `stopReason`）

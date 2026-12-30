@@ -46,7 +46,7 @@ project-root/
 │   │       │   └── <skill-name>/SKILL.md
 │   │       └── assets/            # 可选：agent 私有静态资源（LLM 读写、server 只读）
 │   ├── generated-images/          # generate_image 落盘（首次生图时创建）
-│   ├── attachments/               # 聊天图片上传落盘
+│   ├── attachments/               # 聊天图片与文件附件上传落盘
 │   ├── tmp/tool-outputs/          # 惰性：超限工具输出落盘（删会话及启动 24h 清理，不进 zip 导出）
 │   ├── skills/                    # 新建项目时创建的空目录（用户自建 project skill）
 │   │   └── <skill-name>/SKILL.md
@@ -56,8 +56,8 @@ project-root/
 
 - `AGENTS.md` 缺失时 `readIndex()` 回空串；`theme.css` 按需写入，缺失回空串；`mcp.json`/`triggers/`/`sessions/`/`memory/` 均为惰性创建
 - `memory/`：由 `profile.md` `memory.enabled: true` 启用；`core.md` 与 `entries.jsonl` 仅经记忆工具与 RPC `memory.*` 读写（`agentMemory` 拒文件工具）
-- `attachments/`：经 `ProjectService.saveAttachment` / `deleteAttachment` 落盘删除（魔数校验 png/jpg/webp、≤5MB、命名 `{epoch-ms}-{8hex}.{ext}`、拒删目录本身）
-  - 多模态 base64 仅在 LLM 调用（及 `retryLastTurn` 回填）期间存在，落盘前由 sanitizer 剥离为 `_attachments` 路径引用；`attachmentContextProjector` 在 `convertToLlm` 注入 `[Attached image: <path>]`
+- `attachments/`：经 `ProjectService.saveAttachment` / `deleteAttachment` 落盘删除（图片 png/jpg/webp ≤5 MiB；通用文件 `kind: "file"` 原始字节 ≤100 MiB，留安全扩展名与清洗名；拒删目录）
+  - 单条消息 ≤10 个附件，支持纯附件发送；图片 base64 仅在 LLM 调用与重试回填期存在，落盘为 `_attachments`；projector 注入 `[Attached image: ...]` / `[Attached file: ...]`（文件不内联二进制）
 - `generated-images/`：`generate_image` 落盘，命名 `{yyyyMMddHHmmss-UTC}-{4hex}.{ext}`，重名重试
 - builtin skill 随 app 内置、内存合并，不落盘；`plugins/` 由用户手动放置并随项目导出/市场 zip 携带，坏插件仅 warn 跳过或报装配诊断
 
