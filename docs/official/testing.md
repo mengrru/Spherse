@@ -52,7 +52,7 @@
 
 - **Desktop E2E**（`packages/desktop/e2e/`）：覆盖 Electron 启动、项目恢复、路由、文件树、content browser、chat/session、划词会话、UI SDK、浮窗、市场与全局搜索。
   - 按变更影响面选跑对应 spec（`npm run test:e2e --workspace=packages/desktop -- e2e/<name>.spec.ts`，可加 `-g "<case>"`）；合并/发布前跑 `npm run verify:e2e`。
-  - 辅助工具在 `e2e/helpers/`：`rpc-real.ts` 经 `/api/rpc-debug` 直调 RPC（30s 超时）与 stub LLM，`chat.ts` 经 `page.routeWebSocket` mock chat scope；`rpc.spec.ts` 覆盖全链路 RPC 与审批往返。
+  - 辅助工具在 `e2e/helpers/`：`electron.ts` 提供 `electronLaunchArgs`（Linux 自动加 `--no-sandbox`，`eslint.config.js` 强约束），`rpc-real.ts` 调 `/api/rpc-debug` 与 stub LLM，`chat.ts` mock chat scope。
   - 涉及打包链时跑 `npm run pack -w @spherse/desktop && SPHERSE_SMOKE=1 npm run test:smoke -w @spherse/desktop`；发版 CI 在对应架构 job 自动执行。
 - **Browser E2E**（`packages/browser/e2e/`）：Playwright Chromium 覆盖 DedicatedWorker 启动与降级、OPFS ZIP 导出/重导入、Web Locks 单实例抢占、SW 预览资源与上传；本地命令 `npm run verify:web-e2e`。
 
@@ -84,7 +84,7 @@ npm run verify:web-e2e  # verify + browser Playwright E2E
 - 单包快速回路：`npm test -- --filter=@spherse/<pkg>`（经 Turborepo 按 DAG 自动构建/复用上游缓存）；上游已就绪时可直接 `npm test -w @spherse/<pkg>`。
 - pre-commit 跑 `npm run lint`；`pr-build.yml` 对所有 PR（含 docs-only）必跑零依赖 `docs-check`，对非 docs-only PR 经 `.turbo/cache` 跑 `npm run verify`
   - `verify` 之后另设非阻断 `check:bundle` 与 `npm audit` 告警步骤
-- `e2e.yml` 按依赖链分流并行跑 Electron E2E（`macos-latest`）与 Browser E2E（`ubuntu-24.04`）
+- `e2e.yml` 按依赖链分流：Desktop Electron E2E 在 `ubuntu-24.04`（Xvfb）拆 3 shard 并行（`desktop-e2e`）并由 fail-closed `e2e` 汇总；Browser E2E 并列跑单 job `browser-e2e`（`ubuntu-24.04`）
 - `services/cloud/**` 变更在 PR 与 `dev`/`main` push 触发 `cloud-ci.yml`（Postgres 16 集成测试、`go vet`、`golangci-lint`、`govulncheck`、`docker build`）
 - tag push 发版保持冷构建，跑 `npm run verify` 与架构匹配 job 上的打包 smoke（发版不跑 E2E，拦截在 PR 阶段）。
 
