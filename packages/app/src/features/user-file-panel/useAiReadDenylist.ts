@@ -1,18 +1,32 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useI18n } from "@spherse/i18n/react";
+import { normalizePolicySegment } from "../../lib/policy-path";
 import type { ProjectRpcClient } from "../../lib/rpc/typed";
+
+function policyKey(path: string): string {
+  return path.split("/").map(normalizePolicySegment).join("/");
+}
 
 export function normalizeAiDeniedPath(input: string): string | null {
   const trimmed = input.trim().replace(/\\/g, "/");
-  if (!trimmed || trimmed === "." || trimmed.startsWith("/") || trimmed.includes("..")) return null;
-  const normalized = trimmed.replace(/^\.\//, "").replace(/\/+/g, "/");
-  if (!normalized) return null;
   if (
-    normalized === "AGENTS.md" ||
-    normalized === ".spherse" ||
-    normalized.startsWith(".spherse/")
+    !trimmed ||
+    trimmed === "." ||
+    trimmed.startsWith("/") ||
+    /^[a-zA-Z]:/.test(trimmed) ||
+    trimmed.includes("..")
   ) {
+    return null;
+  }
+  const normalized = trimmed
+    .replace(/\/+/g, "/")
+    .replace(/^(\.\/)+/, "")
+    .replace(/\/+$/, "");
+  if (!normalized || normalized === ".") return null;
+  const segments = normalized.split("/");
+  const first = normalizePolicySegment(segments[0]);
+  if (first === ".spherse" || (segments.length === 1 && first === "agents.md")) {
     return null;
   }
   return normalized;
@@ -43,7 +57,8 @@ export function useAiReadDenylist(rpc: ProjectRpcClient, open: boolean) {
       toast.error(t("ai-read-denylist.invalidPath"));
       return;
     }
-    if (paths.includes(normalized)) {
+    const key = policyKey(normalized);
+    if (paths.some((item) => policyKey(item) === key)) {
       toast.error(t("ai-read-denylist.pathExists"));
       return;
     }

@@ -1,5 +1,8 @@
+import { normalizePolicySegment } from "../../lib/policy-path";
 import { registerAction } from "../registry";
 import { respond } from "../respond";
+
+const FORBIDDEN_PROTO_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 
 function validateFileParam(file: unknown): string | null {
   if (typeof file !== "string" || !file) return null;
@@ -9,7 +12,7 @@ function validateFileParam(file: unknown): string | null {
   for (const segment of segments) {
     if (!segment || segment === "." || segment === "..") return null;
   }
-  if (segments[0].toLowerCase() === ".spherse") return null;
+  if (normalizePolicySegment(segments[0]) === ".spherse") return null;
   if (!file.endsWith(".data.json")) return null;
   return file;
 }
@@ -20,7 +23,21 @@ function validateKeyParam(key: unknown): string | null {
 }
 
 function isReservedKey(key: string): boolean {
-  return key.startsWith("$");
+  return key.startsWith("$") || FORBIDDEN_PROTO_KEYS.has(key);
+}
+
+function hasForbiddenPrototypeKey(value: unknown, seen = new WeakSet<object>()): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  if (seen.has(value)) return false;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    return value.some((item) => hasForbiddenPrototypeKey(item, seen));
+  }
+  for (const key of Object.keys(value)) {
+    if (FORBIDDEN_PROTO_KEYS.has(key)) return true;
+    if (hasForbiddenPrototypeKey((value as Record<string, unknown>)[key], seen)) return true;
+  }
+  return false;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -56,7 +73,7 @@ registerAction("data.set", async (params, ctx) => {
     respond(ctx, false, { error: "bad_request" });
     return;
   }
-  if (isReservedKey(validKey)) {
+  if (isReservedKey(validKey) || hasForbiddenPrototypeKey(value)) {
     respond(ctx, false, { error: "forbidden_key" });
     return;
   }

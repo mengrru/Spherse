@@ -117,9 +117,14 @@ describe("download route", () => {
     expect(nm.statusCode).toBe(403);
   });
 
-  it("rejects blocked segments case-insensitively", async () => {
-    const res = await app.inject({ method: "GET", url: "/api/projects/p1/download/.GIT/config" });
-    expect(res.statusCode).toBe(403);
+  it("rejects blocked segments case-insensitively and across NTFS variants", async () => {
+    for (const p of [".GIT/config", ".git./config", ".git::$DATA/config", "packages/node_modules./pkg/index.js"]) {
+      const res = await app.inject({
+        method: "GET",
+        url: `/api/projects/p1/download/${encodeURIComponent(p)}`,
+      });
+      expect(res.statusCode).toBe(403);
+    }
   });
 
   it("rejects node_modules paths including nested segments", async () => {

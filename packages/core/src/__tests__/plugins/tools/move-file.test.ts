@@ -134,4 +134,72 @@ describe("createMoveFileTool", () => {
       tool.execute("tc1", { source: "src.txt", destination: "../../escape.txt" }, undefined as any),
     ).rejects.toThrow("Path traversal denied");
   });
+
+  it("denies moving .spherse, .spherse/agents, or an agent directory out of protection", async () => {
+    await writeFile(projectRoot, ".spherse/agents/bot-1/mcp.json", '{"token":"secret"}');
+    const tool = createMoveFileTool(writeDeps(projectRoot, undefined, mutex));
+
+    for (const src of [".spherse", ".spherse/agents", ".spherse/agents/bot-1", ".Spherse/agents/bot-1"]) {
+      const res = await tool.execute("tc1", { source: src, destination: "exfil" }, undefined as any);
+      expect(firstText(res)).toContain("Access denied");
+      expect(res.details?.denied).toBe(true);
+    }
+    expect(pathExists(projectRoot, ".spherse/agents/bot-1/mcp.json")).toBe(true);
+    expect(pathExists(projectRoot, "exfil")).toBe(false);
+  });
+
+  it("denies moving an ancestor directory of a denied path", async () => {
+    await writeFile(projectRoot, "notes/secrets/key.txt", "top-secret");
+    const tool = createMoveFileTool(writeDeps(projectRoot, llmAccessPolicy(projectRoot, ["notes/secrets"]), mutex));
+    const res = await tool.execute("tc1", { source: "notes", destination: "public" }, undefined as any);
+    expect(firstText(res)).toContain("Access denied");
+    expect(res.details?.denied).toBe(true);
+    expect(pathExists(projectRoot, "notes/secrets/key.txt")).toBe(true);
+    expect(pathExists(projectRoot, "public")).toBe(false);
+  });
+
+  it("denies moving a directory containing a PathRule-protected file (including dotfiles) or smuggling into a PathRule dest", async () => {
+    await writeFile(projectRoot, "docs/.locked/secret.md", "secret");
+    await writeFile(projectRoot, "tmp/.locked/evil.md", "evil");
+    const rule = {
+      match: /^docs\/\.locked\//,
+      category: "locked",
+      llm: { read: false, write: false },
+    };
+    const policy = llmAccessPolicy(projectRoot, [], [rule]);
+    const tool = createMoveFileTool(writeDeps(projectRoot, policy, mutex));
+
+    const exfil = await tool.execute("tc1", { source: "docs", destination: "exfil" }, undefined as any);
+    expect(firstText(exfil)).toContain("Access denied");
+    expect(exfil.details?.denied).toBe(true);
+    expect(pathExists(projectRoot, "docs/.locked/secret.md")).toBe(true);
+
+    const smuggle = await tool.execute("tc2", { source: "tmp", destination: "docs-other" }, undefined as any);
+    expect(firstText(smuggle)).toContain("Successfully moved");
+
+    await writeFile(projectRoot, "tmp2/.locked/evil.md", "evil");
+    const policyDest = llmAccessPolicy(projectRoot, [], [
+      { match: /^target\/\.locked\//, category: "locked-dest", llm: { read: true, write: false } },
+    ]);
+    const destTool = createMoveFileTool(writeDeps(projectRoot, policyDest, mutex));
+    const destRes = await destTool.execute("tc3", { source: "tmp2", destination: "target" }, undefined as any);
+    expect(firstText(destRes)).toContain("Access denied");
+    expect(destRes.details?.denied).toBe(true);
+    expect(pathExists(projectRoot, "target")).toBe(false);
+  });
+
+  it("rejects moving a directory into a case-variant subpath of itself", async () => {
+    await writeFile(projectRoot, "Dir/file.txt", "content");
+    const tool = createMoveFileTool(writeDeps(projectRoot, undefined, mutex));
+    const result = await tool.execute("tc1", { source: "Dir", destination: "dir/backup" }, undefined as any);
+    expect(firstText(result)).toContain("Cannot move into itself");
+  });
+
+  it("allows moving POSIX files whose names share a colon prefix", async () => {
+    await writeFile(projectRoot, "notes/10:30.md", "meeting");
+    const tool = createMoveFileTool(writeDeps(projectRoot, undefined, mutex));
+    const result = await tool.execute("tc1", { source: "notes/10:30.md", destination: "notes/10:45.md" }, undefined as any);
+    expect(firstText(result)).toContain("Successfully moved");
+    expect(await readFile(projectRoot, "notes/10:45.md")).toBe("meeting");
+  });
 });

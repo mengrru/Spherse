@@ -1,5 +1,5 @@
 import { categorizePath, ruleForPath, type PathCategory, type PathRule } from "./path-category.js";
-import { toProjectRelativePath } from "../../utils/path-safety.js";
+import { normalizePolicyPath, toProjectRelativePath } from "../../utils/path-safety.js";
 import { AccessDeniedError } from "../../errors.js";
 
 export type Decision = { allowed: true } | { allowed: false; reason: string };
@@ -65,23 +65,7 @@ const LLM_TRANSFER_DEST: ReadonlySet<PathCategory> = new Set<PathCategory>([
   "agentAssets",
 ]);
 
-const LLM_MOVE_SOURCE: ReadonlySet<PathCategory> = new Set<PathCategory>([
-  "userFiles",
-  "projectConfig",
-  "projectTheme",
-  "generatedImages",
-  "attachments",
-  "skills",
-  "agentsRoot",
-  "agentProfile",
-  "agentTheme",
-  "agentSkills",
-  "agentAssets",
-  "agentTriggers",
-  "agentTriggerLogs",
-  "spherseMetaDir",
-  "spherseOther",
-]);
+const LLM_MOVE_SOURCE: ReadonlySet<PathCategory> = LLM_TRANSFER_DEST;
 
 const SRV_READ: ReadonlySet<PathCategory> = new Set<PathCategory>([
   "userFiles",
@@ -114,8 +98,21 @@ function assertAllowed(
 ): void {
   const canonical = toProjectRelativePath(projectRootPath, relativePath);
 
+  if (canonical === "" && action !== "read") {
+    throw new AccessDeniedError(
+      `Access denied: ${ACTION_LABELS[action]} of "${relativePath}" is not permitted`,
+    );
+  }
+
+  const canonicalPolicy = normalizePolicyPath(canonical).toLowerCase();
   for (const denied of deniedPaths) {
-    if (canonical === denied || canonical.startsWith(`${denied}/`)) {
+    const deniedPolicy = normalizePolicyPath(denied).toLowerCase();
+    if (!deniedPolicy) continue;
+    if (
+      canonicalPolicy === deniedPolicy ||
+      canonicalPolicy.startsWith(`${deniedPolicy}/`) ||
+      (action === "moveSource" && deniedPolicy.startsWith(`${canonicalPolicy}/`))
+    ) {
       throw new AccessDeniedError(
         `Access denied: ${ACTION_LABELS[action]} of "${relativePath}" is blocked by denied path "${denied}"`,
       );

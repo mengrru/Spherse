@@ -38,7 +38,7 @@ function globToRegex(glob: string): RegExp {
 }
 
 function shouldSkipInSearch(name: string, includeMeta: boolean): boolean {
-  if (name === PROJECT_META_DIR) return !includeMeta;
+  if (isProjectMetaPath(name)) return !includeMeta;
   return shouldSkipDirEntry(name);
 }
 

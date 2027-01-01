@@ -1,5 +1,5 @@
 import { AccessDeniedError, ValidationError } from "../../errors.js";
-import { PROJECT_META_DIR } from "../../types.js";
+import { isProjectMetaPath } from "../../utils/path-safety.js";
 import { basename } from "../../utils/paths.js";
 
 const INVALID_UPLOAD_NAME_RE = /[/\\:]/;
@@ -19,8 +19,7 @@ export interface UploadFileResult {
 
 export function assertUploadTargetPath(relDir: string): void {
   if (!relDir) return;
-  const firstSegment = relDir.split("/")[0];
-  if (firstSegment.toLowerCase() === PROJECT_META_DIR) {
+  if (isProjectMetaPath(relDir)) {
     throw new AccessDeniedError(`Access denied: upload to "${relDir}" is not permitted`);
   }
 }

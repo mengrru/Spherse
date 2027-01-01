@@ -164,17 +164,17 @@ describe("uploadFile action", () => {
 
   it("forbids dirPath inside the .spherse subtree", async () => {
     const ctx = makeCtx(makeResources());
-    await dispatchAction("uploadFile", { dirPath: ".spherse/skills", name: "a.png", data: pngBlob() }, ctx);
-    expect(lastResponse(ctx)).toMatchObject({ ok: false, data: { error: "forbidden" } });
-
-    await dispatchAction("uploadFile", { dirPath: ".Spherse/x", name: "a.png", data: pngBlob() }, ctx);
-    expect(lastResponse(ctx)).toMatchObject({ ok: false, data: { error: "forbidden" } });
+    for (const dirPath of [".spherse/skills", ".Spherse/x", ".spherse./skills", ".spherse /x", ".spherse::$DATA/skills"]) {
+      await dispatchAction("uploadFile", { dirPath, name: "a.png", data: pngBlob() }, ctx);
+      expect(lastResponse(ctx)).toMatchObject({ ok: false, data: { error: "forbidden" } });
+    }
   });
 
   it("rejects non-normalizable dirPath forms", async () => {
     const ctx = makeCtx(makeResources());
     const cases = [
       "/etc",
+      "C:/foo",
       "docs\\sub",
       "foo/../.spherse/skills",
       "docs/..",

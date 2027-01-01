@@ -28,7 +28,7 @@
 
 | 类别 | 模式 |
 |---|---|
-| rootIndex | `AGENTS.md`（大小写不敏感匹配，`agents.md` 变体同判 rootIndex） |
+| rootIndex | `AGENTS.md`（与全部内置模式一致，大小写及 Windows 尾点/空格/ADS 无关） |
 | projectConfig / projectTheme | `M/project.yaml` / `M/theme.css` |
 | generatedImages / attachments / skills | `M/{generated-images,attachments,skills}/**` |
 | agentsRoot | `M/agents` |
@@ -39,8 +39,8 @@
 | toolOutputs | `M/tmp`、`M/tmp/tool-outputs/**`（超限工具输出落盘，仅 LLM 只读） |
 | spherseMetaDir / spherseOther | `M` / `M/**`（兜底，最后） |
 
-- 匹配顺序：`extraRules` 逐条优先 → 内置模式按上表声明序 → 未命中归 `userFiles`
-- glob 语义：`**` 匹配子树含目录本身、`*` 匹配单段；`PathRule.match` 是 `RegExp`
+- 匹配顺序：`extraRules` 逐条优先 → 内置模式按上表声明序 → 未命中归 `userFiles`；全部内置模式与 `PathRule.match` 均在 `normalizePolicyPath` 归一路径（大小写不敏感，剥离每段 Windows NTFS 尾点/空格与 `:stream` 后缀；仅用于裁决，不改 `FsPort` 原始规范形）上匹配
+- glob 语义：`**` 匹配子树含目录本身、`*` 匹配单段；`PathRule.match` 是 `RegExp`（裁决时自动附加 `i` 并剥离有状态 `g`/`y` 标志）
 - `PathRule { match, category, llm: { read, write } }` 由插件经 `access.register(rule)` 注册并随 fiber 摘除（当前无生产注册方）
   - `extraRules` 优先于内置类别：review 时须警惕匹配已 deny 路径（如 `agentMemory`）的 permissive 规则
 
@@ -48,13 +48,14 @@
 
 - 两个构造：`llmAccessPolicy(root, deniedPaths, extraRules)` 与 `serverAccessPolicy(root)`
   - 后者不消费 `extraRules`：插件私有文件对 server 路由不可读写，开放须经 `project` 写门面显式授权
-- `assertAllowed` 四步校验（先抛先赢；后三步基于规范形）：
+- `assertAllowed` 五步校验（先抛先赢；后四步基于规范形）：
   1. 规范化（`toProjectRelativePath`）
-  2. `deniedPaths` 前缀匹配（目录级递归，仅 LLM 端）
-  3. 命中 `PathRule` 直接返回其读写裁决
-  4. 内置类别白名单
-- **裁决优先级**：用户 `deniedPaths` > 插件 `PathRule` > 内置类别白名单；`assertRead` / `assertWrite` 抛 `AccessDeniedError`，`canRead` / `canWrite` 返回 boolean
-- **搬移操作独立白名单**：`assertTransferDest`（copy/move 目标）与 `assertMoveSource`（move 源）独立于直接写
+  2. 项目根写/搬移拦截：`canonical === ""` 且非只读（`write`/`transferDest`/`moveSource`）直接拒绝，防止删除或搬移整个项目根
+  3. `deniedPaths` 前缀匹配（目录级递归，大小写及 NTFS 尾点/ADS 无关，仅 LLM 端；`moveSource` 额外拦截任何 `deniedPaths` 祖先目录）
+  4. 命中 `PathRule` 直接返回其读写裁决
+  5. 内置类别白名单
+- **裁决优先级**：项目根非只读禁止 > 用户 `deniedPaths` > 插件 `PathRule` > 内置类别白名单；`assertRead` / `assertWrite` 抛 `AccessDeniedError`，`canRead` / `canWrite` 返回 boolean
+- **搬移操作独立白名单**：`assertTransferDest`（copy/move 目标）与 `assertMoveSource`（move 源）独立于直接写；`move_file` 搬移目录时在有序双键互斥锁内递归校验全部子孙条目的 `assertMoveSource` 与 `assertTransferDest`
   - `rootIndex`（`AGENTS.md`）允许 LLM `write_file`/`edit_file` 直接写入，但不允许经 copy/move 转入或搬走
   - `PathRule` 命中时 transferDest / moveSource 取 `rule.llm.write`；`serverAccessPolicy` 下二者等值于 `SRV_WRITE`
 
@@ -63,7 +64,7 @@
 - **LLM read**（17 类）：`userFiles` / `rootIndex` / `projectConfig` / `projectTheme` / `generatedImages` / `attachments` / `skills` / `agentsRoot`
   - 以及 `agentProfile` / `agentTheme` / `agentSkills` / `agentAssets` / `agentTriggers` / `agentTriggerLogs` / `toolOutputs` / `spherseMetaDir` / `spherseOther`
 - **LLM write**（7 类 + 规则授权）：`userFiles`、`rootIndex`（仅直接写入）、`projectTheme`、`skills`、`agentTheme`、`agentSkills`、`agentAssets`
-- **LLM transfer dest / move source**（6 / 15 类）：transfer dest = LLM write 减 `rootIndex`；move source = LLM read 减 `rootIndex` 与 `toolOutputs`
+- **LLM transfer dest / move source**（6 / 6 类）：二者对齐写类集合（LLM write 减 `rootIndex`），禁止搬移任何非可写 `.spherse` 元数据或容器目录（`spherseMetaDir`/`agentsRoot`/`spherseOther`/`projectConfig`/`agentProfile` 等）
 - **server read / write**：见 [server.md](server.md)「访问策略白名单」
 - **`agentMcp` 与 `agentSessions` 不在任何白名单**：`mcp.json` 与 `sessions/**` / `sessions.migrating/**` / `sessions.db*` 对通用读写均拒，只经专用 store 访问
 - `aiAccess.deniedPaths` 同时禁读禁写，只允许配置 `userFiles` 路径；工具每次调用经 provider 重建 policy 实现热更新
@@ -105,7 +106,8 @@
 - **UI SDK 登记与限流防线**（详表见 [ui-sdk.md](ui-sdk.md)）：
   - `UiSdkBridge` 单点路由（`use-sdk-message-router.ts`）仅受理 `iframe-registry.ts` 已登记当前项目且命中单帧 `entry.sandboxOrigin` 的 `postMessage`；SDK 侧 4 处监听均校验 `event.source === window.parent`
   - 限流结合 iframe 维 `WeakMap` 与全局上限：`download` 10 次/分（全局 30/分、50MB 与危险扩展名黑名单）、`ui.confirm` 5 次/分 + 3s 取消冷却
-  - `DataStore`（`plugins/data/path-guard.ts`）与 `file:update` 大小写不敏感屏蔽 `.spherse`（core `DataStore` 仅豁免 `.spherse/data/cards/`，host `handlers/data.ts` 拒绝全部 `.spherse`）
+  - `DataStore`（`plugins/data/path-guard.ts`）与 UI SDK 大小写及 NTFS 变体无关屏蔽 `.spherse`（core 仅豁免精确小写 `.spherse/data/cards/`，host 全部拒绝）
+  - `DataStore` 全链路用 `Object.hasOwn` 杜绝原型链查找，禁止 `__proto__`/`constructor`/`prototype` 键（含 `rawSet` 嵌套载荷）
 - **宿主纵深防线**：
   - Desktop 全部 `ipcMain` 经 `handleMainFrameIpc` 校验主帧身份；`open-project-folder` 仅允许已打开项目根；主窗口锁死 `will-navigate` / `setWindowOpenHandler` / `will-attach-webview`（见 [desktop.md](desktop.md)）
   - 审批卡片按钮校验 `event.isTrusted`；`BrowserView` 与 `openExternalLink` 排除宿主/server loopback 端口并校验 `http:`/`https:`/`mailto:`/`tel:` 白名单
@@ -114,8 +116,7 @@
 
 - **打开项目即执行项目内代码**：Node 形态打开项目时加载 `.spherse/plugins/<dir>/` 外部插件（无沙箱，见 [capabilities.md](capabilities.md)）
   - 市场项目 zip 安装经 core `fflate` 校验路径边界、结构完整性与 `PROJECT_ZIP_LIMITS` 后落盘，不过滤 `.spherse/plugins`；browser 端不加载外部插件且跳过 `sessions.db*` / `memory.db*`
-- **纯词法类别匹配**：`categorizePath` 不做符号链接 `realpath`；除 `rootIndex` 外大小写敏感（大小写不敏感 FS 上 `.SPHERSE/…` 落入 `userFiles`）
-- **存量白名单边界**：`move source` 仅收紧了 `rootIndex`，其余 15 个可读类别与 `spherseOther` 当前保持可读/可搬移（跟踪见 `docs/dev/backlog.md`）
+- **纯词法类别匹配**：`categorizePath` 不做符号链接 `realpath`（所有内置模式、`PathRule` 与 `deniedPaths` 均已大小写与 Windows 尾点/ADS 无关）
 - **部分免走通配策略的工具**：`memory_*` 工具直连 `MemoryStore`（`agentMemory` 对文件工具读写均拒）；`generate_image` 对 `reference_images` 执行 `policy.assertRead`，仅固定输出路径（`.spherse/generated-images/`）跳过 `assertWrite`
 - **`web_search` 外发查询**：搜索词发送至 DeepSeek 并计费，与 agent 主模型无关；工具 hint 已告知用户
 - `list_files` / `search_content` 默认跳过 dotfile、`node_modules`、`.git` 与 `.spherse`（`.spherse` 须 `include_meta` 开启）

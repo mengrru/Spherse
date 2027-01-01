@@ -13,9 +13,9 @@ describe("categorizePath", () => {
     expect(categorizePath("AGENTS.MD")).toBe("rootIndex");
   });
 
-  it("keeps other builtin categories case-sensitive (known platform edge)", () => {
-    expect(categorizePath(".SPHERSE/project.yaml")).toBe("userFiles");
-    expect(categorizePath(".spherse/PROJECT.YAML")).toBe("spherseOther");
+  it("matches .spherse builtin categories case-insensitively", () => {
+    expect(categorizePath(".SPHERSE/project.yaml")).toBe("projectConfig");
+    expect(categorizePath(".spherse/PROJECT.YAML")).toBe("projectConfig");
   });
 
   it("classifies project config and theme", () => {

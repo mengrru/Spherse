@@ -1,4 +1,4 @@
-import { isAbsolute, relative, resolve } from "./paths.js";
+import { isAbsolute, normalize, relative, resolve } from "./paths.js";
 import { AccessDeniedError } from "../errors.js";
 import { PROJECT_META_DIR } from "../types.js";
 
@@ -49,7 +49,25 @@ export function resolveProjectPath(
   return resolveAbsolute(resolve(root, canonicalUnderRoot(root, relativePath)));
 }
 
+export function normalizePolicySegment(segment: string): string {
+  const colonIdx = segment.indexOf(":");
+  const withoutStream = colonIdx === -1 ? segment : segment.slice(0, colonIdx);
+  const stripped = withoutStream.replace(/[. ]+$/, "");
+  return stripped.length > 0 ? stripped : segment;
+}
+
+export function normalizePolicyPath(relativePath: string): string {
+  const slashNormalized = relativePath.replace(/\\/g, "/");
+  if (!slashNormalized || slashNormalized === ".") return "";
+  const normalized = normalize(slashNormalized).replace(/^\.\/+/, "").replace(/\/+$/, "");
+  if (!normalized || normalized === ".") return "";
+  return normalized
+    .split("/")
+    .map((segment) => normalizePolicySegment(segment))
+    .join("/");
+}
+
 export function isProjectMetaPath(relativePath: string): boolean {
-  const normalized = relativePath.replace(/\\/g, "/");
+  const normalized = normalizePolicyPath(relativePath).toLowerCase();
   return normalized === PROJECT_META_DIR || normalized.startsWith(`${PROJECT_META_DIR}/`);
 }

@@ -26,13 +26,21 @@ describe("normalizeAiDeniedPath", () => {
     expect(normalizeAiDeniedPath("/secret.md")).toBeNull();
   });
 
-  it("rejects reserved paths", () => {
+  it("rejects reserved paths including case, multi-dot-slash, drive, and NTFS variants", () => {
     expect(normalizeAiDeniedPath("AGENTS.md")).toBeNull();
+    expect(normalizeAiDeniedPath("agents.md")).toBeNull();
+    expect(normalizeAiDeniedPath("././AGENTS.md")).toBeNull();
+    expect(normalizeAiDeniedPath("AGENTS.md.")).toBeNull();
     expect(normalizeAiDeniedPath(".spherse")).toBeNull();
-    expect(normalizeAiDeniedPath(".spherse/project.yaml")).toBeNull();
+    expect(normalizeAiDeniedPath(".Spherse/project.yaml")).toBeNull();
+    expect(normalizeAiDeniedPath("././.spherse/project.yaml")).toBeNull();
+    expect(normalizeAiDeniedPath(".spherse./project.yaml")).toBeNull();
+    expect(normalizeAiDeniedPath(".spherse::$DATA/project.yaml")).toBeNull();
+    expect(normalizeAiDeniedPath("C:/secret.md")).toBeNull();
   });
 
-  it("collapses multiple slashes", () => {
+  it("collapses multiple slashes and trims trailing slashes", () => {
     expect(normalizeAiDeniedPath("secrets///key.md")).toBe("secrets/key.md");
+    expect(normalizeAiDeniedPath("secrets/")).toBe("secrets");
   });
 });

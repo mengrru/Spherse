@@ -51,6 +51,9 @@ describe("write facade contract: real project service through rpc content method
       path: "never-there.md",
     });
     expect(missing).toMatchObject({ type: "result", ok: true });
+
+    const deleteRoot = await call("content.delete", { path: "." });
+    expect(deleteRoot).toMatchObject({ type: "result", ok: false, error: { code: 101 } });
   });
 
   it("content.rename renamePath: renames through the real facade, case-only renames pass", async () => {

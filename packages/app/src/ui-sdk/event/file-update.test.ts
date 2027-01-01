@@ -15,10 +15,14 @@ describe("normalizeEventPath", () => {
     expect(normalizeEventPath("./world\\maps/../data.json")).toBe("world/data.json");
   });
 
-  it("rejects absolute paths and traversal outside the project", () => {
+  it("rejects absolute paths, traversal outside the project, and .spherse case/NTFS variants", () => {
     expect(normalizeEventPath("/tmp/data.json")).toBeNull();
     expect(normalizeEventPath("C:\\tmp\\data.json")).toBeNull();
     expect(normalizeEventPath("../data.json")).toBeNull();
+    expect(normalizeEventPath(".spherse/project.yaml")).toBeNull();
+    expect(normalizeEventPath(".Spherse/project.yaml")).toBeNull();
+    expect(normalizeEventPath(".spherse./project.yaml")).toBeNull();
+    expect(normalizeEventPath(".spherse::$DATA/project.yaml")).toBeNull();
   });
 });
 
