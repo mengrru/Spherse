@@ -24,16 +24,12 @@ permissions:
   contents: read
 
 jobs:
-  deploy-pages:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    permissions:
-      contents: write
     concurrency:
-      group: pages-deploy
-      cancel-in-progress: false
-    outputs:
-      has_sandbox: ${{ steps.stage.outputs.has_sandbox }}
+      group: browser-dev-build
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -43,52 +39,44 @@ jobs:
 
       - run: npm ci
 
-      - name: Build browser app (dev deploy)
+      - name: Build browser app (dev)
         env:
-          SPHERSE_BROWSER_BASE: /dev/browser/
           BROWSER_ENV: dev
           VITE_CLOUD_API_BASE_URL: ${{ vars.CLOUD_API_BASE_URL_DEV }}
           VITE_SANDBOX_ORIGIN: https://htmlsandbox.spherse.app/dev/
-          VITE_SANDBOX_ALLOWED_HOST_ORIGINS: https://spherse.mengru.work,https://i.spherse.app,https://spherse.app
+          VITE_SANDBOX_ALLOWED_HOST_ORIGINS: https://dev.spherse.app
         run: npm run build:browser
 
-      # dev 部署只更新 gh-pages 的 dev/browser（增量，保留 landing、/web/ 与 /dev/web/）；
-      # base=/dev/browser/ 由构建注入：SW scope、资源面虚拟路径与 OPFS/IDB 存储前缀均随派生
-      - name: Stage Pages content
-        id: stage
+      - name: Stage Browser & HTML Sandbox outputs
         run: |
           set -e
-          mkdir -p ./pages-out/dev/browser
-          cp -r packages/browser/dist/. ./pages-out/dev/browser/
-          rm -rf ./pages-out/dev/browser/sandbox
-          if [ -f packages/browser/dist/sandbox/bridge.html ] && [ -f packages/browser/dist/sandbox/sandbox-sw.js ]; then
-            mkdir -p ./sandbox-publish/dev
-            cp packages/browser/dist/sandbox/bridge.html ./sandbox-publish/dev/
-            cp packages/browser/dist/sandbox/sandbox-sw.js ./sandbox-publish/dev/
-            echo "has_sandbox=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Sandbox assets not present in this revision; skipping HTML sandbox deploy."
-            echo "has_sandbox=false" >> "$GITHUB_OUTPUT"
-          fi
+          test -f packages/browser/dist/sandbox/bridge.html
+          test -f packages/browser/dist/sandbox/sandbox-sw.js
 
-      - name: Deploy to GitHub Pages
-        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./pages-out
-          keep_files: true
+          mkdir -p ./sandbox-publish/dev
+          cp packages/browser/dist/sandbox/bridge.html ./sandbox-publish/dev/
+          cp packages/browser/dist/sandbox/sandbox-sw.js ./sandbox-publish/dev/
+
+          mkdir -p ./browser-publish
+          cp -r packages/browser/dist/. ./browser-publish/
+          rm -rf ./browser-publish/sandbox
 
       - name: Upload HTML sandbox assets (dev)
-        if: steps.stage.outputs.has_sandbox == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: browser-dev-sandbox
           path: ./sandbox-publish/dev
           retention-days: 1
 
+      - name: Upload Browser publish assets (dev)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: browser-dev-publish
+          path: ./browser-publish
+          retention-days: 1
+
   deploy-sandbox:
-    needs: deploy-pages
-    if: needs.deploy-pages.outputs.has_sandbox == 'true'
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -115,3 +103,42 @@ jobs:
           publish_branch: gh-pages
           publish_dir: ./sandbox-publish
           keep_files: true
+
+  deploy-browser:
+    needs: deploy-sandbox
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: cf-pages-browser-dev
+      cancel-in-progress: false
+    steps:
+      - name: Download Browser publish assets (dev)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: browser-dev-publish
+          path: ./browser-publish
+
+      - name: Write Cloudflare Pages headers and 404
+        run: |
+          set -e
+          cat > ./browser-publish/_headers <<'EOF'
+          /
+            Cache-Control: no-cache, must-revalidate
+
+          /index.html
+            Cache-Control: no-cache, must-revalidate
+
+          /sw.js
+            Cache-Control: no-cache, no-store, must-revalidate
+
+          /assets/*
+            Cache-Control: public, max-age=31536000, immutable
+          EOF
+          printf '<!doctype html><meta charset="utf-8"><title>404</title><p>Not found</p>\n' > ./browser-publish/404.html
+
+      - name: Deploy Browser Dev to Cloudflare Pages
+        uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3.15.0
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy ./browser-publish --project-name=spherse-dev --branch=main

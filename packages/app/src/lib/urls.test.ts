@@ -17,7 +17,7 @@ describe("lib/urls", () => {
     vi.stubEnv("MODE", "development");
     try {
       const urls = await import("./urls");
-      expect(urls.WEB_APP_URL).toBe("https://spherse.mengru.work/dev/web/");
+      expect(urls.WEB_APP_URL).toBe("https://web-dev.spherse.app/");
     } finally {
       vi.unstubAllEnvs();
       vi.resetModules();

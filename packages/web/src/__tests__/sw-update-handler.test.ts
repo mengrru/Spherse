@@ -102,8 +102,12 @@ describe("sw-update-handler.js", () => {
 
   it("handles missing or empty message ports without throwing", async () => {
     const sw = loadSwHandler({
-      scope: "https://spherse.mengru.work/dev/web/",
-      cacheNames: ["workbox-precache-v2-https://spherse.mengru.work/dev/web/"],
+      scope: "https://web-dev.spherse.app/",
+      cacheNames: [
+        "workbox-precache-v2-https://web-dev.spherse.app/",
+        "workbox-runtime-https://web-dev.spherse.app/",
+        "custom-cache-https://web-dev.spherse.app/",
+      ],
     });
 
     const waited = sw.dispatch({
@@ -112,7 +116,8 @@ describe("sw-update-handler.js", () => {
     expect(waited).toHaveLength(1);
     await expect(Promise.all(waited)).resolves.toBeDefined();
     expect(sw.deletedCaches).toEqual([
-      "workbox-precache-v2-https://spherse.mengru.work/dev/web/",
+      "workbox-precache-v2-https://web-dev.spherse.app/",
+      "workbox-runtime-https://web-dev.spherse.app/",
     ]);
     expect(sw.skipWaiting).toHaveBeenCalledTimes(1);
   });

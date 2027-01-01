@@ -66,7 +66,7 @@
 - `CloudflareTunnelProvider`：`cloudflared tunnel --no-autoupdate --url ...`，正则抓 `*.trycloudflare.com`（30s 超时）；stop 为 SIGTERM → 3s → SIGKILL；`TunnelManager` 防重入
 - 二进制查找三级：`resources/cloudflared/<platform-arch>/` → 常见安装路径 → PATH（安装包不内置 `cloudflared`，缺失提示安装）
 - token 为 `randomBytes(32)` hex（即 `serverToken`），仅 regenerate 轮换并 `restartServer()`；`syncAllowedHosts()` 在启动与每次状态变更时重放动态 host
-- MobileAccessPanel 生成 deeplink 与二维码：dev 模式指向 `/dev/web/#/?...`，打包构建指向 `/web/#/?...`
+- MobileAccessPanel 生成 deeplink 与二维码：dev 模式指向 `https://web-dev.spherse.app/#/?...`，打包构建指向 `/web/#/?...`
 
 ## App 更新机制
 
@@ -92,7 +92,7 @@
 
 ## browser 本地版组合根
 
-browser 壳无 server 进程：先经 Web Locks 单实例门禁（`client/instance-lock.ts`，按 `storageKeyScope()` 隔离 `/browser/` 与 `/dev/browser/`，400ms 宽限 + `BroadcastChannel` 接管），获锁后在 DedicatedWorker（`packages/browser/src/worker/`）运行完整 runtime，解锁 OPFS `createSyncAccessHandle()` 原地追加。
+browser 壳无 server 进程：先经 Web Locks 单实例门禁（`client/instance-lock.ts`，dev/prod 分别部署于 `dev.spherse.app/` 与 `spherse.app/` 独立 Origin，子路径部署仍经 `storageKeyScope()` 隔离，400ms 宽限 + `BroadcastChannel` 接管），获锁后在 DedicatedWorker（`packages/browser/src/worker/`）运行完整 runtime，解锁 OPFS `createSyncAccessHandle()` 原地追加。
 
 - **入口与启动**（`worker/index.ts` + `worker/bootstrap.ts` + `worker/protocol.ts` + `worker/worker-lock.ts`）：统一 `{ ch: "ctrl" | "rpc" | "bin" }` 通道信封，顶层同步监听 `ctrl/shutdown` 与 `ctrl/ping`
   - `vite.config.ts` 将非入口共享依赖拆入 `worker-shared-*.js` 避免动态 chunk 反向 import 入口触发 WebKit 重评估，且 `bootstrap.ts` 以 `globalThis[Symbol.for(...)]` 守卫单次启动
@@ -116,4 +116,4 @@ browser 壳无 server 进程：先经 Web Locks 单实例门禁（`client/instan
   - `createBrowserPreviewSandbox()` 经 `MessagePort` + `bridgeSecret` 握手（5s 超时降级 Opaque `srcDoc` + `fetch-proxy`）；宿主 `sw/index.ts` 对文档类预览请求一律回 403
 - **SW 入口导航与 HTML 缓存防线**（`sw/index.ts` + `sw/navigation.ts`）：仅拦截 `base` 与 `${base}index.html` 的同源 `GET` 导航，强制 `cache: "no-store"` 网络优先并脱敏重包（消 `redirected` 与编码头）
   - 仅 200 非空 HTML 写入 `spherse-nav-v1:${base}` 作断网/5xx/读体异常兜底，激活清理同 base 旧版
-  - `main.tsx` 注册 `updateViaCache: "none"` 并前台 `update()`；Prod `_headers` 对 HTML 用 `no-cache, must-revalidate`（去 `no-store` 以便 WebKit 覆写旧槽）
+  - `main.tsx` 注册 `updateViaCache: "none"` 并前台 `update()`；Dev / Prod Cloudflare Pages `_headers` 对 HTML 均用 `no-cache, must-revalidate`（去 `no-store` 以便 WebKit 覆写旧槽）

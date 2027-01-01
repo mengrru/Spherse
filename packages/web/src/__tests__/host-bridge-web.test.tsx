@@ -54,7 +54,13 @@ describe("channel & storage key resolution", () => {
       resolveWebChannel({ pathname: "/dev/web/", hostname: "spherse.mengru.work", mode: "production" }),
     ).toBe("dev");
     expect(
+      resolveWebChannel({ pathname: "/", hostname: "web-dev.spherse.app", mode: "production", buildEnv: "dev" }),
+    ).toBe("dev");
+    expect(
       resolveWebChannel({ pathname: "/web/", hostname: "spherse.mengru.work", mode: "production" }),
+    ).toBe("prod");
+    expect(
+      resolveWebChannel({ pathname: "/", hostname: "web.spherse.app", mode: "production", buildEnv: "" }),
     ).toBe("prod");
   });
 });

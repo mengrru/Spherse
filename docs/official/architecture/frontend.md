@@ -15,7 +15,7 @@
 - 壳只经 `@spherse/app` `package.json` `exports` 白名单导入（[ADR-0009](../../dev/decisions/0009-app-exports-whitelist.md)，含 `@spherse/app/shell-utils` 共享壳工具），ESLint 禁三壳源码深度 import `@/`
 - **web 壳连接引导**：index 路由渲染 `bridge.renderConnectPage()`（扫码 / 二维码图片 / 手动输入，`lib/connect-payload.ts`）
   - URL 校验仅放行 `https://` 与 loopback `http://`（拒内嵌凭据），先经内存候选桥验证连通与鉴权后再落 `localStorage` `spherse:connection`（读端同校验 fail-closed）；断开清除并整页重载
-  - 启动恢复失败或无项目时非 index 路由回退连接页（深链 `?base=&token=` 交连接页剥离确认，`targetPath` 仅放行 `/project/<id>...`）；`/dev/web/` 前缀下持久化 key 附 `:dev` 后缀隔离
+  - 启动恢复失败或无项目时非 index 路由回退连接页（深链 `?base=&token=` 确认后剥离，`targetPath` 仅放行 `/project/<id>...`）；dev 走 `web-dev.spherse.app/`（`__SPHERSE_WEB_ENV__`），`/dev/web/` 保留 `:dev` 兜底
 - **TanStack Query 全局配置**（`queries/client.ts`）：`staleTime: Infinity`、`retry: 1`；仅三个市场域（`marketplace-skills`/`projects`/`prompts`）设 `staleTime: 0`，后两者为全局 key（零项目可用）
 
 ## HostBridge、Surface 与五维 Feature Gate

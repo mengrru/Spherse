@@ -24,15 +24,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: pages-deploy
+  group: cf-pages-web-dev
   cancel-in-progress: false
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -42,23 +40,43 @@ jobs:
 
       - run: npm ci
 
-      - name: Build web app (dev deploy)
+      - name: Build web app (dev)
         env:
           WEB_ENV: dev
         run: npm run build:web
 
-      # dev 部署只更新 gh-pages 的 dev/web（增量，保留 landing 与 /web/——
-      # prod web 仅随发版由 deploy-pages.yml include_web 全量部署）
-      - name: Stage Pages content
+      - name: Stage Web publish outputs
         run: |
           set -e
-          mkdir -p ./pages-out/dev/web
-          cp -r packages/web/dist/. ./pages-out/dev/web/
-          cp packages/web/pages-assets/404.html ./pages-out/404.html
+          mkdir -p ./web-publish
+          cp -r packages/web/dist/. ./web-publish/
+          cat > ./web-publish/_headers <<'EOF'
+          /
+            Cache-Control: no-cache, must-revalidate
 
-      - name: Deploy to GitHub Pages
-        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
+          /index.html
+            Cache-Control: no-cache, must-revalidate
+
+          /manifest.webmanifest
+            Cache-Control: no-cache, must-revalidate
+
+          /sw.js
+            Cache-Control: no-cache, no-store, must-revalidate
+
+          /sw-update-handler.js
+            Cache-Control: no-cache, no-store, must-revalidate
+
+          /assets/*
+            Cache-Control: public, max-age=31536000, immutable
+
+          /workbox-*.js
+            Cache-Control: public, max-age=31536000, immutable
+          EOF
+          printf '<!doctype html><meta charset="utf-8"><title>404</title><p>Not found</p>\n' > ./web-publish/404.html
+
+      - name: Deploy Web Dev to Cloudflare Pages
+        uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3.15.0
         with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./pages-out
-          keep_files: true
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy ./web-publish --project-name=spherse-web-dev --branch=main

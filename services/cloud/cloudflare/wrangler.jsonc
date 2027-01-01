@@ -50,8 +50,8 @@
         "CONTAINER_INSTANCES": "1",
         "PUBLIC_BASE_URL": "https://api-dev.spherse.app",
         "SUPABASE_URL": "https://xgqluspkzcacfaazuynl.supabase.co",
-        "ALLOWED_ORIGINS": "https://spherse.mengru.work,https://i.spherse.app,https://spherse.app,http://localhost:5173",
-        "ALLOWED_RETURN_PREFIXES": "https://spherse.mengru.work/dev/browser/,https://i.spherse.app/dev/browser/,http://localhost:5173/",
+        "ALLOWED_ORIGINS": "https://dev.spherse.app,http://localhost:5173",
+        "ALLOWED_RETURN_PREFIXES": "https://dev.spherse.app/,http://localhost:5173/",
         "DEEPSEEK_BASE_URL": "https://api.deepseek.com",
         "CLOUD_INITIAL_CREDITS_MICRO": "100000000",
         "CLOUD_MAX_CONCURRENT_LLM_STREAMS": "3"

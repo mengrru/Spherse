@@ -29,6 +29,7 @@ function devDeployPlugin() {
 export default defineConfig({
   define: {
     __SPHERSE_WEB_VERSION__: JSON.stringify(webVersion),
+    __SPHERSE_WEB_ENV__: JSON.stringify(process.env.WEB_ENV ?? ""),
   },
   plugins: [
     react(),
