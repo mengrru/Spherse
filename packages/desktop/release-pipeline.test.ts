@@ -308,7 +308,11 @@ describe("deploy-browser-prod.yml、dev Cloudflare Pages 部署与并发组隔�
   });
 
   it("deploy-browser-dev.yml 以根路径构建、先发 HTML Sandbox 再经 Cloudflare Pages Direct Upload 发布至 spherse-dev", () => {
-    const buildStep = browserDev.jobs["build"].steps.find((s: any) =>
+    const buildSteps = browserDev.jobs["build"].steps as Array<any>;
+    const sandboxSteps = browserDev.jobs["deploy-sandbox"].steps as Array<any>;
+    const browserSteps = browserDev.jobs["deploy-browser"].steps as Array<any>;
+
+    const buildStep = buildSteps.find((s) =>
       String(s.run ?? "").includes("npm run build:browser"),
     );
     expect(buildStep).toBeDefined();
@@ -317,7 +321,7 @@ describe("deploy-browser-prod.yml、dev Cloudflare Pages 部署与并发组隔�
     expect(buildStep.env?.VITE_SANDBOX_ORIGIN).toBe("https://htmlsandbox.spherse.app/dev/");
     expect(buildStep.env?.VITE_SANDBOX_ALLOWED_HOST_ORIGINS).toBe("https://dev.spherse.app");
 
-    const stageStep = browserDev.jobs["build"].steps.find((s: any) =>
+    const stageStep = buildSteps.find((s) =>
       String(s.run ?? "").includes("packages/browser/dist/sandbox/bridge.html"),
     );
     expect(stageStep).toBeDefined();
@@ -325,18 +329,48 @@ describe("deploy-browser-prod.yml、dev Cloudflare Pages 部署与并发组隔�
     expect(String(stageStep.run)).toContain("test -f packages/browser/dist/sandbox/sandbox-sw.js");
     expect(String(stageStep.run)).toContain("rm -rf ./browser-publish/sandbox");
 
-    const headersStep = browserDev.jobs["deploy-browser"].steps.find((s: any) =>
+    const uploadedNames = buildSteps
+      .filter((s) => String(s.uses ?? "").startsWith("actions/upload-artifact@"))
+      .map((s) => s.with?.name);
+    const sandboxDownload = sandboxSteps.find((s) =>
+      String(s.uses ?? "").startsWith("actions/download-artifact@"),
+    );
+    const browserDownload = browserSteps.find((s) =>
+      String(s.uses ?? "").startsWith("actions/download-artifact@"),
+    );
+    expect(uploadedNames).toContain("browser-dev-sandbox");
+    expect(uploadedNames).toContain("browser-dev-publish");
+    expect(sandboxDownload?.with?.name).toBe("browser-dev-sandbox");
+    expect(browserDownload?.with?.name).toBe("browser-dev-publish");
+
+    expect(
+      browserSteps.some((s) => String(s.uses ?? "").startsWith("actions/checkout@")),
+    ).toBe(true);
+    expect(
+      browserSteps.some(
+        (s) =>
+          String(s.uses ?? "").startsWith("actions/setup-node@") &&
+          String(s.with?.["node-version"]) === "22.19",
+      ),
+    ).toBe(true);
+
+    const headersStep = browserSteps.find((s) =>
       String(s.run ?? "").includes("./browser-publish/_headers"),
     );
     expect(headersStep).toBeDefined();
-    expect(String(headersStep.run)).toContain("Cache-Control: no-cache, must-revalidate");
-    expect(String(headersStep.run)).toContain("/sw.js");
-    expect(String(headersStep.run)).toContain("./browser-publish/404.html");
+    const headersRun = String(headersStep.run);
+    expect(headersRun).toContain("/\n  Cache-Control: no-cache, must-revalidate");
+    expect(headersRun).toContain("/index.html\n  Cache-Control: no-cache, must-revalidate");
+    expect(headersRun).toContain("/sw.js\n  Cache-Control: no-cache, no-store, must-revalidate");
+    expect(headersRun).toContain("/assets/*\n  Cache-Control: public, max-age=31536000, immutable");
+    expect(headersRun).toContain("./browser-publish/404.html");
 
-    const deployStep = browserDev.jobs["deploy-browser"].steps.find((s: any) =>
+    const deployStep = browserSteps.find((s) =>
       String(s.uses ?? "").startsWith("cloudflare/wrangler-action@"),
     );
     expect(deployStep).toBeDefined();
+    expect(deployStep.with?.apiToken).toBe("${{ secrets.CLOUDFLARE_API_TOKEN }}");
+    expect(deployStep.with?.accountId).toBe("${{ secrets.CLOUDFLARE_ACCOUNT_ID }}");
     expect(deployStep.with?.command).toBe("pages deploy ./browser-publish --project-name=spherse-dev --branch=main");
   });
 
@@ -352,10 +386,13 @@ describe("deploy-browser-prod.yml、dev Cloudflare Pages 部署与并发组隔�
     );
     expect(stageStep).toBeDefined();
     const run = String(stageStep.run);
-    expect(run).toContain("/manifest.webmanifest");
-    expect(run).toContain("/sw.js");
-    expect(run).toContain("/sw-update-handler.js");
-    expect(run).toContain("/workbox-*.js");
+    expect(run).toContain("/\n  Cache-Control: no-cache, must-revalidate");
+    expect(run).toContain("/index.html\n  Cache-Control: no-cache, must-revalidate");
+    expect(run).toContain("/manifest.webmanifest\n  Cache-Control: no-cache, must-revalidate");
+    expect(run).toContain("/sw.js\n  Cache-Control: no-cache, no-store, must-revalidate");
+    expect(run).toContain("/sw-update-handler.js\n  Cache-Control: no-cache, no-store, must-revalidate");
+    expect(run).toContain("/assets/*\n  Cache-Control: public, max-age=31536000, immutable");
+    expect(run).toContain("/workbox-*.js\n  Cache-Control: public, max-age=31536000, immutable");
     expect(run).toContain("./web-publish/404.html");
     expect(run).not.toContain("pages-assets/404.html");
 
@@ -363,6 +400,8 @@ describe("deploy-browser-prod.yml、dev Cloudflare Pages 部署与并发组隔�
       String(s.uses ?? "").startsWith("cloudflare/wrangler-action@"),
     );
     expect(deployStep).toBeDefined();
+    expect(deployStep.with?.apiToken).toBe("${{ secrets.CLOUDFLARE_API_TOKEN }}");
+    expect(deployStep.with?.accountId).toBe("${{ secrets.CLOUDFLARE_ACCOUNT_ID }}");
     expect(deployStep.with?.command).toBe("pages deploy ./web-publish --project-name=spherse-web-dev --branch=main");
   });
 });
