@@ -9,6 +9,8 @@ interface NormalizedAttachmentEntry {
   readonly path: string;
   readonly name?: string;
   readonly size?: number;
+  readonly width?: number;
+  readonly height?: number;
 }
 
 function isEmptyImageBlock(block: unknown): boolean {
@@ -59,7 +61,14 @@ function extractAttachments(raw: unknown): NormalizedAttachmentEntry[] {
   const entries: NormalizedAttachmentEntry[] = [];
   for (const item of raw) {
     if (typeof item !== "object" || item === null) continue;
-    const rec = item as { type?: unknown; path?: unknown; name?: unknown; size?: unknown };
+    const rec = item as {
+      type?: unknown;
+      path?: unknown;
+      name?: unknown;
+      size?: unknown;
+      width?: unknown;
+      height?: unknown;
+    };
     if (typeof rec.path !== "string") continue;
     const safePath = sanitizeNoteName(rec.path);
     if (!safePath || seen.has(safePath)) continue;
@@ -70,7 +79,21 @@ function extractAttachments(raw: unknown): NormalizedAttachmentEntry[] {
       typeof rec.size === "number" && Number.isFinite(rec.size) && rec.size > 0
         ? Math.floor(rec.size)
         : undefined;
-    entries.push({ type, path: safePath, ...(name ? { name } : {}), ...(size ? { size } : {}) });
+    const width =
+      typeof rec.width === "number" && Number.isFinite(rec.width) && rec.width > 0
+        ? Math.floor(rec.width)
+        : undefined;
+    const height =
+      typeof rec.height === "number" && Number.isFinite(rec.height) && rec.height > 0
+        ? Math.floor(rec.height)
+        : undefined;
+    entries.push({
+      type,
+      path: safePath,
+      ...(name ? { name } : {}),
+      ...(size ? { size } : {}),
+      ...(width && height ? { width, height } : {}),
+    });
   }
   return entries;
 }
@@ -85,7 +108,13 @@ function buildAttachmentNote(entries: readonly NormalizedAttachmentEntry[]): str
         const suffix = metaParts.length > 0 ? ` (${metaParts.join(", ")})` : "";
         return `[Attached file: ${entry.path}${suffix}]`;
       }
-      return `[Attached image: ${entry.path}]`;
+      const metaParts: string[] = [];
+      if (entry.width !== undefined && entry.height !== undefined) {
+        metaParts.push(`${entry.width}x${entry.height}`);
+      }
+      if (entry.size !== undefined) metaParts.push(formatAttachmentSize(entry.size));
+      const suffix = metaParts.length > 0 ? ` (${metaParts.join(", ")})` : "";
+      return `[Attached image: ${entry.path}${suffix}]`;
     })
     .join("\n");
 }
@@ -140,8 +169,18 @@ export const attachmentContextProjector: ContextProjector = (messages) => {
         }
         continue;
       }
-      projected.push(rest as AgentMessage);
+      projected.push(_attachments === undefined ? message : (rest as AgentMessage));
       continue;
+    }
+    if (message.role === "toolResult") {
+      const rawContent = (message as { content?: unknown }).content;
+      if (Array.isArray(rawContent) && rawContent.some(isEmptyImageBlock)) {
+        projected.push({
+          ...message,
+          content: rawContent.filter((block) => !isEmptyImageBlock(block)),
+        } as AgentMessage);
+        continue;
+      }
     }
     projected.push(message);
   }

@@ -93,7 +93,7 @@ app ctx（createAgentHost：logger / models）          一个进程一个
 - **control 事件持久化**：审批 / 问答 gate 的 `control/requested` / `control/resolved` 经 `persistingControlSink` 走 `appendAndFlush`（persist → emit，wire 附 seq）
   - `SessionControlBus` 分 `opening` 与 `pending` 两阶段：落盘完成前不启超时定时器，提前到达的 `resolve`/`rejectAll` 串行收敛在落盘后
   - 落盘失败不放行（等待方收 rejection 终态），通知失败仅降级；abort 时 `rejectAll` 对已落盘请求补发 `resolved {aborted}`
-- pi 事件流三分（`bridge/`）：delta 直连 sink（log → sanitizer → persist → sink）；落盘事实进 `session/event`；工具否决桥到 `agent/tool/before` / `agent/tool/after`
+- pi 事件流三分（`bridge/`）：delta 直连 sink（sanitizer → log → persist → sink）；落盘事实进 `session/event`；工具否决桥到 `agent/tool/before` / `agent/tool/after`
 
 ## 生命周期与数据层
 

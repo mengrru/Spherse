@@ -27,6 +27,19 @@ function truncateBlockText(text: string, maxChars: number): string {
   return `${text.slice(0, head)}\n...[truncated for summary]...\n${text.slice(text.length - tail)}`;
 }
 
+function stripImagesForSummary(message: Message): Message {
+  if (!Array.isArray(message.content)) return message;
+  if (!message.content.some((block) => block.type === "image")) return message;
+  return {
+    ...message,
+    content: message.content.map((block) =>
+      block.type === "image"
+        ? { type: "text" as const, text: "[Image omitted from summary]" }
+        : block,
+    ),
+  } as Message;
+}
+
 function capMessageForSummary(message: Message, maxChars: number): Message {
   if (typeof message.content === "string") {
     if (message.content.length <= maxChars) return message;
@@ -75,6 +88,10 @@ function capMessageForSummary(message: Message, maxChars: number): Message {
         ...block,
         arguments: { _truncated: true, preview: truncateBlockText(serialized, cap) },
       };
+    }
+    if (block.type === "image") {
+      changed = true;
+      return { type: "text" as const, text: "[Image omitted from summary]" };
     }
     return block;
   });
@@ -209,7 +226,7 @@ export async function maybeCompactLog(
     const summaryBudget = computeSummaryTokenBudget(currentTokens);
     const summaryInput =
       mode === "post-turn" && currentTokens <= window * PRE_TURN_COMPACT_RATIO
-        ? messages
+        ? messages.map(stripImagesForSummary)
         : boundSummaryMessages(
             messages.slice(0, plan.anchorIndex + 1),
             window,

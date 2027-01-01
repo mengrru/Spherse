@@ -11,8 +11,8 @@ export function dispatchDelta(
   stages: DeltaStages,
   sink: (event: AgentEvent) => void,
 ): void {
-  stages.log(event);
   const next = stages.sanitize(event);
+  stages.log(next);
   stages.persist(next);
   sink(next);
 }

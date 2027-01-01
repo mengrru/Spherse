@@ -419,4 +419,51 @@ describe("maybeCompactLog", () => {
     const sent = second.summarize.mock.calls[0][0] as { messages: Array<{ role: string; content: unknown }> };
     expect(JSON.stringify(sent.messages[0])).toContain("s".repeat(200));
   });
+
+  it("strips image blocks from post-turn summary input before calling turn.summarize", async () => {
+    const eventLog = seededLog(20);
+    eventLog.append("user/message", {
+      message: {
+        role: "user",
+        content: [
+          { type: "text", text: "legacy image message" },
+          { type: "image", data: "AAAA", mimeType: "image/png" },
+        ],
+        timestamp: 1,
+      } as never,
+    });
+    eventLog.append("assistant/message", {
+      message: assistantMessage("", {
+        content: [{ type: "toolCall", id: "tc-img", name: "read_file", arguments: { path: "pic.png" } }],
+      }) as never,
+    });
+    eventLog.append("tool/result", {
+      message: {
+        role: "toolResult",
+        toolCallId: "tc-img",
+        toolName: "read_file",
+        content: [
+          { type: "text", text: "Loaded image" },
+          { type: "image", data: "BBBB", mimeType: "image/jpeg" },
+        ],
+        isError: false,
+        timestamp: 3,
+      } as never,
+    });
+    eventLog.append("assistant/message", { message: assistantMessage("described image") as never });
+    const { turn, summarize } = makeTurn({
+      eventLog,
+      context: { currentTokens: 8_000, contextWindow: 10_000 },
+    });
+
+    await maybeCompactLog(turn, "s", asLogger(silent()), "post-turn");
+
+    expect(summarize).toHaveBeenCalledTimes(1);
+    const sent = summarize.mock.calls[0][0] as { messages: Array<{ role: string; content?: unknown }> };
+    const serialized = JSON.stringify(sent.messages);
+    expect(serialized).not.toContain('"type":"image"');
+    expect(serialized).not.toContain("AAAA");
+    expect(serialized).not.toContain("BBBB");
+    expect(serialized).toContain("[Image omitted from summary]");
+  });
 });

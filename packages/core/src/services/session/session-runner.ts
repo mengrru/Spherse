@@ -23,6 +23,7 @@ import type { RunConfigSource } from "../sessions/run-config.js";
 import type { SessionsService } from "../sessions/sessions-service.js";
 import type { TurnContextSnapshot } from "../sessions/types.js";
 import { AgentConfig } from "./agent-config.js";
+import { createModelResolver } from "./model-resolver.js";
 import {
   assembleSession,
   composeSessionStream,
@@ -168,6 +169,11 @@ export class SessionRunner {
     const profile = store.getProfile();
     const controlBus = new SessionControlBus();
     const scoped = createSessionScope({ agentId: deps.agentId, sessionId: deps.sessionId, profile, controlBus });
+    const initialModel = createModelResolver(deps.models).resolveFor(
+      profile,
+      deps.runConfig.current().defaultModel,
+    );
+    scoped.bindModel(() => initialModel);
     const live: ScopeSlot = { scope: scoped.scope };
     let abortRunner: (() => void) | null = null;
     const eventLog = await SessionEventLog.open(store.sessions, deps.sessionId, {
@@ -204,6 +210,7 @@ export class SessionRunner {
       stream,
       eventLogger,
     });
+    scoped.bindModel(() => runner.turns.activeModel() ?? agent.state.model);
     abortRunner = () => runner.abort();
     if (eventLog.events.length > 0) {
       runner.turns.syncBufferFromLog();
@@ -317,6 +324,7 @@ export class SessionRunner {
         profile,
         controlBus: this.controlBus,
       });
+      scoped.bindModel(() => this.turns.activeModel() ?? this.agent.state.model);
       const assembled = await assembleSession(assemblyInput(this.deps, scoped, profile, this.log));
       this.contributions = assembled.contributions;
       this.live.scope = scoped.scope;

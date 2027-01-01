@@ -25,7 +25,7 @@ browser-safe 内置插件 14 个（`TOOL_PLUGINS` + `SERVICE_PLUGINS`，见 `plu
 | `interaction` | — | `ask_user`（问答门） |
 | `project-config` | project | `manage_project_config` |
 | `deepseek-tools` | models、project、access | `web_search` / `image_search` / `fetch_url` / `ocr_document` + stream decorator（priority 50）：无 DeepSeek key 时从出站请求 `tools` 中隐藏上述工具 |
-| `attachments` | — | 图片与文件附件处理器（图片魔数/5 MiB 校验，文件存在性校验且不内联二进制）+ context projector（剥 `_attachments` / 空块并注入 `[Attached image: <path>]` / `[Attached file: <path> (...)]` 路径标注） |
+| `attachments` | — | 图片与文件附件处理器（均仅校验路径/扩展名/大小，不内联 base64，统一两轮由 `read_file` 按需读图）+ context projector（注入 `[Attached image/file: ...]` 标注并过滤 `toolResult` 空图块） |
 | `time-perception` | — | `<time>` stream decorator（100）+ preview transform（100）+ 提示 block（200） |
 | `memory` | agents、project、memoryStore | provide `memory` 服务（per-agent 记忆 store）；feature 工具 ×5（`memory.enabled` 门控）+ `<memory-guide>`（110）/ `<memory-core>`（100）block，工具与 block 经 `startMemoryService(ctx)` 返回的服务句柄读写 |
 | `mcp` | agents、project | provide `mcp` 服务（含配置读写代理 `getConfig` / `updateConfig`）；`agent/turn/before` 合并 `mcp__` 命名空间工具与 `<mcp-context>`（Browser 本地版装配时过滤不装载） |
@@ -104,7 +104,7 @@ turn 钩子（`parallel`，每 turn 派发）：
 - priority 分段（内置 block）：project-instructions 1000、agent-profile 900、session-context 800、preloaded-context 700、skill-catalog 300、time-perception 200、memory-guide 110、memory-core 100；未声明取 100
 - decorator 分段：time-perception 100（最外层）、deepseek-tools 50（内层）
 - `scope.toolNames()` 返回全部 `agent/tools` 贡献的名字（白名单之前，不含 feature 工具与 turn 时合并的命名空间工具），供 `manage_agent` 校验
-- `SessionScope` 是工具工厂可见的全部会话级环境：`agentId` / `sessionId` / `profile` / `approval` / `ask` / `toolNames()`；项目级依赖由插件经自己的 ctx 取
+- `SessionScope` 是工具工厂可见的全部会话级环境：`agentId` / `sessionId` / `profile` / `approval` / `ask` / `toolNames()` / `supportsImageInput()`；项目级依赖由插件经自己的 ctx 取
 - 监听器可以 await；先构造完再一次性 push，失败时不留半成品
 - 同名工具冲突在会话装配时暴露（创建 / 恢复 / reload），不在项目打开时；错误只报工具名，不报插件名
 

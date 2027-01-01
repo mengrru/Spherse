@@ -6,6 +6,7 @@ import type { AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
 import { attachmentsPlugin } from "../../../plugins/attachments/index.js";
 import { attachmentContextProjector } from "../../../plugins/attachments/projector.js";
 import { generateDigest } from "../../../plugins/compaction/compaction.js";
+import { fsPlugin } from "../../../plugins/fs/index.js";
 import { MAX_ATTACHMENT_BYTES } from "../../../services/project/attachments.js";
 import { prepareAttachmentUserMessage } from "../../../services/session/attachments/index.js";
 import { NodeFsPort } from "@spherse/storage/node";
@@ -15,6 +16,8 @@ import { collectProcessors, collectProjectors, fakeScope } from "../helpers.js";
 
 const PROFILE = `---
 name: Seer
+tools:
+  - read_file
 ---
 
 You see images.`;
@@ -69,7 +72,7 @@ describe("attachmentsPlugin contributions", () => {
     expect(projectors[0].value).toBe(attachmentContextProjector);
   });
 
-  it("processes image attachments from inside .spherse/attachments through the contributed processor", async () => {
+  it("validates image attachments from inside .spherse/attachments without inlining base64 (two-round)", async () => {
     const { root, profile } = await boot();
     fs.mkdirSync(path.join(root, ".spherse", "attachments"), { recursive: true });
     fs.writeFileSync(path.join(root, ".spherse", "attachments", "a.png"), PNG_BYTES);
@@ -84,15 +87,16 @@ describe("attachmentsPlugin contributions", () => {
     );
 
     expect(processors).toHaveLength(2);
-    expect(msg.content).toHaveLength(2);
-    expect(msg.content[1]).toMatchObject({ type: "image", mimeType: "image/png", data: BASE64 });
+    expect(msg.content).toEqual([{ type: "text", text: "look" }]);
+    expect(msg._attachments).toEqual([
+      { type: "image", path: ".spherse/attachments/a.png", mimeType: "image/png" },
+    ]);
   });
 
-  it("validates file attachments inside .spherse/attachments and hardens image processor against oversized or spoofed files", async () => {
+  it("validates file and image attachments inside .spherse/attachments and rejects invalid extensions or sizes", async () => {
     const { root, profile } = await boot();
     fs.mkdirSync(path.join(root, ".spherse", "attachments"), { recursive: true });
     fs.writeFileSync(path.join(root, ".spherse", "attachments", "report.pdf"), "%PDF-1.7");
-    fs.writeFileSync(path.join(root, ".spherse", "attachments", "fake.png"), "not-a-png");
     fs.writeFileSync(path.join(root, ".spherse", "attachments", "huge.png"), Buffer.alloc(MAX_ATTACHMENT_BYTES + 1, 0));
     fs.mkdirSync(path.join(root, ".spherse", "attachments", "dir"), { recursive: true });
 
@@ -132,7 +136,7 @@ describe("attachmentsPlugin contributions", () => {
     await expect(
       prepareAttachmentUserMessage(
         "look",
-        [{ type: "image", path: ".spherse/attachments/fake.png", mimeType: "image/png" }],
+        [{ type: "image", path: ".spherse/attachments/report.pdf", mimeType: "image/png" }],
         root,
         fsPort,
         processors,
@@ -262,6 +266,46 @@ describe("attachment context projector", () => {
     const digest = generateDigest([attachmentOnly]);
     expect(digest).toContain("[Attached file: .spherse/attachments/1-abcdef12.pdf");
   });
+  it("formats image dimensions and size when present and filters empty toolResult image blocks", () => {
+    const imgWithMeta = {
+      role: "user",
+      content: [],
+      _attachments: [
+        {
+          type: "image",
+          path: ".spherse/attachments/pic.webp",
+          mimeType: "image/webp",
+          width: 800,
+          height: 600,
+          size: 4096,
+        },
+      ],
+      timestamp: 1,
+    } as never;
+    const toolResult = {
+      role: "toolResult",
+      toolCallId: "tc1",
+      toolName: "read_file",
+      content: [
+        { type: "text", text: "ok" },
+        { type: "image", data: "", mimeType: "image/png" },
+        { type: "image", data: "real", mimeType: "image/png" },
+      ],
+      isError: false,
+      timestamp: 2,
+    } as never;
+
+    const projected = attachmentContextProjector([imgWithMeta, toolResult]);
+    expect(projected[0]).toMatchObject({
+      content: [{ type: "text", text: "[Attached image: .spherse/attachments/pic.webp (800x600, 4.0 KB)]" }],
+    });
+    expect(projected[1]).toMatchObject({
+      content: [
+        { type: "text", text: "ok" },
+        { type: "image", data: "real", mimeType: "image/png" },
+      ],
+    });
+  });
 });
 
 describe("SessionRunner with attachmentsPlugin", () => {
@@ -273,9 +317,20 @@ describe("SessionRunner with attachmentsPlugin", () => {
     opened = await openTempProject({
       existing: true,
       runConfig: { defaultModel: "openai/gpt-4o" },
-      plugins: [attachmentsPlugin],
+      plugins: [attachmentsPlugin, fsPlugin],
     });
     stubs = stubModels(opened);
+    stubs.resolve.mockImplementation((modelId: string) => {
+      const slashIdx = modelId.indexOf("/");
+      const provider = slashIdx >= 0 ? modelId.slice(0, slashIdx) : modelId;
+      const id = slashIdx >= 0 ? modelId.slice(slashIdx + 1) : modelId;
+      return {
+        id,
+        provider,
+        contextWindow: 128_000,
+        input: provider === "deepseek" ? ["text"] : ["text", "image"],
+      } as never;
+    });
     agentId = (await createTestAgent(opened, PROFILE)).id;
     fs.mkdirSync(path.join(opened.root, ".spherse", "attachments"), { recursive: true });
     fs.writeFileSync(path.join(opened.root, ".spherse", "attachments", "photo.png"), PNG_BYTES);
@@ -296,7 +351,7 @@ describe("SessionRunner with attachmentsPlugin", () => {
     return { sessionId, deltas };
   };
 
-  it("sends a real image block to the LLM for the current turn and never persists base64", async () => {
+  it("uses unified two-round image attachments: user message carries path note without inlining base64", async () => {
     const stream = stubs.scripted([reply]);
     const { sessionId, deltas } = await send();
 
@@ -304,7 +359,7 @@ describe("SessionRunner with attachmentsPlugin", () => {
       content: Array<Record<string, unknown>>;
     };
     expect(wireUser).not.toHaveProperty("_attachments");
-    expect(wireUser.content.some((block) => block.type === "image" && block.data === BASE64 && block.mimeType === "image/png")).toBe(true);
+    expect(wireUser.content.some((block) => block.type === "image")).toBe(false);
     expect(wireUser.content.find((block) => block.type === "text")).toMatchObject({ text: "describe this" });
     expect(
       wireUser.content.some(
@@ -320,61 +375,145 @@ describe("SessionRunner with attachmentsPlugin", () => {
     expect(deltas.every((event) => !JSON.stringify(event).includes(BASE64))).toBe(true);
   });
 
-  it("exposes attachment path in subsequent turns without resending base64 pixels", async () => {
-    const stream = stubs.scripted([reply, reply]);
-    const { sessionId } = await send();
+  it("loads images on demand via read_file across steps within a turn, strips base64 from events/JSONL immediately, and degrades to text placeholder on next turn", async () => {
+    fs.mkdirSync(path.join(opened!.root, "assets"), { recursive: true });
+    fs.writeFileSync(path.join(opened!.root, "assets", "diagram.png"), PNG_BYTES);
 
-    await opened!.handle.sessions.sendMessage(sessionId, "turn it into watercolor", [], () => {});
-
-    const secondCallUsers = stream
-      .calls()[1]
-      .messages.filter((message) => (message as { role?: string }).role === "user") as Array<{
-      content: Array<Record<string, unknown>>;
-    }>;
-    expect(secondCallUsers).toHaveLength(2);
-    expect(secondCallUsers[0].content.some((block) => block.type === "image")).toBe(false);
-    expect(
-      secondCallUsers[0].content.some(
-        (block) => block.type === "text" && block.text === `[Attached image: ${attachment.path}]`,
-      ),
-    ).toBe(true);
-  });
-
-  it("re-hydrates attachment image blocks on retryLastTurn and strips them again afterward", async () => {
-    const failedReply = {
+    const callRead1 = {
       role: "assistant",
-      content: [],
-      stopReason: "error",
-      errorMessage: "temporary upstream error",
+      content: [
+        { type: "toolCall", id: "tc-img-1", name: "read_file", arguments: { path: attachment.path } },
+      ],
+      stopReason: "toolUse",
+      timestamp: 1,
+    } as unknown as AssistantMessage;
+    const callRead2 = {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "tc-img-2", name: "read_file", arguments: { path: "assets/diagram.png" } },
+      ],
+      stopReason: "toolUse",
       timestamp: 2,
     } as unknown as AssistantMessage;
-    const stream = stubs.scripted([failedReply, reply]);
+
+    const stream = stubs.scripted([callRead1, callRead2, reply, reply]);
+    const deltas: AgentEvent[] = [];
     const sessionId = await opened!.handle.sessions.createSession(agentId);
 
-    await opened!.handle.sessions.sendMessage(sessionId, "describe this", [attachment], () => {});
-    const retryDeltas: AgentEvent[] = [];
-    await opened!.handle.sessions.retryLastTurn(sessionId, (event) => {
-      retryDeltas.push(event as AgentEvent);
+    await opened!.handle.sessions.sendMessage(sessionId, "compare these two", [attachment], (event) => {
+      deltas.push(event as AgentEvent);
     });
 
-    const retryUser = stream
+    const call2ToolResults = stream
       .calls()[1]
-      .messages.find((message) => (message as { role?: string }).role === "user") as {
-      content: Array<Record<string, unknown>>;
-    };
-    expect(retryUser.content.some((block) => block.type === "image" && block.data === BASE64)).toBe(true);
-    expect(
-      retryUser.content.some(
-        (block) => block.type === "text" && block.text === `[Attached image: ${attachment.path}]`,
-      ),
-    ).toBe(true);
-    expect(retryDeltas.every((event) => !JSON.stringify(event).includes(BASE64))).toBe(true);
+      .messages.filter((m) => (m as { role?: string }).role === "toolResult") as Array<{
+      content: Array<{ type: string; data?: string; mimeType?: string; text?: string }>;
+    }>;
+    expect(call2ToolResults).toHaveLength(1);
+    expect(call2ToolResults[0].content.some((b) => b.type === "image" && b.data === BASE64)).toBe(true);
+
+    const call3ToolResults = stream
+      .calls()[2]
+      .messages.filter((m) => (m as { role?: string }).role === "toolResult") as Array<{
+      content: Array<{ type: string; data?: string; text?: string }>;
+    }>;
+    expect(call3ToolResults).toHaveLength(2);
+    expect(call3ToolResults.every((tr) => tr.content.some((b) => b.type === "image" && b.data === BASE64))).toBe(true);
+
+    expect(deltas.some((e) => e.type === "tool_execution_end")).toBe(true);
+    expect(deltas.some((e) => e.type === "turn_end")).toBe(true);
+    for (const event of deltas) {
+      expect(JSON.stringify(event)).not.toContain(BASE64);
+    }
+
+    const persisted = await opened!.handle.sessions.getSessionHistory(agentId, sessionId);
+    expect(JSON.stringify(persisted)).not.toContain(BASE64);
+    expect(JSON.stringify(persisted)).toContain("Image pixels omitted from history");
 
     const turnContext = opened!.handle.sessions.getTurnContext(sessionId).messages;
     expect(JSON.stringify(turnContext)).not.toContain(BASE64);
+
+    await opened!.handle.sessions.sendMessage(sessionId, "follow up question", [], () => {});
+    const turn2ToolResults = stream
+      .calls()[3]
+      .messages.filter((m) => (m as { role?: string }).role === "toolResult") as Array<{
+      content: Array<{ type: string; text?: string }>;
+    }>;
+    expect(turn2ToolResults).toHaveLength(2);
+    for (const tr of turn2ToolResults) {
+      expect(tr.content.some((b) => b.type === "image")).toBe(false);
+      expect(tr.content.map((b) => b.text ?? "").join("")).toContain(
+        "\n[Image pixels omitted from history. Call `read_file` again if you need to inspect the image.]",
+      );
+    }
   });
 
-  it("skips missing attachment files gracefully during retryLastTurn without failing", async () => {
+  it("locks active model capabilities for the current turn, applies model switches on the next turn, and preserves stripped history across restore and error turns", async () => {
+    const callRead1 = {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "tc-mid-switch", name: "read_file", arguments: { path: attachment.path } },
+      ],
+      stopReason: "toolUse",
+      timestamp: 1,
+    } as unknown as AssistantMessage;
+    const callRead2 = {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "tc-next-turn", name: "read_file", arguments: { path: attachment.path } },
+      ],
+      stopReason: "toolUse",
+      timestamp: 3,
+    } as unknown as AssistantMessage;
+    const failedAfterRead = {
+      role: "assistant",
+      content: [],
+      stopReason: "error",
+      errorMessage: "upstream failure after reading image",
+      timestamp: 5,
+    } as unknown as AssistantMessage;
+
+    const sessionId = await opened!.handle.sessions.createSession(agentId);
+    const stream = stubs.scripted([callRead1, reply, callRead2, reply, callRead1, failedAfterRead]);
+
+    let switched = false;
+    await opened!.handle.sessions.sendMessage(sessionId, "turn 1 vision", [attachment], (event) => {
+      if (!switched && (event as AgentEvent).type === "tool_execution_start") {
+        switched = true;
+        opened!.handle.sessions.setDefaultModel("deepseek/deepseek-chat");
+      }
+    });
+
+    const turn1ToolRes = stream
+      .calls()[1]
+      .messages.find((m) => (m as { role?: string }).role === "toolResult") as {
+      content: Array<{ type: string; data?: string }>;
+    };
+    expect(turn1ToolRes.content.some((b) => b.type === "image" && b.data === BASE64)).toBe(true);
+
+    await opened!.handle.sessions.sendMessage(sessionId, "turn 2 text-only", [], () => {});
+    const turn2ToolResults = stream
+      .calls()[3]
+      .messages.filter((m) => (m as { role?: string }).role === "toolResult") as Array<{
+      content: Array<{ type: string; text?: string }>;
+    }>;
+    const latestTurn2Res = turn2ToolResults[turn2ToolResults.length - 1];
+    expect(latestTurn2Res.content.some((b) => b.type === "image")).toBe(false);
+    expect(latestTurn2Res.content[0].text).toContain("does not support image input");
+    expect(latestTurn2Res.content[0].text).not.toContain("image_search");
+
+    opened!.handle.sessions.setDefaultModel("openai/gpt-4o");
+    await opened!.handle.sessions.sendMessage(sessionId, "turn 3 error after image", [], () => {});
+    expect(JSON.stringify(opened!.handle.sessions.getTurnContext(sessionId).messages)).not.toContain(BASE64);
+
+    opened!.handle.sessions.releaseSession(sessionId);
+    await opened!.handle.sessions.restoreSession(agentId, sessionId);
+    const restored = opened!.handle.sessions.getTurnContext(sessionId).messages;
+    expect(JSON.stringify(restored)).not.toContain(BASE64);
+    expect(JSON.stringify(restored)).toContain("Image pixels omitted from history");
+  });
+
+  it("preserves attachment path across subsequent turns and retryLastTurn without failing if file is later removed", async () => {
     const failedReply = {
       role: "assistant",
       content: [],
@@ -388,7 +527,10 @@ describe("SessionRunner with attachmentsPlugin", () => {
     await opened!.handle.sessions.sendMessage(sessionId, "describe this", [attachment], () => {});
     fs.unlinkSync(path.join(opened!.root, attachment.path));
 
-    await opened!.handle.sessions.retryLastTurn(sessionId, () => {});
+    const retryDeltas: AgentEvent[] = [];
+    await opened!.handle.sessions.retryLastTurn(sessionId, (event) => {
+      retryDeltas.push(event as AgentEvent);
+    });
     const retryUser = stream
       .calls()[1]
       .messages.find((message) => (message as { role?: string }).role === "user") as {
@@ -400,6 +542,7 @@ describe("SessionRunner with attachmentsPlugin", () => {
         (block) => block.type === "text" && block.text === `[Attached image: ${attachment.path}]`,
       ),
     ).toBe(true);
+    expect(retryDeltas.every((event) => !JSON.stringify(event).includes(BASE64))).toBe(true);
   });
 
   it("rejects a turn whose attachment points outside .spherse/attachments", async () => {

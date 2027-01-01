@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { llmAccessPolicy } from "../../../services/access/access-policy.js";
@@ -84,18 +84,130 @@ describe("createReadFileTool", () => {
     expect(firstText(result)).not.toContain("\u0000");
   });
 
-  it("guides LLM to render_card and conditionally ocr_document for image files", async () => {
+  it("loads PNG, JPEG, WebP, and extensionless binary images directly as ImageContent on vision models", async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+    const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    const webp = Buffer.from([0x52, 0x49, 0x46, 0x46, 0x12, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x00]);
+    await writeBinary("assets/photo.png", png);
+    await writeBinary("assets/pic.jpg", jpg);
+    await writeBinary(".spherse/attachments/a.webp", webp);
+    await writeBinary("assets/noext", png);
+
+    const tool = createReadFileTool({ ...readDeps(projectRoot), supportsImageInput: () => true });
+
+    const pngRes = await tool.execute("tc1", { path: "assets/photo.png", offset: 5, limit: 2 }, undefined as any);
+    expect(pngRes.content).toEqual([
+      { type: "text", text: "Loaded image `assets/photo.png` (image/png, 10 B)." },
+      { type: "image", data: png.toString("base64"), mimeType: "image/png" },
+    ]);
+    expect(pngRes.details).toEqual({
+      path: "assets/photo.png",
+      image: true,
+      mimeType: "image/png",
+      size: 10,
+    });
+
+    const jpgRes = await tool.execute("tc2", { path: "assets/pic.jpg" }, undefined as any);
+    expect(jpgRes.content[1]).toEqual({
+      type: "image",
+      data: jpg.toString("base64"),
+      mimeType: "image/jpeg",
+    });
+
+    const webpRes = await tool.execute("tc3", { path: ".spherse/attachments/a.webp" }, undefined as any);
+    expect(webpRes.content[1]).toEqual({
+      type: "image",
+      data: webp.toString("base64"),
+      mimeType: "image/webp",
+    });
+
+    const noextRes = await tool.execute("tc4", { path: "assets/noext" }, undefined as any);
+    expect(noextRes.content[1]).toEqual({
+      type: "image",
+      data: png.toString("base64"),
+      mimeType: "image/png",
+    });
+  });
+
+  it("guides non-vision models to render_card and ocr_document without returning ImageContent or recommending image_search", async () => {
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
     await writeBinary("assets/photo.png", png);
-    const tool = createReadFileTool(readDeps(projectRoot));
+    const tool = createReadFileTool({ ...readDeps(projectRoot), supportsImageInput: () => false });
 
     const result = await tool.execute("tc1", { path: "assets/photo.png" }, undefined as any);
 
-    expect(firstText(result)).toContain("image file");
+    expect(result.content).toHaveLength(1);
+    expect(firstText(result)).toContain("does not support image input");
     expect(firstText(result)).toContain("render_card");
     expect(firstText(result)).toContain("ocr_document");
-    expect(firstText(result)).toContain("assets/photo.png");
-    expect(result.details).toEqual({ path: "assets/photo.png", binary: true, image: true, size: 10 });
+    expect(firstText(result)).not.toContain("image_search");
+    expect(result.details).toEqual({
+      path: "assets/photo.png",
+      binary: true,
+      image: true,
+      mimeType: "image/png",
+      size: 10,
+      visionUnsupported: true,
+    });
+  });
+
+  it("rejects oversized (>5 MiB), empty, and spoofed image files, while reading SVG and GIF89a-prefixed text normally", async () => {
+    const hugePng = Buffer.alloc(5 * 1024 * 1024 + 1, 0);
+    hugePng.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+    await writeBinary("assets/huge.png", hugePng);
+    await writeBinary("assets/empty.png", Buffer.alloc(0));
+    await writeFile(projectRoot, "assets/fake.png", "not-actually-a-png");
+    await writeFile(projectRoot, "docs/gif-spec.txt", "GIF89a header specification");
+    await writeFile(projectRoot, "assets/icon.svg", "<svg><circle r=\"1\"/></svg>");
+    await writeBinary("assets/anim.gif", Buffer.from([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x00, 0x01]));
+
+    const deps = readDeps(projectRoot);
+    const readSpy = vi.spyOn(deps.fsPort, "readBinaryFile");
+    const tool = createReadFileTool({ ...deps, supportsImageInput: () => true });
+
+    const hugeRes = await tool.execute("tc-huge", { path: "assets/huge.png" }, undefined as any);
+    expect(firstText(hugeRes)).toContain("exceeding");
+    expect(readSpy).not.toHaveBeenCalled();
+
+    const emptyRes = await tool.execute("tc-empty", { path: "assets/empty.png" }, undefined as any);
+    expect(firstText(emptyRes)).toContain("empty image file");
+
+    const fakeRes = await tool.execute("tc-fake", { path: "assets/fake.png" }, undefined as any);
+    expect(firstText(fakeRes)).toContain("not a valid PNG, JPEG, or WebP image");
+    expect(fakeRes.content.every((b) => b.type === "text")).toBe(true);
+
+    const gifTextRes = await tool.execute("tc-gif-txt", { path: "docs/gif-spec.txt" }, undefined as any);
+    expect(firstText(gifTextRes)).toBe("GIF89a header specification");
+    expect(gifTextRes.content).toHaveLength(1);
+
+    const svgRes = await tool.execute("tc-svg", { path: "assets/icon.svg" }, undefined as any);
+    expect(firstText(svgRes)).toBe('<svg><circle r="1"/></svg>');
+
+    const gifBinRes = await tool.execute("tc-gif", { path: "assets/anim.gif" }, undefined as any);
+    expect(gifBinRes.content).toHaveLength(1);
+    expect(firstText(gifBinRes)).toContain("PNG, JPEG, and WebP");
+
+    await writeBinary("assets/huge-noext", hugePng);
+    const hugeNoExtRes = await tool.execute("tc-huge-noext", { path: "assets/huge-noext" }, undefined as any);
+    expect(hugeNoExtRes.content).toHaveLength(1);
+    expect(firstText(hugeNoExtRes)).toContain("exceeding");
+
+    const statThrowDeps = readDeps(projectRoot);
+    vi.spyOn(statThrowDeps.fsPort, "stat").mockRejectedValueOnce(new Error("EACCES"));
+    const statThrowTool = createReadFileTool({ ...statThrowDeps, supportsImageInput: () => true });
+    const statErrRes = await statThrowTool.execute("tc-stat-err", { path: "assets/photo.png" }, undefined as any);
+    expect(firstText(statErrRes)).toContain("Error: file not found");
+  });
+
+  it("enforces deniedPaths on image files", async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+    await writeBinary("private/secret.png", png);
+    const policy = llmAccessPolicy(projectRoot, ["private"]);
+    const tool = createReadFileTool({ ...readDeps(projectRoot, policy), supportsImageInput: () => true });
+
+    const res = await tool.execute("tc-deny", { path: "private/secret.png" }, undefined as any);
+    expect(res.details).toMatchObject({ denied: true });
+    expect(res.content).toHaveLength(1);
   });
 
   it("suggests ocr_document for PDF files but not for unsupported binary extensions like .db or .ico", async () => {

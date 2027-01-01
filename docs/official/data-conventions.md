@@ -57,7 +57,7 @@ project-root/
 - `AGENTS.md` 缺失时 `readIndex()` 回空串；`theme.css` 按需写入，缺失回空串；`mcp.json`/`triggers/`/`sessions/`/`memory/` 均为惰性创建
 - `memory/`：由 `profile.md` `memory.enabled: true` 启用；`core.md` 与 `entries.jsonl` 仅经记忆工具与 RPC `memory.*` 读写（`agentMemory` 拒文件工具）
 - `attachments/`：经 `ProjectService.saveAttachment` / `deleteAttachment` 落盘删除（图片 png/jpg/webp ≤5 MiB；通用文件 `kind: "file"` 原始字节 Desktop/Web ≤100 MiB、Browser ≤20 MiB，留安全扩展名与清洗名；拒删目录）
-  - 单条消息 ≤10 个附件，支持纯附件发送；图片 base64 仅在 LLM 调用与重试回填期存在，落盘为 `_attachments`；projector 注入 `[Attached image: ...]` / `[Attached file: ...]`（文件不内联二进制）
+  - 单条消息 ≤10 个附件，支持纯附件发送；图片与文件统一两轮仅注入 `[Attached image/file: ...]` 路径标注，由 `read_file` 按需读图；`toolResult` 图片像素仅保留在当前 turn 内存，日志/JSONL/WS 与 turn 结束均退化为文本占位
 - `generated-images/`：`generate_image` 落盘，命名 `{yyyyMMddHHmmss-UTC}-{4hex}.{ext}`，重名重试
 - builtin skill 随 app 内置、内存合并，不落盘；`plugins/` 由用户手动放置并随项目导出/市场 zip 携带，坏插件仅 warn 跳过或报装配诊断
 
@@ -226,7 +226,7 @@ Full skill instructions in Markdown...
 - 创作内容放项目根目录；`content.fileTree` 恒过滤 dotfile/dotdir；`list_files`/`search_content` 默认过滤 `.spherse`（`include_meta` 可开）、`node_modules`、`.git`
 - `spherseOther` 对 LLM 可读，`agentSessions`/`agentMemory`/`agentMcp` 永不可读；项目内路径经 `toProjectRelativePath` 规范化，OS 路径用 `@spherse/core/node`（见 `architecture/security.md`）
 - 写文件工具、`DataStore` 与 `project` 写门面（含 `updateIndex`）共用 `FileWriteMutex`（规范形为锁 key）
-- **二进制处理**：前 8KB null-byte 嗅探；`read_file` 拒绝、`search_content` 跳过、RPC content 回 `binary: true`；非预览白名单渲染 `UnsupportedFileCard`（desktop 支持默认应用打开与下载，web 支持下载，browser 隐藏下载）
+- **二进制处理**：前 8KB null-byte 嗅探；`read_file` 对视觉模型直读 PNG/JPEG/WebP（≤5 MiB，非视觉模型提示 `render_card`/`ocr_document`），其余二进制拒绝；`search_content` 跳过、RPC content 回 `binary: true`；非预览白名单渲染 `UnsupportedFileCard`
 - **活网页数据**（`*.data.json`，HTML SDK `data.*` 与 agent 工具共用 `DataStore` 单例）：
   - 禁放 `.spherse/`（大小写/NTFS 变体无关，core 仅豁免精确小写 `.spherse/data/cards/`，SDK host 全拒）
   - 保留键禁写：顶层 `$` 键及 `__proto__`/`constructor`/`prototype`（含 dot-path、`$manifest` 与 `rawSet` 嵌套载荷）抛 `ForbiddenKeyError`，全链路用 `Object.hasOwn`

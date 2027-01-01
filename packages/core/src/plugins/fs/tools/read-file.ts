@@ -1,10 +1,15 @@
 import { Type } from "@sinclair/typebox";
 import type { TypeBoxAgentTool } from "../../../services/session/tool-types.js";
 import { isBinaryBuffer } from "../../../utils/binary-detect.js";
+import { bytesToBase64 } from "../../../utils/bytes.js";
+import { sniffImageMime } from "../../../utils/image-mime.js";
 import { extname } from "../../../utils/paths.js";
 import { toProjectRelative, type FileToolDeps } from "../../../services/access/file-tool-deps.js";
 
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "svg", "ico", "webp"]);
+const VISION_IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp"]);
+const VISION_IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/webp"]);
+const MAX_READ_IMAGE_BYTES = 5 * 1024 * 1024;
 const OCR_HINT_EXTENSIONS = new Set([
   "pdf",
   "doc",
@@ -27,6 +32,11 @@ const FOOTER_RESERVE_CHARS = 240;
 function isImageExt(filePath: string): boolean {
   const ext = extname(filePath).slice(1).toLowerCase();
   return IMAGE_EXTENSIONS.has(ext);
+}
+
+function isVisionImageExt(filePath: string): boolean {
+  const ext = extname(filePath).slice(1).toLowerCase();
+  return VISION_IMAGE_EXTENSIONS.has(ext);
 }
 
 function isOcrHintExt(filePath: string): boolean {
@@ -75,7 +85,7 @@ const ReadFileParams = Type.Object({
 });
 
 export function createReadFileTool(deps: FileToolDeps): TypeBoxAgentTool<typeof ReadFileParams> {
-  const { projectRoot, fsPort, policy } = deps;
+  const { projectRoot, fsPort, policy, supportsImageInput } = deps;
   const toRel = toProjectRelative(projectRoot);
   const utf8Decoder = new TextDecoder();
 
@@ -83,7 +93,7 @@ export function createReadFileTool(deps: FileToolDeps): TypeBoxAgentTool<typeof 
     name: "read_file",
     label: "Read File",
     description:
-      "Read the content of a text file in the project. Supports optional 1-based line pagination via `offset` and `limit` for large files (files exceeding the single-page budget are automatically paginated with continuation hints). Binary files (images, fonts, databases, etc.) are detected and refused with a hint instead of returning garbled output — use `render_card` with `file_path` to display image files.",
+      "Read a text file or visually inspect an image file (PNG, JPEG, WebP up to 5 MB) in the project. For text files, supports optional 1-based line pagination via `offset` and `limit` (large files are automatically paginated with continuation hints). For supported images on vision-capable models, loads the image directly into context (`offset` and `limit` are ignored). Other binary files (PDFs, Office documents, fonts, databases, etc.) are refused with a hint — use `ocr_document` (if available) to extract text or `render_card` with `file_path` to display images.",
     parameters: ReadFileParams,
     async execute(_toolCallId, params, _signal) {
       const rel = toRel(params.path);
@@ -96,6 +106,42 @@ export function createReadFileTool(deps: FileToolDeps): TypeBoxAgentTool<typeof 
         };
       }
 
+      const visionExt = isVisionImageExt(rel);
+      let stat: Awaited<ReturnType<typeof fsPort.stat>>;
+      try {
+        stat = await fsPort.stat(rel);
+      } catch {
+        return {
+          content: [{ type: "text" as const, text: `Error: file not found at ${params.path}` }],
+          details: undefined,
+        };
+      }
+      if (!stat || !stat.isFile) {
+        return {
+          content: [{ type: "text" as const, text: `Error: file not found at ${params.path}` }],
+          details: undefined,
+        };
+      }
+      if (visionExt) {
+        if (stat.size === 0) {
+          return {
+            content: [{ type: "text" as const, text: `Error: \`${params.path}\` is an empty image file (0 B).` }],
+            details: { path: params.path, image: true, size: 0 },
+          };
+        }
+        if (stat.size > MAX_READ_IMAGE_BYTES) {
+          return {
+            content: [
+              {
+                type: "text" as const,
+                text: `Error: \`${params.path}\` is an image (${formatSize(stat.size)}) exceeding the ${formatSize(MAX_READ_IMAGE_BYTES)} limit for direct visual inspection. To display this image to the user, call \`render_card\` (if available) with \`file_path: "${params.path}"\`. If the \`ocr_document\` tool is available, you can use it to extract text from this image.`,
+              },
+            ],
+            details: { path: params.path, binary: true, image: true, size: stat.size },
+          };
+        }
+      }
+
       let buf: Uint8Array;
       try {
         buf = await fsPort.readBinaryFile(rel);
@@ -106,14 +152,80 @@ export function createReadFileTool(deps: FileToolDeps): TypeBoxAgentTool<typeof 
         };
       }
 
-      if (isBinaryBuffer(buf)) {
+      const binary = isBinaryBuffer(buf);
+      const sniffed = visionExt || binary ? sniffImageMime(buf) : null;
+      if (sniffed && VISION_IMAGE_MIMES.has(sniffed)) {
+        if (buf.byteLength > MAX_READ_IMAGE_BYTES) {
+          return {
+            content: [
+              {
+                type: "text" as const,
+                text: `Error: \`${params.path}\` is an image (${formatSize(buf.byteLength)}) exceeding the ${formatSize(MAX_READ_IMAGE_BYTES)} limit for direct visual inspection. To display this image to the user, call \`render_card\` (if available) with \`file_path: "${params.path}"\`. If the \`ocr_document\` tool is available, you can use it to extract text from this image.`,
+              },
+            ],
+            details: { path: params.path, binary: true, image: true, mimeType: sniffed, size: buf.byteLength },
+          };
+        }
+        const canSeeImages = supportsImageInput ? supportsImageInput() : true;
+        if (!canSeeImages) {
+          return {
+            content: [
+              {
+                type: "text" as const,
+                text: `Cannot visually inspect \`${params.path}\` (${sniffed}, ${formatSize(buf.byteLength)}): the current model does not support image input. To display this image to the user, call \`render_card\` (if available) with \`file_path: "${params.path}"\`. If the \`ocr_document\` tool is available, you can use it to extract text from this image.`,
+              },
+            ],
+            details: {
+              path: params.path,
+              binary: true,
+              image: true,
+              mimeType: sniffed,
+              size: buf.byteLength,
+              visionUnsupported: true,
+            },
+          };
+        }
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: `Loaded image \`${params.path}\` (${sniffed}, ${formatSize(buf.byteLength)}).`,
+            },
+            {
+              type: "image" as const,
+              data: bytesToBase64(buf),
+              mimeType: sniffed,
+            },
+          ],
+          details: {
+            path: params.path,
+            image: true,
+            mimeType: sniffed,
+            size: buf.byteLength,
+          },
+        };
+      }
+
+      if (visionExt) {
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: `Error: \`${params.path}\` has an image extension but is not a valid PNG, JPEG, or WebP image.`,
+            },
+          ],
+          details: { path: params.path, binary, image: true, size: buf.byteLength },
+        };
+      }
+
+      if (binary) {
         const size = buf.length;
         const image = isImageExt(rel);
         const ocrHint = isOcrHintExt(rel)
           ? " If the `ocr_document` tool is available, you can use it to extract text from this file."
           : "";
         const hint = image
-          ? `Error: \`${params.path}\` is a binary image file (${formatSize(size)}). \`read_file\` only returns text. To display this image, call \`render_card\` with \`file_path: "${params.path}"\`.${ocrHint}`
+          ? `Error: \`${params.path}\` is a binary image file (${formatSize(size)}). Direct visual inspection supports PNG, JPEG, and WebP. To display this image, call \`render_card\` (if available) with \`file_path: "${params.path}"\`.${ocrHint}`
           : `Error: \`${params.path}\` is a binary file (${formatSize(size)}). \`read_file\` only returns text and cannot read binary content.${ocrHint}`;
         return {
           content: [{ type: "text" as const, text: hint }],

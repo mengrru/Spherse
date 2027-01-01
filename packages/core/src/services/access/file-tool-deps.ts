@@ -7,6 +7,7 @@ export interface FileToolDeps {
   readonly projectRoot: string;
   readonly fsPort: FsPort;
   readonly policy: AccessPolicy;
+  readonly supportsImageInput?: () => boolean;
 }
 
 export interface FileWriteToolDeps extends FileToolDeps {

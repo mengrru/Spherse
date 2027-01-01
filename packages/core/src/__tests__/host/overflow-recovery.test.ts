@@ -517,52 +517,124 @@ Mid-turn test.`;
     expect(JSON.stringify(secondLlmRequest.messages)).toContain("<compaction-digest");
   });
 
-  it("preserves hydrated image attachments across pre-turn compaction and strips them on settle", async () => {
+  it("preserves freshly loaded toolResult image pixels across mid-turn pre-turn compaction and strips them on settle", async () => {
+    const pngBase64 = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+    ]).toString("base64");
+    const imageToolPlugin = pluginOf("test-image-reader", (ctx) => {
+      ctx.on("agent/tools", (_scope, tools) => {
+        tools.push(
+          fakeTool("read_file", async () => ({
+            content: [
+              { type: "text", text: "Loaded image `a.png` (image/png, 12 B)." },
+              { type: "image", data: pngBase64, mimeType: "image/png" },
+            ],
+            details: { path: "a.png", image: true },
+          })),
+        );
+      });
+    });
     harness = await openHarness({
-      plugins: [compactionPlugin, attachmentsPlugin],
-      profile: TEST_AGENT_PROFILE,
+      plugins: [compactionPlugin, attachmentsPlugin, imageToolPlugin],
+      profile: `---
+name: Overflow Tester
+tools:
+  - read_file
+---
+
+You are a test agent.`,
     });
     const h = harness;
     h.stubs.resolve.mockImplementation(makeModelResolver(10_000));
 
-    const pngHeader = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
-    const saved = await h.opened.handle.project.saveAttachment(pngHeader, "image/png");
-
     const store = agentStore(h.opened, h.agentId).sessions;
     const sessionId = await store.createSession();
     await seedEvents(store, sessionId, [
-      userEvent("u1 " + "a".repeat(4_000)),
-      assistantEvent("a1 " + "b".repeat(4_000), {
-        usage: { input: 8_200, output: 100, cacheRead: 0, cacheWrite: 0, totalTokens: 8_300 },
+      userEvent("u1 " + "a".repeat(3_500)),
+      assistantEvent("a1 " + "b".repeat(3_500), {
+        usage: { input: 7_200, output: 100, cacheRead: 0, cacheWrite: 0, totalTokens: 7_300 },
       }),
     ]);
     await h.sessions().restoreSession(h.agentId, sessionId);
 
-    const recording = h.stubs.recording([assistantMessage(SUMMARY), assistantMessage("saw the image")]);
+    const recording = h.stubs.recording([
+      withUsage(toolCallMessage([{ id: "tc-img-pre", name: "read_file", arguments: {} }]), {
+        input: 7_600,
+        output: 100,
+      }),
+      assistantMessage(SUMMARY),
+      assistantMessage("saw the image after pre-turn compaction"),
+    ]);
 
-    await h.sessions().sendMessage(
-      sessionId,
-      "describe this image",
-      [{ type: "image", path: saved.path, mimeType: "image/png" }],
-      () => {},
-    );
+    await h.sessions().sendMessage(sessionId, "inspect the image", [], () => {});
 
-    expect(recording.calls()).toHaveLength(2);
-    const mainCall = recording.calls()[1];
-    expect(JSON.stringify(mainCall.messages)).toContain("<compaction-digest");
-    const lastUserWire = [...mainCall.messages].reverse().find((m) => (m as { role?: string }).role === "user") as {
+    expect(recording.calls()).toHaveLength(3);
+    const postCompactionCall = recording.calls()[2];
+    expect(JSON.stringify(postCompactionCall.messages)).toContain("<compaction-digest");
+    const wireToolResult = [...postCompactionCall.messages]
+      .reverse()
+      .find((m) => (m as { role?: string }).role === "toolResult") as {
       content: Array<{ type: string; data?: string }>;
     };
-    const imgBlock = lastUserWire.content.find((b) => b.type === "image");
-    expect(imgBlock?.data?.length).toBeGreaterThan(0);
+    expect(wireToolResult.content.some((b) => b.type === "image" && b.data === pngBase64)).toBe(true);
 
     const settledMessages = h.sessions().getTurnContext(sessionId).messages;
-    const settledUser = [...settledMessages]
-      .reverse()
-      .find((m) => (m as { role?: string }).role === "user") as {
-      content: Array<{ type: string; data?: string }>;
-    };
-    expect(settledUser.content.some((b) => b.type === "image" && Boolean(b.data))).toBe(false);
+    expect(JSON.stringify(settledMessages)).not.toContain(pngBase64);
+  });
+
+  it("keeps toolResult images stripped on overflow recovery compaction to avoid immediate re-overflow", async () => {
+    const pngBase64 = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+    ]).toString("base64");
+    const imageToolPlugin = pluginOf("test-overflow-image-reader", (ctx) => {
+      ctx.on("agent/tools", (_scope, tools) => {
+        tools.push(
+          fakeTool("read_file", async () => ({
+            content: [
+              { type: "text", text: "Loaded image `a.png` (image/png, 12 B)." },
+              { type: "image", data: pngBase64, mimeType: "image/png" },
+            ],
+            details: { path: "a.png", image: true },
+          })),
+        );
+      });
+    });
+    harness = await openHarness({
+      plugins: [compactionPlugin, attachmentsPlugin, imageToolPlugin],
+      profile: `---
+name: Overflow Tester
+tools:
+  - read_file
+---
+
+You are a test agent.`,
+    });
+    const h = harness;
+    h.stubs.resolve.mockImplementation(makeModelResolver(10_000));
+
+    const store = agentStore(h.opened, h.agentId).sessions;
+    const sessionId = await store.createSession();
+    await seedEvents(store, sessionId, [
+      userEvent("u1 " + "a".repeat(2_000)),
+      assistantEvent("a1 " + "b".repeat(2_000)),
+      userEvent("u2 " + "c".repeat(2_000)),
+      assistantEvent("a2 " + "d".repeat(2_000)),
+    ]);
+    await h.sessions().restoreSession(h.agentId, sessionId);
+
+    const recording = h.stubs.recording([
+      toolCallMessage([{ id: "tc-img-ovf", name: "read_file", arguments: {} }]),
+      overflowErrorMessage(),
+      assistantMessage(SUMMARY),
+      assistantMessage("recovered without re-hydrating tool image"),
+    ]);
+
+    await h.sessions().sendMessage(sessionId, "inspect and recover", [], () => {});
+
+    expect(recording.calls()).toHaveLength(4);
+    const resumedCall = recording.calls()[3];
+    expect(JSON.stringify(resumedCall.messages)).toContain("<compaction-digest");
+    expect(JSON.stringify(resumedCall.messages)).not.toContain(pngBase64);
   });
 
   it("recovers from context overflow during retryLastTurn", async () => {

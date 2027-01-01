@@ -3,8 +3,9 @@ import os from "node:os";
 import fs from "node:fs";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { createImageAttachmentProcessor } from "../../../../services/session/attachments/image-processor.js";
+import { MAX_ATTACHMENT_BYTES } from "../../../../services/project/attachments.js";
 import { NodeFsPort } from "@spherse/storage/node";
-import { AccessDeniedError } from "../../../../errors.js";
+import { AccessDeniedError, ValidationError } from "../../../../errors.js";
 
 const PNG_BYTES = Buffer.from([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
@@ -25,7 +26,7 @@ describe("image attachment processor", () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it("preprocess reads file under .spherse/attachments and returns base64 image block", async () => {
+  it("validates image under .spherse/attachments and returns [] (two-round on-demand loading)", async () => {
     const attachmentsDir = path.join(tmpDir, ".spherse", "attachments");
     fs.mkdirSync(attachmentsDir, { recursive: true });
     fs.writeFileSync(path.join(attachmentsDir, "test.png"), PNG_BYTES);
@@ -40,31 +41,52 @@ describe("image attachment processor", () => {
       },
     });
 
-    expect(blocks).toHaveLength(1);
-    expect(blocks[0]).toEqual({
-      type: "image",
-      data: PNG_BYTES.toString("base64"),
-      mimeType: "image/png",
-    });
-
-    const corrected = await processor.preprocess({
-      projectRoot: tmpDir,
-      fsPort: new NodeFsPort(tmpDir),
-      attachment: {
-        type: "image",
-        path: ".spherse/attachments/test.png",
-        mimeType: "image/jpeg",
-      },
-    });
-    expect(corrected[0]).toEqual({
-      type: "image",
-      data: PNG_BYTES.toString("base64"),
-      mimeType: "image/png",
-    });
+    expect(blocks).toEqual([]);
   });
 
   it("is registered under the image type", () => {
     expect(processor.type).toBe("image");
+  });
+
+  it("rejects non-image extensions, missing files, empty files, and oversized images", async () => {
+    const attachmentsDir = path.join(tmpDir, ".spherse", "attachments");
+    fs.mkdirSync(attachmentsDir, { recursive: true });
+    fs.writeFileSync(path.join(attachmentsDir, "doc.pdf"), "%PDF-1.7");
+    fs.writeFileSync(path.join(attachmentsDir, "empty.png"), Buffer.alloc(0));
+    fs.writeFileSync(path.join(attachmentsDir, "huge.png"), Buffer.alloc(MAX_ATTACHMENT_BYTES + 1, 0));
+    const fsPort = new NodeFsPort(tmpDir);
+
+    await expect(
+      processor.preprocess({
+        projectRoot: tmpDir,
+        fsPort,
+        attachment: { type: "image", path: ".spherse/attachments/doc.pdf", mimeType: "image/png" },
+      }),
+    ).rejects.toBeInstanceOf(ValidationError);
+
+    await expect(
+      processor.preprocess({
+        projectRoot: tmpDir,
+        fsPort,
+        attachment: { type: "image", path: ".spherse/attachments/missing.png", mimeType: "image/png" },
+      }),
+    ).rejects.toBeInstanceOf(ValidationError);
+
+    await expect(
+      processor.preprocess({
+        projectRoot: tmpDir,
+        fsPort,
+        attachment: { type: "image", path: ".spherse/attachments/empty.png", mimeType: "image/png" },
+      }),
+    ).rejects.toBeInstanceOf(ValidationError);
+
+    await expect(
+      processor.preprocess({
+        projectRoot: tmpDir,
+        fsPort,
+        attachment: { type: "image", path: ".spherse/attachments/huge.png", mimeType: "image/png" },
+      }),
+    ).rejects.toBeInstanceOf(ValidationError);
   });
 
   it("throws when path is outside .spherse/attachments (project root)", async () => {
