@@ -204,6 +204,7 @@ export class SessionRunner {
       stream,
       eventLogger,
     });
+    scoped.bindModel(() => runner.turns.activeModel() ?? agent.state.model);
     abortRunner = () => runner.abort();
     if (eventLog.events.length > 0) {
       runner.turns.syncBufferFromLog();
@@ -317,6 +318,7 @@ export class SessionRunner {
         profile,
         controlBus: this.controlBus,
       });
+      scoped.bindModel(() => this.turns.activeModel() ?? this.agent.state.model);
       const assembled = await assembleSession(assemblyInput(this.deps, scoped, profile, this.log));
       this.contributions = assembled.contributions;
       this.live.scope = scoped.scope;

@@ -111,8 +111,63 @@ describe("sanitizeAttachmentEvent", () => {
 });
 
 describe("createAttachmentSanitizer", () => {
-  it("returns null when there is nothing to sanitize", () => {
-    expect(createAttachmentSanitizer([])).toBeNull();
+  it("always returns a sanitizer so toolResult images are stripped even without user attachments", () => {
+    const sanitizer = createAttachmentSanitizer([]);
+    const toolResult = {
+      role: "toolResult",
+      toolCallId: "tc1",
+      toolName: "read_file",
+      content: [
+        { type: "text", text: "Loaded image `a.png` (image/png, 4 B)." },
+        { type: "image", data: "BBBB", mimeType: "image/png" },
+      ],
+      isError: false,
+      timestamp: 3,
+    } as unknown as AgentMessage;
+
+    const execEnd = sanitizer.transform({
+      type: "tool_execution_end",
+      toolCallId: "tc1",
+      toolName: "read_file",
+      result: {
+        content: [
+          { type: "text", text: "Loaded image `a.png` (image/png, 4 B)." },
+          { type: "image", data: "BBBB", mimeType: "image/png" },
+        ],
+        details: undefined,
+      },
+      isError: false,
+    });
+    expect(JSON.stringify(execEnd)).not.toContain("BBBB");
+
+    const msgEnd = sanitizer.transform({ type: "message_end", message: toolResult }) as Extract<
+      AgentEvent,
+      { type: "message_end" }
+    >;
+    expect(JSON.stringify(msgEnd)).not.toContain("BBBB");
+    expect(sanitizer.hydrateToolResult(msgEnd.message)).toBe(toolResult);
+
+    const turnEnd = sanitizer.transform({
+      type: "turn_end",
+      message: { role: "assistant", content: [], timestamp: 2 } as unknown as AgentMessage,
+      toolResults: [toolResult as never],
+    }) as Extract<AgentEvent, { type: "turn_end" }>;
+    expect(turnEnd.toolResults[0]).toBe(msgEnd.message);
+    expect(JSON.stringify(turnEnd)).not.toContain("BBBB");
+
+    const unseenToolResult = {
+      role: "toolResult",
+      toolCallId: "tc2",
+      toolName: "mcp_view",
+      content: [{ type: "image", data: "CCCC", mimeType: "image/webp" }],
+      isError: false,
+      timestamp: 4,
+    } as unknown as AgentMessage;
+    const finalized = sanitizer.finalize([toolResult, unseenToolResult]);
+    expect(finalized.messages[0]).toBe(msgEnd.message);
+    expect(JSON.stringify(finalized.messages)).not.toContain("BBBB");
+    expect(JSON.stringify(finalized.messages)).not.toContain("CCCC");
+    expect(JSON.stringify(finalized.messages[1])).toContain("[Image pixels omitted from history (image/webp).]");
   });
 
   it("passes events through until the user message starts, then rewrites that message everywhere", () => {

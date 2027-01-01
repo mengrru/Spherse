@@ -91,6 +91,13 @@ interface ActiveHydration {
   readonly stripped: AgentMessage;
 }
 
+function userMessageHasImageBlock(message: UserMessageWithAttachments): boolean {
+  return (
+    Array.isArray(message.content) &&
+    message.content.some((block) => block.type === "image")
+  );
+}
+
 export class TurnRunner {
   private readonly input: TurnRunnerInput;
   private inFlight = false;
@@ -98,10 +105,16 @@ export class TurnRunner {
   private closing = false;
   private turnAborted = false;
   private activeHydration: ActiveHydration | null = null;
+  private activeSanitizer: AttachmentSanitizer | null = null;
+  private activeTurnModel: { readonly input?: readonly string[] } | undefined = undefined;
   private recoveryAbortController: AbortController | null = null;
 
   constructor(input: TurnRunnerInput) {
     this.input = input;
+  }
+
+  activeModel(): { readonly input?: readonly string[] } | undefined {
+    return this.activeTurnModel;
   }
 
   isBusy(): boolean {
@@ -120,6 +133,9 @@ export class TurnRunner {
     request: PrepareRequestContext,
     signal?: AbortSignal,
   ): Promise<AgentRequestUpdate | undefined> {
+    if (request.model) {
+      this.activeTurnModel = request.model as { readonly input?: readonly string[] };
+    }
     if (this.closing || this.turnAborted || signal?.aborted) return undefined;
 
     const { agent, eventLog } = this.input;
@@ -151,6 +167,7 @@ export class TurnRunner {
 
     const nextMessages = this.syncBufferFromEntries(deriveMessageEntries(eventLog.events), {
       hydrate: true,
+      hydrateToolResults: true,
       sourceMessages: request.context.messages,
     });
     return {
@@ -178,25 +195,33 @@ export class TurnRunner {
     try {
       await this.input.lifecycle.resolvePendingReload();
       await this.input.lifecycle.prepareTurn();
+      this.activeTurnModel = this.input.agent.state.model as
+        | { readonly input?: readonly string[] }
+        | undefined;
       const userMessage = await this.prepareUserMessage(message, attachments);
-      const sanitizedUserMessage =
-        attachments.length > 0 ? stripUserAttachments(userMessage, attachments) : userMessage;
-      if (attachments.length > 0) {
+      const hasInlineImage = attachments.length > 0 && userMessageHasImageBlock(userMessage);
+      const persistedUserMessage = hasInlineImage
+        ? stripUserAttachments(userMessage, attachments)
+        : userMessage;
+      if (hasInlineImage) {
         sanitizer = createAttachmentSanitizer(attachments, {
           full: userMessage,
-          stripped: sanitizedUserMessage as UserMessageWithAttachments,
+          stripped: persistedUserMessage as UserMessageWithAttachments,
         });
         this.activeHydration = {
           full: userMessage as AgentMessage,
-          stripped: sanitizedUserMessage as AgentMessage,
+          stripped: persistedUserMessage as AgentMessage,
         };
+      } else {
+        sanitizer = createAttachmentSanitizer();
       }
+      this.activeSanitizer = sanitizer;
       this.ensureNotClosing();
       await this.input.eventLog.appendBatchAndFlush([
         {
           type: "user/message",
           data: {
-            message: sanitizedUserMessage as never,
+            message: persistedUserMessage as never,
             ...(meta?.source !== undefined ? { source: meta.source } : {}),
             ...(meta?.triggerName !== undefined ? { triggerName: meta.triggerName } : {}),
           },
@@ -216,6 +241,9 @@ export class TurnRunner {
       await this.input.lifecycle.resolvePendingReload();
       const lastEvent = this.lastRetryableEvent();
       await this.input.lifecycle.prepareTurn();
+      this.activeTurnModel = this.input.agent.state.model as
+        | { readonly input?: readonly string[] }
+        | undefined;
       const retryHydration = await this.prepareRetryAttachmentHydration(lastEvent.seq);
       this.ensureNotClosing();
       await this.input.eventLog.appendBatchAndFlush([
@@ -231,7 +259,10 @@ export class TurnRunner {
           full: retryHydration.full,
           stripped: retryHydration.stripped,
         });
+      } else {
+        sanitizer = createAttachmentSanitizer();
       }
+      this.activeSanitizer = sanitizer;
       this.syncBufferFromLogWithHydration();
       await this.executeWithRecovery(sanitizer, onEvent, () => this.input.agent.continue());
     } finally {
@@ -468,6 +499,7 @@ export class TurnRunner {
       controlBus.swapEventSink(previousSink);
     }
 
+    this.finalizeActiveMedia(sanitizer);
     await this.applyTurnEnd(gate.silentOverflow);
     await eventLog.flush();
   }
@@ -519,12 +551,15 @@ export class TurnRunner {
     entries: readonly DerivedMessageEntry[],
     options?: {
       readonly hydrate?: boolean;
+      readonly hydrateToolResults?: boolean;
       readonly sourceMessages?: readonly AgentMessage[];
     },
   ): AgentMessage[] {
     const { agent } = this.input;
     const messages = entries.map((entry) => entry.message);
-    const derived = options?.hydrate ? this.applyActiveHydration(messages) : messages;
+    const derived = options?.hydrate
+      ? this.applyActiveHydration(messages, options.hydrateToolResults === true)
+      : messages;
     const source = options?.sourceMessages ?? agent.state.messages;
     const systemMessage = getCurrentSystemMessage(source as Message[]);
     const nextMessages = systemMessage
@@ -534,10 +569,18 @@ export class TurnRunner {
     return nextMessages;
   }
 
-  private applyActiveHydration(messages: readonly AgentMessage[]): AgentMessage[] {
-    if (!this.activeHydration) return [...messages];
-    const { full, stripped } = this.activeHydration;
-    return messages.map((msg) => (msg === stripped ? full : msg));
+  private applyActiveHydration(
+    messages: readonly AgentMessage[],
+    hydrateToolResults: boolean,
+  ): AgentMessage[] {
+    const hydration = this.activeHydration;
+    const sanitizer = hydrateToolResults ? this.activeSanitizer : null;
+    if (!hydration && !sanitizer) return [...messages];
+    return messages.map((msg) => {
+      if (hydration && msg === hydration.stripped) return hydration.full;
+      if (sanitizer) return sanitizer.hydrateToolResult(msg);
+      return msg;
+    });
   }
 
   private async flushAfterAgent(promptError: unknown): Promise<void> {
@@ -658,6 +701,8 @@ export class TurnRunner {
     this.inFlight = true;
     this.turnAborted = false;
     this.activeHydration = null;
+    this.activeSanitizer = null;
+    this.activeTurnModel = undefined;
     this.recoveryAbortController = null;
     this.turnDone = new Promise<void>((resolve) => {
       finish = resolve;
@@ -665,14 +710,19 @@ export class TurnRunner {
     return finish;
   }
 
+  private finalizeActiveMedia(sanitizer: AttachmentSanitizer | null): void {
+    if (!sanitizer) return;
+    const result = sanitizer.finalize(this.input.agent.state.messages);
+    this.input.agent.state.messages = result.messages;
+  }
+
   private settleTurn(finish: () => void, sanitizer: AttachmentSanitizer | null): void {
     try {
-      if (sanitizer) {
-        const result = sanitizer.finalize(this.input.agent.state.messages);
-        this.input.agent.state.messages = result.messages;
-      }
+      this.finalizeActiveMedia(sanitizer);
     } finally {
       this.activeHydration = null;
+      this.activeSanitizer = null;
+      this.activeTurnModel = undefined;
       this.recoveryAbortController = null;
       this.inFlight = false;
       finish();

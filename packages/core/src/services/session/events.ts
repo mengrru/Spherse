@@ -13,6 +13,7 @@ export interface SessionScope {
   readonly approval: ApprovalGate;
   readonly ask: AskGate;
   toolNames(): readonly string[];
+  supportsImageInput(): boolean;
 }
 
 export interface ContextBlock {

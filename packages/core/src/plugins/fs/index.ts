@@ -17,6 +17,7 @@ export const fsPlugin = {
         projectRoot: ctx.project.rootPath,
         fsPort: ctx.project.fsPort,
         policy: ctx.access.forAgent(scope.profile),
+        supportsImageInput: () => scope.supportsImageInput(),
       };
       const writes = { ...reads, mutex: ctx.project.fileWriteMutex };
       tools.push(

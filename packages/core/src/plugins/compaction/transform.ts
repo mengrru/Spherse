@@ -76,6 +76,10 @@ function capMessageForSummary(message: Message, maxChars: number): Message {
         arguments: { _truncated: true, preview: truncateBlockText(serialized, cap) },
       };
     }
+    if (block.type === "image") {
+      changed = true;
+      return { type: "text" as const, text: "[Image omitted from summary]" };
+    }
     return block;
   });
   return changed ? ({ ...message, content: nextBlocks } as Message) : message;

@@ -33,12 +33,16 @@ export interface ScopeGates {
   readonly approval?: ApprovalGate;
   readonly ask?: AskGate;
   readonly toolNames?: readonly string[] | (() => readonly string[]);
+  readonly supportsImageInput?: boolean | (() => boolean);
   readonly sessionId?: string;
 }
 
 export function fakeScope(profile: AgentProfile, gates: ScopeGates = {}): SessionScope {
   const source = gates.toolNames ?? [];
   const namesOf = typeof source === "function" ? source : () => source;
+  const visionSource = gates.supportsImageInput ?? true;
+  const supportsImageInput =
+    typeof visionSource === "function" ? visionSource : () => visionSource;
   return Object.freeze({
     agentId: profile.id,
     sessionId: gates.sessionId ?? "probe-session",
@@ -46,6 +50,7 @@ export function fakeScope(profile: AgentProfile, gates: ScopeGates = {}): Sessio
     approval: gates.approval ?? approved(),
     ask: gates.ask ?? ({ ask: vi.fn(async (): Promise<AskOutcome> => ({ timedOut: true })) } satisfies AskGate),
     toolNames: () => Object.freeze([...namesOf()]),
+    supportsImageInput,
   });
 }
 

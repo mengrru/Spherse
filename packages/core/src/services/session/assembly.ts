@@ -34,14 +34,20 @@ export interface SessionScopeSeed {
   readonly controlBus: SessionControlBus;
 }
 
+export interface ModelInputLike {
+  readonly input?: readonly string[];
+}
+
 export interface ScopedSession {
   readonly scope: SessionScope;
   resolveToolNames(names: readonly string[]): void;
+  bindModel(getModel: () => ModelInputLike | undefined): void;
 }
 
 export function createSessionScope(seed: SessionScopeSeed): ScopedSession {
   const { agentId, sessionId, profile, controlBus } = seed;
   let names: readonly string[] = NOTHING;
+  let getModel: () => ModelInputLike | undefined = () => undefined;
   const scope: SessionScope = Object.freeze({
     agentId,
     sessionId,
@@ -49,11 +55,15 @@ export function createSessionScope(seed: SessionScopeSeed): ScopedSession {
     approval: profile.yolo ? autoApprovalGate() : createApprovalGate(controlBus),
     ask: createAskGate(controlBus),
     toolNames: () => names,
+    supportsImageInput: () => Boolean(getModel()?.input?.includes("image")),
   });
   return {
     scope,
     resolveToolNames: (next) => {
       names = Object.freeze([...next].sort());
+    },
+    bindModel: (resolver) => {
+      getModel = resolver;
     },
   };
 }

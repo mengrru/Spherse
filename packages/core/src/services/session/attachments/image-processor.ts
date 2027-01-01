@@ -1,14 +1,14 @@
-import { bytesToBase64 } from "../../../utils/bytes.js";
-import { sniffImageMime } from "../../../utils/image-mime.js";
+import { extname } from "../../../utils/paths.js";
 import { toProjectRelativePath } from "../../../utils/path-safety.js";
 import { AccessDeniedError, ValidationError } from "../../../errors.js";
 import {
-  ALLOWED_ATTACHMENT_IMAGE_MIMES,
   ATTACHMENTS_DIR,
   MAX_ATTACHMENT_BYTES,
   isAttachmentFileRelPath,
 } from "../../project/attachments.js";
 import type { AttachmentProcessor } from "./index.js";
+
+const ALLOWED_IMAGE_ATTACHMENT_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp"]);
 
 export function createImageAttachmentProcessor(): AttachmentProcessor {
   return {
@@ -20,6 +20,10 @@ export function createImageAttachmentProcessor(): AttachmentProcessor {
           `Attachment path must be inside ${ATTACHMENTS_DIR}/: ${attachment.path}`,
         );
       }
+      const ext = extname(rel).slice(1).toLowerCase();
+      if (!ALLOWED_IMAGE_ATTACHMENT_EXTENSIONS.has(ext)) {
+        throw new ValidationError(`Attachment is not a supported image: ${rel}`);
+      }
       const stat = await fsPort.stat(rel);
       if (!stat || !stat.isFile) {
         throw new ValidationError(`Attachment image not found: ${rel}`);
@@ -27,17 +31,7 @@ export function createImageAttachmentProcessor(): AttachmentProcessor {
       if (stat.size <= 0 || stat.size > MAX_ATTACHMENT_BYTES) {
         throw new ValidationError(`Attachment image size is invalid: ${rel}`);
       }
-      const buf = await fsPort.readBinaryFile(rel);
-      if (buf.byteLength <= 0 || buf.byteLength > MAX_ATTACHMENT_BYTES) {
-        throw new ValidationError(`Attachment image size is invalid: ${rel}`);
-      }
-      const sniffed = sniffImageMime(buf);
-      if (!sniffed || !ALLOWED_ATTACHMENT_IMAGE_MIMES.has(sniffed)) {
-        throw new ValidationError(`Attachment is not a supported image: ${rel}`);
-      }
-      return [
-        { type: "image", data: bytesToBase64(buf), mimeType: sniffed },
-      ];
+      return [];
     },
   };
 }

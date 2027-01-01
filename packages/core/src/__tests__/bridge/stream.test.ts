@@ -49,14 +49,14 @@ describe("stream composition", () => {
 describe("dispatchDelta", () => {
   const start: AgentEvent = { type: "message_start", message: { role: "user", content: "hi", timestamp: 1 } };
 
-  it("runs log → sanitizer → persist → sink in a fixed order, passing the sanitized event onward", () => {
+  it("runs sanitizer → log → persist → sink in a fixed order, passing the sanitized event onward", () => {
     const order: string[] = [];
     const sanitized: AgentEvent = { type: "message_start", message: { role: "user", content: [], timestamp: 1 } };
 
     dispatchDelta(
       start,
       {
-        log: (event) => void order.push(`log:${event === start}`),
+        log: (event) => void order.push(`log:${event === sanitized}`),
         sanitize: (event) => {
           order.push(`sanitize:${event === start}`);
           return sanitized;
@@ -66,7 +66,7 @@ describe("dispatchDelta", () => {
       (event) => void order.push(`sink:${event === sanitized}`),
     );
 
-    expect(order).toEqual(["log:true", "sanitize:true", "persist:true", "sink:true"]);
+    expect(order).toEqual(["sanitize:true", "log:true", "persist:true", "sink:true"]);
   });
 
   it("stops the chain when persist throws so the sink never sees an unpersisted event", () => {
