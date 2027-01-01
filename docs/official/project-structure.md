@@ -108,7 +108,7 @@ spherse/
 │   │       ├── pages/                # 扫码/手动/深链连接与断开引导页
 │   │       ├── test/                 # jsdom 类型声明（jest-dom.d.ts）
 │   │       └── __tests__/            # Vitest 连接、版本守卫与 SW 更新单测
-│   └── landing/                      # @spherse/landing — GitHub Pages 项目介绍页
+│   └── landing/                      # @spherse/landing — Cloudflare Pages 项目介绍页（about.spherse.app）
 │       ├── README.md                 # 文案分层（UI chrome vs 三语长文）与开发命令
 │       ├── public/                   # 静态资源与图标
 │       └── src/

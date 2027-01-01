@@ -32,7 +32,7 @@ Spherse 不预设唯一用途，它为你的创意提供数据、Agent 与界面
 
 ### 方式二：桌面客户端
 
-如需完整本地执行环境，可前往 **[官网下载页](https://spherse.mengru.work/download)** 或 **[GitHub Releases](https://github.com/mengrru/Spherse/releases)** 下载桌面版：
+如需完整本地执行环境，可前往 **[官网下载页](https://about.spherse.app/download)** 或 **[GitHub Releases](https://github.com/mengrru/Spherse/releases)** 下载桌面版：
 
 - **macOS**：下载对应架构的 `.dmg` 文件并拖入“应用程序”
 - **Windows**：下载 `.exe` 安装包并运行

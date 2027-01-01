@@ -83,7 +83,8 @@
 - **发版 CI**（git tag 触发，mac arm64/x64、win x64/arm64、linux x64 并行 `--publish never`）：
   - 统一 `executableName: Spherse`；win job 上传本 arch `latest.yml`（arm64 为 `latest-arm64.yml`）与 blockmap
   - `publish-oss` 按序上传：① 安装包与 blockmap（`releases/{ver}/`）→ ② `latest*.yml` → ③ `latest.json`（闸门最后翻），随后 `publish-changelog` 重建 `changelog.json`
-  - 末尾 `deploy-web` 同时触发 `deploy-pages.yml`（`landing + web`）与 `deploy-browser-prod.yml`（Cloudflare Pages + HTML Sandbox）
+  - 末尾 `deploy-web` 同时触发 `deploy-pages.yml`（`gh-pages` `/web/`）与 `deploy-browser-prod.yml`（Cloudflare Pages + HTML Sandbox）
+  - 官网介绍页独立经 `.github/workflows/deploy-landing.yml` 发布至 Cloudflare Pages（`about.spherse.app`）
 
 ## debug 工具
 

@@ -32,7 +32,7 @@ Open **[spherse.app](https://spherse.app)** directly to launch your first Space:
 
 ### Option 2: Desktop app
 
-For a full local execution environment, download the desktop app from the **[website](https://spherse.mengru.work/download)** or **[GitHub Releases](https://github.com/mengrru/Spherse/releases)**:
+For a full local execution environment, download the desktop app from the **[website](https://about.spherse.app/download)** or **[GitHub Releases](https://github.com/mengrru/Spherse/releases)**:
 
 - **macOS:** Download the `.dmg` for your architecture and drag Spherse into Applications
 - **Windows:** Download and run the `.exe` installer
