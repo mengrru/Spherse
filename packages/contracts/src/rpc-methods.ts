@@ -380,6 +380,14 @@ export const rpcMethodSchemas = {
     params: Type.Object({ authenticated: Type.Boolean() }),
     result: Type.Object({ ok: Type.Boolean(), defaultModel: Type.String() }),
   },
+  "settings.getBasicInfo": {
+    params: Type.Object({ projectId: Type.String() }),
+    result: schemas.basicInfoSettingsResponse,
+  },
+  "settings.updateBasicInfo": {
+    params: Type.Object({ projectId: Type.String(), ...schemas.basicInfoSettingsRequest.properties }),
+    result: schemas.basicInfoSettingsResponse,
+  },
   "settings.getAiAccess": {
     params: Type.Object({ projectId: Type.String() }),
     result: schemas.aiAccessSettingsResponse,
@@ -503,7 +511,7 @@ export const rpcMethodSchemas = {
   },
   "browser.createProject": {
     params: Type.Object({
-      name: Type.String({ minLength: 1, maxLength: 64 }),
+      name: Type.String({ minLength: 1, maxLength: 256 }),
       template: Type.Optional(Type.Union([Type.Literal("empty"), Type.Literal("quickstart")])),
       locale: Type.Optional(Type.String({ minLength: 1, maxLength: 32 })),
     }),

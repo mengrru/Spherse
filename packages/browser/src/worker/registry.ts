@@ -2,6 +2,8 @@ import {
   ConflictError,
   createStoragePlugin,
   extractMarketplaceProjectArchive,
+  MAX_PROJECT_NAME_LENGTH,
+  normalizeProjectName,
   openProject,
   parseLocalProjectZip,
   parseMarketplaceProjectZip,
@@ -34,7 +36,6 @@ export interface CreateProjectOptions {
 
 const REGISTRY_FILE = `${storageScope()}spherse-registry.json`;
 const MAX_INSTALL_NAME_ATTEMPTS = 100;
-const MAX_DISPLAY_NAME_CODE_POINTS = 64;
 const VALID_PROJECT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const BROWSER_IGNORED_PROJECT_ENTRY_RE =
   /^\.spherse\/agents\/[^/]+\/(?:sessions\.db.*|memory\/memory\.db.*)$/i;
@@ -84,7 +85,7 @@ function normalizeProjectDisplayName(raw: string): string {
     stripped += code <= 0x1f || code === 0x7f ? " " : ch;
   }
   const cleaned = stripped.replace(/\s+/g, " ").trim();
-  const truncated = Array.from(cleaned).slice(0, MAX_DISPLAY_NAME_CODE_POINTS).join("").trim();
+  const truncated = Array.from(cleaned).slice(0, MAX_PROJECT_NAME_LENGTH).join("").trim();
   return truncated;
 }
 
@@ -195,10 +196,17 @@ export class BrowserProjectRegistry<Extra extends object = object> {
   }
 
   private reserveDisplayName(baseName: string): string {
+    const chars = Array.from(baseName);
     for (let i = 1; i <= MAX_INSTALL_NAME_ATTEMPTS; i += 1) {
-      const candidate = i === 1 ? baseName : `${baseName}-${i}`;
+      const suffix = i === 1 ? "" : `-${i}`;
+      const maxBaseLen = Math.max(1, MAX_PROJECT_NAME_LENGTH - suffix.length);
+      const prefix = chars.slice(0, maxBaseLen).join("").trim() || "space";
+      const candidate = `${prefix}${suffix}`;
       if (
-        this.entries.some((entry) => entry.name === candidate) ||
+        this.entries.some((entry) => {
+          const liveName = this.records.get(entry.id)?.handle.project.getName() ?? entry.name;
+          return liveName === candidate;
+        }) ||
         this.reservedNames.has(candidate)
       ) {
         continue;
@@ -243,12 +251,14 @@ export class BrowserProjectRegistry<Extra extends object = object> {
   }
 
   async create(name: string, options?: CreateProjectOptions): Promise<string> {
-    const trimmed = name.trim();
-    if (trimmed.length === 0) throw new Error("project name is required");
+    const trimmed = normalizeProjectName(name);
     if (options?.template === "quickstart") {
       return this.createQuickStart(trimmed, options.locale);
     }
-    const existingByName = this.entries.find((entry) => entry.name === trimmed);
+    const existingByName = this.entries.find((entry) => {
+      const liveName = this.records.get(entry.id)?.handle.project.getName() ?? entry.name;
+      return liveName === trimmed;
+    });
     if (existingByName) {
       const record = await this.ensureOpen(existingByName);
       return record.projectId;
@@ -333,10 +343,14 @@ export class BrowserProjectRegistry<Extra extends object = object> {
     baseName: string,
     options?: { syncConfigName?: boolean },
   ): Promise<{ projectRoot: string; projectId: string; name: string }> {
+    if (this.closing) {
+      throw new Error("Browser project registry is closing");
+    }
     const { displayName, dirName } = await this.reserveInstallTarget(baseName);
     const storeKeyPrefix = `${storageScope()}projects/${dirName}`;
     let fsPort: OpfsFsPort | undefined;
     let record: ProjectRecord | undefined;
+    let releaseReservedProjectId: (() => void) | undefined;
     try {
       fsPort = await OpfsFsPort.open(storeKeyPrefix);
       await extractMarketplaceProjectArchive(archive, fsPort);
@@ -347,18 +361,24 @@ export class BrowserProjectRegistry<Extra extends object = object> {
         createdAt: Date.now(),
         lastOpened: new Date().toISOString(),
       };
-      record = await this.ensureOpen(entry);
+      const opened = await this.doOpen(entry, { fsPort, deferPublish: true });
+      record = opened.record;
+      releaseReservedProjectId = opened.releaseReservedProjectId;
       if (options?.syncConfigName) {
         const currentConfig = record.handle.project.config.get();
         if (currentConfig.name !== displayName) {
           await record.handle.project.config.write({ ...currentConfig, name: displayName });
         }
       }
+      const finalName = record.handle.project.getName();
+      record.entry = { ...record.entry, name: finalName };
       await this.persistUpdate((current) => [...current, record!.entry]);
+      this.failedWarmupByDir.delete(entry.dirName);
+      this.records.set(record.projectId, record);
       return {
         projectRoot: record.handle.project.rootPath,
         projectId: record.projectId,
-        name: displayName,
+        name: finalName,
       };
     } catch (err) {
       if (record) {
@@ -375,6 +395,7 @@ export class BrowserProjectRegistry<Extra extends object = object> {
       }
       throw err;
     } finally {
+      releaseReservedProjectId?.();
       this.reservedNames.delete(displayName);
       this.reservedDirs.delete(dirName);
     }
@@ -383,7 +404,9 @@ export class BrowserProjectRegistry<Extra extends object = object> {
   async installFromZip(zipBytes: Uint8Array): Promise<{ projectRoot: string; projectId: string }> {
     const archive = parseMarketplaceProjectZip(zipBytes, { skipEntry: isBrowserIgnoredProjectEntry });
     const baseName = normalizeProjectDisplayName(archive.folderName) || "project";
-    const { projectRoot, projectId } = await this.installArchive(archive, baseName);
+    const { projectRoot, projectId } = await this.installArchive(archive, baseName, {
+      syncConfigName: true,
+    });
     return { projectRoot, projectId };
   }
 
@@ -477,9 +500,43 @@ export class BrowserProjectRegistry<Extra extends object = object> {
       }
       this.reservedProjectIds.add(projectId);
       reservedId = projectId;
-      record = { projectId, entry: { ...entry, id: projectId }, handle, fsPort, rpc };
+      const resolvedName = options?.deferPublish ? entry.name : handle.project.getName();
+      record = {
+        projectId,
+        entry: { ...entry, id: projectId, name: resolvedName, lastOpened: new Date().toISOString() },
+        handle,
+        fsPort,
+        rpc,
+      };
 
-      record.entry.lastOpened = new Date().toISOString();
+      const recordRef = record;
+      handle.ctx.on("project/updated", async () => {
+        if (this.records.get(projectId) !== recordRef) return;
+        try {
+          let updatedEntry: RegistryEntry | undefined;
+          await this.persistUpdate((current) => {
+            if (this.records.get(projectId) !== recordRef) return null;
+            const persistedIndex = current.findIndex((candidate) => candidate.dirName === entry.dirName);
+            if (persistedIndex < 0) return null;
+            const latestName = handle.project.getName();
+            const nextEntry: RegistryEntry = {
+              ...current[persistedIndex],
+              id: projectId,
+              name: latestName,
+            };
+            updatedEntry = nextEntry;
+            const next = [...current];
+            next[persistedIndex] = nextEntry;
+            return next;
+          });
+          if (updatedEntry && this.records.get(projectId) === recordRef) {
+            recordRef.entry = updatedEntry;
+          }
+        } catch (err) {
+          this.logger.warn({ err, projectId }, "failed to persist updated project name to registry");
+        }
+      });
+
       if (options?.deferPublish) {
         handoffReservedId = true;
         const idToRelease = reservedId;
@@ -529,7 +586,7 @@ export class BrowserProjectRegistry<Extra extends object = object> {
   private toProjectInfo(record: ProjectRecord): RpcProjectInfo {
     return {
       id: record.projectId,
-      name: record.entry.name,
+      name: record.handle.project.getName(),
       rootPath: record.handle.project.rootPath,
       lastOpened: record.entry.lastOpened,
     };

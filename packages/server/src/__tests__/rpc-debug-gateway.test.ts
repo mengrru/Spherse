@@ -200,7 +200,7 @@ describe("connection.capabilities through createMultiProjectServer", () => {
         "data.read",
       ]),
     );
-    expect(listed.projects[0].methods).toHaveLength(69);
+    expect(listed.projects[0].methods).toHaveLength(71);
     expect(listed.app).toEqual(empty.app);
 
     await server.registry.remove(record.projectId);

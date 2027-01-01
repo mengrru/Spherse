@@ -6,14 +6,17 @@ import {
   MAX_FLOATING_PANEL_DEFAULT_WIDTH,
   MAX_FLOATING_PANEL_OFFSET,
   MAX_FLOATING_PANELS,
+  MAX_PROJECT_NAME_LENGTH as CONTRACT_MAX_PROJECT_NAME_LENGTH,
   MIN_FLOATING_PANEL_HEIGHT,
   MIN_FLOATING_PANEL_WIDTH,
 } from "@spherse/contracts";
-import { FLOATING_PANEL_LIMITS } from "@spherse/core";
+import { FLOATING_PANEL_LIMITS, MAX_PROJECT_NAME_LENGTH } from "@spherse/core";
 import { settingsProjectGroup } from "../../../methods/settings-project-group.js";
 import { dataOf, projectPool, type GroupedProject } from "./support.js";
 
 const SETTINGS_METHODS = [
+  "settings.getBasicInfo",
+  "settings.updateBasicInfo",
   "settings.getAiAccess",
   "settings.updateAiAccess",
   "settings.getWelcomePage",
@@ -40,7 +43,7 @@ describe("rpc-settings-project on a real core project", () => {
 
   afterEach(() => pool.closeAll());
 
-  it("registers the twelve project-level settings methods and none of the model settings methods", async () => {
+  it("registers the fourteen project-level settings methods and none of the model settings methods", async () => {
     const project = await pool.open({ groups: [settingsProjectGroup] });
 
     expect(settingsProjectGroup).toMatchObject({ name: "rpc-settings-project", inject: ["project"], optional: false });
@@ -51,6 +54,36 @@ describe("rpc-settings-project on a real core project", () => {
         error: { code: -32601, message: `Method not found: ${method}` },
       });
     }
+  });
+
+  it("settings.getBasicInfo / updateBasicInfo read, validate, and persist project name to project.yaml", async () => {
+    const project = await pool.open({ groups: [settingsProjectGroup] });
+
+    expect(CONTRACT_MAX_PROJECT_NAME_LENGTH).toBe(MAX_PROJECT_NAME_LENGTH);
+    const initial = dataOf<{ ok: boolean; name: string }>(await project.call("settings.getBasicInfo"));
+    expect(initial.ok).toBe(true);
+    expect(initial.name.length).toBeGreaterThan(0);
+
+    expect(dataOf(await project.call("settings.updateBasicInfo", { name: "  My Renamed Space  " }))).toEqual({
+      ok: true,
+      name: "My Renamed Space",
+    });
+    expect(projectYaml(project)).toContain("name: My Renamed Space");
+    expect(dataOf(await project.call("settings.getBasicInfo"))).toEqual({
+      ok: true,
+      name: "My Renamed Space",
+    });
+
+    for (const badName of ["", "   ", "bad\nname", "a".repeat(MAX_PROJECT_NAME_LENGTH + 1)]) {
+      expect(await project.call("settings.updateBasicInfo", { name: badName })).toMatchObject({
+        ok: false,
+        error: { code: -32602 },
+      });
+    }
+    expect(dataOf(await project.call("settings.getBasicInfo"))).toEqual({
+      ok: true,
+      name: "My Renamed Space",
+    });
   });
 
   it("settings.getAiAccess / updateAiAccess persist normalized denied paths to project.yaml", async () => {

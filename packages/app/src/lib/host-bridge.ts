@@ -80,8 +80,8 @@ export interface ProjectSessionHostApi {
 export interface DesktopProjectHostApi {
   selectDirectory(): Promise<string | null>;
   selectSkillZip(): Promise<string | null>;
-  openProject(projectRoot: string): Promise<{ projectId: string } | null>;
-  addOpenProject(projectId: string, projectRoot: string): Promise<void>;
+  openProject(projectRoot: string): Promise<{ projectId: string; name?: string } | null>;
+  addOpenProject(projectId: string, projectRoot: string, name?: string): Promise<void>;
   closeProject(projectId: string, projectPath: string): Promise<void>;
   openProjectFolder(projectRoot: string): Promise<void>;
   openFileExternal(absolutePath: string): Promise<void>;

@@ -1,4 +1,5 @@
 import { Avatar, AvatarFallback } from "../../components/ui/avatar";
+import { projectNameInitial } from "../../lib/project-name";
 import { cn } from "../../lib/utils";
 
 interface ProjectAvatarProps {
@@ -18,7 +19,7 @@ export function ProjectAvatar({
   onContextMenu,
   className,
 }: ProjectAvatarProps) {
-  const letter = name.charAt(0).toUpperCase();
+  const letter = projectNameInitial(name);
 
   return (
     <Avatar

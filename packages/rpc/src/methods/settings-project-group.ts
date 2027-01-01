@@ -7,6 +7,18 @@ export const settingsProjectGroup = defineProjectGroup({
   name: "rpc-settings-project",
   inject: ["project"],
   methods: {
+    "settings.getBasicInfo": (ctx) => {
+      const project = ctx.project;
+      return () => parseContract(schemas.basicInfoSettingsResponse, { ok: true, ...project.getBasicInfo() });
+    },
+    "settings.updateBasicInfo": (ctx) => {
+      const project = ctx.project;
+      return async (params) =>
+        parseContract(schemas.basicInfoSettingsResponse, {
+          ok: true,
+          ...(await project.updateName(params.name)),
+        });
+    },
     "settings.getAiAccess": (ctx) => {
       const project = ctx.project;
       return () => parseContract(schemas.aiAccessSettingsResponse, { ok: true, ...project.getAiAccessSettings() });

@@ -18,17 +18,62 @@ describe("createManageProjectConfigTool", () => {
     return createManageProjectConfigTool(opened.handle.project);
   }
 
-  it("reads settings with null welcomePage, null sidePanel, and empty floatingPanels by default", async () => {
+  it("reads settings with name, null welcomePage, null sidePanel, and empty floatingPanels by default", async () => {
     const result = await makeTool().execute("tc", { action: "read" }, undefined);
     expect(result.details.error).toBeUndefined();
     expect(JSON.parse(firstText(result))).toEqual({
+      name: "TestProject",
       welcomePage: { path: null },
       sidePanel: { path: null },
       floatingPanels: [],
     });
+    expect(result.details.name).toBe("TestProject");
     expect(result.details.welcomePagePath).toBeNull();
     expect(result.details.sidePanelPath).toBeNull();
     expect(result.details.floatingPanels).toEqual([]);
+  });
+
+  it("updates the project name, persists to project.yaml, and emits project/updated", async () => {
+    const events: Array<{ projectId: string; name: string }> = [];
+    opened.handle.ctx.on("project/updated", (payload) => {
+      events.push(payload);
+    });
+
+    const result = await makeTool().execute(
+      "tc-name",
+      { action: "update_name", name: "  🚀 新空间名称  " },
+      undefined,
+    );
+    expect(result.details.error).toBeUndefined();
+    expect(result.details.name).toBe("🚀 新空间名称");
+    expect(firstText(result)).toContain('Project name updated to "🚀 新空间名称".');
+    expect(events).toEqual([{ projectId: opened.handle.project.projectId, name: "🚀 新空间名称" }]);
+
+    const raw = YAML.parse(await readFile(opened.root, ".spherse/project.yaml"));
+    expect(raw.name).toBe("🚀 新空间名称");
+
+    const readBack = await makeTool().execute("tc-read", { action: "read" }, undefined);
+    expect(readBack.details.name).toBe("🚀 新空间名称");
+    expect(JSON.parse(firstText(readBack)).name).toBe("🚀 新空间名称");
+  });
+
+  it("validates name parameter on update_name", async () => {
+    const missing = await makeTool().execute("tc", { action: "update_name" }, undefined);
+    expect(missing.details.error).toBe(true);
+    expect(firstText(missing)).toContain("name");
+
+    const empty = await makeTool().execute("tc", { action: "update_name", name: "   " }, undefined);
+    expect(empty.details.error).toBe(true);
+
+    const ctrl = await makeTool().execute("tc", { action: "update_name", name: "Bad\nName" }, undefined);
+    expect(ctrl.details.error).toBe(true);
+
+    const tooLong = await makeTool().execute(
+      "tc",
+      { action: "update_name", name: "a".repeat(65) },
+      undefined,
+    );
+    expect(tooLong.details.error).toBe(true);
   });
 
   it("sets the welcome page to a valid user file path", async () => {
@@ -118,6 +163,7 @@ describe("createManageProjectConfigTool", () => {
     const readBack = await makeTool().execute("tc", { action: "read" }, undefined);
     expect(readBack.details.sidePanelPath).toBe("panel/index.htm");
     expect(JSON.parse(firstText(readBack))).toEqual({
+      name: "TestProject",
       welcomePage: { path: null },
       sidePanel: { path: "panel/index.htm" },
       floatingPanels: [],

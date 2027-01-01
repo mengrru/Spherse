@@ -141,6 +141,34 @@ describe("browser worker rpc", () => {
     expect(app.registry.getInfo("missing-project")).toBeUndefined();
   });
 
+  it("renames a project via settings.updateBasicInfo and syncs registry, connection.projects, and export filename", async () => {
+    try {
+      const initial = await client.call<{ ok: boolean; name: string }>("settings.getBasicInfo", {
+        projectId,
+      });
+      expect(initial).toEqual({ ok: true, name: "demo" });
+
+      const updated = await client.call<{ ok: boolean; name: string }>("settings.updateBasicInfo", {
+        projectId,
+        name: "  我的新空间  ",
+      });
+      expect(updated).toEqual({ ok: true, name: "我的新空间" });
+
+      const list = await client.call<Array<{ id: string; name: string }>>("connection.projects");
+      expect(list.find((entry) => entry.id === projectId)?.name).toBe("我的新空间");
+
+      const info = await client.call<{ id: string; name: string }>("connection.projectInfo", {
+        projectId,
+      });
+      expect(info.name).toBe("我的新空间");
+
+      const exported = await app.exportProjectZip(projectId, { mode: "full" });
+      expect(exported.filename).toBe("spherse空间备份-我的新空间.zip");
+    } finally {
+      await client.call("settings.updateBasicInfo", { projectId, name: "demo" });
+    }
+  });
+
   it("answers connection.capabilities with the host-level methods and the live project tables", async () => {
     const capabilities = await client.call<ConnectionCapabilitiesResponse>("connection.capabilities");
 
@@ -152,7 +180,7 @@ describe("browser worker rpc", () => {
     expect(capabilities.projects[0].methods).toEqual(
       expect.arrayContaining(["agents.list", "attachments.upload", "content.upload", "skills.create", "triggers.list"]),
     );
-    expect(capabilities.projects[0].methods).toHaveLength(67);
+    expect(capabilities.projects[0].methods).toHaveLength(69);
     expect(capabilities.projects[0].methods).not.toContain("agents.getMcp");
     expect(capabilities.projects[0].methods).not.toContain("agents.updateMcp");
     for (const method of capabilities.projects[0].methods) {
@@ -163,7 +191,7 @@ describe("browser worker rpc", () => {
     try {
       const grown = await client.call<ConnectionCapabilitiesResponse>("connection.capabilities");
       expect(grown.projects.map((project) => project.projectId).sort()).toEqual([projectId, secondId].sort());
-      expect(grown.projects.find((project) => project.projectId === secondId)!.methods).toHaveLength(67);
+      expect(grown.projects.find((project) => project.projectId === secondId)!.methods).toHaveLength(69);
     } finally {
       await app.registry.remove(secondId);
     }
@@ -668,7 +696,7 @@ describe("browser worker rpc", () => {
   it("serves the whole contract map except server-only and gated MCP methods", async () => {
     const served = new Set([...app.appRpc.methods.keys(), ...app.projectMethods.keys()]);
 
-    expect(served.size).toBe(83 + 5);
+    expect(served.size).toBe(85 + 5);
     expect(Object.keys(rpcMethodSchemas).filter((method) => !served.has(method)).sort()).toEqual([
       "agents.getMcp",
       "agents.updateMcp",

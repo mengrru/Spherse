@@ -37,6 +37,7 @@ export interface ProjectRegistryOptions<Extra extends object = object> {
   channels?: ReadonlyArray<AnyRpcChannel>;
   config?: Extra;
   onProjectRemoved?: (projectId: string) => void;
+  onProjectUpdated?: (info: ProjectInfo) => void | Promise<void>;
 }
 
 export class ProjectRegistry<Extra extends object = object> {
@@ -52,6 +53,7 @@ export class ProjectRegistry<Extra extends object = object> {
   private readonly channels: ReadonlyArray<AnyRpcChannel> | undefined;
   private readonly config: Extra | undefined;
   private readonly onProjectRemoved: ((projectId: string) => void) | undefined;
+  private readonly onProjectUpdated: ((info: ProjectInfo) => void | Promise<void>) | undefined;
 
   constructor(logger: Logger, options: ProjectRegistryOptions<Extra>) {
     this.logger = logger;
@@ -62,6 +64,7 @@ export class ProjectRegistry<Extra extends object = object> {
     this.channels = options.channels;
     this.config = options.config;
     this.onProjectRemoved = options.onProjectRemoved;
+    this.onProjectUpdated = options.onProjectUpdated;
   }
 
   async register(projectRoot: string, options?: RegisterOptions): Promise<ProjectRecord> {
@@ -124,6 +127,15 @@ export class ProjectRegistry<Extra extends object = object> {
     if (options?.lastOpened) {
       this.lastOpenedMap.set(projectId, options.lastOpened);
     }
+    if (this.onProjectUpdated && typeof handle.ctx?.on === "function") {
+      const callback = this.onProjectUpdated;
+      handle.ctx.on("project/updated", async () => {
+        if (this.projects.get(projectId) !== record) return;
+        const info = this.getInfo(projectId);
+        if (!info) return;
+        await callback(info);
+      });
+    }
     return record;
   }
 
@@ -148,7 +160,7 @@ export class ProjectRegistry<Extra extends object = object> {
     for (const [id, record] of this.projects) {
       const rootPath = record.handle.project.rootPath;
       const lastOpened = this.lastOpenedMap.get(id);
-      result.push({ id, name: path.basename(rootPath), rootPath, lastOpened });
+      result.push({ id, name: record.handle.project.getName(), rootPath, lastOpened });
     }
     result.sort((a, b) => {
       const ta = a.lastOpened ?? "";
@@ -163,7 +175,7 @@ export class ProjectRegistry<Extra extends object = object> {
     if (!record) return undefined;
     const rootPath = record.handle.project.rootPath;
     const lastOpened = this.lastOpenedMap.get(projectId);
-    return { id: projectId, name: path.basename(rootPath), rootPath, lastOpened };
+    return { id: projectId, name: record.handle.project.getName(), rootPath, lastOpened };
   }
 
   setLastOpened(projectId: string, lastOpened: string): void {

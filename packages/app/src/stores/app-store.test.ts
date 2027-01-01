@@ -213,7 +213,7 @@ describe("useAppStore openProjectAtPath", () => {
       name: "market-world",
     });
     expect(useAppStore.getState().activeProjectId).toBe("market-1");
-    expect(addOpenProject).toHaveBeenCalledWith("market-1", "/tmp/market-world");
+    expect(addOpenProject).toHaveBeenCalledWith("market-1", "/tmp/market-world", "market-world");
     expect(setLastActiveProject).toHaveBeenCalledWith("market-1");
   });
 
@@ -717,5 +717,39 @@ describe("useAppStore restoreProjects initialGate", () => {
       recordRestoreError: true,
     });
     expect(useAppStore.getState().restoreError).toBeNull();
+  });
+});
+
+describe("useAppStore project rename and openProjectAtPath name sync", () => {
+  beforeEach(() => {
+    setupStoreTest(false);
+  });
+
+  it("uses the project name returned by desktopProject.openProject and updates it via setProjectName", async () => {
+    const addOpenProject = vi.fn(async () => {});
+    const bridge = createMockHostBridge({
+      desktopProject: {
+        selectDirectory: vi.fn(async () => null),
+        selectSkillZip: vi.fn(async () => null),
+        openProject: vi.fn(async () => ({ projectId: "p-custom", name: "My Custom World" })),
+        addOpenProject,
+        closeProject: vi.fn(async () => {}),
+        openProjectFolder: vi.fn(async () => {}),
+        openFileExternal: vi.fn(async () => {}),
+        downloadFile: vi.fn(async () => {}),
+      },
+    });
+
+    const projectId = await useAppStore.getState().openProjectAtPath(bridge, "/spaces/folder-raw");
+    expect(projectId).toBe("p-custom");
+    expect(useAppStore.getState().projects.get("p-custom")?.name).toBe("My Custom World");
+    expect(addOpenProject).toHaveBeenCalledWith("p-custom", "/spaces/folder-raw", "My Custom World");
+
+    const mapBefore = useAppStore.getState().projects;
+    useAppStore.getState().setProjectName("p-custom", "My Custom World");
+    expect(useAppStore.getState().projects).toBe(mapBefore);
+
+    useAppStore.getState().setProjectName("p-custom", "Renamed World");
+    expect(useAppStore.getState().projects.get("p-custom")?.name).toBe("Renamed World");
   });
 });

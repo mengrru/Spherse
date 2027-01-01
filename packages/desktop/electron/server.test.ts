@@ -15,8 +15,9 @@ const addedHosts: string[] = [];
 const removedHosts: string[] = [];
 let currentHosts = new Set<string>();
 
-const { appMock } = vi.hoisted(() => ({
+const { appMock, updateOpenProjectNameMock } = vi.hoisted(() => ({
   appMock: { getVersion: () => "0.0.0-test", isPackaged: false },
+  updateOpenProjectNameMock: vi.fn(),
 }));
 
 vi.mock("electron", () => ({
@@ -50,6 +51,7 @@ vi.mock("./settings.js", () => ({
   getMobileAccess: () => ({ ...mobileStore, mode: mobileStore.mode ?? "quick" }),
   getModelSettingsPath: () => "/tmp/spherse-test-userdata/model-settings.json",
   getLocale: () => "zh-CN",
+  updateOpenProjectName: (...args: unknown[]) => updateOpenProjectNameMock(...args),
 }));
 
 vi.mock("./tunnel/manager.js", () => ({
@@ -80,6 +82,14 @@ describe("rpc debug gateway switch", () => {
     appMock.isPackaged = true;
     await ensureServer();
     expect(vi.mocked(createMultiProjectServer).mock.calls.at(-1)?.[0]).toMatchObject({ rpcDebug: false });
+  });
+
+  it("wires onProjectUpdated to updateOpenProjectName", async () => {
+    updateOpenProjectNameMock.mockClear();
+    await ensureServer();
+    const opts = vi.mocked(createMultiProjectServer).mock.calls.at(-1)?.[0];
+    await opts?.onProjectUpdated?.({ id: "p1", name: "Renamed", rootPath: "/safe/p1" });
+    expect(updateOpenProjectNameMock).toHaveBeenCalledWith("p1", "Renamed", "/safe/p1");
   });
 });
 

@@ -61,9 +61,9 @@ describe("server rpc method map guard", () => {
     expect([...SERVER_ONLY_METHODS].sort()).toEqual(["images.export", "skills.install"]);
   });
 
-  it("serves the 85 base and 2 server-only methods exactly once, with the contract map's params", () => {
-    expect(SERVER_METHODS).toHaveLength(87);
-    expect(new Set(SERVER_METHODS).size).toBe(87);
+  it("serves the 87 base and 2 server-only methods exactly once, with the contract map's params", () => {
+    expect(SERVER_METHODS).toHaveLength(89);
+    expect(new Set(SERVER_METHODS).size).toBe(89);
     expect(SERVER_METHODS).toEqual(expect.arrayContaining([...SERVER_ONLY_METHODS, "connection.capabilities"]));
     for (const group of [...appRpcGroups, ...projectRpcGroups]) {
       for (const [key, schema] of group.methodSchemas) {

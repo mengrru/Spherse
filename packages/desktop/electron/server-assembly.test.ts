@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 
 let userDataDir = "";
+const updateOpenProjectNameMock = vi.fn();
 
 vi.mock("electron", () => ({
   app: { getVersion: () => "0.0.0-test", isPackaged: false },
@@ -14,6 +15,7 @@ vi.mock("./settings.js", () => ({
   getMobileAccess: () => ({ enabled: false, mode: "quick" }),
   getModelSettingsPath: () => path.join(userDataDir, "model-settings.json"),
   getLocale: () => "zh-CN",
+  updateOpenProjectName: (...args: unknown[]) => updateOpenProjectNameMock(...args),
 }));
 
 vi.mock("./tunnel/manager.js", () => ({
@@ -182,6 +184,44 @@ describe("desktop server assembly with real @spherse/server", () => {
       });
     } finally {
       await unregisterProject(projectId);
+      fs.rmSync(projectRoot, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it("project basic info contract: settings.updateBasicInfo persists project.yaml, syncs connection.projects, and triggers updateOpenProjectName", async () => {
+    updateOpenProjectNameMock.mockClear();
+    const projectRoot = fs.mkdtempSync(path.join(userDataDir, "basic-info-contract-"));
+    const registered = await registerProject(projectRoot);
+    try {
+      expect(registered.name).toBe(path.basename(projectRoot));
+      expect(await rpc("settings.getBasicInfo", { projectId: registered.projectId })).toEqual({
+        ok: true,
+        name: path.basename(projectRoot),
+      });
+
+      const updated = await rpc("settings.updateBasicInfo", {
+        projectId: registered.projectId,
+        name: "  桌面空间新名称  ",
+      });
+      expect(updated).toEqual({ ok: true, name: "桌面空间新名称" });
+      expect(
+        fs.readFileSync(path.join(projectRoot, ".spherse", "project.yaml"), "utf8"),
+      ).toContain("name: 桌面空间新名称");
+      expect(updateOpenProjectNameMock).toHaveBeenCalledWith(
+        registered.projectId,
+        "桌面空间新名称",
+        path.resolve(projectRoot),
+      );
+
+      const projects = (await rpc("connection.projects")) as Array<{ id: string; name: string }>;
+      expect(projects.find((entry) => entry.id === registered.projectId)?.name).toBe("桌面空间新名称");
+
+      await unregisterProject(registered.projectId);
+      const reopened = await registerProject(projectRoot);
+      expect(reopened.projectId).toBe(registered.projectId);
+      expect(reopened.name).toBe("桌面空间新名称");
+    } finally {
+      await unregisterProject(registered.projectId);
       fs.rmSync(projectRoot, { recursive: true, force: true });
     }
   }, 60_000);

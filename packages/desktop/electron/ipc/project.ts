@@ -6,10 +6,17 @@ import { isInsideAnyOpenProject } from "./open-file-path.js";
 import { handleMainFrameIpc } from "./guard.js";
 import { isInsideUnsafeZone } from "../unsafe-location.js";
 import { translate, normalizeLocale } from "@spherse/i18n";
-import { registerProject, unregisterProject, getServerPort, setProjectLastOpened } from "../server.js";
+import {
+  registerProject,
+  unregisterProject,
+  getServerPort,
+  setProjectLastOpened,
+  getRegisteredProjectName,
+} from "../server.js";
 import {
   getOpenProjects,
   addOpenProject,
+  updateOpenProjectName,
   removeOpenProject,
   setLastActiveProject,
   getLastActiveProject,
@@ -160,8 +167,12 @@ export function registerProjectIpc(
     return getServerPort();
   });
 
-  handleMainFrameIpc("add-open-project", getWindow, async (_event, projectId: string, projectPath: string) => {
-    addOpenProject(projectId, projectPath);
+  handleMainFrameIpc("add-open-project", getWindow, async (_event, projectId: string, projectPath: string, name?: unknown) => {
+    const resolvedName =
+      typeof name === "string" && name.trim().length > 0
+        ? name.trim()
+        : getRegisteredProjectName(projectId);
+    addOpenProject(projectId, projectPath, resolvedName);
   });
 
   handleMainFrameIpc("restore-projects", getWindow, async () => {
@@ -169,8 +180,12 @@ export function registerProjectIpc(
     const results: Array<{ id: string; path: string; name: string; lastOpened: string }> = [];
     for (const entry of entries) {
       try {
-        const { projectId } = await registerProject(entry.path, { lastOpened: entry.lastOpened });
-        results.push({ id: projectId, path: entry.path, name: entry.name, lastOpened: entry.lastOpened });
+        const registered = await registerProject(entry.path, { lastOpened: entry.lastOpened });
+        const resolvedName = registered.name ?? entry.name;
+        if (resolvedName !== entry.name || registered.projectId !== entry.id) {
+          updateOpenProjectName(registered.projectId, resolvedName, entry.path);
+        }
+        results.push({ id: registered.projectId, path: entry.path, name: resolvedName, lastOpened: entry.lastOpened });
       } catch (err) {
         console.error(`[restore-projects] failed to open project at ${entry.path}:`, err);
       }

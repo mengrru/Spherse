@@ -104,13 +104,14 @@ export function getOpenProjects(): OpenProjectEntry[] {
   return settingsStore.get("openProjects") ?? [];
 }
 
-export function addOpenProject(projectId: string, projectPath: string): void {
+export function addOpenProject(projectId: string, projectPath: string, name?: string): void {
   const projects = getOpenProjects();
   const idx = projects.findIndex((p) => p.path === projectPath);
+  const resolvedName = typeof name === "string" && name.trim().length > 0 ? name.trim() : path.basename(projectPath);
   const entry: OpenProjectEntry = {
     id: projectId,
     path: projectPath,
-    name: path.basename(projectPath),
+    name: resolvedName,
     lastOpened: new Date().toISOString(),
   };
   if (idx >= 0) {
@@ -118,6 +119,20 @@ export function addOpenProject(projectId: string, projectPath: string): void {
   } else {
     projects.push(entry);
   }
+  settingsStore.set("openProjects", projects);
+}
+
+export function updateOpenProjectName(projectId: string, name: string, projectPath?: string): void {
+  const trimmed = name.trim();
+  if (!trimmed) return;
+  const projects = getOpenProjects();
+  const entry =
+    (projectPath !== undefined ? projects.find((p) => p.path === projectPath) : undefined) ??
+    projects.find((p) => p.id === projectId);
+  if (!entry) return;
+  if (entry.name === trimmed && entry.id === projectId) return;
+  entry.id = projectId;
+  entry.name = trimmed;
   settingsStore.set("openProjects", projects);
 }
 

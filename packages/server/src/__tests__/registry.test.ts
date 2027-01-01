@@ -51,9 +51,31 @@ function createLogger() {
   return log as unknown as Logger & typeof log;
 }
 
-function createHandle(projectId = "p1", root = "/proj/p1"): FakeHandle {
+function createHandle(projectId = "p1", root = "/proj/p1", name = path.basename(root)): FakeHandle {
+  const listeners = new Map<string, Array<(...args: unknown[]) => unknown>>();
   return {
-    project: { projectId, rootPath: root, regenerateProjectId: vi.fn() },
+    ctx: {
+      on: vi.fn((event: string, listener: (...args: unknown[]) => unknown) => {
+        const list = listeners.get(event) ?? [];
+        list.push(listener);
+        listeners.set(event, list);
+        return () => {
+          const next = (listeners.get(event) ?? []).filter((fn) => fn !== listener);
+          listeners.set(event, next);
+        };
+      }),
+      emitTest: async (event: string, ...args: unknown[]) => {
+        for (const fn of listeners.get(event) ?? []) {
+          await fn(...args);
+        }
+      },
+    },
+    project: {
+      projectId,
+      rootPath: root,
+      getName: vi.fn(() => name),
+      regenerateProjectId: vi.fn(),
+    },
     sessions: { setDefaultModel: vi.fn(), setSampling: vi.fn(), setThinkingLevel: vi.fn() },
     fiber: { dispose: vi.fn(async () => {}) },
   } as unknown as FakeHandle;
@@ -499,5 +521,50 @@ describe("ProjectRegistry removal lifecycle", () => {
     await expect(removal).rejects.toThrow("shutdown boom");
     const record = await registering;
     expect(record.projectId).toBe("p3");
+  });
+
+  it("listInfo and getInfo return project.getName() and trigger onProjectUpdated when project/updated fires", async () => {
+    let currentName = "Custom Space";
+    const handle = createHandle("p1", "/proj/folder-name", currentName);
+    (handle.project as unknown as { getName: ReturnType<typeof vi.fn> }).getName.mockImplementation(
+      () => currentName,
+    );
+    createProjectMock.mockResolvedValue(handle);
+
+    const onProjectUpdated = vi.fn();
+    const logger = createLogger();
+    const chatHub: ProjectChatHub = { startDetachedRun: vi.fn(), closeRuntime: vi.fn() };
+    let registry: ProjectRegistry;
+    const fanout = createRunConfigFanout({
+      listProjects: () => registry.records().map((record) => record.handle),
+    });
+    registry = new ProjectRegistry(logger, {
+      host: {} as Context,
+      chatHub,
+      fanout,
+      groups: [],
+      onProjectUpdated,
+    });
+
+    await registry.register("/proj/folder-name");
+    expect(registry.getInfo("p1")?.name).toBe("Custom Space");
+    expect(registry.listInfo()[0]?.name).toBe("Custom Space");
+
+    currentName = "Renamed Space";
+    await (handle.ctx as unknown as { emitTest: (e: string, p: unknown) => Promise<void> }).emitTest(
+      "project/updated",
+      { projectId: "p1", name: "Renamed Space" },
+    );
+    expect(onProjectUpdated).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "p1", name: "Renamed Space", rootPath: path.resolve("/proj/folder-name") }),
+    );
+
+    await registry.remove("p1");
+    onProjectUpdated.mockClear();
+    await (handle.ctx as unknown as { emitTest: (e: string, p: unknown) => Promise<void> }).emitTest(
+      "project/updated",
+      { projectId: "p1", name: "After Remove" },
+    );
+    expect(onProjectUpdated).not.toHaveBeenCalled();
   });
 });

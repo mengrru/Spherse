@@ -93,6 +93,8 @@ const modelSettings = {
 };
 
 const projectService = {
+  getBasicInfo: vi.fn(() => ({ name: "Alpha Space" })),
+  updateName: vi.fn(async (name: string) => ({ name })),
   getAiAccessSettings: vi.fn(() => ({ deniedPaths: ["/secret"] })),
   updateAiAccessSettings: vi.fn(async () => ({ deniedPaths: ["/next"] })),
   getWelcomePageSettings: vi.fn(() => ({ path: "welcome.md" })),
@@ -233,6 +235,18 @@ describe("rpc settings methods (global)", () => {
 });
 
 describe("rpc settings methods (project)", () => {
+  it("settings.getBasicInfo returns project name", async () => {
+    const frame = await call("settings.getBasicInfo", { projectId: "p1" });
+    expect(projectService.getBasicInfo).toHaveBeenCalled();
+    expect(frame.data).toEqual({ ok: true, name: "Alpha Space" });
+  });
+
+  it("settings.updateBasicInfo forwards project name", async () => {
+    const frame = await call("settings.updateBasicInfo", { projectId: "p1", name: "New Alpha" });
+    expect(projectService.updateName).toHaveBeenCalledWith("New Alpha");
+    expect(frame.data).toEqual({ ok: true, name: "New Alpha" });
+  });
+
   it("settings.getAiAccess returns denied paths", async () => {
     const frame = await call("settings.getAiAccess", { projectId: "p1" });
     expect(projectService.getAiAccessSettings).toHaveBeenCalled();

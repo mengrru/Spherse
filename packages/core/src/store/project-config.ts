@@ -27,6 +27,7 @@ const HTML_PAGE_EXTENSIONS = new Set(["html", "htm"]);
 const DRIVE_PREFIX_RE = /^[a-zA-Z]:/;
 const FLOATING_PANEL_ID_RE = /^[a-zA-Z0-9_-]{1,32}$/;
 const MAX_FLOATING_PANEL_NAME_LENGTH = 64;
+export const MAX_PROJECT_NAME_LENGTH = 64;
 const VALID_FLOATING_PANEL_ANCHORS = new Set<FloatingPanelAnchor>([
   "top-left",
   "top-right",
@@ -73,6 +74,51 @@ function normalizeProjectPagePath(input: string, extensions: ReadonlySet<string>
 const normalizeWelcomePagePath = (input: string) => normalizeProjectPagePath(input, WELCOME_PAGE_EXTENSIONS);
 const normalizeSidePanelPath = (input: string) => normalizeProjectPagePath(input, HTML_PAGE_EXTENSIONS);
 const normalizeFloatingPanelPath = (input: string) => normalizeProjectPagePath(input, HTML_PAGE_EXTENSIONS);
+
+function hasControlChar(input: string): boolean {
+  for (let i = 0; i < input.length; i += 1) {
+    const code = input.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+function stripControlCharsToSpace(input: string): string {
+  let out = "";
+  for (let i = 0; i < input.length; i += 1) {
+    const code = input.charCodeAt(i);
+    out += code <= 0x1f || code === 0x7f ? " " : input[i];
+  }
+  return out;
+}
+
+export function normalizeProjectName(input: string): string {
+  if (typeof input !== "string") {
+    throw new ValidationError("Project name must be a string");
+  }
+  const normalized = input.normalize("NFC");
+  if (hasControlChar(normalized)) {
+    throw new ValidationError("Project name must not contain control characters");
+  }
+  const trimmed = normalized.trim();
+  if (trimmed.length === 0) {
+    throw new ValidationError("Project name cannot be empty");
+  }
+  if (Array.from(trimmed).length > MAX_PROJECT_NAME_LENGTH) {
+    throw new ValidationError(
+      `Project name must be at most ${MAX_PROJECT_NAME_LENGTH} characters`,
+    );
+  }
+  return trimmed;
+}
+
+export function sanitizeStoredProjectName(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const cleaned = stripControlCharsToSpace(raw.normalize("NFC")).trim();
+  if (cleaned.length === 0) return null;
+  const truncated = Array.from(cleaned).slice(0, MAX_PROJECT_NAME_LENGTH).join("").trim();
+  return truncated.length > 0 ? truncated : null;
+}
 
 function normalizeFloatingPanelName(input: string | undefined | null): string | undefined {
   if (input === undefined || input === null) return undefined;
@@ -298,6 +344,22 @@ export class ProjectConfigStore {
 
   getProjectId(): string {
     return this.get().id;
+  }
+
+  getProjectName(fallbackName: string): string {
+    return (
+      sanitizeStoredProjectName(this.get().name) ??
+      sanitizeStoredProjectName(fallbackName) ??
+      "space"
+    );
+  }
+
+  async updateProjectName(name: string): Promise<{ name: string }> {
+    const normalized = normalizeProjectName(name);
+    await this.fileWriteMutex.run(this.relConfigPath, async () => {
+      await this.writeUnlocked({ ...this.get(), name: normalized });
+    });
+    return { name: normalized };
   }
 
   async regenerateProjectId(newId: string): Promise<void> {

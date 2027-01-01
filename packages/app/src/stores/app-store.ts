@@ -54,6 +54,7 @@ interface AppStore {
   closeProject: (bridge: HostBridge, projectId: string) => Promise<string | null>;
   openProjectFolder: (bridge: HostBridge, projectId: string) => Promise<void>;
   setActiveProject: (bridge: HostBridge, projectId: string | null) => Promise<void>;
+  setProjectName: (projectId: string, name: string) => void;
   setProjectLastRoute: (projectId: string, route: string) => Promise<void>;
 }
 
@@ -90,8 +91,12 @@ async function registerProject(
   bridge: HostBridge,
   projectId: string,
   projectPath: string,
+  projectName?: string,
 ): Promise<void> {
-  const name = projectPath.split(/[\\/]/).filter(Boolean).pop() || projectPath;
+  const name =
+    projectName?.trim() ||
+    projectPath.split(/[\\/]/).filter(Boolean).pop() ||
+    projectPath;
   const projects = new Map(get().projects);
   projects.set(projectId, {
     id: projectId,
@@ -100,7 +105,7 @@ async function registerProject(
     lastOpened: new Date().toISOString(),
   });
   set({ projects, activeProjectId: projectId });
-  await bridge.desktopProject?.addOpenProject(projectId, projectPath);
+  await bridge.desktopProject?.addOpenProject(projectId, projectPath, name);
   await bridge.project.setLastActiveProject(projectId);
 }
 
@@ -311,9 +316,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
     const result = await bridge.desktopProject?.openProject(projectRoot);
     if (!result) return null;
-    const { projectId } = result;
-    await registerProject(set, get, bridge, projectId, projectRoot);
-    return projectId;
+    await registerProject(set, get, bridge, result.projectId, projectRoot, result.name);
+    return result.projectId;
   },
 
   async closeProject(bridge, projectId) {
@@ -365,6 +369,18 @@ export const useAppStore = create<AppStore>((set, get) => ({
     if (project) {
       await bridge.project.setLastActiveProject(projectId);
     }
+  },
+
+  setProjectName(projectId, name) {
+    const project = get().projects.get(projectId);
+    if (!project || project.name === name) return;
+    set((state) => {
+      const current = state.projects.get(projectId);
+      if (!current || current.name === name) return {};
+      const projects = new Map(state.projects);
+      projects.set(projectId, { ...current, name });
+      return { projects };
+    });
   },
 
   async setProjectLastRoute(projectId, route) {

@@ -432,6 +432,8 @@ export const zhCN = {
   "project-panel.openProjectFolder": "打开空间文件夹",
   // 项目切换下拉菜单：设置（二级菜单容器，hover 展开子菜单）
   "project-panel.settings": "设置",
+  // 项目切换下拉菜单 → 设置 → 基本信息（二级菜单项，打开空间基本信息弹窗）
+  "project-panel.settings.basicInfo": "基本信息",
   // 项目切换下拉菜单 → 设置 → 首页（二级菜单项，打开首页设置弹窗）
   "project-panel.settings.welcomePage": "首页",
   // 项目切换下拉菜单 → 设置 → 主题（二级菜单项，打开主题 CSS 编辑弹窗）
@@ -1399,6 +1401,42 @@ export const zhCN = {
   "settings.closeToTrayDesc": "关闭窗口时保持 Spherse 在后台运行，可通过托盘图标重新打开",
   // 图片生成设置中默认模型下拉框的标签
   "settings.image.defaultModel": "默认生图模型",
+
+  // --- Basic Info Settings ---
+  // 空间设置 → 基本信息弹窗标题
+  "basic-info-settings.title": "基本信息",
+  // 空间设置 → 基本信息弹窗顶部简介说明
+  "basic-info-settings.description": "查看或修改当前空间的基本信息。",
+  // 空间设置 → 基本信息：空间名称输入框标签
+  "basic-info-settings.nameLabel": "空间名称",
+  // 空间设置 → 基本信息：空间名称输入框占位提示
+  "basic-info-settings.namePlaceholder": "输入空间名称",
+  // 空间设置 → 基本信息：空间名称长度计数，{count} 为当前字数，{max} 为最大字数上限
+  "basic-info-settings.nameCount": "{count} / {max}",
+  // 空间设置 → 基本信息：桌面端提示修改名称不会重命名本地文件夹
+  "basic-info-settings.nameHint": "修改名称不会重命名本地文件夹。",
+  // 空间设置 → 基本信息：名称为空时的行内校验错误
+  "basic-info-settings.nameEmpty": "空间名称不能为空",
+  // 空间设置 → 基本信息：名称超过字符上限时的行内校验错误，{max} 为最大字数上限
+  "basic-info-settings.nameTooLong": "空间名称不能超过 {max} 个字符",
+  // 空间设置 → 基本信息：名称包含控制字符时的行内校验错误
+  "basic-info-settings.nameInvalidChars": "空间名称不能包含控制字符",
+  // 空间设置 → 基本信息：仅桌面端展示的本地目录路径标签
+  "basic-info-settings.locationLabel": "本地路径",
+  // 空间设置 → 基本信息：复制本地路径图标按钮的无障碍标签与悬停提示
+  "basic-info-settings.copyPath": "复制路径",
+  // 空间设置 → 基本信息：复制本地路径成功后的 toast 提示
+  "basic-info-settings.pathCopied": "路径已复制到剪贴板",
+  // 空间设置 → 基本信息：复制本地路径失败后的 toast 提示
+  "basic-info-settings.copyPathFailed": "复制路径失败",
+  // 空间设置 → 基本信息：在文件管理器中打开本地文件夹图标按钮的无障碍标签与悬停提示
+  "basic-info-settings.openFolder": "打开文件夹",
+  // 空间设置 → 基本信息：保存成功后的 toast 提示
+  "basic-info-settings.saved": "基本信息已保存",
+  // 空间设置 → 基本信息：加载失败提示，{message} 为错误信息
+  "basic-info-settings.loadFailed": "读取基本信息失败：{message}",
+  // 空间设置 → 基本信息：保存失败提示，{message} 为错误信息
+  "basic-info-settings.saveFailed": "保存失败：{message}",
 
   // --- Home Page Settings ---
   // 首页设置弹窗标题

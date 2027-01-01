@@ -327,7 +327,7 @@ export class BrowserRpcApp {
     }
     const { filename, bytes } = await exportProjectZipBytes(
       record.fsPort,
-      record.entry.name,
+      record.handle.project.getName(),
       options,
     );
     return {

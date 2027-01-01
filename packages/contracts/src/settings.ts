@@ -1,5 +1,6 @@
 import { Type, type Static } from "@sinclair/typebox";
 
+export const MAX_PROJECT_NAME_LENGTH = 64;
 export const MAX_FLOATING_PANELS = 20;
 export const MIN_FLOATING_PANEL_WIDTH = 120;
 export const MIN_FLOATING_PANEL_HEIGHT = 80;
@@ -123,6 +124,13 @@ const imageGroupWrite = Type.Object({
 export const schemas = {
   providerCatalogItem,
   providerCatalog: Type.Record(Type.String(), providerCatalogItem),
+  basicInfoSettingsRequest: Type.Object({
+    name: Type.String(),
+  }),
+  basicInfoSettingsResponse: Type.Object({
+    ok: Type.Boolean(),
+    name: Type.String(),
+  }),
   aiAccessSettingsRequest: Type.Object({
     deniedPaths: Type.Array(Type.String()),
   }),
@@ -205,6 +213,8 @@ export const schemas = {
 
 export type ProviderCatalogItemContract = Static<typeof providerCatalogItem>;
 export type ProviderCatalogContract = Static<typeof schemas.providerCatalog>;
+export type BasicInfoSettingsRequest = Static<typeof schemas.basicInfoSettingsRequest>;
+export type BasicInfoSettingsResponse = Static<typeof schemas.basicInfoSettingsResponse>;
 export type AiAccessSettingsRequest = Static<typeof schemas.aiAccessSettingsRequest>;
 export type AiAccessSettingsResponse = Static<typeof schemas.aiAccessSettingsResponse>;
 export type WelcomePageSettingsRequest = Static<typeof schemas.welcomePageSettingsRequest>;

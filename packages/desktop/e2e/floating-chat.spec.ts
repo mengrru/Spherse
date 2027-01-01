@@ -14,13 +14,14 @@ const appRoot = path.resolve(__dirname, "..");
 const mainEntry = path.join(appRoot, "dist", "main", "index.js");
 const rendererEntry = path.join(appRoot, "dist", "renderer", "index.html");
 
-async function createFloatingChatProject(options: { quickLinks?: string[] } = {}) {
+async function createFloatingChatProject(options: { quickLinks?: string[]; name?: string } = {}) {
   const root = await mkdtemp(path.join(tmpdir(), "spherse-e2e-float-"));
   await mkdir(path.join(root, ".spherse", "agents"), { recursive: true });
   const projectId = Math.random().toString(36).slice(2, 10);
+  const projectName = options.name ?? "Test";
   await writeFile(
     path.join(root, ".spherse", "project.yaml"),
-    `id: ${projectId}\nname: Test\ncreated: ${Date.now()}\ndefaultModel: gemini-2.5-pro\n`,
+    `id: ${projectId}\nname: ${projectName}\ncreated: ${Date.now()}\ndefaultModel: gemini-2.5-pro\n`,
   );
   await writeFile(path.join(root, "AGENTS.md"), "# Test\n");
   if (options.quickLinks) {
@@ -377,13 +378,15 @@ test("clicking floating session in sidebar does not navigate", async () => {
 });
 
 test("switching project clears floating chat", async () => {
-  const projectA = await createFloatingChatProject();
+  const projectAName = "Project A";
+  const projectBName = "Project B";
+  const projectA = await createFloatingChatProject({ name: projectAName });
   const projectBRoot = await mkdtemp(path.join(tmpdir(), "spherse-e2e-float-b-"));
   await mkdir(path.join(projectBRoot, ".spherse", "agents"), { recursive: true });
   const projectBId = Math.random().toString(36).slice(2, 10);
   await writeFile(
     path.join(projectBRoot, ".spherse", "project.yaml"),
-    `id: ${projectBId}\nname: Test\ncreated: ${Date.now()}\ndefaultModel: gemini-2.5-pro\n`,
+    `id: ${projectBId}\nname: ${projectBName}\ncreated: ${Date.now()}\ndefaultModel: gemini-2.5-pro\n`,
   );
   await writeFile(path.join(projectBRoot, "AGENTS.md"), "# Test\n");
   await mkdir(path.join(projectBRoot, ".spherse", "agents", "assistant"), { recursive: true });
@@ -435,12 +438,10 @@ test("switching project clears floating chat", async () => {
     await page.getByRole("menuitem", { name: "浮窗" }).click();
     await expect(page.locator("[data-chat-float-root]")).toBeVisible({ timeout: 5000 });
 
-    const projectBName = projectBRoot.split("/").pop()!;
     await switchToProject(page, projectBName);
     await page.waitForTimeout(1000);
     await expect(page.locator("[data-chat-float-root]")).toHaveCount(0, { timeout: 5000 });
 
-    const projectAName = projectA.root.split("/").pop()!;
     await switchToProject(page, projectAName);
     await page.waitForTimeout(1000);
     await expect(page.locator("[data-chat-float-root]")).toBeVisible({ timeout: 5000 });

@@ -25,10 +25,10 @@ export type {
 export interface ElectronAPI {
   selectDirectory: () => Promise<string | null>;
   selectSkillZip: () => Promise<string | null>;
-  openProject: (projectRoot: string) => Promise<{ projectId: string } | null>;
+  openProject: (projectRoot: string) => Promise<{ projectId: string; name?: string } | null>;
   getServerPort: () => Promise<number>;
   restoreProjects: () => Promise<RestoredProject[]>;
-  addOpenProject: (projectId: string, projectRoot: string) => Promise<void>;
+  addOpenProject: (projectId: string, projectRoot: string, name?: string) => Promise<void>;
   closeProject: (projectId: string, projectPath: string) => Promise<void>;
   openProjectFolder: (projectRoot: string) => Promise<void>;
   openFile: (filePath: string) => Promise<void>;

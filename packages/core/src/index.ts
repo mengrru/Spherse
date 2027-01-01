@@ -42,7 +42,11 @@ export {
 } from "./store/project-zip.js";
 export type { ProjectExportMode } from "./store/project-zip.js";
 export { SKILL_ZIP_LIMITS, PROJECT_ZIP_LIMITS, sanitizeZipRootFolderName } from "./utils/zip.js";
-export { FLOATING_PANEL_LIMITS } from "./store/project-config.js";
+export {
+  FLOATING_PANEL_LIMITS,
+  MAX_PROJECT_NAME_LENGTH,
+  normalizeProjectName,
+} from "./store/project-config.js";
 export type { SafeZipArchive } from "./utils/zip.js";
 
 export type {
@@ -80,6 +84,7 @@ export type {
   ToolVeto,
   ToolVetoNext,
 } from "./services/session/events.js";
+export type { ProjectUpdatedPayload } from "./services/project/events.js";
 export type { AgentConfigChangeKind } from "./services/agents/events.js";
 export type { SessionEvent } from "./services/sessions/events.js";
 export type { SessionControlEvent } from "./services/sessions/types.js";

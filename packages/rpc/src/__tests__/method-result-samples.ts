@@ -428,6 +428,8 @@ export const RESULT_SAMPLES = {
     { ok: true, defaultModel: "spherse/deepseek-flash" },
     { ok: true, defaultModel: "" },
   ],
+  "settings.getBasicInfo": [{ ok: true, name: "My Space" }],
+  "settings.updateBasicInfo": [{ ok: true, name: "Renamed Space" }],
   "settings.getAiAccess": [{ ok: true, deniedPaths: [] }],
   "settings.updateAiAccess": [{ ok: true, deniedPaths: ["private"] }],
   "settings.getWelcomePage": [{ ok: true, path: null }],

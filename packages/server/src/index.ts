@@ -19,7 +19,7 @@ import {
 import { ChatSessionHub } from "@spherse/rpc/chat";
 import { assertDisjointMethodNames, attachAppRpc, projectMethodIndex } from "@spherse/rpc/registry";
 import { MAX_ATTACHMENT_BYTES } from "@spherse/contracts";
-import { ProjectRegistry } from "./registry.js";
+import { ProjectRegistry, type ProjectInfo } from "./registry.js";
 import { PreviewTicketManager, redactPreviewUrl } from "./preview-tickets.js";
 import { createNodeModelSettingsStore } from "./model-settings.js";
 import { createServerLogger, createPrettyStream } from "./logger.js";
@@ -74,6 +74,7 @@ export interface CreateServerOptions {
   modelSettingsPath?: string;
   rpcDebug?: boolean;
   getLocale?: () => string;
+  onProjectUpdated?: (info: ProjectInfo) => void | Promise<void>;
 }
 
 export async function createMultiProjectServer(
@@ -163,6 +164,7 @@ export async function createMultiProjectServer(
       channels: projectRpcChannels,
       config: projectRpcConfig,
       onProjectRemoved: (projectId) => previewTickets.revokeProject(projectId),
+      onProjectUpdated: options?.onProjectUpdated,
     });
     fanout.onRunConfigChange(modelSettingsStore.get().text);
     const modelSettings = createModelSettingsPort({

@@ -1,5 +1,6 @@
 import { MAX_PROJECT_ZIP_BYTES, PROJECT_ZIP_ERROR_CODES, RpcErrorCode } from "@spherse/contracts";
-import { ProjectConfigNotFoundError } from "@spherse/core/errors";
+import { normalizeProjectName } from "@spherse/core";
+import { ProjectConfigNotFoundError, ValidationError } from "@spherse/core/errors";
 import { RpcAppError } from "@spherse/rpc/host";
 import { defineAppGroup } from "@spherse/rpc/registry";
 
@@ -31,13 +32,22 @@ export const browserProjectsGroup = defineAppGroup<BrowserProjectsGroupConfig>({
   name: "rpc-browser-projects",
   methods: {
     "browser.createProject": (_ctx, config) => async (params) => {
+      let normalizedName: string;
+      try {
+        normalizedName = normalizeProjectName(params.name);
+      } catch (err) {
+        if (err instanceof ValidationError) {
+          throw new RpcAppError(RpcErrorCode.InvalidParams, "Invalid params for browser.createProject");
+        }
+        throw err;
+      }
       const hasOptions = params.template !== undefined || params.locale !== undefined;
       const projectId = hasOptions
-        ? await config.createProject(params.name, {
+        ? await config.createProject(normalizedName, {
             ...(params.template !== undefined ? { template: params.template } : {}),
             ...(params.locale !== undefined ? { locale: params.locale } : {}),
           })
-        : await config.createProject(params.name);
+        : await config.createProject(normalizedName);
       return { projectId };
     },
     "browser.importProject": (_ctx, config) => async (params) => {
