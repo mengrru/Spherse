@@ -79,7 +79,7 @@ describe("build-and-release.yml: deploy-web job", () => {
     expect(release.jobs["publish-changelog"]).toBeDefined();
   });
 
-  it("仅在 tag push 且 publish-oss / publish-changelog 均成功时触发（workflow_dispatch 重发布不重刷 Pages）", () => {
+  it("仅在 tag push 且 publish-oss / publish-changelog 均成功时触发（workflow_dispatch 重发布不重刷线上 Web/Browser 部署）", () => {
     const condition: string = deployWeb.if;
     expect(condition).toContain("github.event_name == 'push'");
     expect(condition).toContain("needs.publish-oss.result == 'success'");
@@ -254,8 +254,23 @@ describe("deploy-web-prod.yml: Cloudflare Pages Web Prod 部署与版本同步",
     expect(inputIdx).toBeGreaterThanOrEqual(0);
     expect(tagIdx).toBeGreaterThan(inputIdx);
     expect(describeIdx).toBeGreaterThan(tagIdx);
-    expect(syncRun).toContain("SEMVER_RE=");
+    expect(syncRun).toContain("exit 1");
+    expect(syncRun).toContain("--no-git-tag-version");
+    expect(syncRun).toContain("--allow-same-version");
     expect(syncRun).toContain("--workspace=packages/web");
+
+    const semverMatch = /SEMVER_RE='([^']+)'/.exec(syncRun);
+    expect(semverMatch).not.toBeNull();
+    const semverPattern = semverMatch![1];
+    expect(semverPattern).not.toContain("\\d");
+    expect(semverPattern).not.toContain("(?:");
+    const semverRe = new RegExp(semverPattern);
+    for (const valid of ["0.7.0", "1.2.3", "0.7.0-rc.1", "0.7.0-0a"]) {
+      expect(semverRe.test(valid), `${valid} should match SEMVER_RE`).toBe(true);
+    }
+    for (const invalid of ["0.07.0", "0.7.0-01", "v0.7.0", "0.7", "0.7.0-", "0.7.0-alpha..1"]) {
+      expect(semverRe.test(invalid), `${invalid} should be rejected by SEMVER_RE`).toBe(false);
+    }
 
     const buildStep = steps.find((s) => String(s.run ?? "").includes("npm run build:web"));
     expect(buildStep).toBeDefined();
@@ -283,6 +298,11 @@ describe("deploy-web-prod.yml: Cloudflare Pages Web Prod 部署与版本同步",
     expect(deployStep.with?.command).toBe(
       "pages deploy ./web-publish --project-name=spherse-web --branch=main",
     );
+
+    const order = [syncStep, buildStep, stageStep, deployStep].map((s) => steps.indexOf(s));
+    expect(order[0]).toBeLessThan(order[1]);
+    expect(order[1]).toBeLessThan(order[2]);
+    expect(order[2]).toBeLessThan(order[3]);
   });
 });
 
