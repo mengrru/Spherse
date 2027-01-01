@@ -2,9 +2,9 @@ import { screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GlobalRpcClient } from "../../lib/rpc/typed";
-import type { BrowserProjectHostApi, DesktopProjectHostApi } from "../../lib/host-bridge";
+import type { DesktopProjectHostApi } from "../../lib/host-bridge";
 import { useAppStore } from "../../stores/app-store";
-import { createMockHostBridge } from "../../test/host-bridge";
+import { createMockBrowserProjectApi, createMockHostBridge } from "../../test/host-bridge";
 import { createTestQueryClient, renderWithProviders } from "../../test/render";
 import { createMockGlobalRpc, type MockGlobalRpcHandlers } from "../../test/rpc";
 import { ProjectMarketDialog } from "./ProjectMarketDialog";
@@ -62,15 +62,6 @@ function makeDesktopProjectApi(
     openFileExternal: vi.fn(async () => {}),
     downloadFile: vi.fn(async () => {}),
     ...overrides,
-  };
-}
-
-function makeBrowserProjectApi(): BrowserProjectHostApi {
-  return {
-    createProject: vi.fn(async (name: string) => ({ projectId: `p-${name}` })),
-    createQuickStartProject: vi.fn(async () => ({ projectId: "p-quickstart" })),
-    importProjectZip: vi.fn(async () => ({ projectId: "p-imported" })),
-    exportProjectZip: vi.fn(async () => ({ filename: "backup.zip" })),
   };
 }
 
@@ -174,7 +165,7 @@ describe("ProjectMarketDialog", () => {
     }));
     const bridge = createMockHostBridge({
       surface: "browser",
-      browserProject: makeBrowserProjectApi(),
+      browserProject: createMockBrowserProjectApi(),
       desktopProject: makeDesktopProjectApi({ selectDirectory }),
     });
 
@@ -210,7 +201,7 @@ describe("ProjectMarketDialog", () => {
     }));
     const bridge = createMockHostBridge({
       surface: "browser",
-      browserProject: makeBrowserProjectApi(),
+      browserProject: createMockBrowserProjectApi(),
     });
 
     const user = userEvent.setup();
@@ -248,7 +239,7 @@ describe("ProjectMarketDialog", () => {
 
     const bridge = createMockHostBridge({
       surface: "browser",
-      browserProject: makeBrowserProjectApi(),
+      browserProject: createMockBrowserProjectApi(),
     });
     const rpc = createRpc(installMarketplaceProject);
     const queryClient = createTestQueryClient();
@@ -292,7 +283,7 @@ describe("ProjectMarketDialog", () => {
 
     const bridge = createMockHostBridge({
       surface: "browser",
-      browserProject: makeBrowserProjectApi(),
+      browserProject: createMockBrowserProjectApi(),
     });
     const rpc = createRpc(installMarketplaceProject);
     const queryClient = createTestQueryClient();
