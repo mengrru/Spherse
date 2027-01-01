@@ -42,10 +42,10 @@ describe("channel & storage key resolution", () => {
 
   it("resolves local, dev, and prod release channels accurately", () => {
     expect(
-      resolveWebChannel({ pathname: "/web/", hostname: "spherse.mengru.work", mode: "development" }),
+      resolveWebChannel({ pathname: "/web/", hostname: "spherse.mengru.work", mode: "development", buildEnv: "dev" }),
     ).toBe("local");
     expect(
-      resolveWebChannel({ pathname: "/web/", hostname: "localhost", mode: "production" }),
+      resolveWebChannel({ pathname: "/web/", hostname: "localhost", mode: "production", buildEnv: "dev" }),
     ).toBe("local");
     expect(
       resolveWebChannel({ pathname: "/web/", hostname: "127.0.0.1", mode: "production" }),
@@ -54,7 +54,16 @@ describe("channel & storage key resolution", () => {
       resolveWebChannel({ pathname: "/dev/web/", hostname: "spherse.mengru.work", mode: "production" }),
     ).toBe("dev");
     expect(
+      resolveWebChannel({ pathname: "/", hostname: "web-dev.spherse.app", mode: "production", buildEnv: "dev" }),
+    ).toBe("dev");
+    expect(
       resolveWebChannel({ pathname: "/web/", hostname: "spherse.mengru.work", mode: "production" }),
+    ).toBe("prod");
+    expect(
+      resolveWebChannel({ pathname: "/", hostname: "web.spherse.app", mode: "production", buildEnv: "prod" }),
+    ).toBe("prod");
+    expect(
+      resolveWebChannel({ pathname: "/", hostname: "web.spherse.app", mode: "production", buildEnv: "" }),
     ).toBe("prod");
   });
 });

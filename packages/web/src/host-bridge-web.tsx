@@ -19,6 +19,7 @@ import { MobileConnectPage } from "./pages/MobileConnectPage";
 import { validateConnectBaseUrl } from "./pages/connect/connect-validation";
 
 declare const __SPHERSE_WEB_VERSION__: string;
+declare const __SPHERSE_WEB_ENV__: string | undefined;
 
 const RESTORE_TIMEOUT_MS = 10_000;
 
@@ -30,11 +31,14 @@ export function resolveWebChannel(env: {
   pathname: string;
   hostname: string;
   mode: string;
+  buildEnv?: string;
 }): ReleaseChannel {
   if (env.mode === "development" || isLoopbackHostname(env.hostname)) {
     return "local";
   }
-  return isDevDeployPath(env.pathname) ? "dev" : "prod";
+  const buildEnv =
+    env.buildEnv ?? (typeof __SPHERSE_WEB_ENV__ !== "undefined" ? __SPHERSE_WEB_ENV__ : "");
+  return buildEnv === "dev" || isDevDeployPath(env.pathname) ? "dev" : "prod";
 }
 
 export function resolveScopedStorageKey(key: string, pathname: string): string {

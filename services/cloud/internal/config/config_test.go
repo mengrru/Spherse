@@ -104,6 +104,47 @@ func TestValidateReturnToSecurityCases(t *testing.T) {
 	}
 }
 
+func TestValidateReturnToRootPrefixCases(t *testing.T) {
+	cfg, err := Load(baseEnv(map[string]string{
+		"CLOUD_ENV":               "dev",
+		"ALLOWED_ORIGINS":         "https://dev.spherse.app,http://localhost:5173",
+		"ALLOWED_RETURN_PREFIXES": "https://dev.spherse.app/,http://localhost:5173/",
+	}))
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	if cfg.DefaultReturnTo.String() != "https://dev.spherse.app/" {
+		t.Fatalf("expected DefaultReturnTo https://dev.spherse.app/, got %q", cfg.DefaultReturnTo.String())
+	}
+
+	validCases := []string{
+		"",
+		"https://dev.spherse.app",
+		"https://dev.spherse.app/",
+		"https://dev.spherse.app/#/project/abc",
+		"https://dev.spherse.app/?foo=1#/project/abc",
+		"http://localhost:5173/",
+	}
+	for _, raw := range validCases {
+		if _, err := cfg.ValidateReturnTo(raw); err != nil {
+			t.Errorf("expected valid return_to %q, got err: %v", raw, err)
+		}
+	}
+
+	invalidCases := []string{
+		"https://spherse.mengru.work/dev/browser/",
+		"https://dev.spherse.app.evil.com/",
+		"http://dev.spherse.app/",
+		"https://dev.spherse.app/../evil",
+		"https://dev.spherse.app/#evil-no-slash",
+	}
+	for _, raw := range invalidCases {
+		if _, err := cfg.ValidateReturnTo(raw); err == nil {
+			t.Errorf("expected invalid return_to %q to be rejected", raw)
+		}
+	}
+}
+
 func TestAppendQueryPreservesExistingQueryAndFragment(t *testing.T) {
 	cfg, err := Load(baseEnv(nil))
 	if err != nil {

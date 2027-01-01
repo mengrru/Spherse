@@ -23,7 +23,7 @@ describe("buildConnectUrl", () => {
     vi.resetModules();
     const { buildConnectUrl: buildDev } = await import("./connect-payload");
     expect(buildDev({ baseUrl: "https://abc.trycloudflare.com", token: "t0" })).toBe(
-      "https://spherse.mengru.work/dev/web/#/?base=https%3A%2F%2Fabc.trycloudflare.com&token=t0",
+      "https://web-dev.spherse.app/#/?base=https%3A%2F%2Fabc.trycloudflare.com&token=t0",
     );
     vi.unstubAllEnvs();
   });
@@ -47,6 +47,9 @@ describe("parseConnectPayload", () => {
   });
 
   it("parses dev-deploy urls and strips trailing slashes from baseUrl", () => {
+    expect(
+      parseConnectPayload("https://web-dev.spherse.app/#/?base=https://abc.trycloudflare.com//&token=t0"),
+    ).toEqual({ baseUrl: "https://abc.trycloudflare.com", token: "t0" });
     expect(
       parseConnectPayload("https://spherse.mengru.work/dev/web/#/?base=https://abc.trycloudflare.com//&token=t0"),
     ).toEqual({ baseUrl: "https://abc.trycloudflare.com", token: "t0" });
