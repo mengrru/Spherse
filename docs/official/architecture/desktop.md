@@ -66,7 +66,7 @@
 - `CloudflareTunnelProvider`：`cloudflared tunnel --no-autoupdate --url ...`，正则抓 `*.trycloudflare.com`（30s 超时）；stop 为 SIGTERM → 3s → SIGKILL；`TunnelManager` 防重入
 - 二进制查找三级：`resources/cloudflared/<platform-arch>/` → 常见安装路径 → PATH（安装包不内置 `cloudflared`，缺失提示安装）
 - token 为 `randomBytes(32)` hex（即 `serverToken`），仅 regenerate 轮换并 `restartServer()`；`syncAllowedHosts()` 在启动与每次状态变更时重放动态 host
-- MobileAccessPanel 生成 deeplink 与二维码：dev 模式指向 `https://web-dev.spherse.app/#/?...`，打包构建指向 `/web/#/?...`
+- MobileAccessPanel 生成 deeplink 与二维码：dev 模式指向 `https://web-dev.spherse.app/#/?...`，打包构建指向 `https://web.spherse.app/#/?...`
 
 ## App 更新机制
 
@@ -83,7 +83,7 @@
 - **发版 CI**（git tag 触发，mac arm64/x64、win x64/arm64、linux x64 并行 `--publish never`）：
   - 统一 `executableName: Spherse`；win job 上传本 arch `latest.yml`（arm64 为 `latest-arm64.yml`）与 blockmap
   - `publish-oss` 按序上传：① 安装包与 blockmap（`releases/{ver}/`）→ ② `latest*.yml` → ③ `latest.json`（闸门最后翻），随后 `publish-changelog` 重建 `changelog.json`
-  - 末尾 `deploy-web` 同时触发 `deploy-pages.yml`（`gh-pages` `/web/`）与 `deploy-browser-prod.yml`（Cloudflare Pages + HTML Sandbox）
+  - 末尾 `deploy-web` 同时触发 `deploy-web-prod.yml`（Cloudflare Pages `web.spherse.app`）与 `deploy-browser-prod.yml`（Cloudflare Pages + HTML Sandbox）
   - 官网介绍页独立经 `.github/workflows/deploy-landing.yml` 发布至 Cloudflare Pages（`about.spherse.app`）
 
 ## debug 工具

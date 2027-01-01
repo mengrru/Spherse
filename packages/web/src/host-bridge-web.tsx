@@ -23,12 +23,7 @@ declare const __SPHERSE_WEB_ENV__: string | undefined;
 
 const RESTORE_TIMEOUT_MS = 10_000;
 
-export function isDevDeployPath(pathname: string): boolean {
-  return pathname.startsWith("/dev/web/") || pathname === "/dev/web";
-}
-
 export function resolveWebChannel(env: {
-  pathname: string;
   hostname: string;
   mode: string;
   buildEnv?: string;
@@ -38,29 +33,18 @@ export function resolveWebChannel(env: {
   }
   const buildEnv =
     env.buildEnv ?? (typeof __SPHERSE_WEB_ENV__ !== "undefined" ? __SPHERSE_WEB_ENV__ : "");
-  return buildEnv === "dev" || isDevDeployPath(env.pathname) ? "dev" : "prod";
-}
-
-export function resolveScopedStorageKey(key: string, pathname: string): string {
-  return isDevDeployPath(pathname) ? `${key}:dev` : key;
+  return buildEnv === "dev" ? "dev" : "prod";
 }
 
 const WEB_CHANNEL = resolveWebChannel({
-  pathname: window.location.pathname,
   hostname: window.location.hostname,
   mode: import.meta.env.MODE,
 });
 
-const PREFS_STORAGE_KEY = resolveScopedStorageKey("spherse:prefs", window.location.pathname);
-const LEGACY_SETTINGS_STORAGE_KEY = resolveScopedStorageKey("spherse:settings", window.location.pathname);
-export const WEB_CONNECTION_STORAGE_KEY = resolveScopedStorageKey(
-  "spherse:connection",
-  window.location.pathname,
-);
-const LAST_ACTIVE_PROJECT_KEY = resolveScopedStorageKey(
-  "spherse:last-active-project",
-  window.location.pathname,
-);
+const PREFS_STORAGE_KEY = "spherse:prefs";
+const LEGACY_SETTINGS_STORAGE_KEY = "spherse:settings";
+export const WEB_CONNECTION_STORAGE_KEY = "spherse:connection";
+const LAST_ACTIVE_PROJECT_KEY = "spherse:last-active-project";
 
 export interface WebConnection {
   baseUrl: string;

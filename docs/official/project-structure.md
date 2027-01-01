@@ -103,7 +103,6 @@ spherse/
 │   │   └── e2e/                      # Browser Playwright E2E
 │   ├── web/                          # @spherse/web — 移动端 PWA 壳（远程连接桌面 server）
 │   │   ├── public/                   # PWA manifest 与 sw-update-handler.js
-│   │   ├── pages-assets/             # Pages 部署配套静态资产
 │   │   └── src/
 │   │       ├── pages/                # 扫码/手动/深链连接与断开引导页
 │   │       ├── test/                 # jsdom 类型声明（jest-dom.d.ts）

@@ -15,7 +15,7 @@
 - 壳只经 `@spherse/app` `package.json` `exports` 白名单导入（[ADR-0009](../../dev/decisions/0009-app-exports-whitelist.md)，含 `@spherse/app/shell-utils` 共享壳工具），ESLint 禁三壳源码深度 import `@/`
 - **web 壳连接引导**：index 路由渲染 `bridge.renderConnectPage()`（扫码 / 二维码图片 / 手动输入，`lib/connect-payload.ts`）
   - URL 校验仅放行 `https://` 与 loopback `http://`（拒内嵌凭据），先经内存候选桥验证连通与鉴权后再落 `localStorage` `spherse:connection`（读端同校验 fail-closed）；断开清除并整页重载
-  - 启动恢复失败或无项目时非 index 路由回退连接页（深链 `?base=&token=` 确认后剥离，`targetPath` 仅放行 `/project/<id>...`）；dev 走 `web-dev.spherse.app/`（`__SPHERSE_WEB_ENV__`），`/dev/web/` 保留 `:dev` 兜底
+  - 启动恢复失败或无项目时非 index 路由回退连接页（深链 `?base=&token=` 确认后剥离，`targetPath` 仅放行 `/project/<id>...`）；dev/prod 分别部署于 `web-dev.spherse.app/` 与 `web.spherse.app/`，通道由 `__SPHERSE_WEB_ENV__` 解析
 - **TanStack Query 全局配置**（`queries/client.ts`）：`staleTime: Infinity`、`retry: 1`；仅三个市场域（`marketplace-skills`/`projects`/`prompts`）设 `staleTime: 0`，后两者为全局 key（零项目可用）
 
 ## HostBridge、Surface 与五维 Feature Gate
@@ -59,7 +59,7 @@
 | 层 | 内容 | 持久化 |
 |---|---|---|
 | app-store | connection、打开项目集合、activeProjectId、`restoreError` | desktop 落 electron settings；web 经 WS RPC 恢复并落 `localStorage`；browser 项目落 OPFS `spherse-registry.json`、`lastActive` 落 `localStorage`（带 scope 后缀） |
-| settings-store | `locale` / `tabsEnabled` / `theme`（`bridge.prefs`）与桌面专属项（`bridge.desktopPrefs`，`loaded` 区分未加载与默认） | desktop 落 `hostPrefs`；web / browser 落 `localStorage` `spherse:prefs`（独立 Origin 隔离，子路径部署附后缀） |
+| settings-store | `locale` / `tabsEnabled` / `theme`（`bridge.prefs`）与桌面专属项（`bridge.desktopPrefs`，`loaded` 区分未加载与默认） | desktop 落 `hostPrefs`；web 落 `localStorage` `spherse:prefs`（独立 Origin 隔离）；browser 落 `localStorage` `spherse:prefs${scope}` |
 | TanStack Query | 项目数据（agents/sessions/content/fileTree/skills/triggers/basic-info/welcome-page/custom-side-panel/floating-panels/theme-settings）与全局 key（marketplace-projects/prompts、connection-capabilities） | 内存 cache，项目级随关项目清除 |
 | preview-ticket-store / agent-theme-store | 按 `projectId` 缓存 Scoped Preview Ticket 与 `readyEpoch`（静默续签不递增）/ 按 `projectId` 缓存 agent 主题单调版本号（`initialMessage` 归 `lib/pending-initial-messages.ts`） | 纯内存（关项目即清） |
 | feature stores | 折叠、浮窗、tabs、split-pane、trigger 运行态、chat 运行时 | 浮窗/browser/tabs/split-pane 落 `localStorage`；折叠/trigger/chat 纯内存 |

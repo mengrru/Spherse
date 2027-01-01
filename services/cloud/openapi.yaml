@@ -3,9 +3,9 @@ info:
   title: Spherse Cloud Platform API
   version: 0.1.0
 servers:
-  - url: https://api-dev.spherse.mengru.work
+  - url: https://api-dev.spherse.app
     description: Development
-  - url: https://api.spherse.mengru.work
+  - url: https://api.spherse.app
     description: Production
 paths:
   /healthz:
