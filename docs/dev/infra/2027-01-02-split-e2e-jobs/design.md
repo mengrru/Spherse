@@ -90,7 +90,7 @@ Ubuntu 24.04 runner 启用了 AppArmor userns 限制，未传 `--no-sandbox` 时
     ];
   }
   ```
-- 将 `packages/desktop/e2e/` 下全部 24 处未打包 Electron 启动点（20 个文件：含 `helpers/{electron,chat,file-tree,rpc-real}.ts`、各 spec 文件的 `electron.launch` 以及 `close-to-tray.spec.ts` 中的二次实例 `spawn(electronBinary, ...)`）统一改用 `electronLaunchArgs(mainEntry, userDataDir)`。
+- 将 `packages/desktop/e2e/` 下全部 24 处未打包 Electron 启动点（19 个文件：含 `helpers/{electron,chat,file-tree,rpc-real}.ts`、15 个 spec 文件的 `electron.launch` 以及 `close-to-tray.spec.ts` 中的二次实例 `spawn(electronBinary, ...)`）统一改用 `electronLaunchArgs(mainEntry, userDataDir)`。
 - `packaged-smoke.spec.ts` 启动打包产物无 `mainEntry`，保留其既有 `process.platform === "linux" ? ["--no-sandbox"] : []` 逻辑。
 
 ### 2.3 回归测试与守卫

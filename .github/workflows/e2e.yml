@@ -93,6 +93,7 @@ jobs:
 
       - name: Save Turborepo local cache
         if: matrix.shard == 1 && steps.turbo-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .turbo/cache

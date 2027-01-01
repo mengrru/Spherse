@@ -701,22 +701,19 @@ export default [
   },
   {
     files: ["packages/desktop/e2e/**/*.ts"],
-    ignores: [
-      "packages/desktop/e2e/packaged-smoke.spec.ts",
-      "packages/desktop/e2e/helpers/electron.ts",
-    ],
+    ignores: ["packages/desktop/e2e/packaged-smoke.spec.ts"],
     rules: {
       "no-restricted-syntax": [
         "error",
         {
           selector:
-            "CallExpression[callee.property.name='launch'][callee.object.name=/^_?electron$/] Property[key.name='args'] > ArrayExpression",
+            "CallExpression[callee.property.name='launch'][callee.object.name=/^_?electron$/] > ObjectExpression > Property[key.name='args']:not([value.callee.name='electronLaunchArgs'])",
           message:
             "使用 electronLaunchArgs(mainEntry, userDataDir) 构造启动参数，确保 Linux CI 自动注入 --no-sandbox",
         },
         {
           selector:
-            "CallExpression[callee.name='spawn'][arguments.0.name='electronBinary'] > ArrayExpression",
+            "CallExpression[callee.name='spawn'][arguments.0.name=/electron/i]:not([arguments.1.callee.name='electronLaunchArgs'])",
           message:
             "使用 electronLaunchArgs(mainEntry, userDataDir) 构造启动参数，确保 Linux CI 自动注入 --no-sandbox",
         },

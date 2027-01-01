@@ -600,28 +600,32 @@ describe("e2e.yml: Browser E2E 接入与双路路径分流", () => {
       "working-directory"?: string;
       run?: string;
     }>;
-    const restoreStep = desktopSteps.find((s) => s.uses?.startsWith("actions/cache/restore@"));
+    const restoreIdx = desktopSteps.findIndex((s) => s.uses?.startsWith("actions/cache/restore@"));
+    const restoreStep = desktopSteps[restoreIdx];
     expect(restoreStep).toBeDefined();
+    expect(restoreStep?.id).toBe("turbo-cache");
     expect(restoreStep?.with?.path).toBe(".turbo/cache");
     expect(String(restoreStep?.with?.["restore-keys"] ?? "")).toContain("turbo-e2e-");
 
-    const saveStep = desktopSteps.find((s) => s.uses?.startsWith("actions/cache/save@"));
+    const saveIdx = desktopSteps.findIndex((s) => s.uses?.startsWith("actions/cache/save@"));
+    const saveStep = desktopSteps[saveIdx];
     expect(saveStep).toBeDefined();
     expect(saveStep?.if).toContain("matrix.shard == 1");
+    expect(saveStep?.if).toContain("steps.turbo-cache.outputs.cache-hit != 'true'");
     expect(saveStep?.with?.path).toBe(".turbo/cache");
+    expect(saveStep?.with?.key).toBe(restoreStep?.with?.key);
 
     const xvfbIdx = desktopSteps.findIndex((s) => String(s.run ?? "").includes("xvfb"));
     const buildIdx = desktopSteps.findIndex((s) =>
       String(s.run ?? "").includes("npm run build:desktop"),
     );
-    const saveIdx = desktopSteps.findIndex((s) => s.uses?.startsWith("actions/cache/save@"));
     const shardRunIdx = desktopSteps.findIndex((s) =>
       String(s.run ?? "").includes("npx playwright test -c playwright.config.ts"),
     );
     expect(xvfbIdx).toBeGreaterThanOrEqual(0);
-    expect(buildIdx).toBeGreaterThanOrEqual(0);
+    expect(buildIdx).toBeGreaterThan(restoreIdx);
     expect(saveIdx).toBeGreaterThan(buildIdx);
-    expect(shardRunIdx).toBeGreaterThan(buildIdx);
+    expect(shardRunIdx).toBeGreaterThan(saveIdx);
     expect(shardRunIdx).toBeGreaterThan(xvfbIdx);
 
     const shardRunStep = desktopSteps[shardRunIdx];
@@ -629,6 +633,7 @@ describe("e2e.yml: Browser E2E 接入与双路路径分流", () => {
     expect(shardRunStep?.env?.SHARD_INDEX).toBe("${{ matrix.shard }}");
     expect(shardRunStep?.env?.SHARD_TOTAL).toBe("${{ strategy.job-total }}");
     expect(String(shardRunStep?.run ?? "")).toContain("xvfb-run -a");
+    expect(String(shardRunStep?.run ?? "")).toContain('--server-args="-screen 0 1280x960x24"');
     expect(String(shardRunStep?.run ?? "")).toContain("--shard=\"${SHARD_INDEX}/${SHARD_TOTAL}\"");
 
     const aggregator = e2eWorkflow.jobs.e2e;
@@ -647,6 +652,7 @@ describe("e2e.yml: Browser E2E 接入与双路路径分流", () => {
     expect(verifyStep?.env?.CHANGES_RESULT).toBe("${{ needs.changes.result }}");
     expect(String(verifyStep?.run ?? "")).toContain("CHANGES_RESULT");
     expect(String(verifyStep?.run ?? "")).toContain("DESKTOP_E2E_RESULT");
+    expect(String(verifyStep?.run ?? "")).toContain("exit 1");
 
     const browserE2e = e2eWorkflow.jobs["browser-e2e"];
     expect(browserE2e).toBeDefined();
