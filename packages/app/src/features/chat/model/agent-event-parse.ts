@@ -3,6 +3,7 @@ import type {
   AssistantMessage,
   ImageCardDetails,
   ImageCardResultDetails,
+  ImageSearchCardResultDetails,
   RenderCardDetails,
   RenderCardResultDetails,
   TextContent,
@@ -72,6 +73,15 @@ export function isImageCardResultDetails(x: unknown): x is ImageCardResultDetail
     isObject(x) &&
     x.cardType === "image" &&
     (x.status === "generating" || x.status === "done" || x.status === "error")
+  );
+}
+
+export function isImageSearchCardResultDetails(x: unknown): x is ImageSearchCardResultDetails {
+  return (
+    isObject(x) &&
+    x.cardType === "image_search" &&
+    (x.mode === "text" || x.mode === "image") &&
+    Array.isArray(x.items)
   );
 }
 

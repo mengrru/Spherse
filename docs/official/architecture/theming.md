@@ -49,7 +49,7 @@
 | `data-chat-root` | `features/chat/index.tsx` | 聊天窗口根（agent theme 作用域，`@container/chat` 560px 容器查询根与 `::before`/`::after` 定位锚点） |
 | `data-chat-header` / `-messages` / `-message[data-role]` / `-bubble` | Header / MessageList / UserBubble·AssistantBubble | 聊天结构四层（`-messages` 为通栏滚动容器，内层含 `max-w-4xl` 居中阅读列 wrapper） |
 | `data-chat-thought` | ThoughtBlock | turn 级「思考过程」折叠块（无卡片工具调用，位于文本气泡之前） |
-| `data-chat-cards` | ToolCards | 卡片组容器（按所属消息时序与文本气泡交错的 html/image/command/approval/question 卡） |
+| `data-chat-cards` | ToolCards | 卡片组容器（按所属消息时序与文本气泡交错的 html/image/image_search/command/approval/question 卡） |
 | `data-chat-quick-links` / `data-chat-quick-link-panel` | Header / QuickLinkPanel | header 快捷链接按钮行与移动端滑出面板 |
 | `data-chat-turn-collapse` | TriggerTurnGroup | trigger 对话轮折叠摘要条（按钮） |
 | `data-chat-composer` / `-composer-input` | Composer | 输入区外层与外框 |

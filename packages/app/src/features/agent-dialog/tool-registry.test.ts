@@ -24,4 +24,16 @@ describe("tool-registry manage tools merge", () => {
       [...MANAGE_TOOL_IDS, "run_command"].sort(),
     );
   });
+
+  it("exposes web_tools and ocr_document as non-advanced groups", () => {
+    const webTools = TOOL_GROUPS.find((g) => g.label === "tool.web_tools");
+    expect(webTools).toBeDefined();
+    expect(webTools?.advanced).toBeFalsy();
+    expect(webTools?.toolIds).toEqual(["web_search", "image_search", "fetch_url"]);
+
+    const ocr = TOOL_GROUPS.find((g) => g.label === "tool.ocr_document");
+    expect(ocr).toBeDefined();
+    expect(ocr?.advanced).toBeFalsy();
+    expect(ocr?.toolIds).toEqual(["ocr_document"]);
+  });
 });

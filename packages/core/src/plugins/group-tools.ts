@@ -8,7 +8,7 @@ import { projectConfigPlugin } from "./project-config/index.js";
 import { renderPlugin } from "./render/index.js";
 import { skillPlugin } from "./skill/index.js";
 import { timePerceptionPlugin } from "./time-perception/index.js";
-import { webSearchPlugin } from "./web-search/index.js";
+import { deepseekToolsPlugin } from "./deepseek-tools/index.js";
 
 export const TOOL_PLUGINS: readonly Component[] = [
   fsPlugin,
@@ -17,7 +17,7 @@ export const TOOL_PLUGINS: readonly Component[] = [
   agentMgmtPlugin,
   interactionPlugin,
   projectConfigPlugin,
-  webSearchPlugin,
+  deepseekToolsPlugin,
   attachmentsPlugin,
   timePerceptionPlugin,
   memoryPlugin,

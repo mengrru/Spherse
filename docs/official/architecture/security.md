@@ -118,6 +118,6 @@
   - 市场项目 zip 安装经 core `fflate` 校验路径边界、结构完整性与 `PROJECT_ZIP_LIMITS` 后落盘，不过滤 `.spherse/plugins`；browser 端不加载外部插件且跳过 `sessions.db*` / `memory.db*`
 - **纯词法类别匹配**：`categorizePath` 不做符号链接 `realpath`（所有内置模式、`PathRule` 与 `deniedPaths` 均已大小写与 Windows 尾点/ADS 无关）
 - **部分免走通配策略的工具**：`memory_*` 工具直连 `MemoryStore`（`agentMemory` 对文件工具读写均拒）；`generate_image` 对 `reference_images` 执行 `policy.assertRead`，仅固定输出路径（`.spherse/generated-images/`）跳过 `assertWrite`
-- **`web_search` 外发查询**：搜索词发送至 DeepSeek 并计费，与 agent 主模型无关；工具 hint 已告知用户
+- **`deepseek-tools` 外发边界**：`web_search`/`image_search`/`fetch_url`/`ocr_document` 将查询、公开 URL（禁 localhost/私网/凭据）及经 `assertRead` + 扩展名/魔数校验的本地图片（≤32 MiB）/文档（≤100 MiB）发往 DeepSeek 并计费，与主模型无关；工具 hint 已告知用户
 - `list_files` / `search_content` 默认跳过 dotfile、`node_modules`、`.git` 与 `.spherse`（`.spherse` 须 `include_meta` 开启）
 - `manage_project_config` 的 `update_welcome_page`、`update_side_panel` 与 `add/update/remove_floating_panel` 豁免审批（风险与 `write_file` 同级）

@@ -70,6 +70,9 @@ describe("initPresets", () => {
       "manage_trigger",
       "manage_project_config",
       "web_search",
+      "image_search",
+      "fetch_url",
+      "ocr_document",
     ]) {
       expect(profile!.tools).toContain(expected);
     }

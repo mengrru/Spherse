@@ -11,29 +11,49 @@ import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "../../compo
 
 function GroupButton({
   group,
-  selected,
+  enabledCount,
   onToggleGroup,
 }: {
   group: ToolGroup;
-  selected: boolean;
+  enabledCount: number;
   onToggleGroup: (ids: string[]) => void;
 }) {
   const { t } = useI18n();
+  const total = group.toolIds.length;
+  const allSelected = total > 0 && enabledCount === total;
+  const partialSelected = enabledCount > 0 && enabledCount < total;
+
   const button = (
     <Button
       type="button"
-      variant={selected ? "default" : "outline"}
+      variant={allSelected ? "default" : "outline"}
       size="sm"
+      aria-pressed={allSelected ? true : partialSelected ? "mixed" : false}
+      className={partialSelected ? "border-primary/50 bg-primary/10 text-foreground" : undefined}
       onClick={() => onToggleGroup(group.toolIds)}
     >
       {t(group.label)}
+      {partialSelected ? (
+        <span className="ms-1 text-2xs text-muted-foreground">
+          {enabledCount}/{total}
+        </span>
+      ) : null}
     </Button>
   );
-  if (!group.hint) return button;
+
+  if (!group.hint && !partialSelected) return button;
+
+  const hintText = [
+    group.hint ? t(group.hint) : "",
+    partialSelected ? t("tool.partial_hint", { enabled: enabledCount, total }) : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
     <Tooltip>
       <TooltipTrigger render={button} />
-      <TooltipContent side="bottom">{t(group.hint)}</TooltipContent>
+      <TooltipContent side="bottom">{hintText}</TooltipContent>
     </Tooltip>
   );
 }
@@ -53,7 +73,12 @@ export function ToolPicker({
     : TOOL_GROUPS.filter((g) => !g.toolIds.includes("run_command"));
   const normalGroups = visibleGroups.filter((g) => !g.advanced);
   const advancedGroups = visibleGroups.filter((g) => g.advanced);
-  const anyAdvancedSelected = advancedGroups.some((g) => g.toolIds.every((id) => selectedTools.includes(id)));
+  const anyAdvancedSelected = advancedGroups.some((g) =>
+    g.toolIds.some((id) => selectedTools.includes(id)),
+  );
+
+  const countEnabled = (group: ToolGroup) =>
+    group.toolIds.filter((id) => selectedTools.includes(id)).length;
 
   return (
     <Field>
@@ -63,7 +88,7 @@ export function ToolPicker({
           <GroupButton
             key={group.label}
             group={group}
-            selected={group.toolIds.every((id) => selectedTools.includes(id))}
+            enabledCount={countEnabled(group)}
             onToggleGroup={onToggleGroup}
           />
         ))}
@@ -84,7 +109,7 @@ export function ToolPicker({
               <GroupButton
                 key={group.label}
                 group={group}
-                selected={group.toolIds.every((id) => selectedTools.includes(id))}
+                enabledCount={countEnabled(group)}
                 onToggleGroup={onToggleGroup}
               />
             ))}

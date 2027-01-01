@@ -107,6 +107,11 @@ export type {
   ImageCardResultDetails,
   ImageGenerationErrorCode,
 } from "./plugins/fs/tools/generate-image.js";
+export type {
+  ImageSearchCardItem,
+  ImageSearchCardDetails,
+  ImageSearchCardResultDetails,
+} from "./plugins/deepseek-tools/tools/image-search.js";
 export type { ManageAgentDetails } from "./plugins/agent-mgmt/tools/manage-agent.js";
 export type { ManageTriggerDetails } from "./plugins/trigger/manage-trigger.js";
 export type { AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";

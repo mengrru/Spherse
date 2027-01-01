@@ -84,7 +84,7 @@ describe("createReadFileTool", () => {
     expect(firstText(result)).not.toContain("\u0000");
   });
 
-  it("guides LLM to render_card for image files", async () => {
+  it("guides LLM to render_card and conditionally ocr_document for image files", async () => {
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
     await writeBinary("assets/photo.png", png);
     const tool = createReadFileTool(readDeps(projectRoot));
@@ -93,8 +93,21 @@ describe("createReadFileTool", () => {
 
     expect(firstText(result)).toContain("image file");
     expect(firstText(result)).toContain("render_card");
+    expect(firstText(result)).toContain("ocr_document");
     expect(firstText(result)).toContain("assets/photo.png");
     expect(result.details).toEqual({ path: "assets/photo.png", binary: true, image: true, size: 10 });
+  });
+
+  it("suggests ocr_document for PDF files but not for unsupported binary extensions like .db or .ico", async () => {
+    await writeBinary("docs/report.pdf", Buffer.from([0x25, 0x50, 0x44, 0x46, 0x2d, 0x00]));
+    await writeBinary("assets/favicon.ico", Buffer.from([0x00, 0x00, 0x01, 0x00, 0x00]));
+    const tool = createReadFileTool(readDeps(projectRoot));
+
+    const pdf = await tool.execute("tc1", { path: "docs/report.pdf" }, undefined as any);
+    expect(firstText(pdf)).toContain("ocr_document");
+
+    const ico = await tool.execute("tc2", { path: "assets/favicon.ico" }, undefined as any);
+    expect(firstText(ico)).not.toContain("ocr_document");
   });
 
   it("still reads text files that lack null bytes", async () => {

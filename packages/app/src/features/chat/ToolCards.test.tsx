@@ -103,4 +103,28 @@ describe("ToolCards", () => {
     await user.click(screen.getByRole("button", { name: "继续" }));
     expect(onRespondQuestion).toHaveBeenCalledWith("req-2", "继续");
   });
+
+  it("renders image_search thumbnail grid cards", () => {
+    renderCards([
+      cardTool({
+        toolCallId: "tc-img-search",
+        toolName: "image_search",
+        args: { mode: "text", query: "aurora" },
+        card: {
+          type: "image_search",
+          mode: "text",
+          query: "aurora",
+          items: [
+            {
+              title: "Aurora Borealis",
+              pageUrl: "https://example.com/aurora",
+              thumbnailUrl: "https://cdn.example.com/aurora-thumb.jpg",
+            },
+          ],
+        },
+      }),
+    ]);
+    expect(screen.getByText("aurora")).toBeInTheDocument();
+    expect(screen.getByAltText("Aurora Borealis")).toBeInTheDocument();
+  });
 });

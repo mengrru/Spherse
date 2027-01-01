@@ -2,6 +2,7 @@ import { memo } from "react";
 import type { ToolItem } from "./model/tool-item";
 import { HtmlCardRenderer } from "./HtmlCard";
 import { ImageCardRenderer } from "./ImageCard";
+import { ImageSearchCardRenderer } from "./ImageSearchCard";
 import { CommandCardRenderer } from "./CommandCard";
 import { ApprovalCardRenderer } from "./ApprovalCard";
 import { QuestionCardRenderer } from "./QuestionCard";
@@ -47,6 +48,9 @@ export const ToolCards = memo(function ToolCards({
           }
           if (card.type === "image") {
             return <ImageCardRenderer key={tool.toolCallId} card={card} />;
+          }
+          if (card.type === "image_search") {
+            return <ImageSearchCardRenderer key={tool.toolCallId} card={card} />;
           }
           if (card.type === "question") {
             return <QuestionCardRenderer key={tool.toolCallId} card={card} onRespondQuestion={onRespondQuestion} />;

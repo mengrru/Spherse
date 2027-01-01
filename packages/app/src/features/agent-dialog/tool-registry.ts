@@ -28,7 +28,16 @@ export const TOOL_GROUPS: ToolGroup[] = [
   { label: "tool.ask_user", hint: "tool.ask_user_hint", toolIds: ["ask_user"] },
   { label: "tool.render_card", hint: "tool.render_card_hint", toolIds: ["render_card"] },
   { label: "tool.generate_image", hint: "tool.generate_image_hint", toolIds: ["generate_image"] },
-  { label: "tool.web_search", hint: "tool.web_search_hint", toolIds: ["web_search"] },
+  {
+    label: "tool.web_tools",
+    hint: "tool.web_tools_hint",
+    toolIds: ["web_search", "image_search", "fetch_url"],
+  },
+  {
+    label: "tool.ocr_document",
+    hint: "tool.ocr_document_hint",
+    toolIds: ["ocr_document"],
+  },
   {
     label: "tool.emit_trigger_event",
     hint: "tool.emit_trigger_event_hint",

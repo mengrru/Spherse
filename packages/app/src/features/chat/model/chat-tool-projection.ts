@@ -1,6 +1,8 @@
 import type {
   AssistantMessage,
   ImageCardDetails,
+  ImageSearchCardDetails,
+  ImageSearchCardItem,
   Message,
   RenderCardDetails,
   ToolCall as AgentToolCall,
@@ -9,6 +11,7 @@ import {
   isCommandCardDetails,
   isImageCardDetails,
   isImageCardResultDetails,
+  isImageSearchCardResultDetails,
   isRejectedToolDetails,
   isRenderCardDetails,
   isRenderCardResultDetails,
@@ -118,6 +121,18 @@ export function buildCardFromToolResult(
     };
     return card;
   }
+  if (toolName === "image_search" && isImageSearchCardResultDetails(details)) {
+    const items = sanitizeImageSearchItems(details.items);
+    if (items.length === 0) return undefined;
+    const card: ImageSearchCardDetails = {
+      type: "image_search",
+      mode: details.mode,
+      ...(typeof details.query === "string" && details.query ? { query: details.query } : {}),
+      ...(typeof details.imagePath === "string" && details.imagePath ? { imagePath: details.imagePath } : {}),
+      items,
+    };
+    return card;
+  }
   if (toolName === "run_command") {
     if (isRejectedToolDetails(details)) {
       return {
@@ -187,6 +202,43 @@ function getStringArg(args: unknown, key: string): string | undefined {
   if (!isObject(args)) return undefined;
   const value = args[key];
   return typeof value === "string" ? value : undefined;
+}
+
+function safeHttpUrl(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
+    return parsed.toString();
+  } catch {
+    return undefined;
+  }
+}
+
+function sanitizeImageSearchItems(rawItems: readonly unknown[]): ImageSearchCardItem[] {
+  const result: ImageSearchCardItem[] = [];
+  for (const raw of rawItems) {
+    if (!isObject(raw)) continue;
+    const thumbnailUrl = safeHttpUrl(raw.thumbnailUrl);
+    const imageUrl = safeHttpUrl(raw.imageUrl);
+    const originUrl = safeHttpUrl(raw.originUrl);
+    if (!thumbnailUrl && !imageUrl && !originUrl) continue;
+    const pageUrl = safeHttpUrl(raw.pageUrl) ?? "";
+    const title = typeof raw.title === "string" && raw.title.trim() ? raw.title.trim() : "Image";
+    result.push({
+      title,
+      pageUrl,
+      ...(imageUrl ? { imageUrl } : {}),
+      ...(thumbnailUrl ? { thumbnailUrl } : {}),
+      ...(originUrl ? { originUrl } : {}),
+      ...(typeof raw.imageAlt === "string" && raw.imageAlt ? { imageAlt: raw.imageAlt } : {}),
+      ...(typeof raw.snippet === "string" && raw.snippet ? { snippet: raw.snippet } : {}),
+      ...(typeof raw.siteName === "string" && raw.siteName ? { siteName: raw.siteName } : {}),
+    });
+  }
+  return result;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

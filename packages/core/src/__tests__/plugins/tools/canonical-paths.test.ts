@@ -8,6 +8,8 @@ import { createMoveFileTool } from "../../../plugins/fs/tools/move-file.js";
 import { createReadFileTool } from "../../../plugins/fs/tools/read-file.js";
 import { createSearchContentTool } from "../../../plugins/fs/tools/search-content.js";
 import { createRenderCardTool } from "../../../plugins/render/tools/render-card.js";
+import { createImageSearchTool } from "../../../plugins/deepseek-tools/tools/image-search.js";
+import { createOcrDocumentTool } from "../../../plugins/deepseek-tools/tools/ocr-document.js";
 import { FileWriteMutex } from "../../../utils/file-write-mutex.js";
 import { cleanupDir, createTempProject, pathExists, readFile, writeFile, firstText } from "../../helpers.js";
 import { readDeps, writeDeps } from "./helpers.js";
@@ -212,6 +214,24 @@ describe("file tools address and judge paths by their canonical form", () => {
       ["read_file", (rel: string) => createReadFileTool(readDeps(projectRoot)).execute("tc1", { path: rel }, undefined as never)],
       ["list_files", (rel: string) => createListFilesTool(readDeps(projectRoot)).execute("tc1", { path: rel }, undefined as never)],
       ["search_content", (rel: string) => createSearchContentTool(readDeps(projectRoot)).execute("tc1", { query: "x", path: rel }, undefined as never)],
+      [
+        "image_search",
+        (rel: string) =>
+          createImageSearchTool({ ...readDeps(projectRoot), getApiKey: () => "sk-test-12345678" }).execute(
+            "tc1",
+            { mode: "image", image_path: rel },
+            undefined as never,
+          ),
+      ],
+      [
+        "ocr_document",
+        (rel: string) =>
+          createOcrDocumentTool({ ...readDeps(projectRoot), getApiKey: () => "sk-test-12345678" }).execute(
+            "tc1",
+            { path: rel },
+            undefined as never,
+          ),
+      ],
     ])("%s rejects a path outside the project root", async (_name, run) => {
       await expect(run(spell("../outside.md"))).rejects.toThrow("Path traversal denied");
     });

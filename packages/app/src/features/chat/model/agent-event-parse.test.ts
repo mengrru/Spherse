@@ -5,6 +5,7 @@ import {
   isCommandCardDetails,
   isImageCardDetails,
   isImageCardResultDetails,
+  isImageSearchCardResultDetails,
   isRejectedToolDetails,
   isRenderCardDetails,
   isRenderCardResultDetails,
@@ -90,6 +91,21 @@ describe("agent-event-parse type guards", () => {
       expect(isImageCardResultDetails({ cardType: "image", status: "done" })).toBe(true);
       expect(isImageCardResultDetails({ cardType: "image", status: "weird" })).toBe(false);
       expect(isImageCardResultDetails({ type: "image", status: "done" })).toBe(false);
+    });
+    it("isImageSearchCardResultDetails validates cardType, mode, and items array", () => {
+      expect(
+        isImageSearchCardResultDetails({ cardType: "image_search", mode: "text", items: [] }),
+      ).toBe(true);
+      expect(
+        isImageSearchCardResultDetails({ cardType: "image_search", mode: "image", items: [] }),
+      ).toBe(true);
+      expect(
+        isImageSearchCardResultDetails({ cardType: "image_search", mode: "video", items: [] }),
+      ).toBe(false);
+      expect(
+        isImageSearchCardResultDetails({ cardType: "image_search", mode: "text", items: "bad" }),
+      ).toBe(false);
+      expect(isImageSearchCardResultDetails(null)).toBe(false);
     });
     it("isCommandCardDetails accepts cardType:command", () => {
       expect(isCommandCardDetails({ cardType: "command", command: "ls" })).toBe(true);
