@@ -139,7 +139,7 @@ describe("rpc-content on a real core project", () => {
 
     expect(await project.call("content.stat", { path: "does-not-exist.txt" })).toMatchObject({
       ok: false,
-      error: { code: 100, message: "Not found" },
+      error: { code: 100, message: "Not found", data: { code: "file_not_found" } },
     });
     expect(await project.call("content.read", { path: "nope.md" })).toEqual({
       type: "result",

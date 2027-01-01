@@ -9,6 +9,7 @@ export interface SwPreviewRequestOptions {
   readonly range?: string | null;
   readonly ifNoneMatch?: string | null;
   readonly urlEncoded?: boolean;
+  readonly head?: boolean;
 }
 
 export interface SwPreviewRequestMessage {
@@ -60,9 +61,13 @@ function isValidHttpStatus(status: unknown): status is number {
   return typeof status === "number" && Number.isInteger(status) && status >= 200 && status <= 599;
 }
 
-function unavailableResponse(status = 503, message = "Preview gateway temporarily unavailable"): Response {
+function unavailableResponse(
+  status = 503,
+  message = "Preview gateway temporarily unavailable",
+  head = false,
+): Response {
   const safeStatus = isValidHttpStatus(status) ? status : 503;
-  return new Response(message, {
+  return new Response(head ? null : message, {
     status: safeStatus,
     headers: {
       "Content-Type": "text/plain; charset=utf-8",
@@ -201,13 +206,14 @@ export async function forwardPreviewRequestToClient(
   forwardOptions: ForwardPreviewOptions = {},
 ): Promise<Response> {
   const { signal, timeoutMs = SW_PREVIEW_TIMEOUT_MS, scopeUrl } = forwardOptions;
+  const isHead = request.options.head === true;
   if (signal?.aborted) {
-    return unavailableResponse();
+    return unavailableResponse(503, undefined, isHead);
   }
   const deadline = Date.now() + timeoutMs;
   const candidates = await resolveCandidateClients(clients, clientId, scopeUrl);
   if (candidates.length === 0) {
-    return unavailableResponse();
+    return unavailableResponse(503, undefined, isHead);
   }
 
   const message: SwPreviewRequestMessage = {
@@ -219,28 +225,28 @@ export async function forwardPreviewRequestToClient(
 
   for (const candidate of candidates) {
     if (signal?.aborted) {
-      return unavailableResponse();
+      return unavailableResponse(503, undefined, isHead);
     }
     const remainingMs = deadline - Date.now();
     if (remainingMs <= 0) {
-      return unavailableResponse();
+      return unavailableResponse(503, undefined, isHead);
     }
     const res = await requestClientPreview(candidate, message, remainingMs, signal);
     if (!res) {
-      return unavailableResponse();
+      return unavailableResponse(503, undefined, isHead);
     }
     if (res.ok) {
       if (!isValidHttpStatus(res.status)) {
-        return unavailableResponse();
+        return unavailableResponse(503, undefined, isHead);
       }
-      const body = NULL_BODY_STATUSES.has(res.status) ? null : res.body;
+      const body = isHead || NULL_BODY_STATUSES.has(res.status) ? null : res.body;
       return new Response(body, { status: res.status, headers: res.headers });
     }
     if (res.retryable) {
       continue;
     }
-    return unavailableResponse(res.status, res.message);
+    return unavailableResponse(res.status, res.message, isHead);
   }
 
-  return unavailableResponse();
+  return unavailableResponse(503, undefined, isHead);
 }

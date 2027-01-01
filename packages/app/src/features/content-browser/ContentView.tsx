@@ -18,6 +18,7 @@ import { useOpenExternalLink } from "../browser/open-external-url";
 import { FindBar } from "./FindBar";
 import { FrontMatterPanel } from "./FrontMatterPanel";
 import { UnsupportedFileCard } from "./UnsupportedFileCard";
+import { VideoPreview } from "./VideoPreview";
 import { resolveMarkdownImagePath } from "./image-path";
 import { resolveMarkdownLink } from "./markdown-link";
 import { parseFrontmatter } from "./frontmatter";
@@ -33,6 +34,7 @@ interface ContentViewProps {
   isMarkdown: boolean;
   isHtml: boolean;
   isImage: boolean;
+  isVideo: boolean;
   htmlView: "preview" | "source";
   isEditing: boolean;
   editedContent: string;
@@ -54,6 +56,7 @@ export function ContentView({
   isMarkdown,
   isHtml,
   isImage,
+  isVideo,
   htmlView,
   isEditing,
   editedContent,
@@ -107,7 +110,11 @@ export function ContentView({
       event.preventDefault();
       if (!resolved.path) return;
       try {
-        await rpc.call("content.read", { path: resolved.path });
+        const stat = await rpc.call("content.stat", { path: resolved.path });
+        if (stat.isDirectory) {
+          toast.error(t("content-browser.loadError.failed"));
+          return;
+        }
       } catch (err) {
         if (isRpcError(err, RpcErrorCode.AppNotFound, RpcErrorCode.AppAccessDenied)) {
           toast.error(t("content-browser.linkNotFound", { path: resolved.path }));
@@ -129,6 +136,7 @@ export function ContentView({
     !binary &&
     content !== null &&
     !isImage &&
+    !isVideo &&
     !(isHtml && htmlView === "preview");
 
   const [internalFindOpen, setInternalFindOpen] = useState(false);
@@ -185,6 +193,10 @@ export function ContentView({
         ) : null}
       </div>
     );
+  }
+
+  if (isVideo && !loading && !error) {
+    return <VideoPreview filePath={filePath} refreshKey={refreshKey} />;
   }
 
   if (isEditing) {

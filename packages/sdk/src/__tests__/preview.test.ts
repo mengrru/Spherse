@@ -143,5 +143,18 @@ describe("@spherse/sdk/preview", () => {
       "Content-Range": "bytes 0-99/1000",
       "Content-Length": "100",
     });
+    expect(buildPreviewAssetHeaders("webm", etag, undefined, 2048)).toEqual({
+      "Content-Type": "video/webm",
+      "Cache-Control": "no-cache",
+      ETag: etag,
+      "Accept-Ranges": "bytes",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Length": "2048",
+    });
+    expect(buildPreviewAssetHeaders("webm", etag, undefined, 0)["Content-Length"]).toBe("0");
+    expect(buildPreviewAssetHeaders("webm", etag, undefined, -1)["Content-Length"]).toBeUndefined();
+    expect(
+      buildPreviewAssetHeaders("webm", etag, { start: 0, end: 9, totalSize: 100 }, 100)["Content-Length"],
+    ).toBe("10");
   });
 });

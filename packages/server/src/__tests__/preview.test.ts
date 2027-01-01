@@ -197,6 +197,56 @@ describe("preview route", () => {
     expect(res.statusCode).toBe(200);
     expect(res.headers["content-type"]).toBe("video/mp4");
     expect(res.headers["accept-ranges"]).toBe("bytes");
+    expect(res.headers["content-length"]).toBe("100");
+  });
+
+  it("serves webm files with video/webm content-type, Content-Length, and HEAD support", async () => {
+    fs.writeFileSync(path.join(tmpDir, "demo.webm"), Buffer.alloc(256, 0x1a));
+    const getRes = await app.inject({ method: "GET", url: "/api/projects/p1/preview/demo.webm" });
+    expect(getRes.statusCode).toBe(200);
+    expect(getRes.headers["content-type"]).toBe("video/webm");
+    expect(getRes.headers["accept-ranges"]).toBe("bytes");
+    expect(getRes.headers["content-length"]).toBe("256");
+
+    const headRes = await app.inject({ method: "HEAD", url: "/api/projects/p1/preview/demo.webm" });
+    expect(headRes.statusCode).toBe(200);
+    expect(headRes.headers["content-type"]).toBe("video/webm");
+    expect(headRes.headers["accept-ranges"]).toBe("bytes");
+    expect(headRes.headers["content-length"]).toBe("256");
+    expect(headRes.body).toBe("");
+
+    const headRangeRes = await app.inject({
+      method: "HEAD",
+      url: "/api/projects/p1/preview/demo.webm",
+      headers: { range: "bytes=0-63" },
+    });
+    expect(headRangeRes.statusCode).toBe(206);
+    expect(headRangeRes.headers["content-range"]).toBe("bytes 0-63/256");
+    expect(headRangeRes.headers["content-length"]).toBe("64");
+    expect(headRangeRes.body).toBe("");
+
+    const headTicketRes = await app.inject({
+      method: "HEAD",
+      url: "/api/projects/p1/preview/__ticket/some-ticket/demo.webm",
+    });
+    expect(headTicketRes.statusCode).toBe(200);
+    expect(headTicketRes.headers["content-type"]).toBe("video/webm");
+    expect(headTicketRes.headers["content-length"]).toBe("256");
+    expect(headTicketRes.body).toBe("");
+  });
+
+  it("handles HEAD requests for HTML without reading file body", async () => {
+    fs.writeFileSync(path.join(tmpDir, "head-check.html"), "<html><head></head><body>ok</body></html>");
+    const readFileSpy = vi.spyOn(fsPromises, "readFile");
+    try {
+      const res = await app.inject({ method: "HEAD", url: "/api/projects/p1/preview/head-check.html" });
+      expect(res.statusCode).toBe(200);
+      expect(res.headers["content-type"]).toBe("text/html");
+      expect(res.body).toBe("");
+      expect(readFileSpy).not.toHaveBeenCalled();
+    } finally {
+      readFileSpy.mockRestore();
+    }
   });
 
   it("returns 206 Partial Content for a valid range request", async () => {

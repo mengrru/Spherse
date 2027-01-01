@@ -446,6 +446,24 @@ describe("sw preview channel & bridge", () => {
 
     expect(res.status).toBe(200);
     expect(await res.text()).toBe("served:logo.svg");
+
+    const headRes = await forwardPreviewRequestToClient(
+      clients,
+      "tab-active",
+      { projectId: "p1", rawRelPath: "clip.webm", options: { urlEncoded: true, head: true } },
+      { scopeUrl: "https://app.test/browser/" },
+    );
+    expect(headRes.status).toBe(200);
+    expect(await headRes.text()).toBe("");
+
+    const headUnavailable = await forwardPreviewRequestToClient(
+      makeClients([]),
+      "missing",
+      { projectId: "p1", rawRelPath: "clip.webm", options: { urlEncoded: true, head: true } },
+    );
+    expect(headUnavailable.status).toBe(503);
+    expect(await headUnavailable.text()).toBe("");
+
     inactiveBridge.dispose();
     activeBridge.dispose();
   });

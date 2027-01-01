@@ -137,7 +137,7 @@
 - [ ] **移动端 MobileLayout 打磨 + 移动专属 UI**：bottom-sheet 风格统一应用到所有 Dialog（含 SettingsModal 的移动端视觉打磨）。参见 `docs/dev/features/2026-07-20-mobile-app/design.md` §3.2 与 `design-pr4b.md`
 - [ ] **settings 多客户端变更事件**：模型配置 PUT 后其他已连接客户端（desktop / 手机浏览器）已打开的 settings 表单不刷新（下次打开取新值）；二期在 server 侧加 settings 变更事件广播（WS bus 或 SSE）+ 各端 store 刷新。参见 `docs/dev/features/2026-10-11-settings-serverization/design.md` 二期草图
 - [ ] **Browser 壳已通过 Feature Gate 隐藏的待补功能清单**（2026-12-06 收口，后续逐项解禁，参见 `docs/dev/infra/2026-12-06-feature-gate-and-surface-infra/design.md` §3、§6）：
-  - `file-download`：在 `packages/browser/src/sw/` 补齐下载虚拟路由或改走 RPC/OPFS 通道，补齐后开放 `file-download` 给 `browser`；
+  - `file-download`：在 `packages/browser/src/sw/` 补齐下载虚拟路由或改走 RPC/OPFS 通道，补齐后开放 `file-download` 给 `browser`（预览白名单资产已由 `preview-asset-download` 支持 Range 分块下载，通用任意文件下载仍待补齐）；
   - `close-project`：在 `BrowserHostBridge.project.closeProject` 接入已有 `browser.removeProject`（带本地 OPFS 项目删除确认语义，避免误删不可逆数据），接入后开放 `close-project` 给 `browser`；
   - `agent-mcp` / `agent-mcp-stdio` & `agent-tool-run-command`：浏览器沙箱无本地子进程能力，且远端 HTTP MCP 受限于 CORS / 无代理边界，已通过 `browser` DedicatedWorker 卸载 `mcp` 插件、移除 `rpc-mcp` 及前端 `SERVER_BACKED` + `requiresRuntime: ["agents.getMcp"]` 全链路门控关闭（仅在引入代理执行层或显式规划 Browser MCP 时另行评估）。
 - [ ] **连接页在 store 已有项目时提供回到项目入口**：瞬时 restore 失败或深链参数被消费后用户落在连接页，若 store 仍有项目数据，当前只能 reload 或重扫码；方向：连接页 menu 模式在 `projects` 非空时显示「回到项目」入口（navigate 至 activeProject），注意勿与自动连接/手输流程互踩。参见 `docs/dev/bugfix/2026-10-09-web-project-route-stale-connection/design.md`「已知取舍」

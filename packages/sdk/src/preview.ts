@@ -178,6 +178,7 @@ export function buildPreviewAssetHeaders(
   ext: PreviewExtension,
   etag: string,
   range?: PreviewContentRange,
+  contentLength?: number,
 ): Record<string, string> {
   const headers: Record<string, string> = {
     "Content-Type": PREVIEW_CONTENT_TYPES[ext],
@@ -192,6 +193,8 @@ export function buildPreviewAssetHeaders(
   if (range) {
     headers["Content-Range"] = `bytes ${range.start}-${range.end}/${range.totalSize}`;
     headers["Content-Length"] = String(range.end - range.start + 1);
+  } else if (contentLength !== undefined && Number.isSafeInteger(contentLength) && contentLength >= 0) {
+    headers["Content-Length"] = String(contentLength);
   }
   return headers;
 }

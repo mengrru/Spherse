@@ -33,7 +33,7 @@ export function FloatingContentBrowserContainer({
     }
   }, [loading, content, error, closeFloat, projectId, filePath]);
 
-  const { isMarkdown, isHtml, isImage } = classifyFileKind(filePath);
+  const { isMarkdown, isHtml, isImage, isVideo } = classifyFileKind(filePath);
   const fileName = filePath.split("/").pop() ?? filePath;
 
   return (
@@ -60,6 +60,7 @@ export function FloatingContentBrowserContainer({
           isMarkdown={isMarkdown}
           isHtml={isHtml}
           isImage={isImage}
+          isVideo={isVideo}
           htmlView="preview"
           isEditing={false}
           editedContent=""

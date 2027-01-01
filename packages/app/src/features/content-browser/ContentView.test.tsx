@@ -11,9 +11,9 @@ import { ContentView } from "./ContentView";
 import { FindScopeRoot } from "./FindScopeRoot";
 import { useContentViewState } from "./hooks/useContentViewState";
 
-const getContent = vi.fn();
+const statContent = vi.fn();
 const mockProjectRpc = createMockProjectRpc({
-  "content.read": (params) => getContent(params),
+  "content.stat": (params) => statContent(params),
 });
 const mockResources = createMockResourceClient({
   getPreviewUrl: (path: string) => `http://localhost:5173/api/projects/p1/preview/${path}`,
@@ -35,6 +35,7 @@ function baseProps(overrides: Record<string, unknown> = {}) {
     isMarkdown: true,
     isHtml: false,
     isImage: false,
+    isVideo: false,
     htmlView: "source" as const,
     isEditing: false,
     editedContent: "",
@@ -164,10 +165,10 @@ describe("ContentView find scope", () => {
 });
 
 describe("ContentView internal links", () => {
-  it("delegates internal links to onOpenFile when provided", async () => {
+  it("delegates internal links to onOpenFile via content.stat when provided", async () => {
     const user = userEvent.setup();
     const onOpenFile = vi.fn();
-    getContent.mockResolvedValue({ path: "notes/other.md", content: "", binary: false });
+    statContent.mockResolvedValue({ size: 128, mtime: 1, isDirectory: false });
     renderWithProviders(
       <ContentView {...baseProps({ content: "[other](other.md)", onOpenFile })} />,
       { bridge: createMockHostBridge(), route: "/project/p1/content?path=notes%2Ftodo.md" },
@@ -177,12 +178,29 @@ describe("ContentView internal links", () => {
     await vi.waitFor(() => expect(onOpenFile).toHaveBeenCalledWith("notes/other.md"));
   });
 
+  it("shows loadError toast when an internal link points to a directory", async () => {
+    const user = userEvent.setup();
+    const onOpenFile = vi.fn();
+    const errorSpy = vi.spyOn(toast, "error").mockImplementation(() => "");
+    statContent.mockResolvedValueOnce({ size: 0, mtime: 1, isDirectory: true });
+
+    renderWithProviders(
+      <ContentView {...baseProps({ content: "[dir](subdir)", onOpenFile })} />,
+      { bridge: createMockHostBridge(), route: "/project/p1/content?path=notes%2Ftodo.md" },
+    );
+
+    await user.click(screen.getByRole("link", { name: "dir" }));
+    await vi.waitFor(() => expect(errorSpy).toHaveBeenCalledTimes(1));
+    expect(onOpenFile).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
   it("shows linkNotFound toast on AppNotFound and generic loadError toast on unexpected errors", async () => {
     const user = userEvent.setup();
     const onOpenFile = vi.fn();
     const errorSpy = vi.spyOn(toast, "error").mockImplementation(() => "");
 
-    getContent.mockRejectedValueOnce(new RpcCallError("not found", RpcErrorCode.AppNotFound));
+    statContent.mockRejectedValueOnce(new RpcCallError("not found", RpcErrorCode.AppNotFound));
     renderWithProviders(
       <ContentView {...baseProps({ content: "[missing](missing.md)", onOpenFile })} />,
       { bridge: createMockHostBridge(), route: "/project/p1/content?path=notes%2Ftodo.md" },
@@ -193,12 +211,60 @@ describe("ContentView internal links", () => {
     expect(onOpenFile).not.toHaveBeenCalled();
 
     errorSpy.mockClear();
-    getContent.mockRejectedValueOnce(new RpcCallError("offline", RpcErrorCode.InternalError));
+    statContent.mockRejectedValueOnce(new RpcCallError("offline", RpcErrorCode.InternalError));
     await user.click(screen.getByRole("link", { name: "missing" }));
     await vi.waitFor(() => expect(errorSpy).toHaveBeenCalledTimes(1));
     expect(errorSpy.mock.calls[0][0]).not.toContain("notes/missing.md");
     expect(onOpenFile).not.toHaveBeenCalled();
     errorSpy.mockRestore();
+  });
+});
+
+describe("ContentView video rendering", () => {
+  it("renders video preview after metadata finishes loading and disables find", async () => {
+    const pauseSpy = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    const loadSpy = vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+    const user = userEvent.setup();
+    try {
+      const view = renderWithProviders(
+        <ContentView
+          {...baseProps({
+            filePath: "clips/demo.webm",
+            isMarkdown: false,
+            isVideo: true,
+            binary: true,
+            loading: true,
+            content: null,
+          })}
+        />,
+        { bridge: createMockHostBridge() },
+      );
+
+      expect(screen.queryByLabelText("demo.webm")).not.toBeInTheDocument();
+
+      view.rerender(
+        <ContentView
+          {...baseProps({
+            filePath: "clips/demo.webm",
+            isMarkdown: false,
+            isVideo: true,
+            binary: true,
+            loading: false,
+            content: "",
+          })}
+        />,
+      );
+
+      const video = screen.getByLabelText("demo.webm");
+      expect(video.tagName).toBe("VIDEO");
+
+      await user.type(document.body, "{Control>}f{/Control}");
+      expect(screen.queryByPlaceholderText("查找")).not.toBeInTheDocument();
+      view.unmount();
+    } finally {
+      pauseSpy.mockRestore();
+      loadSpy.mockRestore();
+    }
   });
 });
 

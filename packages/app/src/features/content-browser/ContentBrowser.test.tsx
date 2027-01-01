@@ -9,8 +9,10 @@ import { createMockProjectRpc, createMockResourceClient } from "../../test/rpc";
 import { ContentBrowser } from "./index";
 
 const readContent = vi.fn();
+const statContent = vi.fn();
 const mockProjectRpc = createMockProjectRpc({
   "content.read": (params) => readContent(params),
+  "content.stat": (params) => statContent(params),
   "content.save": vi.fn(),
 });
 const mockResources = createMockResourceClient({
@@ -36,6 +38,7 @@ describe("ContentBrowser responsive header and html floating close", () => {
 
   beforeEach(() => {
     readContent.mockReset();
+    statContent.mockReset();
     useSettingsStore.setState({ loaded: true, tabsEnabled: true });
   });
 
@@ -242,5 +245,27 @@ describe("ContentBrowser responsive header and html floating close", () => {
     await waitFor(() => {
       expect(moreButton).toHaveFocus();
     });
+  });
+
+  it("plays webm videos via content.stat without showing edit or find controls", async () => {
+    const pauseSpy = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    const loadSpy = vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+    media = stubMatchMedia({ "(max-width: 767px)": false });
+    statContent.mockResolvedValue({ size: 2048, mtime: 100, isDirectory: false });
+
+    try {
+      const view = renderBrowser("videos/demo.webm");
+
+      const video = await screen.findByLabelText("demo.webm");
+      expect(video.tagName).toBe("VIDEO");
+      expect(statContent).toHaveBeenCalledWith({ path: "videos/demo.webm" });
+      expect(readContent).not.toHaveBeenCalled();
+      expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Find" })).toBeNull();
+      view.unmount();
+    } finally {
+      pauseSpy.mockRestore();
+      loadSpy.mockRestore();
+    }
   });
 });

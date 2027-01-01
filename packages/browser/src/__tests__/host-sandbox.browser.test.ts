@@ -132,6 +132,21 @@ describe("createBrowserPreviewSandbox", () => {
     });
     expect(cachedReply.status).toBe(304);
     expect(cachedReply.body.byteLength).toBe(0);
+
+    const headReply = await askPort({
+      id: "req-3",
+      kind: "file",
+      projectId: "p1",
+      relPath: "clip.webm",
+      head: true,
+    });
+    expect(headReply.status).toBe(200);
+    expect(readPreview).toHaveBeenLastCalledWith("p1", "clip.webm", {
+      range: null,
+      ifNoneMatch: null,
+      urlEncoded: true,
+      head: true,
+    });
     expect(getDirSpy).not.toHaveBeenCalled();
 
     iframe.remove();
