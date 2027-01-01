@@ -1,6 +1,6 @@
 # @spherse/landing
 
-GitHub Pages 项目介绍页（自定义域名 spherse.mengru.work）。Vite + React SPA，Tailwind v4 + `--sp-*` token 体系。
+Cloudflare Pages 项目介绍页（自定义域名 about.spherse.app）。Vite + React SPA，Tailwind v4 + `--sp-*` token 体系。
 
 ## 文案分层
 

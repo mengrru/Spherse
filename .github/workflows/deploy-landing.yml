@@ -1,0 +1,86 @@
+name: Deploy Landing
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packages/landing/**"
+      - "packages/i18n/**"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig.base.json"
+      - "turbo.json"
+      - ".github/workflows/deploy-landing.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cf-pages-landing
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.19
+
+      - run: npm ci
+
+      - name: Build landing
+        env:
+          VITE_OSS_MANIFEST_URL: ${{ vars.OSS_PUBLIC_BASE_URL }}/spherse/latest.json
+          VITE_OSS_PUBLIC_BASE_URL: ${{ vars.OSS_PUBLIC_BASE_URL }}
+        run: npm run build:landing
+
+      - name: Stage Landing publish outputs
+        run: |
+          set -e
+          mkdir -p ./landing-publish
+          cp -r packages/landing/dist/. ./landing-publish/
+          rm -f ./landing-publish/CNAME ./landing-publish/404.html
+          mkdir -p ./landing-publish/assets
+          printf '<!doctype html><meta charset="utf-8"><title>404</title><p>Not found</p>\n' > ./landing-publish/assets/404.html
+          cat > ./landing-publish/_headers <<'EOF'
+          /
+            Cache-Control: no-cache, must-revalidate
+
+          /index.html
+            Cache-Control: no-cache, must-revalidate
+
+          /explore
+            Cache-Control: no-cache, must-revalidate
+
+          /explore/
+            Cache-Control: no-cache, must-revalidate
+
+          /download
+            Cache-Control: no-cache, must-revalidate
+
+          /download/
+            Cache-Control: no-cache, must-revalidate
+
+          /docs
+            Cache-Control: no-cache, must-revalidate
+
+          /docs/*
+            Cache-Control: no-cache, must-revalidate
+
+          /assets/*
+            Cache-Control: public, max-age=31536000, immutable
+          EOF
+
+      - name: Deploy Landing to Cloudflare Pages
+        uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3.15.0
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy ./landing-publish --project-name=spherse-about --branch=main

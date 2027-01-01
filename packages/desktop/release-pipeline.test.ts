@@ -26,6 +26,7 @@ function loadWorkflow(name: string): Record<string, any> {
 
 const release = loadWorkflow("build-and-release.yml");
 const pages = loadWorkflow("deploy-pages.yml");
+const landing = loadWorkflow("deploy-landing.yml");
 const browserProd = loadWorkflow("deploy-browser-prod.yml");
 const browserDev = loadWorkflow("deploy-browser-dev.yml");
 const webDev = loadWorkflow("deploy-web-dev.yml");
@@ -230,14 +231,12 @@ describe("deploy-pages.yml: dispatch 目标可达", () => {
 describe("deploy-pages.yml: web 仅随发版部署", () => {
   const triggers = pages.on ?? pages["on"] ?? pages.true;
 
-  it("main push 路径触发不含 packages/web（web 变更不触发 Pages 部署）", () => {
-    const paths: string[] = triggers.push.branches && Array.isArray(triggers.push.paths)
-      ? triggers.push.paths
-      : [];
-    expect(paths).not.toContain("packages/web/**");
+  it("仅保留 workflow_dispatch 触发（main push 已迁至 deploy-landing.yml）", () => {
+    expect(triggers.push).toBeUndefined();
+    expect(triggers.workflow_dispatch).toBeDefined();
   });
 
-  it("include_web input 默认 false（手动 dispatch 默认只部署 landing）", () => {
+  it("include_web input 默认 false", () => {
     const input = triggers.workflow_dispatch?.inputs?.include_web;
     expect(input?.type).toBe("boolean");
     expect(String(input?.default)).toBe("false");
@@ -250,11 +249,10 @@ describe("deploy-pages.yml: web 仅随发版部署", () => {
     expect(conditionalSteps.length).toBeGreaterThanOrEqual(2);
   });
 
-  it("landing-only 部署保留已部署文件（keep_files: true），发版部署全量替换", () => {
+  it("include_web=false 保留已部署文件，发版部署全量替换", () => {
     const deploy = pages.jobs.deploy.steps.find((s: any) => s.uses?.startsWith("peaceiris/actions-gh-pages"));
     const keep = String(deploy.with?.keep_files).trim();
-    // push（无 input 上下文）→ true；dispatch include_web=true → false
-    expect(keep).toBe("${{ github.event_name != 'workflow_dispatch' || !inputs.include_web }}");
+    expect(keep).toBe("${{ !inputs.include_web }}");
   });
 
   it("include_web 全量部署仅发布 landing 与 /web/，不再从 gh-pages 恢复已迁移的 dev/web 与 dev/browser", () => {
@@ -271,6 +269,70 @@ describe("deploy-pages.yml: web 仅随发版部署", () => {
   });
 });
 
+describe("deploy-landing.yml: Cloudflare Pages 官网部署", () => {
+  it("监听 main push 精确 paths 白名单与 workflow_dispatch，使用独立并发组", () => {
+    const triggers = landing.on ?? landing["on"] ?? landing.true;
+    expect(triggers?.push?.branches).toEqual(["main"]);
+    const paths = triggers?.push?.paths as string[] | undefined;
+    expect(paths).toEqual([
+      "packages/landing/**",
+      "packages/i18n/**",
+      "package.json",
+      "package-lock.json",
+      "tsconfig.base.json",
+      "turbo.json",
+      ".github/workflows/deploy-landing.yml",
+    ]);
+    expect(triggers?.workflow_dispatch).toBeDefined();
+    expect(landing.concurrency).toEqual({
+      group: "cf-pages-landing",
+      "cancel-in-progress": false,
+    });
+    expect(Number.isInteger(landing.jobs.deploy["timeout-minutes"])).toBe(true);
+    expect(landing.jobs.deploy["timeout-minutes"]).toBeGreaterThan(0);
+  });
+
+  it("剥离根目录 CNAME/404.html 启用 SPA 模式、写入 assets/404.html 与 _headers 并发布至 spherse-about", () => {
+    const steps = landing.jobs.deploy.steps as Array<any>;
+    const buildStep = steps.find((s) => String(s.run ?? "").includes("npm run build:landing"));
+    expect(buildStep).toBeDefined();
+    expect(buildStep.env?.VITE_OSS_MANIFEST_URL).toBe("${{ vars.OSS_PUBLIC_BASE_URL }}/spherse/latest.json");
+    expect(buildStep.env?.VITE_OSS_PUBLIC_BASE_URL).toBe("${{ vars.OSS_PUBLIC_BASE_URL }}");
+
+    const stageStep = steps.find((s) => String(s.run ?? "").includes("./landing-publish/_headers"));
+    expect(stageStep).toBeDefined();
+    const run = String(stageStep.run);
+    const cpIdx = run.indexOf("cp -r packages/landing/dist/. ./landing-publish/");
+    const rmIdx = run.indexOf("rm -f ./landing-publish/CNAME ./landing-publish/404.html");
+    expect(cpIdx).toBeGreaterThanOrEqual(0);
+    expect(rmIdx).toBeGreaterThan(cpIdx);
+    expect(run).not.toMatch(/>\s*\.\/landing-publish\/404\.html/);
+    expect(run).not.toMatch(/(^|\n)\/\*\n/);
+    expect(run).toContain("./landing-publish/assets/404.html");
+    expect(run).toContain("/\n  Cache-Control: no-cache, must-revalidate");
+    expect(run).toContain("/index.html\n  Cache-Control: no-cache, must-revalidate");
+    expect(run).toContain("/explore\n  Cache-Control: no-cache, must-revalidate");
+    expect(run).toContain("/explore/\n  Cache-Control: no-cache, must-revalidate");
+    expect(run).toContain("/download\n  Cache-Control: no-cache, must-revalidate");
+    expect(run).toContain("/download/\n  Cache-Control: no-cache, must-revalidate");
+    expect(run).toContain("/docs\n  Cache-Control: no-cache, must-revalidate");
+    expect(run).toContain("/docs/*\n  Cache-Control: no-cache, must-revalidate");
+    expect(run).toContain("/assets/*\n  Cache-Control: public, max-age=31536000, immutable");
+    expect(run).not.toContain("/screenshots/*");
+    expect(run).not.toContain("/themes/*");
+
+    const deployStep = steps.find((s) =>
+      String(s.uses ?? "").startsWith("cloudflare/wrangler-action@"),
+    );
+    expect(deployStep).toBeDefined();
+    expect(deployStep.with?.apiToken).toBe("${{ secrets.CLOUDFLARE_API_TOKEN }}");
+    expect(deployStep.with?.accountId).toBe("${{ secrets.CLOUDFLARE_ACCOUNT_ID }}");
+    expect(deployStep.with?.command).toBe(
+      "pages deploy ./landing-publish --project-name=spherse-about --branch=main",
+    );
+  });
+});
+
 describe("deploy-browser-prod.yml、dev Cloudflare Pages 部署与并发组隔离", () => {
   it("deploy-browser-prod.yml 声明 workflow_dispatch 触发器与正整数 timeout-minutes", () => {
     const triggers = browserProd.on ?? browserProd["on"] ?? browserProd.true;
@@ -281,10 +343,20 @@ describe("deploy-browser-prod.yml、dev Cloudflare Pages 部署与并发组隔�
 
   it("主仓 gh-pages、spherse-html-sandbox 与 Cloudflare Pages dev 部署使用独立并发组", () => {
     expect(pages.concurrency?.group).toBe("pages-deploy");
+    expect(landing.concurrency?.group).toBe("cf-pages-landing");
     expect(webDev.concurrency?.group).toBe("cf-pages-web-dev");
     expect(webDev.concurrency?.["cancel-in-progress"]).toBe(false);
     expect(browserProd.concurrency?.group).toBe("html-sandbox-deploy");
-    expect(browserProd.concurrency?.group).not.toBe(pages.concurrency?.group);
+    expect(
+      new Set([
+        pages.concurrency?.group,
+        landing.concurrency?.group,
+        webDev.concurrency?.group,
+        browserProd.concurrency?.group,
+        browserDev.jobs["build"]?.concurrency?.group,
+        browserDev.jobs["deploy-browser"]?.concurrency?.group,
+      ]).size,
+    ).toBe(6);
 
     expect(browserDev.concurrency).toBeUndefined();
     expect(browserDev.jobs["build"]?.concurrency).toEqual({
@@ -469,7 +541,7 @@ describe("pr-build.yml 与 e2e.yml: docs-only 过滤范围与 pipefail 安全", 
 
 describe("全仓 workflow 供应链安全基线（权限、超时、Action SHA、禁止 shell 表达式插值）", () => {
   it("扫描到全部预期 workflow 文件", () => {
-    expect(allWorkflowFiles.length).toBeGreaterThanOrEqual(10);
+    expect(allWorkflowFiles.length).toBeGreaterThanOrEqual(11);
   });
 
   it.each(allWorkflows.map((w) => [w.name, w.workflow] as const))(

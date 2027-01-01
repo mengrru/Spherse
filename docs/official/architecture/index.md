@@ -24,7 +24,7 @@ Spherse 是本地运行的个人 Agent 运行时：多个拥有独立系统提�
 | `desktop` | Electron 桌面壳：main / preload / 生命周期，最终组合根所在 |
 | `web` | 移动端 PWA 壳：经 `createWebHostBridge` 通过公网地址连接桌面 server（quick tunnel 或 manual 域名） |
 | `browser` | 浏览器本地版壳：经 `createBrowserHostBridge` + Web Locks 单实例门禁在 DedicatedWorker 内跑完整 runtime，OPFS JSONL 存储 + SW 虚拟资源面（`SPHERSE_BROWSER_BASE` 参数化） |
-| `landing` | GitHub Pages 项目介绍页（复用 `@spherse/i18n` 的类型与 locale 工具，自建 UI catalog） |
+| `landing` | Cloudflare Pages 项目介绍页（`about.spherse.app`，复用 `@spherse/i18n` 的类型与 locale 工具，自建 UI catalog） |
 
 ### 独立云端服务（`services/`，非 npm workspace）
 
