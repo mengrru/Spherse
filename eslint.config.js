@@ -699,4 +699,28 @@ export default [
       "no-restricted-syntax": ["error", ...ncCommon],
     },
   },
+  {
+    files: ["packages/desktop/e2e/**/*.ts"],
+    ignores: [
+      "packages/desktop/e2e/packaged-smoke.spec.ts",
+      "packages/desktop/e2e/helpers/electron.ts",
+    ],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "CallExpression[callee.property.name='launch'][callee.object.name=/^_?electron$/] Property[key.name='args'] > ArrayExpression",
+          message:
+            "使用 electronLaunchArgs(mainEntry, userDataDir) 构造启动参数，确保 Linux CI 自动注入 --no-sandbox",
+        },
+        {
+          selector:
+            "CallExpression[callee.name='spawn'][arguments.0.name='electronBinary'] > ArrayExpression",
+          message:
+            "使用 electronLaunchArgs(mainEntry, userDataDir) 构造启动参数，确保 Linux CI 自动注入 --no-sandbox",
+        },
+      ],
+    },
+  },
 ];

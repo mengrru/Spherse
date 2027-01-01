@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
+import { electronLaunchArgs } from "./electron";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -204,7 +205,7 @@ export async function launchRpcApp(
   );
 
   const app = await _electron.launch({
-    args: [mainEntry, `--user-data-dir=${userDataDir}`],
+    args: electronLaunchArgs(mainEntry, userDataDir),
     cwd: appRoot,
     env: {
       ...process.env,

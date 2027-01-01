@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { closeApp } from "./helpers/electron";
+import { closeApp, electronLaunchArgs } from "./helpers/electron";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -76,7 +76,7 @@ async function launchApp(
 ): Promise<{ app: ElectronApplication; page: Page }> {
   const userDataDir = await mkdtemp(path.join(tmpdir(), "spherse-e2e-prompt-templates-user-"));
   const app = await electron.launch({
-    args: [mainEntry, `--user-data-dir=${userDataDir}`],
+    args: electronLaunchArgs(mainEntry, userDataDir),
     cwd: appRoot,
     env: {
       ...process.env,
