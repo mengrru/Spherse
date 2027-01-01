@@ -1,0 +1,101 @@
+name: Deploy Web Prod
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Optional semver version override (defaults to tag ref or latest reachable v* tag)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cf-pages-web-prod
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.19
+
+      - run: npm ci
+
+      - name: Sync web version
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -e
+          trimmed="$(printf '%s' "$INPUT_VERSION" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+          if [ -n "$trimmed" ]; then
+            TARGET_VERSION="${trimmed#v}"
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            TARGET_VERSION="${GITHUB_REF_NAME#v}"
+          else
+            latest_tag="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || true)"
+            TARGET_VERSION="${latest_tag#v}"
+          fi
+          if [ -z "$TARGET_VERSION" ]; then
+            echo "::error::Unable to resolve web prod version from input, tag ref, or reachable v* tags"
+            exit 1
+          fi
+          SEMVER_RE='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*))?$'
+          if ! [[ "$TARGET_VERSION" =~ $SEMVER_RE ]]; then
+            echo "::error::Resolved version '${TARGET_VERSION}' is not a valid strict SemVer 2.0 string"
+            exit 1
+          fi
+          echo "Syncing packages/web version to ${TARGET_VERSION}"
+          npm version "${TARGET_VERSION}" --no-git-tag-version --allow-same-version --workspace=packages/web
+
+      - name: Build web app (prod)
+        env:
+          WEB_ENV: prod
+        run: npm run build:web
+
+      - name: Stage Web publish outputs
+        run: |
+          set -e
+          mkdir -p ./web-publish
+          cp -r packages/web/dist/. ./web-publish/
+          cat > ./web-publish/_headers <<'EOF'
+          /
+            Cache-Control: no-cache, must-revalidate
+
+          /index.html
+            Cache-Control: no-cache, must-revalidate
+
+          /manifest.webmanifest
+            Cache-Control: no-cache, must-revalidate
+
+          /sw.js
+            Cache-Control: no-cache, no-store, must-revalidate
+
+          /sw-update-handler.js
+            Cache-Control: no-cache, no-store, must-revalidate
+
+          /assets/*
+            Cache-Control: public, max-age=31536000, immutable
+
+          /workbox-*.js
+            Cache-Control: public, max-age=31536000, immutable
+          EOF
+          printf '<!doctype html><meta charset="utf-8"><title>404</title><p>Not found</p>\n' > ./web-publish/404.html
+
+      - name: Deploy Web Prod to Cloudflare Pages
+        uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3.15.0
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy ./web-publish --project-name=spherse-web --branch=main

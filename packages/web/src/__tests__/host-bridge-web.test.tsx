@@ -4,10 +4,8 @@ import {
   clearWebConnection,
   createCandidateWebHostBridge,
   createWebHostBridge,
-  isDevDeployPath,
   persistWebConnection,
   readWebConnection,
-  resolveScopedStorageKey,
   resolveWebChannel,
 } from "../host-bridge-web";
 
@@ -28,42 +26,25 @@ vi.mock("@spherse/app/lib/rpc/shared", async (importOriginal) => {
   };
 });
 
-describe("channel & storage key resolution", () => {
-  it("detects dev deploy paths and scopes storage keys with :dev suffix", () => {
-    expect(isDevDeployPath("/dev/web")).toBe(true);
-    expect(isDevDeployPath("/dev/web/")).toBe(true);
-    expect(isDevDeployPath("/dev/web/index.html")).toBe(true);
-    expect(isDevDeployPath("/web/")).toBe(false);
-    expect(isDevDeployPath("/")).toBe(false);
-
-    expect(resolveScopedStorageKey("spherse:connection", "/dev/web/")).toBe("spherse:connection:dev");
-    expect(resolveScopedStorageKey("spherse:connection", "/web/")).toBe("spherse:connection");
-  });
-
+describe("channel resolution", () => {
   it("resolves local, dev, and prod release channels accurately", () => {
     expect(
-      resolveWebChannel({ pathname: "/web/", hostname: "spherse.mengru.work", mode: "development", buildEnv: "dev" }),
+      resolveWebChannel({ hostname: "web.spherse.app", mode: "development", buildEnv: "dev" }),
     ).toBe("local");
     expect(
-      resolveWebChannel({ pathname: "/web/", hostname: "localhost", mode: "production", buildEnv: "dev" }),
+      resolveWebChannel({ hostname: "localhost", mode: "production", buildEnv: "dev" }),
     ).toBe("local");
     expect(
-      resolveWebChannel({ pathname: "/web/", hostname: "127.0.0.1", mode: "production" }),
+      resolveWebChannel({ hostname: "127.0.0.1", mode: "production" }),
     ).toBe("local");
     expect(
-      resolveWebChannel({ pathname: "/dev/web/", hostname: "spherse.mengru.work", mode: "production" }),
+      resolveWebChannel({ hostname: "web-dev.spherse.app", mode: "production", buildEnv: "dev" }),
     ).toBe("dev");
     expect(
-      resolveWebChannel({ pathname: "/", hostname: "web-dev.spherse.app", mode: "production", buildEnv: "dev" }),
-    ).toBe("dev");
-    expect(
-      resolveWebChannel({ pathname: "/web/", hostname: "spherse.mengru.work", mode: "production" }),
+      resolveWebChannel({ hostname: "web.spherse.app", mode: "production", buildEnv: "prod" }),
     ).toBe("prod");
     expect(
-      resolveWebChannel({ pathname: "/", hostname: "web.spherse.app", mode: "production", buildEnv: "prod" }),
-    ).toBe("prod");
-    expect(
-      resolveWebChannel({ pathname: "/", hostname: "web.spherse.app", mode: "production", buildEnv: "" }),
+      resolveWebChannel({ hostname: "web.spherse.app", mode: "production", buildEnv: "" }),
     ).toBe("prod");
   });
 });

@@ -4,9 +4,9 @@ import { WEB_APP_URL } from "./urls";
 
 describe("buildConnectUrl", () => {
   it("builds prod web url with hash query by default", () => {
-    expect(WEB_APP_URL).toBe("https://spherse.mengru.work/web/");
+    expect(WEB_APP_URL).toBe("https://web.spherse.app/");
     expect(buildConnectUrl({ baseUrl: "https://abc.trycloudflare.com", token: "t0" })).toBe(
-      "https://spherse.mengru.work/web/#/?base=https%3A%2F%2Fabc.trycloudflare.com&token=t0",
+      "https://web.spherse.app/#/?base=https%3A%2F%2Fabc.trycloudflare.com&token=t0",
     );
   });
 
@@ -14,7 +14,7 @@ describe("buildConnectUrl", () => {
     expect(
       buildConnectUrl({ baseUrl: "https://abc.trycloudflare.com", token: "t0", targetPath: "/project/p1/chat/s1" }),
     ).toBe(
-      "https://spherse.mengru.work/web/#/?base=https%3A%2F%2Fabc.trycloudflare.com&token=t0&targetPath=%2Fproject%2Fp1%2Fchat%2Fs1",
+      "https://web.spherse.app/#/?base=https%3A%2F%2Fabc.trycloudflare.com&token=t0&targetPath=%2Fproject%2Fp1%2Fchat%2Fs1",
     );
   });
 

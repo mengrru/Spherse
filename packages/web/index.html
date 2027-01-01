@@ -8,9 +8,7 @@
   <script>
     (function () {
       try {
-        var p = location.pathname;
-        var key = p === "/dev/web" || p.indexOf("/dev/web/") === 0 ? "spherse:prefs:dev" : "spherse:prefs";
-        var raw = localStorage.getItem(key);
+        var raw = localStorage.getItem("spherse:prefs");
         if (!raw) return;
         var t = JSON.parse(raw).theme;
         if (t !== "light" && t !== "dark") return;

@@ -7,7 +7,7 @@ import {
 
 describe("lib/urls", () => {
   it("derives site urls from the site origins with exact shapes", () => {
-    expect(WEB_APP_URL).toBe("https://spherse.mengru.work/web/");
+    expect(WEB_APP_URL).toBe("https://web.spherse.app/");
     expect(DOCS_URL).toBe("https://about.spherse.app/docs");
     expect(DOWNLOAD_PAGE_URL).toBe("https://about.spherse.app/download");
   });

@@ -380,10 +380,10 @@ jobs:
             -i "$OSS_ACCESS_KEY_ID" -k "$OSS_ACCESS_KEY_SECRET" \
             --force -u
 
-  # 发版完成后联动部署 web 版（GitHub Pages：landing + web）。
+  # 发版完成后联动部署 Web Prod（Cloudflare Pages）与 Browser Prod（Cloudflare Pages + HTML Sandbox）。
   # GITHUB_TOKEN 触发的事件默认不会级联 workflow run，但 workflow_dispatch 是官方例外，
-  # 因此用 gh workflow run（需要 actions: write 权限）触发 deploy-pages.yml；
-  # ref 用发版 tag，保证 Pages 内容与本次发版代码一致。
+  # 因此用 gh workflow run（需要 actions: write 权限）触发下游部署 workflow；
+  # ref 用发版 tag，保证发布内容与本次发版代码一致。
   deploy-web:
     needs: [publish-oss, publish-changelog]
     if: >-
@@ -396,14 +396,13 @@ jobs:
       contents: read
       actions: write
     steps:
-      - name: Trigger Pages deploy (landing + web)
+      - name: Trigger Web Prod deploy (Cloudflare Pages)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh workflow run deploy-pages.yml \
+          gh workflow run deploy-web-prod.yml \
             --repo "${GITHUB_REPOSITORY}" \
-            --ref "${GITHUB_REF_NAME}" \
-            -f include_web=true
+            --ref "${GITHUB_REF_NAME}"
 
       - name: Trigger Browser Prod deploy (Cloudflare Pages + HTML Sandbox)
         env:

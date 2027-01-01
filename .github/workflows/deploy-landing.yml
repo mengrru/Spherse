@@ -46,7 +46,7 @@ jobs:
           set -e
           mkdir -p ./landing-publish
           cp -r packages/landing/dist/. ./landing-publish/
-          rm -f ./landing-publish/CNAME ./landing-publish/404.html
+          rm -f ./landing-publish/404.html
           mkdir -p ./landing-publish/assets
           printf '<!doctype html><meta charset="utf-8"><title>404</title><p>Not found</p>\n' > ./landing-publish/assets/404.html
           cat > ./landing-publish/_headers <<'EOF'
