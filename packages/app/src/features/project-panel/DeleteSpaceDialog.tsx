@@ -44,18 +44,21 @@ export function DeleteSpaceDialog({
   const [backupConfirmed, setBackupConfirmed] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const attemptGenRef = useRef(0);
+  const inFlightRef = useRef(false);
   const mountedRef = useRef(true);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      inFlightRef.current = false;
       attemptGenRef.current += 1;
     };
   }, []);
 
   useEffect(() => {
     attemptGenRef.current += 1;
+    inFlightRef.current = false;
     setPhase("idle");
     setBackupFilename(null);
     setBackupError(null);
@@ -67,12 +70,13 @@ export function DeleteSpaceDialog({
   const canDelete = phase === "backed-up" && backupConfirmed && Boolean(projectId);
 
   const handleOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen && busy) return;
+    if (!nextOpen && (busy || inFlightRef.current)) return;
     onOpenChange(nextOpen);
   };
 
   const handleBackupClick = async () => {
-    if (!projectId || busy || exporting) return;
+    if (!projectId || busy || exporting || inFlightRef.current) return;
+    inFlightRef.current = true;
     const gen = ++attemptGenRef.current;
     setPhase("backing-up");
     setBackupError(null);
@@ -92,11 +96,16 @@ export function DeleteSpaceDialog({
       setBackupFilename(null);
       setBackupError(message);
       setPhase("backup-failed");
+    } finally {
+      if (attemptGenRef.current === gen) {
+        inFlightRef.current = false;
+      }
     }
   };
 
   const handleDeleteClick = async () => {
-    if (!projectId || !canDelete) return;
+    if (!projectId || !canDelete || inFlightRef.current) return;
+    inFlightRef.current = true;
     const gen = ++attemptGenRef.current;
     setPhase("deleting");
     setDeleteError(null);
@@ -109,6 +118,10 @@ export function DeleteSpaceDialog({
       const message = err instanceof Error ? err.message : String(err);
       setDeleteError(message);
       setPhase("backed-up");
+    } finally {
+      if (attemptGenRef.current === gen) {
+        inFlightRef.current = false;
+      }
     }
   };
 

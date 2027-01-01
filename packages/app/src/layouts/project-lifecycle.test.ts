@@ -17,7 +17,8 @@ import { queryClient } from "../queries/client";
 import { projectQueryKeys } from "../queries/keys";
 import { getLastRoute, setLastRoute } from "../lib/localstorage/last-route";
 import {
-  isSessionDraftPurged,
+  getSessionDraftEpoch,
+  isSessionDraftPurgedSince,
   resetPurgedSessionDraftsForTest,
   sessionDraftStorageKey,
 } from "../lib/localstorage/chat-drafts";
@@ -200,6 +201,7 @@ describe("deleteProjectCascade", () => {
     useFloatingPanelsStore.getState().setPosition("p1", "fp1", { x: 40, y: 50 }, { width: 320, height: 240 });
     setLastRoute("p1", "/chat/s1");
 
+    const beforeEpoch = getSessionDraftEpoch();
     const deleteImpl = vi.fn().mockResolvedValue({ cleanupDeferred: true });
     const bridge = createBridge(undefined, deleteImpl);
 
@@ -215,10 +217,11 @@ describe("deleteProjectCascade", () => {
     expect(localStorage.getItem(sessionDraftStorageKey("s-cached"))).toBeNull();
     expect(localStorage.getItem(sessionDraftStorageKey("s-single"))).toBeNull();
     expect(localStorage.getItem(sessionDraftStorageKey("s2"))).toBe("draft-other");
-    expect(isSessionDraftPurged("s1")).toBe(true);
-    expect(isSessionDraftPurged("s-cached")).toBe(true);
-    expect(isSessionDraftPurged("s-single")).toBe(true);
-    expect(isSessionDraftPurged("s2")).toBe(false);
+    expect(isSessionDraftPurgedSince("s1", beforeEpoch)).toBe(true);
+    expect(isSessionDraftPurgedSince("s-cached", beforeEpoch)).toBe(true);
+    expect(isSessionDraftPurgedSince("s-single", beforeEpoch)).toBe(true);
+    expect(isSessionDraftPurgedSince("s2", beforeEpoch)).toBe(false);
+    expect(isSessionDraftPurgedSince("s1", getSessionDraftEpoch())).toBe(false);
     expect(useFloatingPanelsStore.getState().layoutsByProject.p1).toBeUndefined();
     expect(getLastRoute("p1")).toBeNull();
     expect(queryClient.getQueryData(projectQueryKeys.sessions("p1"))).toBeUndefined();
@@ -242,6 +245,7 @@ describe("deleteProjectCascade", () => {
 
   it("keeps local state intact when host deleteProject rejects", async () => {
     seedClosedProject();
+    const beforeEpoch = getSessionDraftEpoch();
     localStorage.setItem(sessionDraftStorageKey("s1"), "keep-me");
     const bridge = createBridge(undefined, vi.fn().mockRejectedValue(new Error("delete failed")));
 
@@ -250,7 +254,7 @@ describe("deleteProjectCascade", () => {
     expect(useAppStore.getState().projects.has("p1")).toBe(true);
     expect(useAppStore.getState().activeProjectId).toBe("p1");
     expect(localStorage.getItem(sessionDraftStorageKey("s1"))).toBe("keep-me");
-    expect(isSessionDraftPurged("s1")).toBe(false);
+    expect(isSessionDraftPurgedSince("s1", beforeEpoch)).toBe(false);
     expect(getLastRoute("p1")).toBe("/chat");
   });
 });

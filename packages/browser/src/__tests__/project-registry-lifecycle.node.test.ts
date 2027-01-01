@@ -272,4 +272,93 @@ describe("BrowserProjectRegistry remove", () => {
     expect(fs.existsSync(projectDir)).toBe(false);
     expect(opfsFiles.get(REGISTRY_FILE)).toEqual({ projects: [] });
   });
+
+  it("delete() invoked after remove() persisted registry removal but before closeProject completes still deletes the OPFS directory", async () => {
+    await boot();
+    const projectDir = path.join(root, "projects", "alpha");
+    const record = registry!.get("p-alpha")!;
+    let markDisposeEntered!: () => void;
+    const disposeEntered = new Promise<void>((resolve) => {
+      markDisposeEntered = resolve;
+    });
+    let releaseDispose!: () => void;
+    const disposeGate = new Promise<void>((resolve) => {
+      releaseDispose = resolve;
+    });
+    const origDispose = record.handle.fiber.dispose.bind(record.handle.fiber);
+    vi.spyOn(record.handle.fiber, "dispose").mockImplementation(async () => {
+      markDisposeEntered();
+      await disposeGate;
+      await origDispose();
+    });
+
+    const removePromise = registry!.remove("p-alpha");
+    await disposeEntered;
+    expect(opfsFiles.get(REGISTRY_FILE)).toEqual({ projects: [] });
+
+    const deletePromise = registry!.delete("p-alpha");
+    releaseDispose();
+
+    await removePromise;
+    await expect(deletePromise).resolves.toEqual({});
+    expect(fs.existsSync(projectDir)).toBe(false);
+  });
+
+  it("delete() does not destroy a newly created space that claimed the same dirName after remove()", async () => {
+    await boot();
+    const projectDir = path.join(root, "projects", "alpha");
+    const record = registry!.get("p-alpha")!;
+    let releaseDispose!: () => void;
+    const disposeGate = new Promise<void>((resolve) => {
+      releaseDispose = resolve;
+    });
+    const origDispose = record.handle.fiber.dispose.bind(record.handle.fiber);
+    vi.spyOn(record.handle.fiber, "dispose").mockImplementation(async () => {
+      await disposeGate;
+      await origDispose();
+    });
+
+    const removePromise = registry!.remove("p-alpha");
+    const createPromise = registry!.create("alpha");
+    const deletePromise = registry!.delete("p-alpha");
+    releaseDispose();
+
+    await removePromise;
+    const recreatedId = await createPromise;
+    await expect(deletePromise).resolves.toEqual({});
+
+    expect(registry!.get(recreatedId)).toBeDefined();
+    expect(fs.existsSync(projectDir)).toBe(true);
+  });
+
+  it("load() ignores invalid dirNames and unsafe pendingDeletes entries without escaping projects/", async () => {
+    ({ root, host } = await setup({ openFsPort, opfsFiles }));
+    rootPortRef.current = new NodeFsPort(root);
+    writeProject(root, "healthy", "p-healthy");
+    fs.writeFileSync(path.join(root, "sentinel.txt"), "keep");
+    opfsFiles.set(REGISTRY_FILE, {
+      projects: [
+        registryEntry("healthy", "p-healthy"),
+        registryEntry("..", "p-evil-parent"),
+        registryEntry(".", "p-evil-dot"),
+      ],
+      pendingDeletes: ["..", ".", "nested/path", "healthy"],
+    });
+    const { group } = createProbe();
+    const harness = createRegistry(host, { groups: [group] });
+    registry = harness.registry;
+
+    await registry.load();
+
+    expect(registry.list()).toEqual(["p-healthy"]);
+    expect(fs.existsSync(path.join(root, "projects", "healthy"))).toBe(true);
+    expect(fs.existsSync(path.join(root, "sentinel.txt"))).toBe(true);
+  });
+
+  it("delete() rejects when the registry is closing", async () => {
+    await boot();
+    await registry!.closeAll();
+
+    await expect(registry!.delete("p-alpha")).rejects.toThrow("closing");
+  });
 });

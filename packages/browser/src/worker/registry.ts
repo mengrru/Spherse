@@ -59,6 +59,7 @@ interface RegistryFile {
 
 interface RemovingOperation {
   readonly kind: "remove" | "delete";
+  readonly projectId: string;
   readonly done: Promise<void>;
   readonly outcome: Promise<unknown>;
 }
@@ -111,7 +112,7 @@ function isValidProjectId(id: unknown): id is string {
   return typeof id === "string" && VALID_PROJECT_ID_RE.test(id) && id !== GLOBAL_BUS_PROJECT_ID;
 }
 
-function isValidPendingDeleteDir(dirName: unknown): dirName is string {
+function isValidProjectDirName(dirName: unknown): dirName is string {
   return (
     typeof dirName === "string" &&
     dirName.length > 0 &&
@@ -171,12 +172,17 @@ export class BrowserProjectRegistry<Extra extends object = object> {
 
   async load(): Promise<void> {
     const file = await readOpfsJson<RegistryFile>(REGISTRY_FILE, { projects: [] });
-    this.entries = Array.isArray(file.projects) ? file.projects : [];
+    const rawProjects = Array.isArray(file.projects) ? file.projects : [];
+    this.entries = rawProjects.filter((entry) => {
+      if (isValidProjectDirName(entry?.dirName)) return true;
+      this.logger.warn({ entry }, "ignoring registry entry with invalid dirName");
+      return false;
+    });
     const liveDirs = new Set(this.entries.map((entry) => entry.dirName));
     this.pendingDeletes.clear();
     if (Array.isArray(file.pendingDeletes)) {
       for (const candidate of file.pendingDeletes) {
-        if (isValidPendingDeleteDir(candidate) && !liveDirs.has(candidate)) {
+        if (isValidProjectDirName(candidate) && !liveDirs.has(candidate)) {
           this.pendingDeletes.add(candidate);
         }
       }
@@ -189,6 +195,9 @@ export class BrowserProjectRegistry<Extra extends object = object> {
     fsPort: OpfsFsPort | undefined,
     dirName: string,
   ): Promise<void> {
+    if (!isValidProjectDirName(dirName)) {
+      throw new Error(`Invalid project directory name: ${String(dirName)}`);
+    }
     if (fsPort) {
       await fsPort.destroy();
       return;
@@ -715,7 +724,23 @@ export class BrowserProjectRegistry<Extra extends object = object> {
     for (const [dirName, id] of this.failedWarmupByDir) {
       if (id === projectId) return dirName;
     }
+    for (const [dirName, op] of this.removing) {
+      if (op.projectId === projectId) return dirName;
+    }
     return undefined;
+  }
+
+  private isDirClaimedByOtherProject(dirName: string, projectId: string): boolean {
+    if (this.reservedDirs.has(dirName) || this.pendingOpens.has(dirName)) {
+      return true;
+    }
+    for (const record of this.records.values()) {
+      if (record.entry.dirName === dirName && record.projectId !== projectId) return true;
+    }
+    for (const entry of this.entries) {
+      if (entry.dirName === dirName && entry.id !== projectId) return true;
+    }
+    return false;
   }
 
   async remove(projectId: string): Promise<void> {
@@ -756,7 +781,7 @@ export class BrowserProjectRegistry<Extra extends object = object> {
       }
       if (!write.ok) throw write.err;
     })();
-    const op: RemovingOperation = { kind: "remove", done, outcome };
+    const op: RemovingOperation = { kind: "remove", projectId, done, outcome };
     this.removing.set(dirName, op);
     try {
       await outcome;
@@ -770,12 +795,19 @@ export class BrowserProjectRegistry<Extra extends object = object> {
 
   async delete(projectId: string): Promise<DeleteProjectResult> {
     if (!projectId) return {};
-    if (this.closing) {
-      throw new Error("Browser project registry is closing");
-    }
     let resolvedDirName: string | undefined;
     for (;;) {
-      const targetDir = this.resolveDirNameForProject(projectId) ?? resolvedDirName;
+      if (this.closing) {
+        throw new Error("Browser project registry is closing");
+      }
+      const liveDir = this.resolveDirNameForProject(projectId);
+      let targetDir = liveDir;
+      if (!targetDir && resolvedDirName) {
+        if (this.isDirClaimedByOtherProject(resolvedDirName, projectId)) {
+          return {};
+        }
+        targetDir = resolvedDirName;
+      }
       if (!targetDir) {
         return {};
       }
@@ -793,7 +825,7 @@ export class BrowserProjectRegistry<Extra extends object = object> {
         releaseDone = resolve;
       });
       const outcome = this.runDelete(projectId, targetDir);
-      const op: RemovingOperation = { kind: "delete", done, outcome };
+      const op: RemovingOperation = { kind: "delete", projectId, done, outcome };
       this.removing.set(targetDir, op);
       try {
         return await outcome;
@@ -811,9 +843,13 @@ export class BrowserProjectRegistry<Extra extends object = object> {
     if (pendingOpen) {
       await pendingOpen.catch(() => undefined);
     }
-    const record =
-      this.records.get(projectId) ??
-      [...this.records.values()].find((candidate) => candidate.entry.dirName === dirName);
+    const directRecord = this.records.get(projectId);
+    const matchedByDir =
+      directRecord ??
+      (pendingOpen
+        ? [...this.records.values()].find((candidate) => candidate.entry.dirName === dirName)
+        : undefined);
+    const record = matchedByDir;
     if (record) {
       this.records.delete(record.projectId);
     }

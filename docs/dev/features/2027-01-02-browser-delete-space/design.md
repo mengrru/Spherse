@@ -155,7 +155,7 @@
 ### 4.3 前端彻底清理、草稿防回写与无闪烁跳转
 - **窄 selector**：在 `packages/app/src/features/chat/runtime/selectors.ts` 导出 `useProjectHasStreamingSession(projectId: string | null): boolean`。
 - **聊天草稿清理与防回写**：
-  - 新增 `packages/app/src/lib/localstorage/chat-drafts.ts`：`purgeSessionDrafts(sessionIds)` 立即删 `localStorage` `spherse:draft:${id}` 并记入 `purgedSessionIds`；`isSessionDraftPurged(sessionId)` 供 `Composer.tsx` 在 **300ms 防抖保存回调** 与 **卸载 cleanup** 两处共同检查，彻底避免卸载或迟到定时器回写已删空间的草稿。
+  - 新增 `packages/app/src/lib/localstorage/chat-drafts.ts`：以单调递增代次记录每个被删会话的清理代次（`purgeSessionDrafts` 递增代次并移除 `spherse:draft:${id}`），`Composer.tsx` 在挂载/切换会话时记录 `mountEpoch`，在 **300ms 防抖保存回调** 与 **卸载 cleanup** 两处检查 `!isSessionDraftPurgedSince(sessionId, mountEpoch)`——既彻底拦截在途 `Composer` 回写，又不影响同页从备份重新导入后恢复同 `sessionId` 的草稿保存。
   - 在 `packages/app/src/queries/project/sessions.ts` 新增命令式只读助手 `getCachedProjectSessionIds(projectId: string): string[]`，合并 `projectQueryKeys.sessions(projectId)` 列表缓存与 `["projects", projectId, "session"]` 单条会话缓存中的 ID（连同 `useChatSessionStore` 中的活跃会话 ID 一起清理；从未加载到客户端缓存的旧会话草稿属 best-effort）。
 - **App Store 与生命周期编排（避免 `ProjectScope` 闪现 `pages.projectNotFound`）**：
   - `packages/app/src/stores/app-store.ts`：
@@ -177,7 +177,7 @@
 
 ## 5. i18n 三语规范（用户文案统一用「空间 / 空間 / Space」）
 
-在 `packages/i18n/src/locales/{zh-CN,zh-TW,en}.ts` 新增并同步以下 19 个 key（`zh-CN.ts` 附完整 UI 位置与状态注释，`zh-TW` 统一用「聊天紀錄」，`en` 统一用弯引号 `\u201C{name}\u201D`）：
+在 `packages/i18n/src/locales/{zh-CN,zh-TW,en}.ts` 新增并同步以下 20 个 key（`zh-CN.ts` 附完整 UI 位置与状态注释，`zh-TW` 统一用「聊天紀錄」，`en` 统一用弯引号 `\u201C{name}\u201D`）：
 - `project-panel.more`：更多 / 更多 / More
 - `project-panel.deleteProject`：删除空间 / 刪除空間 / Delete Space
 - `project-panel.deleteDialog.title`：删除空间「{name}」 / 刪除空間「{name}」 / Delete space \u201C{name}\u201D

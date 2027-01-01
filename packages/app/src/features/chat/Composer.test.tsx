@@ -9,6 +9,11 @@ import { createMockProjectRpc, createMockResourceClient } from "../../test/rpc";
 import { stubMatchMedia, type MatchMediaController } from "../../test/match-media";
 import { Composer } from "./Composer";
 import { compressImage } from "./utils/compress-image";
+import {
+  purgeSessionDrafts,
+  resetPurgedSessionDraftsForTest,
+  sessionDraftStorageKey,
+} from "../../lib/localstorage/chat-drafts";
 import type { SendableAttachment } from "./types";
 
 vi.mock("sonner", () => ({
@@ -97,6 +102,7 @@ interface ComposerProps {
   streaming?: boolean;
   loading?: boolean;
   locale?: Locale;
+  sessionId?: string;
 }
 
 function renderComposer(props: ComposerProps) {
@@ -106,7 +112,7 @@ function renderComposer(props: ComposerProps) {
     <Composer
       streaming={props.streaming ?? false}
       loading={props.loading ?? false}
-      sessionId="session-1"
+      sessionId={props.sessionId ?? "session-1"}
       onSend={onSend}
       onAbort={onAbort}
     />,
@@ -976,5 +982,37 @@ describe("Composer responsive placeholder", () => {
       "placeholder",
       "Type a message... (Shift+Enter for new line)",
     );
+  });
+
+  it("blocks debounced and unmount draft writes after purgeSessionDrafts, then allows drafts again on remount", () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    resetPurgedSessionDraftsForTest();
+    try {
+      const first = renderComposer({ sessionId: "sess-purge" });
+      const box = screen.getByRole("textbox");
+      fireEvent.change(box, { target: { value: "unsent draft" } });
+
+      purgeSessionDrafts(["sess-purge"]);
+      act(() => {
+        vi.advanceTimersByTime(400);
+      });
+      expect(localStorage.getItem(sessionDraftStorageKey("sess-purge"))).toBeNull();
+
+      first.view.unmount();
+      expect(localStorage.getItem(sessionDraftStorageKey("sess-purge"))).toBeNull();
+
+      const second = renderComposer({ sessionId: "sess-purge" });
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "restored session draft" } });
+      act(() => {
+        vi.advanceTimersByTime(400);
+      });
+      expect(localStorage.getItem(sessionDraftStorageKey("sess-purge"))).toBe(
+        "restored session draft",
+      );
+      second.view.unmount();
+    } finally {
+      vi.useRealTimers();
+      resetPurgedSessionDraftsForTest();
+    }
   });
 });

@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useChatSessionStore } from "../chat/runtime/session-store";
@@ -117,5 +117,41 @@ describe("DeleteSpaceDialog", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Failed to delete space: worker busy");
     expect(screen.getByRole("button", { name: "Permanently Delete Space" })).toBeEnabled();
     expect(screen.getByText("Download started: spherse空间备份-Alpha.zip")).toBeInTheDocument();
+  });
+
+  it("ignores rapid double-clicks on backup and delete actions while a request is in flight", async () => {
+    const user = userEvent.setup();
+    let resolveBackup!: (value: { filename: string }) => void;
+    const onDownloadBackup = vi.fn(
+      () =>
+        new Promise<{ filename: string }>((resolve) => {
+          resolveBackup = resolve;
+        }),
+    );
+    let resolveDelete!: () => void;
+    const onConfirmDelete = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveDelete = resolve;
+        }),
+    );
+    renderDialog({ onDownloadBackup, onConfirmDelete });
+
+    const backupBtn = screen.getByRole("button", { name: "Download Full Backup" });
+    fireEvent.click(backupBtn);
+    fireEvent.click(backupBtn);
+    expect(onDownloadBackup).toHaveBeenCalledTimes(1);
+
+    resolveBackup({ filename: "spherse空间备份-Alpha.zip" });
+    await screen.findByText("Download started: spherse空间备份-Alpha.zip");
+
+    await user.click(screen.getByRole("checkbox"));
+    const deleteBtn = screen.getByRole("button", { name: "Permanently Delete Space" });
+    fireEvent.click(deleteBtn);
+    fireEvent.click(deleteBtn);
+    expect(onConfirmDelete).toHaveBeenCalledTimes(1);
+
+    resolveDelete();
+    await waitFor(() => expect(onConfirmDelete).toHaveBeenCalledTimes(1));
   });
 });

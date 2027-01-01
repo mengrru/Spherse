@@ -1,4 +1,4 @@
-import { Suspense, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useAppStore } from "../../stores/app-store";
 import { useProjectActions } from "./use-project-actions";
@@ -161,6 +161,12 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
   const activeProject = activeProjectId ? projects.get(activeProjectId) : null;
   const deleteTargetProject = deleteProjectId ? projects.get(deleteProjectId) : null;
   const switcherLabel = activeProject?.name ?? t("project-panel.projects");
+
+  useEffect(() => {
+    if (deleteProjectId !== null && !deleteTargetProject) {
+      setDeleteProjectId(null);
+    }
+  }, [deleteProjectId, deleteTargetProject]);
 
   const menuFinalFocus = suppressMenuReturnFocus ? false : undefined;
 
@@ -486,7 +492,10 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
             if (!open) setDeleteProjectId(null);
           }}
           onDownloadBackup={(targetId) => exportProjectForBackup(targetId, "full")}
-          onConfirmDelete={handleDeleteProject}
+          onConfirmDelete={async (targetId, targetName) => {
+            await handleDeleteProject(targetId, targetName);
+            setDeleteProjectId(null);
+          }}
         />
       )}
       {createProjectOpen && (

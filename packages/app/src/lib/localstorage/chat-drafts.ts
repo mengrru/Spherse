@@ -1,18 +1,24 @@
 const DRAFT_STORAGE_PREFIX = "spherse:draft:";
-const purgedSessionIds = new Set<string>();
+let draftEpoch = 0;
+const purgedAtEpoch = new Map<string, number>();
 
 export function sessionDraftStorageKey(sessionId: string): string {
   return `${DRAFT_STORAGE_PREFIX}${sessionId}`;
 }
 
-export function isSessionDraftPurged(sessionId: string): boolean {
-  return purgedSessionIds.has(sessionId);
+export function getSessionDraftEpoch(): number {
+  return draftEpoch;
+}
+
+export function isSessionDraftPurgedSince(sessionId: string, sinceEpoch: number): boolean {
+  return (purgedAtEpoch.get(sessionId) ?? 0) > sinceEpoch;
 }
 
 export function purgeSessionDrafts(sessionIds: Iterable<string>): void {
+  const epoch = ++draftEpoch;
   for (const sessionId of sessionIds) {
     if (!sessionId) continue;
-    purgedSessionIds.add(sessionId);
+    purgedAtEpoch.set(sessionId, epoch);
     if (typeof localStorage === "undefined") continue;
     try {
       localStorage.removeItem(sessionDraftStorageKey(sessionId));
@@ -23,5 +29,6 @@ export function purgeSessionDrafts(sessionIds: Iterable<string>): void {
 }
 
 export function resetPurgedSessionDraftsForTest(): void {
-  purgedSessionIds.clear();
+  draftEpoch = 0;
+  purgedAtEpoch.clear();
 }

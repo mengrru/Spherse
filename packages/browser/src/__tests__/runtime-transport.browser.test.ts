@@ -936,4 +936,34 @@ describe("RpcWorkerTransport lifecycle and shutdown", () => {
       );
     }
   });
+
+  it("rejects exportProjectZip responses with empty filename or truncated ZIP body", async () => {
+    const { port, runtime } = await connectTransport();
+    const sentExports = () =>
+      port.postMessage.mock.calls
+        .map((call) => call[0] as { op?: string; id?: number })
+        .filter((m) => m.op === "export-zip");
+
+    const emptyNamePromise = runtime.exportProjectZip("p1", "full");
+    await vi.waitFor(() => expect(sentExports()).toHaveLength(1));
+    const req1 = sentExports()[0]!;
+    port.emit({
+      ch: "bin",
+      id: req1.id,
+      ok: true,
+      zip: { filename: "   ", body: new ArrayBuffer(64) },
+    });
+    await expect(emptyNamePromise).rejects.toThrow("worker export response contained invalid ZIP archive");
+
+    const tinyBodyPromise = runtime.exportProjectZip("p1", "full");
+    await vi.waitFor(() => expect(sentExports()).toHaveLength(2));
+    const req2 = sentExports()[1]!;
+    port.emit({
+      ch: "bin",
+      id: req2.id,
+      ok: true,
+      zip: { filename: "backup.zip", body: new ArrayBuffer(10) },
+    });
+    await expect(tinyBodyPromise).rejects.toThrow("worker export response contained invalid ZIP archive");
+  });
 });

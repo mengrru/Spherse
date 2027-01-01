@@ -20,7 +20,11 @@ import { usePreviewTicketStatus } from "../../stores/preview-ticket-store";
 import { usePointer } from "../../hooks/use-pointer";
 import { useViewport } from "../../hooks/use-viewport";
 import { useElementWidth } from "../../hooks/use-element-width";
-import { isSessionDraftPurged, sessionDraftStorageKey } from "../../lib/localstorage/chat-drafts";
+import {
+  getSessionDraftEpoch,
+  isSessionDraftPurgedSince,
+  sessionDraftStorageKey,
+} from "../../lib/localstorage/chat-drafts";
 
 const CHAT_NARROW_BREAKPOINT = 560;
 const DEFAULT_LINE_HEIGHT = 20;
@@ -103,6 +107,7 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
   const shouldFocusOnReadyRef = useRef(true);
   const textareaFocusedRef = useRef(false);
   const inputRef = useRef(input);
+  const draftEpochRef = useRef(getSessionDraftEpoch());
   const dragDepthRef = useRef(0);
 
   const {
@@ -153,9 +158,10 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
   }, [input, manualExpanded, isCompact, containerWidth, isTouchKeyboard, viewport]);
 
   useEffect(() => {
+    const mountEpoch = draftEpochRef.current;
     if (input) {
       const timer = setTimeout(() => {
-        if (!isSessionDraftPurged(sessionId)) {
+        if (!isSessionDraftPurgedSince(sessionId, mountEpoch)) {
           localStorage.setItem(draftKey, input);
         }
       }, 300);
@@ -165,8 +171,10 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
   }, [input, draftKey, sessionId]);
 
   useEffect(() => {
+    const mountEpoch = getSessionDraftEpoch();
+    draftEpochRef.current = mountEpoch;
     return () => {
-      if (inputRef.current && !isSessionDraftPurged(sessionId)) {
+      if (inputRef.current && !isSessionDraftPurgedSince(sessionId, mountEpoch)) {
         localStorage.setItem(sessionDraftStorageKey(sessionId), inputRef.current);
       }
     };
