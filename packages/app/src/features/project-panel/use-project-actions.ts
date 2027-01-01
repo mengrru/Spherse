@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { useI18n } from "@spherse/i18n/react";
 import { useAppStore } from "../../stores/app-store";
 import { useHostBridge } from "../../context/host-bridge-context";
-import { closeProjectCascade } from "../../layouts/project-lifecycle";
+import { closeProjectCascade, deleteProjectCascade } from "../../layouts/project-lifecycle";
 import type { NavState } from "../../lib/nav-state";
 
 export function buildProjectRoute(projectId: string, lastRoute?: string): string {
@@ -52,9 +52,31 @@ export function useProjectActions(options: { onCreateProjectOpenChange: (open: b
     }
   };
 
+  const handleDeleteProject = async (projectId: string, projectName: string) => {
+    const { nextProjectId, cleanupDeferred } = await deleteProjectCascade(bridge, projectId);
+    if (cleanupDeferred) {
+      toast.warning(t("project-panel.deleteDialog.deletePartialWarning", { name: projectName }));
+    } else {
+      toast.success(t("project-panel.deleteDialog.deleteSuccess", { name: projectName }));
+    }
+    const state: NavState = { skipLeaveGuard: true };
+    if (nextProjectId) {
+      const project = useAppStore.getState().projects.get(nextProjectId);
+      navigate(buildProjectRoute(nextProjectId, project?.lastRoute), { replace: true, state });
+    } else {
+      navigate("/", { replace: true, state });
+    }
+  };
+
   const handleOpenProjectFolder = (projectId: string) => {
     void openProjectFolder(bridge, projectId);
   };
 
-  return { handleAddProject, handleSelectProject, handleCloseProject, handleOpenProjectFolder };
+  return {
+    handleAddProject,
+    handleSelectProject,
+    handleCloseProject,
+    handleDeleteProject,
+    handleOpenProjectFolder,
+  };
 }

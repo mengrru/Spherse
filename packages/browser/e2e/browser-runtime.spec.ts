@@ -269,6 +269,103 @@ test.describe("browser runtime e2e", () => {
     await expect(page.getByText("Hello from exported zip!")).toBeVisible({ timeout: 10000 });
   });
 
+  test("requires full backup download before deleting a space, permanently removes it from OPFS across reload, and allows restoring from backup", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await page.waitForSelector("text=快速开始", { timeout: 20000 });
+
+    await page.getByRole("button", { name: /快速开始/ }).click();
+    await page.waitForURL(/#\/project\/.+/, { timeout: 30000 });
+    await expect(page.locator("[data-project-switcher]")).toContainText("你好，世界", { timeout: 15000 });
+
+    const spaceName = `delete-e2e-${Date.now()}`;
+    await page.locator("[data-project-switcher]").click();
+    await page.getByRole("menuitem", { name: "从本地创建" }).click();
+    const createDialog = page.getByRole("dialog");
+    await createDialog.getByLabel("空间名称").fill(spaceName);
+    await createDialog.getByRole("button", { name: "创建", exact: true }).click();
+    await expect(page.locator("[data-project-switcher]")).toContainText(spaceName, { timeout: 20000 });
+
+    const doomedId = page.url().match(/#\/project\/([^/?#]+)/)?.[1] ?? "";
+    expect(doomedId).toBeTruthy();
+
+    const agentsRow = page.getByText("AGENTS.md", { exact: true });
+    await expect(agentsRow).toBeVisible({ timeout: 20000 });
+    await agentsRow.click({ button: "right" });
+    const [uploadChooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      page.getByRole("menuitem", { name: "上传文件" }).click(),
+    ]);
+    await uploadChooser.setFiles([
+      {
+        name: "doomed-note.md",
+        mimeType: "text/markdown",
+        buffer: Buffer.from("Backed up before permanent delete"),
+      },
+    ]);
+    await expect(page.getByText("doomed-note.md", { exact: true })).toBeVisible({ timeout: 15000 });
+
+    await page.locator("[data-project-switcher]").click();
+    await expect(page.getByRole("menuitem", { name: "删除空间" })).toHaveCount(0);
+    await page.getByRole("menuitem", { name: "更多" }).hover();
+    await page.getByRole("menuitem", { name: "删除空间" }).click();
+
+    const deleteDialog = page.getByRole("alertdialog");
+    await expect(deleteDialog).toBeVisible({ timeout: 10000 });
+    const confirmCheckbox = deleteDialog.getByRole("checkbox");
+    const confirmDeleteButton = deleteDialog.getByRole("button", { name: "永久删除空间" });
+    await expect(confirmCheckbox).toBeDisabled();
+    await expect(confirmDeleteButton).toBeDisabled();
+
+    const [backupDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      deleteDialog.getByRole("button", { name: "下载完整备份" }).click(),
+    ]);
+    expect(backupDownload.suggestedFilename()).toBe(`spherse空间备份-${spaceName}.zip`);
+    const backupPath = await backupDownload.path();
+    expect(backupPath).toBeTruthy();
+
+    await expect(deleteDialog.getByText(`已触发下载：spherse空间备份-${spaceName}.zip`)).toBeVisible({
+      timeout: 10000,
+    });
+    await expect(confirmCheckbox).toBeEnabled();
+    await expect(confirmDeleteButton).toBeDisabled();
+
+    await confirmCheckbox.check();
+    await expect(confirmDeleteButton).toBeEnabled();
+    await confirmDeleteButton.click();
+
+    await expect(deleteDialog).toHaveCount(0, { timeout: 15000 });
+    await expect(page.locator("[data-project-switcher]")).toContainText("你好，世界", { timeout: 15000 });
+    expect(page.url()).not.toContain(`/project/${doomedId}`);
+
+    await page.reload();
+    await expect(page.locator("[data-project-switcher]")).toContainText("你好，世界", { timeout: 20000 });
+
+    const opfsProjectDirs = await page.evaluate(async () => {
+      const root = await navigator.storage.getDirectory();
+      const projectsDir = await root.getDirectoryHandle("projects");
+      const names: string[] = [];
+      for await (const handle of (projectsDir as unknown as { values(): AsyncIterable<{ name: string }> }).values()) {
+        names.push(handle.name);
+      }
+      return names;
+    });
+    expect(opfsProjectDirs).not.toContain(spaceName);
+
+    await page.locator("[data-project-switcher]").click();
+    await expect(page.getByRole("menuitem", { name: "从备份导入" })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole("menuitem", { name: spaceName })).toHaveCount(0);
+    const [reimportChooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      page.getByRole("menuitem", { name: "从备份导入" }).click(),
+    ]);
+    await reimportChooser.setFiles(backupPath!);
+    await expect(page.locator("[data-project-switcher]")).toContainText(spaceName, { timeout: 20000 });
+    await expect(page.getByText("doomed-note.md", { exact: true })).toBeVisible({ timeout: 15000 });
+  });
+
   test("enforces single-tab Web Lock gate and cleanly transfers ownership on takeover", async ({ context }) => {
     const page1 = await context.newPage();
     await page1.goto("/");

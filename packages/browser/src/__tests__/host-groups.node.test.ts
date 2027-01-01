@@ -290,6 +290,7 @@ describe("rpc-browser-projects on a real agent host", () => {
         name: options?.filename ?? "Imported",
       })),
       removeProject: vi.fn(async () => {}),
+      deleteProject: vi.fn(async () => ({})),
     };
   }
 
@@ -301,6 +302,7 @@ describe("rpc-browser-projects on a real agent host", () => {
         options?: { filename?: string },
       ): Promise<{ projectId: string; projectRoot: string; name: string }>;
       removeProject(id: string): Promise<void>;
+      deleteProject(id: string): Promise<{ cleanupDeferred?: boolean }>;
     } = registryPort(),
   ) {
     const host = await createAgentHost();
@@ -327,11 +329,12 @@ describe("rpc-browser-projects on a real agent host", () => {
       "browser.createProject",
       "browser.importProject",
       "browser.removeProject",
+      "browser.deleteProject",
     ]);
     expectContractParity(browserProjectsGroup);
   });
 
-  it("together with rpc-attachments and rpc-content-upload makes up exactly the five browser-only methods of the contract map", () => {
+  it("together with rpc-attachments and rpc-content-upload makes up exactly the six browser-only methods of the contract map", () => {
     const browserOnly = [attachmentsGroup, contentUploadGroup, browserProjectsGroup].flatMap((group) => [
       ...group.methodSchemas.keys(),
     ]);
@@ -340,6 +343,7 @@ describe("rpc-browser-projects on a real agent host", () => {
       [
         "attachments.upload",
         "browser.createProject",
+        "browser.deleteProject",
         "browser.importProject",
         "browser.removeProject",
         "content.upload",
@@ -347,7 +351,7 @@ describe("rpc-browser-projects on a real agent host", () => {
     );
   });
 
-  it("creates, imports, and removes projects through the injected registry", async () => {
+  it("creates, imports, removes, and deletes projects through the injected registry", async () => {
     const port = registryPort();
     const harness = await mount(port);
 
@@ -355,6 +359,7 @@ describe("rpc-browser-projects on a real agent host", () => {
       "browser.createProject",
       "browser.importProject",
       "browser.removeProject",
+      "browser.deleteProject",
     ]);
     expect(dataOf(await harness.dispatch("browser.createProject", { name: "demo" }))).toEqual({ projectId: "id-demo" });
     expect(port.createProject).toHaveBeenCalledTimes(1);
@@ -388,6 +393,16 @@ describe("rpc-browser-projects on a real agent host", () => {
     expect(dataOf(await harness.dispatch("browser.removeProject", { projectId: "id-demo" }))).toEqual({ ok: true });
     expect(port.removeProject).toHaveBeenCalledTimes(1);
     expect(port.removeProject).toHaveBeenCalledWith("id-demo");
+
+    expect(dataOf(await harness.dispatch("browser.deleteProject", { projectId: "id-demo" }))).toEqual({ ok: true });
+    expect(port.deleteProject).toHaveBeenCalledTimes(1);
+    expect(port.deleteProject).toHaveBeenCalledWith("id-demo");
+
+    port.deleteProject.mockResolvedValueOnce({ cleanupDeferred: true });
+    expect(dataOf(await harness.dispatch("browser.deleteProject", { projectId: "id-deferred" }))).toEqual({
+      ok: true,
+      cleanupDeferred: true,
+    });
   });
 
   it("validates browser.importProject input and maps missing config, size limit, and quota errors", async () => {
@@ -430,10 +445,11 @@ describe("rpc-browser-projects on a real agent host", () => {
     });
   });
 
-  it("stays host-level even though removeProject carries a projectId", async () => {
+  it("stays host-level even though removeProject and deleteProject carry a projectId", async () => {
     const harness = await mount();
 
     await harness.dispatch("browser.removeProject", { projectId: "nobody" });
+    await harness.dispatch("browser.deleteProject", { projectId: "nobody" });
     await harness.dispatch("browser.createProject", { name: "demo", projectId: "nobody" });
 
     expect(harness.resolveProject).not.toHaveBeenCalled();
@@ -453,6 +469,10 @@ describe("rpc-browser-projects on a real agent host", () => {
       ["browser.createProject", { name: 42 }],
       ["browser.removeProject", { projectId: 7 }],
       ["browser.removeProject", {}],
+      ["browser.deleteProject", { projectId: "" }],
+      ["browser.deleteProject", { projectId: 7 }],
+      ["browser.deleteProject", {}],
+      ["browser.deleteProject", { projectId: "id-demo", extra: true }],
     ] as const) {
       expect(errorOf(await harness.dispatch(method, { ...params })), `${method} ${JSON.stringify(params)}`).toEqual({
         code: -32602,
@@ -465,6 +485,7 @@ describe("rpc-browser-projects on a real agent host", () => {
     });
     expect(port.createProject).not.toHaveBeenCalled();
     expect(port.removeProject).not.toHaveBeenCalled();
+    expect(port.deleteProject).not.toHaveBeenCalled();
 
     const emojiName = "🚀".repeat(64);
     expect(dataOf(await harness.dispatch("browser.createProject", { name: `  ${emojiName}  ` }))).toEqual({

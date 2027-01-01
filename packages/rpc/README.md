@@ -33,7 +33,7 @@ RPC 协议运行时：JSON-RPC 2.0 + 事件通道的 client / 连接处理 / 两
 | 层级 | 挂载点 | 时机 | 放什么 |
 |---|---|---|---|
 | 项目级（`defineProjectGroup`） | `handle.ctx`（`attachProjectRpc`，一个 handle 只能调一次） | 打开项目时 | 方法带 `projectId` 且依赖项目级服务（`sessions` / `agents` / `project` / 能力服务） |
-| 宿主级（`defineAppGroup`） | `createAgentHost().ctx`（`attachAppRpc`） | 宿主启动时 | 不依赖项目的方法（`connection.*` / `chat.*` / 模型配置 / 市场）；带 `projectId` 参数但不解析项目的方法（`connection.projectInfo`、`skills.listMarketplace`、`browser.removeProject`）也放这里 |
+| 宿主级（`defineAppGroup`） | `createAgentHost().ctx`（`attachAppRpc`） | 宿主启动时 | 不依赖项目的方法（`connection.*` / `chat.*` / 模型配置 / 市场）；带 `projectId` 参数但不解析项目的方法（`connection.projectInfo`、`skills.listMarketplace`、`browser.removeProject`、`browser.deleteProject`）也放这里 |
 | 可选组（`optional: true`） | 上面两级之一 | 随能力服务在场 | 只 inject 能力服务（`memory` / `triggers` / `data` / `mcp`）的组或通道：服务不在时停在 PENDING、不注册（调用得 -32601），插件到场自动注册、卸载自动摘除 |
 
 - 进基座（`src/methods/`）：两形态共用、只依赖 core 服务与 browser-safe API 的方法（含共享 `skills-marketplace-install-group` 与 `marketplace-group`，项目安装动作经回调配置注入）；平台专属机制（Node 本地 zip 路径、Blob 附件、browser 项目注册表）放宿主包（`packages/server/src/rpc/`、`packages/browser/src/worker/methods/`），依赖经配置注入
@@ -61,7 +61,7 @@ RPC 协议运行时：JSON-RPC 2.0 + 事件通道的 client / 连接处理 / 两
 
 - 每个基座组都有对真实 core 的契约测试（`src/__tests__/groups/{project,app}/`：项目级组走 `createProject` + `attachProjectRpc`，宿主级组走 `createAgentHost` + `attachAppRpc`，都经真实 dispatcher 调用，不 mock 被测的服务）；注册机制、可选组生命周期与 hub 身份契约在 `src/__tests__/registry-*.test.ts`
 - handler 级用例用 `mountGroup(group, { services, config })`（`./testing`）：在真实 `createAgentHost().ctx` 上 provide 桩服务、只挂一个组或通道，返回它的方法表 / 通道表；`models` 用 host 自带的真服务，不能用桩替换
-- `method-schema-map.test.ts` 按真实基座组算基座，钉住契约图 85（基座）/ 2（server 专属）/ 5（browser 专属）共 92 个方法的划分与 `params` 引用同一；新增方法必须同步 `@spherse/contracts` 的 `rpcMethodSchemas` 与结果样本
+- `method-schema-map.test.ts` 按真实基座组算基座，钉住契约图 87（基座）/ 2（server 专属）/ 6（browser 专属）共 95 个方法的划分与 `params` 引用同一；新增方法必须同步 `@spherse/contracts` 的 `rpcMethodSchemas` 与结果样本
 - 双实现面（如 store、transport）共用同一组语义测试；transport 两实现（WS / postMessage）行为分叉是仓库红线测试项
 - 导出面由 `src/__tests__/exports.test.ts` 钉住：核对 `package.json` `exports` 的全部子路径（9 个），逐入口快照运行时导出、入口文件声明的导出名与类型导出；增删导出或子路径必须同步该测试与 `package.json`，新增导出先查消费面
 - 测试目录经 `tsconfig.test.json` 纳入 `npm run typecheck`（不进入生产 `tsc` 构建产物 `dist/`）

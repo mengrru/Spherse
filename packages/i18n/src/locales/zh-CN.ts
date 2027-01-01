@@ -474,6 +474,46 @@ export const zhCN = {
   "project-panel.exportProjectTemplateSuccess": "分享模板已备份：{filename}",
   // 备份项目失败提示 toast（{message} 为错误详情）
   "project-panel.exportProjectFailed": "备份空间失败：{message}",
+  // 空间切换下拉菜单 → 当前空间操作区末尾的「更多」二级菜单触发项（仅在有可见子项时渲染，如 browser surface）
+  "project-panel.more": "更多",
+  // 空间切换下拉菜单 → 更多 → 删除空间（危险操作项，仅 browser surface，点击打开两步确认弹窗）
+  "project-panel.deleteProject": "删除空间",
+  // 删除空间两步确认弹窗标题（{name} 为当前待删除空间名称）
+  "project-panel.deleteDialog.title": "删除空间「{name}」",
+  // 删除空间弹窗说明文案：提示永久清除浏览器本地存储数据且删除前必须先下载完整备份
+  "project-panel.deleteDialog.description": "此操作将从浏览器本地存储中永久移除该空间的全部文件、聊天记录与配置，且无法恢复。删除前必须先下载完整备份。",
+  // 删除空间弹窗顶部警告：当该空间有活跃流式对话正在生成时展示
+  "project-panel.deleteDialog.streamingWarning": "当前空间有正在进行的对话，删除将立即中止对话并永久清除数据。",
+  // 删除空间弹窗第 1 步标题：下载完整备份
+  "project-panel.deleteDialog.step1Title": "第 1 步：下载完整备份",
+  // 删除空间弹窗第 1 步说明：解释备份内容并强调触发下载后才解锁删除
+  "project-panel.deleteDialog.step1Description": "完整备份包含该空间的全部文件、聊天记录、智能体记忆与附件，触发下载后才可解锁删除。",
+  // 删除空间弹窗第 1 步主按钮：触发完整备份 ZIP 下载
+  "project-panel.deleteDialog.downloadBackup": "下载完整备份",
+  // 删除空间弹窗第 1 步按钮加载态文案：正在打包并触发下载
+  "project-panel.deleteDialog.downloadingBackup": "正在打包并下载备份…",
+  // 删除空间弹窗第 1 步失败后的重试按钮文案
+  "project-panel.deleteDialog.retryBackup": "重试下载备份",
+  // 删除空间弹窗第 1 步完成后的再次下载次要按钮文案
+  "project-panel.deleteDialog.redownloadBackup": "重新下载",
+  // 删除空间弹窗第 1 步完成提示（{filename} 为已触发下载的备份文件名）
+  "project-panel.deleteDialog.backupReady": "已触发下载：{filename}",
+  // 删除空间弹窗第 1 步失败的内联错误提示（{message} 为错误详情）
+  "project-panel.deleteDialog.backupFailed": "完整备份失败：{message}",
+  // 删除空间弹窗第 2 步标题：确认永久删除
+  "project-panel.deleteDialog.step2Title": "第 2 步：确认永久删除",
+  // 删除空间弹窗第 2 步复选框标签：用户勾选确认已保存备份且了解不可恢复
+  "project-panel.deleteDialog.confirmCheckbox": "我已确认备份文件已妥善保存，了解删除后无法恢复",
+  // 删除空间弹窗第 2 步最终危险确认按钮
+  "project-panel.deleteDialog.confirmAction": "永久删除空间",
+  // 删除空间弹窗执行删除中的按钮禁用态文案
+  "project-panel.deleteDialog.deletingAction": "正在删除…",
+  // 删除空间成功提示 toast（{name} 为已删除空间名称）
+  "project-panel.deleteDialog.deleteSuccess": "已删除空间「{name}」",
+  // 删除空间已从列表移除但 OPFS 目录延迟清理时的提示 toast（{name} 为空间名称）
+  "project-panel.deleteDialog.deletePartialWarning": "空间「{name}」已移出列表，残留的浏览器存储数据将在下次打开时自动清理",
+  // 删除空间失败时弹窗内联错误提示（{message} 为错误详情）
+  "project-panel.deleteDialog.deleteFailed": "删除空间失败：{message}",
   // 添加项目菜单：本地（desktop surface，弹出系统文件管理器打开或创建本地项目目录）
   "project-panel.openProjectMenu.local": "从本地打开或创建",
   // 添加项目菜单：本地（browser surface，弹出名称输入框在浏览器本地创建新项目）

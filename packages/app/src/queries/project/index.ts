@@ -20,6 +20,7 @@ export {
   deleteProjectSession,
   ensureProjectSession,
   fetchProjectSessionCatalog,
+  getCachedProjectSessionIds,
   getCachedSession,
   loadMoreProjectSessions,
   refreshProjectSessions,

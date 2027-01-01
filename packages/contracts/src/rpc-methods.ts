@@ -532,6 +532,16 @@ export const rpcMethodSchemas = {
     params: Type.Object({ projectId: Type.String() }),
     result: Type.Object({ ok: Type.Boolean() }),
   },
+  "browser.deleteProject": {
+    params: Type.Object(
+      { projectId: Type.String({ minLength: 1 }) },
+      { additionalProperties: false },
+    ),
+    result: Type.Object({
+      ok: Type.Boolean(),
+      cleanupDeferred: Type.Optional(Type.Boolean()),
+    }),
+  },
 } as const satisfies Record<string, RpcMethodSchema>;
 
 export type RpcMethodName = keyof typeof rpcMethodSchemas;

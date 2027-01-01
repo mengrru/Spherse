@@ -202,6 +202,19 @@ export function getCachedSession(projectId: string, sessionId: string): SessionI
     ?? getCachedSessions(projectId).find((session) => session.id === sessionId);
 }
 
+export function getCachedProjectSessionIds(projectId: string): string[] {
+  const ids = new Set<string>();
+  for (const session of getCachedSessions(projectId)) {
+    if (session.id) ids.add(session.id);
+  }
+  for (const [, session] of queryClient.getQueriesData<SessionInfo | null>({
+    queryKey: ["projects", projectId, "session"],
+  })) {
+    if (session?.id) ids.add(session.id);
+  }
+  return [...ids];
+}
+
 export async function refreshProjectSessions(projectId: string): Promise<void> {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: projectQueryKeys.sessions(projectId) }),

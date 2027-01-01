@@ -25,13 +25,13 @@
 - **`HostBridge` 仅承载宿主身份、通道与实现策略**：
   - 身份与策略：`surface`（`"desktop" | "web" | "browser"`）、可选 `channel?: ReleaseChannel`（`"local" | "dev" | "prod"`，缺省按 `"prod"` fail-closed）、可选 `startup?: StartupPolicy`
   - 必需通道：server 连接、`getAppVersion()`、`openExternal`、`prefs`、`project`（`ProjectSessionHostApi`）；可选方法：`saveBlob`/`showSaveDialog`/`clearConnection`/`renderConnectPage`
-  - 可选子 API：`desktopPrefs` / `desktopProject`（OS 目录与原生文件操作）/ `browserProject`（命名新建、快速开始与 `.zip` 导入导出）/ `updater` / `devTools` / `mobile`
+  - 可选子 API：`desktopPrefs` / `desktopProject`（OS 目录与原生文件操作）/ `browserProject`（命名新建、快速开始、`.zip` 导入导出与彻底删除）/ `updater` / `devTools` / `mobile`
   - 云端与沙箱子 API：`auth`（[ADR-0021](../../dev/decisions/0021-go-cloud-platform-supabase-bff.md)）与 `previewSandbox`（[ADR-0023](../../dev/decisions/0023-html-iframe-sandbox-isolation.md)）
   - 模型配置不走 bridge，统一经 RPC `settings.getModels` / `settings.updateModels`（[ADR-0015](../../dev/decisions/0015-settings-partitioned-persistence.md)）
 - **响应式与输入原语**（`hooks/media-query-store.ts` 单例 `matchMedia`，首帧同步无闪烁，并在 `pageshow` / `visibilitychange` 主动复核防后台漏事件）：
   - `hooks/use-viewport.ts`：`Viewport = "wide" | "narrow"`（768px 断点）；`hooks/use-pointer.ts`：`Pointer = "fine" | "coarse"`
 - **五维 Feature Gate**（`lib/feature-registry.ts` + `lib/use-feature.ts` + `queries/capabilities.ts`）：
-  - `FEATURE_RULES` 统一声明 34 项 `FeatureName`，按五维 `FeatureEnv` 求值：`surface × viewport × pointer × channels × runtimeCapabilities`（静态 `surfaces` 为下界，`requiresRuntime` 叠加收窄）
+  - `FEATURE_RULES` 统一声明 35 项 `FeatureName`，按五维 `FeatureEnv` 求值：`surface × viewport × pointer × channels × runtimeCapabilities`（静态 `surfaces` 为下界，`requiresRuntime` 叠加收窄）
   - 运行期能力缓存（`["connection", "capabilities"]`，`gcTime: Infinity`）经 `WeakMap` 预合并 `app ∪ project.methods`，呈四态 **Fail-Closed**：
     - 未加载/断连/`-32601` → `null`（false）；`ProjectProvider` 外或新项目未入快照 → `app`；命中快照 → `app ∪ project.methods`
   - 启动期经 `prefetchConnectionCapabilities`（1.5s 超时兜底）预拉；`ConnectionCapabilitiesBridge` 覆盖连接/项目变更与重连刷新（同 `baseUrl` 换 token 保留缓存），瞬态退避 `[1,2,4,8,16]s`（5 次），`-32601` 停试，按递增序号丢乱序
@@ -84,8 +84,8 @@
 
 ## 项目生命周期
 
-- 单一清理入口 `closeProjectCascade`（`layouts/project-lifecycle.ts`）：`app-store.closeProject` → chat `disconnectProject` → `clearProjectQueries` → `stores/` 与 feature store `clearProject`
-  - 随后依次 `clearProjectPendingInitialMessages` → `clearProjectNavHistory` → `clearLastRoute`（含 `useCustomSidePanelStore`、`usePreviewTicketStore`、`useAgentThemeStore`）
+- 统一清理入口 `closeProjectCascade` / `deleteProjectCascade`（`layouts/project-lifecycle.ts`）：共用 per-project 清理链（chat `disconnectProject` → `clearProjectQueries` → 全部 `clearProject` store）
+  - 随后清 `pendingInitialMessages`、`projectNavHistory` 与 `lastRoute`；删除空间额外按代次清理聊天草稿防卸载/防抖回写，并在最后一个空间删除时清空 `lastActiveProject`
 - `project-lifecycle.structure.test.ts` 递归扫描全部含 `clearProject` 的 store 强制纳入该清单；`projectId` 在 URL / `ProjectContext` / query key / storage key / bus key 全链路一致
 
 ## feature 组织

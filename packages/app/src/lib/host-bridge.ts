@@ -75,6 +75,7 @@ export interface ProjectSessionHostApi {
   restoreProjects(): Promise<RestoredProject[]>;
   setLastActiveProject(projectId: string): Promise<void>;
   getLastActiveProject(): Promise<string | null>;
+  clearLastActiveProject?(): Promise<void>;
 }
 
 export interface DesktopProjectHostApi {
@@ -93,6 +94,7 @@ export interface BrowserProjectHostApi {
   createQuickStartProject(options: { name: string; locale: string }): Promise<{ projectId: string }>;
   importProjectZip(file: File): Promise<{ projectId: string }>;
   exportProjectZip(projectId: string, mode?: ProjectExportMode): Promise<{ filename: string }>;
+  deleteProject(projectId: string): Promise<{ cleanupDeferred?: boolean }>;
 }
 
 export interface UpdaterHostApi {

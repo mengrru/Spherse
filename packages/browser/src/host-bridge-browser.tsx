@@ -76,6 +76,10 @@ export function createBrowserHostBridge(options: CreateBrowserHostBridgeOptions 
       await saveBlobToDisk(filename, blob);
       return { filename };
     },
+    async deleteProject(projectId: string) {
+      const result = await typed.call("browser.deleteProject", { projectId });
+      return result.cleanupDeferred ? { cleanupDeferred: true } : {};
+    },
   };
 
   return {

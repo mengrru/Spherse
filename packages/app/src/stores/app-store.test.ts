@@ -753,3 +753,68 @@ describe("useAppStore project rename and openProjectAtPath name sync", () => {
     expect(useAppStore.getState().projects.get("p-custom")?.name).toBe("Renamed World");
   });
 });
+
+describe("useAppStore commitDeletedProject and refreshProjects clearLastActiveProject", () => {
+  beforeEach(() => {
+    setupStoreTest(false);
+  });
+
+  it("keeps activeProjectId untouched when deleting a non-active project and handles persistence errors gracefully", async () => {
+    const setLastActiveProject = vi.fn(async () => {
+      throw new Error("storage blocked");
+    });
+    const clearLastActiveProject = vi.fn(async () => {
+      throw new Error("storage blocked");
+    });
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const bridge = createMockHostBridge({
+      project: {
+        restoreProjects: vi.fn(async () => []),
+        setLastActiveProject,
+        getLastActiveProject: vi.fn(async () => "p1"),
+        clearLastActiveProject,
+      },
+    });
+    useAppStore.setState({
+      projects: new Map([
+        ["p1", { id: "p1", path: "/p1", name: "One", lastOpened: "2026-01-01T00:00:00.000Z" }],
+        ["p2", { id: "p2", path: "/p2", name: "Two", lastOpened: "2026-01-02T00:00:00.000Z" }],
+      ]),
+      activeProjectId: "p1",
+    });
+
+    const afterNonActive = await useAppStore.getState().commitDeletedProject(bridge, "p2");
+    expect(afterNonActive).toBe("p1");
+    expect(setLastActiveProject).not.toHaveBeenCalled();
+    expect(clearLastActiveProject).not.toHaveBeenCalled();
+
+    const afterLast = await useAppStore.getState().commitDeletedProject(bridge, "p1");
+    expect(afterLast).toBeNull();
+    expect(clearLastActiveProject).toHaveBeenCalledTimes(1);
+    expect(warnSpy).toHaveBeenCalled();
+    warnSpy.mockRestore();
+  });
+
+  it("clears lastActiveProject during refreshProjects when the final space disappears remotely", async () => {
+    const clearLastActiveProject = vi.fn(async () => {});
+    const bridge = createMockHostBridge({
+      project: {
+        restoreProjects: vi.fn(async () => []),
+        setLastActiveProject: vi.fn(async () => {}),
+        getLastActiveProject: vi.fn(async () => "p1"),
+        clearLastActiveProject,
+      },
+    });
+    useAppStore.setState({
+      projects: new Map([
+        ["p1", { id: "p1", path: "/p1", name: "One", lastOpened: "2026-01-01T00:00:00.000Z" }],
+      ]),
+      activeProjectId: "p1",
+    });
+
+    await useAppStore.getState().refreshProjects(bridge);
+
+    expect(useAppStore.getState().activeProjectId).toBeNull();
+    expect(clearLastActiveProject).toHaveBeenCalledTimes(1);
+  });
+});

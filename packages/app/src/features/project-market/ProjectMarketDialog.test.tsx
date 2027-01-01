@@ -65,6 +65,7 @@ function makeDesktopProjectApi(
   };
 }
 
+
 function createRpc(
   installMarketplaceProject: NonNullable<MockGlobalRpcHandlers["marketplace.installProject"]>,
 ): GlobalRpcClient {

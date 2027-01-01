@@ -122,10 +122,12 @@ describe("shell-utils", () => {
     expect(await api.savePrefs({ locale: "en", tabsEnabled: true })).toBe(false);
   });
 
-  it("safely gets and sets lastActiveProject even when localStorage throws", async () => {
+  it("safely gets, sets, and clears lastActiveProject even when localStorage throws", async () => {
     const api = createLocalStorageLastActiveApi("test:last-active");
     await api.setLastActiveProject("p1");
     expect(await api.getLastActiveProject()).toBe("p1");
+    await api.clearLastActiveProject?.();
+    expect(await api.getLastActiveProject()).toBeNull();
 
     vi.spyOn(localStorage, "setItem").mockImplementation(() => {
       throw new Error("blocked");
@@ -133,8 +135,12 @@ describe("shell-utils", () => {
     vi.spyOn(localStorage, "getItem").mockImplementation(() => {
       throw new Error("blocked");
     });
+    vi.spyOn(localStorage, "removeItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
     await expect(api.setLastActiveProject("p2")).resolves.toBeUndefined();
     expect(await api.getLastActiveProject()).toBeNull();
+    await expect(api.clearLastActiveProject?.()).resolves.toBeUndefined();
   });
 
   it("restores projects via RPC with lastOpened precedence, optional fallback, and timeout", async () => {

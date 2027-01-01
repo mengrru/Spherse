@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { closeProjectCascade } from "./project-lifecycle";
+import { closeProjectCascade, deleteProjectCascade } from "./project-lifecycle";
 import { useAppStore, type ProjectState } from "../stores/app-store";
 import {
   clearAllPendingInitialMessages,
@@ -16,6 +16,12 @@ import { useFloatingPanelsStore } from "../features/floating-panels/store";
 import { queryClient } from "../queries/client";
 import { projectQueryKeys } from "../queries/keys";
 import { getLastRoute, setLastRoute } from "../lib/localstorage/last-route";
+import {
+  getSessionDraftEpoch,
+  isSessionDraftPurgedSince,
+  resetPurgedSessionDraftsForTest,
+  sessionDraftStorageKey,
+} from "../lib/localstorage/chat-drafts";
 import { clearProjectNavHistory } from "../lib/use-project-navigation";
 import type { HostBridge } from "../lib/host-bridge";
 
@@ -24,19 +30,30 @@ vi.mock("../lib/use-project-navigation", async (importOriginal) => {
   return { ...actual, clearProjectNavHistory: vi.fn() };
 });
 
-function project(id: string): ProjectState {
-  return { id, path: `/tmp/${id}`, name: id, lastOpened: new Date().toISOString() };
+function project(id: string, lastOpened = new Date().toISOString()): ProjectState {
+  return { id, path: `/tmp/${id}`, name: id, lastOpened };
 }
 
-function createBridge(closeProjectImpl?: ReturnType<typeof vi.fn>): HostBridge {
+function createBridge(
+  closeProjectImpl?: ReturnType<typeof vi.fn>,
+  deleteProjectImpl?: ReturnType<typeof vi.fn>,
+): HostBridge {
   return {
     project: {
       restoreProjects: vi.fn().mockResolvedValue([]),
       setLastActiveProject: vi.fn().mockResolvedValue(undefined),
       getLastActiveProject: vi.fn().mockResolvedValue(null),
+      clearLastActiveProject: vi.fn().mockResolvedValue(undefined),
     },
     desktopProject: {
       closeProject: closeProjectImpl ?? vi.fn().mockResolvedValue(undefined),
+    },
+    browserProject: {
+      createProject: vi.fn(),
+      createQuickStartProject: vi.fn(),
+      importProjectZip: vi.fn(),
+      exportProjectZip: vi.fn(),
+      deleteProject: deleteProjectImpl ?? vi.fn().mockResolvedValue({}),
     },
   } as unknown as HostBridge;
 }
@@ -73,6 +90,7 @@ describe("closeProjectCascade", () => {
     vi.clearAllMocks();
     queryClient.clear();
     localStorage.clear();
+    resetPurgedSessionDraftsForTest();
     useAppStore.setState({
       connection: { baseUrl: "http://localhost", accessToken: null },
       projects: new Map(),
@@ -134,5 +152,109 @@ describe("closeProjectCascade", () => {
     expect(useAgentThemeStore.getState().byProject.p1).toBeDefined();
     expect(getLastRoute("p1")).toBe("/chat");
     expect(clearProjectNavHistory).not.toHaveBeenCalled();
+  });
+});
+
+describe("deleteProjectCascade", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    queryClient.clear();
+    localStorage.clear();
+    resetPurgedSessionDraftsForTest();
+    useAppStore.setState({
+      connection: { baseUrl: "http://localhost", accessToken: null },
+      projects: new Map(),
+      activeProjectId: null,
+      initializing: false,
+    });
+    useChatSessionStore.setState({ sessions: {} });
+    clearAllPendingInitialMessages();
+    useAgentSessionListUiStore.setState({ collapsedAgentIdsByProject: {} });
+    useAgentThemeStore.setState({ byProject: {} });
+    useFloatingPanelsStore.setState({ layoutsByProject: {}, zOrderByProject: {} });
+  });
+
+  it("deletes via browser host, purges session drafts and per-project storage, and selects the most recently opened remaining space", async () => {
+    const projects = new Map<string, ProjectState>([
+      ["p1", project("p1", "2026-01-03T00:00:00.000Z")],
+      ["p2", project("p2", "2026-01-01T00:00:00.000Z")],
+      ["p3", project("p3", "2026-01-02T00:00:00.000Z")],
+    ]);
+    useAppStore.setState({ projects, activeProjectId: "p1", initializing: false });
+    seedStreamingSession("s1", "p1");
+    seedStreamingSession("s2", "p2");
+    queryClient.setQueryData(projectQueryKeys.sessions("p1"), {
+      sessions: [{ id: "s-cached", agentId: "a1", createdAt: 1, updatedAt: 1, status: "active" }],
+      paging: {},
+    });
+    queryClient.setQueryData(projectQueryKeys.session("p1", "s-single"), {
+      id: "s-single",
+      agentId: "a1",
+      createdAt: 1,
+      updatedAt: 1,
+      status: "active",
+    });
+    localStorage.setItem(sessionDraftStorageKey("s1"), "draft-1");
+    localStorage.setItem(sessionDraftStorageKey("s-cached"), "draft-cached");
+    localStorage.setItem(sessionDraftStorageKey("s-single"), "draft-single");
+    localStorage.setItem(sessionDraftStorageKey("s2"), "draft-other");
+    useFloatingPanelsStore.getState().setPosition("p1", "fp1", { x: 40, y: 50 }, { width: 320, height: 240 });
+    setLastRoute("p1", "/chat/s1");
+
+    const beforeEpoch = getSessionDraftEpoch();
+    const deleteImpl = vi.fn().mockResolvedValue({ cleanupDeferred: true });
+    const bridge = createBridge(undefined, deleteImpl);
+
+    const result = await deleteProjectCascade(bridge, "p1");
+
+    expect(deleteImpl).toHaveBeenCalledWith("p1");
+    expect(result).toEqual({ nextProjectId: "p3", cleanupDeferred: true });
+    expect(useAppStore.getState().activeProjectId).toBe("p3");
+    expect(useAppStore.getState().projects.has("p1")).toBe(false);
+    expect(bridge.project.setLastActiveProject).toHaveBeenCalledWith("p3");
+    expect(bridge.project.clearLastActiveProject).not.toHaveBeenCalled();
+    expect(localStorage.getItem(sessionDraftStorageKey("s1"))).toBeNull();
+    expect(localStorage.getItem(sessionDraftStorageKey("s-cached"))).toBeNull();
+    expect(localStorage.getItem(sessionDraftStorageKey("s-single"))).toBeNull();
+    expect(localStorage.getItem(sessionDraftStorageKey("s2"))).toBe("draft-other");
+    expect(isSessionDraftPurgedSince("s1", beforeEpoch)).toBe(true);
+    expect(isSessionDraftPurgedSince("s-cached", beforeEpoch)).toBe(true);
+    expect(isSessionDraftPurgedSince("s-single", beforeEpoch)).toBe(true);
+    expect(isSessionDraftPurgedSince("s2", beforeEpoch)).toBe(false);
+    expect(isSessionDraftPurgedSince("s1", getSessionDraftEpoch())).toBe(false);
+    expect(useFloatingPanelsStore.getState().layoutsByProject.p1).toBeUndefined();
+    expect(getLastRoute("p1")).toBeNull();
+    expect(queryClient.getQueryData(projectQueryKeys.sessions("p1"))).toBeUndefined();
+  });
+
+  it("clears lastActiveProject when deleting the final space", async () => {
+    const projects = new Map<string, ProjectState>([
+      ["p1", project("p1", "2026-01-01T00:00:00.000Z")],
+    ]);
+    useAppStore.setState({ projects, activeProjectId: "p1", initializing: false });
+    const bridge = createBridge();
+
+    const result = await deleteProjectCascade(bridge, "p1");
+
+    expect(result).toEqual({ nextProjectId: null, cleanupDeferred: false });
+    expect(useAppStore.getState().projects.size).toBe(0);
+    expect(useAppStore.getState().activeProjectId).toBeNull();
+    expect(bridge.project.clearLastActiveProject).toHaveBeenCalledTimes(1);
+    expect(bridge.project.setLastActiveProject).not.toHaveBeenCalled();
+  });
+
+  it("keeps local state intact when host deleteProject rejects", async () => {
+    seedClosedProject();
+    const beforeEpoch = getSessionDraftEpoch();
+    localStorage.setItem(sessionDraftStorageKey("s1"), "keep-me");
+    const bridge = createBridge(undefined, vi.fn().mockRejectedValue(new Error("delete failed")));
+
+    await expect(deleteProjectCascade(bridge, "p1")).rejects.toThrow("delete failed");
+
+    expect(useAppStore.getState().projects.has("p1")).toBe(true);
+    expect(useAppStore.getState().activeProjectId).toBe("p1");
+    expect(localStorage.getItem(sessionDraftStorageKey("s1"))).toBe("keep-me");
+    expect(isSessionDraftPurgedSince("s1", beforeEpoch)).toBe(false);
+    expect(getLastRoute("p1")).toBe("/chat");
   });
 });
