@@ -15,6 +15,7 @@ export type {
   SkillSummaryContract as SkillSummary,
   AgentUpdateResponse,
   AgentCreateResponse,
+  BasicInfoSettingsResponse,
   AiAccessSettingsResponse,
   WelcomePageSettingsResponse,
   SidePanelSettingsResponse,

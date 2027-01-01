@@ -17,6 +17,7 @@ export const projectQueryKeys = {
   skills: (projectId: string) => ["projects", projectId, "skills"] as const,
   marketplaceSkills: (projectId: string) =>
     ["projects", projectId, "marketplace", "skills"] as const,
+  basicInfo: (projectId: string) => ["projects", projectId, "basic-info"] as const,
   welcomePage: (projectId: string) => ["projects", projectId, "welcome-page"] as const,
   customSidePanel: (projectId: string) => ["projects", projectId, "custom-side-panel"] as const,
   floatingPanels: (projectId: string) => ["projects", projectId, "floating-panels"] as const,

@@ -39,6 +39,9 @@ import {
   setServerToken,
   generateAccessToken,
   getModelSettingsPath,
+  getOpenProjects,
+  addOpenProject,
+  updateOpenProjectName,
 } from "./settings.js";
 
 describe("hostPrefs", () => {
@@ -171,5 +174,25 @@ describe("serverToken", () => {
 describe("getModelSettingsPath", () => {
   it("lives under userData", () => {
     expect(getModelSettingsPath()).toBe("/tmp/spherse-test-userdata/model-settings.json");
+  });
+});
+
+describe("openProjects name persistence", () => {
+  it("stores provided name on addOpenProject and updates by id or path via updateOpenProjectName", () => {
+    settingsStore.set("openProjects", undefined);
+    addOpenProject("p1", "/spaces/folder-1", "My Space");
+    expect(getOpenProjects()).toEqual([
+      expect.objectContaining({ id: "p1", path: "/spaces/folder-1", name: "My Space" }),
+    ]);
+
+    updateOpenProjectName("p1", "  Updated Space  ");
+    expect(getOpenProjects()[0]?.name).toBe("Updated Space");
+
+    updateOpenProjectName("p1-new", "Synced By Path", "/spaces/folder-1");
+    expect(getOpenProjects()[0]).toMatchObject({
+      id: "p1-new",
+      path: "/spaces/folder-1",
+      name: "Synced By Path",
+    });
   });
 });

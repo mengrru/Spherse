@@ -112,6 +112,8 @@ const DECLARED: Array<[string, string[], boolean, string[]]> = [
     ["project"],
     false,
     [
+      "settings.getBasicInfo",
+      "settings.updateBasicInfo",
       "settings.getAiAccess",
       "settings.updateAiAccess",
       "settings.getWelcomePage",
@@ -150,7 +152,7 @@ describe("project-level base groups: shape and wire compatibility", () => {
     const methods = allMethods();
 
     expect(new Set(methods).size).toBe(methods.length);
-    expect(methods).toHaveLength(66);
+    expect(methods).toHaveLength(68);
     expect([...index.keys()]).toEqual(methods);
   });
 
@@ -174,7 +176,7 @@ describe("project-level base groups mounted together on a real core project", ()
   it("registers all sixty methods in group order, routes unknown projects to 100 and empties with the project", async () => {
     const project = await pool.open({ groups: GROUPS });
 
-    expect(project.rpc.methods.size).toBe(66);
+    expect(project.rpc.methods.size).toBe(68);
     expect([...project.rpc.methods.keys()]).toEqual(allMethods());
     expect(
       await project.dispatch("sessions.get", { projectId: "nobody", agentId: "a1", sessionId: "s1" }),
@@ -202,7 +204,7 @@ describe("project-level base groups mounted together on a real core project", ()
     const requiredMethods = allMethods().filter((name) => !optionalMethods.includes(name));
     expect(optionalMethods).toHaveLength(22);
     expect([...project.rpc.methods.keys()]).toEqual(requiredMethods);
-    expect(requiredMethods).toHaveLength(44);
+    expect(requiredMethods).toHaveLength(46);
 
     for (const [method, params] of [
       ["agents.getMcp", { id: "a1" }],
@@ -213,7 +215,7 @@ describe("project-level base groups mounted together on a real core project", ()
     ] as const) {
       expectMethodMissing(await project.call(method, params), method);
     }
-    expect(projectMethodIndex(GROUPS).size).toBe(66);
+    expect(projectMethodIndex(GROUPS).size).toBe(68);
     expect(dataOf(await project.call("settings.getSidePanel"))).toEqual({ ok: true, path: null });
     expect(dataOf<Array<{ name: string }>>(await project.call("agents.list")).length).toBeGreaterThan(0);
   });

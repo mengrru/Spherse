@@ -38,6 +38,7 @@ const ManageProjectConfigParams = Type.Object({
   action: Type.Union(
     [
       Type.Literal("read"),
+      Type.Literal("update_name"),
       Type.Literal("update_welcome_page"),
       Type.Literal("update_side_panel"),
       Type.Literal("add_floating_panel"),
@@ -46,13 +47,20 @@ const ManageProjectConfigParams = Type.Object({
     ],
     {
       description:
-        "`read` returns the current project-level settings (`welcomePage`, `sidePanel`, and `floatingPanels`). " +
+        "`read` returns the current project-level settings (`name`, `welcomePage`, `sidePanel`, and `floatingPanels`). " +
+        "`update_name` updates the display name of the project (1 to 64 Unicode characters, no control characters; does not rename the local folder). " +
         "`update_welcome_page` sets or clears the project home page (historically named welcome page) shown on the project home route. " +
         "`update_side_panel` sets or clears the custom side panel HTML shown in the left project panel. " +
         "`add_floating_panel` adds a project-level floating HTML panel (up to 20 per project), with optional defaultSize and defaultPosition. " +
         "`update_floating_panel` updates an existing floating panel's path, name, hidden state, defaultSize, or defaultPosition by id. " +
         "`remove_floating_panel` removes a floating panel by id.",
     },
+  ),
+  name: Type.Optional(
+    Type.String({
+      description:
+        "Required for `update_name`. New display name for the project (trimmed, non-empty, up to 64 Unicode characters, no control characters).",
+    }),
   ),
   welcome_page_path: Type.Optional(
     Type.Union([Type.String(), Type.Null()], {
@@ -110,6 +118,7 @@ const ManageProjectConfigParams = Type.Object({
 export interface ManageProjectConfigDetails {
   cardType: "manage_project_config";
   action: string;
+  name?: string;
   welcomePagePath?: string | null;
   sidePanelPath?: string | null;
   floatingPanels?: FloatingPanelConfig[];
@@ -123,6 +132,8 @@ type ManageProjectConfigResult = {
 };
 
 export interface ProjectConfigSettings {
+  getBasicInfo(): { name: string };
+  updateName(name: string): Promise<{ name: string }>;
   getWelcomePageSettings(): { path: string | null };
   updateWelcomePageSettings(path: string | null): Promise<{ path: string | null }>;
   getSidePanelSettings(): { path: string | null };
@@ -173,7 +184,8 @@ export function createManageProjectConfigTool(
     name: "manage_project_config",
     label: "Manage Project Config",
     description:
-      "Read and update project-level settings of this Spherse project: the project home page (`welcomePage`, action `update_welcome_page`, HTML or image shown on the project home route), " +
+      "Read and update project-level settings of this Spherse project: the display name (`name`, action `update_name`, 1 to 64 Unicode characters, no control characters; does not rename the local folder), " +
+      "the project home page (`welcomePage`, action `update_welcome_page`, HTML or image shown on the project home route), " +
       "the custom side panel (`sidePanel`, action `update_side_panel`, HTML-only transparent iframe shown in the left project panel), " +
       "and project-level floating panels (`floatingPanels`, actions `add_floating_panel` / `update_floating_panel` / `remove_floating_panel`, up to 20 HTML-only frameless floating overlays). " +
       "Paths are validated: project-relative user files, not inside `.spherse/`, no `..` or drive prefix; home page allows html/htm/png/jpg/jpeg/gif/webp/svg, side panel and floating panels allow html/htm only. " +
@@ -185,18 +197,29 @@ export function createManageProjectConfigTool(
       try {
         switch (action) {
           case "read": {
+            const { name } = project.getBasicInfo();
             const welcomePage = project.getWelcomePageSettings();
             const sidePanel = project.getSidePanelSettings();
             const { panels: floatingPanels } = project.getFloatingPanelSettings();
             return ok(
               action,
-              JSON.stringify({ welcomePage, sidePanel, floatingPanels }, null, 2),
+              JSON.stringify({ name, welcomePage, sidePanel, floatingPanels }, null, 2),
               {
+                name,
                 welcomePagePath: welcomePage.path,
                 sidePanelPath: sidePanel.path,
                 floatingPanels,
               },
             );
+          }
+          case "update_name": {
+            if (params.name === undefined) {
+              return fail(action, "`name` is required for `update_name`.");
+            }
+            const result = await project.updateName(params.name);
+            return ok(action, `Project name updated to "${result.name}".`, {
+              name: result.name,
+            });
           }
           case "update_welcome_page": {
             if (params.welcome_page_path === undefined) {

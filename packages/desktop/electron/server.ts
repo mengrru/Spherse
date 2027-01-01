@@ -2,7 +2,13 @@ import type { FastifyInstance } from "fastify";
 import { app } from "electron";
 import { createMultiProjectServer, serverCloseBudgetMs } from "@spherse/server";
 import type { ProjectRegistry, MultiProjectServer } from "@spherse/server";
-import { getLocale, getMobileAccess, getServerToken, getModelSettingsPath } from "./settings.js";
+import {
+  getLocale,
+  getMobileAccess,
+  getServerToken,
+  getModelSettingsPath,
+  updateOpenProjectName,
+} from "./settings.js";
 import { getTunnelManager } from "./tunnel/manager.js";
 
 interface ServerHandle {
@@ -62,6 +68,9 @@ export async function ensureServer(): Promise<void> {
     appVersion: app.getVersion(),
     rpcDebug: !app.isPackaged,
     getLocale,
+    onProjectUpdated: (info) => {
+      updateOpenProjectName(info.id, info.name, info.rootPath);
+    },
   });
   serverHandle = { server: result, fastify: result.fastify, registry: result.registry };
   appliedHosts = [];
@@ -96,13 +105,21 @@ export function getServerPort(): number {
 export async function registerProject(
   projectRoot: string,
   options?: { lastOpened?: string },
-): Promise<{ projectId: string }> {
+): Promise<{ projectId: string; name: string }> {
   if (!serverHandle) throw new Error("Server not started");
   const ctx = await serverHandle.registry.register(projectRoot, options);
   if (!registeredProjects.some((p) => p.root === projectRoot)) {
     registeredProjects.push({ root: projectRoot, lastOpened: options?.lastOpened });
   }
-  return { projectId: ctx.projectId };
+  const name =
+    serverHandle.registry.getInfo?.(ctx.projectId)?.name ??
+    ctx.handle?.project?.getName?.() ??
+    projectRoot;
+  return { projectId: ctx.projectId, name };
+}
+
+export function getRegisteredProjectName(projectId: string): string | undefined {
+  return serverHandle?.registry.getInfo?.(projectId)?.name;
 }
 
 export function setProjectLastOpened(projectId: string, lastOpened: string): void {

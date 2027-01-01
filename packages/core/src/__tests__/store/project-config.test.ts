@@ -2,7 +2,11 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { createSilentLogger } from "../../logger.js";
-import { ProjectConfigStore } from "../../store/project-config.js";
+import {
+  MAX_PROJECT_NAME_LENGTH,
+  normalizeProjectName,
+  ProjectConfigStore,
+} from "../../store/project-config.js";
 import { NodeFsPort } from "@spherse/storage/node";
 import type { FsPort } from "../../store/fs-port.js";
 import type { ProjectConfig } from "../../types.js";
@@ -630,6 +634,37 @@ describe("ProjectConfigStore", () => {
       failWrites = true;
       await expect(flakyStore.updateSidePanelSettings("next.html")).rejects.toThrow("disk full");
       expect(flakyStore.getSidePanelSettings()).toEqual({ path: "panel.html" });
+    });
+  });
+
+  describe("project name normalization and persistence", () => {
+    it("normalizes NFC, trims whitespace, and counts Unicode code points", () => {
+      expect(normalizeProjectName("  My Space  ")).toBe("My Space");
+      expect(normalizeProjectName("e\u0301space")).toBe("\u00e9space");
+      expect(normalizeProjectName("🚀".repeat(MAX_PROJECT_NAME_LENGTH))).toBe(
+        "🚀".repeat(MAX_PROJECT_NAME_LENGTH),
+      );
+      expect(() => normalizeProjectName("   ")).toThrow("cannot be empty");
+      expect(() => normalizeProjectName("line1\nline2")).toThrow("control characters");
+      expect(() => normalizeProjectName("tab\there")).toThrow("control characters");
+      expect(() => normalizeProjectName("del\u007fchar")).toThrow("control characters");
+      expect(() => normalizeProjectName("🚀".repeat(MAX_PROJECT_NAME_LENGTH + 1))).toThrow(
+        `at most ${MAX_PROJECT_NAME_LENGTH}`,
+      );
+    });
+
+    it("falls back when stored name is missing or blank and persists valid updates while keeping unknown fields", async () => {
+      await fs.writeFile(configPath, "id: n1\nname: '   '\ncreated: 1\ncustomExtra: keep\n", "utf-8");
+      await store.read();
+      expect(store.getProjectName("FolderFallback")).toBe("FolderFallback");
+
+      const updated = await store.updateProjectName("  Renamed Space  ");
+      expect(updated).toEqual({ name: "Renamed Space" });
+      expect(store.getProjectName("FolderFallback")).toBe("Renamed Space");
+
+      const raw = await readFile(tmpRoot, ".spherse/project.yaml");
+      expect(raw).toContain("name: Renamed Space");
+      expect(raw).toContain("customExtra: keep");
     });
   });
 });

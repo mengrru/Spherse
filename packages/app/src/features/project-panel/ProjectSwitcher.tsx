@@ -28,8 +28,14 @@ import { usePointer } from "../../hooks/use-pointer";
 import { useViewport } from "../../hooks/use-viewport";
 import { useFeature } from "../../lib/use-feature";
 import { lazyWithRetry } from "../../lib/lazy-with-retry";
+import { projectNameInitial } from "../../lib/project-name";
 import { useAppUiStore } from "../../stores/app-ui-store";
 
+const BasicInfoSettingsDialog = lazyWithRetry(() =>
+  import("../project-settings/basic-info-settings").then((m) => ({
+    default: m.BasicInfoSettingsDialog,
+  })),
+);
 const WelcomePageSettingsDialog = lazyWithRetry(() =>
   import("../project-settings/welcome-page-settings").then((m) => ({
     default: m.WelcomePageSettingsDialog,
@@ -104,6 +110,9 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
     useProjectActions({ onCreateProjectOpenChange: setCreateProjectOpen });
   const { importing, exporting, handleImportZipFile, handleExportProject } =
     useProjectZipActions();
+  const [basicInfoProjectId, setBasicInfoProjectId] = useState<string | null>(null);
+  const basicInfoProject = basicInfoProjectId ? projects.get(basicInfoProjectId) : null;
+  const basicInfoRpc = useProjectRpc(basicInfoProjectId);
   const [settingsProjectId, setSettingsProjectId] = useState<string | null>(null);
   const settingsProject = settingsProjectId ? projects.get(settingsProjectId) : null;
   const settingsRpc = useProjectRpc(settingsProjectId);
@@ -165,7 +174,7 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
         >
           <Avatar className="size-4 shrink-0 rounded-xs">
             <AvatarFallback className="rounded-xs bg-background text-3xs font-semibold text-foreground">
-              {switcherLabel.charAt(0).toUpperCase()}
+              {projectNameInitial(switcherLabel)}
             </AvatarFallback>
           </Avatar>
           <span className="truncate text-xs">{switcherLabel}</span>
@@ -211,6 +220,14 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
                   alignOffset={subMenuAlignOffset}
                   finalFocus={menuFinalFocus}
                 >
+                  <DropdownMenuItem
+                    onClick={() => {
+                      setSuppressMenuReturnFocus(true);
+                      setBasicInfoProjectId(activeProjectId);
+                    }}
+                  >
+                    {t("project-panel.settings.basicInfo")}
+                  </DropdownMenuItem>
                   <DropdownMenuItem
                     onClick={() => {
                       setSuppressMenuReturnFocus(true);
@@ -351,6 +368,17 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
           )}
         </DropdownMenuContent>
       </DropdownMenu>
+      {basicInfoProject && basicInfoRpc && basicInfoProjectId && (
+        <Suspense fallback={null}>
+          <BasicInfoSettingsDialog
+            key={basicInfoProjectId}
+            projectId={basicInfoProjectId}
+            rpc={basicInfoRpc}
+            open={true}
+            onOpenChange={(open) => { if (!open) setBasicInfoProjectId(null); }}
+          />
+        </Suspense>
+      )}
       {settingsProject && settingsRpc && settingsProjectId && (
         <Suspense fallback={null}>
           <WelcomePageSettingsDialog

@@ -9,11 +9,11 @@ import {
   type FloatingPanelDefaultSize,
 } from "../../types.js";
 import { loggerOf, type Logger } from "../../logger.js";
-import { basename, dirname, join } from "../../utils/paths.js";
+import { dirname, join } from "../../utils/paths.js";
 import { FileWriteMutex } from "../../utils/file-write-mutex.js";
-import { resolveProjectPath, toProjectRelativePath } from "../../utils/path-safety.js";
+import { toProjectRelativePath } from "../../utils/path-safety.js";
 import { serverAccessPolicy, type AccessPolicy } from "../access/access-policy.js";
-import { ProjectConfigStore } from "../../store/project-config.js";
+import { ProjectConfigStore, sanitizeStoredProjectName } from "../../store/project-config.js";
 import { SkillStore } from "../../store/skill.js";
 import { isMissingFileError, type FsPort, type FsWatchEvent } from "../../store/fs-port.js";
 import type { ProjectStorageOptions } from "../../store/storage-port.js";
@@ -54,13 +54,25 @@ interface FsChangeHook {
   removed: boolean;
 }
 
+const DRIVE_ONLY_RE = /^[a-zA-Z]:$/;
+
+function extractFolderName(rawPath: string): string {
+  const segments = rawPath
+    .replace(/\\/g, "/")
+    .split("/")
+    .filter((segment) => segment.length > 0 && segment !== ".");
+  const last = segments[segments.length - 1];
+  if (!last || DRIVE_ONLY_RE.test(last)) return "space";
+  return sanitizeStoredProjectName(last) ?? "space";
+}
+
 export class ProjectService extends Service {
   static inject = ["fs", "models"];
 
   private readonly home: Context;
   private readonly logger: Logger;
   private readonly projectName: string | undefined;
-  private readonly rootPathResolved: string;
+  private readonly fallbackName: string;
   readonly storage: ProjectStorageOptions;
   readonly rootPath: string;
   readonly fsPort: FsPort;
@@ -78,7 +90,7 @@ export class ProjectService extends Service {
     this.home = ctx;
     this.logger = loggerOf(ctx);
     this.rootPath = options.projectRoot;
-    this.rootPathResolved = resolveProjectPath(options.projectRoot, ".");
+    this.fallbackName = extractFolderName(options.projectRoot);
     this.projectName = options.projectName;
     this.storage = options.storage;
     this.fsPort = ctx.fs;
@@ -203,7 +215,7 @@ export class ProjectService extends Service {
   private async createSkeleton(configStore: ProjectConfigStore): Promise<void> {
     await this.fsPort.mkdirp(PROJECT_META_DIR);
     await this.fsPort.mkdirp(join(PROJECT_META_DIR, "agents"));
-    const name = this.projectName ?? basename(this.rootPathResolved);
+    const name = sanitizeStoredProjectName(this.projectName) ?? this.fallbackName;
     await configStore.write({ id: nanoid(8), name, created: Date.now() });
     await this.fsPort.writeFileIfMissing("AGENTS.md", AGENTS_INDEX_TEMPLATE);
     this.home.logger.info("project created at %s (name: %s)", this.rootPath, name);
@@ -241,6 +253,27 @@ export class ProjectService extends Service {
 
   get projectId(): string {
     return this.config.getProjectId();
+  }
+
+  getName(): string {
+    return this.config.getProjectName(this.fallbackName);
+  }
+
+  getBasicInfo(): { name: string } {
+    return { name: this.getName() };
+  }
+
+  async updateName(name: string): Promise<{ name: string }> {
+    const result = await this.config.updateProjectName(name);
+    try {
+      await this.home.parallel(this, "project/updated", {
+        projectId: this.projectId,
+        name: result.name,
+      });
+    } catch (err) {
+      this.home.logger.warn(err);
+    }
+    return result;
   }
 
   private policy(): AccessPolicy {

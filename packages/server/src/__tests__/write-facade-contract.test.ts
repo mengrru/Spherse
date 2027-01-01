@@ -97,4 +97,27 @@ describe("write facade contract: real project service through real routes and RP
     });
     expect(fs.existsSync(escape)).toBe(false);
   });
+
+  it("settings.getBasicInfo / updateBasicInfo update real project.yaml and project.getName()", async () => {
+    const initial = await project.call("settings.getBasicInfo", {});
+    expect(initial).toMatchObject({ type: "result", ok: true, data: { ok: true, name: "Contract" } });
+
+    const updated = await project.call("settings.updateBasicInfo", { name: "  Contract Renamed  " });
+    expect(updated).toMatchObject({
+      type: "result",
+      ok: true,
+      data: { ok: true, name: "Contract Renamed" },
+    });
+    expect(project.handle.project.getName()).toBe("Contract Renamed");
+    expect(fs.readFileSync(path.join(tmpDir, ".spherse/project.yaml"), "utf-8")).toContain(
+      "name: Contract Renamed",
+    );
+
+    const invalid = await project.call("settings.updateBasicInfo", { name: "   " });
+    expect(invalid).toMatchObject({
+      type: "result",
+      ok: false,
+      error: { code: RpcErrorCode.InvalidParams },
+    });
+  });
 });

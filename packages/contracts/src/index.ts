@@ -118,6 +118,7 @@ export { MAX_PROJECT_ZIP_BYTES, PROJECT_ZIP_ERROR_CODES } from "./project-zip.js
 export type { ProjectZipErrorCode } from "./project-zip.js";
 
 export {
+  MAX_PROJECT_NAME_LENGTH,
   MAX_FLOATING_PANELS,
   MIN_FLOATING_PANEL_WIDTH,
   MIN_FLOATING_PANEL_HEIGHT,
@@ -128,6 +129,8 @@ export {
 export type {
   ProviderCatalogItemContract,
   ProviderCatalogContract,
+  BasicInfoSettingsRequest,
+  BasicInfoSettingsResponse,
   AiAccessSettingsRequest,
   AiAccessSettingsResponse,
   WelcomePageSettingsRequest,

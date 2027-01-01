@@ -23,6 +23,16 @@ import { useFeature } from "../lib/use-feature";
 import { useConnection, useProjectRpc } from "../lib/use-connection";
 import { ProjectRuntimeBridges } from "./ProjectRuntimeBridges";
 
+let baseDocumentTitle: string | null = null;
+
+function getBaseDocumentTitle(): string {
+  if (baseDocumentTitle === null) {
+    const current = typeof document !== "undefined" ? document.title.trim() : "";
+    baseDocumentTitle = current || "Spherse";
+  }
+  return baseDocumentTitle;
+}
+
 export function ProjectScope() {
   const { projectId } = useParams();
   const location = useLocation();
@@ -49,6 +59,14 @@ export function ProjectScope() {
   useAgentBusRefresh(projectId, rpc);
   useSessionBusRefresh(projectId);
   useIdlePreload(preloadProjectRoutes);
+  useEffect(() => {
+    const base = getBaseDocumentTitle();
+    document.title = project?.name ? `${project.name} - ${base}` : base;
+    return () => {
+      document.title = base;
+    };
+  }, [project?.name]);
+
   useEffect(() => {
     if (projectId) void setActiveProject(bridge, projectId);
   }, [projectId, setActiveProject, bridge]);

@@ -24,8 +24,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
   getDesktopPrefs: () => ipcRenderer.invoke("get-desktop-prefs"),
   saveDesktopPrefs: (prefs: unknown) => ipcRenderer.invoke("save-desktop-prefs", prefs),
   restoreProjects: () => ipcRenderer.invoke("restore-projects"),
-  addOpenProject: (projectId: string, projectRoot: string) =>
-    ipcRenderer.invoke("add-open-project", projectId, projectRoot),
+  addOpenProject: (projectId: string, projectRoot: string, name?: string) =>
+    ipcRenderer.invoke("add-open-project", projectId, projectRoot, name),
   closeProject: (projectId: string, projectPath: string) =>
     ipcRenderer.invoke("close-project", projectId, projectPath),
   openProjectFolder: (projectRoot: string) =>

@@ -216,6 +216,48 @@ describe("BrowserProjectRegistry duplicate ids", () => {
     expect(secondSideHtml).toContain('lang="en" data-initial-locale="en"');
   });
 
+  it("persists renamed project name to project.yaml and spherse-registry.json without changing dirName", async () => {
+    const { registry: opened } = createRegistry(host, { groups: [createProbe().group] });
+    registry = opened;
+
+    const projectId = await opened.create("Initial Space");
+    const record = opened.get(projectId)!;
+    const originalDirName = record.entry.dirName;
+
+    await record.handle.project.updateName("  Renamed Space  ");
+
+    expect(opened.getInfo(projectId)?.name).toBe("Renamed Space");
+    expect(opened.get(projectId)?.entry.name).toBe("Renamed Space");
+    expect(opened.get(projectId)?.entry.dirName).toBe(originalDirName);
+
+    const persisted = opfsFiles.get(REGISTRY_FILE) as {
+      projects: Array<{ id: string; name: string; dirName: string }>;
+    };
+    expect(persisted.projects).toEqual([
+      expect.objectContaining({ id: projectId, name: "Renamed Space", dirName: originalDirName }),
+    ]);
+    const yaml = fs.readFileSync(
+      path.join(root, "projects", originalDirName, ".spherse", "project.yaml"),
+      "utf-8",
+    );
+    expect(yaml).toContain("name: Renamed Space");
+  });
+
+  it("keeps deduplicated quickstart display names within 64 code points", async () => {
+    const { registry: opened } = createRegistry(host, { groups: [createProbe().group] });
+    registry = opened;
+
+    const base = "星".repeat(64);
+    const firstId = await opened.create(base, { template: "quickstart", locale: "zh-CN" });
+    const secondId = await opened.create(base, { template: "quickstart", locale: "zh-CN" });
+
+    const firstName = opened.getInfo(firstId)!.name;
+    const secondName = opened.getInfo(secondId)!.name;
+    expect(Array.from(firstName).length).toBe(64);
+    expect(Array.from(secondName).length).toBe(64);
+    expect(secondName.endsWith("-2")).toBe(true);
+  });
+
   it("rolls back quickstart project creation and destroys OPFS directory when template write fails", async () => {
     let createdPort: ProjectFsPort | null = null;
     openFsPort.mockImplementation(async (dirName: string) => {

@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAgentHost, type AgentHost } from "../../host/create-agent-host.js";
+import { openProject } from "../../host/open-project.js";
 import type { Context } from "../../cordis.js";
 import type { FsWatchEvent } from "../../store/fs-port.js";
 import { ProjectService } from "../../services/project/project-service.js";
@@ -924,6 +925,40 @@ describe("ProjectService — fs/changed cordis event", () => {
       expect(() => offOk()).not.toThrow();
     } finally {
       process.off("unhandledRejection", onUnhandled);
+    }
+  });
+});
+
+describe("ProjectService basic info and Windows path fallback", () => {
+  it("extracts folder name from Windows backslash paths when creating skeleton or falling back from blank name", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "spherse-win-name-"));
+    const host = await createAgentHost();
+    let dispose: (() => Promise<void>) | undefined;
+    try {
+      const storage = makeStorage(tmpDir);
+      const handle = await openProject(host.ctx, {
+        projectRoot: "C:\\Users\\Alice\\MyWinSpace\\",
+        storage,
+        plugins: [],
+      });
+      dispose = () => handle.fiber.dispose();
+
+      expect(handle.project.getName()).toBe("MyWinSpace");
+      expect(handle.project.getBasicInfo()).toEqual({ name: "MyWinSpace" });
+
+      const events: Array<{ projectId: string; name: string }> = [];
+      handle.ctx.on("project/updated", (payload) => {
+        events.push(payload);
+      });
+
+      const updated = await handle.project.updateName("  Updated Space  ");
+      expect(updated).toEqual({ name: "Updated Space" });
+      expect(handle.project.getName()).toBe("Updated Space");
+      expect(events).toEqual([{ projectId: handle.project.projectId, name: "Updated Space" }]);
+    } finally {
+      await dispose?.();
+      await host.dispose();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 });

@@ -28,6 +28,8 @@ vi.mock("sonner", () => ({
 }));
 
 const mockProjectRpc = createMockProjectRpc({
+  "settings.getBasicInfo": vi.fn(async () => ({ ok: true as const, name: "Alpha" })),
+  "settings.updateBasicInfo": vi.fn(async ({ name }) => ({ ok: true as const, name })),
   "settings.getSidePanel": vi.fn(async () => ({ ok: true as const, path: null })),
   "sessions.search": vi.fn(async () => ({ results: [] })),
   "content.fileTree": vi.fn(async () => []),
@@ -461,5 +463,23 @@ describe("ProjectSwitcher surface gating", () => {
 
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(document.activeElement).toBe(searchInput);
+  });
+
+  it("places Basic Info first in the Settings submenu and opens the Basic Info dialog", async () => {
+    const user = userEvent.setup();
+    renderSwitcher("desktop");
+
+    await user.click(screen.getByRole("button", { name: /Alpha/ }));
+    await user.hover(await screen.findByRole("menuitem", { name: "Settings" }));
+
+    const basicInfoItem = await screen.findByRole("menuitem", { name: "Basic Info" });
+    const homePageItem = await screen.findByRole("menuitem", { name: "Home Page" });
+    expect(
+      Boolean(basicInfoItem.compareDocumentPosition(homePageItem) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true);
+
+    fireEvent.click(basicInfoItem);
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Space Name")).toHaveValue("Alpha");
   });
 });

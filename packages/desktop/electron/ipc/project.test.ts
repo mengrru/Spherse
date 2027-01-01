@@ -18,6 +18,7 @@ const { dialogMock, unsafeMock, serverMock, translateMock, settingsMock, openFil
     unregisterProject: vi.fn(),
     getServerPort: vi.fn(),
     setProjectLastOpened: vi.fn(),
+    getRegisteredProjectName: vi.fn(),
   };
   const translateMock = vi.fn(
     (_locale: string, key: string, params?: Record<string, string | number>) => {
@@ -27,6 +28,8 @@ const { dialogMock, unsafeMock, serverMock, translateMock, settingsMock, openFil
   );
   const settingsMock = {
     openProjects: [] as Array<{ id: string; path: string; name: string; lastOpened: string }>,
+    addOpenProject: vi.fn(),
+    updateOpenProjectName: vi.fn(),
   };
   const openFilePathMock = vi.fn((_filePath: string, _projectRoots: string[]) => true);
   return { dialogMock, unsafeMock, serverMock, translateMock, settingsMock, openFilePathMock };
@@ -53,7 +56,8 @@ vi.mock("../server.js", () => serverMock);
 
 vi.mock("../settings.js", () => ({
   getOpenProjects: () => settingsMock.openProjects,
-  addOpenProject: () => undefined,
+  addOpenProject: (...args: unknown[]) => settingsMock.addOpenProject(...args),
+  updateOpenProjectName: (...args: unknown[]) => settingsMock.updateOpenProjectName(...args),
   removeOpenProject: () => undefined,
   setLastActiveProject: () => undefined,
   getLastActiveProject: () => null,
@@ -94,7 +98,10 @@ beforeEach(() => {
   unsafeMock.isInsideUnsafeZone.mockReset();
   unsafeMock.isInsideUnsafeZone.mockReturnValue(false);
   serverMock.registerProject.mockReset();
+  serverMock.getRegisteredProjectName.mockReset();
   settingsMock.openProjects = [];
+  settingsMock.addOpenProject.mockReset();
+  settingsMock.updateOpenProjectName.mockReset();
   translateMock.mockClear();
   openFilePathMock.mockReset();
   openFilePathMock.mockReturnValue(true);
@@ -245,6 +252,34 @@ describe("restore-projects startup warning", () => {
     unsafeMock.isInsideUnsafeZone.mockReturnValue(true);
     await invoke("restore-projects");
     expect(dialogMock.showMessageBox).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns live project.yaml name on restore-projects and syncs stale electron-store cache", async () => {
+    settingsMock.openProjects = [
+      { id: "old-id", path: "/safe/folder-a", name: "folder-a", lastOpened: "2026-01-02T00:00:00.000Z" },
+    ];
+    serverMock.registerProject.mockResolvedValue({ projectId: "live-id", name: "My Custom Space" });
+    unsafeMock.isInsideUnsafeZone.mockReturnValue(false);
+
+    const result = await invoke("restore-projects");
+    expect(result).toEqual([
+      { id: "live-id", path: "/safe/folder-a", name: "My Custom Space", lastOpened: "2026-01-02T00:00:00.000Z" },
+    ]);
+    expect(settingsMock.updateOpenProjectName).toHaveBeenCalledWith(
+      "live-id",
+      "My Custom Space",
+      "/safe/folder-a",
+    );
+  });
+
+  it("add-open-project uses valid provided name or falls back to registered project name", async () => {
+    serverMock.getRegisteredProjectName.mockReturnValue("From Server");
+
+    await invoke("add-open-project", "p1", "/safe/folder-a", "  Custom Name  ");
+    expect(settingsMock.addOpenProject).toHaveBeenCalledWith("p1", "/safe/folder-a", "Custom Name");
+
+    await invoke("add-open-project", "p1", "/safe/folder-a", "   ");
+    expect(settingsMock.addOpenProject).toHaveBeenCalledWith("p1", "/safe/folder-a", "From Server");
   });
 });
 

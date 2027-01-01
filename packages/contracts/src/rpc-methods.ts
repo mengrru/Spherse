@@ -380,6 +380,14 @@ export const rpcMethodSchemas = {
     params: Type.Object({ authenticated: Type.Boolean() }),
     result: Type.Object({ ok: Type.Boolean(), defaultModel: Type.String() }),
   },
+  "settings.getBasicInfo": {
+    params: Type.Object({ projectId: Type.String() }),
+    result: schemas.basicInfoSettingsResponse,
+  },
+  "settings.updateBasicInfo": {
+    params: Type.Object({ projectId: Type.String(), ...schemas.basicInfoSettingsRequest.properties }),
+    result: schemas.basicInfoSettingsResponse,
+  },
   "settings.getAiAccess": {
     params: Type.Object({ projectId: Type.String() }),
     result: schemas.aiAccessSettingsResponse,

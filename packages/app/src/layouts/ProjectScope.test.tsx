@@ -72,4 +72,10 @@ describe("ProjectScope not-found fallback", () => {
     expect(screen.getByText("Loading...")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Back to connect page" })).toBeNull();
   });
+
+  it("keeps base document.title when project is missing", () => {
+    document.title = "Spherse";
+    setup();
+    expect(document.title).toBe("Spherse");
+  });
 });

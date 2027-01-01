@@ -85,7 +85,7 @@ aiAccess:
 | 字段 | 必填 | 说明 |
 |---|---|---|
 | `id` | 是 | nanoid(8)；缺失自动补种回写，冲突重新生成 |
-| `name` | 是 | 展示名 |
+| `name` | 是 | 展示名（跨端唯一真相源；写入经 NFC 归一化、禁控制字符、非空、≤ 64 Unicode code points；缺省回退目录名；改名不重命名本地目录或 OPFS `dirName`） |
 | `created` | 是 | Unix epoch ms |
 | `welcomePage.path` | 否 | 项目根路由自定义首页（历史持久化字段名），校验见下 |
 | `sidePanel.path` | 否 | ProjectPanel 自定义侧边面板（透明 iframe），校验见下 |
@@ -217,7 +217,7 @@ Full skill instructions in Markdown...
 - **Browser 本地 ZIP 导入**（RPC `browser.importProject`）：经 `parseLocalProjectZip` 校验 `PROJECT_ZIP_LIMITS`（100MB / 5000 条目 / 50MB 单文件 / 250MB 总展开）、跨平台解码与 NFC 归一化，忽略 `__MACOSX`/`.DS_Store`/`Thumbs.db`
   - 必含合法 `.spherse/project.yaml`（缺失映射 `missing_project_config`）；重名追 `-2` 并回写 `project.yaml.name`，非法或冲突 `id` 重生成
 - **Browser 本地 ZIP 导出**（Worker `exportProjectZip` → `exportProjectZipBytes`）：流式打包单顶层目录，跳过运行期 `.sp*.tmp`、`.tmp-skill-*`、`.spherse/tmp/**` 与 `.corrupt-*` 备份
-  - `mode: "full"` 无损含会话/记忆/配置（`spherse项目备份-{name}.zip`）；`mode: "template"` 排除全部个人数据与凭据（`sessions*`/`memory/**`/`mcp.json`/`logs.jsonl`/`attachments`/`generated-images`/`data`），文件名按 255 UTF-8 字节裁剪
+  - `mode: "full"` 无损含会话/记忆/配置（`spherse空间备份-{name}.zip`）；`mode: "template"` 排除全部个人数据与凭据（`sessions*`/`memory/**`/`mcp.json`/`logs.jsonl`/`attachments`/`generated-images`/`data`），文件名按 255 UTF-8 字节裁剪
 - **提示词模板市场**（全局 RPC `marketplace.prompts`，三端开放，无安装步骤）：
   - `language` 匹配 `^[a-z]{2}(-[a-z]{2})?$`（缺省 `en-us`），读 `spherse/prompts/{lang}.json`；回退链 `zh-cn → [zh-cn, en-us]`、其余 `zh-* → [L, zh-cn, en-us]`、其它 → `[L, en-us, zh-cn]`（全 404 回 `AppNotFound`）
 
