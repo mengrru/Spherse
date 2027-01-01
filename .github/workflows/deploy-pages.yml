@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          fetch-tags: ${{ github.event_name == 'workflow_dispatch' && inputs.include_web }}
+          fetch-tags: ${{ inputs.include_web }}
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -35,7 +35,7 @@ jobs:
       - run: npm ci
 
       - name: Sync web version from tag
-        if: github.event_name == 'workflow_dispatch' && inputs.include_web
+        if: inputs.include_web
         shell: bash
         run: |
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
@@ -51,12 +51,12 @@ jobs:
         run: npm run build:landing
 
       - name: Build web app
-        if: github.event_name == 'workflow_dispatch' && inputs.include_web
+        if: inputs.include_web
         run: npm run build:web
 
       - name: Stage Pages content
         env:
-          INCLUDE_WEB: ${{ github.event_name == 'workflow_dispatch' && inputs.include_web }}
+          INCLUDE_WEB: ${{ inputs.include_web }}
         run: |
           set -e
           mkdir -p ./pages-out

@@ -302,7 +302,12 @@ describe("deploy-landing.yml: Cloudflare Pages 官网部署", () => {
     const stageStep = steps.find((s) => String(s.run ?? "").includes("./landing-publish/_headers"));
     expect(stageStep).toBeDefined();
     const run = String(stageStep.run);
-    expect(run).toContain("rm -f ./landing-publish/CNAME ./landing-publish/404.html");
+    const cpIdx = run.indexOf("cp -r packages/landing/dist/. ./landing-publish/");
+    const rmIdx = run.indexOf("rm -f ./landing-publish/CNAME ./landing-publish/404.html");
+    expect(cpIdx).toBeGreaterThanOrEqual(0);
+    expect(rmIdx).toBeGreaterThan(cpIdx);
+    expect(run).not.toMatch(/>\s*\.\/landing-publish\/404\.html/);
+    expect(run).not.toMatch(/(^|\n)\/\*\n/);
     expect(run).toContain("./landing-publish/assets/404.html");
     expect(run).toContain("/\n  Cache-Control: no-cache, must-revalidate");
     expect(run).toContain("/index.html\n  Cache-Control: no-cache, must-revalidate");
@@ -338,10 +343,20 @@ describe("deploy-browser-prod.yml、dev Cloudflare Pages 部署与并发组隔�
 
   it("主仓 gh-pages、spherse-html-sandbox 与 Cloudflare Pages dev 部署使用独立并发组", () => {
     expect(pages.concurrency?.group).toBe("pages-deploy");
+    expect(landing.concurrency?.group).toBe("cf-pages-landing");
     expect(webDev.concurrency?.group).toBe("cf-pages-web-dev");
     expect(webDev.concurrency?.["cancel-in-progress"]).toBe(false);
     expect(browserProd.concurrency?.group).toBe("html-sandbox-deploy");
-    expect(browserProd.concurrency?.group).not.toBe(pages.concurrency?.group);
+    expect(
+      new Set([
+        pages.concurrency?.group,
+        landing.concurrency?.group,
+        webDev.concurrency?.group,
+        browserProd.concurrency?.group,
+        browserDev.jobs["build"]?.concurrency?.group,
+        browserDev.jobs["deploy-browser"]?.concurrency?.group,
+      ]).size,
+    ).toBe(6);
 
     expect(browserDev.concurrency).toBeUndefined();
     expect(browserDev.jobs["build"]?.concurrency).toEqual({
@@ -526,7 +541,7 @@ describe("pr-build.yml 与 e2e.yml: docs-only 过滤范围与 pipefail 安全", 
 
 describe("全仓 workflow 供应链安全基线（权限、超时、Action SHA、禁止 shell 表达式插值）", () => {
   it("扫描到全部预期 workflow 文件", () => {
-    expect(allWorkflowFiles.length).toBeGreaterThanOrEqual(10);
+    expect(allWorkflowFiles.length).toBeGreaterThanOrEqual(11);
   });
 
   it.each(allWorkflows.map((w) => [w.name, w.workflow] as const))(
