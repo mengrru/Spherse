@@ -186,6 +186,17 @@ describe("createReadFileTool", () => {
     const gifBinRes = await tool.execute("tc-gif", { path: "assets/anim.gif" }, undefined as any);
     expect(gifBinRes.content).toHaveLength(1);
     expect(firstText(gifBinRes)).toContain("PNG, JPEG, and WebP");
+
+    await writeBinary("assets/huge-noext", hugePng);
+    const hugeNoExtRes = await tool.execute("tc-huge-noext", { path: "assets/huge-noext" }, undefined as any);
+    expect(hugeNoExtRes.content).toHaveLength(1);
+    expect(firstText(hugeNoExtRes)).toContain("exceeding");
+
+    const statThrowDeps = readDeps(projectRoot);
+    vi.spyOn(statThrowDeps.fsPort, "stat").mockRejectedValueOnce(new Error("EACCES"));
+    const statThrowTool = createReadFileTool({ ...statThrowDeps, supportsImageInput: () => true });
+    const statErrRes = await statThrowTool.execute("tc-stat-err", { path: "assets/photo.png" }, undefined as any);
+    expect(firstText(statErrRes)).toContain("Error: file not found");
   });
 
   it("enforces deniedPaths on image files", async () => {

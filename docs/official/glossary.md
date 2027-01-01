@@ -40,7 +40,7 @@
 | fiber | cordis 的组件实例与生命周期单元：`ctx.use(component)` 产生，dispose 时级联销毁依赖方与子组件 | [architecture/core.md](architecture/core.md) |
 | 能力插件（Component） | 订阅事件贡献工具 / block / 钩子的 cordis 组件（`name` / `inject` / `apply`）：browser-safe 内置共 14 个（另加 Node 专属 `run-command`） | [architecture/capabilities.md](architecture/capabilities.md) |
 | 事件契约 | 扩展面：每种贡献一个事件，载荷是 `scope` 加单一类型数组；没有自研 kernel 接口 | [architecture/capabilities.md](architecture/capabilities.md) |
-| SessionScope | 贡献事件载荷里的会话级环境：agentId / sessionId / profile / approval / ask / `toolNames()` | [architecture/capabilities.md](architecture/capabilities.md) |
+| SessionScope | 贡献事件载荷里的会话级环境：agentId / sessionId / profile / approval / ask / `toolNames()` / `supportsImageInput()` | [architecture/capabilities.md](architecture/capabilities.md) |
 | priority | block 与 decorator 的显式排序权重，与插件数组顺序解耦；同 priority 的 block 按 kind 字典序 | [architecture/capabilities.md](architecture/capabilities.md) |
 | 服务（service） | 经 `ctx.provide` / `Service` 注册、经 `inject` 声明依赖的稳定身份：`models`/`fs`/`sessionStore`/`memoryStore`/`project`/`access`/`agents`/`sessions`/`session`/`mcp`/`triggers`/`data`/`memory` | [architecture/core.md](architecture/core.md) |
 | PathRule | 插件经 `access.register(rule)` 声明的私有路径规则，裁决优先于内置 category | [architecture/security.md](architecture/security.md) |

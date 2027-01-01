@@ -125,6 +125,26 @@ describe("createAttachmentSanitizer", () => {
       timestamp: 3,
     } as unknown as AgentMessage;
 
+    const execUpdate = sanitizer.transform({
+      type: "tool_execution_update",
+      toolCallId: "tc1",
+      toolName: "mcp_view",
+      args: {},
+      partialResult: {
+        content: [
+          { type: "image", data: "BBBB", mimeType: "image/png" },
+          { type: "text", text: "Caption" },
+        ],
+        details: undefined,
+      },
+    }) as Extract<AgentEvent, { type: "tool_execution_update" }>;
+    expect(JSON.stringify(execUpdate)).not.toContain("BBBB");
+    expect(
+      (execUpdate.partialResult as { content: Array<{ text: string }> }).content
+        .map((b) => b.text)
+        .join(""),
+    ).toBe("[Image pixels omitted from history (image/png).]\nCaption");
+
     const execEnd = sanitizer.transform({
       type: "tool_execution_end",
       toolCallId: "tc1",

@@ -448,29 +448,69 @@ describe("SessionRunner with attachmentsPlugin", () => {
     }
   });
 
-  it("blocks visual loading in read_file when active model is text-only and reflects model changes on next turn", async () => {
-    opened!.handle.sessions.setDefaultModel("deepseek/deepseek-chat");
-    const callRead = {
+  it("locks active model capabilities for the current turn, applies model switches on the next turn, and preserves stripped history across restore and error turns", async () => {
+    const callRead1 = {
       role: "assistant",
       content: [
-        { type: "toolCall", id: "tc-text-only", name: "read_file", arguments: { path: attachment.path } },
+        { type: "toolCall", id: "tc-mid-switch", name: "read_file", arguments: { path: attachment.path } },
       ],
       stopReason: "toolUse",
       timestamp: 1,
     } as unknown as AssistantMessage;
+    const callRead2 = {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "tc-next-turn", name: "read_file", arguments: { path: attachment.path } },
+      ],
+      stopReason: "toolUse",
+      timestamp: 3,
+    } as unknown as AssistantMessage;
+    const failedAfterRead = {
+      role: "assistant",
+      content: [],
+      stopReason: "error",
+      errorMessage: "upstream failure after reading image",
+      timestamp: 5,
+    } as unknown as AssistantMessage;
 
-    const stream = stubs.scripted([callRead, reply]);
     const sessionId = await opened!.handle.sessions.createSession(agentId);
-    await opened!.handle.sessions.sendMessage(sessionId, "read image", [attachment], () => {});
+    const stream = stubs.scripted([callRead1, reply, callRead2, reply, callRead1, failedAfterRead]);
 
-    const toolRes = stream
+    let switched = false;
+    await opened!.handle.sessions.sendMessage(sessionId, "turn 1 vision", [attachment], (event) => {
+      if (!switched && (event as AgentEvent).type === "tool_execution_start") {
+        switched = true;
+        opened!.handle.sessions.setDefaultModel("deepseek/deepseek-chat");
+      }
+    });
+
+    const turn1ToolRes = stream
       .calls()[1]
       .messages.find((m) => (m as { role?: string }).role === "toolResult") as {
-      content: Array<{ type: string; text?: string }>;
+      content: Array<{ type: string; data?: string }>;
     };
-    expect(toolRes.content.some((b) => b.type === "image")).toBe(false);
-    expect(toolRes.content[0].text).toContain("does not support image input");
-    expect(toolRes.content[0].text).not.toContain("image_search");
+    expect(turn1ToolRes.content.some((b) => b.type === "image" && b.data === BASE64)).toBe(true);
+
+    await opened!.handle.sessions.sendMessage(sessionId, "turn 2 text-only", [], () => {});
+    const turn2ToolResults = stream
+      .calls()[3]
+      .messages.filter((m) => (m as { role?: string }).role === "toolResult") as Array<{
+      content: Array<{ type: string; text?: string }>;
+    }>;
+    const latestTurn2Res = turn2ToolResults[turn2ToolResults.length - 1];
+    expect(latestTurn2Res.content.some((b) => b.type === "image")).toBe(false);
+    expect(latestTurn2Res.content[0].text).toContain("does not support image input");
+    expect(latestTurn2Res.content[0].text).not.toContain("image_search");
+
+    opened!.handle.sessions.setDefaultModel("openai/gpt-4o");
+    await opened!.handle.sessions.sendMessage(sessionId, "turn 3 error after image", [], () => {});
+    expect(JSON.stringify(opened!.handle.sessions.getTurnContext(sessionId).messages)).not.toContain(BASE64);
+
+    opened!.handle.sessions.releaseSession(sessionId);
+    await opened!.handle.sessions.restoreSession(agentId, sessionId);
+    const restored = opened!.handle.sessions.getTurnContext(sessionId).messages;
+    expect(JSON.stringify(restored)).not.toContain(BASE64);
+    expect(JSON.stringify(restored)).toContain("Image pixels omitted from history");
   });
 
   it("preserves attachment path across subsequent turns and retryLastTurn without failing if file is later removed", async () => {

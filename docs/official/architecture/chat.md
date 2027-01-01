@@ -12,7 +12,7 @@ Composer.send
   → ChatSessionHub.startRun          channel 置 running，log 订阅路径广播 session_event(turn/start)
   → SessionRunner.sendMessage        guard → 落盘 user/message + turn/start → agent.prompt
   → pi agent loop                    emit 生命周期事件流
-  → delta 管线                       log → 附件 sanitizer → persist → sink
+  → delta 管线                       sanitizer → log → persist → sink
   → hub publish                      广播至 channel 订阅者
   → renderer rAF 批量归约            event-queue → flush → entry-reducer
   → assembleGroups → MessageGroup    稳定 key 渲染单元（无孤儿 log）
@@ -58,9 +58,9 @@ Composer.send
 
 1. guard 链：校验非空正文/附件与附件数 ≤10 → `ensureNotBusy`（同步取所有权，并发抛 `ValidationError`）→ pendingReload → `ensureModel` → `agent/turn/before` → 组装附件 → `ensureNotClosing`（preflight 任一失败均释放所有权）
 2. **先持久化**：`appendBatchAndFlush([user/message, turn/start])` 成功后才 `agent.prompt`
-3. delta 管线（log → sanitizer → persist → sink）流向 hub；control 事件经 `controlBus.swapEventSink` 旁路，落盘后 emit
+3. delta 管线（sanitizer → log → persist → sink）流向 hub；control 事件经 `controlBus.swapEventSink` 旁路，落盘后 emit
 4. 落盘映射：`message_end` → `assistant/message` / `tool/result`；`agent_end` → `turn/end`（reason 取末条 assistant `stopReason`）
-5. `retryLastTurn`：要求末条为失败 assistant；执行 `prepareRetryAttachmentHydration` 回填图片附件，追加 `turn/retried`（`abandonedSeqs`）+ `turn/start` 后 `agent.continue()`
+5. `retryLastTurn`：要求末条为失败 assistant；内置图片附件走两轮无需像素回填（仅自定义内联处理器走 `prepareRetryAttachmentHydration`），追加 `turn/retried`（`abandonedSeqs`）+ `turn/start` 后 `agent.continue()`
 6. `withdrawLastTurn`：定位末条 `user/message`（被 abandoned/compaction 覆盖则拒绝），追加 `turn/withdrawn`
 
 ## Renderer：Entry → MessageGroup → 组件

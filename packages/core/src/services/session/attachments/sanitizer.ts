@@ -45,19 +45,27 @@ function stripImageBlocksFromContent(
   toolName: string | undefined,
 ): Array<unknown> {
   const out: Array<unknown> = [];
-  for (const block of content) {
+  for (let i = 0; i < content.length; i++) {
+    const block = content[i];
     if (isObject(block) && block.type === "image") {
       const placeholder = buildImagePlaceholder(toolName, block.mimeType);
       const prev = out[out.length - 1];
-      const needsNewline =
+      const next = content[i + 1];
+      const needsLeadingNewline =
         isObject(prev) &&
         prev.type === "text" &&
         typeof prev.text === "string" &&
         prev.text.length > 0 &&
         !/\s$/.test(prev.text);
+      const needsTrailingNewline =
+        isObject(next) &&
+        next.type === "text" &&
+        typeof next.text === "string" &&
+        next.text.length > 0 &&
+        !/^\s/.test(next.text);
       const textBlock: TextContent = {
         type: "text",
-        text: needsNewline ? `\n${placeholder}` : placeholder,
+        text: `${needsLeadingNewline ? "\n" : ""}${placeholder}${needsTrailingNewline ? "\n" : ""}`,
       };
       out.push(textBlock);
     } else {
@@ -122,7 +130,7 @@ export function createAttachmentSanitizer(
         fullUserMsg = next.message as UserMessage;
         strippedMsg = stripUserAttachments(fullUserMsg, attachments);
       }
-      if (fullUserMsg && strippedMsg) {
+      if (fullUserMsg && strippedMsg && next.type !== "agent_end") {
         next = sanitizeAttachmentEvent(next, fullUserMsg, strippedMsg);
       }
 
@@ -179,6 +187,8 @@ export function createAttachmentSanitizer(
         if (s !== m) changed = true;
         return s;
       });
+      fullToStrippedTool.clear();
+      strippedToFullTool.clear();
       return {
         messages: changed ? mapped : messages,
         pair:

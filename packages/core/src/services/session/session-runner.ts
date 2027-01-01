@@ -23,6 +23,7 @@ import type { RunConfigSource } from "../sessions/run-config.js";
 import type { SessionsService } from "../sessions/sessions-service.js";
 import type { TurnContextSnapshot } from "../sessions/types.js";
 import { AgentConfig } from "./agent-config.js";
+import { createModelResolver } from "./model-resolver.js";
 import {
   assembleSession,
   composeSessionStream,
@@ -168,6 +169,11 @@ export class SessionRunner {
     const profile = store.getProfile();
     const controlBus = new SessionControlBus();
     const scoped = createSessionScope({ agentId: deps.agentId, sessionId: deps.sessionId, profile, controlBus });
+    const initialModel = createModelResolver(deps.models).resolveFor(
+      profile,
+      deps.runConfig.current().defaultModel,
+    );
+    scoped.bindModel(() => initialModel);
     const live: ScopeSlot = { scope: scoped.scope };
     let abortRunner: (() => void) | null = null;
     const eventLog = await SessionEventLog.open(store.sessions, deps.sessionId, {
