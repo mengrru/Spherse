@@ -11,6 +11,7 @@ export function createMockBrowserProjectApi(
     createQuickStartProject: vi.fn(async () => ({ projectId: "p-quickstart" })),
     importProjectZip: vi.fn(async () => ({ projectId: "p-imported" })),
     exportProjectZip: vi.fn(async () => ({ filename: "backup.zip" })),
+    deleteProject: vi.fn(async () => ({})),
     ...overrides,
   };
 }

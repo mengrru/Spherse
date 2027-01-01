@@ -102,7 +102,10 @@ export function createLocalStoragePrefsApi(options: {
 
 export function createLocalStorageLastActiveApi(
   storageKey: string,
-): Pick<ProjectSessionHostApi, "getLastActiveProject" | "setLastActiveProject"> {
+): Pick<
+  ProjectSessionHostApi,
+  "getLastActiveProject" | "setLastActiveProject" | "clearLastActiveProject"
+> {
   return {
     async setLastActiveProject(projectId: string) {
       try {
@@ -116,6 +119,13 @@ export function createLocalStorageLastActiveApi(
         return localStorage.getItem(storageKey);
       } catch {
         return null;
+      }
+    },
+    async clearLastActiveProject() {
+      try {
+        localStorage.removeItem(storageKey);
+      } catch {
+        void 0;
       }
     },
   };

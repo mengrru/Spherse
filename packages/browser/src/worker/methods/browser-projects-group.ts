@@ -16,6 +16,7 @@ export interface BrowserProjectsGroupConfig {
     options?: { filename?: string },
   ): Promise<{ projectId: string; projectRoot: string; name: string }>;
   removeProject(projectId: string): Promise<void>;
+  deleteProject(projectId: string): Promise<{ cleanupDeferred?: boolean }>;
 }
 
 function isQuotaExceededError(err: unknown): boolean {
@@ -96,6 +97,13 @@ export const browserProjectsGroup = defineAppGroup<BrowserProjectsGroupConfig>({
     "browser.removeProject": (_ctx, config) => async (params) => {
       await config.removeProject(params.projectId);
       return { ok: true };
+    },
+    "browser.deleteProject": (_ctx, config) => async (params) => {
+      const result = await config.deleteProject(params.projectId);
+      return {
+        ok: true,
+        ...(result.cleanupDeferred ? { cleanupDeferred: true } : {}),
+      };
     },
   },
 });

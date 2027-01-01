@@ -629,6 +629,7 @@ describe("browser worker rpc", () => {
 
   it("routes host-level methods that carry a projectId without resolving a project", async () => {
     await expect(client.call("browser.removeProject", { projectId: "nobody" })).resolves.toEqual({ ok: true });
+    await expect(client.call("browser.deleteProject", { projectId: "nobody" })).resolves.toEqual({ ok: true });
     await expect(
       client.call("browser.createProject", { name: "demo", projectId: "nobody" }),
     ).resolves.toEqual({ projectId });
@@ -663,6 +664,7 @@ describe("browser worker rpc", () => {
         "marketplace.prompts",
         "browser.createProject",
         "browser.removeProject",
+        "browser.deleteProject",
       ]),
     );
     expect(projectLevel).toEqual(
@@ -687,7 +689,7 @@ describe("browser worker rpc", () => {
     for (const method of ["skills.create", "skills.list", "attachments.upload", "attachments.delete", "agents.list"]) {
       expect(appLevel, method).not.toContain(method);
     }
-    for (const method of ["connection.info", "connection.projects", "chat.send", "settings.updateModels", "skills.listMarketplace", "browser.createProject", "browser.removeProject"]) {
+    for (const method of ["connection.info", "connection.projects", "chat.send", "settings.updateModels", "skills.listMarketplace", "browser.createProject", "browser.removeProject", "browser.deleteProject"]) {
       expect(projectLevel, method).not.toContain(method);
     }
     expect(app.appRpc.channels.size).toBe(0);
@@ -696,7 +698,7 @@ describe("browser worker rpc", () => {
   it("serves the whole contract map except server-only and gated MCP methods", async () => {
     const served = new Set([...app.appRpc.methods.keys(), ...app.projectMethods.keys()]);
 
-    expect(served.size).toBe(85 + 5);
+    expect(served.size).toBe(85 + 6);
     expect(Object.keys(rpcMethodSchemas).filter((method) => !served.has(method)).sort()).toEqual([
       "agents.getMcp",
       "agents.updateMcp",
@@ -877,5 +879,33 @@ describe("browser rpc project removal", () => {
     await expect(client.call("connection.projects")).resolves.toEqual([
       expect.objectContaining({ id: projectId, name: "ephemeral" }),
     ]);
+  });
+
+  it("deletes a project permanently from OPFS, closes active chat/bus subscriptions, and does not resurrect old content on recreate", async () => {
+    const { projectId } = await client.call<{ projectId: string }>("browser.createProject", { name: "doomed-space" });
+    await client.call("content.save", { projectId, path: "notes/gone.md", content: "erase me" });
+    const [agent] = await client.call<Array<{ id: string }>>("agents.list", { projectId });
+    const { sessionId } = await client.call<{ sessionId: string }>("sessions.create", {
+      projectId,
+      agentId: agent.id,
+    });
+    const chat = chatScope(projectId, agent.id, sessionId);
+    await client.subscribe(chat);
+    await client.subscribe(busScope(projectId, "fs-watch"));
+
+    await expect(client.call("browser.deleteProject", { projectId })).resolves.toEqual({ ok: true });
+
+    expect(app.registry.get(projectId)).toBeUndefined();
+    const listedAfterDelete = await client.call<Array<{ id: string }>>("connection.projects");
+    expect(listedAfterDelete.some((item) => item.id === projectId)).toBe(false);
+    await expect(client.call("agents.list", { projectId })).rejects.toMatchObject({ code: 100 });
+    await expect(client.subscribe(chat)).rejects.toThrow("Unknown project");
+
+    const recreated = await client.call<{ projectId: string }>("browser.createProject", { name: "doomed-space" });
+    expect(recreated.projectId).not.toBe(projectId);
+    await expect(
+      client.call("content.read", { projectId: recreated.projectId, path: "notes/gone.md" }),
+    ).rejects.toThrow();
+    await client.call("browser.deleteProject", { projectId: recreated.projectId });
   });
 });

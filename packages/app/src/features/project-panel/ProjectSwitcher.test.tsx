@@ -20,6 +20,7 @@ import { GlobalSearchDialog } from "../global-search";
 const toastMocks = vi.hoisted(() => ({
   loading: vi.fn(() => "toast-id"),
   success: vi.fn(),
+  warning: vi.fn(),
   error: vi.fn(),
 }));
 
@@ -50,18 +51,21 @@ function renderSwitcher(
     restoreProjects?: ProjectSessionHostApi["restoreProjects"];
     exportProjectZip?: BrowserProjectHostApi["exportProjectZip"];
     importProjectZip?: BrowserProjectHostApi["importProjectZip"];
+    deleteProject?: BrowserProjectHostApi["deleteProject"];
   },
 ) {
   const project: ProjectSessionHostApi = {
     restoreProjects: overrides?.restoreProjects ?? vi.fn(async () => []),
     setLastActiveProject: vi.fn(async () => {}),
     getLastActiveProject: vi.fn(async () => null),
+    clearLastActiveProject: vi.fn(async () => {}),
   };
   const browserProject: BrowserProjectHostApi | undefined =
     surface === "browser"
       ? createMockBrowserProjectApi({
           ...(overrides?.importProjectZip ? { importProjectZip: overrides.importProjectZip } : {}),
           ...(overrides?.exportProjectZip ? { exportProjectZip: overrides.exportProjectZip } : {}),
+          ...(overrides?.deleteProject ? { deleteProject: overrides.deleteProject } : {}),
         })
       : undefined;
   return renderWithProviders(<ProjectSwitcher />, {
@@ -74,6 +78,7 @@ function renderSwitcher(
 beforeEach(() => {
   toastMocks.loading.mockClear();
   toastMocks.success.mockClear();
+  toastMocks.warning.mockClear();
   toastMocks.error.mockClear();
   useAppUiStore.setState({ globalSearchOpen: false });
   useAppStore.setState({
@@ -107,9 +112,11 @@ describe("ProjectSwitcher surface gating", () => {
     expect(screen.queryByRole("menuitem", { name: "Create Locally" })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Back Up Current Space" })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Import from Backup" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "More" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Delete Space" })).not.toBeInTheDocument();
   });
 
-  it("shows Back Up Current Space below Settings, Search below Back Up Current Space, and Create Locally / Import from Backup inside Add Space on browser", async () => {
+  it("shows Back Up Current Space below Settings, Search below Back Up Current Space, More below Search, and Create Locally / Import from Backup inside Add Space on browser", async () => {
     const user = userEvent.setup();
     renderSwitcher("browser");
 
@@ -118,6 +125,7 @@ describe("ProjectSwitcher surface gating", () => {
     const settingsItem = screen.getByRole("menuitem", { name: "Settings" });
     const backupItem = screen.getByRole("menuitem", { name: "Back Up Current Space" });
     const searchItem = screen.getByRole("menuitem", { name: "Search" });
+    const moreItem = screen.getByRole("menuitem", { name: "More" });
     const createLocalItem = screen.getByRole("menuitem", { name: "Create Locally" });
     const importItem = screen.getByRole("menuitem", { name: "Import from Backup" });
 
@@ -125,6 +133,8 @@ describe("ProjectSwitcher surface gating", () => {
     expect(screen.queryByRole("menuitem", { name: "Open or Create Locally" })).not.toBeInTheDocument();
     expect(items.indexOf(backupItem)).toBe(items.indexOf(settingsItem) + 1);
     expect(items.indexOf(searchItem)).toBe(items.indexOf(backupItem) + 1);
+    expect(items.indexOf(moreItem)).toBe(items.indexOf(searchItem) + 1);
+    expect(screen.queryByRole("menuitem", { name: "Delete Space" })).not.toBeInTheDocument();
     expect(items.indexOf(importItem)).toBeGreaterThan(items.indexOf(createLocalItem));
     expect(screen.queryByRole("menuitem", { name: "Close Space" })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Open Space Folder" })).not.toBeInTheDocument();
@@ -150,6 +160,8 @@ describe("ProjectSwitcher surface gating", () => {
     expect(screen.queryByRole("menuitem", { name: "Create Locally" })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Back Up Current Space" })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Import from Backup" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "More" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Delete Space" })).not.toBeInTheDocument();
   });
 
   it.each([
@@ -479,5 +491,49 @@ describe("ProjectSwitcher surface gating", () => {
     fireEvent.click(basicInfoItem);
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
     expect(await screen.findByLabelText("Space Name")).toHaveValue("Alpha");
+  });
+
+  it("opens Delete Space from More submenu on browser, requires full backup first, and deletes the space", async () => {
+    const user = userEvent.setup();
+    const exportProjectZip = vi.fn(async () => ({ filename: "spherse空间备份-Alpha.zip" }));
+    const deleteProject = vi.fn(async () => ({}));
+    renderSwitcher("browser", { exportProjectZip, deleteProject });
+
+    await user.click(screen.getByRole("button", { name: /Alpha/ }));
+    await user.hover(await screen.findByRole("menuitem", { name: "More" }));
+    const deleteItem = await screen.findByRole("menuitem", { name: "Delete Space" });
+    expect(deleteItem.closest("[data-side]")).toHaveAttribute("data-side", "right");
+    fireEvent.click(deleteItem);
+
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toBeInTheDocument();
+    const confirmDeleteBtn = screen.getByRole("button", { name: "Permanently Delete Space" });
+    expect(confirmDeleteBtn).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "Download Full Backup" }));
+    await waitFor(() => expect(exportProjectZip).toHaveBeenCalledWith("p1", "full"));
+    await screen.findByText("Download started: spherse空间备份-Alpha.zip");
+
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(confirmDeleteBtn);
+
+    await waitFor(() => expect(deleteProject).toHaveBeenCalledWith("p1"));
+    expect(toastMocks.success).toHaveBeenCalledWith("Space \u201CAlpha\u201D deleted");
+    expect(useAppStore.getState().projects.has("p1")).toBe(false);
+  });
+
+  it("opens More submenu below via click on narrow coarse-pointer viewports", async () => {
+    const media = stubMatchMedia({ "(max-width: 767px)": true, "(pointer: coarse)": true });
+    try {
+      const user = userEvent.setup();
+      renderSwitcher("browser");
+
+      await user.click(screen.getByRole("button", { name: /Alpha/ }));
+      await user.click(await screen.findByRole("menuitem", { name: "More" }));
+      const deleteItem = await screen.findByRole("menuitem", { name: "Delete Space" });
+      expect(deleteItem.closest("[data-side]")).toHaveAttribute("data-side", "bottom");
+    } finally {
+      media.restore();
+    }
   });
 });

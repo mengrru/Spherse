@@ -144,6 +144,14 @@ export class WorkerBinaryChannel {
     if (!res.ok || !("zip" in res)) {
       throw new Error("worker export response missing payload");
     }
+    if (
+      typeof res.zip.filename !== "string" ||
+      res.zip.filename.trim().length === 0 ||
+      !(res.zip.body instanceof ArrayBuffer) ||
+      res.zip.body.byteLength < 22
+    ) {
+      throw new Error("worker export response contained invalid ZIP archive");
+    }
     return {
       filename: res.zip.filename,
       blob: new Blob([res.zip.body], { type: "application/zip" }),

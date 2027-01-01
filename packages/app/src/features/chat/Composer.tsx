@@ -20,6 +20,7 @@ import { usePreviewTicketStatus } from "../../stores/preview-ticket-store";
 import { usePointer } from "../../hooks/use-pointer";
 import { useViewport } from "../../hooks/use-viewport";
 import { useElementWidth } from "../../hooks/use-element-width";
+import { isSessionDraftPurged, sessionDraftStorageKey } from "../../lib/localstorage/chat-drafts";
 
 const CHAT_NARROW_BREAKPOINT = 560;
 const DEFAULT_LINE_HEIGHT = 20;
@@ -91,7 +92,7 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
   const containerWidth = useElementWidth(composerRef);
   const isCompact = containerWidth > 0 && containerWidth < CHAT_NARROW_BREAKPOINT;
   const isCompactPlaceholder = isCompact || viewport === "narrow" || isTouchKeyboard;
-  const draftKey = `spherse:draft:${sessionId}`;
+  const draftKey = sessionDraftStorageKey(sessionId);
   const [input, setInput] = useState(() => localStorage.getItem(draftKey) ?? "");
   const [manualExpanded, setManualExpanded] = useState(false);
   const [contentExceeds3Lines, setContentExceeds3Lines] = useState(false);
@@ -153,16 +154,20 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
 
   useEffect(() => {
     if (input) {
-      const timer = setTimeout(() => localStorage.setItem(draftKey, input), 300);
+      const timer = setTimeout(() => {
+        if (!isSessionDraftPurged(sessionId)) {
+          localStorage.setItem(draftKey, input);
+        }
+      }, 300);
       return () => clearTimeout(timer);
     }
     localStorage.removeItem(draftKey);
-  }, [input, draftKey]);
+  }, [input, draftKey, sessionId]);
 
   useEffect(() => {
     return () => {
-      if (inputRef.current) {
-        localStorage.setItem(`spherse:draft:${sessionId}`, inputRef.current);
+      if (inputRef.current && !isSessionDraftPurged(sessionId)) {
+        localStorage.setItem(sessionDraftStorageKey(sessionId), inputRef.current);
       }
     };
   }, [sessionId]);

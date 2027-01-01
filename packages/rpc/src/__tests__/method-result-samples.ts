@@ -563,4 +563,5 @@ export const RESULT_SAMPLES = {
     { projectId: "a1b2c3d4", projectRoot: "/projects/my-world", name: "My World" },
   ],
   "browser.removeProject": [OK],
+  "browser.deleteProject": [OK, { ok: true, cleanupDeferred: true }],
 } satisfies Record<keyof typeof rpcMethodSchemas, readonly unknown[]>;

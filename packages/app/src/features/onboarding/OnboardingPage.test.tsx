@@ -299,6 +299,16 @@ describe("OnboardingPage browser host", () => {
   });
 
   it("shows waiting state instead of create-empty fallback when browser runtime capabilities have not loaded", () => {
+<<<<<<< HEAD
+=======
+    const browserProject: BrowserProjectHostApi = {
+      createProject: vi.fn(async (name: string) => ({ projectId: `p-${name}` })),
+      createQuickStartProject: vi.fn(async () => ({ projectId: "p-q" })),
+      importProjectZip: vi.fn(async () => ({ projectId: "p-i" })),
+      exportProjectZip: vi.fn(async () => ({ filename: "backup.zip" })),
+      deleteProject: vi.fn(async () => ({})),
+    };
+>>>>>>> 85abd6d4 (feat(browser): add permanent delete space flow with mandatory full backup)
     renderWithProviders(<OnboardingPage />, {
       bridge: createMockHostBridge({
         surface: "browser",

@@ -98,6 +98,7 @@ const BROWSER_ENABLED: readonly FeatureName[] = [
   "floating-content-browser",
   "open-project",
   "preview-asset-download",
+  "project-delete",
   "project-export",
   "project-marketplace",
   "project-zip-import",

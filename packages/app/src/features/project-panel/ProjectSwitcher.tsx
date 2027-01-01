@@ -5,6 +5,7 @@ import { useProjectActions } from "./use-project-actions";
 import { useProjectZipActions } from "./use-project-zip-actions";
 import { ProjectAvatar } from "./ProjectAvatar";
 import { FullBackupConfirmDialog } from "./FullBackupConfirmDialog";
+import { DeleteSpaceDialog } from "./DeleteSpaceDialog";
 import { Button } from "../../components/ui/button";
 import { Avatar, AvatarFallback } from "../../components/ui/avatar";
 import {
@@ -20,7 +21,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu";
-import { ArchiveIcon, CheckIcon, ChevronsUpDownIcon, FolderOpenIcon, GlobeIcon } from "lucide-react";
+import { ArchiveIcon, CheckIcon, ChevronsUpDownIcon, FolderOpenIcon, GlobeIcon, Trash2Icon } from "lucide-react";
 import { BrowserCreateProjectDialog } from "../onboarding/BrowserCreateProjectDialog";
 import { useHostBridge } from "../../context/host-bridge-context";
 import { useProjectCtxOrNull } from "../../context/project-context";
@@ -88,12 +89,14 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
   const closeProjectEnabled = useFeature("close-project");
   const openProjectFolderEnabled = useFeature("open-project-folder");
   const projectExportEnabled = useFeature("project-export");
+  const projectDeleteEnabled = useFeature("project-delete");
   const projectZipImportEnabled = useFeature("project-zip-import");
   const marketEnabled = useFeature("project-marketplace");
   const [marketOpen, setMarketOpen] = useState(false);
   const [marketMounted, setMarketMounted] = useState(false);
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const [fullBackupProjectId, setFullBackupProjectId] = useState<string | null>(null);
+  const [deleteProjectId, setDeleteProjectId] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [suppressMenuReturnFocus, setSuppressMenuReturnFocus] = useState(false);
   const isNarrow = useViewport() === "narrow";
@@ -106,10 +109,20 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
   const subMenuSideOffset = isNarrow ? 4 : 0;
   const subMenuAlignOffset = isNarrow ? 0 : -3;
   const zipInputRef = useRef<HTMLInputElement>(null);
-  const { handleAddProject, handleSelectProject, handleCloseProject, handleOpenProjectFolder } =
-    useProjectActions({ onCreateProjectOpenChange: setCreateProjectOpen });
-  const { importing, exporting, handleImportZipFile, handleExportProject } =
-    useProjectZipActions();
+  const {
+    handleAddProject,
+    handleSelectProject,
+    handleCloseProject,
+    handleDeleteProject,
+    handleOpenProjectFolder,
+  } = useProjectActions({ onCreateProjectOpenChange: setCreateProjectOpen });
+  const {
+    importing,
+    exporting,
+    handleImportZipFile,
+    handleExportProject,
+    exportProjectForBackup,
+  } = useProjectZipActions();
   const [basicInfoProjectId, setBasicInfoProjectId] = useState<string | null>(null);
   const basicInfoProject = basicInfoProjectId ? projects.get(basicInfoProjectId) : null;
   const basicInfoRpc = useProjectRpc(basicInfoProjectId);
@@ -146,6 +159,7 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
     b.lastOpened.localeCompare(a.lastOpened),
   );
   const activeProject = activeProjectId ? projects.get(activeProjectId) : null;
+  const deleteTargetProject = deleteProjectId ? projects.get(deleteProjectId) : null;
   const switcherLabel = activeProject?.name ?? t("project-panel.projects");
 
   const menuFinalFocus = suppressMenuReturnFocus ? false : undefined;
@@ -324,6 +338,31 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
                   {t("project-panel.closeProject")}
                 </DropdownMenuItem>
               )}
+              {projectDeleteEnabled && (
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger openOnHover={openSubOnHover}>
+                    {t("project-panel.more")}
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent
+                    side={subMenuSide}
+                    sideOffset={subMenuSideOffset}
+                    alignOffset={subMenuAlignOffset}
+                    finalFocus={menuFinalFocus}
+                  >
+                    <DropdownMenuItem
+                      variant="destructive"
+                      disabled={exporting || importing}
+                      onClick={() => {
+                        setSuppressMenuReturnFocus(true);
+                        setDeleteProjectId(activeProjectId);
+                      }}
+                    >
+                      <Trash2Icon />
+                      {t("project-panel.deleteProject")}
+                    </DropdownMenuItem>
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+              )}
             </>
           )}
           {openProjectEnabled && (
@@ -435,6 +474,19 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
             setFullBackupProjectId(null);
             if (targetId) void handleExportProject(targetId, "full");
           }}
+        />
+      )}
+      {projectDeleteEnabled && (
+        <DeleteSpaceDialog
+          open={deleteProjectId !== null && deleteTargetProject != null}
+          projectId={deleteProjectId}
+          projectName={deleteTargetProject?.name ?? ""}
+          exporting={exporting}
+          onOpenChange={(open) => {
+            if (!open) setDeleteProjectId(null);
+          }}
+          onDownloadBackup={(targetId) => exportProjectForBackup(targetId, "full")}
+          onConfirmDelete={handleDeleteProject}
         />
       )}
       {createProjectOpen && (

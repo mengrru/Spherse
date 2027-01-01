@@ -13,7 +13,7 @@ settings 按分区持久化（见 [ADR-0015](../dev/decisions/0015-settings-part
 | desktop host prefs | electron-store `settings.json` 顶层 `hostPrefs` | `{ locale, tabsEnabled, theme, debugToolsEnabled, closeToTray }`，经 general（`locale`+`tabsEnabled`+`theme`）与 desktop（`debugToolsEnabled`+`closeToTray`）两条 IPC 读写 |
 | mobileAccess | 同文件顶层 `mobileAccess` | `{ enabled, mode?, publicDomain? }`（token 存于顶层 `serverToken`） |
 | serverToken / openProjects / lastActiveProject | 同文件顶层 key | host 侧数据；`serverToken` 为 server 鉴权唯一凭据 |
-| web / browser 通用偏好与项目索引 | web：`localStorage` `spherse:prefs`（dev/prod 经独立 Origin 隔离，`/dev/web` 子路径保留 `:dev` 兜底）；browser：OPFS `${storageScope()}spherse-registry.json` 与 `localStorage` `spherse:prefs${scope}` / `spherse:last-active-project${scope}` | 通用偏好 `{ locale, tabsEnabled, theme }`（`theme` 缺省 `"system"`，web 旧 key `spherse:settings` 首读迁移删除）；browser 项目索引持久化于 OPFS |
+| web / browser 通用偏好与项目索引 | web：`localStorage` `spherse:prefs`（dev/prod 经独立 Origin 隔离，`/dev/web` 子路径保留 `:dev` 兜底）；browser：OPFS `${storageScope()}spherse-registry.json` 与 `localStorage` `spherse:prefs${scope}` / `spherse:last-active-project${scope}` | 通用偏好 `{ locale, tabsEnabled, theme }`（`theme` 缺省 `"system"`，web 旧 key `spherse:settings` 首读迁移删除）；browser 项目索引持久化于 OPFS（含 `projects` 与延迟清理队列 `pendingDeletes?`） |
 | legacy `settings` key | — | 旧版本顶层 `settings` 由 `migrate-legacy-settings.ts` 幂等拆分后删除 |
 
 ## 项目目录布局

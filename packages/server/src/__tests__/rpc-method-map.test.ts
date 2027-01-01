@@ -15,6 +15,7 @@ const BROWSER_ONLY = [
   "browser.createProject",
   "browser.importProject",
   "browser.removeProject",
+  "browser.deleteProject",
 ];
 
 const SERVER_METHODS = [...appRpcGroups, ...projectRpcGroups].flatMap((group) => [...group.methodSchemas.keys()]);
@@ -75,7 +76,7 @@ describe("server rpc method map guard", () => {
     }
   });
 
-  it("leaves exactly the five browser-only methods out of the server's method map", () => {
+  it("leaves exactly the six browser-only methods out of the server's method map", () => {
     const served = new Set(SERVER_METHODS);
     const unserved = Object.keys(rpcMethodSchemas).filter((method) => !served.has(method));
 

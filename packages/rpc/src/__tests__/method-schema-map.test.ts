@@ -48,6 +48,7 @@ const BROWSER_ONLY = [
   "browser.createProject",
   "browser.importProject",
   "browser.removeProject",
+  "browser.deleteProject",
 ];
 
 const contractParams = rpcMethodSchemas as Record<string, { params: unknown }>;
@@ -66,11 +67,11 @@ describe("rpc method schema map", () => {
     }
   });
 
-  it("partitions into 87 base, 2 server-only and 5 browser-only methods with no key left over", () => {
+  it("partitions into 87 base, 2 server-only and 6 browser-only methods with no key left over", () => {
     const base = baseMethods();
     const owners = [base, new Set(SERVER_ONLY), new Set(BROWSER_ONLY)];
 
-    expect([base.size, SERVER_ONLY.length, BROWSER_ONLY.length]).toEqual([87, 2, 5]);
+    expect([base.size, SERVER_ONLY.length, BROWSER_ONLY.length]).toEqual([87, 2, 6]);
 
     for (const method of Object.keys(rpcMethodSchemas)) {
       expect(
@@ -78,7 +79,7 @@ describe("rpc method schema map", () => {
         `${method} must belong to exactly one of the base groups, the server-only list or the browser-only list`,
       ).toHaveLength(1);
     }
-    expect(Object.keys(rpcMethodSchemas)).toHaveLength(94);
+    expect(Object.keys(rpcMethodSchemas)).toHaveLength(95);
   });
 });
 

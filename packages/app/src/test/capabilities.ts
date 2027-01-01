@@ -9,6 +9,7 @@ export const ALL_APP_CAPABILITIES: readonly string[] = [
   "skills.listMarketplace",
   "browser.createProject",
   "browser.importProject",
+  "browser.deleteProject",
 ];
 
 export const ALL_PROJECT_CAPABILITIES: readonly string[] = [

@@ -81,19 +81,42 @@ export function useProjectZipActions() {
     }
   };
 
-  const handleExportProject = async (projectId: string, mode: ProjectExportMode = "full") => {
+  const exportProjectForBackup = async (
+    projectId: string,
+    mode: ProjectExportMode = "full",
+  ): Promise<{ filename: string }> => {
     const exportProjectZip = bridge.browserProject?.exportProjectZip;
-    if (!exportProjectZip || exportingRef.current) return;
+    if (!exportProjectZip) {
+      throw new Error("Space backup is not available on this host");
+    }
+    if (exportingRef.current) {
+      throw new Error("Another space backup is already in progress");
+    }
 
     exportingRef.current = true;
     if (mountedRef.current) setExporting(true);
+    try {
+      const result = await exportProjectZip(projectId, mode);
+      if (!result?.filename) {
+        throw new Error("Space backup returned no filename");
+      }
+      return { filename: result.filename };
+    } finally {
+      exportingRef.current = false;
+      if (mountedRef.current) setExporting(false);
+    }
+  };
+
+  const handleExportProject = async (projectId: string, mode: ProjectExportMode = "full") => {
+    if (!bridge.browserProject?.exportProjectZip || exportingRef.current) return;
+
     const toastId = toast.loading(
       mode === "template"
         ? t("project-panel.exportProjectTemplateLoading")
         : t("project-panel.exportProjectLoading"),
     );
     try {
-      const result = await exportProjectZip(projectId, mode);
+      const result = await exportProjectForBackup(projectId, mode);
       toast.success(
         mode === "template"
           ? t("project-panel.exportProjectTemplateSuccess", { filename: result.filename })
@@ -104,11 +127,8 @@ export function useProjectZipActions() {
       console.error("[project-panel] failed to export project zip:", err);
       const message = err instanceof Error ? err.message : String(err);
       toast.error(t("project-panel.exportProjectFailed", { message }), { id: toastId });
-    } finally {
-      exportingRef.current = false;
-      if (mountedRef.current) setExporting(false);
     }
   };
 
-  return { importing, exporting, handleImportZipFile, handleExportProject };
+  return { importing, exporting, handleImportZipFile, handleExportProject, exportProjectForBackup };
 }

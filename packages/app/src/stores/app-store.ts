@@ -52,6 +52,7 @@ interface AppStore {
   openProject: (bridge: HostBridge) => Promise<string | null>;
   openProjectAtPath: (bridge: HostBridge, projectRoot: string) => Promise<string | null>;
   closeProject: (bridge: HostBridge, projectId: string) => Promise<string | null>;
+  commitDeletedProject: (bridge: HostBridge, projectId: string) => Promise<string | null>;
   openProjectFolder: (bridge: HostBridge, projectId: string) => Promise<void>;
   setActiveProject: (bridge: HostBridge, projectId: string | null) => Promise<void>;
   setProjectName: (projectId: string, name: string) => void;
@@ -63,6 +64,16 @@ function findProjectIdByPath(projects: Map<string, ProjectState>, projectPath: s
     if (project.path === projectPath) return project.id;
   }
   return null;
+}
+
+function selectMostRecentlyOpenedProjectId(projects: Map<string, ProjectState>): string | null {
+  let best: ProjectState | null = null;
+  for (const candidate of projects.values()) {
+    if (!best || candidate.lastOpened.localeCompare(best.lastOpened) > 0) {
+      best = candidate;
+    }
+  }
+  return best?.id ?? null;
 }
 
 type StoreSetter = StoreApi<AppStore>["setState"];
@@ -290,8 +301,16 @@ export const useAppStore = create<AppStore>((set, get) => ({
     });
     syncSharedRpcForConnectionChange(connection);
     const active = get().activeProjectId;
-    if (active !== null && active !== activeBefore) {
-      await bridge.project.setLastActiveProject(active);
+    if (active !== activeBefore) {
+      try {
+        if (active !== null) {
+          await bridge.project.setLastActiveProject(active);
+        } else {
+          await bridge.project.clearLastActiveProject?.();
+        }
+      } catch (err) {
+        console.warn("[app-store] failed to persist last active project:", err);
+      }
     }
   },
 
@@ -349,6 +368,45 @@ export const useAppStore = create<AppStore>((set, get) => ({
         console.warn("[app-store] failed to persist last active project:", err);
       }
     }
+
+    return nextActiveId;
+  },
+
+  async commitDeletedProject(bridge, projectId) {
+    const snapshot = get();
+    const previewProjects = new Map(snapshot.projects);
+    previewProjects.delete(projectId);
+    const activeWasDeleted = snapshot.activeProjectId === projectId;
+    const previewNextActiveId = activeWasDeleted
+      ? selectMostRecentlyOpenedProjectId(previewProjects)
+      : snapshot.activeProjectId;
+
+    if (activeWasDeleted) {
+      try {
+        if (previewNextActiveId) {
+          await bridge.project.setLastActiveProject(previewNextActiveId);
+        } else {
+          await bridge.project.clearLastActiveProject?.();
+        }
+      } catch (err) {
+        console.warn("[app-store] failed to persist last active project:", err);
+      }
+    }
+
+    let nextActiveId: string | null = get().activeProjectId;
+    set((state) => {
+      const projects = new Map(state.projects);
+      projects.delete(projectId);
+      if (state.activeProjectId === projectId) {
+        nextActiveId = selectMostRecentlyOpenedProjectId(projects);
+      } else {
+        nextActiveId = state.activeProjectId;
+      }
+      return {
+        projects,
+        activeProjectId: nextActiveId,
+      };
+    });
 
     return nextActiveId;
   },
