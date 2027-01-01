@@ -1,6 +1,7 @@
 interface RawMessage {
   role?: string;
   content?: unknown;
+  _attachments?: unknown;
 }
 
 interface TextPart {
@@ -24,6 +25,27 @@ function isTextPart(part: unknown): part is TextPart {
   return typeof part === "object" && part !== null && (part as { type?: unknown }).type === "text";
 }
 
+function formatAttachmentsPlaceholder(raw: unknown): string {
+  if (!Array.isArray(raw) || raw.length === 0) return "";
+  const lines: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "object" || item === null) continue;
+    const rec = item as { type?: unknown; name?: unknown; path?: unknown };
+    if (rec.type === "file") {
+      const label =
+        typeof rec.name === "string" && rec.name.trim()
+          ? rec.name.trim()
+          : typeof rec.path === "string"
+            ? rec.path
+            : "file";
+      lines.push(`[Attached file: ${label}]`);
+    } else if (rec.type === "image") {
+      lines.push("[Attached image]");
+    }
+  }
+  return lines.join("\n");
+}
+
 export function formatSessionAsPlainText(
   messages: unknown[],
   title: string,
@@ -36,9 +58,11 @@ export function formatSessionAsPlainText(
     const message = raw as RawMessage;
     if (message.role !== "user" && message.role !== "assistant") continue;
     const text = extractMessageText(message);
-    if (!text) continue;
+    const attText = message.role === "user" ? formatAttachmentsPlaceholder(message._attachments) : "";
+    const body = [text, attText].filter(Boolean).join("\n");
+    if (!body) continue;
     const label = message.role === "user" ? "User" : assistantLabel;
-    lines.push(`[${label}]:`, text, "");
+    lines.push(`[${label}]:`, body, "");
   }
   return `${lines.join("\n").trimEnd()}\n`;
 }

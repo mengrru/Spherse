@@ -109,7 +109,8 @@
   - `DataStore`（`plugins/data/path-guard.ts`）与 UI SDK 大小写及 NTFS 变体无关屏蔽 `.spherse`（core 仅豁免精确小写 `.spherse/data/cards/`，host 全部拒绝）
   - `DataStore` 全链路用 `Object.hasOwn` 杜绝原型链查找，禁止 `__proto__`/`constructor`/`prototype` 键（含 `rawSet` 嵌套载荷）
 - **宿主纵深防线**：
-  - Desktop 全部 `ipcMain` 经 `handleMainFrameIpc` 校验主帧身份；`open-project-folder` 仅允许已打开项目根；主窗口锁死 `will-navigate` / `setWindowOpenHandler` / `will-attach-webview`（见 [desktop.md](desktop.md)）
+  - Desktop `ipcMain` 经 `handleMainFrameIpc` 校验主帧；`open-project-folder` 限已打开项目根；`download-file` 清洗建议文件名（去路径/控制符/BiDi）；主窗口锁导航与弹窗（见 [desktop.md](desktop.md)）
+  - 不可信附件隔离：`/preview/`（server 与 browser OPFS）及 `render_card(file_path)` 均对 `.spherse/attachments/`（大小写不敏感）仅放行光栅图片（`png`/`jpg`/`jpeg`/`webp`），拒绝对上传 HTML/SVG/JS 注入 UI SDK 或预览执行
   - 审批卡片按钮校验 `event.isTrusted`；`BrowserView` 与 `openExternalLink` 排除宿主/server loopback 端口并校验 `http:`/`https:`/`mailto:`/`tel:` 白名单
 
 ## 已知边界与例外

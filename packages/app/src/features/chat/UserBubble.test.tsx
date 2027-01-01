@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createMockHostBridge } from "../../test/host-bridge";
 import { renderWithProviders } from "../../test/render";
 import { createMockResourceClient } from "../../test/rpc";
+import { ProjectProvider } from "../../context/project-context";
 import { UserBubble } from "./UserBubble";
 
 const mockResources = createMockResourceClient({
@@ -86,5 +87,50 @@ describe("UserBubble", () => {
       { bridge: createMockHostBridge() },
     );
     expect(document.querySelector("time")).not.toBeNull();
+  });
+
+  it("renders file attachment chips with filename and size, hides CopyButton on attachment-only messages, and gates download by runtime capability", async () => {
+    const user = userEvent.setup();
+    const downloadFile = vi.fn(async () => undefined);
+    const desktopBridge = createMockHostBridge({
+      surface: "desktop",
+      desktopProject: {
+        selectDirectory: vi.fn(async () => null),
+        selectSkillZip: vi.fn(async () => null),
+        openProject: vi.fn(async () => null),
+        addOpenProject: vi.fn(async () => {}),
+        closeProject: vi.fn(async () => {}),
+        openProjectFolder: vi.fn(async () => {}),
+        openFileExternal: vi.fn(async () => {}),
+        downloadFile,
+      },
+    });
+    const fileAtt = {
+      type: "file" as const,
+      path: ".spherse/attachments/1-abcdef12.pdf",
+      mimeType: "application/pdf",
+      name: "Q4 Report.pdf",
+      size: 2048,
+    };
+
+    const { unmount } = renderWithProviders(
+      <ProjectProvider projectId="p1" projectRoot="/tmp/demo">
+        <UserBubble text="" attachments={[fileAtt]} />
+      </ProjectProvider>,
+      { bridge: desktopBridge },
+    );
+
+    expect(screen.getByText("Q4 Report.pdf")).toBeInTheDocument();
+    expect(screen.getByText("2.0 KB")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "复制" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "下载文件" }));
+    expect(downloadFile).toHaveBeenCalledWith("/tmp/demo/.spherse/attachments/1-abcdef12.pdf", "Q4 Report.pdf");
+    unmount();
+
+    const browserBridge = createMockHostBridge({ surface: "browser" });
+    renderWithProviders(<UserBubble text="" attachments={[fileAtt]} />, { bridge: browserBridge });
+    expect(screen.getByText("Q4 Report.pdf")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "下载文件" })).not.toBeInTheDocument();
   });
 });

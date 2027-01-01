@@ -16,6 +16,8 @@ import {
   buildPreviewSdkHeaders,
   formatPreviewEtag,
   injectPreviewSdk,
+  isAttachmentPreviewExtension,
+  isAttachmentPreviewPath,
   isPreviewHtmlExtension,
   isPreviewNotModified,
   isPreviewSdkRequest,
@@ -50,6 +52,9 @@ async function handlePreview(req: FastifyRequest<{ Params: PreviewParams }>, rep
   }
   const ext = resolvePreviewExtension(canonicalPath);
   if (!ext) {
+    throw forbidden("File type not allowed");
+  }
+  if (isAttachmentPreviewPath(canonicalPath) && !isAttachmentPreviewExtension(ext)) {
     throw forbidden("File type not allowed");
   }
   const absolutePath = resolveOsPath(root, canonicalPath);

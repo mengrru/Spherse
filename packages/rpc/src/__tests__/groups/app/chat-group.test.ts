@@ -74,7 +74,7 @@ describe("rpc-chat group", () => {
     });
   });
 
-  it("chat.send rejects empty content at the schema layer", async () => {
+  it("chat.send rejects empty or whitespace-only content without attachments, and allows attachment-only send", async () => {
     const harness = await pool.create({ groups: [chatGroup] });
     const { conn, attachment } = subscribedConn();
 
@@ -82,9 +82,33 @@ describe("rpc-chat group", () => {
       type: "result",
       id: 1,
       ok: false,
-      error: { code: -32602, message: "Invalid params for chat.send" },
+      error: { code: -32602, message: "Invalid params for chat.send: content or attachments are required" },
+    });
+    expect(await harness.call("chat.send", { ...SESSION, content: "   " }, conn)).toEqual({
+      type: "result",
+      id: 2,
+      ok: false,
+      error: { code: -32602, message: "Invalid params for chat.send: content or attachments are required" },
     });
     expect(attachment.sendMessage).not.toHaveBeenCalled();
+
+    const fileAttachments = [
+      {
+        type: "file" as const,
+        path: ".spherse/attachments/1-abcdef12.pdf",
+        mimeType: "application/pdf",
+        name: "spec.pdf",
+        size: 128,
+      },
+    ];
+    expect(
+      await harness.call(
+        "chat.send",
+        { ...SESSION, content: "", attachments: fileAttachments, clientId: "c-file" },
+        conn,
+      ),
+    ).toEqual({ type: "result", id: 3, ok: true, data: { ok: true } });
+    expect(attachment.sendMessage).toHaveBeenCalledWith("", fileAttachments, "c-file");
   });
 
   it("chat.retry and chat.withdraw each call their counterpart on the attachment", async () => {

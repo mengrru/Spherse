@@ -222,9 +222,11 @@ export const rpcMethodSchemas = {
   "chat.send": {
     params: Type.Object({
       ...sessionRef,
-      content: Type.String({ minLength: 1 }),
+      content: Type.String(),
       clientId: Type.Optional(Type.String()),
-      attachments: Type.Optional(Type.Array(schemas.chatAttachment)),
+      attachments: Type.Optional(
+        Type.Array(schemas.chatAttachment, { maxItems: attachments.MAX_ATTACHMENTS_PER_MESSAGE }),
+      ),
     }),
     result: schemas.okResponse,
   },
@@ -462,7 +464,14 @@ export const rpcMethodSchemas = {
     result: schemas.marketplacePromptManifestResponse,
   },
   "attachments.upload": {
-    params: Type.Object({ projectId: Type.String(), file: Type.Unknown(), filename: Type.Optional(Type.String()), width: Type.Optional(Type.Number()), height: Type.Optional(Type.Number()) }),
+    params: Type.Object({
+      projectId: Type.String(),
+      file: Type.Unknown(),
+      kind: Type.Optional(Type.Union([Type.Literal("image"), Type.Literal("file")])),
+      filename: Type.Optional(Type.String()),
+      width: Type.Optional(Type.Number()),
+      height: Type.Optional(Type.Number()),
+    }),
     result: schemas.attachmentUploadResponse,
   },
   "attachments.delete": {

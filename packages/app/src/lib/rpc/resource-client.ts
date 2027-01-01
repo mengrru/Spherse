@@ -1,4 +1,6 @@
 import {
+  MAX_BROWSER_FILE_ATTACHMENT_BYTES,
+  MAX_FILE_ATTACHMENT_BYTES,
   parseApiResponse,
   schemas,
   type AttachmentUploadResponse,
@@ -20,12 +22,21 @@ async function toResourceError(res: Response, fallbackMessage: string): Promise<
   return new ResourceError(message, res.status, code);
 }
 
+export interface UploadAttachmentMeta {
+  readonly kind?: "image" | "file";
+  readonly filename?: string;
+  readonly width?: number;
+  readonly height?: number;
+}
+
 export interface ResourceClient {
   readonly baseUrl: string;
   readonly accessToken: string | null;
+  readonly maxFileAttachmentBytes: number;
   getPreviewUrl(filePath: string, version?: number): string;
   downloadFile(filePath: string): Promise<Blob>;
   uploadFile(dirPath: string, file: File): Promise<UploadResponse>;
+  uploadAttachment(blob: Blob, meta?: UploadAttachmentMeta): Promise<AttachmentUploadResponse>;
   uploadAttachedImage(
     blob: Blob,
     meta?: { width?: number; height?: number },
@@ -43,9 +54,45 @@ export function createResourceClient(
   const authedFetch = createAuthedFetch(accessToken);
   const typed = createTypedRpcClient(rpcClient);
 
+  async function uploadAttachment(
+    blob: Blob,
+    meta?: UploadAttachmentMeta,
+  ): Promise<AttachmentUploadResponse> {
+    const kind = meta?.kind ?? "image";
+    const filename =
+      meta?.filename ?? (blob instanceof File && blob.name ? blob.name : undefined);
+    if (isLocalRuntimeBaseUrl(baseUrl)) {
+      return typed.call("attachments.upload", {
+        projectId,
+        file: blob,
+        kind,
+        ...(filename !== undefined ? { filename } : {}),
+        ...(kind === "image" && meta?.width !== undefined ? { width: meta.width } : {}),
+        ...(kind === "image" && meta?.height !== undefined ? { height: meta.height } : {}),
+      });
+    }
+    const form = new FormData();
+    form.append("kind", kind);
+    if (kind === "image" && meta?.width !== undefined) form.append("width", String(meta.width));
+    if (kind === "image" && meta?.height !== undefined) form.append("height", String(meta.height));
+    if (filename !== undefined) {
+      form.append("file", blob, filename);
+    } else {
+      form.append("file", blob);
+    }
+    const res = await authedFetch(`${apiBase}/attachments`, { method: "POST", body: form });
+    if (!res.ok) {
+      throw await toResourceError(res, "request failed");
+    }
+    return parseApiResponse(schemas.attachmentUploadResponse, await res.json());
+  }
+
   return {
     baseUrl,
     accessToken,
+    maxFileAttachmentBytes: isLocalRuntimeBaseUrl(baseUrl)
+      ? MAX_BROWSER_FILE_ATTACHMENT_BYTES
+      : MAX_FILE_ATTACHMENT_BYTES,
 
     getPreviewUrl(filePath: string, version?: number): string {
       const encodedPath = encodePathSegments(filePath);
@@ -63,6 +110,9 @@ export function createResourceClient(
     },
 
     async downloadFile(filePath: string): Promise<Blob> {
+      if (isLocalRuntimeBaseUrl(baseUrl)) {
+        throw new ResourceError("File download is not supported in browser runtime", 501);
+      }
       const res = await authedFetch(`${apiBase}/download/${encodePathSegments(filePath)}`);
       if (!res.ok) {
         throw await toResourceError(res, `HTTP ${res.status}`);
@@ -70,27 +120,10 @@ export function createResourceClient(
       return res.blob();
     },
 
-    async uploadAttachedImage(
-      blob: Blob,
-      meta?: { width?: number; height?: number },
-    ): Promise<AttachmentUploadResponse> {
-      if (isLocalRuntimeBaseUrl(baseUrl)) {
-        return typed.call("attachments.upload", {
-          projectId,
-          file: blob,
-          ...(meta?.width !== undefined ? { width: meta.width } : {}),
-          ...(meta?.height !== undefined ? { height: meta.height } : {}),
-        });
-      }
-      const form = new FormData();
-      form.append("file", blob);
-      if (meta?.width !== undefined) form.append("width", String(meta.width));
-      if (meta?.height !== undefined) form.append("height", String(meta.height));
-      const res = await authedFetch(`${apiBase}/attachments`, { method: "POST", body: form });
-      if (!res.ok) {
-        throw await toResourceError(res, "request failed");
-      }
-      return parseApiResponse(schemas.attachmentUploadResponse, await res.json());
+    uploadAttachment,
+
+    uploadAttachedImage(blob, meta) {
+      return uploadAttachment(blob, { kind: "image", ...meta });
     },
 
     async uploadFile(dirPath: string, file: File): Promise<UploadResponse> {

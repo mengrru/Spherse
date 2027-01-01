@@ -112,8 +112,6 @@
 
 ## 功能增强
 
-- [ ] **前端 Composer 多图上传、剪贴板粘贴/拖拽图片与纯图发送**：后端协议与渲染组件已支持 `attachments: Attachment[]` 与多图图生图，但前端 `Composer` / `AttachmentBar` / `outbound-actions` / `planRetry` 仍限单图且要求必须输入文字。方向：单开 PR 扩展多图预览条、`onPaste` / 拖拽图片接入及允许无文字发送图片附件。参见 `docs/dev/features/2026-12-13-image-to-image-and-attachments-hardening/design.md` §2
-
 - [ ] **file panel 拖拽上传 v2**：① 文件夹拖入（递归展开上传，需处理层级名冲突与大量文件进度反馈）；② 大文件上传进度条（需换 XHR 或流式 fetch 上传进度 API）；③ dotfile 上传后树内不可见的提示或白名单。参见 `docs/dev/features/2026-09-27-file-dnd-upload/design.md`「已知限制」
 
 - [ ] **空文件树无点击上传入口**：上传入口（拖拽空白区落根目录、右键菜单依赖行节点）在项目尚无任何文件时仅剩空白区拖拽可用；「上传第一批文件」恰是空项目高频动作。方向：树根容器挂 context menu 或空态提示旁加上传按钮（目标为根目录）。2026-10-11 右键上传入口 review 发现。

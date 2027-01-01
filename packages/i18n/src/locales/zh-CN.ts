@@ -1007,16 +1007,30 @@ export const zhCN = {
   "chat.connectionReconnect": "重连",
   // 审批/批准操作因连接断开未送达时显示的 toast 提示
   "chat.approvalNotDelivered": "操作未送达，连接可能已断开",
-  // Composer 底部「附加图片」按钮的悬停提示
-  "chat.attachImage": "附加图片",
+  // Composer 底部「附加文件或图片」按钮（曲别针图标）的悬停提示
+  "chat.attachFiles": "附加文件或图片",
   // Composer 底部「发送」按钮（纸飞机图标）的悬停提示
   "chat.send": "发送",
   // Composer 流式生成中「停止」按钮（方块图标）的悬停提示
   "chat.stop": "停止",
   // 附加图片在压缩或上传过程中失败时的错误提示，{message} 为错误信息
   "chat.imageAttachFailed": "添加图片失败：{message}",
-  // Composer 待发送图片缩略图上的「移除」按钮悬停提示
-  "chat.removeAttachment": "移除图片",
+  // 附加文件上传失败时的错误提示，{name} 为文件名、{message} 为错误信息
+  "chat.fileAttachFailed": "添加文件「{name}」失败：{message}",
+  // 附加文件超过体积上限时的错误提示，{name} 为文件名、{limit} 为体积上限描述
+  "chat.fileTooLarge": "文件「{name}」超过大小上限（{limit}）",
+  // 附加文件为空（0 字节）时的错误提示，{name} 为文件名
+  "chat.emptyFileNotAllowed": "文件「{name}」为空，无法上传",
+  // 单条消息附件数量超过上限时的提示，{max} 为最大数量
+  "chat.attachmentLimitReached": "单条消息最多附加 {max} 个文件",
+  // 拖拽文件悬浮在聊天输入框上方时显示的提示文案
+  "chat.dropFilesHint": "松开以添加附件",
+  // Composer 待发送附件上的「移除」按钮悬停提示
+  "chat.removeAttachment": "移除附件",
+  // 用户消息气泡内文件附件芯片上的「下载」按钮悬停提示
+  "chat.downloadAttachment": "下载文件",
+  // 下载消息附件失败时的错误提示，{message} 为错误信息
+  "chat.attachmentDownloadFailed": "下载失败：{message}",
   // 某会话的 agent 工具调用等待用户批准、且用户当前未停留在该会话时弹出的 toast 文案（无法解析到 agent 名时的泛化兜底）
   "chat.approvalToastMessage": "一个 Agent 正在等待你的确认",
   // 上述 toast 在能解析到 agent 名时的标题文案，{name} 为 agent 名称

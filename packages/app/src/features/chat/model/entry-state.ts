@@ -86,7 +86,7 @@ export function settleUserEntry(
     source?: "triggered";
     triggerName?: string;
   },
-  match: { clientId?: string; text?: string },
+  match: { clientId?: string; text?: string; attachmentPaths?: readonly string[] },
 ): ChatEntry[] {
   if (entries.some((entry) => entry.seq === settlement.seq)) return entries;
   const optimisticIndex = findOptimisticUserIndex(entries, match);

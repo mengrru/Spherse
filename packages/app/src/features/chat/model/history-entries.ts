@@ -80,7 +80,12 @@ export function applyHistoryPage<T extends ChatEntryState>(
   if (mode === "latest") {
     for (const pageEntry of parsed) {
       if (pageEntry.kind !== "user" || pageEntry.triggered) continue;
-      const optimisticIndex = findOptimisticUserIndex(entries, { text: pageEntry.text });
+      const optimisticIndex = findOptimisticUserIndex(entries, {
+        text: pageEntry.text,
+        ...(pageEntry.attachments
+          ? { attachmentPaths: pageEntry.attachments.map((item) => item.path) }
+          : {}),
+      });
       if (optimisticIndex >= 0) {
         entries = entries.filter((_, index) => index !== optimisticIndex);
       }

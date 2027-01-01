@@ -111,7 +111,7 @@ schema: {
 
 ### Renderer 消费规范（`@spherse/app`）
 
-renderer 的业务 RPC 调用统一经 `packages/app/src/lib/rpc/typed.ts`（封装 `@spherse/rpc` `createTypedRpcClient`，按 `rpcMethodSchemas` 自动做 `parseContract` 返回值校验，不手写方法适配器）；资源面请求（`getPreviewUrl`、`downloadFile`、`uploadFile`、`uploadAttachedImage`，含 browser 本地版的 `content.upload` / `attachments.upload`）收口在 `packages/app/src/lib/rpc/resource-client.ts` 并同样经 `parseApiResponse` / `TypedRpcClient` 校验。返回类型用 contract 的 `Static<>` 派生类型（经 `app/src/lib/types.ts` re-export 加 app 友好别名）；`packages/app/src/lib/api.ts` 只保留通用件（`createAuthedFetch`、`buildWsUrl`）。
+renderer 的业务 RPC 调用统一经 `packages/app/src/lib/rpc/typed.ts`（封装 `@spherse/rpc` `createTypedRpcClient`，按 `rpcMethodSchemas` 自动做 `parseContract` 返回值校验，不手写方法适配器）；资源面请求（`getPreviewUrl`、`downloadFile`、`uploadFile`、`uploadAttachment`/`uploadAttachedImage`，含 browser 本地版的 `content.upload` / `attachments.upload`）收口在 `packages/app/src/lib/rpc/resource-client.ts` 并同样经 `parseApiResponse` / `TypedRpcClient` 校验。返回类型用 contract 的 `Static<>` 派生类型（经 `app/src/lib/types.ts` re-export 加 app 友好别名）；`packages/app/src/lib/api.ts` 只保留通用件（`createAuthedFetch`、`buildWsUrl`）。
 
 ## 子入口
 

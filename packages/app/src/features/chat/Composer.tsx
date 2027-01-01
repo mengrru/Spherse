@@ -1,12 +1,19 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { MAX_ATTACHMENTS_PER_MESSAGE } from "@spherse/contracts";
 import { useI18n } from "@spherse/i18n/react";
-import { toast } from "sonner";
 import { Button } from "../../components/ui/button";
 import { Textarea } from "../../components/ui/textarea";
-import { ChevronsDownIcon, ChevronsUpIcon, ImageIcon, Loader2Icon, SendIcon, SquareIcon } from "lucide-react";
-import type { AttachedImage } from "./types";
-import { compressImage } from "./utils/compress-image";
-import { AttachmentBar, type AttachStatus } from "./AttachmentBar";
+import {
+  ChevronsDownIcon,
+  ChevronsUpIcon,
+  PaperclipIcon,
+  SendIcon,
+  SquareIcon,
+} from "lucide-react";
+import type { SendableAttachment } from "./types";
+import { extractDroppedFiles, extractPastedFiles } from "./utils/attachments";
+import { useAttachmentDrafts } from "./hooks/useAttachmentDrafts";
+import { AttachmentBar } from "./AttachmentBar";
 import { useProjectCtx } from "../../context/project-context";
 import { useProjectRpc, useResourceClient } from "../../lib/use-connection";
 import { usePreviewTicketStatus } from "../../stores/preview-ticket-store";
@@ -15,7 +22,6 @@ import { useViewport } from "../../hooks/use-viewport";
 import { useElementWidth } from "../../hooks/use-element-width";
 
 const CHAT_NARROW_BREAKPOINT = 560;
-
 const DEFAULT_LINE_HEIGHT = 20;
 const DEFAULT_PADDING_Y = 16;
 
@@ -68,7 +74,7 @@ interface ComposerProps {
   streaming: boolean;
   loading?: boolean;
   sessionId: string;
-  onSend: (message: string, image?: AttachedImage) => boolean;
+  onSend: (message: string, attachments?: SendableAttachment[]) => boolean;
   onAbort: () => void;
 }
 
@@ -89,28 +95,33 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
   const [input, setInput] = useState(() => localStorage.getItem(draftKey) ?? "");
   const [manualExpanded, setManualExpanded] = useState(false);
   const [contentExceeds3Lines, setContentExceeds3Lines] = useState(false);
-  const [image, setImage] = useState<AttachedImage | null>(null);
-  const [attachStatus, setAttachStatus] = useState<AttachStatus>("idle");
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composingRef = useRef(false);
   const shouldFocusOnReadyRef = useRef(true);
   const textareaFocusedRef = useRef(false);
   const inputRef = useRef(input);
-  const imageRef = useRef<AttachedImage | null>(null);
-  const rpcRef = useRef(rpc);
-  const resourcesRef = useRef(resources);
-  const activeRef = useRef(true);
-  const uploadGenRef = useRef(0);
+  const dragDepthRef = useRef(0);
+
+  const {
+    drafts,
+    hasBusyAttachment,
+    readyAttachments,
+    enqueueFiles,
+    removeDraft,
+    commitSent,
+  } = useAttachmentDrafts({ sessionId, rpc, resources });
+
   useEffect(() => {
     inputRef.current = input;
   });
-  useEffect(() => {
-    rpcRef.current = rpc;
-    resourcesRef.current = resources;
-  }, [rpc, resources]);
 
-  const attachBusy = attachStatus === "compressing" || attachStatus === "uploading";
+  const canSubmit =
+    !streaming &&
+    !loading &&
+    !hasBusyAttachment &&
+    (input.trim().length > 0 || readyAttachments.length > 0);
 
   useLayoutEffect(() => {
     const textarea = textareaRef.current;
@@ -149,17 +160,9 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
   }, [input, draftKey]);
 
   useEffect(() => {
-    activeRef.current = true;
     return () => {
-      activeRef.current = false;
-      uploadGenRef.current += 1;
       if (inputRef.current) {
         localStorage.setItem(`spherse:draft:${sessionId}`, inputRef.current);
-      }
-      const pending = imageRef.current;
-      imageRef.current = null;
-      if (pending && rpcRef.current) {
-        void rpcRef.current.call("attachments.delete", { path: pending.path }).catch(() => {});
       }
     };
   }, [sessionId]);
@@ -168,8 +171,8 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
   useEffect(() => {
     if (prevSessionIdRef.current === sessionId) return;
     prevSessionIdRef.current = sessionId;
-    setImage(null);
-    setAttachStatus("idle");
+    setIsDraggingFiles(false);
+    dragDepthRef.current = 0;
   }, [sessionId]);
 
   useEffect(() => {
@@ -195,100 +198,113 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
   }, [loading, isTouchKeyboard]);
 
   const send = () => {
+    if (!canSubmit) return;
     const message = input.trim();
-    if (!message || streaming || loading || attachBusy) return;
-    const sent = onSend(message, image ?? undefined);
+    const sent = onSend(
+      message,
+      readyAttachments.length > 0 ? readyAttachments : undefined,
+    );
     if (!sent) return;
-    imageRef.current = null;
+    commitSent();
     setInput("");
-    setImage(null);
-    setAttachStatus("idle");
     localStorage.removeItem(draftKey);
     setManualExpanded(false);
   };
 
   const handleAttachClick = () => {
-    if (attachBusy) return;
+    if (loading || drafts.length >= MAX_ATTACHMENTS_PER_MESSAGE) return;
     fileInputRef.current?.click();
   };
 
-  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
+  const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = Array.from(event.target.files ?? []);
     event.target.value = "";
-    if (!file || !resources) return;
-    const gen = ++uploadGenRef.current;
-    setAttachStatus("compressing");
-    try {
-      const { blob, width, height, mimeType: compressedMime } = await compressImage(file);
-      if (!activeRef.current || uploadGenRef.current !== gen) return;
-      setAttachStatus("uploading");
-      const res = await resources.uploadAttachedImage(blob, { width, height });
-      const activeRpc = rpcRef.current ?? rpc;
-      const activeResources = resourcesRef.current ?? resources;
-      if (!activeRef.current || uploadGenRef.current !== gen) {
-        void activeRpc?.call("attachments.delete", { path: res.path }).catch(() => {});
-        return;
-      }
-      const previous = imageRef.current;
-      const nextImage: AttachedImage = {
-        path: res.path,
-        mimeType: res.mimeType ?? compressedMime,
-        width,
-        height,
-        previewUrl: activeResources.getPreviewUrl(res.path),
-      };
-      imageRef.current = nextImage;
-      setImage(nextImage);
-      setAttachStatus("idle");
-      if (previous && previous.path !== nextImage.path) {
-        void activeRpc?.call("attachments.delete", { path: previous.path }).catch(() => {});
-      }
-    } catch (err) {
-      if (!activeRef.current || uploadGenRef.current !== gen) return;
-      setAttachStatus("error");
-      toast.error(t("chat.imageAttachFailed", { message: (err as Error).message }));
+    if (!loading && selected.length > 0) {
+      enqueueFiles(selected);
     }
   };
 
-  const handleRemoveImage = () => {
-    uploadGenRef.current += 1;
-    const path = imageRef.current?.path ?? image?.path;
-    imageRef.current = null;
-    setImage(null);
-    setAttachStatus("idle");
-    const activeRpc = rpcRef.current ?? rpc;
-    if (path && activeRpc) {
-      void activeRpc.call("attachments.delete", { path }).catch(() => {});
+  const handleDragEnter = (event: React.DragEvent<HTMLDivElement>) => {
+    if (loading || !event.dataTransfer?.types?.includes("Files")) return;
+    event.preventDefault();
+    dragDepthRef.current += 1;
+    setIsDraggingFiles(true);
+  };
+
+  const handleDragOver = (event: React.DragEvent<HTMLDivElement>) => {
+    if (loading || !event.dataTransfer?.types?.includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+  };
+
+  const handleDragLeave = (event: React.DragEvent<HTMLDivElement>) => {
+    if (loading || !event.dataTransfer?.types?.includes("Files")) return;
+    event.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsDraggingFiles(false);
     }
   };
+
+  const handleDrop = (event: React.DragEvent<HTMLDivElement>) => {
+    if (loading || !event.dataTransfer) return;
+    const hasFiles =
+      event.dataTransfer.types?.includes("Files") || event.dataTransfer.files.length > 0;
+    if (!hasFiles) return;
+    event.preventDefault();
+    dragDepthRef.current = 0;
+    setIsDraggingFiles(false);
+    const files = extractDroppedFiles(event.dataTransfer);
+    if (files.length > 0) {
+      enqueueFiles(files);
+    }
+  };
+
+  const handlePaste = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    if (loading || !event.clipboardData) return;
+    const { files, shouldPreventDefault } = extractPastedFiles(event.clipboardData);
+    if (files.length === 0) return;
+    if (shouldPreventDefault) {
+      event.preventDefault();
+    }
+    enqueueFiles(files);
+  };
+
+  const resolvePreviewUrl = (path: string) => resources?.getPreviewUrl(path) ?? "";
 
   return (
     <div
       ref={composerRef}
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
       className="border-t-0 bg-transparent ps-[calc(0.625rem+env(safe-area-inset-left))] pe-[calc(0.625rem+env(safe-area-inset-right))] pt-1.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] @[560px]/chat:border-t @[560px]/chat:border-border @[560px]/chat:bg-background @[560px]/chat:ps-[calc(1rem+env(safe-area-inset-left))] @[560px]/chat:pe-[calc(1rem+env(safe-area-inset-right))] @[560px]/chat:pt-3 @[560px]/chat:pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
       data-chat-composer
     >
       <div className="mx-auto w-full max-w-4xl">
-        {(image || attachBusy) && (
-          <AttachmentBar
-            image={
-              image
-                ? { ...image, previewUrl: (resources?.getPreviewUrl(image.path) || image.previewUrl) }
-                : null
-            }
-            status={attachStatus}
-            onRemove={handleRemoveImage}
-          />
-        )}
+        <AttachmentBar
+          drafts={drafts}
+          resolvePreviewUrl={resolvePreviewUrl}
+          onRemove={removeDraft}
+        />
         <div
-          className="relative flex items-end gap-0.5 rounded-2xl border border-input bg-background px-1 pb-1 shadow-lg shadow-foreground/5 transition-colors focus-within:border-ring @[560px]/chat:block @[560px]/chat:rounded-lg @[560px]/chat:p-0 @[560px]/chat:shadow-none"
+          className={`relative flex items-end gap-0.5 rounded-2xl border bg-background px-1 pb-1 shadow-lg shadow-foreground/5 transition-colors focus-within:border-ring @[560px]/chat:block @[560px]/chat:rounded-lg @[560px]/chat:p-0 @[560px]/chat:shadow-none ${
+            isDraggingFiles ? "border-ring ring-2 ring-ring/30" : "border-input"
+          }`}
           data-chat-composer-input
         >
+          {isDraggingFiles ? (
+            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[inherit] bg-background/85 text-xs font-medium text-foreground backdrop-blur-xs">
+              {t("chat.dropFilesHint")}
+            </div>
+          ) : null}
           <Textarea
             ref={textareaRef}
             className="min-h-0 w-full flex-1 min-w-0 resize-none border-none bg-transparent py-2 ps-3 pe-2 @[560px]/chat:pe-8 text-sm leading-5 shadow-none focus-visible:ring-0"
             value={input}
             onChange={(event) => setInput(event.target.value)}
+            onPaste={handlePaste}
             onFocus={() => {
               textareaFocusedRef.current = true;
             }}
@@ -322,7 +338,7 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/*"
+            multiple
             className="hidden"
             onChange={handleFileChange}
           />
@@ -342,12 +358,12 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
             <Button
               variant="ghost"
               size="icon"
-              disabled={attachBusy}
+              disabled={loading || drafts.length >= MAX_ATTACHMENTS_PER_MESSAGE}
               onClick={handleAttachClick}
-              title={t("chat.attachImage")}
-              aria-label={t("chat.attachImage")}
+              title={t("chat.attachFiles")}
+              aria-label={t("chat.attachFiles")}
             >
-              {attachBusy ? <Loader2Icon className="animate-spin" /> : <ImageIcon />}
+              <PaperclipIcon />
             </Button>
             {streaming ? (
               <Button
@@ -363,7 +379,7 @@ export function Composer({ streaming, loading = false, sessionId, onSend, onAbor
               <Button
                 size="icon-lg"
                 onClick={send}
-                disabled={!input.trim() || attachBusy}
+                disabled={!canSubmit}
                 title={t("chat.send")}
                 aria-label={t("chat.send")}
               >

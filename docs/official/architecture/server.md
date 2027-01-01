@@ -57,7 +57,7 @@
 |---|---|
 | connection | 全局：连接信息（`/api/connection/info`，供 `packages/web` 握手与版本协商） |
 | preview / download | 预览文件服务 / 任意类型流式下载（见下节） |
-| attachments | 附件上传（png/jpeg/webp，5MB；删除已迁至 RPC `attachments.delete`） |
+| attachments | 附件上传（图片 png/jpeg/webp ≤5 MiB；`kind="file"` 通用文件 ≤100 MiB；删除走 RPC `attachments.delete`） |
 | upload | 通用上传（per-route 100MB，超限 `UPLOAD_ERROR_CODES.FILE_TOO_LARGE`，经 `project` 写门面 `assertUploadDir`/`uploadFile` 拒 `.spherse` 并互斥重命名） |
 
 - **错误映射**：`NotFoundError`→404、`ValidationError`→400、`AccessDeniedError`→403、`ConflictError`→409、schema 校验→400、未知路由→404、兜底→500
@@ -92,10 +92,11 @@
 
 - **Preview Ticket**：`POST /api/projects/:projectId/preview-ticket`（须主 token 鉴权，拒绝 Preview Ticket）由 `PreviewTicketManager`（单项目上限 16、4h TTL、`timingSafeEqual`）签发；关项目吊销、关 server 清空
 - **预览路由**：`GET`/`HEAD /api/projects/:projectId/preview/__ticket/:ticket/*`（主路径）与 `/preview/*`，协议纯逻辑统一复用 `@spherse/sdk/preview`
-  - 31 种扩展名白名单（外 403），`serverAccessPolicy.assertRead` + `!stat.isFile()` 目录 404；HTML 上限 10 MiB（超限 413），非 HTML 走 Range 206 + `200` `Content-Length` + ETag 304，`HEAD` 跳过流式读取直接回响应头
+  - 31 种扩展名白名单（外 403；`.spherse/attachments/` 仅放行 `png`/`jpg`/`jpeg`/`webp`），`assertRead` + 目录 404
+  - HTML ≤10 MiB（超限 413），非 HTML 走 Range 206 + `200` `Content-Length` + ETag 304，`HEAD` 跳过流式读取直接回响应头
   - 响应头：全量（含 304）附 `X-Content-Type-Options: nosniff`；HTML 附 `CSP: sandbox allow-scripts allow-forms` 并幂等注入 SDK；SVG 附 `CSP: sandbox`
   - 任意层级 `__spherse-sdk.js` 先于访问策略直接返回 `SDK_SOURCE`（见 [ui-sdk.md](ui-sdk.md)）
-- **download 路由**：`GET /api/projects/:projectId/download/*`（无扩展名白名单，`application/octet-stream` + RFC 5987 `attachment` + `createReadStream`）
+- **download 路由**：`GET /api/projects/:projectId/download/*`（无扩展名白名单，`application/octet-stream` + `X-Content-Type-Options: nosniff` + RFC 5987 `attachment` + `createReadStream`）
   - 走 `serverAccessPolicy.assertRead` 并额外大小写不敏感拒绝 `.git` / `node_modules` 路径段；走全局 `/api/` auth hook
 - **data 方法**：可选组 `rpc-data` 暴露 `data.read`/`query`/`mutate`/`rawSet`/`rawDelete`，与 LLM 工具共享同一 `DataStore` 与 `FileWriteMutex`（`origin: "sdk"`、可选 `idempotencyKey`、`ifVersion` 乐观并发）
 

@@ -165,4 +165,53 @@ describe("history entries", () => {
     expect(assistant.error?.message).toBe("rate limit exceeded");
     expect(assistant.error?.code).toBe("TRANSIENT");
   });
+
+  it("settles attachment-only optimistic user entries by matching attachment paths", () => {
+    const fileA = {
+      type: "file" as const,
+      path: ".spherse/attachments/a.pdf",
+      mimeType: "application/pdf",
+      name: "a.pdf",
+      size: 10,
+    };
+    const fileB = {
+      type: "file" as const,
+      path: ".spherse/attachments/b.pdf",
+      mimeType: "application/pdf",
+      name: "b.pdf",
+      size: 20,
+    };
+    const optA: UserEntry = {
+      kind: "user",
+      id: "c1",
+      text: "",
+      attachments: [fileA],
+      optimistic: true,
+      clientId: "c1",
+    };
+    const optB: UserEntry = {
+      kind: "user",
+      id: "c2",
+      text: "",
+      attachments: [fileB],
+      optimistic: true,
+      clientId: "c2",
+    };
+    const state = { ...createEntryState(), entries: [optA, optB] };
+
+    const next = applyHistoryPage(
+      state,
+      page([{ id: 1, message: { role: "user", content: [], _attachments: [fileA] } }]),
+      "latest",
+    );
+
+    expect(next.entries).toHaveLength(2);
+    expect(next.entries.find((e) => e.kind === "user" && e.seq === 1)).toMatchObject({
+      text: "",
+      attachments: [fileA],
+    });
+    const remaining = next.entries.filter((e) => e.kind === "user" && e.optimistic) as UserEntry[];
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0].attachments).toEqual([fileB]);
+  });
 });

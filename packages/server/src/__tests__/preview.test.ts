@@ -390,4 +390,23 @@ describe("preview route", () => {
       statSpy.mockRestore();
     }
   });
+
+  it("restricts .spherse/attachments preview to raster images and blocks HTML/SVG/JS uploads with 403", async () => {
+    const attachDir = path.join(tmpDir, ".spherse", "attachments");
+    fs.mkdirSync(attachDir, { recursive: true });
+    fs.writeFileSync(path.join(attachDir, "evil.html"), "<html><script>alert(1)</script></html>");
+    fs.writeFileSync(path.join(attachDir, "evil.svg"), "<svg onload='alert(1)'></svg>");
+    fs.writeFileSync(path.join(attachDir, "evil.js"), "alert(1)");
+    fs.writeFileSync(path.join(attachDir, "safe.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+
+    expect((await app.inject({ method: "GET", url: "/api/projects/p1/preview/.spherse/attachments/evil.html" })).statusCode).toBe(403);
+    expect((await app.inject({ method: "GET", url: "/api/projects/p1/preview/.SPHERSE/attachments/evil.html" })).statusCode).toBe(403);
+    expect((await app.inject({ method: "GET", url: "/api/projects/p1/preview/.Spherse/ATTACHMENTS/evil.svg" })).statusCode).toBe(403);
+    expect((await app.inject({ method: "GET", url: "/api/projects/p1/preview/.spherse/attachments/evil.svg" })).statusCode).toBe(403);
+    expect((await app.inject({ method: "GET", url: "/api/projects/p1/preview/.spherse/attachments/evil.js" })).statusCode).toBe(403);
+
+    const pngRes = await app.inject({ method: "GET", url: "/api/projects/p1/preview/.spherse/attachments/safe.png" });
+    expect(pngRes.statusCode).toBe(200);
+    expect(pngRes.headers["content-type"]).toBe("image/png");
+  });
 });

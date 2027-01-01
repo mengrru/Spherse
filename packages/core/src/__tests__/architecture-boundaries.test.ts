@@ -10,6 +10,7 @@ const ALLOWED_PLUGIN_SERVICE_VALUE_IMPORTS = new Set([
   "services/session/with-approval.ts",
   "services/access/file-tool-deps.ts",
   "services/session/attachments/image-processor.ts",
+  "services/session/attachments/file-processor.ts",
 ]);
 
 interface ImportEdge {

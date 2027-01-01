@@ -85,7 +85,7 @@ export interface DesktopProjectHostApi {
   closeProject(projectId: string, projectPath: string): Promise<void>;
   openProjectFolder(projectRoot: string): Promise<void>;
   openFileExternal(absolutePath: string): Promise<void>;
-  downloadFile(absolutePath: string): Promise<void>;
+  downloadFile(absolutePath: string, suggestedFilename?: string): Promise<void>;
 }
 
 export interface BrowserProjectHostApi {

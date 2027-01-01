@@ -274,4 +274,40 @@ describe("createRenderCardTool", () => {
     expect(result.details).not.toHaveProperty("html");
     expect(result.details?.file_path).toBe("output/report.html");
   });
+
+  it("refuses rendering non-raster files from .spherse/attachments regardless of case, while allowing raster images", async () => {
+    await writeFile(projectRoot, ".spherse/attachments/evil.html", "<script>alert(1)</script>");
+    await writeFile(projectRoot, ".spherse/attachments/evil.svg", "<svg onload='alert(1)'></svg>");
+    const pngPath = path.join(projectRoot, ".spherse/attachments/safe.png");
+    await fs.mkdir(path.dirname(pngPath), { recursive: true });
+    await fs.writeFile(pngPath, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+
+    const tool = createRenderCardTool(readDeps(projectRoot));
+    for (const blocked of [
+      ".spherse/attachments/evil.html",
+      ".SPHERSE/attachments/evil.html",
+      ".Spherse/ATTACHMENTS/evil.svg",
+    ]) {
+      const onUpdate = vi.fn();
+      const res = await tool.execute(
+        "tc-blocked",
+        { type: "html", file_path: blocked },
+        undefined as any,
+        onUpdate,
+      );
+      expect(res.details).toMatchObject({ denied: true });
+      expect(onUpdate).not.toHaveBeenCalled();
+    }
+
+    const onUpdatePng = vi.fn();
+    const okRes = await tool.execute(
+      "tc-png",
+      { type: "html", file_path: ".spherse/attachments/safe.png" },
+      undefined as any,
+      onUpdatePng,
+    );
+    expect(okRes.details?.cardType).toBe("html");
+    expect(onUpdatePng).toHaveBeenCalledTimes(1);
+    expect(onUpdatePng.mock.calls[0][0].details.html).toBe("");
+  });
 });

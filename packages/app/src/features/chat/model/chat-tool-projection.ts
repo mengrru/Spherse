@@ -28,18 +28,35 @@ export function extractUserAttachments(message: unknown): ChatAttachment[] | und
   for (const item of raw) {
     if (!isObject(item)) continue;
     if (
-      item.type === "image" &&
-      typeof item.path === "string" &&
-      item.path.length > 0 &&
-      typeof item.mimeType === "string" &&
-      item.mimeType.length > 0
+      typeof item.path !== "string" ||
+      item.path.length === 0 ||
+      typeof item.mimeType !== "string" ||
+      item.mimeType.length === 0
     ) {
+      continue;
+    }
+    if (item.type === "image") {
       result.push({
         type: "image",
         path: item.path,
         mimeType: item.mimeType,
         ...(typeof item.width === "number" && Number.isFinite(item.width) ? { width: item.width } : {}),
         ...(typeof item.height === "number" && Number.isFinite(item.height) ? { height: item.height } : {}),
+      });
+    } else if (item.type === "file") {
+      const fallbackName = item.path.split("/").pop() || item.path;
+      const name =
+        typeof item.name === "string" && item.name.trim().length > 0
+          ? item.name.trim()
+          : fallbackName;
+      result.push({
+        type: "file",
+        path: item.path,
+        mimeType: item.mimeType,
+        name,
+        ...(typeof item.size === "number" && Number.isFinite(item.size) && item.size > 0
+          ? { size: item.size }
+          : {}),
       });
     }
   }

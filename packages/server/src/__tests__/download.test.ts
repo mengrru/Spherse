@@ -40,10 +40,11 @@ describe("download route", () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it("streams original bytes as an attachment with content-length", async () => {
+  it("streams original bytes as an attachment with content-length and nosniff header", async () => {
     const res = await app.inject({ method: "GET", url: "/api/projects/p1/download/data.bin" });
     expect(res.statusCode).toBe(200);
     expect(res.headers["content-type"]).toBe("application/octet-stream");
+    expect(res.headers["x-content-type-options"]).toBe("nosniff");
     expect(res.headers["content-length"]).toBe("4");
     expect(Buffer.from(res.rawPayload).equals(Buffer.from([0x00, 0x01, 0x02, 0xff]))).toBe(true);
     expect(res.headers["content-disposition"]).toBe(

@@ -5,6 +5,8 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
 import { attachmentsPlugin } from "../../../plugins/attachments/index.js";
 import { attachmentContextProjector } from "../../../plugins/attachments/projector.js";
+import { generateDigest } from "../../../plugins/compaction/compaction.js";
+import { MAX_ATTACHMENT_BYTES } from "../../../services/project/attachments.js";
 import { prepareAttachmentUserMessage } from "../../../services/session/attachments/index.js";
 import { NodeFsPort } from "@spherse/storage/node";
 import { closeProject, openTempProject, type OpenedProject } from "../../helpers.js";
@@ -49,12 +51,12 @@ describe("attachmentsPlugin contributions", () => {
     return { handle: opened.handle, root: opened.root, profile };
   };
 
-  it("contributes the image attachment processor", async () => {
+  it("contributes image and file attachment processors", async () => {
     const { handle, profile } = await boot();
 
     const processors = await collectProcessors(handle, fakeScope(profile));
 
-    expect(processors.map((processor) => processor.type)).toEqual(["image"]);
+    expect(processors.map((processor) => processor.type)).toEqual(["image", "file"]);
   });
 
   it("contributes exactly one default-priority context projector", async () => {
@@ -81,9 +83,71 @@ describe("attachmentsPlugin contributions", () => {
       processors,
     );
 
-    expect(processors).toHaveLength(1);
+    expect(processors).toHaveLength(2);
     expect(msg.content).toHaveLength(2);
     expect(msg.content[1]).toMatchObject({ type: "image", mimeType: "image/png", data: BASE64 });
+  });
+
+  it("validates file attachments inside .spherse/attachments and hardens image processor against oversized or spoofed files", async () => {
+    const { root, profile } = await boot();
+    fs.mkdirSync(path.join(root, ".spherse", "attachments"), { recursive: true });
+    fs.writeFileSync(path.join(root, ".spherse", "attachments", "report.pdf"), "%PDF-1.7");
+    fs.writeFileSync(path.join(root, ".spherse", "attachments", "fake.png"), "not-a-png");
+    fs.writeFileSync(path.join(root, ".spherse", "attachments", "huge.png"), Buffer.alloc(MAX_ATTACHMENT_BYTES + 1, 0));
+    fs.mkdirSync(path.join(root, ".spherse", "attachments", "dir"), { recursive: true });
+
+    const processors = await collectProcessors(opened!.handle, fakeScope(profile));
+    const fsPort = new NodeFsPort(root);
+
+    const fileMsg = await prepareAttachmentUserMessage(
+      "",
+      [{ type: "file", path: ".spherse/attachments/report.pdf", mimeType: "application/pdf", name: "report.pdf", size: 8 }],
+      root,
+      fsPort,
+      processors,
+    );
+    expect(fileMsg.content).toEqual([]);
+    expect(fileMsg._attachments).toHaveLength(1);
+
+    await expect(
+      prepareAttachmentUserMessage(
+        "",
+        [{ type: "file", path: ".spherse/attachments/dir", mimeType: "application/octet-stream" }],
+        root,
+        fsPort,
+        processors,
+      ),
+    ).rejects.toThrow(/Attachment file not found/);
+
+    await expect(
+      prepareAttachmentUserMessage(
+        "",
+        [{ type: "file", path: "../outside.pdf", mimeType: "application/pdf" }],
+        root,
+        fsPort,
+        processors,
+      ),
+    ).rejects.toThrow(/Path traversal denied/);
+
+    await expect(
+      prepareAttachmentUserMessage(
+        "look",
+        [{ type: "image", path: ".spherse/attachments/fake.png", mimeType: "image/png" }],
+        root,
+        fsPort,
+        processors,
+      ),
+    ).rejects.toThrow(/not a supported image/i);
+
+    await expect(
+      prepareAttachmentUserMessage(
+        "look",
+        [{ type: "image", path: ".spherse/attachments/huge.png", mimeType: "image/png" }],
+        root,
+        fsPort,
+        processors,
+      ),
+    ).rejects.toThrow(/Attachment image size is invalid/);
   });
 
   it("rejects attachment types no plugin provides", async () => {
@@ -163,6 +227,40 @@ describe("attachment context projector", () => {
     const text = userMsg({ content: "hello" });
 
     expect(attachmentContextProjector([plain, text])).toEqual([plain, text]);
+  });
+
+  it("formats file attachments with sanitized name and size, handles attachment-only messages, and preserves summary in compaction digest", () => {
+    const fileAtt = {
+      type: "file",
+      path: ".spherse/attachments/1-abcdef12.pdf",
+      mimeType: "application/pdf",
+      name: "Q4 [final]\u202E\n.pdf",
+      size: 2048,
+    };
+    const attachmentOnly = {
+      role: "user",
+      content: [],
+      _attachments: [fileAtt],
+      timestamp: 1,
+    } as never;
+
+    const projected = attachmentContextProjector([attachmentOnly]);
+    expect(projected[0]).toMatchObject({
+      content: [
+        {
+          type: "text",
+          text: "[Attached file: .spherse/attachments/1-abcdef12.pdf (Q4 final.pdf, 2.0 KB)]",
+        },
+      ],
+    });
+
+    const projectedTwice = attachmentContextProjector([
+      { ...(projected[0] as Record<string, unknown>), _attachments: [fileAtt] } as never,
+    ]);
+    expect((projectedTwice[0] as { content: unknown[] }).content).toHaveLength(1);
+
+    const digest = generateDigest([attachmentOnly]);
+    expect(digest).toContain("[Attached file: .spherse/attachments/1-abcdef12.pdf");
   });
 });
 
@@ -317,5 +415,48 @@ describe("SessionRunner with attachmentsPlugin", () => {
     ).rejects.toThrow(/Path traversal denied/);
 
     expect(await opened!.handle.sessions.getSessionLastSeq(agentId, sessionId)).toBe(-1);
+  });
+
+  it("supports attachment-only file turns and rejects empty messages or >10 attachments before starting a turn", async () => {
+    fs.writeFileSync(path.join(opened!.root, ".spherse", "attachments", "spec.pdf"), "%PDF-1.7");
+    const fileAtt = {
+      type: "file",
+      path: ".spherse/attachments/spec.pdf",
+      mimeType: "application/pdf",
+      name: "spec.pdf",
+      size: 8,
+    };
+    const stream = stubs.scripted([reply]);
+    const sessionId = await opened!.handle.sessions.createSession(agentId);
+
+    await expect(opened!.handle.sessions.sendMessage(sessionId, "   ", [], () => {})).rejects.toThrow(
+      /Message content or attachments are required/,
+    );
+    await expect(
+      opened!.handle.sessions.sendMessage(
+        sessionId,
+        "",
+        Array.from({ length: 11 }, () => fileAtt),
+        () => {},
+      ),
+    ).rejects.toThrow(/Too many attachments/);
+    expect(await opened!.handle.sessions.getSessionLastSeq(agentId, sessionId)).toBe(-1);
+
+    await opened!.handle.sessions.sendMessage(sessionId, "", [fileAtt], () => {});
+    const wireUser = stream.calls()[0].messages.find((m) => (m as { role?: string }).role === "user") as {
+      content: Array<Record<string, unknown>>;
+    };
+    expect(wireUser.content).toEqual([
+      { type: "text", text: "[Attached file: .spherse/attachments/spec.pdf (spec.pdf, 8 B)]" },
+    ]);
+
+    const persisted = (await opened!.handle.sessions.getSessionHistory(agentId, sessionId)) as Array<{
+      role: string;
+      content: unknown[];
+      _attachments?: unknown[];
+    }>;
+    const persistedUser = persisted.find((m) => m.role === "user")!;
+    expect(persistedUser.content).toEqual([]);
+    expect(persistedUser._attachments).toEqual([fileAtt]);
   });
 });

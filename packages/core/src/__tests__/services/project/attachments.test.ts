@@ -2,7 +2,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { AccessDeniedError, ValidationError } from "../../../errors.js";
-import { MAX_ATTACHMENT_BYTES } from "../../../services/project/attachments.js";
+import {
+  MAX_ATTACHMENT_BYTES,
+  MAX_ATTACHMENTS_PER_MESSAGE,
+  MAX_FILE_ATTACHMENT_BYTES,
+  sanitizeFileAttachmentName,
+  validateFileAttachmentBytes,
+} from "../../../services/project/attachments.js";
 import { closeProject, openTempProject, type OpenedProject } from "../../helpers.js";
 
 const PNG_BYTES = new Uint8Array([
@@ -76,5 +82,79 @@ describe("ProjectService attachments facade", () => {
       AccessDeniedError,
     );
     await expect(project.deleteAttachment("../outside.png")).rejects.toBeInstanceOf(AccessDeniedError);
+  });
+
+  it("saves arbitrary file attachments with sanitized display name, safe extension, and inferred MIME", async () => {
+    opened = await openTempProject({ existing: true, plugins: [] });
+    const project = opened.handle.project;
+
+    const pdfBytes = new TextEncoder().encode("%PDF-1.7 test");
+    const pdf = await project.saveAttachment(pdfBytes, "application/octet-stream", {
+      kind: "file",
+      filename: "Q4 Report.PDF",
+    });
+    expect(pdf).toMatchObject({
+      type: "file",
+      mimeType: "application/pdf",
+      name: "Q4 Report.PDF",
+      bytes: pdfBytes.byteLength,
+    });
+    expect(pdf.path).toMatch(/^\.spherse\/attachments\/\d+-[0-9a-f]{8}\.pdf$/);
+    expect(fs.readFileSync(path.join(opened.root, pdf.path), "utf8")).toBe("%PDF-1.7 test");
+
+    const dotfile = await project.saveAttachment(new TextEncoder().encode("KEY=1"), "", {
+      kind: "file",
+      filename: ".env",
+    });
+    expect(dotfile).toMatchObject({
+      type: "file",
+      name: ".env",
+      mimeType: "application/octet-stream",
+    });
+    expect(dotfile.path).toMatch(/^\.spherse\/attachments\/\d+-[0-9a-f]{8}$/);
+
+    const noName = await project.saveAttachment(new TextEncoder().encode("hello"), "text/plain; charset=utf-8", {
+      kind: "file",
+    });
+    expect(noName).toMatchObject({
+      type: "file",
+      name: "file",
+      mimeType: "text/plain",
+    });
+    expect(noName.path).toMatch(/^\.spherse\/attachments\/\d+-[0-9a-f]{8}$/);
+  });
+
+  it("sanitizes path traversal, BiDi overrides, and >200-char filenames while preserving extension", () => {
+    expect(MAX_FILE_ATTACHMENT_BYTES).toBe(100 * 1024 * 1024);
+    expect(MAX_ATTACHMENTS_PER_MESSAGE).toBe(10);
+
+    const bidi = sanitizeFileAttachmentName("../../evil/\u202Efdp.exe\r\n.pdf");
+    expect(bidi.displayName).not.toContain("\u202E");
+    expect(bidi.displayName).not.toContain("\n");
+    expect(bidi.displayName).not.toContain("/");
+    expect(bidi.ext).toBe("pdf");
+
+    const longName = `${"中".repeat(250)}.PDF`;
+    const truncated = sanitizeFileAttachmentName(longName);
+    expect(truncated.displayName.length).toBeLessThanOrEqual(200);
+    expect(truncated.displayName.endsWith(".pdf")).toBe(true);
+    expect(truncated.ext).toBe("pdf");
+
+    const emojiName = `${"😀".repeat(196)}.pdf`;
+    const truncatedEmoji = sanitizeFileAttachmentName(emojiName);
+    expect(truncatedEmoji.displayName.length).toBeLessThanOrEqual(200);
+    expect(truncatedEmoji.displayName.endsWith(".pdf")).toBe(true);
+    expect(new TextDecoder().decode(new TextEncoder().encode(truncatedEmoji.displayName))).toBe(
+      truncatedEmoji.displayName,
+    );
+    expect(truncatedEmoji.ext).toBe("pdf");
+
+    const unsafeExt = sanitizeFileAttachmentName("notes.中文扩展");
+    expect(unsafeExt.ext).toBeUndefined();
+
+    expect(() => validateFileAttachmentBytes(new Uint8Array())).toThrow(ValidationError);
+    expect(() =>
+      validateFileAttachmentBytes({ byteLength: MAX_FILE_ATTACHMENT_BYTES + 1 } as Uint8Array),
+    ).toThrow(ValidationError);
   });
 });

@@ -12,6 +12,8 @@ export interface ChatMessageAttachment {
   type: string;
   path: string;
   mimeType: string;
+  name?: string;
+  size?: number;
   width?: number;
   height?: number;
 }

@@ -26,8 +26,13 @@ import {
 } from "../../errors.js";
 import {
   buildAttachmentRelPath,
+  buildFileAttachmentRelPath,
   isAttachmentFileRelPath,
+  resolveFileAttachmentMime,
+  sanitizeFileAttachmentName,
   validateAttachmentBytes,
+  validateFileAttachmentBytes,
+  type SaveAttachmentOptions,
   type SavedAttachmentResult,
 } from "./attachments.js";
 import {
@@ -336,7 +341,31 @@ export class ProjectService extends Service {
     });
   }
 
-  async saveAttachment(data: Uint8Array, declaredMimeType?: string): Promise<SavedAttachmentResult> {
+  async saveAttachment(
+    data: Uint8Array,
+    declaredMimeType?: string,
+    options?: SaveAttachmentOptions,
+  ): Promise<SavedAttachmentResult> {
+    const kind = options?.kind ?? "image";
+    if (kind === "file") {
+      validateFileAttachmentBytes(data);
+      const { displayName, ext } = sanitizeFileAttachmentName(options?.filename);
+      const mimeType = resolveFileAttachmentMime(declaredMimeType, ext);
+      const destRel = buildFileAttachmentRelPath(ext);
+      const rel = this.toRel(destRel);
+      if (!isAttachmentFileRelPath(rel)) {
+        throw new AccessDeniedError(`Access denied: invalid attachment path "${destRel}"`);
+      }
+      await this.writeBinaryFile(rel, data);
+      return {
+        type: "file",
+        path: rel,
+        mimeType,
+        name: displayName,
+        bytes: data.byteLength,
+      };
+    }
+
     const mimeType = validateAttachmentBytes(data, declaredMimeType);
     const destRel = buildAttachmentRelPath(mimeType);
     const rel = this.toRel(destRel);

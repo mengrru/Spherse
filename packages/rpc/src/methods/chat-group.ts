@@ -40,9 +40,16 @@ export const chatGroup = defineAppGroup({
   name: "rpc-chat",
   methods: {
     "chat.send": () => async (params, conn) => {
+      const attachments = params.attachments ?? [];
+      if (params.content.trim().length === 0 && attachments.length === 0) {
+        throw new RpcAppError(
+          RpcErrorCode.InvalidParams,
+          "Invalid params for chat.send: content or attachments are required",
+        );
+      }
       const attachment = requireAttachment(conn, params);
       return withChatErrorCode(async () => {
-        await attachment.sendMessage(params.content, params.attachments ?? [], params.clientId);
+        await attachment.sendMessage(params.content, attachments, params.clientId);
         return parseContract(schemas.okResponse, { ok: true });
       });
     },
