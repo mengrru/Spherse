@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CopyIcon, FolderOpenIcon } from "lucide-react";
 import { toast } from "sonner";
 import { MAX_PROJECT_NAME_LENGTH } from "@spherse/contracts";
@@ -46,16 +46,28 @@ export function BasicInfoSettingsDialog({
   const { data, isPending, error } = useBasicInfoSettings(projectId, rpc, open);
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const tRef = useRef(t);
+
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
 
   useEffect(() => {
     if (error) {
-      toast.error(t("basic-info-settings.loadFailed", { message: error.message }));
+      toast.error(tRef.current("basic-info-settings.loadFailed", { message: error.message }));
     }
-  }, [error, t]);
+  }, [error]);
 
   useEffect(() => {
     if (open) setDraft(null);
   }, [open, projectId]);
+
+  useEffect(() => {
+    if (open && !isPending) {
+      inputRef.current?.focus();
+    }
+  }, [open, isPending]);
 
   const savedName = data?.name ?? storeProject?.name ?? "";
   const value = draft ?? savedName;
@@ -135,6 +147,7 @@ export function BasicInfoSettingsDialog({
                 </span>
               </div>
               <Input
+                ref={inputRef}
                 id="basic-info-space-name"
                 value={value}
                 onChange={(e) => setDraft(e.target.value)}
@@ -147,7 +160,6 @@ export function BasicInfoSettingsDialog({
                     void handleSave();
                   }
                 }}
-                autoFocus
               />
               {showError && errorMessage && <FieldError>{errorMessage}</FieldError>}
               {showLocation && (
@@ -178,7 +190,7 @@ export function BasicInfoSettingsDialog({
                     type="button"
                     variant="outline"
                     size="icon-sm"
-                    onClick={() => void openProjectFolder(bridge, projectId)}
+                    onClick={() => void openProjectFolder(bridge, projectId).catch(() => undefined)}
                     title={t("basic-info-settings.openFolder")}
                     aria-label={t("basic-info-settings.openFolder")}
                   >

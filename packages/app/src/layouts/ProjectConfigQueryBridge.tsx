@@ -11,7 +11,6 @@ import { invalidateWelcomePage } from "../queries/welcome-page";
 export const PROJECT_CONFIG_PATH = ".spherse/project.yaml";
 
 function invalidateProjectConfigQueries(projectId: string): void {
-  void invalidateBasicInfo(projectId);
   void invalidateWelcomePage(projectId);
   void invalidateCustomSidePanel(projectId);
   void invalidateFloatingPanels(projectId);
@@ -30,7 +29,10 @@ export function ProjectConfigQueryBridge() {
 
   const syncBasicInfo = useCallback(() => {
     const activeRpc = rpcRef.current;
-    if (!activeRpc) return;
+    if (!activeRpc) {
+      void invalidateBasicInfo(projectId);
+      return;
+    }
     void fetchAndSyncBasicInfo(projectId, activeRpc).catch(() => undefined);
   }, [projectId]);
 

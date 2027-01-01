@@ -19,18 +19,18 @@ const {
   invalidateWelcomePage,
   invalidateCustomSidePanel,
   invalidateFloatingPanels,
-  mockRpc,
+  rpcHolder,
 } = vi.hoisted(() => ({
   invalidateBasicInfo: vi.fn(),
   fetchAndSyncBasicInfo: vi.fn(async (..._args: unknown[]) => ({ ok: true, name: "Synced" })),
   invalidateWelcomePage: vi.fn(),
   invalidateCustomSidePanel: vi.fn(),
   invalidateFloatingPanels: vi.fn(),
-  mockRpc: { call: vi.fn() },
+  rpcHolder: { current: { call: vi.fn() } as { call: ReturnType<typeof vi.fn> } | null },
 }));
 
 vi.mock("../lib/use-connection", () => ({
-  useProjectRpc: () => mockRpc,
+  useProjectRpc: () => rpcHolder.current,
 }));
 
 vi.mock("../queries/basic-info", () => ({
@@ -53,6 +53,7 @@ vi.mock("../queries/floating-panels", () => ({
 describe("ProjectConfigQueryBridge", () => {
   beforeEach(() => {
     stubMockBusSocket();
+    rpcHolder.current = { call: vi.fn() };
     invalidateBasicInfo.mockReset();
     fetchAndSyncBasicInfo.mockReset();
     fetchAndSyncBasicInfo.mockResolvedValue({ ok: true, name: "Synced" });
@@ -75,9 +76,9 @@ describe("ProjectConfigQueryBridge", () => {
     return view;
   }
 
-  it("syncs basicInfo on mount and invalidates all config queries on .spherse/project.yaml change", async () => {
+  it("syncs basicInfo on mount and on .spherse/project.yaml change without redundant invalidation when rpc is ready", async () => {
     const view = await renderBridge();
-    expect(fetchAndSyncBasicInfo).toHaveBeenCalledWith("p1", mockRpc);
+    expect(fetchAndSyncBasicInfo).toHaveBeenCalledWith("p1", rpcHolder.current);
     fetchAndSyncBasicInfo.mockClear();
 
     emitBusEvent({
@@ -87,8 +88,8 @@ describe("ProjectConfigQueryBridge", () => {
       payload: { path: PROJECT_CONFIG_PATH },
     });
 
-    expect(invalidateBasicInfo).toHaveBeenCalledWith("p1");
-    expect(fetchAndSyncBasicInfo).toHaveBeenCalledWith("p1", mockRpc);
+    expect(invalidateBasicInfo).not.toHaveBeenCalled();
+    expect(fetchAndSyncBasicInfo).toHaveBeenCalledWith("p1", rpcHolder.current);
     expect(invalidateWelcomePage).toHaveBeenCalledWith("p1");
     expect(invalidateCustomSidePanel).toHaveBeenCalledWith("p1");
     expect(invalidateFloatingPanels).toHaveBeenCalledWith("p1");
@@ -124,17 +125,30 @@ describe("ProjectConfigQueryBridge", () => {
     view.unmount();
   });
 
-  it("invalidates all project config queries on bus reconnect", async () => {
+  it("invalidates all project config queries on bus reconnect and falls back to invalidateBasicInfo when rpc is null", async () => {
     const view = await renderBridge();
     fetchAndSyncBasicInfo.mockClear();
 
     bumpBusResumedAt();
 
-    expect(invalidateBasicInfo).toHaveBeenCalledWith("p1");
-    expect(fetchAndSyncBasicInfo).toHaveBeenCalledWith("p1", mockRpc);
+    expect(invalidateBasicInfo).not.toHaveBeenCalled();
+    expect(fetchAndSyncBasicInfo).toHaveBeenCalledWith("p1", rpcHolder.current);
     expect(invalidateWelcomePage).toHaveBeenCalledWith("p1");
     expect(invalidateCustomSidePanel).toHaveBeenCalledWith("p1");
     expect(invalidateFloatingPanels).toHaveBeenCalledWith("p1");
     view.unmount();
+
+    rpcHolder.current = null;
+    fetchAndSyncBasicInfo.mockClear();
+    const viewWithoutRpc = await renderBridge();
+    emitBusEvent({
+      channel: "fs-watch",
+      projectId: "p1",
+      type: "changed",
+      payload: { path: PROJECT_CONFIG_PATH },
+    });
+    expect(invalidateBasicInfo).toHaveBeenCalledWith("p1");
+    expect(fetchAndSyncBasicInfo).not.toHaveBeenCalled();
+    viewWithoutRpc.unmount();
   });
 });

@@ -4,7 +4,7 @@ import { useAppStore } from "../stores/app-store";
 import { queryClient } from "./client";
 import { projectQueryKeys } from "./keys";
 import { clearProjectQueries } from "./project/lifecycle";
-import { fetchAndSyncBasicInfo, updateBasicInfoSettings } from "./basic-info";
+import { basicInfoQueryOptions, fetchAndSyncBasicInfo, updateBasicInfoSettings } from "./basic-info";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -76,5 +76,24 @@ describe("queries/basic-info", () => {
 
     expect(useAppStore.getState().projects.get("p1")?.name).toBe("Original");
     expect(queryClient.getQueryData(projectQueryKeys.basicInfo("p1"))).toBeUndefined();
+  });
+
+  it("prevents an in-flight basicInfoQueryOptions queryFn from rolling back a newer updateBasicInfoSettings cache entry", async () => {
+    const slowQuery = deferred<{ ok: true; name: string }>();
+    const rpc = createMockProjectRpc({
+      "settings.getBasicInfo": vi.fn(() => slowQuery.promise),
+      "settings.updateBasicInfo": vi.fn(async ({ name }) => ({ ok: true as const, name })),
+    });
+
+    const queryPromise = queryClient.fetchQuery(basicInfoQueryOptions("p1", rpc));
+    await updateBasicInfoSettings("p1", rpc, "Updated First");
+    slowQuery.resolve({ ok: true, name: "Stale Query Value" });
+    await queryPromise.catch(() => undefined);
+
+    expect(useAppStore.getState().projects.get("p1")?.name).toBe("Updated First");
+    expect(queryClient.getQueryData(projectQueryKeys.basicInfo("p1"))).toEqual({
+      ok: true,
+      name: "Updated First",
+    });
   });
 });

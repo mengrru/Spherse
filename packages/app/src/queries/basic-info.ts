@@ -48,6 +48,12 @@ export function basicInfoQueryOptions(
       const generation = getProjectGeneration(projectId);
       const seq = nextBasicInfoSeq(projectId);
       const result = await rpc.call("settings.getBasicInfo");
+      if (!isCurrentProjectGeneration(projectId, generation) || !isLatestBasicInfoSeq(projectId, seq)) {
+        return (
+          queryClient.getQueryData<BasicInfoSettingsResponse>(projectQueryKeys.basicInfo(projectId)) ??
+          result
+        );
+      }
       applyBasicInfoIfCurrent(projectId, generation, seq, result, false);
       return result;
     },
@@ -74,6 +80,7 @@ export async function fetchAndSyncBasicInfo(
 ): Promise<BasicInfoSettingsResponse> {
   const generation = getProjectGeneration(projectId);
   const seq = nextBasicInfoSeq(projectId);
+  void queryClient.cancelQueries({ queryKey: projectQueryKeys.basicInfo(projectId) });
   const result = await rpc.call("settings.getBasicInfo");
   applyBasicInfoIfCurrent(projectId, generation, seq, result, true);
   return result;
@@ -86,6 +93,7 @@ export async function updateBasicInfoSettings(
 ): Promise<BasicInfoSettingsResponse> {
   const generation = getProjectGeneration(projectId);
   const seq = nextBasicInfoSeq(projectId);
+  void queryClient.cancelQueries({ queryKey: projectQueryKeys.basicInfo(projectId) });
   const result = await rpc.call("settings.updateBasicInfo", { name });
   applyBasicInfoIfCurrent(projectId, generation, seq, result, true);
   return result;

@@ -149,4 +149,59 @@ describe("BasicInfoSettingsDialog", () => {
       expect(screen.queryByRole("button", { name: "Open Folder" })).not.toBeInTheDocument();
     },
   );
+
+  it("submits on Enter and surfaces load and save failure toasts", async () => {
+    const user = userEvent.setup();
+    const updateBasicInfo = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("disk full"))
+      .mockResolvedValueOnce({ ok: true as const, name: "Saved By Enter" });
+    const rpc = createMockProjectRpc({
+      "settings.getBasicInfo": vi.fn(async () => ({ ok: true as const, name: "Alpha" })),
+      "settings.updateBasicInfo": updateBasicInfo,
+    });
+    const onOpenChange = vi.fn();
+
+    renderWithProviders(
+      <BasicInfoSettingsDialog projectId="p1" rpc={rpc} open={true} onOpenChange={onOpenChange} />,
+      {
+        bridge: createMockHostBridge({ surface: "browser" }),
+        queryClient: createTestQueryClient(),
+        locale: "en",
+      },
+    );
+
+    const input = await screen.findByLabelText("Space Name");
+    await waitFor(() => expect(input).toHaveValue("Alpha"));
+    await user.clear(input);
+    await user.type(input, "Saved By Enter{Enter}");
+
+    await waitFor(() => expect(toastMocks.error).toHaveBeenCalledWith("Save failed: disk full"));
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(toastMocks.success).toHaveBeenCalledWith("Basic info saved"));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("surfaces load failure toast when settings.getBasicInfo rejects", async () => {
+    const rpc = createMockProjectRpc({
+      "settings.getBasicInfo": vi.fn(async () => {
+        throw new Error("rpc unavailable");
+      }),
+    });
+
+    renderWithProviders(
+      <BasicInfoSettingsDialog projectId="p1" rpc={rpc} open={true} onOpenChange={() => {}} />,
+      {
+        bridge: createMockHostBridge({ surface: "browser" }),
+        queryClient: createTestQueryClient(),
+        locale: "en",
+      },
+    );
+
+    await waitFor(() =>
+      expect(toastMocks.error).toHaveBeenCalledWith("Failed to load basic info: rpc unavailable"),
+    );
+  });
 });

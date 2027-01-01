@@ -100,7 +100,7 @@
 - **`packages/browser/src/worker/registry.ts`**：
   - `toProjectInfo(record)` 直接读取 `record.handle.project.getName()`；
   - `reserveDisplayName(baseName)` 为 `-${i}` 后缀预留 code point 长度预算，防止 64 字重名追加 `-2` 后超限；
-  - `installArchive()`（覆盖 `installFromZip` 与 `importFromZip`）改用 `deferPublish: true`（与 `createQuickStart` 对齐），统一先按需同步 `project.yaml.name` 与 `record.entry.name = displayName`，再发布至 `this.records` 与 `persistUpdate()`，彻底避免竞态与回写覆盖；
+  - `installArchive()`（覆盖 `installFromZip` 与 `importFromZip`）改用 `deferPublish: true`（与 `createQuickStart` 对齐），统一先按需同步 `project.yaml.name` 与 `record.entry.name = displayName`，再发布至 `this.records` 与 `persistUpdate()`，彻底避免竞态与回写覆盖（注：`installFromZip` 延续市场包按 `archive.folderName` 命名及 `-2` 去重的既有约定，同步回写 `project.yaml.name` 以保证与注册表一致）；
   - `doOpen()` 打开项目后：
     - 非 `deferPublish` 路径以 `handle.project.getName()` 同步 `record.entry.name`；
     - 订阅 `handle.ctx.on("project/updated", async ({ name }) => ...)`：校验 `this.records.get(projectId) === record`，在 `persistUpdate` 中写入不可变副本 `{ ...current[idx], name }`，落盘成功后更新 `record.entry`（失败仅记 warn，避免写失败导致内存与 OPFS 漂移）；

@@ -23,14 +23,18 @@ import { useFeature } from "../lib/use-feature";
 import { useConnection, useProjectRpc } from "../lib/use-connection";
 import { ProjectRuntimeBridges } from "./ProjectRuntimeBridges";
 
-let baseDocumentTitle: string | null = null;
+let currentBaseDocumentTitle: string | null = null;
+let lastAppliedDocumentTitle: string | null = null;
 
-function getBaseDocumentTitle(): string {
-  if (baseDocumentTitle === null) {
-    const current = typeof document !== "undefined" ? document.title.trim() : "";
-    baseDocumentTitle = current || "Spherse";
+function resolveBaseDocumentTitle(): string {
+  const current = typeof document !== "undefined" ? document.title.trim() : "";
+  if (
+    currentBaseDocumentTitle === null ||
+    (current && current !== lastAppliedDocumentTitle && current !== currentBaseDocumentTitle)
+  ) {
+    currentBaseDocumentTitle = current || "Spherse";
   }
-  return baseDocumentTitle;
+  return currentBaseDocumentTitle;
 }
 
 export function ProjectScope() {
@@ -60,12 +64,21 @@ export function ProjectScope() {
   useSessionBusRefresh(projectId);
   useIdlePreload(preloadProjectRoutes);
   useEffect(() => {
-    const base = getBaseDocumentTitle();
-    document.title = project?.name ? `${project.name} - ${base}` : base;
-    return () => {
-      document.title = base;
-    };
+    const base = resolveBaseDocumentTitle();
+    const nextTitle = project?.name ? `${project.name} - ${base}` : base;
+    document.title = nextTitle;
+    lastAppliedDocumentTitle = nextTitle;
   }, [project?.name]);
+
+  useEffect(() => {
+    return () => {
+      if (currentBaseDocumentTitle !== null) {
+        document.title = currentBaseDocumentTitle;
+      }
+      currentBaseDocumentTitle = null;
+      lastAppliedDocumentTitle = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (projectId) void setActiveProject(bridge, projectId);

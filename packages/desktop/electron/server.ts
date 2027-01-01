@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { FastifyInstance } from "fastify";
 import { app } from "electron";
 import { createMultiProjectServer, serverCloseBudgetMs } from "@spherse/server";
@@ -114,7 +115,7 @@ export async function registerProject(
   const name =
     serverHandle.registry.getInfo?.(ctx.projectId)?.name ??
     ctx.handle?.project?.getName?.() ??
-    projectRoot;
+    path.basename(projectRoot);
   return { projectId: ctx.projectId, name };
 }
 

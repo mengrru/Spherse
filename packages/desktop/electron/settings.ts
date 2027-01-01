@@ -126,9 +126,9 @@ export function updateOpenProjectName(projectId: string, name: string, projectPa
   const trimmed = name.trim();
   if (!trimmed) return;
   const projects = getOpenProjects();
-  const entry = projects.find(
-    (p) => p.id === projectId || (projectPath !== undefined && p.path === projectPath),
-  );
+  const entry =
+    (projectPath !== undefined ? projects.find((p) => p.path === projectPath) : undefined) ??
+    projects.find((p) => p.id === projectId);
   if (!entry) return;
   if (entry.name === trimmed && entry.id === projectId) return;
   entry.id = projectId;

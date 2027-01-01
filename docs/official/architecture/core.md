@@ -28,7 +28,7 @@ app ctx（createAgentHost：logger / models）          一个进程一个
 | `logger` | app | `createAgentHost` | cordis 内置 logger；exporter 桥接宿主 `Logger` |
 | `models` | app | `ModelsService` | `ModelCatalog`：模型目录、chat stream、图片模型；`configure()` 原地更新配置 |
 | `fs`、`sessionStore`、`memoryStore` | project | `PlatformStorageComponent` / `createStoragePlugin` | 三个平台端口：`FsPort`（`@spherse/storage` 契约，`@spherse/storage/node` `NodeFsPort` / `@spherse/storage/opfs` `OpfsFsPort`）与默认 JSONL store 工厂（[ADR-0022](../../dev/decisions/0022-jsonl-session-memory-storage.md)、[ADR-0024](../../dev/decisions/0024-storage-package-opfs-gateway.md)） |
-| `project` | project | `ProjectService` | 项目配置、skills、AGENTS.md、写门面、`fs/changed` 懒监听；持有 storage 选项与 `FileWriteMutex` |
+| `project` | project | `ProjectService` | 项目配置、skills、AGENTS.md、写门面、`fs/changed` 懒监听、发 `project/updated`；持有 storage 选项与 `FileWriteMutex` |
 | `access` | project | `AccessService` | `register(rule)` 返回 disposer；提供 `forAgent(profile)` 与 `serverPolicy()` 两视图 |
 | `agents` | project | `AgentsService` | `AgentStore` 聚合、agent CRUD；发 `agent/*` 与 `session/updated` |
 | `sessions` | project | `SessionsService` | 会话池、单飞 restore、会话目录查询、runConfig、`delete`；发 `session/event` / `session/closed` |

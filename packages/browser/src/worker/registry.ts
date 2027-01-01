@@ -203,7 +203,10 @@ export class BrowserProjectRegistry<Extra extends object = object> {
       const prefix = chars.slice(0, maxBaseLen).join("").trim() || "space";
       const candidate = `${prefix}${suffix}`;
       if (
-        this.entries.some((entry) => entry.name === candidate) ||
+        this.entries.some((entry) => {
+          const liveName = this.records.get(entry.id)?.handle.project.getName() ?? entry.name;
+          return liveName === candidate;
+        }) ||
         this.reservedNames.has(candidate)
       ) {
         continue;
@@ -507,7 +510,7 @@ export class BrowserProjectRegistry<Extra extends object = object> {
       };
 
       const recordRef = record;
-      handle.ctx.on("project/updated", async ({ name }) => {
+      handle.ctx.on("project/updated", async () => {
         if (this.records.get(projectId) !== recordRef) return;
         try {
           let updatedEntry: RegistryEntry | undefined;
@@ -515,7 +518,12 @@ export class BrowserProjectRegistry<Extra extends object = object> {
             if (this.records.get(projectId) !== recordRef) return null;
             const persistedIndex = current.findIndex((candidate) => candidate.dirName === entry.dirName);
             if (persistedIndex < 0) return null;
-            const nextEntry: RegistryEntry = { ...current[persistedIndex], id: projectId, name };
+            const latestName = handle.project.getName();
+            const nextEntry: RegistryEntry = {
+              ...current[persistedIndex],
+              id: projectId,
+              name: latestName,
+            };
             updatedEntry = nextEntry;
             const next = [...current];
             next[persistedIndex] = nextEntry;

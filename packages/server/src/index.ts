@@ -52,7 +52,6 @@ import {
 } from "./shutdown.js";
 
 export { ProjectRegistry } from "./registry.js";
-export type { ProjectInfo } from "./registry.js";
 export type { ServerCloseOptions } from "./shutdown.js";
 export { createNodeModelSettingsStore } from "./model-settings.js";
 export { serverCloseBudgetMs } from "./shutdown.js";

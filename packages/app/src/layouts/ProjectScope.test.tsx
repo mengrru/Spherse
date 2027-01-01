@@ -1,20 +1,28 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider } from "@spherse/i18n/react";
 import { RouterProvider, createMemoryRouter, useLocation } from "react-router";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HostBridgeProvider } from "../context/host-bridge-context";
 import { createMockHostBridge } from "../test/host-bridge";
 import { useAppStore } from "../stores/app-store";
 import { ProjectScope } from "./ProjectScope";
+
+vi.mock("../features/side-panel", () => ({ SidePanel: () => <div /> }));
+vi.mock("../features/tabs", () => ({ TabBar: () => <div /> }));
+vi.mock("../features/split-pane", () => ({
+  SplitLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
+vi.mock("../features/global-search", () => ({ GlobalSearchDialog: () => null }));
+vi.mock("./ProjectRuntimeBridges", () => ({ ProjectRuntimeBridges: () => null }));
 
 function LocationProbe() {
   const location = useLocation();
   return <p data-testid="location">{location.pathname}</p>;
 }
 
-function setup(bridge = createMockHostBridge({ surface: "web" })) {
+function setup(bridge = createMockHostBridge({ surface: "web" }), initialEntry = "/project/missing") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -27,9 +35,9 @@ function setup(bridge = createMockHostBridge({ surface: "web" })) {
         children: [{ index: true, element: <LocationProbe /> }],
       },
     ],
-    { initialEntries: ["/project/missing"] },
+    { initialEntries: [initialEntry] },
   );
-  render(
+  const view = render(
     <I18nProvider locale="en">
       <HostBridgeProvider bridge={bridge}>
         <QueryClientProvider client={queryClient}>
@@ -38,7 +46,7 @@ function setup(bridge = createMockHostBridge({ surface: "web" })) {
       </HostBridgeProvider>
     </I18nProvider>,
   );
-  return { router };
+  return { router, view };
 }
 
 describe("ProjectScope not-found fallback", () => {
@@ -77,5 +85,26 @@ describe("ProjectScope not-found fallback", () => {
     document.title = "Spherse";
     setup();
     expect(document.title).toBe("Spherse");
+  });
+
+  it("updates document.title for active project, reacts to rename, and restores custom base title on unmount", () => {
+    document.title = "Spherse Dev";
+    useAppStore.setState({
+      projects: new Map([
+        ["p1", { id: "p1", path: "/spaces/p1", name: "Alpha", lastOpened: "2026-01-01T00:00:00.000Z" }],
+      ]),
+      activeProjectId: "p1",
+    });
+
+    const { view } = setup(createMockHostBridge({ surface: "web" }), "/project/p1");
+    expect(document.title).toBe("Alpha - Spherse Dev");
+
+    act(() => {
+      useAppStore.getState().setProjectName("p1", "Beta");
+    });
+    expect(document.title).toBe("Beta - Spherse Dev");
+
+    view.unmount();
+    expect(document.title).toBe("Spherse Dev");
   });
 });

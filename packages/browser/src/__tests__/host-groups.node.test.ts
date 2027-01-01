@@ -446,7 +446,10 @@ describe("rpc-browser-projects on a real agent host", () => {
 
     for (const [method, params] of [
       ["browser.createProject", { name: "" }],
+      ["browser.createProject", { name: "   " }],
+      ["browser.createProject", { name: "bad\nname" }],
       ["browser.createProject", { name: "x".repeat(65) }],
+      ["browser.createProject", { name: "🚀".repeat(65) }],
       ["browser.createProject", { name: 42 }],
       ["browser.removeProject", { projectId: 7 }],
       ["browser.removeProject", {}],
@@ -462,16 +465,22 @@ describe("rpc-browser-projects on a real agent host", () => {
     });
     expect(port.createProject).not.toHaveBeenCalled();
     expect(port.removeProject).not.toHaveBeenCalled();
+
+    const emojiName = "🚀".repeat(64);
+    expect(dataOf(await harness.dispatch("browser.createProject", { name: `  ${emojiName}  ` }))).toEqual({
+      projectId: `id-${emojiName}`,
+    });
+    expect(port.createProject).toHaveBeenCalledWith(emojiName);
   });
 
   it("surfaces registry failures as -32603 and keeps serving afterwards", async () => {
     const port = registryPort();
     const harness = await mount(port);
-    port.createProject.mockRejectedValueOnce(new Error("project name is required"));
+    port.createProject.mockRejectedValueOnce(new Error("registry write failed"));
 
-    expect(errorOf(await harness.dispatch("browser.createProject", { name: "   " }))).toEqual({
+    expect(errorOf(await harness.dispatch("browser.createProject", { name: "boom" }))).toEqual({
       code: -32603,
-      message: "project name is required",
+      message: "registry write failed",
     });
     expect(dataOf(await harness.dispatch("browser.createProject", { name: "demo" }))).toEqual({ projectId: "id-demo" });
   });
