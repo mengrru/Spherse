@@ -118,6 +118,21 @@ describe("useAgentBusRefresh", () => {
       expect(queryClient.getQueryState(projectQueryKeys.agent("p1", "a1"))?.isInvalidated).toBe(true);
       expect(queryClient.getQueryState(projectQueryKeys.agent("p1", "a2"))?.isInvalidated).toBe(true);
     });
+
+    queryClient.setQueryData(projectQueryKeys.agent("p1", "a1"), makeProfile("a1"));
+    queryClient.setQueryData(projectQueryKeys.agent("p1", "a2"), makeProfile("a2"));
+
+    emitBusEvent({
+      channel: "agent",
+      projectId: "p1",
+      type: "agent_updated",
+      payload: { agentId: "", action: "updated" },
+    });
+
+    await waitFor(() => {
+      expect(queryClient.getQueryState(projectQueryKeys.agent("p1", "a1"))?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(projectQueryKeys.agent("p1", "a2"))?.isInvalidated).toBe(true);
+    });
   });
 
   it("removes the deleted agent profile and refreshes agents and sessions on agent_updated(deleted)", async () => {

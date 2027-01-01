@@ -1,3 +1,4 @@
+import { parseContract, schemas, type AgentUpdatedEvent } from "@spherse/contracts";
 import { useBusSubscription } from "./useBusSubscription";
 import { useReconnectedSync } from "./useReconnectedSync";
 import type { ProjectRpcClient } from "../lib/rpc/typed";
@@ -8,14 +9,30 @@ import {
   removeProjectAgentProfile,
 } from "../queries/project";
 
-function parseAgentUpdatedPayload(payload: unknown): { agentId?: string; action?: string } {
-  if (!payload || typeof payload !== "object") return {};
-  const record = payload as { agentId?: unknown; action?: unknown };
-  const agentId = typeof record.agentId === "string" && record.agentId.length > 0
-    ? record.agentId
-    : undefined;
-  const action = typeof record.action === "string" ? record.action : undefined;
-  return { agentId, action };
+interface ParsedAgentUpdatedPayload {
+  agentId?: string;
+  action?: AgentUpdatedEvent["action"];
+}
+
+function parseAgentUpdatedPayload(payload: unknown): ParsedAgentUpdatedPayload {
+  try {
+    const parsed = parseContract(schemas.agentUpdatedPayload, payload);
+    return {
+      agentId: parsed.agentId.length > 0 ? parsed.agentId : undefined,
+      action: parsed.action,
+    };
+  } catch {
+    if (!payload || typeof payload !== "object") return {};
+    try {
+      const action = parseContract(
+        schemas.agentUpdatedPayload.properties.action,
+        (payload as { action?: unknown }).action,
+      );
+      return { action };
+    } catch {
+      return {};
+    }
+  }
 }
 
 /**

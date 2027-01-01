@@ -49,6 +49,7 @@ function session(id: string): SessionInfo {
 describe("project queries", () => {
   beforeEach(() => {
     queryClient.clear();
+    useAgentThemeStore.setState({ byProject: {} });
   });
 
   it("caches created and renamed sessions", async () => {
