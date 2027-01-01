@@ -6,7 +6,7 @@ import { createMemoryRouter, RouterProvider, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { HostBridgeProvider } from "./context/host-bridge-context";
-import { createMockHostBridge } from "./test/host-bridge";
+import { createMockBrowserProjectApi, createMockHostBridge } from "./test/host-bridge";
 import { createTestQueryClient } from "./test/render";
 import { useAppStore } from "./stores/app-store";
 import { useBusStore } from "./stores/bus-store";
@@ -52,12 +52,7 @@ function makeBrowserBridge(options: {
     },
     getServerBaseUrl: async () => "http://localhost:5173",
     project,
-    browserProject: {
-      createProject: vi.fn(async (name: string) => ({ projectId: `p-${name}` })),
-      createQuickStartProject: vi.fn(async () => ({ projectId: "p-quickstart" })),
-      importProjectZip: vi.fn(async () => ({ projectId: "p-imported" })),
-      exportProjectZip: vi.fn(async () => ({ filename: "backup.zip" })),
-    },
+    browserProject: createMockBrowserProjectApi(),
     ...(options.auth ? { auth: options.auth } : {}),
   });
 }

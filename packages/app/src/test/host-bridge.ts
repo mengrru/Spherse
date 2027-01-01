@@ -1,7 +1,19 @@
 import { vi } from "vitest";
-import type { HostBridge } from "../lib/host-bridge";
+import type { BrowserProjectHostApi, HostBridge } from "../lib/host-bridge";
 
 export type HostBridgeOverrides = Partial<HostBridge>;
+
+export function createMockBrowserProjectApi(
+  overrides: Partial<BrowserProjectHostApi> = {},
+): BrowserProjectHostApi {
+  return {
+    createProject: vi.fn(async (name: string) => ({ projectId: `p-${name}` })),
+    createQuickStartProject: vi.fn(async () => ({ projectId: "p-quickstart" })),
+    importProjectZip: vi.fn(async () => ({ projectId: "p-imported" })),
+    exportProjectZip: vi.fn(async () => ({ filename: "backup.zip" })),
+    ...overrides,
+  };
+}
 
 export function createMockHostBridge(overrides: HostBridgeOverrides = {}): HostBridge {
   const base: HostBridge = {

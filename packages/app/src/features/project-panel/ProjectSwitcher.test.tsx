@@ -9,7 +9,7 @@ import { HostBridgeProvider } from "../../context/host-bridge-context";
 import type { BrowserProjectHostApi, ProjectSessionHostApi, Surface } from "../../lib/host-bridge";
 import { useAppStore } from "../../stores/app-store";
 import { useAppUiStore } from "../../stores/app-ui-store";
-import { createMockHostBridge } from "../../test/host-bridge";
+import { createMockBrowserProjectApi, createMockHostBridge } from "../../test/host-bridge";
 import { stubMatchMedia } from "../../test/match-media";
 import { seedFullConnectionCapabilities } from "../../test/capabilities";
 import { createTestQueryClient, renderWithProviders } from "../../test/render";
@@ -59,12 +59,10 @@ function renderSwitcher(
   };
   const browserProject: BrowserProjectHostApi | undefined =
     surface === "browser"
-      ? {
-          createProject: vi.fn(async (name: string) => ({ projectId: `p-${name}` })),
-          createQuickStartProject: vi.fn(async () => ({ projectId: "p-quickstart" })),
-          importProjectZip: overrides?.importProjectZip ?? vi.fn(async () => ({ projectId: "p-imported" })),
-          exportProjectZip: overrides?.exportProjectZip ?? vi.fn(async () => ({ filename: "backup.zip" })),
-        }
+      ? createMockBrowserProjectApi({
+          ...(overrides?.importProjectZip ? { importProjectZip: overrides.importProjectZip } : {}),
+          ...(overrides?.exportProjectZip ? { exportProjectZip: overrides.exportProjectZip } : {}),
+        })
       : undefined;
   return renderWithProviders(<ProjectSwitcher />, {
     bridge: createMockHostBridge({ surface, project, ...(browserProject ? { browserProject } : {}) }),

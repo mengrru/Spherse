@@ -1,7 +1,7 @@
 import { fireEvent, screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createMockHostBridge } from "../../test/host-bridge";
+import { createMockBrowserProjectApi, createMockHostBridge } from "../../test/host-bridge";
 import { seedFullConnectionCapabilities } from "../../test/capabilities";
 import { createTestQueryClient, renderWithProviders } from "../../test/render";
 import { createMockGlobalRpc, createMockProjectRpc } from "../../test/rpc";
@@ -67,14 +67,13 @@ function renderBrowserOnboarding(options?: { withQuickStart?: boolean }) {
     async (_opts: { name: string; locale: string }) => ({ projectId: "p-quickstart" }),
   );
   const importProjectZip = vi.fn(async () => ({ projectId: "p-imported" }));
-  const browserProject: BrowserProjectHostApi = {
+  const browserProject = createMockBrowserProjectApi({
     createProject: openProjectRpc,
     createQuickStartProject: withQuickStart
       ? createQuickStartProject
       : (undefined as unknown as BrowserProjectHostApi["createQuickStartProject"]),
     importProjectZip,
-    exportProjectZip: vi.fn(async () => ({ filename: "backup.zip" })),
-  };
+  });
   renderWithProviders(<OnboardingPage />, {
     bridge: createMockHostBridge({ surface: "browser", browserProject }),
     queryClient: seedFullConnectionCapabilities(createTestQueryClient()),
@@ -300,14 +299,11 @@ describe("OnboardingPage browser host", () => {
   });
 
   it("shows waiting state instead of create-empty fallback when browser runtime capabilities have not loaded", () => {
-    const browserProject: BrowserProjectHostApi = {
-      createProject: vi.fn(async (name: string) => ({ projectId: `p-${name}` })),
-      createQuickStartProject: vi.fn(async () => ({ projectId: "p-q" })),
-      importProjectZip: vi.fn(async () => ({ projectId: "p-i" })),
-      exportProjectZip: vi.fn(async () => ({ filename: "backup.zip" })),
-    };
     renderWithProviders(<OnboardingPage />, {
-      bridge: createMockHostBridge({ surface: "browser", browserProject }),
+      bridge: createMockHostBridge({
+        surface: "browser",
+        browserProject: createMockBrowserProjectApi(),
+      }),
       queryClient: createTestQueryClient(),
     });
 

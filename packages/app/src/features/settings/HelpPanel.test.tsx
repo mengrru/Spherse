@@ -8,7 +8,7 @@ import { useAppUiStore } from "../../stores/app-ui-store";
 import { useSettingsStore } from "../../stores/settings-store";
 import { setConnectionCapabilities } from "../../queries/capabilities";
 import { seedFullConnectionCapabilities } from "../../test/capabilities";
-import { createMockHostBridge } from "../../test/host-bridge";
+import { createMockBrowserProjectApi, createMockHostBridge } from "../../test/host-bridge";
 import { createTestQueryClient, renderWithProviders } from "../../test/render";
 import { HelpPanel } from "./HelpPanel";
 
@@ -47,14 +47,11 @@ function renderHelpPanel(
   const openExternal = vi.fn(async () => {});
   const browserProject: BrowserProjectHostApi | undefined =
     surface === "browser"
-      ? {
-          createProject: vi.fn(async (name: string) => ({ projectId: `p-${name}` })),
+      ? createMockBrowserProjectApi({
           createQuickStartProject: withQuickStart
             ? createQuickStartProject
             : (undefined as unknown as BrowserProjectHostApi["createQuickStartProject"]),
-          importProjectZip: vi.fn(async () => ({ projectId: "p-imported" })),
-          exportProjectZip: vi.fn(async () => ({ filename: "backup.zip" })),
-        }
+        })
       : undefined;
 
   const bridge = createMockHostBridge({ surface, openExternal, ...(browserProject ? { browserProject } : {}) });
