@@ -13,6 +13,8 @@ import {
   fetchProjectSessionCatalog,
   getCachedSession,
   loadMoreProjectSessions,
+  refreshProjectAgentProfile,
+  removeProjectAgentProfile,
   renameProjectSession,
   ensureProjectSession,
   updateProjectAgent,
@@ -21,7 +23,18 @@ import {
 import { queryClient } from "./client";
 import { projectQueryKeys } from "./keys";
 import { useAgentThemeStore } from "../stores/agent-theme-store";
-import type { SessionInfo } from "../lib/types";
+import type { AgentProfile, SessionInfo } from "../lib/types";
+
+function agentProfile(id: string, quickLinks: string[] = []): AgentProfile {
+  return {
+    id,
+    name: `Agent ${id}`,
+    slug: id,
+    quickLinks,
+    systemPrompt: "",
+    filePath: `.spherse/agents/${id}/agent.md`,
+  };
+}
 
 function session(id: string): SessionInfo {
   return {
@@ -363,5 +376,69 @@ describe("project queries", () => {
     await Promise.all([updatePromise, deletePromise]);
 
     expect(useAgentThemeStore.getState().byProject["project-1"]).toBeUndefined();
+  });
+
+  it("refreshProjectAgentProfile invalidates one agent profile or all profiles by prefix without touching agents list or other projects", async () => {
+    queryClient.setQueryData(projectQueryKeys.agents("project-1"), []);
+    queryClient.setQueryData(projectQueryKeys.agent("project-1", "a1"), agentProfile("a1", ["a.md"]));
+    queryClient.setQueryData(projectQueryKeys.agent("project-1", "a2"), agentProfile("a2", ["b.md"]));
+    queryClient.setQueryData(projectQueryKeys.agent("project-2", "a1"), agentProfile("a1", ["c.md"]));
+
+    await refreshProjectAgentProfile("project-1", "a1");
+
+    expect(queryClient.getQueryState(projectQueryKeys.agent("project-1", "a1"))?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(projectQueryKeys.agent("project-1", "a2"))?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(projectQueryKeys.agents("project-1"))?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(projectQueryKeys.agent("project-2", "a1"))?.isInvalidated).toBe(false);
+
+    await refreshProjectAgentProfile("project-1");
+
+    expect(queryClient.getQueryState(projectQueryKeys.agent("project-1", "a2"))?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(projectQueryKeys.agents("project-1"))?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(projectQueryKeys.agent("project-2", "a1"))?.isInvalidated).toBe(false);
+  });
+
+  it("removeProjectAgentProfile removes one agent profile or all profiles by prefix while isolating other projects", () => {
+    queryClient.setQueryData(projectQueryKeys.agents("project-1"), []);
+    queryClient.setQueryData(projectQueryKeys.agent("project-1", "a1"), agentProfile("a1"));
+    queryClient.setQueryData(projectQueryKeys.agent("project-1", "a2"), agentProfile("a2"));
+    queryClient.setQueryData(projectQueryKeys.agent("project-2", "a1"), agentProfile("a1"));
+
+    removeProjectAgentProfile("project-1", "a1");
+
+    expect(queryClient.getQueryData(projectQueryKeys.agent("project-1", "a1"))).toBeUndefined();
+    expect(queryClient.getQueryData(projectQueryKeys.agent("project-1", "a2"))).toBeDefined();
+    expect(queryClient.getQueryData(projectQueryKeys.agents("project-1"))).toEqual([]);
+    expect(queryClient.getQueryData(projectQueryKeys.agent("project-2", "a1"))).toBeDefined();
+
+    removeProjectAgentProfile("project-1");
+
+    expect(queryClient.getQueryData(projectQueryKeys.agent("project-1", "a2"))).toBeUndefined();
+    expect(queryClient.getQueryData(projectQueryKeys.agents("project-1"))).toEqual([]);
+    expect(queryClient.getQueryData(projectQueryKeys.agent("project-2", "a1"))).toBeDefined();
+  });
+
+  it("updateProjectAgent invalidates and deleteProjectAgent removes the target agent profile cache", async () => {
+    queryClient.setQueryData(projectQueryKeys.agents("project-1"), [
+      { id: "a1", slug: "a1", name: "Agent a1", memoryEnabled: false },
+    ]);
+    queryClient.setQueryData(projectQueryKeys.agent("project-1", "a1"), agentProfile("a1", ["old.md"]));
+    queryClient.setQueryData(projectQueryKeys.agent("project-1", "a2"), agentProfile("a2", ["keep.md"]));
+
+    const rpc = createMockProjectRpc({
+      "agents.update": () => ({ ok: true, id: "a1" }),
+      "agents.delete": () => ({ ok: true }),
+    });
+
+    await updateProjectAgent("project-1", rpc, "a1", "updated");
+
+    expect(queryClient.getQueryState(projectQueryKeys.agents("project-1"))?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(projectQueryKeys.agent("project-1", "a1"))?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(projectQueryKeys.agent("project-1", "a2"))?.isInvalidated).toBe(false);
+
+    await deleteProjectAgent("project-1", rpc, "a1");
+
+    expect(queryClient.getQueryData(projectQueryKeys.agent("project-1", "a1"))).toBeUndefined();
+    expect(queryClient.getQueryData(projectQueryKeys.agent("project-1", "a2"))).toBeDefined();
   });
 });

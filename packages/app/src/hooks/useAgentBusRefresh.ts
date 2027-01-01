@@ -1,7 +1,22 @@
 import { useBusSubscription } from "./useBusSubscription";
 import { useReconnectedSync } from "./useReconnectedSync";
 import type { ProjectRpcClient } from "../lib/rpc/typed";
-import { refreshProjectAgents, refreshProjectSessions } from "../queries/project";
+import {
+  refreshProjectAgentProfile,
+  refreshProjectAgents,
+  refreshProjectSessions,
+  removeProjectAgentProfile,
+} from "../queries/project";
+
+function parseAgentUpdatedPayload(payload: unknown): { agentId?: string; action?: string } {
+  if (!payload || typeof payload !== "object") return {};
+  const record = payload as { agentId?: unknown; action?: unknown };
+  const agentId = typeof record.agentId === "string" && record.agentId.length > 0
+    ? record.agentId
+    : undefined;
+  const action = typeof record.action === "string" ? record.action : undefined;
+  return { agentId, action };
+}
 
 /**
  * Keeps the cached agent list in sync when agents are created/updated/deleted outside the UI
@@ -10,8 +25,13 @@ import { refreshProjectAgents, refreshProjectSessions } from "../queries/project
 export function useAgentBusRefresh(projectId: string | undefined, rpc: ProjectRpcClient | null): void {
   useBusSubscription(projectId ?? "", "agent", (type, payload) => {
     if (type !== "agent_updated" || !projectId || !rpc) return;
+    const { agentId, action } = parseAgentUpdatedPayload(payload);
+    if (action === "deleted" && agentId) {
+      removeProjectAgentProfile(projectId, agentId);
+    } else {
+      void refreshProjectAgentProfile(projectId, agentId);
+    }
     void refreshProjectAgents(projectId).then(() => {
-      const action = (payload as { action?: string }).action;
       if (action === "created" || action === "deleted") {
         void refreshProjectSessions(projectId);
       }
@@ -24,6 +44,7 @@ export function useAgentBusRefresh(projectId: string | undefined, rpc: ProjectRp
   // to perPage; deeper pagination is treated as volatile browsing state.
   useReconnectedSync(() => {
     if (!projectId || !rpc) return;
+    void refreshProjectAgentProfile(projectId);
     void refreshProjectAgents(projectId).then(() => {
       void refreshProjectSessions(projectId);
     });

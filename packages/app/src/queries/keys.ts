@@ -1,6 +1,7 @@
 export const projectQueryKeys = {
   all: (projectId: string) => ["projects", projectId] as const,
   agents: (projectId: string) => ["projects", projectId, "agents"] as const,
+  agentProfiles: (projectId: string) => ["projects", projectId, "agent"] as const,
   agent: (projectId: string, agentId: string) =>
     ["projects", projectId, "agent", agentId] as const,
   sessions: (projectId: string) => ["projects", projectId, "sessions"] as const,

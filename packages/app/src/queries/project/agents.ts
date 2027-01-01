@@ -53,6 +53,25 @@ export async function refreshProjectAgents(projectId: string): Promise<void> {
   await queryClient.invalidateQueries({ queryKey: projectQueryKeys.agents(projectId) });
 }
 
+export async function refreshProjectAgentProfile(
+  projectId: string,
+  agentId?: string,
+): Promise<void> {
+  await queryClient.invalidateQueries({
+    queryKey: agentId
+      ? projectQueryKeys.agent(projectId, agentId)
+      : projectQueryKeys.agentProfiles(projectId),
+  });
+}
+
+export function removeProjectAgentProfile(projectId: string, agentId?: string): void {
+  const queryKey = agentId
+    ? projectQueryKeys.agent(projectId, agentId)
+    : projectQueryKeys.agentProfiles(projectId);
+  void queryClient.cancelQueries({ queryKey });
+  queryClient.removeQueries({ queryKey });
+}
+
 export async function createProjectAgent(
   projectId: string,
   rpc: ProjectRpcClient,
@@ -92,9 +111,7 @@ export async function updateProjectAgent(
     }
   }
   await refreshProjectAgents(projectId);
-  await queryClient.invalidateQueries({
-    queryKey: projectQueryKeys.agent(projectId, agentId),
-  });
+  await refreshProjectAgentProfile(projectId, agentId);
 }
 
 export async function deleteProjectAgent(
@@ -112,7 +129,5 @@ export async function deleteProjectAgent(
     useAgentThemeStore.getState().bumpProject(projectId);
   }
   await refreshProjectAgents(projectId);
-  await queryClient.invalidateQueries({
-    queryKey: projectQueryKeys.agent(projectId, agentId),
-  });
+  removeProjectAgentProfile(projectId, agentId);
 }
