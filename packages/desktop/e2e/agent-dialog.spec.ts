@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { closeApp } from "./helpers/electron";
+import { closeApp, electronLaunchArgs } from "./helpers/electron";
 import { createSessionViaRpc, rpcCall } from "./helpers/rpc-real";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -50,7 +50,7 @@ async function createAgentDialogProject() {
 async function launchApp(project: { root: string; projectId: string }): Promise<{ app: ElectronApplication; page: Page }> {
   const userDataDir = await mkdtemp(path.join(tmpdir(), "spherse-e2e-agent-dialog-user-"));
   const app = await electron.launch({
-    args: [mainEntry, `--user-data-dir=${userDataDir}`],
+    args: electronLaunchArgs(mainEntry, userDataDir),
     cwd: appRoot,
     env: {
       ...process.env,

@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { electronLaunchArgs } from "./electron";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -51,7 +52,7 @@ export async function createChatProject(): Promise<ChatProject> {
 export async function launchChatApp(project: ChatProject): Promise<{ app: ElectronApplication; page: Page }> {
   const userDataDir = await mkdtemp(path.join(tmpdir(), "spherse-e2e-chat-user-"));
   const app = await electron.launch({
-    args: [mainEntry, `--user-data-dir=${userDataDir}`],
+    args: electronLaunchArgs(mainEntry, userDataDir),
     cwd: appRoot,
     env: {
       ...process.env,

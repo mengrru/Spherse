@@ -48,13 +48,18 @@ jobs:
             echo "run-browser-e2e=false" >> "$GITHUB_OUTPUT"
           fi
 
-  e2e:
+  desktop-e2e:
     needs: changes
     if: needs.changes.outputs.docs-only == 'false' && needs.changes.outputs.run-desktop-e2e == 'true'
-    runs-on: macos-latest
-    timeout-minutes: 40
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     env:
       TURBO_CACHE_DIR: .turbo/cache
+      TURBO_CONCURRENCY: "2"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -66,23 +71,73 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Cache Turborepo local cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - name: Restore Turborepo local cache
+        id: turbo-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .turbo/cache
           key: turbo-e2e-${{ runner.os }}-${{ github.head_ref || github.ref_name }}-${{ github.sha }}
           restore-keys: |
             turbo-e2e-${{ runner.os }}-${{ github.head_ref || github.ref_name }}-
+            turbo-verify-${{ runner.os }}-${{ github.head_ref || github.ref_name }}-
             turbo-e2e-${{ runner.os }}-
 
-      - name: Run Electron E2E
-        run: npm run test:e2e --workspace=packages/desktop
+      - name: Install Xvfb
+        run: |
+          if ! command -v xvfb-run >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y xvfb
+          fi
+
+      - name: Build desktop chain
+        run: npm run build:desktop
+
+      - name: Save Turborepo local cache
+        if: matrix.shard == 1 && steps.turbo-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .turbo/cache
+          key: turbo-e2e-${{ runner.os }}-${{ github.head_ref || github.ref_name }}-${{ github.sha }}
+
+      - name: Run Electron E2E (shard)
+        working-directory: packages/desktop
+        env:
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_TOTAL: ${{ strategy.job-total }}
+        run: >-
+          xvfb-run -a --server-args="-screen 0 1280x960x24"
+          npx playwright test -c playwright.config.ts --shard="${SHARD_INDEX}/${SHARD_TOTAL}"
+
+  e2e:
+    needs: [changes, desktop-e2e]
+    if: >-
+      always() &&
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      (needs.changes.outputs.docs-only == 'false' &&
+      needs.changes.outputs.run-desktop-e2e == 'true'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify desktop E2E shards succeeded
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          DESKTOP_E2E_RESULT: ${{ needs.desktop-e2e.result }}
+        run: |
+          if [ "$CHANGES_RESULT" != "success" ]; then
+            echo "::error::changes job did not succeed (result: ${CHANGES_RESULT})"
+            exit 1
+          fi
+          if [ "$DESKTOP_E2E_RESULT" != "success" ]; then
+            echo "::error::desktop-e2e shards did not all succeed (result: ${DESKTOP_E2E_RESULT})"
+            exit 1
+          fi
 
   browser-e2e:
     needs: changes
     if: needs.changes.outputs.docs-only == 'false' && needs.changes.outputs.run-browser-e2e == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
     env:
       TURBO_CACHE_DIR: .turbo/cache
       TURBO_CONCURRENCY: "2"

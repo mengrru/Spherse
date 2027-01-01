@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { closeApp } from "./helpers/electron";
+import { closeApp, electronLaunchArgs } from "./helpers/electron";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -32,7 +32,7 @@ function testEnv(userDataDir: string): Record<string, string> {
 async function launch() {
   const userDataDir = await mkdtemp(path.join(tmpdir(), "spherse-e2e-tray-user-"));
   const app = await electron.launch({
-    args: [mainEntry, `--user-data-dir=${userDataDir}`],
+    args: electronLaunchArgs(mainEntry, userDataDir),
     cwd: appRoot,
     env: testEnv(userDataDir),
   });
@@ -61,7 +61,7 @@ test("closing the window hides it to tray by default and relaunch restores it", 
     await expect.poll(() => windowState(app!)).toEqual({ exists: true, destroyed: false, visible: false });
     expect(logs.join("")).not.toContain("[tray]");
 
-    const second = spawn(electronBinary, [mainEntry, `--user-data-dir=${userDataDir}`], {
+    const second = spawn(electronBinary, electronLaunchArgs(mainEntry, userDataDir), {
       cwd: appRoot,
       env: testEnv(userDataDir),
       stdio: "ignore",

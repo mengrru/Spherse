@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { closeApp } from "./helpers/electron";
+import { closeApp, electronLaunchArgs } from "./helpers/electron";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -53,7 +53,7 @@ test("declining the unsafe location keeps the project unopened", async () => {
 
   try {
     app = await electron.launch({
-      args: [mainEntry, `--user-data-dir=${userDataDir}`],
+      args: electronLaunchArgs(mainEntry, userDataDir),
       cwd: appRoot,
       env: launchEnv(userDataDir, zoneRoot, "1"),
     });
@@ -81,7 +81,7 @@ test("confirming the unsafe location opens the project", async () => {
 
   try {
     app = await electron.launch({
-      args: [mainEntry, `--user-data-dir=${userDataDir}`],
+      args: electronLaunchArgs(mainEntry, userDataDir),
       cwd: appRoot,
       env: launchEnv(userDataDir, zoneRoot, "0"),
     });
@@ -130,7 +130,7 @@ test("startup warns about restored projects inside the unsafe zone", async () =>
 
   try {
     app = await electron.launch({
-      args: [mainEntry, `--user-data-dir=${userDataDir}`],
+      args: electronLaunchArgs(mainEntry, userDataDir),
       cwd: appRoot,
       env: launchEnv(userDataDir, zoneRoot, "0"),
     });

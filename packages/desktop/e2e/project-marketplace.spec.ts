@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { strToU8, zipSync } from "fflate";
 
-import { closeApp } from "./helpers/electron";
+import { closeApp, electronLaunchArgs } from "./helpers/electron";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -75,7 +75,7 @@ test("marketplace download installs and opens the project", async () => {
 
   try {
     app = await electron.launch({
-      args: [mainEntry, `--user-data-dir=${userDataDir}`],
+      args: electronLaunchArgs(mainEntry, userDataDir),
       cwd: appRoot,
       env: {
         ...process.env,

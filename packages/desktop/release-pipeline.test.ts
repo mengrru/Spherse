@@ -581,9 +581,78 @@ describe("e2e.yml: Browser E2E 接入与双路路径分流", () => {
     }
   });
 
-  it("e2e 与 browser-e2e 分别绑定对应分流条件，且 browser-e2e 配置缓存与 Playwright 冒烟", () => {
-    expect(e2eWorkflow.jobs.e2e.if).toContain("needs.changes.outputs.docs-only == 'false'");
-    expect(e2eWorkflow.jobs.e2e.if).toContain("needs.changes.outputs.run-desktop-e2e == 'true'");
+  it("desktop-e2e 在 ubuntu-24.04 上按 3 shard 并行执行，e2e 聚合门禁 fail-closed，browser-e2e 保持单 job 并配置缓存与冒烟", () => {
+    const desktopE2e = e2eWorkflow.jobs["desktop-e2e"];
+    expect(desktopE2e).toBeDefined();
+    expect(desktopE2e.needs).toBe("changes");
+    expect(desktopE2e["runs-on"]).toBe("ubuntu-24.04");
+    expect(desktopE2e.if).toContain("needs.changes.outputs.docs-only == 'false'");
+    expect(desktopE2e.if).toContain("needs.changes.outputs.run-desktop-e2e == 'true'");
+    expect(desktopE2e.strategy?.["fail-fast"]).toBe(false);
+    expect(desktopE2e.strategy?.matrix?.shard).toEqual([1, 2, 3]);
+
+    const desktopSteps = desktopE2e.steps as Array<{
+      id?: string;
+      if?: string;
+      uses?: string;
+      with?: Record<string, string>;
+      env?: Record<string, string>;
+      "working-directory"?: string;
+      run?: string;
+    }>;
+    const restoreIdx = desktopSteps.findIndex((s) => s.uses?.startsWith("actions/cache/restore@"));
+    const restoreStep = desktopSteps[restoreIdx];
+    expect(restoreStep).toBeDefined();
+    expect(restoreStep?.id).toBe("turbo-cache");
+    expect(restoreStep?.with?.path).toBe(".turbo/cache");
+    expect(String(restoreStep?.with?.["restore-keys"] ?? "")).toContain("turbo-e2e-");
+
+    const saveIdx = desktopSteps.findIndex((s) => s.uses?.startsWith("actions/cache/save@"));
+    const saveStep = desktopSteps[saveIdx];
+    expect(saveStep).toBeDefined();
+    expect(saveStep?.if).toContain("matrix.shard == 1");
+    expect(saveStep?.if).toContain("steps.turbo-cache.outputs.cache-hit != 'true'");
+    expect(saveStep?.with?.path).toBe(".turbo/cache");
+    expect(saveStep?.with?.key).toBe(restoreStep?.with?.key);
+
+    const xvfbIdx = desktopSteps.findIndex((s) => String(s.run ?? "").includes("xvfb"));
+    const buildIdx = desktopSteps.findIndex((s) =>
+      String(s.run ?? "").includes("npm run build:desktop"),
+    );
+    const shardRunIdx = desktopSteps.findIndex((s) =>
+      String(s.run ?? "").includes("npx playwright test -c playwright.config.ts"),
+    );
+    expect(xvfbIdx).toBeGreaterThanOrEqual(0);
+    expect(buildIdx).toBeGreaterThan(restoreIdx);
+    expect(saveIdx).toBeGreaterThan(buildIdx);
+    expect(shardRunIdx).toBeGreaterThan(saveIdx);
+    expect(shardRunIdx).toBeGreaterThan(xvfbIdx);
+
+    const shardRunStep = desktopSteps[shardRunIdx];
+    expect(shardRunStep?.["working-directory"]).toBe("packages/desktop");
+    expect(shardRunStep?.env?.SHARD_INDEX).toBe("${{ matrix.shard }}");
+    expect(shardRunStep?.env?.SHARD_TOTAL).toBe("${{ strategy.job-total }}");
+    expect(String(shardRunStep?.run ?? "")).toContain("xvfb-run -a");
+    expect(String(shardRunStep?.run ?? "")).toContain('--server-args="-screen 0 1280x960x24"');
+    expect(String(shardRunStep?.run ?? "")).toContain("--shard=\"${SHARD_INDEX}/${SHARD_TOTAL}\"");
+
+    const aggregator = e2eWorkflow.jobs.e2e;
+    expect(aggregator).toBeDefined();
+    expect(aggregator.needs).toEqual(["changes", "desktop-e2e"]);
+    expect(aggregator["runs-on"]).toBe("ubuntu-24.04");
+    expect(aggregator.if).toContain("always()");
+    expect(aggregator.if).toContain("!cancelled()");
+    expect(aggregator.if).toContain("needs.changes.result != 'success'");
+    expect(aggregator.if).toContain("needs.changes.outputs.docs-only == 'false'");
+    expect(aggregator.if).toContain("needs.changes.outputs.run-desktop-e2e == 'true'");
+    const verifyStep = (aggregator.steps as Array<{ env?: Record<string, string>; run?: string }>).find(
+      (s) => s.env?.DESKTOP_E2E_RESULT === "${{ needs.desktop-e2e.result }}",
+    );
+    expect(verifyStep).toBeDefined();
+    expect(verifyStep?.env?.CHANGES_RESULT).toBe("${{ needs.changes.result }}");
+    expect(String(verifyStep?.run ?? "")).toContain("CHANGES_RESULT");
+    expect(String(verifyStep?.run ?? "")).toContain("DESKTOP_E2E_RESULT");
+    expect(String(verifyStep?.run ?? "")).toContain("exit 1");
 
     const browserE2e = e2eWorkflow.jobs["browser-e2e"];
     expect(browserE2e).toBeDefined();

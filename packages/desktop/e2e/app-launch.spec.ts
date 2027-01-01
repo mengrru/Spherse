@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createFileTreeProject } from "./helpers/file-tree";
 
-import { closeApp } from "./helpers/electron";
+import { closeApp, electronLaunchArgs } from "./helpers/electron";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -22,7 +22,7 @@ test("app launches and shows main UI", async () => {
 
   try {
     app = await electron.launch({
-      args: [mainEntry, `--user-data-dir=${userDataDir}`],
+      args: electronLaunchArgs(mainEntry, userDataDir),
       cwd: appRoot,
       env: {
         ...process.env,

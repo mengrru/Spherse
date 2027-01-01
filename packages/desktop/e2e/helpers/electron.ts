@@ -10,6 +10,14 @@ const appRoot = path.resolve(__dirname, "../..");
 const mainEntry = path.join(appRoot, "dist", "main", "index.js");
 const rendererEntry = path.join(appRoot, "dist", "renderer", "index.html");
 
+export function electronLaunchArgs(mainEntryPath: string, userDataDir: string): string[] {
+  return [
+    mainEntryPath,
+    `--user-data-dir=${userDataDir}`,
+    ...(process.platform === "linux" ? ["--no-sandbox"] : []),
+  ];
+}
+
 export async function closeApp(app: ElectronApplication | undefined): Promise<void> {
   if (!app) return;
   try {
@@ -75,7 +83,7 @@ export async function createTextSelectionProject(): Promise<TestProject> {
 export async function launchAppWithProject(project: TestProject): Promise<{ app: ElectronApplication; page: Page }> {
   const userDataDir = await mkdtemp(path.join(tmpdir(), "spherse-e2e-user-data-"));
   const app = await electron.launch({
-    args: [mainEntry, `--user-data-dir=${userDataDir}`],
+    args: electronLaunchArgs(mainEntry, userDataDir),
     cwd: appRoot,
     env: {
       ...process.env,
