@@ -56,7 +56,7 @@ project-root/
 
 - `AGENTS.md` 缺失时 `readIndex()` 回空串；`theme.css` 按需写入，缺失回空串；`mcp.json`/`triggers/`/`sessions/`/`memory/` 均为惰性创建
 - `memory/`：由 `profile.md` `memory.enabled: true` 启用；`core.md` 与 `entries.jsonl` 仅经记忆工具与 RPC `memory.*` 读写（`agentMemory` 拒文件工具）
-- `attachments/`：经 `ProjectService.saveAttachment` / `deleteAttachment` 落盘删除（图片 png/jpg/webp ≤5 MiB；通用文件 `kind: "file"` 原始字节 ≤100 MiB，留安全扩展名与清洗名；拒删目录）
+- `attachments/`：经 `ProjectService.saveAttachment` / `deleteAttachment` 落盘删除（图片 png/jpg/webp ≤5 MiB；通用文件 `kind: "file"` 原始字节 Desktop/Web ≤100 MiB、Browser ≤20 MiB，留安全扩展名与清洗名；拒删目录）
   - 单条消息 ≤10 个附件，支持纯附件发送；图片 base64 仅在 LLM 调用与重试回填期存在，落盘为 `_attachments`；projector 注入 `[Attached image: ...]` / `[Attached file: ...]`（文件不内联二进制）
 - `generated-images/`：`generate_image` 落盘，命名 `{yyyyMMddHHmmss-UTC}-{4hex}.{ext}`，重名重试
 - builtin skill 随 app 内置、内存合并，不落盘；`plugins/` 由用户手动放置并随项目导出/市场 zip 携带，坏插件仅 warn 跳过或报装配诊断

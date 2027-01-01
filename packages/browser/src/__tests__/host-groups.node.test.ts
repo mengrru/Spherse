@@ -258,6 +258,19 @@ describe("rpc-attachments on a real core project", () => {
     expect(uploaded).not.toHaveProperty("width");
     expect(uploaded).not.toHaveProperty("height");
     expect(fs.readFileSync(path.join(project.root, uploaded.path), "utf8")).toBe("%PDF-1.7 browser file");
+
+    const tooLargeFile = new Blob(["x"], { type: "application/pdf" });
+    Object.defineProperty(tooLargeFile, "size", { value: MAX_BROWSER_UPLOAD_BYTES + 1 });
+    expect(
+      errorOf(
+        await project.dispatch("attachments.upload", {
+          projectId: project.projectId,
+          kind: "file",
+          filename: "huge.pdf",
+          file: tooLargeFile,
+        }),
+      ),
+    ).toEqual({ code: -32602, message: "File too large (max 20 MB)" });
   });
 });
 

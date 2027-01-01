@@ -3,6 +3,7 @@ import { Value } from "@sinclair/typebox/value";
 import {
   MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENTS_PER_MESSAGE,
+  MAX_BROWSER_FILE_ATTACHMENT_BYTES,
   MAX_FILE_ATTACHMENT_BYTES,
   parseApiResponse,
   parseContract,
@@ -14,6 +15,7 @@ describe("attachments and image export contracts", () => {
   it("exposes attachment byte limits and per-message count limit", () => {
     expect(MAX_ATTACHMENT_BYTES).toBe(5 * 1024 * 1024);
     expect(MAX_FILE_ATTACHMENT_BYTES).toBe(100 * 1024 * 1024);
+    expect(MAX_BROWSER_FILE_ATTACHMENT_BYTES).toBe(20 * 1024 * 1024);
     expect(MAX_ATTACHMENTS_PER_MESSAGE).toBe(10);
   });
 

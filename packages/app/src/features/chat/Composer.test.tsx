@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, screen, within } from "@testing-library/react"
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
-import { MAX_FILE_ATTACHMENT_BYTES } from "@spherse/contracts";
+import { MAX_BROWSER_FILE_ATTACHMENT_BYTES, MAX_FILE_ATTACHMENT_BYTES } from "@spherse/contracts";
 import { renderWithProviders } from "../../test/render";
 import { createMockProjectRpc, createMockResourceClient } from "../../test/rpc";
 import { stubMatchMedia, type MatchMediaController } from "../../test/match-media";
@@ -802,6 +802,22 @@ describe("Composer attachment pipeline", () => {
     await user.upload(hiddenFileInput(), oversized);
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("huge.pdf"));
     expect(uploadAttachment).not.toHaveBeenCalled();
+
+    const originalLimit = mockResources.maxFileAttachmentBytes;
+    (mockResources as { maxFileAttachmentBytes: number }).maxFileAttachmentBytes =
+      MAX_BROWSER_FILE_ATTACHMENT_BYTES;
+    try {
+      cleanup();
+      renderComposer({ streaming: false });
+      vi.mocked(toast.error).mockClear();
+      const overBrowserLimit = new File(["x"], "browser-huge.pdf", { type: "application/pdf" });
+      Object.defineProperty(overBrowserLimit, "size", { value: MAX_BROWSER_FILE_ATTACHMENT_BYTES + 1 });
+      await user.upload(hiddenFileInput(), overBrowserLimit);
+      expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("20.0 MB"));
+      expect(uploadAttachment).not.toHaveBeenCalled();
+    } finally {
+      (mockResources as { maxFileAttachmentBytes: number }).maxFileAttachmentBytes = originalLimit;
+    }
   });
 
   it("cleans up an in-flight uploaded attachment if unmounted before upload resolves", async () => {

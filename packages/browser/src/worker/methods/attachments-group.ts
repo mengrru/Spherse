@@ -1,6 +1,6 @@
 import {
   MAX_ATTACHMENT_BYTES,
-  MAX_FILE_ATTACHMENT_BYTES,
+  MAX_BROWSER_FILE_ATTACHMENT_BYTES,
   parseContract,
   RpcErrorCode,
   schemas,
@@ -43,13 +43,14 @@ export const attachmentsGroup = defineProjectGroup({
         if (kind !== "image" && kind !== "file") {
           throw new RpcAppError(RpcErrorCode.InvalidParams, "Invalid attachment kind");
         }
-        const maxBytes = kind === "file" ? MAX_FILE_ATTACHMENT_BYTES : MAX_ATTACHMENT_BYTES;
+        const maxBytes = kind === "file" ? MAX_BROWSER_FILE_ATTACHMENT_BYTES : MAX_ATTACHMENT_BYTES;
+        const tooLargeMessage = kind === "file" ? "File too large (max 20 MB)" : "File too large";
         if (params.file.size > maxBytes) {
-          throw new RpcAppError(RpcErrorCode.InvalidParams, "File too large");
+          throw new RpcAppError(RpcErrorCode.InvalidParams, tooLargeMessage);
         }
         const bytes = new Uint8Array(await params.file.arrayBuffer());
         if (bytes.byteLength > maxBytes) {
-          throw new RpcAppError(RpcErrorCode.InvalidParams, "File too large");
+          throw new RpcAppError(RpcErrorCode.InvalidParams, tooLargeMessage);
         }
         const filename =
           typeof params.filename === "string"

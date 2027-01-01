@@ -1,4 +1,6 @@
 import {
+  MAX_BROWSER_FILE_ATTACHMENT_BYTES,
+  MAX_FILE_ATTACHMENT_BYTES,
   parseApiResponse,
   schemas,
   type AttachmentUploadResponse,
@@ -30,6 +32,7 @@ export interface UploadAttachmentMeta {
 export interface ResourceClient {
   readonly baseUrl: string;
   readonly accessToken: string | null;
+  readonly maxFileAttachmentBytes: number;
   getPreviewUrl(filePath: string, version?: number): string;
   downloadFile(filePath: string): Promise<Blob>;
   uploadFile(dirPath: string, file: File): Promise<UploadResponse>;
@@ -87,6 +90,9 @@ export function createResourceClient(
   return {
     baseUrl,
     accessToken,
+    maxFileAttachmentBytes: isLocalRuntimeBaseUrl(baseUrl)
+      ? MAX_BROWSER_FILE_ATTACHMENT_BYTES
+      : MAX_FILE_ATTACHMENT_BYTES,
 
     getPreviewUrl(filePath: string, version?: number): string {
       const encodedPath = encodePathSegments(filePath);

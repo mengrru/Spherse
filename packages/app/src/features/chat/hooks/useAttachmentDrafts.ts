@@ -41,6 +41,7 @@ interface UseAttachmentDraftsOptions {
 
 export function useAttachmentDrafts({ sessionId, rpc, resources }: UseAttachmentDraftsOptions) {
   const { t } = useI18n();
+  const maxFileBytes = resources?.maxFileAttachmentBytes ?? MAX_FILE_ATTACHMENT_BYTES;
   const [drafts, setDrafts] = useState<DraftAttachment[]>([]);
   const draftsRef = useRef<DraftAttachment[]>([]);
   const draftRpcMapRef = useRef<Map<string, ProjectRpcClient>>(new Map());
@@ -233,11 +234,11 @@ export function useAttachmentDrafts({ sessionId, rpc, resources }: UseAttachment
         continue;
       }
       const isImage = isCompressibleImageFile(file);
-      if (!isImage && file.size > MAX_FILE_ATTACHMENT_BYTES) {
+      if (!isImage && file.size > maxFileBytes) {
         toast.error(
           t("chat.fileTooLarge", {
             name: displayName,
-            limit: formatAttachmentBytes(MAX_FILE_ATTACHMENT_BYTES),
+            limit: formatAttachmentBytes(maxFileBytes),
           }),
         );
         continue;

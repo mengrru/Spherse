@@ -39,7 +39,8 @@
 
 1. **常量导出**（与 `@spherse/core` 数值严格一致，加跨包测试钉死防漂移）：
    - `MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024`（图片附件上限，保持兼容）；
-   - `MAX_FILE_ATTACHMENT_BYTES = 100 * 1024 * 1024`（文件附件上限，对齐 DeepSeek OCR API 100 MiB 与 `server/routes/upload.ts`；Browser 端单文件 >50 MiB 会受 `PROJECT_ZIP_LIMITS` 全量备份重导入 50 MiB 单文件上限约束，属可接受权衡）；
+   - `MAX_FILE_ATTACHMENT_BYTES = 100 * 1024 * 1024`（Desktop / Web 文件附件上限，对齐 DeepSeek OCR API 100 MiB 与 `server/routes/upload.ts`）；
+   - `MAX_BROWSER_FILE_ATTACHMENT_BYTES = 20 * 1024 * 1024`（Browser 端文件附件上限，对齐 Browser `content.upload` 的 20 MiB，避免 Worker 内存峰值 OOM 及 `PROJECT_ZIP_LIMITS` 单文件 50 MiB 重导入冲突）；
    - `MAX_ATTACHMENTS_PER_MESSAGE = 10`（单条消息最多附件数）。
 2. **`chatAttachment` schema 扩展**（带长度上限防 JSONL/上下文膨胀，向后兼容存量 JSONL）：
    ```ts

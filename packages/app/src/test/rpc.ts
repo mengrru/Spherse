@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import type { RpcClientFrame, RpcServerFrame } from "@spherse/contracts";
+import { MAX_FILE_ATTACHMENT_BYTES, type RpcClientFrame, type RpcServerFrame } from "@spherse/contracts";
 import { RpcClient, type RpcCloseInfo, type RpcMethodMap, type RpcTransport } from "@spherse/rpc";
 import type { ResourceClient } from "../lib/rpc/resource-client";
 import type {
@@ -50,6 +50,7 @@ export function createMockResourceClient(
   return {
     baseUrl: "http://localhost:53972",
     accessToken: null,
+    maxFileAttachmentBytes: MAX_FILE_ATTACHMENT_BYTES,
     getPreviewUrl: vi.fn((p: string, v?: number) =>
       v !== undefined ? `http://localhost:53972/preview/${p}?v=${v}` : `http://localhost:53972/preview/${p}`,
     ),

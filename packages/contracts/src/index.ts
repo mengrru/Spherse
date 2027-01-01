@@ -107,6 +107,7 @@ export type { UploadResponse } from "./upload.js";
 export {
   MAX_ATTACHMENT_BYTES,
   MAX_FILE_ATTACHMENT_BYTES,
+  MAX_BROWSER_FILE_ATTACHMENT_BYTES,
   MAX_ATTACHMENTS_PER_MESSAGE,
 } from "./attachments.js";
 export type {

@@ -2,6 +2,7 @@ import { Type, type Static } from "@sinclair/typebox";
 
 export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 export const MAX_FILE_ATTACHMENT_BYTES = 100 * 1024 * 1024;
+export const MAX_BROWSER_FILE_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 export const MAX_ATTACHMENTS_PER_MESSAGE = 10;
 
 const chatAttachment = Type.Object({
