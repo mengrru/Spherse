@@ -15,17 +15,20 @@ const (
 )
 
 type RouterOptions struct {
-	Config            *config.Config
-	Auth              *AuthHandlers
-	Credits           *CreditsHandlers
-	LLM               *LLMHandlers
-	LLMTokens         *crypto.LLMTokenManager
-	ReadinessChecks   []ReadinessCheck
-	Logger            *slog.Logger
-	RateLimitRPS      rate.Limit
-	RateLimitBurst    int
-	LLMRateLimitRPS   rate.Limit
-	LLMRateLimitBurst int
+	Config             *config.Config
+	Auth               *AuthHandlers
+	Credits            *CreditsHandlers
+	LLM                *LLMHandlers
+	Sync               *SyncHandlers
+	LLMTokens          *crypto.LLMTokenManager
+	ReadinessChecks    []ReadinessCheck
+	Logger             *slog.Logger
+	RateLimitRPS       rate.Limit
+	RateLimitBurst     int
+	LLMRateLimitRPS    rate.Limit
+	LLMRateLimitBurst  int
+	SyncRateLimitRPS   rate.Limit
+	SyncRateLimitBurst int
 }
 
 func NewRouter(opts RouterOptions) http.Handler {
@@ -48,6 +51,14 @@ func NewRouter(opts RouterOptions) http.Handler {
 	}
 	if llmBurst == 0 {
 		llmBurst = 10
+	}
+	syncRPS := opts.SyncRateLimitRPS
+	syncBurst := opts.SyncRateLimitBurst
+	if syncRPS == 0 {
+		syncRPS = 10
+	}
+	if syncBurst == 0 {
+		syncBurst = 30
 	}
 
 	llmTokens := opts.LLMTokens
@@ -88,6 +99,28 @@ func NewRouter(opts RouterOptions) http.Handler {
 			),
 		),
 	)
+
+	syncHandler := opts.Sync
+	if syncHandler == nil {
+		syncHandler = NewSyncHandlers(nil, logger)
+	}
+	syncUserRate := newIPRateLimiter(syncRPS, syncBurst)
+	wrapSync := func(maxBytes int64, fn http.HandlerFunc) http.Handler {
+		var h http.Handler = fn
+		if maxBytes > 0 {
+			h = withMaxBodyBytes(maxBytes, h)
+		}
+		h = withSyncUserRateLimit(syncUserRate, h)
+		return opts.Auth.RequireAuth(h)
+	}
+	mux.Handle("GET /v1/spaces", wrapSync(0, syncHandler.HandleListSpaces))
+	mux.Handle("POST /v1/spaces", wrapSync(defaultSmallBodyBytes, syncHandler.HandleCreateSpace))
+	mux.Handle("GET /v1/spaces/{spaceId}", wrapSync(0, syncHandler.HandleGetSpace))
+	mux.Handle("DELETE /v1/spaces/{spaceId}", wrapSync(0, syncHandler.HandleDeleteSpace))
+	mux.Handle("GET /v1/spaces/{spaceId}/changes", wrapSync(0, syncHandler.HandleGetChanges))
+	mux.Handle("POST /v1/spaces/{spaceId}/blobs/presign-upload", wrapSync(defaultSmallBodyBytes, syncHandler.HandlePresignUpload))
+	mux.Handle("POST /v1/spaces/{spaceId}/blobs/presign-download", wrapSync(defaultSmallBodyBytes, syncHandler.HandlePresignDownload))
+	mux.Handle("POST /v1/spaces/{spaceId}/commits", wrapSync(syncCommitMaxBodyBytes, syncHandler.HandleCommit))
 
 	var handler http.Handler = mux
 	handler = withCSRF(opts.Config, handler)

@@ -19,6 +19,7 @@ import * as websocket from "./websocket.js";
 import * as rpc from "./rpc.js";
 import * as connection from "./connection.js";
 import * as cloudAuth from "./cloud-auth.js";
+import * as cloudSync from "./cloud-sync.js";
 import * as preview from "./preview.js";
 
 export const schemas = {
@@ -43,6 +44,7 @@ export const schemas = {
   ...rpc.schemas,
   ...connection.schemas,
   ...cloudAuth.schemas,
+  ...cloudSync.schemas,
   ...preview.schemas,
 } as const;
 
@@ -254,6 +256,39 @@ export type {
   CloudLlmTokenResponse,
   CloudCreditsBalanceResponse,
 } from "./cloud-auth.js";
+
+export {
+  parseCloudListSpacesResponse,
+  parseCloudCreateSpaceResponse,
+  parseCloudGetSpaceResponse,
+  parseCloudSpaceChangesResponse,
+  parseCloudPresignUploadResponse,
+  parseCloudPresignDownloadResponse,
+  parseCloudCommitResponse,
+  parseCloudRevisionConflictResponse,
+} from "./cloud-sync.js";
+export type {
+  CloudSpaceRole,
+  CloudSpaceSummary,
+  CloudSyncQuota,
+  CloudListSpacesResponse,
+  CloudCreateSpaceRequest,
+  CloudCreateSpaceResponse,
+  CloudGetSpaceResponse,
+  CloudFileEntry,
+  CloudSpaceChangesResponse,
+  CloudPresignUploadItem,
+  CloudPresignUploadRequest,
+  CloudPresignUploadEntry,
+  CloudPresignUploadResponse,
+  CloudPresignDownloadRequest,
+  CloudPresignDownloadEntry,
+  CloudPresignDownloadResponse,
+  CloudCommitOp,
+  CloudCommitRequest,
+  CloudCommitResponse,
+  CloudRevisionConflictResponse,
+} from "./cloud-sync.js";
 
 export { parsePreviewTicketResponse } from "./preview.js";
 export type { PreviewTicketResponse } from "./preview.js";

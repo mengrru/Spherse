@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/mengrru/Spherse/services/cloud/internal/blobstore"
 	"github.com/mengrru/Spherse/services/cloud/internal/config"
 	"github.com/mengrru/Spherse/services/cloud/internal/credits"
 	"github.com/mengrru/Spherse/services/cloud/internal/crypto"
@@ -19,6 +20,7 @@ import (
 	"github.com/mengrru/Spherse/services/cloud/internal/llm"
 	"github.com/mengrru/Spherse/services/cloud/internal/session"
 	"github.com/mengrru/Spherse/services/cloud/internal/supabase"
+	cloudsync "github.com/mengrru/Spherse/services/cloud/internal/sync"
 )
 
 func main() {
@@ -91,9 +93,41 @@ func run(logger *slog.Logger, levelVar *slog.LevelVar) error {
 		Logger:               logger,
 	})
 
+	var syncSvc *cloudsync.Service
+	if cfg.BlobStoreConfigured() {
+		blobs, err := blobstore.NewS3Store(blobstore.S3Config{
+			Endpoint:        cfg.BlobS3Endpoint,
+			Region:          cfg.BlobS3Region,
+			Bucket:          cfg.BlobS3Bucket,
+			AccessKeyID:     cfg.BlobS3AccessKeyID,
+			SecretAccessKey: cfg.BlobS3SecretAccessKey,
+			ForcePathStyle:  cfg.BlobS3ForcePathStyle,
+			HTTPClient:      httpClient,
+		})
+		if err != nil {
+			return fmt.Errorf("init blob store: %w", err)
+		}
+		syncSvc = cloudsync.NewService(cloudsync.ServiceOptions{
+			Store: cloudsync.NewPostgresStore(pool),
+			Blobs: blobs,
+			Quota: cloudsync.QuotaConfig{
+				MaxFileBytes:     cfg.SyncMaxFileBytes,
+				MaxSpaceBytes:    cfg.SyncMaxSpaceBytes,
+				MaxUserBytes:     cfg.SyncMaxUserBytes,
+				MaxSpacesPerUser: cfg.SyncMaxSpacesPerUser,
+			},
+			Logger: logger,
+		})
+	} else {
+		logger.Warn("BLOB_S3_* is not configured; /v1/spaces/* will return 503")
+	}
+
 	gcCtx, cancelGC := context.WithCancel(rootCtx)
 	sessMgr.StartGC(gcCtx)
 	creditsSvc.StartGC(gcCtx)
+	if syncSvc != nil {
+		syncSvc.StartGC(gcCtx)
+	}
 
 	drainCtx, cancelDrain := context.WithCancel(context.Background())
 	defer cancelDrain()
@@ -119,12 +153,19 @@ func run(logger *slog.Logger, levelVar *slog.LevelVar) error {
 		WithLLMTokenManager(llmTokens)
 	creditsHandlers := httpapi.NewCreditsHandlers(creditsSvc, logger)
 	llmHandlers := httpapi.NewLLMHandlers(llmProxy)
+	var syncHandlers *httpapi.SyncHandlers
+	if syncSvc != nil {
+		syncHandlers = httpapi.NewSyncHandlers(syncSvc, logger)
+	} else {
+		syncHandlers = httpapi.NewSyncHandlers(nil, logger)
+	}
 
 	router := httpapi.NewRouter(httpapi.RouterOptions{
 		Config:    cfg,
 		Auth:      authHandlers,
 		Credits:   creditsHandlers,
 		LLM:       llmHandlers,
+		Sync:      syncHandlers,
 		LLMTokens: llmTokens,
 		ReadinessChecks: []httpapi.ReadinessCheck{
 			pool.Ping,
@@ -156,6 +197,9 @@ func run(logger *slog.Logger, levelVar *slog.LevelVar) error {
 		cancelGC()
 		sessMgr.WaitBackground()
 		creditsSvc.WaitBackground()
+		if syncSvc != nil {
+			syncSvc.WaitBackground()
+		}
 		llmProxy.WaitBackground()
 	}
 

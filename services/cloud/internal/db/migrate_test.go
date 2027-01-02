@@ -45,4 +45,32 @@ func TestEmbeddedMigrationsContainSecurityControls(t *testing.T) {
 			t.Errorf("credits migration missing required clause %q", needle)
 		}
 	}
+
+	rawSync, err := fs.ReadFile(migrationFiles, "migrations/0003_init_cloud_sync.sql")
+	if err != nil {
+		t.Fatalf("read sync migration: %v", err)
+	}
+	syncSQL := string(rawSync)
+	requiredSync := []string{
+		"CREATE TABLE IF NOT EXISTS cloud.spaces",
+		"CREATE TABLE IF NOT EXISTS cloud.space_members",
+		"CREATE TABLE IF NOT EXISTS cloud.blobs",
+		"CREATE TABLE IF NOT EXISTS cloud.blob_gc_queue",
+		"CREATE TABLE IF NOT EXISTS cloud.space_files",
+		"CREATE TABLE IF NOT EXISTS cloud.space_revisions",
+		"uq_cloud_space_files_live_lower_path",
+		"uq_cloud_space_revisions_idempotency",
+		"REVOKE ALL ON ALL SEQUENCES IN SCHEMA cloud FROM PUBLIC",
+		"ALTER TABLE cloud.spaces ENABLE ROW LEVEL SECURITY",
+		"ALTER TABLE cloud.space_members ENABLE ROW LEVEL SECURITY",
+		"ALTER TABLE cloud.blobs ENABLE ROW LEVEL SECURITY",
+		"ALTER TABLE cloud.blob_gc_queue ENABLE ROW LEVEL SECURITY",
+		"ALTER TABLE cloud.space_files ENABLE ROW LEVEL SECURITY",
+		"ALTER TABLE cloud.space_revisions ENABLE ROW LEVEL SECURITY",
+	}
+	for _, needle := range requiredSync {
+		if !strings.Contains(syncSQL, needle) {
+			t.Errorf("sync migration missing required clause %q", needle)
+		}
+	}
 }

@@ -21,6 +21,11 @@ const (
 	DefaultMaxConcurrentLLMStreams = 3
 	DefaultDBMaxConns              = int32(10)
 	MaxDBMaxConns                  = int32(100)
+	DefaultBlobS3Region            = "auto"
+	DefaultSyncMaxFileBytes        = int64(20 << 20)
+	DefaultSyncMaxSpaceBytes       = int64(500 << 20)
+	DefaultSyncMaxUserBytes        = int64(1 << 30)
+	DefaultSyncMaxSpacesPerUser    = 20
 )
 
 type ModelPricingOverride struct {
@@ -63,6 +68,16 @@ type Config struct {
 	InitialCreditsMicro     int64
 	MaxConcurrentLLMStreams int
 	ModelPricingOverrides   map[string]ModelPricingOverride
+	BlobS3Endpoint          string
+	BlobS3Region            string
+	BlobS3Bucket            string
+	BlobS3AccessKeyID       string
+	BlobS3SecretAccessKey   string
+	BlobS3ForcePathStyle    bool
+	SyncMaxFileBytes        int64
+	SyncMaxSpaceBytes       int64
+	SyncMaxUserBytes        int64
+	SyncMaxSpacesPerUser    int
 }
 
 func LoadFromEnv() (*Config, error) {
@@ -203,6 +218,48 @@ func Load(getenv func(string) string) (*Config, error) {
 		return nil, fmt.Errorf("invalid CLOUD_LLM_PRICING_JSON: %w", err)
 	}
 
+	rawBlobEndpoint := strings.TrimSpace(getenv("BLOB_S3_ENDPOINT"))
+	blobBucket := strings.TrimSpace(getenv("BLOB_S3_BUCKET"))
+	blobAccessKey := strings.TrimSpace(getenv("BLOB_S3_ACCESS_KEY_ID"))
+	blobSecretKey := strings.TrimSpace(getenv("BLOB_S3_SECRET_ACCESS_KEY"))
+	blobRegion := strings.TrimSpace(getenv("BLOB_S3_REGION"))
+	if blobRegion == "" {
+		blobRegion = DefaultBlobS3Region
+	}
+	blobForcePathStyle, err := parseBoolDefault(getenv("BLOB_S3_FORCE_PATH_STYLE"), true)
+	if err != nil {
+		return nil, fmt.Errorf("invalid BLOB_S3_FORCE_PATH_STYLE: %w", err)
+	}
+	blobEndpoint := ""
+	anyBlobSet := rawBlobEndpoint != "" || blobBucket != "" || blobAccessKey != "" || blobSecretKey != ""
+	if anyBlobSet {
+		if rawBlobEndpoint == "" || blobBucket == "" || blobAccessKey == "" || blobSecretKey == "" {
+			return nil, errors.New("BLOB_S3_ENDPOINT, BLOB_S3_BUCKET, BLOB_S3_ACCESS_KEY_ID, and BLOB_S3_SECRET_ACCESS_KEY must all be set together")
+		}
+		parsedEndpoint, err := parseStrictBaseURL(rawBlobEndpoint, cloudEnv == "prod")
+		if err != nil {
+			return nil, fmt.Errorf("invalid BLOB_S3_ENDPOINT: %w", err)
+		}
+		blobEndpoint = parsedEndpoint
+	}
+
+	syncMaxFileBytes, err := parsePositiveInt64Default(getenv("CLOUD_SYNC_MAX_FILE_BYTES"), DefaultSyncMaxFileBytes)
+	if err != nil {
+		return nil, fmt.Errorf("invalid CLOUD_SYNC_MAX_FILE_BYTES: %w", err)
+	}
+	syncMaxSpaceBytes, err := parsePositiveInt64Default(getenv("CLOUD_SYNC_MAX_SPACE_BYTES"), DefaultSyncMaxSpaceBytes)
+	if err != nil {
+		return nil, fmt.Errorf("invalid CLOUD_SYNC_MAX_SPACE_BYTES: %w", err)
+	}
+	syncMaxUserBytes, err := parsePositiveInt64Default(getenv("CLOUD_SYNC_MAX_USER_BYTES"), DefaultSyncMaxUserBytes)
+	if err != nil {
+		return nil, fmt.Errorf("invalid CLOUD_SYNC_MAX_USER_BYTES: %w", err)
+	}
+	syncMaxSpacesPerUser, err := parsePositiveIntDefault(getenv("CLOUD_SYNC_MAX_SPACES_PER_USER"), DefaultSyncMaxSpacesPerUser)
+	if err != nil {
+		return nil, fmt.Errorf("invalid CLOUD_SYNC_MAX_SPACES_PER_USER: %w", err)
+	}
+
 	return &Config{
 		CloudEnv:                cloudEnv,
 		Port:                    port,
@@ -225,7 +282,21 @@ func Load(getenv func(string) string) (*Config, error) {
 		InitialCreditsMicro:     initialCreditsMicro,
 		MaxConcurrentLLMStreams: maxConcurrentStreams,
 		ModelPricingOverrides:   pricingOverrides,
+		BlobS3Endpoint:          blobEndpoint,
+		BlobS3Region:            blobRegion,
+		BlobS3Bucket:            blobBucket,
+		BlobS3AccessKeyID:       blobAccessKey,
+		BlobS3SecretAccessKey:   blobSecretKey,
+		BlobS3ForcePathStyle:    blobForcePathStyle,
+		SyncMaxFileBytes:        syncMaxFileBytes,
+		SyncMaxSpaceBytes:       syncMaxSpaceBytes,
+		SyncMaxUserBytes:        syncMaxUserBytes,
+		SyncMaxSpacesPerUser:    syncMaxSpacesPerUser,
 	}, nil
+}
+
+func (c *Config) BlobStoreConfigured() bool {
+	return c.BlobS3Endpoint != "" && c.BlobS3Bucket != "" && c.BlobS3AccessKeyID != "" && c.BlobS3SecretAccessKey != ""
 }
 
 func (c *Config) SecureCookies() bool {
@@ -334,6 +405,30 @@ func parseBoolDefault(raw string, fallback bool) (bool, error) {
 		return fallback, nil
 	}
 	return strconv.ParseBool(trimmed)
+}
+
+func parsePositiveInt64Default(raw string, fallback int64) (int64, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return fallback, nil
+	}
+	parsed, err := strconv.ParseInt(trimmed, 10, 64)
+	if err != nil || parsed <= 0 {
+		return 0, fmt.Errorf("must be a positive integer, got %q", raw)
+	}
+	return parsed, nil
+}
+
+func parsePositiveIntDefault(raw string, fallback int) (int, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return fallback, nil
+	}
+	parsed, err := strconv.Atoi(trimmed)
+	if err != nil || parsed <= 0 {
+		return 0, fmt.Errorf("must be a positive integer, got %q", raw)
+	}
+	return parsed, nil
 }
 
 func parseStrictBaseURL(raw string, requireHTTPS bool) (string, error) {
