@@ -90,11 +90,12 @@ mutation 名称描述业务动作，`fields` 只开放允许调用方写入的�
 
 | 目的 | HTML 页面 | Agent |
 |---|---|---|
-| 读取顶层业务值 | `spherse.data.get` | `read_data` 的 `key` 或 `path` |
-| 读取页面渲染所需集合 | `spherse.data.get` / `entries` | 不对应；Agent 应使用命名 query |
+| 带版本读取 / 条件刷新 | `spherse.data.read`（含 `version` / `ifVersion`） | `read_data`（含 `version` / `ifVersion`） |
+| 读取顶层业务值或局部路径 | `spherse.data.read({ key \| path })` | `read_data` 的 `key` 或 `path` |
+| 读取页面渲染所需全量状态 | `spherse.data.read({ path: "." })` | 不对应；Agent 应使用命名 query |
 | 发现结构和入口 | 不需要 | 首次调用 `read_data`，省略 `key`/`path` |
 | 按业务条件查询集合 | `spherse.data.query` | `query_data` |
-| 执行业务写入 | `spherse.data.mutate` | `mutate_data` |
+| 执行业务写入（支持 `ifVersion` CAS） | `spherse.data.mutate` | `mutate_data` |
 
 页面可以读取渲染所需的较完整状态，因为数据进入浏览器而不是 LLM 上下文。Agent 不应照搬页面读取方式；它应使用 query 只取当前任务需要的一页数据。
 
@@ -130,9 +131,10 @@ mutate_data({
 })
 ```
 
-mutation tool 返回 `{ version, result }`，其中 `result` 是新增、更新或删除后的业务对象。对可能重试的新增操作提供稳定 `idempotencyKey`，用于当前运行期间的重试防重。
+mutation tool 返回 `{ version, result }`，其中 `result` 是新增、更新或删除后的业务对象。
 
-如果 Agent 需要等待用户操作后重新检查状态，可用先前的 `version` 调 `read_data.ifVersion`；未变化时只返回 `unchanged`，减少重复数据进入上下文。
+- **何时传 `ifVersion`（乐观锁防覆盖）**：对依赖先前读到状态的读改写动作（`update` / `set` / 条件 `remove`），传入上次 `read_data` / `query_data` / `mutate_data` 返回的 `version` 作为 `ifVersion`；若期间被用户页面或其他 Agent 修改，会返回 `version conflict` 与最新 `currentVersion`，此时应重新 `read_data` / `query_data`、合并并发改动后再携新 `version` 重试（参数有变化时换新 `idempotencyKey`）。纯追加且不依赖当前状态的 `append` 可省略 `ifVersion`，但仍建议提供稳定 `idempotencyKey` 防重（幂等缓存命中时不会因文件版本前进误报冲突）。
+- **条件重读省上下文**：如果 Agent 需要等待用户操作后重新检查状态，可用先前的 `version` 调 `read_data.ifVersion`；未变化时返回 `{ version, unchanged: true }`，已变化时直接返回最新数据与新 `version`，无需二次往返。
 
 ## 页面写入方式
 
@@ -153,16 +155,54 @@ const reply = await spherse.data.mutate({
 renderReply(reply); // reply 包含 auto 生成的 id 和 createdAt
 ```
 
-UI SDK 的 `data.mutate` 直接返回业务对象：`append` 返回新增条目，`update` 返回更新后的条目，`remove` 返回被删除的条目，`set` 返回更新后的目标对象。
+UI SDK 的 `data.mutate` 默认直接返回业务对象：`append` 返回新增条目，`update` 返回更新后的条目，`remove` 返回被删除的条目，`set` 返回更新后的目标对象。
+
+**读改写并发保护**：当页面基于刚读到的状态执行 `update` / `set` / `remove`（或用 `data.set` 改标量/配置对象）时，用 `data.read` 或 `data.query` 记住当前 `version`，写入时传 `ifVersion` 和 `withVersion: true` 拿到新版本；遇 `e.code === "version_conflict"` 时重读最新状态、合并改动并重试（最多重试 3 次，遇 `rate_limited` 立即中止并提示用户）：
+
+```javascript
+let { version, value: state } = await spherse.data.read({ file: "forum.data.json", path: "." });
+
+async function closeThreadSafely(threadId) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const target = state.threads?.find((t) => t.id === threadId);
+    if (!target || target.status === "closed") return target ?? null;
+    try {
+      const res = await spherse.data.mutate({
+        file: "forum.data.json",
+        name: "setThreadStatus",
+        args: { id: threadId, status: "closed" },
+        ifVersion: version,
+        withVersion: true,
+      });
+      version = res.version;
+      return res.result;
+    } catch (e) {
+      if (e.code === "version_conflict" && attempt < 2) {
+        const fresh = await spherse.data.read({ file: "forum.data.json", path: "." });
+        version = fresh.version;
+        state = fresh.value;
+        continue;
+      }
+      if (e.code === "rate_limited") {
+        spherse.toast({ variant: "warning", message: "操作过于频繁，请稍后重试" });
+      }
+      throw e;
+    }
+  }
+}
+```
 
 不要用 `data.get` 读出整个数组、在页面中修改后再用 `data.set` 写回。该模式会覆盖页面读取之后由其他 Agent 或页面写入的变更。
 
-页面不能只处理自己的 mutation 返回值，还要订阅数据文件变化，使 Agent 或其他页面的写入及时反映到 UI：
+页面不能只处理自己的 mutation 返回值，还要订阅数据文件变化，使 Agent 或其他页面的写入及时反映到 UI（并用 `data.read` 同步刷新本地 `version` 与 `state`）：
 
 ```javascript
 async function render() {
-  const data = await spherse.data.entries({ file: "forum.data.json" });
-  renderForum(data);
+  const res = await spherse.data.read({ file: "forum.data.json", path: ".", ifVersion: version });
+  if (res.unchanged) return;
+  version = res.version;
+  state = res.value;
+  renderForum(state);
 }
 
 const unsubscribe = spherse.events.on(

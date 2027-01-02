@@ -53,7 +53,7 @@ export class DataService extends Service implements DataStore {
     file: string,
     name: string,
     args: Record<string, unknown>,
-    opts?: { idempotencyKey?: string; origin?: DataOrigin },
+    opts?: { idempotencyKey?: string; ifVersion?: string; origin?: DataOrigin },
   ): Promise<MutateResult> {
     return this.store.mutate(file, name, args, opts);
   }

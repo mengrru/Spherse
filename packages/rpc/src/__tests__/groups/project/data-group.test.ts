@@ -85,6 +85,10 @@ describe("rpc-data on a real core project", () => {
     expect(
       dataOf(await project.call("data.read", { file: "board.data.json", path: "nested", ifVersion: nested.version })),
     ).toMatchObject({ unchanged: true });
+    await project.call("data.rawSet", { file: "board.data.json", key: "score", value: 2 });
+    expect(
+      dataOf(await project.call("data.read", { file: "board.data.json", path: "nested", ifVersion: nested.version })),
+    ).toMatchObject({ value: { hp: 80 } });
     expect(await project.call("data.read", { file: "board.data.json", limit: 0 })).toMatchObject({
       ok: false,
       error: { code: -32602, message: "Invalid params for data.read" },
@@ -134,6 +138,44 @@ describe("rpc-data on a real core project", () => {
     const second = dataOf<{ result: unknown }>(await project.call("data.mutate", params));
     expect(second.result).toEqual(first.result);
     expect(await onDisk(project, "mut.data.json")).toMatchObject({ items: [{ title: "x" }] });
+
+    const currentVersion = dataOf<{ version: string }>(
+      await project.call("data.read", { file: "mut.data.json", path: "items" }),
+    ).version;
+    const matched = dataOf<{ version: string; result: { title: string } }>(
+      await project.call("data.mutate", {
+        file: "mut.data.json",
+        name: "addItem",
+        args: { title: "y" },
+        ifVersion: currentVersion,
+      }),
+    );
+    expect(matched.result.title).toBe("y");
+
+    const conflict = await project.call("data.mutate", {
+      file: "mut.data.json",
+      name: "addItem",
+      args: { title: "z" },
+      ifVersion: currentVersion,
+    });
+    expect(conflict).toMatchObject({
+      ok: false,
+      error: {
+        code: RpcErrorCode.AppInvalidState,
+        data: { code: "version_conflict", currentVersion: matched.version },
+      },
+    });
+
+    const shortVersion = await project.call("data.mutate", {
+      file: "mut.data.json",
+      name: "addItem",
+      args: { title: "bad" },
+      ifVersion: "short",
+    });
+    expect(shortVersion).toMatchObject({
+      ok: false,
+      error: { code: RpcErrorCode.InvalidParams },
+    });
   });
 
   it("data.query executes manifest queries with filtering and pagination on the real store", async () => {
@@ -355,10 +397,18 @@ describe("rpc-data error mapping", () => {
     await mounted.methods.get("data.query")?.handler({ ...ref, name: "list" }, conn);
     expect(query).toHaveBeenLastCalledWith("todos", "list", {}, undefined);
 
-    expect(await mounted.methods.get("data.mutate")?.handler({ ...ref, name: "add", args: { x: 1 }, idempotencyKey: "k1" }, conn)).toEqual(
-      { version: "v2", result: { done: true } },
+    expect(
+      await mounted.methods.get("data.mutate")?.handler(
+        { ...ref, name: "add", args: { x: 1 }, idempotencyKey: "k1", ifVersion: "12345678" },
+        conn,
+      ),
+    ).toEqual({ version: "v2", result: { done: true } });
+    expect(mutate).toHaveBeenCalledExactlyOnceWith(
+      "todos",
+      "add",
+      { x: 1 },
+      { origin: "sdk", idempotencyKey: "k1", ifVersion: "12345678" },
     );
-    expect(mutate).toHaveBeenCalledExactlyOnceWith("todos", "add", { x: 1 }, { origin: "sdk", idempotencyKey: "k1" });
     await mounted.methods.get("data.mutate")?.handler({ ...ref, name: "add" }, conn);
     expect(mutate).toHaveBeenLastCalledWith("todos", "add", {}, { origin: "sdk" });
 

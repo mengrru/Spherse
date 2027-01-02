@@ -35,6 +35,7 @@ interface LoadedDoc {
   doc: Record<string, unknown>;
   version: string;
   existed: boolean;
+  sizeBytes: number;
 }
 
 export interface CreateDataStoreOptions {
@@ -68,7 +69,7 @@ export function createDataStore(opts: CreateDataStoreOptions): DataStore {
       buf = await fsPort.readBinaryFile(rel);
     } catch (err) {
       if (isMissingFileError(err)) {
-        return { doc: {}, version: await sha256Hex(new Uint8Array(0)), existed: false };
+        return { doc: {}, version: await sha256Hex(new Uint8Array(0)), existed: false, sizeBytes: 0 };
       }
       throw err;
     }
@@ -84,7 +85,7 @@ export function createDataStore(opts: CreateDataStoreOptions): DataStore {
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
       throw new DataFileCorruptedError(rel);
     }
-    return { doc: parsed as Record<string, unknown>, version: await sha256Hex(buf), existed: true };
+    return { doc: parsed as Record<string, unknown>, version: await sha256Hex(buf), existed: true, sizeBytes: buf.length };
   }
 
   let pendingEvents: DataChangeEvent[] = [];
@@ -288,7 +289,7 @@ export function createDataStore(opts: CreateDataStoreOptions): DataStore {
     rel: string,
     name: string,
     args: Record<string, unknown>,
-    opts: { idempotencyKey?: string; origin?: DataOrigin } | undefined,
+    opts: { idempotencyKey?: string; ifVersion?: string; origin?: DataOrigin } | undefined,
   ): Promise<MutateResult> {
     const origin: DataOrigin = opts?.origin ?? "agent";
     const idemKey = opts?.idempotencyKey !== undefined ? `${name}\0${opts.idempotencyKey}` : undefined;
@@ -300,6 +301,9 @@ export function createDataStore(opts: CreateDataStoreOptions): DataStore {
       if (inFlight !== undefined) return inFlight as MutateResult;
 
       const loaded = await loadDoc(rel);
+      if (opts?.ifVersion !== undefined && loaded.version !== opts.ifVersion) {
+        throw new VersionConflictError(loaded.version);
+      }
       const manifest = readManifestFromDoc(loaded.doc);
       if (!manifest) {
         const rawManifest = Object.hasOwn(loaded.doc, "$manifest") ? loaded.doc.$manifest : undefined;
@@ -323,43 +327,24 @@ export function createDataStore(opts: CreateDataStoreOptions): DataStore {
     return result;
   }
 
+  function outlineFromLoaded(rel: string, loaded: LoadedDoc): OutlineResult {
+    const { doc, version, sizeBytes } = loaded;
+    const manifest = readManifestFromDoc(doc);
+    const health = checkManifestHealth(doc, manifest);
+    const cached = outlineCache.get(rel, version);
+    if (cached !== undefined) {
+      return { file: rel, sizeBytes, version, outline: cached, health };
+    }
+    const outline = buildOutline(doc, { file: rel, version, sizeBytes, manifest, health });
+    outlineCache.set(rel, version, outline);
+    return { file: rel, sizeBytes, version, outline, health };
+  }
+
   const store: DataStore = {
     async outline(file): Promise<OutlineResult> {
       const rel = resolveDataFile(projectRoot, file);
-      let sizeBytes = 0;
-      let buf: Uint8Array;
-      try {
-        buf = await fsPort.readBinaryFile(rel);
-        sizeBytes = buf.length;
-      } catch (err) {
-        if (!isMissingFileError(err)) throw err;
-        buf = new Uint8Array(0);
-      }
-      if (buf.length > MAX_FILE_SIZE) {
-        throw new Error(`data file exceeds 20MB limit: ${rel}`);
-      }
-      let doc: Record<string, unknown> = {};
-      let parsed: unknown;
-      try {
-        parsed = buf.length > 0 ? JSON.parse(utf8Decoder.decode(buf)) : {};
-      } catch {
-        throw new DataFileCorruptedError(rel);
-      }
-      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-        throw new DataFileCorruptedError(rel);
-      }
-      doc = parsed as Record<string, unknown>;
-      const version = await sha256Hex(buf);
-
-      const manifest = readManifestFromDoc(doc);
-      const health = checkManifestHealth(doc, manifest);
-      const cached = outlineCache.get(rel, version);
-      if (cached !== undefined) {
-        return { file: rel, sizeBytes, version, outline: cached, health };
-      }
-      const outline = buildOutline(doc, { file: rel, version, sizeBytes, manifest, health });
-      outlineCache.set(rel, version, outline);
-      return { file: rel, sizeBytes, version, outline, health };
+      const loaded = await loadDoc(rel);
+      return outlineFromLoaded(rel, loaded);
     },
 
     async read(file, opts): Promise<ReadResult> {
@@ -367,21 +352,20 @@ export function createDataStore(opts: CreateDataStoreOptions): DataStore {
       if (opts.key !== undefined && opts.path !== undefined) {
         throw new Error("key and path are mutually exclusive");
       }
-      const loaded = await loadDoc(rel);
-      if (opts.ifVersion !== undefined) {
-        if (loaded.version !== opts.ifVersion) {
-          throw new VersionConflictError(loaded.version);
-        }
-        return { version: loaded.version, unchanged: true };
-      }
       if (opts.key !== undefined) {
         if (typeof opts.key !== "string" || !opts.key) throw new Error("key must be a non-empty string");
         if (isReservedKey(opts.key)) throw new ForbiddenKeyError(opts.key);
+      }
+      const loaded = await loadDoc(rel);
+      if (opts.ifVersion !== undefined && loaded.version === opts.ifVersion) {
+        return { version: loaded.version, unchanged: true };
+      }
+      if (opts.key !== undefined) {
         const value = Object.hasOwn(loaded.doc, opts.key) ? loaded.doc[opts.key] : null;
         return { version: loaded.version, value };
       }
       if (opts.path === undefined) {
-        const o = await store.outline(file);
+        const o = outlineFromLoaded(rel, loaded);
         return { version: o.version, note: "outline", value: o.outline };
       }
       const result = getByDotPath(loaded.doc, opts.path);

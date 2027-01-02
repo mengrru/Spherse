@@ -39,10 +39,12 @@ const PAGE_HTML = [
   '<p>entries result: <span id="entries-result">--</span></p>',
   '<p>manifest write result: <span id="manifest-result">--</span></p>',
   '<p>mutate result: <span id="mutate-result">--</span></p>',
+  '<p>cas result: <span id="cas-result">--</span></p>',
   '<button id="btn-parallel">Parallel writes</button>',
   '<button id="btn-entries">Entries</button>',
   '<button id="btn-set-manifest">Set $manifest</button>',
   '<button id="btn-mutate">Mutate addTodo x10</button>',
+  '<button id="btn-cas">CAS optimistic concurrency</button>',
   "<script>",
   "const DATA_FILE = 'board.data.json';",
   "function spherseCall(action, params) {",
@@ -83,6 +85,38 @@ const PAGE_HTML = [
   "  const ids = results.filter((r) => r !== 'FAIL' && /^[0-9a-f-]{36}$/.test(r.id)).length;",
   "  const entries = await spherseCall('data.entries', { file: DATA_FILE });",
   "  document.getElementById('mutate-result').textContent = 'fails=' + fails + ' ids=' + ids + ' todos=' + entries.todos.length;",
+  "};",
+  "document.getElementById('btn-cas').onclick = async function () {",
+  "  const r0 = await window.spherse.data.read({ file: DATA_FILE, path: '.' });",
+  "  const s1 = await window.spherse.data.set({ file: DATA_FILE, key: 'counter', value: 1, ifVersion: r0.version, withVersion: true });",
+  "  const m1 = await window.spherse.data.mutate({ file: DATA_FILE, name: 'addTodo', args: { title: 'cas-1' }, ifVersion: s1.version, withVersion: true });",
+  "  let conflictOk = false;",
+  "  let currentVersion = '';",
+  "  try {",
+  "    await window.spherse.data.mutate({ file: DATA_FILE, name: 'addTodo', args: { title: 'stale' }, ifVersion: s1.version });",
+  "  } catch (e) {",
+  "    conflictOk = e.message === 'version_conflict' && e.code === 'version_conflict' && e.currentVersion === m1.version;",
+  "    currentVersion = e.currentVersion || '';",
+  "  }",
+  "  const m2 = await window.spherse.data.mutate({ file: DATA_FILE, name: 'addTodo', args: { title: 'cas-retry' }, ifVersion: currentVersion, withVersion: true });",
+  "  const d1 = await window.spherse.data.delete({ file: DATA_FILE, key: 'counter', ifVersion: m2.version, withVersion: true });",
+  "  const same = await window.spherse.data.read({ file: DATA_FILE, key: 'counter', ifVersion: d1.version });",
+  "  const fresh = await window.spherse.data.read({ file: DATA_FILE, key: 'counter', ifVersion: s1.version });",
+  "  let validationOk = false;",
+  "  try {",
+  "    await window.spherse.data.mutate({ file: DATA_FILE, name: 'addTodo', args: {} });",
+  "  } catch (e) {",
+  "    validationOk = e.code === 'validation_failed' && typeof e.fields?.title === 'string';",
+  "  }",
+  "  document.getElementById('cas-result').textContent = JSON.stringify({",
+  "    conflictOk,",
+  "    retryOk: m2.result && m2.result.title === 'cas-retry' && m2.version !== m1.version,",
+  "    deleteOk: d1.deleted === true && d1.version !== m2.version,",
+  "    unchanged: same.unchanged === true,",
+  "    freshValue: fresh.value,",
+  "    freshVersionMatch: fresh.version === d1.version && fresh.unchanged === undefined,",
+  "    validationOk,",
+  "  });",
   "};",
   "</script></body></html>",
 ].join("\n");
@@ -186,6 +220,30 @@ test("data.entries excludes $-prefixed keys; $-key writes are rejected", async (
 
     await frame.locator("#btn-set-manifest").click();
     await expect(frame.locator("#manifest-result")).toContainText("rejected", { timeout: 15_000 });
+  } finally {
+    await closeApp(app);
+  }
+});
+
+test("UI SDK data.read, ifVersion/withVersion CAS, and fine-grained error codes work end-to-end", async () => {
+  const project = await createProject();
+  const { app, page } = await launchAppWithProject(project);
+
+  try {
+    const frame = await openBoardPage(page, project.projectId);
+    await frame.locator("#btn-cas").click();
+    await expect(frame.locator("#cas-result")).toContainText('"conflictOk":true', { timeout: 15_000 });
+    await expect(frame.locator("#cas-result")).toContainText('"retryOk":true');
+    await expect(frame.locator("#cas-result")).toContainText('"deleteOk":true');
+    await expect(frame.locator("#cas-result")).toContainText('"unchanged":true');
+    await expect(frame.locator("#cas-result")).toContainText('"freshValue":null');
+    await expect(frame.locator("#cas-result")).toContainText('"freshVersionMatch":true');
+    await expect(frame.locator("#cas-result")).toContainText('"validationOk":true');
+
+    const onDisk = JSON.parse(await readFile(path.join(project.root, "board.data.json"), "utf8"));
+    expect(onDisk).not.toHaveProperty("counter");
+    expect(onDisk.todos).toHaveLength(2);
+    expect((onDisk.todos as Array<{ title: string }>).map((t) => t.title)).toEqual(["cas-1", "cas-retry"]);
   } finally {
     await closeApp(app);
   }

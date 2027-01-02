@@ -16,6 +16,7 @@ let confirmFrameTimestamps = new WeakMap<MessageEventSource, number[]>();
 let confirmCancelCooldown = new WeakMap<MessageEventSource, number>();
 
 export const RATE_LIMIT_WHITELIST: ReadonlySet<string> = new Set([
+  "data.read",
   "data.get",
   "data.keys",
   "data.entries",

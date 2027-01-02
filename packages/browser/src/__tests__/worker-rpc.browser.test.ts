@@ -4,6 +4,7 @@ import {
   busScope,
   chatScope,
   GLOBAL_BUS_PROJECT_ID,
+  RpcErrorCode,
   rpcMethodSchemas,
   type ConnectionCapabilitiesResponse,
   type RpcClientFrame,
@@ -492,6 +493,59 @@ describe("browser worker rpc", () => {
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(eventsA).toEqual([]);
     removeA();
+  });
+
+  it("propagates data.mutate ifVersion conflicts and conditional data.read over Worker RPC", async () => {
+    await client.call("content.save", {
+      projectId,
+      path: "cas.data.json",
+      content: JSON.stringify({
+        $manifest: {
+          version: 1,
+          mutations: {
+            addItem: { op: "append", path: "items", fields: { title: { type: "string", required: true } } },
+          },
+        },
+        items: [],
+      }),
+    });
+
+    const initial = await client.call<{ version: string }>("data.read", {
+      projectId,
+      file: "cas.data.json",
+      path: "items",
+    });
+    const first = await client.call<{ version: string; result: { title: string } }>("data.mutate", {
+      projectId,
+      file: "cas.data.json",
+      name: "addItem",
+      args: { title: "one" },
+      ifVersion: initial.version,
+    });
+    expect(first.result.title).toBe("one");
+
+    await expect(
+      client.call("data.mutate", {
+        projectId,
+        file: "cas.data.json",
+        name: "addItem",
+        args: { title: "stale" },
+        ifVersion: initial.version,
+      }),
+    ).rejects.toMatchObject({
+      code: RpcErrorCode.AppInvalidState,
+      data: { code: "version_conflict", currentVersion: first.version },
+    });
+
+    const refreshed = await client.call<{ version: string; unchanged?: boolean; total?: number }>("data.read", {
+      projectId,
+      file: "cas.data.json",
+      path: "items",
+      ifVersion: initial.version,
+    });
+    expect(refreshed.unchanged).toBeUndefined();
+    expect(refreshed.version).toBe(first.version);
+    expect(refreshed.total).toBe(1);
   });
 
   it("serves preview resources and project zip exports over the Worker binary channel", async () => {

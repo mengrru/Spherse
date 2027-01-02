@@ -390,6 +390,8 @@ export const RESULT_SAMPLES = {
     { version: DATA_VERSION, value: 1 },
     { version: DATA_VERSION, value: { hp: 80 } },
     { version: DATA_VERSION, unchanged: true },
+    { version: DATA_VERSION, value: [{ id: "1" }], total: 2, offset: 0, limit: 1, truncated: true, note: "array sliced" },
+    { version: DATA_VERSION, note: "outline", value: "$outline of board.data.json" },
   ],
   "data.query": [
     { version: DATA_VERSION, value: [{ id: "1", title: "x" }], total: 1, count: 1, pagination: "cursor" },

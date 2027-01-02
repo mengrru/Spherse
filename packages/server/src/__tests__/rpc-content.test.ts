@@ -231,13 +231,14 @@ describe("rpc content methods", () => {
     expect(dataStore.read).toHaveBeenCalledWith("todos", { key: "a1", limit: 5 });
   });
 
-  it("data.mutate invokes mutation with sdk origin", async () => {
+  it("data.mutate invokes mutation with sdk origin and optional ifVersion", async () => {
     const frame = await call("data.mutate", {
       projectId: "p1",
       file: "todos",
       name: "add",
       args: { x: 1 },
       idempotencyKey: "k1",
+      ifVersion: "12345678",
     });
     expect(frame).toMatchObject({ type: "result", ok: true });
     expect(frame.data).toEqual({ version: "v2", result: { done: true } });
@@ -245,7 +246,7 @@ describe("rpc content methods", () => {
       "todos",
       "add",
       { x: 1 },
-      { origin: "sdk", idempotencyKey: "k1" },
+      { origin: "sdk", idempotencyKey: "k1", ifVersion: "12345678" },
     );
   });
 

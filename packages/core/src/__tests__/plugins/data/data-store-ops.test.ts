@@ -7,6 +7,7 @@ import { NodeFsPort } from "@spherse/storage/node";
 import { FileWriteMutex } from "../../../utils/file-write-mutex.js";
 import { createSilentLogger } from "../../../logger.js";
 import {
+  DataFileCorruptedError,
   DataValidationError,
   ForbiddenKeyError,
   ManifestStaleError,
@@ -117,12 +118,41 @@ describe("DataStore.outline / read", () => {
     expect((r2.value as unknown[]).length).toBe(1);
   });
 
-  it("ifVersion: unchanged short-circuit and conflict", async () => {
+  it("ifVersion: unchanged short-circuit, fresh data on change (path & outline), reserved key & corrupted/missing boundaries", async () => {
     const r1 = await store.read(FILE, { path: "stats" });
-    const same = await store.read(FILE, { path: "stats", ifVersion: r1.version! });
-    expect(same.unchanged).toBe(true);
-    await store.rawSet(FILE, "extra", 1);
-    await expect(store.read(FILE, { path: "stats", ifVersion: r1.version! })).rejects.toThrow(VersionConflictError);
+    const same = await store.read(FILE, { path: "stats", ifVersion: r1.version });
+    expect(same).toEqual({ version: r1.version, unchanged: true });
+
+    const outlineSame = await store.read(FILE, { ifVersion: r1.version });
+    expect(outlineSame).toEqual({ version: r1.version, unchanged: true });
+
+    await expect(store.read(FILE, { key: "$manifest", ifVersion: r1.version })).rejects.toThrow(ForbiddenKeyError);
+
+    const w = await store.rawSet(FILE, "extra", 1);
+    const changed = await store.read(FILE, { path: "stats", ifVersion: r1.version });
+    expect(changed.unchanged).toBeUndefined();
+    expect(changed.version).toBe(w.version);
+    expect(changed.value).toEqual({ hp: 100 });
+
+    const changedOutline = await store.read(FILE, { ifVersion: r1.version });
+    expect(changedOutline.unchanged).toBeUndefined();
+    expect(changedOutline.version).toBe(w.version);
+    expect(changedOutline.note).toBe("outline");
+    expect(String(changedOutline.value)).toContain("extra");
+
+    const missingFirst = await store.read("brand-new.data.json", { key: "score" });
+    expect(missingFirst.value).toBeNull();
+    const missingSame = await store.read("brand-new.data.json", { key: "score", ifVersion: missingFirst.version });
+    expect(missingSame).toEqual({ version: missingFirst.version, unchanged: true });
+    await store.rawSet("brand-new.data.json", "score", 7);
+    const missingChanged = await store.read("brand-new.data.json", { key: "score", ifVersion: missingFirst.version });
+    expect(missingChanged.unchanged).toBeUndefined();
+    expect(missingChanged.value).toBe(7);
+
+    await fs.writeFile(abs("bad-cond.data.json"), "{half");
+    await expect(store.read("bad-cond.data.json", { path: ".", ifVersion: r1.version })).rejects.toThrow(
+      DataFileCorruptedError,
+    );
   });
 
   it("corrupted file reported, not auto-repaired", async () => {
@@ -286,5 +316,76 @@ describe("DataStore.mutate", () => {
     delete doc.todos;
     await fs.writeFile(abs(FILE), JSON.stringify(doc, null, 2));
     await expect(store.mutate(FILE, "addTodo", { title: "x" })).rejects.toThrow(ManifestStaleError);
+  });
+
+  it("ifVersion: succeeds on matching version, rejects stale with currentVersion without modifying disk or idempotency cache", async () => {
+    const r0 = await store.read(FILE, { path: "stats" });
+    const m1 = await store.mutate(FILE, "resetStats", { hp: 80 }, { ifVersion: r0.version });
+    expect(m1.result).toEqual({ hp: 80 });
+    expect(m1.version).not.toBe(r0.version);
+
+    let caught: unknown;
+    try {
+      await store.mutate(FILE, "resetStats", { hp: 10 }, { ifVersion: r0.version, idempotencyKey: "cas-1" });
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(VersionConflictError);
+    expect((caught as VersionConflictError).currentVersion).toBe(m1.version);
+    expect((await store.read(FILE, { path: "stats" })).value).toEqual({ hp: 80 });
+
+    const m2 = await store.mutate(FILE, "resetStats", { hp: 10 }, { ifVersion: m1.version, idempotencyKey: "cas-1" });
+    expect(m2.result).toEqual({ hp: 10 });
+  });
+
+  it("ifVersion + idempotencyKey: idempotent retry returns cached result even after file version advances", async () => {
+    const r0 = await store.read(FILE, { path: "todos" });
+    const first = await store.mutate(
+      FILE,
+      "addTodo",
+      { title: "once" },
+      { ifVersion: r0.version, idempotencyKey: "idem-cas" },
+    );
+    await store.mutate(FILE, "addTodo", { title: "later" });
+    const retry = await store.mutate(
+      FILE,
+      "addTodo",
+      { title: "once" },
+      { ifVersion: r0.version, idempotencyKey: "idem-cas" },
+    );
+    expect(retry).toEqual(first);
+    expect((await store.read(FILE, { path: "todos" })).total).toBe(2);
+  });
+
+  it("ifVersion: concurrent mutations with the same base version allow only one winner", async () => {
+    const base = (await store.read(FILE, { path: "stats" })).version;
+    const settled = await Promise.allSettled([
+      store.mutate(FILE, "resetStats", { hp: 1 }, { ifVersion: base }),
+      store.mutate(FILE, "resetStats", { hp: 2 }, { ifVersion: base }),
+      store.mutate(FILE, "resetStats", { hp: 3 }, { ifVersion: base }),
+    ]);
+    const wins = settled.filter((s) => s.status === "fulfilled");
+    const conflicts = settled.filter((s) => s.status === "rejected" && s.reason instanceof VersionConflictError);
+    expect(wins).toHaveLength(1);
+    expect(conflicts).toHaveLength(2);
+  });
+
+  it("ifVersion: conflict takes precedence over missing file manifest lookup and stale manifest, while corrupted JSON still throws DataFileCorruptedError", async () => {
+    await expect(
+      store.mutate("missing.data.json", "addTodo", { title: "x" }, { ifVersion: "0".repeat(64) }),
+    ).rejects.toThrow(VersionConflictError);
+
+    const v0 = (await store.read(FILE, { path: "todos" })).version;
+    const doc = JSON.parse(await fs.readFile(abs(FILE), "utf8"));
+    delete doc.todos;
+    await fs.writeFile(abs(FILE), JSON.stringify(doc, null, 2));
+    await expect(store.mutate(FILE, "addTodo", { title: "x" }, { ifVersion: v0 })).rejects.toThrow(
+      VersionConflictError,
+    );
+
+    await fs.writeFile(abs("bad-mut.data.json"), "{half");
+    await expect(
+      store.mutate("bad-mut.data.json", "addTodo", { title: "x" }, { ifVersion: "0".repeat(64) }),
+    ).rejects.toThrow(DataFileCorruptedError);
   });
 });
