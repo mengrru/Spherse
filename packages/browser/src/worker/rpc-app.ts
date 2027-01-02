@@ -32,14 +32,24 @@ import {
   skillsGroup,
   skillsMarketplaceGroup,
   skillsMarketplaceInstallGroup,
+  syncAppGroup,
+  syncProjectGroup,
   triggersGroup,
   type ConnectionGroupConfig,
   type MarketplaceGroupConfig,
   type SettingsGlobalGroupConfig,
   type SkillsMarketplaceGroupConfig,
   type SkillsMarketplaceInstallGroupConfig,
+  type SyncAppGroupConfig,
+  type SyncProjectGroupConfig,
 } from "@spherse/rpc/methods";
-import { busAgentSessionChannels, busFsWatchChannel, busTriggerChannel } from "@spherse/rpc/bus";
+import {
+  busAgentSessionChannels,
+  busFsWatchChannel,
+  busSyncChannel,
+  busTriggerChannel,
+  type SyncBusChannelConfig,
+} from "@spherse/rpc/bus";
 import {
   applyModelSettings,
   createModelSettingsPort,
@@ -57,7 +67,14 @@ import {
   type RpcBusSource,
   type RpcRegistry,
 } from "@spherse/rpc/registry";
+import {
+  createHttpCloudSyncClient,
+  type CloudSyncClient,
+  type SyncStateStore,
+} from "@spherse/sync";
 import { BrowserProjectRegistry } from "./registry.js";
+import { deleteOpfsSyncState } from "./opfs-sync-state-store.js";
+import { BrowserSyncManager } from "./sync-manager.js";
 import {
   attachmentsGroup,
   browserProjectsGroup,
@@ -92,6 +109,10 @@ export interface BrowserRpcAppOptions {
   marketplace?: BrowserMarketplaceOptions;
   cloudApiBaseUrl?: string;
   cloudFetchFn?: typeof fetch;
+  cloudSyncClient?: CloudSyncClient;
+  createSyncStateStore?: (dirName: string) => SyncStateStore;
+  syncDebounceMs?: number;
+  syncPollIntervalMs?: number;
 }
 
 const MODEL_SETTINGS_FILE = `${storageScope()}spherse-model-settings.json`;
@@ -130,9 +151,12 @@ type AppRpcConfig = ConnectionGroupConfig &
   SettingsGlobalGroupConfig &
   SkillsMarketplaceGroupConfig &
   MarketplaceGroupConfig &
-  BrowserProjectsGroupConfig;
+  BrowserProjectsGroupConfig &
+  Partial<SyncAppGroupConfig>;
 
-type ProjectRpcConfig = SkillsMarketplaceInstallGroupConfig;
+type ProjectRpcConfig = SkillsMarketplaceInstallGroupConfig &
+  Partial<SyncProjectGroupConfig> &
+  Partial<SyncBusChannelConfig>;
 
 function toCoreLogger(logger: RpcLogger): Logger {
   const forward =
@@ -163,6 +187,7 @@ export class BrowserRpcApp {
   private readonly dispatcher: RpcDispatcher;
   private readonly bus: RpcBusSource;
   private readonly logger: RpcLogger;
+  private readonly syncManager: BrowserSyncManager | null;
   private readonly handlers = new Set<RpcConnectionHandler>();
   private disposePromise: Promise<void> | null = null;
   private disposed = false;
@@ -174,6 +199,7 @@ export class BrowserRpcApp {
     appRpc: RpcRegistry;
     projectMethods: ProjectMethodIndex;
     logger: RpcLogger;
+    syncManager: BrowserSyncManager | null;
   }) {
     const { registry } = options;
     this.host = options.host;
@@ -182,6 +208,7 @@ export class BrowserRpcApp {
     this.appRpc = options.appRpc;
     this.projectMethods = options.projectMethods;
     this.logger = options.logger;
+    this.syncManager = options.syncManager;
     this.dispatcher = new RpcDispatcher({
       appMethods: this.appRpc.methods,
       projectMethods: this.projectMethods,
@@ -242,18 +269,69 @@ export class BrowserRpcApp {
         listProjects: () => registry.listRecords().map((record) => record.handle),
         logger,
       });
+
+      const cloudSyncClient =
+        options.cloudSyncClient ??
+        (cloudApiBase
+          ? createHttpCloudSyncClient({
+              apiBaseUrl: cloudApiBase,
+              credentials: "include",
+              clientHeader: "browser",
+              fetchImpl: options.cloudFetchFn,
+            })
+          : null);
+
+      const syncManager = cloudSyncClient
+        ? new BrowserSyncManager({
+            cloudClient: cloudSyncClient,
+            logger,
+            getProjectRecord: (projectId) => registry.get(projectId),
+            createFromCloudSpace: (baseName, hydrate) =>
+              registry.createFromCloudSpace(baseName, hydrate),
+            createStateStore: options.createSyncStateStore,
+            debounceMs: options.syncDebounceMs,
+            pollIntervalMs: options.syncPollIntervalMs,
+          })
+        : null;
+
+      const appGroups: readonly AnyRpcGroup[] = syncManager
+        ? [...APP_GROUPS, syncAppGroup]
+        : APP_GROUPS;
+      const projectGroups: readonly AnyRpcGroup[] = syncManager
+        ? [...PROJECT_GROUPS, syncProjectGroup]
+        : PROJECT_GROUPS;
+      const projectChannels: readonly AnyRpcChannel[] = syncManager
+        ? [...PROJECT_CHANNELS, busSyncChannel]
+        : PROJECT_CHANNELS;
+
       registry = new BrowserProjectRegistry<ProjectRpcConfig>(coreLogger, host, {
         chatHub: hub,
         fanout,
-        groups: PROJECT_GROUPS,
-        channels: PROJECT_CHANNELS,
-        config: { skillsMarketplace: skillMarketplace },
+        groups: projectGroups,
+        channels: projectChannels,
+        config: {
+          skillsMarketplace: skillMarketplace,
+          ...(syncManager
+            ? {
+                sync: syncManager.asProjectPort(),
+                syncBus: syncManager.asBusSource(),
+              }
+            : {}),
+        },
         logger,
+        ...(syncManager
+          ? {
+              onProjectOpened: async (record) => {
+                await syncManager.attachProject(record);
+              },
+            }
+          : {}),
+        onProjectDeleted: (dirName) => deleteOpfsSyncState(dirName),
       });
       fanout.onRunConfigChange(modelSettings.get().text);
-      const projectMethods = projectMethodIndex(PROJECT_GROUPS);
+      const projectMethods = projectMethodIndex(projectGroups);
       const appRpc = await attachAppRpc<AppRpcConfig>(host.ctx, {
-        groups: APP_GROUPS,
+        groups: appGroups,
         config: {
           authRequired: false,
           appVersion: options.appVersion ?? null,
@@ -266,6 +344,7 @@ export class BrowserRpcApp {
             onRunConfigChange: fanout.onRunConfigChange,
             onCloudAuthChange: (authenticated) => {
               if (!authenticated) cloudTokenProvider?.clear();
+              syncManager?.setAuthenticated(authenticated);
             },
             logger,
           }),
@@ -277,6 +356,7 @@ export class BrowserRpcApp {
           projectMarketplace,
           promptMarketplace,
           installProject: ({ zipBytes }) => registry.installFromZip(zipBytes),
+          ...(syncManager ? { syncApp: syncManager.asAppPort() } : {}),
         },
       });
       assertDisjointMethodNames(appRpc.methods, projectMethods);
@@ -288,6 +368,7 @@ export class BrowserRpcApp {
         appRpc,
         projectMethods,
         logger,
+        syncManager,
       });
     } catch (err) {
       await host.dispose();
@@ -461,6 +542,7 @@ export class BrowserRpcApp {
         }
       }
       this.handlers.clear();
+      this.syncManager?.dispose();
       await this.registry.closeAll();
       await flushOpfsJsonWrites();
       await this.host.dispose();

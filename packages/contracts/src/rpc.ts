@@ -117,7 +117,7 @@ export function isRpcPongFrame(payload: unknown): payload is RpcPongFrame {
 
 const CHAT_SCOPE_PREFIX = "chat";
 
-export const BUS_CHANNELS = ["trigger", "agent", "session", "fs-watch", "debug"] as const;
+export const BUS_CHANNELS = ["trigger", "agent", "session", "fs-watch", "debug", "sync"] as const;
 
 export type BusChannelScope = (typeof BUS_CHANNELS)[number];
 

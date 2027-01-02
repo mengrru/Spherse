@@ -16,6 +16,7 @@ import * as promptMarketplace from "./prompt-marketplace.js";
 import * as debug from "./debug.js";
 import * as bus from "./bus.js";
 import * as connection from "./connection.js";
+import * as cloudSync from "./cloud-sync.js";
 
 const schemas = {
   ...common.schemas,
@@ -35,7 +36,8 @@ const schemas = {
   ...debug.schemas,
   ...bus.schemas,
   ...connection.schemas,
-} as typeof common.schemas & typeof agents.schemas & typeof sessions.schemas & typeof content.schemas & typeof data.schemas & typeof fileTree.schemas & typeof upload.schemas & typeof attachments.schemas & typeof settings.schemas & typeof schedules.schemas & typeof skills.schemas & typeof marketplace.schemas & typeof projectMarketplace.schemas & typeof promptMarketplace.schemas & typeof debug.schemas & typeof bus.schemas & typeof connection.schemas;
+  ...cloudSync.schemas,
+} as typeof common.schemas & typeof agents.schemas & typeof sessions.schemas & typeof content.schemas & typeof data.schemas & typeof fileTree.schemas & typeof upload.schemas & typeof attachments.schemas & typeof settings.schemas & typeof schedules.schemas & typeof skills.schemas & typeof marketplace.schemas & typeof projectMarketplace.schemas & typeof promptMarketplace.schemas & typeof debug.schemas & typeof bus.schemas & typeof connection.schemas & typeof cloudSync.schemas;
 
 export interface RpcMethodSchema {
   params: TSchema;
@@ -541,6 +543,68 @@ export const rpcMethodSchemas = {
       ok: Type.Boolean(),
       cleanupDeferred: Type.Optional(Type.Boolean()),
     }),
+  },
+  "sync.getStatus": {
+    params: Type.Object({ projectId: Type.String({ minLength: 1 }) }, { additionalProperties: false }),
+    result: schemas.syncStatusSnapshot,
+  },
+  "sync.enable": {
+    params: Type.Object(
+      {
+        projectId: Type.String({ minLength: 1 }),
+        spaceName: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
+      },
+      { additionalProperties: false },
+    ),
+    result: schemas.syncCycleResult,
+  },
+  "sync.bind": {
+    params: Type.Object(
+      {
+        projectId: Type.String({ minLength: 1 }),
+        cloudSpaceId: Type.String({ minLength: 1 }),
+      },
+      { additionalProperties: false },
+    ),
+    result: schemas.syncCycleResult,
+  },
+  "sync.unbind": {
+    params: Type.Object({ projectId: Type.String({ minLength: 1 }) }, { additionalProperties: false }),
+    result: schemas.okResponse,
+  },
+  "sync.deleteCloudSpace": {
+    params: Type.Object({ projectId: Type.String({ minLength: 1 }) }, { additionalProperties: false }),
+    result: schemas.okResponse,
+  },
+  "sync.syncNow": {
+    params: Type.Object({ projectId: Type.String({ minLength: 1 }) }, { additionalProperties: false }),
+    result: schemas.syncCycleResult,
+  },
+  "sync.resolveConflict": {
+    params: Type.Object(
+      {
+        projectId: Type.String({ minLength: 1 }),
+        canonicalPath: Type.String({ minLength: 1 }),
+        choice: schemas.syncConflictChoice,
+      },
+      { additionalProperties: false },
+    ),
+    result: schemas.syncResolveConflictResponse,
+  },
+  "sync.listCloudSpaces": {
+    params: Type.Object({}, { additionalProperties: false }),
+    result: schemas.syncListCloudSpacesResponse,
+  },
+  "sync.pullCloudSpace": {
+    params: Type.Object(
+      { cloudSpaceId: Type.String({ minLength: 1 }) },
+      { additionalProperties: false },
+    ),
+    result: schemas.syncPullCloudSpaceResponse,
+  },
+  "sync.onForegroundResume": {
+    params: Type.Object({}, { additionalProperties: false }),
+    result: schemas.okResponse,
   },
 } as const satisfies Record<string, RpcMethodSchema>;
 

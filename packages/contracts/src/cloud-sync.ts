@@ -148,6 +148,78 @@ const cloudRevisionConflictResponse = Type.Object({
   conflicts: Type.Optional(Type.Array(Type.String())),
 });
 
+const syncPhase = Type.Union([
+  Type.Literal("unbound"),
+  Type.Literal("idle"),
+  Type.Literal("syncing"),
+  Type.Literal("paused_deleted"),
+  Type.Literal("paused_forbidden"),
+  Type.Literal("error"),
+]);
+
+const syncPendingConflict = Type.Object({
+  canonicalPath: Type.String({ minLength: 1 }),
+  conflictPath: Type.String({ minLength: 1 }),
+  detectedAt: Type.Number(),
+});
+
+const syncSkippedOversizedFile = Type.Object({
+  path: Type.String({ minLength: 1 }),
+  sizeBytes: Type.Integer({ minimum: 0 }),
+});
+
+const syncErrorInfo = Type.Object({
+  code: Type.String({ minLength: 1 }),
+  message: Type.String(),
+});
+
+const syncStatusSnapshot = Type.Object({
+  phase: syncPhase,
+  cloudSpaceId: Type.Union([Type.String({ minLength: 1 }), Type.Null()]),
+  cloudSpaceName: Type.Union([Type.String({ minLength: 1 }), Type.Null()]),
+  role: Type.Union([cloudSpaceRole, Type.Null()]),
+  lastSyncedRevision: Type.Integer({ minimum: 0 }),
+  lastSyncedAt: Type.Union([Type.Number(), Type.Null()]),
+  pendingConflicts: Type.Array(syncPendingConflict),
+  skippedOversized: Type.Array(syncSkippedOversizedFile),
+  quota: Type.Union([cloudSyncQuota, Type.Null()]),
+  lastError: Type.Union([syncErrorInfo, Type.Null()]),
+});
+
+const syncCycleResult = Type.Object({
+  pulled: Type.Array(Type.String()),
+  pushed: Type.Array(Type.String()),
+  deletedLocal: Type.Array(Type.String()),
+  deletedRemote: Type.Array(Type.String()),
+  conflicts: Type.Array(syncPendingConflict),
+  merged: Type.Array(Type.String()),
+  headRevision: Type.Integer({ minimum: 0 }),
+  skippedOversized: Type.Array(syncSkippedOversizedFile),
+});
+
+const syncConflictChoice = Type.Union([
+  Type.Literal("keep-remote"),
+  Type.Literal("keep-local"),
+]);
+
+const syncResolveConflictResponse = Type.Object({
+  resolved: Type.Boolean(),
+  status: syncStatusSnapshot,
+  result: Type.Optional(syncCycleResult),
+});
+
+const syncListCloudSpacesResponse = Type.Object({
+  spaces: Type.Array(cloudSpaceSummary),
+  quota: cloudSyncQuota,
+  boundProjects: Type.Record(Type.String(), Type.String()),
+});
+
+const syncPullCloudSpaceResponse = Type.Object({
+  projectId: Type.String({ minLength: 1 }),
+  projectRoot: Type.String({ minLength: 1 }),
+  name: Type.String({ minLength: 1 }),
+});
+
 export const schemas = {
   cloudSpaceRole,
   cloudSpaceSummary,
@@ -169,6 +241,16 @@ export const schemas = {
   cloudCommitRequest,
   cloudCommitResponse,
   cloudRevisionConflictResponse,
+  syncPhase,
+  syncPendingConflict,
+  syncSkippedOversizedFile,
+  syncErrorInfo,
+  syncStatusSnapshot,
+  syncCycleResult,
+  syncConflictChoice,
+  syncResolveConflictResponse,
+  syncListCloudSpacesResponse,
+  syncPullCloudSpaceResponse,
 } as const;
 
 export type CloudSpaceRole = Static<typeof cloudSpaceRole>;
@@ -191,6 +273,16 @@ export type CloudCommitOp = Static<typeof cloudCommitOp>;
 export type CloudCommitRequest = Static<typeof cloudCommitRequest>;
 export type CloudCommitResponse = Static<typeof cloudCommitResponse>;
 export type CloudRevisionConflictResponse = Static<typeof cloudRevisionConflictResponse>;
+export type SyncPhaseContract = Static<typeof syncPhase>;
+export type SyncPendingConflictContract = Static<typeof syncPendingConflict>;
+export type SyncSkippedOversizedFileContract = Static<typeof syncSkippedOversizedFile>;
+export type SyncErrorInfoContract = Static<typeof syncErrorInfo>;
+export type SyncStatusSnapshotContract = Static<typeof syncStatusSnapshot>;
+export type SyncCycleResultContract = Static<typeof syncCycleResult>;
+export type SyncConflictChoiceContract = Static<typeof syncConflictChoice>;
+export type SyncResolveConflictResponse = Static<typeof syncResolveConflictResponse>;
+export type SyncListCloudSpacesResponse = Static<typeof syncListCloudSpacesResponse>;
+export type SyncPullCloudSpaceResponse = Static<typeof syncPullCloudSpaceResponse>;
 
 export function parseCloudListSpacesResponse(payload: unknown): CloudListSpacesResponse {
   return parseContract(cloudListSpacesResponse, payload);

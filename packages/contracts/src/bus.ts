@@ -1,5 +1,6 @@
 import { Type, type Static } from "@sinclair/typebox";
 import { parseContract } from "./common.js";
+import { schemas as cloudSyncSchemas } from "./cloud-sync.js";
 import { triggerEntry } from "./trigger.js";
 
 const triggerTriggeredPayload = Type.Object({
@@ -53,6 +54,24 @@ export const debugLogEvent = Type.Object({
 });
 export type DebugLogEvent = Static<typeof debugLogEvent>;
 
+export const syncPulledEvent = Type.Object({
+  paths: Type.Array(Type.String()),
+  headRevision: Type.Integer({ minimum: 0 }),
+});
+export type SyncPulledEvent = Static<typeof syncPulledEvent>;
+
+export const syncBusEvent = Type.Union([
+  Type.Object({
+    type: Type.Literal("status"),
+    payload: cloudSyncSchemas.syncStatusSnapshot,
+  }),
+  Type.Object({
+    type: Type.Literal("pulled"),
+    payload: syncPulledEvent,
+  }),
+]);
+export type SyncBusEvent = Static<typeof syncBusEvent>;
+
 const triggerServerEvent = Type.Union([
   Type.Object({
     type: Type.Literal("trigger_triggered"),
@@ -81,6 +100,8 @@ export const schemas = {
   sessionUpdatedPayload,
   fsWatchChangeEvent,
   debugLogEvent,
+  syncPulledEvent,
+  syncBusEvent,
   triggerServerEvent,
 } as const;
 

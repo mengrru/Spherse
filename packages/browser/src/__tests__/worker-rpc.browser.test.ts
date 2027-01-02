@@ -695,7 +695,7 @@ describe("browser worker rpc", () => {
     expect(app.appRpc.channels.size).toBe(0);
   });
 
-  it("serves the whole contract map except server-only and gated MCP methods", async () => {
+  it("serves the whole contract map except server-only, gated MCP, and unconfigured sync methods", async () => {
     const served = new Set([...app.appRpc.methods.keys(), ...app.projectMethods.keys()]);
 
     expect(served.size).toBe(85 + 6);
@@ -704,6 +704,16 @@ describe("browser worker rpc", () => {
       "agents.updateMcp",
       "images.export",
       "skills.install",
+      "sync.bind",
+      "sync.deleteCloudSpace",
+      "sync.enable",
+      "sync.getStatus",
+      "sync.listCloudSpaces",
+      "sync.onForegroundResume",
+      "sync.pullCloudSpace",
+      "sync.resolveConflict",
+      "sync.syncNow",
+      "sync.unbind",
     ]);
     expect(app.registry.get(projectId)!.handle.ctx.get("mcp")).toBeUndefined();
     await expect(client.call("agents.getMcp", { projectId, id: "a1" })).rejects.toMatchObject({

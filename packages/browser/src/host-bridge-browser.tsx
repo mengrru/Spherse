@@ -37,7 +37,7 @@ export function createBrowserHostBridge(options: CreateBrowserHostBridgeOptions 
   const rpcClient = getSharedRpcClient(window.location.origin, () => null);
   const typed = createTypedRpcClient(rpcClient);
   const channel = resolveBrowserChannel();
-  const auth = createBrowserAuthApi({
+  const rawAuth = createBrowserAuthApi({
     onSyncAuthToRuntime: async (authenticated) => {
       await typed.call("settings.syncCloudAuth", { authenticated });
     },
@@ -45,6 +45,21 @@ export function createBrowserHostBridge(options: CreateBrowserHostBridgeOptions 
     onForegroundResume: options.onForegroundResume,
     onBeforeOAuthNavigate: options.onBeforeOAuthNavigate ?? (() => gracefulStopDefaultRuntimeWorker()),
   });
+  const unsubSyncResume =
+    rawAuth && options.onForegroundResume
+      ? options.onForegroundResume(() => {
+          void typed.call("sync.onForegroundResume").catch(() => undefined);
+        })
+      : undefined;
+  const auth = rawAuth
+    ? {
+        ...rawAuth,
+        dispose: () => {
+          unsubSyncResume?.();
+          rawAuth.dispose?.();
+        },
+      }
+    : undefined;
   const previewSandbox = createBrowserPreviewSandbox({
     readPreview: readPreviewFromDefaultRuntimeWorker,
   });

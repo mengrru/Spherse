@@ -239,6 +239,8 @@ export type {
   AgentUpdatedEvent,
   SessionUpdatedEvent,
   FsWatchChangeEvent,
+  SyncPulledEvent,
+  SyncBusEvent,
 } from "./bus.js";
 
 export { rpcMethodSchemas, type RpcMethodName, type RpcMethodSchema } from "./rpc-methods.js";
@@ -288,6 +290,16 @@ export type {
   CloudCommitRequest,
   CloudCommitResponse,
   CloudRevisionConflictResponse,
+  SyncPhaseContract,
+  SyncPendingConflictContract,
+  SyncSkippedOversizedFileContract,
+  SyncErrorInfoContract,
+  SyncStatusSnapshotContract,
+  SyncCycleResultContract,
+  SyncConflictChoiceContract,
+  SyncResolveConflictResponse,
+  SyncListCloudSpacesResponse,
+  SyncPullCloudSpaceResponse,
 } from "./cloud-sync.js";
 
 export { parsePreviewTicketResponse } from "./preview.js";

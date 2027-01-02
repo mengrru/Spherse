@@ -15,6 +15,8 @@ import { settingsProjectGroup } from "../methods/settings-project-group.js";
 import { skillsGroup } from "../methods/skills-group.js";
 import { skillsMarketplaceGroup } from "../methods/skills-marketplace-group.js";
 import { skillsMarketplaceInstallGroup } from "../methods/skills-marketplace-install-group.js";
+import { syncAppGroup } from "../methods/sync-app-group.js";
+import { syncProjectGroup } from "../methods/sync-project-group.js";
 import { triggersGroup } from "../methods/triggers-group.js";
 import { RESULT_SAMPLES } from "./method-result-samples.js";
 
@@ -35,6 +37,8 @@ const BASE_GROUPS = [
   settingsGlobalGroup,
   skillsMarketplaceGroup,
   marketplaceGroup,
+  syncProjectGroup,
+  syncAppGroup,
 ];
 
 const SERVER_ONLY = [
@@ -67,11 +71,11 @@ describe("rpc method schema map", () => {
     }
   });
 
-  it("partitions into 87 base, 2 server-only and 6 browser-only methods with no key left over", () => {
+  it("partitions into 97 base, 2 server-only and 6 browser-only methods with no key left over", () => {
     const base = baseMethods();
     const owners = [base, new Set(SERVER_ONLY), new Set(BROWSER_ONLY)];
 
-    expect([base.size, SERVER_ONLY.length, BROWSER_ONLY.length]).toEqual([87, 2, 6]);
+    expect([base.size, SERVER_ONLY.length, BROWSER_ONLY.length]).toEqual([97, 2, 6]);
 
     for (const method of Object.keys(rpcMethodSchemas)) {
       expect(
@@ -79,7 +83,7 @@ describe("rpc method schema map", () => {
         `${method} must belong to exactly one of the base groups, the server-only list or the browser-only list`,
       ).toHaveLength(1);
     }
-    expect(Object.keys(rpcMethodSchemas)).toHaveLength(95);
+    expect(Object.keys(rpcMethodSchemas)).toHaveLength(105);
   });
 });
 

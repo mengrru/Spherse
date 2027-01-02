@@ -23,6 +23,7 @@
     "@spherse/rpc": "*",
     "@spherse/sdk": "*",
     "@spherse/storage": "*",
+    "@spherse/sync": "*",
     "@spherse/app": "*",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

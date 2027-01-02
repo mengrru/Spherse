@@ -42,9 +42,7 @@ export async function readOpfsJson<T>(filename: string, fallback: T): Promise<T>
   }
 }
 
-export function writeOpfsJson(filename: string, value: unknown): Promise<void> {
-  const payload = JSON.stringify(value, null, 2);
-  const task = getWorkerOpfsRootPort().then((port) => port.writeFile(filename, payload));
+export function trackOpfsWrite<T>(task: Promise<T>): Promise<T> {
   const tracked = task.then(
     () => undefined,
     () => undefined,
@@ -54,4 +52,10 @@ export function writeOpfsJson(filename: string, value: unknown): Promise<void> {
     pendingWrites.delete(tracked);
   });
   return task;
+}
+
+export function writeOpfsJson(filename: string, value: unknown): Promise<void> {
+  const payload = JSON.stringify(value, null, 2);
+  const task = getWorkerOpfsRootPort().then((port) => port.writeFile(filename, payload));
+  return trackOpfsWrite(task);
 }

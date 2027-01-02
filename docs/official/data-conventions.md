@@ -14,6 +14,7 @@ settings 按分区持久化（见 [ADR-0015](../dev/decisions/0015-settings-part
 | mobileAccess | 同文件顶层 `mobileAccess` | `{ enabled, mode?, publicDomain? }`（token 存于顶层 `serverToken`） |
 | serverToken / openProjects / lastActiveProject | 同文件顶层 key | host 侧数据；`serverToken` 为 server 鉴权唯一凭据 |
 | web / browser 通用偏好与项目索引 | web：`localStorage` `spherse:prefs`（`web-dev.spherse.app` / `web.spherse.app` 独立 Origin 隔离）；browser：OPFS `${storageScope()}spherse-registry.json` 与 `localStorage` `spherse:prefs${scope}` / `spherse:last-active-project${scope}` | 通用偏好 `{ locale, tabsEnabled, theme }`（`theme` 缺省 `"system"`，web 旧 key `spherse:settings` 首读迁移删除）；browser 项目索引持久化于 OPFS（含 `projects` 与延迟清理队列 `pendingDeletes?`） |
+| browser 云同步本地基线 | OPFS `${storageScope()}spherse-sync/{dirName}.{a,b}.json` | A/B 双槽交替落盘（单调递增 `generation`，读时取较高合法槽防撕裂），不落入 `.spherse/`；删除本地项目时随目录清理 |
 | legacy `settings` key | — | 旧版本顶层 `settings` 由 `migrate-legacy-settings.ts` 幂等拆分后删除 |
 
 ## 项目目录布局
