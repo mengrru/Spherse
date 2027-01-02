@@ -14,7 +14,7 @@ import { useReconnectedSync } from "../hooks/useReconnectedSync";
 import { useProjectRpc } from "../lib/use-connection";
 import { fetchAndSyncBasicInfo, invalidateBasicInfo } from "../queries/basic-info";
 import { invalidateCloudSyncStatus, setCloudSyncStatusCache } from "../queries/cloud-sync";
-import { invalidateProjectFileQueries } from "../queries/content";
+import { invalidateProjectFileQueriesBatch } from "../queries/content";
 import { invalidateCustomSidePanel } from "../queries/custom-side-panel";
 import { invalidateFloatingPanels } from "../queries/floating-panels";
 import { invalidateProjectSkillQueries } from "../queries/skills";
@@ -22,6 +22,7 @@ import { invalidateThemeSettings, THEME_SETTINGS_CSS_PATH } from "../queries/the
 import { invalidateWelcomePage } from "../queries/welcome-page";
 import { queryClient } from "../queries/client";
 import { projectQueryKeys } from "../queries/keys";
+import { getProjectGeneration, isCurrentProjectGeneration } from "../queries/project/lifecycle";
 import { useAppStore } from "../stores/app-store";
 import { PROJECT_CONFIG_PATH } from "./ProjectConfigQueryBridge";
 
@@ -41,7 +42,8 @@ export function ProjectSyncBridge() {
   const { t } = useI18n();
   const rpcRef = useRef(rpc);
   const tRef = useRef(t);
-  const prevConflictCountRef = useRef(0);
+  const mountGenRef = useRef(getProjectGeneration(projectId));
+  const notifiedConflictsRef = useRef<Set<string>>(new Set());
   const prevPhaseRef = useRef<SyncPhaseContract | null>(null);
 
   useEffect(() => {
@@ -53,11 +55,20 @@ export function ProjectSyncBridge() {
   }, [t]);
 
   useEffect(() => {
-    prevConflictCountRef.current = 0;
-    prevPhaseRef.current = null;
+    mountGenRef.current = getProjectGeneration(projectId);
+    const cached = queryClient.getQueryData<SyncStatusSnapshotContract>(
+      projectQueryKeys.cloudSync(projectId),
+    );
+    notifiedConflictsRef.current = new Set(
+      cached?.pendingConflicts.map((c) => c.conflictPath) ?? [],
+    );
+    prevPhaseRef.current = cached?.phase ?? null;
   }, [projectId]);
 
   useBusSubscription(projectId, "sync", (eventType, rawPayload) => {
+    const gen = mountGenRef.current;
+    if (!isCurrentProjectGeneration(projectId, gen)) return;
+
     if (eventType === "status") {
       let status: SyncStatusSnapshotContract;
       try {
@@ -65,13 +76,21 @@ export function ProjectSyncBridge() {
       } catch {
         return;
       }
-      setCloudSyncStatusCache(projectId, status);
+      setCloudSyncStatusCache(projectId, status, gen);
 
-      const nextConflictCount = status.pendingConflicts.length;
-      if (nextConflictCount > prevConflictCountRef.current) {
-        toast.warning(tRef.current("cloud-sync.conflicts.notice", { count: nextConflictCount }));
+      const currentPaths = new Set(status.pendingConflicts.map((c) => c.conflictPath));
+      let newlyDetected = 0;
+      for (const path of currentPaths) {
+        if (!notifiedConflictsRef.current.has(path)) {
+          newlyDetected += 1;
+        }
       }
-      prevConflictCountRef.current = nextConflictCount;
+      if (newlyDetected > 0) {
+        toast.warning(
+          tRef.current("cloud-sync.conflicts.notice", { count: status.pendingConflicts.length }),
+        );
+      }
+      notifiedConflictsRef.current = currentPaths;
 
       if (status.phase !== prevPhaseRef.current) {
         if (status.phase === "paused_deleted") {
@@ -92,6 +111,7 @@ export function ProjectSyncBridge() {
         return;
       }
 
+      const normalizedPaths: string[] = [];
       let configChanged = false;
       let skillsChanged = false;
       let themeChanged = false;
@@ -99,12 +119,14 @@ export function ProjectSyncBridge() {
 
       for (const rawPath of parsed.paths) {
         const path = rawPath.replace(/\\/g, "/");
-        void invalidateProjectFileQueries(projectId, path);
+        normalizedPaths.push(path);
         if (path.toLowerCase() === PROJECT_CONFIG_PATH) configChanged = true;
         if (isSkillPath(path)) skillsChanged = true;
         if (path.toLowerCase() === THEME_SETTINGS_CSS_PATH) themeChanged = true;
         if (isAgentPath(path)) agentsChanged = true;
       }
+
+      void invalidateProjectFileQueriesBatch(projectId, normalizedPaths);
 
       if (configChanged) {
         void invalidateWelcomePage(projectId);
@@ -134,7 +156,7 @@ export function ProjectSyncBridge() {
   });
 
   useReconnectedSync(() => {
-    void invalidateCloudSyncStatus(projectId);
+    void invalidateCloudSyncStatus(projectId, mountGenRef.current);
   });
 
   return null;

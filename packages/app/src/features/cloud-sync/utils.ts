@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useHostBridge } from "../../context/host-bridge-context";
 import type { CloudAuthState } from "../../lib/host-bridge";
 
@@ -15,7 +15,10 @@ export function formatSyncBytes(bytes: number): string {
   return `${value.toFixed(digits)} ${units[idx]}`;
 }
 
-export function useCloudAuthState(active: boolean): CloudAuthState {
+export function useCloudAuthState(active: boolean): {
+  state: CloudAuthState;
+  retry: () => void;
+} {
   const bridge = useHostBridge();
   const auth = bridge.auth;
   const [state, setState] = useState<CloudAuthState>(() =>
@@ -23,19 +26,44 @@ export function useCloudAuthState(active: boolean): CloudAuthState {
   );
 
   useEffect(() => {
-    if (!active || !auth) return;
+    if (!auth) return;
     let mounted = true;
     const unsubscribe = auth.onAuthStateChange((next) => {
       if (mounted) setState(next);
-    });
-    void auth.getAuthState().then((initial) => {
-      if (mounted) setState(initial);
     });
     return () => {
       mounted = false;
       unsubscribe();
     };
+  }, [auth]);
+
+  useEffect(() => {
+    if (!active || !auth) return;
+    let mounted = true;
+    void auth
+      .getAuthState()
+      .then((initial) => {
+        if (mounted) setState(initial);
+      })
+      .catch(() => {
+        if (mounted) setState({ status: "error", code: "network" });
+      });
+    return () => {
+      mounted = false;
+    };
   }, [active, auth]);
 
-  return auth ? state : { status: "signed-out" };
+  const retry = useCallback(() => {
+    if (!auth) return;
+    setState({ status: "loading" });
+    void auth
+      .refreshAuthState()
+      .then((next) => setState(next))
+      .catch(() => setState({ status: "error", code: "network" }));
+  }, [auth]);
+
+  return {
+    state: auth ? state : { status: "signed-out" },
+    retry,
+  };
 }

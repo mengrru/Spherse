@@ -66,7 +66,7 @@
 
 - `side-panel-store`（`spherse:side-panel:pinned`）与 `custom-side-panel-store`（`spherse:custom-side-panel:active-by-project`）独立于 `app-store`
 - **query key** 统一 `["projects", projectId, ...]`（`queries/keys.ts`）；`clearProjectQueries` 按 `generation++ → cancelQueries → removeQueries` 防迟到写入
-- **总线 `bus-store`**：经共享 RPC client（`lib/rpc/shared.ts`，按 `baseUrl` 管理连接与动态 token）订阅 `bus:{projectId}:{channel}`（`trigger`/`agent`/`session`/`fs-watch` 及全局 `bus:__global__:debug`）
+- **总线 `bus-store`**：经共享 RPC client（`lib/rpc/shared.ts`，按 `baseUrl` 管理连接与动态 token）订阅 `bus:{projectId}:{channel}`（`trigger`/`agent`/`session`/`fs-watch`/`sync` 及全局 `bus:__global__:debug`）
   - `init(bridge)` 经串行链与代次守卫防竞态；status 覆及 `idle`/`connecting`/`open`/`closed`/`failed`/`fatal`；browser 端无 `debug` 通道（-32000 静默吞掉），`fs-watch` 桌面与 browser 均可用
 
 | 失效桥 | 通道 | 动作 |

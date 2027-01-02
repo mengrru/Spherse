@@ -1983,6 +1983,12 @@ export const zhCN = {
   "cloud-sync.signInRequired": "请先登录 Spherse 账号以使用空间云同步。",
   // 跳转至账号设置按钮
   "cloud-sync.openAccountSettings": "前往登录",
+  // 云同步状态或登录态加载中文案
+  "cloud-sync.loading": "正在加载云同步状态...",
+  // 登录态校验失败提示
+  "cloud-sync.authError": "无法检查登录状态，请检查网络后重试。",
+  // 获取当前空间同步状态失败提示
+  "cloud-sync.loadStatusFailed": "无法获取同步状态，请重试。",
   // 同步状态文案：未绑定
   "cloud-sync.status.unbound": "未开启云同步",
   // 同步状态文案：已同步/空闲

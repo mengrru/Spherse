@@ -10,6 +10,7 @@ import type {
 import type { GlobalRpcClient, ProjectRpcClient } from "../lib/rpc/typed";
 import { queryClient } from "./client";
 import { cloudSyncQueryKeys, projectQueryKeys } from "./keys";
+import { getProjectGeneration, isCurrentProjectGeneration } from "./project/lifecycle";
 
 export function useCloudSyncStatus(
   projectId: string | null,
@@ -26,11 +27,21 @@ export function useCloudSyncStatus(
 export function setCloudSyncStatusCache(
   projectId: string,
   status: SyncStatusSnapshotContract,
+  generation?: number,
 ): void {
+  if (generation !== undefined && !isCurrentProjectGeneration(projectId, generation)) {
+    return;
+  }
   queryClient.setQueryData(projectQueryKeys.cloudSync(projectId), status);
 }
 
-export async function invalidateCloudSyncStatus(projectId: string): Promise<void> {
+export async function invalidateCloudSyncStatus(
+  projectId: string,
+  generation?: number,
+): Promise<void> {
+  if (generation !== undefined && !isCurrentProjectGeneration(projectId, generation)) {
+    return;
+  }
   await queryClient.invalidateQueries({ queryKey: projectQueryKeys.cloudSync(projectId) });
 }
 
@@ -52,11 +63,12 @@ export async function enableCloudSync(
   rpc: ProjectRpcClient,
   spaceName?: string,
 ): Promise<SyncCycleResultContract> {
+  const generation = getProjectGeneration(projectId);
   const result = await rpc.call(
     "sync.enable",
     spaceName !== undefined ? { spaceName } : undefined,
   );
-  await Promise.all([invalidateCloudSyncStatus(projectId), invalidateCloudSpaces()]);
+  await Promise.all([invalidateCloudSyncStatus(projectId, generation), invalidateCloudSpaces()]);
   return result;
 }
 
@@ -65,8 +77,9 @@ export async function bindCloudSync(
   rpc: ProjectRpcClient,
   cloudSpaceId: string,
 ): Promise<SyncCycleResultContract> {
+  const generation = getProjectGeneration(projectId);
   const result = await rpc.call("sync.bind", { cloudSpaceId });
-  await Promise.all([invalidateCloudSyncStatus(projectId), invalidateCloudSpaces()]);
+  await Promise.all([invalidateCloudSyncStatus(projectId, generation), invalidateCloudSpaces()]);
   return result;
 }
 
@@ -74,24 +87,27 @@ export async function unbindCloudSync(
   projectId: string,
   rpc: ProjectRpcClient,
 ): Promise<void> {
+  const generation = getProjectGeneration(projectId);
   await rpc.call("sync.unbind");
-  await Promise.all([invalidateCloudSyncStatus(projectId), invalidateCloudSpaces()]);
+  await Promise.all([invalidateCloudSyncStatus(projectId, generation), invalidateCloudSpaces()]);
 }
 
 export async function deleteCloudSpace(
   projectId: string,
   rpc: ProjectRpcClient,
 ): Promise<void> {
+  const generation = getProjectGeneration(projectId);
   await rpc.call("sync.deleteCloudSpace");
-  await Promise.all([invalidateCloudSyncStatus(projectId), invalidateCloudSpaces()]);
+  await Promise.all([invalidateCloudSyncStatus(projectId, generation), invalidateCloudSpaces()]);
 }
 
 export async function triggerSyncNow(
   projectId: string,
   rpc: ProjectRpcClient,
 ): Promise<SyncCycleResultContract> {
+  const generation = getProjectGeneration(projectId);
   const result = await rpc.call("sync.syncNow");
-  await invalidateCloudSyncStatus(projectId);
+  await invalidateCloudSyncStatus(projectId, generation);
   return result;
 }
 
@@ -101,8 +117,9 @@ export async function resolveSyncConflict(
   canonicalPath: string,
   choice: SyncConflictChoiceContract,
 ): Promise<SyncResolveConflictResponse> {
+  const generation = getProjectGeneration(projectId);
   const response = await rpc.call("sync.resolveConflict", { canonicalPath, choice });
-  setCloudSyncStatusCache(projectId, response.status);
+  setCloudSyncStatusCache(projectId, response.status, generation);
   return response;
 }
 

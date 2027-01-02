@@ -26,7 +26,6 @@ import {
   CheckIcon,
   ChevronsUpDownIcon,
   CloudDownloadIcon,
-  CloudIcon,
   FolderOpenIcon,
   GlobeIcon,
   Trash2Icon,
@@ -333,7 +332,6 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
                         setCloudSyncSettingsProjectId(activeProjectId);
                       }}
                     >
-                      <CloudIcon className="me-1.5 size-3.5" />
                       {t("project-panel.settings.cloudSync")}
                     </DropdownMenuItem>
                   )}

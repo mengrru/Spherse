@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
 import http from "node:http";
+import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,6 +10,7 @@ import { installMiniRpcHook, rpcCall, setupMiniRpc } from "./helpers/mini-rpc";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const BROWSER_PKG_DIR = resolve(__dirname, "..");
+const browserRequire = createRequire(resolve(BROWSER_PKG_DIR, "package.json"));
 
 interface MockFileRecord {
   path: string;
@@ -97,48 +99,50 @@ async function startMockCloudServer(): Promise<MockCloudServer> {
     res.end(JSON.stringify(payload));
   };
 
-  const server = http.createServer(async (req, res) => {
-    const origin = req.headers.origin ?? "*";
-    res.setHeader("Access-Control-Allow-Origin", origin);
-    res.setHeader("Access-Control-Allow-Credentials", "true");
-    res.setHeader(
-      "Access-Control-Allow-Headers",
-      "Content-Type, Accept, Authorization, X-Spherse-Client, x-amz-checksum-sha256",
-    );
-    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+  const server = http.createServer((req, res) => {
+    void (async () => {
+      const origin = req.headers.origin ?? "*";
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Access-Control-Allow-Credentials", "true");
+      res.setHeader(
+        "Access-Control-Allow-Headers",
+        "Content-Type, Accept, Authorization, X-Spherse-Client, x-amz-checksum-sha256",
+      );
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
 
-    if (req.method === "OPTIONS") {
-      res.writeHead(204);
-      res.end();
-      return;
-    }
+      if (req.method === "OPTIONS") {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
 
-    const url = new URL(req.url ?? "/", "http://127.0.0.1");
-    const pathname = url.pathname;
+      const url = new URL(req.url ?? "/", "http://127.0.0.1");
+      const pathname = url.pathname;
 
-    if (req.method === "GET" && pathname === "/v1/auth/me") {
-      sendJson(res, 200, {
-        authenticated: true,
-        user: {
-          id: userId,
-          email: "e2e@example.com",
-          displayName: "E2E User",
-          avatarUrl: null,
-          provider: "github",
-        },
-      });
-      return;
-    }
+      if (req.method === "GET" && pathname === "/v1/auth/me") {
+        sendJson(res, 200, {
+          authenticated: true,
+          user: {
+            id: userId,
+            email: "e2e@example.com",
+            displayName: "E2E User",
+            avatarUrl: null,
+            provider: "github",
+          },
+        });
+        return;
+      }
 
-    if (req.method === "GET" && pathname === "/v1/credits/balance") {
-      sendJson(res, 200, {
-        balanceMicrocredits: 1_000_000,
-        reservedMicrocredits: 0,
-        availableMicrocredits: 1_000_000,
-        currency: "microcredits",
-      });
-      return;
-    }
+      if (req.method === "GET" && pathname === "/v1/credits/balance") {
+        sendJson(res, 200, {
+          balanceMicro: 1_000_000,
+          reservedMicro: 0,
+          initialGrantMicro: 1_000_000,
+          scale: 1_000_000,
+          currency: "credits",
+        });
+        return;
+      }
 
     if (req.method === "GET" && pathname === "/v1/spaces") {
       sendJson(res, 200, {
@@ -326,8 +330,20 @@ async function startMockCloudServer(): Promise<MockCloudServer> {
       }
     }
 
-    res.writeHead(404);
-    res.end();
+      res.writeHead(404);
+      res.end();
+    })().catch((err) => {
+      if (!res.headersSent) {
+        sendJson(res, 500, {
+          error: {
+            code: "internal_error",
+            message: err instanceof Error ? err.message : String(err),
+          },
+        });
+      } else {
+        res.end();
+      }
+    });
   });
 
   await new Promise<void>((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
@@ -356,9 +372,42 @@ async function startMockCloudServer(): Promise<MockCloudServer> {
     },
     close: () =>
       new Promise<void>((resolveClose) => {
+        server.closeAllConnections?.();
         server.close(() => resolveClose());
       }),
   };
+}
+
+function killChildProcessGroup(child: ChildProcess, signal: NodeJS.Signals): void {
+  if (child.pid !== undefined) {
+    try {
+      process.kill(-child.pid, signal);
+      return;
+    } catch {
+      void 0;
+    }
+  }
+  try {
+    child.kill(signal);
+  } catch {
+    void 0;
+  }
+}
+
+async function stopViteChild(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise<void>((resolveExit) => {
+    child.once("exit", () => resolveExit());
+  });
+  killChildProcessGroup(child, "SIGTERM");
+  const timedOut = await Promise.race([
+    exited.then(() => false),
+    new Promise<boolean>((r) => setTimeout(() => r(true), 5_000)),
+  ]);
+  if (timedOut && child.exitCode === null && child.signalCode === null) {
+    killChildProcessGroup(child, "SIGKILL");
+    await Promise.race([exited, new Promise<void>((r) => setTimeout(r, 2_000))]);
+  }
 }
 
 async function startViteWithCloudUrl(
@@ -369,34 +418,61 @@ async function startViteWithCloudUrl(
   const port = (probe.address() as AddressInfo).port;
   await new Promise<void>((r) => probe.close(() => r()));
 
+  const viteBin = resolve(dirname(browserRequire.resolve("vite/package.json")), "bin/vite.js");
   const child: ChildProcess = spawn(
-    "npx",
-    ["vite", "--port", String(port), "--strictPort", "--host", "127.0.0.1"],
+    process.execPath,
+    [viteBin, "--port", String(port), "--strictPort", "--host", "127.0.0.1"],
     {
       cwd: BROWSER_PKG_DIR,
       env: { ...process.env, VITE_CLOUD_API_BASE_URL: cloudApiBaseUrl },
       stdio: "pipe",
+      detached: true,
     },
   );
 
+  let outputTail = "";
+  const appendTail = (chunk: Buffer | string) => {
+    outputTail = (outputTail + String(chunk)).slice(-4096);
+  };
+  child.stdout?.on("data", appendTail);
+  child.stderr?.on("data", appendTail);
+
+  const exitState: { info: { code: number | null; signal: NodeJS.Signals | null } | null } = {
+    info: null,
+  };
+  child.once("exit", (code, signal) => {
+    exitState.info = { code, signal };
+  });
+
   const url = `http://127.0.0.1:${port}`;
   const deadline = Date.now() + 30_000;
+  let ready = false;
   while (Date.now() < deadline) {
+    if (exitState.info !== null) {
+      throw new Error(
+        `Vite server exited prematurely (code=${exitState.info.code}, signal=${exitState.info.signal}):\n${outputTail}`,
+      );
+    }
     try {
       const res = await fetch(url);
-      if (res.ok) break;
+      if (res.ok) {
+        ready = true;
+        break;
+      }
     } catch {
       void 0;
     }
     await new Promise((r) => setTimeout(r, 250));
   }
 
+  if (!ready) {
+    await stopViteChild(child);
+    throw new Error(`Timed out waiting for Vite server at ${url}:\n${outputTail}`);
+  }
+
   return {
     url,
-    close: async () => {
-      child.kill("SIGTERM");
-      await new Promise((r) => setTimeout(r, 200));
-    },
+    close: () => stopViteChild(child),
   };
 }
 
@@ -404,10 +480,12 @@ test.describe("Browser Space Cloud Sync E2E", () => {
   test("enables cloud sync on Device A, pulls space from cloud on Device B, and resolves concurrent conflict with one click", async ({
     browser,
   }) => {
-    const cloud = await startMockCloudServer();
-    const appServer = await startViteWithCloudUrl(cloud.baseUrl);
+    let cloud: MockCloudServer | null = null;
+    let appServer: { url: string; close: () => Promise<void> } | null = null;
 
     try {
+      cloud = await startMockCloudServer();
+      appServer = await startViteWithCloudUrl(cloud.baseUrl);
       const ctxA = await browser.newContext({ locale: "en-US" });
       const pageA = await ctxA.newPage();
       await pageA.addInitScript(() => {
@@ -487,8 +565,8 @@ test.describe("Browser Space Cloud Sync E2E", () => {
 
       await ctxB.close();
     } finally {
-      await appServer.close();
-      await cloud.close();
+      await appServer?.close();
+      await cloud?.close();
     }
   });
 });
