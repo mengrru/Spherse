@@ -11,6 +11,7 @@ import { TabRouteBridge } from "../features/tabs";
 import { SplitRouteBridge } from "../features/split-pane";
 import { PreviewTicketBridge } from "./PreviewTicketBridge";
 import { ProjectConfigQueryBridge } from "./ProjectConfigQueryBridge";
+import { ProjectSyncBridge } from "./ProjectSyncBridge";
 
 export function ProjectRuntimeBridges() {
   return (
@@ -33,6 +34,9 @@ export function ProjectRuntimeBridges() {
       <ContentQueryBridge />
       <ThemeQueryBridge />
       <ProjectConfigQueryBridge />
+      <FeatureGate feature="cloud-sync">
+        <ProjectSyncBridge />
+      </FeatureGate>
       <TabRouteBridge />
       <FeatureGate feature="content-split-pane">
         <SplitRouteBridge />

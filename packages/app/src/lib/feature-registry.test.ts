@@ -92,6 +92,8 @@ const BROWSER_ENABLED: readonly FeatureName[] = [
   "agent-trigger",
   "browser-quick-start",
   "cloud-auth",
+  "cloud-sync",
+  "cloud-sync-open",
   "content-split-pane",
   "file-upload",
   "floating-chat",

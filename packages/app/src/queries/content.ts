@@ -89,3 +89,22 @@ export async function invalidateProjectFileQueries(projectId: string, changedPat
   );
   await Promise.all(invalidations);
 }
+
+export async function invalidateProjectFileQueriesBatch(
+  projectId: string,
+  changedPaths: readonly string[],
+): Promise<void> {
+  if (changedPaths.length === 0) return;
+  const normalized = [...new Set(changedPaths.map((p) => p.replace(/\\/g, "/")))];
+  await Promise.all([
+    queryClient.invalidateQueries({
+      predicate: (query) =>
+        normalized.some(
+          (path) =>
+            contentKeyMatchesChangedPath(query.queryKey, projectId, path) ||
+            directoryKeyMatchesChangedPath(query.queryKey, projectId, path),
+        ),
+    }),
+    queryClient.invalidateQueries({ queryKey: projectQueryKeys.fileTree(projectId) }),
+  ]);
+}

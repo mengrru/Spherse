@@ -31,7 +31,7 @@
 - **响应式与输入原语**（`hooks/media-query-store.ts` 单例 `matchMedia`，首帧同步无闪烁，并在 `pageshow` / `visibilitychange` 主动复核防后台漏事件）：
   - `hooks/use-viewport.ts`：`Viewport = "wide" | "narrow"`（768px 断点）；`hooks/use-pointer.ts`：`Pointer = "fine" | "coarse"`
 - **五维 Feature Gate**（`lib/feature-registry.ts` + `lib/use-feature.ts` + `queries/capabilities.ts`）：
-  - `FEATURE_RULES` 统一声明 35 项 `FeatureName`，按五维 `FeatureEnv` 求值：`surface × viewport × pointer × channels × runtimeCapabilities`（静态 `surfaces` 为下界，`requiresRuntime` 叠加收窄）
+  - `FEATURE_RULES` 统一声明 37 项 `FeatureName`，按五维 `FeatureEnv` 求值：`surface × viewport × pointer × channels × runtimeCapabilities`（静态 `surfaces` 为下界，`requiresRuntime` 叠加收窄）
   - 运行期能力缓存（`["connection", "capabilities"]`，`gcTime: Infinity`）经 `WeakMap` 预合并 `app ∪ project.methods`，呈四态 **Fail-Closed**：
     - 未加载/断连/`-32601` → `null`（false）；`ProjectProvider` 外或新项目未入快照 → `app`；命中快照 → `app ∪ project.methods`
   - 启动期经 `prefetchConnectionCapabilities`（1.5s 超时兜底）预拉；`ConnectionCapabilitiesBridge` 覆盖连接/项目变更与重连刷新（同 `baseUrl` 换 token 保留缓存），瞬态退避 `[1,2,4,8,16]s`（5 次），`-32601` 停试，按递增序号丢乱序
@@ -66,7 +66,7 @@
 
 - `side-panel-store`（`spherse:side-panel:pinned`）与 `custom-side-panel-store`（`spherse:custom-side-panel:active-by-project`）独立于 `app-store`
 - **query key** 统一 `["projects", projectId, ...]`（`queries/keys.ts`）；`clearProjectQueries` 按 `generation++ → cancelQueries → removeQueries` 防迟到写入
-- **总线 `bus-store`**：经共享 RPC client（`lib/rpc/shared.ts`，按 `baseUrl` 管理连接与动态 token）订阅 `bus:{projectId}:{channel}`（`trigger`/`agent`/`session`/`fs-watch` 及全局 `bus:__global__:debug`）
+- **总线 `bus-store`**：经共享 RPC client（`lib/rpc/shared.ts`，按 `baseUrl` 管理连接与动态 token）订阅 `bus:{projectId}:{channel}`（`trigger`/`agent`/`session`/`fs-watch`/`sync` 及全局 `bus:__global__:debug`）
   - `init(bridge)` 经串行链与代次守卫防竞态；status 覆及 `idle`/`connecting`/`open`/`closed`/`failed`/`fatal`；browser 端无 `debug` 通道（-32000 静默吞掉），`fs-watch` 桌面与 browser 均可用
 
 | 失效桥 | 通道 | 动作 |
@@ -76,6 +76,7 @@
 | TriggerEventBridge | trigger | 更新 running 态、失效 triggers，completed 通知并刷会话历史 |
 | `useAgentBusRefresh` / `useSessionBusRefresh` | agent / session | 跨端同步 agents 与 sessions 缓存 |
 | PreviewTicketBridge | 重连 + 定时器 | 签发 / 半 TTL 静默续签 / 重连补签 Scoped Preview Ticket |
+| ProjectSyncBridge | sync | 更新 `cloudSync` 查询缓存、冲突/暂停提醒，并按拉取路径定向失效文件/配置/技能/主题/Agent 查询与项目列表 |
 | UiSdkBridge | fs-watch | 校验 `iframe-registry.ts` 分发 action / preview-fetch，300ms 防抖定向转发事件（见 [ui-sdk.md](ui-sdk.md)） |
 
 - 项目级桥统一挂 `ProjectRuntimeBridges`；App 级挂 `ApprovalNoticeBridge`、`UpdateNoticeBridge`、`AuthNoticeBridge` 与 `ConnectionCapabilitiesBridge`
@@ -90,11 +91,11 @@
 
 ## feature 组织
 
-- `features/` 按业务域组织，当前 27 个，按组：
+- `features/` 按业务域组织，当前 28 个，按组：
   - 工作区：`side-panel`、`project-panel`、`custom-side-panel`、`user-file-panel`、`skill-panel`、`agent-session-list`、`agent-dialog`、`agent-mcp`、`agent-memory`、`agent-trigger`
   - 内容与浏览：`content-browser`、`browser`、`welcome-page`、`floating-panels`、`text-selection-session`、`tabs`、`split-pane`、`global-search`
   - 会话：`chat`、`floating-chat`、`floating-content-browser`
-  - 应用与连接：`settings`、`project-settings`、`project-market`、`onboarding`、`debug-tools`、`web-disconnect`
+  - 应用与连接：`settings`、`project-settings`、`project-market`、`cloud-sync`、`onboarding`、`debug-tools`、`web-disconnect`
 - `layouts/`：`ProjectScope`、`ProjectRuntimeBridges`、`ConnectionCapabilitiesBridge`、`PreviewTicketBridge` 与 `project-lifecycle.ts`
 - `components/` 含 shadcn/ui、`SandboxedHtmlFrame` 及两套复用子系统：
   - `file-tree/`：`user-file-panel` 与 `skill-panel` 共用，目录节点自持 `useProjectDirectory`（`enabled: expanded`），controller 仅存展开/编辑交互态

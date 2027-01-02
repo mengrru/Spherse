@@ -23,6 +23,11 @@ const ProjectMarketDialog = lazyWithRetry(() =>
     default: m.ProjectMarketDialog,
   })),
 );
+const CloudSpacePickerDialog = lazyWithRetry(() =>
+  import("../cloud-sync").then((m) => ({
+    default: m.CloudSpacePickerDialog,
+  })),
+);
 
 export function OnboardingPage() {
   const { t } = useI18n();
@@ -37,6 +42,7 @@ export function OnboardingPage() {
   const cloudAuthEnabled = useFeature("cloud-auth");
   const marketEnabled = useFeature("project-marketplace");
   const zipImportEnabled = useFeature("project-zip-import");
+  const cloudSyncOpenEnabled = useFeature("cloud-sync-open");
   const runtimeCapabilities = useRuntimeCapabilities();
   const isCreateNameMode = Boolean(bridge.browserProject);
   const waitingForRuntime = isCreateNameMode && runtimeCapabilities === null;
@@ -46,12 +52,15 @@ export function OnboardingPage() {
     createQuickStart: handleQuickStart,
   } = useQuickStartProject();
   const showMarket = Boolean(globalRpc && marketEnabled);
+  const showCloudPicker = Boolean(globalRpc && cloudSyncOpenEnabled);
   const [marketOpen, setMarketOpen] = useState(false);
   const [marketMounted, setMarketMounted] = useState(false);
+  const [cloudPickerOpen, setCloudPickerOpen] = useState(false);
+  const [cloudPickerMounted, setCloudPickerMounted] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [settingsTooltipOpen, setSettingsTooltipOpen] = useState(true);
   const showSettingsTooltip =
-    settingsTooltipOpen && !settingsModalOpen && !marketOpen && !createOpen;
+    settingsTooltipOpen && !settingsModalOpen && !marketOpen && !cloudPickerOpen && !createOpen;
   const zipInputRef = useRef<HTMLInputElement>(null);
   const { importing, handleImportZipFile } = useProjectZipActions();
   const busyRef = useRef(false);
@@ -64,13 +73,16 @@ export function OnboardingPage() {
     };
   }, []);
 
-  const cardCount = 1 + (showMarket ? 1 : 0) + (zipImportEnabled ? 1 : 0);
+  const cardCount =
+    1 + (showMarket ? 1 : 0) + (zipImportEnabled ? 1 : 0) + (showCloudPicker ? 1 : 0);
   const gridClassName =
-    cardCount >= 3
-      ? "grid w-full max-w-4xl grid-cols-1 gap-4 sm:grid-cols-3"
-      : cardCount === 2
-        ? "grid w-full max-w-3xl grid-cols-1 gap-4 sm:grid-cols-2"
-        : "grid w-full max-w-md grid-cols-1 gap-4";
+    cardCount >= 4
+      ? "grid w-full max-w-4xl grid-cols-1 gap-4 sm:grid-cols-2"
+      : cardCount === 3
+        ? "grid w-full max-w-4xl grid-cols-1 gap-4 sm:grid-cols-3"
+        : cardCount === 2
+          ? "grid w-full max-w-3xl grid-cols-1 gap-4 sm:grid-cols-2"
+          : "grid w-full max-w-md grid-cols-1 gap-4";
 
   const handleSelectDirectory = async () => {
     if (busyRef.current) return;
@@ -167,6 +179,16 @@ export function OnboardingPage() {
               onClick={() => zipInputRef.current?.click()}
             />
           )}
+          {showCloudPicker && (
+            <ActionCard
+              title={t("onboarding.action.openFromCloud")}
+              desc={t("onboarding.desc.openFromCloud")}
+              onClick={() => {
+                setCloudPickerMounted(true);
+                setCloudPickerOpen(true);
+              }}
+            />
+          )}
         </div>
       )}
       {zipImportEnabled && (
@@ -187,6 +209,15 @@ export function OnboardingPage() {
           <ProjectMarketDialog
             open={marketOpen}
             onOpenChange={setMarketOpen}
+            rpc={globalRpc}
+          />
+        </Suspense>
+      )}
+      {showCloudPicker && globalRpc && (cloudPickerOpen || cloudPickerMounted) && (
+        <Suspense fallback={null}>
+          <CloudSpacePickerDialog
+            open={cloudPickerOpen}
+            onOpenChange={setCloudPickerOpen}
             rpc={globalRpc}
           />
         </Suspense>

@@ -21,7 +21,15 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu";
-import { ArchiveIcon, CheckIcon, ChevronsUpDownIcon, FolderOpenIcon, GlobeIcon, Trash2Icon } from "lucide-react";
+import {
+  ArchiveIcon,
+  CheckIcon,
+  ChevronsUpDownIcon,
+  CloudDownloadIcon,
+  FolderOpenIcon,
+  GlobeIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { BrowserCreateProjectDialog } from "../onboarding/BrowserCreateProjectDialog";
 import { useHostBridge } from "../../context/host-bridge-context";
 import { useProjectCtxOrNull } from "../../context/project-context";
@@ -62,7 +70,18 @@ const ProjectMarketDialog = lazyWithRetry(() =>
     default: m.ProjectMarketDialog,
   })),
 );
+const CloudSyncSettingsDialog = lazyWithRetry(() =>
+  import("../cloud-sync").then((m) => ({
+    default: m.CloudSyncSettingsDialog,
+  })),
+);
+const CloudSpacePickerDialog = lazyWithRetry(() =>
+  import("../cloud-sync").then((m) => ({
+    default: m.CloudSpacePickerDialog,
+  })),
+);
 import { useGlobalRpc, useProjectRpc } from "../../lib/use-connection";
+import { useCloudSyncStatus } from "../../queries/cloud-sync";
 import { useCustomSidePanel } from "../../queries/custom-side-panel";
 import { useCustomSidePanelStore } from "../../stores/custom-side-panel-store";
 import { cn } from "../../lib/utils";
@@ -92,8 +111,12 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
   const projectDeleteEnabled = useFeature("project-delete");
   const projectZipImportEnabled = useFeature("project-zip-import");
   const marketEnabled = useFeature("project-marketplace");
+  const cloudSyncEnabled = useFeature("cloud-sync");
+  const cloudSyncOpenEnabled = useFeature("cloud-sync-open");
   const [marketOpen, setMarketOpen] = useState(false);
   const [marketMounted, setMarketMounted] = useState(false);
+  const [cloudPickerOpen, setCloudPickerOpen] = useState(false);
+  const [cloudPickerMounted, setCloudPickerMounted] = useState(false);
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const [fullBackupProjectId, setFullBackupProjectId] = useState<string | null>(null);
   const [deleteProjectId, setDeleteProjectId] = useState<string | null>(null);
@@ -142,9 +165,25 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
     ? projects.get(floatingPanelsSettingsProjectId)
     : null;
   const floatingPanelsSettingsRpc = useProjectRpc(floatingPanelsSettingsProjectId);
+  const [cloudSyncSettingsProjectId, setCloudSyncSettingsProjectId] = useState<string | null>(null);
+  const cloudSyncSettingsProject = cloudSyncSettingsProjectId
+    ? projects.get(cloudSyncSettingsProjectId)
+    : null;
+  const cloudSyncSettingsRpc = useProjectRpc(cloudSyncSettingsProjectId);
 
   const globalRpc = useGlobalRpc();
   const activeProjectRpc = useProjectRpc(activeProjectId);
+  const activeCloudSyncStatus = useCloudSyncStatus(
+    activeProjectId,
+    activeProjectRpc,
+    cloudSyncEnabled && Boolean(activeProjectId),
+  );
+  const hasCloudSyncAttention =
+    Boolean(activeCloudSyncStatus.data) &&
+    (activeCloudSyncStatus.data!.pendingConflicts.length > 0 ||
+      activeCloudSyncStatus.data!.phase === "error" ||
+      activeCloudSyncStatus.data!.phase === "paused_deleted" ||
+      activeCloudSyncStatus.data!.phase === "paused_forbidden");
   const { data: customSidePanelData, isError: customSidePanelError } = useCustomSidePanel(
     activeProjectId,
     activeProjectRpc,
@@ -198,6 +237,12 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
             </AvatarFallback>
           </Avatar>
           <span className="truncate text-xs">{switcherLabel}</span>
+          {hasCloudSyncAttention && (
+            <span
+              className="size-1.5 shrink-0 rounded-full bg-destructive"
+              aria-hidden="true"
+            />
+          )}
           <ChevronsUpDownIcon className="ms-auto size-3.5 shrink-0 text-muted-foreground" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align={align} className="w-56" finalFocus={menuFinalFocus}>
@@ -280,6 +325,16 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
                   >
                     {t("project-panel.settings.floatingPanels")}
                   </DropdownMenuItem>
+                  {cloudSyncEnabled && (
+                    <DropdownMenuItem
+                      onClick={() => {
+                        setSuppressMenuReturnFocus(true);
+                        setCloudSyncSettingsProjectId(activeProjectId);
+                      }}
+                    >
+                      {t("project-panel.settings.cloudSync")}
+                    </DropdownMenuItem>
+                  )}
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
               {projectExportEnabled && (
@@ -408,6 +463,18 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
                     {t("project-panel.openProjectMenu.importZip")}
                   </DropdownMenuItem>
                 )}
+                {cloudSyncOpenEnabled && globalRpc && (
+                  <DropdownMenuItem
+                    onClick={() => {
+                      setSuppressMenuReturnFocus(true);
+                      setCloudPickerMounted(true);
+                      setCloudPickerOpen(true);
+                    }}
+                  >
+                    <CloudDownloadIcon />
+                    {t("project-panel.openProjectMenu.openFromCloud")}
+                  </DropdownMenuItem>
+                )}
               </DropdownMenuGroup>
             </>
           )}
@@ -468,6 +535,17 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
           />
         </Suspense>
       )}
+      {cloudSyncSettingsProject && cloudSyncSettingsRpc && cloudSyncSettingsProjectId && (
+        <Suspense fallback={null}>
+          <CloudSyncSettingsDialog
+            key={cloudSyncSettingsProjectId}
+            projectId={cloudSyncSettingsProjectId}
+            rpc={cloudSyncSettingsRpc}
+            open={true}
+            onOpenChange={(open) => { if (!open) setCloudSyncSettingsProjectId(null); }}
+          />
+        </Suspense>
+      )}
       {projectExportEnabled && (
         <FullBackupConfirmDialog
           open={fullBackupProjectId !== null}
@@ -506,6 +584,15 @@ export function ProjectSwitcher({ className, align = "start" }: ProjectSwitcherP
           <ProjectMarketDialog
             open={marketOpen}
             onOpenChange={setMarketOpen}
+            rpc={globalRpc}
+          />
+        </Suspense>
+      )}
+      {globalRpc && cloudSyncOpenEnabled && (cloudPickerOpen || cloudPickerMounted) && (
+        <Suspense fallback={null}>
+          <CloudSpacePickerDialog
+            open={cloudPickerOpen}
+            onOpenChange={setCloudPickerOpen}
             rpc={globalRpc}
           />
         </Suspense>

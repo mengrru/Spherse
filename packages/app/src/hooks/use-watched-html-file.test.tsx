@@ -140,4 +140,32 @@ describe("useWatchedHtmlFile", () => {
       expect(result.current.readyToRenderFrame).toBe(true);
     });
   });
+
+  it("reloads watched HTML when sync pulled updates the HTML file or sibling/sub-directory assets", async () => {
+    const { result } = renderHook(() =>
+      useWatchedHtmlFile({
+        projectId: "p1",
+        path: "apps/board/index.html",
+      }),
+    );
+    await connectMockBus();
+
+    emitBusEvent({
+      channel: "sync",
+      projectId: "p1",
+      type: "pulled",
+      payload: { paths: ["notes/unrelated.md"], headRevision: 2 },
+    });
+    act(() => vi.advanceTimersByTime(300));
+    expect(result.current.reloadKey).toBe(0);
+
+    emitBusEvent({
+      channel: "sync",
+      projectId: "p1",
+      type: "pulled",
+      payload: { paths: ["apps/board/index.data.json"], headRevision: 3 },
+    });
+    act(() => vi.advanceTimersByTime(300));
+    expect(result.current.reloadKey).toBe(1);
+  });
 });

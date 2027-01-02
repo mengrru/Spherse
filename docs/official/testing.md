@@ -54,7 +54,7 @@
   - 按变更影响面选跑对应 spec（`npm run test:e2e --workspace=packages/desktop -- e2e/<name>.spec.ts`，可加 `-g "<case>"`）；合并/发布前跑 `npm run verify:e2e`。
   - 辅助工具在 `e2e/helpers/`：`electron.ts` 提供 `electronLaunchArgs`（Linux 自动加 `--no-sandbox`，`eslint.config.js` 强约束），`rpc-real.ts` 调 `/api/rpc-debug` 与 stub LLM，`chat.ts` mock chat scope。
   - 涉及打包链时跑 `npm run pack -w @spherse/desktop && SPHERSE_SMOKE=1 npm run test:smoke -w @spherse/desktop`；发版 CI 在对应架构 job 自动执行。
-- **Browser E2E**（`packages/browser/e2e/`）：Playwright Chromium 覆盖 DedicatedWorker 启动与降级、OPFS ZIP 导出/重导入、Web Locks 单实例抢占、SW 预览资源与上传；本地命令 `npm run verify:web-e2e`。
+- **Browser E2E**（`packages/browser/e2e/`）：Playwright Chromium 覆盖 DedicatedWorker 启动与降级、OPFS ZIP 导出/重导入、Web Locks 单实例抢占、SW 预览资源与上传、空间云同步跨端拉取与冲突一键解决（`cloud-sync.spec.ts`）；本地命令 `npm run verify:web-e2e`。
 
 ### i18n 与文档校验
 

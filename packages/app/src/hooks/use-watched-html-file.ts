@@ -9,6 +9,18 @@ function normalizePath(p: string): string {
   return p.replace(/\\/g, "/");
 }
 
+function htmlPathAffectedBySync(targetPath: string, changedPath: string): boolean {
+  const target = normalizePath(targetPath);
+  const changed = normalizePath(changedPath);
+  if (changed === target) return true;
+  const slashIdx = target.lastIndexOf("/");
+  if (slashIdx === -1) {
+    return !changed.includes("/");
+  }
+  const dirPrefix = target.slice(0, slashIdx + 1);
+  return changed.startsWith(dirPrefix);
+}
+
 function makePathKey(projectId: string, path: string | null | undefined): string | null {
   return path ? `${projectId}:${path}` : null;
 }
@@ -114,11 +126,7 @@ export function useWatchedHtmlFile({
     };
   }, [verifyWithStat, rpc, path, pathKey, reloadKey]);
 
-  useBusSubscription(projectId, "fs-watch", (_type, payload) => {
-    const target = watchPathRef.current;
-    if (!target) return;
-    const changedPath = normalizePath((payload as { path?: string } | null)?.path ?? "");
-    if (changedPath !== normalizePath(target)) return;
+  const scheduleReload = useCallback(() => {
     if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
     reloadTimerRef.current = setTimeout(() => {
       reloadTimerRef.current = null;
@@ -143,6 +151,28 @@ export function useWatchedHtmlFile({
           .catch(() => {});
       }
     }, RELOAD_DEBOUNCE_MS);
+  }, []);
+
+  useBusSubscription(projectId, "fs-watch", (_type, payload) => {
+    const target = watchPathRef.current;
+    if (!target) return;
+    const changedPath = normalizePath((payload as { path?: string } | null)?.path ?? "");
+    if (changedPath !== normalizePath(target)) return;
+    scheduleReload();
+  });
+
+  useBusSubscription(projectId, "sync", (eventType, payload) => {
+    if (eventType !== "pulled") return;
+    const target = watchPathRef.current;
+    if (!target) return;
+    const paths = (payload as { paths?: unknown } | null)?.paths;
+    if (!Array.isArray(paths)) return;
+    const matched = paths.some(
+      (entry) => typeof entry === "string" && htmlPathAffectedBySync(target, entry),
+    );
+    if (matched) {
+      scheduleReload();
+    }
   });
 
   const refresh = useCallback(() => {

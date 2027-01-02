@@ -37,7 +37,9 @@ export type FeatureName =
   | "app-updater"
   | "pwa-cache-update"
   | "remote-connection"
-  | "cloud-auth";
+  | "cloud-auth"
+  | "cloud-sync"
+  | "cloud-sync-open";
 
 export interface FeatureEnv {
   surface: Surface;
@@ -113,6 +115,14 @@ export const FEATURE_RULES: Record<FeatureName, FeatureRule> = {
   "pwa-cache-update": { surfaces: WEB_ONLY },
   "remote-connection": { surfaces: WEB_ONLY },
   "cloud-auth": { surfaces: BROWSER_ONLY },
+  "cloud-sync": {
+    surfaces: BROWSER_ONLY,
+    requiresRuntime: ["sync.getStatus"],
+  },
+  "cloud-sync-open": {
+    surfaces: BROWSER_ONLY,
+    requiresRuntime: ["sync.listCloudSpaces", "sync.pullCloudSpace"],
+  },
 };
 
 export function matchesRuntimeCapabilities(
