@@ -119,7 +119,7 @@ spherse/
 ├── services/
 │   └── cloud/                        # 独立 Go 平台控制面与 LLM 代理网关（非 npm workspace）
 │       ├── cmd/                      # 可执行入口（cloud API server）
-│       ├── internal/                 # config / db / supabase / session / credits / llm / httpapi / crypto / reqlog
+│       ├── internal/                 # config / db / supabase / session / credits / llm / blobstore / sync / httpapi / crypto / reqlog
 │       ├── cloudflare/               # Cloudflare Containers 部署配置与 README
 │       ├── openapi.yaml              # 跨语言 HTTP API 契约
 │       ├── Dockerfile                # Go 1.26 生产镜像构建

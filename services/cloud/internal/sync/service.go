@@ -321,6 +321,9 @@ func (s *Service) Commit(ctx context.Context, userID, spaceID string, req Commit
 		if err := ValidateSyncPath(op.Path); err != nil {
 			return CommitResult{}, err
 		}
+		if op.ExpectedRevision != nil && *op.ExpectedRevision < 0 {
+			return CommitResult{}, fmt.Errorf("%w: expectedRevision must be non-negative", ErrInvalidArgument)
+		}
 		lowerPath := strings.ToLower(op.Path)
 
 		switch op.Op {
@@ -408,6 +411,22 @@ func (s *Service) Commit(ctx context.Context, userID, spaceID string, req Commit
 		return CommitResult{}, ErrForbidden
 	}
 
+	requestHash := computeCommitRequestHash(req.BaseRevision, validatedSpaceName, normalizedOps)
+	if match, found, err := s.store.FindCommitByIdempotencyKey(ctx, spaceID, userID, idemKey); err != nil {
+		return CommitResult{}, err
+	} else if found {
+		if match.RequestHash != requestHash {
+			return CommitResult{}, ErrIdempotencyConflict
+		}
+		return CommitResult{
+			Revision:         match.Revision,
+			HeadRevision:     match.HeadRevision,
+			StorageBytes:     match.StorageBytes,
+			IdempotentReplay: true,
+		}, nil
+	}
+
+	var verifiedPending map[string]string
 	if len(referencedSHAs) > 0 {
 		shas := make([]string, 0, len(referencedSHAs))
 		for sha := range referencedSHAs {
@@ -437,30 +456,32 @@ func (s *Service) Commit(ctx context.Context, userID, spaceID string, req Commit
 		}
 
 		if len(pendingToVerify) > 0 {
-			if err := s.verifyAndPromotePendingBlobs(ctx, spaceID, pendingToVerify); err != nil {
+			verifiedPending, err = s.verifyPendingBlobs(ctx, pendingToVerify)
+			if err != nil {
 				return CommitResult{}, err
 			}
 		}
 	}
 
-	requestHash := computeCommitRequestHash(req.BaseRevision, validatedSpaceName, normalizedOps)
-
 	return s.store.Commit(ctx, CommitStoreInput{
-		SpaceID:        spaceID,
-		UserID:         userID,
-		BaseRevision:   req.BaseRevision,
-		IdempotencyKey: idemKey,
-		RequestHash:    requestHash,
-		DeviceID:       deviceID,
-		SpaceName:      validatedSpaceName,
-		Ops:            normalizedOps,
-		Quota:          s.quota,
+		SpaceID:         spaceID,
+		UserID:          userID,
+		BaseRevision:    req.BaseRevision,
+		IdempotencyKey:  idemKey,
+		RequestHash:     requestHash,
+		DeviceID:        deviceID,
+		SpaceName:       validatedSpaceName,
+		Ops:             normalizedOps,
+		VerifiedPending: verifiedPending,
+		Quota:           s.quota,
 	})
 }
 
-func (s *Service) verifyAndPromotePendingBlobs(ctx context.Context, spaceID string, pending []BlobRecord) error {
+func (s *Service) verifyPendingBlobs(ctx context.Context, pending []BlobRecord) (map[string]string, error) {
 	sem := make(chan struct{}, s.headConcurrency)
 	errCh := make(chan error, len(pending))
+	var mu sync.Mutex
+	verified := make(map[string]string, len(pending))
 	var wg sync.WaitGroup
 
 	for _, rec := range pending {
@@ -490,9 +511,9 @@ func (s *Service) verifyAndPromotePendingBlobs(ctx context.Context, spaceID stri
 				errCh <- ErrBlobSizeMismatch
 				return
 			}
-			if err := s.store.MarkBlobReady(ctx, spaceID, blob.SHA256, blob.StorageKey); err != nil {
-				errCh <- err
-			}
+			mu.Lock()
+			verified[blob.SHA256] = blob.StorageKey
+			mu.Unlock()
 		}(rec)
 	}
 
@@ -500,10 +521,10 @@ func (s *Service) verifyAndPromotePendingBlobs(ctx context.Context, spaceID stri
 	close(errCh)
 	for err := range errCh {
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return verified, nil
 }
 
 func (s *Service) StartGC(ctx context.Context) {

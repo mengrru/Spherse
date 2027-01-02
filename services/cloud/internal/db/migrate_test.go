@@ -59,6 +59,7 @@ func TestEmbeddedMigrationsContainSecurityControls(t *testing.T) {
 		"CREATE TABLE IF NOT EXISTS cloud.space_files",
 		"CREATE TABLE IF NOT EXISTS cloud.space_revisions",
 		"uq_cloud_space_files_live_lower_path",
+		"idx_cloud_space_files_live_lower_pattern",
 		"uq_cloud_space_revisions_idempotency",
 		"REVOKE ALL ON ALL SEQUENCES IN SCHEMA cloud FROM PUBLIC",
 		"ALTER TABLE cloud.spaces ENABLE ROW LEVEL SECURITY",

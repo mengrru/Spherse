@@ -23,15 +23,23 @@ type PreparedUpload struct {
 }
 
 type CommitStoreInput struct {
-	SpaceID        string
-	UserID         string
-	BaseRevision   int64
-	IdempotencyKey string
-	RequestHash    string
-	DeviceID       string
-	SpaceName      *string
-	Ops            []CommitOp
-	Quota          QuotaConfig
+	SpaceID         string
+	UserID          string
+	BaseRevision    int64
+	IdempotencyKey  string
+	RequestHash     string
+	DeviceID        string
+	SpaceName       *string
+	Ops             []CommitOp
+	VerifiedPending map[string]string
+	Quota           QuotaConfig
+}
+
+type IdempotencyMatch struct {
+	Revision     int64
+	HeadRevision int64
+	StorageBytes int64
+	RequestHash  string
 }
 
 type Store interface {
@@ -43,7 +51,7 @@ type Store interface {
 	GetChanges(ctx context.Context, userID, spaceID string, since int64, limit int, cursor string) (ChangesResult, error)
 	PreparePresignUploads(ctx context.Context, userID, spaceID string, items []PresignUploadItem, newKeyFn func(sha256Hex string) (string, error), quota QuotaConfig) ([]PreparedUpload, error)
 	GetBlobsBySHA(ctx context.Context, spaceID string, sha256s []string) (map[string]BlobRecord, error)
-	MarkBlobReady(ctx context.Context, spaceID, sha256Hex, storageKey string) error
+	FindCommitByIdempotencyKey(ctx context.Context, spaceID, userID, idempotencyKey string) (IdempotencyMatch, bool, error)
 	Commit(ctx context.Context, in CommitStoreInput) (CommitResult, error)
 	SweepExpiredForGC(ctx context.Context, pendingBefore, unreferencedBefore, deletedSpaceBefore time.Time, batchSize int) (int, error)
 	ListGCQueue(ctx context.Context, limit int) ([]GCQueueItem, error)
@@ -263,12 +271,15 @@ func encodeChangesCursor(rev int64, path string) string {
 }
 
 func decodeChangesCursor(raw string) (changesCursor, error) {
+	if len(raw) > 2048 {
+		return changesCursor{}, fmt.Errorf("%w: cursor too long", ErrInvalidArgument)
+	}
 	b, err := base64.RawURLEncoding.DecodeString(raw)
 	if err != nil {
 		return changesCursor{}, fmt.Errorf("%w: invalid cursor encoding", ErrInvalidArgument)
 	}
 	var c changesCursor
-	if err := json.Unmarshal(b, &c); err != nil || c.Rev < 0 || c.Path == "" {
+	if err := json.Unmarshal(b, &c); err != nil || c.Rev <= 0 || c.Path == "" {
 		return changesCursor{}, fmt.Errorf("%w: invalid cursor payload", ErrInvalidArgument)
 	}
 	return c, nil
@@ -622,16 +633,21 @@ func (s *PostgresStore) GetBlobsBySHA(ctx context.Context, spaceID string, sha25
 	return result, nil
 }
 
-func (s *PostgresStore) MarkBlobReady(ctx context.Context, spaceID, sha256Hex, storageKey string) error {
-	_, err := s.pool.Exec(ctx, `
-		UPDATE cloud.blobs
-		SET state = 'ready', unreferenced_at = NULL
-		WHERE space_id = $1 AND sha256 = $2 AND storage_key = $3 AND state = 'pending'
-	`, spaceID, sha256Hex, storageKey)
-	if err != nil {
-		return fmt.Errorf("mark blob ready: %w", err)
+func (s *PostgresStore) FindCommitByIdempotencyKey(ctx context.Context, spaceID, userID, idempotencyKey string) (IdempotencyMatch, bool, error) {
+	var m IdempotencyMatch
+	err := s.pool.QueryRow(ctx, `
+		SELECT r.revision, s.head_revision, s.storage_bytes, r.request_hash
+		FROM cloud.space_revisions r
+		JOIN cloud.spaces s ON s.id = r.space_id
+		WHERE r.space_id = $1 AND r.author_user_id = $2 AND r.idempotency_key = $3 AND s.deleted_at IS NULL
+	`, spaceID, userID, idempotencyKey).Scan(&m.Revision, &m.HeadRevision, &m.StorageBytes, &m.RequestHash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return IdempotencyMatch{}, false, nil
 	}
-	return nil
+	if err != nil {
+		return IdempotencyMatch{}, false, fmt.Errorf("lookup idempotency key: %w", err)
+	}
+	return m, true, nil
 }
 
 func (s *PostgresStore) Commit(ctx context.Context, in CommitStoreInput) (CommitResult, error) {
@@ -726,14 +742,14 @@ func (s *PostgresStore) Commit(ctx context.Context, in CommitStoreInput) (Commit
 
 	for _, sha := range sortedBlobSHAs {
 		var blobSize int64
-		var blobState string
+		var blobState, blobKey string
 		err := tx.QueryRow(ctx, `
-			SELECT size_bytes, state
+			SELECT size_bytes, state, storage_key
 			FROM cloud.blobs
 			WHERE space_id = $1 AND sha256 = $2
 			FOR UPDATE
-		`, in.SpaceID, sha).Scan(&blobSize, &blobState)
-		if errors.Is(err, pgx.ErrNoRows) || blobState != BlobStateReady {
+		`, in.SpaceID, sha).Scan(&blobSize, &blobState, &blobKey)
+		if errors.Is(err, pgx.ErrNoRows) {
 			return CommitResult{}, ErrBlobNotUploaded
 		}
 		if err != nil {
@@ -742,11 +758,25 @@ func (s *PostgresStore) Commit(ctx context.Context, in CommitStoreInput) (Commit
 		if blobSize != neededBlobs[sha] {
 			return CommitResult{}, ErrBlobSizeMismatch
 		}
-		if _, err := tx.Exec(ctx, `
-			UPDATE cloud.blobs SET unreferenced_at = NULL
-			WHERE space_id = $1 AND sha256 = $2 AND unreferenced_at IS NOT NULL
-		`, in.SpaceID, sha); err != nil {
-			return CommitResult{}, fmt.Errorf("clear unreferenced_at for %s: %w", sha, err)
+		if blobState == BlobStatePending {
+			verifiedKey, ok := in.VerifiedPending[sha]
+			if !ok || verifiedKey != blobKey {
+				return CommitResult{}, ErrBlobNotUploaded
+			}
+			if _, err := tx.Exec(ctx, `
+				UPDATE cloud.blobs
+				SET state = 'ready', unreferenced_at = NULL
+				WHERE space_id = $1 AND sha256 = $2 AND storage_key = $3 AND state = 'pending'
+			`, in.SpaceID, sha, blobKey); err != nil {
+				return CommitResult{}, fmt.Errorf("promote pending blob %s: %w", sha, err)
+			}
+		} else {
+			if _, err := tx.Exec(ctx, `
+				UPDATE cloud.blobs SET unreferenced_at = NULL
+				WHERE space_id = $1 AND sha256 = $2 AND unreferenced_at IS NOT NULL
+			`, in.SpaceID, sha); err != nil {
+				return CommitResult{}, fmt.Errorf("clear unreferenced_at for %s: %w", sha, err)
+			}
 		}
 	}
 
@@ -786,15 +816,13 @@ func (s *PostgresStore) Commit(ctx context.Context, in CommitStoreInput) (Commit
 	}
 
 	for _, op := range upserts {
-		lowerPath := strings.ToLower(op.Path)
-
 		var livePath string
 		err := tx.QueryRow(ctx, `
 			SELECT path
 			FROM cloud.space_files
-			WHERE space_id = $1 AND deleted = FALSE AND lower(path) = $2
+			WHERE space_id = $1 AND deleted = FALSE AND lower(path) = lower($2)
 			FOR UPDATE
-		`, in.SpaceID, lowerPath).Scan(&livePath)
+		`, in.SpaceID, op.Path).Scan(&livePath)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return CommitResult{}, fmt.Errorf("check case collision %q: %w", op.Path, err)
 		}
@@ -802,13 +830,13 @@ func (s *PostgresStore) Commit(ctx context.Context, in CommitStoreInput) (Commit
 			return CommitResult{}, ErrPathCaseConflict
 		}
 
-		ancestors := PathAncestors(lowerPath)
+		ancestors := PathAncestors(op.Path)
 		if len(ancestors) > 0 {
 			var clash int
 			err := tx.QueryRow(ctx, `
 				SELECT 1
 				FROM cloud.space_files
-				WHERE space_id = $1 AND deleted = FALSE AND lower(path) = ANY($2)
+				WHERE space_id = $1 AND deleted = FALSE AND lower(path) IN (SELECT lower(a) FROM unnest($2::text[]) AS a)
 				LIMIT 1
 			`, in.SpaceID, ancestors).Scan(&clash)
 			if err == nil {
@@ -819,12 +847,12 @@ func (s *PostgresStore) Commit(ctx context.Context, in CommitStoreInput) (Commit
 			}
 		}
 
-		descPattern := escapeLike(lowerPath) + "/%"
+		descPattern := escapeLike(op.Path) + "/%"
 		var descClash int
 		err = tx.QueryRow(ctx, `
 			SELECT 1
 			FROM cloud.space_files
-			WHERE space_id = $1 AND deleted = FALSE AND lower(path) LIKE $2 ESCAPE '\'
+			WHERE space_id = $1 AND deleted = FALSE AND lower(path) LIKE lower($2) ESCAPE '\'
 			LIMIT 1
 		`, in.SpaceID, descPattern).Scan(&descClash)
 		if err == nil {

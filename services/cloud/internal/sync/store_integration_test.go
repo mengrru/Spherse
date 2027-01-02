@@ -213,4 +213,96 @@ func TestPostgresSyncLifecycleCASCollisionsQuotaAndGC(t *testing.T) {
 	if len(blobs.deleted) < 2 {
 		t.Fatalf("expected deleted space h2 blob to be GC'd, deleted=%v", blobs.deleted)
 	}
+
+	sp2, err := svc.CreateSpace(ctx, userA, "Quota Space")
+	if err != nil {
+		t.Fatalf("create space 2: %v", err)
+	}
+	sp3, err := svc.CreateSpace(ctx, userA, "Space 3")
+	if err != nil {
+		t.Fatalf("create space 3: %v", err)
+	}
+	if _, err := svc.CreateSpace(ctx, userA, "Over Limit"); !errors.Is(err, ErrSpaceLimitExceeded) {
+		t.Fatalf("expected ErrSpaceLimitExceeded at limit 2, got %v", err)
+	}
+
+	if _, err := pool.Exec(ctx, `INSERT INTO cloud.space_members (space_id, user_id, role) VALUES ($1, $2, 'viewer')`, sp2.ID, userB); err != nil {
+		t.Fatalf("insert viewer: %v", err)
+	}
+	if _, err := svc.Commit(ctx, userB, sp2.ID, CommitRequest{
+		BaseRevision:   0,
+		IdempotencyKey: "viewer-write",
+		DeviceID:       "dev-b",
+		Ops:            []CommitOp{{Op: OpUpsert, Path: "v.md", SHA256: &emptySHA, SizeBytes: 0}},
+	}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected viewer commit ErrForbidden, got %v", err)
+	}
+
+	if _, err := pool.Exec(ctx, `UPDATE cloud.space_members SET role = 'editor' WHERE space_id = $1 AND user_id = $2`, sp2.ID, userB); err != nil {
+		t.Fatalf("promote editor: %v", err)
+	}
+	if err := svc.DeleteSpace(ctx, userB, sp2.ID); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected editor delete space ErrForbidden, got %v", err)
+	}
+
+	bigPayload := string(make([]byte, 1000))
+	hBig := shaHex(bigPayload)
+	if _, err := svc.PresignUpload(ctx, userA, sp2.ID, []PresignUploadItem{{SHA256: hBig, SizeBytes: 1000}}); err != nil {
+		t.Fatalf("presign big: %v", err)
+	}
+	recBig, _ := store.GetBlobsBySHA(ctx, sp2.ID, []string{hBig})
+	blobs.objects[recBig[hBig].StorageKey] = 1000
+
+	if _, err := svc.Commit(ctx, userA, sp2.ID, CommitRequest{
+		BaseRevision:   99,
+		IdempotencyKey: "fail-keeps-pending",
+		DeviceID:       "dev-a",
+		Ops:            []CommitOp{{Op: OpUpsert, Path: "big.bin", SHA256: &hBig, SizeBytes: 1000}},
+	}); err == nil {
+		t.Fatal("expected stale baseRevision commit to fail")
+	}
+	afterFail, _ := store.GetBlobsBySHA(ctx, sp2.ID, []string{hBig})
+	if afterFail[hBig].State != BlobStatePending {
+		t.Fatalf("expected failed commit to keep blob pending, got %q", afterFail[hBig].State)
+	}
+
+	if _, err := svc.Commit(ctx, userA, sp2.ID, CommitRequest{
+		BaseRevision:   0,
+		IdempotencyKey: "commit-big",
+		DeviceID:       "dev-a",
+		Ops: []CommitOp{
+			{Op: OpUpsert, Path: "foo", SHA256: &hBig, SizeBytes: 1000},
+		},
+	}); err != nil {
+		t.Fatalf("commit big failed: %v", err)
+	}
+	if _, err := svc.Commit(ctx, userA, sp2.ID, CommitRequest{
+		BaseRevision:   1,
+		IdempotencyKey: "descendant-clash",
+		DeviceID:       "dev-a",
+		Ops:            []CommitOp{{Op: OpUpsert, Path: "foo/bar.md", SHA256: &emptySHA, SizeBytes: 0}},
+	}); !errors.Is(err, ErrPathPrefixConflict) {
+		t.Fatalf("expected ErrPathPrefixConflict for descendant under file foo, got %v", err)
+	}
+
+	if _, err := pool.Exec(ctx, `UPDATE cloud.spaces SET storage_bytes = 99999 WHERE id = $1`, sp2.ID); err != nil {
+		t.Fatalf("simulate over quota: %v", err)
+	}
+	if _, err := svc.Commit(ctx, userA, sp2.ID, CommitRequest{
+		BaseRevision:   1,
+		IdempotencyKey: "shrink-while-over-quota",
+		DeviceID:       "dev-a",
+		Ops:            []CommitOp{{Op: OpDelete, Path: "foo"}},
+	}); err != nil {
+		t.Fatalf("expected shrinking delete commit to succeed while over quota, got %v", err)
+	}
+
+	if _, err := pool.Exec(ctx, `UPDATE cloud.spaces SET min_incremental_revision = 2 WHERE id = $1`, sp2.ID); err != nil {
+		t.Fatalf("set min_incremental_revision: %v", err)
+	}
+	resetRes, err := svc.GetChanges(ctx, userA, sp2.ID, 1, 10, "")
+	if err != nil || !resetRes.ResetRequired {
+		t.Fatalf("expected resetRequired=true, got %+v err=%v", resetRes, err)
+	}
+	_ = sp3
 }

@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 const MaxSyncPathBytes = 512
@@ -53,12 +55,13 @@ func ValidateSpaceName(raw string) (string, error) {
 	if !utf8.ValidString(raw) {
 		return "", fmt.Errorf("%w: space name must be valid UTF-8", ErrInvalidArgument)
 	}
-	for _, r := range raw {
+	normalized := norm.NFC.String(raw)
+	for _, r := range normalized {
 		if r <= 0x1f || r == 0x7f || isBiDiControl(r) {
 			return "", fmt.Errorf("%w: space name contains disallowed control characters", ErrInvalidArgument)
 		}
 	}
-	trimmed := strings.TrimSpace(raw)
+	trimmed := strings.TrimSpace(normalized)
 	if trimmed == "" {
 		return "", fmt.Errorf("%w: space name cannot be empty", ErrInvalidArgument)
 	}
@@ -74,6 +77,9 @@ func ValidateSyncPath(raw string) error {
 	}
 	if !utf8.ValidString(raw) {
 		return fmt.Errorf("%w: path must be valid UTF-8", ErrInvalidPath)
+	}
+	if !norm.NFC.IsNormalString(raw) {
+		return fmt.Errorf("%w: path must be Unicode NFC normalized", ErrInvalidPath)
 	}
 	if strings.HasPrefix(raw, "/") || strings.HasSuffix(raw, "/") || strings.Contains(raw, "\\") {
 		return fmt.Errorf("%w: path must be relative POSIX format", ErrInvalidPath)
@@ -99,7 +105,7 @@ func ValidateSyncPath(raw string) error {
 		lower := strings.ToLower(seg)
 		base := lower
 		if dot := strings.IndexByte(lower, '.'); dot >= 0 {
-			base = lower[:dot]
+			base = strings.TrimRight(lower[:dot], " ")
 		}
 		if _, reserved := windowsReserved[base]; reserved {
 			return fmt.Errorf("%w: reserved device name in segment %q", ErrInvalidPath, seg)

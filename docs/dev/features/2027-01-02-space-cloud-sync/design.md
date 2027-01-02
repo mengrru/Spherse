@@ -245,13 +245,13 @@ type BlobStore interface {
   - `presign-upload` 遇 `state = 'ready'` 且 `existing.size_bytes != req.sizeBytes` 时直接返回 `409 blob_size_mismatch`；遇 `state = 'pending'` 时重新分配新 `object_id`（旧 `storage_key` 入 `blob_gc_queue`）并更新 `size_bytes`/`created_at`，避免坏 pending 槽卡死。
 - **防下载 XSS 的预签名 GET**：
   - `PresignGet` 强制附带查询参数 `response-content-type=application/octet-stream` 与 `response-content-disposition=attachment`（纳入 SigV4 签名），即便预签名 URL 泄露并在浏览器地址栏直接打开也绝不渲染执行 HTML/SVG；R2 Bucket 关闭公开访问。
-- **事务外 `HeadObject` + 可靠两阶段 GC**：
-  - `POST /commits` 事务外对本批引用的 `pending` blob（单批最多 50 个新 `pending` blob，与 `presign-upload` 批上限对齐）并发 16 路调用 `Head`（单次超时 3s），验证 `exists && actualSize == blob.size_bytes == op.sizeBytes` 后更新 `state = 'ready'`；本路由通过 `http.NewResponseController(w).SetWriteDeadline(time.Now().Add(60 * time.Second))` 放宽默认 15s 写超时。
+- **事务外 `HeadObject` + 事务内晋升 + 可靠两阶段 GC**：
+  - `POST /commits` 事务外对本批引用的 `pending` blob（单批最多 50 个新 `pending` blob，与 `presign-upload` 批上限对齐）并发 16 路调用 `Head`（单次超时 3s），验证 `exists && actualSize == blob.size_bytes == op.sizeBytes` 后**不提前写库**，仅将已校验的 `(sha256 -> storageKey)` 传入 `Commit` 事务；只有在幂等、`baseRevision`、冲突与配额校验全部通过后，才在同一事务内将 `pending` 晋升为 `state = 'ready', unreferenced_at = NULL`（失败 Commit 回滚后保留 `pending` 态，杜绝孤儿泄漏与绕过配额）。本路由通过 `http.NewResponseController(w).SetWriteDeadline(time.Now().Add(60 * time.Second))` 放宽默认 15s 写超时。
   - Commit 短事务内：将本批引用的所有 blob 置 `unreferenced_at = NULL`；对被覆盖或删除的 `old_sha256`，借 `space_files_live_blob_idx` 检查无活跃引用后置 `unreferenced_at = now()`。
   - GC 后台任务：**容器启动后 30 秒执行首次扫描，之后每 5 分钟执行一次**（适配 Cloudflare Container `sleepAfter: "10m"` 避免 15m 定时器饿死）：
     1. 短事务中持空间锁 `FOR UPDATE SKIP LOCKED`，回收超 2 小时的 `pending` blob 与超 7 天的 `unreferenced_at` blob（二次校验 `NOT EXISTS` 活跃 `space_files`），同事务 `DELETE FROM cloud.blobs RETURNING storage_key` 并 `INSERT INTO cloud.blob_gc_queue`；
     2. 回收软删超 7 天的 `cloud.spaces`：先将其下全部 `cloud.blobs.storage_key` 入 `blob_gc_queue`，再物理删 `cloud.spaces`；
-    3. 消费 `cloud.blob_gc_queue`（每次 ≤100 条，`FOR UPDATE SKIP LOCKED`）：调 `BlobStore.Delete(storage_key)` 成功（或 404 不存在）后删除队列行。
+    3. 非事务消费 `cloud.blob_gc_queue`（每次 ≤100 条，不跨外网 `R2.Delete` 占数据库连接池；因 `object_id` 随机且 404 视为幂等成功，多实例并发消费无数据风险）：调 `BlobStore.Delete(storage_key)` 成功后删除队列行。
 
 ### 3.3 云端 HTTP API 契约（`services/cloud/openapi.yaml` + `@spherse/contracts`）
 
@@ -395,5 +395,5 @@ type BlobStore interface {
 
 ### 人工控制台前置清单（部署 PR 1 至 dev / prod 前）
 1. **Cloudflare R2**：创建 `spherse-sync-dev` 与 `spherse-sync-prod` 两个 Bucket（关闭公开访问）；配置 CORS（dev：`https://dev.spherse.app` + `http://localhost:5173`；prod：`https://spherse.app`；方法 `GET, PUT, HEAD`；请求头 `Content-Type, Content-Length, x-amz-checksum-sha256`；暴露头 `ETag`）；分别创建单 Bucket Object Read & Write API Token。
-2. **Cloudflare Secrets**：`wrangler secret put --env dev` / `--env prod` 写入 `BLOB_S3_ACCESS_KEY_ID` 与 `BLOB_S3_SECRET_ACCESS_KEY`。
+2. **Cloudflare Secrets**：4 项 R2 配置必须成组配置（缺项启动 fail-fast）：`wrangler secret put --env dev` / `--env prod` 写入 `BLOB_S3_ENDPOINT`、`BLOB_S3_BUCKET`、`BLOB_S3_ACCESS_KEY_ID`、`BLOB_S3_SECRET_ACCESS_KEY`（或将前两项非敏感项写入 `wrangler.jsonc` `vars`、后两项写入 secrets）。
 3. **Postgres 迁移**：确认 GitHub Actions `CLOUD_MIGRATION_DATABASE_URL_DEV` / `PROD` 可执行 `cmd/migrate` 应用 `0003` / `0004`。

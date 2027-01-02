@@ -104,6 +104,7 @@ func NewRouter(opts RouterOptions) http.Handler {
 	if syncHandler == nil {
 		syncHandler = NewSyncHandlers(nil, logger)
 	}
+	syncIPRate := newIPRateLimiter(syncRPS*2, syncBurst*2)
 	syncUserRate := newIPRateLimiter(syncRPS, syncBurst)
 	wrapSync := func(maxBytes int64, fn http.HandlerFunc) http.Handler {
 		var h http.Handler = fn
@@ -111,7 +112,8 @@ func NewRouter(opts RouterOptions) http.Handler {
 			h = withMaxBodyBytes(maxBytes, h)
 		}
 		h = withSyncUserRateLimit(syncUserRate, h)
-		return opts.Auth.RequireAuth(h)
+		h = opts.Auth.RequireAuth(h)
+		return withSyncIPRateLimit(opts.Config, syncIPRate, h)
 	}
 	mux.Handle("GET /v1/spaces", wrapSync(0, syncHandler.HandleListSpaces))
 	mux.Handle("POST /v1/spaces", wrapSync(defaultSmallBodyBytes, syncHandler.HandleCreateSpace))

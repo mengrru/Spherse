@@ -84,6 +84,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_cloud_space_files_live_lower_path
   ON cloud.space_files (space_id, lower(path))
   WHERE deleted = FALSE;
 
+CREATE INDEX IF NOT EXISTS idx_cloud_space_files_live_lower_pattern
+  ON cloud.space_files (space_id, lower(path) text_pattern_ops)
+  WHERE deleted = FALSE;
+
 CREATE TABLE IF NOT EXISTS cloud.space_revisions (
   space_id        UUID NOT NULL REFERENCES cloud.spaces(id) ON DELETE CASCADE,
   revision        BIGINT NOT NULL CHECK (revision > 0),

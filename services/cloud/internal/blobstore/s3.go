@@ -352,9 +352,14 @@ func (s *S3Store) newSignedRequest(ctx context.Context, method, key string) (*ht
 }
 
 func buildCanonicalHeaders(headers map[string]string) (canonicalHeaders, signedHeaders string) {
+	normalized := make(map[string]string, len(headers))
 	keys := make([]string, 0, len(headers))
-	for k := range headers {
-		keys = append(keys, strings.ToLower(k))
+	for k, v := range headers {
+		lk := strings.ToLower(k)
+		if _, exists := normalized[lk]; !exists {
+			keys = append(keys, lk)
+		}
+		normalized[lk] = strings.TrimSpace(v)
 	}
 	sort.Strings(keys)
 
@@ -362,7 +367,7 @@ func buildCanonicalHeaders(headers map[string]string) (canonicalHeaders, signedH
 	for _, k := range keys {
 		b.WriteString(k)
 		b.WriteByte(':')
-		b.WriteString(strings.TrimSpace(headers[k]))
+		b.WriteString(normalized[k])
 		b.WriteByte('\n')
 	}
 	return b.String(), strings.Join(keys, ";")

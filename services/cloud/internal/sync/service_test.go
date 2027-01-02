@@ -59,18 +59,18 @@ func (f *fakeBlobStore) Delete(_ context.Context, key string) error {
 }
 
 type stubStore struct {
-	access        SpaceAccess
-	accessErr     error
-	blobs         map[string]BlobRecord
-	readyMarked   []string
-	prepared      []PreparedUpload
-	prepareErr    error
-	commitRes     CommitResult
-	commitErr     error
-	lastCommitIn  *CommitStoreInput
-	gcQueue       []GCQueueItem
-	deletedQueue  []int64
-	sweptCount    int
+	access           SpaceAccess
+	accessErr        error
+	blobs            map[string]BlobRecord
+	idempotencyMatch *IdempotencyMatch
+	prepared         []PreparedUpload
+	prepareErr       error
+	commitRes        CommitResult
+	commitErr        error
+	lastCommitIn     *CommitStoreInput
+	gcQueue          []GCQueueItem
+	deletedQueue     []int64
+	sweptCount       int
 }
 
 func (s *stubStore) ListSpaces(_ context.Context, _ string, _ QuotaConfig) (ListSpacesResult, error) {
@@ -107,13 +107,11 @@ func (s *stubStore) GetBlobsBySHA(_ context.Context, _ string, shas []string) (m
 	}
 	return out, nil
 }
-func (s *stubStore) MarkBlobReady(_ context.Context, _, sha, _ string) error {
-	s.readyMarked = append(s.readyMarked, sha)
-	if rec, ok := s.blobs[sha]; ok {
-		rec.State = BlobStateReady
-		s.blobs[sha] = rec
+func (s *stubStore) FindCommitByIdempotencyKey(_ context.Context, _, _, _ string) (IdempotencyMatch, bool, error) {
+	if s.idempotencyMatch != nil {
+		return *s.idempotencyMatch, true, nil
 	}
-	return nil
+	return IdempotencyMatch{}, false, nil
 }
 func (s *stubStore) Commit(_ context.Context, in CommitStoreInput) (CommitResult, error) {
 	copied := in
@@ -164,8 +162,18 @@ func TestServiceCommitVerifiesPendingBlobsAndRejectsInvalidOps(t *testing.T) {
 	if err != nil {
 		t.Fatalf("commit failed: %v", err)
 	}
-	if res.Revision != 1 || len(st.readyMarked) != 1 || st.readyMarked[0] != h1 {
-		t.Fatalf("expected blob promoted and revision 1, got res=%+v ready=%v", res, st.readyMarked)
+	if res.Revision != 1 || st.lastCommitIn == nil || st.lastCommitIn.VerifiedPending[h1] != "spaces/"+spaceID+"/blobs/"+h1[:2]+"/"+h1+"/n1" {
+		t.Fatalf("expected pending blob verified and passed into tx, got res=%+v in=%+v", res, st.lastCommitIn)
+	}
+
+	negRev := int64(-1)
+	if _, err := svc.Commit(context.Background(), userID, spaceID, CommitRequest{
+		BaseRevision:   1,
+		IdempotencyKey: "idem-neg-exp",
+		DeviceID:       "dev-1",
+		Ops:            []CommitOp{{Op: OpDelete, Path: "notes/a.md", ExpectedRevision: &negRev}},
+	}); !errors.Is(err, ErrInvalidArgument) {
+		t.Fatalf("expected ErrInvalidArgument for negative expectedRevision, got %v", err)
 	}
 
 	if _, err := svc.Commit(context.Background(), userID, spaceID, CommitRequest{
@@ -271,5 +279,44 @@ func TestServicePresignRejectsEmptyBlobAndDrainsGC(t *testing.T) {
 
 	if _, err := svc.CreateSpace(context.Background(), userID, strings.Repeat("a", MaxSpaceNameCodePoints+1)); !errors.Is(err, ErrInvalidArgument) {
 		t.Fatalf("expected oversized space name rejected, got %v", err)
+	}
+}
+
+func TestServiceCommitIdempotencyRunsBeforeBlobLookup(t *testing.T) {
+	spaceID := "11111111-1111-4111-8111-111111111111"
+	userID := "22222222-2222-4222-8222-222222222222"
+	gcBlob := shaHex("already-garbage-collected")
+	ops := []CommitOp{{Op: OpUpsert, Path: "a.md", SHA256: &gcBlob, SizeBytes: int64(len("already-garbage-collected"))}}
+	reqHash := computeCommitRequestHash(0, nil, ops)
+
+	st := &stubStore{
+		access: SpaceAccess{SpaceID: spaceID, BillingOwnerID: userID, Role: RoleOwner},
+		blobs:  map[string]BlobRecord{},
+		idempotencyMatch: &IdempotencyMatch{
+			Revision:     1,
+			HeadRevision: 3,
+			StorageBytes: 50,
+			RequestHash:  reqHash,
+		},
+	}
+	svc := NewService(ServiceOptions{Store: st, Blobs: newFakeBlobStore()})
+
+	res, err := svc.Commit(context.Background(), userID, spaceID, CommitRequest{
+		BaseRevision:   0,
+		IdempotencyKey: "replay-after-gc",
+		DeviceID:       "dev-1",
+		Ops:            ops,
+	})
+	if err != nil || !res.IdempotentReplay || res.Revision != 1 || res.HeadRevision != 3 {
+		t.Fatalf("expected idempotent replay before blob lookup, got res=%+v err=%v", res, err)
+	}
+
+	if _, err := svc.Commit(context.Background(), userID, spaceID, CommitRequest{
+		BaseRevision:   0,
+		IdempotencyKey: "replay-after-gc",
+		DeviceID:       "dev-1",
+		Ops:            []CommitOp{{Op: OpDelete, Path: "a.md"}},
+	}); !errors.Is(err, ErrIdempotencyConflict) {
+		t.Fatalf("expected ErrIdempotencyConflict on payload mismatch, got %v", err)
 	}
 }

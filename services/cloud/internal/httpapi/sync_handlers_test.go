@@ -204,4 +204,81 @@ func TestSyncRoutesUnconfiguredAndBodyLimit(t *testing.T) {
 	if w.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("expected 413 for oversized create space body, got %d", w.Code)
 	}
+
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, authedReq(http.MethodPost, "/v1/spaces", `{"name":"Ok","extra":1}`))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for unknown JSON field, got %d", w.Code)
+	}
+
+	noCSRF := httptest.NewRequest(http.MethodPost, "/v1/spaces", strings.NewReader(`{"name":"Ok"}`))
+	noCSRF.AddCookie(&http.Cookie{Name: "__Host-spherse_sid", Value: "valid-sid"})
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, noCSRF)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 when CSRF headers missing, got %d", w.Code)
+	}
+
+	svc.uploadErr = cloudsync.ErrQuotaExceeded
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, authedReq(http.MethodPost, "/v1/spaces/11111111-1111-4111-8111-111111111111/blobs/presign-upload", `{"blobs":[]}`))
+	if w.Code != http.StatusPaymentRequired {
+		t.Fatalf("expected 402 for quota exceeded, got %d", w.Code)
+	}
+}
+
+func TestSyncPreAuthIPRateLimitAndUserRateLimit(t *testing.T) {
+	cfg := testConfig(t)
+	resolveCalls := 0
+	user := &session.UserProfile{ID: "22222222-2222-4222-8222-222222222222", Provider: "github"}
+	sess := &stubSessions{
+		resolveFn: func(_ context.Context, rawSID string) (session.ResolveResult, error) {
+			resolveCalls++
+			if rawSID == "valid-sid" {
+				return session.ResolveResult{Authenticated: true, User: user}, nil
+			}
+			return session.ResolveResult{Authenticated: false}, nil
+		},
+	}
+	authHandlers := NewAuthHandlers(cfg, &stubUpstream{}, sess, discardLogger())
+	router := NewRouter(RouterOptions{
+		Config:             cfg,
+		Auth:               authHandlers,
+		Sync:               NewSyncHandlers(&stubSyncService{}, discardLogger()),
+		Logger:             discardLogger(),
+		SyncRateLimitRPS:   0.01,
+		SyncRateLimitBurst: 1,
+	})
+
+	for i := 0; i < 3; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/v1/spaces", nil)
+		req.RemoteAddr = "198.51.100.10:12345"
+		req.AddCookie(&http.Cookie{Name: "__Host-spherse_sid", Value: "fake-sid"})
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		if i < 2 && w.Code != http.StatusUnauthorized {
+			t.Fatalf("req %d expected 401, got %d", i, w.Code)
+		}
+		if i == 2 && w.Code != http.StatusTooManyRequests {
+			t.Fatalf("req %d expected 429 from pre-auth IP limiter, got %d", i, w.Code)
+		}
+	}
+	if resolveCalls != 2 {
+		t.Fatalf("expected pre-auth IP limiter to block 3rd request before Resolve, resolveCalls=%d", resolveCalls)
+	}
+
+	req1 := authedReq(http.MethodGet, "/v1/spaces", "")
+	req1.RemoteAddr = "198.51.100.11:12345"
+	w1 := httptest.NewRecorder()
+	router.ServeHTTP(w1, req1)
+	if w1.Code != http.StatusOK {
+		t.Fatalf("expected 1st authed request 200, got %d", w1.Code)
+	}
+	req2 := authedReq(http.MethodGet, "/v1/spaces", "")
+	req2.RemoteAddr = "198.51.100.11:12346"
+	w2 := httptest.NewRecorder()
+	router.ServeHTTP(w2, req2)
+	if w2.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 2nd authed request 429 from per-user limiter, got %d", w2.Code)
+	}
 }

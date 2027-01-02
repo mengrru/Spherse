@@ -327,6 +327,11 @@ func decodeStrictJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
 		return false
 	}
 	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			writeError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Request body exceeds size limit")
+			return false
+		}
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request body must contain a single JSON object")
 		return false
 	}

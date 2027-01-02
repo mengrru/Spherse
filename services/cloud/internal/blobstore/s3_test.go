@@ -153,3 +153,85 @@ func TestS3StoreHeadAndDelete(t *testing.T) {
 		}
 	}
 }
+
+func TestS3StoreSigV4DeterminismVirtualHostAndErrors(t *testing.T) {
+	fixedNow := time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
+	store, err := NewS3Store(S3Config{
+		Endpoint:        "https://oss-cn-hangzhou.aliyuncs.com",
+		Region:          "oss-cn-hangzhou",
+		Bucket:          "spherse-sync",
+		AccessKeyID:     "AKIA_VHOST",
+		SecretAccessKey: "SECRET_VHOST",
+		ForcePathStyle:  false,
+		Now:             func() time.Time { return fixedNow },
+	})
+	if err != nil {
+		t.Fatalf("new vhost store: %v", err)
+	}
+
+	getURL, _, err := store.PresignGet(context.Background(), "spaces/s1/blobs/aa/bb", 60*time.Second)
+	if err != nil {
+		t.Fatalf("presign get vhost: %v", err)
+	}
+	u, err := url.Parse(getURL)
+	if err != nil {
+		t.Fatalf("parse url: %v", err)
+	}
+	if u.Host != "spherse-sync.oss-cn-hangzhou.aliyuncs.com" || u.Path != "/spaces/s1/blobs/aa/bb" {
+		t.Fatalf("unexpected vhost target: host=%q path=%q", u.Host, u.Path)
+	}
+	canonicalReq := strings.Join([]string{
+		"GET",
+		"/spaces/s1/blobs/aa/bb",
+		strings.TrimSuffix(u.RawQuery, "&X-Amz-Signature="+u.Query().Get("X-Amz-Signature")),
+		"host:spherse-sync.oss-cn-hangzhou.aliyuncs.com\n",
+		"host",
+		"UNSIGNED-PAYLOAD",
+	}, "\n")
+	sts := strings.Join([]string{
+		"AWS4-HMAC-SHA256",
+		"20270102T120000Z",
+		"20270102/oss-cn-hangzhou/s3/aws4_request",
+		sha256HexString(canonicalReq),
+	}, "\n")
+	expectedSig := hex.EncodeToString(hmacSHA256(deriveSigningKey("SECRET_VHOST", "20270102", "oss-cn-hangzhou", "s3"), sts))
+	if gotSig := u.Query().Get("X-Amz-Signature"); gotSig != expectedSig {
+		t.Fatalf("SigV4 signature mismatch: got %q want %q", gotSig, expectedSig)
+	}
+
+	errSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodHead && strings.HasSuffix(r.URL.Path, "/err500"):
+			w.WriteHeader(http.StatusInternalServerError)
+		case r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, "/missing"):
+			w.WriteHeader(http.StatusNotFound)
+		case r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, "/err500"):
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	defer errSrv.Close()
+
+	errStore, err := NewS3Store(S3Config{
+		Endpoint:        errSrv.URL,
+		Region:          "auto",
+		Bucket:          "b",
+		AccessKeyID:     "k",
+		SecretAccessKey: "s",
+		ForcePathStyle:  true,
+		HTTPClient:      errSrv.Client(),
+	})
+	if err != nil {
+		t.Fatalf("new err store: %v", err)
+	}
+	if _, _, err := errStore.Head(context.Background(), "err500"); err == nil {
+		t.Fatal("expected Head 500 to fail")
+	}
+	if err := errStore.Delete(context.Background(), "missing"); err != nil {
+		t.Fatalf("expected Delete 404 to be idempotent, got %v", err)
+	}
+	if err := errStore.Delete(context.Background(), "err500"); err == nil {
+		t.Fatal("expected Delete 500 to fail")
+	}
+}

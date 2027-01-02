@@ -352,6 +352,18 @@ func withLLMRateLimit(cfg *config.Config, ipLimiter *ipRateLimiter, next http.Ha
 	})
 }
 
+func withSyncIPRateLimit(cfg *config.Config, ipLimiter *ipRateLimiter, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if ipLimiter != nil {
+			if !ipLimiter.allow(clientIP(r, cfg), time.Now()) {
+				writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many sync requests")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func withSyncUserRateLimit(userLimiter *ipRateLimiter, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if userLimiter != nil {
