@@ -276,6 +276,38 @@ export class ProjectService extends Service {
     return result;
   }
 
+  async reloadConfig(): Promise<void> {
+    const prevName = this.getName();
+    await this.config.reloadPreservingId(this.projectId);
+    const nextName = this.getName();
+    if (nextName !== prevName) {
+      try {
+        await this.home.parallel(this, "project/updated", {
+          projectId: this.projectId,
+          name: nextName,
+        });
+      } catch (err) {
+        this.home.logger.warn(err);
+      }
+    }
+  }
+
+  async applySyncedConfig(rawYaml: string): Promise<void> {
+    const prevName = this.getName();
+    await this.config.applySyncedYaml(rawYaml, this.projectId);
+    const nextName = this.getName();
+    if (nextName !== prevName) {
+      try {
+        await this.home.parallel(this, "project/updated", {
+          projectId: this.projectId,
+          name: nextName,
+        });
+      } catch (err) {
+        this.home.logger.warn(err);
+      }
+    }
+  }
+
   private policy(): AccessPolicy {
     this.cachedServerPolicy ??= serverAccessPolicy(this.rootPath);
     return this.cachedServerPolicy;

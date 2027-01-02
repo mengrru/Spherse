@@ -37,6 +37,7 @@ export function resolveProjectStorage(storage: ProjectStorageOptions): ResolvedP
     ((ctx) =>
       new JsonlMemoryStore(ctx.fsPort, ctx.relAgentDir, {
         logger: ctx.logger,
+        fileWriteMutex: ctx.fileWriteMutex,
       }));
   return {
     ...storage,

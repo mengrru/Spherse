@@ -2,6 +2,7 @@ import { NotFoundError, StoreClosedError, ValidationError } from "../errors.js";
 import { createSilentLogger, type Logger } from "../logger.js";
 import { join } from "../utils/paths.js";
 import { uuid } from "../utils/random.js";
+import type { FileWriteMutex } from "../utils/file-write-mutex.js";
 import { isMissingFileError, type FsPort } from "./fs-port.js";
 import {
   CORE_FILE,
@@ -50,6 +51,7 @@ type MemoryOpRecord = UpsertOpRecord | DeleteOpRecord;
 interface EntryState {
   entry: MemoryEntry;
   order: number;
+  opId: string;
 }
 
 interface TombstoneState {
@@ -60,6 +62,7 @@ interface TombstoneState {
 export interface JsonlMemoryStoreOptions {
   relCorePath?: string;
   logger?: Logger;
+  fileWriteMutex?: FileWriteMutex;
   tombstoneRetentionMs?: number;
   compactMinLines?: number;
   compactMinBytes?: number;
@@ -170,6 +173,7 @@ export class JsonlMemoryStore implements MemoryStorePort {
   private readonly relCorePath: string;
   private readonly relEntriesPath: string;
   private readonly logger: Logger;
+  private readonly fileWriteMutex?: FileWriteMutex;
   private readonly tombstoneRetentionMs: number;
   private readonly compactMinLines: number;
   private readonly compactMinBytes: number;
@@ -194,6 +198,7 @@ export class JsonlMemoryStore implements MemoryStorePort {
     this.relCorePath = options.relCorePath ?? join(this.relMemoryDir, CORE_FILE);
     this.relEntriesPath = join(this.relMemoryDir, ENTRIES_FILE);
     this.logger = options.logger ?? createSilentLogger();
+    this.fileWriteMutex = options.fileWriteMutex;
     this.tombstoneRetentionMs = options.tombstoneRetentionMs ?? DEFAULT_TOMBSTONE_RETENTION_MS;
     this.compactMinLines = options.compactMinLines ?? DEFAULT_COMPACT_MIN_LINES;
     this.compactMinBytes = options.compactMinBytes ?? DEFAULT_COMPACT_MIN_BYTES;
@@ -206,13 +211,15 @@ export class JsonlMemoryStore implements MemoryStorePort {
   }
 
   private enqueueEntriesOp<T>(fn: () => Promise<T>): Promise<T> {
-    const next = this.entriesWriteChain.then(fn, fn);
+    const run = () => (this.fileWriteMutex ? this.fileWriteMutex.run(this.relEntriesPath, fn) : fn());
+    const next = this.entriesWriteChain.then(run, run);
     this.entriesWriteChain = next.catch(() => undefined);
     return next;
   }
 
   private enqueueCoreWrite<T>(fn: () => Promise<T>): Promise<T> {
-    const next = this.coreWriteChain.then(fn, fn);
+    const run = () => (this.fileWriteMutex ? this.fileWriteMutex.run(this.relCorePath, fn) : fn());
+    const next = this.coreWriteChain.then(run, run);
     this.coreWriteChain = next.catch(() => undefined);
     return next;
   }
@@ -359,6 +366,7 @@ export class JsonlMemoryStore implements MemoryStorePort {
       this.tombstones.delete(op.id);
       this.entries.set(op.id, {
         order,
+        opId: op.opId,
         entry: {
           id: op.id,
           content: op.content,
@@ -391,7 +399,7 @@ export class JsonlMemoryStore implements MemoryStorePort {
         const record: UpsertOpRecord = {
           v: MEMORY_OP_VERSION,
           op: "upsert",
-          opId: uuid(),
+          opId: state.opId,
           id: state.entry.id,
           time: state.entry.updatedAt,
           content: state.entry.content,

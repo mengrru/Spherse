@@ -1,6 +1,7 @@
 export interface FsEntry {
   name: string;
   isDirectory: boolean;
+  isSymbolicLink?: boolean;
 }
 
 export interface FsStat {

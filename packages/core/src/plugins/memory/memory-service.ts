@@ -4,6 +4,7 @@ import { loggerOf, type Logger } from "../../logger.js";
 import type { AgentsService } from "../../services/agents/agents-service.js";
 import type { AgentStore } from "../../store/agent-store.js";
 import type { FsPort } from "../../store/fs-port.js";
+import type { FileWriteMutex } from "../../utils/file-write-mutex.js";
 import {
   LIST_LIMIT,
   MAX_CORE_CHARS,
@@ -27,6 +28,7 @@ export class MemoryService extends Service {
   private readonly agents: AgentsService;
   private readonly memoryStoreFactory: MemoryStoreFactory;
   private readonly fsPort: FsPort;
+  private readonly fileWriteMutex: FileWriteMutex;
   private readonly logger: Logger;
   private readonly stores = new Map<string, MemoryStorePort>();
   private readonly retiring = new Set<string>();
@@ -38,9 +40,16 @@ export class MemoryService extends Service {
     this.agents = ctx.agents;
     this.memoryStoreFactory = ctx.memoryStore;
     this.fsPort = ctx.project.fsPort;
+    this.fileWriteMutex = ctx.project.fileWriteMutex;
     this.logger = loggerOf(ctx);
     ctx.effect(() => () => this.closeAll());
     this.agents.beforeDelete((agentId) => this.discard(agentId));
+    ctx.on("agent/delete-completed", (agentId) => {
+      this.retiring.delete(agentId);
+    });
+    ctx.on("agent/created", (profile) => {
+      this.retiring.delete(profile.id);
+    });
   }
 
   private requireAgent(agentId: string): AgentStore {
@@ -60,10 +69,22 @@ export class MemoryService extends Service {
         relAgentDir: this.requireAgent(agentId).getRelAgentDir(),
         logger: this.logger,
         fsPort: this.fsPort,
+        fileWriteMutex: this.fileWriteMutex,
       });
       this.stores.set(agentId, store);
     }
     return store;
+  }
+
+  async reloadAgent(agentId: string): Promise<void> {
+    const store = this.stores.get(agentId);
+    if (!store) return;
+    this.stores.delete(agentId);
+    try {
+      await store.close();
+    } catch (err) {
+      this.home.logger.error(err, "failed to close the memory store during reload of agent %s", agentId);
+    }
   }
 
   private async discard(agentId: string): Promise<void> {

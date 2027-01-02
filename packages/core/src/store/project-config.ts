@@ -333,6 +333,45 @@ export class ProjectConfigStore {
     return loaded;
   }
 
+  async reloadPreservingId(expectedId: string): Promise<ProjectConfig> {
+    return this.fileWriteMutex.run(this.relConfigPath, async () => {
+      if ((await this.fsPort.stat(this.relConfigPath)) === null) {
+        throw new ProjectConfigNotFoundError(`project.yaml not found at ${this.relConfigPath}`);
+      }
+      const raw = await this.fsPort.readFile(this.relConfigPath);
+      const loaded = this.parseConfigYaml(raw);
+      if (loaded.id !== expectedId) {
+        const next: ProjectConfig = { ...loaded, id: expectedId };
+        await this.writeUnlocked(next);
+        return next;
+      }
+      this.config = loaded;
+      return loaded;
+    });
+  }
+
+  async applySyncedYaml(rawYaml: string, expectedId: string): Promise<ProjectConfig> {
+    const loaded = this.parseConfigYaml(rawYaml);
+    const next: ProjectConfig = { ...loaded, id: expectedId };
+    await this.fileWriteMutex.run(this.relConfigPath, () => this.writeUnlocked(next));
+    return next;
+  }
+
+  private parseConfigYaml(raw: string): ProjectConfig {
+    let parsed: unknown;
+    try {
+      parsed = YAML.parse(raw);
+    } catch (err) {
+      throw new ProjectConfigParseError(
+        `project.yaml is not valid YAML at ${this.relConfigPath}: ${(err as Error).message}`,
+      );
+    }
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new ProjectConfigParseError(`project.yaml is empty or invalid at ${this.relConfigPath}`);
+    }
+    return parsed as ProjectConfig;
+  }
+
   async write(config: ProjectConfig): Promise<void> {
     await this.fileWriteMutex.run(this.relConfigPath, () => this.writeUnlocked(config));
   }

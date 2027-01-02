@@ -34,6 +34,7 @@ export class AgentsService extends Service {
   private readonly logger: Logger;
   private readonly stores: Map<string, AgentStore> = new Map();
   private deleteDrains: ReadonlyArray<AgentDeleteDrain> = [];
+  private mutationChain: Promise<unknown> = Promise.resolve();
   private readonly forwardSessionChange = (payload: SessionChangePayload): void => {
     this.observe("session/updated", payload);
   };
@@ -143,42 +144,54 @@ export class AgentsService extends Service {
     return taken;
   }
 
+  private enqueueMutation<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.mutationChain.then(fn, fn);
+    this.mutationChain = next.catch(() => undefined);
+    return next;
+  }
+
   async create(slugBase: string | undefined, content: string, themeContent?: string): Promise<AgentProfile> {
-    const { data, content: body } = parseFrontmatter(content);
-    if (typeof data.name !== "string") {
-      throw new ValidationError("agent profile name is required");
-    }
+    return this.enqueueMutation(async () => {
+      const { data, content: body } = parseFrontmatter(content);
+      if (typeof data.name !== "string") {
+        throw new ValidationError("agent profile name is required");
+      }
 
-    const id = uuid();
-    const createdAt = typeof data.createdAt === "number" ? data.createdAt : Date.now();
-    const frontmatter = { ...data, id, createdAt };
-    const serialized = stringifyFrontmatter(body, frontmatter);
+      const id = uuid();
+      const createdAt = typeof data.createdAt === "number" ? data.createdAt : Date.now();
+      const frontmatter = { ...data, id, createdAt };
+      const serialized = stringifyFrontmatter(body, frontmatter);
 
-    const base = deriveAgentSlugBase(slugBase?.trim() ? slugBase : data.name);
-    const dirName = buildAgentDirName(base, id, await this.readAgentDirNames());
-    assertSafeSlug(dirName);
-    const relAgentDir = join(PROJECT_META_DIR, "agents", dirName);
-    await this.fsPort.mkdirp(relAgentDir);
-    await this.fsPort.writeFile(join(relAgentDir, "profile.md"), serialized);
+      const base = deriveAgentSlugBase(slugBase?.trim() ? slugBase : data.name);
+      const dirName = buildAgentDirName(base, id, await this.readAgentDirNames());
+      assertSafeSlug(dirName);
+      const relAgentDir = join(PROJECT_META_DIR, "agents", dirName);
+      await this.fsPort.mkdirp(relAgentDir);
+      await this.fileWriteMutex.run(join(relAgentDir, "profile.md"), () =>
+        this.fsPort.writeFile(join(relAgentDir, "profile.md"), serialized),
+      );
 
-    if (themeContent !== undefined) {
-      await this.fsPort.writeFile(join(relAgentDir, "theme.css"), themeContent);
-    }
+      if (themeContent !== undefined) {
+        await this.fileWriteMutex.run(join(relAgentDir, "theme.css"), () =>
+          this.fsPort.writeFile(join(relAgentDir, "theme.css"), themeContent),
+        );
+      }
 
-    const store = new AgentStore(
-      id,
-      this.fsPort,
-      relAgentDir,
-      this.sessionStoreFactory,
-      this.fileWriteMutex,
-      this.logger,
-      this.forwardSessionChange,
-    );
-    await store.open();
-    this.stores.set(id, store);
-    this.home.logger.info("agent created: %s (%s)", id, dirName);
-    this.observe("agent/created", store.getProfile());
-    return store.getProfile();
+      const store = new AgentStore(
+        id,
+        this.fsPort,
+        relAgentDir,
+        this.sessionStoreFactory,
+        this.fileWriteMutex,
+        this.logger,
+        this.forwardSessionChange,
+      );
+      await store.open();
+      this.stores.set(id, store);
+      this.home.logger.info("agent created: %s (%s)", id, dirName);
+      this.observe("agent/created", store.getProfile());
+      return store.getProfile();
+    });
   }
 
   async update(agentId: string, content: string, themeContent?: string): Promise<AgentProfile> {
@@ -225,18 +238,112 @@ export class AgentsService extends Service {
   }
 
   async delete(agentId: string): Promise<void> {
-    const store = this.stores.get(agentId);
-    if (!store) return;
+    return this.enqueueMutation(async () => {
+      const store = this.stores.get(agentId);
+      if (!store) return;
 
-    for (const drain of this.deleteDrains) {
-      await drain(agentId);
-    }
-    await this.broadcast("agent/deleted", agentId);
-    await store.close();
-    await this.fsPort.rm(store.getRelAgentDir(), { recursive: true });
-    this.stores.delete(agentId);
-    this.home.logger.info("agent deleted: %s", agentId);
-    this.observe("agent/delete-completed", agentId);
+      for (const drain of this.deleteDrains) {
+        await drain(agentId);
+      }
+      await this.broadcast("agent/deleted", agentId);
+      await store.close();
+      await this.fsPort.rm(store.getRelAgentDir(), { recursive: true });
+      this.stores.delete(agentId);
+      this.home.logger.info("agent deleted: %s", agentId);
+      this.observe("agent/delete-completed", agentId);
+    });
+  }
+
+  async reconcileFromDisk(): Promise<{ added: string[]; updated: string[]; removed: string[] }> {
+    return this.enqueueMutation(async () => {
+      const added: string[] = [];
+      const updated: string[] = [];
+      const removed: string[] = [];
+
+      const diskById = new Map<string, { relAgentDir: string; profile: AgentProfile }>();
+      let entries: Awaited<ReturnType<FsPort["readdir"]>> = [];
+      try {
+        entries = await this.fsPort.readdir(join(PROJECT_META_DIR, "agents"));
+      } catch {
+        entries = [];
+      }
+
+      for (const entry of entries) {
+        if (!entry.isDirectory || entry.isSymbolicLink) continue;
+        const relAgentDir = join(PROJECT_META_DIR, "agents", entry.name);
+        const profileStore = new AgentProfileStore(
+          this.fsPort,
+          join(relAgentDir, "profile.md"),
+          entry.name,
+          this.fileWriteMutex,
+        );
+        const profile = await profileStore.read();
+        if (!profile) continue;
+        if (!diskById.has(profile.id)) {
+          diskById.set(profile.id, { relAgentDir, profile });
+        }
+      }
+
+      for (const [agentId, existingStore] of [...this.stores.entries()]) {
+        if (diskById.has(agentId)) continue;
+        for (const drain of this.deleteDrains) {
+          await drain(agentId);
+        }
+        await this.broadcast("agent/deleted", agentId);
+        await existingStore.close();
+        this.stores.delete(agentId);
+        removed.push(agentId);
+        this.observe("agent/delete-completed", agentId);
+      }
+
+      for (const [agentId, { relAgentDir, profile }] of diskById.entries()) {
+        const existingStore = this.stores.get(agentId);
+        if (!existingStore) {
+          const store = new AgentStore(
+            agentId,
+            this.fsPort,
+            relAgentDir,
+            this.sessionStoreFactory,
+            this.fileWriteMutex,
+            this.logger,
+            this.forwardSessionChange,
+          );
+          await store.open();
+          this.stores.set(agentId, store);
+          added.push(agentId);
+          this.observe("agent/created", store.getProfile());
+          continue;
+        }
+
+        const prevProfile = existingStore.getProfile();
+        if (existingStore.getRelAgentDir() !== relAgentDir) {
+          await existingStore.close();
+          const movedStore = new AgentStore(
+            agentId,
+            this.fsPort,
+            relAgentDir,
+            this.sessionStoreFactory,
+            this.fileWriteMutex,
+            this.logger,
+            this.forwardSessionChange,
+          );
+          await movedStore.open();
+          this.stores.set(agentId, movedStore);
+          updated.push(agentId);
+          this.observe("agent/updated", movedStore.getProfile());
+          continue;
+        }
+
+        const reloaded = await existingStore.reloadProfile();
+        const nextProfile = reloaded ?? profile;
+        if (JSON.stringify(prevProfile) !== JSON.stringify(nextProfile)) {
+          updated.push(agentId);
+          this.observe("agent/updated", nextProfile);
+        }
+      }
+
+      return { added, updated, removed };
+    });
   }
 
   async getRawContent(agentId: string): Promise<string | null> {

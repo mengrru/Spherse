@@ -49,6 +49,11 @@ spherse/
 │   │   └── src/
 │   │       ├── rpc-methods.ts        # 全量 RPC 方法 params/result schema 单一来源
 │   │       └── __tests__/            # schema 与 parser 单测
+│   ├── sync/                         # @spherse/sync — browser-safe 空间云同步引擎（三方比对 / 冲突副本 / 合并器 / 云客户端）
+│   │   ├── README.md                 # 包边界、状态隔离与安全不变量守则
+│   │   └── src/
+│   │       ├── testing/              # ./testing 子路径：MemoryFsPort、MemorySyncStateStore 与 FakeCloudSyncServer
+│   │       └── __tests__/            # 路径分类、YAML 保活、合并器、状态机与乱序压测
 │   ├── rpc/                          # @spherse/rpc — browser-safe JSON-RPC 2.0 + bus + chat hub 运行时
 │   │   ├── README.md                 # 入口分层、方法组与两级派发守则
 │   │   └── src/

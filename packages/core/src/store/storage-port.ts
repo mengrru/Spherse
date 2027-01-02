@@ -16,6 +16,7 @@ export interface MemoryStoreFactoryContext {
   relAgentDir: string;
   logger: Logger;
   fsPort: FsPort;
+  fileWriteMutex?: import("../utils/file-write-mutex.js").FileWriteMutex;
 }
 
 export type MemoryStoreFactory = (context: MemoryStoreFactoryContext) => MemoryStorePort;
