@@ -11,9 +11,9 @@ RPC 协议运行时：JSON-RPC 2.0 + 事件通道的 client / 连接处理 / 两
 | `.` | `RpcClient` / `RpcCallError` / `RpcTransport` / `RpcCloseInfo` / `RpcCloseReason` + `TypedRpcClient` / `createTypedRpcClient` + `classifyChatErrorMessage` | renderer（无 WS 依赖，transport 可插 postMessage） |
 | `./host` | `RpcDispatcher` / `RpcConnectionHandler` / `RpcAppError`、`SERVER_VERSION` / `API_VERSION` 与配套类型（`RpcDispatcherOptions` / `RpcLogger` / `RpcProjectInfo` / `RpcSocket` / `RpcConnectionState` / `RpcHandlerEntry` / `ProjectMethodIndex`） | 宿主装配侧（server、DedicatedWorker） |
 | `./registry` | `attachAppRpc` / `attachProjectRpc` / `closeProject`、`defineProjectGroup` / `defineAppGroup` / `defineChannel`、`projectMethodIndex` / `assertDisjointMethodNames`、`createRpcBusSource`；类型 `RpcRegistry` / `RpcGroup` / `RpcChannel` / `AnyRpcGroup` / `AnyRpcChannel`、配置类型（`ProjectGroupConfig` / `AppGroupConfig` / `ChannelConfig` / `ChatStarter` / `ProjectChatHub`）、`RpcBusSource` / `RpcBusEvent`（另再导出 `./host` 的 `ProjectMethodIndex` / `RpcHandlerEntry`） | 宿主装配侧 |
-| `./methods` | 16 个基座方法组（11 个项目级 + 5 个宿主级）与五个组的配置类型 | 宿主（经 `./registry` 挂载） |
+| `./methods` | 18 个基座方法组（12 个项目级 + 6 个宿主级）与对应配置类型 | 宿主（经 `./registry` 挂载） |
 | `./marketplace` | browser-safe 市场 HTTP 客户端：`createSkillMarketplaceClient` / `createProjectMarketplaceClient` / `createPromptMarketplaceClient`、`promptFallbackChain`、OSS 默认 URL 常量与配套类型（30s 缓存、in-flight 去重、同源校验、流式字节限额、默认不发自定义头免 CORS 预检） | 宿主组合根（server、DedicatedWorker） |
-| `./bus` | 共享通道组件：`busAgentSessionChannels`（`agent` / `session`）、`busTriggerChannel`（`trigger`，可选）、`busFsWatchChannel`（`fs-watch`） | 宿主（经 `./registry` 挂载） |
+| `./bus` | 共享通道组件：`busAgentSessionChannels`（`agent` / `session`）、`busTriggerChannel`（`trigger`，可选）、`busFsWatchChannel`（`fs-watch`）、`busSyncChannel`（`sync`，按需挂载） | 宿主（经 `./registry` 挂载） |
 | `./model-settings` | `normalizeSettings` / `applyModelSettings`、`createModelSettingsStore`、`createModelSettingsPort`、`createRunConfigFanout`；类型 `ModelSettingsStore` / `RunConfigFanout` / `RunConfigChange` | 宿主组合根 |
 | `./chat` | 只导出 `ChatSessionHub`（channel / replay / snapshot 为包内实现） | 宿主组合根 |
 | `./testing` | `mountGroup` | 测试环境 |
@@ -61,7 +61,7 @@ RPC 协议运行时：JSON-RPC 2.0 + 事件通道的 client / 连接处理 / 两
 
 - 每个基座组都有对真实 core 的契约测试（`src/__tests__/groups/{project,app}/`：项目级组走 `createProject` + `attachProjectRpc`，宿主级组走 `createAgentHost` + `attachAppRpc`，都经真实 dispatcher 调用，不 mock 被测的服务）；注册机制、可选组生命周期与 hub 身份契约在 `src/__tests__/registry-*.test.ts`
 - handler 级用例用 `mountGroup(group, { services, config })`（`./testing`）：在真实 `createAgentHost().ctx` 上 provide 桩服务、只挂一个组或通道，返回它的方法表 / 通道表；`models` 用 host 自带的真服务，不能用桩替换
-- `method-schema-map.test.ts` 按真实基座组算基座，钉住契约图 87（基座）/ 2（server 专属）/ 6（browser 专属）共 95 个方法的划分与 `params` 引用同一；新增方法必须同步 `@spherse/contracts` 的 `rpcMethodSchemas` 与结果样本
+- `method-schema-map.test.ts` 按真实基座组算基座，钉住契约图 97（基座）/ 2（server 专属）/ 6（browser 专属）共 105 个方法的划分与 `params` 引用同一；新增方法必须同步 `@spherse/contracts` 的 `rpcMethodSchemas` 与结果样本
 - 双实现面（如 store、transport）共用同一组语义测试；transport 两实现（WS / postMessage）行为分叉是仓库红线测试项
 - 导出面由 `src/__tests__/exports.test.ts` 钉住：核对 `package.json` `exports` 的全部子路径（9 个），逐入口快照运行时导出、入口文件声明的导出名与类型导出；增删导出或子路径必须同步该测试与 `package.json`，新增导出先查消费面
 - 测试目录经 `tsconfig.test.json` 纳入 `npm run typecheck`（不进入生产 `tsc` 构建产物 `dist/`）

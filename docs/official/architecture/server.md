@@ -70,12 +70,12 @@
 
 - **装配**（`rpc/ws-rpc.ts`）：`createRpcCore` 汇总宿主级方法表、项目级索引、`resolveProject` 与 `RpcBusSource`；每连接实例 `RpcDispatcher` + `RpcConnectionHandler`（`@spherse/rpc/host`），`/api/rpc-debug` 复用同一输入
 - **两级方法表**（写法见 [rpc README](../../../packages/rpc/README.md)，见 [ADR-0018](../../dev/decisions/0018-rpc-method-group-components.md)）：
-  - 宿主级基座组 5 个（启动时 `attachAppRpc` 挂 `host.ctx`）：`rpc-connection`、`rpc-chat`、`rpc-settings-global`、`rpc-skills-marketplace`、`rpc-marketplace`
-  - 项目级基座组 11 个（打开项目时 `attachProjectRpc` 挂 `handle.ctx`），另加本包 `rpc-skills-install` 与 `rpc-images-export`：
-    - 7 必需：`rpc-sessions` / `rpc-agents` / `rpc-content` / `rpc-settings-project` / `rpc-debug` / `rpc-skills` / `rpc-skills-marketplace-install`
+  - 宿主级基座组 6 个（启动时 `attachAppRpc` 挂 `host.ctx`）：`rpc-connection`、`rpc-chat`、`rpc-settings-global`、`rpc-skills-marketplace`、`rpc-marketplace`、`rpc-sync-app`（按需挂载）
+  - 项目级基座组 12 个（打开项目时 `attachProjectRpc` 挂 `handle.ctx`），另加本包 `rpc-skills-install` 与 `rpc-images-export`：
+    - 8 必需：`rpc-sessions` / `rpc-agents` / `rpc-content` / `rpc-settings-project` / `rpc-debug` / `rpc-skills` / `rpc-skills-marketplace-install` / `rpc-sync-project`（按需挂载）
     - 4 可选：`rpc-memory` / `rpc-triggers` / `rpc-data` / `rpc-mcp`
   - 可选组随能力插件装卸自动注册/摘除（缺席回 -32601）；启动时 `assertDisjointMethodNames` 断言两级无同名
-- **方法契约图**：`rpcMethodSchemas`（`@spherse/contracts`）共 95 个方法——基座 87（项目级 69 + 宿主级 18）、server 专属 2（`skills.install`、`images.export`）、browser 专属 6（`attachments.upload`、`content.upload`、`browser.*` ×4）
+- **方法契约图**：`rpcMethodSchemas`（`@spherse/contracts`）共 105 个方法——基座 97（项目级 76 + 宿主级 21）、server 专属 2（`skills.install`、`images.export`）、browser 专属 6（`attachments.upload`、`content.upload`、`browser.*` ×4）
   - 全部组单源引用 `rpcMethodSchemas[name].params`，由 `packages/rpc/src/__tests__/method-schema-map.test.ts` 钉住
 - **派发顺序**（`RpcDispatcher`）：`beforeCall` → 若在项目级索引内，先校验参数（-32602）再解析项目（未命中 100）后调项目方法表；否则查宿主级表（未命中 -32601）再校验参数并调用
   - 参数校验先将 `undefined` 归一为 `{}` 再做纯 `Value.Check`（零克隆透传 `Blob`/`File`，不剥字段不补默认）
@@ -83,7 +83,7 @@
 - **模型配置 RPC**（`rpc-settings-global`）：`settings.getModels`、`settings.updateModels`、`settings.syncCloudAuth`、`settings.supportedProviders`、`settings.imageProviders`
   - `getModels` 合并云供应商态，`syncCloudAuth` 同步云登录并设/清 `spherse/deepseek-flash` 默认模型
 - **事件订阅**：同连接支持 `chat:{p}:{a}:{s}`（replayable，经 `ChatSessionHub` 以 `handle.sessions` 寻址）与 `bus:{p}:{channel}`（live-only）
-  - 共享 bus 通道（`@spherse/rpc/bus`）：`agent`、`session`、`trigger`（可选）、`fs-watch`；本包宿主专属 `debug` 通道仅在 `GLOBAL_BUS_PROJECT_ID`（`"__global__"`）下可订阅
+  - 共享 bus 通道（`@spherse/rpc/bus`）：`agent`、`session`、`trigger`（可选）、`fs-watch`、`sync`（按需挂载）；本包宿主专属 `debug` 通道仅在 `GLOBAL_BUS_PROJECT_ID`（`"__global__"`）下可订阅
   - 未知项目回 `AppNotFound`，不支持通道回 -32000；退订与断连幂等 `detach`；Debug Streaming Log 直接订阅 `bus:__global__:debug`
 - **fs-watch 通道**（`busFsWatchChannel`，见 [ADR-0019](../../dev/decisions/0019-unified-fs-watch-events.md)）：订阅项目 `fs/changed`（懒启停 `fsPort.watch`，失败映为 `RpcAppError(100)`）
   - 路径 `\` 归一 `/`；仅转发 watched 类别（`userFiles`/`rootIndex`/`projectConfig`/`projectTheme`/`agentTheme`/`skills`），过滤 `node_modules`/`.git`/`*.spdata.tmp`，事件 `add`/`unlink` 映射为 `rename`

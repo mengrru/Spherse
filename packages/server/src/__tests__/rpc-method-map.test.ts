@@ -18,6 +18,19 @@ const BROWSER_ONLY = [
   "browser.deleteProject",
 ];
 
+const STAGE_A1_UNMOUNTED_SYNC = [
+  "sync.getStatus",
+  "sync.enable",
+  "sync.bind",
+  "sync.unbind",
+  "sync.deleteCloudSpace",
+  "sync.syncNow",
+  "sync.resolveConflict",
+  "sync.listCloudSpaces",
+  "sync.pullCloudSpace",
+  "sync.onForegroundResume",
+];
+
 const SERVER_METHODS = [...appRpcGroups, ...projectRpcGroups].flatMap((group) => [...group.methodSchemas.keys()]);
 
 describe("server rpc method map guard", () => {
@@ -76,11 +89,11 @@ describe("server rpc method map guard", () => {
     }
   });
 
-  it("leaves exactly the six browser-only methods out of the server's method map", () => {
+  it("leaves exactly the browser-only and Stage-A1 unmounted sync methods out of the server's method map", () => {
     const served = new Set(SERVER_METHODS);
     const unserved = Object.keys(rpcMethodSchemas).filter((method) => !served.has(method));
 
-    expect(unserved.sort()).toEqual([...BROWSER_ONLY].sort());
+    expect(unserved.sort()).toEqual([...BROWSER_ONLY, ...STAGE_A1_UNMOUNTED_SYNC].sort());
   });
 
   it("wires the project-level host components through the shared project config", () => {

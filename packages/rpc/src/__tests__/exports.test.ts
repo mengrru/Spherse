@@ -43,6 +43,8 @@ const ENTRIES: Record<string, EntrySnapshot> = {
       "skillsGroup",
       "skillsMarketplaceGroup",
       "skillsMarketplaceInstallGroup",
+      "syncAppGroup",
+      "syncProjectGroup",
       "triggersGroup",
     ],
     types: [
@@ -52,6 +54,10 @@ const ENTRIES: Record<string, EntrySnapshot> = {
       "SettingsGlobalGroupConfig",
       "SkillsMarketplaceGroupConfig",
       "SkillsMarketplaceInstallGroupConfig",
+      "SyncAppGroupConfig",
+      "SyncAppPort",
+      "SyncProjectGroupConfig",
+      "SyncProjectPort",
     ],
   },
   "/host": {
@@ -108,8 +114,8 @@ const ENTRIES: Record<string, EntrySnapshot> = {
   "/bus": {
     load: () => import("../bus/index.js"),
     source: new URL("../bus/index.ts", import.meta.url),
-    values: ["busAgentSessionChannels", "busFsWatchChannel", "busTriggerChannel"],
-    types: [],
+    values: ["busAgentSessionChannels", "busFsWatchChannel", "busSyncChannel", "busTriggerChannel"],
+    types: ["SyncBusChannelConfig", "SyncBusSource"],
   },
   "/model-settings": {
     load: () => import("../model-settings/index.js"),

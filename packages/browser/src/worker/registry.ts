@@ -72,6 +72,13 @@ export interface ProjectRecord {
   rpc: RpcRegistry;
 }
 
+export interface CloudSpacePreHydrateTarget {
+  readonly fsPort: OpfsFsPort;
+  readonly dirName: string;
+  readonly localProjectId: string;
+  readonly displayName: string;
+}
+
 export interface BrowserProjectRegistryOptions<Extra extends object = object> {
   chatHub: ProjectChatHub;
   fanout: RunConfigFanout;
@@ -79,6 +86,9 @@ export interface BrowserProjectRegistryOptions<Extra extends object = object> {
   channels?: ReadonlyArray<AnyRpcChannel>;
   config?: Extra;
   logger?: RpcLogger;
+  onProjectOpened?: (record: ProjectRecord) => Promise<void> | void;
+  onProjectBeforeDelete?: (dirName: string, projectId: string) => Promise<void> | void;
+  onProjectDeleted?: (dirName: string) => Promise<void> | void;
 }
 
 function sanitizeName(name: string): string {
@@ -158,6 +168,11 @@ export class BrowserProjectRegistry<Extra extends object = object> {
   private readonly groups: ReadonlyArray<AnyRpcGroup>;
   private readonly channels: ReadonlyArray<AnyRpcChannel>;
   private readonly config: Extra | undefined;
+  private readonly onProjectOpened: ((record: ProjectRecord) => Promise<void> | void) | undefined;
+  private readonly onProjectBeforeDelete:
+    | ((dirName: string, projectId: string) => Promise<void> | void)
+    | undefined;
+  private readonly onProjectDeleted: ((dirName: string) => Promise<void> | void) | undefined;
 
   constructor(logger: Logger, host: AgentHost, options: BrowserProjectRegistryOptions<Extra>) {
     this.logger = logger;
@@ -168,6 +183,9 @@ export class BrowserProjectRegistry<Extra extends object = object> {
     this.channels = options.channels ?? [];
     this.config = options.config;
     this.rpcLogger = options.logger;
+    this.onProjectOpened = options.onProjectOpened;
+    this.onProjectBeforeDelete = options.onProjectBeforeDelete;
+    this.onProjectDeleted = options.onProjectDeleted;
   }
 
   async load(): Promise<void> {
@@ -197,6 +215,11 @@ export class BrowserProjectRegistry<Extra extends object = object> {
   ): Promise<void> {
     if (!isValidProjectDirName(dirName)) {
       throw new Error(`Invalid project directory name: ${String(dirName)}`);
+    }
+    if (this.onProjectDeleted) {
+      await Promise.resolve(this.onProjectDeleted(dirName)).catch((err) => {
+        this.logger.warn({ err, dirName }, "failed to clean up project sidecar state");
+      });
     }
     if (fsPort) {
       await fsPort.destroy();
@@ -413,6 +436,7 @@ export class BrowserProjectRegistry<Extra extends object = object> {
         await this.persistUpdate((current) => [...current, record!.entry]);
         this.failedWarmupByDir.delete(entry.dirName);
         this.records.set(record.projectId, record);
+        await this.notifyProjectOpened(record);
         return record.projectId;
       } catch (err) {
         if (record) {
@@ -479,6 +503,7 @@ export class BrowserProjectRegistry<Extra extends object = object> {
       await this.persistUpdate((current) => [...current, record!.entry]);
       this.failedWarmupByDir.delete(entry.dirName);
       this.records.set(record.projectId, record);
+      await this.notifyProjectOpened(record);
       return {
         projectRoot: record.handle.project.rootPath,
         projectId: record.projectId,
@@ -525,6 +550,102 @@ export class BrowserProjectRegistry<Extra extends object = object> {
       deriveNameFromZipFilename(options?.filename) ||
       "project";
     return this.installArchive(archive, baseName, { syncConfigName: true });
+  }
+
+  async createFromCloudSpace(
+    rawBaseName: string,
+    preHydrate: (target: CloudSpacePreHydrateTarget) => Promise<void>,
+  ): Promise<{ projectRoot: string; projectId: string; name: string }> {
+    if (this.closing) {
+      throw new Error("Browser project registry is closing");
+    }
+    const baseName = normalizeProjectDisplayName(rawBaseName) || "project";
+    const task = (async () => {
+      const { displayName, dirName } = await this.reserveInstallTarget(baseName);
+      const storeKeyPrefix = `${storageScope()}projects/${dirName}`;
+      let fsPort: OpfsFsPort | undefined;
+      let record: ProjectRecord | undefined;
+      let releaseReservedProjectId: (() => void) | undefined;
+      let preReservedId: string | undefined;
+      try {
+        let localProjectId = crypto.randomUUID().replace(/-/g, "").slice(0, 8);
+        while (
+          !isValidProjectId(localProjectId) ||
+          this.isProjectIdConflict(localProjectId, dirName)
+        ) {
+          localProjectId = crypto.randomUUID().replace(/-/g, "").slice(0, 8);
+        }
+        this.reservedProjectIds.add(localProjectId);
+        preReservedId = localProjectId;
+
+        fsPort = await OpfsFsPort.open(storeKeyPrefix);
+        await preHydrate({ fsPort, dirName, localProjectId, displayName });
+
+        this.reservedProjectIds.delete(localProjectId);
+        preReservedId = undefined;
+
+        const entry: RegistryEntry = {
+          id: "",
+          name: displayName,
+          dirName,
+          createdAt: Date.now(),
+          lastOpened: new Date().toISOString(),
+        };
+        const opened = await this.doOpen(entry, { fsPort, deferPublish: true });
+        record = opened.record;
+        releaseReservedProjectId = opened.releaseReservedProjectId;
+        const finalName = record.handle.project.getName();
+        record.entry = { ...record.entry, name: finalName };
+        await this.persistUpdate((current) => [...current, record!.entry]);
+        this.failedWarmupByDir.delete(entry.dirName);
+        this.records.set(record.projectId, record);
+        await this.notifyProjectOpened(record);
+        return {
+          projectRoot: record.handle.project.rootPath,
+          projectId: record.projectId,
+          name: finalName,
+        };
+      } catch (err) {
+        if (record) {
+          this.records.delete(record.projectId);
+          await closeProject(record.handle, this.chatHub, this.rpcLogger).catch(() => {});
+        }
+        if (this.onProjectDeleted) {
+          await Promise.resolve(this.onProjectDeleted(dirName)).catch(() => {});
+        }
+        await fsPort?.destroy().catch(() => {});
+        if (isQuotaExceededError(err)) {
+          throw new RpcAppError(
+            RpcErrorCode.AppInvalidState,
+            "Browser storage quota exceeded while pulling cloud space",
+            { code: PROJECT_ZIP_ERROR_CODES.QUOTA_EXCEEDED },
+          );
+        }
+        throw err;
+      } finally {
+        if (preReservedId !== undefined) {
+          this.reservedProjectIds.delete(preReservedId);
+        }
+        releaseReservedProjectId?.();
+        this.reservedNames.delete(displayName);
+        this.reservedDirs.delete(dirName);
+      }
+    })();
+    this.pendingCreates.add(task);
+    try {
+      return await task;
+    } finally {
+      this.pendingCreates.delete(task);
+    }
+  }
+
+  private async notifyProjectOpened(record: ProjectRecord): Promise<void> {
+    if (!this.onProjectOpened) return;
+    try {
+      await this.onProjectOpened(record);
+    } catch (err) {
+      this.logger.warn({ err, projectId: record.projectId }, "onProjectOpened hook failed");
+    }
   }
 
   private ensureOpen(entry: RegistryEntry): Promise<ProjectRecord> {
@@ -669,6 +790,7 @@ export class BrowserProjectRegistry<Extra extends object = object> {
       });
       this.failedWarmupByDir.delete(entry.dirName);
       this.records.set(projectId, record);
+      await this.notifyProjectOpened(record);
     } catch (err) {
       await handle.fiber.dispose();
       throw err;
@@ -862,6 +984,11 @@ export class BrowserProjectRegistry<Extra extends object = object> {
       } catch (closeErr) {
         this.logger.error({ projectId, dirName, err: closeErr }, "project close failed during delete");
       }
+    }
+    if (this.onProjectBeforeDelete) {
+      await Promise.resolve(this.onProjectBeforeDelete(dirName, projectId)).catch((err) => {
+        this.logger.warn({ projectId, dirName, err }, "pre-delete drain hook failed");
+      });
     }
 
     let destroyErr: unknown;

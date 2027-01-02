@@ -19,3 +19,7 @@ export { skillsMarketplaceInstallGroup } from "./skills-marketplace-install-grou
 export type { SkillsMarketplaceInstallGroupConfig } from "./skills-marketplace-install-group.js";
 export { marketplaceGroup } from "./marketplace-group.js";
 export type { MarketplaceGroupConfig, MarketplaceProjectInstallInput } from "./marketplace-group.js";
+export { syncProjectGroup } from "./sync-project-group.js";
+export type { SyncProjectGroupConfig, SyncProjectPort } from "./sync-project-group.js";
+export { syncAppGroup } from "./sync-app-group.js";
+export type { SyncAppGroupConfig, SyncAppPort } from "./sync-app-group.js";
