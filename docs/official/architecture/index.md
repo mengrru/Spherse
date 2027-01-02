@@ -15,7 +15,7 @@ Spherse 是本地运行的个人 Agent 运行时：多个拥有独立系统提�
 | `storage` | 零依赖存储契约与后端驱动（DAG 最底层）：根入口（`.`）与 `./opfs`（单队列 `OpfsDriver` / `OpfsFsPort`）为 browser-safe，`./node` 提供 Node.js `NodeFsPort`（[ADR-0024](../../dev/decisions/0024-storage-package-opfs-gateway.md)） |
 | `core` | 纯 TS 核心逻辑（cordis fiber + 事件的 Agent 运行时）：项目数据、agent、session、skill、tool 与运行时；根入口 browser-safe，Node 专属经 `/node`；零 Electron / Fastify 依赖 |
 | `contracts` | 跨进程边界 wire 协议（依赖 `core`）：HTTP / WS / RPC 的 TypeBox schema 与 parser，server 与 renderer 共用 |
-| `sync` | browser-safe 空间云同步引擎（依赖 `storage` / `core` / `contracts`）：路径白名单、`project.yaml` 本地 `id` 保活、三方比对与冲突副本、结构化文件合并器、防回声与云同步 HTTP 客户端 |
+| `sync` | browser-safe 空间云同步引擎（依赖 `storage` / `contracts`）：路径白名单、`project.yaml` 本地 `id` 保活、三方比对与冲突副本、结构化文件合并器、防回声与云同步 HTTP 客户端 |
 | `rpc` | browser-safe RPC 协议运行时（依赖 `contracts` / `core`）：client / transport、两级派发、方法组基座、bus 通道、模型配置 store / 端口、marketplace 客户端与 chat hub |
 | `presets` | 预置模板与静态内容，构建期经 sync 脚本生成 builtin skill 源码与预置 agent 常量 |
 | `i18n` | locale catalog 与翻译纯函数（`.`）+ React 绑定（`./react`） |
@@ -38,7 +38,7 @@ Spherse 是本地运行的个人 Agent 运行时：多个拥有独立系统提�
 ```
 desktop / web / browser（壳）
    └→ app（renderer）→ contracts / rpc / core
-desktop → server / core / contracts；server → rpc → contracts → core → storage；sync → contracts / core / storage
+desktop → server / core / contracts；server → rpc → contracts → core → storage；sync → contracts / storage
 browser（DedicatedWorker）直接装配 rpc、core 与 storage/opfs；core/node 经 storage/node 装配 NodeFsPort
 叶子库按需引用：storage → core、browser（测试含 server）；presets → core、app、browser；sdk → app、server、browser；i18n → app、desktop、browser、web、landing。
 ```

@@ -104,6 +104,13 @@ export class MemoryFsPort implements FsPort {
 
   async writeBinaryFile(relPath: string, data: Uint8Array): Promise<void> {
     const p = cleanRel(relPath);
+    if (this.dirs.has(p)) {
+      const err = new Error(`EISDIR: illegal operation on a directory, ${p}`) as Error & {
+        code: string;
+      };
+      err.code = "EISDIR";
+      throw err;
+    }
     if (this.writeHook) {
       await this.writeHook(p, data);
     }

@@ -391,6 +391,7 @@ describe("bus fs-watch channel on a real core project", () => {
     handlers[0]({ relPath: ".git/HEAD", kind: "change" });
     handlers[0]({ relPath: "data/.app.data.json.spdata.tmp", kind: "add" });
     handlers[0]({ relPath: ".app.data.json.spdata.tmp", kind: "unlink" });
+    handlers[0]({ relPath: "notes/draft.md.spsync.tmp", kind: "add" });
     handlers[0]({ relPath: ".spherse/agents/bot/profile.md", kind: "change" });
     handlers[0]({ relPath: ".spherse/agents/bot/sessions.db-wal", kind: "change" });
     handlers[0]({ relPath: ".spherse/agents/bot/sessions/s1/meta.json", kind: "change" });

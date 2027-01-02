@@ -173,7 +173,7 @@ export const memoryEntriesMerger: FileMerger = {
       } else {
         if (a.time !== b.time) return a.time - b.time;
       }
-      return a.id.localeCompare(b.id);
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
     });
 
     const content =

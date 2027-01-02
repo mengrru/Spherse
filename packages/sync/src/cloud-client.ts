@@ -20,6 +20,7 @@ import {
 import { sha256Hex } from "./hash.js";
 
 const DEFAULT_API_TIMEOUT_MS = 20_000;
+const DEFAULT_COMMIT_TIMEOUT_MS = 60_000;
 const DEFAULT_BLOB_TIMEOUT_MS = 60_000;
 
 export class CloudSyncHttpError extends Error {
@@ -88,6 +89,7 @@ export interface HttpCloudSyncClientOptions {
   getAuthHeaders?: () => Promise<Record<string, string>> | Record<string, string>;
   fetchImpl?: typeof fetch;
   apiTimeoutMs?: number;
+  commitTimeoutMs?: number;
   blobTimeoutMs?: number;
 }
 
@@ -133,7 +135,7 @@ async function parseErrorResponse(res: Response): Promise<CloudSyncHttpError> {
         conflicts: conflict.conflicts,
       });
     } catch {
-      // fall through to generic error envelope
+      void 0;
     }
   }
   if (raw && typeof raw === "object" && "error" in raw) {
@@ -161,6 +163,7 @@ export function createHttpCloudSyncClient(
   const credentials = options.credentials ?? "include";
   const clientHeader = options.clientHeader ?? "browser";
   const apiTimeoutMs = options.apiTimeoutMs ?? DEFAULT_API_TIMEOUT_MS;
+  const commitTimeoutMs = options.commitTimeoutMs ?? DEFAULT_COMMIT_TIMEOUT_MS;
   const blobTimeoutMs = options.blobTimeoutMs ?? DEFAULT_BLOB_TIMEOUT_MS;
 
   const requestJson = async (
@@ -168,8 +171,9 @@ export function createHttpCloudSyncClient(
     path: string,
     body?: unknown,
     outerSignal?: AbortSignal,
+    timeoutMs: number = apiTimeoutMs,
   ): Promise<unknown> => {
-    const { signal, cleanup } = createTimedSignal(apiTimeoutMs, outerSignal);
+    const { signal, cleanup } = createTimedSignal(timeoutMs, outerSignal);
     try {
       const extraHeaders = options.getAuthHeaders ? await options.getAuthHeaders() : {};
       const headers: Record<string, string> = {
@@ -259,6 +263,7 @@ export function createHttpCloudSyncClient(
           `/v1/spaces/${encodeURIComponent(spaceId)}/commits`,
           req,
           signal,
+          commitTimeoutMs,
         ),
       );
     },

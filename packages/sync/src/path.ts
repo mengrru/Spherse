@@ -195,6 +195,19 @@ function splitConflictFilename(filename: string): { stem: string; ext: string } 
   return { stem: filename.slice(0, dot), ext: filename.slice(dot) };
 }
 
+function truncateUtf8(str: string, maxBytes: number): string {
+  if (maxBytes <= 0) return "";
+  let out = "";
+  let bytes = 0;
+  for (const ch of str) {
+    const chBytes = textEncoder.encode(ch).byteLength;
+    if (bytes + chBytes > maxBytes) break;
+    out += ch;
+    bytes += chBytes;
+  }
+  return out.replace(/[. ]+$/, "") || "file";
+}
+
 export function buildConflictPath(
   relPath: string,
   nowMs: number,
@@ -220,24 +233,61 @@ export function buildConflictPath(
   }
 
   const { stem, ext } = splitConflictFilename(filename);
-  const baseLeaf = isSpherseMeta ? `${stem}${ext}` : `${stem}.conflict-${ts}-${dev}${ext}`;
   const candidateFor = (index: number): string => {
-    const leaf =
-      index === 1
-        ? baseLeaf
-        : isSpherseMeta
-          ? `${stem}-${index}${ext}`
-          : `${stem}.conflict-${ts}-${dev}-${index}${ext}`;
-    return dir ? `${dir}/${leaf}` : leaf;
+    const suffix = isSpherseMeta
+      ? index === 1
+        ? ext
+        : `-${index}${ext}`
+      : index === 1
+        ? `.conflict-${ts}-${dev}${ext}`
+        : `.conflict-${ts}-${dev}-${index}${ext}`;
+    const prefix = dir ? `${dir}/` : "";
+    const fixedBytes = textEncoder.encode(prefix).byteLength + textEncoder.encode(suffix).byteLength;
+    const budget = MAX_SYNC_PATH_BYTES - fixedBytes;
+    const safeStem =
+      textEncoder.encode(stem).byteLength <= budget
+        ? stem
+        : truncateUtf8(stem, Math.max(1, budget));
+    const candidate = `${prefix}${safeStem}${suffix}`;
+    if (textEncoder.encode(candidate).byteLength <= MAX_SYNC_PATH_BYTES) {
+      return candidate;
+    }
+    const fallbackStem = truncateUtf8(stem, 32);
+    return `_sync-conflicts/${ts}-${dev}/${fallbackStem}${index === 1 ? "" : `-${index}`}${ext}`;
   };
 
   for (let i = 1; i < 1000; i += 1) {
     const candidate = candidateFor(i);
-    if (!existingLowerPaths.has(candidate.toLowerCase())) {
+    if (!existingLowerPaths.has(candidate.toLowerCase()) && classifySyncPath(candidate) === "sync") {
       return candidate;
     }
   }
   return candidateFor(Date.now());
+}
+
+export function sanitizeCloudSpaceName(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const nfc = raw.normalize("NFC");
+  let cleaned = "";
+  for (const ch of nfc) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (
+      code <= 0x1f ||
+      code === 0x7f ||
+      code === 0x200e ||
+      code === 0x200f ||
+      (code >= 0x202a && code <= 0x202e) ||
+      (code >= 0x2066 && code <= 0x2069)
+    ) {
+      cleaned += " ";
+    } else {
+      cleaned += ch;
+    }
+  }
+  const trimmed = cleaned.trim();
+  if (!trimmed) return undefined;
+  const truncated = Array.from(trimmed).slice(0, 64).join("").trim();
+  return truncated || undefined;
 }
 
 export function extractAgentSlugFromMemoryPath(relPath: string): string | null {

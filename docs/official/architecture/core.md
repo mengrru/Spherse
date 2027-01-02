@@ -99,6 +99,7 @@ app ctx（createAgentHost：logger / models）          一个进程一个
 
 - **配置热重载**：agent 更新发 `agent/updated` 标记活跃会话 reload pending；下一 turn 前 `applyReload` 重装贡献并派发 `agent/reload`（失败保留旧配置，不中断在跑 turn）
   - `mcp.json` 保存同时发 `agent/updated` 与 `agent/config-changed(mcp)`（使连接缓存失效）
+  - 磁盘同步热刷新：`ProjectService.applySyncedConfig`/`reloadConfig`（保本地 `id` 并发 `project/updated`）、`AgentsService.reconcileFromDisk`（增量对账，远端删不删 `sessions/`）、`MemoryService.reloadAgent`（关旧 store 并清 `retiring`）
 - **store 分层**：`FsPort` 契约与 `OpfsFsPort`/`NodeFsPort` 归属 `@spherse/storage`（[ADR-0024](../../dev/decisions/0024-storage-package-opfs-gateway.md)）；core `store/` 放领域端口与 JSONL，`node/` 放迁移器与运行期能力
   - `@spherse/storage/opfs` 经单队列 `OpfsDriver` 串行并在队列释锁后发 `FsWatchEvent`（[ADR-0019](../../dev/decisions/0019-unified-fs-watch-events.md)）
   - `SessionStorePort` 与 `MemoryStorePort` 均为纯异步接口，`close()` 排空写队列后对后续调用抛 `StoreClosedError`

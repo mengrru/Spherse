@@ -287,7 +287,7 @@ describe("SpaceSyncEngine deterministic & stress scenarios", () => {
     };
 
     const filePool = ["a.md", "b.md", "dir/c.md", "dir/d.data.json", "empty.txt"];
-    const writtenMarkers = new Set<string>();
+    const latestPerFile = new Map<string, string | null>();
 
     for (let step = 0; step < 30; step += 1) {
       const target = nextRand() < 0.5 ? devA : devB;
@@ -297,9 +297,10 @@ describe("SpaceSyncEngine deterministic & stress scenarios", () => {
       if (opRoll < 0.45) {
         const content = file === "empty.txt" ? "" : `marker-${step}-${target === devA ? "A" : "B"}`;
         await target.fsPort.writeFile(file, content);
-        if (content) writtenMarkers.add(content);
+        latestPerFile.set(file, content);
       } else if (opRoll < 0.65) {
         await target.fsPort.unlink(file);
+        latestPerFile.set(file, null);
       } else {
         await target.engine.syncNow();
       }
@@ -309,9 +310,283 @@ describe("SpaceSyncEngine deterministic & stress scenarios", () => {
     await devB.engine.syncNow();
     await devA.engine.syncNow();
 
-    expect(devA.fsPort.snapshotFiles()).toEqual(devB.fsPort.snapshotFiles());
+    const snapA = devA.fsPort.snapshotFiles();
+    const snapB = devB.fsPort.snapshotFiles();
+    expect(snapA).toEqual(snapB);
     expect(devA.engine.getStatus().lastSyncedRevision).toBe(
       devB.engine.getStatus().lastSyncedRevision,
     );
+    const allContents = new Set(Object.values(snapA));
+    for (const [, latest] of latestPerFile) {
+      if (latest) {
+        expect(allContents.has(latest)).toBe(true);
+      }
+    }
+  });
+
+  it("protects concurrent local edits during blob download via TOCTOU (existing and newly created files)", async () => {
+    const server = new FakeCloudSyncServer();
+    const devA = createTestDevice(server, { localProjectId: "idA" });
+    const devB = createTestDevice(server, { localProjectId: "idB" });
+
+    await devA.fsPort.writeFile("existing.md", "v1");
+    await devA.engine.bindNewSpace("TOCTOU Test");
+    const spaceId = devA.engine.getStatus().cloudSpaceId!;
+    await devB.engine.bindExistingSpace(spaceId);
+
+    await devA.fsPort.writeFile("existing.md", "v2-remote");
+    await devA.fsPort.writeFile("brand-new.md", "remote-new");
+    await devA.engine.syncNow();
+
+    const rawClient = server.createClient();
+    let injected = false;
+    const interceptClient = {
+      ...rawClient,
+      downloadBlob: async (url: string, sha: string, sig?: AbortSignal) => {
+        const bytes = await rawClient.downloadBlob(url, sha, sig);
+        if (!injected) {
+          injected = true;
+          await devB.fsPort.writeFile("existing.md", "concurrent-local-edit");
+          await devB.fsPort.writeFile("brand-new.md", "concurrent-local-new");
+        }
+        return bytes;
+      },
+    };
+    const engineB = new SpaceSyncEngine({
+      fsPort: devB.fsPort,
+      fileWriteMutex: devB.mutex,
+      stateStore: devB.stateStore,
+      cloudClient: interceptClient,
+      reloadHooks: {
+        getLocalProjectId: () => "idB",
+        getProjectName: () => "TOCTOU Test",
+      },
+    });
+
+    const res = await engineB.syncNow();
+    expect(res.conflicts.map((c) => c.canonicalPath).sort()).toEqual([
+      "brand-new.md",
+      "existing.md",
+    ]);
+    expect(await devB.fsPort.readFile("existing.md")).toBe("v2-remote");
+    expect(await devB.fsPort.readFile("brand-new.md")).toBe("remote-new");
+    const existingConflict = res.conflicts.find((c) => c.canonicalPath === "existing.md")!;
+    const newConflict = res.conflicts.find((c) => c.canonicalPath === "brand-new.md")!;
+    expect(await devB.fsPort.readFile(existingConflict.conflictPath)).toBe("concurrent-local-edit");
+    expect(await devB.fsPort.readFile(newConflict.conflictPath)).toBe("concurrent-local-new");
+  });
+
+  it("never deletes cloud files when local file grows oversized or local project.yaml is malformed", async () => {
+    const server = new FakeCloudSyncServer();
+    const devA = createTestDevice(server, { localProjectId: "idA", maxFileBytes: 32 });
+    const devB = createTestDevice(server, { localProjectId: "idB", maxFileBytes: 32 });
+
+    await devA.fsPort.writeFile(".spherse/project.yaml", "id: idA\nname: Safe\ncreated: 1\n");
+    await devA.fsPort.writeFile("doc.txt", "small");
+    await devA.engine.bindNewSpace("Safe");
+    const spaceId = devA.engine.getStatus().cloudSpaceId!;
+    await devB.engine.bindExistingSpace(spaceId);
+
+    await devA.fsPort.writeFile("doc.txt", "x".repeat(64));
+    await devA.fsPort.writeFile(".spherse/project.yaml", ":::broken:::\n\t[");
+    const resA = await devA.engine.syncNow();
+    expect(resA.deletedRemote).toEqual([]);
+    expect(resA.skippedOversized).toEqual([{ path: "doc.txt", sizeBytes: 64 }]);
+
+    await devB.engine.syncNow();
+    expect(await devB.fsPort.readFile("doc.txt")).toBe("small");
+    expect(await devB.fsPort.readFile(".spherse/project.yaml")).toContain("name: Safe");
+  });
+
+  it("pushes merged entries.jsonl after failed commit even when clock advances past racy-clean window", async () => {
+    const server = new FakeCloudSyncServer();
+    let clock = 1_700_000_000_000;
+    const devA = createTestDevice(server, { localProjectId: "idA" });
+    const devB = createTestDevice(server, { localProjectId: "idB", now: () => clock });
+
+    const entry = (id: string, opId: string, content: string, time: number) =>
+      JSON.stringify({
+        v: 1,
+        op: "upsert",
+        opId,
+        id,
+        time,
+        content,
+        tags: [],
+        kind: "fact",
+        source: null,
+        createdAt: time,
+        updatedAt: time,
+      });
+
+    const p = ".spherse/agents/a1/memory/entries.jsonl";
+    await devA.fsPort.writeFile(p, `${entry("m1", "op1", "base", 100)}\n`);
+    await devA.engine.bindNewSpace("Merge Retry");
+    await devB.engine.bindExistingSpace(devA.engine.getStatus().cloudSpaceId!);
+
+    await devA.fsPort.appendFile(p, `${entry("m2", "op2", "from-A", 200)}\n`);
+    await devA.engine.syncNow();
+
+    await devB.fsPort.appendFile(p, `${entry("m3", "op3", "from-B", 250)}\n`);
+    server.setFailNextCommitAfterApply(false);
+    const failingClient = server.createClient();
+    const origCommit = failingClient.commit.bind(failingClient);
+    let failOnce = true;
+    failingClient.commit = async (sid, req, sig) => {
+      if (failOnce) {
+        failOnce = false;
+        throw new Error("transient push error");
+      }
+      return origCommit(sid, req, sig);
+    };
+    const engineB = new SpaceSyncEngine({
+      fsPort: devB.fsPort,
+      fileWriteMutex: devB.mutex,
+      stateStore: devB.stateStore,
+      cloudClient: failingClient,
+      reloadHooks: {
+        getLocalProjectId: () => "idB",
+        getProjectName: () => "Merge Retry",
+      },
+      now: () => clock,
+    });
+
+    await expect(engineB.syncNow()).rejects.toThrow(/transient push error/);
+    clock += 10_000;
+    const retryRes = await engineB.syncNow();
+    expect(retryRes.pushed).toContain(p);
+
+    await devA.engine.syncNow();
+    expect(await devA.fsPort.readFile(p)).toContain("from-B");
+  });
+
+  it("preserves local project.yaml when remote project.yaml is malformed during conflict", async () => {
+    const server = new FakeCloudSyncServer();
+    const devA = createTestDevice(server, { localProjectId: "idA" });
+    const devB = createTestDevice(server, { localProjectId: "idB" });
+
+    await devA.fsPort.writeFile(".spherse/project.yaml", "id: idA\nname: Base\ncreated: 1\n");
+    await devA.engine.bindNewSpace("Base");
+    const spaceId = devA.engine.getStatus().cloudSpaceId!;
+    await devB.engine.bindExistingSpace(spaceId);
+
+    const rawClient = server.createClient();
+    const badBytes = new TextEncoder().encode("- not-a-mapping\n");
+    const presign = await rawClient.presignUpload(spaceId, [
+      { sha256: await import("../hash.js").then((m) => m.sha256Hex(badBytes)), sizeBytes: badBytes.byteLength },
+    ]);
+    const badSha = presign.results[0].sha256;
+    if (presign.results[0].status === "upload") {
+      await rawClient.uploadBlob(presign.results[0].uploadUrl, presign.results[0].headers, badBytes);
+    }
+    await rawClient.commit(spaceId, {
+      baseRevision: devA.engine.getStatus().lastSyncedRevision,
+      idempotencyKey: "bad-yaml-commit",
+      deviceId: "rogue",
+      ops: [{ op: "upsert", path: ".spherse/project.yaml", sha256: badSha, sizeBytes: badBytes.byteLength }],
+    });
+
+    await devB.fsPort.writeFile(".spherse/project.yaml", "id: idB\nname: Valid Local\ncreated: 1\n");
+    const resB = await devB.engine.syncNow();
+    expect(resB.conflicts.some((c) => c.canonicalPath === ".spherse/project.yaml")).toBe(true);
+    expect(await devB.fsPort.readFile(".spherse/project.yaml")).toContain("Valid Local");
+  });
+
+  it("skips pull writes on symlink paths, handles dir-to-file swaps, triggers reload on keep-local, and restarts on mid-pagination reset", async () => {
+    const server = new FakeCloudSyncServer({ pageSize: 1 });
+    const devA = createTestDevice(server, { localProjectId: "idA" });
+    const devB = createTestDevice(server, { localProjectId: "idB" });
+
+    await devA.fsPort.writeFile("dirswap/child.md", "child");
+    await devA.fsPort.writeFile("safe.md", "v1");
+    await devA.fsPort.writeFile("symlink-target.md", "remote-data");
+    await devA.fsPort.writeFile(".spherse/agents/a1/profile.md", "---\nid: a1\nname: Base\n---\n");
+    await devA.engine.bindNewSpace("Advanced");
+    const spaceId = devA.engine.getStatus().cloudSpaceId!;
+
+    devB.fsPort.addSymlink("symlink-target.md");
+    await devB.engine.bindExistingSpace(spaceId);
+    expect(await devB.fsPort.stat("symlink-target.md")).toBeNull();
+
+    await devA.fsPort.unlink("dirswap/child.md");
+    await devA.fsPort.rm("dirswap", { recursive: true });
+    await devA.fsPort.writeFile("dirswap", "now-a-file");
+    await devA.engine.syncNow();
+
+    await devB.engine.syncNow();
+    expect(await devB.fsPort.readFile("dirswap")).toBe("now-a-file");
+
+    await devA.fsPort.writeFile(".spherse/agents/a1/profile.md", "---\nid: a1\nname: Remote\n---\n");
+    await devA.engine.syncNow();
+    await devB.fsPort.writeFile(".spherse/agents/a1/profile.md", "---\nid: a1\nname: Local\n---\n");
+    await devB.engine.syncNow();
+    const beforeReconcile = devB.reloadCalls.agentsReconciled;
+    await devB.engine.resolveConflict(".spherse/agents/a1/profile.md", "keep-local");
+    expect(devB.reloadCalls.agentsReconciled).toBeGreaterThan(beforeReconcile);
+
+    await devA.fsPort.writeFile("p1.md", "1");
+    await devA.fsPort.writeFile("p2.md", "2");
+    await devA.engine.syncNow();
+    const baseClient = server.createClient();
+    let getChangesCount = 0;
+    const midResetClient = {
+      ...baseClient,
+      getChanges: async (sid: string, params: { since: number; limit?: number; cursor?: string }, sig?: AbortSignal) => {
+        getChangesCount += 1;
+        if (getChangesCount === 2 && params.cursor) {
+          server.setMinIncrementalRevision(sid, 999);
+        }
+        return baseClient.getChanges(sid, params, sig);
+      },
+    };
+    const resetEngine = new SpaceSyncEngine({
+      fsPort: devB.fsPort,
+      fileWriteMutex: devB.mutex,
+      stateStore: devB.stateStore,
+      cloudClient: midResetClient,
+      reloadHooks: { getLocalProjectId: () => "idB", getProjectName: () => "Advanced" },
+    });
+    const resReset = await resetEngine.syncNow();
+    expect(resReset.pulled).toContain("p1.md");
+    expect(resReset.pulled).toContain("p2.md");
+  });
+
+  it("batches >50 unique blobs across multiple commits and retries 409 revision_conflict", async () => {
+    const server = new FakeCloudSyncServer();
+    const devA = createTestDevice(server, { localProjectId: "idA" });
+    const devB = createTestDevice(server, { localProjectId: "idB" });
+
+    for (let i = 0; i < 55; i += 1) {
+      await devA.fsPort.writeFile(`batch/file-${String(i).padStart(2, "0")}.txt`, `payload-${i}`);
+    }
+    const resA = await devA.engine.bindNewSpace("Batch Test");
+    expect(resA.pushed).toHaveLength(55);
+    expect(resA.headRevision).toBe(2);
+
+    const spaceId = devA.engine.getStatus().cloudSpaceId!;
+    await devB.engine.bindExistingSpace(spaceId);
+
+    await devB.fsPort.writeFile("from-b.txt", "b-data");
+    const rawClient = server.createClient();
+    const origCommit = rawClient.commit.bind(rawClient);
+    let racedOnce = false;
+    rawClient.commit = async (sid, req, sig) => {
+      if (!racedOnce) {
+        racedOnce = true;
+        await devA.fsPort.writeFile("from-a-race.txt", "a-race");
+        await devA.engine.syncNow();
+      }
+      return origCommit(sid, req, sig);
+    };
+    const raceEngineB = new SpaceSyncEngine({
+      fsPort: devB.fsPort,
+      fileWriteMutex: devB.mutex,
+      stateStore: devB.stateStore,
+      cloudClient: rawClient,
+      reloadHooks: { getLocalProjectId: () => "idB", getProjectName: () => "Batch Test" },
+    });
+    const raceRes = await raceEngineB.syncNow();
+    expect(raceRes.pushed).toContain("from-b.txt");
+    expect(raceRes.pulled).toContain("from-a-race.txt");
   });
 });

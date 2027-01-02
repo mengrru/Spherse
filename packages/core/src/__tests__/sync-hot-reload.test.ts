@@ -45,6 +45,53 @@ describe("core hot-reload hooks for cloud sync", () => {
     expect(handle.project.getWelcomePageSettings().path).toBe("index.html");
     expect(updatedEvents).toEqual([{ projectId: originalId, name: "Pulled Name" }]);
 
+    await handle.project.fsPort.writeFile(
+      ".spherse/project.yaml",
+      "id: different-id\nname: Disk Reloaded\ncreated: 123\n",
+    );
+    await handle.project.reloadConfig();
+    expect(handle.project.projectId).toBe(originalId);
+    expect(handle.project.getName()).toBe("Disk Reloaded");
+    expect(updatedEvents).toHaveLength(2);
+
+    await handle.fiber.dispose();
+    await host.dispose();
+  });
+
+  it("drains active state and updates dirName when an agent relocates across slugs", async () => {
+    const root = makeTempDir();
+    const fsPort = new NodeFsPort(root);
+    const host = await createAgentHost();
+    const handle = await openProject(host.ctx, {
+      projectRoot: root,
+      projectName: "Agent Relocate",
+      storage: createStoragePlugin({ fsPort }),
+    });
+
+    await fsPort.mkdirp(".spherse/agents/slug-a");
+    await fsPort.writeFile(
+      ".spherse/agents/slug-a/profile.md",
+      "---\nid: agent-move\nname: Mover\ncreatedAt: 100\n---\nPrompt",
+    );
+    await handle.agents.reconcileFromDisk();
+    expect(handle.agents.getProfile("agent-move")?.slug).toBe("slug-a");
+
+    const drained: string[] = [];
+    handle.agents.beforeDelete((id) => {
+      drained.push(id);
+    });
+
+    await fsPort.unlink(".spherse/agents/slug-a/profile.md");
+    await fsPort.mkdirp(".spherse/agents/slug-b");
+    await fsPort.writeFile(
+      ".spherse/agents/slug-b/profile.md",
+      "---\nid: agent-move\nname: Mover\ncreatedAt: 100\n---\nPrompt",
+    );
+    const res = await handle.agents.reconcileFromDisk();
+    expect(res.updated).toEqual(["agent-move"]);
+    expect(drained).toEqual(["agent-move"]);
+    expect(handle.agents.getProfile("agent-move")?.slug).toBe("slug-b");
+
     await handle.fiber.dispose();
     await host.dispose();
   });

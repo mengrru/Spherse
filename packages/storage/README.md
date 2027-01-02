@@ -6,7 +6,7 @@
 
 | 子路径 | 导出内容 | 消费方 |
 |---|---|---|
-| `.` | `FsPort` 接口及配套类型（`FsEntry` / `FsStat` / `FsWatchEvent` / `FsPortCapabilities` / `FsAppendOptions`）、`isMissingFileError`、`ConflictError` | `@spherse/core` 及任意存储适配层 |
+| `.` | `FsPort` 接口及配套类型（`FsEntry` 含可选 `isSymbolicLink` / `FsStat` / `FsWatchEvent` / `FsPortCapabilities` / `FsAppendOptions`）、`isMissingFileError`、`ConflictError` | `@spherse/core`、`@spherse/sync` 及任意存储适配层 |
 | `./opfs` | 浏览器 OPFS 驱动与 `OpfsFsPort`（含 `readFileSlice` 与 `destroy`）及切片类型（`OpfsFsPortOptions` / `OpfsFileSliceResult` / `OpfsSliceSelector`） | `@spherse/browser`（经 Worker 网关与 `createStoragePlugin` 接入 `@spherse/core`） |
 | `./node` | Node.js 文件系统后端 `NodeFsPort`（`fs.watch` 递归监听、win32 rename 瞬态重试、`writeFileIfMissing` 确定性关句柄与残留清理） | `@spherse/core/node`（及 Node 侧测试） |
 

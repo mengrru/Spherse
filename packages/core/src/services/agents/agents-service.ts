@@ -63,12 +63,13 @@ export class AgentsService extends Service {
     }
 
     for (const entry of entries) {
-      if (!entry.isDirectory) continue;
+      if (!entry.isDirectory || entry.isSymbolicLink) continue;
       const relAgentDir = join(PROJECT_META_DIR, "agents", entry.name);
       const profileStore = new AgentProfileStore(
         this.fsPort,
         join(relAgentDir, "profile.md"),
         entry.name,
+        this.fileWriteMutex,
       );
       const profile = await profileStore.read();
       if (!profile) continue;
@@ -195,23 +196,27 @@ export class AgentsService extends Service {
   }
 
   async update(agentId: string, content: string, themeContent?: string): Promise<AgentProfile> {
-    const store = this.require(agentId);
-    const profile = await store.saveProfile(content);
-    if (themeContent !== undefined) {
-      await store.profile.saveTheme(themeContent);
-    }
-    this.observe("agent/updated", profile);
-    return profile;
+    return this.enqueueMutation(async () => {
+      const store = this.require(agentId);
+      const profile = await store.saveProfile(content);
+      if (themeContent !== undefined) {
+        await store.profile.saveTheme(themeContent);
+      }
+      this.observe("agent/updated", profile);
+      return profile;
+    });
   }
 
   async updateFrontmatter(
     agentId: string,
     mutate: (data: Record<string, unknown>) => void,
   ): Promise<AgentProfile> {
-    const store = this.require(agentId);
-    const profile = await store.mutateProfileFrontmatter(mutate);
-    this.observe("agent/updated", profile);
-    return profile;
+    return this.enqueueMutation(async () => {
+      const store = this.require(agentId);
+      const profile = await store.mutateProfileFrontmatter(mutate);
+      this.observe("agent/updated", profile);
+      return profile;
+    });
   }
 
   async updateMcp(
@@ -268,6 +273,8 @@ export class AgentsService extends Service {
         entries = [];
       }
 
+      entries = [...entries].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+
       for (const entry of entries) {
         if (!entry.isDirectory || entry.isSymbolicLink) continue;
         const relAgentDir = join(PROJECT_META_DIR, "agents", entry.name);
@@ -317,6 +324,9 @@ export class AgentsService extends Service {
 
         const prevProfile = existingStore.getProfile();
         if (existingStore.getRelAgentDir() !== relAgentDir) {
+          for (const drain of this.deleteDrains) {
+            await drain(agentId);
+          }
           await existingStore.close();
           const movedStore = new AgentStore(
             agentId,

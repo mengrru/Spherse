@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { memoryEntriesMerger } from "../mergers.js";
 import {
+  MAX_SYNC_PATH_BYTES,
   buildConflictPath,
-  canonicalizeProjectYamlForSync,
   classifySyncPath,
-  injectLocalProjectId,
-  memoryEntriesMerger,
-} from "../index.js";
+  sanitizeCloudSpaceName,
+} from "../path.js";
+import { canonicalizeProjectYamlForSync, injectLocalProjectId } from "../project-yaml.js";
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -83,6 +84,15 @@ describe("sync path classification & conflict naming", () => {
     expect(
       buildConflictPath(".spherse/agents/helper-1/profile.md", ts, "ab12-9999", existing),
     ).toBe("_sync-conflicts/20270102-123456-ab12/agents/helper-1/profile.md");
+
+    const longPath = `deep/${"a".repeat(240)}/${"b".repeat(250)}.md`;
+    const clamped = buildConflictPath(longPath, ts, "ab12-9999", existing);
+    expect(enc.encode(clamped).byteLength).toBeLessThanOrEqual(MAX_SYNC_PATH_BYTES);
+    expect(classifySyncPath(clamped)).toBe("sync");
+
+    expect(sanitizeCloudSpaceName("  My\u0000Space\u202eName  ")).toBe("My Space Name");
+    expect(sanitizeCloudSpaceName("a".repeat(80))?.length).toBe(64);
+    expect(sanitizeCloudSpaceName("   ")).toBeUndefined();
   });
 });
 

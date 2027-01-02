@@ -50,6 +50,9 @@ export class MemoryService extends Service {
     ctx.on("agent/created", (profile) => {
       this.retiring.delete(profile.id);
     });
+    ctx.on("agent/updated", (profile) => {
+      this.retiring.delete(profile.id);
+    });
   }
 
   private requireAgent(agentId: string): AgentStore {

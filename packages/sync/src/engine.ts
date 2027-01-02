@@ -16,6 +16,7 @@ import {
   isAgentProfilePath,
   isProjectConfigPath,
   normalizeSyncRelPath,
+  sanitizeCloudSpaceName,
   shouldTraverseSyncDir,
 } from "./path.js";
 import { canonicalizeProjectYamlForSync, injectLocalProjectId } from "./project-yaml.js";
@@ -210,7 +211,9 @@ export class SpaceSyncEngine {
 
   async bindNewSpace(spaceName?: string, signal?: AbortSignal): Promise<SyncCycleResult> {
     await this.init();
-    const resolvedName = (spaceName ?? this.reloadHooks.getProjectName()).trim() || "Space";
+    await this.waitForActiveCycle();
+    const resolvedName =
+      sanitizeCloudSpaceName(spaceName ?? this.reloadHooks.getProjectName()) ?? "Space";
     const created = await this.cloud.createSpace(resolvedName, signal);
     const baseline = emptyBaseline(
       created.space.id,
@@ -227,6 +230,7 @@ export class SpaceSyncEngine {
 
   async bindExistingSpace(spaceId: string, signal?: AbortSignal): Promise<SyncCycleResult> {
     await this.init();
+    await this.waitForActiveCycle();
     const detail = await this.cloud.getSpace(spaceId, signal);
     this.quota = detail.quota;
     const baseline = emptyBaseline(
@@ -244,9 +248,7 @@ export class SpaceSyncEngine {
 
   async unbind(): Promise<void> {
     this.abort();
-    if (this.activeCycle) {
-      await this.activeCycle.catch(() => undefined);
-    }
+    await this.waitForActiveCycle();
     await this.stateStore.clear();
     this.baseline = null;
     this.loaded = true;
@@ -258,6 +260,8 @@ export class SpaceSyncEngine {
 
   async deleteCloudSpaceAndUnbind(signal?: AbortSignal): Promise<void> {
     await this.init();
+    this.abort();
+    await this.waitForActiveCycle();
     const spaceId = this.baseline?.cloudSpaceId;
     if (spaceId) {
       await this.cloud.deleteSpace(spaceId, signal);
@@ -271,15 +275,17 @@ export class SpaceSyncEngine {
     signal?: AbortSignal,
   ): Promise<SyncCycleResult | null> {
     await this.init();
+    await this.waitForActiveCycle();
     if (!this.baseline) return null;
     const conflict = this.baseline.pendingConflicts.find(
       (item) => item.canonicalPath === canonicalPath,
     );
     if (!conflict) return null;
 
+    let appliedLocal = false;
     if (choice === "keep-local") {
       const conflictBytes = await this.readBytesOrNull(conflict.conflictPath);
-      if (conflictBytes !== null) {
+      if (conflictBytes !== null && !(await this.hasSymlinkInPath(canonicalPath))) {
         if (isProjectConfigPath(canonicalPath)) {
           const hydrated = injectLocalProjectId(
             conflictBytes,
@@ -287,11 +293,17 @@ export class SpaceSyncEngine {
           );
           if (hydrated.ok && this.reloadHooks.applySyncedProjectConfig) {
             await this.reloadHooks.applySyncedProjectConfig(hydrated.yaml);
+            appliedLocal = true;
+          } else if (hydrated.ok) {
+            await this.writeFileLocked(canonicalPath, hydrated.bytes);
+            appliedLocal = true;
           } else {
             await this.writeFileLocked(canonicalPath, conflictBytes);
+            appliedLocal = true;
           }
         } else {
           await this.writeFileLocked(canonicalPath, conflictBytes);
+          appliedLocal = true;
         }
       }
     }
@@ -301,6 +313,9 @@ export class SpaceSyncEngine {
       (item) => item.canonicalPath !== canonicalPath,
     );
     await this.persistBaseline(this.baseline);
+    if (appliedLocal) {
+      await this.triggerReloadHooks([canonicalPath]);
+    }
     this.emitStatus();
     return this.syncNow(signal);
   }
@@ -397,6 +412,8 @@ export class SpaceSyncEngine {
       );
       baseline.role = role;
 
+      const prevInterrupted = new Set(Object.keys(baseline.inProgressPulls));
+
       const scan = await this.scanLocalFiles(baseline);
       baseline.skippedOversized = scan.skippedOversized;
       aggregate.skippedOversized = scan.skippedOversized;
@@ -406,6 +423,7 @@ export class SpaceSyncEngine {
         local: scan.files,
         remote: remoteMap,
         inProgressPulls: baseline.inProgressPulls,
+        skippedPaths: scan.skippedPaths,
         role,
       });
 
@@ -497,6 +515,8 @@ export class SpaceSyncEngine {
           if (freshLocal) {
             pushUpserts.push({ kind: "push_upsert", path: del.path, local: freshLocal });
           }
+        } else if (outcome === "symlink_skipped") {
+          delete baseline.inProgressPulls[del.path];
         }
       }
 
@@ -508,17 +528,21 @@ export class SpaceSyncEngine {
         if (!remoteBytes) {
           throw new Error(`Missing downloaded blob ${pw.remote.sha256} for ${pw.path}`);
         }
-        const expectedPreSha = baseline.inProgressPulls[pw.path]
-          ? null
-          : (scan.files.get(pw.path)?.sha256 ?? null);
         const applied = await this.applyPullWriteWithToctou(
           pw.path,
           remoteBytes,
           pw.remote,
-          expectedPreSha,
+          {
+            skipToctou: prevInterrupted.has(pw.path),
+            expectedPreSha: scan.files.get(pw.path)?.sha256 ?? null,
+          },
           baseline,
           existingLowerPaths,
         );
+        if (applied.skippedSymlink) {
+          delete baseline.inProgressPulls[pw.path];
+          continue;
+        }
         if (applied.conflictCopy) {
           aggregate.conflicts.push(applied.conflictCopy.conflict);
           extraPushBytes.set(applied.conflictCopy.conflict.conflictPath, {
@@ -526,17 +550,25 @@ export class SpaceSyncEngine {
             sha256: applied.conflictCopy.sha256,
           });
         }
-        const statAfter = await this.fsPort.stat(pw.path);
-        baseline.files[pw.path] = {
-          sha256: pw.remote.sha256,
-          size: pw.remote.size,
-          revision: pw.remote.revision,
-          localMtime: statAfter?.mtime,
-          localSize: statAfter?.size,
-        };
+        if (applied.remoteWritten) {
+          const statAfter = await this.fsPort.stat(pw.path);
+          baseline.files[pw.path] = {
+            sha256: pw.remote.sha256,
+            size: pw.remote.size,
+            revision: pw.remote.revision,
+            localMtime: statAfter?.mtime,
+            localSize: statAfter?.size,
+          };
+          aggregate.pulled.push(pw.path);
+          pulledPathsThisPass.push(pw.path);
+        } else {
+          baseline.files[pw.path] = {
+            sha256: pw.remote.sha256,
+            size: pw.remote.size,
+            revision: pw.remote.revision,
+          };
+        }
         delete baseline.inProgressPulls[pw.path];
-        aggregate.pulled.push(pw.path);
-        pulledPathsThisPass.push(pw.path);
       }
 
       for (const cf of conflicts) {
@@ -545,9 +577,54 @@ export class SpaceSyncEngine {
         if (!remoteBytes) {
           throw new Error(`Missing downloaded blob ${cf.remote.sha256} for ${cf.path}`);
         }
-        const localBytes = await this.readSyncBytes(cf.path);
-        if (localBytes === null) {
-          await this.applyPullWriteUnlockedBytes(cf.path, remoteBytes, cf.remote.sha256);
+        const outcome = await this.applyConflict(
+          cf.path,
+          remoteBytes,
+          cf.remote,
+          baseline,
+          existingLowerPaths,
+        );
+        if (outcome.kind === "symlink_skipped") {
+          delete baseline.inProgressPulls[cf.path];
+          continue;
+        }
+        if (outcome.conflictCopy) {
+          aggregate.conflicts.push(outcome.conflictCopy.conflict);
+          extraPushBytes.set(outcome.conflictCopy.conflict.conflictPath, {
+            bytes: outcome.conflictCopy.bytes,
+            sha256: outcome.conflictCopy.sha256,
+          });
+        }
+        if (outcome.kind === "merged") {
+          if (outcome.mergedSha !== cf.remote.sha256) {
+            baseline.files[cf.path] = {
+              sha256: cf.remote.sha256,
+              size: cf.remote.size,
+              revision: cf.remote.revision,
+            };
+            extraPushBytes.set(cf.path, {
+              bytes: outcome.mergedBytes,
+              sha256: outcome.mergedSha,
+            });
+          } else {
+            const statAfter = await this.fsPort.stat(cf.path);
+            baseline.files[cf.path] = {
+              sha256: outcome.mergedSha,
+              size: outcome.mergedBytes.byteLength,
+              revision: cf.remote.revision,
+              localMtime: statAfter?.mtime,
+              localSize: statAfter?.size,
+            };
+          }
+          aggregate.merged.push(cf.path);
+          pulledPathsThisPass.push(cf.path);
+        } else if (outcome.kind === "remote_invalid_kept_local") {
+          baseline.files[cf.path] = {
+            sha256: cf.remote.sha256,
+            size: cf.remote.size,
+            revision: cf.remote.revision,
+          };
+        } else {
           const statAfter = await this.fsPort.stat(cf.path);
           baseline.files[cf.path] = {
             sha256: cf.remote.sha256,
@@ -556,78 +633,10 @@ export class SpaceSyncEngine {
             localMtime: statAfter?.mtime,
             localSize: statAfter?.size,
           };
-          delete baseline.inProgressPulls[cf.path];
           aggregate.pulled.push(cf.path);
           pulledPathsThisPass.push(cf.path);
-          continue;
         }
-
-        const merger = this.mergers.find(cf.path);
-        if (merger) {
-          const merged = merger.merge({
-            relPath: cf.path,
-            base: null,
-            local: localBytes,
-            remote: remoteBytes,
-          });
-          if (merged.kind === "merged") {
-            const mergedSha = await sha256Hex(merged.bytes);
-            await this.applyPullWriteUnlockedBytes(cf.path, merged.bytes, mergedSha);
-            const statAfter = await this.fsPort.stat(cf.path);
-            baseline.files[cf.path] = {
-              sha256: cf.remote.sha256,
-              size: cf.remote.size,
-              revision: cf.remote.revision,
-              localMtime: statAfter?.mtime,
-              localSize: statAfter?.size,
-            };
-            delete baseline.inProgressPulls[cf.path];
-            aggregate.merged.push(cf.path);
-            pulledPathsThisPass.push(cf.path);
-            if (mergedSha !== cf.remote.sha256) {
-              extraPushBytes.set(cf.path, { bytes: merged.bytes, sha256: mergedSha });
-            } else {
-              baseline.files[cf.path].sha256 = mergedSha;
-              baseline.files[cf.path].size = merged.bytes.byteLength;
-            }
-            continue;
-          }
-        }
-
-        const conflictPath = buildConflictPath(
-          cf.path,
-          this.now(),
-          baseline.deviceId,
-          existingLowerPaths,
-        );
-        existingLowerPaths.add(conflictPath.toLowerCase());
-        await this.writeFileLocked(conflictPath, localBytes);
-        const conflictSha = await sha256Hex(localBytes);
-        await this.applyPullWriteUnlockedBytes(cf.path, remoteBytes, cf.remote.sha256);
-
-        const conflictRecord: PendingConflict = {
-          canonicalPath: cf.path,
-          conflictPath,
-          detectedAt: this.now(),
-        };
-        baseline.pendingConflicts = [
-          ...baseline.pendingConflicts.filter((c) => c.canonicalPath !== cf.path),
-          conflictRecord,
-        ];
-        aggregate.conflicts.push(conflictRecord);
-        extraPushBytes.set(conflictPath, { bytes: localBytes, sha256: conflictSha });
-
-        const statAfter = await this.fsPort.stat(cf.path);
-        baseline.files[cf.path] = {
-          sha256: cf.remote.sha256,
-          size: cf.remote.size,
-          revision: cf.remote.revision,
-          localMtime: statAfter?.mtime,
-          localSize: statAfter?.size,
-        };
         delete baseline.inProgressPulls[cf.path];
-        aggregate.pulled.push(cf.path);
-        pulledPathsThisPass.push(cf.path);
       }
 
       baseline.lastSyncedRevision = headRevision;
@@ -716,20 +725,37 @@ export class SpaceSyncEngine {
     resetRequired: boolean;
   }> {
     const entriesByPath = new Map<string, CloudFileEntry>();
+    let since = baseline.lastSyncedRevision;
     let cursor: string | undefined;
     let headRevision = baseline.lastSyncedRevision;
     let role: CloudSpaceRole = baseline.role;
     let resetRequired = false;
+    let resetRestarts = 0;
 
     for (;;) {
       const page = await this.cloud.getChanges(
         baseline.cloudSpaceId,
-        { since: baseline.lastSyncedRevision, cursor },
+        { since, cursor },
         signal,
       );
       headRevision = page.headRevision;
       role = page.role;
       if (page.resetRequired) {
+        if (!resetRequired && cursor !== undefined) {
+          if (resetRestarts >= 2) {
+            throw new CloudSyncHttpError(
+              409,
+              "reset_loop",
+              "Cloud changes kept requiring reset mid-pagination",
+            );
+          }
+          resetRestarts += 1;
+          since = 0;
+          cursor = undefined;
+          entriesByPath.clear();
+          resetRequired = true;
+          continue;
+        }
         resetRequired = true;
       }
       for (const entry of page.entries) {
@@ -775,9 +801,11 @@ export class SpaceSyncEngine {
   private async scanLocalFiles(baseline: SyncBaseline): Promise<{
     files: Map<string, LocalFileSnapshot>;
     skippedOversized: SkippedOversizedFile[];
+    skippedPaths: Set<string>;
   }> {
     const files = new Map<string, LocalFileSnapshot>();
     const skippedOversized: SkippedOversizedFile[] = [];
+    const skippedPaths = new Set<string>();
     const nowMs = this.now();
 
     const walk = async (dir: string): Promise<void> => {
@@ -804,6 +832,7 @@ export class SpaceSyncEngine {
         if (!st || !st.isFile) continue;
         if (st.size > this.maxFileBytes) {
           skippedOversized.push({ path: normalized, sizeBytes: st.size });
+          skippedPaths.add(normalized);
           continue;
         }
 
@@ -826,10 +855,22 @@ export class SpaceSyncEngine {
           continue;
         }
 
-        const syncBytes = await this.readSyncBytes(normalized);
-        if (syncBytes === null) continue;
+        const raw = await this.readBytesOrNull(normalized);
+        if (raw === null) continue;
+        let syncBytes: Uint8Array;
+        if (isProjectConfigPath(normalized)) {
+          const canonical = canonicalizeProjectYamlForSync(raw);
+          if (!canonical.ok) {
+            skippedPaths.add(normalized);
+            continue;
+          }
+          syncBytes = canonical.bytes;
+        } else {
+          syncBytes = raw;
+        }
         if (syncBytes.byteLength > this.maxFileBytes) {
           skippedOversized.push({ path: normalized, sizeBytes: syncBytes.byteLength });
+          skippedPaths.add(normalized);
           continue;
         }
         const sha = await sha256Hex(syncBytes);
@@ -844,7 +885,7 @@ export class SpaceSyncEngine {
     };
 
     await walk("");
-    return { files, skippedOversized };
+    return { files, skippedOversized, skippedPaths };
   }
 
   private async readSyncBytes(relPath: string): Promise<Uint8Array | null> {
@@ -914,8 +955,11 @@ export class SpaceSyncEngine {
   private async applyPullDelete(
     relPath: string,
     expectedLocalSha: string,
-  ): Promise<"deleted" | "local_modified"> {
+  ): Promise<"deleted" | "local_modified" | "symlink_skipped"> {
     return this.mutex.run(relPath, async () => {
+      if (await this.hasSymlinkInPath(relPath)) {
+        return "symlink_skipped";
+      }
       const currentSha = await this.computeLocalSyncSha(relPath);
       if (currentSha === null) {
         return "deleted";
@@ -925,6 +969,7 @@ export class SpaceSyncEngine {
       }
       this.markEchoSuppressed(relPath, true, null);
       await this.fsPort.unlink(relPath);
+      await this.pruneEmptyParentDirs(parentDir(relPath));
       return "deleted";
     });
   }
@@ -933,13 +978,20 @@ export class SpaceSyncEngine {
     relPath: string,
     remoteBytes: Uint8Array,
     remote: RemoteFileSnapshot,
-    expectedPreSha: string | null,
+    toctou: { skipToctou: boolean; expectedPreSha: string | null },
     baseline: SyncBaseline,
     existingLowerPaths: Set<string>,
-  ): Promise<{ conflictCopy?: { conflict: PendingConflict; bytes: Uint8Array; sha256: string } }> {
+  ): Promise<{
+    remoteWritten: boolean;
+    skippedSymlink?: boolean;
+    conflictCopy?: { conflict: PendingConflict; bytes: Uint8Array; sha256: string };
+  }> {
     let conflictCopy: { conflict: PendingConflict; bytes: Uint8Array; sha256: string } | undefined;
 
     if (isProjectConfigPath(relPath)) {
+      if (await this.hasSymlinkInPath(relPath)) {
+        return { remoteWritten: false, skippedSymlink: true };
+      }
       const hydrated = injectLocalProjectId(remoteBytes, this.reloadHooks.getLocalProjectId());
       if (!hydrated.ok) {
         const conflictPath = buildConflictPath(
@@ -960,26 +1012,18 @@ export class SpaceSyncEngine {
           ...baseline.pendingConflicts.filter((c) => c.canonicalPath !== relPath),
           conflict,
         ];
-        return { conflictCopy: { conflict, bytes: remoteBytes, sha256: sha } };
+        return {
+          remoteWritten: false,
+          conflictCopy: { conflict, bytes: remoteBytes, sha256: sha },
+        };
       }
-      this.markEchoSuppressed(relPath, false, remote.sha256);
-      if (this.reloadHooks.applySyncedProjectConfig) {
-        await this.reloadHooks.applySyncedProjectConfig(hydrated.yaml);
-      } else {
-        await this.writeFileLocked(relPath, hydrated.bytes);
-      }
-      if (hydrated.name) {
-        baseline.cloudSpaceName = hydrated.name;
-      }
-      return {};
-    }
-
-    await this.mutex.run(relPath, async () => {
-      if (expectedPreSha !== null) {
-        const currentBytes = await this.readBytesOrNull(relPath);
-        if (currentBytes !== null) {
-          const currentSha = await sha256Hex(currentBytes);
-          if (currentSha !== expectedPreSha && currentSha !== remote.sha256) {
+      if (!toctou.skipToctou) {
+        const currentRaw = await this.mutex.run(relPath, () => this.readBytesOrNull(relPath));
+        if (currentRaw !== null) {
+          const curCanon = canonicalizeProjectYamlForSync(currentRaw);
+          const curBytes = curCanon.ok ? curCanon.bytes : currentRaw;
+          const curSha = await sha256Hex(curBytes);
+          if (curSha !== toctou.expectedPreSha && curSha !== remote.sha256) {
             const conflictPath = buildConflictPath(
               relPath,
               this.now(),
@@ -987,7 +1031,7 @@ export class SpaceSyncEngine {
               existingLowerPaths,
             );
             existingLowerPaths.add(conflictPath.toLowerCase());
-            await this.writeFileUnlocked(conflictPath, currentBytes);
+            await this.writeFileLocked(conflictPath, curBytes);
             const conflict: PendingConflict = {
               canonicalPath: relPath,
               conflictPath,
@@ -997,7 +1041,54 @@ export class SpaceSyncEngine {
               ...baseline.pendingConflicts.filter((c) => c.canonicalPath !== relPath),
               conflict,
             ];
-            conflictCopy = { conflict, bytes: currentBytes, sha256: currentSha };
+            conflictCopy = { conflict, bytes: curBytes, sha256: curSha };
+          }
+        }
+      }
+      this.markEchoSuppressed(relPath, false, remote.sha256);
+      if (this.reloadHooks.applySyncedProjectConfig) {
+        await this.reloadHooks.applySyncedProjectConfig(hydrated.yaml);
+      } else {
+        await this.writeFileLocked(relPath, hydrated.bytes);
+      }
+      const sanitizedName = sanitizeCloudSpaceName(hydrated.name);
+      if (sanitizedName) {
+        baseline.cloudSpaceName = sanitizedName;
+      }
+      return { remoteWritten: true, conflictCopy };
+    }
+
+    let skippedSymlink = false;
+    await this.mutex.run(relPath, async () => {
+      if (await this.hasSymlinkInPath(relPath)) {
+        skippedSymlink = true;
+        return;
+      }
+      if (!toctou.skipToctou) {
+        const currentBytes = await this.readBytesOrNull(relPath);
+        if (currentBytes !== null) {
+          const currentSha = await sha256Hex(currentBytes);
+          if (currentSha !== toctou.expectedPreSha && currentSha !== remote.sha256) {
+            const conflictPath = buildConflictPath(
+              relPath,
+              this.now(),
+              baseline.deviceId,
+              existingLowerPaths,
+            );
+            existingLowerPaths.add(conflictPath.toLowerCase());
+            if (!(await this.hasSymlinkInPath(conflictPath))) {
+              await this.writeFileUnlocked(conflictPath, currentBytes);
+              const conflict: PendingConflict = {
+                canonicalPath: relPath,
+                conflictPath,
+                detectedAt: this.now(),
+              };
+              baseline.pendingConflicts = [
+                ...baseline.pendingConflicts.filter((c) => c.canonicalPath !== relPath),
+                conflict,
+              ];
+              conflictCopy = { conflict, bytes: currentBytes, sha256: currentSha };
+            }
           }
         }
       }
@@ -1005,26 +1096,216 @@ export class SpaceSyncEngine {
       await this.writeFileUnlocked(relPath, remoteBytes);
     });
 
-    return { conflictCopy };
+    if (skippedSymlink) {
+      return { remoteWritten: false, skippedSymlink: true };
+    }
+    return { remoteWritten: true, conflictCopy };
   }
 
-  private async applyPullWriteUnlockedBytes(
+  private async applyConflict(
     relPath: string,
-    bytes: Uint8Array,
-    syncSha: string,
-  ): Promise<void> {
+    remoteBytes: Uint8Array,
+    remote: RemoteFileSnapshot,
+    baseline: SyncBaseline,
+    existingLowerPaths: Set<string>,
+  ): Promise<
+    | { kind: "symlink_skipped"; conflictCopy?: undefined }
+    | {
+        kind: "remote_invalid_kept_local";
+        conflictCopy: { conflict: PendingConflict; bytes: Uint8Array; sha256: string };
+      }
+    | {
+        kind: "merged";
+        mergedBytes: Uint8Array;
+        mergedSha: string;
+        conflictCopy?: undefined;
+      }
+    | {
+        kind: "pulled";
+        conflictCopy?: { conflict: PendingConflict; bytes: Uint8Array; sha256: string };
+      }
+  > {
     if (isProjectConfigPath(relPath)) {
-      const hydrated = injectLocalProjectId(bytes, this.reloadHooks.getLocalProjectId());
-      if (hydrated.ok && this.reloadHooks.applySyncedProjectConfig) {
-        this.markEchoSuppressed(relPath, false, syncSha);
+      if (await this.hasSymlinkInPath(relPath)) {
+        return { kind: "symlink_skipped" };
+      }
+      const hydrated = injectLocalProjectId(remoteBytes, this.reloadHooks.getLocalProjectId());
+      if (!hydrated.ok) {
+        const conflictPath = buildConflictPath(
+          relPath,
+          this.now(),
+          baseline.deviceId,
+          existingLowerPaths,
+        );
+        existingLowerPaths.add(conflictPath.toLowerCase());
+        await this.writeFileLocked(conflictPath, remoteBytes);
+        const sha = await sha256Hex(remoteBytes);
+        const conflict: PendingConflict = {
+          canonicalPath: relPath,
+          conflictPath,
+          detectedAt: this.now(),
+        };
+        baseline.pendingConflicts = [
+          ...baseline.pendingConflicts.filter((c) => c.canonicalPath !== relPath),
+          conflict,
+        ];
+        return {
+          kind: "remote_invalid_kept_local",
+          conflictCopy: { conflict, bytes: remoteBytes, sha256: sha },
+        };
+      }
+
+      const localRaw = await this.mutex.run(relPath, () => this.readBytesOrNull(relPath));
+      let conflictCopy: { conflict: PendingConflict; bytes: Uint8Array; sha256: string } | undefined;
+      if (localRaw !== null) {
+        const localCanon = canonicalizeProjectYamlForSync(localRaw);
+        const copyBytes = localCanon.ok ? localCanon.bytes : localRaw;
+        const copySha = await sha256Hex(copyBytes);
+        if (copySha !== remote.sha256) {
+          const conflictPath = buildConflictPath(
+            relPath,
+            this.now(),
+            baseline.deviceId,
+            existingLowerPaths,
+          );
+          existingLowerPaths.add(conflictPath.toLowerCase());
+          await this.writeFileLocked(conflictPath, copyBytes);
+          const conflict: PendingConflict = {
+            canonicalPath: relPath,
+            conflictPath,
+            detectedAt: this.now(),
+          };
+          baseline.pendingConflicts = [
+            ...baseline.pendingConflicts.filter((c) => c.canonicalPath !== relPath),
+            conflict,
+          ];
+          conflictCopy = { conflict, bytes: copyBytes, sha256: copySha };
+        }
+      }
+
+      this.markEchoSuppressed(relPath, false, remote.sha256);
+      if (this.reloadHooks.applySyncedProjectConfig) {
         await this.reloadHooks.applySyncedProjectConfig(hydrated.yaml);
-        return;
+      } else {
+        await this.writeFileLocked(relPath, hydrated.bytes);
+      }
+      const sanitizedName = sanitizeCloudSpaceName(hydrated.name);
+      if (sanitizedName) {
+        baseline.cloudSpaceName = sanitizedName;
+      }
+      return { kind: "pulled", conflictCopy };
+    }
+
+    return this.mutex.run(relPath, async () => {
+      if (await this.hasSymlinkInPath(relPath)) {
+        return { kind: "symlink_skipped" as const };
+      }
+      const localBytes = await this.readBytesOrNull(relPath);
+      if (localBytes === null) {
+        this.markEchoSuppressed(relPath, false, remote.sha256);
+        await this.writeFileUnlocked(relPath, remoteBytes);
+        return { kind: "pulled" as const };
+      }
+
+      const localSha = await sha256Hex(localBytes);
+      if (localSha === remote.sha256) {
+        return { kind: "pulled" as const };
+      }
+
+      const merger = this.mergers.find(relPath);
+      if (merger) {
+        const merged = merger.merge({
+          relPath,
+          base: null,
+          local: localBytes,
+          remote: remoteBytes,
+        });
+        if (merged.kind === "merged") {
+          const mergedSha = await sha256Hex(merged.bytes);
+          this.markEchoSuppressed(relPath, false, mergedSha);
+          await this.writeFileUnlocked(relPath, merged.bytes);
+          return {
+            kind: "merged" as const,
+            mergedBytes: merged.bytes,
+            mergedSha,
+          };
+        }
+      }
+
+      const conflictPath = buildConflictPath(
+        relPath,
+        this.now(),
+        baseline.deviceId,
+        existingLowerPaths,
+      );
+      existingLowerPaths.add(conflictPath.toLowerCase());
+      await this.writeFileUnlocked(conflictPath, localBytes);
+      this.markEchoSuppressed(relPath, false, remote.sha256);
+      await this.writeFileUnlocked(relPath, remoteBytes);
+
+      const conflict: PendingConflict = {
+        canonicalPath: relPath,
+        conflictPath,
+        detectedAt: this.now(),
+      };
+      baseline.pendingConflicts = [
+        ...baseline.pendingConflicts.filter((c) => c.canonicalPath !== relPath),
+        conflict,
+      ];
+      return {
+        kind: "pulled" as const,
+        conflictCopy: { conflict, bytes: localBytes, sha256: localSha },
+      };
+    });
+  }
+
+  private async hasSymlinkInPath(relPath: string): Promise<boolean> {
+    const segments = relPath.split("/").filter(Boolean);
+    for (let i = 0; i < segments.length; i += 1) {
+      const dir = i === 0 ? "" : segments.slice(0, i).join("/");
+      let entries;
+      try {
+        entries = await this.fsPort.readdir(dir);
+      } catch (err) {
+        if (isMissingFileError(err)) return false;
+        throw err;
+      }
+      const seg = segments[i];
+      const match = entries.find((entry) => entry.name === seg);
+      if (match?.isSymbolicLink) {
+        return true;
+      }
+      if (!match) {
+        return false;
       }
     }
-    await this.mutex.run(relPath, async () => {
-      this.markEchoSuppressed(relPath, false, syncSha);
-      await this.writeFileUnlocked(relPath, bytes);
-    });
+    return false;
+  }
+
+  private async pruneEmptyParentDirs(startDir: string): Promise<void> {
+    let dir = startDir;
+    while (dir && dir !== ".spherse") {
+      let entries;
+      try {
+        entries = await this.fsPort.readdir(dir);
+      } catch (err) {
+        if (isMissingFileError(err)) break;
+        return;
+      }
+      if (entries.length > 0) break;
+      try {
+        await this.fsPort.rm(dir, { recursive: true });
+      } catch {
+        break;
+      }
+      dir = parentDir(dir);
+    }
+  }
+
+  private async waitForActiveCycle(): Promise<void> {
+    if (this.activeCycle) {
+      await this.activeCycle.catch(() => undefined);
+    }
   }
 
   private async writeFileLocked(relPath: string, bytes: Uint8Array): Promise<void> {
@@ -1035,6 +1316,7 @@ export class SpaceSyncEngine {
     await this.mutex.run(relPath, async () => {
       try {
         await this.fsPort.unlink(relPath);
+        await this.pruneEmptyParentDirs(parentDir(relPath));
       } catch (err) {
         if (!isMissingFileError(err)) throw err;
       }
@@ -1042,6 +1324,13 @@ export class SpaceSyncEngine {
   }
 
   private async writeFileUnlocked(relPath: string, bytes: Uint8Array): Promise<void> {
+    const existing = await this.fsPort.stat(relPath);
+    if (existing?.isDirectory) {
+      const children = await this.fsPort.readdir(relPath);
+      if (children.length === 0) {
+        await this.fsPort.rm(relPath, { recursive: true });
+      }
+    }
     const dir = parentDir(relPath);
     if (dir) {
       await this.fsPort.mkdirp(dir);
@@ -1148,8 +1437,9 @@ export class SpaceSyncEngine {
       let spaceName: string | undefined;
       if (projectConfigItem?.bytes) {
         const parsed = canonicalizeProjectYamlForSync(projectConfigItem.bytes);
-        if (parsed.ok && parsed.name && parsed.name !== baseline.cloudSpaceName) {
-          spaceName = parsed.name;
+        const candidateName = parsed.ok ? sanitizeCloudSpaceName(parsed.name) : undefined;
+        if (candidateName && candidateName !== baseline.cloudSpaceName) {
+          spaceName = candidateName;
         }
       }
 

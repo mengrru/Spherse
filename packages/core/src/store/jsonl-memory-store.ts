@@ -350,17 +350,29 @@ export class JsonlMemoryStore implements MemoryStorePort {
     this.loaded = true;
   }
 
-  private currentTimestampOf(id: string): number {
+  private currentStateOf(id: string): { ts: number; kind: "upsert" | "delete"; opId: string } | null {
     const active = this.entries.get(id);
-    if (active) return active.entry.updatedAt;
+    if (active) return { ts: active.entry.updatedAt, kind: "upsert", opId: active.opId };
     const tomb = this.tombstones.get(id);
-    return tomb ? tomb.deletedAt : -1;
+    return tomb ? { ts: tomb.deletedAt, kind: "delete", opId: tomb.opId } : null;
+  }
+
+  private shouldReplace(
+    current: { ts: number; kind: "upsert" | "delete"; opId: string } | null,
+    candidateTs: number,
+    candidateKind: "upsert" | "delete",
+    candidateOpId: string,
+  ): boolean {
+    if (!current) return true;
+    if (candidateTs !== current.ts) return candidateTs > current.ts;
+    if (candidateKind !== current.kind) return candidateKind === "delete";
+    return candidateOpId >= current.opId;
   }
 
   private applyOp(op: MemoryOpRecord): void {
-    const currentTs = this.currentTimestampOf(op.id);
+    const current = this.currentStateOf(op.id);
     if (op.op === "upsert") {
-      if (op.updatedAt < currentTs) return;
+      if (!this.shouldReplace(current, op.updatedAt, "upsert", op.opId)) return;
       const existing = this.entries.get(op.id);
       const order = existing ? existing.order : this.nextOrder++;
       this.tombstones.delete(op.id);
@@ -379,7 +391,7 @@ export class JsonlMemoryStore implements MemoryStorePort {
       });
       return;
     }
-    if (op.time < currentTs) return;
+    if (!this.shouldReplace(current, op.time, "delete", op.opId)) return;
     this.entries.delete(op.id);
     this.tombstones.set(op.id, { deletedAt: op.time, opId: op.opId });
   }

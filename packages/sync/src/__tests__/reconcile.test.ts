@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { planThreeWaySync, type LocalFileSnapshot, type RemoteFileSnapshot } from "../index.js";
+import {
+  planThreeWaySync,
+  type LocalFileSnapshot,
+  type RemoteFileSnapshot,
+} from "../reconcile.js";
 
 const loc = (path: string, sha256: string): LocalFileSnapshot => ({
   path,
@@ -87,6 +91,27 @@ describe("planThreeWaySync truth table", () => {
     expect(actions).toEqual([
       { kind: "pull_write", path: "a.md", remote: rem("a.md", "REMOTE_SHA", 2) },
     ]);
+
+    const deletedRemoteActions = planThreeWaySync({
+      role: "owner",
+      inProgressPulls: { "gone.md": "OLD_REMOTE_SHA" },
+      baseline: { "gone.md": { sha256: "OLD_SHA", size: 10, revision: 1 } },
+      local: new Map([["gone.md", loc("gone.md", "ZERO_BYTE_SHA")]]),
+      remote: new Map(),
+    });
+    expect(deletedRemoteActions).toEqual([
+      { kind: "pull_delete", path: "gone.md", expectedLocalSha: "ZERO_BYTE_SHA" },
+    ]);
+
+    const skippedActions = planThreeWaySync({
+      role: "owner",
+      inProgressPulls: {},
+      skippedPaths: new Set(["huge.bin"]),
+      baseline: { "huge.bin": { sha256: "OLD_SHA", size: 10, revision: 1 } },
+      local: new Map(),
+      remote: new Map([["huge.bin", rem("huge.bin", "OLD_SHA", 1)]]),
+    });
+    expect(skippedActions).toEqual([]);
   });
 
   it("enforces read-only behavior for viewer role", () => {

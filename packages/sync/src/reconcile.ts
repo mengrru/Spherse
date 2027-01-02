@@ -35,6 +35,7 @@ export interface ThreeWayPlanInput {
   local: ReadonlyMap<string, LocalFileSnapshot>;
   remote: ReadonlyMap<string, RemoteFileSnapshot>;
   inProgressPulls: Readonly<Record<string, string>>;
+  skippedPaths?: ReadonlySet<string>;
   role: CloudSpaceRole;
 }
 
@@ -49,17 +50,28 @@ export function planThreeWaySync(input: ThreeWayPlanInput): ReconcileAction[] {
   const actions: ReconcileAction[] = [];
 
   for (const path of sortedPaths) {
+    if (input.skippedPaths?.has(path)) {
+      continue;
+    }
     const base = input.baseline[path] ?? null;
     const local = input.local.get(path) ?? null;
     const remote = input.remote.get(path) ?? null;
 
     const interruptedSha = input.inProgressPulls[path];
-    if (interruptedSha !== undefined && remote !== null) {
-      if (!local || local.sha256 !== remote.sha256) {
-        actions.push({ kind: "pull_write", path, remote });
+    if (interruptedSha !== undefined) {
+      if (remote !== null) {
+        if (!local || local.sha256 !== remote.sha256) {
+          actions.push({ kind: "pull_write", path, remote });
+          continue;
+        }
+        actions.push({ kind: "converge", path, remote });
         continue;
       }
-      actions.push({ kind: "converge", path, remote });
+      if (local !== null) {
+        actions.push({ kind: "pull_delete", path, expectedLocalSha: local.sha256 });
+        continue;
+      }
+      actions.push({ kind: "converge", path, remote: null });
       continue;
     }
 
