@@ -1965,4 +1965,122 @@ export const zhCN = {
   "browser-instance.takenOverBody": "Spherse 已在另一个标签页接管运行。为避免本地数据冲突，当前标签页已安全断开连接。",
   // Browser 本地版旧标签页重新接管并刷新的按钮
   "browser-instance.reopenHere": "在此标签页重新打开",
+
+  // --- 空间云同步 ---
+  // 项目切换器「空间设置」子菜单：打开云同步设置弹窗
+  "project-panel.settings.cloudSync": "云同步",
+  // 项目切换器「添加空间」菜单：从云端拉取已有空间
+  "project-panel.openProjectMenu.openFromCloud": "从云端打开空间",
+  // 欢迎页卡片标题：从云端打开已有空间
+  "onboarding.action.openFromCloud": "从云端打开空间",
+  // 欢迎页卡片描述：拉取账号下已同步的云端空间到本地
+  "onboarding.desc.openFromCloud": "从你的云端账号拉取并同步已有空间",
+  // 云同步设置弹窗标题
+  "cloud-sync.title": "空间云同步",
+  // 云同步设置弹窗简介说明
+  "cloud-sync.description": "异步同步空间文件、页面、Agent 设定、技能与记忆；会话记录仅保留在本机。",
+  // 未登录账号时的提示文案
+  "cloud-sync.signInRequired": "请先登录 Spherse 账号以使用空间云同步。",
+  // 跳转至账号设置按钮
+  "cloud-sync.openAccountSettings": "前往登录",
+  // 同步状态文案：未绑定
+  "cloud-sync.status.unbound": "未开启云同步",
+  // 同步状态文案：已同步/空闲
+  "cloud-sync.status.idle": "已同步",
+  // 同步状态文案：同步中
+  "cloud-sync.status.syncing": "正在同步...",
+  // 同步状态文案：云端空间已删除（已暂停）
+  "cloud-sync.status.pausedDeleted": "云端空间已删除",
+  // 同步状态文案：无权访问（已暂停）
+  "cloud-sync.status.pausedForbidden": "无访问权限",
+  // 同步状态文案：同步出错
+  "cloud-sync.status.error": "同步失败",
+  // 已绑定云端空间名称标签
+  "cloud-sync.spaceName": "云端空间",
+  // 版本号显示，{revision} 为修订序号
+  "cloud-sync.revision": "修订版本 r{revision}",
+  // 最近同步时间显示，{time} 为格式化时间
+  "cloud-sync.lastSynced": "最近同步：{time}",
+  // 尚未完成过同步的占位文案
+  "cloud-sync.neverSynced": "尚未同步",
+  // 云端空间用量显示，{used} 与 {total} 为格式化大小
+  "cloud-sync.quota": "云端已用：{used} / {total}",
+  // 为当前本地空间新建云端空间并开启同步按钮
+  "cloud-sync.enableNew": "开启云同步（新建云端空间）",
+  // 开启中状态按钮文案
+  "cloud-sync.enabling": "正在开启...",
+  // 将当前本地空间绑定到已有云端空间区段标题
+  "cloud-sync.bindExisting": "或绑定到已有云端空间",
+  // 执行绑定按钮文案
+  "cloud-sync.bind": "绑定并合并",
+  // 绑定中按钮文案
+  "cloud-sync.binding": "正在绑定...",
+  // 立即同步按钮
+  "cloud-sync.syncNow": "立即同步",
+  // 同步中按钮
+  "cloud-sync.syncing": "同步中...",
+  // 解绑云同步按钮（保留本机与云端数据）
+  "cloud-sync.unbind": "断开云同步",
+  // 确认解绑提示
+  "cloud-sync.unbindConfirm": "仅断开本地与云端关联，本地和云端文件均会保留。确认断开？",
+  // 删除云端副本按钮（仅所有者可见）
+  "cloud-sync.deleteCloud": "删除云端副本",
+  // 确认删除云端副本提示
+  "cloud-sync.deleteCloudConfirm": "将永久删除云端空间副本（本机文件不受影响）。确认删除？",
+  // 通用确认按钮
+  "cloud-sync.confirm": "确认",
+  // 通用取消按钮
+  "cloud-sync.cancel": "取消",
+  // 冲突列表区段标题，{count} 为冲突数量
+  "cloud-sync.conflicts.title": "待处理的同步冲突（{count}）",
+  // 冲突项保留云端版本按钮
+  "cloud-sync.conflicts.keepRemote": "保留云端",
+  // 冲突项保留本地副本按钮
+  "cloud-sync.conflicts.keepLocal": "保留本地",
+  // 冲突项打开冲突文件预览按钮
+  "cloud-sync.conflicts.openFile": "查看副本",
+  // 冲突解决成功提示
+  "cloud-sync.conflicts.resolved": "冲突已解决",
+  // 后台检测到新同步冲突时的 toast 提醒，{count} 为冲突数量
+  "cloud-sync.conflicts.notice": "检测到 {count} 个文件同步冲突，请在「空间设置 → 云同步」中处理",
+  // 超限跳过文件列表标题，{count} 为文件数量
+  "cloud-sync.oversized.title": "已跳过超限文件（{count}）",
+  // 云端空间已被删除时的暂停提示
+  "cloud-sync.pausedDeleted.notice": "云端空间已被删除，同步已暂停；本机文件完整保留，可断开云同步或重新开启。",
+  // 无权限访问云端空间时的暂停提示
+  "cloud-sync.pausedForbidden.notice": "当前账号无权访问该云端空间，同步已暂停；本机文件不受影响。",
+  // 开启云同步成功 toast
+  "cloud-sync.toast.enabled": "已开启空间云同步",
+  // 绑定云端空间成功 toast
+  "cloud-sync.toast.bound": "已绑定云端空间并完成同步",
+  // 断开云同步成功 toast
+  "cloud-sync.toast.unbound": "已断开云同步",
+  // 删除云端副本成功 toast
+  "cloud-sync.toast.deleted": "已删除云端空间副本",
+  // 手动同步完成 toast
+  "cloud-sync.toast.synced": "同步完成",
+  // 同步操作失败 toast，{message} 为错误详情
+  "cloud-sync.toast.failed": "云同步操作失败：{message}",
+  // 「从云端打开空间」弹窗标题
+  "cloud-sync.picker.title": "从云端打开空间",
+  // 列表加载中文案
+  "cloud-sync.picker.loading": "正在加载云端空间...",
+  // 账号下无云端空间时的空态提示
+  "cloud-sync.picker.empty": "云端暂无已同步的空间。可在任意空间的「空间设置 → 云同步」中开启同步。",
+  // 加载云端空间列表失败提示
+  "cloud-sync.picker.loadFailed": "加载云端空间列表失败",
+  // 重试加载按钮
+  "cloud-sync.picker.retry": "重试",
+  // 已在本机存在的云端空间打开按钮
+  "cloud-sync.picker.open": "打开",
+  // 拉取云端空间到本地按钮
+  "cloud-sync.picker.pull": "拉取并打开",
+  // 正在拉取按钮态
+  "cloud-sync.picker.pulling": "拉取中...",
+  // 已在本机同步标记
+  "cloud-sync.picker.alreadyLocal": "已在本机",
+  // 拉取云端空间失败提示，{message} 为错误详情
+  "cloud-sync.picker.pullFailed": "拉取云端空间失败：{message}",
+  // 云端空间元数据摘要，{files} 为文件数，{size} 为大小
+  "cloud-sync.picker.meta": "{files} 个文件 · {size}",
 } as const;

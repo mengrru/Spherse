@@ -38,6 +38,7 @@ describe("ProjectRuntimeBridges structure", () => {
       "ContentQueryBridge",
       "ThemeQueryBridge",
       "ProjectConfigQueryBridge",
+      "ProjectSyncBridge",
       "TabRouteBridge",
       "SplitRouteBridge",
     ]) {

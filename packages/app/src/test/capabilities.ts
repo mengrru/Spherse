@@ -10,6 +10,9 @@ export const ALL_APP_CAPABILITIES: readonly string[] = [
   "browser.createProject",
   "browser.importProject",
   "browser.deleteProject",
+  "sync.listCloudSpaces",
+  "sync.pullCloudSpace",
+  "sync.onForegroundResume",
 ];
 
 export const ALL_PROJECT_CAPABILITIES: readonly string[] = [
@@ -18,6 +21,13 @@ export const ALL_PROJECT_CAPABILITIES: readonly string[] = [
   "agents.getMemoryConfig",
   "skills.installMarketplace",
   "skills.install",
+  "sync.getStatus",
+  "sync.enable",
+  "sync.bind",
+  "sync.unbind",
+  "sync.deleteCloudSpace",
+  "sync.syncNow",
+  "sync.resolveConflict",
 ];
 
 export const ALL_RUNTIME_CAPABILITIES: ReadonlySet<string> = new Set([

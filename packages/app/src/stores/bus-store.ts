@@ -5,7 +5,7 @@ import type { RpcClient } from "@spherse/rpc";
 import { disposeSharedRpcClient, getSharedRpcClient } from "../lib/rpc/shared";
 import { useAppStore } from "./app-store";
 
-export type BusChannel = "trigger" | "agent" | "session" | "fs-watch" | "debug";
+export type BusChannel = BusChannelScope;
 export type BusStatus = "idle" | "connecting" | "open" | "closed" | "failed" | "fatal";
 export type BusHandler = (type: string, payload: unknown) => void;
 

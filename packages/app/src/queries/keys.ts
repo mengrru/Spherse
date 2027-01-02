@@ -24,6 +24,11 @@ export const projectQueryKeys = {
   floatingPanels: (projectId: string) => ["projects", projectId, "floating-panels"] as const,
   themeSettings: (projectId: string) => ["projects", projectId, "theme-settings"] as const,
   triggers: (projectId: string) => ["projects", projectId, "triggers"] as const,
+  cloudSync: (projectId: string) => ["projects", projectId, "cloud-sync"] as const,
+};
+
+export const cloudSyncQueryKeys = {
+  spaces: () => ["cloud-sync", "spaces"] as const,
 };
 
 export const marketplaceQueryKeys = {
