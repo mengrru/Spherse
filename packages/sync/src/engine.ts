@@ -181,6 +181,11 @@ export class SpaceSyncEngine {
     this.activeAbort?.abort();
   }
 
+  async abortAndWait(): Promise<void> {
+    this.abort();
+    await this.waitForActiveCycle();
+  }
+
   async shouldTriggerSyncForFsEvent(event: FsWatchEvent): Promise<boolean> {
     if (!this.baseline || this.phase === "paused_deleted" || this.phase === "paused_forbidden") {
       return false;
@@ -485,6 +490,7 @@ export class SpaceSyncEngine {
         [...shasToDownload],
         signal,
       );
+      if (signal.aborted) throw new Error("Sync aborted");
 
       if (pullWrites.length > 0 || conflicts.length > 0) {
         for (const pw of pullWrites) {
@@ -503,6 +509,7 @@ export class SpaceSyncEngine {
       const pulledPathsThisPass: string[] = [];
 
       for (const del of pullDeletes) {
+        if (signal.aborted) throw new Error("Sync aborted");
         const outcome = await this.applyPullDelete(del.path, del.expectedLocalSha);
         if (outcome === "deleted") {
           delete baseline.files[del.path];
@@ -523,6 +530,7 @@ export class SpaceSyncEngine {
       const extraPushBytes = new Map<string, { bytes: Uint8Array; sha256: string }>();
 
       for (const pw of pullWrites) {
+        if (signal.aborted) throw new Error("Sync aborted");
         const remoteBytes =
           pw.remote.size === 0 ? new Uint8Array(0) : downloadedBlobs.get(pw.remote.sha256);
         if (!remoteBytes) {
@@ -572,6 +580,7 @@ export class SpaceSyncEngine {
       }
 
       for (const cf of conflicts) {
+        if (signal.aborted) throw new Error("Sync aborted");
         const remoteBytes =
           cf.remote.size === 0 ? new Uint8Array(0) : downloadedBlobs.get(cf.remote.sha256);
         if (!remoteBytes) {
@@ -639,6 +648,7 @@ export class SpaceSyncEngine {
         delete baseline.inProgressPulls[cf.path];
       }
 
+      if (signal.aborted) throw new Error("Sync aborted");
       baseline.lastSyncedRevision = headRevision;
       baseline.inProgressPulls = {};
       baseline.pendingConflicts = baseline.pendingConflicts.filter((c) =>

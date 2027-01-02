@@ -52,22 +52,25 @@ export const syncProjectGroup = defineProjectGroup<SyncProjectGroupConfig>({
   inject: ["project"],
   methods: {
     "sync.getStatus": (ctx, config) => {
-      const projectId = ctx.project.projectId;
+      const project = ctx.project;
       return async () => {
         try {
-          return parseContract(schemas.syncStatusSnapshot, await config.sync.getStatus(projectId));
+          return parseContract(
+            schemas.syncStatusSnapshot,
+            await config.sync.getStatus(project.projectId),
+          );
         } catch (err) {
           mapSyncErrorToRpc(err);
         }
       };
     },
     "sync.enable": (ctx, config) => {
-      const projectId = ctx.project.projectId;
+      const project = ctx.project;
       return async (params) => {
         try {
           return parseContract(
             schemas.syncCycleResult,
-            await config.sync.enable(projectId, params.spaceName),
+            await config.sync.enable(project.projectId, params.spaceName),
           );
         } catch (err) {
           mapSyncErrorToRpc(err);
@@ -75,12 +78,12 @@ export const syncProjectGroup = defineProjectGroup<SyncProjectGroupConfig>({
       };
     },
     "sync.bind": (ctx, config) => {
-      const projectId = ctx.project.projectId;
+      const project = ctx.project;
       return async (params) => {
         try {
           return parseContract(
             schemas.syncCycleResult,
-            await config.sync.bind(projectId, params.cloudSpaceId),
+            await config.sync.bind(project.projectId, params.cloudSpaceId),
           );
         } catch (err) {
           mapSyncErrorToRpc(err);
@@ -88,10 +91,10 @@ export const syncProjectGroup = defineProjectGroup<SyncProjectGroupConfig>({
       };
     },
     "sync.unbind": (ctx, config) => {
-      const projectId = ctx.project.projectId;
+      const project = ctx.project;
       return async () => {
         try {
-          await config.sync.unbind(projectId);
+          await config.sync.unbind(project.projectId);
           return parseContract(schemas.okResponse, { ok: true });
         } catch (err) {
           mapSyncErrorToRpc(err);
@@ -99,10 +102,10 @@ export const syncProjectGroup = defineProjectGroup<SyncProjectGroupConfig>({
       };
     },
     "sync.deleteCloudSpace": (ctx, config) => {
-      const projectId = ctx.project.projectId;
+      const project = ctx.project;
       return async () => {
         try {
-          await config.sync.deleteCloudSpace(projectId);
+          await config.sync.deleteCloudSpace(project.projectId);
           return parseContract(schemas.okResponse, { ok: true });
         } catch (err) {
           mapSyncErrorToRpc(err);
@@ -110,22 +113,29 @@ export const syncProjectGroup = defineProjectGroup<SyncProjectGroupConfig>({
       };
     },
     "sync.syncNow": (ctx, config) => {
-      const projectId = ctx.project.projectId;
+      const project = ctx.project;
       return async () => {
         try {
-          return parseContract(schemas.syncCycleResult, await config.sync.syncNow(projectId));
+          return parseContract(
+            schemas.syncCycleResult,
+            await config.sync.syncNow(project.projectId),
+          );
         } catch (err) {
           mapSyncErrorToRpc(err);
         }
       };
     },
     "sync.resolveConflict": (ctx, config) => {
-      const projectId = ctx.project.projectId;
+      const project = ctx.project;
       return async (params) => {
         try {
           return parseContract(
             schemas.syncResolveConflictResponse,
-            await config.sync.resolveConflict(projectId, params.canonicalPath, params.choice),
+            await config.sync.resolveConflict(
+              project.projectId,
+              params.canonicalPath,
+              params.choice,
+            ),
           );
         } catch (err) {
           mapSyncErrorToRpc(err);

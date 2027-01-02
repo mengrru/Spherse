@@ -55,4 +55,46 @@ describe("OpfsSyncStateStore dual-slot A/B persistence", () => {
     expect(await fsPort.stat("spherse-sync/my-space.a.json")).toBeNull();
     expect(await fsPort.stat("spherse-sync/my-space.b.json")).toBeNull();
   });
+
+  it("rejects unsafe dirNames, serializes concurrent save/clear, enforces monotonic generation across rebind, and ignores invalid JSON shapes", async () => {
+    const fsPort = new MemoryFsPort({ atomicRename: false });
+    const opts = { getRootPort: async () => fsPort, scope: "" };
+
+    for (const bad of ["", ".", "..", "../escape", "a/b", "a\\b"]) {
+      expect(() => new OpfsSyncStateStore(bad, opts)).toThrow(/Invalid sync state dirName/);
+      await expect(deleteOpfsSyncState(bad, opts)).rejects.toThrow(/Invalid sync state dirName/);
+    }
+
+    const store = new OpfsSyncStateStore("safe-space", opts);
+    await Promise.all([
+      store.save(makeBaseline(1, 1)),
+      store.save(makeBaseline(2, 2)),
+      store.save(makeBaseline(3, 3)),
+    ]);
+    const afterConcurrent = await new OpfsSyncStateStore("safe-space", opts).load();
+    expect(afterConcurrent?.generation).toBe(3);
+
+    const rebindBaseline: SyncBaseline = {
+      ...makeBaseline(1, 0),
+      cloudSpaceId: "22222222-2222-4222-8222-222222222222",
+      cloudSpaceName: "Rebound Space",
+    };
+    await store.save(rebindBaseline);
+    const afterRebind = await new OpfsSyncStateStore("safe-space", opts).load();
+    expect(afterRebind?.cloudSpaceId).toBe("22222222-2222-4222-8222-222222222222");
+    expect(afterRebind?.generation).toBe(4);
+
+    await store.clear();
+    expect(await new OpfsSyncStateStore("safe-space", opts).load()).toBeNull();
+
+    await fsPort.writeFile(
+      "spherse-sync/safe-space.a.json",
+      JSON.stringify({ ...makeBaseline(5, 1), cloudSpaceName: "" }),
+    );
+    await fsPort.writeFile(
+      "spherse-sync/safe-space.b.json",
+      JSON.stringify({ ...makeBaseline(6, 1), files: [] }),
+    );
+    expect(await new OpfsSyncStateStore("safe-space", opts).load()).toBeNull();
+  });
 });

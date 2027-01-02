@@ -7,7 +7,7 @@ import {
   type SyncStatusSnapshotContract,
 } from "@spherse/contracts";
 import { busSyncChannel } from "../../bus/index.js";
-import { RpcAppError } from "../../host/index.js";
+import { RpcAppError, RpcDispatcher } from "../../host/index.js";
 import {
   syncAppGroup,
   syncProjectGroup,
@@ -244,5 +244,82 @@ describe("syncProjectGroup, syncAppGroup, and busSyncChannel", () => {
       code: RpcErrorCode.AppInvalidState,
       data: { code: "revision_conflict", status: 409 },
     });
+
+    const appRpc = await attachAppRpc(project.host.ctx, {
+      groups: [syncAppGroup],
+      config: {
+        syncApp: {
+          listCloudSpaces: async () => {
+            throw httpErr(401, "unauthenticated", "Login required");
+          },
+          pullCloudSpace: async () => {
+            throw httpErr(404, "space_not_found", "Missing space");
+          },
+          onForegroundResume: async () => undefined,
+        },
+      },
+    });
+    const dispatcher = new RpcDispatcher({
+      appMethods: appRpc.methods,
+      projectMethods: projectMethodIndex([syncProjectGroup]),
+      resolveProject: (id) => (id === project.handle.project.projectId ? projectRpc : undefined),
+      logger: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
+    });
+
+    const sent: unknown[] = [];
+    const send = (frame: unknown) => {
+      sent.push(frame);
+    };
+    await dispatcher.dispatchCall(
+      { type: "call", id: 1, method: "sync.listCloudSpaces" },
+      send,
+      conn,
+    );
+    expect(sent[0]).toMatchObject({
+      ok: false,
+      error: { code: RpcErrorCode.AppAccessDenied, data: { code: "unauthenticated", status: 401 } },
+    });
+
+    await dispatcher.dispatchCall(
+      { type: "call", id: 2, method: "sync.pullCloudSpace", params: { cloudSpaceId: "" } },
+      send,
+      conn,
+    );
+    expect(sent[1]).toMatchObject({
+      ok: false,
+      error: { code: RpcErrorCode.InvalidParams },
+    });
+  });
+
+  it("reads project.projectId dynamically after regenerateProjectId instead of capturing stale id", async () => {
+    const project = await openRealProject();
+    openProjects.push(project);
+    const seenIds: string[] = [];
+
+    const syncPort: SyncProjectPort = {
+      getStatus: async (pid) => {
+        seenIds.push(pid);
+        return SAMPLE_STATUS;
+      },
+      enable: async () => SAMPLE_CYCLE,
+      bind: async () => SAMPLE_CYCLE,
+      unbind: async (pid) => {
+        seenIds.push(pid);
+      },
+      deleteCloudSpace: async () => undefined,
+      syncNow: async () => SAMPLE_CYCLE,
+      resolveConflict: async () => ({ resolved: true, status: SAMPLE_STATUS }),
+    };
+
+    const projectRpc = await attachProjectRpc(project.handle, {
+      chatHub: inertHub,
+      groups: [syncProjectGroup],
+      config: { sync: syncPort },
+    });
+
+    await project.handle.project.regenerateProjectId("regen999");
+    await projectRpc.methods.get("sync.getStatus")!.handler({ projectId: "regen999" }, conn);
+    await projectRpc.methods.get("sync.unbind")!.handler({ projectId: "regen999" }, conn);
+    expect(seenIds).toEqual(["regen999", "regen999"]);
   });
 });

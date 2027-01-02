@@ -72,6 +72,13 @@ export interface ProjectRecord {
   rpc: RpcRegistry;
 }
 
+export interface CloudSpacePreHydrateTarget {
+  readonly fsPort: OpfsFsPort;
+  readonly dirName: string;
+  readonly localProjectId: string;
+  readonly displayName: string;
+}
+
 export interface BrowserProjectRegistryOptions<Extra extends object = object> {
   chatHub: ProjectChatHub;
   fanout: RunConfigFanout;
@@ -80,6 +87,7 @@ export interface BrowserProjectRegistryOptions<Extra extends object = object> {
   config?: Extra;
   logger?: RpcLogger;
   onProjectOpened?: (record: ProjectRecord) => Promise<void> | void;
+  onProjectBeforeDelete?: (dirName: string, projectId: string) => Promise<void> | void;
   onProjectDeleted?: (dirName: string) => Promise<void> | void;
 }
 
@@ -161,6 +169,9 @@ export class BrowserProjectRegistry<Extra extends object = object> {
   private readonly channels: ReadonlyArray<AnyRpcChannel>;
   private readonly config: Extra | undefined;
   private readonly onProjectOpened: ((record: ProjectRecord) => Promise<void> | void) | undefined;
+  private readonly onProjectBeforeDelete:
+    | ((dirName: string, projectId: string) => Promise<void> | void)
+    | undefined;
   private readonly onProjectDeleted: ((dirName: string) => Promise<void> | void) | undefined;
 
   constructor(logger: Logger, host: AgentHost, options: BrowserProjectRegistryOptions<Extra>) {
@@ -173,6 +184,7 @@ export class BrowserProjectRegistry<Extra extends object = object> {
     this.config = options.config;
     this.rpcLogger = options.logger;
     this.onProjectOpened = options.onProjectOpened;
+    this.onProjectBeforeDelete = options.onProjectBeforeDelete;
     this.onProjectDeleted = options.onProjectDeleted;
   }
 
@@ -542,7 +554,7 @@ export class BrowserProjectRegistry<Extra extends object = object> {
 
   async createFromCloudSpace(
     rawBaseName: string,
-    hydrate: (record: ProjectRecord) => Promise<void>,
+    preHydrate: (target: CloudSpacePreHydrateTarget) => Promise<void>,
   ): Promise<{ projectRoot: string; projectId: string; name: string }> {
     if (this.closing) {
       throw new Error("Browser project registry is closing");
@@ -554,8 +566,24 @@ export class BrowserProjectRegistry<Extra extends object = object> {
       let fsPort: OpfsFsPort | undefined;
       let record: ProjectRecord | undefined;
       let releaseReservedProjectId: (() => void) | undefined;
+      let preReservedId: string | undefined;
       try {
+        let localProjectId = crypto.randomUUID().replace(/-/g, "").slice(0, 8);
+        while (
+          !isValidProjectId(localProjectId) ||
+          this.isProjectIdConflict(localProjectId, dirName)
+        ) {
+          localProjectId = crypto.randomUUID().replace(/-/g, "").slice(0, 8);
+        }
+        this.reservedProjectIds.add(localProjectId);
+        preReservedId = localProjectId;
+
         fsPort = await OpfsFsPort.open(storeKeyPrefix);
+        await preHydrate({ fsPort, dirName, localProjectId, displayName });
+
+        this.reservedProjectIds.delete(localProjectId);
+        preReservedId = undefined;
+
         const entry: RegistryEntry = {
           id: "",
           name: displayName,
@@ -566,7 +594,6 @@ export class BrowserProjectRegistry<Extra extends object = object> {
         const opened = await this.doOpen(entry, { fsPort, deferPublish: true });
         record = opened.record;
         releaseReservedProjectId = opened.releaseReservedProjectId;
-        await hydrate(record);
         const finalName = record.handle.project.getName();
         record.entry = { ...record.entry, name: finalName };
         await this.persistUpdate((current) => [...current, record!.entry]);
@@ -596,6 +623,9 @@ export class BrowserProjectRegistry<Extra extends object = object> {
         }
         throw err;
       } finally {
+        if (preReservedId !== undefined) {
+          this.reservedProjectIds.delete(preReservedId);
+        }
         releaseReservedProjectId?.();
         this.reservedNames.delete(displayName);
         this.reservedDirs.delete(dirName);
@@ -954,6 +984,11 @@ export class BrowserProjectRegistry<Extra extends object = object> {
       } catch (closeErr) {
         this.logger.error({ projectId, dirName, err: closeErr }, "project close failed during delete");
       }
+    }
+    if (this.onProjectBeforeDelete) {
+      await Promise.resolve(this.onProjectBeforeDelete(dirName, projectId)).catch((err) => {
+        this.logger.warn({ projectId, dirName, err }, "pre-delete drain hook failed");
+      });
     }
 
     let destroyErr: unknown;

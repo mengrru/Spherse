@@ -60,8 +60,8 @@ spherse/
 │   │       ├── client/               # RpcClient 与 transport 抽象
 │   │       ├── host/                 # RpcDispatcher 与连接处理
 │   │       ├── registry/             # 两级方法/通道挂载与可选组校验
-│   │       ├── methods/              # 16 个基座方法组（11 项目级 + 5 宿主级）
-│   │       ├── bus/                  # agent / session / trigger / fs-watch 通道组件
+│   │       ├── methods/              # 18 个基座方法组（12 项目级 + 6 宿主级）
+│   │       ├── bus/                  # agent / session / trigger / fs-watch / sync 通道组件
 │   │       ├── chat/                 # ChatSessionHub、replay 与 wire projector
 │   │       ├── model-settings/       # 模型配置 store、port 与 runConfig 扇出
 │   │       ├── marketplace/          # skill / project / prompt 市场 HTTP 客户端

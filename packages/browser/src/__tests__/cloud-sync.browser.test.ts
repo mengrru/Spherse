@@ -74,12 +74,15 @@ describe("BrowserRpcApp cloud sync integration (real OPFS + core + sync engine)"
   });
 
   it("syncs end-to-end across OPFS project, emits bus events, hot-reloads core state, pulls cloud spaces atomically, and cleans up on delete", async () => {
+    let fakeClock = 1_700_000_000_000;
     const server = new FakeCloudSyncServer();
     const app = await BrowserRpcApp.create({
       logger: silentLogger,
       cloudSyncClient: server.createClient(),
       syncDebounceMs: 60_000,
       syncPollIntervalMs: 0,
+      syncForegroundResumeCooldownMs: 15_000,
+      syncNow: () => fakeClock,
     });
     apps.push(app);
     const { client, typed } = await connectApp(app);
@@ -168,14 +171,97 @@ describe("BrowserRpcApp cloud sync integration (real OPFS + core + sync engine)"
     });
     expect(pulledContent.content).toBe("pulled from cloud");
 
-    const pulledAgain = await typed.call("sync.pullCloudSpace", { cloudSpaceId: cloudOnlySpaceId });
-    expect(pulledAgain.projectId).toBe(pulled.projectId);
+    const pulledStatus = await typed.call("sync.getStatus", { projectId: pulled.projectId });
+    expect(pulledStatus.pendingConflicts).toEqual([]);
+    const cloudSpace2Files = [...server.spaces.get(cloudOnlySpaceId)!.files.keys()];
+    expect(cloudSpace2Files.some((p) => p.startsWith("_sync-conflicts/"))).toBe(false);
+    expect(cloudSpace2Files.some((p) => p.startsWith(".spherse/agents/"))).toBe(false);
 
+    const [dupA, dupB] = await Promise.all([
+      typed.call("sync.pullCloudSpace", { cloudSpaceId: cloudOnlySpaceId }),
+      typed.call("sync.pullCloudSpace", { cloudSpaceId: cloudOnlySpaceId }),
+    ]);
+    expect(dupA.projectId).toBe(pulled.projectId);
+    expect(dupB.projectId).toBe(pulled.projectId);
+
+    await typed.call("content.save", {
+      projectId: pulled.projectId,
+      path: "readme.md",
+      content: "local browser edit",
+    });
+    await peerFs2.writeFile("readme.md", "remote peer edit");
+    await peerEngine2.syncNow();
+    const conflictCycle = await typed.call("sync.syncNow", { projectId: pulled.projectId });
+    expect(conflictCycle.conflicts).toHaveLength(1);
+    const resolved = await typed.call("sync.resolveConflict", {
+      projectId: pulled.projectId,
+      canonicalPath: "readme.md",
+      choice: "keep-local",
+    });
+    expect(resolved.resolved).toBe(true);
+    expect(resolved.status.pendingConflicts).toHaveLength(0);
+    expect(
+      (await typed.call("content.read", { projectId: pulled.projectId, path: "readme.md" }))
+        .content,
+    ).toBe("local browser edit");
+
+    await peerFs2.writeFile("cooldown-check.md", "after-cooldown");
+    await peerEngine2.syncNow();
+    await typed.call("sync.onForegroundResume");
     await expect(
-      typed.call("sync.pullCloudSpace", { cloudSpaceId: "non-existent-space" }),
+      typed.call("content.read", { projectId: pulled.projectId, path: "cooldown-check.md" }),
     ).rejects.toThrow();
-    const projectsAfterFail = await typed.call("connection.projects");
-    expect(projectsAfterFail).toHaveLength(2);
+    fakeClock += 20_000;
+    await typed.call("sync.onForegroundResume");
+    expect(
+      (await typed.call("content.read", { projectId: pulled.projectId, path: "cooldown-check.md" }))
+        .content,
+    ).toBe("after-cooldown");
+
+    await typed.call("sync.unbind", { projectId: pulled.projectId });
+    expect((await typed.call("sync.getStatus", { projectId: pulled.projectId })).phase).toBe(
+      "unbound",
+    );
+
+    const peerFs3 = new MemoryFsPort({ atomicRename: true });
+    await peerFs3.writeFile(".spherse/project.yaml", "id: peer0003\nname: Fail Mid Pull\ncreated: 1\n");
+    await peerFs3.writeFile("big.txt", "trigger blob download");
+    const peerEngine3 = new SpaceSyncEngine({
+      fsPort: peerFs3,
+      fileWriteMutex: new SimplePathMutex(),
+      stateStore: new MemorySyncStateStore(),
+      cloudClient: server.createClient(),
+      reloadHooks: { getLocalProjectId: () => "peer0003", getProjectName: () => "Fail Mid Pull" },
+    });
+    await peerEngine3.bindNewSpace("Fail Mid Pull");
+    const failSpaceId = peerEngine3.getStatus().cloudSpaceId!;
+    const rawFailClient = server.createClient();
+    let failDownloadOnce = true;
+    const failApp = await BrowserRpcApp.create({
+      logger: silentLogger,
+      cloudSyncClient: {
+        ...rawFailClient,
+        downloadBlob: async (url, sha, sig) => {
+          if (failDownloadOnce) {
+            failDownloadOnce = false;
+            throw new Error("simulated mid-hydration blob failure");
+          }
+          return rawFailClient.downloadBlob(url, sha, sig);
+        },
+      },
+      syncDebounceMs: 60_000,
+      syncPollIntervalMs: 0,
+    });
+    apps.push(failApp);
+    const failConn = await connectApp(failApp);
+    const projectsBeforeFail = await failConn.typed.call("connection.projects");
+    await expect(
+      failConn.typed.call("sync.pullCloudSpace", { cloudSpaceId: failSpaceId }),
+    ).rejects.toThrow(/simulated mid-hydration blob failure/);
+    const projectsAfterFail = await failConn.typed.call("connection.projects");
+    expect(projectsAfterFail).toHaveLength(projectsBeforeFail.length);
+    failConn.client.dispose();
+    await failApp.dispose();
 
     const dirNameToDelete = app.registry.get(projectId)!.entry.dirName;
     await typed.call("browser.deleteProject", { projectId });

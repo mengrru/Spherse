@@ -113,6 +113,8 @@ export interface BrowserRpcAppOptions {
   createSyncStateStore?: (dirName: string) => SyncStateStore;
   syncDebounceMs?: number;
   syncPollIntervalMs?: number;
+  syncForegroundResumeCooldownMs?: number;
+  syncNow?: () => number;
 }
 
 const MODEL_SETTINGS_FILE = `${storageScope()}spherse-model-settings.json`;
@@ -228,6 +230,7 @@ export class BrowserRpcApp {
       logger: coreLogger,
       getLocale: () => (typeof navigator !== "undefined" ? navigator.language : "en"),
     });
+    let syncManager: BrowserSyncManager | null = null;
     try {
       const modelSettings = createModelSettingsStore({
         initial: await readOpfsJson<unknown>(MODEL_SETTINGS_FILE, undefined),
@@ -281,16 +284,18 @@ export class BrowserRpcApp {
             })
           : null);
 
-      const syncManager = cloudSyncClient
+      syncManager = cloudSyncClient
         ? new BrowserSyncManager({
             cloudClient: cloudSyncClient,
             logger,
             getProjectRecord: (projectId) => registry.get(projectId),
-            createFromCloudSpace: (baseName, hydrate) =>
-              registry.createFromCloudSpace(baseName, hydrate),
+            createFromCloudSpace: (baseName, preHydrate) =>
+              registry.createFromCloudSpace(baseName, preHydrate),
             createStateStore: options.createSyncStateStore,
             debounceMs: options.syncDebounceMs,
             pollIntervalMs: options.syncPollIntervalMs,
+            foregroundResumeCooldownMs: options.syncForegroundResumeCooldownMs,
+            now: options.syncNow,
           })
         : null;
 
@@ -304,6 +309,7 @@ export class BrowserRpcApp {
         ? [...PROJECT_CHANNELS, busSyncChannel]
         : PROJECT_CHANNELS;
 
+      const activeSyncManager = syncManager;
       registry = new BrowserProjectRegistry<ProjectRpcConfig>(coreLogger, host, {
         chatHub: hub,
         fanout,
@@ -311,18 +317,21 @@ export class BrowserRpcApp {
         channels: projectChannels,
         config: {
           skillsMarketplace: skillMarketplace,
-          ...(syncManager
+          ...(activeSyncManager
             ? {
-                sync: syncManager.asProjectPort(),
-                syncBus: syncManager.asBusSource(),
+                sync: activeSyncManager.asProjectPort(),
+                syncBus: activeSyncManager.asBusSource(),
               }
             : {}),
         },
         logger,
-        ...(syncManager
+        ...(activeSyncManager
           ? {
               onProjectOpened: async (record) => {
-                await syncManager.attachProject(record);
+                await activeSyncManager.attachProject(record);
+              },
+              onProjectBeforeDelete: async (dirName) => {
+                await activeSyncManager.drainDir(dirName);
               },
             }
           : {}),
@@ -371,6 +380,7 @@ export class BrowserRpcApp {
         syncManager,
       });
     } catch (err) {
+      await syncManager?.dispose().catch(() => {});
       await host.dispose();
       throw err;
     }
@@ -542,7 +552,7 @@ export class BrowserRpcApp {
         }
       }
       this.handlers.clear();
-      this.syncManager?.dispose();
+      await this.syncManager?.dispose();
       await this.registry.closeAll();
       await flushOpfsJsonWrites();
       await this.host.dispose();

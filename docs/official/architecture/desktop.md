@@ -103,7 +103,7 @@ browser 壳无 server 进程：先经 Web Locks 单实例门禁（`client/instan
   - 宿主级 RPC：`attachAppRpc` 挂载 5 个基座宿主组 + `rpc-browser-projects`（配置云同步时追加 `rpc-sync-app`）→ `assertDisjointMethodNames` → `await registry.load()`
   - 每连接一个 `RpcConnectionHandler`，共享单 `RpcDispatcher`；JSONL store 按需异步读取
 - **优雅关停、接管与后台恢复**：主线程拆分为 6 态 FSM `worker-lifecycle.ts`（单一 `stop()`）、`worker-binary-channel.ts` 与薄 `runtime-transport.ts`；接管发 `ctrl/shutdown` 并切 `<SingleInstanceGate mode="taken-over" />`
-  - Worker 执行 `BrowserRpcApp.dispose()`（关连接 → `registry.closeAll()` 刷盘 `meta.json` 不改注册表 → `flushOpfsJsonWrites()` → `host.dispose()`）并释放 Worker 级 Web Lock 后回 ack；主线程收 ack 或 3s 超时后终止 Worker 并释锁
+  - Worker 执行 `BrowserRpcApp.dispose()`（关连接 → `syncManager.dispose()` 排空在途同步 → `registry.closeAll()` → `flushOpfsJsonWrites()` → `host.dispose()`）并释锁回 ack；主线程收 ack 或 3s 超时后终止 Worker 释锁
   - 唯一 `lifecycle-coordinator.ts` 编排主线程生命周期：`pagehide` 停预览桥、`suspend()` 并释锁；OAuth 前停桥并 `gracefulStop()`（≤1s）；前台恢复按序重获锁、`probe()`、同步 `cloud-auth`、触发 `sync.onForegroundResume` 并查 SW 更新
 - **项目生命周期**（`BrowserProjectRegistry`）：
   - `doOpen`：`openProject`（`OpfsFsPort` 经 `createStoragePlugin` 注入 + JSONL，过滤 `mcp`）→ `attachProjectRpc`（10 基座组 + `rpc-attachments` / `rpc-content-upload`，配置云同步时追加 `rpc-sync-project` 与 `busSyncChannel`）
