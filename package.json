@@ -13,6 +13,7 @@
     "packages/storage",
     "packages/core",
     "packages/contracts",
+    "packages/sync",
     "packages/rpc",
     "packages/server",
     "packages/app",

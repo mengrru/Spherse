@@ -2,6 +2,7 @@ import { NotFoundError, StoreClosedError, ValidationError } from "../errors.js";
 import { createSilentLogger, type Logger } from "../logger.js";
 import { join } from "../utils/paths.js";
 import { uuid } from "../utils/random.js";
+import type { FileWriteMutex } from "../utils/file-write-mutex.js";
 import { isMissingFileError, type FsPort } from "./fs-port.js";
 import {
   CORE_FILE,
@@ -50,6 +51,7 @@ type MemoryOpRecord = UpsertOpRecord | DeleteOpRecord;
 interface EntryState {
   entry: MemoryEntry;
   order: number;
+  opId: string;
 }
 
 interface TombstoneState {
@@ -60,6 +62,7 @@ interface TombstoneState {
 export interface JsonlMemoryStoreOptions {
   relCorePath?: string;
   logger?: Logger;
+  fileWriteMutex?: FileWriteMutex;
   tombstoneRetentionMs?: number;
   compactMinLines?: number;
   compactMinBytes?: number;
@@ -170,6 +173,7 @@ export class JsonlMemoryStore implements MemoryStorePort {
   private readonly relCorePath: string;
   private readonly relEntriesPath: string;
   private readonly logger: Logger;
+  private readonly fileWriteMutex?: FileWriteMutex;
   private readonly tombstoneRetentionMs: number;
   private readonly compactMinLines: number;
   private readonly compactMinBytes: number;
@@ -194,6 +198,7 @@ export class JsonlMemoryStore implements MemoryStorePort {
     this.relCorePath = options.relCorePath ?? join(this.relMemoryDir, CORE_FILE);
     this.relEntriesPath = join(this.relMemoryDir, ENTRIES_FILE);
     this.logger = options.logger ?? createSilentLogger();
+    this.fileWriteMutex = options.fileWriteMutex;
     this.tombstoneRetentionMs = options.tombstoneRetentionMs ?? DEFAULT_TOMBSTONE_RETENTION_MS;
     this.compactMinLines = options.compactMinLines ?? DEFAULT_COMPACT_MIN_LINES;
     this.compactMinBytes = options.compactMinBytes ?? DEFAULT_COMPACT_MIN_BYTES;
@@ -206,13 +211,15 @@ export class JsonlMemoryStore implements MemoryStorePort {
   }
 
   private enqueueEntriesOp<T>(fn: () => Promise<T>): Promise<T> {
-    const next = this.entriesWriteChain.then(fn, fn);
+    const run = () => (this.fileWriteMutex ? this.fileWriteMutex.run(this.relEntriesPath, fn) : fn());
+    const next = this.entriesWriteChain.then(run, run);
     this.entriesWriteChain = next.catch(() => undefined);
     return next;
   }
 
   private enqueueCoreWrite<T>(fn: () => Promise<T>): Promise<T> {
-    const next = this.coreWriteChain.then(fn, fn);
+    const run = () => (this.fileWriteMutex ? this.fileWriteMutex.run(this.relCorePath, fn) : fn());
+    const next = this.coreWriteChain.then(run, run);
     this.coreWriteChain = next.catch(() => undefined);
     return next;
   }
@@ -343,22 +350,35 @@ export class JsonlMemoryStore implements MemoryStorePort {
     this.loaded = true;
   }
 
-  private currentTimestampOf(id: string): number {
+  private currentStateOf(id: string): { ts: number; kind: "upsert" | "delete"; opId: string } | null {
     const active = this.entries.get(id);
-    if (active) return active.entry.updatedAt;
+    if (active) return { ts: active.entry.updatedAt, kind: "upsert", opId: active.opId };
     const tomb = this.tombstones.get(id);
-    return tomb ? tomb.deletedAt : -1;
+    return tomb ? { ts: tomb.deletedAt, kind: "delete", opId: tomb.opId } : null;
+  }
+
+  private shouldReplace(
+    current: { ts: number; kind: "upsert" | "delete"; opId: string } | null,
+    candidateTs: number,
+    candidateKind: "upsert" | "delete",
+    candidateOpId: string,
+  ): boolean {
+    if (!current) return true;
+    if (candidateTs !== current.ts) return candidateTs > current.ts;
+    if (candidateKind !== current.kind) return candidateKind === "delete";
+    return candidateOpId >= current.opId;
   }
 
   private applyOp(op: MemoryOpRecord): void {
-    const currentTs = this.currentTimestampOf(op.id);
+    const current = this.currentStateOf(op.id);
     if (op.op === "upsert") {
-      if (op.updatedAt < currentTs) return;
+      if (!this.shouldReplace(current, op.updatedAt, "upsert", op.opId)) return;
       const existing = this.entries.get(op.id);
       const order = existing ? existing.order : this.nextOrder++;
       this.tombstones.delete(op.id);
       this.entries.set(op.id, {
         order,
+        opId: op.opId,
         entry: {
           id: op.id,
           content: op.content,
@@ -371,7 +391,7 @@ export class JsonlMemoryStore implements MemoryStorePort {
       });
       return;
     }
-    if (op.time < currentTs) return;
+    if (!this.shouldReplace(current, op.time, "delete", op.opId)) return;
     this.entries.delete(op.id);
     this.tombstones.set(op.id, { deletedAt: op.time, opId: op.opId });
   }
@@ -391,7 +411,7 @@ export class JsonlMemoryStore implements MemoryStorePort {
         const record: UpsertOpRecord = {
           v: MEMORY_OP_VERSION,
           op: "upsert",
-          opId: uuid(),
+          opId: state.opId,
           id: state.entry.id,
           time: state.entry.updatedAt,
           content: state.entry.content,

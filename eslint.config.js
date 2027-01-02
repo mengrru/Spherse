@@ -625,6 +625,33 @@ export default [
     },
   },
   {
+    files: ["packages/sync/src/**/*.{ts,tsx,js,mjs}"],
+    ignores: ["packages/sync/src/**/__tests__/**", "packages/sync/src/**/*.test.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: [
+                "node:*",
+                "@spherse/core/node",
+                "@spherse/core/node/*",
+                "@spherse/storage/node",
+                "@spherse/storage/node/*",
+                "cordis",
+                "cordis/*",
+              ],
+              message:
+                "@spherse/sync 必须保持 browser-safe（DedicatedWorker 与 Node 共享）：禁 node:*、@spherse/{core,storage}/node 与直接 import cordis",
+            },
+          ],
+        },
+      ],
+      "no-restricted-syntax": ["error", ...rpcNoNodeDynamic],
+    },
+  },
+  {
     files: ["packages/rpc/src/**/*.{ts,tsx,js,mjs}"],
     ignores: ["packages/rpc/src/**/__tests__/**", "packages/rpc/src/**/*.test.{ts,tsx}"],
     rules: {

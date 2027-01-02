@@ -24,7 +24,8 @@ function normalizeWatchSegment(segment: string): string {
 function shouldReport(relPath: string): boolean {
   const segments = relPath.split("/");
   if (segments.some((segment) => IGNORED_SEGMENTS.has(normalizeWatchSegment(segment)))) return false;
-  if (segments[segments.length - 1].endsWith(".spdata.tmp")) return false;
+  const leaf = segments[segments.length - 1];
+  if (leaf.endsWith(".spdata.tmp") || leaf.endsWith(".spsync.tmp")) return false;
   return WATCHED_CATEGORIES.has(categorizePath(relPath));
 }
 

@@ -10,7 +10,7 @@ import {
   type SafeZipArchive,
 } from "../utils/zip.js";
 
-const TEMP_FILE_SUFFIXES = [".spdata.tmp", ".spmeta.tmp", ".sptrim.tmp", ".spmem.tmp"] as const;
+const TEMP_FILE_SUFFIXES = [".spdata.tmp", ".spmeta.tmp", ".sptrim.tmp", ".spmem.tmp", ".spsync.tmp"] as const;
 const CORRUPT_BACKUP_RE = /^\.spherse\/agents\/[^/]+\/(?:sessions|memory)\/.*\.corrupt-[^/]+$/i;
 const TEMP_SKILL_DIR_RE = /^\.spherse\/\.tmp-skill-(?:install|backup)-[^/]*(?:\/|$)/i;
 const TEMP_DIR_RE = /^\.spherse\/tmp(?:\/|$)/i;

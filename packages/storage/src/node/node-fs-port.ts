@@ -105,7 +105,11 @@ export class NodeFsPort implements FsPort {
 
   async readdir(rel: string): Promise<FsEntry[]> {
     const dirents = await fs.readdir(this.abs(rel), { withFileTypes: true });
-    return dirents.map((dirent) => ({ name: dirent.name, isDirectory: dirent.isDirectory() }));
+    return dirents.map((dirent) => ({
+      name: dirent.name,
+      isDirectory: dirent.isDirectory(),
+      ...(dirent.isSymbolicLink() ? { isSymbolicLink: true } : {}),
+    }));
   }
 
   async stat(rel: string): Promise<FsStat | null> {

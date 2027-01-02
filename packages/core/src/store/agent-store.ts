@@ -43,6 +43,7 @@ export class AgentStore {
       fsPort,
       join(relAgentDir, "profile.md"),
       basename(relAgentDir),
+      fileWriteMutex,
     );
     this._triggerStore = new TriggerStore(fsPort, relAgentDir, logger);
   }
@@ -55,6 +56,14 @@ export class AgentStore {
     const profile = await this._profileStore.read();
     if (!profile) throw new Error(`agent profile not found at ${this.relAgentDir}`);
     this._profile = profile;
+    return profile;
+  }
+
+  async reloadProfile(): Promise<AgentProfile | null> {
+    const profile = await this._profileStore.read();
+    if (profile) {
+      this._profile = profile;
+    }
     return profile;
   }
 

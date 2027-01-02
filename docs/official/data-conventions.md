@@ -165,11 +165,11 @@ Desktop / Node 存量 SQLite 一次性迁移：`createProject()` 前由 `node/sq
 
 存于 `.spherse/agents/{agent-slug}/memory/`：
 
-- `core.md`：核心记忆，上限 4000 字符，经 `coreWriteChain` 串行写盘
-- `entries.jsonl`：append-only 操作日志，每行 `upsert` 或 `delete`（含 `v`、`op`、`opId`、`id`、`time` 等）
+- `core.md`：核心记忆，上限 4000 字符，经 `coreWriteChain` 与 `FileWriteMutex` 串行写盘
+- `entries.jsonl`：append-only 操作日志，每行 `upsert` 或 `delete`（含 `v`、`op`、`opId`、`id`、`time` 等），写盘经 `FileWriteMutex` 串行防云同步撕裂
   - I/O 错误直接抛出且绝不改名/清空原文件；仅确认 0 有效行且无高版本行时隔离为 `entries.jsonl.corrupt-{ts}`（有有效行则跳过坏行并修末半行）
-  - 按 `opId` 幂等去重、条目单调时间戳归约（保首次插入序），遇高于 `MEMORY_OP_VERSION` 强失败
-  - 同时满足 `totalLines > max(200, liveCount * 4)` 与 `fileBytes > 256 KiB` 自动压缩（留存活项 + 90 天 tombstone，失败仅 warn）；内存中按 `content` + `tags` 多词小写包含检索
+  - 按 `opId` 幂等去重、条目单调时间戳归约（同时间戳按 `delete > upsert` 与字典序 `opId` 确定性决胜，保首次插入序），遇高于 `MEMORY_OP_VERSION` 强失败
+  - 同时满足 `totalLines > max(200, liveCount * 4)` 与 `fileBytes > 256 KiB` 自动压缩（留存活项原 `opId` + 90 天 tombstone，失败仅 warn）；云同步原子写临时后缀 `*.spsync.tmp`（`fs-watch` 与导入/导出过滤）
 
 ## System Prompt XML 约定
 

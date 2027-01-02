@@ -244,4 +244,25 @@ describe("NodeFsPort", () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("marks symbolic links with isSymbolicLink: true in readdir", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "node-fs-port-symlink-"));
+    try {
+      const port = new NodeFsPort(tmpDir);
+      await port.writeFile("real.txt", "hello");
+      fs.symlinkSync(path.join(tmpDir, "real.txt"), path.join(tmpDir, "link.txt"));
+      const entries = await port.readdir("");
+      expect(entries.find((e) => e.name === "real.txt")).toEqual({
+        name: "real.txt",
+        isDirectory: false,
+      });
+      expect(entries.find((e) => e.name === "link.txt")).toEqual({
+        name: "link.txt",
+        isDirectory: false,
+        isSymbolicLink: true,
+      });
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

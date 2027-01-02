@@ -4,6 +4,7 @@ import { ValidationError } from "../errors.js";
 import { uuid } from "../utils/random.js";
 import { join } from "../utils/paths.js";
 import type { FsPort } from "./fs-port.js";
+import type { FileWriteMutex } from "../utils/file-write-mutex.js";
 
 const THINKING_LEVELS: readonly ThinkingLevel[] = ["off", "low", "medium", "high"];
 
@@ -51,15 +52,24 @@ export class AgentProfileStore {
   private relProfilePath: string;
   private relThemePath: string;
   private slug: string;
+  private fileWriteMutex?: FileWriteMutex;
 
-  constructor(fsPort: FsPort, relProfilePath: string, slug: string) {
+  constructor(fsPort: FsPort, relProfilePath: string, slug: string, fileWriteMutex?: FileWriteMutex) {
     this.fsPort = fsPort;
     this.relProfilePath = relProfilePath;
     this.relThemePath = join(posixDirname(relProfilePath), "theme.css");
     this.slug = slug;
+    this.fileWriteMutex = fileWriteMutex;
   }
 
   async read(): Promise<AgentProfile | null> {
+    if (this.fileWriteMutex) {
+      return this.fileWriteMutex.run(this.relProfilePath, () => this.parseFile());
+    }
+    return this.parseFile();
+  }
+
+  async readUnlocked(): Promise<AgentProfile | null> {
     return this.parseFile();
   }
 
@@ -107,6 +117,10 @@ export class AgentProfileStore {
   }
 
   async saveTheme(content: string): Promise<void> {
+    if (this.fileWriteMutex) {
+      await this.fileWriteMutex.run(this.relThemePath, () => this.fsPort.writeFile(this.relThemePath, content));
+      return;
+    }
     await this.fsPort.writeFile(this.relThemePath, content);
   }
 

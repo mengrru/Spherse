@@ -23,6 +23,7 @@ Spherse 的 Desktop（Electron + 本地目录）与 Browser（DedicatedWorker + 
 
 ### 1.2 明确非目标（阶段 A1 Out of Scope）
 
+- **Desktop 端云端登录与同步接入**：本次迭代先仅上线 **Browser 本地版** 云同步；`@spherse/sync` 引擎、云端接口、`SyncStateStore` 与 `@spherse/rpc` 同步方法组保持完全平台无关，Desktop 端 OAuth Loopback 与 `NodeFsPort` 装配留待下一阶段直接复用接入。
 - 会话同步（`sessions/**`）与聊天附件同步（`attachments/**`）。
 - 实时字符级协同编辑（CRDT / OT）。
 - 多人邀请/成员管理 UI 与跨空间 HTML 分享 UI（阶段 B / C）。
