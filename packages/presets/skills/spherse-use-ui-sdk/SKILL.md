@@ -31,7 +31,7 @@ SDK 已由 App 注入，**不要**再自己写 `<script>` 加载它，也**不�
 | 触发型（fire-and-forget） | `openSession` / `openFile` / `openExternalLink` / `floatSession` / `unfloatSession` / `floatContent` / `unfloatContent` / `splitContent` / `unsplitContent` / `emitAgentTriggerEvent` / `toast` | 单向触发，无返回值 |
 | 请求型（Promise） | `createSession(params)` → `Promise<{ sessionId }>` | 创建会话，返回新会话 ID |
 | 请求型（Promise） | `sendMessage(params)` → `Promise<void>` | 等待发送结果 |
-| 请求型（Promise） | `data.read` / `data.get` / `data.set` / `data.delete` / `data.keys` / `data.entries` / `data.mutate` / `data.query` | key-value 持久化 + 版本感知读/乐观锁写 + `$manifest` 命名查询与变更 |
+| 请求型（Promise） | `data.read` / `data.set` / `data.delete` / `data.mutate` / `data.query` | 版本感知读写、乐观锁与 `$manifest` 命名查询/变更（兼容简写：`data.get`/`keys`/`entries`） |
 | 请求型（Promise） | `uploadFile(params)` → `Promise<{ path, bytes, renamed }>` | 把 Blob/File 上传到空间目录 |
 | 请求型（Promise） | `download(params)` → `Promise<void>` | 导出 Blob/文本文件给用户下载（替代沙箱禁用的 `<a download>`） |
 | 请求型（Promise） | `clipboard.writeText(text)` → `Promise<void>` | 写入剪贴板（只写不读，替代沙箱禁用的 `navigator.clipboard`） |
@@ -265,19 +265,6 @@ const next = await spherse.data.read({ file: "world/game.data.json", path: ".", 
 if (!next.unchanged) render(next.value, next.version);
 ```
 
-### `spherse.data.get(params)` → `Promise<any>`
-
-| 参数 | 类型 | 必填 | 说明 |
-|------|------|------|------|
-| file | string | 是 | 数据文件路径（如 `world/game.data.json`） |
-| key | string | 是 | 要读取的 key |
-
-返回值：对应的 value（任意 JSON 类型），key 不存在时返回 `null`。需要同时获取 `version` 做并发保护时改用 `data.read`。
-
-```javascript
-const score = await spherse.data.get({ file: "world/game.data.json", key: "score" });
-```
-
 ### `spherse.data.set(params)` → `Promise<any | { version, value }>`
 
 | 参数 | 类型 | 必填 | 说明 |
@@ -396,33 +383,25 @@ const page = await spherse.data.query({
 });
 ```
 
-### `spherse.data.keys(params)` → `Promise<string[]>`
+### 兼容简写（不返回 `version`，新页面优先用 `data.read`）
 
-返回数据文件中所有顶层 key 列表。文件不存在时返回 `[]`。
+以下旧接口在运行时继续向后兼容（同样不受限流计数），仅用于维护存量页面或无需并发保护的极简场景；新页面统一使用 `spherse.data.read`：
 
-```javascript
-const keys = await spherse.data.keys({ file: "world/game.data.json" });
-// → ["score", "name", "items"]
-```
-
-### `spherse.data.entries(params)` → `Promise<Record<string, any>>`
-
-返回数据文件中全部 key-value 对象。文件不存在时返回 `{}`。
-
-```javascript
-const all = await spherse.data.entries({ file: "world/game.data.json" });
-// → { score: 100, name: "Alice", items: [1, 2] }
-```
+| 方法 | 参数 | 返回值 | 推荐替代 |
+|---|---|---|---|
+| `spherse.data.get` | `{ file, key }` | 顶层 `key` 对应值，不存在为 `null` | `data.read({ file, key })` |
+| `spherse.data.entries` | `{ file }` | 全部非 `$` 顶层键值对象，文件不存在为 `{}` | `data.read({ file, path: "." })` |
+| `spherse.data.keys` | `{ file }` | 全部非 `$` 顶层 key 数组，文件不存在为 `[]` | `Object.keys((await data.read({ file, path: "." })).value ?? {})` |
 
 ### 数据文件命名规范
 
 - 文件名必须以 `.data.json` 结尾；推荐与 HTML 同级并按页面命名（`world/game.html` → `world/game.data.json`），共享业务数据也可由多个页面指定同一文件
-- 顶层 JSON object，`data.get` / `data.set` / `data.delete` 及 `data.read({ key })` 仅操作字面顶层 key（key 中的点不会被解释为路径）；需要读取嵌套字段或数组切片时使用 `data.read({ path })`（dot-path）或 `data.query`
+- 顶层 JSON object，`data.set` / `data.delete` 及 `data.read({ key })`（含兼容简写 `data.get`）仅操作字面顶层 key（key 中的点不会被解释为路径）；需要读取嵌套字段或数组切片时使用 `data.read({ path })`（dot-path）或 `data.query`
 - value 支持任意 JSON 可序列化类型
 - `data.set` / `data.delete` 是**key 级原子操作**：单次写入不会产生半截 JSON；同 key 多次写入按执行顺序生效，最终值以后一次为准
 - **写入粒度约定**：`data.set` 适合单值/标量/低冲突数据；**集合类（数组）的结构性增删改必须走 `data.mutate`**——`data.set` 传整个数组会覆盖 agent 并发写入的条目（丢失更新）
 - 数据文件损坏（非法 JSON）时 `data.*` 返回错误（`ok:false`），不会静默把文件重置为空
-- 顶层 `$` 前缀键为平台保留（如 `$manifest`）：`data.set` 拒绝写入、`data.keys` / `data.entries` 不返回它们
+- 顶层 `$` 前缀键为平台保留（如 `$manifest`）：`data.set` 拒绝写入，`data.read({ path: "." })`（及兼容简写 `data.keys` / `data.entries`）不返回它们
 
 ### 为数据文件声明 `$manifest`（结构性数据推荐）
 
@@ -636,7 +615,7 @@ const data = await spherse.api.call("sessions.messages", { agentId: "a1", id: "s
     const DATA_FILE = "world/game.data.json";
 
     async function loadScore() {
-      const score = await spherse.data.get({ file: DATA_FILE, key: "score" });
+      const { value: score } = await spherse.data.read({ file: DATA_FILE, key: "score" });
       document.getElementById("score").textContent = score ?? "无存档";
     }
 

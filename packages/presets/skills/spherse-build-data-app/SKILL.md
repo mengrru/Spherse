@@ -91,8 +91,8 @@ mutation 名称描述业务动作，`fields` 只开放允许调用方写入的�
 | 目的 | HTML 页面 | Agent |
 |---|---|---|
 | 带版本读取 / 条件刷新 | `spherse.data.read`（含 `version` / `ifVersion`） | `read_data`（含 `version` / `ifVersion`） |
-| 读取顶层业务值 | `spherse.data.get` / `spherse.data.read` | `read_data` 的 `key` 或 `path` |
-| 读取页面渲染所需集合 | `spherse.data.read({ path: "." })` / `entries` | 不对应；Agent 应使用命名 query |
+| 读取顶层业务值或局部路径 | `spherse.data.read({ key \| path })` | `read_data` 的 `key` 或 `path` |
+| 读取页面渲染所需全量状态 | `spherse.data.read({ path: "." })` | 不对应；Agent 应使用命名 query |
 | 发现结构和入口 | 不需要 | 首次调用 `read_data`，省略 `key`/`path` |
 | 按业务条件查询集合 | `spherse.data.query` | `query_data` |
 | 执行业务写入（支持 `ifVersion` CAS） | `spherse.data.mutate` | `mutate_data` |

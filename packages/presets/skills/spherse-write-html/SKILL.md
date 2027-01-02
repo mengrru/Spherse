@@ -119,8 +119,8 @@ Spherse 中的 HTML 有两种加载方式，决定了数据能否通过 `fetch` 
 要点速览（详情见 `spherse-use-ui-sdk`）：
 
 - `spherse.data.read`：带 `version` 读取（支持 `key` / `path` / 分页 / `ifVersion` 条件读），配合写接口 `ifVersion` 与 `withVersion: true` 防止与 Agent 并发覆盖
-- `spherse.data.get` / `spherse.data.set` / `spherse.data.delete`：对 key-value 数据的读写删（均返回 Promise；`set`/`delete` 支持可选 `ifVersion` 与 `withVersion`）
-- `spherse.data.mutate`：执行数据文件 `$manifest` 声明的业务 mutation 入口（结构性写入用，支持可选 `ifVersion` 与 `withVersion`，见下文 `$manifest` 一节）
+- `spherse.data.set` / `spherse.data.delete`：对顶层 key-value 数据的写删（返回 Promise，支持可选 `ifVersion` 与 `withVersion`）
+- `spherse.data.query` / `spherse.data.mutate`：执行数据文件 `$manifest` 声明的命名查询与结构性写入（支持可选 `ifVersion` 与 `withVersion`，见下文 `$manifest` 一节）
 - 数据文件路径通过 `file` 参数显式指定；推荐命名为 `{HTML文件名}.data.json` 并与 HTML 同级（如 `world/atlas.html` → `world/atlas.data.json`），多个页面也可共用一个显式指定的数据文件；**字符串模式**下 HTML 不是文件，需自行指定一个空间内的 `.data.json` 路径
 - 数据文件**不能**放在 `.spherse/` 目录下
 - 两种渲染模式都可用（经 App 注入的 SDK，不依赖 `fetch`）
@@ -250,7 +250,7 @@ spherse.openExternalLink("https://example.com");
 - `spherse.floatContent(path)` / `spherse.unfloatContent(path)` / `spherse.splitContent(path)` / `spherse.unsplitContent()` — 浮窗或分栏打开/关闭空间文件（宽屏生效）
 - `spherse.openFile(path | { path, float?, split? })` — 在 Content Browser / 浮窗 / 分栏打开空间文件
 - `spherse.openExternalLink(url)` — 打开外部链接（http/https/mailto/tel；Desktop 端 loopback 走内置浏览器）
-- `spherse.data.read/get/set/delete/keys/entries/mutate/query(params)` → `Promise` — key-value 数据读写、版本感知乐观锁与 `$manifest` 查询/变更
+- `spherse.data.read/set/delete/mutate/query(params)` → `Promise` — 版本感知读写、乐观锁与 `$manifest` 查询/变更
 - `spherse.api.*` — 只读查询空间信息（agents / sessions 含 `listProject`/`get`/`messagesPage`/`search`/`status.running` / content / fileTree）
 - `spherse.events.on("file:update" | "navigate" | "host:change" | "session:update" | "agent:update", ...)` — 订阅文件/目录变化、主视图导航、宿主环境及会话/Agent 变更
 
@@ -266,9 +266,9 @@ spherse.openExternalLink("https://example.com");
 | 保持卡片内容可滚动 | 切勿设 `body{overflow:hidden}`；保持默认或 `overflow-y:auto`（超长内容需可滚动） |
 | 信息量大 / 需长期维护的页面 | 数据与渲染分离：外置 `{页面名}.data.json`，HTML 用 `fetch()` 读取，分两个文件落盘 |
 | 文件模式下加载展示数据 | 外置同目录 `.json`，用 `fetch()` |
-| 字符串模式下加载展示数据 | 数据内联进 HTML，或用 ui-sdk `data.get` |
-| 持久化读写数据 | ui-sdk `data.read`（带版本）/ `data.get` / `data.set` / `data.delete`；结构性集合写入用 `data.mutate`（读改写传 `ifVersion` 防覆盖） |
-| 枚举数据文件 key / 批量读取 / manifest 查询 | ui-sdk `data.keys` / `data.entries` / `data.query` |
+| 字符串模式下加载展示数据 | 数据内联进 HTML，或用 ui-sdk `data.read` |
+| 持久化读写数据 | ui-sdk `data.read` / `data.set` / `data.delete`；结构性集合写入用 `data.mutate`（读改写传 `ifVersion` 防覆盖） |
+| 批量读取 / 局部路径 / manifest 查询 | ui-sdk `data.read({ path })` / `data.query` |
 | 监听单文件或整个目录变化 | ui-sdk `events.on("file:update", { path \| prefix }, handler)` |
 | 感知宿主主题/语言/视口/能力 | ui-sdk `getHost()` / `events.on("host:change", handler)` |
 | 列出目录内容 | ui-sdk `api.content.listDir` |
