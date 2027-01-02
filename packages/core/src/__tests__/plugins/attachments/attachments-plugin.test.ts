@@ -701,5 +701,30 @@ You are helpful.`,
     const latestTurn3 = turn3ToolResults[turn3ToolResults.length - 1];
     expect(latestTurn3.content.some((b) => b.type === "image")).toBe(false);
     expect(latestTurn3.content[0].text).toContain("does not support image input");
+
+    const reloadVisionObserved: boolean[] = [];
+    const offReload = opened!.handle.ctx.on("agent/reload", (scope) => {
+      reloadVisionObserved.push(scope.supportsImageInput());
+    });
+    try {
+      syncCustom({ supportsImageInput: true, contextWindow: 64000 });
+      await opened!.handle.agents.update(
+        pinnedAgentId,
+        `---
+name: Pinned Vision Agent
+model: custom-vl/qwen2.5-vl
+tools:
+  - read_file
+---
+
+Updated prompt.`,
+      );
+      const reloadStream = stubs.scripted([reply]);
+      await opened!.handle.sessions.sendMessage(pinnedSessionId, "trigger reload", [], () => {});
+      expect(reloadStream.calls()).toHaveLength(1);
+      expect(reloadVisionObserved).toEqual([true]);
+    } finally {
+      offReload();
+    }
   });
 });

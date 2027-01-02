@@ -66,7 +66,7 @@ describe("normalizeSettings", () => {
 
   it("keeps customProviders only when they are an array and drops non-object entries", () => {
     expect(normalizeSettings({ customProviders: [customDef] }).customProviders).toEqual([customDef]);
-    expect(normalizeSettings({ customProviders: [null, "bad", 123, customDef] }).customProviders).toEqual([customDef]);
+    expect(normalizeSettings({ customProviders: [null, [], "bad", 123, customDef] }).customProviders).toEqual([customDef]);
     expect(normalizeSettings({ customProviders: "oops" }).customProviders).toEqual([]);
     expect(normalizeSettings({ customProviders: null }).customProviders).toEqual([]);
   });

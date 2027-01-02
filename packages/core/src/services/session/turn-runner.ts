@@ -727,7 +727,11 @@ export class TurnRunner {
       this.recoveryAbortController = null;
       this.inFlight = false;
       if (!this.closing) {
-        this.input.lifecycle.afterTurnSettled?.();
+        try {
+          this.input.lifecycle.afterTurnSettled?.();
+        } catch (err) {
+          this.input.log.warn(err, "afterTurnSettled failed: session=%s", this.input.sessionId);
+        }
       }
       finish();
     }

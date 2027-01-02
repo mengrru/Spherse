@@ -122,7 +122,7 @@ describe("CustomProviderDialog", () => {
     });
   });
 
-  it("defaults supportsImageInput to unchecked and submits supportsImageInput: true when enabled", async () => {
+  it("defaults supportsImageInput to unchecked and submits supportsImageInput: true when enabled via label or switch", async () => {
     const user = userEvent.setup();
     const { onSubmit } = renderDialog();
 
@@ -130,7 +130,7 @@ describe("CustomProviderDialog", () => {
     expect(visionSwitch).not.toBeChecked();
 
     await fillValidForm(user);
-    await user.click(visionSwitch);
+    await user.click(screen.getByText("支持图片输入"));
     expect(visionSwitch).toBeChecked();
     await user.click(screen.getByRole("button", { name: "保存" }));
 
@@ -142,6 +142,35 @@ describe("CustomProviderDialog", () => {
       keyless: false,
       supportsImageInput: true,
     });
+  });
+
+  it("prefills supportsImageInput: false as unchecked and omits the key on submit", async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderDialog({
+      open: true,
+      initial: {
+        id: "custom-text",
+        name: "TextOnly",
+        baseUrl: "https://txt.example/v1",
+        models: ["t1"],
+        keyless: false,
+        supportsImageInput: false,
+      },
+    });
+
+    const visionSwitch = screen.getByRole("switch", { name: "支持图片输入" });
+    expect(visionSwitch).not.toBeChecked();
+
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    const submitted = onSubmit.mock.calls[0][0] as Record<string, unknown>;
+    expect(submitted).toEqual({
+      id: "custom-text",
+      name: "TextOnly",
+      baseUrl: "https://txt.example/v1",
+      models: ["t1"],
+      keyless: false,
+    });
+    expect(Object.hasOwn(submitted, "supportsImageInput")).toBe(false);
   });
 
   it("prefills supportsImageInput in edit mode and omits it when toggled off", async () => {
@@ -165,13 +194,15 @@ describe("CustomProviderDialog", () => {
     expect(visionSwitch).not.toBeChecked();
     await user.click(screen.getByRole("button", { name: "保存" }));
 
-    expect(onSubmit).toHaveBeenCalledWith({
+    const submitted = onSubmit.mock.calls[0][0] as Record<string, unknown>;
+    expect(submitted).toEqual({
       id: "custom-vl",
       name: "Vision",
       baseUrl: "https://vl.example/v1",
       models: ["vl-1"],
       keyless: false,
     });
+    expect(Object.hasOwn(submitted, "supportsImageInput")).toBe(false);
   });
 
   it("prefills headers from initial when open", () => {

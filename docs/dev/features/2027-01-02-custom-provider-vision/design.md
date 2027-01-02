@@ -69,7 +69,7 @@ function customProviderInput(def: CustomProviderDef): ("text" | "image")[] {
 ### 3.3 已打开会话热更新（`packages/core/src/services/session/agent-config.ts` & `session-runner.ts`）
 - 对话触发时 `TurnRunner` 调用 `prepareTurn()` → `AgentConfig.ensureModel()`，始终从 `ModelsService` 重新解析最新 `Model`，下一轮即时生效。
 - `AgentConfig.applyDefaultModel()` 原仅判断 `current?.id !== resolved.id || current?.provider !== resolved.provider`，改为 `current !== resolved`，使同 ID 自定义模型在配置更新后即时替换对象引用（同步 `input`、`contextWindow`、`maxTokens`；未变内置模型经 `pi-ai` 缓存引用稳定，不触发多余替换）。
-- 为避免运行中 turn 出现 `agent.state.model`（供 compaction / summarizer / overflow recovery 读取）与 `activeTurnModel` / `runLoop` 之间的 mid-turn 分裂，`SessionRunner.applyDefaultModel()` 在 `this.isBusy()` 时延迟更新，并在 `TurnRunner.settleTurn()` 收尾回调（`afterTurnSettled`）中补齐同步，保证空闲会话即时刷新、运行中 turn 保持单一模型一致性并在结束后立即可见最新配置。
+- 为避免运行中 turn 出现 `agent.state.model`（供 compaction / summarizer / overflow recovery 读取）与 `activeTurnModel` / `runLoop` 之间的 mid-turn 分裂，`SessionRunner.applyDefaultModel()` 在 `this.isBusy()` 时延迟更新，并在 `TurnRunner.settleTurn()` 收尾回调（`afterTurnSettled`，带异常隔离不阻塞 `finish()`）中补齐同步；`SessionRunner.applyReload()` 在 turn 前重载时直接调用 `this.config.applyDefaultModel(...)` 确保 `agent/reload` 监听器即时读取到新模型。
 
 ---
 

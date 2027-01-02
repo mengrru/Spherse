@@ -334,7 +334,7 @@ export class SessionRunner {
       this.regions.clear();
       this.applySystemMessage();
       this.namespaces.reset(assembled.tools);
-      this.applyDefaultModel(this.deps.runConfig.current().defaultModel);
+      this.config.applyDefaultModel(this.deps.runConfig.current().defaultModel);
       this.applyThinkingLevel(this.deps.runConfig.current().thinkingLevel);
       this.config.recomposeStream(this.deps.runConfig.current().sampling, this.contributions);
       this.events.reload(this.live.scope);

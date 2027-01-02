@@ -31,7 +31,7 @@ export function normalizeCustomProviders(raw: unknown): CustomProviderDef[] {
   if (!Array.isArray(raw)) return [];
   const result: CustomProviderDef[] = [];
   for (const item of raw) {
-    if (typeof item !== "object" || item === null) continue;
+    if (typeof item !== "object" || item === null || Array.isArray(item)) continue;
     const def = item as CustomProviderDef & { supportsImageInput?: unknown };
     if (def.id === SPHERSE_CLOUD_PROVIDER_ID) continue;
     if (Object.hasOwn(def, "supportsImageInput") && typeof def.supportsImageInput !== "boolean") {
