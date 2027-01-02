@@ -417,7 +417,7 @@ const all = await spherse.data.entries({ file: "world/game.data.json" });
 ### 数据文件命名规范
 
 - 文件名必须以 `.data.json` 结尾；推荐与 HTML 同级并按页面命名（`world/game.html` → `world/game.data.json`），共享业务数据也可由多个页面指定同一文件
-- 顶层 JSON object，仅支持顶层 key 操作（不支持 `a.b.c` 嵌套路径；key 中的点不会被解释为路径）
+- 顶层 JSON object，`data.get` / `data.set` / `data.delete` 及 `data.read({ key })` 仅操作字面顶层 key（key 中的点不会被解释为路径）；需要读取嵌套字段或数组切片时使用 `data.read({ path })`（dot-path）或 `data.query`
 - value 支持任意 JSON 可序列化类型
 - `data.set` / `data.delete` 是**key 级原子操作**：单次写入不会产生半截 JSON；同 key 多次写入按执行顺序生效，最终值以后一次为准
 - **写入粒度约定**：`data.set` 适合单值/标量/低冲突数据；**集合类（数组）的结构性增删改必须走 `data.mutate`**——`data.set` 传整个数组会覆盖 agent 并发写入的条目（丢失更新）

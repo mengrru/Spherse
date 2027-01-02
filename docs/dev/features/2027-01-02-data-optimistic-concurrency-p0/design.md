@@ -188,8 +188,8 @@
   }
   ```
 - `DataSetParams` / `DataDeleteParams` / `DataMutateParams` 增加可选 `ifVersion?: string`、`withVersion?: boolean`；
-- `SpherseDataApi` 新增 `read(params: DataReadParams & Record<string, unknown>): Promise<DataReadResult>`，并对 `set` / `delete` / `mutate` 提供精确函数重载（`withVersion: true` 置于前序以防被宽重载遮蔽，后续提供 `withVersion?: false` 与通用 `withVersion?: boolean` 联合重载）；
-- `packages/sdk/src/runtime/data.ts` 将 `data` 显式标注为 `SpherseDataApi`，通过具名重载函数转发至 `call<...>(...)`，避免 `Promise<unknown>` 不可赋值及 `any` 触发 lint；
+- `SpherseDataApi` 新增 `read(params: DataReadParams & Record<string, unknown>): Promise<DataReadResult>`，并对 `set` / `delete` / `mutate` 提供函数重载（`withVersion: true` 置于前序以收窄为 `Promise<Data*VersionedResult>`，后续通用重载返回 `Promise<unknown>`）；
+- `packages/sdk/src/runtime/data.ts` 将 `data` 显式标注为 `SpherseDataApi`，通过类型断言 `as SpherseDataApi["set" | "delete" | "mutate"]` 转发至 `call(...)`，既满足重载签名又避免 ESLint `no-redeclare` 与 `any`；
 - `@spherse/sdk` 根入口通过 `export type` 导出上述 6 个新增公共类型。
 
 ---

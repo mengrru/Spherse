@@ -7,6 +7,7 @@ import { NodeFsPort } from "@spherse/storage/node";
 import { FileWriteMutex } from "../../../utils/file-write-mutex.js";
 import { createSilentLogger } from "../../../logger.js";
 import {
+  DataFileCorruptedError,
   DataValidationError,
   ForbiddenKeyError,
   ManifestStaleError,
@@ -149,7 +150,9 @@ describe("DataStore.outline / read", () => {
     expect(missingChanged.value).toBe(7);
 
     await fs.writeFile(abs("bad-cond.data.json"), "{half");
-    await expect(store.read("bad-cond.data.json", { path: ".", ifVersion: r1.version })).rejects.toThrow();
+    await expect(store.read("bad-cond.data.json", { path: ".", ifVersion: r1.version })).rejects.toThrow(
+      DataFileCorruptedError,
+    );
   });
 
   it("corrupted file reported, not auto-repaired", async () => {
@@ -367,9 +370,22 @@ describe("DataStore.mutate", () => {
     expect(conflicts).toHaveLength(2);
   });
 
-  it("ifVersion: conflict takes precedence over missing file manifest lookup", async () => {
+  it("ifVersion: conflict takes precedence over missing file manifest lookup and stale manifest, while corrupted JSON still throws DataFileCorruptedError", async () => {
     await expect(
       store.mutate("missing.data.json", "addTodo", { title: "x" }, { ifVersion: "0".repeat(64) }),
     ).rejects.toThrow(VersionConflictError);
+
+    const v0 = (await store.read(FILE, { path: "todos" })).version;
+    const doc = JSON.parse(await fs.readFile(abs(FILE), "utf8"));
+    delete doc.todos;
+    await fs.writeFile(abs(FILE), JSON.stringify(doc, null, 2));
+    await expect(store.mutate(FILE, "addTodo", { title: "x" }, { ifVersion: v0 })).rejects.toThrow(
+      VersionConflictError,
+    );
+
+    await fs.writeFile(abs("bad-mut.data.json"), "{half");
+    await expect(
+      store.mutate("bad-mut.data.json", "addTodo", { title: "x" }, { ifVersion: "0".repeat(64) }),
+    ).rejects.toThrow(DataFileCorruptedError);
   });
 });

@@ -256,15 +256,12 @@ export interface SpherseDataApi {
   read(params: DataReadParams & Record<string, unknown>): Promise<DataReadResult>;
   get(params: DataGetParams & Record<string, unknown>): Promise<unknown>;
   set(params: DataSetParams & { withVersion: true } & Record<string, unknown>): Promise<DataSetVersionedResult>;
-  set(params: DataSetParams & { withVersion?: false } & Record<string, unknown>): Promise<unknown>;
   set(params: DataSetParams & Record<string, unknown>): Promise<unknown>;
   delete(params: DataDeleteParams & { withVersion: true } & Record<string, unknown>): Promise<DataDeleteVersionedResult>;
-  delete(params: DataDeleteParams & { withVersion?: false } & Record<string, unknown>): Promise<unknown>;
   delete(params: DataDeleteParams & Record<string, unknown>): Promise<unknown>;
   keys(params: DataFileParams & Record<string, unknown>): Promise<unknown>;
   entries(params: DataFileParams & Record<string, unknown>): Promise<unknown>;
   mutate(params: DataMutateParams & { withVersion: true } & Record<string, unknown>): Promise<DataMutateVersionedResult>;
-  mutate(params: DataMutateParams & { withVersion?: false } & Record<string, unknown>): Promise<unknown>;
   mutate(params: DataMutateParams & Record<string, unknown>): Promise<unknown>;
   query(params: DataQueryParams & Record<string, unknown>): Promise<DataQueryResult>;
 }

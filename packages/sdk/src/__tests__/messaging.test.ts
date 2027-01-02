@@ -98,6 +98,25 @@ describe("call", () => {
     });
   });
 
+  it("preserves __proto__ keys inside structured validation fields without prototype setter loss", async () => {
+    const p = call("data.mutate", { name: "x" });
+    simulateResponse(messages[0].requestId!, false, {
+      error: "validation_failed",
+      fields: JSON.parse('{"__proto__":"forbidden key","title":"required"}'),
+    });
+    let caught: unknown;
+    try {
+      await p;
+    } catch (err) {
+      caught = err;
+    }
+    const fields = (caught as { fields?: Record<string, string> }).fields;
+    expect(fields).toBeDefined();
+    expect(Object.prototype.hasOwnProperty.call(fields, "__proto__")).toBe(true);
+    expect(fields?.["__proto__"]).toBe("forbidden key");
+    expect(fields?.title).toBe("required");
+  });
+
   it("ignores malformed structured error metadata while preserving error code", async () => {
     const p = call("data.mutate", { name: "x" });
     simulateResponse(messages[0].requestId!, false, {

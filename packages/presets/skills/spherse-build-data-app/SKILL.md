@@ -164,6 +164,8 @@ let { version, value: state } = await spherse.data.read({ file: "forum.data.json
 
 async function closeThreadSafely(threadId) {
   for (let attempt = 0; attempt < 3; attempt++) {
+    const target = state.threads?.find((t) => t.id === threadId);
+    if (!target || target.status === "closed") return target ?? null;
     try {
       const res = await spherse.data.mutate({
         file: "forum.data.json",
@@ -192,12 +194,15 @@ async function closeThreadSafely(threadId) {
 
 不要用 `data.get` 读出整个数组、在页面中修改后再用 `data.set` 写回。该模式会覆盖页面读取之后由其他 Agent 或页面写入的变更。
 
-页面不能只处理自己的 mutation 返回值，还要订阅数据文件变化，使 Agent 或其他页面的写入及时反映到 UI：
+页面不能只处理自己的 mutation 返回值，还要订阅数据文件变化，使 Agent 或其他页面的写入及时反映到 UI（并用 `data.read` 同步刷新本地 `version` 与 `state`）：
 
 ```javascript
 async function render() {
-  const data = await spherse.data.entries({ file: "forum.data.json" });
-  renderForum(data);
+  const res = await spherse.data.read({ file: "forum.data.json", path: ".", ifVersion: version });
+  if (res.unchanged) return;
+  version = res.version;
+  state = res.value;
+  renderForum(state);
 }
 
 const unsubscribe = spherse.events.on(

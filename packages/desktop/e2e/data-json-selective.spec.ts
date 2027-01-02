@@ -91,12 +91,16 @@ const PAGE_HTML = [
   "  const s1 = await window.spherse.data.set({ file: DATA_FILE, key: 'counter', value: 1, ifVersion: r0.version, withVersion: true });",
   "  const m1 = await window.spherse.data.mutate({ file: DATA_FILE, name: 'addTodo', args: { title: 'cas-1' }, ifVersion: s1.version, withVersion: true });",
   "  let conflictOk = false;",
+  "  let currentVersion = '';",
   "  try {",
   "    await window.spherse.data.mutate({ file: DATA_FILE, name: 'addTodo', args: { title: 'stale' }, ifVersion: s1.version });",
   "  } catch (e) {",
   "    conflictOk = e.message === 'version_conflict' && e.code === 'version_conflict' && e.currentVersion === m1.version;",
+  "    currentVersion = e.currentVersion || '';",
   "  }",
-  "  const same = await window.spherse.data.read({ file: DATA_FILE, key: 'counter', ifVersion: m1.version });",
+  "  const m2 = await window.spherse.data.mutate({ file: DATA_FILE, name: 'addTodo', args: { title: 'cas-retry' }, ifVersion: currentVersion, withVersion: true });",
+  "  const d1 = await window.spherse.data.delete({ file: DATA_FILE, key: 'counter', ifVersion: m2.version, withVersion: true });",
+  "  const same = await window.spherse.data.read({ file: DATA_FILE, key: 'counter', ifVersion: d1.version });",
   "  const fresh = await window.spherse.data.read({ file: DATA_FILE, key: 'counter', ifVersion: s1.version });",
   "  let validationOk = false;",
   "  try {",
@@ -106,9 +110,11 @@ const PAGE_HTML = [
   "  }",
   "  document.getElementById('cas-result').textContent = JSON.stringify({",
   "    conflictOk,",
+  "    retryOk: m2.result && m2.result.title === 'cas-retry' && m2.version !== m1.version,",
+  "    deleteOk: d1.deleted === true && d1.version !== m2.version,",
   "    unchanged: same.unchanged === true,",
   "    freshValue: fresh.value,",
-  "    freshVersionMatch: fresh.version === m1.version && fresh.unchanged === undefined,",
+  "    freshVersionMatch: fresh.version === d1.version && fresh.unchanged === undefined,",
   "    validationOk,",
   "  });",
   "};",
@@ -227,15 +233,17 @@ test("UI SDK data.read, ifVersion/withVersion CAS, and fine-grained error codes 
     const frame = await openBoardPage(page, project.projectId);
     await frame.locator("#btn-cas").click();
     await expect(frame.locator("#cas-result")).toContainText('"conflictOk":true', { timeout: 15_000 });
+    await expect(frame.locator("#cas-result")).toContainText('"retryOk":true');
+    await expect(frame.locator("#cas-result")).toContainText('"deleteOk":true');
     await expect(frame.locator("#cas-result")).toContainText('"unchanged":true');
-    await expect(frame.locator("#cas-result")).toContainText('"freshValue":1');
+    await expect(frame.locator("#cas-result")).toContainText('"freshValue":null');
     await expect(frame.locator("#cas-result")).toContainText('"freshVersionMatch":true');
     await expect(frame.locator("#cas-result")).toContainText('"validationOk":true');
 
     const onDisk = JSON.parse(await readFile(path.join(project.root, "board.data.json"), "utf8"));
-    expect(onDisk.counter).toBe(1);
-    expect(onDisk.todos).toHaveLength(1);
-    expect(onDisk.todos[0].title).toBe("cas-1");
+    expect(onDisk).not.toHaveProperty("counter");
+    expect(onDisk.todos).toHaveLength(2);
+    expect((onDisk.todos as Array<{ title: string }>).map((t) => t.title)).toEqual(["cas-1", "cas-retry"]);
   } finally {
     await closeApp(app);
   }

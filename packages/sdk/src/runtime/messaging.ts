@@ -61,7 +61,12 @@ function toStringRecord(value: unknown): Record<string, string> | undefined {
     const key = keys[i];
     const item = value[key];
     if (typeof item !== "string") return undefined;
-    out[key] = item;
+    Object.defineProperty(out, key, {
+      value: item,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
   return out;
 }

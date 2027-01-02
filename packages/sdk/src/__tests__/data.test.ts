@@ -1,4 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
+import type {
+  DataDeleteVersionedResult,
+  DataMutateVersionedResult,
+  DataReadResult,
+  DataSetVersionedResult,
+} from "../types.js";
 
 const mockCall = vi.fn();
 
@@ -76,5 +82,19 @@ describe("data surface", () => {
       limit: 20,
       after: "cur",
     });
+
+    expectTypeOf(data.read({ file: "board.data.json", key: "score" })).toEqualTypeOf<Promise<DataReadResult>>();
+    expectTypeOf(
+      data.set({ file: "board.data.json", key: "score", value: 1, withVersion: true }),
+    ).toEqualTypeOf<Promise<DataSetVersionedResult>>();
+    expectTypeOf(data.set({ file: "board.data.json", key: "score", value: 1 })).toEqualTypeOf<Promise<unknown>>();
+    expectTypeOf(
+      data.delete({ file: "board.data.json", key: "score", withVersion: true }),
+    ).toEqualTypeOf<Promise<DataDeleteVersionedResult>>();
+    expectTypeOf(data.delete({ file: "board.data.json", key: "score" })).toEqualTypeOf<Promise<unknown>>();
+    expectTypeOf(
+      data.mutate({ file: "board.data.json", name: "addTodo", withVersion: true }),
+    ).toEqualTypeOf<Promise<DataMutateVersionedResult>>();
+    expectTypeOf(data.mutate({ file: "board.data.json", name: "addTodo" })).toEqualTypeOf<Promise<unknown>>();
   });
 });

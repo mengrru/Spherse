@@ -56,7 +56,7 @@ SDK 由两半组成，仅经 `postMessage` 耦合：`@spherse/sdk`（注入 ifra
 - **`data` 与 `$manifest`**：`file` 须以 `.data.json` 结尾且禁穿越段；大小写不敏感拒 `.spherse`（core `plugins/data/path-guard.ts` 仅豁免 `.spherse/data/cards/`，host `handlers/data.ts` 拒绝全部 `.spherse`）
   - `$` 前缀保留键双层拒绝（host 拒 `read/get/set/delete`，core 剔 `$` 键且 `read`/`writeRaw` 抛 `ForbiddenKeyError`）
   - 版本与乐观锁：`data.read` 返回含 `version`（sha256）快照并支持 `ifVersion` 条件读；`set`/`delete`/`mutate` 支持可选 `ifVersion` 与 `withVersion: true`（默认返回不变）
-  - 细分错误码：host 透传 `version_conflict`（含 `currentVersion`）、`validation_failed`、`unknown_entry`/`manifest_stale`、`file_corrupted`/`forbidden_key`、`access_denied`/`bad_request`（不透原始异常）；SDK 构造 `SpherseSdkError`
+  - 细分错误码：host 白名单透传 `version_conflict`（含 `currentVersion`）、`validation_failed`、`unknown_entry`/`manifest_stale`、`file_corrupted`/`forbidden_key`、`access_denied`/`bad_request`；SDK 构造 `SpherseSdkError`
   - `$manifest` 声明业务 queries / mutations（auto 字段、幂等 key 与 `ifVersion` 乐观锁）；页面 `data.query`/`mutate`（`origin: "sdk"`）与 agent 工具共用同一 `DataStore` 与 `FileWriteMutex`
 
 ## event 桥（host → iframe）
