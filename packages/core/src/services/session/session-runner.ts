@@ -130,6 +130,7 @@ export class SessionRunner {
         prepareTurn: () => this.prepareTurn(),
         compactContext: (input) => this.compactContext(input),
         finishTurn: (entries) => this.finishTurn(entries),
+        afterTurnSettled: () => this.applyDefaultModel(this.deps.runConfig.current().defaultModel),
       },
       contributions: () => this.contributions,
       log: this.log,
@@ -301,6 +302,7 @@ export class SessionRunner {
   }
 
   applyDefaultModel(globalDefaultModel: string | undefined): void {
+    if (this.isBusy()) return;
     this.config.applyDefaultModel(globalDefaultModel);
   }
 
@@ -332,7 +334,7 @@ export class SessionRunner {
       this.regions.clear();
       this.applySystemMessage();
       this.namespaces.reset(assembled.tools);
-      this.applyDefaultModel(this.deps.runConfig.current().defaultModel);
+      this.config.applyDefaultModel(this.deps.runConfig.current().defaultModel);
       this.applyThinkingLevel(this.deps.runConfig.current().thinkingLevel);
       this.config.recomposeStream(this.deps.runConfig.current().sampling, this.contributions);
       this.events.reload(this.live.scope);

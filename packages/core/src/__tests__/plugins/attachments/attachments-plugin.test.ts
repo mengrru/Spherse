@@ -602,4 +602,129 @@ describe("SessionRunner with attachmentsPlugin", () => {
     expect(persistedUser.content).toEqual([]);
     expect(persistedUser._attachments).toEqual([fileAtt]);
   });
+
+  it("enables read_file vision for custom providers with supportsImageInput and hot-refreshes idle and post-turn sessions", async () => {
+    stubs.resolve.mockRestore();
+    const syncCustom = (overrides: { supportsImageInput?: boolean; contextWindow?: number } = {}) => {
+      opened!.host.models.syncCustomProviders(
+        [
+          {
+            id: "custom-vl",
+            name: "Local VL",
+            baseUrl: "http://localhost:11434/v1",
+            models: ["qwen2.5-vl"],
+            keyless: true,
+            ...overrides,
+          },
+        ],
+        {},
+      );
+    };
+
+    syncCustom({ contextWindow: 32000 });
+    opened!.handle.sessions.setDefaultModel("custom-vl/qwen2.5-vl");
+
+    const pinnedAgentId = (
+      await createTestAgent(
+        opened!,
+        `---
+name: Pinned Vision Agent
+model: custom-vl/qwen2.5-vl
+tools:
+  - read_file
+---
+
+You are helpful.`,
+      )
+    ).id;
+
+    const sessionId = await opened!.handle.sessions.createSession(agentId);
+    const pinnedSessionId = await opened!.handle.sessions.createSession(pinnedAgentId);
+
+    const readImage = (id: string) =>
+      ({
+        role: "assistant",
+        content: [{ type: "toolCall", id, name: "read_file", arguments: { path: attachment.path } }],
+        stopReason: "toolUse",
+        timestamp: 1,
+      }) as unknown as AssistantMessage;
+
+    const stream = stubs.scripted([
+      readImage("tc-custom-1"),
+      reply,
+      readImage("tc-custom-2"),
+      reply,
+      readImage("tc-custom-3"),
+      reply,
+    ]);
+
+    await opened!.handle.sessions.sendMessage(sessionId, "turn 1 off", [attachment], () => {});
+    const turn1Res = stream
+      .calls()[1]
+      .messages.find((m) => (m as { role?: string }).role === "toolResult") as {
+      content: Array<{ type: string; text?: string }>;
+    };
+    expect(turn1Res.content.some((b) => b.type === "image")).toBe(false);
+    expect(turn1Res.content[0].text).toContain("does not support image input");
+
+    syncCustom({ supportsImageInput: true, contextWindow: 64000 });
+    opened!.handle.sessions.setDefaultModel("custom-vl/qwen2.5-vl");
+    expect((await opened!.handle.sessions.getSessionStatus(agentId, sessionId)).contextWindowLimit).toBe(64000);
+    expect((await opened!.handle.sessions.getSessionStatus(pinnedAgentId, pinnedSessionId)).contextWindowLimit).toBe(64000);
+
+    let toggledMidTurn = false;
+    let midTurnStatus: Promise<{ contextWindowLimit: number | null }> | undefined;
+    await opened!.handle.sessions.sendMessage(sessionId, "turn 2 on with mid-turn toggle off", [], (event) => {
+      if (!toggledMidTurn && (event as AgentEvent).type === "tool_execution_start") {
+        toggledMidTurn = true;
+        syncCustom({ supportsImageInput: false, contextWindow: 96000 });
+        opened!.handle.sessions.setDefaultModel("custom-vl/qwen2.5-vl");
+        midTurnStatus = opened!.handle.sessions.getSessionStatus(agentId, sessionId);
+      }
+    });
+    expect((await midTurnStatus)?.contextWindowLimit).toBe(64000);
+
+    const turn2ToolResults = stream
+      .calls()[3]
+      .messages.filter((m) => (m as { role?: string }).role === "toolResult") as Array<{
+      content: Array<{ type: string; data?: string }>;
+    }>;
+    expect(turn2ToolResults[turn2ToolResults.length - 1].content.some((b) => b.type === "image" && b.data === BASE64)).toBe(true);
+    expect((await opened!.handle.sessions.getSessionStatus(agentId, sessionId)).contextWindowLimit).toBe(96000);
+
+    await opened!.handle.sessions.sendMessage(sessionId, "turn 3 off after mid-turn toggle", [], () => {});
+    const turn3ToolResults = stream
+      .calls()[5]
+      .messages.filter((m) => (m as { role?: string }).role === "toolResult") as Array<{
+      content: Array<{ type: string; text?: string }>;
+    }>;
+    const latestTurn3 = turn3ToolResults[turn3ToolResults.length - 1];
+    expect(latestTurn3.content.some((b) => b.type === "image")).toBe(false);
+    expect(latestTurn3.content[0].text).toContain("does not support image input");
+
+    const reloadVisionObserved: boolean[] = [];
+    const offReload = opened!.handle.ctx.on("agent/reload", (scope) => {
+      reloadVisionObserved.push(scope.supportsImageInput());
+    });
+    try {
+      syncCustom({ supportsImageInput: true, contextWindow: 64000 });
+      await opened!.handle.agents.update(
+        pinnedAgentId,
+        `---
+name: Pinned Vision Agent
+model: custom-vl/qwen2.5-vl
+tools:
+  - read_file
+---
+
+Updated prompt.`,
+      );
+      const reloadStream = stubs.scripted([reply]);
+      await opened!.handle.sessions.sendMessage(pinnedSessionId, "trigger reload", [], () => {});
+      expect(reloadStream.calls()).toHaveLength(1);
+      expect(reloadVisionObserved).toEqual([true]);
+    } finally {
+      offReload();
+    }
+  });
 });

@@ -72,6 +72,7 @@ export interface TurnLifecycle {
   prepareTurn(): Promise<void>;
   compactContext(input: CompactContextInput): Promise<void>;
   finishTurn(entries?: readonly DerivedMessageEntry[]): Promise<void>;
+  afterTurnSettled?(): void;
 }
 
 export interface TurnRunnerInput {
@@ -725,6 +726,13 @@ export class TurnRunner {
       this.activeTurnModel = undefined;
       this.recoveryAbortController = null;
       this.inFlight = false;
+      if (!this.closing) {
+        try {
+          this.input.lifecycle.afterTurnSettled?.();
+        } catch (err) {
+          this.input.log.warn(err, "afterTurnSettled failed: session=%s", this.input.sessionId);
+        }
+      }
       finish();
     }
   }

@@ -172,7 +172,50 @@ describe("rpc-settings-global group", () => {
 
     expect(frame).toMatchObject({
       ok: true,
-      data: { "demo-local": { id: "demo-local", custom: true, keyless: false, models: [expect.objectContaining({ id: "m1" })] } },
+      data: {
+        "demo-local": {
+          id: "demo-local",
+          custom: true,
+          keyless: false,
+          models: [expect.objectContaining({ id: "m1", input: ["text"] })],
+        },
+      },
+    });
+  });
+
+  it("propagates custom provider supportsImageInput through settings.updateModels, settings.getModels, and settings.supportedProviders", async () => {
+    const harness = await mount();
+    const visionProvider: CustomProviderDefContract = { ...CUSTOM_PROVIDER, supportsImageInput: true };
+
+    const updated = await harness.call("settings.updateModels", {
+      ...REQUEST,
+      customProviders: [visionProvider],
+    });
+    expect(updated).toMatchObject({ ok: true, data: { customProviders: [visionProvider] } });
+
+    const fetched = await harness.call("settings.getModels");
+    expect(fetched).toMatchObject({ ok: true, data: { customProviders: [visionProvider] } });
+
+    const supported = await harness.call("settings.supportedProviders");
+    expect(supported).toMatchObject({
+      ok: true,
+      data: {
+        "demo-local": {
+          id: "demo-local",
+          models: [expect.objectContaining({ id: "m1", input: ["text", "image"] })],
+        },
+      },
+    });
+
+    const invalid = await harness.call("settings.updateModels", {
+      ...REQUEST,
+      customProviders: [{ ...CUSTOM_PROVIDER, supportsImageInput: "yes" }],
+    });
+    expect(invalid).toEqual({
+      type: "result",
+      id: 4,
+      ok: false,
+      error: { code: -32602, message: "Invalid params for settings.updateModels" },
     });
   });
 

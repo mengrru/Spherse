@@ -122,4 +122,56 @@ describe("model settings contracts", () => {
       }),
     ).toThrow(/Invalid payload/);
   });
+
+  it("accepts optional supportsImageInput boolean on custom providers and rejects non-booleans", () => {
+    const withVision = {
+      models: {
+        text: { defaultModel: "", providers: {} },
+        image: { defaultModel: "", providers: {} },
+      },
+      customProviders: [
+        {
+          id: "custom-vision",
+          name: "Vision",
+          baseUrl: "https://v.example/v1",
+          models: ["vl-1"],
+          keyless: false,
+          supportsImageInput: true,
+        },
+        {
+          id: "custom-text",
+          name: "Text",
+          baseUrl: "https://t.example/v1",
+          models: ["txt-1"],
+          keyless: true,
+          supportsImageInput: false,
+        },
+      ],
+    };
+    expect(parseContract(schemas.modelSettingsResponse, withVision)).toEqual(withVision);
+    expect(
+      parseContract(schemas.modelSettingsRequest, {
+        models: { text: { defaultModel: "" }, image: { defaultModel: "" } },
+        customProviders: withVision.customProviders,
+      }).customProviders,
+    ).toEqual(withVision.customProviders);
+
+    for (const badValue of ["true", 1, null]) {
+      expect(() =>
+        parseContract(schemas.modelSettingsRequest, {
+          models: { text: { defaultModel: "" }, image: { defaultModel: "" } },
+          customProviders: [
+            {
+              id: "x",
+              name: "X",
+              baseUrl: "https://x.example",
+              models: ["m1"],
+              keyless: true,
+              supportsImageInput: badValue,
+            },
+          ],
+        }),
+      ).toThrow(/Invalid payload/);
+    }
+  });
 });

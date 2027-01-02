@@ -64,10 +64,26 @@ describe("normalizeSettings", () => {
     expect(normalizeSettings({ text: "oops" }).text).toEqual({ defaultModel: "", providers: {} });
   });
 
-  it("keeps customProviders only when they are an array", () => {
+  it("keeps customProviders only when they are an array and drops non-object entries", () => {
     expect(normalizeSettings({ customProviders: [customDef] }).customProviders).toEqual([customDef]);
+    expect(normalizeSettings({ customProviders: [null, [], "bad", 123, customDef] }).customProviders).toEqual([customDef]);
     expect(normalizeSettings({ customProviders: "oops" }).customProviders).toEqual([]);
     expect(normalizeSettings({ customProviders: null }).customProviders).toEqual([]);
+  });
+
+  it("preserves boolean supportsImageInput and strips non-boolean values without mutating input", () => {
+    const enabled = { ...customDef, supportsImageInput: true };
+    const disabled = { ...customDef, id: "custom-d", supportsImageInput: false };
+    expect(normalizeSettings({ customProviders: [enabled, disabled] }).customProviders).toEqual([enabled, disabled]);
+
+    for (const bad of ["true", 1, null, undefined]) {
+      const dirty = { ...customDef, supportsImageInput: bad };
+      const normalized = normalizeSettings({ customProviders: [dirty] }).customProviders;
+      expect(normalized).toEqual([customDef]);
+      expect(Object.hasOwn(normalized[0], "supportsImageInput")).toBe(false);
+      expect(Object.hasOwn(dirty, "supportsImageInput")).toBe(true);
+      expect(dirty.supportsImageInput).toBe(bad);
+    }
   });
 
   it("is idempotent", () => {
@@ -140,6 +156,7 @@ describe("applyModelSettings", () => {
         baseUrl: "https://y.example/v1",
         models: ["y/y-pro"],
         keyless: false,
+        supportsImageInput: true,
       };
       applyModelSettings(
         host.models,
@@ -151,6 +168,7 @@ describe("applyModelSettings", () => {
       const supported = host.models.getSupportedProviders();
       expect(supported["custom-y"]).toBeDefined();
       expect(supported["custom-y"].models.map((m) => m.id)).toContain("y/y-pro");
+      expect(supported["custom-y"].models[0].input).toEqual(["text", "image"]);
     } finally {
       await host.dispose();
     }

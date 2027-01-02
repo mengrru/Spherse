@@ -119,6 +119,49 @@ describe("ModelSettingsStore", () => {
     expect(store.get().customProviders).toEqual([]);
   });
 
+  it("persists and sanitizes custom provider supportsImageInput and drops non-boolean values on direct writes", async () => {
+    const store = createModelSettingsStore({
+      initial: {
+        customProviders: [
+          {
+            id: "custom-legacy",
+            name: "Legacy",
+            baseUrl: "https://legacy.example/v1",
+            models: ["m1"],
+            keyless: true,
+          },
+        ],
+      },
+    });
+    expect(store.sanitize().customProviders[0].supportsImageInput).toBeUndefined();
+
+    await store.applyUpdate(
+      writeRequest(undefined, [
+        {
+          id: "custom-legacy",
+          name: "Legacy",
+          baseUrl: "https://legacy.example/v1",
+          models: ["m1"],
+          keyless: true,
+          supportsImageInput: true,
+        },
+      ]),
+    );
+    expect(store.get().customProviders[0].supportsImageInput).toBe(true);
+    expect(store.sanitize().customProviders[0].supportsImageInput).toBe(true);
+
+    const dirtyDef = {
+      id: "custom-legacy",
+      name: "Legacy",
+      baseUrl: "https://legacy.example/v1",
+      models: ["m1"],
+      keyless: true,
+      supportsImageInput: "yes" as unknown as boolean,
+    };
+    await store.applyUpdate(writeRequest(undefined, [dirtyDef]));
+    expect(Object.hasOwn(store.get().customProviders[0], "supportsImageInput")).toBe(false);
+  });
+
   it("works as a pure in-memory store when save is omitted", async () => {
     const store = createModelSettingsStore();
     const next = await store.applyUpdate(writeRequest({ text: { defaultModel: "m" } }));
