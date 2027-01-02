@@ -30,7 +30,7 @@ Spherse 是本地运行的个人 Agent 运行时：多个拥有独立系统提�
 
 | Service | 职责 |
 |---|---|
-| `services/cloud` | 独立 Go 平台控制面与 LLM 代理网关（独立 `go.mod` 与 CI，见 [ADR-0021](../../dev/decisions/0021-go-cloud-platform-supabase-bff.md)）：Supabase Auth GitHub OAuth BFF（`__Host-` Cookie + JWKS 本地验签 + Postgres `cloud` schema Session）、短期受限 Bearer Token（`POST /v1/auth/llm-token`）、微积分账本与防透支预扣（`GET /v1/credits/balance`）、OpenAI 兼容流式代理（`POST /v1/llm/chat/completions`）；跨语言契约在 `services/cloud/openapi.yaml` |
+| `services/cloud` | 独立 Go 平台控制面与 LLM 代理网关（独立 `go.mod` 与 CI，见 [ADR-0021](../../dev/decisions/0021-go-cloud-platform-supabase-bff.md)）：Supabase Auth GitHub OAuth BFF（`__Host-` Cookie + JWKS 本地验签 + Postgres `cloud` schema Session）、短期受限 Bearer Token（`POST /v1/auth/llm-token`）、微积分账本与防透支预扣（`GET /v1/credits/balance`）、OpenAI 兼容流式代理（`POST /v1/llm/chat/completions`）、空间云同步控制面（`/v1/spaces/**` CAS 提交/增量变更与 S3v4 R2 预签名）；跨语言契约在 `services/cloud/openapi.yaml` |
 
 依赖方向单向收窄：
 

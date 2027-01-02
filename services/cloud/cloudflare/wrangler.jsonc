@@ -54,7 +54,13 @@
         "ALLOWED_RETURN_PREFIXES": "https://dev.spherse.app/,http://localhost:5173/",
         "DEEPSEEK_BASE_URL": "https://api.deepseek.com",
         "CLOUD_INITIAL_CREDITS_MICRO": "100000000",
-        "CLOUD_MAX_CONCURRENT_LLM_STREAMS": "3"
+        "CLOUD_MAX_CONCURRENT_LLM_STREAMS": "3",
+        "BLOB_S3_REGION": "auto",
+        "BLOB_S3_FORCE_PATH_STYLE": "true",
+        "CLOUD_SYNC_MAX_FILE_BYTES": "20971520",
+        "CLOUD_SYNC_MAX_SPACE_BYTES": "524288000",
+        "CLOUD_SYNC_MAX_USER_BYTES": "1073741824",
+        "CLOUD_SYNC_MAX_SPACES_PER_USER": "20"
       }
     },
     "prod": {
@@ -101,7 +107,13 @@
         "ALLOWED_RETURN_PREFIXES": "https://spherse.app/",
         "DEEPSEEK_BASE_URL": "https://api.deepseek.com",
         "CLOUD_INITIAL_CREDITS_MICRO": "100000000",
-        "CLOUD_MAX_CONCURRENT_LLM_STREAMS": "3"
+        "CLOUD_MAX_CONCURRENT_LLM_STREAMS": "3",
+        "BLOB_S3_REGION": "auto",
+        "BLOB_S3_FORCE_PATH_STYLE": "true",
+        "CLOUD_SYNC_MAX_FILE_BYTES": "20971520",
+        "CLOUD_SYNC_MAX_SPACE_BYTES": "524288000",
+        "CLOUD_SYNC_MAX_USER_BYTES": "1073741824",
+        "CLOUD_SYNC_MAX_SPACES_PER_USER": "20"
       }
     }
   }

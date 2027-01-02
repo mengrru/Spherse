@@ -240,3 +240,57 @@ func TestLoadLogLevelAndDBMaxConns(t *testing.T) {
 		t.Fatal("expected CLOUD_DB_MAX_CONNS=101 to be rejected")
 	}
 }
+
+func TestLoadBlobAndSyncConfig(t *testing.T) {
+	cfg, err := Load(baseEnv(nil))
+	if err != nil {
+		t.Fatalf("load default: %v", err)
+	}
+	if cfg.BlobStoreConfigured() {
+		t.Fatal("expected BlobStoreConfigured=false by default")
+	}
+	if cfg.SyncMaxFileBytes != DefaultSyncMaxFileBytes || cfg.SyncMaxSpaceBytes != DefaultSyncMaxSpaceBytes || cfg.SyncMaxUserBytes != DefaultSyncMaxUserBytes || cfg.SyncMaxSpacesPerUser != DefaultSyncMaxSpacesPerUser {
+		t.Fatalf("unexpected default sync quotas: %+v", cfg)
+	}
+
+	if _, err := Load(baseEnv(map[string]string{
+		"BLOB_S3_ENDPOINT": "https://acct.r2.cloudflarestorage.com",
+	})); err == nil {
+		t.Fatal("expected partial blob config to fail")
+	}
+
+	cfg, err = Load(baseEnv(map[string]string{
+		"BLOB_S3_ENDPOINT":               "https://acct.r2.cloudflarestorage.com/",
+		"BLOB_S3_BUCKET":                 "spherse-sync-dev",
+		"BLOB_S3_ACCESS_KEY_ID":          "key1",
+		"BLOB_S3_SECRET_ACCESS_KEY":      "sec1",
+		"BLOB_S3_REGION":                 "auto",
+		"BLOB_S3_FORCE_PATH_STYLE":       "true",
+		"CLOUD_SYNC_MAX_FILE_BYTES":      "1048576",
+		"CLOUD_SYNC_MAX_SPACE_BYTES":     "10485760",
+		"CLOUD_SYNC_MAX_USER_BYTES":      "20971520",
+		"CLOUD_SYNC_MAX_SPACES_PER_USER": "5",
+	}))
+	if err != nil {
+		t.Fatalf("load full blob config: %v", err)
+	}
+	if !cfg.BlobStoreConfigured() || cfg.BlobS3Endpoint != "https://acct.r2.cloudflarestorage.com" {
+		t.Fatalf("unexpected blob config: %+v", cfg)
+	}
+	if cfg.SyncMaxFileBytes != 1048576 || cfg.SyncMaxSpacesPerUser != 5 {
+		t.Fatalf("unexpected custom sync quotas: %+v", cfg)
+	}
+
+	if _, err := Load(baseEnv(map[string]string{
+		"CLOUD_ENV":                 "prod",
+		"DATABASE_URL":              "postgres://u:p@db.example.com:6543/postgres?sslmode=require",
+		"ALLOWED_ORIGINS":           "https://spherse.app",
+		"ALLOWED_RETURN_PREFIXES":   "https://spherse.app/",
+		"BLOB_S3_ENDPOINT":          "http://insecure.r2.local",
+		"BLOB_S3_BUCKET":            "b",
+		"BLOB_S3_ACCESS_KEY_ID":     "k",
+		"BLOB_S3_SECRET_ACCESS_KEY": "s",
+	})); err == nil {
+		t.Fatal("expected prod to reject non-HTTPS BLOB_S3_ENDPOINT")
+	}
+}

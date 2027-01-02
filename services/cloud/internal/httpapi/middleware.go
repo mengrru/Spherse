@@ -165,7 +165,8 @@ func withSecurityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 		if strings.HasPrefix(r.URL.Path, "/v1/auth/") ||
 			strings.HasPrefix(r.URL.Path, "/v1/credits/") ||
-			strings.HasPrefix(r.URL.Path, "/v1/llm/") {
+			strings.HasPrefix(r.URL.Path, "/v1/llm/") ||
+			strings.HasPrefix(r.URL.Path, "/v1/spaces") {
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Referrer-Policy", "no-referrer")
 		}
@@ -186,7 +187,7 @@ func withCORS(cfg *config.Config, next http.Handler) http.Handler {
 			w.Header().Add("Vary", "Access-Control-Request-Method")
 			w.Header().Add("Vary", "Access-Control-Request-Headers")
 			if allowed {
-				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Spherse-Client")
 				w.Header().Set("Access-Control-Max-Age", "600")
 				w.WriteHeader(http.StatusNoContent)
@@ -345,6 +346,32 @@ func withLLMRateLimit(cfg *config.Config, ipLimiter *ipRateLimiter, next http.Ha
 			if !ipLimiter.allow(clientIP(r, cfg), time.Now()) {
 				writeAuthError(w, http.StatusTooManyRequests, "rate_limited", "rate_limit_error", "Too many LLM requests")
 				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func withSyncIPRateLimit(cfg *config.Config, ipLimiter *ipRateLimiter, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if ipLimiter != nil {
+			if !ipLimiter.allow(clientIP(r, cfg), time.Now()) {
+				writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many sync requests")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func withSyncUserRateLimit(userLimiter *ipRateLimiter, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if userLimiter != nil {
+			if identity, ok := IdentityFromContext(r.Context()); ok {
+				if !userLimiter.allow(identity.User.ID, time.Now()) {
+					writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many sync requests")
+					return
+				}
 			}
 		}
 		next.ServeHTTP(w, r)

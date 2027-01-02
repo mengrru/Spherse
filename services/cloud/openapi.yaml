@@ -215,6 +215,301 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CloudAuthErrorResponse"
+  /v1/spaces:
+    get:
+      summary: List active cloud spaces the authenticated user is a member of
+      responses:
+        "200":
+          description: Spaces and quota summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudListSpacesResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
+        "503":
+          description: Cloud sync not configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
+    post:
+      summary: Create a new cloud space owned by the authenticated user
+      parameters:
+        - name: X-Spherse-Client
+          in: header
+          required: true
+          schema:
+            type: string
+            const: browser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CloudCreateSpaceRequest"
+      responses:
+        "201":
+          description: Created cloud space
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudCreateSpaceResponse"
+        "400":
+          description: Invalid space name or payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
+        "403":
+          description: CSRF rejected or maximum space limit reached
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
+  /v1/spaces/{spaceId}:
+    get:
+      summary: Get metadata and quota for a cloud space
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Space metadata and quota
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudGetSpaceResponse"
+        "404":
+          description: Space not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
+    delete:
+      summary: Soft-delete a cloud space (owner only)
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: X-Spherse-Client
+          in: header
+          required: true
+          schema:
+            type: string
+            const: browser
+      responses:
+        "204":
+          description: Space soft-deleted
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
+        "404":
+          description: Space not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
+  /v1/spaces/{spaceId}/changes:
+    get:
+      summary: Fetch coalesced incremental file changes and tombstones since a revision
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: since
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 200
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Incremental changes page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudSpaceChangesResponse"
+        "404":
+          description: Space not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
+  /v1/spaces/{spaceId}/blobs/presign-upload:
+    post:
+      summary: Presign direct object storage PUT URLs for up to 50 content-addressed blobs
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: X-Spherse-Client
+          in: header
+          required: true
+          schema:
+            type: string
+            const: browser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CloudPresignUploadRequest"
+      responses:
+        "200":
+          description: Per-blob dedup status or presigned PUT instructions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudPresignUploadResponse"
+        "402":
+          description: Storage quota exceeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
+        "409":
+          description: Blob size mismatch
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
+        "413":
+          description: File exceeds single-file size limit
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
+        "429":
+          description: Rate limited or pending upload quota exceeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
+  /v1/spaces/{spaceId}/blobs/presign-download:
+    post:
+      summary: Presign direct object storage GET URLs for up to 50 ready blobs belonging to this space
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: X-Spherse-Client
+          in: header
+          required: true
+          schema:
+            type: string
+            const: browser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CloudPresignDownloadRequest"
+      responses:
+        "200":
+          description: Presigned download URLs keyed by sha256
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudPresignDownloadResponse"
+        "404":
+          description: Space or blob not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
+  /v1/spaces/{spaceId}/commits:
+    post:
+      summary: Atomically commit file upserts and deletes using space-level CAS
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: X-Spherse-Client
+          in: header
+          required: true
+          schema:
+            type: string
+            const: browser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CloudCommitRequest"
+      responses:
+        "200":
+          description: Committed or idempotently replayed revision
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudCommitResponse"
+        "400":
+          description: Invalid path or request payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
+        "402":
+          description: Storage quota exceeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudAuthErrorResponse"
+        "409":
+          description: Revision, path case/prefix, blob, or idempotency conflict
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/CloudRevisionConflictResponse"
+                  - $ref: "#/components/schemas/CloudAuthErrorResponse"
 components:
   securitySchemes:
     llmBearerAuth:
@@ -326,3 +621,391 @@ components:
               type: string
             message:
               type: string
+    CloudSpaceRole:
+      type: string
+      enum:
+        - owner
+        - editor
+        - viewer
+    CloudSpaceSummary:
+      type: object
+      required:
+        - id
+        - name
+        - role
+        - headRevision
+        - storageBytes
+        - activeFileCount
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+        role:
+          $ref: "#/components/schemas/CloudSpaceRole"
+        headRevision:
+          type: integer
+          minimum: 0
+        storageBytes:
+          type: integer
+          minimum: 0
+        activeFileCount:
+          type: integer
+          minimum: 0
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    CloudSyncQuota:
+      type: object
+      required:
+        - usedBytes
+        - maxUserBytes
+        - maxSpaceBytes
+        - maxFileBytes
+        - spaceCount
+        - maxSpacesPerUser
+      properties:
+        usedBytes:
+          type: integer
+          minimum: 0
+        maxUserBytes:
+          type: integer
+          minimum: 1
+        maxSpaceBytes:
+          type: integer
+          minimum: 1
+        maxFileBytes:
+          type: integer
+          minimum: 1
+        spaceCount:
+          type: integer
+          minimum: 0
+        maxSpacesPerUser:
+          type: integer
+          minimum: 1
+    CloudListSpacesResponse:
+      type: object
+      required:
+        - spaces
+        - quota
+      properties:
+        spaces:
+          type: array
+          items:
+            $ref: "#/components/schemas/CloudSpaceSummary"
+        quota:
+          $ref: "#/components/schemas/CloudSyncQuota"
+    CloudCreateSpaceRequest:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 256
+    CloudCreateSpaceResponse:
+      type: object
+      required:
+        - space
+      properties:
+        space:
+          $ref: "#/components/schemas/CloudSpaceSummary"
+    CloudGetSpaceResponse:
+      type: object
+      required:
+        - space
+        - quota
+      properties:
+        space:
+          $ref: "#/components/schemas/CloudSpaceSummary"
+        quota:
+          $ref: "#/components/schemas/CloudSyncQuota"
+    CloudFileEntry:
+      type: object
+      required:
+        - path
+        - deleted
+        - sizeBytes
+        - revision
+        - updatedBy
+        - updatedAt
+      properties:
+        path:
+          type: string
+          minLength: 1
+        deleted:
+          type: boolean
+        sha256:
+          type: string
+          minLength: 64
+          maxLength: 64
+        sizeBytes:
+          type: integer
+          minimum: 0
+        revision:
+          type: integer
+          minimum: 1
+        updatedBy:
+          type: string
+          format: uuid
+        updatedAt:
+          type: string
+          format: date-time
+    CloudSpaceChangesResponse:
+      type: object
+      required:
+        - headRevision
+        - role
+        - resetRequired
+        - entries
+        - hasMore
+      properties:
+        headRevision:
+          type: integer
+          minimum: 0
+        role:
+          $ref: "#/components/schemas/CloudSpaceRole"
+        resetRequired:
+          type: boolean
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/CloudFileEntry"
+        hasMore:
+          type: boolean
+        nextCursor:
+          type: string
+          minLength: 1
+    CloudPresignUploadItem:
+      type: object
+      required:
+        - sha256
+        - sizeBytes
+      properties:
+        sha256:
+          type: string
+          minLength: 64
+          maxLength: 64
+        sizeBytes:
+          type: integer
+          minimum: 1
+    CloudPresignUploadRequest:
+      type: object
+      required:
+        - blobs
+      properties:
+        blobs:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/CloudPresignUploadItem"
+    CloudPresignUploadEntry:
+      oneOf:
+        - type: object
+          required:
+            - sha256
+            - status
+          properties:
+            sha256:
+              type: string
+              minLength: 64
+              maxLength: 64
+            status:
+              type: string
+              const: exists
+        - type: object
+          required:
+            - sha256
+            - status
+            - uploadUrl
+            - method
+            - headers
+            - expiresAt
+          properties:
+            sha256:
+              type: string
+              minLength: 64
+              maxLength: 64
+            status:
+              type: string
+              const: upload
+            uploadUrl:
+              type: string
+              minLength: 1
+            method:
+              type: string
+              const: PUT
+            headers:
+              type: object
+              additionalProperties:
+                type: string
+            expiresAt:
+              type: string
+              format: date-time
+    CloudPresignUploadResponse:
+      type: object
+      required:
+        - results
+      properties:
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/CloudPresignUploadEntry"
+    CloudPresignDownloadRequest:
+      type: object
+      required:
+        - sha256s
+      properties:
+        sha256s:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: string
+            minLength: 64
+            maxLength: 64
+    CloudPresignDownloadEntry:
+      type: object
+      required:
+        - downloadUrl
+        - sizeBytes
+        - expiresAt
+      properties:
+        downloadUrl:
+          type: string
+          minLength: 1
+        sizeBytes:
+          type: integer
+          minimum: 1
+        expiresAt:
+          type: string
+          format: date-time
+    CloudPresignDownloadResponse:
+      type: object
+      required:
+        - urls
+      properties:
+        urls:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/CloudPresignDownloadEntry"
+    CloudCommitOp:
+      oneOf:
+        - type: object
+          required:
+            - op
+            - path
+            - sha256
+            - sizeBytes
+          properties:
+            op:
+              type: string
+              const: upsert
+            path:
+              type: string
+              minLength: 1
+            sha256:
+              type: string
+              minLength: 64
+              maxLength: 64
+            sizeBytes:
+              type: integer
+              minimum: 0
+            expectedRevision:
+              type: integer
+              minimum: 0
+        - type: object
+          required:
+            - op
+            - path
+          properties:
+            op:
+              type: string
+              const: delete
+            path:
+              type: string
+              minLength: 1
+            expectedRevision:
+              type: integer
+              minimum: 0
+    CloudCommitRequest:
+      type: object
+      required:
+        - baseRevision
+        - idempotencyKey
+        - deviceId
+        - ops
+      properties:
+        baseRevision:
+          type: integer
+          minimum: 0
+        idempotencyKey:
+          type: string
+          minLength: 1
+          maxLength: 128
+        deviceId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        spaceName:
+          type: string
+          minLength: 1
+          maxLength: 256
+        ops:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/CloudCommitOp"
+    CloudCommitResponse:
+      type: object
+      required:
+        - revision
+        - headRevision
+        - storageBytes
+        - idempotentReplay
+      properties:
+        revision:
+          type: integer
+          minimum: 1
+        headRevision:
+          type: integer
+          minimum: 1
+        storageBytes:
+          type: integer
+          minimum: 0
+        idempotentReplay:
+          type: boolean
+    CloudRevisionConflictResponse:
+      type: object
+      required:
+        - error
+        - headRevision
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - message
+          properties:
+            code:
+              type: string
+              const: revision_conflict
+            message:
+              type: string
+        headRevision:
+          type: integer
+          minimum: 0
+        conflicts:
+          type: array
+          items:
+            type: string

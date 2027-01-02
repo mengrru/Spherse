@@ -54,6 +54,30 @@ npx wrangler secret put CLOUD_LLM_PRICING_JSON --env dev
 npx wrangler secret put CLOUD_LLM_PRICING_JSON --env prod
 ```
 
+Optional Space Cloud Sync object storage (Cloudflare R2 — all four `BLOB_S3_*` settings must be configured together, otherwise `/v1/spaces/*` stays disabled with `503`, and partial configuration fails fast at startup):
+
+1. Create private R2 buckets `spherse-sync-dev` and `spherse-sync-prod` (public access disabled).
+2. Configure R2 CORS on each bucket:
+   - `AllowedOrigins`: `["https://dev.spherse.app", "http://localhost:5173"]` (dev), `["https://spherse.app"]` (prod)
+   - `AllowedMethods`: `["GET", "PUT", "HEAD"]`
+   - `AllowedHeaders`: `["Content-Type", "Content-Length", "x-amz-checksum-sha256"]`
+   - `ExposeHeaders`: `["ETag"]`
+3. Create per-bucket Object Read & Write API tokens and upload all four values (or put `BLOB_S3_ENDPOINT` / `BLOB_S3_BUCKET` in `wrangler.jsonc` vars and the credentials in secrets):
+
+```bash
+# Dev
+npx wrangler secret put BLOB_S3_ENDPOINT --env dev
+npx wrangler secret put BLOB_S3_BUCKET --env dev
+npx wrangler secret put BLOB_S3_ACCESS_KEY_ID --env dev
+npx wrangler secret put BLOB_S3_SECRET_ACCESS_KEY --env dev
+
+# Prod
+npx wrangler secret put BLOB_S3_ENDPOINT --env prod
+npx wrangler secret put BLOB_S3_BUCKET --env prod
+npx wrangler secret put BLOB_S3_ACCESS_KEY_ID --env prod
+npx wrangler secret put BLOB_S3_SECRET_ACCESS_KEY --env prod
+```
+
 ## 3. Run Database Migrations
 
 Run the standalone migration binary once per environment before deploying schema changes:
