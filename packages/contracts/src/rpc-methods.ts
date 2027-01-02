@@ -338,6 +338,7 @@ export const rpcMethodSchemas = {
       name: Type.String({ minLength: 1 }),
       args: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
       idempotencyKey: Type.Optional(Type.String({ minLength: 1 })),
+      ifVersion: Type.Optional(Type.String({ minLength: 8 })),
     }),
     result: schemas.dataMutateResponse,
   },

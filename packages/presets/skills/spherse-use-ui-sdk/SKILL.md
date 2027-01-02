@@ -31,7 +31,7 @@ SDK 已由 App 注入，**不要**再自己写 `<script>` 加载它，也**不�
 | 触发型（fire-and-forget） | `openSession` / `openFile` / `openExternalLink` / `floatSession` / `unfloatSession` / `floatContent` / `unfloatContent` / `splitContent` / `unsplitContent` / `emitAgentTriggerEvent` / `toast` | 单向触发，无返回值 |
 | 请求型（Promise） | `createSession(params)` → `Promise<{ sessionId }>` | 创建会话，返回新会话 ID |
 | 请求型（Promise） | `sendMessage(params)` → `Promise<void>` | 等待发送结果 |
-| 请求型（Promise） | `data.get` / `data.set` / `data.delete` / `data.keys` / `data.entries` / `data.mutate` / `data.query` | key-value 持久化 + `$manifest` 命名查询与变更 |
+| 请求型（Promise） | `data.read` / `data.get` / `data.set` / `data.delete` / `data.keys` / `data.entries` / `data.mutate` / `data.query` | key-value 持久化 + 版本感知读/乐观锁写 + `$manifest` 命名查询与变更 |
 | 请求型（Promise） | `uploadFile(params)` → `Promise<{ path, bytes, renamed }>` | 把 Blob/File 上传到空间目录 |
 | 请求型（Promise） | `download(params)` → `Promise<void>` | 导出 Blob/文本文件给用户下载（替代沙箱禁用的 `<a download>`） |
 | 请求型（Promise） | `clipboard.writeText(text)` → `Promise<void>` | 写入剪贴板（只写不读，替代沙箱禁用的 `navigator.clipboard`） |
@@ -243,6 +243,28 @@ if (rt) {
 
 需要设计页面与 Agent 共同读写的数据型应用时，加载 `spherse-build-data-app` skill；本节作为页面侧 API 参数与返回值参考。
 
+### `spherse.data.read(params)` → `Promise<DataReadResult>`
+
+带版本号（`version`，文件内容 sha256）读取数据文件，支持字面顶层 `key`、dot-path（含数组分页）、全文档 `path: "."`、缺省 outline 及 `ifVersion` 条件读。**不受限流计数**。
+
+| 参数 | 类型 | 必填 | 说明 |
+|------|------|------|------|
+| file | string | 是 | 数据文件路径（如 `world/game.data.json`） |
+| key | string | 否 | 字面顶层 key（与 `path` 互斥；`$` 前缀和原型键会被拒绝） |
+| path | string | 否 | dot-path，如 `"."`（整文档，自动剥离 `$` 键）或 `"stats.hp"`（与 `key` 互斥；均省略时返回 outline） |
+| offset | integer | 否 | 数组切片起始偏移（`>= 0`） |
+| limit | integer | 否 | 数组切片大小（1–100） |
+| ifVersion | string | 否 | 上次读取的 `version`；文件未变时返回 `{ version, unchanged: true }`（省去重复载荷），已变时直接返回最新数据与新 `version` |
+
+返回值：`{ version, value?, unchanged?, total?, offset?, limit?, truncated?, note? }`。
+
+```javascript
+const { version, value: score } = await spherse.data.read({ file: "world/game.data.json", key: "score" });
+// 条件刷新：未变化时 unchanged === true
+const next = await spherse.data.read({ file: "world/game.data.json", path: ".", ifVersion: version });
+if (!next.unchanged) render(next.value, next.version);
+```
+
 ### `spherse.data.get(params)` → `Promise<any>`
 
 | 参数 | 类型 | 必填 | 说明 |
@@ -250,34 +272,45 @@ if (rt) {
 | file | string | 是 | 数据文件路径（如 `world/game.data.json`） |
 | key | string | 是 | 要读取的 key |
 
-返回值：对应的 value（任意 JSON 类型），key 不存在时返回 `null`。
+返回值：对应的 value（任意 JSON 类型），key 不存在时返回 `null`。需要同时获取 `version` 做并发保护时改用 `data.read`。
 
 ```javascript
 const score = await spherse.data.get({ file: "world/game.data.json", key: "score" });
 ```
 
-### `spherse.data.set(params)` → `Promise<any>`
+### `spherse.data.set(params)` → `Promise<any | { version, value }>`
 
 | 参数 | 类型 | 必填 | 说明 |
 |------|------|------|------|
 | file | string | 是 | 数据文件路径 |
 | key | string | 是 | key 名 |
 | value | any | 是 | 任意 JSON 可序列化值 |
+| ifVersion | string | 否 | 乐观锁期望版本（来自 `data.read` / `data.query` 或前一次 `withVersion: true` 写入）；不匹配时 reject `version_conflict`（附 `e.currentVersion`） |
+| withVersion | boolean | 否 | 设为 `true` 时返回 `{ version, value }` 便于连续受保护写入；省略或 `false` 时保持返回写入后的 `value` |
 
-返回写入后的 value。文件不存在时自动创建。
+文件不存在时自动创建。
 
 ```javascript
 await spherse.data.set({ file: "world/game.data.json", key: "score", value: 100 });
-await spherse.data.set({ file: "world/game.data.json", key: "player", value: { name: "Alice", hp: 80 } });
+// 带乐观锁写入并拿回新版本
+const { version: v2 } = await spherse.data.set({
+  file: "world/game.data.json",
+  key: "player",
+  value: { name: "Alice", hp: 80 },
+  ifVersion: v1,
+  withVersion: true,
+});
 ```
 
-### `spherse.data.delete(params)` → `Promise<true>`
+### `spherse.data.delete(params)` → `Promise<true | { version, deleted: true }>`
+
+支持可选 `ifVersion` 与 `withVersion`（设为 `true` 时返回 `{ version, deleted: true }`，默认返回 `true`）。
 
 ```javascript
 await spherse.data.delete({ file: "world/game.data.json", key: "score" });
 ```
 
-### `spherse.data.mutate(params)` → `Promise<object>`
+### `spherse.data.mutate(params)` → `Promise<object | { version, result }>`
 
 执行数据文件 `$manifest` 中声明的业务命名 mutation（与 agent 的 `mutate_data` 同一入口）。**结构性写入（新增/修改/删除数组条目等）优先用此接口**，不要用 `data.set` 传整个数组——避免与 agent 并发写同一集合时互相覆盖。`append` 返回新增条目（包含 `auto` 生成的 `id`、时间等字段），`update` 返回更新后的条目，`remove` 返回被删除的条目，`set` 返回更新后的目标对象。
 
@@ -286,12 +319,58 @@ await spherse.data.delete({ file: "world/game.data.json", key: "score" });
 | file | string | 是 | 数据文件路径 |
 | name | string | 是 | mutation 入口名（见文件 `$manifest`，或让生成页面的 agent 告知） |
 | args | object | 否 | 入口参数（必填字段见 manifest 声明；identity/match 字段按名传入） |
-| idempotencyKey | string | 否 | 幂等键：当前运行期间同一 key 重试返回首次结果 |
+| idempotencyKey | string | 否 | 幂等键：当前运行期间同一 key 重试返回首次结果（命中缓存时不受 `ifVersion` 冲突影响） |
+| ifVersion | string | 否 | 乐观锁期望版本；依赖先前读到状态的 `update`/`set`/条件 `remove` 建议传入，纯独立 `append` 可省略 |
+| withVersion | boolean | 否 | 设为 `true` 时返回 `{ version, result }`；省略或 `false` 时保持直接返回 `result` |
 
 ```javascript
 const todo = await spherse.data.mutate({ file: "board.data.json", name: "addTodo", args: { title: "买牛奶" }, idempotencyKey: "add-milk-1" });
 console.log(todo.id); // manifest 中 auto.id 生成的 UUID
-await spherse.data.mutate({ file: "board.data.json", name: "setTodoStatus", args: { id: "abc", status: "done" } });
+const { version: v2, result } = await spherse.data.mutate({
+  file: "board.data.json",
+  name: "setTodoStatus",
+  args: { id: todo.id, status: "done" },
+  ifVersion: v1,
+  withVersion: true,
+});
+```
+
+### `data.*` 细分错误码与 CAS 重试范式
+
+`data.*` 失败时 reject 一个 `Error`（`SpherseSdkError`），`e.message` 与 `e.code` 均为细分错误码，结构化详情挂在 `e` 上：
+
+| 错误码（`e.code` / `e.message`） | 附带属性 | 含义 |
+|---|---|---|
+| `version_conflict` | `e.currentVersion` | `ifVersion` 与文件当前版本不匹配，应重读合并后重试 |
+| `validation_failed` | `e.fields`、`e.detail` | mutation 参数未通过 `$manifest` 字段校验 |
+| `unknown_entry` / `manifest_stale` | `e.validNames`、`e.detail` | 查询/变更入口不存在或路径已失效 |
+| `file_corrupted` | `e.detail` | `.data.json` 损坏（不可解析 JSON），不会自动重置 |
+| `forbidden_key` | `e.detail` | 访问了 `$` 前缀保留键或原型污染键 |
+| `access_denied` / `bad_request` / `rate_limited` / `data_error` | — | 越权 / 参数非法 / 触发限流 / 兜底通信或服务错误 |
+
+标准 CAS 读改写重试范式（**务必设最大重试上限，遇 `rate_limited` 立即中止**）：
+
+```javascript
+async function incrementScore(file, delta) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { version, value } = await spherse.data.read({ file, key: "score" });
+    try {
+      return await spherse.data.set({
+        file,
+        key: "score",
+        value: (value ?? 0) + delta,
+        ifVersion: version,
+        withVersion: true,
+      });
+    } catch (e) {
+      if (e.code === "version_conflict" && attempt < 2) continue;
+      if (e.code === "rate_limited") {
+        spherse.toast({ variant: "warning", message: "操作过于频繁，请稍后重试" });
+      }
+      throw e;
+    }
+  }
+}
 ```
 
 ### `spherse.data.query(params)` → `Promise<DataQueryResult>`
@@ -582,7 +661,7 @@ document.getElementById("agent-select").innerHTML = html;
 
 - **SDK 自动注入**：App 向每个 HTML 自动注入 `__spherse-sdk.js`（隔离沙箱 iframe 内运行，不可访问宿主 DOM，且不保证 `localStorage` / `IndexedDB` 持久化——持久化数据一律使用 `spherse.data.*`）。**不要**自己加载或复制 SDK 源码
 - **媒体播放**：Preview Server 支持 mp3/mp4/wav/webm/ogg/flac/mov 等音视频格式（含 Range 请求，可拖动进度条）。HTML 中直接用相对路径的 `<audio src="music.mp3">` 或 `<video src="clip.mp4">` 即可播放
-- **频率限制**：单帧每分钟最多触发 30 次非白名单操作（全局兜底 120 次/分；`download` 单独限 10 次/分、`ui.confirm` 单独限 5 次/分且取消后冷却 3s，均不重复扣减通用配额）。请求型操作超限时 reject `rate_limited`（不再静默超时）。只读操作 `data.get`、`data.keys`、`data.entries`、`data.query`、`api.call`、`host.get` 与 `runtime.get` 不计数（写操作 `data.set`、`data.delete`、`data.mutate` 计入通用配额），交互式页面仍应优先通过事件刷新而非高频轮询
+- **频率限制**：单帧每分钟最多触发 30 次非白名单操作（全局兜底 120 次/分；`download` 单独限 10 次/分、`ui.confirm` 单独限 5 次/分且取消后冷却 3s，均不重复扣减通用配额）。请求型操作超限时 reject `rate_limited`（不再静默超时）。只读操作 `data.read`、`data.get`、`data.keys`、`data.entries`、`data.query`、`api.call`、`host.get` 与 `runtime.get` 不计数（写操作 `data.set`、`data.delete`、`data.mutate` 计入通用配额），交互式页面仍应优先通过事件刷新而非高频轮询
 - **事件订阅限制**：每个 HTML 最多同时订阅 100 个事件；订阅控制消息不计入 action 频率限制
 - **无 script-src 加载失败时**：若 HTML 自身设了限制性 CSP（如 `meta http-equiv="Content-Security-Policy"` 禁止同源 script），SDK 可能无法加载。应放宽 CSP 允许同源 script 加载，不要绕开 SDK 自行拼装 `postMessage`
 - **参数校验**：请求型方法缺少必填参数或类型不匹配时 reject `bad_request`（触发型 fire-and-forget 操作会被静默忽略）

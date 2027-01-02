@@ -54,6 +54,7 @@ export const dataGroup = defineProjectGroup({
             {
               origin: "sdk",
               ...(params.idempotencyKey !== undefined ? { idempotencyKey: params.idempotencyKey } : {}),
+              ...(params.ifVersion !== undefined ? { ifVersion: params.ifVersion } : {}),
             },
           );
           return parseContract(schemas.dataMutateResponse, result);

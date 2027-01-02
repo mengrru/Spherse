@@ -45,7 +45,7 @@ describe("data.read", () => {
     expect((frame.data as { version: string }).version).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it("supports dot-paths and reports unchanged for matching ifVersion", async () => {
+  it("supports dot-paths, reports unchanged for matching ifVersion, and returns fresh data when changed", async () => {
     const first = (await project.call("data.read", {
       file: "board.data.json",
       path: "nested",
@@ -58,6 +58,24 @@ describe("data.read", () => {
     })) as ResultFrame;
     expect(same).toMatchObject({ type: "result", ok: true });
     expect((same.data as { unchanged?: boolean }).unchanged).toBe(true);
+
+    const updated = (await project.call("data.rawSet", {
+      file: "board.data.json",
+      key: "nested",
+      value: { hp: 90 },
+    })) as ResultFrame;
+    const newVersion = (updated.data as { version: string }).version;
+    const refreshed = (await project.call("data.read", {
+      file: "board.data.json",
+      path: "nested",
+      ifVersion: version,
+    })) as ResultFrame;
+    expect(refreshed).toMatchObject({
+      type: "result",
+      ok: true,
+      data: { version: newVersion, value: { hp: 90 } },
+    });
+    expect((refreshed.data as { unchanged?: boolean }).unchanged).toBeUndefined();
   });
 
   it("rejects schema violations with invalid params", async () => {
@@ -185,6 +203,42 @@ describe("data.mutate", () => {
     })) as ResultFrame;
     expect(frame).toMatchObject({ type: "result", ok: false, error: { code: 102 } });
     expect(frame.error?.data).toMatchObject({ code: "manifest_stale", validNames: ["addItem"] });
+  });
+
+  it("enforces optimistic concurrency with ifVersion and maps conflict to 102 version_conflict", async () => {
+    await fs.writeFile(
+      path.join(tmpDir, "cas.data.json"),
+      JSON.stringify({
+        $manifest: {
+          version: 1,
+          mutations: {
+            addItem: { op: "append", path: "items", fields: { title: { type: "string", required: true } } },
+          },
+        },
+        items: [],
+      }),
+    );
+    const read = (await project.call("data.read", { file: "cas.data.json", path: "items" })) as ResultFrame;
+    const v0 = (read.data as { version: string }).version;
+
+    const ok = (await project.call("data.mutate", {
+      file: "cas.data.json",
+      name: "addItem",
+      args: { title: "first" },
+      ifVersion: v0,
+    })) as ResultFrame;
+    expect(ok).toMatchObject({ type: "result", ok: true });
+    const v1 = (ok.data as { version: string }).version;
+
+    const conflict = (await project.call("data.mutate", {
+      file: "cas.data.json",
+      name: "addItem",
+      args: { title: "second" },
+      ifVersion: v0,
+    })) as ResultFrame;
+    expect(conflict).toMatchObject({ type: "result", ok: false, error: { code: 102 } });
+    expect(conflict.error?.data).toEqual({ code: "version_conflict", currentVersion: v1 });
+    expect(await readOnDisk("cas.data.json")).toMatchObject({ items: [{ title: "first" }] });
   });
 });
 

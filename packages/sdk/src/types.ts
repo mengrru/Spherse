@@ -106,9 +106,37 @@ export type EmitTriggerEventParams = {
   payload?: string;
 };
 
+export interface SpherseSdkError extends Error {
+  code: string;
+  currentVersion?: string;
+  fields?: Record<string, string>;
+  validNames?: string[];
+  detail?: string;
+}
+
 export type DataFileParams = {
   file: string;
 };
+
+export type DataReadParams = {
+  file: string;
+  key?: string;
+  path?: string;
+  offset?: number;
+  limit?: number;
+  ifVersion?: string;
+};
+
+export interface DataReadResult {
+  version: string;
+  unchanged?: boolean;
+  value?: unknown;
+  total?: number;
+  offset?: number;
+  limit?: number;
+  truncated?: boolean;
+  note?: string;
+}
 
 export type DataGetParams = {
   file: string;
@@ -119,19 +147,40 @@ export type DataSetParams = {
   file: string;
   key: string;
   value: unknown;
+  ifVersion?: string;
+  withVersion?: boolean;
 };
+
+export interface DataSetVersionedResult {
+  version: string;
+  value: unknown;
+}
 
 export type DataDeleteParams = {
   file: string;
   key: string;
+  ifVersion?: string;
+  withVersion?: boolean;
 };
+
+export interface DataDeleteVersionedResult {
+  version: string;
+  deleted: true;
+}
 
 export type DataMutateParams = {
   file: string;
   name: string;
   args?: Record<string, unknown>;
   idempotencyKey?: string;
+  ifVersion?: string;
+  withVersion?: boolean;
 };
+
+export interface DataMutateVersionedResult {
+  version: string;
+  result: unknown;
+}
 
 export type DataQueryParams = {
   file: string;
@@ -204,11 +253,18 @@ export interface SpherseEventsApi {
 }
 
 export interface SpherseDataApi {
+  read(params: DataReadParams & Record<string, unknown>): Promise<DataReadResult>;
   get(params: DataGetParams & Record<string, unknown>): Promise<unknown>;
+  set(params: DataSetParams & { withVersion: true } & Record<string, unknown>): Promise<DataSetVersionedResult>;
+  set(params: DataSetParams & { withVersion?: false } & Record<string, unknown>): Promise<unknown>;
   set(params: DataSetParams & Record<string, unknown>): Promise<unknown>;
+  delete(params: DataDeleteParams & { withVersion: true } & Record<string, unknown>): Promise<DataDeleteVersionedResult>;
+  delete(params: DataDeleteParams & { withVersion?: false } & Record<string, unknown>): Promise<unknown>;
   delete(params: DataDeleteParams & Record<string, unknown>): Promise<unknown>;
   keys(params: DataFileParams & Record<string, unknown>): Promise<unknown>;
   entries(params: DataFileParams & Record<string, unknown>): Promise<unknown>;
+  mutate(params: DataMutateParams & { withVersion: true } & Record<string, unknown>): Promise<DataMutateVersionedResult>;
+  mutate(params: DataMutateParams & { withVersion?: false } & Record<string, unknown>): Promise<unknown>;
   mutate(params: DataMutateParams & Record<string, unknown>): Promise<unknown>;
   query(params: DataQueryParams & Record<string, unknown>): Promise<DataQueryResult>;
 }

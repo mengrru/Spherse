@@ -302,7 +302,7 @@ Agent 配置会在下一次发送或重试前热重载，不会打断当前正�
 
 ### 为什么数据文件发生覆盖？
 
-不要把增长型数组整体通过 `data.set` 写回。页面和 Agent 应共享 `$manifest` mutation，分别使用 `spherse.data.mutate` 和 `mutate_data`。
+不要把增长型数组整体通过 `data.set` 写回。页面和 Agent 应共享 `$manifest` mutation，分别使用 `spherse.data.mutate` 和 `mutate_data`；对依赖先前读取状态的读改写操作，可携带 `ifVersion` 乐观锁（页面通过 `spherse.data.read` / `data.query` 或 `withVersion: true` 拿到版本），遇 `version_conflict` 时重读合并后重试。
 
 ### Spherse 会把空间上传到云端吗？
 

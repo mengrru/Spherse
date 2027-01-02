@@ -95,6 +95,35 @@ describe("dataPlugin", () => {
     const queried = await runTool(h, sessionId, "query_data", { file: "board.data.json", name: "listTodos" });
     expect(JSON.parse(queried.text)).toMatchObject({ total: 2, version: row.version });
     expect(queried.details).toMatchObject({ path: "board.data.json", version: row.version });
+
+    const matched = await runTool(h, sessionId, "mutate_data", {
+      file: "board.data.json",
+      name: "addTodo",
+      args: { title: "cas-ok" },
+      ifVersion: row.version,
+    });
+    const matchedRow = JSON.parse(matched.text) as { version: string; result: { title: string } };
+    expect(matchedRow.result.title).toBe("cas-ok");
+
+    const stale = await runTool(h, sessionId, "mutate_data", {
+      file: "board.data.json",
+      name: "addTodo",
+      args: { title: "cas-stale" },
+      ifVersion: row.version,
+    });
+    expect(stale.details).toMatchObject({ path: "board.data.json", error: true });
+    expect(stale.text).toContain("version conflict");
+    expect(stale.text).toContain(matchedRow.version);
+
+    const condChanged = await runTool(h, sessionId, "read_data", {
+      file: "board.data.json",
+      path: "todos",
+      ifVersion: row.version,
+    });
+    const parsedCond = JSON.parse(condChanged.text) as { version: string; total: number; unchanged?: boolean };
+    expect(parsedCond.unchanged).toBeUndefined();
+    expect(parsedCond.version).toBe(matchedRow.version);
+    expect(parsedCond.total).toBe(3);
   });
 
   it("does not mount data tools for a profile that does not whitelist them", async () => {

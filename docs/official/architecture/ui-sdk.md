@@ -15,7 +15,7 @@ SDK 由两半组成，仅经 `postMessage` 耦合：`@spherse/sdk`（注入 ifra
 - `window.spherse` API 面：
   - 触发型：`openFile`（`float`/`split`）、`openExternalLink`、`openSession`、`floatSession`/`unfloatSession`、`floatContent`/`unfloatContent`、`splitContent`/`unsplitContent`、`emitAgentTriggerEvent`、`toast`
   - 请求型：`createSession`、`sendMessage`、`uploadFile`、`clipboard.writeText`、`download`、`ui.confirm`
-  - 数据与只读桥：`data.get/set/delete/keys/entries/mutate/query`；`api.call(op, args)` 及 agents / sessions / content / fileTree 快捷方法
+  - 数据与只读桥：`data.read/get/set/delete/keys/entries/mutate/query`；`api.call(op, args)` 及 agents / sessions / content / fileTree 快捷方法
   - 事件与上下文：`events.on("file:update", { path } | { prefix }, fn)` 与无 filter 的 `navigate`/`host:change`/`session:update`/`agent:update`（前两者 sticky）；`runtime`/`getRuntime()`、`host`/`getHost()`、`version`
 
 ## 注入路径
@@ -32,7 +32,7 @@ SDK 由两半组成，仅经 `postMessage` 耦合：`@spherse/sdk`（注入 ifra
   - 校验通过后按 `type` 分发到 action / event / preview-fetch 处理器
 - **`usePreviewFetchHandler`**：挂同一路由处理 Browser Opaque 降级的 `spherse:preview-fetch`，以 `entry.baseDir` 为权威基准读取 OPFS（单帧 32 并发，超限 429）
 - **限流模型**（`ui-sdk/rate-limit.ts`，在 action dispatch 前执行）：
-  - 通用限流：单帧 30 次/60s + 全局 120 次/60s；只读白名单 `{ data.get, data.keys, data.entries, data.query, api.call, host.get, runtime.get }` 免计（`data.set/delete/mutate` 计入通用配额）
+  - 通用限流：单帧 30 次/60s + 全局 120 次/60s；只读白名单 `{ data.read, data.get, data.keys, data.entries, data.query, api.call, host.get, runtime.get }` 免计（`data.set/delete/mutate` 计入通用配额）
   - 专用限流：`downloadFile`（10 次/60s，全局 30 次/60s）与 `ui.confirm`（5 次/60s + 3s 取消冷却）独立跳过通用桶不双扣；超限回 `rate_limited`、未知回 `unknown_action`、非法回 `bad_request`
 - `registry` 为 `Map<action, handler>`（import 副作用注册，barrel 在 `ui-sdk/index.ts`）；`ActionContext` 经 `QueryClientContext` 读取运行期能力并拼入 `featureEnv`（无 Provider 传 `null`）
 
@@ -40,7 +40,7 @@ SDK 由两半组成，仅经 `postMessage` 耦合：`@spherse/sdk`（注入 ifra
 |---|---|
 | 导航 | `openFile`（`float`/`split`，窄屏或关闭时回落主视图）、`openExternalLink`（协议白名单，非宿主 loopback 在 browser feature 开时宽屏浮窗/窄屏跳 BrowserPage）、`floatContent`/`unfloatContent`、`splitContent`/`unsplitContent` |
 | 会话 | `createSession`、`sendMessage`、`openSession`、`floatSession`/`unfloatSession` |
-| 数据 | `data.get / set / delete / keys / entries / mutate / query`（见下节） |
+| 数据 | `data.read / get / set / delete / keys / entries / mutate / query`（见下节） |
 | 文件与系统 | `uploadFile`（见下节）、`clipboard.writeText`（1MB 上限）、`download`（wire `downloadFile`，经 `saveBlob` 下载，50MB 上限，安全文件名 + 危险扩展名黑名单） |
 | 宿主与交互 | `host.get`、`runtime.get`（卡片返回会话上下文，非卡片立即返回 `null`）、`ui.confirm`（串行独占 `SdkConfirmDialog`，300s 超时）、`showToast`、`api.call`、`emitAgentTriggerEvent` |
 
@@ -54,8 +54,10 @@ SDK 由两半组成，仅经 `postMessage` 耦合：`@spherse/sdk`（注入 ifra
   - 门控与约束：`file-upload` 门控；扩展名白名单（图/音/视/txt·json·md）；`name` reject 语义且优先于 `File.name`；`dirPath` 禁越界并拒 `.spherse`
   - 错误码：`not_supported` / `bad_request` / `unsupported_type` / `file_too_large` / `forbidden` / `upload_failed`
 - **`data` 与 `$manifest`**：`file` 须以 `.data.json` 结尾且禁穿越段；大小写不敏感拒 `.spherse`（core `plugins/data/path-guard.ts` 仅豁免 `.spherse/data/cards/`，host `handlers/data.ts` 拒绝全部 `.spherse`）
-  - `$` 前缀保留键双层拒绝（host 拒 `get/set/delete`，core 剔 `$` 键且 `writeRaw` 抛 `ForbiddenKey`）
-  - `$manifest` 声明业务 queries / mutations（auto 字段与幂等 key）；页面 `data.query`/`mutate`（`origin: "sdk"`）与 agent 工具共用同一 `DataStore` 与 `FileWriteMutex`
+  - `$` 前缀保留键双层拒绝（host 拒 `read/get/set/delete`，core 剔 `$` 键且 `read`/`writeRaw` 抛 `ForbiddenKeyError`）
+  - 版本与乐观锁：`data.read` 返回含 `version`（sha256）快照并支持 `ifVersion` 条件读；`set`/`delete`/`mutate` 支持可选 `ifVersion` 与 `withVersion: true`（默认返回不变）
+  - 细分错误码：host 透传 `version_conflict`（含 `currentVersion`）、`validation_failed`、`unknown_entry`/`manifest_stale`、`file_corrupted`/`forbidden_key`、`access_denied`/`bad_request`（不透原始异常）；SDK 构造 `SpherseSdkError`
+  - `$manifest` 声明业务 queries / mutations（auto 字段、幂等 key 与 `ifVersion` 乐观锁）；页面 `data.query`/`mutate`（`origin: "sdk"`）与 agent 工具共用同一 `DataStore` 与 `FileWriteMutex`
 
 ## event 桥（host → iframe）
 

@@ -23,6 +23,7 @@ describe("rate-limit", () => {
   });
 
   it("includes read-only data, api.call, runtime.get, and host.get in the whitelist", () => {
+    expect(RATE_LIMIT_WHITELIST.has("data.read")).toBe(true);
     expect(RATE_LIMIT_WHITELIST.has("data.get")).toBe(true);
     expect(RATE_LIMIT_WHITELIST.has("data.keys")).toBe(true);
     expect(RATE_LIMIT_WHITELIST.has("data.entries")).toBe(true);
@@ -31,6 +32,7 @@ describe("rate-limit", () => {
     expect(RATE_LIMIT_WHITELIST.has("api.call")).toBe(true);
     expect(RATE_LIMIT_WHITELIST.has("runtime.get")).toBe(true);
     expect(RATE_LIMIT_WHITELIST.has("data.mutate")).toBe(false);
+    expect(isRateLimitWhitelisted("data.read")).toBe(true);
     expect(isRateLimitWhitelisted("api.call")).toBe(true);
     expect(isRateLimitWhitelisted("runtime.get")).toBe(true);
     expect(isRateLimitWhitelisted("host.get")).toBe(true);

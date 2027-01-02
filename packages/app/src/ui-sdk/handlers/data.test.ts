@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+import { RpcErrorCode } from "@spherse/contracts";
+import { RpcCallError } from "@spherse/rpc";
 import type { ProjectRpcClient } from "../../lib/rpc/typed";
 import { createMockProjectRpc, type MockProjectRpcHandlers } from "../../test/rpc";
 
@@ -269,5 +271,214 @@ describe("data.delete action", () => {
       key: "a",
     });
     expect(lastResponse(ctx)).toMatchObject({ ok: true, data: true });
+  });
+
+  it("forwards ifVersion and returns { version, deleted: true } when withVersion is true", async () => {
+    const rpc = makeRpc({ a: 1 });
+    const ctx = makeCtx(rpc);
+    await dispatchAction(
+      "data.delete",
+      { file: "world/game.data.json", key: "a", ifVersion: "12345678", withVersion: true },
+      ctx,
+    );
+    expect(rpc.call).toHaveBeenCalledWith("data.rawDelete", {
+      file: "world/game.data.json",
+      key: "a",
+      ifVersion: "12345678",
+    });
+    expect(lastResponse(ctx)).toEqual({
+      type: "spherse:response",
+      requestId: "req-1",
+      ok: true,
+      data: { version: "v3", deleted: true },
+    });
+  });
+});
+
+describe("data.read action", () => {
+  it("returns versioned read payload for key, path, pagination, and ifVersion", async () => {
+    const rpc = makeRpc({ score: 42, $manifest: { version: 1 } });
+    const ctx = makeCtx(rpc);
+    await dispatchAction(
+      "data.read",
+      { file: "world/game.data.json", key: "score", ifVersion: "12345678" },
+      ctx,
+    );
+    expect(rpc.call).toHaveBeenCalledWith("data.read", {
+      file: "world/game.data.json",
+      key: "score",
+      ifVersion: "12345678",
+    });
+    expect(lastResponse(ctx)).toMatchObject({ ok: true, data: { version: "v1", value: 42 } });
+
+    const ctxPath = makeCtx(rpc);
+    await dispatchAction(
+      "data.read",
+      { file: "world/game.data.json", path: ".", offset: 0, limit: 10 },
+      ctxPath,
+    );
+    expect(rpc.call).toHaveBeenCalledWith("data.read", {
+      file: "world/game.data.json",
+      path: ".",
+      offset: 0,
+      limit: 10,
+    });
+    expect(lastResponse(ctxPath)).toMatchObject({ ok: true, data: { version: "v1", value: { score: 42 } } });
+  });
+
+  it("validates mutually exclusive key/path, reserved keys, safe integers, and ifVersion", async () => {
+    const rpc = makeRpc({});
+    const badPayloads: Array<{ params: Record<string, unknown>; error: string }> = [
+      { params: { file: "world/game.data.json", key: "a", path: "a" }, error: "bad_request" },
+      { params: { file: "world/game.data.json", key: "$manifest" }, error: "forbidden_key" },
+      { params: { file: "world/game.data.json", key: "__proto__" }, error: "forbidden_key" },
+      { params: { file: "world/game.data.json", path: "" }, error: "bad_request" },
+      { params: { file: "world/game.data.json", path: ".", offset: -1 }, error: "bad_request" },
+      { params: { file: "world/game.data.json", path: ".", offset: 1e20 }, error: "bad_request" },
+      { params: { file: "world/game.data.json", path: ".", limit: 101 }, error: "bad_request" },
+      { params: { file: "world/game.data.json", key: "a", ifVersion: "short" }, error: "bad_request" },
+      { params: { file: ".spherse/x.data.json", key: "a" }, error: "bad_request" },
+    ];
+    for (const { params, error } of badPayloads) {
+      const ctx = makeCtx(rpc);
+      await dispatchAction("data.read", params, ctx);
+      expect(lastResponse(ctx)).toMatchObject({ ok: false, data: { error } });
+    }
+    expect(rpc.call).not.toHaveBeenCalled();
+  });
+});
+
+describe("optimistic concurrency and structured error propagation", () => {
+  it("forwards ifVersion and withVersion for data.set and data.mutate, rejecting invalid options", async () => {
+    const rpc = makeRpc({});
+    const ctxSet = makeCtx(rpc);
+    await dispatchAction(
+      "data.set",
+      { file: "world/game.data.json", key: "score", value: 99, ifVersion: "12345678", withVersion: true },
+      ctxSet,
+    );
+    expect(rpc.call).toHaveBeenCalledWith("data.rawSet", {
+      file: "world/game.data.json",
+      key: "score",
+      value: 99,
+      ifVersion: "12345678",
+    });
+    expect(lastResponse(ctxSet)).toMatchObject({ ok: true, data: { version: "v2", value: 99 } });
+
+    const ctxMut = makeCtx(rpc);
+    await dispatchAction(
+      "data.mutate",
+      {
+        file: "world/game.data.json",
+        name: "addTodo",
+        args: { title: "x" },
+        ifVersion: "12345678",
+        withVersion: true,
+      },
+      ctxMut,
+    );
+    expect(rpc.call).toHaveBeenCalledWith("data.mutate", {
+      file: "world/game.data.json",
+      name: "addTodo",
+      args: { title: "x" },
+      ifVersion: "12345678",
+    });
+    expect(lastResponse(ctxMut)).toMatchObject({
+      ok: true,
+      data: { version: "v9", result: { id: "n1", title: "t" } },
+    });
+
+    const ctxBadIf = makeCtx(rpc);
+    await dispatchAction(
+      "data.mutate",
+      { file: "world/game.data.json", name: "addTodo", ifVersion: "123" },
+      ctxBadIf,
+    );
+    expect(lastResponse(ctxBadIf)).toMatchObject({ ok: false, data: { error: "bad_request" } });
+
+    const ctxBadWith = makeCtx(rpc);
+    await dispatchAction(
+      "data.set",
+      { file: "world/game.data.json", key: "a", value: 1, withVersion: "yes" },
+      ctxBadWith,
+    );
+    expect(lastResponse(ctxBadWith)).toMatchObject({ ok: false, data: { error: "bad_request" } });
+  });
+
+  it("maps RpcCallError data codes cleanly and hides raw messages for access_denied, bad_request, and fallback", async () => {
+    const cases: Array<{ err: unknown; expected: Record<string, unknown> }> = [
+      {
+        err: new RpcCallError("version conflict", RpcErrorCode.AppInvalidState, {
+          code: "version_conflict",
+          currentVersion: "abc12345",
+        }),
+        expected: { error: "version_conflict", currentVersion: "abc12345" },
+      },
+      {
+        err: new RpcCallError("title is required", RpcErrorCode.InvalidParams, {
+          code: "validation_failed",
+          fields: { title: "required" },
+        }),
+        expected: { error: "validation_failed", fields: { title: "required" }, detail: "title is required" },
+      },
+      {
+        err: new RpcCallError("unknown mutation entry: nope", RpcErrorCode.AppNotFound, {
+          code: "unknown_entry",
+          validNames: ["addTodo"],
+        }),
+        expected: { error: "unknown_entry", validNames: ["addTodo"], detail: "unknown mutation entry: nope" },
+      },
+      {
+        err: new RpcCallError("manifest entry stale: addTodo", RpcErrorCode.AppInvalidState, {
+          code: "manifest_stale",
+          validNames: ["addTodo"],
+        }),
+        expected: { error: "manifest_stale", validNames: ["addTodo"], detail: "manifest entry stale: addTodo" },
+      },
+      {
+        err: new RpcCallError("data file corrupted: board.data.json", RpcErrorCode.AppInvalidState, {
+          code: "file_corrupted",
+        }),
+        expected: { error: "file_corrupted", detail: "data file corrupted: board.data.json" },
+      },
+      {
+        err: new RpcCallError("key is reserved: $x", RpcErrorCode.AppAccessDenied, {
+          code: "forbidden_key",
+        }),
+        expected: { error: "forbidden_key", detail: "key is reserved: $x" },
+      },
+      {
+        err: new RpcCallError("blocked by denied path \"secret\"", RpcErrorCode.AppAccessDenied, {
+          code: "access_denied",
+        }),
+        expected: { error: "access_denied" },
+      },
+      {
+        err: new RpcCallError("EACCES: permission denied, open '/Users/me/secret'", RpcErrorCode.InvalidParams, {
+          code: "bad_request",
+        }),
+        expected: { error: "bad_request" },
+      },
+      {
+        err: new RpcCallError("method not found", RpcErrorCode.MethodNotFound),
+        expected: { error: "data_error" },
+      },
+      {
+        err: new Error("socket closed"),
+        expected: { error: "data_error" },
+      },
+    ];
+
+    for (const { err, expected } of cases) {
+      const rpc = makeRpc({}, { "data.mutate": async () => { throw err; } });
+      const ctx = makeCtx(rpc);
+      await dispatchAction("data.mutate", { file: "world/game.data.json", name: "addTodo" }, ctx);
+      expect(lastResponse(ctx)).toEqual({
+        type: "spherse:response",
+        requestId: "req-1",
+        ok: false,
+        data: expected,
+      });
+    }
   });
 });

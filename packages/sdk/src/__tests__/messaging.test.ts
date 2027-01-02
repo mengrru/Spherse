@@ -79,16 +79,53 @@ describe("call", () => {
     await expect(p).resolves.toEqual({ value: 42 });
   });
 
-  it("rejects with the host error when ok:false", async () => {
+  it("rejects with the host error and attaches structured SpherseSdkError fields when ok:false", async () => {
     const p = call("data.get", { key: "x" });
-    simulateResponse(messages[0].requestId!, false, { error: "not_found" });
-    await expect(p).rejects.toThrow("not_found");
+    simulateResponse(messages[0].requestId!, false, {
+      error: "version_conflict",
+      currentVersion: "abc12345",
+      fields: { title: "required" },
+      validNames: ["addTodo"],
+      detail: "title is required",
+    });
+    await expect(p).rejects.toMatchObject({
+      message: "version_conflict",
+      code: "version_conflict",
+      currentVersion: "abc12345",
+      fields: { title: "required" },
+      validNames: ["addTodo"],
+      detail: "title is required",
+    });
   });
 
-  it("falls back to a generic error message when none is provided", async () => {
+  it("ignores malformed structured error metadata while preserving error code", async () => {
+    const p = call("data.mutate", { name: "x" });
+    simulateResponse(messages[0].requestId!, false, {
+      error: "validation_failed",
+      currentVersion: 123,
+      fields: { title: 42 },
+      validNames: [1, 2],
+      detail: null,
+    });
+    let caught: unknown;
+    try {
+      await p;
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as { message: string; code: string }).message).toBe("validation_failed");
+    expect((caught as { code: string }).code).toBe("validation_failed");
+    expect((caught as { currentVersion?: unknown }).currentVersion).toBeUndefined();
+    expect((caught as { fields?: unknown }).fields).toBeUndefined();
+    expect((caught as { validNames?: unknown }).validNames).toBeUndefined();
+    expect((caught as { detail?: unknown }).detail).toBeUndefined();
+  });
+
+  it("falls back to a generic error message and code when none is provided", async () => {
     const p = call("data.get", { key: "x" });
     simulateResponse(messages[0].requestId!, false);
-    await expect(p).rejects.toThrow("spherse:error");
+    await expect(p).rejects.toMatchObject({ message: "spherse:error", code: "spherse:error" });
   });
 
   it("matches responses by requestId, so concurrent calls don't cross-wire", async () => {
@@ -123,7 +160,7 @@ describe("call", () => {
     vi.useFakeTimers();
     const p = call("data.get", { key: "x" }, 50);
     vi.advanceTimersByTime(50);
-    await expect(p).rejects.toThrow("spherse:timeout");
+    await expect(p).rejects.toMatchObject({ message: "spherse:timeout", code: "spherse:timeout" });
   });
 
   it("clears the timeout when the reply arrives first", async () => {

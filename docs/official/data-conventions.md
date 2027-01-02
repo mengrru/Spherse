@@ -230,9 +230,9 @@ Full skill instructions in Markdown...
 - **活网页数据**（`*.data.json`，HTML SDK `data.*` 与 agent 工具共用 `DataStore` 单例）：
   - 禁放 `.spherse/`（大小写/NTFS 变体无关，core 仅豁免精确小写 `.spherse/data/cards/`，SDK host 全拒）
   - 保留键禁写：顶层 `$` 键及 `__proto__`/`constructor`/`prototype`（含 dot-path、`$manifest` 与 `rawSet` 嵌套载荷）抛 `ForbiddenKeyError`，全链路用 `Object.hasOwn`
-  - 写入不变量：按 `fsPort.capabilities.atomicRename` 走 tmp+rename 原子写或 OPFS 直写、`FileWriteMutex`、`sha256` + `ifVersion` 乐观锁、`idempotencyKey`（LRU 1024）、20MB 上限、事件带 `origin`
-  - 结构性集合修改走 `$manifest`（`data.mutate`/`mutate_data` 锁内 item 级原子）；agent 首次用 `read_data` 取 outline（4096 字截断）；锁内现场校验 manifest，失配报 `manifest_stale`/`unknown_entry`
-  - 撕裂 JSON 报 `file_corrupted` 不自动修；RPC 映射：`version_conflict`/`manifest_stale`/`file_corrupted`→102、`unknown_entry`→100、`validation_failed`/`forbidden_key`→-32602、越界→101（细节在 `data.code`）
+  - 写入不变量：按 `fsPort.capabilities.atomicRename` 原子写或 OPFS 直写、`FileWriteMutex`、`sha256` + `ifVersion` 乐观锁（`mutate`/`rawSet`/`rawDelete`，幂等命中优先）、`idempotencyKey`（LRU 1024）、20MB 上限、事件带 `origin`
+  - 条件读与 `$manifest`：`read(ifVersion)` 一致返 `{ version, unchanged: true }`、变更直返最新数据；结构性集合修改走 `data.mutate`/`mutate_data` 锁内原子校验，失配报 `manifest_stale`/`unknown_entry`
+  - 撕裂 JSON 报 `file_corrupted` 不自动修；RPC 映射：`version_conflict`/`manifest_stale`/`file_corrupted`→102、`unknown_entry`→100、`validation_failed`→-32602、`forbidden_key`/越界→101（细节在 `data.code`）
 
 ## HTML Card 与 Image Card
 

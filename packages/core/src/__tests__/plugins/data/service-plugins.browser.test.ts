@@ -5,7 +5,7 @@ import { compactionPlugin } from "../../../plugins/compaction/index.js";
 import { dataPlugin } from "../../../plugins/data/index.js";
 import { mcpPlugin } from "../../../plugins/mcp/index.js";
 import { triggerPlugin } from "../../../plugins/trigger/index.js";
-import { ForbiddenKeyError } from "../../../plugins/data/types.js";
+import { ForbiddenKeyError, VersionConflictError } from "../../../plugins/data/types.js";
 import type { TriggerEntry } from "../../../types.js";
 import { installBrowserPolyfills } from "../../host/browser-polyfills.js";
 import { createBrowserStorage, type BrowserStorage } from "../../host/browser-storage.js";
@@ -64,6 +64,28 @@ describe("service plugins (browser mode: OPFS + IndexedDB)", () => {
     await expect(data.rawSet("board.data.json", "$manifest", {})).rejects.toThrow(ForbiddenKeyError);
     await data.rawSet("board.data.json", "score", 42);
     expect(await browser!.storage.fsPort.readFile("board.data.json")).toBe('{\n  "score": 42\n}');
+
+    await browser!.storage.fsPort.writeFile(
+      "tasks.data.json",
+      JSON.stringify({
+        $manifest: {
+          version: 1,
+          mutations: {
+            addTask: { op: "append", path: "tasks", fields: { title: { type: "string", required: true } } },
+          },
+        },
+        tasks: [],
+      }),
+    );
+    const v0 = (await data.read("tasks.data.json", { path: "tasks" })).version;
+    const m1 = await data.mutate("tasks.data.json", "addTask", { title: "opfs-1" }, { ifVersion: v0 });
+    await expect(
+      data.mutate("tasks.data.json", "addTask", { title: "opfs-stale" }, { ifVersion: v0 }),
+    ).rejects.toThrow(VersionConflictError);
+    const refreshed = await data.read("tasks.data.json", { path: "tasks", ifVersion: v0 });
+    expect(refreshed.unchanged).toBeUndefined();
+    expect(refreshed.version).toBe(m1.version);
+    expect(refreshed.total).toBe(1);
 
     const entry: TriggerEntry = {
       id: "browser-trigger",
