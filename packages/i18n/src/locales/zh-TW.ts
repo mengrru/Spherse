@@ -78,6 +78,8 @@ export const zhTW: Record<TranslationKey, string> = {
   "settings.provider.dialog.models": "模型 ID",
   "settings.provider.dialog.modelsPlaceholder": "llama3.1, qwen2.5",
   "settings.provider.dialog.modelsHint": "多個模型 ID 用逗號或換行分隔",
+  "settings.provider.dialog.supportsImageInput": "支援圖片輸入",
+  "settings.provider.dialog.supportsImageInputDesc": "允許該供應商的全部模型檢視圖片與圖片附件，請確保所填模型支援視覺能力",
   "settings.provider.dialog.keyless": "無需 API Key",
   "settings.provider.dialog.keylessDesc": "適用於本地部署（Ollama、LM Studio 等）無驗證的服務",
   "settings.provider.dialog.contextWindow": "上下文長度",

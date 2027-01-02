@@ -88,6 +88,7 @@ const customProviderDef = Type.Object({
   baseUrl: Type.String(),
   models: Type.Array(Type.String()),
   keyless: Type.Boolean(),
+  supportsImageInput: Type.Optional(Type.Boolean()),
   contextWindow: Type.Optional(Type.Number()),
   maxTokens: Type.Optional(Type.Number()),
   headers: Type.Optional(Type.Record(Type.String(), Type.String())),

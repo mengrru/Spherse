@@ -1,5 +1,6 @@
 import {
   SPHERSE_CLOUD_PROVIDER_ID,
+  type CustomProviderDef,
   type ModelGroupSettings,
   type ModelSettings,
   type ModelsHandle,
@@ -26,14 +27,29 @@ function normalizeGroup(raw: unknown): ModelGroupSettings {
   };
 }
 
+export function normalizeCustomProviders(raw: unknown): CustomProviderDef[] {
+  if (!Array.isArray(raw)) return [];
+  const result: CustomProviderDef[] = [];
+  for (const item of raw) {
+    if (typeof item !== "object" || item === null) continue;
+    const def = item as CustomProviderDef & { supportsImageInput?: unknown };
+    if (def.id === SPHERSE_CLOUD_PROVIDER_ID) continue;
+    if (Object.hasOwn(def, "supportsImageInput") && typeof def.supportsImageInput !== "boolean") {
+      const { supportsImageInput: _dropped, ...rest } = def;
+      result.push(rest);
+    } else {
+      result.push(def);
+    }
+  }
+  return result;
+}
+
 export function normalizeSettings(raw: unknown): ModelSettings {
   if (typeof raw !== "object" || raw === null) {
     return { text: emptyGroup(), image: emptyGroup(), customProviders: [] };
   }
   const data = raw as Partial<ModelSettings>;
-  const customProviders = Array.isArray(data.customProviders)
-    ? data.customProviders.filter((c) => c?.id !== SPHERSE_CLOUD_PROVIDER_ID)
-    : [];
+  const customProviders = normalizeCustomProviders(data.customProviders);
   return {
     text: normalizeGroup(data.text),
     image: normalizeGroup(data.image),

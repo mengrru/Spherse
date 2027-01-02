@@ -78,6 +78,8 @@ export const en: Record<TranslationKey, string> = {
   "settings.provider.dialog.models": "Model IDs",
   "settings.provider.dialog.modelsPlaceholder": "llama3.1, qwen2.5",
   "settings.provider.dialog.modelsHint": "Separate multiple model IDs with commas or newlines",
+  "settings.provider.dialog.supportsImageInput": "Support image input",
+  "settings.provider.dialog.supportsImageInputDesc": "Allow all models of this provider to inspect images and image attachments; enable only if they support vision",
   "settings.provider.dialog.keyless": "No API Key needed",
   "settings.provider.dialog.keylessDesc": "Suitable for local deployments (Ollama, LM Studio, etc.) without auth",
   "settings.provider.dialog.contextWindow": "Context length",

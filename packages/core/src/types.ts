@@ -183,6 +183,7 @@ export interface CustomProviderDef {
   baseUrl: string;
   models: string[];
   keyless: boolean;
+  supportsImageInput?: boolean;
   contextWindow?: number;
   maxTokens?: number;
   headers?: Record<string, string>;

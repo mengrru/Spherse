@@ -153,6 +153,10 @@ export const zhCN = {
   "settings.provider.dialog.modelsPlaceholder": "llama3.1, qwen2.5",
   // 模型 ID 字段下方辅助说明
   "settings.provider.dialog.modelsHint": "多个模型 ID 用逗号或换行分隔",
+  // 自定义供应商对话框「支持图片输入」开关标签（供应商级，控制是否向模型开放读图/视觉能力）
+  "settings.provider.dialog.supportsImageInput": "支持图片输入",
+  // 「支持图片输入」开关描述，提醒该配置应用于供应商下全部模型，仅当模型支持视觉能力时启用
+  "settings.provider.dialog.supportsImageInputDesc": "允许该供应商的全部模型查看图片和图片附件，请确保所填模型支持视觉能力",
   // 自定义供应商对话框 keyless 开关标签
   "settings.provider.dialog.keyless": "无需 API Key",
   // keyless 开关描述，说明适用于本地部署无鉴权的服务

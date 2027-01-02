@@ -89,6 +89,7 @@ export function CustomProviderDialog({
   const [name, setName] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [modelsText, setModelsText] = useState("");
+  const [supportsImageInput, setSupportsImageInput] = useState(false);
   const [keyless, setKeyless] = useState(false);
   const [contextWindowText, setContextWindowText] = useState("");
   const [maxTokensText, setMaxTokensText] = useState("");
@@ -99,6 +100,7 @@ export function CustomProviderDialog({
     setName(initial?.name ?? "");
     setBaseUrl(initial?.baseUrl ?? "");
     setModelsText(initial?.models?.join("\n") ?? "");
+    setSupportsImageInput(initial?.supportsImageInput === true);
     setKeyless(initial?.keyless ?? false);
     setContextWindowText(initial?.contextWindow != null ? String(initial.contextWindow) : "");
     setMaxTokensText(initial?.maxTokens != null ? String(initial.maxTokens) : "");
@@ -154,6 +156,7 @@ export function CustomProviderDialog({
       baseUrl: trimmedBaseUrl,
       models: parsedModels,
       keyless,
+      ...(supportsImageInput ? { supportsImageInput: true } : {}),
       ...(contextWindow !== undefined && !Number.isNaN(contextWindow)
         ? { contextWindow }
         : {}),
@@ -283,15 +286,52 @@ export function CustomProviderDialog({
               {headersError ? <FieldError>{headersError}</FieldError> : null}
             </Field>
             <div className="flex items-center justify-between gap-3">
-              <div className="flex flex-col gap-1">
-                <span className="text-xs font-medium leading-none">
-                  {t("settings.provider.dialog.keyless")}
+              <div className="flex min-w-0 flex-col gap-1">
+                <label
+                  id="custom-provider-supports-image-input-label"
+                  htmlFor="custom-provider-supports-image-input"
+                  className="text-xs font-medium leading-none"
+                >
+                  {t("settings.provider.dialog.supportsImageInput")}
+                </label>
+                <span
+                  id="custom-provider-supports-image-input-desc"
+                  className="text-xs text-muted-foreground"
+                >
+                  {t("settings.provider.dialog.supportsImageInputDesc")}
                 </span>
-                <span className="text-xs text-muted-foreground">
+              </div>
+              <Switch
+                id="custom-provider-supports-image-input"
+                aria-labelledby="custom-provider-supports-image-input-label"
+                aria-describedby="custom-provider-supports-image-input-desc"
+                checked={supportsImageInput}
+                onCheckedChange={setSupportsImageInput}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex min-w-0 flex-col gap-1">
+                <label
+                  id="custom-provider-keyless-label"
+                  htmlFor="custom-provider-keyless"
+                  className="text-xs font-medium leading-none"
+                >
+                  {t("settings.provider.dialog.keyless")}
+                </label>
+                <span
+                  id="custom-provider-keyless-desc"
+                  className="text-xs text-muted-foreground"
+                >
                   {t("settings.provider.dialog.keylessDesc")}
                 </span>
               </div>
-              <Switch checked={keyless} onCheckedChange={setKeyless} />
+              <Switch
+                id="custom-provider-keyless"
+                aria-labelledby="custom-provider-keyless-label"
+                aria-describedby="custom-provider-keyless-desc"
+                checked={keyless}
+                onCheckedChange={setKeyless}
+              />
             </div>
           </FieldGroup>
         </div>

@@ -130,6 +130,7 @@ export class SessionRunner {
         prepareTurn: () => this.prepareTurn(),
         compactContext: (input) => this.compactContext(input),
         finishTurn: (entries) => this.finishTurn(entries),
+        afterTurnSettled: () => this.applyDefaultModel(this.deps.runConfig.current().defaultModel),
       },
       contributions: () => this.contributions,
       log: this.log,
@@ -301,6 +302,7 @@ export class SessionRunner {
   }
 
   applyDefaultModel(globalDefaultModel: string | undefined): void {
+    if (this.isBusy()) return;
     this.config.applyDefaultModel(globalDefaultModel);
   }
 

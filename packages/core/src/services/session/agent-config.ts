@@ -55,7 +55,7 @@ export class AgentConfig {
     const resolved = this.resolver.resolveFor(profile, globalDefaultModel);
     if (!resolved) return;
     const current = this.agent.state.model;
-    if (current?.id !== resolved.id || current?.provider !== resolved.provider) {
+    if (current !== resolved) {
       this.agent.state.model = resolved;
     }
   }

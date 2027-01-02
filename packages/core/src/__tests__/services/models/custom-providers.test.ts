@@ -35,9 +35,88 @@ describe("syncCustomProviders add", () => {
       provider: "custom-foo",
       api: "openai-completions",
       reasoning: false,
+      input: ["text"],
       contextWindow: 131072,
       maxTokens: 131072,
     });
+  });
+
+  it("enables image input on both resolved models and catalog entries when supportsImageInput is true", () => {
+    catalog.syncCustomProviders(
+      [
+        {
+          id: "custom-vl",
+          name: "Vision",
+          baseUrl: "https://vl.example.com/v1",
+          models: ["vl-a", "vl-b"],
+          keyless: false,
+          supportsImageInput: true,
+        },
+      ],
+      {},
+    );
+
+    const supported = catalog.getSupportedProviders()["custom-vl"];
+    expect(supported.models.map((m) => m.input)).toEqual([
+      ["text", "image"],
+      ["text", "image"],
+    ]);
+    expect(supported.models[0].input).not.toBe(supported.models[1].input);
+
+    const modelA = catalog.resolveModelById("custom-vl/vl-a");
+    const modelB = catalog.resolveModelById("custom-vl/vl-b");
+    expect(modelA.input).toEqual(["text", "image"]);
+    expect(modelB.input).toEqual(["text", "image"]);
+    expect(modelA.input).not.toBe(modelB.input);
+  });
+
+  it("defaults to text-only input when supportsImageInput is false or omitted and reflects toggle on re-sync", () => {
+    catalog.syncCustomProviders(
+      [
+        {
+          id: "custom-toggle",
+          name: "Toggle",
+          baseUrl: "https://toggle.example.com/v1",
+          models: ["m1"],
+          keyless: true,
+          supportsImageInput: false,
+        },
+      ],
+      {},
+    );
+    expect(catalog.resolveModelById("custom-toggle/m1").input).toEqual(["text"]);
+    expect(catalog.getSupportedProviders()["custom-toggle"].models[0].input).toEqual(["text"]);
+
+    catalog.syncCustomProviders(
+      [
+        {
+          id: "custom-toggle",
+          name: "Toggle",
+          baseUrl: "https://toggle.example.com/v1",
+          models: ["m1"],
+          keyless: true,
+          supportsImageInput: true,
+        },
+      ],
+      {},
+    );
+    expect(catalog.resolveModelById("custom-toggle/m1").input).toEqual(["text", "image"]);
+    expect(catalog.getSupportedProviders()["custom-toggle"].models[0].input).toEqual(["text", "image"]);
+
+    catalog.syncCustomProviders(
+      [
+        {
+          id: "custom-toggle",
+          name: "Toggle",
+          baseUrl: "https://toggle.example.com/v1",
+          models: ["m1"],
+          keyless: true,
+        },
+      ],
+      {},
+    );
+    expect(catalog.resolveModelById("custom-toggle/m1").input).toEqual(["text"]);
+    expect(catalog.getSupportedProviders()["custom-toggle"].models[0].input).toEqual(["text"]);
   });
 
   it("exposes a keyless custom provider with unknown auth type in the catalog", () => {

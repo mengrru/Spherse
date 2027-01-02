@@ -279,8 +279,11 @@ function buildSpherseCloudProvider(
   });
 }
 
+function customProviderInput(def: CustomProviderDef): ("text" | "image")[] {
+  return def.supportsImageInput === true ? ["text", "image"] : ["text"];
+}
+
 function buildCustomProvider(def: CustomProviderDef, apiKey: string | undefined) {
-  const input: ("text" | "image")[] = ["text"];
   const modelList = def.models.map((m) => ({
     id: m,
     name: m,
@@ -288,7 +291,7 @@ function buildCustomProvider(def: CustomProviderDef, apiKey: string | undefined)
     provider: def.id,
     baseUrl: def.baseUrl,
     reasoning: false,
-    input,
+    input: customProviderInput(def),
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: def.contextWindow ?? CUSTOM_PROVIDER_DEFAULTS.contextWindow,
     maxTokens: def.maxTokens ?? CUSTOM_PROVIDER_DEFAULTS.maxTokens,
@@ -515,7 +518,7 @@ export class ModelCatalog {
           provider: def.id,
           api: "openai-completions",
           reasoning: false,
-          input: ["text"],
+          input: customProviderInput(def),
           contextWindow: def.contextWindow ?? CUSTOM_PROVIDER_DEFAULTS.contextWindow,
           maxTokens: def.maxTokens ?? CUSTOM_PROVIDER_DEFAULTS.maxTokens,
         })),
